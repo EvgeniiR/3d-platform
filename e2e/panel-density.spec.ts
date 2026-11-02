@@ -121,6 +121,22 @@ for (const locale of ['ru', 'en'] as const) {
       await expect(methods.locator('input[type="radio"]:checked')).toHaveCount(1);
       for (const method of await methods.locator('.method-option').all()) {
         expect((await method.boundingBox())!.height).toBeGreaterThanOrEqual(minimum);
+        const selection = method.locator('.method-option__selection');
+        const detail = method.locator('.method-option__details');
+        const summary = detail.locator('summary');
+        await targetSize(selection, minimum);
+        await targetSize(summary, minimum);
+        const selectionBox = (await selection.boundingBox())!;
+        const summaryBox = (await summary.boundingBox())!;
+        expect((await method.locator('.method-option__copy').boundingBox())!.width).toBeGreaterThanOrEqual(100);
+        expect(summaryBox.x).toBeGreaterThanOrEqual(selectionBox.x + selectionBox.width);
+        expect(Math.abs(summaryBox.y - selectionBox.y)).toBeLessThanOrEqual(1);
+        expect(await method.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await expect(detail).not.toHaveAttribute('open');
+        await summary.click();
+        await expect(detail).toHaveAttribute('open', '');
+        expect(await method.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await summary.click();
       }
       const primary = panel.locator('.solve-row .btn--primary');
       await primary.scrollIntoViewIfNeeded();

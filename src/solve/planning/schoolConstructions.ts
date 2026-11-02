@@ -13,7 +13,6 @@ import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/gene
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionParallelogram } from '../rules/sectionShapes';
 import { regularParallelChords } from '../rules/parallelProperties';
-import { figureVertices } from '../claim/sectionTruth';
 import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from './metricDemands';
 import { appendIsoscelesAltitude, regularBases, verticalSides } from './nativeMetric';
 import { figureStructure } from './structure/figureStructure';
@@ -116,32 +115,6 @@ export function appendParallelDirections(s: MetricSpine, first: LineRef, second:
       return true;
     }
   }
-  return false;
-}
-
-/**
- * Parallelism of `first` to a line named by two points of one native line (an authored point on an edge): the pair is a
- * subcarrier of that line, and parallelism transfers along it.
- */
-export function appendParallelToSubcarrier(s: MetricSpine, first: LineRef, second: LineRef): boolean {
-  if (appendParallelDirections(s, first, second)) return true;
-  const f = s.base.figure,
-    vertices = f ? figureVertices(f) : [];
-  for (let i = 0; i < vertices.length; i++)
-    for (let j = i + 1; j < vertices.length; j++) {
-      const support = line(vertices[i], vertices[j]);
-      if (key(support) === key(second) || key(support) === key(first)) continue;
-      const fork = s.fork();
-      if (!fork.parallelOnLine(second, support) || !appendParallelDirections(fork, first, support)) continue;
-      // The successful attempt is replayed on the real spine, so failed attempts leave no demands.
-      s.parallelOnLine(second, support);
-      appendParallelDirections(s, first, support);
-      s.add({ kind: 'parallel.transitive', first, via: support, second }, [
-        parallelDemand(first, support),
-        parallelDemand(support, second),
-      ]);
-      return true;
-    }
   return false;
 }
 
@@ -610,7 +583,7 @@ export function ensureOnLine(s: MetricSpine, point: string, carrier: LineRef): b
 }
 
 /** The point is in the plane: proved directly, through the points it divides, or as a coplanar point of the triple's plane. */
-export function ensureMember(s: MetricSpine, point: string, plane: string): boolean {
+function ensureMember(s: MetricSpine, point: string, plane: string): boolean {
   if (s.membership(point, { kind: 'plane', plane })) return true;
   if (appendCentreInPlane(s, point, plane)) return true;
   const division = s.division(point);

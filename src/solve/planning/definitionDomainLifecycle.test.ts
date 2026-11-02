@@ -103,7 +103,7 @@ it.each(['depth', 'rows', 'facts'] as const)(
       authority: FIGURE_AUTHORITY,
       registry,
       roots: [{ kind: 'length-sq', segment: ['A', 'C'] }],
-      limits: boundary === 'depth' ? { depth: 1 } : boundary === 'rows' ? { rows: 1 } : { facts: 1 },
+      limits: boundary === 'depth' ? { depth: 0 } : boundary === 'rows' ? { rows: 1 } : { facts: 1 },
       *discover() {},
     });
     drain(search);

@@ -14,6 +14,7 @@ import { projectionPlaneOf } from '../../model/projection';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import type { ResolvedSection } from '../../model/sections';
 import type { Scene } from '../../model/types';
+import type { RevealStage } from '../../solve/steps';
 import type { Cue, Solution } from '../../solve/types';
 import type { SceneObjectSelection } from '../selection';
 import { sectionCue } from '../statementFocus';
@@ -33,16 +34,39 @@ export function framingSteps(drawn: Solution | null): readonly (readonly Cue[])[
 }
 
 /** The cues of the steps revealed so far. */
-export function revealedCuesOf(drawn: Solution | null, revealed: number): readonly Cue[] {
-  return drawn ? drawn.steps.slice(0, revealed).flatMap((step) => step.cues) : [];
+export function revealedCuesOf(drawn: Solution | null, revealed: number, stage: RevealStage = 'full'): readonly Cue[] {
+  return drawn ? drawn.steps.slice(0, revealed).flatMap((_, index) => stepCuesOf(drawn, index, revealed, stage)) : [];
+}
+
+/** The question retains its construction, but automatic numbers open with the computation. */
+function disclosedCues(cues: readonly Cue[], stage: RevealStage): readonly Cue[] {
+  if (stage === 'full') return cues;
+  let changed = false;
+  const disclosed = cues.map((cue): Cue => {
+    if ((cue.kind !== 'segment' && cue.kind !== 'vector') || (!cue.measurementName && cue.labelKind !== 'measurement')) return cue;
+    if (cue.label === cue.measurementName && cue.labelKind === undefined) return cue;
+    changed = true;
+    return { ...cue, label: cue.measurementName, labelKind: undefined };
+  });
+  return changed ? disclosed : cues;
+}
+
+/** Only the last revealed step may still await its computation; earlier steps stay complete. */
+export function stepCuesOf(solution: Solution, index: number, revealed: number, stage: RevealStage = 'full'): readonly Cue[] {
+  if (index < 0 || index >= revealed || !solution.steps[index]) return [];
+  return disclosedCues(solution.steps[index].cues ?? [], index === revealed - 1 ? stage : 'full');
 }
 
 /** The cues on the drawing now: the active step's, or the whole solution's before a step is chosen. */
-export function activeCuesOf(drawn: Solution | null, revealed: number, activeStepId: string | null): readonly Cue[] {
-  if (!drawn) return [];
-  if (revealed === 0) return [];
-  if (activeStepId === null) return drawn.cues;
-  return drawn.steps.find((step) => step.id === activeStepId)?.cues ?? drawn.cues;
+export function activeCuesOf(
+  drawn: Solution | null,
+  revealed: number,
+  activeStepId: string | null,
+  stage: RevealStage = 'full',
+): readonly Cue[] {
+  if (!drawn || revealed === 0) return [];
+  const index = activeStepId === null ? -1 : drawn.steps.findIndex((step) => step.id === activeStepId);
+  return index < 0 ? disclosedCues(drawn.cues, stage) : stepCuesOf(drawn, index, revealed, stage);
 }
 
 function hiddenNow(scene: Scene, object: SceneObjectSelection, hidden: HiddenObjects): boolean {

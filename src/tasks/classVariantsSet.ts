@@ -45,6 +45,7 @@ export interface ClassVariantsSettings {
   nameLine: boolean;
   repeat: boolean;
   print: ClassVariantsPrint;
+  decimals: boolean;
 }
 
 export const DEFAULT_CLASS_VARIANTS_SETTINGS: ClassVariantsSettings = {
@@ -53,12 +54,13 @@ export const DEFAULT_CLASS_VARIANTS_SETTINGS: ClassVariantsSettings = {
   drawing: true,
   nameLine: true,
   repeat: false,
-  print: 'both',
+  print: 'cards',
+  decimals: false,
 };
 
 export function settingsOf(set: ClassVariantsSet): ClassVariantsSettings {
   const { count, perPage, drawing, nameLine, repeat, print } = set;
-  return { count, perPage, drawing, nameLine, repeat, print };
+  return { count, perPage, drawing, nameLine, repeat, print, decimals: set.decimals ?? false };
 }
 
 /** A variant of a set with the origin it is stored with. */
@@ -114,9 +116,7 @@ export function pinnedRow(set: Pick<ClassVariantsSet, 'preservation'>, stored: S
   return {
     params,
     source,
-    ...(set.preservation && sourceFingerprint !== undefined
-      ? { argument: { ...set.preservation.original, sourceFingerprint } }
-      : {}),
+    ...(set.preservation && sourceFingerprint !== undefined ? { argument: { ...set.preservation.original, sourceFingerprint } } : {}),
   };
 }
 

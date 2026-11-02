@@ -5,7 +5,7 @@ import { LIBRARY, type LibraryTask } from '../../tasks/library';
 import { inSampledBook, libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { DEEP } from '../../test/deep.testSupport';
 import type { CompetitionPool } from '../claim/competition';
-import { withCompetitionScope } from '../claim/competitionScope';
+import { observeRankedPools } from '../observation';
 import { TEACHING_DOMAINS, TEACHING_ENROLLMENT, withTeachingActivation, type TeachingDomain } from '../claim/teachingEnrollment';
 import { checkedTeachingQuality, teachingRuleCoverage } from '../claim/teachingQuality';
 import { solve } from '../solvers';
@@ -65,8 +65,9 @@ function measure(task: LibraryTask, method: SolutionMethod): Measured | null {
   withTeachingActivation(
     () => 'control',
     () =>
-      withCompetitionScope({ id: 'teaching-domains', collect: (pool) => void pools.push(pool) }, () =>
-        solve(task.kind, { ...base, slots: { ...base.slots }, method }),
+      observeRankedPools(
+        (pool) => void pools.push(pool),
+        () => solve(task.kind, { ...base, slots: { ...base.slots }, method }),
       ),
   );
   if (!pools.length) return null;
@@ -141,8 +142,9 @@ describe('teaching enrollment is gated by complete measurement of the declared c
     setAppLocale('en');
     const base = libraryInput(task).input;
     const pools: CompetitionPool[] = [];
-    withCompetitionScope({ id: 'teaching-domains', collect: (pool) => void pools.push(pool) }, () =>
-      solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' }),
+    observeRankedPools(
+      (pool) => void pools.push(pool),
+      () => solve(task.kind, { ...base, slots: { ...base.slots }, method: 'synthetic' }),
     );
     expect(pools.length, 'the competition was observed').toBeGreaterThan(0);
     const unmapped = new Set<string>();

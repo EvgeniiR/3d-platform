@@ -3,7 +3,7 @@ import { planeTriple, planeAnchors, planeDependencies } from '../claim/planes';
 import { factKey, immutable, stableKey } from '../claim/identity';
 import type { Application, Claim, EvidenceRef, GoalProofPolicy, LineRef, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { RAD_ONE, radIsZero, radSign, radSub } from '../../math/rad';
-import type { PointPlaneArgumentPlan } from './strategies';
+import type { PointPlaneArgumentPlan } from './prepare';
 
 export interface PointPlaneGoal {
   readonly point: string;

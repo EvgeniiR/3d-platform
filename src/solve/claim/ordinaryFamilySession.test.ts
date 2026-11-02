@@ -1,9 +1,10 @@
 import { expect, it } from 'vitest';
+import { withSearchAllowance } from './searchAllowance';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { METRIC_RULES } from '../rules/metricRegistry';
 import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
-import { createOrdinaryFamilySession } from './ordinaryFamilySession';
+import { createOrdinaryFamilySession, ordinaryFamilySession } from './ordinaryFamilySession';
 import { solveOrdinaryFamily } from './ordinaryFamily';
 import { factKey } from './identity';
 import { proofContext } from './policy';
@@ -50,10 +51,10 @@ it('inspects each newly checked root candidate once and retries an interrupted i
   expect(interrupted).toBe(true);
   expect(owner.diagnostics().agenda.work).toBe(1);
   const before = [...owner.workspace.edges];
-  owner.widenResearch({ proposals: 2 });
+  owner.widenLimits({ proposals: 2 });
   expect(owner.limits.depth).toBe(2);
   expect(owner.diagnostics().agenda.work).toBe(1);
-  owner.widenResearch(undefined);
+  owner.widenLimits(undefined);
   owner.advance(1);
   expect(seen).toEqual(owner.workspace.facts.map(factKey));
   expect(new Set(seen).size).toBe(seen.length);
@@ -67,7 +68,7 @@ it('reports a source-owned producer resource stop instead of claiming mathematic
     task: task('finite-producer-resource-contract'),
     rules: METRIC_RULES,
     authority: FIGURE_AUTHORITY,
-    producers: [
+    discoveryProducers: [
       {
         id: 'bounded-exact-producer',
         progress: () => ({ state: 'resource', caps: ['finite-enumeration'] }),
@@ -87,7 +88,7 @@ it('reports a source-owned producer resource stop instead of claiming mathematic
   expect(result).toMatchObject({
     status: 'not-found',
     reason: 'budget',
-    ordinary: { state: 'bounded', producers: { entries: [{ state: 'resource', caps: ['finite-enumeration'] }] } },
+    ordinary: { state: 'bounded', agenda: { providerCaps: ['bounded-exact-producer:finite-enumeration'] } },
   });
 });
 
@@ -119,7 +120,127 @@ it('keeps a checked ordinary argument available when an optional teaching partit
     finalize: (snapshot, proof, plan) =>
       finalizePresentation(renderAngleSolution(snapshot, proof, ANGLE_RULES, question, plan), proof, snapshot),
   });
-  expect(result.status, JSON.stringify(result.ordinary)).toBe('proved');
+  expect(
+    result.status,
+    JSON.stringify(result.ordinary, (_key, value) => (typeof value === 'bigint' ? value.toString() : value)),
+  ).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(radEq(result.value.cosSquared, parseExact('1/3'))).toBe(true);
+});
+
+it.each([0, 1])('enforces the retained completed-support ceiling %i across repeated calls and resumes only after widening', (goals) => {
+  const owner = createOrdinaryFamilySession({
+    task: task(`hard-support-cap-${goals}`),
+    rules: METRIC_RULES,
+    authority: FIGURE_AUTHORITY,
+    acceptsRoot: (claim) => claim.kind === 'length-sq',
+    limits: { goals },
+  });
+  for (let at = 0; at < 256; at++) owner.advance(1);
+  expect(owner.supports).toHaveLength(goals);
+  expect(owner.diagnostics().retentionReached).toBe(true);
+  const before = owner.diagnostics();
+  for (let at = 0; at < 32; at++) owner.advance(1);
+  expect(owner.diagnostics()).toEqual(before);
+  owner.widenLimits({ goals: 3 });
+  owner.advance(1024);
+  expect(owner.supports).toHaveLength(3);
+  expect(owner.diagnostics().retentionReached).toBe(true);
+});
+
+it('keeps exact source truth unavailable without its original admission rule', () => {
+  const owner = createOrdinaryFamilySession({
+    task: { ...task('no-implicit-truth'), goal: { kind: 'length-sq', segment: ['A', 'B'] } },
+    rules: [],
+    authority: FIGURE_AUTHORITY,
+    *discovery() {},
+    limits: { proposals: 512 },
+  });
+  owner.advance(1024);
+  expect(owner.workspace.facts).toEqual([]);
+  expect(owner.supports).toEqual([]);
+});
+it('lets the installed command clock resume extraction without widening its resident proof profile', () => {
+  const owner = createOrdinaryFamilySession({
+    task: { ...task('clock-owned-extraction'), goal: { kind: 'length-sq', segment: ['A', 'B'] } },
+    rules: METRIC_RULES,
+    authority: FIGURE_AUTHORITY,
+    limits: { proposals: 128, expansions: 1 },
+  });
+  owner.advance(1024);
+  expect(owner.diagnostics().extraction.status).toBe('resource');
+  expect(owner.supports).toEqual([]);
+  const profile = owner.limits;
+  withSearchAllowance({ exhausted: () => false }, () => {
+    owner.widenLimits({ proposals: 128 });
+    for (let at = 0; at < 1024 && !owner.supports.length; at++) owner.advance(1);
+  });
+  expect(owner.supports).toHaveLength(1);
+  expect(owner.diagnostics().extraction.stats.work).toBeGreaterThan(1);
+  expect(owner.limits).toEqual(profile);
+});
+
+it('continues original discovery when a matched fact has no permitted root producer', () => {
+  let acquisitions = 0;
+  const owner = createOrdinaryFamilySession({
+    task: { ...task('delayed-qualified-root'), rootRules: ['measure.trace-meeting'] },
+    rules: METRIC_RULES,
+    authority: FIGURE_AUTHORITY,
+    acceptsRoot: () => true,
+    discoveryProducers: [
+      {
+        id: 'later-original-source',
+        *acquire() {
+          acquisitions++;
+        },
+      },
+    ],
+  });
+  expect(owner.workspace.intern({ kind: 'definition.box', source: 'figure', planes: [] }, [])).not.toBeNull();
+  owner.agenda.observeCheckedFacts();
+  for (let at = 0; at < 128 && !acquisitions; at++) owner.advance(1);
+  expect(acquisitions).toBeGreaterThan(0);
+  expect(owner.supports).toHaveLength(0);
+});
+
+
+it('replaces a source job when its original proposer changes', () => {
+  const options = { task: task('proposer-cache-contract'), rules: METRIC_RULES, authority: FIGURE_AUTHORITY };
+  const original = ordinaryFamilySession(options);
+  const first = METRIC_RULES[0];
+  const rules = [{ ...first, *propose() { return; } }, ...METRIC_RULES.slice(1)];
+  const changed = ordinaryFamilySession({ ...options, rules });
+  expect(changed.id).not.toBe(original.id);
+  expect(original.diagnostics().cancelled).toBe(true);
+  expect(ordinaryFamilySession({ ...options, rules })).toBe(changed);
+});
+
+it('keeps the primary source job when rival slots fill and evicts old source groups together', () => {
+  const options = { task: task('group-cache-contract'), rules: METRIC_RULES, authority: FIGURE_AUTHORITY };
+  const primary = ordinaryFamilySession(options);
+  const rivals = ['one', 'two', 'three'].map((variant) => ordinaryFamilySession({ ...options, variant }));
+  const fourth = ordinaryFamilySession({ ...options, variant: 'four' });
+  expect(primary.diagnostics().cancelled).toBe(false);
+  expect(rivals[0].diagnostics().cancelled).toBe(true);
+  const next = ordinaryFamilySession({ ...options, task: task('next-group-cache-contract') });
+  expect(next.diagnostics().cancelled).toBe(false);
+  for (const owner of [primary, ...rivals, fourth]) expect(owner.diagnostics().cancelled).toBe(true);
+});
+
+it('reports slice progress that equals the full diagnostics after every advance', () => {
+  const owner = createOrdinaryFamilySession({ task: task('progress-contract'), rules: METRIC_RULES, authority: FIGURE_AUTHORITY, limits: { proposals: 64, depth: 2 } });
+  for (let slice = 0; slice < 24; slice++) {
+    const returned = owner.advance(3);
+    const full = owner.diagnostics();
+    expect(returned).toEqual(owner.progress());
+    expect(returned).toEqual({
+      work: full.work,
+      agendaWork: full.agenda.work,
+      extractionWork: full.extraction.stats.work,
+      revision: full.revision,
+      toolHolds: full.agenda.toolHolds.held,
+      extraction: full.extraction.status,
+      state: full.state,
+    });
+  }
 });

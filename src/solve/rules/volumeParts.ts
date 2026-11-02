@@ -5,7 +5,6 @@ import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView, Tetra, Triple 
 import { existence, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 import { volumePartVertices } from './partVertices';
 export { volumePartVertices } from './partVertices';
-export { volumePartOutputs, volumeCutDefinitionPremises, volumePartObligations } from './partSchemas';
 import { volumePartOutputs, partBindingDependencies } from './partSchemas';
 import { definitionEvidenceKinds } from '../definitions/declarations';
 import { incrementalParts } from './incrementalParts';

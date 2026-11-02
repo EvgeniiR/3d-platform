@@ -118,7 +118,6 @@ it('preserves strict distinctions, native labels and source-bound replay under i
     const proof = result.diagnostics.proof,
       selected = { snapshot: certificate.snapshot };
     expect(proof.snapshot).toBe(selected.snapshot.id);
-    expect(p.plans).toEqual([]);
     const graph = candidate(proof.applications),
       options = { context: p.context, goalPolicy: positionGoalPolicy(selected.snapshot, p.question) };
     expect(replay(selected.snapshot, graph.candidate, graph.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(

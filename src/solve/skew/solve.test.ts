@@ -1,3 +1,4 @@
+import { yieldSweep } from '../../test/sweep';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
@@ -36,17 +37,18 @@ function ready() {
   return task;
 }
 
-
 describe('standalone skew assembly through the common retained runtime', () => {
   let result: ReturnType<typeof proved>, volume: ReturnType<typeof proved>;
   let diagnostics: ordinary.OrdinaryFamilyDiagnostics;
-  beforeAll(() => {
+  beforeAll(async () => {
     const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     try {
+      await yieldSweep();
       result = proved(solveSkew(input(), { rules: SKEW_RULES }));
       const checked = execute.mock.results[0];
       if (checked.type !== 'return') throw Error('The common executor did not return');
       diagnostics = checked.value.ordinary;
+      await yieldSweep();
       volume = proved(solveSkew({ ...input(), method: 'volume' }, { rules: SKEW_RULES }));
     } finally {
       execute.mockRestore();

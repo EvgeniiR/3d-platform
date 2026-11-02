@@ -22,8 +22,6 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(locale).toBeDefined();
   expect(select(resolve('src/i18n/messages.ts'), api)).toBe(locale);
   expect(select(resolve('src/i18n/en.json'), api)).toBe(locale);
-  expect(select(resolve('src/solve/runtime/browserSat.ts'), api)).toBe('solve-runtime');
-  expect(select(resolve('src/solve/runtime/wasm/cadical.mjs'), api)).toBe('solve-runtime');
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/planning/registeredTriangle.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');
@@ -75,29 +73,6 @@ test('the hosting gate counts bytes for every emitted file, including WASM and w
     }
   }
   expect(() => gate.call(context, {}, { 'assets/worker.js': { type: 'asset', source: 'Я'.repeat(950001) } }, false)).toThrow('1.9 MB');
-});
-
-test('the production bundle explicitly emits every pinned native runtime license notice', () => {
-  const manifest = JSON.parse(readFileSync(resolve('src/solve/runtime/wasm/manifest.json'), 'utf8')) as {
-    licenses: Record<string, string>;
-  };
-  const emitted: { name: string; source: Uint8Array }[] = [];
-  const context = {
-    error(message: string): never {
-      throw Error(message);
-    },
-    emitFile(file: unknown) {
-      emitted.push(file as (typeof emitted)[number]);
-      return '';
-    },
-  };
-  bundleHook('browser-sat-notices').call(context, {}, {}, false);
-  expect(emitted.map((file) => file.name).sort()).toEqual(
-    Object.keys(manifest.licenses)
-      .map((name) => `sat-${name}`)
-      .sort(),
-  );
-  for (const file of emitted) expect(file.source.byteLength).toBeGreaterThan(0);
 });
 
 test('the runtime source graph has no circular dependencies between named chunks', () => {

@@ -6,7 +6,7 @@
  */
 import routesJson from './textbook-routes.json';
 
-export interface TextbookRoute {
+interface TextbookRoute {
   readonly idea: string;
   readonly tools: readonly string[];
   readonly boardSteps: number;

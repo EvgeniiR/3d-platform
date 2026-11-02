@@ -108,6 +108,71 @@ afterEach(async () => {
 });
 
 describe('the top bar and its "More" disclosure', () => {
+  it('preserves command identity through repeated responsive changes on the mounted bar', async () => {
+    let compact = true;
+    const listeners = new Set<() => void>();
+    const query = {
+      get matches() {
+        return compact;
+      },
+      media: '(max-width: 1279px)',
+      onchange: null,
+      addEventListener: (_type: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => listeners.delete(listener),
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+    } as unknown as MediaQueryList;
+    vi.spyOn(window, 'matchMedia').mockReturnValue(query);
+    const calls = await render(UNAVAILABLE);
+    const names = [tr('Сохранить'), tr('Отменить'), tr('Вернуть', [], undefined, 'history.redo')];
+    for (const nextCompact of [false, true, false, true]) {
+      const previous = names.map((name) => ({ name, node: byName(name)! }));
+      await act(async () => {
+        compact = nextCompact;
+        for (const notify of listeners) notify();
+      });
+      expect(host.querySelector('.topbar')?.classList.contains('topbar--narrow')).toBe(nextCompact);
+      for (const { name, node } of previous) {
+        // A captured pointer target may remain the same command or detach. It may
+        // never survive as a different command with a new event handler.
+        if (node.isConnected) expect(node.textContent?.trim()).toBe(name);
+        for (const other of names.filter((candidate) => candidate !== name)) expect(node).not.toBe(byName(other));
+      }
+      const previousSave = previous[0].node;
+      const saveCalls = calls.onSave.mock.calls.length;
+      if (!previousSave.isConnected) {
+        await click(previousSave);
+        expect(calls.onSave).toHaveBeenCalledTimes(saveCalls);
+        expect(calls.onUndo).not.toHaveBeenCalled();
+        expect(calls.onRedo).not.toHaveBeenCalled();
+      }
+      const currentSave = byName(names[0])!;
+      expect(panel().contains(currentSave)).toBe(false);
+      expect(currentSave.disabled).toBe(false);
+      await click(currentSave);
+      expect(calls.onSave).toHaveBeenCalledTimes(saveCalls + 1);
+      expect(calls.onUndo).not.toHaveBeenCalled();
+      expect(calls.onRedo).not.toHaveBeenCalled();
+      if (nextCompact) await openMore();
+      const undo = byName(names[1], nextCompact ? panel() : host)!;
+      expect(undo.disabled).toBe(false);
+      await click(undo);
+      expect(calls.onUndo).toHaveBeenCalledTimes(1);
+      expect(calls.onRedo).not.toHaveBeenCalled();
+      expect(calls.onSave).toHaveBeenCalledTimes(saveCalls + 1);
+      if (nextCompact) await openMore();
+      const redo = byName(names[2], nextCompact ? panel() : host)!;
+      expect(redo.disabled).toBe(false);
+      await click(redo);
+      expect(calls.onRedo).toHaveBeenCalledTimes(1);
+      expect(calls.onUndo).toHaveBeenCalledTimes(1);
+      expect(calls.onSave).toHaveBeenCalledTimes(saveCalls + 1);
+      calls.onUndo.mockClear();
+      calls.onRedo.mockClear();
+    }
+  });
+
   it('wide: Save, Share and Help stay on the bar, the rest of the commands are under More', async () => {
     useWidth(false);
     const calls = await render(SIGNED_OUT);

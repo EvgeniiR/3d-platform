@@ -484,11 +484,10 @@ test('a changed task hides a previously opened answer again', async ({ page }) =
 
   // Another question starts again, hidden.
   await exitWalkthrough(page);
-  await openStatementEditor(page);
-  await page
-    .locator('.question-field[data-slot-key="l1"]')
-    .getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true })
-    .click();
+  await openTaskFields(page);
+  const firstLine = page.locator('.question-field[data-slot-key="l1"]');
+  await firstLine.getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await firstLine.getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
   await fillTaskField(page, 'Первая прямая', ['A', 'C']);
   await openWalkthrough(page);
   await expect(page.getByText('скрыт', { exact: true })).toBeVisible();
@@ -532,9 +531,10 @@ test('a link hands over the lesson as the author left it and offers no separate 
 
 test('work identity and Save emphasis survive autosave, width changes and named updates', async ({ page }) => {
   const topbar = page.locator('.topbar');
-  const check = async (label: string, accented: boolean) => {
+  const check = async (label: string, accented: boolean, title: string) => {
     for (const width of [1920, 1280, 601, 600, 390]) {
       await page.setViewportSize({ width, height: 900 });
+      await expect(topbar.getByLabel('Название задачи')).toHaveValue(title);
       await expect(topbar.locator('.save-status__line')).toHaveText(label);
       await expect(topbar.locator('.save-status__line')).toBeVisible();
       await expect(topbar.locator('.save-status__detail')).toHaveText('на устройстве');
@@ -546,21 +546,22 @@ test('work identity and Save emphasis survive autosave, width changes and named 
       await expect(save).toBeInViewport({ ratio: 1 });
     }
     await page.setViewportSize({ width: 1680, height: 1000 });
+    await expect(topbar.getByLabel('Название задачи')).toHaveValue(title);
   };
   await waitForStoredWork(page);
-  await check('Черновик', false);
+  await check('Черновик', false, '');
   await page.getByLabel('Название задачи').fill('Именованная');
   await waitForStoredWork(page);
-  await check('Черновик', true);
+  await check('Черновик', true, 'Именованная');
   await saveCurrent(page, 'Именованная');
   await waitForStoredWork(page);
-  await check('Сохранено в библиотеке', false);
+  await check('Сохранено в библиотеке', false, 'Именованная');
   await page.getByLabel('Название задачи').fill('Именованная — правка');
   await waitForStoredWork(page);
-  await check('Изменения в черновике', true);
+  await check('Изменения в черновике', true, 'Именованная — правка');
   await page.keyboard.press('Control+s');
   await waitForStoredWork(page);
-  await check('Сохранено в библиотеке', false);
+  await check('Сохранено в библиотеке', false, 'Именованная — правка');
 });
 
 test('a clean starting task automatically accepts the embedded copy, consumes the hash and creates no recovery', async ({

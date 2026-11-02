@@ -3,9 +3,15 @@ import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSqrt, radSquare, 
 import { exactCubeRoot } from '../../math/cubeRoot';
 import { rat } from '../../math/rational';
 import { definitionParents } from '../definitions/declarations';
-import { schoolArithmeticExplanation, scalarValue, type SchoolArithmeticExpression } from './arithmeticWork';
+import {
+  schoolArithmeticExplanation,
+  scalarValue,
+  type SchoolArithmeticExplanation,
+  type SchoolArithmeticExpression,
+} from './arithmeticWork';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from './identity';
 import { claimPoints } from './truth';
+import { renderTopologicalOrder } from './renderGraph';
 import { validateFigureSource } from '../rules/figureSources';
 import type { Application, Claim, EvidenceRef, ProofSnapshot, ReplayedProof } from './types';
 import type {
@@ -18,7 +24,7 @@ import type {
   SemanticReading,
 } from './semanticExplanationTypes';
 
-export const SEMANTIC_EXPLANATION_CONTRACT = 'semantic-explanation-v1' as const;
+const SEMANTIC_EXPLANATION_CONTRACT = 'semantic-explanation-v1' as const;
 const issued = new WeakSet<CheckedSemanticExplanation>();
 /** Copied or deserialized data must pass the independent verifier again. */
 export function requireCheckedSemanticExplanation(checked: CheckedSemanticExplanation): void {
@@ -30,7 +36,7 @@ const same = (a: unknown, b: unknown) => stableKey(a) === stableKey(b);
 function requireThat(condition: unknown, message: string): asserts condition {
   if (!condition) throw Error(`Semantic explanation: ${message}`);
 }
-const assertionReading = (claim: Claim): SemanticReading =>
+export const assertionReading = (claim: Claim): SemanticReading =>
   claim.kind === 'angle'
     ? 'cos-squared'
     : claim.kind === 'solid-surface-area'
@@ -41,31 +47,73 @@ const assertionReading = (claim: Claim): SemanticReading =>
           ? 'scalar'
           : 'predicate';
 
+/**
+ * The frame depends only on the proof, and its application list keys the arithmetic cache: a frame rebuilt for every
+ * proposal would recompute the school arithmetic of the whole proof for each candidate paragraph of the packing.
+ */
+const frames = new WeakMap<ReplayedProof, WeakMap<ProofSnapshot, ReturnType<typeof buildFrame>>>();
 function proofFrame(snapshot: ProofSnapshot, proof: ReplayedProof) {
+  const bySnapshot = frames.get(proof) ?? new WeakMap<ProofSnapshot, ReturnType<typeof buildFrame>>();
+  frames.set(proof, bySnapshot);
+  const known = bySnapshot.get(snapshot) ?? buildFrame(snapshot, proof);
+  bySnapshot.set(snapshot, known);
+  return known;
+}
+
+function buildFrame(snapshot: ProofSnapshot, proof: ReplayedProof) {
   requireThat(proof.snapshot === snapshot.id, 'stale proof snapshot');
   const applications = new Map(proof.applications.map((app) => [app.id, app]));
   requireThat(applications.size === proof.applications.length && applications.size > 0, 'duplicate or empty proof applications');
+  const ownedCopies = new WeakMap<object, unknown>();
+  /** A record shared by every proposal of this frame is copied and frozen once, not for each proposed paragraph. */
+  const own = <T extends object>(value: T): T => {
+    const known = ownedCopies.get(value) ?? immutable(value);
+    ownedCopies.set(value, known);
+    return known as T;
+  };
   const resolve = (evidence: EvidenceRef): Claim => {
     const claim = applications.get(evidence.app)?.outputs[evidence.output];
     requireThat(
       claim && Number.isSafeInteger(evidence.output) && evidence.output >= 0 && factKey(claim) === evidence.fact,
       'foreign conclusion evidence',
     );
-    return claim;
+    return own(claim);
   };
   const required = new Map<string, EvidenceRef>([[evidenceKey(proof.root), proof.root]]);
   resolve(proof.root);
-  const order = new Map<string, number>();
-  for (const [index, app] of proof.applications.entries()) {
+  const dependencies = new Map<string, Set<string>>();
+  for (const app of proof.applications) {
     requireThat(app.snapshot === snapshot.id, 'foreign application snapshot');
     for (const premise of app.premises) {
       resolve(premise);
-      requireThat(order.has(premise.app), 'cyclic or unordered mathematical proof');
       required.set(evidenceKey(premise), premise);
     }
-    order.set(app.id, index);
+    dependencies.set(app.id, new Set(app.premises.map((premise) => premise.app)));
   }
-  return { applications, resolve, required, order };
+  const order = renderTopologicalOrder([...applications.keys()], dependencies, (id) => id);
+  requireThat(order, 'cyclic mathematical proof');
+  const ordered = order.map((id) => applications.get(id)!);
+  const conclusions = new Map<string, EvidenceRef[]>();
+  for (const ref of required.values()) conclusions.set(ref.app, [...(conclusions.get(ref.app) ?? []), ref]);
+  let arithmetic: SchoolArithmeticExplanation | undefined;
+  const builts = new Map<string, unknown>();
+  return {
+    applications,
+    resolve,
+    required,
+    ordered,
+    /** Applications already compared with the proof's own record: a block repeats them for every proposal. */
+    verified: new WeakSet<object>(),
+    /** Owned once, so that the explanations proposed from this frame share its expressions instead of copying them. */
+    arithmetic: () => (arithmetic ??= immutable(schoolArithmeticExplanation(snapshot, ordered, proof.root))),
+    own,
+    builtOf: <T extends object>(app: string, compute: () => T): T => {
+      const known = (builts.get(app) as T | undefined) ?? compute();
+      builts.set(app, known);
+      return known;
+    },
+    conclusionsOf: (app: string): EvidenceRef[] => (conclusions.get(app) ?? []).map(own).sort((a, b) => a.output - b.output),
+  };
 }
 
 function inferenceDefinitions(snapshot: ProofSnapshot, app: Application, claims: readonly Claim[]): SemanticInference['definitions'] {
@@ -91,14 +139,31 @@ function inferenceDefinitions(snapshot: ProofSnapshot, app: Application, claims:
 
 /** A declarative proposal, never a checked certificate or a family completeness claim. */
 export function proposeSemanticExplanation(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: readonly Block[]): SemanticExplanation {
+  return immutable(proposeUnowned(snapshot, proof, blocks));
+}
+
+/**
+ * The same proposal without the final copy, for the packing to measure how much a candidate paragraph writes. The records of
+ * the applications are owned and shared; only the paragraph wrappers are fresh. It is never stored, checked or published.
+ */
+export function proposeForBudgeting(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: readonly Block[]): SemanticExplanation {
+  return proposeUnowned(snapshot, proof, blocks);
+}
+
+function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: readonly Block[]): SemanticExplanation {
   const frame = proofFrame(snapshot, proof),
-    arithmetic = schoolArithmeticExplanation(snapshot, proof.applications, proof.root);
+    arithmetic = frame.arithmetic();
   const arithmeticByOwner = new Map(arithmetic.applications.map((app) => [app.owner, app]));
-  const nodes = blocks.map((block): SemanticExplanationNode => {
-    const assertions: SemanticAssertion[] = [];
-    const inferences = block.applications.map((app): SemanticInference => {
-      requireThat(frame.applications.get(app.id) && same(frame.applications.get(app.id), app), 'foreign block application');
-      const conclusions = [...frame.required.values()].filter((ref) => ref.app === app.id).sort((a, b) => a.output - b.output);
+  /** What an application contributes to any paragraph that holds it: independent of the paragraph, so built and frozen once. */
+  const built = (app: (typeof proof.applications)[number]) => {
+    requireThat(
+      frame.applications.get(app.id) && (frame.verified.has(app) || same(frame.applications.get(app.id), app)),
+      'foreign block application',
+    );
+    frame.verified.add(app);
+    return frame.builtOf(app.id, () => {
+      const assertions: SemanticAssertion[] = [];
+      const conclusions = frame.conclusionsOf(app.id);
       const computation = arithmeticByOwner.get(app.id) ?? { owner: app.id, expressions: [], results: [] };
       for (const evidence of conclusions) {
         const claim = frame.resolve(evidence),
@@ -128,13 +193,13 @@ export function proposeSemanticExplanation(snapshot: ProofSnapshot, proof: Repla
         const terms = canonicalSurfaceTerms(surfaceSum.operands.map(({ claim }) => ({ coefficient: rat(1n), radicand: claim.value })));
         requireThat(terms && same(terms, surfaceSum.terms), 'surface sum differs from its original face-area operands');
       }
-      return {
+      const inference: SemanticInference = {
         owner: app.id,
         rule: app.rule,
-        binding: app.binding,
+        binding: frame.own(app.binding),
         premises: app.premises.map((evidence, role) => ({
           role,
-          evidence,
+          evidence: frame.own(evidence),
           claim: frame.resolve(evidence),
           reading: assertionReading(frame.resolve(evidence)),
         })),
@@ -146,7 +211,13 @@ export function proposeSemanticExplanation(snapshot: ProofSnapshot, proof: Repla
           : {}),
         ...(surfaceSum ? { surfaceSum } : {}),
       };
+      return frame.own({ assertions, inference });
     });
+  };
+  const nodes = blocks.map((block): SemanticExplanationNode => {
+    const parts = block.applications.map(built);
+    const assertions = parts.flatMap((part) => part.assertions);
+    const inferences = parts.map((part) => part.inference);
     return {
       id: block.id,
       owners: block.applications.map((app) => app.id),
@@ -164,7 +235,7 @@ export function proposeSemanticExplanation(snapshot: ProofSnapshot, proof: Repla
       compression: { kind: 'inference-chain', support: block.applications.map((app) => app.id) },
     };
   });
-  return immutable({ contract: SEMANTIC_EXPLANATION_CONTRACT, expressions: arithmetic.expressions, nodes });
+  return { contract: SEMANTIC_EXPLANATION_CONTRACT, expressions: arithmetic.expressions, nodes };
 }
 
 function checkReading(claim: Claim, reading: SemanticReading): void {
@@ -342,7 +413,7 @@ export function checkSemanticExplanation(
   let checkedAssertions = 0,
     checkedPremises = 0;
   const requiredAssertions = [...frame.required.values()].length;
-  const unsupported = schoolArithmeticExplanation(snapshot, proof.applications, proof.root).unsupported;
+  const unsupported = schoolArithmeticExplanation(snapshot, frame.ordered, proof.root).unsupported;
   for (const problem of unsupported)
     if (!proof.applications.some((app) => app.rule === problem)) gap('unsupported', `Unsupported displayed arithmetic for ${problem}`);
   for (const node of supplied.nodes) {

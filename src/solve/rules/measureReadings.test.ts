@@ -6,7 +6,6 @@ import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import type { Application, Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
-import { focusRules } from '../planning/focus';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { MEASURE_READING_RULES, measureRatioLengths, measureRatioScale } from './measureReadings';
 import { sourceAdmit } from './pilotSources';
@@ -171,22 +170,14 @@ describe('checked length-ratio readings', () => {
       numerator: ['B', 'A'],
       denominator: ['D', 'A'],
     };
-    const [focused] = focusRules(
-      snapshot,
-      [
-        {
-          binding,
-          facts: [
-            { kind: 'length-sq', segment: ['A', 'B'] },
-            { kind: 'length-sq', segment: ['A', 'D'] },
-          ],
-        },
-      ],
-      [measureRatioLengths],
-    );
-    expect([...focused.propose({ snapshot, facts: facts(premises), spend: () => true })]).toEqual([
-      { binding, premises: [factKey(premises[0]), factKey(premises[1])] },
-    ]);
+    expect([
+      ...measureRatioLengths.propose({
+        snapshot,
+        facts: facts(premises),
+        requestedLengthRatios: [{ numerator: binding.numerator, denominator: binding.denominator }],
+        spend: () => true,
+      }),
+    ]).toEqual([{ binding, premises: [factKey(premises[0]), factKey(premises[1])] }]);
   });
   it('replays original native length sources and rejects deleting either dependency', () => {
     const snapshot = world();

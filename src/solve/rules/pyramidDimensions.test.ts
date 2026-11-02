@@ -5,9 +5,13 @@ import { radToPlain } from '../../math/format';
 import { rat } from '../../math/rational';
 import { templateScene } from '../../test/scenes';
 import { holds, resolvePoint } from '../claim/truth';
-import { auxiliaryId, freezeSnapshot } from '../claim/identity';
-import type { Claim, ProofSnapshot, SnapshotInput } from '../claim/types';
+import { applicationId, auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
+import type { Application, Claim, EvidenceRef, ProofSnapshot, RuleBinding, RuleSpec, SnapshotInput } from '../claim/types';
 import { FIGURE_AUTHORITY, checkedFigureSource, checkedSourceFact, createFigureSnapshot } from './figureSources';
+import { replay } from '../claim/replay';
+import { PILOT_PROOF_CONTEXT } from '../claim/policy';
+import { definitionRegularBase } from './definitionRegular';
+import { constructionMidpoint } from './pilotSquarePyramid';
 import { pyramidStatedHeight } from './pilotSquarePyramid';
 import { pyramidStatedApothem } from './pyramidDimensions';
 import { metricPythagorasLeg } from './pilotMetric';
@@ -116,6 +120,100 @@ describe('original regular-pyramid dimension authority', () => {
             ]),
           ).toBeNull();
         }
+  });
+  it('reads the apothem perpendicular directly from its original definition without recovering lateral edges', () => {
+    for (const a of ['2', '3/2', 'sqrt(2)'])
+      for (const h of ['4', 'sqrt(5)']) {
+        const f = fixture('apothem', a, h);
+        for (const side of [['A', 'B'], ['B', 'A']] as const)
+          for (const swapped of [false, true]) {
+            const altitude = ['S', f.midpoint] as const;
+            const goal: Claim = { kind: 'orthogonal-directions', first: swapped ? side : altitude, second: swapped ? altitude : side };
+            const rows = [...pyramidStatedApothem.backward!({
+              snapshot: f.snapshot, goal, points: Object.keys(f.snapshot.points), spend: () => true,
+            })];
+            expect(rows).toHaveLength(1);
+            const row = rows[0], premises = row.premises as Claim[];
+            const checked = pyramidStatedApothem.check(f.snapshot, row.binding, premises)!;
+            expect(checked.outputs).toHaveLength(2);
+            expect(checked.outputs[0].kind).toBe('length-sq');
+            expect(checked.outputs[1]).toEqual({ kind: 'orthogonal-directions', first: ['S', f.midpoint], second: side });
+            expect(checked.outputs.every((claim) => holds(f.snapshot, claim))).toBe(true);
+            for (let at = 0; at < premises.length; at++)
+              expect(pyramidStatedApothem.check(f.snapshot, row.binding, premises.filter((_claim, i) => i !== at))).toBeNull();
+          }
+      }
+    const f = fixture('height');
+    expect([...pyramidStatedApothem.backward!({
+      snapshot: f.snapshot,
+      goal: { kind: 'orthogonal-directions', first: ['S', f.midpoint], second: ['A', 'B'] },
+      points: Object.keys(f.snapshot.points), spend: () => true,
+    })]).toEqual([]);
+  });
+  it('keeps the apothem definition valid on every admitted regular base without identifying diagonal midpoints as side feet', () => {
+    for (const n of ['3', '4', '6', '8', '12']) {
+      const scene = templateScene('pyramid', {
+        n, a: '2', heightMode: 'apothem',
+        apothem: n === '8' ? '2+sqrt(2)' : n === '12' ? 'sqrt(2)*(2+sqrt(3))' : '20',
+      });
+      const midpoint = auxiliaryId({ kind: 'midpoint', a: 'A', b: 'B' });
+      const snapshot = createFigureSnapshot(scene, ['S'], {}, {
+        [midpoint]: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } },
+      })!;
+      if (snapshot.figure?.kind !== 'regular-pyramid') throw Error('Missing original pyramid');
+      const regular: Claim = { kind: 'regular-polygon', cycle: snapshot.figure.base };
+      const division: Claim = { kind: 'division', point: midpoint, a: 'A', b: 'B', t: HALF };
+      const binding = { kind: 'pyramid.stated-apothem' as const, apex: 'S', midpoint, side: ['A', 'B'] as const };
+      const checked = pyramidStatedApothem.check(snapshot, binding, [regular, division])!;
+      expect(checked.outputs).toHaveLength(2);
+      expect(checked.outputs.every((claim) => holds(snapshot, claim))).toBe(true);
+      if (Number(n) > 3)
+        expect(pyramidStatedApothem.check(snapshot, { ...binding, side: ['A', 'C'] }, [regular, { ...division, b: 'C' }])).toBeNull();
+    }
+  });
+  it('independently replays the perpendicular output with the complete original bundle and midpoint ancestry', () => {
+    const { snapshot, midpoint } = fixture('apothem');
+    const applications: Application[] = [];
+    const evidence = (claim: Claim): EvidenceRef => {
+      for (const app of applications) {
+        const output = app.outputs.findIndex((actual) => factKey(actual) === factKey(claim));
+        if (output >= 0) return { app: app.id, output, fact: factKey(claim) };
+      }
+      throw Error('Missing original premise');
+    };
+    const append = (rule: RuleSpec, binding: RuleBinding, premises: readonly Claim[]) => {
+      const checked = rule.check(snapshot, binding, premises);
+      if (!checked) throw Error('Original rule rejects fixture');
+      const payload = {
+        snapshot: snapshot.id, rule: rule.id, revision: rule.revision, binding,
+        premises: premises.map(evidence), outputs: checked.outputs, introduces: checked.introduces,
+      };
+      const application = { ...payload, id: applicationId(payload) };
+      applications.push(application);
+      return application;
+    };
+    append(definitionRegularBase, { kind: 'definition.regular-base', source: 'figure', cycle: ['A', 'B', 'C', 'D'] }, []);
+    append(constructionMidpoint, { kind: 'construction.midpoint', point: midpoint, a: 'A', b: 'B' }, []);
+    const app = append(pyramidStatedApothem, { kind: 'pyramid.stated-apothem', apex: 'S', midpoint, side: ['A', 'B'] }, [
+      base, { kind: 'division', point: midpoint, a: 'A', b: 'B', t: HALF },
+    ]);
+    const ancestry = applications.map((item) => item.id);
+    const store = Object.fromEntries(applications.map((item) => [item.id, item]));
+    const rules = [definitionRegularBase, constructionMidpoint, pyramidStatedApothem];
+    const check = (replacement = app, output = 1) => {
+      const { id: _id, ...payload } = replacement;
+      const amended = { ...payload, id: applicationId(payload) };
+      const graph = {
+        root: { app: amended.id, output, fact: factKey(amended.outputs[output]) },
+        applications: ancestry.map((id) => id === app.id ? amended.id : id),
+      };
+      return replay(snapshot, graph, { ...store, [amended.id]: amended }, rules, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT });
+    };
+    expect(pyramidStatedApothem.revision).toBe(2);
+    expect(check().ok).toBe(true);
+    expect(check({ ...app, revision: 1 }).ok).toBe(false);
+    expect(check({ ...app, outputs: [app.outputs[1]] }, 0).ok).toBe(false);
+    expect(check({ ...app, premises: app.premises.slice(0, 1) }).ok).toBe(false);
   });
   it('refuses apothem readings with missing midpoint evidence, a diagonal, a wrong apex or an unrelated coordinate alias', () => {
     const f = fixture('apothem'),

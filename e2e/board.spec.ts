@@ -312,10 +312,30 @@ test('an action over several objects is started and finished by finger alone', a
     ['Вторая прямая', ['B', 'B₁'], 'BB₁'],
   ] as const) {
     const field = page.locator('.question-field:visible').filter({ has: page.getByText(label, { exact: true }) });
+    await expect(field.locator('.question-field__value')).toHaveText(prose);
+    await expect(taskFieldToken(page, label)).toHaveText(prose);
+    await field.getByRole('button', { name: `Изменить поле «${label}»`, exact: true }).tap();
     await expect(field.locator('.chip')).toHaveCount(names.length);
     for (const name of names) {
-      await expect(field.getByRole('button', { name: `Убрать точку ${name} из поля «${label}»`, exact: true })).toBeVisible();
+      const remove = field.getByRole('button', { name: `Убрать точку ${name} из поля «${label}»`, exact: true });
+      await expect(remove).toBeVisible();
+      expect((await remove.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     }
+    await field.getByRole('button', { name: `Убрать точку ${names[0]} из поля «${label}»`, exact: true }).tap();
+    await expect(field.locator('.chip')).toHaveCount(1);
+    await expect(field.locator('.slot__count')).toHaveText('1/2');
+    await expect(walkthroughEntry(page)).toBeDisabled();
+    // Clear the remaining endpoint before restoring the original ordered line by visible names.
+    await field.getByRole('button', { name: `Очистить поле «${label}»`, exact: true }).tap();
+    await field.getByRole('button', { name: `Выбрать по имени: ${label}`, exact: true }).tap();
+    for (const name of names) {
+      await field
+        .locator('.question-operand-picker')
+        .getByRole('button', { name: `Точка ${name}`, exact: true })
+        .tap();
+    }
+    await expect(field.locator('.slot__count')).toHaveText('2/2');
+    await expect(field.locator('.chip')).toHaveCount(2);
     await expect(taskFieldToken(page, label)).toHaveText(prose);
   }
 });
@@ -373,14 +393,33 @@ test('a menu item chosen by touch takes effect', async ({ page }) => {
   await chooseDrawingTool(page, 'Поставить точку');
   const candidates = await faceSpots(page);
   const box = (await canvas(page).boundingBox())!;
-  const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
-  const clearance = ([x, y]: readonly number[]) => Math.min(...edges.map(([i, j]) => {
-    const [ax, ay] = vertices[i], [bx, by] = vertices[j];
-    const dx = (bx - ax) * box.width, dy = (by - ay) * box.height;
-    const px = (x - ax) * box.width, py = (y - ay) * box.height;
-    const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
-    return Math.hypot(px - along * dx, py - along * dy);
-  }));
+  const edges = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 0],
+    [4, 5],
+    [5, 6],
+    [6, 7],
+    [7, 4],
+    [0, 4],
+    [1, 5],
+    [2, 6],
+    [3, 7],
+  ];
+  const clearance = ([x, y]: readonly number[]) =>
+    Math.min(
+      ...edges.map(([i, j]) => {
+        const [ax, ay] = vertices[i],
+          [bx, by] = vertices[j];
+        const dx = (bx - ax) * box.width,
+          dy = (by - ay) * box.height;
+        const px = (x - ax) * box.width,
+          py = (y - ay) * box.height;
+        const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(px - along * dx, py - along * dy);
+      }),
+    );
   candidates.sort((a, b) => clearance(b) - clearance(a));
   expect(candidates.length).toBeGreaterThan(0);
   expect(clearance(candidates[0]), 'the face interior lies outside the finger edge-picking radius').toBeGreaterThan(pickRadiusPx('touch'));

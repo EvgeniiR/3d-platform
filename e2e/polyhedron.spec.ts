@@ -168,6 +168,11 @@ test('points that span no body are refused with the reason, and the request stay
   // The choice is not thrown away for a slip: the request is still open.
   await expect(bar).toBeVisible();
   await expect(bar).toContainText('4 точки (нужно не меньше 4)');
+  const operands = page.locator('.construction-operation__objects li');
+  await expect(operands).toHaveCount(4);
+  await expect(operands).toContainText(base);
+  await bar.getByRole('button', { name: 'Остановить выбор', exact: true }).click();
+  await expect(bar).toHaveCount(0);
   await openObjectCatalog(page);
   await expect(page.locator('[data-testid="polyhedron-row"]')).toHaveCount(0);
 });
@@ -219,6 +224,8 @@ test('a press inside the filled polyhedron selects it, and the same press does n
   await nextFrames(page);
   await clickScene(page, [0.02, 0.02]);
   await clickScene(page, chosen as [number, number]);
+  await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron-face');
+  await (await inspectorAction(page, 'Свойства многогранника')).click();
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
 });
 

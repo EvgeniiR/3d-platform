@@ -25,7 +25,7 @@ import { areaEdgeScale, areaRightTriangle } from '../rules/triangleArea';
 import { sectionDivisionScale, sectionScaleAsDivision } from '../rules/sectionRatios';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
-import { CLASSIFICATION_REGISTRY, prepareClassification } from '../classification/solve';
+import { CLASSIFICATION_REGISTRY, prepareClassificationSource } from '../classification/solve';
 import { definitionRegularBase, pyramidHeightDirection } from '../rules/definitionRegular';
 import { regularCentre } from '../rules/regularMetric';
 import { pyramidApothemHeight } from '../rules/pyramidAltitude';
@@ -268,7 +268,7 @@ describe('existing family arithmetic explanation coverage', () => {
 
   it('shares one original cube-edge computation across all twelve classified boundary edges', () => {
     const task = LIBRARY.find((entry) => entry.id === 'supplement1-cube-polyhedron-kind-face-centres')!;
-    const prepared = prepareClassification({ ...libraryInput(task).input, method: 'synthetic' });
+    const prepared = prepareClassificationSource({ ...libraryInput(task).input, method: 'synthetic' });
     if (prepared.status !== 'ready') throw Error('Missing original face-centre source');
     const definition = { kind: 'midpoint' as const, a: prepared.configuration.poles[0], b: prepared.configuration.poles[1] },
       centre = auxiliaryId(definition),

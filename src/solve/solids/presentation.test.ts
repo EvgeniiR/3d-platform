@@ -2,22 +2,22 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { templateScene } from '../../test/scenes';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { auxiliaryId, factKey, planeId, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
-import * as search from '../claim/search';
+import * as ordinary from '../claim/ordinaryFamily';
 import type { Application, Claim, EvidenceRef, RuleBinding } from '../claim/types';
+import { admitConstructionWorld } from '../planning/constructionRequests';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { solidEstablishedOctahedronHeights, solidMeasuresProfile } from '../templates/solidMeasures';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
-import { createSolidRenderPolicy, solidBlockProfile } from './renderPolicy';
+import { createSolidRenderPolicy } from './renderPolicy';
 import { solidGoalPolicy } from './solve';
 import { renderSolidSolution } from './templates';
-import { admitConstructionWorld } from '../planning/constructionRequests';
 
 afterEach(() => {
   setAppLocale('ru');
@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 it('composes the checked central axes, both radius metrics and whole volume without repeated normal rows', () => {
-  const searching = vi.spyOn(search, 'search').mockImplementation(() => {
+  const searching = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation(() => {
     throw Error('Explicit fixture must not search');
   });
   const task = prepareSolid('solid-volume', {
@@ -149,11 +149,10 @@ it('composes the checked central axes, both radius metrics and whole volume with
     setAppLocale(locale);
     const rendered = renderSolidSolution(snapshot, proof, SOLID_RULES, task.question, policy, plan);
     expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(proof.applications.map((app) => app.id).sort());
-    for (const [at, step] of rendered.solution.steps.entries()) {
-      const rows = step.lines.reduce((count, line) => count + line.split('\\\\').length, 0),
-        profile = solidBlockProfile(rendered.plan.blocks[at].applications, snapshot, proof);
-      expect(rows).toBeLessThanOrEqual(Math.min(9, profile.rows));
-      expect((step.note ?? '').length).toBeLessThanOrEqual(Math.min(340, profile.notes));
+    for (const step of rendered.solution.steps) {
+      const rows = step.lines.reduce((count, line) => count + line.split('\\\\').length, 0);
+      expect(rows).toBeLessThanOrEqual(9);
+      expect((step.note ?? '').length).toBeLessThanOrEqual(340);
       expect(step.cues.length).toBeGreaterThan(0);
       if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
     }

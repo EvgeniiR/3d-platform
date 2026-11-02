@@ -21,7 +21,6 @@ import {
 interface PositionSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export type PositionOutcome = (
   | Exclude<PositionPreparation, PreparedPositionTask>
@@ -66,7 +65,6 @@ export function solvePreparedPosition(task: PreparedPositionTask, options: Posit
     readValue: (claim) => requestedPosition(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     teaching: { domain: 'position' },
     stableChecks: options.rules
       .filter((rule) =>

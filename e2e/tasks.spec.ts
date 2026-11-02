@@ -390,7 +390,10 @@ test.describe('Tasks on touch and narrow screens', () => {
       expect(shortTargets, `Primary control sizes at ${width}px`).toEqual([]);
       await dialog.locator('.library-item').filter({ hasText: builtinTitle }).tap();
       await expect(preview(page).getByRole('button', { name: 'Открыть копию', exact: true })).toBeInViewport({ ratio: 1 });
-      const returnToResults = preview(page).getByRole('button', { name: width >= 1300 ? 'Закрыть просмотр' : 'Назад к результатам', exact: true });
+      const returnToResults = preview(page).getByRole('button', {
+        name: width >= 1300 ? 'Закрыть просмотр' : 'Назад к результатам',
+        exact: true,
+      });
       await expect(returnToResults).toBeInViewport({ ratio: 1 });
       if (width >= 1300) await expect(dialog.locator('.tasks-browser__list')).toBeVisible();
       else await expect(dialog.locator('.tasks-browser__list')).toBeHidden();

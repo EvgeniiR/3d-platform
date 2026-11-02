@@ -92,5 +92,9 @@
   margin-top: 0;
 }
 
-
-.modal__header-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.modal__header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}

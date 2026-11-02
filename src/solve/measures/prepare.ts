@@ -1,7 +1,7 @@
 /** Source admission is independent of theorem discovery, technique proposals and selected proofs. */
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { radIsZero } from '../../math/rad';
-import { immutable, planeId, stableKey } from '../claim/identity';
+import { immutable, planeId } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { figureVertices } from '../claim/sectionTruth';
 import { resolvePoint } from '../claim/truth';
@@ -101,7 +101,5 @@ export function prepareMeasure(kind: MeasureKind, input: SolveInput): MeasurePre
     source: source.base,
     question: source.question,
     context: source.context,
-    plans: [],
-    capability: { partition: stableKey([kind, source.base.figure, source.question]), recipeIds: [] },
   });
 }

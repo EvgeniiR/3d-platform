@@ -19,7 +19,8 @@ import { incidenceAffine, incidenceDefinition } from '../rules/pilotIncidence';
 import { sourceAdmit } from '../rules/pilotSources';
 import { areaBaseAltitude, areaRightTriangle } from '../rules/triangleArea';
 import { consumedSlots, createMathTemplate, formulaProfile, type MathApplicationContext, type MathFragment } from './math';
-import { createMeasureTemplate } from '../measures/fragments';
+import { renderMeasureSolution } from '../measures/templates';
+import { auditPublishedSolution, finalizePresentation, retainedEvidence } from '../claim/presentationFinalize';
 
 /** Assemble a small real checked DAG directly; presentation tests never run proof search. */
 function fixture(quantity: 'length' | 'area' | 'altitude-area' | 'distance' | 'direction-transfer') {
@@ -161,7 +162,7 @@ function fixture(quantity: 'length' | 'area' | 'altitude-area' | 'distance' | 'd
   };
   const app = proof.applications.find((app) => app.id === root.id)!;
   const block = buildRenderPlan(snapshot, proof, rules).blocks.find((block) => block.applications.some((entry) => entry.id === app.id))!;
-  return { snapshot, proof, app, definition: proof.applications.find((app) => app.id === definition.id)!, block, naming };
+  return { snapshot, proof, rules, app, definition: proof.applications.find((app) => app.id === definition.id)!, block, naming };
 }
 
 afterEach(() => setAppLocale('ru'));
@@ -179,9 +180,13 @@ describe('goal-independent checked mathematical fragments', () => {
     const f = fixture('length');
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
-      const fragment = createMeasureTemplate(f.snapshot, f.proof)(f.block, f.naming);
-      expect(fragment.title).toBe(locale === 'ru' ? 'Длина отрезка BD' : 'Length of segment BD');
-      expect(fragment.lines).toEqual(['AB=3', 'AD=4', 'BD^{2}=AB^{2}+AD^{2}', 'BD^{2}=9+16=25', 'BD=5']);
+      const printed = finalizePresentation(
+        renderMeasureSolution(f.snapshot, f.proof, f.rules, { kind: 'segment-length', segment: ['B', 'D'] }),
+        f.proof, f.snapshot,
+      );
+      expect(printed.solution.answerTex).toBe('BD = 5');
+      expect(printed.solution.steps.flatMap((step) => step.lines).join(' ')).toContain('BD');
+      expect(auditPublishedSolution(printed.solution, retainedEvidence(f.proof, printed.rendered, f.snapshot)).gaps).toEqual([]);
     }
   });
   it('states the checked parallel direction relation without claiming distinct supporting lines', () => {

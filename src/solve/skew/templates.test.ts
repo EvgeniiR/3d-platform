@@ -3,13 +3,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { application, q, ref, world } from '../claim/core.testSupport';
 import { freezeSnapshot } from '../claim/identity';
-import { buildRenderPlan, renderProof } from '../claim/render';
+import { buildRenderPlan } from '../claim/render';
+import { renderSemanticProof, auditSemanticPublication } from '../claim/semanticPublication';
 import type { Application, Claim, ReplayedProof } from '../claim/types';
 import { resolvePoint } from '../claim/truth';
-import { createMathNames } from '../templates/math';
 import { SKEW_RULES } from './registry';
-import { SKEW_RENDER_POLICY, skewBlockProfile } from './renderPolicy';
-import { createSkewTemplate } from './templates';
+import { SKEW_RENDER_POLICY } from './renderPolicy';
 
 /** Isolated presentation boundary: three exact right triangles, with no search or admission assertions. */
 function calculations(longNames = false) {
@@ -38,34 +37,40 @@ function calculations(longNames = false) {
       [{ kind: 'length-sq', segment: [a, b], value: q('2') }],
     ),
   );
+  const area = application(
+    snapshot,
+    { kind: 'area.equilateral', triangle: ['B', 'C', 'D'] },
+    computations.map((computation) => ref(computation)),
+    [{ kind: 'triangle-area-sq', triangle: ['B', 'C', 'D'], value: q('3/4') }],
+  );
   const proof: ReplayedProof = {
     snapshot: snapshot.id,
-    applications: [source, ...computations],
-    root: ref(computations[2]),
+    applications: [source, ...computations, area],
+    root: ref(area),
     points: Object.fromEntries(Object.keys(snapshot.points).map((id) => [id, resolvePoint(snapshot, id)!])),
     context: { chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false },
-    cost: 3,
+    cost: [source, ...computations, area].reduce(
+      (cost, application) => cost + SKEW_RULES.find((rule) => rule.id === application.rule)!.cost,
+      0,
+    ),
   };
-  return { snapshot, proof, source, computations };
+  return { snapshot, proof, source, computations, area };
 }
 const physical = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.split('\\\\').length, 0);
 afterEach(() => setAppLocale('ru'));
 
-describe('skew grouped mathematical fragments', () => {
-  it.each(['ru', 'en'] as const)('shares equal Pythagorean arithmetic with ordered application visits in %s', (locale) => {
+describe('shared semantic presentation of skew-family calculations', () => {
+  it.each(['ru', 'en'] as const)('preserves equal Pythagorean results and ordered theorem ownership in %s', (locale) => {
     setAppLocale(locale);
     const { snapshot, proof } = calculations();
     const plan = buildRenderPlan(snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
-    expect(plan.blocks).toHaveLength(1);
-    const render = createSkewTemplate(snapshot, proof, { kind: 'distance-skew-lines', first: ['A', 'B'], second: ['C', 'D'] });
-    const result = renderProof(snapshot, proof, plan, (block, naming) => {
-      const text = render(block, naming);
-      expect(physical(text.lines)).toBe(skewBlockProfile(block.applications, proof, createMathNames(naming).line));
-      return text;
-    });
-    // The given length of the legs, then the shared substitution and the root.
-    expect(physical(result.steps[0].lines)).toBe(4);
-    expect(result.steps[0].lines.at(-1)!.split('=').slice(0, 3).sort()).toEqual(['BC', 'BD', 'CD']);
+    const result = renderSemanticProof(snapshot, proof, plan).rendered;
+    expect(auditSemanticPublication(snapshot, proof, result, result.steps)?.gaps).toEqual([]);
+    expect(result.steps.every((step) => physical(step.lines) <= 9)).toBe(true);
+    for (const computation of proof.applications.slice(1))
+      expect(
+        result.semanticExplanation!.nodes.flatMap((node) => node.inferences).some((inference) => inference.owner === computation.id),
+      ).toBe(true);
     expect(result.steps[0].note!.length).toBeLessThanOrEqual(340);
     expect(result.steps[0].cues.length).toBeGreaterThan(0);
     expect(Object.values(result.diagnostics).flat().sort()).toEqual(proof.applications.map((a) => a.id).sort());
@@ -76,35 +81,27 @@ describe('skew grouped mathematical fragments', () => {
       short = calculations();
     const plan = buildRenderPlan(f.snapshot, f.proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
     expect(plan.blocks.length).toBe(buildRenderPlan(short.snapshot, short.proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY }).blocks.length);
-    const rendered = renderProof(
-      f.snapshot,
-      f.proof,
-      plan,
-      createSkewTemplate(f.snapshot, f.proof, { kind: 'distance-skew-lines', first: ['A', 'B'], second: ['C', 'D'] }),
-    );
-    expect(physical(rendered.steps[0].lines)).toBe(6);
-    expect(physical(rendered.steps[0].lines)).toBeLessThanOrEqual(skewBlockProfile(plan.blocks[0].applications, f.proof));
-    for (const name of Object.values(rendered.names))
-      expect(rendered.steps[0].note).toContain(name.replace(/([0-9])/g, (c) => '₀₁₂₃₄₅₆₇₈₉'[Number(c)]));
+    const rendered = renderSemanticProof(f.snapshot, f.proof, plan).rendered;
+    expect(auditSemanticPublication(f.snapshot, f.proof, rendered, rendered.steps)?.gaps).toEqual([]);
+    expect(rendered.steps.every((step) => physical(step.lines) <= 9 && step.note!.length <= 340)).toBe(true);
+    const labels = rendered.steps.flatMap((step) => step.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : [])));
+    for (const name of [rendered.names.A, rendered.names.C, rendered.names.D])
+      expect(labels).toContain(name.replace(/([0-9])/g, (c) => '₀₁₂₃₄₅₆₇₈₉'[Number(c)]));
   });
   it('retains actual standalone givens and counts the given-length lines of an inline dimension', () => {
     const f = calculations();
     const proof = { ...f.proof, applications: [f.source], root: ref(f.source), cost: 0 };
     const plan = buildRenderPlan(f.snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
-    const result = renderProof(
-      f.snapshot,
-      proof,
-      plan,
-      createSkewTemplate(f.snapshot, proof, { kind: 'distance-skew-lines', first: ['A', 'B'], second: ['C', 'D'] }),
-    );
+    const result = renderSemanticProof(f.snapshot, proof, plan).rendered;
     expect(result.steps[0].lines).toEqual(['AB=1']);
-    expect(skewBlockProfile([f.source], proof)).toBe(1);
-    expect(skewBlockProfile(f.proof.applications, f.proof)).toBe(6);
   });
-  it('does not share calculations when a checked input or output differs', () => {
+  it('rejects a changed arithmetic output that no longer matches its proof evidence', () => {
     const f = calculations();
     const changed: Application = { ...f.computations[2], outputs: [{ kind: 'length-sq', segment: ['C', 'D'], value: q('3') }] };
-    const proof = { ...f.proof, applications: [f.source, ...f.computations.slice(0, 2), changed] };
-    expect(skewBlockProfile(proof.applications, proof)).toBe(8);
+    const proof = { ...f.proof, applications: [f.source, ...f.computations.slice(0, 2), changed, f.area] };
+    expect(() => {
+      const plan = buildRenderPlan(f.snapshot, proof, SKEW_RULES, { policy: SKEW_RENDER_POLICY });
+      renderSemanticProof(f.snapshot, proof, plan);
+    }).toThrow(/Foreign teaching premise|foreign conclusion evidence/);
   });
 });

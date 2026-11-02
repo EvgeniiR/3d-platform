@@ -94,7 +94,8 @@ describe('single work panel continuity', () => {
     await render();
     await act(async () => shell.taskPanelWidth.commit(700));
     await act(async () => shell.openPanel('solution'));
-    expect(shell.taskPanelWidth.width).toBe(574);
+    // Reading reserves its own resize strip; explicit widths remain independent.
+    expect(shell.taskPanelWidth.width).toBe(614);
     await act(async () => shell.taskPanelWidth.commit(800));
     expect(shell.taskPanelWidth.width).toBe(800);
     await act(async () => shell.openPanel('problem'));
@@ -102,6 +103,6 @@ describe('single work panel continuity', () => {
     await act(async () => shell.openPanel('solution'));
     expect(shell.taskPanelWidth.width).toBe(800);
     await act(async () => shell.taskPanelWidth.commit(null));
-    expect(shell.taskPanelWidth.width).toBe(574);
+    expect(shell.taskPanelWidth.width).toBe(614);
   });
 });

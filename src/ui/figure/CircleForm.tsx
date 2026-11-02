@@ -1,3 +1,4 @@
+import { OperandSelect } from './OperandSelect';
 import { tr } from '../../i18n/messages';
 /** The add form of a circle of a face. */
 
@@ -56,7 +57,8 @@ export function CircleForm({
           ariaLabel={tr('Вид окружности')}
         />
       </Field>
-      <Select
+      <OperandSelect
+        operand="face"
         value={faceKey}
         onChange={setFaceKey}
         options={[

@@ -1,4 +1,5 @@
 import { sweepSize } from '../test/deep.testSupport';
+import { yieldSweep } from '../test/sweep';
 import { describe, expect, it, vi } from 'vitest';
 import { reducer, type AppState } from '../app/store';
 import { setAppLocale } from '../i18n/locale';
@@ -270,25 +271,31 @@ describe('a stored variant', () => {
     ],
   );
 
-  it.each(ids)('%s: the numbers of every generated variant give it back', async (id) => {
-    const state = variantFixture(LIBRARY.find((t) => t.id === id)!);
-    const result = await generateClassVariants(state, { count: 6 });
-    const variants = result.ok ? result.variants : (result.variants ?? []);
-    expect(variants.length).toBeGreaterThan(0);
-    for (const variant of variants) {
-      const again = classVariantFromParams(state, variant.params);
-      expect(again.ok, JSON.stringify(variant.params)).toBe(true);
-      if (!again.ok) continue;
-      expect(again.variant.params).toEqual(variant.params);
-      expect(again.variant.lengths).toEqual(variant.lengths);
-      expect(again.variant.answerTex).toBe(variant.answerTex);
-      expect(again.variant.balance).toBe(variant.balance);
-      expect(variantStatementText(again.variant)).toBe(variantStatementText(variant));
-      // Only the stated lengths are needed.
-      const lengths = classVariantFromParams(state, variant.lengths);
-      expect(lengths.ok && lengths.variant.answerTex).toBe(variant.answerTex);
-    }
-  });
+  // The deep tier includes expensive polyhedral reconstructions in both input forms.
+  it.each(ids)(
+    '%s: the numbers of every generated variant give it back',
+    async (id) => {
+      const state = variantFixture(LIBRARY.find((t) => t.id === id)!);
+      const result = await generateClassVariants(state, { count: 6 });
+      const variants = result.ok ? result.variants : (result.variants ?? []);
+      expect(variants.length).toBeGreaterThan(0);
+      for (const variant of variants) {
+        await yieldSweep();
+        const again = classVariantFromParams(state, variant.params);
+        expect(again.ok, JSON.stringify(variant.params)).toBe(true);
+        if (!again.ok) continue;
+        expect(again.variant.params).toEqual(variant.params);
+        expect(again.variant.lengths).toEqual(variant.lengths);
+        expect(again.variant.answerTex).toBe(variant.answerTex);
+        expect(again.variant.balance).toBe(variant.balance);
+        expect(variantStatementText(again.variant)).toBe(variantStatementText(variant));
+        // Only the stated lengths are needed.
+        const lengths = classVariantFromParams(state, variant.lengths);
+        expect(lengths.ok && lengths.variant.answerTex).toBe(variant.answerTex);
+      }
+    },
+    sweepSize(60_000, 180_000),
+  );
 
   it("opens a variant a teacher made, outside the generator's balance", () => {
     const result = classVariantFromParams(ownTask(), { a: '3', b: '4', c: '12' });

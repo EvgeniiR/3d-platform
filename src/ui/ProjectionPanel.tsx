@@ -19,7 +19,7 @@ import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import { cssColor, PALETTE } from '../scene/palette';
 import { labelScaleFactor } from '../scene/view';
-import { Button, Select, Switch } from './atoms';
+import { Button, Segmented, Select, Switch } from './atoms';
 import { FlatSegment, flatBoldClass, type FlatStyle } from './flat';
 import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/sceneObjects';
@@ -34,6 +34,13 @@ export type { ProjectionOverlay };
 
 export interface ProjectionPanelProps extends FlatDrawingProps {
   projection: Projection;
+  /** Exact dimensions of the focused cue strokes, replacing ordinary edge dimensions. */
+  measurements?: readonly { from: Vec; to: Vec; text: string }[] | null;
+  stepFigureChoice?: {
+    value: 'step' | 'whole';
+    available: boolean;
+    onChange: (value: 'step' | 'whole') => void;
+  };
   /** The key of the selected base and all the options — faces and vertices. */
   baseKey: string;
   baseOptions: { value: string; label: string; group?: string }[];
@@ -114,6 +121,15 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const selectedObjects = props.selectedObjects ?? [];
   const { projection, labels } = props;
   const svgRef = useRef<SVGSVGElement>(null);
+  const hasContent =
+    projection.faces.length > 0 ||
+    projection.bodies.length > 0 ||
+    (props.stepFigureChoice?.value === 'step' &&
+      (projection.points.length > 0 ||
+        projection.edges.length > 0 ||
+        projection.sections.length > 0 ||
+        projection.circles.length > 0 ||
+        props.overlay.length > 0));
   const focusedBodies = useMemo(
     () => new Set(props.overlay.flatMap((shape) => (shape.kind === 'body' ? [shape.bodyId] : []))),
     [props.overlay],
@@ -125,14 +141,14 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
    * the floating buttons, while a share of the drawing's size knows nothing about them.
    */
   const content = useMemo<ViewBox | null>(() => {
-    if (projection.faces.length === 0 && projection.bodies.length === 0) return null;
+    if (!hasContent) return null;
     const { min, max } = projection.bounds;
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.14;
     // The top of the frame is the drawing's maximal y, because the axis is flipped.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
-  }, [projection]);
+  }, [projection, hasContent]);
 
   // The base or the figure changed — show the whole drawing: the frame of the previous one does
   // not apply to it.
@@ -251,7 +267,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const sectionAreas = useMemo(() => projection.sections.map((section) => ({ id: section.id, corners: section.at })), [projection]);
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'projection',
-    active: projection.faces.length > 0 || projection.bodies.length > 0,
+    active: hasContent,
     marks: marks.map((mark) => ({ pointId: mark.pointId, at: mark.at })),
     lineTargets,
     circleToFlat: (point) => spaceToFlat(projection, point),
@@ -366,7 +382,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   // Empty when there is nothing to draw at all. A scene with a single round body has no faces,
   // but the drawing exists — its outline — and hiding it behind a message would be untrue.
-  if (projection.faces.length === 0 && projection.bodies.length === 0) {
+  if (!hasContent) {
     return (
       <div className="proj-panel">
         <p className="proj-empty">{projection.warning ?? tr('Чертёж появится, когда у фигуры будут грани')}</p>
@@ -386,7 +402,17 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const lineStyle = { '--flat-line': String(step) } as CSSProperties;
 
   // The drawing's words are placed together, so that none lies on another or on a mark.
-  const lengthTexts = props.showLengths && labels ? shownLengths(projection.edges, labels, props.lengthOf) : [];
+  const lengthTexts = !props.showLengths
+    ? []
+    : props.measurements
+      ? props.measurements.map((measure, index) => {
+          const a = toSvg(spaceToFlat(projection, measure.from));
+          const b = toSvg(spaceToFlat(projection, measure.to));
+          return { key: `step-${index}`, text: measure.text, a, b, middle: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Pt2 };
+        })
+      : labels
+        ? shownLengths(projection.edges, labels, props.lengthOf)
+        : [];
   const bodyMeasures = props.showLengths
     ? projection.bodies.flatMap((body) =>
         body.measures.flatMap((measure, index) => {
@@ -471,6 +497,20 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   return (
     <div className="proj-panel">
+      {props.stepFigureChoice ? (
+        <div className="projection-subject">
+          <Segmented
+            value={props.stepFigureChoice.value}
+            onChange={props.stepFigureChoice.onChange}
+            ariaLabel={tr('Содержание плоского чертежа')}
+            options={[
+              { value: 'step', label: tr('Фигура шага'), disabled: !props.stepFigureChoice.available },
+              { value: 'whole', label: tr('Вся проекция') },
+            ]}
+          />
+          {!props.stepFigureChoice.available ? <p>{tr('Для этого шага нет отдельной плоской фигуры. Показана вся проекция.')}</p> : null}
+        </div>
+      ) : null}
       {projection.warning ? <p className="proj-warning">{projection.warning}</p> : null}
 
       <div className="flat-stage">
@@ -805,7 +845,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                       data-testid="projection-cue-polygon"
                       points={shape.at.map((p) => toSvg(p).join(',')).join(' ')}
                       fill={shape.filled ? shape.color : 'none'}
-                      stroke="none"
+                      stroke={shape.outlined ? shape.color : 'none'}
                       vectorEffect="non-scaling-stroke"
                     />
                   );

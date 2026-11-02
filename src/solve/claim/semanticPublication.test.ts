@@ -1,5 +1,18 @@
+import { angleRightRatio, angleLines } from '../rules/angleMetric';
+import { angleLinePlaneNormal } from '../rules/angleProjection';
+import { parseExact } from '../../math/parse';
+import { v3 } from '../../math/vec3';
+import { holds } from './truth';
+import { application, candidate, ref } from './core.testSupport';
+import { freezeSnapshot } from './identity';
+import type { Application, Claim, PointRecord, RuleBinding, RuleSpec } from './types';
+import { vEq } from '../../math/vec3';
+import { NOTE_BUDGET } from '../types';
+import { mathematicalNoteParts, renderSemanticProof, auditSemanticPublication, addPresentationPrecedence } from './semanticPublication';
+import type { SemanticExplanationFragment } from './semanticExplanationRender';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { sceneFromTemplate } from '../../model/sceneTemplate';
 import { templateScene } from '../../test/scenes';
 import { escapeName } from '../../math/format';
 import { findLibraryTask } from '../../tasks/library';
@@ -16,7 +29,7 @@ import { proofSemanticSignature } from './proofQuality';
 import { finalizeCompetition } from './competitionPolicy';
 import { presentationGaps } from './presentationFinalize';
 import { buildRenderPlan } from './render';
-import { searchLimits } from './replay';
+import { replay, searchLimits } from './replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { ANGLE_RULES } from '../angles/registry';
 import type { CompetitionPlan, CompetitionRequest } from './competition';
@@ -25,6 +38,187 @@ import type { AngleValue, SearchStats } from './types';
 afterEach(() => setAppLocale('ru'));
 
 describe('ordinary semantic publication and retained independent rechecking', () => {
+  it.each(['ru', 'en'] as const)(
+    'keeps grouped dihedral visits in the checked plan order in %s',
+    (locale) => {
+      setAppLocale(locale);
+      for (const id of ['tetrahedron-dihedral', 'cube-dihedral-abc1', 'school-pyramid4-base-dihedral']) {
+        const task = findLibraryTask(id)!;
+        const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+        if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(`Missing checked dihedral proof: ${id}`);
+        const evidence = result.diagnostics;
+        expect(auditPublishedSolution(result.solution, evidence).gaps).toEqual([]);
+        for (const node of evidence.semanticExplanation!.nodes) expect(evidence.blocks[node.id]).toEqual(node.owners);
+      }
+    },
+    30_000,
+  );
+
+  it('retains the required checked triangle without family formula templates', () => {
+    const task = findLibraryTask('school-pyramid4-base-dihedral')!;
+    const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked pyramid proof');
+    const { snapshot, proof } = result.diagnostics;
+    const { rendered } = renderSemanticProof(snapshot!, proof, buildRenderPlan(snapshot!, proof, ANGLE_RULES));
+    expect(auditSemanticPublication(snapshot!, proof, rendered, rendered.steps)?.gaps).toEqual([]);
+    const metric = proof.applications.find(
+      (app) => app.binding.kind === 'angle.right-ratio' || app.binding.kind === 'angle.right-tangent',
+    )!;
+    if (metric.binding.kind !== 'angle.right-ratio' && metric.binding.kind !== 'angle.right-tangent') throw Error('Missing triangle');
+    const vertices = [metric.binding.at, metric.binding.a, metric.binding.b].map((id) => proof.points[id]);
+    expect(
+      rendered.steps
+        .at(-1)!
+        .cues.some((cue) => cue.kind === 'polygon' && vertices.every((point) => cue.points.some((at) => vEq(at, point)))),
+    ).toBe(true);
+  });
+
+  it('keeps mandatory introductions and reductions at every note-budget boundary', () => {
+    const fragment = (introductions: string[], reductions: string[]): SemanticExplanationFragment => ({
+      introductions,
+      reductions,
+      lines: [],
+      notes: [],
+      uses: [],
+      aliases: [],
+      justifications: [],
+      introducedClaims: [],
+      introducedPoints: [],
+      introducedDefinitions: [],
+      obligations: [],
+    });
+    for (let length = 1; length <= NOTE_BUDGET + 20; length++) {
+      const intro = 'I'.repeat(Math.floor(length / 2));
+      const reduction = 'R'.repeat(length - intro.length);
+      const input = fragment(intro ? [intro] : [], [reduction]);
+      const expected = [...input.introductions, ...input.reductions!];
+      const parts = mathematicalNoteParts(input);
+      if (expected.join(' ').length > NOTE_BUDGET) expect(parts).toBeNull();
+      else expect(parts).toEqual(expected);
+    }
+  });
+
+  it('requires refinement instead of dropping the theorem explanation to fit mandatory wording', () => {
+    const introductions = ['I'.repeat(170)],
+      reductions = ['R'.repeat(140)];
+    const fragment: SemanticExplanationFragment = {
+      introductions,
+      reductions,
+      lines: [],
+      notes: [],
+      uses: [],
+      aliases: [],
+      introducedClaims: [],
+      introducedPoints: [],
+      introducedDefinitions: [],
+      obligations: [],
+      justifications: [
+        {
+          owner: 'theorem',
+          premises: [],
+          conclusions: [],
+          text: '',
+          basis: 'by the perpendicular-plane theorem',
+          goals: ['the altitude'],
+          facts: [],
+          quantities: ['the altitude'],
+          bookkeeping: false,
+        },
+      ],
+    };
+    expect(mathematicalNoteParts(fragment)).toBeNull();
+  });
+
+  it.each(['ru', 'en'] as const)(
+    'keeps a checked sixty-degree predecessor auxiliary in the thirty-degree complement step in %s',
+    (locale) => {
+      setAppLocale(locale);
+      const point = (name: string, x: string, y: string, z: string): PointRecord => ({
+        origin: 'given',
+        name,
+        definition: { kind: 'fixed', position: v3(parseExact(x), parseExact(y), parseExact(z)) },
+      });
+      const facts: Claim[] = [
+        { kind: 'line-perp-plane', line: ['B', 'P'], plane: 'base' },
+        { kind: 'orthogonal-directions', first: ['B', 'A'], second: ['B', 'P'] },
+        { kind: 'length-sq', segment: ['B', 'P'], value: parseExact('1') },
+        { kind: 'length-sq', segment: ['A', 'P'], value: parseExact('4') },
+      ];
+      const snapshot = freezeSnapshot({
+        points: {
+          A: point('A', '0', '0', '0'),
+          B: point('B', 'sqrt(3)', '0', '0'),
+          C: point('C', '0', '1', '0'),
+          P: point('P', 'sqrt(3)', '0', '1'),
+        },
+        planes: { base: { triple: ['A', 'B', 'C'] } },
+        reservedNames: [],
+        sources: Object.fromEntries(
+          facts.map((claim, at) => [String(at), { claim, origin: { kind: 'template' as const, clause: `fixture.${at}` } }]),
+        ),
+      });
+      const source: RuleSpec = {
+        id: 'source.admit',
+        revision: 1,
+        family: 'definition',
+        chapter: 'foundations',
+        cost: 0,
+        print: 'inline',
+        *propose() {},
+        check(actual, binding, inputs) {
+          const claim = binding.kind === 'source.admit' ? actual.sources[binding.source]?.claim : undefined;
+          return actual.id === snapshot.id && !inputs.length && claim && holds(actual, claim) ? { outputs: [claim], introduces: [] } : null;
+        },
+      };
+      const registry = [source, angleRightRatio, angleLines, angleLinePlaneNormal];
+      const apps: Application[] = facts.map((claim, at) =>
+        application(snapshot, { kind: 'source.admit', source: String(at) }, [], [claim]),
+      );
+      const add = (binding: RuleBinding, premises: ReturnType<typeof ref>[]) => {
+        const checked = registry
+          .find((rule) => rule.id === binding.kind)!
+          .check(
+            snapshot,
+            binding,
+            premises.map((entry) => apps.find((app) => app.id === entry.app)!.outputs[entry.output]),
+          );
+        if (!checked) throw Error(`Original checker refused ${binding.kind}`);
+        const next = application(snapshot, binding, premises, checked.outputs, checked.introduces);
+        apps.push(next);
+        return next;
+      };
+      const metric = add({ kind: 'angle.right-ratio', at: 'P', a: 'A', b: 'B', right: 'B' }, [ref(apps[1]), ref(apps[2]), ref(apps[3])]);
+      const lines = add({ kind: 'angle.lines', first: ['A', 'P'], second: ['B', 'P'], at: 'P', a: 'A', b: 'B' }, [ref(metric)]);
+      const root = add({ kind: 'angle.line-plane-normal', line: ['A', 'P'], plane: 'base', normal: ['B', 'P'] }, [
+        ref(apps[0]),
+        ref(lines),
+      ]);
+      expect(metric.outputs[0].kind === 'angle' && metric.outputs[0].value.cosSquared).toEqual(parseExact('1/4'));
+      expect(root.outputs[0].kind === 'angle' && root.outputs[0].value.cosSquared).toEqual(parseExact('3/4'));
+      const graph = candidate(apps);
+      const replayed = replay(
+        snapshot,
+        graph.candidate,
+        graph.store,
+        registry,
+        {},
+        { validate: (actual) => actual.id === snapshot.id },
+        { context: { method: 'synthetic', chapter: 'perpendicularity', allowBeyondSyllabus: false } },
+      );
+      if (!replayed.ok) throw Error(replayed.error);
+      const proof = replayed.proof;
+      const { rendered } = renderSemanticProof(snapshot, proof, buildRenderPlan(snapshot, proof, registry), {}, true);
+      expect(auditSemanticPublication(snapshot, proof, rendered, rendered.steps)?.gaps).toEqual([]);
+      const final = rendered.steps.find((step) => rendered.diagnostics[step.id].includes(root.id))!;
+      const predecessorAngles = final.cues.filter((cue) => cue.kind === 'angle');
+      expect(predecessorAngles.length).toBeGreaterThan(0);
+      expect(predecessorAngles.every((cue) => cue.color === 'aux')).toBe(true);
+      const calculation = rendered.steps.find((step) => rendered.diagnostics[step.id].includes(metric.id))!;
+      expect(calculation.id).not.toBe(final.id);
+      expect(calculation.cues.some((cue) => cue.kind === 'angle' && cue.color === 'result')).toBe(true);
+    },
+  );
+
   it('refuses an ordinary publisher or retained payload stripped of checked semantics while keeping string observations supplementary', () => {
     const { published } = repeatedCooutputAngle(),
       diagnostics = published.diagnostics;
@@ -122,13 +316,21 @@ describe('ordinary semantic publication and retained independent rechecking', ()
           setAppLocale(locale);
           const result = solve('prove-line-plane-parallel', input);
           if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked parallelism proof');
-          expect(result.solution.steps).toHaveLength(1);
-          const step = result.solution.steps[0];
-          // The independently checked witness is CC1; the display must not substitute another parallel edge.
+          const step = {
+            lines: result.solution.steps.flatMap((step) => step.lines),
+            note: result.solution.steps.map((step) => step.note).join(' '),
+          };
+          // Read the actual original premise; no different parallel carrier may replace it in the display.
+          const proof = result.diagnostics.proof;
+          const witness = proof.applications
+            .flatMap((app) => app.premises)
+            .map((ref) => proof.applications.find((app) => app.id === ref.app)!.outputs[ref.output])
+            .find((claim) => claim.kind === 'line-in-plane');
+          if (witness?.kind !== 'line-in-plane') throw Error('Missing checked parallel witness');
           const names = result.diagnostics.names!;
           const line = (ids: string[]) => ids.map((id) => escapeName(names[id])).join('');
-          expect(step.lines).toContain(`\\overrightarrow{${line(['A', 'A1'])}}\\parallel \\overrightarrow{${line(['C', 'C1'])}}`);
-          expect(step.lines.some((row) => row.startsWith(`${line(['C', 'C1'])}\\subset`))).toBe(true);
+          expect(step.lines).toContain(`\\overrightarrow{${line(['A', 'A1'])}}\\parallel \\overrightarrow{${line([...witness.line])}}`);
+          expect(step.lines.some((row) => row.startsWith(`${line([...witness.line])}\\subset`))).toBe(true);
           expect(step.note).toContain('∥');
           expect(step.note).toContain('⊂');
           expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
@@ -141,11 +343,13 @@ describe('ordinary semantic publication and retained independent rechecking', ()
   });
 
   it.each([
-    ['school-prism6-long-diagonal-section', 'synthetic'],
-    ['school-tetrahedron-half-edge-height', 'volume'],
+    ['school-prism6-long-diagonal-section', 'synthetic', 'ru'],
+    ['school-tetrahedron-half-edge-height', 'volume', 'ru'],
+    ['school-tetrahedron-half-edge-height', 'volume', 'en'],
   ] as const)(
-    'preserves metric publication packing through capture and bilingual reconstruction for %s/%s',
-    (id, method) => {
+    'preserves metric publication packing through capture and bilingual reconstruction for %s/%s in %s',
+    (id, method, captureLocale) => {
+      setAppLocale(captureLocale);
       const task = findLibraryTask(id)!;
       if (task.kind !== 'section' && task.kind !== 'distance-point-plane') throw Error('Wrong metric fixture');
       const input = { ...libraryInput(task).input, method };
@@ -240,7 +444,7 @@ describe('ordinary semantic publication and retained independent rechecking', ()
       plans,
       context: proof.context,
       attempts: plans.map((plan) => ({ id: plan.id, allocatedLimits: searchLimits(), found })),
-      candidates: { available: 2, attempted: 2, completed: 2, batchSize: 2, budget: 2, capHit: false, unsearchedPlanIds: [] },
+      candidates: { available: 2, attempted: 2, completed: 2, capHit: false, },
     };
     const request: CompetitionRequest<AngleValue> = {
       plans,
@@ -264,3 +468,77 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     expect(fallback.selection?.finalization?.published?.gaps).toEqual(incompleteRecord.gaps);
   });
 });
+
+it.each(['ru', 'en'] as const)(
+  'publishes checked plane carriers before independent angle arithmetic in %s',
+  (locale) => {
+    setAppLocale(locale);
+    for (const [dimensions, renamed] of [
+      [{ a: '3', b: '4', c: '5' }, false],
+      [{ a: '4', b: '5', c: '6' }, true],
+    ] as const) {
+      const built = sceneFromTemplate('box', dimensions);
+      if (!built.ok) throw Error(built.error);
+      const scene = renamed
+        ? { ...built.scene, points: built.scene.points.map((point) => ({ ...point, name: `Q${point.name}` })) }
+        : built.scene;
+      const input = assembleSolveInput({ scene, taskKind: 'angle-planes', slots: { plane1: ['A', 'B', 'C'], plane2: ['A1', 'B1', 'D'] } });
+      const result = solve('angle-planes', { ...input, method: 'synthetic' });
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected checked plane-angle publication');
+      expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+      const lines = result.solution.steps.flatMap((step) => step.lines);
+      const pointName = (id: string) => escapeName(scene.points.find((point) => point.id === id)!.name);
+      const expectedCarrier = `${pointName('C')}\\in ${pointName('A1')}${pointName('B1')}${pointName('D')}`;
+      const carrier = lines.indexOf(expectedCarrier);
+      const arithmetic = lines.findIndex((line) => line.includes('\\cos\\angle ') && line.includes('='));
+      const conclusion = lines.findIndex((line) => line.includes('\\varphi=\\angle('));
+      expect(carrier).toBeGreaterThanOrEqual(0);
+      expect(arithmetic).toBeGreaterThan(carrier);
+      expect(conclusion).toBeGreaterThan(arithmetic);
+      expect(result.solution.answerTex).toContain(`\\operatorname{arctg}\\left(\\dfrac{${dimensions.c}}{${dimensions.b}}\\right)`);
+    }
+  },
+  30_000,
+);
+
+it('keeps metric-dependent geometry ordered and preserves original dependencies', () => {
+  // This is ordering metadata, not a fabricated theorem certificate: the original relation is kept separate.
+  const original = new Map<string, ReadonlySet<string>>([
+    ['metric', new Set<string>()],
+    ['geometry', new Set(['metric'])],
+    ['conclusion', new Set(['geometry'])],
+  ]);
+  const before = [...original].map(([id, parents]) => [id, [...parents]]);
+  const ordering = new Map([...original].map(([id, parents]) => [id, new Set(parents)]));
+  expect(addPresentationPrecedence(ordering, 'geometry', 'metric')).toBe(false);
+  expect([...ordering.get('geometry')!]).toEqual(['metric']);
+  expect([...ordering.get('metric')!]).toEqual([]);
+  expect(addPresentationPrecedence(ordering, 'conclusion', 'metric')).toBe(false);
+  expect([...original].map(([id, parents]) => [id, [...parents]])).toEqual(before);
+  expect(() => addPresentationPrecedence(ordering, 'unintroduced-point', 'metric')).toThrow('Unknown presentation application');
+  expect(ordering.has('unintroduced-point')).toBe(false);
+});
+
+it('draws a point or a segment of a published step once, not once per origin', () => {
+  // The stage's own cue, a witness and a measurement can name the same mark; a doubled label overprints itself.
+  for (const [id, method] of [
+    ['prism6-diagonals', 'synthetic'],
+    ['cube-distance-skew', 'volume'],
+    ['school-prism6-triangle-altitude', 'synthetic'],
+  ] as const) {
+    const task = findLibraryTask(id)!;
+    const result = solve(task.kind, { ...libraryInput(task).input, method });
+    if (!result.ok) throw Error(`Missing proof: ${id}`);
+    const key = (value: unknown): string => JSON.stringify(value, (_, part) => (typeof part === 'bigint' ? `${part}n` : part));
+    for (const step of result.solution.steps) {
+      const marks = step.cues.flatMap((cue) =>
+        cue.kind === 'point'
+          ? [`point ${key(cue.at)} ${cue.label ?? ''}`]
+          : cue.kind === 'segment'
+            ? [`segment ${[key(cue.from), key(cue.to)].sort().join(' ')} ${cue.label ?? ''} ${cue.labelKind ?? ''}`]
+            : [],
+      );
+      expect(new Set(marks).size, `${id}: ${step.title}`).toBe(marks.length);
+    }
+  }
+}, 60_000);

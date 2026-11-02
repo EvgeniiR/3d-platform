@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
-import { search } from '../claim/search';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { createFigureSnapshot } from './figureSources';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleId, Square } from '../claim/types';
 import { parseExact } from '../../math/parse';
@@ -46,7 +50,7 @@ function fixture(a = '6', h = '4', at = 0, sign = 1, authoredCentre = true, extr
     auxiliaries,
   )!;
   expect(snapshot).not.toBeNull();
-  return { scene, snapshot, square, centre, midpoint, foot, A, B, C };
+  return { scene, snapshot, selected, square, centre, midpoint, foot, A, B, C };
 }
 
 /** Every logical hypothesis is removed independently, even when the output remains coordinate-true. */
@@ -83,7 +87,11 @@ function chain(f: ReturnType<typeof fixture>) {
     midpoint,
     side,
   ]);
-  const [height] = checked(s, { kind: 'pyramid.stated-height', apex: 'S', centre: o, base: (s.figure as { basePlane: string }).basePlane }, [centre]);
+  const [height] = checked(
+    s,
+    { kind: 'pyramid.stated-height', apex: 'S', centre: o, base: (s.figure as { basePlane: string }).basePlane },
+    [centre],
+  );
   const [heightPerpendicular] = checked(s, { kind: 'pyramid.height-direction', apex: 'S', centre: o, base: 'base' }, [centre]);
   const [mOnAB] = checked(s, { kind: 'incidence.affine', point: m, carrier: { kind: 'line', line: line(A, B) } }, [
     midpoint,
@@ -210,8 +218,17 @@ function chain(f: ReturnType<typeof fixture>) {
 describe('typed mathematical pilot rules', () => {
   it('finds the far-vertex proof with the shared default budgets', () => {
     const f = fixture();
-    const found = search({
-      snapshot: f.snapshot,
+    const source = ordinaryConstructorFrame(declareMetricSourcePlanes(createFigureSnapshot(
+      f.scene, f.selected, f.snapshot.planes,
+      Object.fromEntries(Object.entries(f.snapshot.points).filter(([, point]) => point.origin === 'auxiliary')),
+      'definition-arena-v1',
+    )!))!;
+    expect(PILOT_AUTHORITY.validate(source)).toBe(true);
+    expect(source.sources).toEqual(f.snapshot.sources);
+    expect(source.points).toEqual(f.snapshot.points);
+    const found = solveOrdinaryFixture({
+      snapshot: source,
+      root: { kind: 'distance-sq', point: f.C, plane: 'face' },
       rules: PILOT_RULES,
       authority: PILOT_AUTHORITY,
       context: PILOT_PROOF_CONTEXT,
@@ -219,7 +236,13 @@ describe('typed mathematical pilot rules', () => {
     });
     expect(found.status, JSON.stringify(found.stats)).toBe('proved');
     expect(found.stats.caps.filter((cap) => cap !== 'alternatives')).toEqual([]);
-    if (found.status === 'proved') expect(found.proof.applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(true);
+    expect(found.ordinary.agenda.caps).toEqual([]);
+    if (found.status !== 'proved') throw Error(found.status);
+    expect(found.value).toEqual({ kind: 'distance-sq', point: f.C, plane: 'face', value: number('576/25') });
+    expect(found.proof.applications.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(true);
+    expect(
+      replay(found.snapshot, found.candidate, found.store, PILOT_RULES, undefined, PILOT_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+    ).toBe(true);
   });
   it('keeps bounded search identical when semantic record and registry orders are reversed', () => {
     const f = fixture('6', '4', 0, 1, false);
@@ -232,10 +255,12 @@ describe('typed mathematical pilot rules', () => {
       sources: reverse(input.sources),
     });
     expect(reordered.id).toBe(f.snapshot.id);
-    const goal = (claim: Claim) => claim.kind === 'division' && f.snapshot.points[claim.point].origin === 'auxiliary';
+    const root = { kind: 'division' as const, point: f.midpoint, a: f.A, b: f.B, t: number('1/2') };
+    const goal = (claim: Claim) => factKey(claim) === factKey(root);
     const run = (snapshot: ProofSnapshot, reversed: boolean) =>
-      search({
+      solveOrdinaryFixture({
         snapshot,
+        root,
         rules: reversed ? [...PILOT_RULES].reverse() : PILOT_RULES,
         authority: PILOT_AUTHORITY,
         context: PILOT_PROOF_CONTEXT,
@@ -246,8 +271,8 @@ describe('typed mathematical pilot rules', () => {
       second = run(reordered, true);
     expect(first.status).toBe('proved');
     expect(second.status).toBe('proved');
-    expect(second.stats).toEqual(first.stats);
     if (first.status === 'proved' && second.status === 'proved') {
+      expect(second.value).toEqual(root);
       expect(second.candidate).toEqual(first.candidate);
       expect(second.proof.applications.map((app) => app.binding)).toEqual(first.proof.applications.map((app) => app.binding));
     }

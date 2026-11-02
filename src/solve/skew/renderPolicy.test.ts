@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { application, q, ref, world } from '../claim/core.testSupport';
 import { renderTopologicalOrder } from '../claim/renderGraph';
 import type { RenderBlock, ReplayedProof } from '../claim/types';
-import { SKEW_RENDER_POLICY, sharedMidpointRow } from './renderPolicy';
+import { SKEW_RENDER_POLICY } from './renderPolicy';
 
 /** Structural presentation fixtures model the quotient boundary, not theorem admission. */
 function fixture() {
@@ -93,7 +93,7 @@ describe('skew semantic grouping boundaries', () => {
     const groups = SKEW_RENDER_POLICY.group!([...f.blocks].reverse(), f.proof);
     assertPartition(groups, f.blocks, f.proof);
   });
-  it('retries a median union only after a legal union removes the intervening quotient node', () => {
+  it('keeps the median witness ports available to checked semantic packing', () => {
     const f = fixture(),
       snapshot = world();
     const first = application(
@@ -123,8 +123,6 @@ describe('skew semantic grouping boundaries', () => {
     ];
     const groups = SKEW_RENDER_POLICY.group!(blocks, proof);
     assertPartition(groups, blocks, proof);
-    expect(groups.find((group) => group.includes(f.m.id))).toEqual(expect.arrayContaining([first.id, second.id, criterion.id]));
-    expect(sharedMidpointRow(f.m, [[first, second]])).toBe(true);
-    expect(sharedMidpointRow(f.n, [[first, second]])).toBe(false);
+    expect(groups.flat()).toEqual(expect.arrayContaining([first.id, second.id, criterion.id, f.m.id]));
   });
 });

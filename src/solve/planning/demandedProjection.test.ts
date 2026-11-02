@@ -4,17 +4,13 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
 import { RAD_ONE, radAdd, radDiv, radEq, radMul, radSquare, radSub } from '../../math/rad';
 import { setAppLocale } from '../../i18n/locale';
-import { openSession, walkToCompletion, expectOk } from '../exploration/schoolProofExploration.testSupport';
 import { solve } from '../solvers';
 import { getMethodOptions } from '../methods';
 import { prepareAngle } from '../angles/prepare';
 import { solvePreparedAngle } from '../angles/solve';
 import { ANGLE_RULES } from '../angles/registry';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { withTechniques } from './techniques/registry';
-import { footProjection } from './techniques/footProjection';
-import { withMetricFamilyLegacy } from './metricFamilyGoals';
 import { retainedOrdinaryWitness } from './ordinaryWitness.testSupport';
 
 function input(a = '4', b = '4', c = '4', share = '1/2', edgeShare = '1/2', nested = false, reverse = false) {
@@ -43,18 +39,29 @@ function input(a = '4', b = '4', c = '4', share = '1/2', edgeShare = '1/2', nest
   };
 }
 function prepare(request: ReturnType<typeof input>) {
-  const task = withTechniques([footProjection], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-line-plane', request)));
+  const task = prepareAngle('angle-line-plane', request);
   if (task.status !== 'ready') throw Error(task.status);
   return task;
 }
 afterEach(() => setAppLocale('ru'));
 
-it.each(['ru', 'en'] as const)('publishes the authored angle through demanded projection worlds in %s', (locale) => {
+it.each(['ru', 'en'] as const)('publishes the authored angle through source-owned projection in %s', (locale) => {
   setAppLocale(locale);
   const request = input();
   const task = prepare(request);
   const outcome = solvePreparedAngle(task, { rules: ANGLE_RULES });
-  expect(outcome.status).toBe('proved');
+  expect(
+    outcome.status,
+    JSON.stringify({
+      status: outcome.status,
+      reason: 'reason' in outcome ? outcome.reason : undefined,
+      agenda: outcome.incremental && {
+        state: outcome.incremental.agenda.state,
+        work: outcome.incremental.agenda.work,
+        caps: outcome.incremental.agenda.caps,
+      },
+    }),
+  ).toBe('proved');
   if (outcome.status !== 'proved') throw Error(outcome.status);
   expect(outcome.value.cosSquared).toEqual(parseExact('4/5'));
   expect(outcome.solution.answerTex).toContain('arctg');
@@ -99,7 +106,7 @@ it.each([
   expect(outcome.derivation.gaps).toEqual([]);
 });
 
-it('resumes demanded worlds without changing their canonical construction ownership', () => {
+it('resumes the original source agenda without changing their canonical construction ownership', () => {
   const task = prepare(input());
   const source = task.incremental!.source;
   const witness = retainedOrdinaryWitness(
@@ -116,7 +123,7 @@ it('resumes demanded worlds without changing their canonical construction owners
   expect(constructors[0].rule).toBe('construction.foot-line');
 });
 
-it('keeps unused authored objects outside the demanded world and support', () => {
+it('keeps unused authored objects outside the selected source closure and proof support', () => {
   const request = input(),
     baseline = prepare(request);
   const scene = structuredClone(request.scene!);
@@ -159,13 +166,12 @@ it('keeps renamed source identities and carrier reversal independent of point sp
   expect(outcome.derivation.gaps).toEqual([]);
 });
 
-it('completes the demanded angle through performed public choices and fresh family publication', () => {
-  const request = input();
-  const { session, view } = openSession({ kind: 'angle-line-plane', input: request, constraints: { method: 'synthetic' } });
-  const done = walkToCompletion(session, view);
-  expect(done.status).toBe('complete');
-  const completed = expectOk(session.complete(done.state));
+it('completes the demanded angle through ordinary fresh family publication', () => {
+  const completed = solve('angle-line-plane', input());
+  if (!completed.ok) throw Error(completed.error);
   expect(completed.solution.answerTex).toContain('\\dfrac{1}{2}');
-  expect(completed.evidence.derivation?.gaps).toEqual([]);
-  expect(completed.evidence.proof.applications.some(({ rule }) => rule === 'construction.foot-line')).toBe(true);
+  const evidence = completed.diagnostics;
+  if (evidence?.kind !== 'semantic-proof') throw Error('Expected a checked school proof');
+  expect(evidence.derivation?.gaps).toEqual([]);
+  expect(evidence.proof.applications.some(({ rule }) => rule === 'construction.foot-line')).toBe(true);
 });

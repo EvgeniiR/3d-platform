@@ -1,3 +1,4 @@
+import { OperandSelect } from './OperandSelect';
 import { tr } from '../../i18n/messages';
 /** The add form of a section. */
 
@@ -178,7 +179,8 @@ export function SectionForm({
       </div>
       {bodies.length > 0 ? (
         <Field label={tr('Что сечём')}>
-          <Select
+          <OperandSelect
+            operand="body"
             value={cut}
             onChange={setTarget}
             options={[
@@ -191,7 +193,8 @@ export function SectionForm({
       ) : null}
       {fields.map((field) => (
         <Field key={`${mode}:${field.key}`} label={field.label}>
-          <Select
+          <OperandSelect
+            operand={field.kind === 'plane' ? 'plane' : 'point'}
             value={values[field.key] ?? ''}
             onChange={(next) => setValues((current) => ({ ...current, [field.key]: next }))}
             options={

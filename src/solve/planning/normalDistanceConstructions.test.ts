@@ -1,3 +1,6 @@
+import { parseExact } from '../../math/parse';
+import { replay } from '../claim/replay';
+import { pointPlaneMethodPolicy } from '../pointPlane/pointPlaneMethodPolicy';
 import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -5,7 +8,6 @@ import { preparePointPlane } from '../pointPlane/prepare';
 import { solvePreparedPointPlane } from '../pointPlane/solve';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { withWitnessRules } from './ordinaryWitness.testSupport';
 import { createOrdinaryFamilySession } from '../claim/ordinaryFamily';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 
@@ -23,15 +25,21 @@ it('does not construct a coincident duplicate when a source foot already meets t
   expect(result.checkedProof.applications.flatMap(({ introduces }) => introduces)).toEqual([]);
 });
 
-it('retains no normal-projection proof when the shape no longer certifies its diagonal directions', () => {
+it('independently checks an alternative distance proof when the diagonal-direction checker is unavailable', () => {
   const task = preparePointPlane(request('6'));
   if (task.status !== 'ready') throw Error(task.status);
   const rules = POINT_PLANE_RULES.filter(({ id }) => id !== 'square.diagonal-directions');
-  const result = withWitnessRules('missing-normal-diagonal', ['incidence.normal-projection'], () =>
-    solvePreparedPointPlane(task, { rules }),
-  );
-  expect(result.status).toBe('not-found');
-  expect('solution' in result).toBe(false);
+  const result = solvePreparedPointPlane(task, { rules });
+  expect(result.status).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.squared).toEqual(parseExact('12'));
+  expect(result.checkedProof.applications.some((app) => app.rule === 'square.diagonal-directions')).toBe(false);
+  expect(
+    replay(result.snapshot, result.proof, result.applications, rules, undefined, FIGURE_AUTHORITY, {
+      context: task.context,
+      goalPolicy: pointPlaneMethodPolicy(result.snapshot, task.question, 'geometry'),
+    }).ok,
+  ).toBe(true);
 });
 
 it('reports an interrupted construction inspection without inferring the missing incidence', () => {

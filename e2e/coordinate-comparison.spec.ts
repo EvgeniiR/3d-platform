@@ -9,6 +9,7 @@ import {
   openStep,
   openTaskbookTask,
   openWalkthrough,
+  openWorkPanel,
   stepRows,
   useCoarsePointer,
   waitForScene,
@@ -74,36 +75,11 @@ for (const profile of ['desktop', 'touch-board'] as const)
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       });
-    /*
-     * A step is addressed by its base title, with the distinguishing suffix optional.
-     *
-     * When one solution states the same theorem about two objects, `distinguishRepeatedTitles`
-     * appends the object each step produces — «Высота равнобедренного треугольника — C₁H₁» beside
-     * «— AH₁» — so an anchored match on the bare title finds nothing the moment a second step
-     * joins it. Matching `base` or `base — object` holds either way, and every step under one base
-     * title is checked instead of whichever happens to come first.
-     */
-    for (const [title, figure, names, frames, file] of [
-      [
-        'Куб: угол между плоскостями ABC и BDC₁',
-        'cube',
-        ['H'],
-        [
-          ['Середина отрезка BD', ['H₁']],
-          ['Длины отрезков CH₁', ['H₁']],
-        ],
-        'cube-namespace',
-      ],
-      [
-        'Тетраэдр: высота правильного тетраэдра',
-        'tetrahedron',
-        ['H', 'O'],
-        [
-          ['Середина отрезка BC', ['H₁']],
-          ['Перпендикулярные направления DO₁ и AO₁', ['O₁', 'H₁']],
-        ],
-        'tetrahedron-namespace',
-      ],
+    // Follow the actual checked point introductions through every displayed paragraph;
+    // teacher-authored names and generated auxiliary names remain distinct after reload.
+    for (const [title, figure, names, file] of [
+      ['Куб: угол между плоскостями ABC и BDC₁', 'cube', ['H'], 'cube-namespace'],
+      ['Тетраэдр: высота правильного тетраэдра', 'tetrahedron', ['H', 'O'], 'tetrahedron-namespace'],
     ] as const)
       test(`school ${file} keeps user names distinct on the shared drawing`, async ({ page }) => {
         if (profile === 'touch-board') await useCoarsePointer(page);
@@ -117,26 +93,55 @@ for (const profile of ['desktop', 'touch-board'] as const)
           await field.fill(name);
           await field.blur();
         }
+        const originalNames = new Set(await page.locator('.viewport-labels .scene-label__name').allTextContents());
         await chooseMethod(page, 'synthetic');
         await openWalkthrough(page);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-        const cue = (name: string) => page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${name}$`) });
-        const titled = (base: string) => stepRows(page, new RegExp(`^${base}(?: — .+)?$`));
-        for (const [stepTitle, generated] of frames) {
-          const step = titled(stepTitle);
-          await expect(step.first()).toBeVisible();
-          for (let index = 0; index < (await step.count()); index++) {
-            await step.nth(index).locator('button.step').click();
-            // The teacher's own names stay on the drawing, and no cue of the proof wears one of them.
-            for (const name of names) {
-              await expect(page.locator('.viewport-labels .scene-label__name').getByText(name, { exact: true })).toBeVisible();
-              await expect(cue(name)).toHaveCount(0);
-            }
-            for (const name of generated) await expect(cue(name)).toBeVisible();
+        const rows = stepRows(page);
+        const titles = await rows.locator('.step__title').allTextContents();
+        const introductions: { index: number; name: string }[] = [];
+        const observedLabels: string[][] = [];
+        for (let index = 0; index < titles.length; index++) {
+          await rows.nth(index).locator('button.step').click();
+          await nextFrames(page);
+          const note = await walkthroughCard(page).getByTestId('walkthrough-step').locator('.step__note').innerText();
+          for (const match of note.matchAll(
+            /(?:Пусть ([A-Z][₀-₉]*) — середина отрезка [A-Z][₀-₉]*[A-Z][₀-₉]*|Отметим точку ([A-Z][₀-₉]*) на отрезке [A-Z][₀-₉]*[A-Z][₀-₉]*)/g,
+          )) {
+            const name = match[1] ?? match[2];
+            if (!originalNames.has(name)) introductions.push({ index, name });
           }
+          observedLabels.push(await page.locator('.scene-label--cue').allTextContents());
         }
-        await titled(frames[0][0]).first().locator('button.step').click();
-        for (const name of frames[0][1]) await expect(cue(name)).toBeVisible();
+        for (const point of introductions)
+          for (const earlier of observedLabels.slice(0, point.index)) expect(earlier).not.toContain(point.name);
+        expect(introductions.length, 'the checked school proof introduces an actual auxiliary point').toBeGreaterThan(0);
+        expect(new Set(introductions.map((point) => point.name)).size).toBe(introductions.length);
+        for (const point of introductions) expect(names as readonly string[]).not.toContain(point.name);
+        const cue = (name: string) => page.locator('.scene-label--cue').getByText(name, { exact: true });
+        const assertAuthoredNames = async () => {
+          for (const name of names) {
+            await expect(page.locator('.viewport-labels .scene-label__name').getByText(name, { exact: true })).toBeVisible();
+            await expect(cue(name)).toHaveCount(0);
+          }
+        };
+        for (let index = 0; index < titles.length; index++) {
+          await rows.nth(index).locator('button.step').click();
+          await assertAuthoredNames();
+          for (const point of introductions.filter((point) => point.index === index)) await expect(cue(point.name)).toBeVisible();
+        }
+        const first = introductions[0];
+        await rows.nth(first.index).locator('button.step').click();
+        await expect(cue(first.name)).toBeVisible();
+        await waitForStoredWork(page);
+        await page.reload();
+        await waitForScene(page, true, [...originalNames]);
+        await openWorkPanel(page, 'solution');
+        await expect(walkthroughCard(page)).toBeVisible();
+        await expect.poll(() => stepRows(page).locator('.step__title').allTextContents()).toEqual(titles);
+        await stepRows(page).nth(first.index).locator('button.step').click();
+        await assertAuthoredNames();
+        await expect(cue(first.name)).toBeVisible();
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await snapshot(page, `${profile}-${file}`);
         await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();

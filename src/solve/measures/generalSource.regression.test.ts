@@ -1,6 +1,8 @@
 /** Fixed independent source references exercise actual public search with production gates preserved. */
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { PLAIN_SCALE } from '../../math/dimension';
+import { expectMeasurementStepsEqual } from '../measurementSteps.testSupport';
 import { radEq } from '../../math/rad';
 import { loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -89,7 +91,13 @@ for (const reference of references.filter((entry) => !entry.centroidHomothety))
       const pub = solve(kind, input);
       expect(pub.ok, !pub.ok ? pub.error : '').toBe(true);
       // The public result is the adapter's proof with the faces written in the order the task names them.
-      if (pub.ok) expect(pub.solution.steps.map(({ view, ...s }) => s)).toEqual(inTaskPlaneOrder(outcome.solution, input).steps);
+      if (pub.ok)
+        expectMeasurementStepsEqual(
+          pub.solution.steps.map(({ view, ...s }) => s),
+          input.scale ?? PLAIN_SCALE,
+          inTaskPlaneOrder(outcome.solution, input).steps,
+          'raw',
+        );
       for (const step of outcome.solution.steps) {
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
         expect(step.lines.length).toBeLessThanOrEqual(9);

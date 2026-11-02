@@ -20,7 +20,6 @@ import {
   type SolidBinding,
   type SolidId,
 } from './solidObligations';
-export { solidVolumeObligations } from './solidObligations';
 
 function* bindings(kind: SolidId, view: RuleView): Iterable<SolidBinding> {
   for (const binding of view.requestedBindings ?? []) {

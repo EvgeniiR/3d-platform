@@ -28,7 +28,7 @@ import { positionNativeOutside } from '../rules/positions';
 import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatios';
 import { sectionNativeFace, sectionNoncollinear } from '../rules/sectionIncidence';
 import { perpendicularThree } from '../rules/angleProjection';
-import { regularDiameterIncidence } from '../rules/regularDiameter';
+import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
 
 export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 
@@ -64,6 +64,7 @@ for (const rule of [
   sectionNativeFace,
   sectionNoncollinear,
   perpendicularThree,
+  regularDiameter,
   regularDiameterIncidence,
 ]) {
   const previous = unique.get(rule.id);

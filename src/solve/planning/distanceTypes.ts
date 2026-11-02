@@ -1,5 +1,5 @@
 /** Immutable data contracts for finite distance recipes and their preparation boundary. */
-import type { LineRef, PlaneRecord, PointId, PointRecord, ProofContext, ProofSnapshot, RuleId } from '../claim/types';
+import type { LineRef, PlaneRecord, PointId, PointRecord, RuleId } from '../claim/types';
 import type { RuleDemand } from './demandTypes';
 import type { RouteCode } from '../routes';
 
@@ -17,7 +17,6 @@ export interface DistanceRecipe {
   readonly witnesses: readonly PointId[];
   readonly ruleIds: readonly RuleId[];
   readonly demands: readonly RuleDemand[];
-  readonly metricGoal?: import('./metricFamilyGoals').MetricFamilyGoal;
   /** Discovery stays within this declared finite theorem script; original checks and replay still apply. */
   readonly finiteOnly?: true;
   readonly route?: RouteCode;
@@ -27,17 +26,3 @@ export interface DistanceRecipe {
   readonly proposalAllowance?: number;
 }
 
-interface DistanceStrategyInput {
-  readonly question: DistanceQuestion;
-  readonly base: ProofSnapshot;
-  readonly context: ProofContext;
-  readonly route?: RouteCode;
-}
-
-export interface PreparedDistancePlan {
-  readonly recipe: DistanceRecipe;
-  readonly snapshot: ProofSnapshot;
-  readonly goalGraph?: import('./goalGraph').FiniteGoalGraph;
-}
-
-export type DistancePlanner = (input: DistanceStrategyInput) => readonly DistanceRecipe[];

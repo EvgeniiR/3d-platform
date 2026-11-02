@@ -1,6 +1,8 @@
 /** The area of a trapezoid from its four measured sides: the height of the triangle that a translated leg cuts off. */
 import { radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare, radSub } from '../../math/rad';
 import type { Claim, LineRef, RuleBinding, Square } from '../claim/types';
+import { holds } from '../claim/truth';
+import { canonicalLine } from '../claim/identity';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
 type Binding = Extract<RuleBinding, { kind: 'section.area-trapezoid' }>;
@@ -45,6 +47,32 @@ function areaSquare(a2: Parameters<typeof radAdd>[0], b2: typeof a2, c2: typeof 
 
 export const sectionAreaTrapezoid = makeRule({
   id: 'section.area-trapezoid',
+  backwardKinds: ['polygon-area-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || new Set(goal.cycle).size !== 4) return;
+    const cycle = goal.cycle as Square;
+    for (let at = 0; at < 2; at++) {
+      if (!view.spend()) return;
+      const bases: [LineRef, LineRef] = [
+        [cycle[at], cycle[(at + 1) % 4]],
+        [cycle[(at + 2) % 4], cycle[(at + 3) % 4]],
+      ];
+      const parallel = { kind: 'parallel-directions' as const, first: bases[0], second: bases[1] };
+      if (!holds(view.snapshot, parallel)) continue;
+      yield {
+        binding: { kind: 'section.area-trapezoid', cycle, bases },
+        conditions: [],
+        premises: [
+          { kind: 'convex-polygon', cycle },
+          parallel,
+          ...[...bases, [cycle[(at + 1) % 4], cycle[(at + 2) % 4]] as LineRef, [cycle[(at + 3) % 4], cycle[at]] as LineRef].map(
+            (segment) => ({ kind: 'length-sq' as const, segment: canonicalLine(segment) }),
+          ),
+        ],
+      };
+    }
+  },
   theorem: {
     outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }],
     dependencies: (binding) => ({ points: [...binding.cycle], planes: [] }),

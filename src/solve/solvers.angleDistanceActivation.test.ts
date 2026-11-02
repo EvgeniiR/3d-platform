@@ -14,6 +14,7 @@ import * as views from './stepViews';
 import * as questions from './question';
 import * as dimensions from './dimensions';
 import { solve, solveAmong } from './solvers';
+import { expectMeasurementStepsEqual } from './measurementSteps.testSupport';
 import { callsForMethod } from './refusalProbe.testSupport';
 import type { SearchStats } from './claim/types';
 import { VOLUME_IDEA_ID } from './templates/volumeIntro';
@@ -302,8 +303,11 @@ describe('real angle and point-line semantic finishing', () => {
     ).toBe(true);
     // The idea of the volume method stands behind no block of the plan.
     const semanticSteps = result.solution.steps.filter((step) => raw.rendered.diagnostics[step.id] || step.id === VOLUME_IDEA_ID);
-    expect(semanticSteps.map(({ id, defines, dependsOn, cues }) => ({ id, defines, dependsOn, cues }))).toEqual(
+    expectMeasurementStepsEqual(
+      semanticSteps.map(({ id, defines, dependsOn, cues }) => ({ id, defines, dependsOn, cues })),
+      SYMBOL_SCALE,
       raw.solution.steps.map(({ id, defines, dependsOn, cues }) => ({ id, defines, dependsOn, cues })),
+      'raw',
     );
     expect(view).toHaveBeenCalledTimes(1);
     expect(question).toHaveBeenCalledTimes(1);

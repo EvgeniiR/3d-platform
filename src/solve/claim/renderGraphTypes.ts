@@ -18,6 +18,8 @@ export interface RenderGraph<A extends RenderApplication> {
   readonly applications: ReadonlyMap<string, A>;
   readonly dependencies: ReadonlyMap<string, ReadonlySet<string>>;
   readonly signatures: ReadonlyMap<string, string>;
+  /** Keys of the mathematical structure alone, independent of how lines and planes were written; for choices, not for identity. */
+  readonly orderKeys?: ReadonlyMap<string, string>;
   readonly order: readonly string[];
   readonly introductions: ReadonlyMap<string, string>;
   readonly ancestry: ReadonlyMap<string, ReadonlySet<string>>;

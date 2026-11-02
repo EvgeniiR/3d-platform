@@ -129,21 +129,42 @@ test.describe('the step caption of the folded walkthrough', () => {
       await waitForScene(page);
       await openTask(page, 'Куб: сечение через точки на A₁D₁, D₁C₁ и CD');
       const card = await openWalkthrough(page);
+      const total = Number((await card.locator('.walkthrough__counter').innerText()).match(/\d+/g)!.at(-1));
+      expect(total).toBeGreaterThan(0);
       await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
-      await expect(card).toHaveCount(0);
+      // Retained tab bodies are mounted, hidden and inert while the existing remote owns navigation.
+      await expect(card).toBeHidden();
+      await expect(page.locator('#work-solution')).toHaveAttribute('inert', '');
       const remote = page.locator('.step-remote');
-      await remote.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-      for (let step = 1; step <= 5; step += 1) {
-        await expect(page.getByTestId('step-caption')).toContainText(`${step}/5`);
+      await expect(remote).toBeVisible();
+      const seen = new Set<number>();
+      const assertClear = async (step: number) => {
+        await expect(page.getByTestId('step-caption')).toContainText(`${step}/${total}`);
         await nextFrames(page, 20);
         const caption = (await page.getByTestId('step-caption').boundingBox())!;
-        const places = await steadyReading(page, async () => (await pointLabelAnchors(page)).map(({ id, x, y }) => ({ id, x, y })));
+        const places = await steadyReading(page, async () => {
+          const frame = (await canvas(page).boundingBox())!;
+          // DOM label transforms are canvas-local; caption bounds are viewport coordinates.
+          return (await pointLabelAnchors(page)).map(({ id, x, y }) => ({ id, x: x + frame.x, y: y + frame.y }));
+        });
         for (const { id, x, y } of places) {
           const under = x > caption.x && x < caption.x + caption.width && y > caption.y && y < caption.y + caption.height;
           expect(under, `vertex ${id} under the caption at step ${step}`).toBe(false);
         }
-        if (step < 5) await remote.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
+        seen.add(step);
+      };
+      for (let step = 1; step <= total; step += 1) {
+        await remote.locator('.step-remote__next').click();
+        await assertClear(step);
+        const compute = remote.getByRole('button', { name: 'Показать вычисление', exact: true });
+        if (await compute.count()) {
+          await compute.click();
+          await assertClear(step);
+        }
       }
+      expect([...seen]).toEqual(Array.from({ length: total }, (_, index) => index + 1));
+      await expect(remote.locator('.step-remote__next')).toHaveCount(0);
+      await expect(remote.locator('.step-remote__done')).toBeVisible();
     });
   }
 });

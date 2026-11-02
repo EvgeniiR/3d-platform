@@ -1,7 +1,8 @@
+import { planeAnchors } from '../claim/planes';
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
-import { prepareSection } from './prepare';
+import { checkedSectionBoundary } from './boundary.testSupport';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radFromInt } from '../../math/rad';
@@ -11,7 +12,7 @@ import type { Application, Claim, ProofContext, ProofSnapshot, ReplayedProof } f
 import { sourceAdmit } from '../rules/pilotSources';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { homotheticInventoryFixture, rebuild, sectionBase, sectionSnapshot } from './prepare.testSupport';
+import { rebuild, sectionBase, sectionSnapshot } from './prepare.testSupport';
 
 const context: ProofContext = { chapter: 'polyhedra', method: 'traces', allowBeyondSyllabus: false };
 /** Policy topology only: these intentionally incomplete theorem applications are never submitted as valid proofs. */
@@ -33,7 +34,7 @@ function topology(
     snapshot,
     { kind: 'section.plane-definition', plane },
     [],
-    cycle.filter((point) => snapshot.points[point]?.origin === 'given').map((point) => ({ kind: 'in-plane', point, plane })),
+    planeAnchors(snapshot, plane).map((point) => ({ kind: 'in-plane', point, plane })),
   );
   if (options.omit !== 'statement') apps.push(statement);
   for (const [at, placement] of request.goalCorners.entries()) {
@@ -89,9 +90,7 @@ describe('section final argument policy', () => {
       'supplement1-pyramid-parallel-sab',
     ]) {
       const input = libraryInput(LIBRARY.find((t) => t.id === id)!).input;
-      const task = prepareSection(input, 'section', homotheticInventoryFixture);
-      if (task.status !== 'ready') throw new Error(task.reason);
-      const { snapshot, recipe } = task.plans[0],
+      const { snapshot, recipe } = checkedSectionBoundary(input),
         policy = sectionGoalPolicy(snapshot, context);
       const proof = topology(snapshot, { cycle: recipe.cycle });
       expect(policy.accept(snapshot, proof), id).toBe(true);

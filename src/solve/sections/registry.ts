@@ -1,18 +1,14 @@
-import { centralBoxSectionAreaPlanner } from './centralBoxAreaStrategies';
+import { parallelChordIntercept } from '../rules/parallelChordIntercept';
+import { regularHexagonArea } from '../rules/regularHexagonArea';
+import { cubeMidpointChords } from '../rules/cubeMidpointChords';
 import { QUALITATIVE_RELATION_RULES } from '../rules/qualitativeRelations';
-import { regularMidpointSectionAreaPlanner } from './regularSectionAreaStrategies';
 import { SECTION_PARALLELOGRAM_TRACE_RULES } from '../rules/sectionParallelogramTrace';
 import { POLYGON_PARTITION_RULES } from '../rules/polygonPartitions';
 import { TRAPEZOID_STRIP_RULES } from '../rules/trapezoidStrip';
 import { SECTION_REGULAR_TRANSVERSAL_RULES } from '../rules/regularTransversal';
 import { POLYGON_PROJECTION_RULES } from '../rules/polygonProjection';
-import { hexagonalPrismSectionAreaPlanner, hexagonalPrismSectionKindPlanner } from './hexagonalPrismSectionStrategies';
 import { regularHexagonDirections, regularHexagonCentreDirections } from '../rules/regularHexagon';
-import { tetrahedronMidpointSectionAreaPlanner } from './tetrahedronMidpointSectionStrategies';
 import { perpendicularOffsetLength } from '../rules/perpendicularOffsetLength';
-import { rightTriangleOffsetAltitude } from '../rules/rightTriangleOffsetAltitude';
-import { retainedTraceSectionCorners } from './retainedTraceSectionStrategies';
-import { extendRetainedTraceSectionAreaRecipes } from './retainedTraceSectionAreaStrategies';
 /** Shared theorem objects only; the production dispatch owns activation. */
 import type { RuleRegistry } from '../claim/types';
 import { METRIC_RULES } from '../rules/metricRegistry';
@@ -23,10 +19,11 @@ import { LINEAR_ANGLE_RULES } from '../rules/linearAngle';
 import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
-import { regularDiameterIncidence } from '../rules/regularDiameter';
+import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
 import { sectionParallelIntercept } from '../rules/sectionParallelIntercept';
 import { SECTION_PARALLELOGRAM_AREA_RULES } from '../rules/sectionParallelogramArea';
+import { isoscelesTrapezoidAltitude } from '../rules/isoscelesTrapezoidAltitude';
 import { sectionAreaTrapezoid } from '../rules/sectionTrapezoidArea';
 import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { parallelogramSupplement } from '../rules/parallelogramSupplement';
@@ -46,23 +43,10 @@ import {
   positionParallelCarrierOutside,
   positionPlaneDirections,
 } from '../rules/positions';
-import { cubeParallelReferenceCorners, pyramidMidpointDiagonalCorners } from './cornerStrategies';
-import { extendCubeAreaRecipe, extendPyramidAreaRecipes } from './areaStrategies';
-import { nativeSectionCorners } from './nativeSectionStrategies';
-import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
-import { extendParallelFaceSectionKindRecipes } from './parallelFaceSectionKindStrategies';
-import { midpointSectionCorners, extendMidpointSectionKindRecipes } from './midpointSectionStrategies';
-import { extendNativeSectionKindRecipes } from './nativeSectionKindStrategies';
-import { extendNativeSectionAreaRecipes } from './nativeSectionAreaStrategies';
-import { homotheticSectionCorners } from './homotheticSectionStrategies';
-import { extendHomotheticSectionAreaRecipes } from './homotheticSectionAreaStrategies';
-import { extendParallelFaceSectionAreaRecipes } from './parallelFaceSectionAreaStrategies';
-import { extendPyramidProjectedHeightRecipe } from './pyramidProjectedHeightStrategies';
 import { areaRegularFan, areaTrianglePolygon } from '../rules/solidMeasures';
 import { SECTION_AREA_RELATION_RULES } from '../rules/sectionAreaRelations';
 import { areaTriangleHomothety } from '../rules/triangleHomothety';
 import { sectionAreaInteriorFan } from '../rules/interiorFanArea';
-import type { SectionPlanner, SectionPlanRecipe } from './types';
 
 export function composeSectionRules(...families: readonly RuleRegistry[]): RuleRegistry {
   const unique = new Map<string, RuleRegistry[number]>();
@@ -83,12 +67,19 @@ export const SECTION_RULES = composeSectionRules(
   ANGLE_PROJECTION_RULES,
   DISTANCE_READING_RULES,
   DIVISION_PAIR_RULES,
-  [regularDiameterIncidence, regularHexagonDirections, regularHexagonCentreDirections],
+  [
+    regularHexagonArea,
+    cubeMidpointChords,
+    regularDiameter,
+    regularDiameterIncidence,
+    regularHexagonDirections,
+    regularHexagonCentreDirections,
+  ],
   SECTION_INCIDENCE_RULES,
   SECTION_PARALLELOGRAM_TRACE_RULES,
   SECTION_RATIO_RULES,
   [sectionMenelaus],
-  [sectionParallelIntercept],
+  [sectionParallelIntercept, parallelChordIntercept],
   SECTION_SHAPE_RULES,
   SECTION_CONGRUENCE_RULES,
   PARALLEL_PROPERTY_RULES,
@@ -110,75 +101,10 @@ export const SECTION_RULES = composeSectionRules(
   ],
   SECTION_AREA_RELATION_RULES,
   [areaTriangleHomothety, sectionAreaInteriorFan],
-  [rightTriangleOffsetAltitude, perpendicularOffsetLength],
+  [perpendicularOffsetLength],
   SECTION_PARALLELOGRAM_AREA_RULES,
-  [sectionAreaTrapezoid],
+  [sectionAreaTrapezoid, isoscelesTrapezoidAltitude],
   [parallelogramSupplement],
   GENERAL_DEFINITION_RULES,
   COSINE_LENGTH_RULES,
 );
-
-/** Declaration composition only; complete mathematical acceptance remains with competition/replay. */
-export const cubeSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? cubeParallelReferenceCorners(input)
-        .map((recipe) => extendCubeAreaRecipe(input.base, input.context, recipe))
-        .filter((recipe): recipe is SectionPlanRecipe => recipe !== null)
-    : [];
-export const pyramidSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? pyramidMidpointDiagonalCorners(input).flatMap((recipe) => extendPyramidAreaRecipes(input.base, input.context, recipe))
-    : [];
-export const nativeSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? nativeSectionCorners(input).flatMap((corner) =>
-        extendNativeSectionAreaRecipes(input.base, input.context, corner, input.openMetricAreaCycles),
-      )
-    : [];
-export const homotheticSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? homotheticSectionCorners(input).flatMap((corner) => extendHomotheticSectionAreaRecipes(input.base, input.context, corner))
-    : [];
-const parallelFaceSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? parallelFaceSectionCorners(input).flatMap((corner) => {
-        const projected = extendPyramidProjectedHeightRecipe(input.base, input.context, corner);
-        return [...extendParallelFaceSectionAreaRecipes(input.base, input.context, corner), ...(projected ? [projected] : [])];
-      })
-    : [];
-export const retainedTraceSectionAreaPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section'
-    ? retainedTraceSectionCorners(input).flatMap((corner) => extendRetainedTraceSectionAreaRecipes(input.base, input.context, corner))
-    : [];
-export const SECTION_AREA_PLANNERS: readonly SectionPlanner[] = Object.freeze([
-  regularMidpointSectionAreaPlanner,
-  centralBoxSectionAreaPlanner,
-  cubeSectionAreaPlanner,
-  pyramidSectionAreaPlanner,
-  nativeSectionAreaPlanner,
-  homotheticSectionAreaPlanner,
-  parallelFaceSectionAreaPlanner,
-  retainedTraceSectionAreaPlanner,
-  tetrahedronMidpointSectionAreaPlanner,
-  hexagonalPrismSectionAreaPlanner,
-]);
-
-/** Native classification uses the same boundary proof and its own theorem-complete tail. */
-const nativeSectionKindPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section-kind'
-    ? nativeSectionCorners(input).flatMap((corner) => extendNativeSectionKindRecipes(input.base, input.context, corner))
-    : [];
-const parallelFaceSectionKindPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section-kind'
-    ? parallelFaceSectionCorners(input).flatMap((corner) => extendParallelFaceSectionKindRecipes(input.base, input.context, corner))
-    : [];
-const midpointSectionKindPlanner: SectionPlanner = (input) =>
-  input.question.kind === 'section-kind'
-    ? midpointSectionCorners(input).flatMap((corner) => extendMidpointSectionKindRecipes(input.base, input.context, corner))
-    : [];
-export const SECTION_KIND_PLANNERS: readonly SectionPlanner[] = Object.freeze([
-  nativeSectionKindPlanner,
-  parallelFaceSectionKindPlanner,
-  midpointSectionKindPlanner,
-  hexagonalPrismSectionKindPlanner,
-]);

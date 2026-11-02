@@ -39,8 +39,8 @@ export interface MethodChooserProps {
 /**
  * Method switching is lesson navigation, available while the solution is explained too (D-091).
  *
- * Authoring and Solution use a labelled disclosure with the same complete method choices.
- * Choosing inside that disclosure folds it and restores focus to its trigger.
+ * Authoring and Solution share compact method choices with explanations on request.
+ * Choosing inside the disclosure folds it and restores focus to its trigger.
  * A refused method states its reason beside the option and remains visible in the current selection.
  *
  * The reason the chosen method cannot be used stands in one callout under the line, with a
@@ -85,7 +85,7 @@ export function MethodChooser({
   const selected = options.find((option) => option.method === method);
   const continuation = method === 'traces' ? traceContinuationDescription(selected?.argument) : null;
   const alternative = options.find((option) => option.available && option.method !== method);
-  if (formulaOnly && !selectedArgument) {
+  if (formulaOnly && method === 'coordinate' && !selectedArgument) {
     const formula = options.find((option) => option.method === 'coordinate');
     return (
       <div className="solution-method" data-practice-target="solution-method">
@@ -217,31 +217,39 @@ export function MethodChooser({
               const blocked = ready && !option.available && status === undefined;
               const checking = status === 'pending' && !option.available;
               return (
-                <label key={option.method} className={`method-option${blocked ? ' is-unavailable' : ''}`}>
-                  <input
-                    type="radio"
-                    name={groupName}
-                    value={option.method}
-                    checked={option.method === method}
-                    disabled={blocked}
-                    onChange={() => {
-                      onChange(option.method);
-                      close();
-                    }}
-                  />
-                  <span className="method-option__copy">
-                    <strong>{option.label}</strong>
-                    <small>{option.description}</small>
-                    {option.method === 'traces' && option.argument ? <small>{traceContinuationDescription(option.argument)}</small> : null}
-                    {checking ? <small className="method-option__reason">{tr('Проверяем метод…')}</small> : null}
-                    {/* Said once: the chosen method's reason stands in the callout under the line. */}
-                    {blocked ? (
-                      <small className="method-option__reason">
-                        {option.method === method && reason ? tr('Не подходит — причина выше.') : option.reason}
-                      </small>
+                <div key={option.method} className={`method-option${blocked ? ' is-unavailable' : ''}`}>
+                  <label className="method-option__selection">
+                    <input
+                      type="radio"
+                      name={groupName}
+                      value={option.method}
+                      checked={option.method === method}
+                      disabled={blocked}
+                      onChange={() => {
+                        onChange(option.method);
+                        close();
+                      }}
+                    />
+                    <span className="method-option__copy">
+                      <strong>{option.label}</strong>
+                      {ready && option.available && status === undefined ? <small>{tr('Метод доступен.')}</small> : null}
+                      {checking ? <small className="method-option__reason">{tr('Проверяем метод…')}</small> : null}
+                    </span>
+                  </label>
+                  <details className="method-option__details">
+                    <summary aria-label={tr('Подробнее о методе «{{0}}»', [option.label])}>{tr('Подробнее')}</summary>
+                    <p className="hint hint--tight">{option.description}</p>
+                    {option.method === 'traces' && option.argument ? (
+                      <p className="hint hint--tight">{traceContinuationDescription(option.argument)}</p>
                     ) : null}
-                  </span>
-                </label>
+                  </details>
+                  {/* Said once: the chosen method's reason stands in the callout under the line. */}
+                  {blocked ? (
+                    <p className="method-option__reason">
+                      {option.method === method && reason ? tr('Не подходит — причина выше.') : option.reason}
+                    </p>
+                  ) : null}
+                </div>
               );
             })}
           </fieldset>

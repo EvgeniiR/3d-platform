@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
 import { auxiliaryId, planeId } from '../claim/identity';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { proofContext } from '../claim/policy';
 import { replay } from '../claim/replay';
 import { finalizePresentation } from '../claim/presentationFinalize';
@@ -79,16 +79,10 @@ it('publishes a real non-angle area chain discovered only after a checked late f
   for (const edge of oldEdges) expect(workspace.edges[edge.id]).toBe(edge);
   const root = search.roots()[0];
   expect(workspace.facts[root]).toEqual({ kind: 'triangle-area-sq', triangle, value: parseExact('261') });
-  const supports = [
-    ...extractInference(workspace, [root], {
-      depth: 12,
-      queueLimit: 1024,
-      stats: extractionStats(),
-      spend: () => true,
-    }),
-  ].filter((support): support is InferenceSupportRef => !!support);
-  expect(supports.length).toBeGreaterThan(0);
-  const materialized = workspace.materialize(supports[0]);
+  const support = liveFixtureSupports(workspace, [root], { depth: 12 }).next().value;
+  expect(support).toBeDefined();
+  if (!support) throw Error('Missing checked late-foot area support');
+  const materialized = workspace.materialize(support);
   const policy = measureGoalPolicy(workspace.snapshot, question);
   const checked = replay(workspace.snapshot, materialized.candidate, materialized.store, registry, {}, FIGURE_AUTHORITY, {
     context,

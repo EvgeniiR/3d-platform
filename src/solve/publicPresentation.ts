@@ -1,3 +1,4 @@
+import { PLAIN_SCALE } from '../math/dimension';
 /** The public decoration pipeline shared by published answers and retained-candidate audits. */
 import { getTaskSpec, type GivenPlane, type Solution, type SolveInput, type TaskKind } from './types';
 import { planeOfSlot } from './givenPlane';
@@ -32,5 +33,5 @@ export function presentPublicSolution(
         decorated,
         (input.allPoints ?? []).map((point) => point.position),
       );
-  return restoreScale && input.scale ? applyMeasureScale(named, kind, input.scale) : named;
+  return restoreScale ? applyMeasureScale(named, kind, input.scale ?? PLAIN_SCALE) : named;
 }

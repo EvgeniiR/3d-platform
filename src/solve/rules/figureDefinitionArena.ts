@@ -83,8 +83,11 @@ export function activateFigureDefinition(snapshot: ProofSnapshot, point: string)
   // The constructor catalogue belongs to generated auxiliaries, independently of offered authored definitions.
   return importSnapshot({
     ...data,
-    admission: { ...admitted.admission!, ...(snapshot.admission.question ? { question: snapshot.admission.question } : {}),
-      initialSelected: snapshot.admission.initialSelected ?? snapshot.admission.selected },
+    admission: {
+      ...admitted.admission!,
+      ...(snapshot.admission.question ? { question: snapshot.admission.question } : {}),
+      initialSelected: snapshot.admission.initialSelected ?? snapshot.admission.selected,
+    },
     ...(snapshot.section ? { section: snapshot.section } : {}),
     constructors: snapshot.constructors,
   });
@@ -108,7 +111,12 @@ export function refreshFigureDefinitions(previous: ProofSnapshot, source: ProofS
   const { id: _id, ...data } = admitted;
   return importSnapshot({
     ...data,
-    admission: { ...admitted.admission!, initialSelected: source.admission.initialSelected ?? source.admission.selected },
+    admission: {
+      ...admitted.admission!,
+      ...(source.admission.question ? { question: source.admission.question } : {}),
+      initialSelected: source.admission.initialSelected ?? source.admission.selected,
+    },
+    ...(previous.section ? { section: previous.section } : {}),
     constructors: previous.constructors,
   });
 }

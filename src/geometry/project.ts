@@ -314,7 +314,8 @@ function figureCenter(input: ProjectionInput): Vec {
   const vertices = input.points.filter((point) => point.role === 'vertex');
   if (vertices.length > 0) return centroid(vertices.map((point) => point.xyz));
   if (input.points.length > 0) return centroid(input.points.map((point) => point.xyz));
-  return centroid(input.faces.flatMap((face) => [...face.corners]));
+  const corners = input.faces.flatMap((face) => [...face.corners]);
+  return corners.length > 0 ? centroid(corners) : [0, 0, 0];
 }
 
 /**
@@ -449,8 +450,8 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     warning: null,
   };
   // There may be no faces at all: a scene with one cylinder is not an empty figure, and its
-  // drawing is built from the solid. It becomes empty when there are no solids either.
-  if (input.faces.length === 0 && input.bodies.length === 0) {
+  // drawing is built from the solid. An exact direction also supports a detached planar witness.
+  if (input.faces.length === 0 && input.bodies.length === 0 && base.kind !== 'direction') {
     return { ...blank, warning: tr('Чертёж появится, когда у фигуры будут грани') };
   }
 
@@ -519,6 +520,12 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     maxX = Math.max(maxX, ellipse.center[0] + dx);
     minY = Math.min(minY, ellipse.center[1] - dy);
     maxY = Math.max(maxY, ellipse.center[1] + dy);
+  }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    maxX = 0;
+    minY = 0;
+    maxY = 0;
   }
   const span = Math.max(maxX - minX, maxY - minY, EPS);
 

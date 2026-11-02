@@ -9,9 +9,11 @@ import {
   expectMethod,
   expectMethodAvailable,
   expectOpenedTask,
+  forEachStep,
   nextFrames,
   openFigureEditor,
   openLibraryTaskWithMethod,
+  openMethodChoice,
   openTaskbookTask,
   openWalkthrough,
   showAllSteps,
@@ -27,6 +29,17 @@ async function showSolution(page: Page): Promise<void> {
   if (await walkthroughEntry(page).isVisible()) await openWalkthrough(page);
   await showAllSteps(page);
   await showAnswer(page);
+}
+
+/** Read every disclosed school paragraph rather than relying on a producer's step titles. */
+async function schoolReadout(page: Page): Promise<{ notes: string; formulas: readonly string[] }> {
+  const notes: string[] = [];
+  const formulas: string[] = [];
+  await forEachStep(page, async (row) => {
+    notes.push(...(await row.locator('.step__note').allTextContents()));
+    formulas.push(...(await row.locator('annotation[encoding="application/x-tex"]').allTextContents()));
+  });
+  return { notes: notes.join('\n'), formulas };
 }
 
 test.beforeEach(async ({ page }) => {
@@ -141,9 +154,9 @@ test('an unavailable reopened lesson recovers its explanation from the problem c
  * be shown V = S·h or the coordinate decomposition, so the ordinary control and its
  * comparison must be on screen — and the two arguments must reach the same answer.
  */
-for (const [title, closing] of [
-  ['Правильная четырёхугольная пирамида: объём', 'Объём пирамиды SABCD'],
-  ['Правильная шестиугольная призма: полная поверхность', 'Площадь полной поверхности'],
+for (const [title, quantity, justification] of [
+  ['Правильная четырёхугольная пирамида: объём', /объём/iu, /формуле объёма пирамиды|трети их произведения/u],
+  ['Правильная шестиугольная призма: полная поверхность', /площадь.*поверхности/iu, /сумм[а-я]* площадей граней/u],
 ] as const) {
   test(`a polyhedron volume or surface task compares both arguments: ${title}`, async ({ page }) => {
     await openTaskbookTask(page, title);
@@ -154,8 +167,11 @@ for (const [title, closing] of [
     await showSolution(page);
     const geometric = await page.locator('.answer__value').textContent();
     expect(geometric).toBeTruthy();
-    // The geometric argument is the polyhedron's own: its last step is the formula of the solid.
-    await expect(page.locator('.step__title').last()).toHaveText(closing);
+    // The school argument derives the requested measure through its own mathematical formula.
+    await expect(page.locator('.step__title').last()).toHaveText(quantity);
+    const proof = await schoolReadout(page);
+    expect(proof.notes).toMatch(justification);
+    expect(proof.formulas.some((line) => /[VS](?:_|=)/u.test(line))).toBe(true);
 
     await chooseMethod(page, 'coordinate');
     await expect(page.locator('.answer__value')).toHaveCount(0);
@@ -182,8 +198,11 @@ test('an octahedron volume is available to the geometric argument and agrees wit
   await chooseMethod(page, 'synthetic');
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await showSolution(page);
-  // A regular octahedron is two pyramids: the proof finds both heights.
-  await expect(page.locator('.step__title').filter({ hasText: 'Высоты двух пирамид' })).toHaveCount(1);
+  // The complete argument adds the volumes of the constituent pyramids, regardless of paragraph grouping.
+  await expect(page.locator('.step__title').last()).toHaveText(/объём/iu);
+  const proof = await schoolReadout(page);
+  expect(proof.notes).toMatch(/объём[а-я]* пирамид.*бипирамид|две пирамиды.*[Сс]кладываем их объёмы/u);
+  expect(proof.formulas.some((line) => /V(?:_|=)/u.test(line))).toBe(true);
   expect(await page.locator('.answer__value').textContent()).toBe(coordinate);
 });
 
@@ -210,3 +229,40 @@ for (const title of [
     await expect(page.locator('.answer__value')).toBeVisible();
   });
 }
+
+test('a round figure keeps an inherited question recoverable and names its retained method honestly', async ({ page }) => {
+  await openTaskFields(page);
+  await page.getByLabel('Что найти').selectOption('dihedral-edge');
+  const edge = page.locator('.question-field[data-slot-key="edge"]');
+  await expect(edge).toHaveClass(/is-active/);
+  await expect(page.locator('.capture-bar')).toContainText('Ребро угла');
+  const methods = await openMethodChoice(page);
+  const coordinate = methods.locator('input[type="radio"][value="coordinate"]');
+  await coordinate.focus();
+  // Focusing a choice must not move it by collapsing the still-active question field.
+  await expect(edge).toHaveClass(/is-active/);
+  await expect(page.locator('.capture-bar')).toContainText('Ребро угла');
+  await expect(coordinate).not.toBeChecked();
+  await chooseMethod(page, 'coordinate');
+  await expect(page.locator('.task-panel .method-line strong')).toHaveText('Координатно-векторный');
+  await expect(edge).not.toHaveClass(/is-active/);
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
+  await chooseMethod(page, 'synthetic');
+  await openFigureEditor(page);
+  await page.getByLabel('Заготовка фигуры').selectOption('cylinder');
+  await openWorkPanel(page, 'problem');
+  await expect(page.getByText(/Сейчас на чертеже доступно: 2/)).toBeVisible();
+  await expect(page.getByLabel('Что найти')).toHaveValue('dihedral-edge');
+  await page.locator('.task-scene-alternatives').getByRole('button', { name: 'Объём тела', exact: true }).click();
+  await expect(page.getByLabel('Что найти')).toHaveValue('solid-volume');
+  await expect(page.locator('.task-panel .method-line strong')).toHaveText('Геометрический');
+  const formula = page.locator('.task-panel').getByRole('button', { name: 'Выбрать: По формулам тела', exact: true });
+  await expect(formula).toBeVisible();
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page, true, ['O', 'O1']);
+  await openWorkPanel(page, 'problem');
+  await expect(page.locator('.task-panel .method-line strong')).toHaveText('Геометрический');
+  await formula.click();
+  await expect(page.locator('.solution-method__name')).toHaveText('По формулам тела');
+});

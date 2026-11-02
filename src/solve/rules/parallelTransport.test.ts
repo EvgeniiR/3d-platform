@@ -167,6 +167,44 @@ describe('parallel and metric transport', () => {
     ] satisfies Claim[])
       expect(proposals(equality)).toEqual(canonical);
   });
+  it('joins each delta witness with the retained opposite side without repeating old pairs', () => {
+    const snapshot = fixture();
+    const old: Claim[] = [
+      translation,
+      { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] },
+      { kind: 'parallel-directions', first: ['A', 'B'], second: ['P', 'Q'] },
+    ];
+    const added: Claim = { kind: 'orthogonal-directions', first: ['P', 'Q'], second: ['A', 'D'] };
+    const entries = [...old, added].map((claim) => ({ claim, key: factKey(claim) }));
+    const run = (delta: boolean) => {
+      let work = 0;
+      const proposals = [
+        ...parallelPerpendicularTransfer.propose({
+          snapshot,
+          facts: entries,
+          ...(delta ? { changedFacts: [entries[entries.length - 1]] } : {}),
+          spend: () => {
+            work++;
+            return true;
+          },
+        }),
+      ];
+      return { work, proposals };
+    };
+    const all = run(false),
+      delta = run(true);
+    expect(delta.proposals).toEqual(all.proposals.filter((proposal) => proposal.premises.includes(factKey(added))));
+    expect(delta.proposals.length).toBeGreaterThan(0);
+    expect(delta.work).toBeLessThan(all.work);
+    for (const proposal of delta.proposals)
+      expect(
+        parallelPerpendicularTransfer.check(
+          snapshot,
+          proposal.binding,
+          proposal.premises.map((key) => entries.find((entry) => entry.key === key)!.claim),
+        ),
+      ).not.toBeNull();
+  });
   it('enumerates only indexed joins and stops as soon as its charge is refused', () => {
     const snapshot = fixture();
     const facts: Claim[] = [
@@ -201,4 +239,53 @@ describe('parallel and metric transport', () => {
       }
     }
   });
+});
+
+it('discovers midpoint transport from checked intersection shares and retains each original ordered role', () => {
+  const original = fixture();
+  const { id: _, ...data } = original;
+  const fixed = (x: string, y: string, z: string): PointRecord => ({
+    origin: 'given',
+    definition: { kind: 'fixed', position: { x: n(x), y: n(y), z: n(z) } },
+  });
+  const snapshot = freezeSnapshot({
+    ...data,
+    points: {
+      ...original.points,
+      U: fixed('3', '-1', '0'),
+      V: fixed('3', '1', '0'),
+      R: fixed('3', '-1', '4'),
+      S: fixed('3', '1', '4'),
+      H: { origin: 'auxiliary', definition: { kind: 'line-intersection', first: ['A', 'B'], second: ['U', 'V'] } },
+      M: { origin: 'auxiliary', definition: { kind: 'line-intersection', first: ['P', 'Q'], second: ['R', 'S'] } },
+    },
+  });
+  const irrelevant: Claim = { kind: 'division', point: 'H', a: 'U', b: 'V', t: half };
+  const left: Claim = { kind: 'division', point: 'H', a: 'B', b: 'A', t: half };
+  const right: Claim = { kind: 'division', point: 'M', a: 'Q', b: 'P', t: half };
+  const facts = [irrelevant, left, right, translation, midpoints[1]];
+  const collect = (checked: readonly Claim[], paused = false) => {
+    let inspections = 0;
+    const cursor = parallelMidpointTransfer.theorem!.inverse!({
+      goal: { kind: 'equal-directed-segments', first: ['H', 'M'], second: ['A', 'P'] },
+      snapshot: () => snapshot,
+      points: () => Object.keys(snapshot.points),
+      facts: () => checked,
+      factsOfKinds: (...kinds) => checked.filter((claim) => kinds.includes(claim.kind)),
+      spend: () => !paused || ++inspections % 3 !== 0,
+    });
+    const rows: import('../claim/types').BackwardObligation[] = [];
+    for (let next = cursor.next(); !next.done; next = cursor.next(null)) if (next.value.kind === 'row') rows.push(next.value.obligation);
+    return rows.filter((row) => row.binding.kind === 'parallel.midpoint-transfer');
+  };
+  const offered = collect(facts);
+  expect(collect(facts, true)).toEqual(offered);
+  const chosen = offered.find(({ binding }) => binding.kind === 'parallel.midpoint-transfer' && binding.a === 'A' && binding.p === 'P');
+  expect(chosen).toBeDefined();
+  expect(chosen!.premises).toEqual([translation, left, right]);
+  expect(
+    offered.filter(({ binding }) => binding.kind === 'parallel.midpoint-transfer' && binding.a === 'A' && binding.p === 'P'),
+  ).toHaveLength(1);
+  check(parallelMidpointTransfer, snapshot, chosen!.binding, chosen!.premises as Claim[]);
+  expect(collect([translation])).toEqual([]);
 });

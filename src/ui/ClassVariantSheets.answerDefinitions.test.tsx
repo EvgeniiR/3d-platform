@@ -3,8 +3,9 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInitialState } from '../app/store';
-import { ClassVariantSheets, type SheetEntry } from './ClassVariantSheets';
+import { AnswerCell, ClassVariantSheets, type SheetEntry } from './ClassVariantSheets';
 import { VariantCard } from './classVariants/VariantCard';
+import { decimalCommaTex } from './atoms';
 import { definitionFixture } from '../solve/answerDefinitions.testSupport';
 
 let root: Root;
@@ -46,6 +47,14 @@ const printed = (entry: SheetEntry, print: 'answers' | 'cards' = 'answers'): Rea
 );
 
 describe('variant answer display with frozen answers', () => {
+  it('defaults to exact notation and includes only the checked marked approximation on request', async () => {
+    const answer = { answerTex: 'V=12\\pi\\,a^{3} \\approx 37.6991\\,a^{3}' };
+    await render(<AnswerCell answer={answer} />);
+    expect(host.querySelector('annotation')?.textContent).toBe('V=12\\pi\\,a^{3}');
+    await render(<AnswerCell answer={answer} decimals />);
+    expect(host.querySelector('annotation')?.textContent).toBe(decimalCommaTex(answer.answerTex));
+  });
+
   it('prints the whole closure and does not leak it onto pupil-only cards', async () => {
     const entry = sheet();
     await render(printed(entry));
@@ -57,27 +66,51 @@ describe('variant answer display with frozen answers', () => {
     expect(host.querySelector('.class-answers')).toBeNull();
   });
 
+  it('retains an oversized answer when its notation envelope has no rendered definition rows', async () => {
+    const entry = sheet();
+    entry.answer = { answerTex: 'S=6', answerDefinitions: { ...definitionFixture(), blocks: [] } };
+    const rectangles = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const height = this.style.height === '275mm' ? 100 : this.tagName === 'TR' ? 200 : 0;
+      return { x: 0, y: 0, top: 0, left: 0, right: 700, bottom: height, width: 700, height, toJSON: () => ({}) };
+    });
+    try {
+      await render(printed(entry));
+      expect(host.querySelectorAll('.class-answers tbody tr')).toHaveLength(1);
+      expect(host.querySelector('.class-answers annotation')?.textContent).toBe('S=6');
+    } finally {
+      rectangles.mockRestore();
+    }
+  });
+
   it('keeps each quoted answer and warning closure available through its own disclosure', async () => {
     const entry = sheet();
     const other = definitionFixture('37');
     await render(
-      <VariantCard
-        entry={{ variant: entry.variant, source: 'teacher' }}
-        sheet={entry}
-        cautions={[
-          {
-            kind: 'heavier-answer',
-            answer: { tex: entry.answer!.answerTex, definitions: entry.answer!.answerDefinitions },
-            original: { tex: other.unscaledAnswerTex, definitions: other },
-          },
-        ]}
-        busy={false}
-        withFigure={false}
-        nameLine={false}
-        onReplace={vi.fn()}
-        onRemove={vi.fn()}
-        register={vi.fn()}
-      />,
+      <table>
+        <tbody>
+          <VariantCard
+            entry={{ variant: entry.variant, source: 'teacher' }}
+            sheet={entry}
+            cautions={[
+              {
+                kind: 'heavier-answer',
+                answer: { tex: entry.answer!.answerTex, definitions: entry.answer!.answerDefinitions },
+                original: { tex: other.unscaledAnswerTex, definitions: other },
+              },
+            ]}
+            busy={false}
+            withFigure={false}
+            nameLine={false}
+            onReplace={vi.fn()}
+            onRemove={vi.fn()}
+            register={vi.fn()}
+            expanded
+            answerVisible
+            onExpand={vi.fn()}
+            onReveal={vi.fn()}
+          />
+        </tbody>
+      </table>,
     );
     const buttons = [...host.querySelectorAll<HTMLButtonElement>('.answer-definitions__toggle')];
     expect(buttons).toHaveLength(3);

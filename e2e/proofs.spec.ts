@@ -47,7 +47,10 @@ async function askLineAndPlane(page: Page, line: readonly string[], plane: reado
   await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('prove-line-plane-parallel');
   await expect(page.locator('.capture-bar')).toContainText('Прямая');
-  for (const [label, names] of [['Прямая', line], ['Плоскость', plane]] as const) {
+  for (const [label, names] of [
+    ['Прямая', line],
+    ['Плоскость', plane],
+  ] as const) {
     await armTaskField(page, label);
     for (const name of names) await clickScene(page, spots[name]);
     if (label === 'Прямая') await expect(page.locator('.capture-bar')).toContainText('Плоскость');

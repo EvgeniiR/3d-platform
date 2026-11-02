@@ -1,18 +1,15 @@
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { incrementalGeometryFixtures } from '../planning/incrementalGeometryFixtures.testSupport';
-import * as goalPlans from '../planning/goalPlan';
-import { withTechniques } from '../planning/techniques/registry';
-import { withMetricFamilyLegacy } from '../planning/metricFamilyGoals';
 import { prepareAngle } from './prepare';
 import { solvePreparedAngle } from './solve';
 import { ANGLE_RULES } from './registry';
 import { replayOrdinaryAcyclicProgram } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { angleMethodPolicy } from './methodPolicy';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { freezeSnapshot } from '../claim/identity';
-import type { TransferredCandidate } from '../claim/competition';
 import { solve } from '../solvers';
 import { INCREMENTAL_ANGLE_PLAN } from './incrementalCapability';
 
@@ -27,10 +24,7 @@ it.each(incrementalGeometryFixtures.flatMap((fixture) => (['ru', 'en'] as const)
     setAppLocale(locale);
     const input = fixture.input(),
       original = structuredClone(input.scene);
-    vi.spyOn(goalPlans, 'prepareGoalPlans').mockImplementation(() => {
-      throw Error('Incremental enrollment must precede technique compilation');
-    });
-    const prepared = withTechniques([], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-planes', input)));
+    const prepared = prepareAngle('angle-planes', input);
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.status);
     expect(prepared.incremental).toBeDefined();
@@ -70,44 +64,42 @@ it.each(incrementalGeometryFixtures.flatMap((fixture) => (['ru', 'en'] as const)
       if (ordinary.ok) expect(ordinary.solution.answerTex).toBe(outcome.solution.answerTex);
     }
     if (fixture.id === 'pyramid-lateral-symmetry' && locale === 'ru') {
-      const unopened = solvePreparedAngle(prepared, { rules: ANGLE_RULES, candidateBudget: 0 });
-      expect(unopened.status).toBe('not-found');
-      if (unopened.status === 'not-found') expect(unopened.reason).toBe('budget');
-      expect(unopened.incremental?.agenda.checkedTuples).toBe(outcome.incremental?.agenda.checkedTuples);
-      expect(unopened.incremental?.session.turns).toBe(outcome.incremental?.session.turns);
-      const transfer: TransferredCandidate = {
-        snapshot: outcome.snapshot,
-        plan: outcome.planId,
-        candidate: outcome.candidate,
-        store: outcome.store,
-        limits: outcome.attempts[0].allocatedLimits,
-      };
-      const adopt = (candidate: TransferredCandidate, rules = ANGLE_RULES) =>
-        withCompetitionScope({ id: 'incremental-adoption', inject: () => candidate }, () => solvePreparedAngle(prepared, { rules }));
-      const adopted = adopt(transfer);
-      expect(adopted.status).toBe('proved');
-      expect(adopted.incremental?.origin).toBe('adopted-candidate');
-      expect(adopted.incremental?.session.turns).toBe(outcome.incremental?.session.turns);
-      expect(adopt({ ...transfer, candidate: { ...outcome.candidate, root: { ...outcome.candidate.root, output: 99 } } }).status).not.toBe(
-        'proved',
-      );
+      const check = (candidate = outcome.candidate, store = outcome.store, snapshot = outcome.snapshot, rules = ANGLE_RULES) =>
+        replayOrdinaryAcyclicProgram(snapshot, candidate, store, rules, undefined, FIGURE_AUTHORITY, {
+          context: prepared.context,
+          goalPolicy: angleMethodPolicy(snapshot, prepared.question, 'geometry'),
+        });
+      expect(check({ ...outcome.candidate, root: { ...outcome.candidate.root, output: 99 } }).ok).toBe(false);
       expect(
-        adopt(
-          transfer,
+        check(
+          outcome.candidate,
+          outcome.store,
+          outcome.snapshot,
           ANGLE_RULES.filter(({ id }) => id !== 'construction.midpoint'),
-        ).status,
-      ).not.toBe('proved');
-      const constrained = withCompetitionScope({ id: 'incremental-path', inject: () => transfer, accept: () => false }, () =>
-        solvePreparedAngle(prepared, { rules: ANGLE_RULES }),
-      );
-      expect(constrained.status).not.toBe('proved');
+        ).ok,
+      ).toBe(false);
       const { id: _id, ...data } = outcome.snapshot;
-      expect(adopt({ ...transfer, snapshot: freezeSnapshot({ ...data, sources: {} }) }).status).toBe('invalid-input');
+      expect(check(outcome.candidate, outcome.store, freezeSnapshot({ ...data, sources: {} })).ok).toBe(false);
       const rootApp = outcome.store[outcome.candidate.root.app];
       const cyclic = { ...rootApp, premises: [...rootApp.premises, outcome.candidate.root] };
-      const invalid = adopt({ ...transfer, store: { ...outcome.store, [rootApp.id]: cyclic } });
-      expect(invalid.status).not.toBe('proved');
-      expect(invalid.incremental?.replayRejected).toContain('Circular application evidence');
+      const invalid = check(outcome.candidate, { ...outcome.store, [rootApp.id]: cyclic });
+      expect(invalid.ok).toBe(false);
+      if (!invalid.ok) expect(invalid.error).toBe('Circular application evidence');
     }
   },
 );
+
+it('does not start original angle discovery without a work allowance', () => {
+  const prepared = prepareAngle('angle-lines', {
+    ...assembleSolveInput({
+      scene: templateScene('cube', { a: '7/3' }),
+      taskKind: 'angle-lines',
+      slots: { l1: ['A', 'B'], l2: ['A', 'C1'] },
+    }),
+    method: 'synthetic',
+  });
+  if (prepared.status !== 'ready') throw Error(prepared.status);
+  const result = solvePreparedAngle(prepared, { rules: ANGLE_RULES, limits: { proposals: 0 } });
+  expect(result).toMatchObject({ status: 'not-found', reason: 'budget' });
+  expect(result.incremental?.agenda.checkedTuples).toBe(0);
+});

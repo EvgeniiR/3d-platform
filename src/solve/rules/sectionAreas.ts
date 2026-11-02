@@ -1,3 +1,5 @@
+import { polygonCornerCutsInverse } from './polygonCornerCutsInverse';
+import { polygonAreaProjectionInverse } from './polygonAreaProjectionInverse';
 /** Area theorems consume proved metric and partition evidence, never coordinate areas. */
 import { polygonFans } from '../claim/polygonFans';
 import { factKey } from '../claim/identity';
@@ -242,6 +244,8 @@ export const sectionAreaFan = makeRule({
 });
 export const sectionAreaCornerCuts = makeRule({
   id: 'section.area-corner-cuts',
+  theorem: { inverse: polygonCornerCutsInverse, backwardEarly: true, backwardFacts: ['square', 'shape'], outputKinds: ['polygon-area-sq'],
+    outputs: (binding) => [{ kind: 'convex-polygon', cycle: binding.outline }, { kind: 'polygon-area-sq', cycle: binding.outline }] },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -403,6 +407,8 @@ export const sectionAreaCornerCuts = makeRule({
 });
 export const sectionAreaProjection = makeRule({
   id: 'section.area-projection',
+  theorem: { inverse: polygonAreaProjectionInverse, backwardEarly: true, backwardFacts: ['convex-polygon', 'in-plane', 'foot-plane'],
+    outputKinds: ['polygon-area-sq'], outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }] },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

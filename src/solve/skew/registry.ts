@@ -6,7 +6,6 @@ import { SKEW_DISTANCE_RULES } from '../rules/skewDistance';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { parallelTransitive, regularParallelChords } from '../rules/parallelProperties';
 import { sectionNoncollinearArea, sectionNonparallel } from '../rules/sectionIncidence';
-import { rightTriangleOffsetAltitude } from '../rules/rightTriangleOffsetAltitude';
 
 export const SKEW_ACTIVATION_ENABLED: boolean = true;
 
@@ -19,7 +18,6 @@ const composed: RuleRegistry = [
   parallelTransitive,
   sectionNoncollinearArea,
   sectionNonparallel,
-  rightTriangleOffsetAltitude,
 ];
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of composed) {

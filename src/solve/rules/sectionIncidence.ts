@@ -1,4 +1,4 @@
-import { definitionOutputs, definitionPrerequisites } from '../definitions/declarations';
+import { definitionOutputs, definitionPrerequisites, definitionWitnesses } from '../definitions/declarations';
 import { figureFaces } from '../claim/sectionTruth';
 /** Bounded section incidence theorems. Realizations reject errors; they never supply premises. */
 import { auxiliaryDefinitionMatches, compare, factKey, stableKey } from '../claim/identity';
@@ -17,13 +17,15 @@ import {
   result,
   sameLine,
 } from './pilotIncidence';
+import { vCross, vIsZero } from '../../math/vec3';
 import { validateFigureSource } from './figureSources';
 
 type Of<K extends Claim['kind']> = Extract<Claim, { kind: K }>;
 export function* sectionFacts<K extends Claim['kind']>(view: RuleView, kind: K): Iterable<Of<K>> {
   for (const { claim } of view.facts) {
+    if (claim.kind !== kind) continue;
     if (!view.spend()) return;
-    if (claim.kind === kind) yield claim as Of<K>;
+    yield claim as Of<K>;
   }
 }
 export const sectionUnique = (claims: readonly Claim[]): Claim[] => [...new Map(claims.map((c) => [factKey(c), c])).values()];
@@ -101,11 +103,14 @@ export const sectionNativeFace = makeRule({
   *bindings(view) {
     const figure = view.snapshot.figure;
     if (!figure) return;
+    // Only a plane whose triple lies on the face is a binding; a pair that cannot match is not charged.
+    const planes = Object.keys(view.snapshot.planes).sort();
     for (const cycle of sectionNativeFaces(figure))
-      for (const plane of Object.keys(view.snapshot.planes).sort()) {
-        if (!view.spend()) return;
+      for (const plane of planes) {
         const t = planeTriple(view.snapshot, plane);
-        if (t?.every((p) => cycle.includes(p))) yield { kind: 'section.native-face', cycle, plane };
+        if (!t?.every((p) => cycle.includes(p))) continue;
+        if (!view.spend()) return;
+        yield { kind: 'section.native-face', cycle, plane };
       }
   },
   hypotheses(s, b) {
@@ -121,6 +126,43 @@ export const sectionNativeFace = makeRule({
   },
   conclude: (_s, b) => result({ kind: 'convex-polygon', cycle: b.cycle }, ...b.cycle.map((p) => member(p, b.plane))),
 });
+/** Routine nondegeneracy checks retain construction existence, without searching for unrelated lengths or areas. */
+export const incidenceNoncollinear = makeRule({
+  id: 'incidence.noncollinear',
+  family: 'definition',
+  chapter: 'foundations',
+  cost: 0,
+  print: 'inline',
+  backwardKinds: ['noncollinear'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'noncollinear' || !view.spend()) return;
+    const premises = goal.triangle.flatMap((point) => {
+      const record = view.snapshot.points[point];
+      return record?.origin === 'auxiliary' ? definitionWitnesses(point, record.definition).slice(0, 1) : [];
+    });
+    yield { binding: { kind: 'incidence.noncollinear', triangle: goal.triangle }, premises, conditions: [] };
+  },
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['noncollinear'],
+    outputs: (binding) => [{ kind: 'noncollinear', triangle: binding.triangle }],
+    dependencies: (binding) => ({ points: [...binding.triangle], planes: [] }),
+  },
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'incidence.noncollinear') yield binding;
+    }
+  },
+  hypotheses(snapshot, { triangle }, facts) {
+    const first = direction(snapshot, [triangle[0], triangle[1]]),
+      second = direction(snapshot, [triangle[0], triangle[2]]);
+    return new Set(triangle).size === 3 && first && second && !vIsZero(vCross(first, second)) ? existence(snapshot, triangle, facts) : null;
+  },
+  conclude: (_snapshot, { triangle }) => result({ kind: 'noncollinear', triangle }),
+});
+
 export const sectionNoncollinear = makeRule({
   id: 'section.noncollinear',
   family: 'planimetry',
@@ -621,6 +663,7 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
   const placements = new Map(b.placements.map((p) => [p.point, p]));
   if (placements.size !== n || b.cycle.some((p) => !placements.has(p))) return null;
   const claims: Claim[] = b.cycle.map((p) => member(p, b.plane));
+  const endpoints = new Map<string, string>();
   for (const p of b.cycle) {
     const { edge } = placements.get(p)!;
     if (!native.some((f) => edgeOf(edge, f))) return null;
@@ -628,15 +671,20 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
       if (!edge.includes(p)) return null;
     } else {
       const division = findClaim(facts, 'division', (c) => c.point === p && sameLine([c.a, c.b], edge));
-      // Native endpoints use their native identity, not coordinate-coincident aliases.
-      if (!division || radSign(division.t) <= 0 || radCmp(division.t, RAD_ONE) >= 0) return null;
+      // A replayed directed share identifies an endpoint role without replacing the authored point identity.
+      if (!division || radSign(division.t) < 0 || radCmp(division.t, RAD_ONE) > 0) return null;
+      if (radIsZero(division.t)) endpoints.set(p, division.a);
+      else if (radCmp(division.t, RAD_ONE) === 0) endpoints.set(p, division.b);
       claims.push(division);
       if (s.section?.goalCorners.some((goal) => goal.point === p && sameLine(goal.edge, edge)))
         claims.push({ kind: 'on-line', point: p, line: edge });
     }
   }
-  const onFace = (p: string, f: Cycle) => (vertices.has(p) ? f.includes(p) : edgeOf(placements.get(p)!.edge, f));
-  const onEdge = (p: string, e: LineRef) => (vertices.has(p) ? e.includes(p) : sameLine(placements.get(p)!.edge, e));
+  const nativePoint = (p: string) => endpoints.get(p) ?? p;
+  if (new Set(b.cycle.map(nativePoint)).size !== n) return null;
+  const onFace = (p: string, f: Cycle) => (vertices.has(nativePoint(p)) ? f.includes(nativePoint(p)) : edgeOf(placements.get(p)!.edge, f));
+  const onEdge = (p: string, e: LineRef) =>
+    vertices.has(nativePoint(p)) ? e.includes(nativePoint(p)) : sameLine(placements.get(p)!.edge, e);
   // A plane through a complete native face meets the convex body in that face.
   // Its coplanar face contributes a polygon, while adjacent faces contribute the
   // complete edges; it is not a transverse collection of two-point chords.
@@ -660,10 +708,9 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
       return onEdge(a, e) && onEdge(c, e);
     });
     if (coincident !== undefined) {
-      // Only the two original endpoints may stand for the whole edge: no shortened
-      // segment, coordinate-coincident alias, or extra collinear corner.
-      const canonical = nativeEdgeFace(native, [a, c]);
-      if (!vertices.has(a) || !vertices.has(c) || !canonical || cycleKey(f) !== cycleKey(canonical)) return null;
+      // The whole edge requires its two native endpoint roles, backed above by original division premises.
+      const canonical = nativeEdgeFace(native, [nativePoint(a), nativePoint(c)]);
+      if (!vertices.has(nativePoint(a)) || !vertices.has(nativePoint(c)) || !canonical || cycleKey(f) !== cycleKey(canonical)) return null;
     }
   }
   for (const f of native) {
@@ -672,9 +719,11 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
     if (
       touched.length === 2 &&
       !b.faces.some((g, i) => {
-        const edge: LineRef = [b.cycle[i], b.cycle[(i + 1) % n]];
+        const edge: LineRef = [b.cycle[i], b.cycle[(i + 1) % n]],
+          nativeEdge: LineRef = [nativePoint(edge[0]), nativePoint(edge[1])];
         return (
-          sameLine(edge, [touched[0], touched[1]]) && (cycleKey(g) === cycleKey(f) || (edgeOf(edge, f) && !!nativeEdgeFace(native, edge)))
+          sameLine(edge, [touched[0], touched[1]]) &&
+          (cycleKey(g) === cycleKey(f) || (edgeOf(nativeEdge, f) && !!nativeEdgeFace(native, nativeEdge)))
         );
       })
     )
@@ -685,6 +734,29 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
 }
 export const sectionBoundary = makeRule({
   id: 'section.boundary',
+  bound: {
+    domain: (_view, binding) =>
+      binding.cycle.length >= 3 &&
+      binding.cycle.length <= 40 &&
+      new Set(binding.cycle).size === binding.cycle.length &&
+      binding.placements.length === binding.cycle.length &&
+      binding.faces.length === binding.cycle.length,
+    *select(view, binding) {
+      // One pass over the facts serves every placement; the divisions keep the placement order of the premises.
+      const byPlacement = binding.placements.map(() => [] as Claim[]);
+      for (const _placement of binding.placements) if (!view.spend()) return;
+      for (const claim of view.matching('division', (claim) =>
+        binding.placements.some((placement) => claim.point === placement.point && sameLine([claim.a, claim.b], placement.edge)),
+      ))
+        binding.placements.forEach((placement, at) => {
+          if (claim.point === placement.point && sameLine([claim.a, claim.b], placement.edge)) byPlacement[at].push(claim);
+        });
+      const divisions = byPlacement.flat();
+      const required = boundaryPremises(view.snapshot, binding, divisions);
+      const premises = required && boundPremises(view, required);
+      if (premises) yield premises;
+    },
+  },
   family: 'stereometry',
   chapter: 'polyhedra',
   cost: 1,
@@ -765,6 +837,7 @@ export const SECTION_INCIDENCE_RULES = [
   sectionPlaneDefinition,
   sectionNativeFace,
   sectionNoncollinear,
+  incidenceNoncollinear,
   sectionNoncollinearArea,
   sectionNoncollinearTransfer,
   sectionNonparallel,

@@ -1,4 +1,14 @@
 /** Optional synchronous execution observation; never part of inputs, memo entries or certificates. */
+import type { CompetitionPool } from './claim/competition';
+let rankedPoolObserver: ((pool: CompetitionPool) => void) | undefined;
+/** Offline measurement sees the ordinary ranked pool without changing search limits or mathematical input. */
+export function observeRankedPools<T>(observer: (pool: CompetitionPool) => void, run: () => T): T {
+  const previous = rankedPoolObserver;
+  rankedPoolObserver = observer;
+  try { return run(); } finally { rankedPoolObserver = previous; }
+}
+export const activeRankedPoolObserver = () => rankedPoolObserver;
+
 const OBSERVED_PHASES = [
   'solve',
   'selected-method',

@@ -31,6 +31,8 @@ export function preservesOriginalMathematics(previous: ProofSnapshot, next: Proo
     stableKey(previous.admission?.question) !== stableKey(next.admission?.question)
   )
     return false;
+  for (const [id, record] of Object.entries(previous.points))
+    if (!next.points[id] || stableKey(mathematicalPoint(next.points[id])) !== stableKey(mathematicalPoint(record))) return false;
   for (const [id, record] of Object.entries(previous.sources)) if (stableKey(next.sources[id]) !== stableKey(record)) return false;
   for (const [id, record] of Object.entries(previous.planes))
     if (!next.planes[id] || stableKey(mathematicalPlane(next.planes[id])) !== stableKey(mathematicalPlane(record))) return false;

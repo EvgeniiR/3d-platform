@@ -13,7 +13,14 @@ import type { StatementReference } from '../app/document';
 import type { Pt, SolveOutcome, TaskKind } from '../solve/types';
 import { offeredTaskSpecs } from '../solve/kindActivation';
 import type { SolutionMethodOption } from '../solve/methods';
-import { followedRefusal as refusalOf, methodBlockReason, questionFieldFilled, targetFieldValue, taskIsReady } from '../app/taskReadiness';
+import {
+  followedRefusal as refusalOf,
+  methodBlockReason,
+  questionFieldFilled,
+  targetFieldValue,
+  taskIsReady,
+  taskPointRequirement,
+} from '../app/taskReadiness';
 import { TASK_GROUPS, getTaskSpec, slotHasValue, usesBodyFormulas, type SlotSpec } from '../solve/types';
 import { sectionOnPlane, sectionPlaneRef } from '../model/sceneObjects';
 import { describeSection } from '../model/sceneWording';
@@ -66,9 +73,6 @@ export interface TaskPanelProps extends SolutionStatusProps {
   onCancelStatementPick: () => void;
   /** “Solution walkthrough”: prepare the explanation and open its card beside the drawing. */
   onOpenWalkthrough: () => void;
-  onOpenExploration?: () => void;
-  explorationDisabled?: boolean;
-  explorationHint?: string;
   progressNotice?: string | null;
   progressRestoring?: boolean;
   onRetrySavedProgress?: () => void;
@@ -106,9 +110,6 @@ export function TaskPanel({
   onStartStatementPick,
   onCancelStatementPick,
   onOpenWalkthrough,
-  onOpenExploration,
-  explorationDisabled = false,
-  explorationHint,
   progressNotice,
   progressRestoring = false,
   onRetrySavedProgress,
@@ -122,6 +123,7 @@ export function TaskPanel({
   const statementWarning = generatedStatementWarning(state);
   const spec = getTaskSpec(state.taskKind);
   const targetValue = (field: SlotSpec): string => targetFieldValue(state, field);
+  const pointRequirement = taskPointRequirement(state, resolved);
   const ready = taskIsReady(state);
   const questionComplete = spec.slots.every((field) => questionFieldFilled(state, field));
   const [questionEditing, setQuestionEditing] = useState(!questionComplete);
@@ -191,24 +193,26 @@ export function TaskPanel({
    */
   const total = solution?.steps.length ?? 0;
   const missingFields = spec.slots.filter((field) => !questionFieldFilled(state, field));
-  const walkthroughHint = !ready
-    ? tr('Укажите данные: {{0}}.', [missingFields.map((field) => field.label).join(', ')])
-    : methodsPending
-      ? tr('Проверяем доступные способы…')
-      : solveBlocked
-        ? solveBlocked
-        : methodBlocked
-          ? null
-          : state.solutionStale
-            ? state.solutionStaleCause === 'drawing'
-              ? tr('Чертёж изменился — разбор начнётся с первого шага.')
-              : tr('Задача изменилась — разбор начнётся заново.')
-            : state.solved && state.revealed > 0 && total > 0
-              ? tr('Разбор продолжится с шага {{0}} из {{1}}', [
-                  stepProgress(state, solution?.steps.map((step) => step.id) ?? []).focus + 1,
-                  total,
-                ])
-              : null;
+  const walkthroughHint = pointRequirement
+    ? tr('Добавьте точки или измените фигуру. Текущий вопрос и выбранный метод сохранены.')
+    : !ready
+      ? tr('Укажите данные: {{0}}.', [missingFields.map((field) => field.label).join(', ')])
+      : methodsPending
+        ? tr('Проверяем доступные способы…')
+        : solveBlocked
+          ? solveBlocked
+          : methodBlocked
+            ? null
+            : state.solutionStale
+              ? state.solutionStaleCause === 'drawing'
+                ? tr('Чертёж изменился — разбор начнётся с первого шага.')
+                : tr('Задача изменилась — разбор начнётся заново.')
+              : state.solved && state.revealed > 0 && total > 0
+                ? tr('Разбор продолжится с шага {{0}} из {{1}}', [
+                    stepProgress(state, solution?.steps.map((step) => step.id) ?? []).focus + 1,
+                    total,
+                  ])
+                : null;
 
   return (
     <div className="panel task-panel" ref={panelRef}>
@@ -287,6 +291,31 @@ export function TaskPanel({
               ))}
             </select>
           </label>
+
+          {pointRequirement ? (
+            <Callout kind="info">
+              <p>
+                {pointRequirement.field
+                  ? tr('Для поля «{{0}}» нужны точки: {{1}}. Сейчас на чертеже доступно: {{2}}.', [
+                      pointRequirement.field.label,
+                      pointRequirement.required,
+                      pointRequirement.available,
+                    ])
+                  : tr('Для этого вопроса нужны точки: {{0}}. Сейчас на чертеже доступно: {{1}}.', [
+                      pointRequirement.required,
+                      pointRequirement.available,
+                    ])}
+              </p>
+              <p>{tr('Добавьте точки или измените фигуру. Текущий вопрос и выбранный метод сохранены.')}</p>
+              {bodies.length > 0 ? (
+                <div className="task-scene-alternatives">
+                  <p>{tr('Для тела можно явно выбрать другой вопрос:')}</p>
+                  <Button onClick={() => chooseKind('solid-volume')}>{tr('Объём тела')}</Button>
+                  <Button onClick={() => chooseKind('solid-surface-area')}>{tr('Площадь полной поверхности')}</Button>
+                </div>
+              ) : null}
+            </Callout>
+          ) : null}
 
           <section
             className={`task-subsection question-section${editingQuestion ? ' is-editing' : ''}`}
@@ -445,32 +474,12 @@ export function TaskPanel({
             >
               {tr('Разбор решения')}
             </Button>
-            {onOpenExploration ? (
-              <Button
-                className="exploration-entry"
-                ariaLabel={tr('Исследовать решение')}
-                onClick={onOpenExploration}
-                disabled={!ready || explorationDisabled}
-              >
-                {tr('Исследовать шаги')}
-              </Button>
-            ) : null}
             {walkthroughHint ? (
               <span className="hint hint--tight solve-row__hint" data-testid="walkthrough-hint">
                 {walkthroughHint}
               </span>
             ) : null}
-            {onOpenExploration && explorationDisabled && explorationHint && !walkthroughHint && !methodBlocked ? (
-              <span className="hint hint--tight solve-row__hint" data-testid="exploration-hint">
-                {explorationHint}
-              </span>
-            ) : null}
           </div>
-          {onOpenExploration ? (
-            <p className="hint hint--tight">
-              {tr('Разбор открывает подготовленную последовательность; исследование позволяет выбирать следующие шаги доказательства.')}
-            </p>
-          ) : null}
         </section>
         {onOpenClassVariants && ready && variantsApplicable ? (
           <div className="task-variants">

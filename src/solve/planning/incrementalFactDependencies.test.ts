@@ -3,7 +3,7 @@ import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { factShape } from '../claim/factShape';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractionStats, extractInference } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { proofContext } from '../claim/policy';
 import { replay } from '../claim/replay';
 import type { BackwardObligation, Claim, ClaimPattern, RuleRegistry, RuleSpec } from '../claim/types';
@@ -38,7 +38,7 @@ function* checkedScaleInverse(view: IncrementalGeometryView): IncrementalGeometr
   }
 }
 
-function session(mode: 'inverse' | 'backward', missingChecker = false, longCursor = false) {
+function session(mode: 'inverse' | 'backward', missingChecker = false, longCursor = false, work?: number) {
   const scene = templateScene('cube', { a: '6' });
   scene.points.push({ id: 'M', name: 'Teacher M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
   const snapshot = ordinaryConstructorFrame(createFigureSnapshot(scene, ['M'], {}, {}, 'definition-arena-v1')!)!;
@@ -98,6 +98,7 @@ function session(mode: 'inverse' | 'backward', missingChecker = false, longCurso
     roots: [target],
     discover: ordinaryDiscovery,
     inheritedDiscovery: mode === 'inverse' ? false : undefined,
+    ...(work === undefined ? {} : { limits: { work } }),
   });
   search.observeCheckedFacts();
   return { workspace, search, registry, division: admitted.edge.outputs[0], calls: () => calls };
@@ -129,15 +130,7 @@ it.each(['inverse', 'backward'] as const)('wakes an exhausted %s from late origi
   expect(workspace.snapshot.id).toBe(source);
   expect(workspace.snapshot.points).toBe(points);
   old.forEach((edge) => expect(workspace.edges[edge.id]).toBe(edge));
-  const support = [
-    ...extractInference(workspace, search.roots(), {
-      depth: 16,
-      queueLimit: 64,
-      spend: () => true,
-      stats: extractionStats(),
-      language: 'acyclic-simple-inference-v1',
-    }),
-  ].find((entry) => !!entry)!;
+  const support = [...liveFixtureSupports(workspace, search.roots(), { depth: 16 })].find((entry) => !!entry)!;
   const concrete = workspace.materialize(support);
   expect(replay(workspace.snapshot, concrete.candidate, concrete.store, registry, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
   expect(
@@ -350,4 +343,23 @@ it('keeps a scalar producer dormant for an angle and activates its old checked d
   expect(search.roots().some((fact) => factShape(workspace.facts[fact]) === factShape(target))).toBe(true);
   expect(workspace.snapshot.id).toBe(source);
   previous.forEach((edge) => expect(workspace.edges[edge.id]).toBe(edge));
+});
+
+it('retains late checked-fact notification work across every small cap through copying and reader dispatch', () => {
+  const baseline = session('inverse');
+  drain(baseline.search);
+  const initialWork = baseline.search.diagnostics().work;
+  for (let offset = 0; offset <= 40; offset++) {
+    const { workspace, search, division } = session('inverse', false, false, initialWork + offset);
+    drain(search);
+    const before = search.diagnostics().work;
+    workspace.intern({ kind: 'section.division-scale', division: { point: 'M', a: 'A', b: 'B' } }, [division]);
+    search.observeCheckedFacts();
+    drain(search);
+    search.widenLimits({ work: initialWork + 2048 });
+    drain(search);
+    expect(search.roots(), `cap offset ${offset}`).toHaveLength(1);
+    expect(workspace.facts[search.roots()[0]]).toMatchObject({ ...target, value: parseExact('1/4') });
+    expect(search.diagnostics().work).toBeGreaterThanOrEqual(before);
+  }
 });

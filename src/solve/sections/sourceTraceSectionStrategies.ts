@@ -1,3 +1,6 @@
+import { extendParallelChordTrace } from './sourceParallelChordTrace';
+import { extendMidpointCentreTrace, extendOppositeMidpointTrace } from './sourceCentralMidpointClosure';
+import { extendMidlineMedianTrace } from './sourceMidlineMedianClosure';
 import { extendParallelPlaneTrace } from './sourceParallelPlaneTrace';
 import { extendGivenDirectionFaceTrace } from './sourceDirectionFaceClosure';
 import { extendTriangleTrace } from './sourceTriangleTraceClosure';
@@ -5,7 +8,7 @@ import { extendNativeDirectionTrace } from './sourceNativeDirectionClosure';
 import { extendRegularFaceTrace } from './sourceRegularFaceClosure';
 import { extendTriangleParallelTrace } from './sourceTriangleParallelClosure';
 import { extendParallelogramDirectionTrace } from './sourceParallelogramDirectionClosure';
-import { extendKnownChordTrace } from './sourceKnownChordClosure';
+import { extendKnownChordTrace, extendDualKnownChordTrace } from './sourceKnownChordClosure';
 /** Source-face trace closure from checked Menelaus and parallelogram share theorems. */
 import { vEq } from '../../math/vec3';
 import { planeAnchors } from '../claim/planes';
@@ -13,7 +16,7 @@ import { resolvePoint } from '../claim/truth';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { TraceBoundaryBuilder } from './traceBoundaryBuilder';
-import { DEFAULT_SECTION_AUXILIARIES, type SectionPlanRecipe, type SectionPlanner } from './types';
+import { DEFAULT_SECTION_AUXILIARIES, type SectionBoundaryProposal, type SectionBoundaryInput } from './types';
 import { extendParallelFaceTrace } from './sourceParallelFaceClosure';
 
 const MAX_BOUNDARY_STATES = 128;
@@ -21,18 +24,39 @@ const MAX_BOUNDARY_PLANS = 3;
 const MAX_TRANSITION_ALTERNATIVES = 4;
 type Transition = readonly [number, number];
 
-/** Each branch reconstructs its own proof requests; a failed construction never contaminates a rival. */
-export function sourceTraceSectionBoundaries(
-  input: Parameters<SectionPlanner>[0],
-  options: {
-    maxStates?: number;
-    maxPlans?: number;
-    maxTransitionAlternatives?: number;
-    maxAuxiliaries?: number;
-    spend?: () => boolean;
-  } = {},
-) {
-  const { base, context, question, route } = input;
+export interface SectionBoundaryGenerationOptions {
+  maxStates?: number;
+  maxPlans?: number;
+  maxTransitionAlternatives?: number;
+  maxAuxiliaries?: number;
+  spend?: () => boolean;
+}
+export interface SectionBoundaryGeneration {
+  readonly plans: readonly SectionBoundaryProposal[];
+  readonly stats: {
+    readonly visited: number;
+    readonly generated: number;
+    readonly capHit: boolean;
+    readonly reason: 'states' | 'plans' | 'candidates' | null;
+    readonly limits: {
+      readonly states: number;
+      readonly plans: number;
+      readonly transitionAlternatives: number;
+      readonly auxiliaries: number;
+    };
+    readonly candidateLimitApplied: boolean;
+    readonly auxiliaryLimitApplied: boolean;
+  };
+}
+export type SectionBoundaryGenerationEvent =
+  { readonly kind: 'proposal'; readonly proposal: SectionBoundaryProposal } | { readonly kind: 'checkpoint' };
+
+/** Each branch and transition index survives a resource pause; a failed construction never contaminates a rival. */
+export function* sourceTraceSectionBoundaryCursor(
+  input: SectionBoundaryInput,
+  options: SectionBoundaryGenerationOptions = {},
+): Generator<SectionBoundaryGenerationEvent, SectionBoundaryGeneration, boolean | undefined> {
+  const { base, context, question } = input;
   const limits = {
     states: options.maxStates ?? MAX_BOUNDARY_STATES,
     plans: options.maxPlans ?? MAX_BOUNDARY_PLANS,
@@ -43,7 +67,7 @@ export function sourceTraceSectionBoundaries(
     if (!Number.isSafeInteger(value) || value < 0 || value > 1_000_000) throw new Error('Invalid source-boundary generation limits');
   let generated = 0;
   const empty = {
-    plans: [] as SectionPlanRecipe[],
+    plans: [] as SectionBoundaryProposal[],
     stats: {
       visited: 0,
       generated: 0,
@@ -54,11 +78,11 @@ export function sourceTraceSectionBoundaries(
       auxiliaryLimitApplied: false,
     },
   };
-  if (route || !['synthetic', 'traces'].includes(context.method) || !SECTION_AUTHORITY.validate(base)) return empty;
+  if (!['synthetic', 'traces'].includes(context.method) || !SECTION_AUTHORITY.validate(base)) return empty;
   const retainedInventory = sectionBoundaryInventory(base);
   if (!retainedInventory) return empty;
   const inventory = { ...retainedInventory, auxiliaries: limits.auxiliaries };
-  const complete: SectionPlanRecipe[] = [];
+  const complete: SectionBoundaryProposal[] = [];
   const seen = new Set<string>();
   type Pending = { path: Transition[]; auxiliaries: number; corners: number; events: number };
   const pending: Pending[] = [{ path: [], auxiliaries: 0, corners: 0, events: 0 }];
@@ -88,6 +112,16 @@ export function sourceTraceSectionBoundaries(
         return extendParallelogramDirectionTrace(g, known, candidateInventory, index);
       case 9:
         return extendKnownChordTrace(g, known, candidateInventory, index);
+      case 10:
+        return extendMidlineMedianTrace(g, known, index);
+      case 11:
+        return extendDualKnownChordTrace(g, known, candidateInventory, index);
+      case 14:
+        return extendParallelChordTrace(g, known, candidateInventory, index);
+      case 12:
+        return extendMidpointCentreTrace(g, known, index);
+      case 13:
+        return extendOppositeMidpointTrace(g, known, candidateInventory, index);
       default:
         return null;
     }
@@ -104,9 +138,11 @@ export function sourceTraceSectionBoundaries(
     return { g, known };
   };
   search: while (pending.length && states < limits.states && complete.length < limits.plans) {
-    if (options.spend && !options.spend()) {
-      stopped = true;
-      break;
+    while (options.spend && !options.spend()) {
+      if (yield { kind: 'checkpoint' }) {
+        stopped = true;
+        break search;
+      }
     }
     states++;
     // Allocate generation to fewer exterior constructions and completed corners first.
@@ -127,17 +163,21 @@ export function sourceTraceSectionBoundaries(
         }),
       );
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
-        complete.push(g.finish(`section.source.face-trace-closure.${complete.length}`, cycle as string[]));
+        const proposal = g.finish(cycle as string[]);
+        complete.push(proposal);
+        yield { kind: 'proposal', proposal };
         continue;
       }
       if (path.length >= new Set(g.native.flat()).size + inventory.auxiliaries + inventory.goalCorners) continue;
       const children: Pending[] = [];
       const targets = new Set<string>();
-      for (let kind = 0; kind <= 9; kind++)
+      for (const kind of [...Array.from({ length: base.figure?.kind === 'box' ? 14 : 12 }, (_unused, index) => index), 14])
         for (let index = 0; index <= limits.transitionAlternatives; index++) {
-          if (options.spend && !options.spend()) {
-            stopped = true;
-            break search;
+          while (options.spend && !options.spend()) {
+            if (yield { kind: 'checkpoint' }) {
+              stopped = true;
+              break search;
+            }
           }
           try {
             const probe = state(path);
@@ -195,4 +235,13 @@ export function sourceTraceSectionBoundaries(
     },
   };
 }
-export const sourceTraceSectionBoundaryPlans: SectionPlanner = (input) => sourceTraceSectionBoundaries(input).plans;
+/** Synchronous inspection explicitly cancels at its allowance; production retains the cursor instead. */
+export function sourceTraceSectionBoundaries(
+  input: SectionBoundaryInput,
+  options: SectionBoundaryGenerationOptions = {},
+): SectionBoundaryGeneration {
+  const cursor = sourceTraceSectionBoundaryCursor(input, options);
+  let next = cursor.next();
+  while (!next.done) next = cursor.next(next.value.kind === 'checkpoint');
+  return next.value;
+}

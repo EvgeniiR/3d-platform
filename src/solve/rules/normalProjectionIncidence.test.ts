@@ -9,7 +9,7 @@ import { replay } from '../claim/replay';
 import type { Application, Claim, EvidenceRef, LineRef, NamingContext, RuleBinding, Triple } from '../claim/types';
 import { createMathTemplate } from '../templates/math';
 import { teachingRuleCoverage } from '../claim/teachingQuality';
-import { schoolTheoremLabel } from '../exploration/schoolProofNames';
+import { schoolTheoremLabel } from '../claim/schoolProofNames';
 import { incidenceNormalProjection } from './normalProjectionIncidence';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { POINT_PLANE_RULES } from './pointPlaneRegistry';

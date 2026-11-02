@@ -41,6 +41,8 @@ export interface ObjectInteractionInput {
   setSceneHoverPointId: (id: string | null) => void;
   /** The request that is collecting objects, with its prompt and operand rule (`collectingAction`). */
   collecting: ReturnType<typeof collectingAction> | null;
+  formOperandRequest?: import('./formOperand').FormOperandRequest | null;
+  pickFormOperand?: (selection: SceneObjectSelection) => boolean;
   actionContext: ObjectActionContext;
   planeFieldWaiting: boolean;
   crossingsOn: (pointIds: readonly string[]) => readonly SegmentCrossing[] | undefined;
@@ -63,6 +65,8 @@ export function useObjectInteraction({
   setHoveredObject,
   setSceneHoverPointId,
   collecting,
+  formOperandRequest,
+  pickFormOperand,
   actionContext,
   planeFieldWaiting,
   crossingsOn,
@@ -160,6 +164,11 @@ export function useObjectInteraction({
   }, [state.created]);
 
   const selectObject = (selection: SceneObjectSelection | null, revealInspector = true, additive = false, collectOperand = true): void => {
+    if (formOperandRequest && collectOperand) {
+      if (selection && !pickFormOperand?.(selection))
+        dispatch({ type: 'set-message', message: tr('Этот объект не подходит. Выберите один из объектов, доступных в форме.') });
+      return;
+    }
     if (!selection) {
       setSelectedObjects([]);
       setCollectingActionId(null);
@@ -202,6 +211,7 @@ export function useObjectInteraction({
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
     if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
     cancelStatementPick();
+    dispatch({ type: 'set-message', message: null });
     setCollectingActionId(action.id);
   };
   /**
@@ -272,6 +282,10 @@ export function useObjectInteraction({
     runReadyAction(collecting.action);
   };
   const clearSelectionOnMiss = (): void => {
+    if (formOperandRequest) {
+      dispatch({ type: 'set-message', message: tr('Укажите объект на чертеже или выберите его по имени в форме.') });
+      return;
+    }
     if (collecting) {
       dispatch({ type: 'set-message', message: tr('Объект не выбран. {{0}}', [collecting.request.prompt]) });
       return;
@@ -303,7 +317,7 @@ export function useObjectInteraction({
      * offer a second thing to start before the first one has been answered, and at a board
      * there is no right button at all: the capture must behave the same for both.
      */
-    if (collecting) {
+    if (collecting || formOperandRequest) {
       // A press past everything answers the same way whichever button made it: silence
       // after a right press would read as «попал, но ничего не произошло».
       if (target) selectObject(target, false);

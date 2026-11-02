@@ -69,10 +69,9 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * The kinds of object an action over several objects takes as an operand.
  *
  * A section of the polyhedron is an operand because its plane is one: a parallel plane
- * through a point is built from it. A round solid is deliberately absent: no action names
- * one, and a request that could never be satisfied is worse than no request.
+ * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section';
+export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'body';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
@@ -88,6 +87,8 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'circle';
     case 'section':
       return 'section';
+    case 'body':
+      return 'body';
     default:
       return null;
   }

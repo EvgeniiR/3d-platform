@@ -4,7 +4,7 @@ import { factKey } from '../claim/identity';
 import type { LineRef } from '../claim/types';
 import type { SectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { TraceBoundaryBuilder, equal, on, parallel } from './traceBoundaryBuilder';
-import { nativeParallelFacts, sourceParallel, sourcePlaneDirections } from './sourceNativeDirectionClosure';
+import { nativeParallelFacts, reachedPlaneDirections, sourceParallel } from './sourceNativeDirectionClosure';
 const sameEdge = (a: LineRef, b: LineRef) => a.every((point) => b.includes(point));
 
 /**
@@ -17,7 +17,7 @@ export function extendParallelogramDirectionTrace(
   inventory: SectionBoundaryInventory,
   skip = 0,
 ): string | null {
-  const seeds = sourcePlaneDirections(g);
+  const seeds = reachedPlaneDirections(g, known);
   if (!seeds.length) return null;
   const facts = nativeParallelFacts(g);
   for (const face of g.native) {
@@ -42,10 +42,11 @@ export function extendParallelogramDirectionTrace(
           const d = g.shares.get(h);
           if (!d || !sameEdge([d.a, d.b], start_) || radIsZero(d.t) || radEq(d.t, RAD_ONE)) continue;
           if (radSign(d.t) <= 0 || radSign(radSub(RAD_ONE, d.t)) <= 0) continue;
-          for (const reference of seeds) {
+          for (const { line: reference, given } of seeds) {
             if (!sourceParallel(g, side, reference, facts)) continue;
             if (skip-- > 0) continue;
             const plane = g.facePlane(face);
+            if (!given) g.inDirection(reference, g.question.plane);
             if (!sameEdge(side, reference)) g.transferDirection(side, reference, g.question.plane);
             g.inDirection(side, plane);
             g.nonparallel(target, side, [a, b, q]);

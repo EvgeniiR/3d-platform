@@ -54,6 +54,20 @@ describe('direct octahedron source and central squares', () => {
         ]),
       );
       expect(result.outputs.filter((claim) => claim.kind === 'orthogonal-directions')).toHaveLength(12);
+      // Opposite sides of each central square are equal and parallel, with their directions as written around the cycle.
+      for (const cycle of [
+        ['A', 'B', 'C', 'D'],
+        ['S', 'A', 'S1', 'C'],
+        ['S', 'B', 'S1', 'D'],
+      ]) {
+        const [p, q, r, t] = cycle;
+        for (const [first, second] of [
+          [[p, q], [t, r]],
+          [[p, t], [q, r]],
+        ])
+          for (const kind of ['equal-directed-segments', 'parallel-directions'] as const)
+            expect(result.outputs).toContainEqual({ kind, first, second });
+      }
       expect(result.outputs.filter((claim) => claim.kind === 'in-plane')).toEqual([
         { kind: 'in-plane', point: 'D', plane: 'equator' },
         { kind: 'in-plane', point: 'C', plane: 'polarAC' },

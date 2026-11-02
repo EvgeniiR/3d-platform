@@ -25,7 +25,7 @@ import {
 } from './invariants';
 import { cancelPendingConstructions, hasPendingConstruction, hasProvisionalConstructionPoint } from './pending';
 import { PREPARATION_ACTIONS, preparationChanged } from './presentation';
-import { followsExploration, keepingReveal, questionEdited, questionSceneOf, sameDocumentScene } from './question';
+import { followsAnswer, keepingReveal, questionEdited, questionSceneOf, sameDocumentScene } from './question';
 import {
   cancelDragTransaction,
   cancelPendingConstructionTransaction,
@@ -153,11 +153,11 @@ function reduce(state: AppState, action: Action): AppState {
     if (!last) return next;
     // Classify the result by the actual mathematical projection, not by the action name:
     // a mixed action may change sketch presentation and exact geometry together. A drag
-    // never changes what a point is attached to, so an exploration always survives it.
+    // never changes what a point is attached to, so answer following survives it.
     if (questionScene(questionSceneOf(state, last)) === questionScene(questionSceneOf(state, next))) {
       return { ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) };
     }
-    return followsExploration(state, { ...state, scene: last.scene }, next)
+    return followsAnswer(state, { ...state, scene: last.scene }, next)
       ? keepingReveal({ ...next, revision: state.revision + 1, history: finishTransientHistory(next.history) }, state)
       : {
           ...next,
@@ -258,11 +258,11 @@ function reduce(state: AppState, action: Action): AppState {
   // task differently, and losing the finished solution at exactly that moment would be the
   // worst answer to «hide». The sketch is the third such exception: it illustrates the statement and does not solve it.
   const invalidatesSolution = questionEdited(state, next) || next.taskKind !== state.taskKind || next.slots !== state.slots;
-  // An exploration the teacher opened keeps the answer through a change of values alone;
+  // Answer following keeps the answer through a change of values alone;
   // the solution is recomputed from them where it is drawn (D-024).
   const consistent = !invalidatesSolution
     ? revised
-    : followsExploration(state, state, next)
+    : followsAnswer(state, state, next)
       ? keepingReveal(revised, state)
       : {
           ...revised,

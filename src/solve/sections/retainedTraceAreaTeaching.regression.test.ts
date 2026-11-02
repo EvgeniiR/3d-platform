@@ -6,11 +6,10 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { solveSection } from './solve';
-import { retainedTraceSectionAreaPlanner, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { retainedTraceAreaTeachingModel } from './retainedTraceAreaTeaching';
 afterEach(() => setAppLocale('ru'));
 function solve(id: string) {
   const loaded = loadLibraryTask(findLibraryTask(id)!);
@@ -20,7 +19,7 @@ function solve(id: string) {
     method: 'traces' as const,
     chapter: 'polyhedra' as const,
   };
-  return solveSection(input, 'section', { planners: retainedTraceSectionAreaPlanner });
+  return solveSection(input, 'section', {});
 }
 describe('complete retained trace area teaching', () => {
   it.each([
@@ -65,26 +64,31 @@ describe('complete retained trace area teaching', () => {
     }
     if (locale === 'en') expect(result.solution.steps.flatMap((s) => [s.title, s.note]).join('\n')).not.toMatch(/[А-Яа-я]/);
   });
-  it('falls back for altered expected producers, foreign applications and incomplete evidence', () => {
+  it('rejects missing, foreign and forged theorem applications on fresh original replay', () => {
     const result = solve('supplement1-prism-parallel-a1n-mb');
     if (result.status !== 'proved') throw Error(result.status);
-    const proof = result.proof,
-      source = proof.applications.find((a) => a.rule === 'metric.division-length')!;
+    const source = result.proof.applications.find((a) => a.rule === 'metric.division-length')!;
+    expect(source).toBeDefined();
+    const check = (applications: typeof result.proof.applications) =>
+      replay(
+        result.snapshot,
+        { ...result.candidate, applications: applications.map((app) => app.id) },
+        Object.fromEntries(applications.map((app) => [app.id, app])),
+        SECTION_RULES,
+        result.attempts[0].allocatedLimits,
+        SECTION_AUTHORITY,
+        { context: result.proof.context, goalPolicy: sectionGoalPolicy(result.snapshot, result.proof.context) },
+      );
+    expect(check(result.proof.applications.filter((a) => a !== source)).ok).toBe(false);
+    expect(check([...result.proof.applications, { ...source, id: 'foreign' }]).ok).toBe(false);
     expect(
-      retainedTraceAreaTeachingModel(result.snapshot, { ...proof, applications: proof.applications.filter((a) => a !== source) }),
-    ).toBeNull();
-    expect(
-      retainedTraceAreaTeachingModel(result.snapshot, { ...proof, applications: [...proof.applications, { ...source, id: 'foreign' }] }),
-    ).toBeNull();
-    expect(
-      retainedTraceAreaTeachingModel(result.snapshot, {
-        ...proof,
-        applications: proof.applications.map((a) =>
+      check(
+        result.proof.applications.map((a) =>
           a === source
             ? { ...a, rule: 'metric.pythagoras-converse', binding: { kind: 'metric.pythagoras-converse', at: 'A', a: 'B', b: 'C' } }
             : a,
         ),
-      }),
-    ).toBeNull();
+      ).ok,
+    ).toBe(false);
   });
 });

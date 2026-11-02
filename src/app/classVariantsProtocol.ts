@@ -64,7 +64,6 @@ export function classVariantsSelectionKey(task: ClassVariantsTask): string {
     task.documentToken ?? null,
     task.argument ? argumentSelectionKey(task.argument) : null,
     task.preservation ? [task.preservation.profile, argumentSelectionKey(task.preservation.original)] : null,
-    Boolean(task.unsupportedSelection),
     Boolean(task.legacyVariants),
   ]);
 }

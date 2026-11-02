@@ -86,6 +86,7 @@ export const constructionDivision = makeRule({
 
 export const regularCentre = makeRule({
   id: 'regular.centre',
+  theorem: { forwardFacts: true, outputKinds: ['polygon-centre'], reads: ['regular-polygon', 'division'] },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -177,15 +178,14 @@ export const regularRadius = makeRule({
         .rings.filter((ring) => ring.stated)
         .map((ring) => [factKey(regular(ring.cycle)), ring.cycle]),
     );
-    // The early scan reads only the figure's stated rings: it neither subscribes to facts nor spends on them.
-    if (!rings.size && !view.early)
-      for (const claim of view.facts ?? []) {
-        if (!view.spend()) return;
-        if (claim.kind === 'regular-polygon') rings.set(factKey(claim), claim.cycle);
-      }
+    // Checked section rings join the same radius roles as native rings, including facts learned after acquisition.
+    for (const claim of view.factsOfKind?.('regular-polygon') ?? view.facts ?? []) {
+      if (!view.spend()) return;
+      if (claim.kind === 'regular-polygon') rings.set(factKey(claim), claim.cycle);
+    }
     for (const cycle of rings.values()) {
-      // The radius of a square, hexagon, octagon or dodecagon is measured before the broad scans, that of a triangle in the ordinary scan.
-      if (cycle.length >= 4 !== (view.early === true)) continue;
+      // Even rings get an early role; the ordinary scan also resumes roles of a newly proved regular section.
+      if (view.early && cycle.length < 4) continue;
       if (!view.spend()) return;
       for (const [point, endpoint] of [goal.segment, [goal.segment[1], goal.segment[0]]] as const) {
         if (!view.spend() || cycle.includes(point)) continue;
@@ -223,6 +223,7 @@ export const regularRadius = makeRule({
   },
   theorem: {
     reads: ['regular-polygon', 'polygon-centre', 'division', 'angle', 'length-sq'],
+    backwardFacts: ['regular-polygon', 'polygon-centre', 'division'],
     backwardEarly: true,
     outputKinds: ['length-sq', 'orthogonal-directions'],
     outputs: (binding) => {
@@ -310,9 +311,41 @@ export function regularAltitudeFoot(cycle: Cycle, vertex: string, side: LineRef)
 }
 export const regularSideAltitude = makeRule({
   id: 'regular.side-altitude',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'length-sq') return;
+    const rings = view.factsOfKind?.('regular-polygon') ?? view.facts ?? [];
+    for (const claim of rings) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'regular-polygon' || ![4, 6].includes(claim.cycle.length)) continue;
+      const cycle = claim.cycle;
+      for (const [vertex, foot] of [goal.segment, [goal.segment[1], goal.segment[0]]] as const) {
+        if (!view.spend()) return;
+        const at = cycle.indexOf(foot);
+        if (at < 0 || !cycle.includes(vertex)) continue;
+        for (const start of [(at + cycle.length - 1) % cycle.length, at]) {
+          if (!view.spend()) return;
+          const side = line(cycle[start], cycle[(start + 1) % cycle.length]),
+            spec = altitude(cycle, vertex, side);
+          if (!spec || ![vertex, ...side].every((point) => view.snapshot.points[point]?.origin === 'given')) continue;
+          const endpoint = radEq(spec.t, RAD_ONE) ? spec.b : radEq(spec.t, RAD_ZERO) ? spec.a : null;
+          if (endpoint !== foot) continue;
+          yield {
+            binding: { kind: 'regular.side-altitude', cycle, vertex, side, foot },
+            conditions: [],
+            premises: [claim, { kind: 'on-line', point: foot, line: side }, { kind: 'length-sq', segment: side }],
+          };
+        }
+      }
+    }
+  },
   theorem: {
+    backwardEarly: true,
+    backwardFacts: ['regular-polygon'],
+    outputKinds: ['orthogonal-directions', 'length-sq'],
     outputs: (binding) => {
-      return [theoremLength(binding.vertex, binding.foot)];
+      return [orthogonal(line(binding.vertex, binding.foot), binding.side), theoremLength(binding.vertex, binding.foot)];
     },
     dependencies: (binding) => ({ points: [...binding.cycle, binding.vertex, ...binding.side, binding.foot], planes: [] }),
   },

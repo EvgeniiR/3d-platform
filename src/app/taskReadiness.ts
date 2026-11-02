@@ -1,3 +1,4 @@
+import type { ResolvedScene } from '../model/types';
 import { tr } from '../i18n/messages';
 import type { SolutionMethodOption } from '../solve/methods';
 import { FIGURE_TARGET, getTaskSpec, slotFilled, slotIds, targetDefault, targetObjectOf, targetTakes, type SlotSpec } from '../solve/types';
@@ -45,6 +46,18 @@ export function nextIncompleteQuestionField(
   return null;
 }
 
+/** A necessary operand requirement, not a claim that a geometric configuration is solvable. */
+export function taskPointRequirement(
+  state: Pick<AppState, 'taskKind'>,
+  resolved: ResolvedScene,
+): { field: SlotSpec | null; required: number; available: number } | null {
+  const available = resolved.valid.length;
+  const spec = getTaskSpec(state.taskKind);
+  const field = spec.slots.filter((slot) => !slot.target && slot.count > available).sort((left, right) => right.count - left.count)[0];
+  const required = Math.max(spec.minimumPoints ?? 0, field?.count ?? 0);
+  return required > available ? { field: field?.count === required ? field : null, required, available } : null;
+}
+
 /** Whether every field of the task holds what it needs: the one answer for the problem column and the walkthrough. */
 export function taskIsReady(state: Pick<AppState, 'scene' | 'slots' | 'taskKind'>): boolean {
   return nextIncompleteQuestionField(state) === null;
@@ -53,13 +66,13 @@ export function taskIsReady(state: Pick<AppState, 'scene' | 'slots' | 'taskKind'
 /**
  * While the answer is followed, a position the solver refuses takes the answer's own place
  * (D-024, D-069): the class must not read the previous number next to the moved point, and
- * the switch that ends the exploration has to stay where it was pressed.
+ * the switch that ends answer following has to stay where it was pressed.
  */
 export function followedRefusal(
-  state: Pick<AppState, 'exploring' | 'solved'>,
+  state: Pick<AppState, 'followAnswer' | 'solved'>,
   outcome: { ok: boolean; error?: string } | null,
 ): string | null {
-  return state.exploring && state.solved && outcome && !outcome.ok ? (outcome.error ?? null) : null;
+  return state.followAnswer && state.solved && outcome && !outcome.ok ? (outcome.error ?? null) : null;
 }
 
 /**

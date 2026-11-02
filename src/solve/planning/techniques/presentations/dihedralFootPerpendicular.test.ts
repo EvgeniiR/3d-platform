@@ -8,7 +8,6 @@ import { pyramidFootProof, stageRules } from './proofs.testSupport';
 const rows = () => 0;
 
 describe('dihedral.foot-perpendicular: the angle read at the foot of the height', () => {
-  
   it('declines without a row measure, which the family supplies', () => {
     const proof = pyramidFootProof(4, ['A', 'B']);
     expect(techniquePartition(proof)).toBeNull();

@@ -20,7 +20,37 @@ const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): Increment
 
 export function* incrementalPerpendicular(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
-  if (goal.kind === 'planes-perpendicular') {
+  if (goal.kind === 'length-sq') {
+    // The same median theorem supplies the altitude's length and perpendicularity; keep both outputs available to consumers.
+    for (const midpoint of goal.segment) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      const definition = view.snapshot().points[midpoint]?.definition;
+      if (
+        !definition ||
+        (definition.kind !== 'midpoint' && definition.kind !== 'division') ||
+        (definition.kind === 'division' && !radEq(definition.t, HALF))
+      )
+        continue;
+      const vertex = goal.segment.find((point) => point !== midpoint)!;
+      yield row({ kind: 'metric.isosceles-altitude', vertex, a: definition.a, b: definition.b, midpoint }, [
+        { kind: 'division', point: midpoint, a: definition.a, b: definition.b, t: HALF },
+        length([vertex, definition.a]),
+        length([vertex, definition.b]),
+        length([definition.a, definition.b]),
+      ]);
+    }
+  } else if (goal.kind === 'planes-perpendicular') {
+    const normals = view.factsOfKinds?.('line-perp-plane') ?? view.facts?.() ?? [];
+    const contained = view.factsOfKinds?.('line-in-plane') ?? view.facts?.() ?? [];
+    for (const normal of normals) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      if (normal.kind !== 'line-perp-plane') continue;
+      const first = normal.plane === goal.second ? goal.first : normal.plane === goal.first ? goal.second : null;
+      if (!first || !contained.some((claim) => claim.kind === 'line-in-plane' && claim.plane === first && sameLine(claim.line, normal.line))) continue;
+      yield row({ kind: 'perpendicular.planes', first, second: normal.plane, line: normal.line }, [
+        { kind: 'line-in-plane', line: normal.line, plane: first }, normal,
+      ]);
+    }
     for (const [first, second] of [
       [goal.first, goal.second],
       [goal.second, goal.first],
@@ -28,7 +58,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       const points = view.points();
       for (let a = 0; a < points.length; a++)
         for (let b = a + 1; b < points.length; b++) {
-          if (!view.spend()) return;
+          while (!view.spend()) yield { kind: 'checkpoint' };
           const line: LineRef = [points[a], points[b]];
           if (
             !holds(view.snapshot(), { kind: 'line-in-plane', line, plane: first }) ||
@@ -43,7 +73,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     }
   } else if (goal.kind === 'line-perp-plane' && holds(view.snapshot(), goal)) {
     for (const at of goal.line) {
-      if (!view.spend()) return;
+      while (!view.spend()) yield { kind: 'checkpoint' };
       const definition = view.snapshot().points[at]?.definition;
       for (const witness of definition ? definitionWitnesses(at, definition) : []) {
         if (
@@ -55,7 +85,16 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
           continue;
         const triple = [witness.point, ...witness.line] as const;
         if (new Set(triple).size !== 3) continue;
-        const section = yield { kind: 'acquire', request: { kind: 'plane', triple } };
+        const memberships = view.factsOfKinds?.('in-plane') ?? view.facts?.() ?? [];
+        let section: string | null = null;
+        for (const plane of Object.keys(view.snapshot().planes)) {
+          while (!view.spend()) yield { kind: 'checkpoint' };
+          if (plane === goal.plane || !triple.every((point) => memberships.some((claim) =>
+            claim.kind === 'in-plane' && claim.point === point && claim.plane === plane))) continue;
+          section = plane;
+          break;
+        }
+        if (!section) section = yield { kind: 'acquire', request: { kind: 'plane', triple } };
         if (!section || section === goal.plane) continue;
         yield row({ kind: 'perpendicular.plane-section', first: section, second: goal.plane, edge: witness.line, line: goal.line, at }, [
           { kind: 'planes-perpendicular', first: section, second: goal.plane },
@@ -71,7 +110,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     const points = view.points();
     for (let a = 0; a < points.length; a++)
       for (let b = a + 1; b < points.length; b++) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         const normal: LineRef = [points[a], points[b]];
         if (
           sameLine(goal.line, normal) ||
@@ -107,7 +146,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       [goal.second, goal.first],
     ] as const)
       for (const plane of Object.keys(view.snapshot().planes)) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         if (
           !holds(view.snapshot(), { kind: 'line-perp-plane', line: normal, plane }) ||
           !holds(view.snapshot(), { kind: 'line-in-plane', line, plane })
@@ -124,7 +163,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       [goal.second, goal.first],
     ] as const)
       for (const midpoint of median) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         const definition = view.snapshot().points[midpoint]?.definition;
         if (
           !definition ||
@@ -148,7 +187,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     ] as const)
       for (const at of normal)
         for (const end of view.points()) {
-          if (!view.spend()) return;
+          while (!view.spend()) yield { kind: 'checkpoint' };
           const first: LineRef = [at, end];
           if (
             at === end ||
@@ -169,7 +208,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       [goal.second, goal.first],
     ] as const)
       for (const point of second) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         const definition = view.snapshot().points[point]?.definition;
         if (definition?.kind !== 'midpoint' && !(definition?.kind === 'division' && radEq(definition.t, HALF))) continue;
         const other = second.find((end) => end !== point)!;
@@ -196,7 +235,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       const ancestry = new Set<string>();
       const pending = [...line];
       while (pending.length) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         const point = pending.shift()!;
         const definition = snapshot.points[point]?.definition;
         if (!definition) continue;
@@ -214,7 +253,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       for (const at of line)
         for (let first = 0; first < operands.length; first++)
           for (let second = first + 1; second < operands.length; second++) {
-            if (!view.spend()) return;
+            while (!view.spend()) yield { kind: 'checkpoint' };
             const triple = [at, operands[first], operands[second]] as const;
             if (new Set(triple).size !== 3) continue;
             const positions = triple.map((point) => resolvePoint(view.snapshot(), point));
@@ -246,7 +285,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
           d = resolvePoint(view.snapshot(), line[1]);
         if (!a || !b || !c || !d) continue;
         for (const third of view.points()) {
-          if (!view.spend()) return;
+          while (!view.spend()) yield { kind: 'checkpoint' };
           if (line.includes(third)) continue;
           const position = resolvePoint(view.snapshot(), third);
           const proposed = position && planeFromPoints(c, d, position);
@@ -265,7 +304,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         [goal.first, goal.second],
         [goal.second, goal.first],
       ] as const) {
-        if (!view.spend()) return;
+        while (!view.spend()) yield { kind: 'checkpoint' };
         const a = resolvePoint(view.snapshot(), normal[0]),
           b = resolvePoint(view.snapshot(), normal[1]),
           c = resolvePoint(view.snapshot(), line[0]),

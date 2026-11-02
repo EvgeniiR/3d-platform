@@ -1,3 +1,4 @@
+import { v3int } from '../../math/vec3';
 import { describe, expect, it } from 'vitest';
 import { createInitialState } from '../store';
 import { run } from '../../test/storeHarness';
@@ -12,7 +13,7 @@ import {
   framingSteps,
   revealedCuesOf,
 } from './cues';
-import { standingProjectionBase } from './projectionView';
+import { stepPlaneOf, standingProjectionBase } from './projectionView';
 
 const cue = (id: string): Cue => ({ kind: 'body', id, color: 'result' });
 const solution = {
@@ -143,5 +144,49 @@ describe('the projection rays', () => {
   it('leave out a ray that runs along an edge: the edge is that ray already', () => {
     const cues = buildProjectionRayCues({ geometry: model.geometry, drawingBase: base, baseFace: 0, shown: true });
     expect(cues.map((c) => c.kind)).toEqual(['plane']);
+  });
+});
+
+describe('automatic measurement disclosure follows the computation stage', () => {
+  const measured: Cue = {
+    kind: 'segment',
+    from: v3int(0, 0, 0),
+    to: v3int(4, 0, 0),
+    color: 'a',
+    label: 'AB = 4',
+    labelKind: 'measurement',
+    measurementName: 'AB',
+  };
+  const point: Cue = { kind: 'point', at: measured.from, color: 'aux', label: 'A' };
+  const geometry: Cue[] = [point, measured, { ...measured, kind: 'vector', measurementName: 'u', label: 'u = 4' }];
+  const flat = { trueShape: true, direction: {}, plane: { through: {}, short: 'AB' } };
+  const numbered = { cues: geometry, steps: ['s1', 's2'].map((id) => ({ id, view: flat, cues: geometry })) } as unknown as Solution;
+  const labels = (cues: readonly Cue[]) => cues.flatMap((cue) => (cue.kind === 'segment' || cue.kind === 'vector' ? [cue.label] : []));
+
+  it('keeps names and geometry on the first tap and opens numbers on the second', () => {
+    const start = run(createInitialState(), { type: 'set-presentation', key: 'stepReveal', value: 'question' });
+    const question = run(start, { type: 'reveal-next', stepIds: ['s1', 's2'] });
+    const first = activeCuesOf(numbered, question.revealed, question.activeStepId, question.revealedStage);
+    expect(labels(first)).toEqual(['AB', 'u']);
+    expect(first[0]).toBe(point);
+    expect(first.map((cue) => cue.kind)).toEqual(geometry.map((cue) => cue.kind));
+    expect(first.filter((cue) => cue.kind === 'segment' || cue.kind === 'vector').every((cue) => cue.labelKind === undefined)).toBe(true);
+    expect(geometry[1]).toBe(measured);
+    const full = run(question, { type: 'reveal-next', stepIds: ['s1', 's2'] });
+    expect(activeCuesOf(numbered, full.revealed, full.activeStepId, full.revealedStage)).toBe(geometry);
+  });
+
+  it('sanitizes whole-answer fallback and revealed cues while completed earlier steps stay full', () => {
+    expect(labels(activeCuesOf(numbered, 2, null, 'question'))).toEqual(['AB', 'u']);
+    expect(labels(activeCuesOf(numbered, 2, 'missing', 'question'))).toEqual(['AB', 'u']);
+    expect(labels(revealedCuesOf(numbered, 2, 'question'))).toEqual(['AB = 4', 'u = 4', 'AB', 'u']);
+    expect(activeCuesOf(numbered, 2, 's1', 'question')).toBe(geometry);
+    expect(activeCuesOf(numbered, 1, 's2', 'question')).toEqual([]);
+  });
+
+  it('uses the held plane owner stage rather than the active later question', () => {
+    expect(stepPlaneOf(numbered, 's1', 2, 'question')?.cues).toBe(geometry);
+    expect(labels(stepPlaneOf(numbered, 's2', 2, 'question')!.cues)).toEqual(['AB', 'u']);
+    expect(stepPlaneOf(numbered, 's2', 2, 'full')?.cues).toBe(geometry);
   });
 });

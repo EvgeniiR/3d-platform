@@ -1,3 +1,8 @@
+import { fixtureAuthority, q, R, world } from './claim/core.testSupport';
+import { PILOT_PROOF_CONTEXT } from './claim/policy';
+import { factKey, freezeSnapshot, stableKey } from './claim/identity';
+import type { Claim, ProofSnapshot, ReplayedProof, RuleSpec } from './claim/types';
+import type { RuleDemand } from './planning/demandTypes';
 import { expect, it } from 'vitest';
 import { buildRenderPlan } from './claim/render';
 import { finalizePresentation } from './claim/presentationFinalize';
@@ -88,7 +93,12 @@ it.each([fixture, spatialFixture, tetraFixture])(
     const checked = lowerTraceMeasureCertificate(request);
     expect(
       checked.status,
-      checked.status === 'checked' ? undefined : checked.reason + ('pending' in checked ? JSON.stringify(checked.pending) : ''),
+      checked.status === 'checked'
+        ? undefined
+        : checked.reason +
+            ('ordinary' in checked
+              ? JSON.stringify(checked.ordinary, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))
+              : ''),
     ).toBe('checked');
     if (checked.status !== 'checked') throw Error(checked.reason);
     const plan = buildRenderPlan(prepared.snapshot, checked.proof, TRACE_MEASURE_RULES, { policy: traceMeasureRenderPolicy });
@@ -118,3 +128,84 @@ it.each([fixture, spatialFixture, tetraFixture])(
       });
   },
 );
+
+it('resumes one checked trace job and drains extraction after its finite premise agenda closes', () => {
+  // An injected original rule chain isolates lifecycle from geometric discovery and publication.
+  const steps = 24,
+    base = world();
+  const { id: _worldId, ...source } = base;
+  const snapshot = freezeSnapshot({
+    ...source,
+    planes: {
+      ...base.planes,
+      ...Object.fromEntries(
+        Array.from({ length: steps }, (_unused, index) => [`trace-plane-${index}`, { triple: ['A', 'B', 'C'] as const }]),
+      ),
+    },
+  });
+  const claim = (index: number): Claim => ({ kind: 'distance-sq', point: 'D', plane: `trace-plane-${index}`, value: q('1') });
+  let firstChecks = 0;
+  const sourceRule: RuleSpec = {
+    id: 'incidence.line-in-plane',
+    revision: 1,
+    family: 'definition',
+    chapter: 'foundations',
+    cost: 0,
+    print: 'inline',
+    *propose() {},
+    check(_snapshot, binding, premises) {
+      if (binding.kind !== 'incidence.line-in-plane') return null;
+      const index = Number(binding.plane.replace('trace-plane-', ''));
+      if (!binding.plane.startsWith('trace-plane-') || !Number.isInteger(index) || index < 0 || index >= steps) return null;
+      if (premises.length !== (index ? 1 : 0) || (index && factKey(premises[0]) !== factKey(claim(index - 1)))) return null;
+      if (!index) firstChecks++;
+      return { outputs: [claim(index)], introduces: [] };
+    },
+  };
+  const target = { kind: 'measure.trace-meeting' as const, point: 'B', a: 'A', b: 'C', plane: 'base', measure: 'length' as const };
+  const targetRule: RuleSpec = {
+    id: 'measure.trace-meeting',
+    revision: 1,
+    family: 'definition',
+    chapter: 'foundations',
+    cost: 0,
+    print: 'inline',
+    *propose() {},
+    check(_snapshot, binding, premises) {
+      return stableKey(binding) === stableKey(target) && premises.length === 1 && factKey(premises[0]) === factKey(claim(steps - 1))
+        ? { outputs: [R], introduces: [] }
+        : null;
+    },
+  };
+  const demands: RuleDemand[] = Array.from({ length: steps }, (_unused, index) => ({
+    binding: { kind: 'incidence.line-in-plane', line: ['A', 'B'], plane: `trace-plane-${index}` },
+    facts: index ? [claim(index - 1)] : [],
+  }));
+  demands.push({ binding: target, facts: [claim(steps - 1)] });
+  const request = {
+    snapshot,
+    context: PILOT_PROOF_CONTEXT,
+    demands,
+    target,
+    rules: [sourceRule, targetRule],
+    authority: fixtureAuthority,
+    goal: (value: Claim) => factKey(value) === factKey(R),
+    goalPolicy: {
+      id: 'test.closed-trace-agenda',
+      accept: (_snapshot: ProofSnapshot, proof: ReplayedProof) =>
+        proof.applications.find((app) => app.id === proof.root.app)?.binding.kind === target.kind,
+    },
+  };
+  const paused = lowerTraceMeasureCertificate({ ...request, limits: { proposals: 4096, expansions: 100 } });
+  expect(paused.status, JSON.stringify(paused)).toBe('bounded');
+  expect(firstChecks).toBeGreaterThan(0);
+  const before = firstChecks;
+  const resumed = lowerTraceMeasureCertificate({ ...request, limits: { proposals: 4096, expansions: 4096 } });
+  expect(resumed.status, resumed.status === 'checked' ? '' : JSON.stringify(resumed)).toBe('checked');
+  // A second command reuses the finite source graph and performs only the same fresh replay checks.
+  const resumedChecks = firstChecks - before;
+  const checkedBefore = firstChecks;
+  expect(lowerTraceMeasureCertificate({ ...request, limits: { proposals: 4096, expansions: 4096 } }).status).toBe('checked');
+  expect(firstChecks - checkedBefore).toBe(resumedChecks);
+  if (resumed.status === 'checked') expect(resumed.proof.applications).toHaveLength(steps + 1);
+});

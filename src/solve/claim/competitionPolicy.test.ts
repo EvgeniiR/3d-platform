@@ -1,355 +1,370 @@
-/** Tiny independently checked graphs exercise policy transport, not native section/source admission. */
 import { expect, it } from 'vitest';
+import { observeRankedPools } from '../observation';
+import type { CompetitionPool } from './competition';
 import { radEq, type Rad } from '../../math/rad';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { CompetitionAttempt, CompetitionPlan, CompetitionRequest } from './competition';
-import { finalizeCompetition, selectCheckedCompetition, type CheckedCompetitionFinalState } from './competitionPolicy';
-import { application, candidate, fixtureAuthority, GOAL, graphRule, R, ref, source, world } from './core.testSupport';
+import { finalizeCompetition, type CompetitionFinalState } from './competitionPolicy';
 import { factKey } from './identity';
-import {
-  createFiniteCandidateRetentionLedger,
-  finiteCandidateRetentionLedgerView,
-  FINITE_CANDIDATE_RETENTION_LIMITS,
-} from './finiteCompetition';
-import { retainFiniteCandidate } from './finiteCandidateAccumulator';
-import { PILOT_PROOF_CONTEXT } from './policy';
-import { replay, replayAncestorProgram, replayAcyclicProgram, searchLimits } from './replay';
-import type { GraphRenderPlan } from './renderGraphTypes';
-import type { ReplayedProof, RuleBinding, SearchStats } from './types';
+import { primitiveSchoolProofFixture, PRIMITIVE_SCHOOL_RULES } from './primitiveSchoolProof.testSupport';
+import { buildRenderPlan } from './render';
+import { replayOrdinaryAcyclicProgram, searchLimits } from './replay';
+import type { RenderPlan, SearchStats } from './types';
 
-interface FixtureGraphPlan extends GraphRenderPlan<{ readonly port: string }> {
-  readonly kind: 'checked-policy-fixture';
-}
-const stats: SearchStats = {
-  proposals: 0,
-  combinations: 0,
-  expansions: 0,
-  goals: 1,
-  applications: 2,
-  facts: 2,
-  discarded: 0,
-  caps: [],
-  pruned: [],
-};
 function fixture() {
-  const snapshot = world(),
-    context = PILOT_PROOF_CONTEXT;
-  const binding: RuleBinding = { kind: 'distance.perpendicular', point: 'D', foot: 'A', plane: 'base' };
-  const registry = [source(), graphRule(binding, [R], [GOAL, R], 4)];
-  const seed = application(snapshot, { kind: 'source.admit', source: 'edge' }, [], [R]);
-  const root = application(snapshot, binding, [ref(seed)], [GOAL, R]);
-  const wire = candidate([seed, root]);
+  const { request: original } = primitiveSchoolProofFixture({ mode: 'scalar' });
+  const { snapshot, candidate, store, context } = original;
   const limits = searchLimits();
-  const goalPolicy = { id: 'policy-fixture-exact-target', accept: () => true };
-  const checked = replayAcyclicProgram(snapshot, wire.candidate, wire.store, registry, limits, fixtureAuthority, { context, goalPolicy });
+  const goalPolicy = {
+    id: 'exact-original-target',
+    accept: (_snapshot: unknown, proof: { root: { fact: string } }) => proof.root.fact === candidate.root.fact,
+  };
+  const registry = PRIMITIVE_SCHOOL_RULES;
+  const checked = replayOrdinaryAcyclicProgram(snapshot, candidate, store, registry, limits, FIGURE_AUTHORITY, { context, goalPolicy });
   if (!checked.ok) throw Error(checked.error);
   const proof = checked.proof;
-  const plan: CompetitionPlan = {
-    id: 'one-checked-program',
-    snapshot,
-    rules: registry,
-    goal: (claim) => factKey(claim) === factKey(GOAL),
-    goalPolicy,
+  const plan: CompetitionPlan = { id: 'one', snapshot, rules: registry, goal: (claim) => factKey(claim) === proof.root.fact, goalPolicy };
+  const renderPlan = buildRenderPlan(snapshot, proof, registry);
+  const stats: SearchStats = {
+    proposals: 0,
+    combinations: 0,
+    expansions: 0,
+    goals: 1,
+    applications: proof.applications.length,
+    facts: proof.applications.reduce((sum, app) => sum + app.outputs.length, 0),
+    discarded: 0,
+    caps: [],
+    pruned: [],
   };
-  const renderPlan: FixtureGraphPlan = Object.freeze({
-    kind: 'checked-policy-fixture',
-    cost: proof.cost,
-    blocks: [{ id: 'active-output', applications: [{ port: proof.root.fact }], dependsOn: [] }],
-  });
-  const found: Extract<CompetitionAttempt<FixtureGraphPlan>['found'], { status: 'proved' }> = {
-    status: 'proved',
-    ...wire,
-    proof,
-    renderPlan,
-    stats,
-    search: 'exhausted',
+  const attempt: CompetitionAttempt = {
+    id: plan.id,
+    allocatedLimits: limits,
+    found: { status: 'proved', candidate, store, proof, renderPlan, stats, search: 'exhausted' },
   };
-  const request: CompetitionRequest<Rad, undefined, FixtureGraphPlan> = {
+  const request: CompetitionRequest<Rad> = {
     plans: [plan],
     context,
-    authority: fixtureAuthority,
+    authority: FIGURE_AUTHORITY,
     registry,
-    renderPolicy: { id: 'unused-legacy-policy', split: (block) => [block.applications.map((app) => app.id)] },
-    readValue: (_plan, claim) => (claim.kind === 'distance-sq' && plan.goal(claim) ? claim.value : null),
+    renderPolicy: { id: 'checked-applications', split: (block) => block.applications.map((app) => [app.id]) },
+    readValue: (_plan, claim) => (claim.kind === 'length-sq' ? claim.value : null),
     equalValues: radEq,
-    finalize: (_plan, _proof, actual) => ({ kind: 'fixture-publication', renderPlan: actual }),
+    finalize: (selected) => ({ gaps: selected.id === 'incomplete' ? ['An explanatory sentence is missing'] : [] }),
+    gaps: (value) => (value as { gaps: string[] }).gaps,
   };
-  let current = true,
-    rechecks = 0;
-  const state: CheckedCompetitionFinalState<FixtureGraphPlan> = {
+  const state: CompetitionFinalState<RenderPlan> = {
     plans: [plan],
     context,
-    attempts: [{ id: plan.id, allocatedLimits: limits, found }],
-    candidates: { available: 1, attempted: 1, completed: 1, batchSize: 1, budget: 1, capHit: false, unsearchedPlanIds: [] },
-    completeObjective: { id: 'checked-fixture-resource-count', rank: () => ({ cost: 1, signature: 'checked-used-union' }) },
-    finite: {
-      stops: new Set(),
-      assertUnchanged: () => {
-        if (!current) throw Error('Stale source frame');
-      },
-    },
-    finalCheck: ({ plan: selected, found: selectedFound, limits: selectedLimits, context: selectedContext }) => {
-      rechecks++;
-      if (selected !== plan || selectedFound.proof !== proof || selectedFound.renderPlan !== renderPlan)
-        throw Error('Foreign checked fixture event');
-      return replayAcyclicProgram(snapshot, selectedFound.candidate, selectedFound.store, registry, selectedLimits, fixtureAuthority, {
-        context: selectedContext,
-        goalPolicy,
-      });
-    },
+    attempts: [attempt],
+    candidates: { available: 1, attempted: 1, completed: 1, capHit: false, },
   };
-  return {
-    found,
-    request,
-    state,
-    wire,
-    snapshot,
-    registry,
-    limits,
-    context,
-    goalPolicy,
-    proof,
-    renderPlan,
-    rechecks: () => rechecks,
-    changeSource: () => {
-      current = false;
-    },
-  };
+  return { request, state, attempt, plan };
 }
 
-it('transports a distinct checked graph plan through the same reducer and its explicit fresh checker', () => {
+it('publishes the complete original-rule proof after fresh replay', () => {
   const f = fixture();
-  // Ordinary mathematical replay accepts the program; finite ancestor membership is a separate question.
-  expect(
-    replay(f.snapshot, f.wire.candidate, f.wire.store, f.registry, f.limits, fixtureAuthority, {
-      context: f.context,
-      goalPolicy: f.goalPolicy,
-    }).ok,
-  ).toBe(true);
-  expect(
-    replayAncestorProgram(f.snapshot, f.wire.candidate, f.wire.store, f.registry, f.limits, fixtureAuthority, {
-      context: f.context,
-      goalPolicy: f.goalPolicy,
-    }),
-  ).toMatchObject({ ok: false, error: 'Conclusion depends on itself' });
-  if (false) {
-    // @ts-expect-error A non-school render plan requires an explicit checked finalization contract.
-    selectCheckedCompetition(f.request, { ...f.state, finalCheck: undefined });
-  }
-  const result = selectCheckedCompetition(f.request, f.state);
-  expect(result.status).toBe('selected');
-  expect(result).toMatchObject({ authority: 'owning-adapter-revalidation-required' });
-  if (result.status !== 'selected') throw Error(result.status);
-  expect(f.rechecks()).toBe(1);
-  expect(result.renderPlan).toBe(f.renderPlan);
-  expect(result.finalized).toEqual({ kind: 'fixture-publication', renderPlan: f.renderPlan });
-  expect(result.selection?.score).toBe(1);
-  expect(result.renderPlan.cost).toBe(4);
-  expect(result.selection?.objective).toBe('checked-fixture-resource-count');
+  const selected = finalizeCompetition(f.request, f.state);
+  expect(selected.status).toBe('proved');
+  if (selected.status !== 'proved') throw Error(selected.status);
+  expect(selected.proof.applications).toEqual(f.attempt.found.status === 'proved' ? f.attempt.found.proof.applications : []);
+  expect(selected.selection?.finalization?.published).toBeUndefined();
 });
 
-it('revalidates the owner after the explicit checker before returning selection data', () => {
-  const f = fixture(),
-    original = f.state.finalCheck;
-  expect(() =>
-    selectCheckedCompetition(f.request, {
-      ...f.state,
-      finalCheck: (selected) => {
-        const result = original(selected);
-        f.changeSource();
-        return result;
-      },
-    }),
-  ).toThrow('Stale source frame');
-});
-
-it('rejects a failed or changed fresh witness without trusting a retained publication', () => {
+it('cannot replace original replay with a structural final checker', () => {
   const f = fixture();
-  expect(
-    selectCheckedCompetition(f.request, { ...f.state, finalCheck: () => ({ ok: false, error: 'Original issuer refused' }) }),
-  ).toMatchObject({ status: 'invalid-input', reason: 'replay' });
-  const changed: ReplayedProof = { ...f.proof, cost: f.proof.cost + 1 };
-  expect(selectCheckedCompetition(f.request, { ...f.state, finalCheck: () => ({ ok: true, proof: changed }) })).toMatchObject({
+  const extraState = { ...f.state, finalCheck: () => ({ ok: true, proof: {} }) };
+  expect(finalizeCompetition({ ...f.request, authority: { validate: () => false } }, extraState)).toMatchObject({
     status: 'invalid-input',
     reason: 'replay',
   });
 });
 
-it('never lets an extra structural callback replace the ordinary legacy replay boundary', () => {
+it('rejects omitted original evidence even when a formatter accepts the retained proof', () => {
   const f = fixture();
-  const request: CompetitionRequest<Rad> = { ...f.request, finalize: undefined, observeCandidates: undefined };
-  const renderPlan = { cost: f.proof.cost, blocks: [{ id: 'checked-apps', applications: f.proof.applications, dependsOn: [] }] };
-  const { completedGoals: _completedGoals, ...legacyFound } = f.found;
-  const state = {
-    plans: f.state.plans,
-    context: f.state.context,
-    candidates: f.state.candidates,
-    completeObjective: f.state.completeObjective,
-    finite: f.state.finite,
-    attempts: [{ ...f.state.attempts[0], found: { ...legacyFound, renderPlan } }],
-    finalCheck: () => {
-      throw Error('Must not replace legacy replay');
-    },
-  };
-  expect(finalizeCompetition(request, state)).toMatchObject({ status: 'invalid-input', reason: 'replay' });
+  if (f.attempt.found.status !== 'proved') throw Error('Missing checked fixture');
+  const store = { ...f.attempt.found.store };
+  delete store[f.attempt.found.proof.applications[0].id];
+  const attempt = { ...f.attempt, found: { ...f.attempt.found, store } };
+  expect(finalizeCompetition(f.request, { ...f.state, attempts: [attempt] })).toMatchObject({ status: 'invalid-input', reason: 'replay' });
 });
 
-it.each(['finalCheck', 'finite', 'completeObjective'] as const)(
-  'refuses missing native selection %s before invoking any callbacks',
-  (key) => {
-    const f = fixture();
-    let calls = 0;
-    const state: Record<string, unknown> = {
+it('prefers a complete explanation over a lower-ranked explanatory omission', () => {
+  const f = fixture();
+  const incomplete = { ...f.plan, id: 'incomplete' },
+    complete = { ...f.plan, id: 'complete' };
+  const plans = [incomplete, complete];
+  const attempts = plans.map((plan) => ({ ...f.attempt, id: plan.id }));
+  const result = finalizeCompetition(
+    { ...f.request, plans },
+    {
       ...f.state,
-      finalCheck: () => {
-        calls++;
-        return { ok: true, proof: f.proof };
-      },
-      finite: {
-        stops: new Set(),
-        assertUnchanged: () => {
-          calls++;
-        },
-      },
+      plans,
+      attempts,
       completeObjective: {
-        id: 'probe',
-        rank: () => {
-          calls++;
-          return { cost: 1, signature: 'probe' };
-        },
+        id: 'ordered-complete-proofs',
+        rank: (plan) => ({ cost: plan.id === 'incomplete' ? 0 : 1, signature: plan.id }),
       },
-    };
-    delete state[key];
-    expect(() => selectCheckedCompetition(f.request, state as unknown as CheckedCompetitionFinalState<FixtureGraphPlan>)).toThrow(
-      'explicit data ports',
-    );
-    expect(calls).toBe(0);
+    },
+  );
+  expect(result.status).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.planId).toBe('complete');
+  expect(result.selection?.finalization?.incomplete).toEqual([{ plan: 'incomplete', gaps: ['An explanatory sentence is missing'] }]);
+});
+
+it('discloses an explanatory omission when no complete explanation is retained', () => {
+  const f = fixture(),
+    plan = { ...f.plan, id: 'incomplete' },
+    plans = [plan];
+  const result = finalizeCompetition({ ...f.request, plans }, { ...f.state, plans, attempts: [{ ...f.attempt, id: plan.id }] });
+  expect(result.status).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.selection?.finalization?.published).toEqual({ plan: 'incomplete', gaps: ['An explanatory sentence is missing'] });
+});
+
+it('rechecks the full original output bundle including an unconsumed cooutput', () => {
+  const f = fixture();
+  if (f.attempt.found.status !== 'proved') throw Error('Missing checked fixture');
+  const producer = f.attempt.found.proof.applications.find((app) => app.outputs.length > 1)!;
+  expect(producer).toBeDefined();
+  const store = { ...f.attempt.found.store, [producer.id]: { ...producer, outputs: producer.outputs.slice(0, -1) } };
+  const attempt = { ...f.attempt, found: { ...f.attempt.found, store } };
+  expect(finalizeCompetition(f.request, { ...f.state, attempts: [attempt] })).toMatchObject({ status: 'invalid-input', reason: 'replay' });
+});
+
+it('rejects a retained pool whose exact requested values disagree', () => {
+  const f = fixture(),
+    plans = [f.plan, { ...f.plan, id: 'other' }];
+  const result = finalizeCompetition(
+    { ...f.request, plans, equalValues: () => false },
+    { ...f.state, plans, attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })) },
+  );
+  expect(result).toMatchObject({ status: 'invalid-input', reason: 'inconsistent-plans' });
+});
+
+it('reports the actual ranked teacher pool without changing the selected proof or retaining an observer', () => {
+  const f = fixture(), pools: CompetitionPool[] = [];
+  const control = finalizeCompetition(f.request, f.state);
+  const observed = observeRankedPools((pool) => pools.push(pool), () => finalizeCompetition(f.request, f.state));
+  expect(observed).toEqual(control);
+  expect(pools).toHaveLength(1);
+  expect(pools[0].candidates[0].rank?.cost).toBe(observed.status === 'proved' ? observed.selection?.score : undefined);
+  finalizeCompetition(f.request, f.state);
+  expect(pools).toHaveLength(1);
+});
+
+it('retains the control-pool effect of an unpriced candidate whose publisher rejects it', () => {
+  const f = fixture();
+  const plans = ['0-unpriced', '1-base', '2-teaching'].map((id) => ({ ...f.plan, id }));
+  const attempts = plans.map((plan) => ({ ...f.attempt, id: plan.id }));
+  const result = finalizeCompetition(
+    {
+      ...f.request,
+      plans,
+      finalize: (plan) => {
+        if (plan.id === '0-unpriced') throw Error('Cannot publish this original witness');
+        return { gaps: [] };
+      },
+    },
+    {
+      ...f.state,
+      plans,
+      attempts,
+      completeObjective: {
+        id: 'partially-measured-original-proofs',
+        incomplete: 'control-pool',
+        rank: (plan) => ({ cost: plan.id === '2-teaching' ? 1 : 3, signature: plan.id, measured: plan.id !== '0-unpriced' }),
+      },
+    },
+  );
+  expect(result.status).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.planId).toBe('1-base');
+  expect(result.selection?.measurement?.ranking).toBe('control-fallback');
+  expect(result.selection?.measurement?.unmeasured).toBe(1);
+  expect(result.selection?.rejected).toMatchObject([{ plan: '0-unpriced', error: expect.stringContaining('Cannot publish') }]);
+});
+
+it('removes objective-ineligible proofs before deciding the control-pool regime', () => {
+  const f = fixture();
+  const plans = ['0-unpriced', '1-base', '2-teaching'].map((id) => ({ ...f.plan, id }));
+  const result = finalizeCompetition(
+    { ...f.request, plans },
+    {
+      ...f.state,
+      plans,
+      attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+      completeObjective: {
+        id: 'eligible-original-proofs',
+        incomplete: 'control-pool',
+        rank: (plan) =>
+          plan.id === '0-unpriced'
+            ? { rejected: 'Outside the declared objective domain' }
+            : { cost: plan.id === '2-teaching' ? 1 : 3, signature: plan.id, measured: true },
+      },
+    },
+  );
+  expect(result.status).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.planId).toBe('2-teaching');
+  expect(result.selection?.measurement?.ranking).toBe('objective');
+  expect(result.selection?.ineligible).toBe(1);
+  expect(result.selection?.rejected[0].error).toContain('objective eligibility rejected');
+});
+
+it('discloses a bounded retained pool while freshly replaying its complete winner', () => {
+  const f = fixture();
+  const result = finalizeCompetition(f.request, { ...f.state, candidates: { ...f.state.candidates, capHit: true } });
+  expect(result).toMatchObject({ status: 'proved', search: 'bounded' });
+});
+
+it('reports an exhausted fresh replay allowance without declaring the valid proof mathematically invalid', () => {
+  const f = fixture();
+  const result = finalizeCompetition(f.request, {
+    ...f.state,
+    attempts: [{ ...f.attempt, allocatedLimits: { ...f.attempt.allocatedLimits, replayOperations: 0 } }],
+  });
+  expect(result).toMatchObject({ status: 'not-found', reason: 'budget' });
+});
+
+const permutations = <T>(items: readonly T[]): T[][] =>
+  items.length <= 1
+    ? [[...items]]
+    : items.flatMap((head, index) => permutations(items.filter((_, at) => at !== index)).map((tail) => [head, ...tail]));
+
+it.each([false, true])(
+  'rates every retained original proof and picks the objective winner in every plan order (formatter=%s)',
+  (formatter) => {
+    for (const order of permutations(['base', 'teaching', 'other'])) {
+      const f = fixture(),
+        plans = order.map((id) => ({ ...f.plan, id })),
+        rated: string[] = [];
+      const result = finalizeCompetition(
+        { ...f.request, plans, finalize: formatter ? f.request.finalize : undefined },
+        {
+          ...f.state,
+          plans,
+          attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+          completeObjective: {
+            id: 'complete-original-pool',
+            rank: (plan) => {
+              rated.push(plan.id);
+              return { cost: plan.id === 'teaching' ? 0 : 1, signature: plan.id };
+            },
+          },
+        },
+      );
+      expect(result).toMatchObject({ status: 'proved', planId: 'teaching' });
+      expect(rated.sort()).toEqual([...order].sort());
+    }
   },
 );
 
-it('refuses an accessor final-check port without executing its getter', () => {
-  const f = fixture();
-  let calls = 0;
-  const state = Object.defineProperty({ ...f.state }, 'finalCheck', {
-    get: () => {
-      calls++;
-      return f.state.finalCheck;
-    },
-  });
-  expect(() => selectCheckedCompetition(f.request, state)).toThrow('explicit data ports');
-  expect(calls).toBe(0);
-});
-
-it.each(['readValue', 'equalValues'] as const)('revalidates native selection after the final %s callback', (key) => {
-  const f = fixture();
-  let calls = 0;
-  const request =
-    key === 'readValue'
-      ? {
-          ...f.request,
-          readValue: (...args: Parameters<typeof f.request.readValue>) => {
-            const result = f.request.readValue(...args);
-            if (++calls === 2) f.changeSource();
-            return result;
-          },
-        }
-      : {
-          ...f.request,
-          equalValues: (...args: Parameters<typeof f.request.equalValues>) => {
-            const result = f.request.equalValues(...args);
-            if (++calls === 2) f.changeSource();
-            return result;
-          },
-        };
-  expect(() => selectCheckedCompetition(request, f.state)).toThrow('Stale source frame');
-});
-
-it('uses one canonical retention ledger across checked producers and refuses raised or accessor limits', () => {
-  const f = fixture();
-  let guards = 0;
-  const state = createFiniteCandidateRetentionLedger(
-    () => {
-      guards++;
-    },
-    { retained: 1 },
-  );
-  expect(guards).toBe(0);
-  expect(state.limits).toEqual({ retained: 1, encodedBytes: 16 * 1024 * 1024 });
-  expect(FINITE_CANDIDATE_RETENTION_LIMITS).toEqual({ retained: 256, encodedBytes: 16 * 1024 * 1024 });
-  expect(Object.isFrozen(FINITE_CANDIDATE_RETENTION_LIMITS)).toBe(true);
-  expect(Object.isFrozen(state.limits)).toBe(true);
-  const offer = () =>
-    retainFiniteCandidate({
-      request: f.request,
-      plan: f.state.plans[0],
-      event: f.found,
-      objective: f.state.completeObjective,
-      state,
-      render: () => f.renderPlan,
-    });
-  expect(offer().status).toBe('retained');
-  const bytes = state.encodedBytes;
-  expect(bytes).toBeGreaterThan(0);
-  expect(offer()).toEqual({ status: 'stopped', reason: 'retained' });
-  expect(state.retained).toBe(1);
-  expect(state.encodedBytes).toBe(bytes);
-  expect(guards).toBe(4);
-  expect(() => createFiniteCandidateRetentionLedger(() => {}, { retained: 257 })).toThrow('retained limit');
-  let reads = 0;
-  expect(() =>
-    createFiniteCandidateRetentionLedger(
-      () => {},
-      Object.defineProperty({}, 'retained', {
-        get: () => {
-          reads++;
-          return 1;
+it('breaks equal complete costs by declared signature in every retained pool order', () => {
+  for (const order of permutations(['base', 'teaching', 'other'])) {
+    const f = fixture(),
+      plans = order.map((id) => ({ ...f.plan, id }));
+    const result = finalizeCompetition(
+      { ...f.request, plans },
+      {
+        ...f.state,
+        plans,
+        attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+        completeObjective: {
+          id: 'signature-ties',
+          rank: (plan) => ({ cost: 1, signature: plan.id === 'other' ? '0' : plan.id }),
         },
-      }),
-    ),
-  ).toThrow('getters');
-  expect(reads).toBe(0);
+      },
+    );
+    expect(result).toMatchObject({ status: 'proved', planId: 'other' });
+  }
 });
 
-it('authenticates canonical retention handles and keeps private counters monotone without calling supplied methods', () => {
-  let calls = 0;
-  const ledger = createFiniteCandidateRetentionLedger(
-    () => {
-      calls++;
+it.each([false, true])('refuses an entirely objective-ineligible original pool without publication (formatter=%s)', (formatter) => {
+  const f = fixture();
+  let publications = 0;
+  const result = finalizeCompetition(
+    {
+      ...f.request,
+      finalize: formatter
+        ? () => {
+            publications++;
+            return { gaps: [] };
+          }
+        : undefined,
     },
-    { retained: 2, encodedBytes: 256 },
+    { ...f.state, completeObjective: { id: 'ineligible', rank: () => ({ rejected: 'Outside the declared objective domain' }) } },
   );
-  const before = finiteCandidateRetentionLedgerView(ledger)!;
-  expect(before).toMatchObject({ retained: 0, encodedBytes: 0, counters: 'cumulative-monotone' });
-  ledger.retained++;
-  ledger.encodedBytes += 128;
-  expect(finiteCandidateRetentionLedgerView(ledger)).toMatchObject({ retained: 1, encodedBytes: 128 });
-  expect(before.retained).toBe(0);
-  expect(Object.isFrozen(before)).toBe(true);
-  expect(() => {
-    ledger.retained = 0;
-  }).toThrow('monotone');
-  expect(() => {
-    ledger.encodedBytes = 0;
-  }).toThrow('monotone');
-  expect(() => Object.defineProperty(ledger, 'retained', { value: 0 })).toThrow();
-  expect(() => Object.defineProperty(ledger, 'limits', { value: { retained: 999, encodedBytes: 999 } })).toThrow();
-  expect(finiteCandidateRetentionLedgerView({ ...ledger })).toBeUndefined();
-  const fake = Object.defineProperty({}, 'retained', {
-    get: () => {
-      calls++;
-      return 0;
+  expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
+  expect(result.finalizationRejected?.[0].error).toContain('objective eligibility rejected');
+  expect(publications).toBe(0);
+});
+
+it('rechecks objective eligibility instead of retaining a previously rated winner', () => {
+  const f = fixture(),
+    plans = ['base', 'teaching'].map((id) => ({ ...f.plan, id }));
+  let admitted = true;
+  const state = {
+    ...f.state,
+    plans,
+    attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+    completeObjective: {
+      id: 'current-eligibility',
+      rank: (plan: { readonly id: string }) =>
+        plan.id === 'teaching' && !admitted
+          ? { rejected: 'Withdrawn objective eligibility' }
+          : { cost: plan.id === 'teaching' ? 0 : 1, signature: plan.id },
     },
-  });
-  expect(finiteCandidateRetentionLedgerView(fake as typeof ledger)).toBeUndefined();
-  expect(
-    finiteCandidateRetentionLedgerView(
-      new Proxy(ledger, {
-        get: () => {
-          calls++;
-          return 0;
-        },
-      }),
-    ),
-  ).toBeUndefined();
-  expect(calls).toBe(0);
-  expect(finiteCandidateRetentionLedgerView(ledger)).toMatchObject({ retained: 1, encodedBytes: 128 });
+  };
+  expect(finalizeCompetition({ ...f.request, plans }, state)).toMatchObject({ status: 'proved', planId: 'teaching' });
+  admitted = false;
+  expect(finalizeCompetition({ ...f.request, plans }, state)).toMatchObject({ status: 'proved', planId: 'base' });
+});
+
+it.each([false, true])('honours the declared ledger of an omitted unpriced rating (ledger=%s)', (ledger) => {
+  const f = fixture(),
+    plans = ['base', 'teaching'].map((id) => ({ ...f.plan, id }));
+  const result = finalizeCompetition(
+    { ...f.request, plans },
+    {
+      ...f.state,
+      plans,
+      attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+      completeObjective: {
+        id: 'retained-measurement',
+        incomplete: 'control-pool',
+        rank: (plan) => ({ cost: plan.id === 'teaching' ? 0 : 1, signature: plan.id, measured: true }),
+        ...(ledger
+          ? { measurement: () => ({ rated: 3, measured: 2, unmeasured: 1, rejected: 0, unknown: ['unpriced-original-rule'] }) }
+          : {}),
+      },
+    },
+  );
+  expect(result).toMatchObject({ status: 'proved', planId: ledger ? 'base' : 'teaching' });
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.selection?.measurement?.ranking).toBe(ledger ? 'control-fallback' : 'objective');
+});
+
+it.each(['control-pool', 'measured-first'] as const)('preserves the declared incomplete measurement policy %s', (incomplete) => {
+  const f = fixture(),
+    plans = ['base', 'teaching'].map((id) => ({ ...f.plan, id }));
+  const result = finalizeCompetition(
+    { ...f.request, plans },
+    {
+      ...f.state,
+      plans,
+      attempts: plans.map((plan) => ({ ...f.attempt, id: plan.id })),
+      completeObjective: {
+        id: 'partial-original-proof-rating',
+        incomplete,
+        rank: (plan) => ({ cost: plan.id === 'teaching' ? 1 : 1e9 + 1, signature: plan.id, measured: plan.id === 'teaching' }),
+        measurement: () => ({ rated: 2, measured: 1, unmeasured: 1, rejected: 0, unknown: ['unpriced-original-rule'] }),
+      },
+    },
+  );
+  expect(result).toMatchObject({ status: 'proved', planId: incomplete === 'control-pool' ? 'base' : 'teaching' });
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.selection?.measurement?.ranking).toBe(incomplete === 'control-pool' ? 'control-fallback' : 'measured-first');
+  expect(result.selection?.measurement?.measured).toBe(1);
+  expect(result.selection?.measurement?.unmeasured).toBe(1);
 });

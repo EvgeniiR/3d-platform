@@ -22,6 +22,9 @@ const PYRAMID4: Frame = { name: 'pyramid-4', template: 'pyramid', params: { n: '
 const BOX: Frame = { name: 'box', template: 'box', params: { a: '3', b: '4', c: '5' } };
 const CUBE: Frame = { name: 'cube', template: 'cube', params: { a: '3' } };
 
+// The full grid needs shared-worker headroom over its measured isolated duration.
+const ANGLE_SWEEP_TIMEOUT = DEEP ? 1_800_000 : 900_000;
+
 function positions(scene: Scene): Map<string, Vec> {
   const resolved = resolveScene(scene);
   if (resolved.errors.length) throw new Error('unresolved scene');
@@ -55,7 +58,6 @@ afterEach(() => setAppLocale('ru'));
 /** A prism, a pyramid (section translation) and a box, each in both locales. */
 
 describe('line–plane angle read from a constructed projection', () => {
-
   it('answers a line parallel to the plane or contained in it with zero, in the synthetic and the coordinate method alike', () => {
     const zero = '\\varphi = 0^\\circ';
     for (const frame of [PRISM3, BOX, CUBE]) {
@@ -110,34 +112,40 @@ describe('line–plane angle read from a constructed projection', () => {
     }
   });
 
-  it('never proves an angle that differs from the coordinates, for any line and any section of the sampled figures', async () => {
-    let proofs = 0;
-    for (const frame of [PRISM3, PYRAMID4, BOX]) {
-      const scene = templateScene(frame.template, frame.params),
-        points = positions(scene),
-        names = scene.points.filter((p) => p.role === 'vertex').map((p) => p.id);
-      const planes: string[][] = [];
-      for (let i = 0; i < names.length; i++)
-        for (let j = i + 1; j < names.length; j++)
-          for (let k = j + 1; k < names.length; k++) {
-            const [a, b, c] = [names[i], names[j], names[k]].map((id) => points.get(id)!);
-            if (norm(cross(minus(b, a), minus(c, a))) > 1e-9) planes.push([names[i], names[j], names[k]]);
+  it(
+    'never proves an angle that differs from the coordinates, for any line and any section of the sampled figures',
+    async () => {
+      let proofs = 0;
+      for (const frame of [PRISM3, PYRAMID4, BOX]) {
+        const scene = templateScene(frame.template, frame.params),
+          points = positions(scene),
+          names = scene.points.filter((p) => p.role === 'vertex').map((p) => p.id);
+        const planes: string[][] = [];
+        for (let i = 0; i < names.length; i++)
+          for (let j = i + 1; j < names.length; j++)
+            for (let k = j + 1; k < names.length; k++) {
+              const [a, b, c] = [names[i], names[j], names[k]].map((id) => points.get(id)!);
+              if (norm(cross(minus(b, a), minus(c, a))) > 1e-9) planes.push([names[i], names[j], names[k]]);
+            }
+        const lines: string[][] = [];
+        for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) lines.push([names[i], names[j]]);
+        // Oblique planes are included: the constructions must refuse them or prove the true value.
+        let counter = 0;
+        for (const plane of planes)
+          for (const line of lines) {
+            counter++;
+            if (!DEEP && counter % 29 !== 0) continue;
+            await yieldSweep();
+            const degrees = proved(solved(scene, line, plane));
+            if (degrees === null) continue;
+            proofs++;
+            expect(Math.abs(degrees - oracle(points, line, plane)), `${frame.name} ${line.join('')} / ${plane.join('')}`).toBeLessThan(
+              1e-5,
+            );
           }
-      const lines: string[][] = [];
-      for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) lines.push([names[i], names[j]]);
-      // Oblique planes are included: the constructions must refuse them or prove the true value.
-      let counter = 0;
-      for (const plane of planes)
-        for (const line of lines) {
-          counter++;
-          if (!DEEP && counter % 29 !== 0) continue;
-          const degrees = proved(solved(scene, line, plane));
-          if (degrees === null) continue;
-          proofs++;
-          expect(Math.abs(degrees - oracle(points, line, plane)), `${frame.name} ${line.join('')} / ${plane.join('')}`).toBeLessThan(1e-5);
-          await yieldSweep();
-        }
-    }
-    expect(proofs).toBeGreaterThan(0);
-  }, 900000);
+      }
+      expect(proofs).toBeGreaterThan(0);
+    },
+    ANGLE_SWEEP_TIMEOUT,
+  );
 });

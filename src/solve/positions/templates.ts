@@ -1,157 +1,18 @@
-import { renderGeneralDefinitions } from '../templates/generalDefinitions';
 /** Compose shared checked fragments; naming, cues and the final qualitative answer have one authority. */
-import { planeFromPoints } from '../../geometry/section';
 import { tr } from '../../i18n/messages';
-import { withDistinctTitles } from '../restatedLines';
 import { displayName, escapeName, radToTex } from '../../math/format';
 import { RAD_ONE, radDiv, radSub } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { renderSemanticProof } from '../claim/semanticPublication';
-import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
+import type { ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import { concurrencyAnswer } from '../claims';
-import { createConcurrencyTemplate } from '../templates/concurrency';
 import { positionAnswer } from '../lineMeeting';
-import { consumedSlots, createMathTemplate } from '../templates/math';
-import { createIncidenceSeparationTemplate } from '../templates/incidenceSeparation';
-import { createPositionTemplate } from '../templates/positions';
-import { createSectionGeometry, createSectionIncidenceTemplate } from '../templates/sectionIncidence';
-import { createSectionShapesTemplate } from '../templates/sectionShapes';
-import { createSectionRatiosTemplate } from '../templates/sectionRatios';
-import { createParallelPropertiesTemplate } from '../templates/parallelProperties';
-import type { Cue, Solution } from '../types';
-import { diagonalPositionProof, nativeDirectionOutputs, positionVisible, positionRenderPolicy } from './renderPolicy';
-import { divisionParallelNote, divisionParallelProof } from './divisionParallelPresentation';
-import { concurrencyPresentation, concurrencyStageFragment, concurrencyStageNote } from './concurrencyPresentation';
-import { requestedPosition } from './types';
+import { withDistinctTitles } from '../restatedLines';
+import type { Solution } from '../types';
+import { positionRenderPolicy } from './renderPolicy';
 import type { PositionQuestion } from './types';
-
-function createPositionBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
-  const math = createMathTemplate(snapshot, proof),
-    general = renderGeneralDefinitions(snapshot, proof, math),
-    position = createPositionTemplate(snapshot, proof, math),
-    separation = createIncidenceSeparationTemplate(snapshot, proof, math),
-    concurrency = createConcurrencyTemplate(snapshot, proof, math),
-    incidence = createSectionIncidenceTemplate(snapshot, proof, math),
-    shapes = createSectionShapesTemplate(snapshot, proof, math),
-    ratios = createSectionRatiosTemplate(snapshot, proof, math),
-    parallels = createParallelPropertiesTemplate(snapshot, proof, math),
-    bimedianStages = concurrencyPresentation(proof),
-    needed = consumedSlots(proof);
-  return (block, naming) => {
-    const lines: string[] = [],
-      notes: string[] = [],
-      held: string[] = [],
-      used = new Set<string>(),
-      segments = new Map<string, LineRef>(),
-      planes = new Set<string>();
-    let title = '';
-    for (const app of block.applications) {
-      const applicationNaming = block.grouped ? naming.forApplication(app.id) : naming;
-      if (!bimedianStages && !positionVisible(app, proof)) continue;
-      const context = { block, naming: applicationNaming, onUse: (id: string) => used.add(id) };
-      const fragment = bimedianStages
-        ? concurrencyStageFragment(app, bimedianStages, context)
-        : (general(app, context) ??
-          position(app, context) ??
-          separation(app, context) ??
-          concurrency(app, context) ??
-          parallels(app, context) ??
-          ratios(app, context) ??
-          shapes(app, context) ??
-          incidence(app, context) ??
-          math.renderApplication(app, context));
-      if (!fragment) throw new Error(`Missing checked position fragment: ${app.rule}`);
-      if (bimedianStages || app.rule.startsWith('position.') || !title) title = fragment.title || title;
-      if (bimedianStages) lines.push(...fragment.lines);
-      else if (app.rule === 'parallel.transitive' && divisionParallelProof(proof)) {
-        // The earlier Thales and chord fragments already print both retained direction premises.
-        const compact = createSectionGeometry(context);
-        for (const claim of app.outputs)
-          if (claim.kind === 'parallel-directions')
-            compact.add(`\\overrightarrow{${compact.segment(claim.first)}}\\parallel\\overrightarrow{${compact.segment(claim.second)}}`);
-        lines.push(...compact.lines);
-      } else if (app.rule === 'section.noncollinear-transfer') {
-        // The prior triangle is already printed. Reflexive directions need no second formula.
-        const compact = createSectionGeometry(context);
-        for (const claim of math.premises(app))
-          if (claim.kind === 'parallel-directions' && stableKey(canonicalLine(claim.first)) !== stableKey(canonicalLine(claim.second)))
-            compact.claim(claim);
-        app.outputs.forEach(compact.claim);
-        lines.push(...compact.lines);
-      } else lines.push(...fragment.lines);
-      // Its noncollinearity formula is shown; the native convex-face and triangle-direction notes explain it together.
-      // A block that holds nothing else still explains itself with that note.
-      if (app.rule !== 'section.noncollinear' && !(app.rule === 'construction.midpoint' && diagonalPositionProof(proof)))
-        notes.push(...fragment.notes);
-      else held.push(...fragment.notes);
-      const g = createSectionGeometry(context);
-      if (!bimedianStages && app.rule === 'source.admit' && !fragment.lines.length)
-        for (const [index, claim] of app.outputs.entries()) if (needed.get(app.id)?.has(index)) g.claim(claim);
-      for (const claim of nativeDirectionOutputs(app, block.applications, proof)) {
-        if (claim.kind === 'parallel-directions')
-          g.add(`\\overrightarrow{${g.segment(claim.first)}}\\parallel\\overrightarrow{${g.segment(claim.second)}}`);
-        else g.claim(claim);
-      }
-      lines.push(...g.lines);
-      for (const edge of [...fragment.segments, ...g.segments]) segments.set(stableKey(canonicalLine(edge)), edge);
-      fragment.planes.forEach((plane) => planes.add(plane));
-      fragment.uses.forEach((point) => used.add(point));
-    }
-    const cues: Cue[] = [];
-    for (const id of planes) {
-      const points = naming.plane(id),
-        plane = planeFromPoints(points[0].position, points[1].position, points[2].position);
-      if (!plane) throw new Error('Invalid checked position cue plane');
-      points.forEach((point) => used.add(point.id));
-      cues.push({
-        kind: 'plane',
-        plane,
-        outline: points.map((point) => point.position),
-        label: points.map((p) => displayName(p.name)).join(''),
-        color: 'aux',
-      });
-    }
-    for (const edge of segments.values()) {
-      edge.forEach((point) => used.add(point));
-      cues.push({
-        kind: 'segment',
-        from: naming.point(edge[0]).position,
-        to: naming.point(edge[1]).position,
-        label: edge.map((p) => displayName(naming.point(p).name)).join(''),
-        color: 'a',
-      });
-    }
-    for (const id of used) {
-      const point = naming.point(id);
-      cues.push({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
-    }
-    const rows = [...new Set(lines)];
-    if (!rows.length)
-      throw new Error(`Position block contains no mathematical rows: ${block.applications.map((app) => app.rule).join(', ')}`);
-    if (rows.reduce((sum, line) => sum + line.split('\\\\').length, 0) > 9)
-      throw new Error(`Position block exceeds nine rows (${title}): ${rows.join('; ')}`);
-    const divisionStage = divisionParallelProof(proof)
-      ? block.applications.some((app) => app.rule.startsWith('position.'))
-        ? 'separation'
-        : 'directions'
-      : null;
-    if (divisionStage === 'directions') title = tr('Параллельность через общее направление');
-    const note = bimedianStages
-      ? concurrencyStageNote(bimedianStages.stages.get(block.applications[0].id)!)
-      : divisionStage
-        ? divisionParallelNote(divisionStage)
-        : [...new Set(notes.length ? notes : held)].join(' ');
-    if (note.length > 340) throw new Error('Position block exceeds its note budget');
-    return {
-      title: title || tr('Свойства заданной фигуры'),
-      lines: rows,
-      note,
-      cues,
-      uses: [...used],
-    };
-  };
-}
+import { requestedPosition } from './types';
 
 export function renderPositionSolution(
   snapshot: ProofSnapshot,
@@ -164,7 +25,7 @@ export function renderPositionSolution(
   if (!root || factKey(root) !== proof.root.fact || !requestedPosition(question, root))
     throw new Error('Position root differs from the requested conclusion');
   const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: positionRenderPolicy(snapshot) });
-  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createPositionBlockTemplate(snapshot, proof));
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan);
   const point = (id: string) => ({ id, name: rendered.names[id] ?? snapshot.points[id].name ?? id, position: proof.points[id] });
   const label = (ids: readonly string[]) => ids.map((id) => displayName(point(id).name)).join('');
   const tex = (ids: readonly string[]) => ids.map((id) => escapeName(point(id).name)).join('');

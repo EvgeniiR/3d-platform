@@ -424,14 +424,18 @@ function* halfPlaneReplacements(view: IncrementalGeometryView): IncrementalGeome
   ] as const)
     for (const plane of Object.keys(snapshot.planes)) {
       if (!view.spend()) return;
-      if (!edge.every((point) => holds(snapshot, inside(point, plane) as Claim)) || !holds(snapshot, inside(moved, plane) as Claim)) continue;
+      if (!edge.every((point) => holds(snapshot, inside(point, plane) as Claim)) || !holds(snapshot, inside(moved, plane) as Claim))
+        continue;
       const proposed = index.foot(fixed, plane);
       if (!proposed || proposed === moved || proposed === fixed || onEdge.has(proposed)) continue;
       const replacement = yield* acquireVirtual(view, proposed, 'O');
-      if (!replacement || !sameHalfPlane(snapshot, edge, moved, replacement)) continue;
+      if (!replacement || !sameHalfPlane(view.snapshot(), edge, moved, replacement)) continue;
       const [firstSame, secondSame] = moved === first ? [replacement, second] : [first, replacement];
+      const carrier = yield* acquireSemanticPlane(view, [edge[0], edge[1], replacement]);
+      if (!carrier) continue;
       yield row({ kind: 'angle.dihedral-half-plane', edge, first, second, firstSame, secondSame }, [
         { kind: 'angle', target: { kind: 'dihedral', edge, first: firstSame, second: secondSame } },
+        inside(moved, carrier),
       ]);
     }
 }
@@ -442,7 +446,6 @@ export function* incrementalAngleRoots(view: IncrementalGeometryView): Increment
   else if (view.goal.kind === 'angle' && view.goal.target.kind === 'dihedral') {
     yield* halfPlaneReplacements(view);
     yield* edgeDihedrals(view);
-  }
-  else if (view.goal.kind === 'angle' && view.goal.target.kind === 'planes') yield* planeAngles(view);
+  } else if (view.goal.kind === 'angle' && view.goal.target.kind === 'planes') yield* planeAngles(view);
   else if (view.goal.kind === 'length-sq') yield* translatedLengths(view);
 }

@@ -4,8 +4,7 @@ import type { Scene } from '../../model/types';
 import { resolveScene } from '../../model/resolveScene';
 import type { SolveInput } from '../types';
 import { replay } from '../claim/replay';
-import { matchPointPlaneStrategy } from './strategies';
-import { checkedFigureSource, FIGURE_AUTHORITY } from '../rules/figureSources';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { solvePreparedPointPlane } from './solve';
 import { preparePointPlane } from './prepare';
@@ -123,17 +122,4 @@ it('admits the exact authored regular-source projection before bounded discovery
   ])
     scene.points.push({ id, name: id, role: 'aux', def: { kind: 'on-line', a, b, t } });
   expect(FIGURE_AUTHORITY.validate(ready(scene, 'C', ['M', 'N', 'R']).source)).toBe(true);
-});
-
-it('keeps the independent box-corner role disjoint from every existing box strategy', () => {
-  const scene = templateScene('cube', { a: '2' }),
-    source = checkedFigureSource(scene)!;
-  for (const tetra of [
-    ['A', 'C', 'B1', 'D1'],
-    ['B', 'D', 'A1', 'C1'],
-  ])
-    for (const point of tetra)
-      expect(
-        matchPointPlaneStrategy(source, scene, new Set(tetra), point, tetra.filter((id) => id !== point) as [string, string, string]),
-      ).toBeNull();
 });

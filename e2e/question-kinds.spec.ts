@@ -145,14 +145,23 @@ test('the kind of a section: three vertices, both arguments answer, the section 
 });
 
 /** Picks the plane by its three vertices and then the two ends, the way a teacher points them out. */
-async function askPlaneAndSegment(page: Page, kind: 'segment-plane-ratio' | 'segment-plane-length', plane: readonly string[], ends: readonly [string, string]): Promise<void> {
+async function askPlaneAndSegment(
+  page: Page,
+  kind: 'segment-plane-ratio' | 'segment-plane-length',
+  plane: readonly string[],
+  ends: readonly [string, string],
+): Promise<void> {
   const spots = await spotsOf(page, [...plane, ...ends]);
   await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption(kind);
   await expect(page.locator('.capture-bar')).toContainText('Плоскость');
   const [fromLabel, toLabel] =
     kind === 'segment-plane-length' ? ['Начало отсчёта', 'Вторая точка прямой'] : ['Начало отрезка', 'Конец отрезка'];
-  for (const [label, names] of [['Плоскость', plane], [fromLabel, [ends[0]]], [toLabel, [ends[1]]]] as const) {
+  for (const [label, names] of [
+    ['Плоскость', plane],
+    [fromLabel, [ends[0]]],
+    [toLabel, [ends[1]]],
+  ] as const) {
     await armTaskField(page, label);
     for (const name of names) await clickScene(page, spots[name]);
     if (label === 'Плоскость') await expect(page.locator('.capture-bar')).toContainText(fromLabel);

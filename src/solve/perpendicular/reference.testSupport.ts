@@ -40,7 +40,7 @@ export function readyReference(fixtureId: string, question: PerpendicularReferen
 /** Obtain the actual ordinary certificate; source preparation supplies no completed chain. */
 export function referenceCertificate(task: PreparedPerpendicularTask) {
   const result = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
-  expect(result.status, JSON.stringify(result.status === 'proved' ? result.stats : result)).toBe('proved');
+  expect(result.status, JSON.stringify({ status: result.status, stats: 'stats' in result ? result.stats : undefined })).toBe('proved');
   if (result.status !== 'proved') throw new Error(result.status);
   return {
     ...result,

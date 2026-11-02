@@ -215,6 +215,7 @@ const TASK_PLANE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'section
 
 /** Which drawn thing answers a request for an operand of this kind. */
 const OPERAND_PICK: Record<OperandKind, PickKind> = {
+  body: 'body',
   point: 'point',
   line: 'segment',
   face: 'face',

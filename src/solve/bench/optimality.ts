@@ -12,22 +12,22 @@ import { taskSolveInput } from '../../tasks/taskSolveInput';
 import { checkedTeachingQuality } from '../claim/teachingQuality';
 import { repeatedFactApplications } from '../claim/teachingObjective';
 import { withTeachingActivation } from '../claim/teachingEnrollment';
-import { observeRankedPools } from '../claim/competitionScope';
+import { observeRankedPools } from '../observation';
 import type { CompetitionPool } from '../claim/competition';
-import { GENERAL_TOOL_CLASSES, routeAllows, toolClassOf, type GeneralToolClass } from '../claim/toolClasses';
+import { routeAllows, toolClassOf, type GeneralToolClass } from '../claim/toolClasses';
 import { solve } from '../solvers';
 import type { SolutionMethod } from '../types';
 import { textbookEntry, type TextbookEntry } from './textbookRoutes';
 
 export type OptimalityVerdict = 'optimal' | 'too-long' | 'extra-tool' | 'refused' | 'out-of-scope';
 /** From the best to the worst: an entry takes the best verdict of the methods that were run. */
-export const VERDICT_ORDER: readonly OptimalityVerdict[] = ['optimal', 'too-long', 'extra-tool', 'refused', 'out-of-scope'];
+const VERDICT_ORDER: readonly OptimalityVerdict[] = ['optimal', 'too-long', 'extra-tool', 'refused', 'out-of-scope'];
 /**
  * A proof with at least this many teaching ideas per board step of the shortest route is too long. The objective counts
  * every construction and incidence idea that the board omits, so ideas run 2-5 times the board steps of an optimal proof; the
  * ratio is calibrated on the audit, where no smaller ratio separates its optimal proofs from the longer ones.
  */
-export const TOO_LONG_RATIO = 6;
+const TOO_LONG_RATIO = 6;
 
 /** One solve of one method, reduced to what the verdict reads. */
 export interface OptimalityRun {
@@ -84,7 +84,7 @@ export function proofTools(rules: Iterable<string>): {
 }
 
 /** The classes that no route of the entry allows. */
-export function extraTools(entry: Pick<TextbookEntry, 'routes'>, tools: readonly GeneralToolClass[]): GeneralToolClass[] {
+function extraTools(entry: Pick<TextbookEntry, 'routes'>, tools: readonly GeneralToolClass[]): GeneralToolClass[] {
   return tools.filter((tool) => !entry.routes.some((route) => routeAllows(route.tools, tool)));
 }
 
@@ -122,13 +122,13 @@ export function optimalityRow(
 }
 
 /** The methods the gate solves a task by: the geometric one, and the volume method where the entry advertises it. */
-export const gateMethods = (task: Pick<LibraryTask, 'methods'>): SolutionMethod[] => [
+const gateMethods = (task: Pick<LibraryTask, 'methods'>): SolutionMethod[] => [
   'synthetic',
   ...(task.methods?.includes('volume') ? (['volume'] as const) : []),
 ];
 
 /** Solves one task by one method, with the competition's candidate pools collected for the idea count. */
-export function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
+function measureRun(task: LibraryTask, method: SolutionMethod): OptimalityRun {
   const refused = (reason: string, ms: number): OptimalityRun => ({
     method,
     solved: false,
@@ -278,9 +278,6 @@ export function compareRows(baseline: readonly OptimalityRow[], current: readonl
   return changes.sort((x, y) => (x.task < y.task ? -1 : 1));
 }
 
-/** The classes of the table, for the report. */
-export const TOOL_CLASS_NAMES = Object.keys(GENERAL_TOOL_CLASSES) as GeneralToolClass[];
-
 /** The agent audit's verdict classes, folded onto the proxy's: "same idea with bookkeeping" and "non-optimal" are both not optimal. */
 export type AuditClass = 'optimal' | 'not-optimal' | 'refused' | 'out-of-scope';
 export interface AuditRow {
@@ -289,9 +286,9 @@ export interface AuditRow {
   readonly causeGroup?: string | null;
 }
 const AUDIT_BEST: readonly string[] = ['optimal', 'same-idea-bookkeeping', 'non-optimal', 'refused', 'out-of-scope'];
-export const auditClass = (verdict: string): AuditClass =>
+const auditClass = (verdict: string): AuditClass =>
   verdict === 'optimal' ? 'optimal' : verdict === 'refused' ? 'refused' : verdict === 'out-of-scope' ? 'out-of-scope' : 'not-optimal';
-export const proxyClass = (verdict: OptimalityVerdict): AuditClass =>
+const proxyClass = (verdict: OptimalityVerdict): AuditClass =>
   verdict === 'too-long' || verdict === 'extra-tool' ? 'not-optimal' : verdict;
 /** The best audit verdict per task over the methods the audit ran, with the cause group of the first non-optimal row. */
 export function bestAudit(rows: readonly AuditRow[]): Map<string, { verdict: AuditClass; causeGroup: string | null }> {

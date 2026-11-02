@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
-import { nextFrames, openDocumentState, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
+import { chooseMethod, nextFrames, openDocumentState, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 const texSelector = 'annotation[encoding="application/x-tex"]';
 test.use({ viewport: { width: 1920, height: 1080 } });
@@ -28,18 +28,6 @@ function pyramidLesson(source: (typeof sources)[number]) {
 async function press(target: Locator) {
   if (test.info().project.name === 'board') await target.tap();
   else await target.click();
-}
-
-async function chooseGeometricMethod(page: Page) {
-  const group = page.getByRole('group', { name: 'Метод решения', exact: true });
-  const change = page.getByRole('button', { name: /^Метод решения:/ });
-  await expect(change.or(group).first()).toBeVisible();
-  if (!(await group.isVisible())) await press(change);
-  const radio = group.locator('input[value="synthetic"]');
-  await expect(radio).toBeEnabled();
-  if (await radio.isChecked()) await press(change);
-  else await press(group.locator('.method-option').filter({ has: page.locator('input[value="synthetic"]') }));
-  await expect(change).toHaveAttribute('aria-expanded', 'false');
 }
 
 /**
@@ -73,10 +61,12 @@ async function inspectProof(page: Page, source: RegExp, restored = false) {
     notes.push((await active.locator('.step__note').textContent())!);
   }
   const stated = formulas.findIndex((line) => source.test(line));
-  const derived = formulas.findIndex((line) => /^(?:OS|SO)\^\{?2\}?=.*=16$/.test(line));
+  // Read the same height identity when its segment is parenthesized and its root follows inline.
+  const heightIdentities = formulas.map((line) => line.replace(/^\\left\((OS|SO)\\right\)/, '$1').replace(/,\\quad(?:OS|SO)=4$/, ''));
+  const derived = heightIdentities.findIndex((line) => /^(?:OS|SO)\^\{?2\}?=.*=16$/.test(line));
   expect(stated).toBeGreaterThanOrEqual(0);
   expect(derived).toBeGreaterThan(stated);
-  expect(formulas.slice(stated + 1, derived + 1).join('\n')).toMatch(/(?:OS|SO)\^\{?2\}?=.*-/);
+  expect(heightIdentities.slice(stated + 1, derived + 1).join('\n')).toMatch(/(?:OS|SO)\^\{?2\}?=.*-/);
   expect(notes.join('\n')).toMatch(/Пифагор/);
   expect(formulas.findIndex((line) => line.includes('\\dfrac{12}{5}'))).toBeGreaterThan(derived);
   expect(notes.join('\n')).not.toContain('Длина высоты задана');
@@ -94,7 +84,7 @@ for (const source of sources) {
     await page.goto('/?lang=ru');
     await waitForScene(page);
     await openDocumentState(page, pyramidLesson(source));
-    await chooseGeometricMethod(page);
+    await chooseMethod(page, 'synthetic');
     await openWalkthrough(page, { tap: test.info().project.name === 'board' });
     await inspectProof(page, source.source);
     await waitForStoredWork(page);

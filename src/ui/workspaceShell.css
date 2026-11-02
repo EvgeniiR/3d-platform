@@ -10,6 +10,9 @@
   gap: 8px;
   padding: 10px 16px 10px 0;
 }
+.app .topbar--expanded {
+  z-index: var(--z-popover);
+}
 .app .topbar__navigation {
   grid-column: 1;
   grid-row: 1;
@@ -64,12 +67,45 @@
   grid-row: 1;
   grid-column: 4;
 }
+.app .topbar__issue {
+  grid-column: 2 / -1;
+}
+@media (min-width: 1280px) and (max-width: 1850px) and (pointer: coarse) {
+  .app .topbar__document {
+    grid-column: 2 / -1;
+  }
+  .app .topbar__history {
+    grid-row: 2;
+    grid-column: 2;
+  }
+  .app .topbar__workspace {
+    grid-row: 2;
+    grid-column: 3 / -1;
+  }
+  .app .practice-topbar__identity {
+    grid-row: 1;
+    grid-column: 2 / -1;
+    min-height: var(--target);
+  }
+  .app .practice-topbar__actions {
+    grid-row: 2;
+    grid-column: 2 / -1;
+  }
+}
 .app .topbar--narrow {
   grid-template-columns: var(--workspace-rail) minmax(0, 1fr) auto;
 }
 .app .topbar__compact-actions {
   grid-row: 1;
   grid-column: 3;
+}
+@media (max-width: 600px) {
+  .app .topbar--narrow .topbar__document {
+    grid-area: 1 / 2 / 2 / -1;
+  }
+  .app .topbar--narrow .topbar__compact-actions {
+    grid-area: 2 / 2 / 3 / -1;
+  }
 }
 .workspace--single-panel {
   --work-width: var(--task-width, 500px);
@@ -93,6 +129,9 @@
   min-height: 0;
   background: var(--panel);
   border-left: 1px solid var(--border);
+}
+.work-panel:has(> .panel-resize) {
+  padding-left: var(--target);
 }
 .work-panel__navigation {
   display: flex;
@@ -136,8 +175,7 @@
   min-width: 0;
 }
 .work-panel__body > .column,
-.work-panel__body > .walkthrough,
-.work-panel__body > .exploration {
+.work-panel__body > .walkthrough {
   flex: 1;
   width: 100%;
   border: 0;

@@ -55,6 +55,8 @@ export interface ClassVariantsSet {
   /** Whether the cards the variants do not fill are the variants again, in order (1, 2 … K, 1, 2 …). */
   repeat: boolean;
   print: ClassVariantsPrint;
+  /** Include the checked solver’s marked approximation beside its exact answer. */
+  decimals?: boolean;
   variants: StoredClassVariant[];
   /** The numbers of variants the teacher replaced or removed: a search never offers them again. */
   excluded: Record<string, string>[];

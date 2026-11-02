@@ -3,7 +3,7 @@ import { fixtureAuthority, q, R, world, X } from '../claim/core.testSupport';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import type { Claim, ClaimPattern } from '../claim/types';
 import { metricPythagoras } from '../rules/pilotMetric';
 import { areaHeron, areaRightTriangle } from '../rules/triangleArea';
@@ -64,8 +64,9 @@ describe('shared school theorem inference', () => {
         facts: [R, X, { kind: 'length-sq' as const, segment: ['B', 'C'] as const, value: q('2') }],
       },
     ];
-    const found = search({
+    const found = solveOrdinaryFixture({
       snapshot,
+      root: goal,
       rules: focusRules(snapshot, demands, registry),
       authority: fixtureAuthority,
       context: PILOT_PROOF_CONTEXT,
@@ -76,12 +77,15 @@ describe('shared school theorem inference', () => {
     expect(found.proof.applications.map((app) => app.rule)).toContain('area.right-triangle');
     expect(found.proof.applications.map((app) => app.rule)).not.toContain('area.heron');
     expect(found.proof.cost).toBe(1);
-    expect(replay(snapshot, found.candidate, found.store, registry, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+    expect(
+      replay(found.snapshot, found.candidate, found.store, registry, {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }),
+    ).toMatchObject({ ok: true });
   });
 
   it('solves from a semantic goal and checked source inventory when the recipe has no demands', () => {
-    const found = search({
+    const found = solveOrdinaryFixture({
       snapshot,
+      root: goal,
       rules: focusRules(snapshot, [], registry, undefined, { goals: [goal] }),
       authority: fixtureAuthority,
       context: PILOT_PROOF_CONTEXT,

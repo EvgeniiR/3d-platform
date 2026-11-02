@@ -11,10 +11,10 @@ export class ArgumentSourceFailure extends Error {
     super(reason);
   }
 }
-export function exactLiteral(value: Rad): ExactLiteral {
+function exactLiteral(value: Rad): ExactLiteral {
   return { terms: value.terms.map((term) => ({ r: String(term.r), n: String(term.c.n), d: String(term.c.d) })) };
 }
-export function literalValue(value: ExactLiteral): Rad {
+function literalValue(value: ExactLiteral): Rad {
   return immutable({ terms: value.terms.map((term) => ({ r: BigInt(term.r), c: { n: BigInt(term.n), d: BigInt(term.d) } })) });
 }
 export function storedChoice<T>(value: T): StoredValue<T> {

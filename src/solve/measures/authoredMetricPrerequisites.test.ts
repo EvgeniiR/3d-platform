@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Scene } from '../../model/types';
 import type { PreparedMeasureTask } from './types';
 import { inspectMetricGoalCapability } from '../planning/structure/metricGoalCapabilities';
@@ -8,41 +8,23 @@ import type { RuleRegistry } from '../claim/types';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
-import { replay } from '../claim/replay';
-import { withTechniques } from '../planning/techniques/registry';
-import { MetricSpine } from '../planning/metricDemands';
-import * as strategies from './strategies';
-import * as fallbacks from './goalConstructions';
-import { prepareMeasure as prepareWithConstructionContexts } from './prepare';
-import { withMetricGoalConstructions } from '../planning/metricGoalConstructions';
-// These contracts isolate the existing fixed-domain producer; auxiliary worlds have their own production contracts.
-const prepareMeasure: typeof prepareWithConstructionContexts = (...args) =>
-  withMetricGoalConstructions(false, () => prepareWithConstructionContexts(...args));
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+
+import { prepareMeasure } from './prepare';
+
 import { measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { MEASURE_RULES } from './registry';
 import type { MeasureKind } from './types';
 
-afterEach(() => vi.restoreAllMocks());
-function disabled() {
-  vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-  vi.spyOn(fallbacks, 'constructMeasureGoals').mockReturnValue([]);
-  for (const method of ['ensureLength', 'normal', 'orthogonal', 'membership'] as const)
-    vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-      throw Error(`Legacy ${method}`);
-    });
-}
-
 function prepare(kind: MeasureKind, scene: Scene, points: string[]): PreparedMeasureTask {
-  const task = withTechniques([], () =>
-    prepareMeasure(
-      kind,
-      assembleSolveInput({
-        scene,
-        taskKind: kind,
-        slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
-      }),
-    ),
+  const task = prepareMeasure(
+    kind,
+    assembleSolveInput({
+      scene,
+      taskKind: kind,
+      slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
+    }),
   );
   if (task.status !== 'ready') throw Error(task.reason);
   return task;
@@ -83,18 +65,15 @@ describe('authored metric prerequisites', () => {
   ] as [string, Record<string, string>, MeasureKind, string[], string[], string][])(
     'publishes %s %j %s from the checked authored share',
     (id, params, kind, carrier, points, squared) => {
-      disabled();
       const scene = templateScene(id, params);
       scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: carrier[0], b: carrier[1], m: '1', n: '2' } });
-      const task = withTechniques([], () =>
-        prepareMeasure(
-          kind,
-          assembleSolveInput({
-            scene,
-            taskKind: kind,
-            slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
-          }),
-        ),
+      const task = prepareMeasure(
+        kind,
+        assembleSolveInput({
+          scene,
+          taskKind: kind,
+          slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
+        }),
       );
       if (task.status !== 'ready') throw Error(task.reason);
       const result = solvePreparedMeasure(task);
@@ -125,7 +104,6 @@ describe('authored metric prerequisites', () => {
 
 describe('authored transfer alternatives and bounded ancestry', () => {
   it('handles midpoint, asymmetric/reversed shares, two points and nested definitions with original evidence', () => {
-    disabled();
     const midpoint = templateScene('box', { a: '2', b: '3', c: '5' });
     midpoint.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'D' } });
     expectProof(prepare('triangle-area', midpoint, ['C', 'M', 'B']), '9/4');
@@ -172,7 +150,6 @@ describe('authored transfer alternatives and bounded ancestry', () => {
   });
 
   it('retains scaled and equal-length continuations when competing producers are unavailable', () => {
-    disabled();
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'C', b: 'D', m: '1', n: '3' } });
     const task = prepare('triangle-area', scene, ['C', 'M', 'B']);
@@ -252,7 +229,6 @@ describe('authored transfer alternatives and bounded ancestry', () => {
 
 describe('authored source and compatibility boundaries', () => {
   it('requires original division evidence and refuses a changed definition on independent replay', () => {
-    disabled();
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'C', b: 'D', m: '1', n: '3' } });
     const task = prepare('triangle-area', scene, ['C', 'M', 'B']);
@@ -296,23 +272,21 @@ describe('authored source and compatibility boundaries', () => {
     const coincident = templateScene('box', { a: '2', b: '3', c: '5' });
     coincident.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'A' } });
     const input = assembleSolveInput({ scene: coincident, taskKind: 'triangle-area', slots: { tri: ['M', 'A', 'D'] } });
-    const result = withTechniques([], () => prepareMeasure('triangle-area', input));
+    const result = prepareMeasure('triangle-area', input);
     expect(result.status).not.toBe('ready');
   });
 
   it('derives square-prism authored prerequisites through open source productions', () => {
-    vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-    vi.spyOn(fallbacks, 'constructMeasureGoals').mockReturnValue([]);
     const scene = templateScene('prism', { n: '4', a: '2', h: '5' });
     scene.points.push(
       { id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
       { id: 'N', name: 'N', role: 'aux', def: { kind: 'midpoint', a: 'B', b: 'B1' } },
     );
     const input = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['M', 'N', 'B'] } });
-    const calls = vi.spyOn(MetricSpine.prototype, 'ensureLength');
-    const task = withTechniques([], () => prepareMeasure('triangle-area', input));
+
+    const task = prepareMeasure('triangle-area', input);
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(calls).not.toHaveBeenCalled();
+
     expectProof(task, '25/16');
   });
 });
@@ -322,14 +296,12 @@ describe('mixed carriers and regular source prerequisites', () => {
     ['tetrahedron', { a: '6' }, ['A', 'B', 'C'], '243'],
     ['pyramid', { n: '4', a: '6', h: '4' }, ['A', 'B', 'C'], '324'],
   ] as [string, Record<string, string>, string[], string][])('publishes native %s area', (id, params, points, squared) => {
-    disabled();
     expectProof(prepare('triangle-area', templateScene(id, params), points), squared);
   });
   it.each([
     ['6', '4', 'A', 'C', 'O', '144'],
     ['4', '3', 'D', 'B', 'TeacherCentre', '16'],
   ])('composes a checked square centre and stated height %s/%s into volume', (a, h, first, second, point, squared) => {
-    disabled();
     const scene = templateScene('pyramid', { n: '4', a, h });
     scene.points.push({ id: point, name: point, role: 'aux', def: { kind: 'midpoint', a: first, b: second } });
     const result = expectProof(prepare('tetrahedron-volume', scene, ['S', 'A', 'B', point]), squared);
@@ -347,7 +319,6 @@ describe('mixed carriers and regular source prerequisites', () => {
   ] as [string, Record<string, string>, string, string, string, string, string, string, string, string, string][])(
     'composes asymmetric shares on %s',
     (id, params, a, b, m, n, c, d, u, v, squared) => {
-      disabled();
       const scene = templateScene(id, params);
       scene.points.push(
         { id: 'TeacherP', name: 'P', role: 'aux', def: { kind: 'ratio', a, b, m, n } },
@@ -364,14 +335,12 @@ describe('mixed carriers and regular source prerequisites', () => {
     },
   );
   it('admits the pyramid base-centre capability without a height foot', () => {
-    disabled();
     const scene = templateScene('pyramid', { n: '3', a: '6', h: '4' });
     const snapshot = createFigureSnapshot(scene, ['S', 'A', 'B'], {}, {})!;
     expect(inspectMetricGoalCapability(snapshot).capability).not.toBeNull();
     expect(inspectMetricGoalCapability(snapshot).generation.capHit).toBe(false);
   });
   it('does not replace missing centre or share evidence with coordinate observations', () => {
-    disabled();
     const scene = templateScene('pyramid', { n: '4', a: '6', h: '4' });
     scene.points.push({ id: 'O', name: 'O', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C' } });
     const task = prepare('tetrahedron-volume', scene, ['S', 'A', 'B', 'O']);
@@ -384,7 +353,6 @@ describe('mixed carriers and regular source prerequisites', () => {
     }
   });
   it('preserves both recursive mixed-carrier affine eliminations', () => {
-    disabled();
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     scene.points.push(
       { id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B', m: '1', n: '2' } },

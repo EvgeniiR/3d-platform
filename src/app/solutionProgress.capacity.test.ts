@@ -17,8 +17,6 @@ import {
   type StoredSolutionProgress,
 } from './solutionProgress';
 import { initialProgress, progressTask } from './solutionProgress.testSupport';
-import { nativeIntent, nativeProgress, nativeProgressState } from './solutionProgress.native.testSupport';
-import type { StoredNativeExplorationProgress } from './solutionProgressTypes';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type AppState } from './store';
 
 function heavyState(suffix = ''): AppState {
@@ -111,57 +109,6 @@ describe('solution progress capture capacity', () => {
       expect(parsed.document.solutionProgress).toBeUndefined();
       expect(parsed.warnings.map(({ path }) => path)).toEqual(['solutionProgress']);
     }
-  });
-
-  it('refuses a combined native selection and independent history atomically while retaining the previous durable pair', () => {
-    const longId = 'Θ'.repeat(240),
-      original = nativeProgressState(),
-      state: AppState = {
-        ...original,
-        scene: {
-          ...original.scene,
-          points: original.scene.points.map((point) => (point.id === 'A' ? { ...point, id: longId } : point)),
-        },
-        slots: { ...original.slots, plane: [longId, 'C', 'A1'] },
-      },
-      intent = (method: 'rectangle' | 'fan'): StoredNativeExplorationProgress =>
-        JSON.parse(JSON.stringify(nativeIntent(method)).replaceAll('"A"', JSON.stringify(longId))),
-      selected = intent('rectangle'),
-      active = intent('fan'),
-      previous = { ...nativeProgress(state), exploration: selected },
-      ordinary = emptyOrdinaryProgress(state).walkthrough;
-    if (!ordinary) throw Error('The walkthrough fixture has no disclosure record');
-    let combined: StoredSolutionProgress | undefined;
-    for (let count = 1; count <= SOLUTION_PROGRESS_LIMITS.history; count++) {
-      const selectedOnly: StoredSolutionProgress = {
-          ...previous,
-          surface: 'walkthrough',
-          exploration: undefined,
-          walkthrough: {
-            ...ordinary,
-            selection: { kind: 'exploration', exploration: { ...selected, history: Array(count).fill(selected.history[0]) } },
-          },
-        },
-        activeOnly: StoredSolutionProgress = {
-          ...previous,
-          exploration: { ...active, history: Array(count).fill(active.history[0]) },
-        },
-        candidate: StoredSolutionProgress = { ...activeOnly, walkthrough: selectedOnly.walkthrough };
-      if (utf8ByteSize(JSON.stringify(candidate)) <= SOLUTION_PROGRESS_LIMITS.bytes) continue;
-      expect(validateSolutionProgressCapture(selectedOnly, state).status).toBe('ready');
-      expect(validateSolutionProgressCapture(activeOnly, state).status).toBe('ready');
-      combined = candidate;
-      break;
-    }
-    if (!combined) throw Error('The two individually storable histories did not cross the combined UTF8 boundary');
-    expect(combined.exploration!.history.length).toBeLessThanOrEqual(SOLUTION_PROGRESS_LIMITS.history);
-    expect(validateSolutionProgressCapture(previous, state).status).toBe('ready');
-    const before = JSON.stringify(combined),
-      durable = { ...state, solutionProgress: previous };
-    expect(validateSolutionProgressCapture(combined, durable)).toEqual({ status: 'refused', reason: 'capacity' });
-    expect(reducer(durable, { type: 'set-solution-progress', documentId: durable.documentId, progress: combined })).toBe(durable);
-    expect(durable.solutionProgress).toBe(previous);
-    expect(JSON.stringify(combined)).toBe(before);
   });
 
   it('distinguishes allocation capacity, malformed intent and changed source without a second UI policy', () => {

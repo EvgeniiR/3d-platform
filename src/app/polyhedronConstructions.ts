@@ -15,8 +15,16 @@ import { parseExact } from '../math/parse';
 import { type V3, vAdd, vCross as crossOf, vDot, vEq, vLenSq, vSub } from '../math/vec3';
 import { findPointByDefinition, addPoint, isFreePointName, suggestAuxName } from '../model/sceneObjects';
 import { resolveScene } from '../model/resolveScene';
+import { computeFigure } from '../model/figure';
 import { pointName } from '../model/sceneNames';
-import { polyhedronId, polyhedronOnPoints, resolvedPolyhedraOf, resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
+import {
+  polyhedronCornerIds,
+  polyhedronId,
+  polyhedronOnPoints,
+  resolvedPolyhedraOf,
+  resolvePolyhedra,
+  withPolyhedron,
+} from '../model/polyhedra';
 import { describePolyhedron, polyhedronKindGender } from '../model/sceneWording';
 import { taskTarget } from '../solve/types';
 import type { OffsetLength, PointDef, ResolvedScene, Scene, ScenePolyhedron } from '../model/types';
@@ -247,6 +255,19 @@ export function planBox(scene: Scene, resolved: ResolvedScene, request: BoxReque
   const id = polyhedronId(refs);
   const outcome = resolvePolyhedra(trial, trialResolved).find((candidate) => candidate.id === id);
   if (outcome?.error) return refuse(outcome.error);
+  if (outcome) {
+    const main = computeFigure(scene, resolved);
+    const mainCorners = [...polyhedronCornerIds(main.faces)].map((id) => resolved.byId.get(id)!.position!);
+    const builtCorners = [...polyhedronCornerIds(outcome.faces)].map((id) => trialResolved.byId.get(id)!.position!);
+    // Equal extreme vertices give the same convex surface, regardless of point ids or face order.
+    if (
+      main.analysis.capabilities.faces &&
+      mainCorners.length === builtCorners.length &&
+      builtCorners.every((point) => mainCorners.some((other) => vEq(point, other)))
+    ) {
+      return refuse(tr('Все грани нового тела совпадают с гранями основной фигуры. Выберите другое основание или сторону построения.'));
+    }
+  }
   const polyhedron = trial.polyhedra.find((candidate) => candidate.id === id)!;
   return { ok: true, scene: trial, id, title: nameOf(trial, polyhedron, true).label, existing };
 }

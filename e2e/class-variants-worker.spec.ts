@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { openDocumentState, waitForScene } from './helpers';
+import { openDocumentState, openWorkPanel, waitForScene } from './helpers';
 import { createInitialState, reducer } from '../src/app/store';
 import { LIBRARY } from '../src/tasks/library';
 import { decimalCommaTex } from '../src/ui/atoms';
@@ -91,23 +91,46 @@ test('native variant work keeps controls responsive, stops with checked cards an
     method: 'synthetic',
   });
   await openDocumentState(page, state);
-  const open = () => page.getByRole('button', { name: 'Варианты задачи', exact: true }).click();
+  const open = async () => {
+    await openWorkPanel(page, 'problem');
+    await page.getByRole('button', { name: 'Варианты задачи', exact: true }).click();
+  };
   const dialog = page.getByRole('dialog', { name: 'Варианты задачи', exact: true });
   const close = () => dialog.locator('.class-variants__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
   const cards = dialog.locator('.class-variant');
-  const answers = () => dialog.locator('.class-variant__answer annotation[encoding="application/x-tex"]').allTextContents();
+  const answers = async () => {
+    // Card rows keep their positions while answer buttons change from Show to Hide.
+    // Scope every reveal to that stable row's following detail row rather than a
+    // shrinking dialog-wide list of buttons with the Show label.
+    for (let index = 0; index < (await cards.count()); index++) {
+      const row = cards.nth(index);
+      const details = row.getByRole('button', { name: /Условие и чертёж/ });
+      if ((await details.getAttribute('aria-expanded')) === 'false') await details.click();
+      const detail = row.locator('xpath=following-sibling::tr[1]');
+      const reveal = detail.getByRole('button', { name: 'Показать ответ и замечания', exact: true });
+      if (await reveal.count()) await reveal.click();
+      await expect(detail.getByRole('button', { name: 'Скрыть ответ и замечания', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    }
+    return dialog.locator('.class-variant__answer annotation[encoding="application/x-tex"]').allTextContents();
+  };
   await open();
   await dialog.getByLabel('Вариантов', { exact: true }).fill('30');
   await expect
     .poll(() => page.evaluate(() => (window as unknown as ProbeWindow).variantWorkerProbe.jobs.some((job) => job.count === 30)))
     .toBe(true);
-  const nameLine = dialog.getByRole('checkbox', { name: 'Строка для фамилии', exact: true });
-  await dialog.locator('label.switch').filter({ hasText: 'Строка для фамилии' }).click({ timeout: 5_000 });
-  await expect(nameLine).not.toBeChecked();
+  await expect(dialog.getByLabel('Вариантов', { exact: true })).toHaveValue('30');
+  await expect(dialog.locator('.class-variants__footer').getByRole('button', { name: 'Закрыть', exact: true })).toBeEnabled();
   await expect(dialog.getByRole('button', { name: 'Остановить и взять найденные', exact: true })).toBeVisible({ timeout: 60_000 });
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as ProbeWindow).variantWorkerProbe.jobs.filter((job) => job.count === 30).at(-1)!.frames),
+    )
+    .toBeGreaterThanOrEqual(2);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as ProbeWindow).variantWorkerProbe.jobs.filter((job) => job.count === 30).at(-1)!.checkpointAnswers.length,
+      ),
     )
     .toBeGreaterThanOrEqual(2);
   const before = await page.evaluate(() =>
@@ -116,7 +139,7 @@ test('native variant work keeps controls responsive, stops with checked cards an
   expect(before.frames).toBeGreaterThanOrEqual(2);
   expect(before.deliveredFinished).toBe(false);
   const checkpointDisplay = before.checkpointAnswers.map((tex) =>
-    tex === null ? null : decimalCommaTex(tex.replace(/\\dfrac/g, '\\tfrac'), 'ru'),
+    tex === null ? null : decimalCommaTex(tex.split(/\s*\\approx\s*/)[0].replace(/\\dfrac/g, '\\tfrac'), 'ru'),
   );
   await info.attach('variant-worker-checkpoint', { body: JSON.stringify(before), contentType: 'application/json' });
   await dialog.getByRole('button', { name: 'Остановить и взять найденные', exact: true }).click();

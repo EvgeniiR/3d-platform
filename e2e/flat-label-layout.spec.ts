@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 import {
   closeDisplayMenu,
   flatSwitch,
+  focusStep,
   nextFrames,
   openFigureEditor,
   openObjectCatalog,
@@ -11,6 +12,7 @@ import {
   openViewMenu,
   openWalkthrough,
   sceneSwitch,
+  showAllSteps,
   waitForScene,
   walkthroughCard,
 } from './helpers';
@@ -125,20 +127,19 @@ test('a tall square pyramid keeps its apex names and exact net lengths separate'
   await expect(lengths).toHaveCount(1);
 });
 
-test('skew face diagonal solution cues remain clear of projection lengths at steps three and four', async ({ page }) => {
+test('skew face diagonal solution cues remain clear of projection lengths through every displayed step', async ({ page }) => {
   await openTaskbookTask(page, 'Куб: угол между AB₁ и BC₁', { exact: true });
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
   const drawing = page.getByTestId('projection');
   const lengths = flatSwitch(page, 'длины', '.proj-panel');
   if (!(await lengths.locator('input').isChecked())) await lengths.click();
-  for (let step = 1; step <= 4; step += 1) {
-    await walkthroughCard(page)
-      .getByRole('button', { name: /^(Показать первый шаг|Следующий шаг)/ })
-      .click();
-    if (step >= 3) {
-      await expect(page.getByTestId('projection-cue-label').first()).toBeVisible();
-      await clearAcrossLayouts(page, drawing);
-    }
+  await showAllSteps(page);
+  const count = await walkthroughCard(page).locator('.steps > li').count();
+  expect(count).toBeGreaterThan(0);
+  for (let step = 1; step <= count; step += 1) {
+    await focusStep(page, step);
+    await expect(page.getByTestId('projection-cue-label').first()).toBeVisible();
+    await clearAcrossLayouts(page, drawing);
   }
 });

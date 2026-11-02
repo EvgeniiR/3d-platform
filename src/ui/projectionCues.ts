@@ -41,7 +41,7 @@ export type ProjectionOverlay =
       /** A vector: an arrowhead at the second end. */
       arrow?: boolean;
     }
-  | { id: string; kind: 'polygon'; at: Pt2[]; color: string; filled?: boolean }
+  | { id: string; kind: 'polygon'; at: Pt2[]; color: string; filled?: boolean; outlined?: boolean }
   /**
    * An angle mark: the arc, or the corner of a right angle, as a polyline; the light
    * sector under an arc (null under a right-angle corner, which is not filled).
@@ -195,7 +195,7 @@ export function projectCues(projection: Projection, cues: readonly Cue[], named:
           const y = ellipse.ry * Math.sin(t);
           points.push([ellipse.center[0] + x * cos - y * sin, ellipse.center[1] + x * sin + y * cos]);
         }
-        shapes.push({ id, kind: 'polygon', at: points, color });
+        shapes.push({ id, kind: 'polygon', at: points, color, outlined: true });
         label(cue.label, ellipse.center, DIAGONAL);
         break;
       }

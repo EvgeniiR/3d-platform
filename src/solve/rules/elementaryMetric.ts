@@ -1,3 +1,4 @@
+import { congruentMetricInverse } from './congruentMetricInverse';
 import { footLineMetricPrerequisites } from './footLineMetricPrerequisites';
 import { incrementalPerpendicular } from './perpendicularInverse';
 import { theoremLength } from './theoremDeclaration';
@@ -85,9 +86,27 @@ export const metricDivisionLength = makeRule({
   id: 'metric.division-length',
   backwardKinds: ['length-sq'],
   *backward(view) {
+    if (view.goal.kind === 'length-sq')
+      for (const claim of view.factsOfKind?.('division') ?? view.facts ?? []) {
+        if (
+          claim.kind !== 'division' ||
+          !view.goal.segment.includes(claim.point) ||
+          !view.goal.segment.some((point) => point === claim.a || point === claim.b)
+        )
+          continue;
+        if (!view.spend()) return;
+        yield {
+          binding: { kind: 'metric.division-length', point: claim.point, a: claim.a, b: claim.b },
+          premises: [claim, { kind: 'length-sq', segment: line(claim.a, claim.b) }],
+          conditions: [],
+        };
+      }
+    if (view.early) return;
     for (const obligation of footLineMetricPrerequisites(view)) if (obligation.binding.kind === 'metric.division-length') yield obligation;
   },
   theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division'],
     outputKinds: ['length-sq'],
     reads: ['division', 'length-sq'],
     outputs: (binding) => {
@@ -134,9 +153,33 @@ export const metricAffineLength = makeRule({
   id: 'metric.affine-length',
   backwardKinds: ['length-sq'],
   *backward(view) {
+    if (view.goal.kind !== 'length-sq') return;
+    const goal = view.goal;
+    const divisions = view.factsOfKind?.('division') ?? view.facts ?? [];
+    const candidates: Extract<Claim, { kind: 'division' }>[] = [];
+    for (const claim of divisions) {
+      if (claim.kind !== 'division' || !goal.segment.includes(claim.point)) continue;
+      if (!view.spend()) return;
+      candidates.push(claim);
+    }
+    if (candidates.length) {
+      const metrics = view.factsOfKind?.('length-sq') ?? view.facts ?? [];
+      for (const d of candidates) {
+        if (!view.spend()) return;
+        const vertex = goal.segment.find((point) => point !== d.point);
+        if (!vertex) continue;
+        const triangle = sides(metrics, vertex, d.a, d.b);
+        if (!triangle || !noncollinear(triangle)) continue;
+        yield { binding: { kind: 'metric.affine-length' as const, point: d.point, a: d.a, b: d.b, vertex },
+          premises: [d, ...triangle], conditions: [] };
+      }
+    }
+    if (view.early) return;
     for (const obligation of footLineMetricPrerequisites(view)) if (obligation.binding.kind === 'metric.affine-length') yield obligation;
   },
   theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division', 'length-sq'],
     outputKinds: ['length-sq'],
     reads: ['division', 'length-sq'],
     outputs: (binding) => {
@@ -221,8 +264,8 @@ export const metricIsoscelesAltitude = makeRule({
     reads: ['division', 'length-sq'],
     outputs: (binding) => {
       return [
-        theoremLength(binding.vertex, binding.midpoint),
         { kind: 'orthogonal-directions', first: [binding.vertex, binding.midpoint], second: [binding.a, binding.b] },
+        theoremLength(binding.vertex, binding.midpoint),
       ];
     },
     dependencies: (binding) => ({ points: [binding.vertex, binding.a, binding.b, binding.midpoint], planes: [] }),
@@ -344,6 +387,9 @@ export const metricFootLineLengths = makeRule({
 export const metricCongruentRightTriangles = makeRule({
   id: 'metric.congruent-right-triangles',
   theorem: {
+    inverse: congruentMetricInverse,
+    outputKinds: ['equal-length'],
+    reads: ['orthogonal-directions', 'length-sq'],
     outputs: (binding) => {
       return [{ kind: 'equal-length', first: [binding.first[1], binding.first[2]], second: [binding.second[1], binding.second[2]] }];
     },

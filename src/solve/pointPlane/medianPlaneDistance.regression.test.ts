@@ -1,21 +1,21 @@
-import { afterEach, describe, expect, it } from 'vitest';
 import katex from 'katex';
+import { afterEach,describe,expect,it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { radEq, radMul } from '../../math/rad';
-import { templateScene } from '../../test/scenes';
+import { radEq,radMul } from '../../math/rad';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { replay } from '../claim/replay';
+import { templateScene } from '../../test/scenes';
 import { checkPrintedProof } from '../claim/presentationFinalize';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { replay } from '../claim/replay';
+import { STEP_ROW_LIMIT,physicalRows } from '../claim/stepRows';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { distanceBlockProfile, renderDistanceSolution } from '../templates/distanceMath';
+import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { renderDistanceSolution } from '../templates/distanceMath';
 import { NOTE_BUDGET } from '../types';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { preparePointPlane } from './prepare';
 import { solvePreparedPointPlane } from './solve';
 import { renderPointPlaneSolution } from './templates';
-import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -75,7 +75,6 @@ describe('one checked median as the distance to a plane', () => {
           expect(rendered.rendered.names.A).toBe(scene.points.find((point) => point.id === 'A')!.name);
           expect(step.lines.join(' ')).toContain('Point');
         }
-        expect(rows).toBeLessThanOrEqual(distanceBlockProfile(solved.checkedProof.applications, solved.checkedProof));
       }
     }
   });

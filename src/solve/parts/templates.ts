@@ -1,114 +1,15 @@
 import { renderSemanticProof } from '../claim/semanticPublication';
-import { volumeComparisonWitnesses } from '../templates/focusedWitnesses';
-import { witnessCues } from '../templates/witnesses';
 /** Shared checked fragments pass through the common proof renderer exactly once. */
+import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { tr } from '../../i18n/messages';
 import { displayName, escapeName, radToTex, rootSumValue, rootValue } from '../../math/format';
-import { canonicalLine, factKey, stableKey } from '../claim/identity';
+import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
-import type { BlockTemplate, LineRef, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
+import type { ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof, RuleRegistry } from '../claim/types';
 import { abbreviatedName, relationChain } from '../helpers';
-import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
-import type { Cue, Solution } from '../types';
-import { createSolidMathTemplate } from '../solids/templates';
-import { createPartFragments, nativePartMetricBlock } from './fragments';
-import { requestedPartValue } from './value';
+import type { Solution } from '../types';
 import type { PartBody, PartQuestion } from './types';
-
-function createPartBlockTemplate(snapshot: ProofSnapshot, proof: ReplayedProof): BlockTemplate {
-  const renderFragments = createPartFragments(snapshot, proof),
-    native = createSolidMathTemplate(snapshot, proof);
-  if (proof.applications.some((app) => app.rule === 'volume.bipyramid-sum')) return native;
-  return (block, naming) => {
-    if (nativePartMetricBlock(block.applications)) {
-      const applications = block.applications.filter((app) => !['volume.pyramid-whole', 'volume.selected-tetrahedron'].includes(app.rule));
-      const packaging = block.applications.filter((app) => ['volume.pyramid-whole', 'volume.selected-tetrahedron'].includes(app.rule));
-      let visited = 0,
-        completed = false;
-      const finish = () => {
-        if (!completed && block.grouped && visited === applications.length) {
-          completed = true;
-          packaging.forEach((app) => naming.forApplication(app.id));
-        }
-      };
-      // Native fragments visit the real theorem applications; its zero-text selected-body
-      // bridge is visited only after those fragments finish, before aggregate cue reads.
-      const delegated = {
-        get names() {
-          finish();
-          return naming.names;
-        },
-        point(id: string) {
-          finish();
-          return naming.point(id);
-        },
-        plane(id: string) {
-          finish();
-          return naming.plane(id);
-        },
-        planeRef(id: string) {
-          finish();
-          return naming.planeRef(id);
-        },
-        forApplication(id: string) {
-          visited++;
-          return naming.forApplication(id);
-        },
-      };
-      const rendered = native({ ...block, applications }, delegated);
-      finish();
-      return rendered;
-    }
-    const fragments = renderFragments(block, naming),
-      lines = fragments.flatMap((fragment) => fragment.lines),
-      notes = [...new Set(fragments.flatMap((fragment) => fragment.notes))];
-    const used = new Set(fragments.flatMap((fragment) => fragment.uses)),
-      segments = new Map<string, LineRef>(),
-      cues: Cue[] = [];
-    for (const fragment of fragments) {
-      if (fragment.planes.length) throw Error('Unexpected part plane carrier');
-      for (const line of fragment.segments) segments.set(stableKey(canonicalLine(line)), line);
-    }
-    for (const line of segments.values()) {
-      const a = naming.point(line[0]),
-        b = naming.point(line[1]);
-      used.add(a.id);
-      used.add(b.id);
-      cues.push({ kind: 'segment', from: a.position, to: b.position, label: displayName(a.name) + displayName(b.name), color: 'a' });
-    }
-    for (const id of used) {
-      const point = naming.point(id);
-      cues.push({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
-    }
-    const focused = volumeComparisonWitnesses(block.applications, proof);
-    const drawing = focused
-      ? witnessCues(
-          snapshot,
-          {
-            ...naming,
-            point(id) {
-              used.add(id);
-              return naming.point(id);
-            },
-          },
-          focused,
-        )
-      : cues;
-    if (lines.reduce((n, line) => n + line.split('\\\\').length, 0) > 9 || notes.join(' ').length > 340)
-      throw Error('Part block exceeds its physical envelope');
-    return {
-      title:
-        fragments
-          .map((fragment) => fragment.title)
-          .filter(Boolean)
-          .at(-1) ?? tr('Свойства заданной фигуры'),
-      lines,
-      note: notes.join(' '),
-      cues: drawing,
-      uses: [...used],
-    };
-  };
-}
+import { requestedPartValue } from './value';
 export function renderPartSolution(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
@@ -121,7 +22,7 @@ export function renderPartSolution(
   if (!root || proof.root.fact !== factKey(root) || !requestedPartValue(question, root))
     throw Error('Part root differs from its ordered request');
   const originalPlan = suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy });
-  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, createPartBlockTemplate(snapshot, proof));
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan);
   const volume = (body: PartBody) =>
     `V_{${abbreviatedName(body.displayOrder.map((id) => escapeName(rendered.names[id] ?? snapshot.points[id].name ?? id)))}}`;
   const value = requestedPartValue(question, root)!;

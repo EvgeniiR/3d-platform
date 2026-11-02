@@ -3,8 +3,7 @@ import { RAD_ONE, radDiv, radEq, radFromInt, radSign, radSqrt, radSquare, radAdd
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef, RuleBinding, RuleId, RuleView } from '../claim/types';
 import { centreFrameSources, centreFrameOutputs } from './faceCentreFrame';
-export { boxCentreBody, centreFrameSources, faceCentreBodyObligations, faceCentreBodyOutputs } from './faceCentreFrame';
-export type { FaceCentreBody, CentreFrame } from './faceCentreFrame';
+export { boxCentreBody, centreFrameSources } from './faceCentreFrame';
 import { incrementalParts } from './incrementalParts';
 import { makeRule, result, sameLine } from './pilotIncidence';
 const setKey = (vertices: readonly string[]) => stableKey([...vertices].sort());

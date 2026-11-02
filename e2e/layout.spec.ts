@@ -1,3 +1,4 @@
+import { defaultPanelWidth } from '../src/app/panelWidth';
 import {
   openMethodChoice,
   chooseDrawingTool,
@@ -34,6 +35,18 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await page.goto('/');
   await waitForScene(page);
   await nextFrames(page);
+}
+
+/** A visible active command must itself receive the press, above every drawing layer. */
+async function expectReceivingControl(control: Locator): Promise<void> {
+  await expect(control).toBeVisible();
+  expect(
+    await control.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    }),
+    `the command receives a press at its centre`,
+  ).toBe(true);
 }
 
 /** The width of a flat drawing beside the figure. */
@@ -136,8 +149,8 @@ for (const storage of ['available', 'blocked'] as const) {
     const wideCommands = ['Сохранить', 'Поделиться', 'Справка', 'Отменить', 'Вернуть'];
     const moreCommands = ['Новая задача', 'Открыть файл…', 'Сохранить в файл…'];
     if (storage === 'blocked') await expect(topbar.getByRole('button', { name: 'Экспортировать' })).toBeVisible();
-    const measure = (selector: string) =>
-      topbar.locator(selector).evaluateAll((nodes) =>
+    const measure = (host: Locator, selector: string) =>
+      host.locator(selector).evaluateAll((nodes) =>
         nodes.map((node) => {
           const box = node.getBoundingClientRect();
           return {
@@ -159,12 +172,13 @@ for (const storage of ['available', 'blocked'] as const) {
         expect(await horizontalOverflow(page), `${width}px page overflow, wide text ${wideText}`).toBe(0);
         const more = topbar.getByRole('button', { name: 'Ещё', exact: true });
         const compact = await topbar.evaluate((node) => node.classList.contains('topbar--narrow'));
-        if (compact) await more.click();
-        for (const command of compact ? [...barCommands, ...wideCommands, ...moreCommands] : [...barCommands, ...wideCommands]) {
+        // The closed header owns its background controls. An open disclosure may cover
+        // those controls, but its own active commands must remain unobscured and reachable.
+        for (const command of compact ? [...barCommands, 'Сохранить'] : [...barCommands, ...wideCommands]) {
           await expect(topbar.getByRole('button', { name: command, exact: true }), `${width}px ${command}`).toBeVisible();
         }
         await expect(topbar.locator('.save-status__line')).toHaveText('Черновик');
-        const items = await measure('button:visible, input:visible, select:visible, .save-status:visible');
+        const items = await measure(topbar, 'button:visible, input:visible, select:visible, .save-status:visible');
         for (const [index, item] of items.entries()) {
           if (item.interactive) expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
           expect(item.x, `${width}px ${item.text} left`).toBeGreaterThanOrEqual(0);
@@ -175,19 +189,43 @@ for (const storage of ['available', 'blocked'] as const) {
             expect(overlap, `${width}px ${item.text} overlaps ${other.text}`).toBe(false);
           }
         }
-        if (compact) await more.click();
-        else {
-          // A wide bar hangs «Ещё» under its button: every command of it is whole and on screen.
-          await more.click();
-          for (const command of moreCommands)
-            await expect(topbar.getByRole('button', { name: command, exact: true }), `${width}px ${command}`).toBeVisible();
-          for (const item of await measure('.topbar__panel button:visible, .topbar__panel select:visible')) {
-            expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
-            expect(item.x, `${width}px ${item.text} left`).toBeGreaterThanOrEqual(0);
-            expect(item.right, `${width}px ${item.text} right`).toBeLessThanOrEqual(width);
-          }
-          await more.click();
+        for (const command of await topbar.locator('button:visible, input:visible, select:visible').all()) {
+          if (await command.isEnabled()) await expectReceivingControl(command);
         }
+        await more.click();
+        const menu = page.getByRole('group', { name: 'Дополнительные команды', exact: true });
+        await expect(menu).toBeVisible();
+        for (const command of compact ? [...wideCommands.filter((name) => name !== 'Сохранить'), ...moreCommands] : moreCommands) {
+          await expect(menu.getByRole('button', { name: command, exact: true }), `${width}px ${command}`).toBeVisible();
+        }
+        const frame = (await menu.boundingBox())!;
+        expect(frame.x).toBeGreaterThanOrEqual(0);
+        expect(frame.y).toBeGreaterThanOrEqual(0);
+        expect(frame.x + frame.width).toBeLessThanOrEqual(width);
+        expect(frame.y + frame.height).toBeLessThanOrEqual(1080);
+        const activeItems = await measure(menu, 'button:visible, input:visible, select:visible');
+        for (const [index, item] of activeItems.entries()) {
+          expect(item.height, `${width}px ${item.text}`).toBeGreaterThanOrEqual(40);
+          for (const other of activeItems.slice(index + 1)) {
+            const overlap =
+              item.right > other.x + 0.5 && other.right > item.x + 0.5 && item.bottom > other.y + 0.5 && other.bottom > item.y + 0.5;
+            expect(overlap, `${width}px menu ${item.text} overlaps ${other.text}`).toBe(false);
+          }
+        }
+        const pageScroll = await page.evaluate(() => [scrollX, scrollY]);
+        for (const command of await menu.locator('button:visible, input:visible, select:visible').all()) {
+          await command.scrollIntoViewIfNeeded();
+          const box = (await command.boundingBox())!;
+          expect(box.x).toBeGreaterThanOrEqual(frame.x);
+          expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+          expect(box.y).toBeGreaterThanOrEqual(frame.y);
+          expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height);
+          await expect(command).toBeInViewport({ ratio: 1 });
+          if (await command.isEnabled()) await expectReceivingControl(command);
+          expect(await page.evaluate(() => [scrollX, scrollY]), 'the disclosure scrolls independently').toEqual(pageScroll);
+        }
+        await more.click();
+        await expect(menu).toBeHidden();
         if (storage === 'blocked') {
           const issue = topbar.locator('.topbar__issue');
           await expect(issue).toContainText('Экспортируйте задачу файлом');
@@ -237,12 +275,13 @@ test('narrow More supports keyboard, modal return, outside dismissal and breakpo
   await open(page, 390, 700);
   const topbar = page.locator('.topbar');
   const trigger = topbar.getByRole('button', { name: 'Ещё', exact: true });
+  const menu = page.getByRole('group', { name: 'Дополнительные команды', exact: true });
   const save = topbar.getByRole('button', { name: 'Сохранить', exact: true });
   await expect(save).toBeInViewport({ ratio: 1 });
   await trigger.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
-  await expect(topbar.getByRole('button', { name: 'Поделиться', exact: true })).toBeFocused();
+  await expect(menu.getByRole('button', { name: 'Поделиться', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
@@ -254,7 +293,8 @@ test('narrow More supports keyboard, modal return, outside dismissal and breakpo
   await expect(save).toBeFocused();
   for (const command of ['Поделиться', 'Справка']) {
     await trigger.click();
-    await topbar.getByRole('button', { name: command, exact: true }).click();
+    await expectReceivingControl(menu.getByRole('button', { name: command, exact: true }));
+    await menu.getByRole('button', { name: command, exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
@@ -265,7 +305,7 @@ test('narrow More supports keyboard, modal return, outside dismissal and breakpo
   await page.getByLabel('Название задачи').click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await trigger.click();
-  await topbar.getByRole('button', { name: 'Новая задача', exact: true }).focus();
+  await menu.getByRole('button', { name: 'Новая задача', exact: true }).focus();
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page.getByLabel('Название задачи')).toBeFocused();
   await expect(topbar.getByRole('button', { name: 'Сохранить', exact: true })).toBeVisible();
@@ -350,13 +390,20 @@ for (const [width, height] of [
       expect(box.x, `${width}px panel beside drawing`).toBeGreaterThanOrEqual(scene.x + scene.width - 1);
       expect(scene.width / workspace.width, `${width}px drawing share`).toBeGreaterThan(0.45);
       const panel = (await page.locator('.work-panel').boundingBox())!;
-      const border = await page.locator('.work-panel').evaluate((element) => {
+      const shell = await page.locator('.work-panel').evaluate((element) => {
         const style = getComputedStyle(element);
-        return parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+        return {
+          inset:
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.borderRightWidth) +
+            parseFloat(style.paddingLeft) +
+            parseFloat(style.paddingRight),
+          coarse: matchMedia('(pointer: coarse)').matches,
+        };
       });
+      expect(panel.width).toBe(defaultPanelWidth('solutionWide', width, shell.coarse));
       expect(panel.width).toBeGreaterThanOrEqual(520);
-      expect(panel.width).toBeLessThanOrEqual(640);
-      expect(box.width).toBeCloseTo(panel.width - border, 3);
+      expect(box.width).toBeCloseTo(panel.width - shell.inset, 3);
     } else {
       await expect(page.locator('.workspace')).toHaveClass(/workspace--work-stacked/);
       const header = (await page.locator('.center-tabs').boundingBox())!;
@@ -429,11 +476,17 @@ test('a wide screen has one authoring panel beside the drawing and direct view c
   const left = (await page.locator('.column--left').boundingBox())!;
   const expected = await page.evaluate(() => (matchMedia('(pointer: coarse)').matches ? 600 : 560));
   expect(workPanelBounds.width).toBe(expected);
-  const border = await page.locator('.work-panel').evaluate((element) => {
+  const insets = await page.locator('.work-panel').evaluate((element) => {
     const style = getComputedStyle(element);
-    return parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+    return (
+      parseFloat(style.borderLeftWidth) +
+      parseFloat(style.borderRightWidth) +
+      parseFloat(style.paddingLeft) +
+      parseFloat(style.paddingRight)
+    );
   });
-  expect(left.width).toBeCloseTo(workPanelBounds.width - border, 3);
+  // The resize gutter belongs inside the same outer panel width, beside its content.
+  expect(left.width).toBeCloseTo(workPanelBounds.width - insets, 3);
   await expect(page.locator('#work-problem')).toBeHidden();
   await expect(page.locator('.work-panel')).toHaveCount(1);
   await expect(canvas(page)).toBeVisible();
@@ -472,19 +525,35 @@ test('a wide screen has one authoring panel beside the drawing and direct view c
   await expect(page.locator('.topbar__document .save-status')).toHaveCount(1);
 });
 
-test('the selected tab merges with the drawing under it', async ({ page }) => {
+test('the selected drawing tab has an unambiguous accent and underline in either representation', async ({ page }) => {
   await open(page, 1680, 1000);
-  const colour = (selector: string) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
-  const tab = '.center-tabs__views .segmented__item.is-active';
-
-  // Under the strip is the 3D scene — a tab of its colour, not white.
-  expect(await colour(tab)).toBe(await colour('.viewport'));
-
-  // The figure is removed, under the strip is a white flat drawing — the tab is white.
-  await page.getByRole('button', { name: 'Развёртка', exact: true }).click();
+  const tabs = page.locator('.center-tabs__views');
+  const assertSelected = async (name: string) => {
+    const active = tabs.getByRole('button', { name, exact: true });
+    await expect(active).toHaveAttribute('aria-pressed', 'true');
+    await expect(tabs.locator('[aria-pressed="true"]')).toHaveCount(1);
+    await expect
+      .poll(async () =>
+        active.evaluate((element) => {
+          const active = getComputedStyle(element);
+          const other = getComputedStyle(element.parentElement!.querySelector('[aria-pressed="false"]')!);
+          return (
+            active.backgroundColor !== other.backgroundColor &&
+            active.color !== other.color &&
+            parseFloat(active.borderBottomWidth) >= 3 &&
+            active.borderBottomStyle === 'solid'
+          );
+        }),
+      )
+      .toBe(true);
+    await expectReceivingControl(active);
+  };
+  await assertSelected('Фигура');
+  await tabs.getByRole('button', { name: 'Развёртка', exact: true }).click();
   await sceneSwitch(page, 'фигура рядом').click();
   await expect(canvas(page)).toBeHidden();
-  expect(await colour(tab)).toBe(await colour('.net-panel'));
+  await expect(page.getByTestId('net')).toBeVisible();
+  await assertSelected('Развёртка');
 });
 
 test('changing the mode does not shift the drawing', async ({ page }) => {
@@ -906,9 +975,20 @@ for (const width of [1366, 1920]) {
     await page.addStyleTag({ content: WIDE_TEXT });
     await nextFrames(page);
 
-    const strip = await page.locator('.center-tabs').boundingBox();
-    const tab = await page.locator('.center-tabs__views .segmented__item.is-active').boundingBox();
-    expect(strip!.height, 'the strip stayed on one row').toBeLessThan(tab!.height * 1.6);
+    const header = page.locator('.center-tabs');
+    const strip = (await header.boundingBox())!;
+    // The header may wrap at the actual drawing width; each whole command remains reachable.
+    for (const command of await header.getByRole('button').all()) {
+      await command.scrollIntoViewIfNeeded();
+      const box = (await command.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(40);
+      expect(box.x).toBeGreaterThanOrEqual(strip.x);
+      expect(box.x + box.width).toBeLessThanOrEqual(strip.x + strip.width);
+      expect(box.y).toBeGreaterThanOrEqual(strip.y);
+      expect(box.y + box.height).toBeLessThanOrEqual(strip.y + strip.height);
+      await expect(command).toBeInViewport({ ratio: 1 });
+      if (await command.isEnabled()) await expectReceivingControl(command);
+    }
 
     const panel = await openViewMenu(page);
     const row = panel.locator('.view-menu__views');
@@ -926,6 +1006,7 @@ for (const width of [1366, 1920]) {
         .map((button) => button.textContent ?? '?');
     });
     expect(clipped, 'words cut off by the edge of the list').toEqual([]);
+    for (const command of await row.getByRole('button').all()) await expectReceivingControl(command);
     const heights = await row
       .getByRole('button')
       .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().height)));
@@ -950,8 +1031,38 @@ test('every method and the local solution action are reachable without scrolling
     const methods = page.locator('#work-problem .method-option');
     expect(await methods.count()).toBeGreaterThan(0);
     for (const method of await methods.all()) {
-      await method.scrollIntoViewIfNeeded();
+      await method.evaluate((element) => {
+        const scroll = element.closest<HTMLElement>('.column__scroll');
+        if (!scroll) throw new Error('Method choice must belong to the authoring scroll container');
+        const bounds = element.getBoundingClientRect();
+        const frame = scroll.getBoundingClientRect();
+        scroll.scrollBy({
+          top: bounds.top + bounds.height / 2 - (frame.top + scroll.clientTop + scroll.clientHeight / 2),
+          behavior: 'instant',
+        });
+      });
       await expect(method).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(
+          () =>
+            method.evaluate((element) => {
+              const scroll = element.closest<HTMLElement>('.column__scroll');
+              if (!scroll) throw new Error('Method choice must belong to the authoring scroll container');
+              const bounds = element.getBoundingClientRect();
+              const frame = scroll.getBoundingClientRect();
+              const left = frame.left + scroll.clientLeft;
+              const top = frame.top + scroll.clientTop;
+              return (
+                bounds.left >= left &&
+                bounds.right <= left + scroll.clientWidth &&
+                bounds.top >= top &&
+                bounds.bottom <= top + scroll.clientHeight
+              );
+            }),
+          'the complete method border fits inside the authoring scroll viewport',
+        )
+        .toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
       await method.click({ trial: true });
     }
     await solve.scrollIntoViewIfNeeded();

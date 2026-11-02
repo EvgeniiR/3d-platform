@@ -1,4 +1,7 @@
-import { withTechniques } from '../planning/techniques/registry';
+import { parseExact } from '../../math/parse';
+import { solve } from '../solvers';
+import { captureArgument } from '../argumentSelection/reconstruct';
+import { createArgumentOperation } from '../argumentSelection/operation';
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
@@ -14,13 +17,12 @@ import { createFigureSnapshot } from '../rules/figureSources';
 import type { SolveInput } from '../types';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { preparePointPlane as prepareOrdinaryPointPlane, type PreparedPointPlaneTask } from './prepare';
-import { withCompetitionScope } from '../claim/competitionScope';
-import { solvePreparedPointPlane } from './solve';
-import type { PointPlaneArgumentPlan } from './strategies';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { buildRenderPlan } from '../claim/render';
+import { publishPointPlaneSemanticArgument, pointPlaneSemanticRenderPolicy } from './publish';
+import type { PointPlaneArgumentPlan } from './prepare';
 
-const preparePointPlane = (input: SolveInput) => withTechniques([], () => prepareOrdinaryPointPlane(input));
-
-/** Half of every additive default budget: the share of one of two competing plans. */
+const preparePointPlane = prepareOrdinaryPointPlane;
 
 function input(id: string, method: 'synthetic' | 'volume', dimensions?: Readonly<Record<string, string>>): SolveInput {
   const original = findLibraryTask(id)!;
@@ -61,27 +63,40 @@ function sourceRings(prepared: SourceQuestion) {
   throw Error('This source does not have a native cyclic base');
 }
 function prove(prepared: SourceQuestion, limits?: Partial<SearchLimits>) {
-  const found = withCompetitionScope(
-    {
+  const selected = solveOrdinaryFixture({
+    snapshot: prepared.source,
+    context: prepared.context,
+    rules: POINT_PLANE_RULES,
+    authority: FIGURE_AUTHORITY,
+    limits,
+    root: { kind: 'distance-sq', point: prepared.question.point, plane: prepared.question.plane },
+    goal: (claim) => claim.kind === 'distance-sq',
+    goalPolicy: {
       id: `native-question-${prepared.argumentPlan}`,
-      accept: (_owner, _snapshot, proof) =>
-        proof.applications.some((application) => application.rule === 'distance.from-volume') === (prepared.argumentPlan === 'volume'),
+      accept: (snapshot, proof) =>
+        pointPlaneMethodPolicy(snapshot, prepared.question, prepared.argumentPlan).accept(snapshot, proof) &&
+        proof.applications.some((app) => app.rule === 'distance.from-volume') === (prepared.argumentPlan === 'volume'),
     },
-    () => solvePreparedPointPlane(prepared, { rules: POINT_PLANE_RULES, limits }),
-  );
-  expect(found.status, JSON.stringify('stats' in found ? found.stats : found)).toBe('proved');
-  if (found.status !== 'proved') throw Error(found.status);
-  const policy = pointPlaneMethodPolicy(found.snapshot, prepared.question, prepared.argumentPlan);
-  expect(
-    replay(found.snapshot, found.proof, found.applications, POINT_PLANE_RULES, limits, FIGURE_AUTHORITY, {
-      context: prepared.context,
-      goalPolicy: policy,
-    }).ok,
-  ).toBe(true);
+  });
+  expect(selected.status, JSON.stringify('stats' in selected ? selected.stats : selected)).toBe('proved');
+  if (selected.status !== 'proved') throw Error(selected.status);
+  const policy = pointPlaneMethodPolicy(selected.snapshot, prepared.question, prepared.argumentPlan);
+  const checked = replay(selected.snapshot, selected.candidate, selected.store, POINT_PLANE_RULES, limits, FIGURE_AUTHORITY, {
+    context: prepared.context,
+    goalPolicy: policy,
+  });
+  expect(checked.ok).toBe(true);
+  if (!checked.ok) throw Error(checked.error);
+  const root = selected.store[selected.candidate.root.app].outputs[selected.candidate.root.output];
+  if (root.kind !== 'distance-sq') throw Error('Expected original distance conclusion');
+  const plan = buildRenderPlan(selected.snapshot, checked.proof, POINT_PLANE_RULES, { policy: pointPlaneSemanticRenderPolicy });
+  const published = publishPointPlaneSemanticArgument(selected.snapshot, checked.proof, POINT_PLANE_RULES, prepared.question, plan);
+  expect(published.derivation.gaps).toEqual([]);
   for (const key of ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const)
-    expect(found.stats[key]).toBeLessThanOrEqual(searchLimits(limits, found.snapshot)[key]);
-  return { ...found, candidate: found.proof, store: found.applications, proof: found.checkedProof, renderPlan: found.plan };
+    expect(selected.stats[key]).toBeLessThanOrEqual(searchLimits(limits, selected.snapshot)[key]);
+  return { ...selected, ...published, value: root.value, squared: root.value, renderPlan: published.plan };
 }
+
 /** Compare independently checked mathematical work without using printed grouping as a tie-break. */
 
 describe('native point-plane open goal programs', () => {
@@ -126,7 +141,44 @@ describe('native point-plane open goal programs', () => {
     ['prism6-distance-plane', 'volume'],
     ['school-prism3-oblique-plane-distance', 'synthetic'],
   ] as const)('retains a checked ordinary proof for %s / %s within the shared budget', (id, method) => {
-    prove(ready(input(id, method)));
+    const request = input(id, method),
+      prepared = ready(request),
+      found = prove(prepared);
+    if (id !== 'prism6-distance-plane' || method !== 'volume') return;
+    expect(found.squared).toEqual(parseExact('3'));
+    const volume = found.proof.applications.find(
+      ({ binding }) => binding.kind === 'volume.base-height' && binding.apex === 'C1' && binding.foot === 'C',
+    );
+    expect(volume).toBeDefined();
+    if (!volume || volume.binding.kind !== 'volume.base-height') throw Error('Missing independent given-height volume');
+    const binding = volume.binding;
+    expect([...binding.base].sort()).toEqual(['A', 'B', 'C']);
+    expect(['A', 'B', 'C'].every((point) => holds(found.snapshot, { kind: 'in-plane', point, plane: binding.basePlane }))).toBe(
+      true,
+    );
+    const areaPort = volume.premises[0],
+      area = found.store[areaPort.app].outputs[areaPort.output],
+      heightPort = volume.premises.at(-1)!,
+      heightSource = found.store[heightPort.app],
+      height = heightSource.outputs[heightPort.output];
+    expect(area.kind).toBe('triangle-area-sq');
+    if (area.kind !== 'triangle-area-sq') throw Error('Missing consumed base area');
+    expect([...area.triangle].sort()).toEqual(['A', 'B', 'C']);
+    expect(area.value).toEqual(parseExact('3'));
+    expect(heightSource.binding.kind).toBe('source.admit');
+    expect(height.kind).toBe('length-sq');
+    if (height.kind !== 'length-sq') throw Error('Missing given prism height');
+    expect([...height.segment].sort()).toEqual(['C', 'C1']);
+    expect(height.value).toEqual(parseExact('9'));
+    const incomplete = { ...found.store };
+    delete incomplete[heightPort.app];
+    expect(
+      replay(found.snapshot, found.candidate, incomplete, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, { context: prepared.context }).ok,
+    ).toBe(false);
+    const published = solve('distance-point-plane', request);
+    expect(published.ok).toBe(true);
+    const captured = captureArgument('distance-point-plane', request, published, createArgumentOperation());
+    expect(captured.status, captured.status === 'ready' ? undefined : captured.reason).toBe('ready');
   });
 
   it('uses the original height directly and retains only the forward target-volume scaling', () => {

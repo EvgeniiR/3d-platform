@@ -8,6 +8,32 @@ import { sourceDeclarationPlanes } from '../../rules/definitionBoxPrism';
 import { figureStructure } from './figureStructure';
 import type { MetricGoalCapability } from './metricGoalCapabilities';
 
+/** Original source declaration bindings shared by admission closure and quantity discovery. */
+export function sourceDeclarationBindings(snapshot: Pick<ProofSnapshot, 'figure'> & Partial<Pick<ProofSnapshot, 'planes'>>): readonly RuleBinding[] {
+  const figure = figureCapabilities(snapshot.figure);
+  if (!figure) return [];
+  const declarations: RuleBinding[] = [];
+    if (snapshot.figure?.kind === 'six-edge-tetrahedron' && figure.kind === 'regular-tetrahedron')
+      declarations.push({ kind: 'recognition.regular-tetrahedron', vertices: snapshot.figure.vertices });
+    if (figure.kind === 'box') declarations.push({ kind: 'definition.box', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+    if (figure.kind === 'regular-prism')
+      declarations.push({ kind: 'definition.prism', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+    if (figure.kind === 'regular-octahedron')
+      declarations.push({ kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+    if (figure.kind === 'general-prism') declarations.push({ kind: 'definition.general-extrusion', source: 'figure' });
+    if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
+      declarations.push({ kind: 'definition.general-base', source: 'figure' });
+    for (const ring of figureStructure(figure).rings)
+      if (ring.stated)
+        declarations.push({
+          kind: 'definition.regular-base',
+          source: 'figure',
+          cycle: ring.cycle,
+          planes: sourceDeclarationPlanes(snapshot),
+        });
+  return declarations;
+}
+
 /** Finite metadata inventory for the already selected source closure, not the whole scene. */
 export const METRIC_SOURCE_DOMAIN_LIMITS = Object.freeze({ points: 40, work: 4096, depth: 32, bytes: 65536 });
 export type MetricSourceDomainLimits = { readonly points: number; readonly work: number; readonly depth: number; readonly bytes: number };
@@ -91,22 +117,7 @@ export function metricSourceCapabilities(
   };
   if (Object.keys(snapshot.points).length > limits.points) reject('point-domain-limit', true);
   else if (figure) {
-    if (figure.kind === 'box') declarations.push({ kind: 'definition.box', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'regular-prism')
-      declarations.push({ kind: 'definition.prism', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'regular-octahedron')
-      declarations.push({ kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'general-prism') declarations.push({ kind: 'definition.general-extrusion', source: 'figure' });
-    if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
-      declarations.push({ kind: 'definition.general-base', source: 'figure' });
-    for (const ring of figureStructure(figure).rings)
-      if (ring.stated)
-        declarations.push({
-          kind: 'definition.regular-base',
-          source: 'figure',
-          cycle: ring.cycle,
-          planes: sourceDeclarationPlanes(snapshot),
-        });
+    declarations.push(...sourceDeclarationBindings(snapshot));
     for (const point of new Set([...native, ...Object.keys(snapshot.points)])) {
       if (capHit || invalid) break;
       visit(point);

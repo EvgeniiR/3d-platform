@@ -13,7 +13,6 @@ describe('native perpendicular preparation boundary', () => {
     const { input, task } = readyReference(reference.fixture, reference.question);
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-    expect(task.plans).toEqual([]);
     expect(task.source.admission!.scene).toEqual(input.scene);
     expect(task.source.admission!.scene).not.toBe(input.scene);
     expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);

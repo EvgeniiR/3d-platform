@@ -27,6 +27,7 @@ export interface SolverCommand {
 export type SolverResponse = { id: number; key: string } & (
   | { type: 'selected'; outcome: SolveOutcome; argument?: Extract<SolverArgumentResult, { status: 'published' }> }
   | { type: 'argument-refused'; argument: Exclude<SolverArgumentResult, { status: 'published' }> }
-  | { type: 'methods'; methods: SolutionMethodOption[]; outcome?: SolveOutcome }
+  | { type: 'methods'; methods: SolutionMethodOption[]; outcome?: SolveOutcome; continuing?: boolean }
+  | { type: 'continued'; outcome: SolveOutcome; methods: SolutionMethodOption[]; continuing: boolean }
   | { type: 'error'; error: string }
 );

@@ -49,8 +49,6 @@ it.each(incrementalGeometryFixtures)('reconstructs the complete selected $id ang
   expect(reopened.argumentIdentity).toBe(argumentIntentIdentity(captured.intent));
   expect(proofSemanticSignature(reopened.diagnostics.proof)).toBe(proofSemanticSignature(solved.diagnostics.proof));
   expect(reopened.diagnostics.derivation?.gaps).toEqual([]);
-  expect(reopened.transfer.snapshot).toBe(reopened.diagnostics.snapshot);
-  expect(reopened.transfer.candidate.root).toEqual(reopened.diagnostics.proof.root);
   setAppLocale('en');
   const english = reconstructArgument('angle-planes', input, serialized, createArgumentOperation());
   expect(english.status, english.status === 'published' ? '' : english.reason).toBe('published');

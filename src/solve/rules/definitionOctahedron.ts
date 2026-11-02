@@ -1,13 +1,13 @@
-import type { Claim, Square } from '../claim/types';
+import type { Claim, LineRef, Square } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { declarationPlaneEntries, nativeFaceIncidence, sourceDeclarationPlanes } from './definitionBoxPrism';
 import { line, makeRule, orthogonal, result } from './pilotIncidence';
 
-/** Any two antipodal pairs form a central square; its diagonal lengths still require metric rules. */
+/** Any two antipodal pairs form a central square, whose opposite sides are equal and parallel; its diagonal lengths still require metric rules. */
 export const definitionOctahedron = makeRule({
   id: 'definition.octahedron',
   theorem: {
-    outputKinds: ['regular-polygon', 'square', 'orthogonal-directions', 'in-plane'],
+    outputKinds: ['regular-polygon', 'square', 'orthogonal-directions', 'parallel-directions', 'equal-directed-segments', 'in-plane'],
     reads: [],
     outputs: (_binding) => {
       return undefined;
@@ -37,6 +37,12 @@ export const definitionOctahedron = makeRule({
       claims.push({ kind: 'square', cycle }, { kind: 'regular-polygon', cycle }, ...nativeFaceIncidence(snapshot, cycle, binding.planes));
       for (let at = 0; at < 4; at++)
         claims.push(orthogonal(line(cycle[at], cycle[(at + 1) % 4]), line(cycle[(at + 1) % 4], cycle[(at + 2) % 4])));
+      const [a, b, c, d] = cycle;
+      for (const [first, second] of [
+        [[a, b], [d, c]],
+        [[a, d], [b, c]],
+      ] as const satisfies readonly (readonly [LineRef, LineRef])[])
+        claims.push({ kind: 'equal-directed-segments', first, second }, { kind: 'parallel-directions', first, second });
     }
     return result(...claims);
   },

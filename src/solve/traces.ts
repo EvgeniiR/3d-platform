@@ -1,3 +1,4 @@
+import { sectionConstructionOutcome } from './sections/publicAdapter';
 import { homotheticDiagonalDivision } from './homotheticDiagonalDivision';
 import { parallelPlaneDivision } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
@@ -50,7 +51,6 @@ import { tr } from '../i18n/messages';
 import { displayName, escapeName, plainName } from '../math/format';
 import { type V3, vEq } from '../math/vec3';
 import { meetingPointName, segmentMeetsPlane } from './segmentPlane';
-import { constructedSection } from './sectionKind';
 import { carrierName, type CarrierRef } from './planarRatio';
 import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type RouteCode, type RouteOption } from './routes';
 import {
@@ -468,6 +468,8 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
         label: trace.label,
         cost: routeCost(trace.shape),
         shape: trace.shape,
+        // A route the school argument finishes is the default over one with a coordinate tail, whatever their construction costs.
+        finished: school.ok,
         solution: measured.solution,
       };
       const kept = byRoute.get(routeKey(option.code));
@@ -603,26 +605,10 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
   if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
   if (kind === 'construct-parallel-sections') return solveParallelSections(input, proveVertices);
+  if (kind === 'construct-section') return sectionConstructionOutcome(kind, { ...input, method: 'traces' })!;
   const construction = traceConstruction(input);
   if (!construction.ok) return construction;
   const finish = (outcome: SolveOutcome): SolveOutcome => ({ ...outcome, ...(construction.search ? { search: construction.search } : {}) });
-  if (kind === 'construct-section') {
-    // The answer of a construction is the section built; the trace construction is the argument.
-    const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
-    const solution = routed(construction, input, (route) => {
-      const proved = proveVertices(input, route);
-      return proved
-        ? {
-            question: getTaskSpec(kind).title,
-            steps: finishConstructionContour(proved, step),
-            ...constructedSection(construction.polygon, construction.labels),
-            cues: [polygonCue, ...corners],
-            warnings: [],
-          }
-        : null;
-    });
-    return finish(solution ? { ok: true, solution } : { ok: false, error: `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}` });
-  }
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
   // The construction is the method's own. What it measures (the area, or what the polygon is called)

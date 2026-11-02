@@ -36,8 +36,17 @@ export type CueColor = 'a' | 'b' | 'result' | 'aux' | 'focus';
 export type Cue =
   | { kind: 'body'; id: string; color: CueColor }
   | { kind: 'point'; at: V3; label?: string; color: CueColor }
-  | { kind: 'segment'; from: V3; to: V3; color: CueColor; dashed?: boolean; label?: string }
-  | { kind: 'vector'; from: V3; to: V3; color: CueColor; label?: string }
+  | {
+      kind: 'segment';
+      from: V3;
+      to: V3;
+      color: CueColor;
+      dashed?: boolean;
+      label?: string;
+      labelKind?: 'measurement';
+      measurementName?: string;
+    }
+  | { kind: 'vector'; from: V3; to: V3; color: CueColor; label?: string; labelKind?: 'measurement'; measurementName?: string }
   | { kind: 'line'; through: V3; direction: V3; color: CueColor; label?: string }
   | { kind: 'plane'; plane: Plane; outline?: V3[]; color: CueColor; label?: string }
   | { kind: 'polygon'; points: V3[]; color: CueColor; label?: string; filled?: boolean }
@@ -417,6 +426,8 @@ export interface SlotSpec {
 
 export interface TaskSpec {
   kind: TaskKind;
+  /** Necessary source point count where separate operands need distinct supporting points. */
+  minimumPoints?: number;
   title: string;
   group: TaskGroup;
   /** The key formula — shown in the task panel before the solution. */
@@ -499,6 +510,7 @@ const TASK_SOURCES: TaskSpec[] = [
   },
   {
     kind: 'dihedral-edge',
+    minimumPoints: 3,
     title: 'Двугранный угол при ребре',
     group: 'angles',
     method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол тоже.',

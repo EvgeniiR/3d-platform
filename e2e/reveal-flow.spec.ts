@@ -55,7 +55,8 @@ test('the answer follows a typed ratio, and a change of structure hides it as be
   await openTaskbookTask(page, PRISM);
   await showAnswer(page);
   const before = await answerValue(page).textContent();
-  const step = await taskColumn(page).locator('.walkthrough__counter').textContent();
+  const step = /^Шаг 1 из \d+$/;
+  await expect(taskColumn(page).locator('.walkthrough__counter')).toHaveText(step);
 
   await followSwitch(page).click();
   await expect(followSwitch(page).locator('input')).toBeChecked();

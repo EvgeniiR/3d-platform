@@ -158,7 +158,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     revealedStage: 'full',
     activeStepId: null,
     hideAnswer: true,
-    exploring: false,
+    followAnswer: false,
     walkthrough: null,
     lessonCheckpoint: null,
     stepPlaneId: null,

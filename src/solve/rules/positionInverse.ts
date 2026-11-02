@@ -2,7 +2,7 @@
 import { parseExact } from '../../math/parse';
 import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../../math/rad';
 import { vDot, vIsZero, vLenSq, vParallel, vSub, type V3 } from '../../math/vec3';
-import { auxiliaryId, canonicalLine, compare, stableKey } from '../claim/identity';
+import { auxiliaryId, canonicalLine, compare, factKey, stableKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, ClaimPattern, Cycle, LineRef, ProofSnapshot, RuleBinding, Square, Triple } from '../claim/types';
@@ -399,35 +399,54 @@ function* parallelDirections(view: IncrementalGeometryView): IncrementalGeometry
   }
 }
 
-/** Transport between equal source segments demands the actual oriented equal-share producers. */
+/** Transport retains every checked division role, including shares proved for constructed intersections. */
 function* equalShareTransfer(view: IncrementalGeometryView, first: LineRef, second: LineRef): IncrementalGeometryCursor {
   const snapshot = view.snapshot();
+  const divisions = new Map<string, Map<string, Division>>();
+  const retain = (claim: Division) => {
+    const roles = divisions.get(claim.point) ?? new Map<string, Division>();
+    const key = factKey(claim);
+    if (!roles.has(key)) roles.set(key, claim);
+    divisions.set(claim.point, roles);
+  };
+  const targets = new Set([...first, ...second]);
+  for (const claim of view.factsOfKinds?.('division') ?? view.facts?.() ?? []) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    if (claim.kind === 'division' && targets.has(claim.point)) retain(claim);
+  }
+  for (const point of targets) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    const proposed = division(snapshot, point);
+    if (proposed) retain(proposed);
+  }
+  const seen = new Set<string>();
   for (const [children, reference] of [
     [first, second],
     [second, first],
   ] as const)
-    for (const [h, m] of [children, [children[1], children[0]] as LineRef]) {
-      if (!view.spend()) return;
-      const left = division(snapshot, h),
-        right = division(snapshot, m);
-      if (!left || !right) continue;
-      for (const [a, b] of [
-        [left.a, left.b],
-        [left.b, left.a],
-      ] as const)
-        for (const [p, q] of [
-          [right.a, right.b],
-          [right.b, right.a],
-        ] as const) {
-          if (!view.spend()) return;
-          const t = shareFrom(left, a),
-            u = shareFrom(right, p);
-          const equality: ClaimPattern = { kind: 'equal-directed-segments', first: [a, b], second: [p, q] };
-          if (!sameLine([a, p], reference) || !t || !u || !radEq(t, u) || !trueAt(snapshot, equality)) continue;
-          const kind = radEq(t, HALF) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer';
-          yield row({ kind, a, b, p, q, h, m }, [equality, left, right]);
-        }
-    }
+    for (const [h, m] of [children, [children[1], children[0]] as LineRef])
+      for (const left of divisions.get(h)?.values() ?? [])
+        for (const right of divisions.get(m)?.values() ?? [])
+          for (const [a, b] of [
+            [left.a, left.b],
+            [left.b, left.a],
+          ] as const)
+            for (const [p, q] of [
+              [right.a, right.b],
+              [right.b, right.a],
+            ] as const) {
+              while (!view.spend()) yield { kind: 'checkpoint' };
+              const t = shareFrom(left, a),
+                u = shareFrom(right, p);
+              const equality: ClaimPattern = { kind: 'equal-directed-segments', first: [a, b], second: [p, q] };
+              if (!sameLine([a, p], reference) || !t || !u || !radEq(t, u) || !trueAt(snapshot, equality)) continue;
+              const kind = radEq(t, HALF) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer';
+              const binding: RuleBinding = { kind, a, b, p, q, h, m };
+              const identity = stableKey([binding, factKey(left), factKey(right)]);
+              if (seen.has(identity)) continue;
+              seen.add(identity);
+              yield row(binding, [equality, left, right]);
+            }
 }
 
 function declaredEqualEdges(snapshot: ProofSnapshot, first: LineRef, second: LineRef): boolean {
@@ -516,6 +535,19 @@ function* affineIncidence(view: IncrementalGeometryView): IncrementalGeometryCur
   if (goal.kind !== 'on-line') return;
   const snapshot = view.snapshot();
   if (goal.line.includes(goal.point) || !trueAt(snapshot, goal) || !view.spend()) return;
+  // Rebase a checked affine equation before reading its endpoint on the requested carrier.
+  // The original division solver derives the directed share; the model supplies no premise or value.
+  for (const claim of view.factsOfKinds?.('division') ?? view.facts?.() ?? []) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    if (claim.kind !== 'division' || claim.point === goal.point) continue;
+    const points = [claim.point, claim.a, claim.b];
+    if (new Set(points).size !== 3 || ![goal.point, ...goal.line].every((point) => points.includes(point))) continue;
+    yield row({
+      kind: 'section.division-solve',
+      equations: [{ point: claim.point, a: claim.a, b: claim.b }],
+      target: { point: goal.point, a: goal.line[0], b: goal.line[1] },
+    }, [claim]);
+  }
   const point = resolvePoint(snapshot, goal.point),
     a = resolvePoint(snapshot, goal.line[0]),
     vector = direction(snapshot, goal.line);

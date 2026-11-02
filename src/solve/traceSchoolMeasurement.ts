@@ -1,40 +1,17 @@
+import { traceProofRoute } from './sections/traceRoute';
 import { otherMethodsTail } from './methodSupport';
 import { noSearchDiagnostics, searchDiagnostics } from './searchDiagnostics';
 /** A complete replayed school argument owns its default; saved legacy constructions remain explicit alternatives. */
 import { tr } from '../i18n/messages';
-import { displayName, lengthAnswer, rootValue } from '../math/format';
-import { routeKey, routeLabels, type RouteCode } from './routes';
-import { sectionNativeFaces } from './rules/sectionIncidence';
+import { lengthAnswer, rootValue } from '../math/format';
+import { routeKey } from './routes';
 import { prepareSectionShared } from './sections/sharedPreparation';
 import { solvePreparedSection } from './sections/solve';
 import { sectionTraceProofCertificate } from './sections/traceCertificate';
-import type { SectionTraceEvent } from './sections/types';
-import type { ProofSnapshot } from './claim/types';
 import { retainedEvidence } from './claim/presentationFinalize';
 import { solveSegmentPlaneByTraces, solveTraces } from './traces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import type { MethodSolveOutcome, Solution, SolveInput, TaskKind } from './types';
-
-/** A proposal identifies which saved construction it can answer; replay still certifies it. */
-function proposedTraceRoute(snapshot: ProofSnapshot, events: readonly SectionTraceEvent[]) {
-  const native = sectionNativeFaces(snapshot.figure!);
-  const sections: string[][] = [];
-  for (const event of events) {
-    const carrier = snapshot.planes[event.carrier];
-    if (!carrier || !('triple' in carrier)) return null;
-    const points = [...carrier.triple];
-    if (
-      !native.some((face) => points.every((id) => face.includes(id))) &&
-      !sections.some((other) => points.every((id) => other.includes(id)))
-    )
-      sections.push(points);
-  }
-  const code: RouteCode = { kind: 'traces', sections };
-  const label = sections.length
-    ? routeLabels.tracesSections(sections.map((points) => points.map((id) => displayName(snapshot.points[id].name!)).join('')))
-    : routeLabels.tracesFaces();
-  return { code, label };
-}
 
 export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
   if (input.method === 'synthetic' && (kind === 'segment-plane-ratio' || kind === 'segment-plane-length')) {
@@ -81,7 +58,7 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   if (outcome.status !== 'proved') return continuation();
   const certificate = sectionTraceProofCertificate(outcome.snapshot, outcome.proof);
   if (!certificate) return continuation('trace-certificate');
-  const described = proposedTraceRoute(
+  const described = traceProofRoute(
     outcome.snapshot,
     certificate.events.map(({ event }) => event),
   );

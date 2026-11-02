@@ -166,11 +166,15 @@ describe('what is offered, and what is not', () => {
     expect(multiObjectActions(objectContext(state), two)).toEqual([]);
   });
 
-  it('a round solid takes part in no action over several objects', () => {
+  it('keeps body form operands separate from unsupported contextual actions', () => {
     const state = run(createInitialState(), { type: 'set-template', id: 'cube' });
-    const body: SceneObjectSelection = { kind: 'body', id: 'нет такого' };
-    expect(operandKind(body)).toBeNull();
+    const body: SceneObjectSelection = { kind: 'body', id: 'missing-body' };
+    expect(operandKind(body)).toBe('body');
     expect(multiObjectActions(objectContext(state), [body])).toEqual([]);
+    const cylinder = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const round: SceneObjectSelection = { kind: 'body', id: cylinder.scene.bodies[0].id };
+    expect(operandKind(round)).toBe('body');
+    expect(multiObjectActions(objectContext(cylinder), [round])).toEqual([]);
   });
 
   it('a section is an operand: it starts the parallel section and answers a request for a plane', () => {

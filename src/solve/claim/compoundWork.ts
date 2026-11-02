@@ -1,3 +1,4 @@
+import { isoscelesTrapezoidRoles } from '../rules/isoscelesTrapezoidAltitude';
 /** Audited semantic work hidden inside compound school rules, independent of their printed rows. */
 import { vAdd, vDot, vEq, vScale, vSub, type V3 } from '../../math/vec3';
 import { resolvePlane, resolvePoint } from './truth';
@@ -156,6 +157,15 @@ export function compoundWork(
         techniques: ['metric.division-pair', 'metric.pythagoras'],
       };
     }
+    case 'metric.isosceles-trapezoid-altitude':
+      return {
+        ...NONE,
+        lengths: [
+          [p(b.vertex), p(b.foot)],
+          [p(isoscelesTrapezoidRoles(b)!.near), p(b.foot)],
+        ],
+        techniques: ['metric.isosceles-altitude', 'metric.pythagoras-leg'],
+      };
     case 'metric.foot-line-lengths': {
       const height = needed.some((claim) => claim.kind === 'length-sq' || claim.kind === 'on-line');
       return {

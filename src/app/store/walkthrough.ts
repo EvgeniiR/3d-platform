@@ -17,7 +17,14 @@ export type WalkthroughAction =
   | { type: 'set-active-step'; id: string | null }
   /** “Show in a plane”: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
   | { type: 'show-step-plane'; stepId: string }
-  | { type: 'sync-step-progress'; revealed: number; activeStepId: string | null; stage: RevealStage }
+  | {
+      type: 'sync-step-progress';
+      revealed: number;
+      activeStepId: string | null;
+      stage: RevealStage;
+      /** The current solution has validated or released this transient drawing selection. */
+      stepPlaneId?: string | null;
+    }
   | { type: 'toggle-hide-answer' }
   /**
    * Open the walkthrough (D-099). `solve` computes the solution first, with the answer hidden
@@ -32,8 +39,8 @@ export type WalkthroughAction =
   | { type: 'keep-walkthrough-changes' }
   /** The labels the displayed solution writes — see `AppState.reservedLabels`. */
   | { type: 'sync-solution-labels'; labels: readonly string[] }
-  /** “Update answer as you edit” — see `AppState.exploring`. */
-  | { type: 'set-exploring'; value: boolean };
+  /** “Update answer as you edit” — see `AppState.followAnswer`. */
+  | { type: 'set-follow-answer'; value: boolean };
 
 /** The reveal as the checkpoint records it. */
 export function revealOf(state: AppState): RevealCheckpoint {
@@ -127,9 +134,13 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
   // Recomputing carries disclosure onto matching stage ids. The progress layer records a changed
   // saved disclosure without inserting mathematical Undo history.
   'sync-step-progress': (state, action) => {
-    return state.revealed === action.revealed && state.activeStepId === action.activeStepId && state.revealedStage === action.stage
+    const stepPlaneId = action.stepPlaneId === undefined ? state.stepPlaneId : action.stepPlaneId;
+    return state.stepPlaneId === stepPlaneId &&
+      state.revealed === action.revealed &&
+      state.activeStepId === action.activeStepId &&
+      state.revealedStage === action.stage
       ? state
-      : { ...state, revealed: action.revealed, activeStepId: action.activeStepId, revealedStage: action.stage };
+      : { ...state, revealed: action.revealed, activeStepId: action.activeStepId, revealedStage: action.stage, stepPlaneId };
   },
 
   'toggle-hide-answer': (state) => {
@@ -198,9 +209,9 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
 
   // Following the answer is offered over a shown answer only; switching it off hides
   // nothing by itself — it only returns later edits to the ordinary rule (D-024).
-  'set-exploring': (state, action) => {
-    if (action.value === state.exploring) return state;
+  'set-follow-answer': (state, action) => {
+    if (action.value === state.followAnswer) return state;
     if (action.value && (!state.solved || state.hideAnswer)) return state;
-    return { ...state, exploring: action.value };
+    return { ...state, followAnswer: action.value };
   },
 };

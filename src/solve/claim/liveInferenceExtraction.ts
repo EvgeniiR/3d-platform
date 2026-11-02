@@ -26,11 +26,10 @@ export interface LiveExtractionOptions {
   readonly depth: number;
   readonly limits?: Partial<LiveExtractionLimits>;
   readonly supportLimits?: SupportInterningLimits;
-  /**
-   * Edges of checked certificates, which the session grows while it runs. A root that a certificate derives is read back
-   * from the producers the certificate names, one support per fact, before any alternative is searched.
-   */
-  readonly certified?: ReadonlySet<number>;
+  /** Root proposal qualification only; intermediate producers and original replay are unchanged. */
+  readonly rootInference?: (edge: InferenceEdge) => boolean;
+  /** Bounded diversity, never a claim of local or global proof optimality. */
+  readonly alternatives?: { readonly footprints: number; readonly supports: number };
 }
 export type LiveExtractionStatus = 'running' | 'waiting' | 'exhausted' | 'resource';
 export interface LiveExtractionStats {
@@ -54,23 +53,21 @@ export interface LiveExtractionStats {
   readonly emissions: number;
   readonly retainedBytes: number;
   readonly pending: number;
-  readonly caps: readonly (keyof LiveExtractionLimits | 'support-cache')[];
+  readonly caps: readonly (keyof LiveExtractionLimits | 'support-cache' | 'alternative-retention')[];
+  readonly alternativesExcluded: number;
   readonly supportInterning: ReturnType<typeof supportInterningStats>;
 }
 interface Answer {
   readonly ref: InferenceSupportRef;
-  readonly birth: number;
 }
 interface Query {
-  readonly id: number;
   readonly fact: number;
   readonly remaining: number;
-  readonly ancestors: readonly number[];
   readonly answers: Answer[];
+  readonly footprints: Map<string, number>;
   readonly seen: WeakMap<InferenceSupport, Set<number>>;
   readonly consumers: { arm: Arm; slot: number }[];
   readonly inspected: Set<string>;
-  readonly distance: number;
   root: boolean;
   scan?: { at: number; best?: Producer };
 }
@@ -100,6 +97,9 @@ interface Producer {
  * the caller's independent original-rule replay, source admission and publication checks.
  */
 export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () => readonly number[], options: LiveExtractionOptions) {
+  const diversity = options.alternatives ?? { footprints: 4, supports: 8 };
+  for (const value of Object.values(diversity))
+    if (!Number.isSafeInteger(value) || value < 1) throw Error('Invalid extraction diversity bound');
   const namespace = graph.namespace;
   const owned = isOwnedInferenceWorkspace(graph);
   const ownedEdges = owned ? Object.getOwnPropertyDescriptor(graph, 'edges') : undefined;
@@ -149,7 +149,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     emissions = 0,
     retainedBytes = 0,
     urgentTurns = 0,
-    births = 0;
+    alternativesExcluded = 0;
   const fail = (cap: keyof LiveExtractionLimits | 'support-cache') => {
     caps.add(cap);
     return false;
@@ -167,22 +167,20 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     if (priority) urgent.add(key);
   };
   const enqueueQuery = (query: Query, priority = false) => enqueue(query, { kind: 'query', query }, priority);
-  const keyOf = (fact: number, remaining: number, ancestors: readonly number[]) => `${fact}/${remaining}/${ancestors.join(',')}`;
-  const query = (fact: number, remaining: number, ancestors: readonly number[], distance: number): Query | undefined => {
-    const key = keyOf(fact, remaining, ancestors),
+  const keyOf = (fact: number, remaining: number) => `${fact}/${remaining}`;
+  const query = (fact: number, remaining: number): Query | undefined => {
+    const key = keyOf(fact, remaining),
       prior = queries.get(key);
     if (prior) {
       queryReuses++;
       return prior;
     }
-    if (!reserve('queries', queries.size) || !allocate(128 + key.length * 2 + ancestors.length * 8)) return;
+    if (!reserve('queries', queries.size) || !allocate(128 + key.length * 2)) return;
     const made: Query = {
-      id: queries.size,
       fact,
       remaining,
-      ancestors,
-      distance,
       answers: [],
+      footprints: new Map(),
       seen: new WeakMap(),
       consumers: [],
       inspected: new Set(),
@@ -210,17 +208,55 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     activeBatches++;
     enqueue(arm, { kind: 'arm', arm }, true);
   };
+  const ancestry = new WeakMap<InferenceSupport, ReadonlySet<number>>();
+  const constructionFootprints = new WeakMap<InferenceSupport, string>();
+  const introductions = new WeakMap<InferenceSupport, ReadonlySet<string>>();
+  const complete = (edge: InferenceEdge, premises: readonly InferenceSupportRef[]) => {
+    const ancestors = new Set<number>([edge.id]);
+    const points = new Set(edge.introduces ?? []);
+    for (const { node } of premises) {
+      const child = ancestry.get(node)!;
+      if (child.has(edge.id)) {
+        cycles++;
+        return;
+      }
+      for (const id of child) ancestors.add(id);
+      for (const point of introductions.get(node)!) points.add(point);
+    }
+    const node = supports.intern(edge, premises);
+    if (interning.saturated) {
+      fail('support-cache');
+      return;
+    }
+    if (!ancestry.has(node)) {
+      if (!allocate(48 + ancestors.size * 8 + [...points].reduce((sum, point) => sum + 16 + point.length * 2, 0))) return;
+      ancestry.set(node, ancestors);
+      introductions.set(node, points);
+      constructionFootprints.set(node, JSON.stringify([...points].sort()));
+    }
+    return node;
+  };
   const deliver = (target: Query, ref: InferenceSupportRef) => {
     const seen = target.seen.get(ref.node);
     if (seen?.has(ref.output)) {
       duplicateAnswers++;
       return;
     }
-    if (!reserve('answers', answers) || !allocate(40)) return;
+    const footprint = constructionFootprints.get(ref.node)!;
+    const retained = target.footprints.get(footprint) ?? 0;
+    // Different constructor footprints are kept independently. Within one footprint,
+    // distinct concrete supports preserve possible sharing with other premise roles;
+    // no local scalar price is used to discard a supposedly dominated alternative.
+    if (retained >= diversity.supports || (!retained && target.footprints.size >= diversity.footprints)) {
+      alternativesExcluded++;
+      return;
+    }
+    if (!reserve('answers', answers) || !allocate(40 + (retained ? 0 : footprint.length * 2 + 24))) return;
+    target.footprints.set(footprint, retained + 1);
     const slots = seen ?? new Set<number>();
     slots.add(ref.output);
     target.seen.set(ref.node, slots);
-    target.answers.push({ ref, birth: ++births });
+    target.answers.push({ ref });
     answers++;
     for (const { arm, slot } of target.consumers) batch(arm, { slot, index: target.answers.length - 1 });
     if (target.root) pendingRoots.push(ref);
@@ -335,7 +371,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
           }
           if (!sync.open) throw Error('A closed extraction root domain cannot grow');
           if (!spend()) return;
-          const selected = query(fact, depthLimit, [], 0);
+          const selected = query(fact, depthLimit);
           if (!selected) return;
           selected.root = true;
           rootQueries.set(fact, selected);
@@ -352,54 +388,93 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       }
     }
   };
-  /** The support of a root read straight from the certified producers: one node per fact, with no search among alternatives. */
-  const servedAt = new Map<number, number>();
-  const serveCertified = () => {
-    const certified = options.certified;
-    if (!certified?.size || synchronization) return;
-    for (const [fact, root] of rootQueries) {
-      if (servedAt.get(fact) === certified.size) continue;
-      servedAt.set(fact, certified.size);
-      const memo = new Map<number, { ref: InferenceSupportRef; depth: number } | null>(),
-        active = new Set<number>();
-      const visit = (target: number): { ref: InferenceSupportRef; depth: number } | null => {
-        const known = memo.get(target);
-        if (known !== undefined) return known;
-        if (active.has(target) || !spend()) return null;
-        active.add(target);
-        const alternatives = producers.get(target) ?? [];
-        // A certificate's own producers first; of the others only the one the search itself would try first.
-        const others = alternatives.filter((producer) => !certified.has(producer.edge.id));
-        const ordered = [...alternatives.filter((producer) => certified.has(producer.edge.id)), ...others.slice(0, 1)];
-        let found: { ref: InferenceSupportRef; depth: number } | null = null;
-        for (const { edge, output } of ordered) {
-          const children: { ref: InferenceSupportRef; depth: number }[] = [];
-          for (const premise of edge.premises) {
-            const child = visit(premise);
-            if (!child) break;
-            children.push(child);
-          }
-          if (children.length !== edge.premises.length) continue;
-          const depth = 1 + Math.max(0, ...children.map((child) => child.depth));
-          if (depth > depthLimit) continue;
-          const node = supports.intern(
-            edge,
-            children.map((child) => child.ref),
-          );
-          if (interning.saturated) {
-            fail('support-cache');
-            break;
-          }
-          found = { ref: { node, output }, depth };
-          break;
+  // Trace the first proof by facts, sharing each completed support across every
+  // consumer. Alternative extraction remains available when this witness fails
+  // a construction cap, replay, presentation or complete-proof ranking.
+  const firstAttempts = new Map<number, number>();
+  const firstProofs = new Set<number>();
+  let firstTrace: { root: Query; iterator: Generator<void, InferenceSupportRef | null> } | undefined;
+  function* traceFirst(root: number): Generator<void, InferenceSupportRef | null> {
+    const memo = new Map<number, { ref: InferenceSupportRef; depth: number }>();
+    const active = new Set<number>();
+    function* visit(fact: number, remaining: number): Generator<void, { ref: InferenceSupportRef; depth: number } | null> {
+      if (remaining < 1 || active.has(fact)) return null;
+      const known = memo.get(fact);
+      if (known && known.depth <= remaining) return known;
+      active.add(fact);
+      for (const { edge, output } of producers.get(fact) ?? []) {
+        yield;
+        if (fact === root && remaining === depthLimit && options.rootInference && !options.rootInference(edge)) continue;
+        const children: { ref: InferenceSupportRef; depth: number }[] = [];
+        for (const premise of edge.premises) {
+          const child = yield* visit(premise, remaining - 1);
+          if (!child) break;
+          children.push(child);
         }
-        active.delete(target);
-        memo.set(target, found);
+        if (children.length !== edge.premises.length) continue;
+        // A later ordered role may already prove an earlier role as a cooutput.
+        // Reuse only nodes present in this selected support, so the adjustment
+        // introduces no theorem or construction that the proof did not need.
+        const replacements = children.map((child, slot) => {
+          const known = memo.get(edge.premises[slot]);
+          return known && known.depth < remaining && known.ref.node !== child.ref.node ? known : undefined;
+        });
+        if (replacements.some(Boolean)) {
+          const selected = new Set<InferenceSupport>();
+          function* collect(node: InferenceSupport): Generator<void> {
+            if (selected.has(node)) return;
+            yield;
+            selected.add(node);
+            for (const premise of node.premises) yield* collect(premise.node);
+          }
+          for (const child of children) yield* collect(child.ref.node);
+          for (let slot = 0; slot < children.length; slot++) {
+            const replacement = replacements[slot];
+            if (replacement && selected.has(replacement.ref.node)) children[slot] = replacement;
+          }
+        }
+        const node = complete(
+          edge,
+          children.map((child) => child.ref),
+        );
+        if (!node) {
+          if (caps.size) return null;
+          continue;
+        }
+        const depth = 1 + Math.max(0, ...children.map((child) => child.depth));
+        for (const [port, conclusion] of edge.outputs.entries()) {
+          yield;
+          if (!memo.has(conclusion) && !allocate(40)) return null;
+          memo.set(conclusion, { ref: { node, output: port }, depth });
+        }
+        const found = { ref: { node, output }, depth };
+        active.delete(fact);
         return found;
-      };
-      const support = visit(fact);
-      if (support) deliver(root, support.ref);
+      }
+      active.delete(fact);
+      return null;
     }
+    const result = yield* visit(root, depthLimit);
+    return result?.ref ?? null;
+  }
+  const advanceFirst = () => {
+    if (!firstTrace) {
+      const entry = [...rootQueries].find(([fact]) => !firstProofs.has(fact) && firstAttempts.get(fact) !== edges.length);
+      if (!entry) return false;
+      const [fact, root] = entry;
+      firstAttempts.set(fact, edges.length);
+      firstTrace = { root, iterator: traceFirst(fact) };
+    }
+    if (!spend()) return true;
+    const next = firstTrace.iterator.next();
+    if (next.done) {
+      if (next.value) {
+        firstProofs.add(firstTrace.root.fact);
+        deliver(firstTrace.root, next.value);
+      }
+      firstTrace = undefined;
+    }
+    return true;
   };
   const openProducer = (target: Query) => {
     const alternatives = producers.get(target.fact) ?? [];
@@ -413,6 +488,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       if (!spend()) return false;
       const candidate = alternatives[scan.at++];
       producerScans++;
+      if (target.root && options.rootInference && !options.rootInference(candidate.edge)) continue;
       if (!target.inspected.has(`${candidate.edge.id}:${candidate.output}`) && (!scan.best || compareProducer(candidate, scan.best) < 0))
         scan.best = candidate;
     }
@@ -425,31 +501,21 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     if (!allocate(16 + inspectedKey.length * 2)) return true;
     target.inspected.add(inspectedKey);
     deferredQueries.set(target, true);
-    if (target.ancestors.includes(edge.id)) {
-      cycles++;
-      enqueueQuery(target);
-      return true;
-    }
     if (target.remaining <= 0) {
       depthExcluded++;
       enqueueQuery(target);
       return true;
     }
     if (!reserve('arms', arms) || !allocate(96 + edge.premises.length * 32)) return true;
-    const nextAncestors = [...target.ancestors, edge.id].sort((a, b) => a - b);
-    const children = edge.premises.map((fact) => query(fact, target.remaining - 1, nextAncestors, target.distance + 1));
+    const children = edge.premises.map((fact) => query(fact, target.remaining - 1));
     if (children.some((child) => !child)) return true;
     const arm: Arm = { query: target, edge, output, children: children as Query[], batches: [] };
     arms++;
     for (const [slot, child] of arm.children.entries()) child.consumers.push({ arm, slot });
     // A premise-free inference has one concrete support even while its fact table is open.
     if (!children.length) {
-      const node = supports.intern(edge, []);
-      if (interning.saturated) {
-        fail('support-cache');
-        return true;
-      }
-      deliver(target, { node, output });
+      const node = complete(edge, []);
+      if (node) deliver(target, { node, output });
     } else batch(arm);
     return true;
   };
@@ -475,21 +541,19 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     current.started = true;
     tupleVisits++;
     const premises = current.positions.map((at, slot) => arm.children[slot].answers[at].ref);
-    const node = supports.intern(arm.edge, premises);
-    if (interning.saturated) {
-      fail('support-cache');
-      return;
-    }
-    deliver(arm.query, { node, output: arm.output });
+    const node = complete(arm.edge, premises);
+    if (node) deliver(arm.query, { node, output: arm.output });
     enqueue(arm, { kind: 'arm', arm });
   };
   const status = (): LiveExtractionStatus =>
     caps.size
       ? 'resource'
-      : synchronization || activeQuery || jobs.size || deferredQueries.size || pendingRoots.length
+      : synchronization || firstTrace || activeQuery || jobs.size || deferredQueries.size || pendingRoots.length
         ? 'running'
         : closed
-          ? 'exhausted'
+          ? alternativesExcluded
+            ? 'resource'
+            : 'exhausted'
           : 'waiting';
   const diagnostics = (): LiveExtractionStats =>
     immutable({
@@ -513,7 +577,8 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       emissions,
       retainedBytes,
       pending: jobs.size + deferredQueries.size + pendingRoots.length + (synchronization ? 1 : 0) + (activeQuery ? 1 : 0),
-      caps: [...caps],
+      caps: [...caps, ...(closed && alternativesExcluded ? ['alternative-retention' as const] : [])],
+      alternativesExcluded,
       supportInterning: { ...interning },
     });
   synchronize();
@@ -532,6 +597,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       if (!Number.isSafeInteger(depth) || depth < 1 || depth > 64) throw Error('Invalid live extraction depth');
       if (depth <= depthLimit) return;
       depthLimit = depth;
+      firstAttempts.clear();
       indexed.clear();
       rootQueries.clear();
       closed = false;
@@ -539,7 +605,6 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
     },
     notifyGrowth() {
       synchronize();
-      serveCertified();
       return { status: status(), stats: diagnostics() };
     },
     close() {
@@ -552,8 +617,9 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
      * this operation issues no finite-domain certificate or mathematical authority.
      */
     reopen() {
-      synchronize();
       closed = false;
+      if (synchronization) synchronization = { ...synchronization, open: true };
+      synchronize();
       return { status: status(), stats: diagnostics() };
     },
     advance(supply = 64): {
@@ -564,10 +630,6 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       if (!Number.isSafeInteger(supply) || supply < 1 || supply > 1_000_000) throw Error('Invalid live extraction supply');
       if (synchronization && !caps.size) synchronize();
       for (let at = 0; at < supply && !caps.size; at++) {
-        if (activeQuery) {
-          if (openProducer(activeQuery)) activeQuery = undefined;
-          continue;
-        }
         const root = pendingRoots.shift();
         if (root) {
           const slots = emitted.get(root.node);
@@ -577,6 +639,11 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
           emitted.set(root.node, next);
           emissions++;
           return { support: root, status: status(), stats: diagnostics() };
+        }
+        if (advanceFirst()) continue;
+        if (activeQuery) {
+          if (openProducer(activeQuery)) activeQuery = undefined;
+          continue;
         }
         if (!jobs.size && !deferredQueries.size) break;
         // Pay before selecting/dequeuing a job, so a work boundary cannot drop it.

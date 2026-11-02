@@ -4,7 +4,7 @@ import type { Action, AppState } from '../app/store';
 import { questionFieldFilled } from '../app/taskReadiness';
 import { getTaskSpec } from '../solve/types';
 
-export type QuestionInputMode = 'drawing' | 'name';
+type QuestionInputMode = 'drawing' | 'name';
 export interface QuestionInputController {
   mode: QuestionInputMode;
   startField: (key: string, mode: QuestionInputMode) => void;
@@ -30,7 +30,7 @@ export function useQuestionInput(state: AppState, dispatch: (action: Action) => 
     },
     cancel: () => {
       setMode('drawing');
-      dispatch({ type: 'set-active-slot', key: null });
+      if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
     },
   };
 }

@@ -1,3 +1,4 @@
+import { sectionArgumentFrame } from './argumentSource';
 import { afterEach, describe, expect, it } from 'vitest';
 import { escapeName } from '../../math/format';
 import { setAppLocale } from '../../i18n/locale';
@@ -11,8 +12,8 @@ import { sectionKindGoal } from '../rules/sectionShapes';
 import { sectionKindValue, sectionAreaValue } from './solve';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
-import { prepareSection } from './prepare';
+import { SECTION_RULES } from './registry';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { solveSection } from './solve';
 import type { SectionKindValue } from '../claim/types';
 import { localesFor } from '../../test/deep.testSupport';
@@ -57,20 +58,21 @@ describe('native section classification source, search, replay and final present
     '$id derives the strongest label in the original source',
     (c) => {
       const input = nativeKindInput(c.shape, c.params, c.plane);
-      const task = prepareSection(input, 'section-kind', SECTION_KIND_PLANNERS);
+      const task = prepareSection(input, 'section-kind');
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw Error(task.reason);
-      const result = solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+      const result = solveSection(input, 'section-kind', {});
       expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
       if (result.status !== 'proved') return;
+      const frame = sectionArgumentFrame(result.snapshot, result.proof);
       expect(result.kind).toBe('section-kind');
       expect(result.sectionKind).toBe(c.value);
       expect(result).not.toHaveProperty('squaredArea');
       expect(result.proof.applications.some((a) => a.rule === 'section.boundary')).toBe(true);
       expect(result.proof.root.fact).toBe(
-        factKey({ kind: 'section-kind', plane: task.question.plane, cycle: task.plans[0].recipe.cycle, value: c.value }),
+        factKey({ kind: 'section-kind', plane: task.question.plane, cycle: frame.cycle, value: c.value }),
       );
-      const checked = replay(result.snapshot, result.candidate, result.store, SECTION_RULES, task.plans[0].limits, SECTION_AUTHORITY, {
+      const checked = replay(result.snapshot, result.candidate, result.store, SECTION_RULES, { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length }, SECTION_AUTHORITY, {
         context: task.context,
         goalPolicy: sectionGoalPolicy(result.snapshot, task.context),
       });
@@ -84,7 +86,7 @@ describe('native section classification source, search, replay and final present
           result.snapshot,
           result.proof,
           SECTION_RULES,
-          task.plans[0].recipe,
+          frame,
           createSectionRenderPolicy([result.snapshot]),
           result.renderPlan,
         );
@@ -124,9 +126,9 @@ describe('native section classification source, search, replay and final present
       if (rootApp.binding.kind !== 'section.kind-goal') throw Error('Expected label theorem');
       expect(sectionKindGoal.check(result.snapshot, { ...rootApp.binding, value: wrong }, premises)).toBeNull();
       const claim = rootApp.outputs[result.proof.root.output];
-      expect(sectionKindValue(task.plans[0].recipe, { ...claim, plane: 'foreign' } as typeof claim)).toBeNull();
-      expect(sectionKindValue(task.plans[0].recipe, { ...claim, cycle: [] } as typeof claim)).toBeNull();
-      expect(sectionAreaValue(task.plans[0].recipe, claim)).toBeNull();
+      expect(sectionKindValue(frame, { ...claim, plane: 'foreign' } as typeof claim)).toBeNull();
+      expect(sectionKindValue(frame, { ...claim, cycle: [] } as typeof claim)).toBeNull();
+      expect(sectionAreaValue(frame, claim)).toBeNull();
     },
     120_000,
   );
@@ -147,7 +149,7 @@ describe('classification held-outs and native symmetry orbits', () => {
     for (const list of [input.allPoints ?? [], ...Object.values(input.slots)])
       for (const p of list as { id: string; name?: string }[]) if (renamed.has(p.id)) p.name = renamed.get(p.id);
     input.faces = [...input.faces!].reverse();
-    const result = solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+    const result = solveSection(input, 'section-kind', {});
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') return;
     expect(result.sectionKind).toBe(c.value);
@@ -168,7 +170,7 @@ describe('classification held-outs and native symmetry orbits', () => {
     for (const a of ['1/2', 'sqrt(2)'])
       for (const p of corners)
         for (const plane of [p, [p[1], p[2], p[0]], [...p].reverse()]) {
-          const result = solveSection(nativeKindInput('cube', { a }, plane), 'section-kind', { planners: SECTION_KIND_PLANNERS });
+          const result = solveSection(nativeKindInput('cube', { a }, plane), 'section-kind', {});
           expect(result.status, `${a}:${plane}`).toBe('proved');
           if (result.status === 'proved') expect(result.sectionKind).toBe('equilateral-triangle');
         }
@@ -186,7 +188,7 @@ describe('classification held-outs and native symmetry orbits', () => {
         ['A1', 'C1', 'A'],
         ['D', 'B', 'D1'],
       ]) {
-        const result = solveSection(nativeKindInput('box', params, plane), 'section-kind', { planners: SECTION_KIND_PLANNERS });
+        const result = solveSection(nativeKindInput('box', params, plane), 'section-kind', {});
         expect(result.status, `${JSON.stringify(params)}:${plane}`).toBe('proved');
         if (result.status === 'proved')
           expect(result.sectionKind).toBe(params.c === '5' || params.c === '5*sqrt(2)' ? 'square' : 'rectangle');
@@ -203,18 +205,18 @@ describe('classification held-outs and native symmetry orbits', () => {
         ['C', 'D', 'A1'],
         ['C1', 'B', 'D1'],
       ]) {
-        const result = solveSection(nativeKindInput('box', c.params, plane), 'section-kind', { planners: SECTION_KIND_PLANNERS });
+        const result = solveSection(nativeKindInput('box', c.params, plane), 'section-kind', {});
         expect(result.status, `${JSON.stringify(c.params)}:${plane}`).toBe('proved');
         if (result.status === 'proved') expect(result.sectionKind).toBe(c.value);
       }
   });
   it('refuses unsupported native triangles, routes and changed sources', () => {
     const outside = nativeKindInput('box', { a: '3', b: '4', c: '5' }, ['B', 'D', 'A1']);
-    expect(solveSection(outside, 'section-kind', { planners: SECTION_KIND_PLANNERS }).status).not.toBe('proved');
+    expect(solveSection(outside, 'section-kind', {}).status).not.toBe('proved');
     const routed = { ...nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']), route: { kind: 'traces' as const, sections: [] } };
-    expect(prepareSection(routed, 'section-kind', SECTION_KIND_PLANNERS)).toMatchObject({ status: 'outside-framework', reason: 'route' });
+    expect(prepareSection(routed, 'section-kind')).toMatchObject({ status: 'outside-framework', reason: 'route' });
     const changed = nativeKindInput('cube', { a: '4' }, ['B', 'D', 'A1']);
     changed.slots.plane[0] = { ...changed.slots.plane[0], position: changed.slots.plane[1].position };
-    expect(prepareSection(changed, 'section-kind', SECTION_KIND_PLANNERS).status).toBe('invalid-input');
+    expect(prepareSection(changed, 'section-kind').status).toBe('invalid-input');
   });
 });

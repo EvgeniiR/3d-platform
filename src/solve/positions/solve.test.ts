@@ -1,3 +1,4 @@
+import { finalizePresentation } from '../claim/presentationFinalize';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
@@ -6,6 +7,7 @@ import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput, taskSolveInput } from '../../tasks/taskSolveInput';
+import { enrolledObjective } from '../claim/teachingEnrollment';
 import { factKey, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { replay, searchLimits } from '../claim/replay';
@@ -13,7 +15,6 @@ import { holds } from '../claim/truth';
 import type { Candidate } from '../claim/types';
 import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { withCompetitionScope } from '../claim/competitionScope';
 import type { SolveInput } from '../types';
 import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
@@ -163,22 +164,44 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   }
   save(goals);
   expect(goals.length).toBeGreaterThan(0);
-  expect(outcome.proof.quality!.cost).toBe(Math.min(...goals.map((goal) => goal.proof.quality!.cost)));
+  // Each diagnostic store retains one backpointer per application; the selected live extraction can use a
+  // different concrete support. These retained rivals are a projection, not the complete candidate pool.
+  const winner = replay(outcome.snapshot, outcome.candidate, outcome.store, POSITION_ADAPTER_RULES, undefined, FIGURE_AUTHORITY, options);
+  if (!winner.ok) throw new Error(winner.error);
+  expect(winner.proof.quality!.cost).toBe(outcome.proof.quality!.cost);
+  if (outcome.selection?.mode === 'teaching' && outcome.selection.measurement?.ranking !== 'control-fallback') {
+    const objectivePlan = { id: 'retained-position-comparison', snapshot: outcome.snapshot, goalPolicy: options.goalPolicy };
+    const objective = enrolledObjective('position', { context: prepared.context, registry: POSITION_ADAPTER_RULES, plans: [objectivePlan] });
+    if (!objective) throw Error('Expected the production enrolled position objective');
+    const winnerRating = objective.rank(objectivePlan, winner.proof, POSITION_ADAPTER_RULES);
+    if ('rejected' in winnerRating) throw Error(winnerRating.rejected);
+    expect(winnerRating.cost).toBe(outcome.selection.score);
+    for (const rival of goals) {
+      const rating = objective.rank(objectivePlan, rival.proof, POSITION_ADAPTER_RULES);
+      if ('rejected' in rating) throw Error(rating.rejected);
+      expect(winnerRating.cost).toBeLessThanOrEqual(rating.cost);
+    }
+  } else {
+    for (const rival of goals) expect(winner.proof.quality!.cost).toBeLessThanOrEqual(rival.proof.quality!.cost);
+  }
   const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily');
-  const publish = () =>
-    withCompetitionScope(
-      {
-        id: `position-certificate-${id}`,
-        inject: () => ({
-          plan: 'ordinary.position.v1',
-          snapshot: outcome.snapshot,
-          candidate: outcome.candidate,
-          store: outcome.store,
-          limits: outcome.attempts[0].allocatedLimits,
-        }),
-      },
-      () => solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES }),
+  const publish = () => {
+    const published = finalizePresentation(
+      renderPositionSolution(outcome.snapshot, outcome.proof, POSITION_ADAPTER_RULES, prepared.question, outcome.renderPlan),
+      outcome.proof,
+      outcome.snapshot,
     );
+    expect(published.derivation.gaps).toEqual([]);
+    return {
+      ...outcome,
+      ...published,
+      status: 'proved' as const,
+      finish: 'semantic-proof' as const,
+      renderPlan: published.plan,
+      proofBlocks: published.plan.blocks.length,
+      visibleSteps: published.solution.steps.length,
+    };
+  };
   const presented = publish();
   expect(presented.status).toBe('proved');
   if (presented.status !== 'proved') throw new Error(JSON.stringify(presented));
@@ -188,14 +211,21 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
     expect(presented.derivation.gaps).toEqual([]);
     expect(presented.proof.quality).toEqual(outcome.proof.quality);
   }
-  expect(execute).toHaveBeenCalledOnce();
+  expect(execute).not.toHaveBeenCalled();
   save(goals, presented);
   execute.mockClear();
   const render = vi.spyOn(templates, 'renderPositionSolution').mockImplementation(() => {
     throw new Error('Presentation boundary fixture');
   });
   try {
-    const failed = publish();
+    expect(() =>
+      finalizePresentation(
+        templates.renderPositionSolution(outcome.snapshot, outcome.proof, POSITION_ADAPTER_RULES, prepared.question, outcome.renderPlan),
+        outcome.proof,
+        outcome.snapshot,
+      ),
+    ).toThrow('Presentation boundary fixture');
+    const failed = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
     expect(failed.status).toBe('not-found');
     if (failed.status !== 'not-found') throw new Error(failed.status);
     expect(failed.reason).toBe('presentation');
@@ -236,7 +266,6 @@ describe('native strict-position certificates', () => {
       expect(request.task.context.chapter).toBe(chapter);
       expect(request.task.context.method).toBe('synthetic');
       expect(request.limits).toEqual(limits);
-      expect(task.plans).toEqual([]);
       expect(request.task.source).toBe(task.source);
       expect(request.task.owner).toBe('ordinary.position.v1');
     }

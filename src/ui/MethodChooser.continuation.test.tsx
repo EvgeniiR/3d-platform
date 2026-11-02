@@ -62,7 +62,10 @@ it('keeps the chosen method and open radio names stable as continuation evidence
       await act(async () => change().click());
       expect(host.querySelector('input[value="traces"] + span strong')?.textContent).toBe(label);
       expect(host.querySelector<HTMLInputElement>('input[value="traces"]')?.checked).toBe(true);
-      expect(host.querySelector('input[value="traces"] + span')?.textContent).toContain(traceContinuationDescription(continuation));
+      const details = host.querySelector<HTMLInputElement>('input[value="traces"]')!.closest('.method-option')!.querySelector('details')!;
+      await act(async () => details.querySelector('summary')!.click());
+      expect(details.open).toBe(true);
+      expect(details.textContent).toContain(traceContinuationDescription(continuation));
       await act(async () => change().click());
     }
     argument = undefined;

@@ -298,7 +298,9 @@ export function* incrementalParts(view: IncrementalGeometryView): IncrementalGeo
     yield* selectedRows(snapshot);
     if (
       configuration.family === 'selected-shape' &&
-      ['pyramid-body', 'polyhedron-volume-sq', 'solid-surface-area'].includes(view.goal.kind)
+      ['pyramid-body', 'polyhedron-volume-sq', 'solid-surface-area'].includes(view.goal.kind) &&
+      (!(view.goal.kind === 'polyhedron-volume-sq' || view.goal.kind === 'solid-surface-area') ||
+        setKey(view.goal.vertices) === setKey(configuration.whole.vertices))
     )
       for (const shape of configuration.shapes) {
         if (!view.spend()) return;

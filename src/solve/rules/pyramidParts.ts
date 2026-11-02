@@ -6,7 +6,6 @@ import { FIGURE_AUTHORITY } from './figureSources';
 import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
 import { pyramidPartVertices } from './partVertices';
 export { pyramidPartVertices } from './partVertices';
-export { pyramidPartOutputs, pyramidPartObligations } from './partSchemas';
 import { pyramidPartOutputs, partBindingDependencies } from './partSchemas';
 import { incrementalParts } from './incrementalParts';
 

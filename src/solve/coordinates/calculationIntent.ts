@@ -14,7 +14,7 @@ const ids = (value: unknown, length?: number): value is string[] =>
   Array.isArray(value) && (length === undefined || value.length === length) && value.every(text);
 const coefficients = new Set(['-1', '0', '1', '1/2', '1/3', '1/4', '1/6', '2', '3', '4', '6']);
 const binary = new Set(['difference', 'vector-add', 'cross', 'dot', 'scalar-add', 'scalar-multiply', 'scalar-divide']);
-export function validCalculationOperation(value: unknown): value is CalculationOperation {
+function validCalculationOperation(value: unknown): value is CalculationOperation {
   if (!own(value) || typeof value.kind !== 'string') return false;
   if (binary.has(value.kind)) return keys(value, ['kind', 'first', 'second']) && index(value.first) && index(value.second);
   switch (value.kind) {

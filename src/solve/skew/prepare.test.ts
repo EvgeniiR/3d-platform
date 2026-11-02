@@ -8,7 +8,7 @@ import { parseExact } from '../../math/parse';
 import { application, ref } from '../claim/core.testSupport';
 import type { SolveInput } from '../types';
 import { prepareSkew } from './prepare';
-import * as proposals from '../planning/techniques/proposals';
+import * as ordinary from '../claim/ordinaryFamily';
 import { solvePreparedSkew } from './solve';
 import { SKEW_RULES } from './registry';
 
@@ -44,7 +44,8 @@ describe('skew source preparation without search', () => {
               });
               expect(task.question).toBe(task.originalSkewQuestion);
               expect(task.context).toMatchObject({ method, chapter: 'volumes', allowBeyondSyllabus: false });
-              expect(task.capability).toEqual(initial.capability);
+              expect(task.ordinary.goal).toEqual(initial.ordinary.goal);
+              expect(task.source.figure).toEqual(initial.source.figure);
               expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
               expect(Object.isFrozen(task.source)).toBe(true);
               expect(task.ordinary.source).toBe(task.source);
@@ -57,7 +58,7 @@ describe('skew source preparation without search', () => {
 
   it('separates invalid fields and source mismatch from unsupported configurations before planning', () => {
     const input = cube(),
-      planner = vi.spyOn(proposals, 'proposeTechniques');
+      planner = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     for (const value of [
       { ...input, slots: { ...input.slots, l1: [] } },
       { ...input, unresolved: { l1: 'missing' } },
@@ -94,7 +95,7 @@ describe('skew source preparation without search', () => {
     expect(task.source.reservedNames).toContain('M');
     const selected = assembleSolveInput({ scene, slots: { l1: ['M', 'B1'], l2: ['B', 'C1'] } });
     const admitted = ready(selected);
-    expect(admitted.capability.closureKinds).toContain('division');
+    expect(Object.values(admitted.source.points).map((point) => point.definition.kind)).toContain('division');
     expect(FIGURE_AUTHORITY.validate(admitted.source)).toBe(true);
     expect(admitted.source.points.M).toMatchObject({
       origin: 'given',

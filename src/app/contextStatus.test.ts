@@ -41,7 +41,7 @@ describe('contextual next-step status', () => {
     expect(status?.mode).toBe('Два объекта');
     // The strip quotes the button instead of retelling it, so what it promises can be
     // found in the column by the very words it used.
-    const quoted = status?.message.match(/«(.+)»$/)?.[1];
+    const quoted = status?.message.match(/«([^»]+)»$/)?.[1];
     const offered = multiObjectActions(objectContext(state), [first, second])
       .filter((action) => !action.disabled)
       .map((action) => action.label);
@@ -60,7 +60,7 @@ describe('contextual next-step status', () => {
     const single = selectionContextStatus(objectContext(state), [first], closed)!.message;
     expect(single).not.toContain('колонк');
     const opened = selectionContextStatus(objectContext(state), [first, second])!.message;
-    expect(opened).toContain('в левой колонке «');
+    expect(opened).toContain('в панели «Построение» — «');
   });
 
   it('recommends no button for two skew edges whose own construction is refused', () => {
@@ -74,7 +74,7 @@ describe('contextual next-step status', () => {
     // Opposite edges of a tetrahedron: the pair of parallel sections only touches it, and
     // «Спроектировать отрезок…» is not what such a pair is for.
     const opposite = selectionContextStatus(objectContext(base), [edge('A', 'B'), edge('C', 'D')]);
-    expect(opposite?.message).toMatch(/— выберите действие в левой колонке$/);
+    expect(opposite?.message).toMatch(/— выберите действие в панели «Построение»$/);
     expect(opposite?.message).not.toContain('Спроектировать');
   });
 
@@ -88,7 +88,7 @@ describe('contextual next-step status', () => {
     });
     const pair = [edge('A', 'C'), edge('B1', 'D1')];
     const status = selectionContextStatus(objectContext(base), pair);
-    expect(status?.message).toContain('в левой колонке «Построить сечение плоскостью');
+    expect(status?.message).toContain('в панели «Построение» — «Построить сечение плоскостью');
     expect(status?.message).toContain(
       multiObjectActions(objectContext(base), pair).find((action) => action.id === 'section-line-parallel')!.label,
     );

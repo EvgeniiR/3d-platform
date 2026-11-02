@@ -5,20 +5,16 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { prepareSkew } from '../skew/prepare';
 import { solvePreparedSkew } from '../skew/solve';
 import { SKEW_RULES } from '../skew/registry';
-import { withTechniques } from './techniques/registry';
 import { parseExact } from '../../math/parse';
 
 afterEach(() => setAppLocale('ru'));
 
-
-it('publishes a checked skew perpendicular from the general goal domain with every technique plan removed', () => {
+it('publishes a checked skew perpendicular from the ordinary source domain', () => {
   const scene = templateScene('cube', { a: '4' });
-  const task = withTechniques([], () =>
-    prepareSkew({
-      ...assembleSolveInput({ scene, slots: { l1: ['A', 'B'], l2: ['C', 'C1'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const task = prepareSkew({
+    ...assembleSolveInput({ scene, slots: { l1: ['A', 'B'], l2: ['C', 'C1'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   expect(Object.values(task.source.points).every(({ origin }) => origin === 'given')).toBe(true);
   const result = solvePreparedSkew(task, { rules: SKEW_RULES });
@@ -31,12 +27,10 @@ it('publishes a checked skew perpendicular from the general goal domain with eve
 
 it('proves the skew distance of an edge and a diagonal through the centre of the face as their common perpendicular', () => {
   const scene = templateScene('cube', { a: '4' });
-  const task = withTechniques([], () =>
-    prepareSkew({
-      ...assembleSolveInput({ scene, slots: { l1: ['A', 'A1'], l2: ['B', 'D'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const task = prepareSkew({
+    ...assembleSolveInput({ scene, slots: { l1: ['A', 'A1'], l2: ['B', 'D'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   expect(Object.values(task.source.points).every(({ origin }) => origin === 'given')).toBe(true);
   const result = solvePreparedSkew(task, { rules: SKEW_RULES.filter(({ id }) => id !== 'distance.lines-volume') });

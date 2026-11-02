@@ -7,7 +7,13 @@ import { ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
 import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
 import type { SolveInput } from '../types';
 
-export type PointPlaneScopeReason = 'method' | 'route' | 'template' | 'configuration' | 'plane-form' | 'generation-budget';
+export type PointPlaneArgumentPlan = 'geometry' | 'volume';
+export interface PointPlaneRoles {
+  readonly target: string;
+  readonly targetPlane: string;
+}
+
+type PointPlaneScopeReason = 'method' | 'route' | 'template' | 'configuration' | 'plane-form' | 'generation-budget';
 type PointPlaneInputReason = 'fields' | 'geometry' | 'point-mismatch' | 'definitions' | 'replay';
 export type PointPlaneSource = OrdinaryDistanceSource & {
   readonly question: { readonly kind: 'distance-point-plane'; readonly point: string; readonly plane: string };

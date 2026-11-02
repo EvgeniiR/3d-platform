@@ -5,33 +5,19 @@ import { useEffect, useRef, useState } from 'react';
 import { tr } from '../i18n/messages';
 import type { Scene } from '../model/types';
 import type { Solution, SolveProofDiagnostics } from '../solve/types';
-import type { ExplorationCompletion } from '../solve/exploration/types';
 import { stableKey } from '../solve/claim/identity';
 import type { SolverRequest } from './solverProtocol';
 import type { Action, AppState } from './store';
 import {
   captureSolutionSource,
   captureWalkthroughProgress,
-  isStoredNativeExplorationProgress,
-  isStoredSchoolProofExplorationProgress,
   restoreWalkthroughProgress,
   solutionProgressCompatibility,
   solutionSourceFingerprint,
   validateSolutionProgressCapture,
-  type StoredAnyExplorationProgress,
   type StoredSolutionProgress,
 } from './solutionProgress';
-import type { useSolutionExploration } from './useSolutionExploration';
 import { hasPendingConstruction } from './store/pending';
-import { captureExplorationIntent } from './explorationIntent';
-
-interface SelectedExploration {
-  readonly kind: 'exploration';
-  readonly key: string;
-  readonly solution: Solution;
-  readonly intent: StoredAnyExplorationProgress;
-  readonly evidence: ExplorationCompletion['evidence'];
-}
 
 interface SelectedArgument {
   readonly kind: 'argument';
@@ -40,17 +26,7 @@ interface SelectedArgument {
   readonly intent: StoredArgumentIntent;
   readonly evidence: SolveProofDiagnostics;
 }
-export type SelectedSolution = SelectedExploration | SelectedArgument;
-
-/** Native recovery waits for its checked facade, including an independently saved active prefix. */
-export function hasNativeExplorationIntent(progress: StoredSolutionProgress | null | undefined): boolean {
-  const selection = progress?.walkthrough?.selection;
-  const selected = selection?.kind === 'exploration' ? selection.exploration : undefined;
-  return Boolean(
-    (progress?.exploration && isStoredNativeExplorationProgress(progress.exploration)) ||
-    (selected && isStoredNativeExplorationProgress(selected)),
-  );
-}
+export type SelectedSolution = SelectedArgument;
 
 interface Options {
   state: AppState;
@@ -63,18 +39,14 @@ interface Options {
   diagnostics?: SolveProofDiagnostics;
   ordinaryError?: string | null;
   argumentResult?: SolverArgumentResult;
-  explorationKey?: string;
   onRecheckArgument?: () => void;
   onRetryOrdinary?: () => void;
-  exploration: ReturnType<typeof useSolutionExploration>;
-  explorationOpen: boolean;
   selected: SelectedSolution | null;
   onSelected: (selected: SelectedSolution | null) => void;
-  onOpenExploration: () => void;
   onEnterSurface: () => void;
 }
 
-/** Saved intent is interpreted only by fresh ordinary publication or fresh issued exploration choices. */
+/** Saved intent is interpreted only by fresh ordinary publication and checked whole-argument reconstruction. */
 export function useSavedSolutionProgress(options: Options) {
   const {
     state,
@@ -87,14 +59,10 @@ export function useSavedSolutionProgress(options: Options) {
     diagnostics,
     ordinaryError,
     argumentResult,
-    explorationKey = request?.key,
     onRecheckArgument,
     onRetryOrdinary,
-    exploration,
-    explorationOpen,
     selected,
     onSelected,
-    onOpenExploration,
     onEnterSurface,
   } = options;
   const token = `${state.documentId}:${epoch}`;
@@ -106,14 +74,8 @@ export function useSavedSolutionProgress(options: Options) {
   const [captureNotice, setCaptureNotice] = useState<string | null>(null);
   const refusedBasis = useRef<string | null>(null);
   const currentPending = pending?.token === token ? pending : null;
-  const nativeRecoveryRequired = hasNativeExplorationIntent(currentPending?.progress);
   const savedSelection = currentPending?.progress.walkthrough?.selection;
   const argumentIntent = savedSelection?.kind === 'argument' ? savedSelection.argument : undefined;
-  const storedSelectionIntent = savedSelection?.kind === 'exploration' ? savedSelection.exploration : undefined;
-  const selectionIntent =
-    storedSelectionIntent && isStoredSchoolProofExplorationProgress(storedSelectionIntent) ? storedSelectionIntent : undefined;
-  const nativeSelectionIntent =
-    storedSelectionIntent && isStoredNativeExplorationProgress(storedSelectionIntent) ? storedSelectionIntent : undefined;
 
   useEffect(() => {
     if (!hydrated || initialized.current === token) return;
@@ -129,10 +91,7 @@ export function useSavedSolutionProgress(options: Options) {
       const progress = state.solutionProgress;
       restoreLock.current = token;
       setPending({ token, progress, requestKey: request?.key });
-      if (progress.surface === 'exploration') {
-        onEnterSurface();
-        onOpenExploration();
-      }
+
     } else if (compatibility !== 'absent') {
       rejectedInitial.current = true;
       setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор или исследование.'));
@@ -159,10 +118,7 @@ export function useSavedSolutionProgress(options: Options) {
     restoreLock.current = token;
     setNotice(null);
     setPending({ token, progress, requestKey: request.key });
-    if (progress.surface === 'exploration') {
-      onEnterSurface();
-      onOpenExploration();
-    }
+
     // The request key includes exact input, complete selector, document epoch and locale.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, token, request?.key, state.solutionProgress?.walkthrough?.selection.kind]);
@@ -193,9 +149,7 @@ export function useSavedSolutionProgress(options: Options) {
       restoreLock.current = null;
       return;
     }
-    const activeIntent = currentPending.progress.exploration;
     const saved = currentPending.progress.walkthrough;
-    const failed = (status: string, rejection: unknown): boolean => status === 'error' || status === 'cancelled' || Boolean(rejection);
     const recoveryFailure = () => setNotice(tr('Не удалось восстановить ход решения. Повторите проверку или откройте новый разбор.'));
     if (argumentIntent) {
       if (ordinaryError || (argumentResult && argumentResult.status !== 'published')) {
@@ -213,84 +167,13 @@ export function useSavedSolutionProgress(options: Options) {
       recoveryFailure();
       return;
     }
-    // A recognized stored language never supplies proof authority or permits falling
-    // through to a different language's worker or ordinary publication.
-    if (nativeRecoveryRequired) {
-      if (
-        (activeIntent && !isStoredNativeExplorationProgress(activeIntent)) ||
-        (storedSelectionIntent && !nativeSelectionIntent) ||
-        exploration.status === 'unsupported'
-      ) {
-        setNotice(tr('Для этих данных исследование пока недоступно. Можно открыть обычный разбор решения.'));
-        return;
-      }
-      if (failed(exploration.status, exploration.rejection)) {
-        recoveryFailure();
-        return;
-      }
-      if (
-        exploration.status !== 'supported' ||
-        exploration.key !== explorationKey ||
-        exploration.busy ||
-        exploration.restoring ||
-        exploration.view?.binding.profile !== 'native-section-area-exploration-v1'
-      )
-        return;
-      if (nativeSelectionIntent && !exploration.restoredSelection) {
-        recoveryFailure();
-        return;
-      }
-    }
-    if (activeIntent) {
-      if (exploration.status === 'unsupported' || failed(exploration.status, exploration.rejection)) {
-        recoveryFailure();
-        return;
-      }
-      if (
-        exploration.status !== 'supported' ||
-        exploration.key !== explorationKey ||
-        exploration.busy ||
-        exploration.restoring ||
-        !exploration.view
-      )
-        return;
-      const { activeGoal: freshFocus, ...freshPrefix } = captureExplorationIntent(exploration.view);
-      const { activeGoal: savedFocus, ...savedPrefix } = activeIntent;
-      if (stableKey(freshPrefix) !== stableKey(savedPrefix) || (savedFocus && stableKey(freshFocus) !== stableKey(savedFocus))) {
-        recoveryFailure();
-        return;
-      }
-    }
     if (!saved) {
       restoreLock.current = null;
       setPending(null);
       return;
     }
-    if (selectionIntent) {
-      if (failed(exploration.status, exploration.rejection) || exploration.status === 'unsupported') {
-        setNotice(tr('Не удалось восстановить выбранное решение. Повторите проверку или откройте новый разбор.'));
-        return;
-      }
-      if (
-        exploration.status !== 'supported' ||
-        exploration.key !== explorationKey ||
-        exploration.busy ||
-        exploration.restoring ||
-        exploration.view?.binding.profile !== 'checked-school-proof-v1' ||
-        !exploration.restoredSelection
-      )
-        return;
-    }
-    const recovered = nativeSelectionIntent
-      ? exploration.restoredSelection?.solution
-      : selectionIntent
-        ? exploration.restoredSelection?.solution
-        : solution;
-    const evidence = nativeSelectionIntent
-      ? exploration.restoredSelection?.evidence
-      : selectionIntent
-        ? exploration.restoredSelection?.evidence
-        : diagnostics;
+    const recovered = solution;
+    const evidence = diagnostics;
     if (!recovered) return;
     const restored = restoreWalkthroughProgress(saved, recovered, evidence);
     if (argumentIntent && argumentResult?.status === 'published' && evidence) {
@@ -347,28 +230,12 @@ export function useSavedSolutionProgress(options: Options) {
       dispatch({
         type: 'set-solution-progress',
         documentId: state.documentId,
-        progress: currentPending.progress.exploration
-          ? {
-              ...currentPending.progress,
-              surface: currentPending.progress.surface === 'walkthrough' ? null : currentPending.progress.surface,
-              walkthrough: undefined,
-            }
-          : null,
+        progress: null,
       });
       setPending(null);
       restoreLock.current = null;
       return;
     }
-    const restoredCompletion = exploration.restoredSelection;
-    const restoredIntent = nativeSelectionIntent ?? selectionIntent;
-    if (restoredIntent && restoredCompletion)
-      onSelected({
-        kind: 'exploration',
-        key: request.key,
-        solution: recovered,
-        intent: structuredClone(restoredIntent),
-        evidence: restoredCompletion.evidence,
-      });
     if (currentPending.progress.surface === 'walkthrough') onEnterSurface();
     dispatch({
       type: 'restore-walkthrough-progress',
@@ -389,13 +256,7 @@ export function useSavedSolutionProgress(options: Options) {
     diagnostics,
     ordinaryError,
     argumentResult,
-    explorationKey,
     argumentIntent,
-    nativeRecoveryRequired,
-    storedSelectionIntent,
-    nativeSelectionIntent,
-    selectionIntent,
-    exploration,
     state,
   ]);
 
@@ -405,25 +266,20 @@ export function useSavedSolutionProgress(options: Options) {
     if (previous?.walkthrough?.selection.kind === 'argument' && (selected?.kind !== 'argument' || selected.key !== request?.key)) return;
     if (rejectedInitial.current && previous) return;
     rejectedInitial.current = false;
-    const active =
-      exploration.status === 'supported' && !exploration.restoring && (explorationOpen || previous?.exploration) ? exploration.view : null;
     const hasWalkthrough = state.solved && solution !== null;
-    if (!active && !hasWalkthrough && !previous) return;
+    if (!hasWalkthrough && !previous) return;
     const next: StoredSolutionProgress = {
       version: 1,
       basis: solutionSourceFingerprint(state, source),
       source: captureSolutionSource(state, source),
-      surface: explorationOpen ? 'exploration' : state.walkthrough !== null ? 'walkthrough' : null,
-      ...(active ? { exploration: captureExplorationIntent(active) } : previous?.exploration ? { exploration: previous.exploration } : {}),
+      surface: state.walkthrough !== null ? 'walkthrough' : null,
       ...(hasWalkthrough
         ? {
             walkthrough: captureWalkthroughProgress(
               state,
               solution,
               selected && selected.key === request?.key
-                ? selected.kind === 'argument'
-                  ? { kind: 'argument', argument: selected.intent }
-                  : { kind: 'exploration', exploration: structuredClone(selected.intent) }
+                ? { kind: 'argument', argument: selected.intent }
                 : { kind: 'ordinary' },
               diagnostics,
             ),
@@ -454,8 +310,6 @@ export function useSavedSolutionProgress(options: Options) {
     currentPending,
     state,
     source,
-    exploration,
-    explorationOpen,
     selected,
     request?.key,
     solution,
@@ -467,15 +321,11 @@ export function useSavedSolutionProgress(options: Options) {
     notice,
     captureNotice,
     restoring: currentPending !== null,
-    retryable:
-      Boolean(argumentIntent && request) ||
-      (currentPending !== null &&
-        (Boolean(ordinaryError) || exploration.status === 'error' || exploration.status === 'cancelled' || Boolean(exploration.rejection))),
+    retryable: Boolean(argumentIntent && request) || (currentPending !== null && Boolean(ordinaryError)),
     retry: () => {
       if (argumentIntent && !request) return;
       setNotice(null);
       if (currentPending) {
-        exploration.retry();
         if (argumentIntent) onRecheckArgument?.();
         else if (ordinaryError) onRetryOrdinary?.();
       }
@@ -494,7 +344,6 @@ export function useSavedSolutionProgress(options: Options) {
       onSelected(null);
       restoreLock.current = null;
       rejectedInitial.current = true;
-      exploration.reset();
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: null });
     },
   };

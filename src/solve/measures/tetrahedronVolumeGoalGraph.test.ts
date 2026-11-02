@@ -1,38 +1,25 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import type { Scene } from '../../model/types';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import type { ApplicationStore, EvidenceRef, RuleRegistry } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { withTechniques } from '../planning/techniques/registry';
-import * as wholeArea from '../planning/techniques/imperativeTriangleArea';
-import * as strategies from './strategies';
-import * as fallbacks from './goalConstructions';
+
 import { prepareMeasure } from './prepare';
 import { measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { MEASURE_RULES } from './registry';
 import { solve } from '../solvers';
 
-afterEach(() => vi.restoreAllMocks());
-function disableWholeMeasureProducers() {
-  vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-  vi.spyOn(fallbacks, 'constructMeasureGoals').mockReturnValue([]);
-  vi.spyOn(wholeArea, 'appendTriangleArea').mockImplementation(() => {
-    throw Error('Whole-area builder called');
-  });
-}
 function prepareResult(scene: Scene, tetra: string[]) {
-  return withTechniques([], () =>
-    prepareMeasure(
-      'tetrahedron-volume',
-      assembleSolveInput({
-        scene,
-        taskKind: 'tetrahedron-volume',
-        slots: { tetra },
-      }),
-    ),
+  return prepareMeasure(
+    'tetrahedron-volume',
+    assembleSolveInput({
+      scene,
+      taskKind: 'tetrahedron-volume',
+      slots: { tetra },
+    }),
   );
 }
 function prepare(scene: Scene, tetra: string[]) {
@@ -53,7 +40,6 @@ describe('ordinary composed tetrahedron volume', () => {
   ] as [string, Record<string, string>, string[], string][])(
     'publishes %s %j %j through open area and checked height subgoals',
     (id, params, tetra, squared) => {
-      disableWholeMeasureProducers();
       const task = prepare(templateScene(id, params), tetra);
       const outcome = solvePreparedMeasure(task);
       expect(outcome.status, 'error' in outcome ? outcome.error : outcome.status).toBe('proved');
@@ -84,7 +70,6 @@ describe('ordinary composed tetrahedron volume', () => {
 
 describe('composed alternatives and boundary evidence', () => {
   it('preserves renamed source roles and restores cubic scales through the ordinary public boundary', () => {
-    disableWholeMeasureProducers();
     for (const scale of [
       { kind: 'symbol', symbol: 'a' },
       { kind: 'unit', unit: 'cm' },
@@ -96,18 +81,16 @@ describe('composed alternatives and boundary evidence', () => {
         point.name = `Teacher${index}`;
       });
       scene.points.reverse();
-      const result = withTechniques([], () =>
-        solve('tetrahedron-volume', {
-          ...assembleSolveInput({
-            scene,
-            taskKind: 'tetrahedron-volume',
-            slots: { tetra: ['A', 'B', 'C', 'C1'].map((id) => ids.get(id)!) },
-            scale,
-          }),
-          method: 'synthetic',
+      const result = solve('tetrahedron-volume', {
+        ...assembleSolveInput({
+          scene,
+          taskKind: 'tetrahedron-volume',
+          slots: { tetra: ['A', 'B', 'C', 'C1'].map((id) => ids.get(id)!) },
           scale,
         }),
-      );
+        method: 'synthetic',
+        scale,
+      });
       expect(result.ok, result.ok ? '' : result.error).toBe(true);
       if (!result.ok) throw Error(result.error);
       expect(result.solution.answerTex.replace(/\s/g, '')).toContain('=5');
@@ -117,7 +100,6 @@ describe('composed alternatives and boundary evidence', () => {
   });
 
   it('proves the volume under each single area formula and rejects a proof without its area', () => {
-    disableWholeMeasureProducers();
     const task = prepare(templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C', 'C1']);
     for (const formula of ['area.right-triangle', 'area.heron']) {
       const rules: RuleRegistry = MEASURE_RULES.map((rule) => ({
@@ -128,10 +110,9 @@ describe('composed alternatives and boundary evidence', () => {
         },
       }));
       const result = solvePreparedMeasure(task, { rules });
-      expect(
-        result.status,
-        JSON.stringify({ formula, result: result.status, stats: 'stats' in result ? result.stats : undefined }),
-      ).toBe('proved');
+      expect(result.status, JSON.stringify({ formula, result: result.status, stats: 'stats' in result ? result.stats : undefined })).toBe(
+        'proved',
+      );
       if (result.status !== 'proved') throw Error(result.status);
       expect(result.value.squared).toEqual(parseExact('25'));
       const root = result.store[result.candidate.root.app];
@@ -147,14 +128,13 @@ describe('composed alternatives and boundary evidence', () => {
       ).toBe(true);
       const missingArea = { ...result.store };
       delete missingArea[areaRef.app];
-      expect(
-        replay(result.snapshot, result.candidate, missingArea, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
-      ).toBe(false);
-      }
+      expect(replay(result.snapshot, result.candidate, missingArea, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok).toBe(
+        false,
+      );
+    }
   });
 
   it('keeps exact realization separate from missing normal or metric evidence and rejects a replay on a stale source', () => {
-    disableWholeMeasureProducers();
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });
     const task = prepare(scene, ['A', 'B', 'C', 'C1']);
     for (const missing of ['line-perp-plane', 'length-sq']) {

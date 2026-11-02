@@ -8,10 +8,11 @@ import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { SOLID_RULES } from './registry';
-import { prepareSolid, prepareSolidSource } from './prepare';
+import { prepareSolidSource } from './prepare';
 import { solidGoalPolicy } from './solve';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
-import { replay } from '../claim/replay';
+import type { InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 
 it.each([
@@ -42,13 +43,10 @@ it.each([
   while (search.diagnostics().state === 'running') search.resume(64);
   expect(search.roots().length, stableKey(search.diagnostics())).toBeGreaterThan(0);
   expect(workspace.facts[search.roots()[0]]).toMatchObject({ kind: 'solid-volume-sq', value: parseExact(squared) });
-  let extractionWork = 0;
   let support: InferenceSupportRef | undefined;
-  for (const next of extractInference(workspace, [search.roots()[0]], {
+  for (const next of liveFixtureSupports(workspace, [search.roots()[0]], {
     depth: 32,
-    queueLimit: 2048,
-    stats: extractionStats(),
-    spend: () => ++extractionWork <= 16384,
+    work: 16384,
   }))
     if (next) {
       support = next;
@@ -69,17 +67,6 @@ it.each([
       goalPolicy: solidGoalPolicy(workspace.snapshot, source.question),
     }).ok,
   ).toBe(false);
-});
-
-it('admits source while a supplied obsolete planner throws', () => {
-  const input = {
-    ...assembleSolveInput({ scene: templateScene('pyramid', { n: '4', a: '6', h: '4' }), slots: {} }),
-    method: 'synthetic' as const,
-  };
-  const obsolete = () => {
-    throw Error('A prepared theorem sequence cannot authorize the source');
-  };
-  expect(prepareSolid('solid-volume', input, [obsolete]).status).toBe('ready');
 });
 
 it('keeps the octagonal radius central angle in the original inverse declaration', async () => {
@@ -113,9 +100,9 @@ it('keeps the octagonal radius central angle in the original inverse declaration
       goal: { kind: 'length-sq', segment: [point, cycle[0]] },
       points: Object.keys(admitted.snapshot.points),
       facts,
-      spend: () => true,
       // A radius of a polygon of four or more sides is proposed in the early scan of the search.
       early: true,
+      spend: () => true,
     }),
   ];
   expect(rows).toHaveLength(1);

@@ -95,6 +95,22 @@ describe('figure structure', () => {
     expect(general.laterals).toHaveLength(general.rings[0].cycle.length);
     expect(general.rings.map((ring) => [ring.base, ring.stated])).toEqual([[true, false]]);
   });
+  it('exposes corresponding prism edges and stated parallelogram opposites as ordinary roles', () => {
+    const prism = figureStructure(named(GENERAL, 'parallelepiped').figure);
+    for (const group of [
+      [line('A', 'B'), line('A1', 'B1')],
+      [line('A', 'B'), line('C', 'D')],
+      [line('B', 'C'), line('A', 'D')],
+    ]) {
+      expect(prism.parallelClasses).toContainEqual(group);
+      expect(prism.equalClasses).toContainEqual(group);
+    }
+    const pyramid = figureStructure(named(GENERAL, 'parallelogram pyramid').figure);
+    expect(pyramid.parallelClasses).toContainEqual([line('A', 'B'), line('C', 'D')]);
+    const triangle = figureStructure(named(GENERAL, 'general prism').figure);
+    expect(triangle.parallelClasses).toContainEqual([line('A', 'B'), line('A1', 'B1')]);
+    expect(triangle.parallelClasses).not.toContainEqual([line('A', 'B'), line('B', 'C')]);
+  });
   it('has no canonical centre for a polygon beyond a triangle with an odd number of sides', () => {
     expect(centreId(['A', 'B', 'C', 'D', 'E'])).toBeNull();
     expect(centreId(['A', 'B', 'C'])).not.toBeNull();

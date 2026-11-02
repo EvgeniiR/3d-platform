@@ -54,6 +54,7 @@ import type { Action } from './store';
 
 /** What a click on an object this step cannot take is answered with. */
 const REFUSALS: Record<OperandKind, string> = {
+  body: tr('Нужно круглое тело'),
   point: tr('Нужна точка — вершина фигуры или построенная точка'),
   line: tr('Нужна прямая — ребро фигуры или проведённый отрезок'),
   face: tr('Нужна грань многогранника'),
@@ -152,6 +153,8 @@ type Entry = (operands: Operands, planner: Planner) => ObjectAction | null;
  */
 function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSelection): boolean {
   switch (kind) {
+    case 'body':
+      return planner.scene.bodies.length > (anchor.kind === 'body' ? 1 : 0);
     case 'point':
       return planner.scene.points.length > (anchor.kind === 'point' ? 1 : 0);
     case 'line': {

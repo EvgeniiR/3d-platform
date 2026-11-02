@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialState } from '../../app/store';
+import { createInitialState, reducer } from '../../app/store';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
 import {
@@ -8,6 +8,7 @@ import {
   pendingPointDefinition,
   pointFormReady,
   pointKindNeeds,
+  pointKindPrerequisite,
   polyhedronCenterOf,
   ratioInputStatus,
   type DerivedKind,
@@ -70,5 +71,34 @@ describe('the add-point form without a screen', () => {
     const withFace = { ...environment, selectedFace: face };
     expect(pointFormReady(inputsOf({ kind }), needs, withFace)).toBe(true);
     expect(pendingPointDefinition(inputsOf({ kind }), withFace)).toMatchObject({ kind: 'face-incenter' });
+  });
+});
+
+describe('point operation prerequisites', () => {
+  it('keeps coordinate construction available while refusing missing geometric operands', () => {
+    const empty = reducer(createInitialState(), { type: 'set-template', id: 'empty' }).scene;
+    const resolved = resolveScene(empty);
+    expect(pointKindPrerequisite('coords', empty, resolved, [])).toBeNull();
+    for (const kind of [
+      'midpoint',
+      'ratio',
+      'foot-plane',
+      'foot-line',
+      'reflect-point',
+      'face-center',
+      'sphere-angle',
+      'rim-angle',
+      'side-angle',
+    ] as const)
+      expect(pointKindPrerequisite(kind, empty, resolved, [])).toBeTruthy();
+  });
+  it('distinguishes sphere operands from cylindrical and conical surfaces', () => {
+    for (const template of ['sphere', 'cylinder', 'cone']) {
+      const scene = reducer(createInitialState(), { type: 'set-template', id: template }).scene;
+      const resolved = resolveScene(scene);
+      expect(pointKindPrerequisite('sphere-angle', scene, resolved, []) === null).toBe(template === 'sphere');
+      for (const kind of ['rim-angle', 'side-angle'] as const)
+        expect(pointKindPrerequisite(kind, scene, resolved, []) === null).toBe(template !== 'sphere');
+    }
   });
 });

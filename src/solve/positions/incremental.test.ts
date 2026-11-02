@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
+import { radEq } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { auxiliaryId, factKey, planeId } from '../claim/identity';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
+import type { InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { proofContext } from '../claim/policy';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import type { ClaimPattern, PlaneRecord, RuleRegistry, Triple } from '../claim/types';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
@@ -71,11 +73,8 @@ function checked(found: ReturnType<typeof search>) {
     JSON.stringify(found.agenda.diagnostics(), (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
   ).toBeGreaterThan(0);
   let support: InferenceSupportRef | undefined;
-  for (const item of extractInference(found.workspace, found.roots(), {
+  for (const item of liveFixtureSupports(found.workspace, found.roots(), {
     depth: 32,
-    queueLimit: 1024,
-    spend: () => true,
-    stats: extractionStats(),
   }))
     if (item) {
       support = item;
@@ -164,9 +163,8 @@ it('acquires a common midpoint only for an open concurrency demand and proves it
         (claim) =>
           claim.kind === 'division' &&
           claim.point === point &&
-          claim.a === 'M2' &&
-          claim.b === 'M3' &&
-          claim.t.terms[0].c.d === parseExact('1/2').terms[0].c.d,
+          ((claim.a === 'M2' && claim.b === 'M3') || (claim.a === 'M3' && claim.b === 'M2')) &&
+          radEq(claim.t, parseExact('1/2')),
       ),
     ),
   ).toBe(true);

@@ -41,7 +41,10 @@ async function askTwoLines(page: Page, first: readonly [string, string], second:
   await openTaskFields(page);
   await page.getByLabel('Что найти').selectOption('construct-parallel-sections');
   await expect(page.locator('.capture-bar')).toContainText('Первая прямая');
-  for (const [label, names] of [['Первая прямая', first], ['Вторая прямая', second]] as const) {
+  for (const [label, names] of [
+    ['Первая прямая', first],
+    ['Вторая прямая', second],
+  ] as const) {
     await armTaskField(page, label);
     for (const name of names) await clickScene(page, spots[name]);
     if (label === 'Первая прямая') await expect(page.locator('.capture-bar')).toContainText('Вторая прямая');
@@ -116,7 +119,7 @@ test('a section as a task: the answer is the polygon built, and the press puts i
   await expect(page.getByTestId('answer-words')).toHaveText(/^Сечение [A-Z0-9₀-₉]+ — треугольник$/);
 });
 
-test("on a notebook screen creating a section retains Problem and offers its inspector through Construction", async ({ page }) => {
+test('on a notebook screen creating a section retains Problem and offers its inspector through Construction', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await openWorkPanel(page, 'problem');
   const spots = await spotsOf(page, ['B', 'D', 'A1']);

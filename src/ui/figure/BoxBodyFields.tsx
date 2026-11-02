@@ -1,3 +1,4 @@
+import { OperandSelect } from './OperandSelect';
 import { tr } from '../../i18n/messages';
 /** The fields of a cube or a rectangular cuboid built on a rectangle of the scene. */
 
@@ -119,7 +120,8 @@ export function BoxBodyFields({
   return (
     <>
       <Field label={tr('Основание')}>
-        <Select
+        <OperandSelect
+          operand="face"
           value={baseKey}
           onChange={(next) => {
             setBaseKey(next);
@@ -137,7 +139,8 @@ export function BoxBodyFields({
       {baseKey === BY_POINTS
         ? corners.map((corner, index) => (
             <Field key={index} label={tr('Вершина основания {{0}}', [index + 1])}>
-              <Select
+              <OperandSelect
+                operand="point"
                 value={corner}
                 onChange={(next) => setCorners((previous) => previous.map((item, at) => (at === index ? next : item)))}
                 options={pointOptions}
@@ -180,7 +183,8 @@ export function BoxBodyFields({
             </Field>
           ) : (
             [0, 1].map((end) => (
-              <Select
+              <OperandSelect
+                operand="point"
                 key={end}
                 value={heightEnds[end]}
                 onChange={(next) => setHeightEnds((previous) => (end === 0 ? [next, previous[1]] : [previous[0], next]))}
@@ -196,7 +200,13 @@ export function BoxBodyFields({
         <Select value={effectiveSide} onChange={setSideKind} options={sideOptions} ariaLabel={tr('Сторона')} />
       </Field>
       {effectiveSide === 'same' || effectiveSide === 'other' ? (
-        <Select value={sidePoint} onChange={setSidePoint} options={pointOptions} ariaLabel={tr('Точка, задающая сторону')} />
+        <OperandSelect
+          operand="point"
+          value={sidePoint}
+          onChange={setSidePoint}
+          options={pointOptions}
+          ariaLabel={tr('Точка, задающая сторону')}
+        />
       ) : null}
 
       {reason ? <p className="hint hint--tight">{reason}</p> : null}

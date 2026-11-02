@@ -683,9 +683,15 @@ describe('proof templates and semantic naming', () => {
     ).toThrow(/omits a point/);
   });
 
+  it('allows a checked verbal conclusion without inventing a formula row', () => {
+    const f = fixture();
+    const rendered = renderProof(f.snapshot, f.proof, f.plan, (block, context) => ({ ...f.template(block, context), lines: [] }));
+    expect(rendered.steps.every((step) => step.lines.length === 0 && step.note!.trim().length > 0)).toBe(true);
+  });
+
   it('rejects empty/oversized mathematical text, empty cues and inaccurate semantic labels', () => {
     const f = fixture();
-    for (const patch of [{ note: '' }, { note: 'x'.repeat(341) }, { cues: [] }, { title: '' }, { lines: [] }, { lines: [' '] }]) {
+    for (const patch of [{ note: '' }, { note: 'x'.repeat(341) }, { cues: [] }, { title: '' }, { lines: [' '] }]) {
       expect(() => renderProof(f.snapshot, f.proof, f.plan, (block, context) => ({ ...f.template(block, context), ...patch }))).toThrow();
     }
     for (const at of [v3int(0, 0, 0), v3int(99, 0, 0)]) {

@@ -4,7 +4,7 @@ import { radMul, radSquare, radSub } from '../../math/rad';
 import { v3 } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { metricDivisionPair } from './divisionPair';
@@ -136,8 +136,15 @@ describe('same-carrier division pair', () => {
       const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
       const rules = [source, metricDivisionPair];
       const wanted = factKey(metricDivisionPair.check(snapshot, f.binding, f.premises)!.outputs[0]);
-      const found = search({ snapshot, rules, authority, context, goal: (claim) => factKey(claim) === wanted });
-      expect(found.status).toBe('proved');
+      const found = solveOrdinaryFixture({
+        snapshot,
+        rules,
+        authority,
+        context,
+        root: { kind: 'length-sq', segment: [first, second] },
+        goal: (claim) => factKey(claim) === wanted,
+      });
+      expect(found.status, JSON.stringify({ first, second, stats: found.stats })).toBe('proved');
       if (found.status !== 'proved') continue;
       expect(found.proof.cost).toBe(1);
       expect(replay(snapshot, found.candidate, found.store, rules, undefined, authority, { context }).ok).toBe(true);

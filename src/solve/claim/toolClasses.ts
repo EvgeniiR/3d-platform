@@ -10,7 +10,7 @@
  */
 import type { RuleId } from './types';
 
-export const GENERAL_TOOL_CLASSES = {
+const GENERAL_TOOL_CLASSES = {
   'law-of-cosines': { routeTools: ['law-of-cosines'], priced: true, deferred: true },
   heron: { routeTools: ['heron'], priced: true, deferred: true },
   'converse-pythagoras': { routeTools: ['converse-pythagoras'], priced: true, deferred: true },

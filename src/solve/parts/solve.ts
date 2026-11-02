@@ -28,7 +28,6 @@ export { requestedPartValue } from './value';
 export interface PartSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export type PartOutcome = (
   | Exclude<PartPreparation, PreparedPartSource>
@@ -99,7 +98,6 @@ export function solvePreparedPartSource(task: PreparedPartSource, options: PartS
       ).map((rule) => rule.check),
     ],
     teaching: { domain: 'selected-volume' },
-    candidateBudget: options.candidateBudget,
     limits: {
       ...options.limits,
       auxiliaries: Math.min(options.limits?.auxiliaries ?? 3, 3),

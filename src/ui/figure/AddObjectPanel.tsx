@@ -5,6 +5,7 @@ import { Button } from '../atoms';
 import type { Action } from '../../app/store';
 import { CreatedObjectNotice } from './CreatedObjectNotice';
 import type { FigurePanelProps } from './types';
+import { SegmentForm } from './SegmentForm';
 import { CircleForm } from './CircleForm';
 import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
@@ -25,7 +26,10 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
   const formDispatch = (action: Action) => {
     setAttempt((current) => current + 1);
     props.dispatch(
-      action.type === 'add-derived-point' || action.type === 'add-face-circle' || action.type === 'add-body'
+      action.type === 'add-derived-point' ||
+        action.type === 'add-face-circle' ||
+        action.type === 'add-body' ||
+        action.type === 'add-segment'
         ? { ...action, reveal: true }
         : action,
     );
@@ -36,6 +40,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
   const lastKind = useRef<ConstructionKind>('point');
   const focusChange = useRef(false);
   const chooseKind = (next: ConstructionKind | null) => {
+    props.onCancelFormOperand?.();
     focusChange.current = true;
     if (next) lastKind.current = next;
     setKind(next);
@@ -111,10 +116,9 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         />
       </div>
       <div hidden={kind !== 'segment'} inert={kind !== 'segment'}>
+        <SegmentForm {...props} dispatch={formDispatch} />
         <p className="hint">{tr('Укажите два конца отрезка на чертеже: существующие точки или места на поверхности фигуры.')}</p>
-        <Button variant="primary" onClick={() => startTool('draw')}>
-          {tr('Выбрать концы на чертеже')}
-        </Button>
+        <Button onClick={() => startTool('draw')}>{tr('Выбрать концы на чертеже')}</Button>
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />

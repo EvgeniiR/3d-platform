@@ -1,3 +1,4 @@
+import { migrateRetiredResearchProgress } from './solutionProgressMigration';
 import { canonicalTaskSlots } from '../tasks/taskSlots';
 import { encodeDocumentExport } from './documentPayload';
 import { parseStoredClassVariants } from './classVariantsCodec';
@@ -1747,6 +1748,13 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   32: (raw) => ({ ...raw, version: 33 }),
   // v34 protects source-owned selected arguments across the ordinary family binding languages (D-076).
   33: (raw) => ({ ...raw, version: 34 }),
+  // Variant printouts retain exact answers unless the teacher requests their marked approximations.
+  34: (raw) => ({ ...raw, version: 35 }),
+  // Retired research histories are never executed; complete selected arguments remain intent.
+  35: (raw) => {
+    const migrated = migrateRetiredResearchProgress(raw.solutionProgress);
+    return { ...raw, version: 36, solutionProgress: migrated.progress, retiredResearchProgress: migrated.discarded };
+  },
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1841,6 +1849,8 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
   const presentation = parsePresentation(raw.presentation, 'presentation', issues);
   const classVariants = parseClassVariants(raw.classVariants, 'classVariants', issues);
+  if (raw.retiredResearchProgress === true)
+    issues.warn('solutionProgress', tr('Пошаговое исследование больше не поддерживается. Сохранённые полные решения проверяются заново.'));
   const solutionProgress = parseSolutionProgress(raw.solutionProgress, 'solutionProgress', ids, issues);
 
   if (issues.failed || !slots || !statement || !scale) return { ok: false, errors: issues.errors };

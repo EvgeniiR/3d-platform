@@ -88,7 +88,26 @@ if (args.length === 1 && args[0] === '--help') {
     cube: ['A-B', 'B-C', 'C-D', 'D-A', 'A1-B1', 'B1-C1', 'C1-D1', 'D1-A1', 'A-A1', 'B-B1', 'C-C1', 'D-D1'],
     pyramid: ['A-B', 'B-C', 'C-D', 'D-A', 'S-A', 'S-B', 'S-C', 'S-D'],
     prism3: ['A-B', 'B-C', 'C-A', 'A1-B1', 'B1-C1', 'C1-A1', 'A-A1', 'B-B1', 'C-C1'],
-    prism6: ['A-B', 'B-C', 'C-D', 'D-E', 'E-F', 'F-A', 'A1-B1', 'B1-C1', 'C1-D1', 'D1-E1', 'E1-F1', 'F1-A1', 'A-A1', 'B-B1', 'C-C1', 'D-D1', 'E-E1', 'F-F1'],
+    prism6: [
+      'A-B',
+      'B-C',
+      'C-D',
+      'D-E',
+      'E-F',
+      'F-A',
+      'A1-B1',
+      'B1-C1',
+      'C1-D1',
+      'D1-E1',
+      'E1-F1',
+      'F1-A1',
+      'A-A1',
+      'B-B1',
+      'C-C1',
+      'D-D1',
+      'E-E1',
+      'F-F1',
+    ],
   };
   const edgesOf = (task) => {
     const { id, params } = task.template;
@@ -131,7 +150,9 @@ if (args.length === 1 && args[0] === '--help') {
   // another ratio: a midpoint becomes the ratio 1 : 1, a ratio m : n becomes (m+1) : (n+1) with the sum kept different
   const otherRatio = (task) =>
     mapDivision(task, (x) =>
-      x.def.kind === 'midpoint' ? ratio(x.name, x.def.a, x.def.b, '1', '1') : ratio(x.name, x.def.a, x.def.b, String(Number(x.def.m) + 1), String(Number(x.def.n) + 1)),
+      x.def.kind === 'midpoint'
+        ? ratio(x.name, x.def.a, x.def.b, '1', '1')
+        : ratio(x.name, x.def.a, x.def.b, String(Number(x.def.m) + 1), String(Number(x.def.n) + 1)),
     );
   // the division point coincides with the first end of its segment
   const endpoint = (task) => mapDivision(task, (x) => ratio(x.name, x.def.a, x.def.b, '0', '1'));
@@ -139,8 +160,14 @@ if (args.length === 1 && args[0] === '--help') {
     const { id, params } = task.template;
     if (id !== 'pyramid') return null;
     const base = { n: params.n, a: params.a, origin: params.origin };
-    if (mode === 'lateral-edge') return params.heightMode === 'lateral-edge' ? null : { ...task, template: { id, params: { ...base, heightMode: 'lateral-edge', lateralEdge: '√34' } } };
-    if (mode === 'apothem') return params.heightMode === 'apothem' ? null : { ...task, template: { id, params: { ...base, heightMode: 'apothem', apothem: '5' } } };
+    if (mode === 'lateral-edge')
+      return params.heightMode === 'lateral-edge'
+        ? null
+        : { ...task, template: { id, params: { ...base, heightMode: 'lateral-edge', lateralEdge: '√34' } } };
+    if (mode === 'apothem')
+      return params.heightMode === 'apothem'
+        ? null
+        : { ...task, template: { id, params: { ...base, heightMode: 'apothem', apothem: '5' } } };
     return params.heightMode ? { ...task, template: { id, params: { ...base, h: '4' } } } : null;
   };
   // [label, sameAnswer, derive]; the schedule below gives each original one rotating perturbation plus its pyramid givens
@@ -201,8 +228,7 @@ if (args.length === 1 && args[0] === '--help') {
       String(syn?.reason ?? 'no synthetic record')
         .replace(/\s+/g, ' ')
         .slice(0, 160);
-    const answerOf = (coo) =>
-      coo && coo.status === 'ok' ? (coo.answer.text ?? coo.answer.tex) : `${coo?.status} ${coo?.reason ?? ''}`;
+    const answerOf = (coo) => (coo && coo.status === 'ok' ? (coo.answer.text ?? coo.answer.tex) : `${coo?.status} ${coo?.reason ?? ''}`);
     const results = new Map();
     let solved = 0;
     for (const task of CASES) {
@@ -214,7 +240,9 @@ if (args.length === 1 && args[0] === '--help') {
       }
       if (r.ok) {
         solved += 1;
-        console.log(`${task.id} | OK ${r.syn.steps.length} steps ${r.ms}ms | ${r.syn.answer.tex} | ${r.syn.steps.map((s) => s.title).join(' / ')}`);
+        console.log(
+          `${task.id} | OK ${r.syn.steps.length} steps ${r.ms}ms | ${r.syn.answer.tex} | ${r.syn.steps.map((s) => s.title).join(' / ')}`,
+        );
       } else {
         console.log(`${task.id} | REFUSED ${r.ms}ms | answer(coordinate)=${answerOf(r.coo)} | ${reasonOf(r.syn)}`);
       }
@@ -244,7 +272,9 @@ if (args.length === 1 && args[0] === '--help') {
       if (r.ok) console.log(`${task.id} | OK ${r.syn.steps.length} steps ${r.ms}ms | original ${was} | ${flags} | ${r.syn.answer.tex}`);
       else console.log(`${task.id} | REFUSED ${r.ms}ms | original ${was} | ${flags} | ${reasonOf(r.syn)}`);
     }
-    console.log(`perturbations: solved ${perturbedSolved} of ${perturbations.length}; consistent with original ${consistent} of ${perturbations.length}`);
+    console.log(
+      `perturbations: solved ${perturbedSolved} of ${perturbations.length}; consistent with original ${consistent} of ${perturbations.length}`,
+    );
   } finally {
     if (server) await server.close();
   }

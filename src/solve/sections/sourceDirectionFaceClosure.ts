@@ -3,7 +3,7 @@ import { RAD_ONE, radEq, radIsZero, radSign, radSub } from '../../math/rad';
 import type { LineRef } from '../claim/types';
 import type { SectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { TraceBoundaryBuilder } from './traceBoundaryBuilder';
-import { nativeParallelFacts, sourceParallel, sourcePlaneDirections } from './sourceNativeDirectionClosure';
+import { nativeParallelFacts, reachedPlaneDirections, sourceParallel } from './sourceNativeDirectionClosure';
 const sameEdge = (a: LineRef, b: LineRef) => a.every((point) => b.includes(point));
 export function extendGivenDirectionFaceTrace(
   g: TraceBoundaryBuilder,
@@ -11,10 +11,10 @@ export function extendGivenDirectionFaceTrace(
   inventory: SectionBoundaryInventory,
   skip = 0,
 ): string | null {
-  const seeds = sourcePlaneDirections(g);
+  const seeds = reachedPlaneDirections(g, known);
   if (!seeds.length) return null;
   const facts = nativeParallelFacts(g);
-  for (const face of g.native)
+  for (const face of g.carriers)
     for (const apex of face)
       for (const through of known) {
         const d = g.shares.get(through);
@@ -44,10 +44,11 @@ export function extendGivenDirectionFaceTrace(
             (!goal && Object.keys(g.s.auxiliaries).length - g.goals.length >= inventory.auxiliaries)
           )
             continue;
-          for (const reference of seeds) {
+          for (const { line: reference, given } of seeds) {
             const identical = sameEdge(reference, chord);
             if (!identical && !sourceParallel(g, chord, reference, facts, true)) continue;
             if (skip-- > 0) continue;
+            if (!given) g.inDirection(reference, g.question.plane);
             if (!identical) g.transferDirection(chord, reference, g.question.plane);
             const plane = g.facePlane(face);
             g.inDirection(chord, plane);

@@ -9,8 +9,8 @@ import { consumedSlots } from '../templates/math';
 import { escapeName } from '../../math/format';
 import { assertDerivationEvidence, shown } from '../claim/derivationEvidence';
 import { assertSectionPresentation } from './presentationContract';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS } from './registry';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
+
 import { solvePreparedSection } from './solve';
 
 afterEach(() => setAppLocale('ru'));
@@ -19,7 +19,7 @@ afterEach(() => setAppLocale('ru'));
 function certificate(task: string, locale: 'ru' | 'en' = 'en') {
   setAppLocale(locale);
   const input = canonicalFaces({ ...libraryInput(findLibraryTask(task)!).input, method: 'synthetic' as const });
-  const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+  const prepared = prepareSection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.status);
   const outcome = solvePreparedSection(prepared);
   if (outcome.status !== 'proved') throw Error(outcome.status);
@@ -81,8 +81,11 @@ describe('displayed derivation evidence over real replayed certificates', () => 
     const owner = ownerOf(c, app);
     const lines = c.rendered.steps.find((step) => step.id === owner)!.lines;
     expect(lines.some((line) => line.includes('+'))).toBe(true);
+    // Only the computation goes: each line keeps the clause that states its result, so the stage stays displayed.
     const changed = withSteps(c, (step) =>
-      step.id === owner ? { ...step, lines: step.lines.filter((line) => !line.includes('+')) } : step,
+      step.id === owner
+        ? { ...step, lines: step.lines.map((line) => (line.includes('+') ? line.split(/\\q?quad/).at(-1)!.trim() : line)) }
+        : step,
     );
     // Removing the computation leaves its bare result: the check names it as a missing operand or as a conclusion that nothing states.
     expect(check(c, changed)).toThrow(/Operand is not displayed|Conclusion is not stated/);
@@ -90,7 +93,7 @@ describe('displayed derivation evidence over real replayed certificates', () => 
 
   it('rejects a perpendicular whose stage no longer draws its witness', () => {
     const c = certificate('school-box-diagonal-section');
-    const app = first(c, 'perpendicular.plane-direction');
+    const app = first(c, 'perpendicular.three');
     const owner = ownerOf(c, app);
     expect(
       check(

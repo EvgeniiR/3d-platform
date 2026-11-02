@@ -1,146 +1,63 @@
-/** Exact face-walk algorithms issue boundary certificates; they never choose an area theorem or authorize a source. */
-import { canonicalLine, planeId, stableKey } from '../claim/identity';
-import { definitionParents } from '../claim/truth';
-import type { ProofSnapshot, RuleRegistry, Triple } from '../claim/types';
-import { sectionNativeFaces } from '../rules/sectionIncidence';
-import type { OrdinaryCertificateProducer } from '../claim/ordinaryFamilyTypes';
+/** Exact face walks propose construction roles and theorem obligations in the common source agenda. */
+import { canonicalLine, stableKey } from '../claim/identity';
+import type { OrdinaryDiscoveryProducer } from '../claim/ordinaryFamilyTypes';
+import type { ProofSnapshot } from '../claim/types';
+import type { IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { PreparedSectionSource } from './prepare';
-import type { SectionPlanRecipe, SectionPlanner } from './types';
-import { authenticateSectionArgumentSnapshot } from './argumentSource';
-import { sourceTraceSectionBoundaries } from './sourceTraceSectionStrategies';
-import { nativeSectionCorners } from './nativeSectionStrategies';
-import { retainedTraceSectionCorners } from './retainedTraceSectionStrategies';
-import { midpointSectionCorners } from './midpointSectionStrategies';
-import { homotheticSectionCorners } from './homotheticSectionStrategies';
-import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
-import { cubeParallelReferenceCorners, pyramidMidpointDiagonalCorners } from './cornerStrategies';
-import { tetrahedronMidpointSectionCorners } from './tetrahedronMidpointSectionStrategies';
-import { hexagonalPrismSectionCorners } from './hexagonalPrismSectionStrategies';
-import { sectionMeasureFragments } from './measureProducer';
-import { Derivation } from './derivation';
+import { sourceTraceSectionBoundaryCursor } from './sourceTraceSectionStrategies';
 
-/** These are finite construction algorithms only; metric continuations and the old area/kind planners are absent. */
-const boundaryAlgorithms: readonly SectionPlanner[] = [
-  nativeSectionCorners,
-  retainedTraceSectionCorners,
-  midpointSectionCorners,
-  tetrahedronMidpointSectionCorners,
-  hexagonalPrismSectionCorners,
-  homotheticSectionCorners,
-  parallelFaceSectionCorners,
-  cubeParallelReferenceCorners,
-  pyramidMidpointDiagonalCorners,
-];
-
-export function deriveRecipe(
-  source: PreparedSectionSource,
-  proposed: SectionPlanRecipe,
-  current: ProofSnapshot,
-  registry: RuleRegistry,
-  spend: () => boolean,
-): Derivation | null {
-  const auxiliaries = {
-    ...proposed.auxiliaries,
-    ...Object.fromEntries(Object.entries(current.points).filter(([, point]) => point.origin === 'auxiliary')),
-  };
-  const roles = new Map(current.section!.goalCorners.map((role) => [role.point, role]));
-  for (const role of proposed.goalCorners) {
-    const retained = roles.get(role.point);
-    if (retained && stableKey(retained) !== stableKey(role)) return null;
-    roles.set(role.point, role);
+type Progress = { state: 'running' | 'closed' | 'resource'; caps: string[] };
+const progressBySource = new WeakMap<ProofSnapshot, Progress>();
+function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0]): IncrementalSourceCursor {
+  const progress: Progress = { state: 'running', caps: [] };
+  progressBySource.set(view.source, progress);
+  if (!view.context || !view.source.section) {
+    progress.state = 'closed';
+    return;
   }
-  // The session's snapshot carries one corner per edge: a proposal that puts another point on an edge the session has already
-  // given a corner to is an alternative to the construction the session adopted, not an extension of it.
-  const edgeKey = (edge: readonly [string, string]) => stableKey(canonicalLine(edge));
-  if (new Set([...roles.values()].map((role) => edgeKey(role.edge))).size !== roles.size) return null;
-  const freshSource = current.admission
-    ? { ...source, base: current, scene: current.admission.scene, selected: [...current.admission.selected] }
-    : source;
-  const nativePlanes = current.figure
-    ? Object.fromEntries(
-        sectionNativeFaces(current.figure).map((face) => {
-          const triple = face.slice(0, 3) as unknown as Triple;
-          return [planeId(triple), { triple }];
-        }),
-      )
-    : {};
-  const snapshot = authenticateSectionArgumentSnapshot(freshSource, {
-    auxiliaries,
-    planes: { ...nativePlanes, ...proposed.planes, ...current.planes },
-    goalCorners: [...roles.values()],
-    sourcePoints: current.admission?.selected,
-  });
-  if (!snapshot) return null;
-  const derivation = new Derivation(snapshot, registry, spend);
-  for (const demand of proposed.demands) {
-    if (!spend() || !derivation.demand(demand)) return null;
+  const cursor = sourceTraceSectionBoundaryCursor(
+    { base: view.source, context: view.context, question: view.source.section },
+    { spend: view.spend },
+  );
+  const seen = new Set<string>();
+  let next = cursor.next();
+  for (; !next.done; next = cursor.next(false)) {
+    if (next.value.kind === 'checkpoint') {
+      yield { kind: 'checkpoint' };
+      continue;
+    }
+    const proposal = next.value.proposal;
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    const key = stableKey([proposal.cycle, proposal.auxiliaries, proposal.planes, proposal.goalCorners, proposal.demands]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    // A second definition of the same edge corner is a rival construction, not append-only domain growth.
+    const roles = new Map(view.snapshot().section!.goalCorners.map((role) => [role.point, role]));
+    let compatible = true;
+    for (const role of proposal.goalCorners) {
+      const retained = roles.get(role.point);
+      if (retained && stableKey(canonicalLine(retained.edge)) !== stableKey(canonicalLine(role.edge))) compatible = false;
+      roles.set(role.point, role);
+    }
+    if (!compatible || new Set([...roles.values()].map((role) => stableKey(canonicalLine(role.edge)))).size !== roles.size) continue;
+    const admitted = yield {
+      kind: 'acquire',
+      request: { kind: 'definition-context', points: proposal.auxiliaries, planes: proposal.planes, goalCorners: proposal.goalCorners },
+    };
+    if (!admitted) continue;
+    for (const demand of proposal.demands) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      yield { kind: 'binding', binding: demand.binding, prerequisites: demand.facts };
+    }
   }
-  return derivation;
+  progress.state = next.value.stats.capHit ? 'resource' : 'closed';
+  if (next.value.stats.capHit) progress.caps.push(`face-walk-${next.value.stats.reason ?? 'domain'}`);
 }
 
-export function sectionBoundaryProducer(
-  source: PreparedSectionSource,
-  registry: RuleRegistry,
-  route?: import('../routes').RouteCode,
-): OrdinaryCertificateProducer {
-  const progress = { state: 'running' as 'running' | 'closed' | 'resource', caps: [] as string[] };
+export function sectionBoundaryProducer(source: PreparedSectionSource): OrdinaryDiscoveryProducer {
   return {
-    id: 'source.section.exact-face-walk-v1',
-    progress: () => ({ state: progress.state, caps: [...progress.caps] }),
-    *acquire(view) {
-      const request = { base: source.base, context: source.context, question: source.question, route };
-      const seen = new Set<string>();
-      const offer = function* (proposals: readonly SectionPlanRecipe[]) {
-        for (const proposed of proposals) {
-          if (!view.spend()) {
-            progress.state = 'resource';
-            progress.caps.push('source-work');
-            return;
-          }
-          const key = stableKey({
-            cycle: proposed.cycle,
-            definitions: proposed.auxiliaries,
-            planes: proposed.planes,
-            goalCorners: proposed.goalCorners,
-            demands: proposed.demands,
-          });
-          if (seen.has(key)) continue;
-          seen.add(key);
-          const derived = deriveRecipe(source, proposed, view.snapshot(), registry, view.spend);
-          const boundary = derived?.fact({ kind: 'section-boundary', plane: source.question.plane, cycle: proposed.cycle });
-          if (!derived || !boundary || boundary.claim.kind !== 'section-boundary') {
-            yield undefined;
-            continue;
-          }
-          yield derived.fragment(source.context, boundary.ref);
-          // The session resumes this producer only after it has admitted the boundary, so the measure certificates rest on a held boundary.
-          yield* sectionMeasureFragments(source, proposed, derived);
-        }
-      };
-      const general = sourceTraceSectionBoundaries(request, { spend: view.spend });
-      const proposals: SectionPlanRecipe[] = [...general.plans];
-      for (const algorithm of boundaryAlgorithms) {
-        if (!view.spend()) {
-          progress.state = 'resource';
-          progress.caps.push('source-work');
-          return;
-        }
-        proposals.push(...algorithm(request));
-      }
-      // A short exact construction is an optional source-certificate priority, independent of the requested metric method.
-      const operands = (proposal: SectionPlanRecipe) =>
-        Object.values(proposal.auxiliaries).reduce((sum, record) => sum + definitionParents(record.definition).length, 0);
-      proposals.sort(
-        (first, second) =>
-          Object.keys(first.auxiliaries).length - Object.keys(second.auxiliaries).length ||
-          operands(first) - operands(second) ||
-          first.demands.length - second.demands.length,
-      );
-      yield* offer(proposals);
-      if (general.stats.capHit) {
-        progress.state = 'resource';
-        progress.caps.push(`face-walk-${general.stats.reason ?? 'domain'}`);
-      } else progress.state = 'closed';
-    },
+    id: 'source.section.exact-face-walk-v2',
+    acquire: acquireBoundaries,
+    progress: () => progressBySource.get(source.base) ?? { state: 'running', caps: [] },
   };
 }

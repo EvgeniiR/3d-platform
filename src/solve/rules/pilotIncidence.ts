@@ -1,6 +1,7 @@
+import { validRuleRevision } from '../claim/ruleRevision';
+import { definitionExistence } from './definitionExistence';
 import { incrementalPerpendicular } from './perpendicularInverse';
 import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionSequence } from '../claim/inspectionCursor';
-import { registerBackwardGoalCursor } from '../planning/goalGraphCursor';
 import type { BackwardObligation, BackwardView } from '../claim/types';
 import { planeAnchors, planeDependencies } from '../claim/planes';
 import { compare, factKey, stableKey } from '../claim/identity';
@@ -39,6 +40,15 @@ export const findClaim = <K extends Claim['kind']>(
   predicate: (claim: Extract<Claim, { kind: K }>) => boolean,
 ): Extract<Claim, { kind: K }> | undefined =>
   facts.find((claim): claim is Extract<Claim, { kind: K }> => claim.kind === kind && predicate(claim as Extract<Claim, { kind: K }>));
+
+const claimLists = new WeakMap<readonly FactEntry[], readonly Claim[]>();
+/** The claims of an immutable fact slice, listed once per slice; a mutable list is read afresh. */
+function claimsOf(entries: readonly FactEntry[]): readonly Claim[] {
+  if (!Object.isFrozen(entries)) return entries.map((entry) => entry.claim);
+  let claims = claimLists.get(entries);
+  if (!claims) claimLists.set(entries, (claims = entries.map((entry) => entry.claim)));
+  return claims;
+}
 
 /** Paid shape lookup; hand-built or independently filtered slices retain a complete scan fallback. */
 export function* matchingShape<K extends Claim['kind']>(
@@ -97,6 +107,7 @@ const AUDITED_RULE_IDS: ReadonlySet<RuleId> = new Set([
   'section.thales',
   'section.thales-converse',
   'section.thales-nonparallel',
+  'section.native-face',
   'metric.pythagoras',
   'position.concurrent',
 ]);
@@ -104,6 +115,7 @@ const AUDITED_RULE_IDS: ReadonlySet<RuleId> = new Set([
 /** One schema serves proposal lookup and independent replay; no hypothesis comes from coordinates. */
 export function makeRule<K extends RuleId>(definition: {
   id: K;
+  revision?: number;
   cost: number;
   family: RuleFamily;
   chapter: Chapter;
@@ -125,6 +137,8 @@ export function makeRule<K extends RuleId>(definition: {
   discoveryHypotheses?(view: RuleView, binding: Binding<K>): readonly Claim[] | null;
   conclude(snapshot: ProofSnapshot, binding: Binding<K>, premises: readonly Claim[]): RuleResult | null;
 }): RuleSpec {
+  const revision = definition.revision ?? 1;
+  if (!validRuleRevision(revision)) throw Error('Invalid original rule revision');
   return {
     id: definition.id,
     theorem: definition.theorem && {
@@ -174,7 +188,8 @@ export function makeRule<K extends RuleId>(definition: {
             return matchingShape(actual, pattern, predicate);
           },
           *matching<K extends Claim['kind']>(kind: K, predicate?: (claim: Extract<Claim, { kind: K }>) => boolean) {
-            for (const entry of keyed.values()) {
+            // A search-local kind index lets the scan pay only for the facts of the requested kind.
+            for (const entry of view.byKind ? (view.byKind.get(kind) ?? []) : keyed.values()) {
               if (!spend()) return;
               const actual = entry.claim;
               if (actual.kind !== kind) continue;
@@ -209,7 +224,7 @@ export function makeRule<K extends RuleId>(definition: {
         }
       },
     },
-    revision: 1,
+    revision,
     cost: definition.cost,
     family: definition.family,
     chapter: definition.chapter,
@@ -217,13 +232,18 @@ export function makeRule<K extends RuleId>(definition: {
     *propose(view) {
       if (AUDITED_RULE_IDS.has(definition.id) && view.requestedBindings !== undefined) {
         if (!view.requestedBindings.length) return;
-        const facts: Claim[] = [],
-          keys = new Set<string>();
-        for (const entry of view.facts) {
-          if (!view.spend()) return;
-          facts.push(entry.claim);
-          keys.add(entry.key);
+        // A search-local key index is reused; only a hand-built view pays to rebuild it fact by fact.
+        let keys: ReadonlyMap<string, FactEntry> | ReadonlySet<string>;
+        if (view.byKey) keys = view.byKey;
+        else {
+          const built = new Set<string>();
+          for (const entry of view.facts) {
+            if (!view.spend()) return;
+            built.add(entry.key);
+          }
+          keys = built;
         }
+        const facts = claimsOf(view.facts);
         const seen = new Set<string>();
         for (const requested of view.requestedBindings) {
           if (!view.spend()) return;
@@ -260,7 +280,7 @@ export function makeRule<K extends RuleId>(definition: {
             },
           }
         : view;
-      const facts = definition.discoveryHypotheses ? [] : actual.facts.map((entry) => entry.claim);
+      const facts = definition.discoveryHypotheses ? [] : claimsOf(actual.facts);
       let keys: ReadonlyMap<string, FactEntry> | ReadonlySet<string>;
       if (actual.byKey) keys = actual.byKey;
       else {
@@ -271,13 +291,17 @@ export function makeRule<K extends RuleId>(definition: {
         }
         keys = built;
       }
+      const changed = actual.changedFacts && new Set(actual.changedFacts.map((entry) => entry.key));
       for (const binding of definition.bindings(actual)) {
-        if (!actual.spend()) return;
+        if (definition.discoveryHypotheses && !actual.spend()) return;
         const hypotheses = definition.discoveryHypotheses
           ? definition.discoveryHypotheses(actual, binding)
           : definition.hypotheses(actual.snapshot, binding, facts);
+        // A binding that no new fact can change was examined by an earlier run, so only its enumeration is skipped, not charged.
+        const examined = !hypotheses || !changed || !hypotheses.length || hypotheses.some((claim) => changed.has(factKey(claim)));
+        if (!definition.discoveryHypotheses && examined && !actual.spend()) return;
         if (interrupted) return;
-        if (!hypotheses) continue;
+        if (!hypotheses || !examined) continue;
         const premises: string[] = [];
         for (const claim of hypotheses) {
           if (definition.discoveryHypotheses && !actual.spend()) return;
@@ -363,6 +387,34 @@ export function* boundExistence(view: BoundRuleView, points: readonly string[]):
 }
 
 /** Strategy definitions and typed facts request carriers; do not enumerate arbitrary point tuples. */
+/** Definition-only roles are immutable for this exact authenticated snapshot object. */
+const incidenceDomains = new WeakMap<
+  ProofSnapshot,
+  {
+    readonly lines: readonly LineRef[];
+    readonly planes: readonly Extract<RuleBinding, { kind: 'incidence.definition' }>[];
+  }
+>();
+function incidenceDomain(snapshot: ProofSnapshot) {
+  const known = incidenceDomains.get(snapshot);
+  if (known) return known;
+  const lines: LineRef[] = [];
+  for (const [point, record] of Object.entries(snapshot.points).sort(([a], [b]) => compare(a, b))) {
+    const d = record.definition;
+    if (d.kind === 'midpoint' || d.kind === 'division') lines.push(line(d.a, d.b));
+    if (d.kind === 'foot-line') lines.push(d.line, line(d.point, d.line[0]), line(d.point, d.line[1]), line(d.point, point));
+    if (d.kind === 'translation') lines.push(line(d.origin, point), line(d.from, d.to), line(d.to, point), line(d.from, d.origin));
+  }
+  const seeded = new Set(Object.values(snapshot.sources).map((source) => factKey(source.claim)));
+  const planes: Extract<RuleBinding, { kind: 'incidence.definition' }>[] = [];
+  for (const [plane] of Object.entries(snapshot.planes).sort(([a], [b]) => compare(a, b)))
+    for (const point of planeAnchors(snapshot, plane))
+      if (!seeded.has(factKey({ kind: 'in-plane', point, plane })))
+        planes.push({ kind: 'incidence.definition', point, carrier: { kind: 'plane', plane } });
+  const made = { lines, planes };
+  incidenceDomains.set(snapshot, made);
+  return made;
+}
 function requestedLines(view: RuleView): readonly LineRef[] {
   const lines: LineRef[] = [];
   for (const carrier of view.requestedLines ?? []) {
@@ -370,12 +422,7 @@ function requestedLines(view: RuleView): readonly LineRef[] {
     if (carrier.length === 2 && carrier[0] !== carrier[1] && carrier.every((point) => typeof point === 'string'))
       lines.push(line(...carrier));
   }
-  for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b))) {
-    const d = record.definition;
-    if (d.kind === 'midpoint' || d.kind === 'division') lines.push(line(d.a, d.b));
-    if (d.kind === 'foot-line') lines.push(d.line, line(d.point, d.line[0]), line(d.point, d.line[1]), line(d.point, point));
-    if (d.kind === 'translation') lines.push(line(d.origin, point), line(d.from, d.to), line(d.to, point), line(d.from, d.origin));
-  }
+  lines.push(...incidenceDomain(view.snapshot).lines);
   for (const { claim } of view.facts) {
     if ('line' in claim) lines.push(claim.line);
     if (claim.kind === 'orthogonal-directions') lines.push(claim.first, claim.second);
@@ -389,8 +436,48 @@ function requestedLines(view: RuleView): readonly LineRef[] {
 export const incidenceDefinition = makeRule({
   id: 'incidence.definition',
   theorem: {
+    backwardEarly: true,
+    *inverse(view) {
+      const goal = view.goal;
+      if (goal.kind !== 'on-line' && goal.kind !== 'in-plane') return;
+      const snapshot = view.snapshot();
+      const carrier: Carrier = goal.kind === 'on-line' ? { kind: 'line', line: goal.line } : { kind: 'plane', plane: goal.plane };
+      const defining = carrier.kind === 'line' ? carrier.line : planeAnchors(snapshot, carrier.plane);
+      if (!defining.includes(goal.point) || !carrierValid(snapshot, carrier)) return;
+      if (view.definitionDemandReady && !view.definitionDemandReady()) return;
+      const points = carrier.kind === 'line' ? carrier.line : planeDependencies(snapshot, carrier.plane);
+      let observed = 0, charged = 0;
+      const requests = definitionExistence(snapshot, points, () => { observed++; return true; });
+      for (const premises of requests) {
+        // The shared declaration iterator stays suspended at this exact witness tuple during a work pause.
+        while (charged < observed) {
+          while (!view.spend()) yield { kind: 'checkpoint' };
+          charged++;
+        }
+        yield { kind: 'row', obligation: { binding: { kind: 'incidence.definition', point: goal.point, carrier }, premises, conditions: [] } };
+      }
+      while (charged < observed) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        charged++;
+      }
+    },
+    forwardFacts: true,
     outputKinds: ['in-plane', 'on-line'],
-    reads: [],
+    reads: [
+      'on-line',
+      'line-in-plane',
+      'line-perp-plane',
+      'orthogonal-directions',
+      'length-sq',
+      'foot-line',
+      'direction-in-plane',
+      'division',
+      'foot-plane',
+      'equal-directed-segments',
+      'in-plane',
+      'triangle-centroid',
+      'parallelogram-centre',
+    ],
     outputs: (binding) => {
       return [
         binding.carrier.kind === 'line'
@@ -432,13 +519,36 @@ export const incidenceDefinition = makeRule({
     },
   },
   *bindings(view) {
-    const seeded = new Set(Object.values(view.snapshot.sources).map((source) => factKey(source.claim)));
-    for (const [plane] of Object.entries(view.snapshot.planes).sort(([a], [b]) => compare(a, b)))
-      for (const point of planeAnchors(view.snapshot, plane))
-        if (!seeded.has(factKey({ kind: 'in-plane', point, plane })))
-          yield { kind: 'incidence.definition', point, carrier: { kind: 'plane', plane } };
-    for (const carrier of requestedLines(view))
+    const changed = view.changedFacts?.map((entry) => entry.claim);
+    const witnessChanged = (points: readonly string[]) =>
+      changed === undefined ||
+      points.some(
+        (point) =>
+          view.snapshot.points[point]?.origin === 'auxiliary' &&
+          changed.some((claim) => definitionWitnessMatches(view.snapshot, point, claim)),
+      );
+    for (const binding of incidenceDomain(view.snapshot).planes) {
+      if (binding.carrier.kind !== 'plane') continue;
+      if (witnessChanged(planeDependencies(view.snapshot, binding.carrier.plane))) yield binding;
+    }
+    const newLines =
+      changed === undefined
+        ? null
+        : new Set(
+            requestedLines({ ...view, facts: view.changedFacts!, requestedLines: view.requestedLines })
+              .filter((carrier) => !incidenceDomain(view.snapshot).lines.some((old) => sameLine(old, carrier)))
+              .map((carrier) => stableKey(carrier)),
+          );
+    for (const carrier of requestedLines(view)) {
+      if (
+        changed !== undefined &&
+        !newLines!.has(stableKey(carrier)) &&
+        !witnessChanged(carrier) &&
+        !(view.requestedLines ?? []).some((requested) => sameLine(requested, carrier))
+      )
+        continue;
       for (const point of carrier) yield { kind: 'incidence.definition', point, carrier: { kind: 'line', line: carrier } };
+    }
   },
   hypotheses: (snapshot, binding, facts) =>
     existence(snapshot, binding.carrier.kind === 'line' ? binding.carrier.line : planeDependencies(snapshot, binding.carrier.plane), facts),
@@ -552,18 +662,15 @@ function* lineInPlaneBackwardSteps(view: Omit<BackwardView, 'spend'>): Inspectio
   };
 }
 const openLineInPlaneBackward = (view: Omit<BackwardView, 'spend'>) => inspectionCursor(lineInPlaneBackwardSteps(view));
-const lineInPlaneBackward = registerBackwardGoalCursor(
-  function* (view) {
-    yield* drainInspectionCursor(openLineInPlaneBackward(view), view.spend);
-  },
-  openLineInPlaneBackward,
-  'incidence.line-in-plane-cursor-v1',
-);
+const lineInPlaneBackward: NonNullable<RuleSpec['backward']> = function* (view) {
+  yield* drainInspectionCursor(openLineInPlaneBackward(view), view.spend);
+};
 export const incidenceLineInPlane = makeRule({
   id: 'incidence.line-in-plane',
   theorem: {
+    forwardFacts: true,
     outputKinds: ['line-in-plane'],
-    reads: ['in-plane'],
+    reads: ['in-plane', 'on-line'],
     outputs: (binding) => {
       return [{ kind: 'line-in-plane', line: binding.line, plane: binding.plane }];
     },
@@ -606,6 +713,7 @@ export const incidenceLineInPlane = makeRule({
 export const incidencePointOnContainedLine = makeRule({
   id: 'incidence.point-on-contained-line',
   theorem: {
+    forwardFacts: true,
     outputKinds: ['in-plane'],
     reads: ['on-line', 'line-in-plane'],
     outputs: (binding) => {
@@ -630,6 +738,7 @@ export const incidencePointOnContainedLine = makeRule({
     const byLine = new Map<string, Extract<Claim, { kind: 'line-in-plane' }>[]>();
     const members: Extract<Claim, { kind: 'on-line' }>[] = [];
     for (const { claim } of view.facts) {
+      if (claim.kind !== 'on-line' && claim.kind !== 'line-in-plane') continue;
       if (!view.spend()) return;
       if (claim.kind === 'on-line') members.push(claim);
       if (claim.kind === 'line-in-plane') {
@@ -652,12 +761,46 @@ export const incidencePointOnContainedLine = makeRule({
       : null,
   conclude: (_snapshot, binding) => result({ kind: 'in-plane', point: binding.point, plane: binding.plane }),
 });
+/**
+ * The perpendicular pairs a demand-scoped proposer may produce: a pair is useful when its two directions lie in the
+ * parallel classes of the two directions of an open `orthogonal-directions` goal, because parallel transfer carries
+ * it on to the goal through any number of steps.
+ */
+export function demandedPerpendicularPairs(view: Pick<RuleView, 'facts' | 'demandedOutputs'>): (first: LineRef, second: LineRef) => boolean {
+  const parent = new Map<string, string>();
+  const find = (key: string): string => {
+    let root = key;
+    while (parent.has(root) && parent.get(root) !== root) root = parent.get(root)!;
+    return root;
+  };
+  const key = (value: LineRef) => stableKey(line(...value));
+  for (const { claim } of view.facts)
+    if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') {
+      const a = find(key(claim.first)),
+        b = find(key(claim.second));
+      if (!parent.has(a)) parent.set(a, a);
+      if (!parent.has(b)) parent.set(b, b);
+      if (a !== b) parent.set(a, b);
+    }
+  const classes = (value: LineRef) => find(key(value));
+  const pair = (first: string, second: string) => (first < second ? `${first}\n${second}` : `${second}\n${first}`);
+  const demanded = new Set<string>(),
+    normals = new Set<string>();
+  for (const goal of view.demandedOutputs ?? []) {
+    if (goal.kind === 'orthogonal-directions') demanded.add(pair(classes(goal.first), classes(goal.second)));
+    // A line-perpendicular-to-plane goal is joined from perpendiculars of its line with directions of the plane.
+    if (goal.kind === 'line-perp-plane') normals.add(classes(goal.line));
+  }
+  return (first, second) => demanded.has(pair(classes(first), classes(second))) || normals.has(classes(first)) || normals.has(classes(second));
+}
 export const perpendicularPlaneDirection = makeRule({
   id: 'perpendicular.plane-direction',
   theorem: {
+    forwardFacts: true,
+    demandScoped: true,
     inverse: incrementalPerpendicular,
     outputKinds: ['orthogonal-directions'],
-    reads: ['line-perp-plane', 'line-in-plane'],
+    reads: ['line-perp-plane', 'line-in-plane', 'parallel-directions', 'equal-directed-segments'],
     outputs: (binding) => {
       return [{ kind: 'orthogonal-directions', first: binding.normal, second: binding.line }];
     },
@@ -680,10 +823,22 @@ export const perpendicularPlaneDirection = makeRule({
   *bindings(view) {
     const byPlane = new Map<string, Extract<Claim, { kind: 'line-in-plane' }>[]>();
     const normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [];
+    // The scan examines the facts it can join; a demand-scoped proposer does not pay for the others it only steps over.
     for (const { claim } of view.facts) {
+      if (view.demandedOutputs && claim.kind !== 'line-perp-plane' && claim.kind !== 'line-in-plane') continue;
       if (!view.spend()) return;
       if (claim.kind === 'line-perp-plane') normals.push(claim);
       if (claim.kind === 'line-in-plane') byPlane.set(claim.plane, [...(byPlane.get(claim.plane) ?? []), claim]);
+    }
+    if (view.demandedOutputs) {
+      const wanted = demandedPerpendicularPairs(view);
+      for (const first of normals)
+        for (const second of byPlane.get(first.plane) ?? []) {
+          if (!wanted(first.line, second.line)) continue;
+          if (!view.spend()) return;
+          yield { kind: 'perpendicular.plane-direction', normal: first.line, line: second.line, plane: first.plane };
+        }
+      return;
     }
     for (const first of normals)
       for (const second of byPlane.get(first.plane) ?? [])
@@ -701,6 +856,7 @@ export const perpendicularPlaneDirection = makeRule({
 export const perpendicularTwoDirections = makeRule({
   id: 'perpendicular.two-directions',
   theorem: {
+    forwardFacts: true,
     inverse: incrementalPerpendicular,
     outputKinds: ['line-perp-plane'],
     reads: ['orthogonal-directions', 'line-in-plane', 'on-line'],
@@ -740,44 +896,60 @@ export const perpendicularTwoDirections = makeRule({
     },
   },
   *bindings(view) {
-    const orthogonals: Extract<Claim, { kind: 'orthogonal-directions' }>[] = [];
-    const planesByLine = new Map<string, Set<string>>(),
-      pointsByLine = new Map<string, Set<string>>();
-    for (const { claim } of view.facts) {
+    // Semi-naive join over the planes and points that two witnesses share: a pair with no common plane or no common
+    // point proposes nothing, and a pair whose six premises were all present when this proposer last ran already ran.
+    const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    const orthogonals: { claim: Extract<Claim, { kind: 'orthogonal-directions' }>; key: string }[] = [];
+    const planesByLine = new Map<string, Map<string, string>>(),
+      pointsByLine = new Map<string, Map<string, string>>();
+    for (const { claim, key } of view.facts) {
       if (!view.spend()) return;
-      if (claim.kind === 'orthogonal-directions') orthogonals.push(claim);
+      if (claim.kind === 'orthogonal-directions') orthogonals.push({ claim, key });
       if (claim.kind === 'line-in-plane' || claim.kind === 'on-line') {
-        const key = JSON.stringify(line(...claim.line));
+        const at = JSON.stringify(line(...claim.line));
         const index = claim.kind === 'line-in-plane' ? planesByLine : pointsByLine;
-        const members = index.get(key) ?? new Set<string>();
-        members.add(claim.kind === 'line-in-plane' ? claim.plane : claim.point);
-        index.set(key, members);
+        const members = index.get(at) ?? new Map<string, string>();
+        members.set(claim.kind === 'line-in-plane' ? claim.plane : claim.point, key);
+        index.set(at, members);
       }
     }
-    const groups = new Map<string, { normal: LineRef; witnesses: LineRef[] }>();
-    for (const claim of orthogonals)
+    const groups = new Map<string, { normal: LineRef; witnesses: { line: LineRef; key: string; at: string }[] }>();
+    for (const { claim, key } of orthogonals)
       for (const [normal, witness] of [
         [claim.first, claim.second],
         [claim.second, claim.first],
       ] as const) {
-        const key = JSON.stringify(line(...normal)),
-          group = groups.get(key) ?? { normal, witnesses: [] };
-        if (!group.witnesses.some((other) => sameLine(other, witness))) group.witnesses.push(witness);
-        groups.set(key, group);
+        const at = JSON.stringify(line(...normal)),
+          group = groups.get(at) ?? { normal, witnesses: [] };
+        if (!group.witnesses.some((other) => sameLine(other.line, witness)))
+          group.witnesses.push({ line: witness, key, at: JSON.stringify(line(...witness)) });
+        groups.set(at, group);
       }
     for (const { normal, witnesses } of groups.values())
       for (let i = 0; i < witnesses.length; i++)
         for (let j = i + 1; j < witnesses.length; j++) {
-          if (!view.spend()) return;
           const first = witnesses[i],
             second = witnesses[j];
-          const firstKey = JSON.stringify(line(...first)),
-            secondKey = JSON.stringify(line(...second));
-          const planes = [...(planesByLine.get(firstKey) ?? [])].filter((plane) => planesByLine.get(secondKey)?.has(plane));
-          const intersections = [...(pointsByLine.get(firstKey) ?? [])].filter((point) => pointsByLine.get(secondKey)?.has(point));
-          for (const plane of planes)
-            for (const intersection of intersections)
-              yield { kind: 'perpendicular.two-directions', line: normal, first, second, plane, intersection };
+          const firstPlanes = planesByLine.get(first.at),
+            secondPlanes = planesByLine.get(second.at),
+            firstPoints = pointsByLine.get(first.at),
+            secondPoints = pointsByLine.get(second.at);
+          if (!firstPlanes || !secondPlanes || !firstPoints || !secondPoints) continue;
+          const planes = [...firstPlanes].filter(([plane]) => secondPlanes.has(plane));
+          const intersections = [...firstPoints].filter(([point]) => secondPoints.has(point));
+          if (!planes.length || !intersections.length) continue;
+          if (changed) {
+            const touched =
+              changed.has(first.key) ||
+              changed.has(second.key) ||
+              planes.some(([plane, key]) => changed.has(key) || changed.has(secondPlanes.get(plane)!)) ||
+              intersections.some(([point, key]) => changed.has(key) || changed.has(secondPoints.get(point)!));
+            if (!touched) continue;
+          }
+          if (!view.spend()) return;
+          for (const [plane] of planes)
+            for (const [intersection] of intersections)
+              yield { kind: 'perpendicular.two-directions', line: normal, first: first.line, second: second.line, plane, intersection };
         }
   },
   hypotheses(snapshot, binding) {

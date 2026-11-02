@@ -2,7 +2,7 @@
  * The wall-clock allowance of an interactive command. Deterministic callers (tests, the measurement grid and probe)
  * install none and keep the work-unit allowance of the search; an installed allowance replaces that work ceiling
  * by a clock for the command that installed it. Running out only stops discovery: the resident search keeps its
- * frontier and cumulative work, and a later wider research request continues it.
+ * frontier and cumulative work, and a later command slice continues it.
  */
 export interface SearchAllowance {
   readonly exhausted: () => boolean;

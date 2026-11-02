@@ -248,3 +248,29 @@ it.each(['pending', 'error', 'incomplete', 'refused'] as const)(
     expect(document.activeElement).toBe(opener(node));
   },
 );
+
+it('names the retained method for a formula-only task until the teacher explicitly switches', async () => {
+  const options: SolutionMethodOption[] = [
+    { ...getSolutionMethodSpec('synthetic'), available: false, reason: 'School formulas are required.' },
+    { ...getSolutionMethodSpec('coordinate', 'solid-volume', true), available: true },
+  ];
+  const onChange = vi.fn();
+  const node = await render(options, 'synthetic', { formulaOnly: true, reason: options[0].reason, onChange });
+  expect(node.querySelector('.method-line strong')?.textContent).toBe(options[0].label);
+  expect(onChange).not.toHaveBeenCalled();
+  const choose = [...node.querySelectorAll('button')].find((button) => button.textContent?.includes(options[1].label));
+  expect(choose).toBeDefined();
+  await act(async () => choose!.click());
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('coordinate');
+});
+
+it('keeps method descriptions behind explicit mathematical detail controls', async () => {
+  const options = [{ ...getSolutionMethodSpec('synthetic'), available: true }];
+  const node = await render(options, 'synthetic');
+  await act(async () => opener(node).click());
+  const detail = node.querySelector<HTMLDetailsElement>('.method-option__details')!;
+  expect(detail.open).toBe(false);
+  expect(detail.textContent).toContain(options[0].description);
+  expect(detail.closest('label')).toBeNull();
+  expect(node.querySelector('.method-option__selection')?.textContent).not.toContain(options[0].description);
+});

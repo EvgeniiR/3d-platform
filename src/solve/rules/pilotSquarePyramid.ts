@@ -1,4 +1,5 @@
 import { compare, factKey } from '../claim/identity';
+import { holds } from '../claim/truth';
 import type { Claim, Square } from '../claim/types';
 import { parseExact } from '../../math/parse';
 import { radEq, radMul, radMulRat } from '../../math/rad';
@@ -57,6 +58,7 @@ export const constructionMidpoint = makeRule({
 });
 export const squareCentre = makeRule({
   id: 'square.centre',
+  theorem: { forwardFacts: true, outputKinds: ['centre'], reads: ['square', 'division'] },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -104,6 +106,7 @@ const centreClaims = (binding: { readonly square: Square; readonly centre: strin
 /** The full diagonals need only the square premise, without constructing its centre. */
 export const squareDiagonalDirections = makeRule({
   id: 'square.diagonal-directions',
+  theorem: { forwardFacts: true, outputKinds: ['orthogonal-directions'], reads: ['square'] },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -167,6 +170,16 @@ export const squareDiagonals = makeRule({
 });
 export const squareMidpointRadius = makeRule({
   id: 'square.midpoint-radius',
+  theorem: {
+    forwardFacts: true,
+    reads: ['square', 'centre', 'division', 'length-sq'],
+    outputKinds: ['orthogonal-directions', 'length-sq'],
+    outputs: (binding) => [
+      orthogonal(line(binding.centre, binding.midpoint), line(binding.square[0], binding.square[1])),
+      { kind: 'length-sq', segment: line(binding.centre, binding.midpoint) },
+    ],
+    dependencies: (binding) => ({ points: [...binding.square, binding.centre, binding.midpoint], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -226,6 +239,26 @@ export const squareMidpointRadius = makeRule({
 // its variable snapshot/source scans need a shared paid admission helper.
 export const pyramidStatedHeight = makeRule({
   id: 'pyramid.stated-height',
+  theorem: {
+    outputKinds: ['length-sq'],
+    backwardEarly: true,
+    forwardFacts: true,
+    outputs: (binding) => [{ kind: 'length-sq', segment: line(binding.apex, binding.centre) }],
+    dependencies: (binding) => ({ points: [binding.apex, binding.centre], planes: [binding.base] }),
+    reads: ['centre', 'polygon-centre'],
+    *inverse(view) {
+      const snapshot = view.snapshot(), f = snapshot.figure, goal = view.goal;
+      if (goal.kind !== 'length-sq' || f?.kind !== 'regular-pyramid' || f.mode !== 'side-height' || !goal.segment.includes(f.apex)) return;
+      const centre = goal.segment.find((point) => point !== f.apex);
+      if (!centre || !holds(snapshot, { kind: 'polygon-centre', point: centre, cycle: f.base })) return;
+      const binding = { kind: 'pyramid.stated-height' as const, apex: f.apex, centre, base: f.basePlane };
+      const centres: Claim[] = [{ kind: 'polygon-centre', point: centre, cycle: f.base }, ...(f.base.length === 4 ? [{ kind: 'centre' as const, point: centre, square: f.base as Square }] : [])];
+      for (const premise of centres) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        yield { kind: 'row', obligation: { binding, premises: [premise], conditions: [] } };
+      }
+    },
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,

@@ -14,7 +14,7 @@ const sameEdge = (a: LineRef, b: LineRef) => a.every((point) => b.includes(point
 const sameCycle = (a: Cycle, b: Cycle) => factKey({ kind: 'convex-polygon', cycle: a }) === factKey({ kind: 'convex-polygon', cycle: b });
 type Shape = Extract<Claim, { kind: 'square' | 'shape' }>;
 const sourceShapes = new WeakMap<TraceBoundaryBuilder, Map<string, Shape>>();
-function shape(g: TraceBoundaryBuilder, face: Square): Shape | null {
+export function nativeFaceShape(g: TraceBoundaryBuilder, face: Square): Shape | null {
   let shapes = sourceShapes.get(g);
   if (!shapes) {
     shapes = new Map();
@@ -84,7 +84,7 @@ export function extendParallelFaceTrace(
     for (const connect of [2, 1, 0])
       for (const face of g.native) {
         if (face.length !== 4) continue;
-        const provedShape = shape(g, face as Square);
+        const provedShape = nativeFaceShape(g, face as Square);
         if (!provedShape) continue;
         for (const reverse of [false, true])
           for (let start = 0; start < 4; start++) {

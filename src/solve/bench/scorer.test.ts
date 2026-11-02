@@ -667,13 +667,14 @@ describe('ordinary benchmark migrated reference enrollment', () => {
         declaredRefused.has(caseKey(reference))
           ? undefined
           : preference && 'maxSteps' in preference
-          ? { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps }
-          : POINT_PLANE_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)) ||
-              (reference.task === skewDistanceTask && (reference.method === 'synthetic' || reference.method === 'volume')) ||
-              (reference.method === 'synthetic' && addedTasks.includes(reference.task)) ||
-              (reference.method === 'traces' && SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)))
-            ? { basis: 'engineering-milestone', membership: 'calibration' }
-            : undefined,
+            ? { basis: 'engineering-milestone', membership: 'calibration', maxSteps: preference.maxSteps }
+            : POINT_PLANE_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)) ||
+                (reference.task === skewDistanceTask && (reference.method === 'synthetic' || reference.method === 'volume')) ||
+                (reference.method === 'synthetic' && addedTasks.includes(reference.task)) ||
+                (reference.method === 'traces' &&
+                  SOLVER_DEVELOPMENT_ACCEPTANCE_REFERENCES.some((row) => caseKey(row) === caseKey(reference)))
+              ? { basis: 'engineering-milestone', membership: 'calibration' }
+              : undefined,
       );
     }
     expect(enrolled.find((reference) => reference.task === 'school-prism3-oblique-plane-distance')?.acceptance?.maxSteps).toBe(5);

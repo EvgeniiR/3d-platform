@@ -214,7 +214,6 @@ export interface WalkthroughCardProps extends SolutionStatusProps {
   onCollapse: () => void;
   onExit: () => void;
   onReturnToStart: () => void;
-  onReturnToExploration?: () => void;
   followBlockedReason?: string;
   dispatch: (action: Action) => void;
 }
@@ -262,7 +261,6 @@ export function WalkthroughCard({
   onCollapse,
   onExit,
   onReturnToStart,
-  onReturnToExploration,
   followBlockedReason,
   dispatch,
   visible = true,
@@ -391,10 +389,10 @@ export function WalkthroughCard({
    * «Следить за ответом» is offered over a shown answer, and stays in place while it is on
    * — including over a refusal, which is where the teacher looks for the way out of it.
    */
-  const followOffered = state.exploring || (solution !== null && !state.hideAnswer);
+  const followOffered = state.followAnswer || (solution !== null && !state.hideAnswer);
   const current = index >= 0 ? steps[index] : null;
   const atQuestion = waiting && index === revealed - 1;
-  const hiddenAnswerInline = ready && solution !== null && refusal === null && state.hideAnswer && !state.exploring;
+  const hiddenAnswerInline = ready && solution !== null && refusal === null && state.hideAnswer && !state.followAnswer;
   const statement = statementParts(
     state,
     faces.map((face) => face.ids),
@@ -417,9 +415,6 @@ export function WalkthroughCard({
           closeRequested={!visible || closeActions}
         >
           <div className="walkthrough__tools">
-            {onReturnToExploration ? (
-              <Button onClick={runHeaderAction(onReturnToExploration)}>{tr('Вернуться к исследованию')}</Button>
-            ) : null}
             {fullscreen.available ? (
               <Button onClick={runHeaderAction(fullscreen.toggle)}>
                 {fullscreen.active ? tr('Выйти из полноэкранного режима') : tr('Во весь экран')}
@@ -575,7 +570,7 @@ export function WalkthroughCard({
         )}
       </div>
 
-      {ready && !hiddenAnswerInline && (solution || refusal !== null || state.exploring) ? (
+      {ready && !hiddenAnswerInline && (solution || refusal !== null || state.followAnswer) ? (
         <div className="walkthrough__answer">
           <div className="answer" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
             <span className="answer__label">{tr('Ответ')}</span>
@@ -602,21 +597,21 @@ export function WalkthroughCard({
               key={JSON.stringify([state.taskKind, state.solutionMethod, state.solutionRoute, solution.question])}
               definitions={solution.answerDefinitions}
               revision={solution}
-              preserveOpen={state.exploring}
+              preserveOpen={state.followAnswer}
             />
           ) : null}
 
           {followOffered ? (
             <div className="answer-follow">
               <Switch
-                checked={state.exploring}
-                onChange={(value) => dispatch({ type: 'set-exploring', value })}
+                checked={state.followAnswer}
+                onChange={(value) => dispatch({ type: 'set-follow-answer', value })}
                 label={tr('Следить за ответом')}
                 disabled={followBlockedReason !== undefined}
               />
               {followBlockedReason ? (
                 <p className="hint hint--tight">{followBlockedReason}</p>
-              ) : state.exploring ? (
+              ) : state.followAnswer ? (
                 <p className="hint hint--tight">
                   {tr('Двигайте точку или меняйте размер — ответ и открытые шаги пересчитаются. Другая правка задачи снова скроет ответ.')}
                 </p>

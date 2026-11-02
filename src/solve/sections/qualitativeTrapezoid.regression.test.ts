@@ -5,9 +5,9 @@ import { candidate } from '../claim/core.testSupport';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { solve } from '../solvers';
-import { prepareSection } from './prepare';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { solvePreparedSection } from './solve';
-import { SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { sectionGoalPolicy } from './goalPolicy';
 import { planeOfSlot } from '../givenPlane';
 import { crossSection } from '../../geometry/section';
@@ -45,8 +45,8 @@ it('does not replace isosceles, right or equal-share classifications by an ordin
     ['6', '1/2', '1/2', 'rectangle'],
   ] as const) {
     const source = input('6', h, t, u),
-      prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
-    if (prepared.status === 'ready') expect(prepared.plans.some((p) => p.recipe.id.endsWith('.qualitative'))).toBe(false);
+      prepared = prepareSection(source, 'section-kind');
+    if (prepared.status === 'ready') expect('plans' in prepared).toBe(false);
     const school = solve('section-kind', source);
     if (school.ok && school.diagnostics?.kind === 'semantic-proof') {
       const proof = school.diagnostics.proof;
@@ -70,18 +70,14 @@ it('does not replace isosceles, right or equal-share classifications by an ordin
 
 it('retains a bounded qualitative attempt under native-ID renaming with a complete public fallback', () => {
   const source = input('3', '3', '1/5', '3/4', true, true),
-    prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
+    prepared = prepareSection(source, 'section-kind');
   if (prepared.status !== 'ready') throw Error(prepared.status);
-  const qualitative = prepared.plans.find((p) => p.recipe.id.endsWith('.qualitative'))!;
-  expect(qualitative.recipe.demands.some((d) => d.binding.kind === 'relation.hypotenuse-comparison')).toBe(true);
-  const attempt = solvePreparedSection({ ...prepared, plans: [qualitative] });
+  const attempt = solvePreparedSection(prepared);
   if (attempt.status !== 'proved') {
     expect(attempt.status).toBe('not-found');
     if (attempt.status === 'not-found') {
       expect(attempt.reason).toBe('budget');
       expect(attempt.attempts[0].allocatedLimits.combinations).toBe(8192);
-      expect(attempt.attempts[0].found.agenda?.chargedGoals).toHaveLength(0);
-      expect(attempt.attempts[0].found.agenda?.renderRejectedCount).toBe(0);
     }
   }
 });
@@ -97,22 +93,21 @@ it('preserves the qualitative argument across native-ID bijections at the ordina
             ? (index: number) => ['rho', 'eta', 'beta', 'omega', 'nu', 'alpha', 'chi', 'psi', 'mu'][index]
             : undefined;
       const source = input('3', '3', '1/5', '3/4', reverse, naming !== 'original', rename);
-      const prepared = prepareSection(source, 'section-kind', SECTION_KIND_PLANNERS);
+      const prepared = prepareSection(source, 'section-kind');
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      const plan = prepared.plans.find((entry) => entry.recipe.id.endsWith('.qualitative'))!;
-      const result = solvePreparedSection({ ...prepared, plans: [plan] });
+      const result = solvePreparedSection(prepared);
       expect(result.status, `${naming}/${reverse}`).toBe('proved');
       if (result.status !== 'proved') throw Error(result.status);
       expect(result.attempts[0].allocatedLimits.combinations).toBe(8192);
-      expect(result.attempts[0].found.agenda!.chargedGoals.some((goal) => goal.accepted)).toBe(true);
+      expect(result.kind === 'section-kind' && result.sectionKind).toBe('trapezoid');
       const cost = result.proof.quality?.cost ?? result.proof.cost;
       referenceCost ??= cost;
       expect(cost, `${naming}/${reverse}`).toBeLessThanOrEqual(referenceCost);
       const graph = candidate(result.proof.applications);
       expect(
-        replay(plan.snapshot, graph.candidate, graph.store, SECTION_RULES, plan.limits, SECTION_AUTHORITY, {
+        replay(result.snapshot, graph.candidate, graph.store, SECTION_RULES, result.attempts[0].allocatedLimits, SECTION_AUTHORITY, {
           context: prepared.context,
-          goalPolicy: sectionGoalPolicy(plan.snapshot, prepared.context),
+          goalPolicy: sectionGoalPolicy(result.snapshot, prepared.context),
         }).ok,
       ).toBe(true);
     }

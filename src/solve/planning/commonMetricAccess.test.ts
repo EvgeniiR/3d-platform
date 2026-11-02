@@ -1,7 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { radEq } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -103,48 +102,24 @@ it('adds no proposal work when an unrelated checked theorem enters a production 
   expect(propose).not.toHaveBeenCalled();
 });
 
-it('keeps source capability and resource interruption separate from checked completion', async () => {
+it('keeps authenticated source admission separate from bounded proof completion', async () => {
   const { createFigureSnapshot, FIGURE_AUTHORITY } = await import('../rules/figureSources');
   const { PILOT_PROOF_CONTEXT } = await import('../claim/policy');
   const { freezeSnapshot } = await import('../claim/identity');
-  const { compete } = await import('../claim/competition');
-  const { compileMetricContinuation } = await import('./metricContinuation');
-  const snapshot = createFigureSnapshot(templateScene('cube', { a: '6' }), ['A', 'B'], {}, {})!;
-  const source = Object.keys(snapshot.sources).find((key) => {
-    const claim = snapshot.sources[key].claim;
-    return claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B');
-  })!;
-  const requests = [{ binding: { kind: 'source.admit' as const, source }, facts: [] }];
-  const compiled = compileMetricContinuation(snapshot, PILOT_PROOF_CONTEXT, requests, METRIC_RULES, ['source.admit'], {
-    limits: { work: 0 },
-  });
-  expect(compiled.planning.capReasons).toContain('goal-graph.work');
-  expect(compiled.planning.missingCapabilities).toEqual([]);
-  const result = compete({
-    plans: [
-      {
-        id: 'bounded-continuation',
-        snapshot,
-        rules: compiled.rules,
-        planning: compiled.planning,
-        goalPolicy: { id: 'original-source-length', accept: () => true },
-        goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B'),
-      },
-    ],
-    context: PILOT_PROOF_CONTEXT,
-    authority: FIGURE_AUTHORITY,
-    registry: METRIC_RULES,
-    renderPolicy: { id: 'source-only', split: (block) => [block.applications.map(({ id }) => id)] },
-    readValue: (_plan, claim) => (claim.kind === 'length-sq' ? claim.value : null),
-    equalValues: radEq,
-  });
-  expect(result.status).toBe('proved');
-  if (result.status !== 'proved') throw Error(result.status);
-  expect(result.stats.caps).toEqual([]);
-  expect(result.search).toBe('bounded');
+  const { solveOrdinaryFixture } = await import('../claim/ordinaryFixture.testSupport');
+  const snapshot = createFigureSnapshot(templateScene('cube', { a: '6' }), ['A', 'B'], {}, {}, 'definition-arena-v1')!;
+  const request = { snapshot, rules: METRIC_RULES, authority: FIGURE_AUTHORITY, context: PILOT_PROOF_CONTEXT,
+    root: { kind: 'length-sq' as const, segment: ['A', 'B'] as const },
+    goal: (claim: import('../claim/types').Claim) => claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B') };
+  expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
+  const stopped = solveOrdinaryFixture({ ...request, limits: { proposals: 0 } });
+  expect(stopped).toMatchObject({ status: 'not-found', reason: 'budget' });
+  const found = solveOrdinaryFixture(request);
+  expect(found.status).toBe('proved');
+  if (found.status !== 'proved') throw Error(found.status);
+  expect(found.value).toMatchObject({ kind: 'length-sq', value: parseExact('36') });
+  expect(replay(found.snapshot, found.candidate, found.store, METRIC_RULES, undefined, FIGURE_AUTHORITY,
+    { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
   const { id: _id, figure: _figure, ...data } = snapshot;
-  const unavailable = compileMetricContinuation(freezeSnapshot(data), PILOT_PROOF_CONTEXT, [], METRIC_RULES, []);
-  expect(unavailable.planning.capHit).toBe(false);
-  expect(unavailable.planning.missingCapabilities).toEqual(['metric-source-prerequisites']);
-  expect(result.finalizationRejected).toBeUndefined();
+  expect(FIGURE_AUTHORITY.validate(freezeSnapshot(data))).toBe(false);
 });

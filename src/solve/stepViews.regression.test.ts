@@ -88,7 +88,12 @@ function polygonsShareAPlane(cues: readonly Cue[]): boolean {
   if (polygons.length === 0) return false;
   const [a, b, c] = polygons[0];
   const n = vCross(vSub(b, a), vSub(c, a));
-  return !vIsZero(n) && polygons.every((points) => points.every((p) => perpendicular(vSub(p, a), n)));
+  // An angle the step marks on another plane (the right angles of the faces whose diagonals are equal) is a figure of that
+  // plane too: the step has no face-on look, as with a projection of the section.
+  const angles = cues.every(
+    (cue) => cue.kind !== 'angle' || (perpendicular(vSub(cue.toward1, cue.at), n) && perpendicular(vSub(cue.toward2, cue.at), n)),
+  );
+  return !vIsZero(n) && angles && polygons.every((points) => points.every((p) => perpendicular(vSub(p, a), n)));
 }
 
 function figuresAcross(cues: readonly Cue[], d: V3): V3[][] {
@@ -135,7 +140,7 @@ describe('the viewpoint of a solution step', () => {
         continue;
       }
       const expected = oracle(task.kind, input.slots, input.planes);
-      for (const step of solution.steps) {
+      for (const [index, step] of solution.steps.entries()) {
         const where = `${task.id} / ${method} / ${step.id}`;
         const view = step.view;
         if (!view) continue;
@@ -177,12 +182,28 @@ describe('the viewpoint of a solution step', () => {
             expect(aim && inPlane(aim, slots.plane), `${where}: aimed in the plane`).toBe(true);
             break;
           case 'distance-point-line':
-            // A true-shape view across the distance triangle may also label a point off its plane; the triangle itself must lie in it.
             if (view.trueShape) {
-              expect(
-                [slots.point[0], ...slots.line].every((point) => perpendicular(vSub(point.position, view.plane.through), view.direction)),
-                `${where}: the distance triangle contains the point and target line`,
-              ).toBe(true);
+              const requested = slots.point[0].position;
+              const direct = strokes(step.cues).some(
+                ([from, to]) => (vEq(from, requested) && onLine(to, slots.line)) || (vEq(to, requested) && onLine(from, slots.line)),
+              );
+              if (index === solution.steps.length - 1 || direct) {
+                expect(
+                  [slots.point[0], ...slots.line].every((point) => perpendicular(vSub(point.position, view.plane.through), view.direction)),
+                  `${where}: the distance triangle contains the point and target line`,
+                ).toBe(true);
+              } else {
+                // An auxiliary right-triangle lemma has its own exact plane before the requested distance is transferred.
+                expect(
+                  figuresAcross(step.cues, view.direction).some(
+                    (points) =>
+                      points.length >= 3 &&
+                      points.slice(2).some((point) => !parallel(vSub(points[1], points[0]), vSub(point, points[0]))) &&
+                      points.every((point) => perpendicular(vSub(point, view.plane.through), view.direction)),
+                  ),
+                  `${where}: the auxiliary figure lies in its own nondegenerate plane`,
+                ).toBe(true);
+              }
             } else expect(aim && onLine(aim, slots.line), `${where}: aimed at the line`).toBe(true);
             break;
           case 'distance-skew-lines':
@@ -237,8 +258,8 @@ describe('the viewpoint of a solution step', () => {
   });
 
   it('keeps its promise to the cues: a true-shape plane holds the step figure, a look shows the distance whole', () => {
-    for (const { task, method, solution } of CASES) {
-      for (const step of solution.steps) {
+    for (const { task, method, input, solution } of CASES) {
+      for (const [index, step] of solution.steps.entries()) {
         const view = step.view;
         if (!view) continue;
         const where = `${task.id} / ${method} / ${step.id}`;
@@ -265,11 +286,27 @@ describe('the viewpoint of a solution step', () => {
               ).toBe(true);
           }
         } else {
-          // A look along a line or a plane edge-on shows the measured perpendicular at its length.
-          expect(
-            strokes(step.cues).some(([from, to]) => perpendicular(vSub(to, from), d)),
-            `${where}: something at its true length`,
-          ).toBe(true);
+          const finitePerpendicular = strokes(step.cues).some(([from, to]) => perpendicular(vSub(to, from), d));
+          if (!finitePerpendicular && task.kind === 'distance-point-plane' && index === solution.steps.length - 1) {
+            const plane = input.slots.plane,
+              normal = normalOf(plane),
+              aim = view.aim;
+            // A final distance transfer names the actual carrier and its exact foot without fabricating a new segment.
+            expect(
+              step.cues.some(
+                (cue) =>
+                  (cue.kind === 'plane' &&
+                    parallel(cue.plane.normal, normal) &&
+                    perpendicular(vSub(cue.plane.point, plane[0].position), normal)) ||
+                  (cue.kind === 'polygon' && plane.every((point) => cue.points.some((at) => vEq(at, point.position)))),
+              ),
+              `${where}: the transferred distance retains its requested plane`,
+            ).toBe(true);
+            expect(aim, `${where}: the transfer has an exact foot`).toBeDefined();
+            expect(perpendicular(vSub(aim!, plane[0].position), normal), where).toBe(true);
+            expect(parallel(vSub(input.slots.point[0].position, aim!), normal), where).toBe(true);
+            expect(perpendicular(d, normal), `${where}: the requested plane is edge-on`).toBe(true);
+          } else expect(finitePerpendicular, `${where}: something at its true length`).toBe(true);
         }
       }
     }

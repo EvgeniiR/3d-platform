@@ -1,13 +1,14 @@
-import { RAD_ONE, radDiv } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radIsZero } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { sectionParallelogram } from '../rules/sectionShapes';
 /** Native incidence closes through retained divisions and source-admitted parallel directions. */
 import type { Claim, LineRef, RuleBinding } from '../claim/types';
 import { bindSourceDeclarationPlanes, definitionBox, definitionPrism, sourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/generalDefinitions';
+import { definitionOctahedron } from '../rules/definitionOctahedron';
 import { definitionRegularBase } from '../rules/definitionRegular';
 import { regularParallelChords } from '../rules/parallelProperties';
-import { TraceBoundaryBuilder, direction, member, parallel } from './traceBoundaryBuilder';
+import { TraceBoundaryBuilder, direction, member, nc, parallel } from './traceBoundaryBuilder';
 const sameLine = (a: LineRef, b: LineRef) => a.every((p) => b.includes(p));
 const regularCache = new WeakMap<TraceBoundaryBuilder, readonly (readonly string[])[]>();
 export function regularNativeCycles(g: TraceBoundaryBuilder) {
@@ -27,7 +28,7 @@ export function regularNativeCycles(g: TraceBoundaryBuilder) {
 }
 export function nativeParallelFacts(g: TraceBoundaryBuilder): Claim[] {
   const facts: Claim[] = [];
-  for (const rule of [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion]) {
+  for (const rule of [definitionBox, definitionPrism, definitionGeneralBase, definitionGeneralExtrusion, definitionOctahedron]) {
     const binding = bindSourceDeclarationPlanes(g.s.snapshot, { kind: rule.id, source: 'figure' as const } as RuleBinding);
     const checked = rule.check(g.s.snapshot, binding, []);
     if (checked) {
@@ -42,12 +43,28 @@ export function nativeParallelFacts(g: TraceBoundaryBuilder): Claim[] {
     }
   return facts;
 }
+const equalityIndex = new WeakMap<readonly Claim[], Map<string, Claim[]>>();
+/** Equal directed segments by fact key: a boundary walk asks for the same few keys for every candidate line pair. */
+function equalitiesByKey(facts: readonly Claim[]): Map<string, Claim[]> {
+  let index = equalityIndex.get(facts);
+  if (!index) {
+    index = new Map();
+    for (const fact of facts) {
+      if (fact.kind !== 'equal-directed-segments') continue;
+      const key = factKey(fact);
+      index.set(key, [...(index.get(key) ?? []), fact]);
+    }
+    equalityIndex.set(facts, index);
+  }
+  return index;
+}
 export function sourceParallel(
   g: TraceBoundaryBuilder,
   first: LineRef,
   second: LineRef,
   facts: readonly Claim[],
   allowDiagonal = false,
+  derive = true,
 ): boolean {
   if (sameLine(first, second)) {
     g.subparallel(first, second);
@@ -61,6 +78,25 @@ export function sourceParallel(
     )
   )
     return true;
+  for (const left of facts) {
+    if (left.kind !== 'parallel-directions') continue;
+    for (const [from, via] of [
+      [left.first, left.second],
+      [left.second, left.first],
+    ] as const) {
+      if (!sameLine(from, first) || sameLine(via, second)) continue;
+      if (
+        facts.some(
+          (right) =>
+            right.kind === 'parallel-directions' &&
+            ((sameLine(right.first, via) && sameLine(right.second, second)) || (sameLine(right.second, via) && sameLine(right.first, second))),
+        )
+      ) {
+        g.transitive(first, via, second);
+        return true;
+      }
+    }
+  }
   for (const cycle of regularNativeCycles(g)) {
     if (![...first, ...second].every((p) => cycle.includes(p))) continue;
     const binding = { kind: 'regular.parallel-chords' as const, cycle, first, second };
@@ -76,12 +112,7 @@ export function sourceParallel(
         const cycle = [a, b, c, d] as const;
         if (new Set(cycle).size !== 4) continue;
         const binding = { kind: 'section.parallelogram' as const, cycle };
-        for (const equality of facts) {
-          if (
-            equality.kind !== 'equal-directed-segments' ||
-            factKey(equality) !== factKey({ kind: 'equal-directed-segments', first: [a, b], second: [d, c] })
-          )
-            continue;
+        for (const equality of equalitiesByKey(facts).get(factKey({ kind: 'equal-directed-segments', first: [a, b], second: [d, c] })) ?? []) {
           const checked = sectionParallelogram.check(g.s.snapshot, binding, [equality]);
           if (
             !checked ||
@@ -112,6 +143,42 @@ export function sourceParallel(
       }
     }
   }
+  return derive && (thalesParallel(g, first, second, facts) || thalesParallel(g, second, first, facts));
+}
+/**
+ * `line` lies on a native edge, and `chord` joins two points that divide two other lines through a common apex in the same
+ * nonzero ratio, so the chord is parallel to the segment between the far ends (the converse of Thales). When that segment is
+ * parallel to the edge by a source fact, `line` and `chord` are parallel by transitivity. Every condition is checked before
+ * the first theorem request, so a refusal leaves the construction unchanged.
+ */
+function thalesParallel(g: TraceBoundaryBuilder, line: LineRef, chord: LineRef, facts: readonly Claim[]): boolean {
+  const onEdge = (point: string, edge: LineRef) => {
+    const d = g.shares.get(point);
+    return edge.includes(point) || (!!d && sameLine([d.a, d.b], edge));
+  };
+  const edge = g.native.flatMap((cycle) => cycle.map((p, at) => [p, cycle[(at + 1) % cycle.length]] as LineRef)).find((e) => line.every((p) => onEdge(p, e)));
+  const first = g.shares.get(chord[0]),
+    second = g.shares.get(chord[1]);
+  if (!edge || !first || !second) return false;
+  for (const apex of [first.a, first.b]) {
+    if (![second.a, second.b].includes(apex)) continue;
+    const p = first.a === apex ? first.b : first.a,
+      q = second.a === apex ? second.b : second.a;
+    if (p === q) continue;
+    const firstShare = g.share(chord[0], apex, p),
+      secondShare = g.share(chord[1], apex, q);
+    if (radIsZero(firstShare.t) || !radEq(firstShare.t, secondShare.t)) continue;
+    const far: LineRef = [p, q];
+    if (!sourceParallel(g, edge, far, facts, false, false)) continue;
+    g.noncollinearTriangle([apex, p, q]);
+    g.s.add({ kind: 'section.thales-converse', apex, first: far, second: chord }, [nc([apex, p, q]), firstShare, secondShare]);
+    if (!sameLine(edge, line)) {
+      g.subparallel(line, edge);
+      g.transitive(line, edge, far);
+    }
+    g.transitive(line, far, chord);
+    return true;
+  }
   return false;
 }
 export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: ReadonlySet<string>, skip = 0): string | null {
@@ -139,17 +206,13 @@ export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: Reado
     }
   }
   const facts = nativeParallelFacts(g),
-    reached = [...known];
-  const references = [
-    ...sourcePlaneDirections(g).map((line) => ({ line, given: true })),
-    ...reached.flatMap((a, i) => reached.slice(i + 1).map((b) => ({ line: [a, b] as LineRef, given: false }))),
-  ];
-  for (const through of reached)
+    references = reachedPlaneDirections(g, known);
+  for (const through of known)
     for (const point of [...new Set(g.native.flat())]) {
       if (known.has(point)) continue;
       for (const { line: reference, given } of references) {
         const target: LineRef = [through, point];
-        if (!sourceParallel(g, target, reference, facts)) continue;
+        if (!sourceParallel(g, target, reference, facts, true)) continue;
         if (skip-- > 0) continue;
         if (!given) g.inDirection(reference, g.question.plane);
         g.s.add({ kind: 'section.parallel-membership', point, through, direction: reference, plane: g.question.plane }, [
@@ -161,6 +224,20 @@ export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: Reado
       }
     }
   return null;
+}
+
+export interface PlaneDirection {
+  readonly line: LineRef;
+  /** A given direction is already a source fact of the plane; a chord of two reached points needs its containment proved. */
+  readonly given: boolean;
+}
+/** Directions of the question plane: the given ones, then every chord of two reached points. */
+export function reachedPlaneDirections(g: TraceBoundaryBuilder, known: ReadonlySet<string>): readonly PlaneDirection[] {
+  const reached = [...known];
+  return [
+    ...sourcePlaneDirections(g).map((line) => ({ line, given: true })),
+    ...reached.flatMap((a, i) => reached.slice(i + 1).map((b) => ({ line: [a, b] as LineRef, given: false }))),
+  ];
 }
 
 /** A plane specified by parallelism retains directions even before it contains two reached points. */

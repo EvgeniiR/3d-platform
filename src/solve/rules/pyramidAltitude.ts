@@ -2,6 +2,7 @@
 import { radEq, radMul, radMulRat, radSign, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { factKey } from '../claim/identity';
+import { holds } from '../claim/truth';
 import { planeTriple } from '../claim/planes';
 import type { Claim, ProofSnapshot } from '../claim/types';
 import { validateFigureSource } from './figureSources';
@@ -24,6 +25,29 @@ function native(snapshot: ProofSnapshot, apex: string, base: string) {
 }
 export const pyramidApothemHeight = makeRule({
   id: 'pyramid.apothem-height',
+  theorem: {
+    outputKinds: ['length-sq'],
+    backwardEarly: true,
+    forwardFacts: true,
+    outputs: (binding) => [{ kind: 'length-sq', segment: line(binding.apex, binding.centre) }],
+    dependencies: (binding) => ({ points: [binding.apex, binding.centre], planes: [binding.base] }),
+    reads: ['regular-polygon', 'polygon-centre', 'line-perp-plane', 'length-sq'],
+    *inverse(view) {
+      const snapshot = view.snapshot(), f = snapshot.figure, goal = view.goal;
+      if (goal.kind !== 'length-sq' || f?.kind !== 'regular-pyramid' || f.mode !== 'side-apothem' || !goal.segment.includes(f.apex) || !pyramidInradiusFactor(f.base.length)) return;
+      const centre = goal.segment.find((point) => point !== f.apex);
+      if (!centre || !holds(snapshot, { kind: 'polygon-centre', point: centre, cycle: f.base })) return;
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      yield { kind: 'row', obligation: {
+        binding: { kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane },
+        premises: [
+          { kind: 'regular-polygon', cycle: f.base }, { kind: 'polygon-centre', point: centre, cycle: f.base },
+          { kind: 'line-perp-plane', line: line(f.apex, centre), plane: f.basePlane },
+          { kind: 'length-sq', segment: line(f.base[0], f.base[1]) },
+        ], conditions: [],
+      } };
+    },
+  },
   family: 'planimetry',
   chapter: 'perpendicularity',
   // Preserve the price of the inradius + Pythagoras chain and its textbook side-foot construction.

@@ -104,11 +104,15 @@ export function CenterTabs({
             {tr('Вписать фигуру')}
           </Button>
         ) : null}
-        {withFigure && !practice ? (
+        {withFigure ? (
           <NotesButton
             className={`btn hit-target btn--sm center-tabs__notes${sceneNotesEditing ? ' btn--primary center-tabs__notes--editing' : ' btn--default'}`}
             aria-pressed={sceneNotesEditing}
-            onClick={() => onToggleNotes()}
+            disabled={practice}
+            title={practice ? tr('Пометки недоступны во время знакомства') : undefined}
+            onClick={() => {
+              if (!practice) onToggleNotes();
+            }}
           >
             {sceneNotesEditing ? (
               <>

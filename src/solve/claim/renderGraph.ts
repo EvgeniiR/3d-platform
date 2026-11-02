@@ -547,7 +547,10 @@ export function renderGraphProof<A extends RenderApplication>(
         );
     }
     active = undefined;
-    requireRender(text.title.trim() && text.lines.length && text.lines.every((line) => line.trim()), 'empty title or formulas');
+    requireRender(
+      text.title.trim() && (text.lines.length || text.note?.trim()) && text.lines.every((line) => line.trim()),
+      'empty title or explanation',
+    );
     requireRender(
       text.note.trim() && fitsNote(text.note),
       `empty or over-budget mathematical note (${text.note.length} characters, ${text.title})`,

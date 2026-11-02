@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -12,7 +12,6 @@ import { prepareMeasure } from '../measures/prepare';
 import { MEASURE_RULES } from '../measures/registry';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { nativeMetricPrerequisites } from './metricPrerequisites';
-import * as metricPrograms from './metricGoalGraph';
 
 it.each([
   ['6', '1/3', '2/3', '1/4', '1/2', '25/16'],
@@ -167,35 +166,25 @@ it('admits the original authored measure source without completed scalar program
   expect(task.question.kind).toBe('tetrahedron-volume');
 });
 
-it('keeps source capability independent of an exhausted optional scalar compiler', () => {
+it('keeps authenticated authored source available when ordinary proof work is stopped', () => {
   const scene = templateScene('box', { a: '4', b: '5', c: '6' });
   scene.points.push(
-    { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
-    { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'midpoint', a: 'P', b: 'B' } },
+  { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+  { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'midpoint', a: 'P', b: 'B' } },
   );
-  const compile = metricPrograms.compileMetricGoalGraph;
-  const stop = vi
-    .spyOn(metricPrograms, 'compileMetricGoalGraph')
-    .mockImplementation((snapshot, context, program, registry, seeds, limits) =>
-      compile(snapshot, context, program, registry, seeds, { ...limits, work: 0 }),
-    );
-  try {
-    const task = prepareMeasure(
-      'segment-length',
-      assembleSolveInput({
-        scene,
-        taskKind: 'segment-length',
-        slots: { segment: ['A', 'Q'] },
-      }),
-    );
-    expect(task.status).toBe('ready');
-    if (task.status !== 'ready') throw Error(task.status);
-    expect(stop).not.toHaveBeenCalled();
-    expect(FIGURE_AUTHORITY.validate(task.source!)).toBe(true);
-    const limited = solvePreparedMeasure(task, { limits: { proposals: 0 } });
-    expect(limited.status).toBe('not-found');
-    expect('solution' in limited).toBe(false);
-  } finally {
-    stop.mockRestore();
-  }
+  const task = prepareMeasure(
+    'segment-length',
+    assembleSolveInput({
+      scene,
+      taskKind: 'segment-length',
+      slots: { segment: ['A', 'Q'] },
+    }),
+  );
+  expect(task.status).toBe('ready');
+  if (task.status !== 'ready') throw Error(task.status);
+  expect(FIGURE_AUTHORITY.validate(task.source!)).toBe(true);
+  const limited = solvePreparedMeasure(task, { limits: { proposals: 0 } });
+  expect(limited.status).toBe('not-found');
+  expect('solution' in limited).toBe(false);
+
 });

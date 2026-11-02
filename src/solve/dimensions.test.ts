@@ -1,3 +1,5 @@
+import { parseExact } from '../math/parse';
+import { segmentLength } from '../model/measures';
 import { describe, expect, it, vi } from 'vitest';
 import { PLAIN_SCALE, SYMBOL_SCALE, dimensionalEquationTex, unitScale } from '../math/dimension';
 import { v3int } from '../math/vec3';
@@ -123,5 +125,45 @@ describe('normalization before proof constructions', () => {
     const solution = fixture();
     solution.steps[0] = { ...solution.steps[0], defines: 'H', cues: [{ kind: 'point', at: v3int(0, 0, 0), label: 'H', color: 'aux' }] };
     expect(() => applyMeasureScale(solution, 'section', SYMBOL_SCALE)).toThrow('requires source point or body cues');
+  });
+});
+
+describe('proof-bound drawing measurements at the public scale boundary', () => {
+  it('formats through the shared exact model formatter and is idempotent', () => {
+    const cue: Cue = {
+      kind: 'segment',
+      from: v3int(0, 0, 0),
+      to: v3int(3, 4, 0),
+      color: 'a',
+      label: 'AB',
+      labelKind: 'measurement',
+      measurementName: 'AB',
+    };
+    const solution = { ...fixture(), cues: [cue], steps: [{ ...fixture().steps[0], cues: [cue] }] };
+    for (const scale of [PLAIN_SCALE, SYMBOL_SCALE, unitScale('cm')]) {
+      const finished = applyMeasureScale(solution, 'segment-ratio', scale);
+      const displayed = finished.cues[0];
+      expect(displayed.kind).toBe('segment');
+      if (displayed.kind === 'segment') expect(displayed.label).toBe(`AB = ${segmentLength(cue.from, cue.to, scale, 'exact')}`);
+      const again = applyMeasureScale(finished, 'segment-ratio', scale);
+      expect(again.cues).toBe(finished.cues);
+    }
+  });
+  it('retains only the mathematical name when an exact length has no supported readable form', () => {
+    const cue: Cue = {
+      kind: 'segment',
+      from: v3int(0, 0, 0),
+      to: { x: parseExact('sqrt(2)'), y: parseExact('1+sqrt(3)'), z: parseExact('0') },
+      color: 'a',
+      label: 'AB',
+      labelKind: 'measurement',
+      measurementName: 'AB',
+    };
+    const solution = { ...fixture(), cues: [cue] };
+    const result = applyMeasureScale(solution, 'segment-ratio', PLAIN_SCALE);
+    if (result.cues[0].kind === 'segment') expect(result.cues[0].label).toBe('AB');
+    expect(result.cues[0]).toMatchObject({ measurementName: 'AB' });
+    if (result.cues[0].kind === 'segment') expect(result.cues[0].labelKind).toBeUndefined();
+    expect(applyMeasureScale(result, 'segment-ratio', PLAIN_SCALE)).toBe(result);
   });
 });

@@ -31,7 +31,7 @@ import { resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/resolveScene';
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
-import { labelScaleFactor, type ViewportFlags } from '../scene/view';
+import { type ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, isSectionTask, slotIds } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { OpeningGate } from '../ui/OpeningGate';
@@ -76,7 +76,7 @@ import { useDocumentSession, type AdoptedDocument, type PersistenceModal } from 
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
 import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
 import { describeSaveState } from './saveState';
-import { Icon, Topbar } from '../ui/Topbar';
+import { Icon, Topbar, useTopbarHeight } from '../ui/Topbar';
 import { readAuthOutcome, readConfirmToken, readResetToken } from '../ui/Account';
 import { ClassVariantsModal } from '../ui/ClassVariantsModal';
 import { useClassVariantsTask } from '../ui/useClassVariantsTask';
@@ -86,6 +86,8 @@ import { accountPersistenceScope, type PersistenceScope } from './repository';
 import { useAuth, type AuthState } from '../auth/useAuth';
 import { type OperandKind, selectionMeasure } from './selection';
 import { describeSelection, runObjectAction, type ObjectActionContext } from './objectActions';
+import { useFormOperand } from './useFormOperand';
+import { settledTransientState } from './store';
 import { collectingAction } from './multiObjectActions';
 import { selectionContextStatus } from './contextStatus';
 import { solveBodiesOf } from '../tasks/taskSolveInput';
@@ -93,18 +95,11 @@ import { useFullscreen } from '../ui/fullscreen';
 import { useRenderModel } from './workspaceView/useRenderModel';
 import { useSceneInteraction } from './workspaceView/useSceneInteraction';
 import { useSolution } from './workspaceView/useSolution';
-import { useSolutionExploration } from './useSolutionExploration';
 import { useSavedSolutionProgress, type SelectedSolution } from './useSavedSolutionProgress';
 import { solutionProgressCompatibility, solutionSourceFingerprint, solutionSourceScene } from './solutionProgress';
-import { captureCompletedExplorationIntent, explorationResume } from './explorationIntent';
-import { ExplorationCard } from '../ui/exploration/ExplorationCard';
-import { ExplorationRemote } from '../ui/exploration/ExplorationRemote';
-import { explorationCues, explorationNowText, explorationStepCues } from '../ui/exploration/presentation';
-import { StatementView } from '../ui/StatementEditor';
 import { SelectionProperties } from '../ui/SelectionProperties';
 import { WorkPanelTabs } from '../ui/WorkPanelTabs';
 import '../ui/workspaceShell.css';
-import { statementParts } from '../tasks/statement';
 import { useProjectionModel } from './workspaceView/useProjectionModel';
 import { useCues } from './workspaceView/useCues';
 import { centerLayout } from './workspaceView/centerLayout';
@@ -302,14 +297,9 @@ function ScopedApp({
       : initial;
   });
   const catalog = useCatalogBackend(auth.user?.uid ?? null);
-  const [explorationOpen, setExplorationOpen] = useState(false);
-  const [explorationPreview, setExplorationPreview] = useState<string | null>(null);
-  const [explorationCollapsed, setExplorationCollapsed] = useState(false);
-  const explorationExpandRef = useRef<HTMLButtonElement>(null);
-  const [selectedExploration, setSelectedExploration] = useState<SelectedSolution | null>(null);
+  const [selectedArgument, setSelectedArgument] = useState<SelectedSolution | null>(null);
   const [argumentRecheck, setArgumentRecheck] = useState<{ source: string; selection: string; attempt: number }>();
   const [solutionDocumentEpoch, setSolutionDocumentEpoch] = useState(0);
-  const focusExplorationEntry = useRef(false);
   const [taskbookReturn] = useState(() => (auth.status === 'signed-in' ? consumeTaskbookReturn() : null));
   const [persistenceModal, setPersistenceModal] = useState<PersistenceModal>(() => (taskbookReturn ? { kind: 'scenes' } : null));
   // What the scene reports about itself: expansion and a frozen transfer. The status line
@@ -338,7 +328,10 @@ function ScopedApp({
     setPracticeHint(null);
   }, [Boolean(practice), lessonStep, state.pendingSegmentStart]);
   const dispatch: typeof rawDispatch = (action) => {
-    if (!practice || practiceAllows(state, lessonStep, action)) rawDispatch(action);
+    if (practice && !practiceAllows(state, lessonStep, action)) return;
+    if (action.type === 'undo' || action.type === 'redo') formOperand.cancel();
+    rawDispatch(action);
+    if (action.type === 'set-task-from-section' || action.type === 'set-task-from-polyhedron') openPanel('problem');
   };
   const session = useDocumentSession({
     scope,
@@ -353,9 +346,7 @@ function ScopedApp({
     onUnavailable,
     onDocumentApplied: (application, document, previousDocumentId) => {
       setSceneNotes(EMPTY_INK_SESSION);
-      setExplorationOpen(false);
-      setExplorationCollapsed(false);
-      setSelectedExploration(null);
+      setSelectedArgument(null);
       setSolutionDocumentEpoch((epoch) => epoch + 1);
       if (application !== 'replacement') return;
       // Reopening the same library preserves its search. A new working lesson starts
@@ -396,6 +387,7 @@ function ScopedApp({
     addDeviceToAccount,
     startNewTask,
   } = session;
+  const practiceHeader = useTopbarHeight(Boolean(practice) && hydrated);
   // The taskbook window is what reads the marks, so it is what turns their account
   // exchange on: a lesson that never opens the library asks the account for nothing.
   const favorites = useFavorites(scope, catalog, auth.status === 'signed-in', cloud.online, persistenceModal?.kind === 'scenes');
@@ -455,7 +447,6 @@ function ScopedApp({
     statementPickActive,
     setStatementPickActive,
     pickedStatementReference,
-    setPickedStatementReference,
     cancelStatementScenePick,
     pickStatementReference,
   } = useStatementPick(state.pendingSegmentPointIds);
@@ -477,29 +468,14 @@ function ScopedApp({
     drawingHeaderRef,
     leftToggleRef,
     rightToggleRef,
-    rightStubRef,
     showLeftColumn,
     foldColumnsForExplanation,
   } = useShellLayout({
     hydrated,
-    explanationActive: state.walkthrough !== null || explorationOpen,
+    explanationActive: state.walkthrough !== null,
     cancelStatementPick: cancelStatementScenePick,
   });
-  useLayoutEffect(() => {
-    if (!focusExplorationEntry.current || explorationOpen || state.walkthrough !== null) return;
-    if (!rightOpen && !isolatedPanels) return; // The wide problem column is restored in the next commit.
-    const target = rightOpen
-      ? rightColumnRef.current?.querySelector<HTMLElement>('.exploration-entry')
-      : isolatedPanels
-        ? rightToggleRef.current
-        : rightStubRef.current;
-    if (!target || target.closest('[inert]')) return;
-    target.focus({ preventScroll: true });
-    focusExplorationEntry.current = false;
-  }, [explorationOpen, state.walkthrough, rightOpen, isolatedPanels, rightColumnRef, rightToggleRef, rightStubRef]);
-  useLayoutEffect(() => {
-    if (explorationOpen && explorationCollapsed) explorationExpandRef.current?.focus({ preventScroll: true });
-  }, [explorationOpen, explorationCollapsed]);
+
   const {
     sceneHoverPointId,
     setSceneHoverPointId,
@@ -555,6 +531,11 @@ function ScopedApp({
     setLeftOpen,
   });
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
+  const formOperand = useFormOperand([state.documentId, settledTransientState(state).scene, figureRoute, panelTab, selectedObjects.length]);
+  useEffect(() => {
+    if (state.mode !== 'select' || state.activeSlot !== null || statementPickActive || collectingActionId) formOperand.cancel();
+  }, [state.mode, state.activeSlot, statementPickActive, collectingActionId]);
+
   const sceneController = useRef<SceneController | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The hash snapshot is read before any async IndexedDB operations: local recovery must not
@@ -688,7 +669,6 @@ function ScopedApp({
   const ordinaryRecoveryNeeded =
     compatibleProgress?.walkthrough?.selection.kind === 'argument' ||
     (!state.solved && compatibleProgress?.walkthrough?.selection.kind === 'ordinary');
-  const resumeExploration = explorationResume(compatibleProgress);
   const {
     outcome,
     methodOptions,
@@ -702,7 +682,6 @@ function ScopedApp({
     framingSteps: solutionFramingSteps,
     cues: solutionCues,
     solverRequest,
-    explorationRequest,
     argumentResult,
     computedSolution,
     computedDiagnostics,
@@ -720,38 +699,16 @@ function ScopedApp({
     state,
     dispatch,
     { resolved, geometry, points, bodies, polyhedra },
-    selectedExploration,
-    (explorationOpen && !ordinaryRecoveryNeeded) ||
-      (state.solutionProgress?.walkthrough?.selection.kind === 'exploration' && selectedExploration === null),
+    selectedArgument,
     solutionSource,
     solutionDocumentEpoch,
     argumentRecheck,
   );
-  const waitForOrdinaryRecovery =
-    ordinaryRecoveryNeeded &&
-    resumeExploration.status === 'ready' &&
-    resumeExploration.intent &&
-    'kind' in resumeExploration.intent &&
-    !computedSolution;
-  const exploration = useSolutionExploration(
-    explorationRequest && hydrated && !practice && resumeExploration.status === 'ready' && !waitForOrdinaryRecovery
-      ? { ...explorationRequest, constraints: { method: state.solutionMethod } }
-      : null,
-    explorationOpen,
-    () => {
-      setExplorationOpen(false);
-      setExplorationCollapsed(false);
-      setSelectedExploration(null);
-    },
-    resumeExploration.status === 'ready' ? resumeExploration.intent : undefined,
-  );
   useEffect(() => {
-    if (!selectedExploration || selectedExploration.key === solverRequest?.key) return;
-    setSelectedExploration(null);
+    if (!selectedArgument || selectedArgument.key === solverRequest?.key) return;
+    setSelectedArgument(null);
     const savedSelection = state.solutionProgress?.walkthrough?.selection;
-    const canRestore =
-      savedSelection?.kind === 'argument' ||
-      (savedSelection?.kind === 'exploration' && solutionProgressCompatibility(state.solutionProgress, state, solutionSource) === 'ready');
+    const canRestore = savedSelection?.kind === 'argument';
     if (!canRestore && state.solved) {
       // A changed unit can keep ordinary reveal intent. A different selected proof cannot
       // inherit it while the ordinary default is being prepared.
@@ -759,56 +716,28 @@ function ScopedApp({
       dispatch({ type: 'set-message', message: tr('Задача изменилась — разбор начнётся заново.') });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedExploration, solverRequest?.key]);
-  const checkedExplorationCues = useMemo(
-    () =>
-      explorationOpen && exploration.status === 'supported' && !exploration.restoring ? explorationStepCues(exploration.view, points) : [],
-    // Immutable state identity fixes the performed facts. Focusing another open goal cannot refit the camera.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [explorationOpen, exploration.status, exploration.restoring, exploration.view?.state.id, points],
-  );
-  // The goal and the way being considered are drawn too, but only the performed step frames the camera.
-  const shownExplorationCues = useMemo(
-    () =>
-      explorationOpen && exploration.status === 'supported' && !exploration.restoring
-        ? explorationCues(exploration.view, points, explorationPreview)
-        : [],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      explorationOpen,
-      exploration.status,
-      exploration.restoring,
-      exploration.view?.state.id,
-      exploration.view?.activeGoal?.id,
-      explorationPreview,
-      points,
-    ],
-  );
-  const cues = explorationOpen ? shownExplorationCues : solutionCues;
-  let explorationHintMessage = tr('Проверяем доступные способы…');
-  if (exploration.status === 'unsupported') {
-    explorationHintMessage = tr('Для этих данных исследование пока недоступно.');
-  } else if (exploration.status === 'cancelled') {
-    explorationHintMessage = tr('Проверка остановлена. Выбранный путь можно проверить и продолжить.');
-  } else if (exploration.status === 'error' || exploration.rejection) {
-    explorationHintMessage = tr('Не удалось продолжить исследование');
-  } else if (exploration.restoring) {
-    explorationHintMessage = tr('Проверяем сохранённый путь…');
-  } else if (exploration.view && explorationNowText(exploration.view)) {
-    explorationHintMessage = explorationNowText(exploration.view)!;
-  } else if (exploration.view?.status === 'inconclusive') {
-    explorationHintMessage = tr('Проверка пока не установила доступный путь для этих данных. Это не означает, что у задачи нет решения.');
-  }
-  const explorationHint = explorationOpen ? { mode: tr('Исследовать решение'), message: explorationHintMessage } : undefined;
-  const framingCues = explorationOpen ? checkedExplorationCues : solutionFramingCues;
-  const revealedCues = explorationOpen ? checkedExplorationCues : solutionRevealedCues;
-  const framingSteps = useMemo(
-    () => (explorationOpen ? [checkedExplorationCues] : solutionFramingSteps),
-    [explorationOpen, checkedExplorationCues, solutionFramingSteps],
-  );
+  }, [selectedArgument, solverRequest?.key]);
+  const cues = solutionCues;
+  const framingCues = solutionFramingCues;
+  const revealedCues = solutionRevealedCues;
+  const framingSteps = solutionFramingSteps;
   const fullscreen = useFullscreen();
 
-  const { drawingBase, projection, projectionText, baseOptions, standingBase, baseKey } = useProjectionModel({
+  const {
+    drawingBase,
+    projection,
+    projectionText,
+    baseOptions,
+    standingBase,
+    baseKey,
+    projectionFigure,
+    hasStepFigure,
+    projectionMeasurements,
+    focusCues,
+    stepFigureChoice,
+  } = useProjectionModel({
+    documentKey: `${state.documentId}:${solutionDocumentEpoch}`,
+    sections,
     figure,
     geometry,
     resolved,
@@ -820,6 +749,7 @@ function ScopedApp({
     stepPlaneId: state.stepPlaneId,
     walkthroughOpen: state.walkthrough !== null,
     revealed: state.revealed,
+    revealedStage: state.revealedStage,
     dragging: state.dragging,
   });
 
@@ -836,6 +766,8 @@ function ScopedApp({
     projection,
     drawingBase,
     stepCues: cues,
+    focusCues,
+    projectionFigure,
     practice: Boolean(practice),
     theme,
   });
@@ -862,7 +794,12 @@ function ScopedApp({
       warning: unfolding.warning,
       bodyWarning: solidNetSheet.warnings[0],
     },
-    projection: { hasFaces: projection.faces.length > 0, hasBodies: projection.bodies.length > 0, warning: projection.warning },
+    projection: {
+      hasFaces: projection.faces.length > 0,
+      hasBodies: projection.bodies.length > 0,
+      hasStepFigure,
+      warning: projection.warning,
+    },
     fold: { hasFaces: foldPlan.unfolding.faces.length > 0, hasCones: foldPlan.cones.length > 0 },
   });
 
@@ -896,7 +833,11 @@ function ScopedApp({
    * taken by a circle whose contour runs close to it. Kept as one memoised value because
    * the request is rebuilt on every render and the drawings compare it by identity.
    */
-  const wantedOperandsKey = collecting ? collecting.request.accepts.join(',') : '';
+  const wantedOperandsKey = formOperand.request
+    ? formOperand.request.accepts.join(',')
+    : collecting
+      ? collecting.request.accepts.join(',')
+      : '';
   const wantedOperands = useMemo<readonly OperandKind[] | null>(
     () => (wantedOperandsKey === '' ? null : (wantedOperandsKey.split(',') as OperandKind[])),
     [wantedOperandsKey],
@@ -987,25 +928,27 @@ function ScopedApp({
     bothColumnsOpen: !isolatedPanels && leftOpen && rightOpen,
   });
 
-  const captureRequest = captureRequestOf({
-    statementPickActive,
-    bodyTargetPickActive,
-    activeFieldLabel: activeSlotSpec?.label ?? null,
-    collecting: collecting
-      ? {
-          title: collecting.request.title,
-          prompt: collecting.request.prompt,
-          total: collecting.request.total,
-          atLeast: collecting.request.atLeast,
-          chosenCount: selectedObjects.length,
-        }
-      : null,
-    waitingField,
-    sceneHasPoints: state.scene.points.length,
-    bodies: state.scene.bodies,
-    taskKind: state.taskKind,
-    nameOf,
-  });
+  const captureRequest = formOperand.request
+    ? { title: formOperand.request.title, message: tr('Укажите объект на чертеже или выберите его по имени в форме.') }
+    : captureRequestOf({
+        statementPickActive,
+        bodyTargetPickActive,
+        activeFieldLabel: activeSlotSpec?.label ?? null,
+        collecting: collecting
+          ? {
+              title: collecting.request.title,
+              prompt: collecting.request.prompt,
+              total: collecting.request.total,
+              atLeast: collecting.request.atLeast,
+              chosenCount: selectedObjects.length,
+            }
+          : null,
+        waitingField,
+        sceneHasPoints: state.scene.points.length,
+        bodies: state.scene.bodies,
+        taskKind: state.taskKind,
+        nameOf,
+      });
 
   /**
    * Show the column that holds the sketch inspector.
@@ -1051,6 +994,8 @@ function ScopedApp({
     setHoveredObject,
     setSceneHoverPointId,
     collecting,
+    formOperandRequest: formOperand.request,
+    pickFormOperand: formOperand.pick,
     actionContext,
     planeFieldWaiting,
     crossingsOn,
@@ -1070,8 +1015,11 @@ function ScopedApp({
     tryCloseNotes: () => Boolean(sceneNotesController.current?.run({ kind: 'close' })),
     contextMenuSource: contextMenu?.source ?? null,
     closeContextMenu: () => setContextMenu(null),
-    statementPicking: statementPickActive || pickedStatementReference !== null,
-    cancelStatementPick: cancelStatementScenePick,
+    statementPicking: statementPickActive || pickedStatementReference !== null || Boolean(formOperand.request),
+    cancelStatementPick: () => {
+      formOperand.cancel();
+      cancelStatementScenePick();
+    },
     selectedObjects,
     setSelectedObjects,
     collectingActionId,
@@ -1090,11 +1038,13 @@ function ScopedApp({
   });
 
   const cancelIncompatibleCapture = (): void => {
+    formOperand.cancel();
     setCollectingActionId(null);
     cancelStatementScenePick();
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
   };
   const navigatePanel = (tab: WorkPanelTab): void => {
+    formOperand.cancel();
     if (tab === 'solution') {
       setCollectingActionId(null);
       cancelStatementScenePick();
@@ -1143,34 +1093,9 @@ function ScopedApp({
     foldColumnsForExplanation();
     cancelStatementScenePick();
   };
-  const openExploration = (): void => {
-    if (practice || !solverRequest || exploration.status === 'unsupported' || exploration.checking) return;
-    prepareExplanationSurface();
-    if (state.walkthrough !== null) dispatch({ type: 'exit-walkthrough' });
-    setExplorationOpen(true);
-    setExplorationCollapsed(false);
-    if (exploration.status === 'cancelled') exploration.retry();
-  };
-  const presentExploration = (): void => {
-    if (!solverRequest || !exploration.completion || !exploration.view || exploration.busy || exploration.restoring) return;
-    const completion = exploration.completion;
-    const intent = captureCompletedExplorationIntent(exploration.view, completion);
-    if (!intent) return;
-    if (state.solutionProgress?.walkthrough?.selection.kind === 'argument') dispatch({ type: 'automatic-solution-choice' });
-    setSelectedExploration({
-      kind: 'exploration',
-      key: explorationRequest?.key ?? solverRequest.key,
-      solution: completion.solution,
-      intent,
-      evidence: completion.evidence,
-    });
-    setExplorationOpen(false);
-    prepareExplanationSurface();
-    dispatch({ type: 'enter-walkthrough', solve: true });
-  };
   const classVariantsTask = useClassVariantsTask(
     state,
-    selectedExploration?.key === solverRequest?.key ? selectedExploration : null,
+    selectedArgument?.key === solverRequest?.key ? selectedArgument : null,
     `${state.documentId}:${solutionDocumentEpoch}`,
     solutionSource,
   );
@@ -1184,7 +1109,6 @@ function ScopedApp({
     solution: computedSolution,
     diagnostics: computedDiagnostics,
     argumentResult,
-    explorationKey: explorationRequest?.key,
     onRecheckArgument: () => {
       const choice = state.solutionProgress?.walkthrough?.selection;
       if (choice?.kind !== 'argument') return;
@@ -1200,14 +1124,8 @@ function ScopedApp({
         ? tr('Сохранённый разбор изменился. Новый разбор начнётся со скрытыми шагами и ответом.')
         : null),
     onRetryOrdinary: retryComputation,
-    exploration,
-    explorationOpen,
-    selected: selectedExploration,
-    onSelected: setSelectedExploration,
-    onOpenExploration: () => {
-      setExplorationOpen(true);
-      setExplorationCollapsed(false);
-    },
+    selected: selectedArgument,
+    onSelected: setSelectedArgument,
     onEnterSurface: prepareExplanationSurface,
   });
   useEffect(() => {
@@ -1370,28 +1288,34 @@ function ScopedApp({
 
       <div className="app-heading">
         {practice ? (
-          <header className="practice-topbar">
+          <header className="topbar practice-topbar" ref={practiceHeader}>
             {/* The lesson ends in the collection, and the button it teaches is the button the
             teacher will look for afterwards: same icon, same size, same first place in the
             bar. The window opens on the taskbook, ready to be browsed. */}
-            <Button
-              practiceTarget="library"
-              onClick={() => {
-                setTasksView(initialTasksView(false));
-                setPersistenceModal({ kind: 'scenes' });
-              }}
-            >
-              <Icon kind="library" />
-              {tr('Библиотека')}
-            </Button>
+            <div className="topbar__navigation">
+              <Button
+                className="topbar__library"
+                variant="ghost"
+                practiceTarget="library"
+                onClick={() => {
+                  setTasksView(initialTasksView(false));
+                  setPersistenceModal({ kind: 'scenes' });
+                }}
+              >
+                <Icon kind="library" />
+                {tr('Библиотека')}
+              </Button>
+            </div>
             <div className="practice-topbar__identity">
               <strong>{tr('Учебный пример')}</strong>
               <span>{tr('Хранится до перезагрузки страницы')}</span>
             </div>
-            <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>
-              {tr('Справка')}
-            </Button>
-            <Button onClick={practice.onReturn}>{tr('Вернуться к работе')}</Button>
+            <div className="practice-topbar__actions">
+              <Button buttonRef={helpReturnRef} onClick={() => setHelpOpen(true)}>
+                {tr('Справка')}
+              </Button>
+              <Button onClick={practice.onReturn}>{tr('Вернуться к работе')}</Button>
+            </div>
           </header>
         ) : (
           <Topbar
@@ -1459,7 +1383,7 @@ function ScopedApp({
           panelOpen ? 'workspace--work-open' : 'workspace--work-closed',
           compactShell ? 'workspace--work-stacked' : '',
           panelTab === 'solution' ? 'workspace--solution-reading' : '',
-          state.walkthrough !== null || explorationOpen ? 'workspace--has-explanation' : '',
+          state.walkthrough !== null ? 'workspace--has-explanation' : '',
         ].join(' ')}
         style={taskPanelWidth.style}
         // How many cues of the shown step the drawings carry: none outside the walkthrough (D-099).
@@ -1473,7 +1397,7 @@ function ScopedApp({
               constructionRef={leftToggleRef}
               problemRef={rightToggleRef}
               solutionRef={solutionToggleRef}
-              solutionAvailable={cardShown || explorationOpen || opening || panelTab === 'solution'}
+              solutionAvailable={cardShown || opening || panelTab === 'solution'}
               disabled={Boolean(sketchRelationPick)}
             />
           </div>
@@ -1504,7 +1428,7 @@ function ScopedApp({
                   <span>{focusView === 'sketch' ? tr('Набросок') : tr('Построение')}</span>
                 )}
               </div>
-              {state.walkthrough !== null || explorationOpen ? (
+              {state.walkthrough !== null ? (
                 <div className="work-panel__step-context" role="status">
                   <strong>
                     {readSolution && explanationStep >= 0
@@ -1513,7 +1437,7 @@ function ScopedApp({
                           readSolution.steps.length,
                           readSolution.steps[explanationStep].title,
                         ])
-                      : (explorationHint?.message ?? tr('Шаги и ответ скрыты'))}
+                      : tr('Шаги и ответ скрыты')}
                   </strong>
                   <Button variant="ghost" onClick={() => navigatePanel('solution')}>
                     {tr('Открыть решение')}
@@ -1560,9 +1484,21 @@ function ScopedApp({
                     edges={topologyEdges}
                     selections={selectedObjects}
                     onSelect={(selection) => {
+                      formOperand.cancel();
                       setCollectingActionId(null);
                       selectObject(selection, false, false, false);
                     }}
+                    formOperand={formOperand.request}
+                    onStartFormOperand={(request) => {
+                      cancelIncompatibleCapture();
+                      if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
+                      dispatch({ type: 'set-message', message: null });
+                      setSelectedObjects([]);
+                      setContextMenu(null);
+                      formOperand.start(request);
+                    }}
+                    onCancelFormOperand={formOperand.cancel}
+                    onCorrectCollect={(index) => setSelectedObjects(selectedObjects.slice(0, index))}
                     collectingActionId={collectingActionId}
                     onCollect={startCollecting}
                     onCollectOperand={nameCollectedObject}
@@ -1633,28 +1569,13 @@ function ScopedApp({
                     statementPickActive={statementPickActive}
                     pickedStatementReference={pickedStatementReference}
                     onStartStatementPick={() => {
-                      setCollectingActionId(null);
-                      dispatch({ type: 'set-active-slot', key: null });
-                      setPickedStatementReference(null);
+                      cancelIncompatibleCapture();
                       setStatementPickActive(true);
                     }}
                     onCancelStatementPick={() => {
                       cancelStatementScenePick();
                     }}
                     onOpenWalkthrough={openWalkthrough}
-                    onOpenExploration={practice ? undefined : openExploration}
-                    explorationDisabled={savedProgress.restoring || exploration.checking || exploration.status === 'unsupported'}
-                    explorationHint={
-                      !taskReady
-                        ? undefined
-                        : exploration.checking
-                          ? tr('Проверяем доступные способы…')
-                          : exploration.status === 'unsupported'
-                            ? exploration.unsupported === 'method'
-                              ? tr('Для исследования выберите геометрический метод.')
-                              : tr('Для этих данных исследование пока недоступно.')
-                            : tr('Класс выбирает способы, решение записывается по шагам')
-                    }
                     onOpenClassVariants={() => setClassVariantsOpen(true)}
                     dispatch={problemDispatch}
                   />
@@ -1670,42 +1591,7 @@ function ScopedApp({
             hidden={!solutionVisible}
             inert={!solutionVisible}
           >
-            {explorationOpen ? (
-              <ExplorationCard
-                scale={labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal')}
-                collapsed={false}
-                onCollapse={() => openPanel('construction')}
-                statement={
-                  <StatementView
-                    parts={statementParts(
-                      state,
-                      geometry.faces.map((face) => face.ids),
-                    )}
-                    activePointId={sceneHoverPointId}
-                    onFocus={setStatementReference}
-                  />
-                }
-                snapshot={exploration}
-                onClose={() => {
-                  focusExplorationEntry.current = true;
-                  setExplorationOpen(false);
-                }}
-                onFocus={exploration.focus}
-                onChoose={exploration.choose}
-                onForced={exploration.forced}
-                onStepBack={exploration.stepBack}
-                onPreview={setExplorationPreview}
-                onBacktrack={exploration.backtrack}
-                onComplete={exploration.complete}
-                onStopSearch={exploration.stopSearch}
-                onResumeSearch={exploration.resumeSearch}
-                onCancel={exploration.cancel}
-                onRetry={exploration.retry}
-                onPresent={presentExploration}
-                onResume={exploration.resumePrefix}
-              />
-            ) : null}
-            {cardShown && !explorationOpen ? (
+            {cardShown ? (
               <WalkthroughCard
                 visible={solutionVisible}
                 state={state}
@@ -1734,21 +1620,16 @@ function ScopedApp({
                 onExit={() => dispatch({ type: 'exit-walkthrough' })}
                 onReturnToStart={() => dispatch({ type: 'return-to-walkthrough-start' })}
                 followBlockedReason={
-                  selectedExploration && selectedExploration.key === solverRequest?.key
+                  selectedArgument && selectedArgument.key === solverRequest?.key
                     ? tr(
                         'Для выбранного пути автоматическое обновление недоступно. Изменение данных начнёт новый разбор со скрытыми шагами и ответом.',
                       )
                     : undefined
                 }
-                onReturnToExploration={
-                  !practice && state.solutionProgress?.exploration && exploration.view && exploration.status !== 'unsupported'
-                    ? openExploration
-                    : undefined
-                }
                 dispatch={dispatch}
               />
             ) : null}
-            {!cardShown && !explorationOpen && panelTab === 'solution' ? (
+            {!cardShown && panelTab === 'solution' ? (
               <section className="work-panel__solution-status" aria-live="polite">
                 <h2>{tr('Разбор решения')}</h2>
                 <p>
@@ -1807,7 +1688,7 @@ function ScopedApp({
                     if (sketchRelationPick) cancelSketchRelationPick('none');
                     setCollectingActionId(null);
                     cancelStatementScenePick();
-                    dispatch({ type: 'set-active-slot', key: null });
+                    if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
                     dispatch({ type: 'set-mode', mode });
                   }}
                   folded={sceneReport.folded}
@@ -1832,7 +1713,7 @@ function ScopedApp({
                       drawers={`${panelOpen}|${panelTab === 'solution'}|${captionKey}|${taskPanelWidth.width}`}
                       panelWidth={panelOpen && !compactShell ? taskPanelWidth.width : 0}
                       followDrawers={!captureRequest && !state.dragging && !sceneReport.dragging}
-                      layout={solutionVisible && (explorationOpen || state.walkthrough !== null) ? 'card' : 'full'}
+                      layout={solutionVisible && state.walkthrough !== null ? 'card' : 'full'}
                       controller={sceneController}
                       onReport={setSceneReport}
                       notes={sceneNotes}
@@ -1940,6 +1821,9 @@ function ScopedApp({
                     <ProjectionPanel
                       {...flatDrawing}
                       projection={projection}
+                      stepFigureChoice={stepFigureChoice}
+                      measurements={projectionMeasurements}
+                      figure={projectionFigure}
                       baseKey={baseKey}
                       baseOptions={baseOptions}
                       taughtBase={taughtChoice?.control === 'projection-base' ? taughtChoice.value : undefined}
@@ -2020,20 +1904,6 @@ function ScopedApp({
               }
               remoteVisible={stepRemoteShown}
               onOpenSolution={() => navigatePanel('solution')}
-              explanationHint={explorationHint}
-              explanationRemote={
-                explorationOpen && !solutionVisible ? (
-                  <ExplorationRemote
-                    view={exploration.view}
-                    expandRef={explorationExpandRef}
-                    onExpand={() => navigatePanel('solution')}
-                    onClose={() => {
-                      focusExplorationEntry.current = true;
-                      setExplorationOpen(false);
-                    }}
-                  />
-                ) : undefined
-              }
               state={state}
               dispatch={dispatch}
               practice={Boolean(practice)}
@@ -2054,7 +1924,9 @@ function ScopedApp({
               collecting={Boolean(collectingActionId)}
               onFinishCollecting={finishCollecting}
               onStopCapture={() => {
-                if (statementPickActive) {
+                if (formOperand.request) {
+                  formOperand.cancel();
+                } else if (statementPickActive) {
                   cancelStatementScenePick();
                 } else if (collectingActionId) {
                   setCollectingActionId(null);
@@ -2089,7 +1961,7 @@ function ScopedApp({
               }
             }}
             revealTask={(open) => {
-              if (!open || state.walkthrough !== null || explorationOpen) return;
+              if (!open || state.walkthrough !== null) return;
               openPanel('problem');
             }}
             onHelp={(topic) => {

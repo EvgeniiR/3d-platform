@@ -9,6 +9,9 @@ if (args.length === 1 && args[0] === '--help') {
 } else if (args.length && (args.length !== 2 || args[0] !== '--format' || !['json', 'text', 'tuples'].includes(args[1]))) {
   console.error(usage);
   process.exitCode = 2;
+} else if ((process.env.DISABLE_RECIPES ?? '').trim()) {
+  console.error('solve:dump: DISABLE_RECIPES is retired; the current solver does not expose recipe-disable experiments.');
+  process.exitCode = 2;
 } else {
   let server;
   try {
@@ -21,10 +24,7 @@ if (args.length === 1 && args[0] === '--help') {
       logLevel: 'silent',
     });
     const { collectCorpus } = await server.ssrLoadModule('/src/solve/bench/corpus.ts');
-    // DISABLE_RECIPES=id,prefix*: the library without these recipes, to compare a retirement; not a baseline.
-    const disabled = (process.env.DISABLE_RECIPES ?? '').split(',').filter(Boolean);
-    const { withDisabledRecipes } = await server.ssrLoadModule('/src/solve/planning/techniques/legacy.ts');
-    const snapshot = withDisabledRecipes(disabled, collectCorpus);
+    const snapshot = collectCorpus();
     const format = args[1] ?? 'json';
     if (format === 'text') console.log(snapshot.records.map(formatRecord).join('\n'));
     else console.log(JSON.stringify(format === 'tuples' ? snapshot.tuples : snapshot, null, 2));

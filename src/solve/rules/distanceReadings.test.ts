@@ -4,8 +4,8 @@ import { radMul, radSquare } from '../../math/rad';
 import { v3 } from '../../math/vec3';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { factKey, freezeSnapshot } from '../claim/identity';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { DISTANCE_READING_RULES, distanceToLine, projectionFootLine } from './distanceReadings';
@@ -148,14 +148,15 @@ describe('distance readings', () => {
     const snapshot = seeded(f.snapshot, [f.member, f.normal, f.length]);
     const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
     const rules = [source, ...DISTANCE_READING_RULES];
-    const found = search({
+    const found = solveOrdinaryFixture({
       snapshot,
       rules,
       authority,
       context,
+      root: { kind: 'distance-to-line-sq', point: 'P', line: f.carrier },
       goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
     });
-    expect(found.status).toBe('proved');
+    expect(found.status, JSON.stringify(found, (_key, value) => typeof value === 'bigint' ? String(value) : value)).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.cost).toBe(0);
     expect(found.proof.applications.map((app) => app.rule)).toContain('projection.foot-line');
@@ -178,12 +179,13 @@ describe('distance readings', () => {
         [f.member, f.normal, f.length].filter((_, at) => at !== missing),
       );
       expect(
-        search({
+        solveOrdinaryFixture({
           snapshot: incomplete,
           rules,
           authority: { validate: (s) => s.id === incomplete.id },
           context,
-          goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
+          root: { kind: 'distance-to-line-sq', point: 'P', line: f.carrier },
+      goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
         }).status,
       ).not.toBe('proved');
     }

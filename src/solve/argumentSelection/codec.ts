@@ -1,3 +1,4 @@
+import { validRuleRevision } from '../claim/ruleRevision';
 /** Closed data-only codec. This module deliberately has no runtime solver/model imports. */
 import {
   ARGUMENT_KINDS,
@@ -204,7 +205,7 @@ export function validStoredBinding(v: unknown): boolean {
   }
   return tagged(v, bindings);
 }
-export function validOutputRole(v: unknown): boolean {
+function validOutputRole(v: unknown): boolean {
   if (record(v) && v.kind === 'angle') {
     if (!exactKeys(v, ['kind', 'target']) || !record(v.target)) return false;
     const fields: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
@@ -493,9 +494,7 @@ export function parseArgumentIntent(value: unknown): ArgumentParseResult {
         !validBinding(n.binding) ||
         !record(n.binding) ||
         n.rule !== n.binding.kind ||
-        !Number.isSafeInteger(n.revision) ||
-        (n.revision as number) < 1 ||
-        (n.revision as number) > 65535 ||
+        !validRuleRevision(n.revision) ||
         !match(n.introduces, [id, 0, 4]) ||
         !Array.isArray(n.outputs) ||
         !n.outputs.length ||

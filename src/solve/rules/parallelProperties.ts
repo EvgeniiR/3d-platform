@@ -56,6 +56,7 @@ export const regularParallelChords = makeRule({
 export const parallelTransitive = makeRule({
   id: 'parallel.transitive',
   theorem: {
+    forwardFacts: true,
     inverse: incrementalPositions,
     outputKinds: ['parallel-directions'],
     reads: ['parallel-directions', 'directed-scale', 'equal-directed-segments'],
@@ -77,8 +78,12 @@ export const parallelTransitive = makeRule({
     }
     // Join actual direction relations through their common carrier; arbitrary line tuples
     // and coordinate-selected directions never become theorem hypotheses.
-    const adjacency = new Map<string, { via: LineRef; ends: Map<string, LineRef> }>();
-    for (const { claim } of view.facts) {
+    // Semi-naive join: a pair of ends whose two relations were both present when this proposer last ran has already
+    // been proposed in this authenticated domain, so only pairs touching a newly checked relation are enumerated.
+    const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    type End = { line: LineRef; changed: boolean };
+    const adjacency = new Map<string, { via: LineRef; ends: Map<string, End> }>();
+    for (const { claim, key: fact } of view.facts) {
       if (!view.spend()) return;
       if (!isParallelEvidence(claim)) continue;
       for (const [via, end] of [
@@ -88,9 +93,10 @@ export const parallelTransitive = makeRule({
         if (!view.spend()) return;
         const canonical = canonicalLine(via),
           key = stableKey(canonical);
-        const group = adjacency.get(key) ?? { via: canonical, ends: new Map<string, LineRef>() };
-        const other = canonicalLine(end);
-        group.ends.set(stableKey(other), other);
+        const group = adjacency.get(key) ?? { via: canonical, ends: new Map<string, End>() };
+        const other = canonicalLine(end),
+          otherKey = stableKey(other);
+        group.ends.set(otherKey, { line: other, changed: !!group.ends.get(otherKey)?.changed || !!changed?.has(fact) });
         adjacency.set(key, group);
       }
     }
@@ -98,8 +104,9 @@ export const parallelTransitive = makeRule({
       const ends = [...group.ends].sort(([a], [b]) => compare(a, b)).map(([, end]) => end);
       for (let a = 0; a < ends.length; a++)
         for (let b = a + 1; b < ends.length; b++) {
+          if (changed && !ends[a].changed && !ends[b].changed) continue;
           if (!view.spend()) return;
-          const binding = { kind: 'parallel.transitive' as const, first: ends[a], via: group.via, second: ends[b] };
+          const binding = { kind: 'parallel.transitive' as const, first: ends[a].line, via: group.via, second: ends[b].line };
           const key = stableKey(binding);
           if (seen.has(key)) continue;
           seen.add(key);

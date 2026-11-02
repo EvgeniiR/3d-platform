@@ -1,20 +1,15 @@
-/** Boundary-only certificate mechanics; these are not public area/presentation acceptance. */
+/** Boundary ancestry and fresh original replay authenticate every retained trace construction. */
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { factKey } from '../claim/identity';
-import { search } from '../claim/search';
-import { focusRules } from '../planning/focus';
-import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
+import { replay } from '../claim/replay';
+import { holds } from '../claim/truth';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { composeSectionRules, SECTION_RULES } from './registry';
-import { prepareSection } from './prepare';
-import { retainedTraceSectionCorners } from './retainedTraceSectionStrategies';
-import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
-import { sectionTraceCertificate } from './traceCertificate';
-import type { SectionTraceEvent } from './types';
+import { checkedSectionBoundary } from './boundary.testSupport';
+import { sectionConstructionGoalPolicy } from './goalPolicy';
+import { sectionTraceProofCertificate } from './traceCertificate';
 
-const registry = composeSectionRules(SECTION_RULES, PARALLEL_PROPERTY_RULES);
 const sourceIds = [
   'supplement1-cube-klm',
   'supplement1-prism-parallel-a1n-mb',
@@ -24,62 +19,43 @@ const sourceIds = [
 ];
 
 describe('complete retained face-trace certificates', () => {
-  it.each(sourceIds)(
-    '%s checks original exterior constructions and complete boundary incidence',
-    (id) => {
-      const input = { ...libraryInput(LIBRARY.find((task) => task.id === id)!).input, method: 'traces' as const };
-      const task = prepareSection(input, 'section', [retainedTraceSectionCorners, parallelFaceSectionCorners]);
-      if (task.status !== 'ready') throw Error(task.reason);
-      const { snapshot, recipe } = task.plans[0];
-      const result = search({
-        snapshot,
-        context: task.context,
-        authority: SECTION_AUTHORITY,
-        rules: focusRules(snapshot, recipe.demands, registry, recipe.ruleIds, { gated: true }),
-        producers: 'first',
-        goal: (claim) => claim.kind === 'section-boundary',
-        goalPolicy: {
-          id: 'test.trace-boundary-only',
-          accept: (_snapshot, proof) =>
-            proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output]?.kind === 'section-boundary',
-        },
-        limits: { ...task.plans[0].limits, proposals: 70 * recipe.demands.length },
-      });
-      expect(result.status, result.status === 'proved' ? '' : `${result.reason}: ${JSON.stringify(result.stats)}`).toBe('proved');
-      if (result.status !== 'proved') return;
-      const certificate = sectionTraceCertificate(snapshot, recipe, result.proof);
-      expect(certificate).not.toBeNull();
-      if (!certificate) return;
-      expect(certificate.events).toHaveLength(recipe.traceEvents.length);
-      const exterior = recipe.traceEvents.filter((event) => !recipe.cycle.includes(event.target));
-      if (id.includes('bc1') || id.includes('d1cek') || id.includes('tetrahedron')) expect(exterior.length).toBeGreaterThan(0);
-      for (const event of exterior) {
-        expect(
-          sectionTraceCertificate(
-            snapshot,
-            { ...recipe, traceEvents: recipe.traceEvents.filter((other) => other !== event) },
-            result.proof,
-          ),
-        ).toBeNull();
-      }
-      const mutated: SectionTraceEvent[] = recipe.traceEvents.map((event, i) =>
-        i === 0 ? { ...event, edge: [event.edge[0], event.edge[0]] } : event,
-      );
-      expect(sectionTraceCertificate(snapshot, { ...recipe, traceEvents: mutated }, result.proof)).toBeNull();
-      expect(
-        sectionTraceCertificate(snapshot, { ...recipe, traceEvents: [...recipe.traceEvents, recipe.traceEvents[0]] }, result.proof),
-      ).toBeNull();
-      const introduced = recipe.traceEvents.filter((event) =>
-        result.proof.applications.some((app) => app.introduces.includes(event.target)),
-      );
-      if (introduced.length > 1) {
-        const reversed = [...introduced].reverse();
-        const events = recipe.traceEvents.map((event) => (introduced.includes(event) ? reversed.shift()! : event));
-        expect(sectionTraceCertificate(snapshot, { ...recipe, traceEvents: events }, result.proof)).toBeNull();
-      }
-      const root = result.proof.applications.find((app) => app.id === result.proof.root.app)!.outputs[result.proof.root.output];
-      expect(factKey(root)).toBe(factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle }));
-    },
-    120_000,
-  );
+  it.each(sourceIds)('%s checks original exterior constructions and complete boundary incidence', (id) => {
+    const input = { ...libraryInput(LIBRARY.find((task) => task.id === id)!).input, method: 'traces' as const };
+    const checked = checkedSectionBoundary(input);
+    const { snapshot, proof, store } = checked;
+    const certificate = sectionTraceProofCertificate(snapshot, proof)!;
+    expect(certificate).not.toBeNull();
+    const boundary = proof.applications.find((app) => app.id === certificate.boundaryApplication)!;
+    if (boundary.binding.kind !== 'section.boundary') throw Error('Missing original boundary');
+    const binding = boundary.binding;
+    const joins = certificate.events.filter((record) => record.application === boundary.id);
+    expect(joins).toHaveLength(binding.cycle.length);
+    expect(joins.every(({ event }) => event.kind === 'join' &&
+      holds(snapshot, { kind: 'in-plane', point: event.through[0], plane: event.carrier }) &&
+      holds(snapshot, { kind: 'in-plane', point: event.through[1], plane: event.carrier }))).toBe(true);
+    const exterior = certificate.events.filter(({ event }) => !binding.cycle.includes(event.target));
+    if (id.includes('bc1') || id.includes('d1cek') || id.includes('tetrahedron')) expect(exterior.length).toBeGreaterThan(0);
+    const options = { context: checked.context, goalPolicy: sectionConstructionGoalPolicy(snapshot, checked.context) };
+    for (const { application: owner, event } of certificate.events.filter((record) => record.application !== boundary.id)) {
+      const constructor = store[owner];
+      expect(constructor.introduces).toContain(event.target);
+      const missing = { ...store };
+      delete missing[owner];
+      expect(replay(snapshot, checked.candidate, missing, checked.rules, checked.limits, SECTION_AUTHORITY, options).ok).toBe(false);
+      const rewritten = { ...store, [owner]: { ...constructor, introduces: [] } };
+      expect(replay(snapshot, checked.candidate, rewritten, checked.rules, checked.limits, SECTION_AUTHORITY, options).ok).toBe(false);
+    }
+    const root = store[proof.root.app].outputs[proof.root.output];
+    expect(factKey(root)).toBe(factKey({ kind: 'section-boundary', plane: binding.plane, cycle: binding.cycle }));
+    expect(sectionTraceProofCertificate(snapshot, { ...proof, applications: proof.applications.filter((app) => app.id !== boundary.id) })).toBeNull();
+    for (const point of binding.cycle) {
+      const removed = { ...store, [boundary.id]: { ...boundary,
+        premises: boundary.premises.filter((port) => {
+          const claim = store[port.app].outputs[port.output];
+          return claim.kind !== 'in-plane' || claim.point !== point || claim.plane !== binding.plane;
+        }) } };
+      expect(replay(snapshot, checked.candidate, removed, checked.rules, checked.limits, SECTION_AUTHORITY, options).ok,
+        `missing original boundary membership of ${point}`).toBe(false);
+    }
+  }, 120_000);
 });

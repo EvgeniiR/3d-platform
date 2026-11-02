@@ -1,15 +1,10 @@
 import { createOrdinaryFamilySession } from '../claim/ordinaryFamily';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
-import { withWitnessRules } from './ordinaryWitness.testSupport';
 import { angleMethodPolicy } from '../angles/methodPolicy';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
-import { withTechniques } from './techniques/registry';
-import { withMetricFamilyLegacy } from './metricFamilyGoals';
-import { MetricSpine } from './metricDemands';
-import { withPointLineSchemes } from '../pointLine/goals';
 import { preparePointPlane } from '../pointPlane/prepare';
 import { solvePreparedPointPlane } from '../pointPlane/solve';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
@@ -19,19 +14,12 @@ import { ANGLE_RULES } from '../angles/registry';
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 
-function onlyGraph<T>(run: () => T) {
-  for (const method of ['ensureLength', 'normal', 'orthogonal', 'membership'] as const)
-    vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-      throw Error('Legacy leaf');
-    });
-  return withMetricFamilyLegacy(false, () => withTechniques([], () => withPointLineSchemes([], run)));
-}
-afterEach(() => vi.restoreAllMocks());
 it('retains ordinary refusal when the admitted source loses its original checker', () => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-  const task = onlyGraph(() =>
-    preparePointPlane({ ...assembleSolveInput({ scene, slots: { point: ['C1'], plane: ['A', 'B', 'C'] } }), method: 'synthetic' }),
-  );
+  const task = preparePointPlane({
+    ...assembleSolveInput({ scene, slots: { point: ['C1'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   const result = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES.filter((rule) => rule.id !== 'definition.box') });
   expect(result.status).toBe('not-found');
@@ -46,9 +34,10 @@ it.each([
 ])('publishes native distance and line-plane angle %s/%s/%s', (a, b, c, squared) => {
   const scene = templateScene('box', { a, b, c }),
     original = structuredClone(scene);
-  const task = onlyGraph(() =>
-    preparePointPlane({ ...assembleSolveInput({ scene, slots: { point: ['C1'], plane: ['A', 'B', 'C'] } }), method: 'synthetic' }),
-  );
+  const task = preparePointPlane({
+    ...assembleSolveInput({ scene, slots: { point: ['C1'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
   const distance = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES });
@@ -60,17 +49,13 @@ it.each([
       context: task.context,
     }).ok,
   ).toBe(true);
-  const angleTask = onlyGraph(() =>
-    prepareAngle('angle-line-plane', {
-      ...assembleSolveInput({ scene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const angleTask = prepareAngle('angle-line-plane', {
+    ...assembleSolveInput({ scene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (angleTask.status !== 'ready') throw Error(angleTask.reason);
   expect(FIGURE_AUTHORITY.validate(angleTask.incremental!.source)).toBe(true);
-  const angle = withWitnessRules('native-distance-angle-reading', ['distance.perpendicular', 'angle.line-plane-distance'], () =>
-    solvePreparedAngle(angleTask, { rules: ANGLE_RULES }),
-  );
+  const angle = solvePreparedAngle(angleTask, { rules: ANGLE_RULES });
   expect(angle.status, JSON.stringify('reason' in angle ? angle.reason : '')).toBe('proved');
   if (angle.status !== 'proved') throw Error(angle.status);
   // The exact squared sine is h²/(a²+b²+h²).
@@ -92,7 +77,7 @@ it.each([
   ['B', 'D', 'A1'],
 ])('derives point-plane distance through independent volume for carrier %j', (...plane) => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-  const task = onlyGraph(() => preparePointPlane({ ...assembleSolveInput({ scene, slots: { point: ['A'], plane } }), method: 'volume' }));
+  const task = preparePointPlane({ ...assembleSolveInput({ scene, slots: { point: ['A'], plane } }), method: 'volume' });
   if (task.status !== 'ready') throw Error(task.reason);
   const result = solvePreparedPointPlane(task, { rules: POINT_PLANE_RULES });
   expect(result.status, JSON.stringify('reason' in result ? result.reason : '')).toBe('proved');
@@ -123,9 +108,10 @@ it.each([
   [['A', 'B'], '1'],
 ] as [string[], string][])('preserves the unoriented right/parallel boundary %j', (line, cosine) => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-  const task = onlyGraph(() =>
-    prepareAngle('angle-line-plane', { ...assembleSolveInput({ scene, slots: { line, plane: ['A', 'B', 'C'] } }), method: 'synthetic' }),
-  );
+  const task = prepareAngle('angle-line-plane', {
+    ...assembleSolveInput({ scene, slots: { line, plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   const result = solvePreparedAngle(task, { rules: ANGLE_RULES });
   expect(result.status, JSON.stringify('reason' in result ? result.reason : null)).toBe('proved');
@@ -135,12 +121,10 @@ it.each([
 });
 it('cannot replace missing native normal evidence and refuses foreign source evidence', () => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' });
-  const task = onlyGraph(() =>
-    prepareAngle('angle-line-plane', {
-      ...assembleSolveInput({ scene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const task = prepareAngle('angle-line-plane', {
+    ...assembleSolveInput({ scene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
   const result = solvePreparedAngle(task, {
     rules: ANGLE_RULES.map((rule) => (rule.id === 'definition.box' ? { ...rule, check: () => null } : rule)),
@@ -163,12 +147,10 @@ it('cannot replace missing native normal evidence and refuses foreign source evi
   expect(limited.diagnostics().agenda).toMatchObject({ state: 'bounded', work: 0 });
   expect(limited.supports).toEqual([]);
   const otherScene = templateScene('box', { a: '3', b: '4', c: '7' });
-  const other = onlyGraph(() =>
-    prepareAngle('angle-line-plane', {
-      ...assembleSolveInput({ scene: otherScene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const other = prepareAngle('angle-line-plane', {
+    ...assembleSolveInput({ scene: otherScene, slots: { line: ['A', 'C1'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (other.status !== 'ready') throw Error(other.reason);
   const valid = solvePreparedAngle(task, { rules: ANGLE_RULES });
   expect(valid.status).toBe('proved');
@@ -181,16 +163,12 @@ it('cannot replace missing native normal evidence and refuses foreign source evi
 it('composes a reversed authored height share into a checked line-plane angle', () => {
   const scene = templateScene('prism', { n: '3', a: '4', h: '6' });
   scene.points.push({ id: 'HeightShare', name: 'TeacherH', role: 'aux', def: { kind: 'ratio', a: 'A1', b: 'A', m: '2', n: '1' } });
-  const task = onlyGraph(() =>
-    prepareAngle('angle-line-plane', {
-      ...assembleSolveInput({ scene, slots: { line: ['HeightShare', 'B'], plane: ['A', 'B', 'C'] } }),
-      method: 'synthetic',
-    }),
-  );
+  const task = prepareAngle('angle-line-plane', {
+    ...assembleSolveInput({ scene, slots: { line: ['HeightShare', 'B'], plane: ['A', 'B', 'C'] } }),
+    method: 'synthetic',
+  });
   if (task.status !== 'ready') throw Error(task.reason);
-  const result = withWitnessRules('authored-normal-transfer', ['perpendicular.parallel-normal'], () =>
-    solvePreparedAngle(task, { rules: ANGLE_RULES }),
-  );
+  const result = solvePreparedAngle(task, { rules: ANGLE_RULES });
   expect(result.status, JSON.stringify('reason' in result ? result.reason : null)).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(result.value.cosSquared).toEqual(parseExact('4/5'));

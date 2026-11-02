@@ -139,12 +139,12 @@ function documentContentChanged(one: AppState, two: AppState): boolean {
  *     revealed steps and the saved base comes back.
  */
 export function withRevealInvariants(state: AppState): AppState {
-  const exploring = state.exploring && state.solved && !state.hideAnswer;
+  const followAnswer = state.followAnswer && state.solved && !state.hideAnswer;
   const revealedStage = state.revealed > 0 && state.presentation.stepReveal === 'question' ? state.revealedStage : 'full';
   const stepPlaneId = state.solved && state.revealed > 0 ? state.stepPlaneId : null;
-  return exploring === state.exploring && revealedStage === state.revealedStage && stepPlaneId === state.stepPlaneId
+  return followAnswer === state.followAnswer && revealedStage === state.revealedStage && stepPlaneId === state.stepPlaneId
     ? state
-    : { ...state, exploring, revealedStage, stepPlaneId };
+    : { ...state, followAnswer, revealedStage, stepPlaneId };
 }
 
 /**

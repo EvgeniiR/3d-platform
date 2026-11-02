@@ -40,6 +40,26 @@ const newResults = (premises: readonly Claim[], ...outputs: Claim[]) => {
  */
 export const sectionParallelogram = makeRule({
   id: 'section.parallelogram',
+  backwardKinds: ['shape'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'shape' || goal.property !== 'parallelogram' || !distinctCycle(goal.cycle, 4) || !view.spend()) return;
+    const cycle = goal.cycle as Square;
+    const [a, b, c, d] = cycle;
+    // A single directed side relation already supplies the whole parallelogram; do not open two direction chains first.
+    const equality = directed([a, b], [d, c]);
+    if (holds(view.snapshot, equality))
+      yield { binding: { kind: 'section.parallelogram', cycle }, conditions: [], premises: [equality] };
+    if (!view.spend()) return;
+    const unit = { kind: 'directed-scale' as const, first: [a, b] as LineRef, second: [d, c] as LineRef, scale: RAD_ONE };
+    if (holds(view.snapshot, unit)) yield { binding: { kind: 'section.parallelogram', cycle }, conditions: [], premises: [unit] };
+    if (!view.spend()) return;
+    yield {
+      binding: { kind: 'section.parallelogram', cycle },
+      conditions: [],
+      premises: [convex(cycle), parallel([a, b], [c, d]), parallel([b, c], [d, a])],
+    };
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -176,8 +196,8 @@ const sides = (cycle: Cycle): LineRef[] => cycle.map((point, i) => [point, cycle
 function* provedCycles(view: RuleView): Iterable<Cycle> {
   const seen = new Set<string>();
   for (const { claim } of view.facts) {
-    if (!view.spend()) return;
     if (!('cycle' in claim) || !['convex-polygon', 'shape', 'square', 'regular-polygon', 'section-boundary'].includes(claim.kind)) continue;
+    if (!view.spend()) return;
     const key = factKey(convex(claim.cycle));
     if (!seen.has(key) && claim.cycle.length >= 3 && claim.cycle.length <= 40 && distinctCycle(claim.cycle, claim.cycle.length)) {
       seen.add(key);
@@ -333,6 +353,7 @@ export const sectionDiagonalMidpoints = makeRule({
 
 /** The segment joining opposite side midpoints passes through the diagonal centre. */
 export const sectionParallelogramBimedian = makeRule({
+  revision: 2,
   id: 'section.parallelogram-bimedian',
   bound: {
     domain: (_view, { cycle, centre, first, second }) => distinctCycle(cycle, 4) && new Set([...cycle, centre, first, second]).size === 7,
@@ -386,7 +407,11 @@ export const sectionParallelogramBimedian = makeRule({
       q = half(second, [c, d]);
     return o && p && q ? [...shape, o, p, q] : null;
   },
-  conclude: (_snapshot, { centre, first, second }) => result({ kind: 'division', point: centre, a: first, b: second, t: HALF }),
+  conclude: (_snapshot, { centre, first, second }) =>
+    result(
+      { kind: 'division', point: centre, a: first, b: second, t: HALF },
+      { kind: 'on-line', point: second, line: canonicalLine([first, centre]) },
+    ),
 });
 
 const PROPERTIES: readonly SectionShapeProperty[] = [
@@ -649,6 +674,45 @@ function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: re
 // their first-match exclusions are not certified as restriction-stable.
 export const sectionKindGoal = makeRule({
   id: 'section.kind-goal',
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['section-kind', 'regular-polygon'],
+    reads: ['section-boundary', 'convex-polygon', 'equal-length', 'length-sq', 'angle'],
+    forwardFacts: ['equal-length'],
+    *inverse(view) {
+      const goal = view.goal;
+      if (goal.kind !== 'regular-polygon' || goal.cycle.length < 5) return;
+      const facts = view.factsOfKinds?.('section-boundary') ?? view.facts?.() ?? [];
+      for (const boundary of facts) {
+        if (!view.spend()) return;
+        if (boundary.kind !== 'section-boundary' || factKey(convex(boundary.cycle)) !== factKey(convex(goal.cycle))) continue;
+        const cycle = boundary.cycle;
+        const equalities: Claim[] = cycle.slice(1).map((point, index) => ({
+          kind: 'equal-length',
+          first: [cycle[0], cycle[1]],
+          second: [point, cycle[(index + 2) % cycle.length]],
+        }));
+        const diagonals: Claim[] = cycle.slice(1).map((point, index) => ({
+          kind: 'equal-length',
+          first: [cycle[0], cycle[2]],
+          second: [point, cycle[(index + 3) % cycle.length]],
+        }));
+        yield {
+          kind: 'row' as const,
+          obligation: {
+            binding: { kind: 'section.kind-goal' as const, plane: boundary.plane, cycle, value: 'regular-polygon' as const },
+            premises: [boundary, convex(cycle), ...equalities, ...diagonals],
+            conditions: [],
+          },
+        };
+      }
+    },
+    outputs: (binding) =>
+      binding.value === 'regular-polygon'
+        ? undefined
+        : [{ kind: 'section-kind', plane: binding.plane, cycle: binding.cycle, value: binding.value }],
+    dependencies: (binding) => ({ points: binding.cycle, planes: [binding.plane] }),
+  },
   backwardKinds: ['section-kind'],
   *backward(view) {
     const goal = view.goal;

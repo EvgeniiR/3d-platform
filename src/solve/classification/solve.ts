@@ -22,7 +22,7 @@ export interface ClassificationTarget {
   readonly body: string;
   readonly vertices: readonly string[];
 }
-export const CLASSIFICATION_OWNER = 'ordinary.classification.v1';
+const CLASSIFICATION_OWNER = 'ordinary.classification.v1';
 export const CLASSIFICATION_REGISTRY: RuleRegistry = [sourceAdmit, constructionMidpoint, boxCentreFrame, ...CLASSIFICATION_RULES];
 /** Admission establishes givens and the selected body, without choosing a helper, theorem sequence or render plan. */
 export function prepareClassificationSource(input: SolveInput) {
@@ -74,8 +74,7 @@ export function prepareClassificationSource(input: SolveInput) {
   };
   return immutable({ status: 'ready' as const, source, snapshot: source, configuration, target, context, ordinary });
 }
-/** Compatibility import name; it performs source admission only. */
-export const prepareClassification = prepareClassificationSource;
+
 const authorities = new Map<string, SourceAuthority>();
 export function classificationAuthority(target: ClassificationTarget): SourceAuthority {
   const frozen = immutable(target),
@@ -97,7 +96,7 @@ export function classificationAuthority(target: ClassificationTarget): SourceAut
   while (authorities.size > 16) authorities.delete(authorities.keys().next().value!);
   return authority;
 }
-export function requestedClassification(target: ClassificationTarget, claim: Claim): Extract<Claim, { kind: 'polyhedron-kind' }> | null {
+function requestedClassification(target: ClassificationTarget, claim: Claim): Extract<Claim, { kind: 'polyhedron-kind' }> | null {
   return claim.kind === 'polyhedron-kind' &&
     claim.value === 'regular-octahedron' &&
     stableKey([...claim.vertices].sort()) === stableKey([...target.vertices].sort())
@@ -124,7 +123,6 @@ export function classificationGoalPolicy(snapshot: ProofSnapshot, target: Classi
 export interface ClassificationSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export function solveClassification(input: SolveInput, options: ClassificationSolveOptions = {}) {
   const prepared = prepareClassificationSource(input);
@@ -145,7 +143,6 @@ export function solveClassification(input: SolveInput, options: ClassificationSo
     goalPolicy: (snapshot) => classificationGoalPolicy(snapshot, prepared.target),
     renderPolicy: () => classificationRenderPolicy(),
     limits: { ...options.limits, auxiliaries: Math.min(options.limits?.auxiliaries ?? 1, 1) },
-    candidateBudget: options.candidateBudget,
     readValue: (claim) => requestedClassification(prepared.target, claim),
     equalValues: (first, second) => factKey(first) === factKey(second),
     gaps: presentationGaps,

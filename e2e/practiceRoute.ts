@@ -1,7 +1,4 @@
-import {
-  chooseDrawingTool,
-  nextFrames,
-} from './helpers';
+import { chooseDrawingTool, nextFrames } from './helpers';
 import { expect, type Page } from '@playwright/test';
 
 /**

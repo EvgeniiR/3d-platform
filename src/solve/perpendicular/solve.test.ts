@@ -1,5 +1,5 @@
+import { finalizePresentation } from '../claim/presentationFinalize';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { setAppLocale } from '../../i18n/locale';
 import { RAD_ZERO } from '../../math/rad';
 import { templateScene } from '../../test/scenes';
@@ -11,7 +11,6 @@ import { stableKey } from '../claim/identity';
 import { buildRenderPlan, renderProof } from '../claim/render';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
-import * as search from '../claim/search';
 import type { Claim } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { sourceAdmit } from '../rules/pilotSources';
@@ -29,17 +28,10 @@ afterEach(() => {
   setAppLocale('ru');
   vi.restoreAllMocks();
 });
-const noLegacySearch = () =>
-  vi.spyOn(search, 'search').mockImplementation(() => {
-    throw new Error('Legacy plan search is disabled by this gate');
-  });
-
 describe('source-owned native perpendicular certificates without prepared proof chains', () => {
   it.each(PERPENDICULAR_REFERENCES)('checks original source, ordinary discovery, replay and both languages: $task', (reference) => {
-    const searchSpy = noLegacySearch();
     const { fixture, task } = readyReference(reference.fixture, reference.question);
     expect(validatePerpendicularReference(reference, fixture).every((check) => check.holds)).toBe(true);
-    expect(task.plans).toEqual([]);
     {
       const certificate = referenceCertificate(task);
       const { snapshot, proof, candidate: goal, store, options } = certificate;
@@ -76,14 +68,18 @@ describe('source-owned native perpendicular certificates without prepared proof 
       );
       const plan = buildRenderPlan(snapshot, proof, PERPENDICULAR_RULES, { policy: PERPENDICULAR_RENDER_POLICY });
       expect(plan.cost).toBe(proof.cost);
-      expect(plan.blocks).toHaveLength(1);
-      expect(plan.blocks.length).toBeLessThanOrEqual(reference.cost.visibleBlockEnvelope);
+      expect(plan.blocks.flatMap((block) => block.applications.map((app) => app.id)).sort()).toEqual(
+        proof.applications.map((app) => app.id).sort(),
+      );
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
-        const { solution, rendered } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question, plan);
+        const { solution, rendered, plan: publishedPlan } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question, plan);
+        // Physical bilingual semantic publication, not the temporary application partition, owns the public paragraph bound.
+        expect(publishedPlan.blocks).toHaveLength(1);
+        expect(publishedPlan.blocks.length).toBeLessThanOrEqual(reference.cost.visibleBlockEnvelope);
         expect(solution.method).toBe('synthetic');
         expect(solution.answerTex).toContain('\\perp');
-        expect(solution.steps).toHaveLength(plan.blocks.length);
+        expect(solution.steps).toHaveLength(publishedPlan.blocks.length);
         expect(Object.values(rendered.diagnostics).flat().sort()).toEqual(proof.applications.map((app) => app.id).sort());
         for (const step of solution.steps) {
           expect(step.note!.length).toBeGreaterThan(0);
@@ -96,7 +92,7 @@ describe('source-owned native perpendicular certificates without prepared proof 
         }
         // Profiles bound actual fragments in the same ordered naming contexts as display.
         const fragment = createPerpendicularFragments(snapshot, proof);
-        renderProof(snapshot, proof, plan, (block, naming) => {
+        renderProof(snapshot, proof, publishedPlan, (block, naming) => {
           const uses = new Set<string>();
           for (const app of block.applications) {
             const text = fragment(app, { block, naming: block.grouped ? naming.forApplication(app.id) : naming })!;
@@ -115,11 +111,9 @@ describe('source-owned native perpendicular certificates without prepared proof 
         });
       }
     }
-    expect(searchSpy).not.toHaveBeenCalled();
   });
 
   it('keeps reversed carriers, exchanged objects, long teacher names and nonuniform dimensions', () => {
-    noLegacySearch();
     for (const [kind, slots] of [
       ['prove-lines-perpendicular', { l1: ['C1', 'C'], l2: ['B', 'A'] }],
       ['prove-line-plane-perpendicular', { line: ['A1', 'A'], plane: ['C', 'B', 'A'] }],
@@ -134,22 +128,34 @@ describe('source-owned native perpendicular certificates without prepared proof 
       const task = preparePerpendicular(kind, input);
       expect(task.status).toBe('ready');
       if (task.status !== 'ready') throw new Error(task.status);
-      expect(task.plans).toEqual([]);
       {
-        const { snapshot, proof } = referenceCertificate(task);
+        const { snapshot, proof, candidate: goal, store, options } = referenceCertificate(task);
+        expect(replay(snapshot, goal, store, PERPENDICULAR_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(true);
+        if (kind === 'prove-planes-perpendicular') {
+          expect(proof.applications.map((app) => app.rule).sort()).toEqual([
+            'definition.box', 'incidence.definition', 'incidence.line-in-plane', 'perpendicular.planes',
+          ]);
+          expect(proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+          expect(proof.quality!.computations).toBe(0);
+        }
         for (const locale of ['ru', 'en'] as const) {
           setAppLocale(locale);
           const { solution } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question);
           expect(solution.answerText).toContain('Teacher');
-          expect(solution.steps).toHaveLength(1);
-          expect(solution.steps[0].note!.length).toBeLessThanOrEqual(340);
+          // Long authored names split the complete four-application plane criterion at the physical note bound;
+          // the original argument still has no extra construction or metric computation.
+          expect(solution.steps.length).toBeLessThanOrEqual(kind === 'prove-planes-perpendicular' ? 2 : 1);
+          for (const step of solution.steps) {
+            expect(step.note!.length).toBeLessThanOrEqual(340);
+            expect(step.lines.reduce((rows, line) => rows + line.split('\\\\').length, 0)).toBeLessThanOrEqual(9);
+            expect(step.cues.length).toBeGreaterThan(0);
+          }
         }
       }
     }
   });
 
   it('binds exact goal output, source snapshot and synthetic proof context', () => {
-    noLegacySearch();
     const reference = PERPENDICULAR_REFERENCES[4],
       { task } = readyReference(reference.fixture, reference.question);
     const cert = referenceCertificate(task),
@@ -172,7 +178,6 @@ describe('source-owned native perpendicular certificates without prepared proof 
   });
 
   it('retains actual presentation failures and rejects a foreign method context', () => {
-    noLegacySearch();
     const reference = PERPENDICULAR_REFERENCES[1],
       { task } = readyReference(reference.fixture, reference.question);
     const cert = referenceCertificate(task);
@@ -181,19 +186,14 @@ describe('source-owned native perpendicular certificates without prepared proof 
     vi.spyOn(templates, 'renderPerpendicularSolution').mockImplementation(() => {
       throw new Error('Presentation boundary fixture');
     });
-    const failed = withCompetitionScope(
-      {
-        id: 'perpendicular-presentation-boundary',
-        inject: () => ({
-          plan: 'ordinary.perpendicular.v1',
-          snapshot: cert.snapshot,
-          candidate: cert.candidate,
-          store: cert.store,
-          limits: cert.attempts[0].allocatedLimits,
-        }),
-      },
-      () => solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES }),
-    );
+    expect(() =>
+      finalizePresentation(
+        templates.renderPerpendicularSolution(cert.snapshot, cert.proof, PERPENDICULAR_RULES, task.question, cert.renderPlan),
+        cert.proof,
+        cert.snapshot,
+      ),
+    ).toThrow('Presentation boundary fixture');
+    const failed = solvePreparedPerpendicular(task, { rules: PERPENDICULAR_RULES });
     expect(failed).toMatchObject({ status: 'not-found', reason: 'presentation' });
     if (failed.status !== 'not-found') throw new Error(failed.status);
     expect(failed.finalizationRejected?.length).toBeGreaterThan(0);

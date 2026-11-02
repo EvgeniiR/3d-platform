@@ -1,8 +1,9 @@
+import { FormOperandContext, OperandSelect } from './OperandSelect';
 import { tr } from '../../i18n/messages';
 /** The add form of a point: the way of defining it and the fields that way needs. */
 
 import { displayName } from '../../math/format';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
 import { tryParseExact } from '../../math/parse';
 import { faceSupport } from '../../model/faceCircles';
 import type { FigureFace } from '../../model/figure';
@@ -22,6 +23,7 @@ import {
   pendingPointDefinition,
   pointFormReady,
   pointKindNeeds,
+  pointKindPrerequisite,
   polyhedronCenterOf,
   ratioInputStatus,
   type DerivedKind,
@@ -76,6 +78,8 @@ export function DerivedPointForm({
   dispatch: (action: Action) => void;
 }): ReactNode {
   const [inputs, update] = useDerivedPointInputs();
+  const capture = useContext(FormOperandContext);
+  const [showOperations, setShowOperations] = useState(false);
   const coordinateErrorId = useId();
   const { kind, first, second, source, faceKey, bodyId, cap, angle, latitude, share, m, n, coords } = inputs;
 
@@ -131,13 +135,53 @@ export function DerivedPointForm({
           onChange={(next) => {
             // A face that has a centre need not have an incircle, so the chosen face
             // does not carry over: leaving it would offer a face the new kind refuses.
+            capture.cancel?.();
             update({ kind: next, faceKey: '' });
           }}
-          options={POINT_KIND_OPTIONS}
+          options={POINT_KIND_OPTIONS.map((option) => {
+            const reason = pointKindPrerequisite(option.value, scene, resolved, faces);
+            return { ...option, disabled: reason !== null, label: reason ? `${option.label} — ${reason}` : option.label };
+          })}
           ariaLabel={tr('Способ задания точки')}
         />
       </Field>
 
+      <Button variant="ghost" ariaExpanded={showOperations} onClick={() => setShowOperations(!showOperations)}>
+        {tr('Все способы построить точку')}
+      </Button>
+      {showOperations ? (
+        <div className="point-operation-groups">
+          {[...new Set(POINT_KIND_OPTIONS.map((option) => option.group))].map((group) => (
+            <section key={group}>
+              <h4>{group}</h4>
+              {POINT_KIND_OPTIONS.filter((option) => option.group === group).map((option) => {
+                const reason = pointKindPrerequisite(option.value, scene, resolved, faces);
+                return (
+                  <div key={option.value}>
+                    <Button
+                      variant={option.value === kind ? 'primary' : 'ghost'}
+                      disabled={reason !== null}
+                      onClick={() => {
+                        capture.cancel?.();
+                        update({ kind: option.value, faceKey: '' });
+                        setShowOperations(false);
+                      }}
+                    >
+                      {option.label}
+                    </Button>
+                    {reason ? <p className="hint hint--tight">{reason}</p> : null}
+                  </div>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+      ) : null}
+      {pointKindPrerequisite(kind, scene, resolved, faces) ? (
+        <p className="hint hint--tight" role="status">
+          {pointKindPrerequisite(kind, scene, resolved, faces)}
+        </p>
+      ) : null}
       {needs.coords ? (
         <>
           <div className="derived-form__row derived-form__coordinates">
@@ -172,30 +216,55 @@ export function DerivedPointForm({
 
       {needs.source ? (
         <Field label={needs.center ? tr('Точка, которую отражаем') : tr('Точка, которую проецируем')}>
-          <Select value={source} onChange={(value) => update({ source: value })} options={options} ariaLabel={tr('Исходная точка')} />
+          <OperandSelect
+            operand="point"
+            value={source}
+            onChange={(value) => update({ source: value })}
+            options={options}
+            ariaLabel={tr('Исходная точка')}
+          />
         </Field>
       ) : null}
 
       {needs.center ? (
         <Field label={tr('Центр симметрии')}>
-          <Select value={first} onChange={(value) => update({ first: value })} options={options} ariaLabel={tr('Центр симметрии')} />
+          <OperandSelect
+            operand="point"
+            value={first}
+            onChange={(value) => update({ first: value })}
+            options={options}
+            ariaLabel={tr('Центр симметрии')}
+          />
         </Field>
       ) : null}
 
       {needs.ends ? (
         <div className="derived-form__row">
           <Field label={tr('Первая точка')}>
-            <Select value={first} onChange={(value) => update({ first: value })} options={options} ariaLabel={tr('Первая точка')} />
+            <OperandSelect
+              operand="point"
+              value={first}
+              onChange={(value) => update({ first: value })}
+              options={options}
+              ariaLabel={tr('Первая точка')}
+            />
           </Field>
           <Field label={tr('Вторая точка')}>
-            <Select value={second} onChange={(value) => update({ second: value })} options={options} ariaLabel={tr('Вторая точка')} />
+            <OperandSelect
+              operand="point"
+              value={second}
+              onChange={(value) => update({ second: value })}
+              options={options}
+              ariaLabel={tr('Вторая точка')}
+            />
           </Field>
         </div>
       ) : null}
 
       {isFaceKind(kind) || needs.plane ? (
         <>
-          <Select
+          <OperandSelect
+            operand="face"
             value={faceKey}
             onChange={(value) => update({ faceKey: value })}
             options={[
@@ -217,7 +286,8 @@ export function DerivedPointForm({
       {needs.body ? (
         <>
           <Field label={tr('Тело')}>
-            <Select
+            <OperandSelect
+              operand="body"
               value={bodyId}
               onChange={(value) => update({ bodyId: value })}
               options={[{ value: '', label: tr('— тело —') }, ...bodyOptions]}

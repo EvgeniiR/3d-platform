@@ -45,24 +45,17 @@ describe('source-owned retained section search', () => {
   }, 120000);
   it('keeps the general theorem language available with metric planners disabled and requires its original root checker', () => {
     const input = source('cube-section-triangle');
-    const planners = () => {
-      throw Error('Metric plans are disabled');
-    };
-    expect(solveSection(input, 'section', { planners }).status).toBe('proved');
-    const rejected = solveSection(input, 'section', { planners, rules: SECTION_RULES.filter((rule) => rule.id !== 'section.area-goal') });
+    expect(solveSection(input, 'section', {}).status).toBe('proved');
+    const rejected = solveSection(input, 'section', { rules: SECTION_RULES.filter((rule) => rule.id !== 'section.area-goal') });
     expect(rejected.status).not.toBe('proved');
   }, 120000);
-  it.each([
-    'cube-section-triangle',
-    'school-box-diagonal-section',
-    'school-tetrahedron-midpoint-square-section',
-  ])(
+  it.each(['cube-section-triangle', 'school-box-diagonal-section', 'school-tetrahedron-midpoint-square-section'])(
     'proves %s without prepared metric plans',
     (id) => {
       const prepared = prepareOrdinarySection(source(id), 'section');
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw Error(prepared.status);
-      expect(prepared.plans).toEqual([]);
+      expect('plans' in prepared).toBe(false);
       const result = solvePreparedSection(prepared);
       expect(result.status, detail(result)).toBe('proved');
       if (result.status !== 'proved') throw Error(result.status);

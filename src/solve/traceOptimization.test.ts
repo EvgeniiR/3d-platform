@@ -1,18 +1,17 @@
+import { displayName, escapeName } from '../math/format';
 /** Cheap theorem replay and continuation checks; full public/range cases live in the regression file. */
 import { expect, it } from 'vitest';
 import { RAD_ONE, radEq } from '../math/rad';
 import { replay } from './claim/replay';
 import { SECTION_AUTHORITY } from './rules/sectionSources';
-import { prepareSectionSource } from './sections/prepare';
 import { SECTION_RULES } from './sections/registry';
-import { sourceTraceSectionBoundaries } from './sections/sourceTraceSectionStrategies';
 import {
   prepareTraceContinuation,
   schoolSegmentPlaneContinuation,
   TRACE_MEASURE_RULES,
   traceMeasureGoalPolicy,
 } from './traceSchoolContinuation';
-import { prismMeetingTrace, replayTraceBoundary, reviewedTraceInput } from './traceOptimization.testSupport';
+import { prismMeetingTrace, checkedTraceBoundary, reviewedTraceInput } from './traceOptimization.testSupport';
 
 it('retains X and L and independently replays both signed similarity arguments', () => {
   const { input } = reviewedTraceInput('supplement1-prism-plane-bm-parallel-nk');
@@ -43,26 +42,26 @@ it('retains X and L and independently replays both signed similarity arguments',
   expect(result.solution.steps).toHaveLength(5);
   expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(5);
   expect(result.solution.steps.every((step) => step.cues.length > 0)).toBe(true);
-  for (const [index, labels] of [
-    [1, ['B', 'C', 'X', 'N', 'K']],
-    [3, ['L', 'C', 'X', 'A', 'M']],
-  ] as const) {
-    const visible = result.solution.steps[index].cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : []));
+  const label = (id: string) => displayName(result.diagnostics?.kind === 'semantic-proof'
+    ? result.diagnostics.names?.[id] ?? prepared.names[id] ?? id : id);
+  for (const labels of [['B', 'C', 'X', 'N', 'K'], ['L', 'C', 'X', 'A', 'M']]) {
+    const application = proof.applications.find((app) => app.binding.kind === 'section.triangle-scale' &&
+      [...new Set([...app.binding.first, ...app.binding.second].map(label))].sort().join() === [...labels].sort().join());
+    expect(application).toBeDefined();
+    const owner = result.solution.steps.find((step) => result.diagnostics?.kind === 'semantic-proof' &&
+      result.diagnostics.blocks[step.id]?.includes(application!.id));
+    expect(owner).toBeDefined();
+    const visible = owner!.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : []));
     expect(labels.every((label) => visible.includes(label))).toBe(true);
   }
 });
 
 it('generates and independently replays a complete opposite-face contour with one exterior point', () => {
   const { input } = reviewedTraceInput('supplement1-cube-hexagon');
-  const admitted = prepareSectionSource(input, 'section');
-  if (admitted.status !== 'ready') throw Error(admitted.reason);
-  const generated = sourceTraceSectionBoundaries(admitted);
-  const recipe = generated.plans[0];
-  expect(Object.keys(recipe.auxiliaries).length - recipe.goalCorners.length).toBe(1);
-  expect(recipe.traceEvents.filter((event) => event.kind === 'parallel')).toHaveLength(2);
-  const { snapshot, archive, boundary, verified } = replayTraceBoundary(admitted, recipe);
+  const { snapshot, archive, boundary: app, verified, events, exteriorCount } = checkedTraceBoundary(input);
+  expect(exteriorCount).toBe(1);
+  expect(events.filter((event) => event.kind === 'parallel')).toHaveLength(2);
   expect(verified.ok).toBe(true);
-  const app = archive[boundary.ref.app];
   const premises = app.premises.map((ref) => archive[ref.app].outputs[ref.output]);
   const rule = SECTION_RULES.find((entry) => entry.id === 'section.boundary')!;
   expect(
@@ -74,15 +73,10 @@ it('generates and independently replays a complete opposite-face contour with on
   ).toBeNull();
 });
 
-import { prepareSection } from './sections/prepare';
-import { solvePreparedSection } from './sections/solve';
-import { SECTION_AREA_PLANNERS } from './sections/registry';
+import { solveSection } from './sections/solve';
 it('renders the checked interior-anchor prism continuation without a detached incidence block', () => {
   const { input } = reviewedTraceInput('supplement1-prism-klm');
-  const prepared = prepareSection({ ...input, method: 'synthetic' }, 'section', SECTION_AREA_PLANNERS);
-  if (prepared.status !== 'ready') throw Error(prepared.reason);
-  const plan = prepared.plans.find((candidate) => candidate.recipe.id === 'section.parallel-face.prism-interior-anchor.corners.area')!;
-  const result = solvePreparedSection({ ...prepared, plans: [plan] });
+  const result = solveSection({ ...input, method: 'synthetic' }, 'section');
   if (result.status !== 'proved') throw Error(`${result.status}:${'error' in result ? result.error : ''}`);
   expect(result.solution.steps.length).toBeLessThanOrEqual(15);
   expect(result.solution.steps.every((step) => step.title && step.lines.length && step.cues.length)).toBe(true);
@@ -94,10 +88,16 @@ it('states the constructed contour and ordered vertices in one final stage', () 
   const { task, input } = reviewedTraceInput('supplement1-prism-construct-section-pentagon');
   const result = solve(task.kind, input);
   if (!result.ok) throw Error(result.error);
-  expect(result.solution.steps.filter((step) => step.id === 'traces-close')).toHaveLength(1);
-  expect(result.solution.steps.some((step) => step.id === 'traces-vertices')).toBe(false);
-  expect(result.solution.steps.at(-1)!.lines.length).toBeGreaterThanOrEqual(2);
-  expect(result.solution.steps.at(-1)!.cues.some((cue) => cue.kind === 'polygon')).toBe(true);
+  if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked section boundary');
+  const diagnostics = result.diagnostics, proof = diagnostics.proof;
+  const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+  if (root.kind !== 'section-boundary') throw Error('Expected the constructed contour');
+  const owners = result.solution.steps.filter((step) => diagnostics.blocks[step.id]?.includes(proof.root.app));
+  expect(owners).toHaveLength(1);
+  expect(owners[0]).toBe(result.solution.steps.at(-1));
+  const orderedVertices = root.cycle.map((point) => escapeName(diagnostics.names?.[point] ?? point)).join('');
+  expect(owners[0].lines.some((line) => line.includes(orderedVertices))).toBe(true);
+  expect(owners[0].cues.some((cue) => cue.kind === 'polygon' && cue.points.length === root.cycle.length)).toBe(true);
   expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(result.solution.steps.length);
 });
 

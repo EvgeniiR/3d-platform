@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
 import { stableKey } from '../claim/identity';
 import { templateScene } from '../../test/scenes';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
-import { replay } from '../claim/replay';
+import type { InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
@@ -42,11 +43,8 @@ it('opens a normal-section carrier from declared operands without a prepared pro
   expect(search.roots().length, stableKey(search.diagnostics())).toBeGreaterThan(0);
   expect(search.diagnostics().acquisitions[0].request).toEqual({ kind: 'plane', triple: ['A', 'C', 'C1'] });
   let support: InferenceSupportRef | undefined;
-  for (const candidate of extractInference(workspace, search.roots(), {
+  for (const candidate of liveFixtureSupports(workspace, search.roots(), {
     depth: 32,
-    queueLimit: 4096,
-    stats: extractionStats(),
-    spend: () => true,
   }))
     if (candidate) {
       support = candidate;

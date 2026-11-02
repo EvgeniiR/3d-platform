@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
@@ -9,8 +9,6 @@ import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ANGLE_RULES } from './registry';
 import { prepareAngle } from './prepare';
-import * as plans from '../planning/goalPlan';
-import * as family from '../planning/metricFamilyGoals';
 import type { AngleKind } from './types';
 import type { SolveInput } from '../types';
 import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
@@ -19,7 +17,7 @@ import { radEq } from '../../math/rad';
 import { angleMethodPolicy } from './methodPolicy';
 import { createAngleRenderPolicy, renderAngleSolution } from './templates';
 import { finalizePresentation, type Finalized } from '../claim/presentationFinalize';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { solveAngle } from './solve';
 
 const fixtures: { id: string; kind: AngleKind; input(): SolveInput; square: string }[] = [
@@ -120,56 +118,45 @@ const fixtures: { id: string; kind: AngleKind; input(): SolveInput; square: stri
   })),
 ];
 
-it.each(fixtures)('prepares $id without a plan catalogue and derives its root from open original obligations', (fixture) => {
-  const planning = vi.spyOn(plans, 'prepareGoalPlans').mockImplementation(() => {
-    throw Error('No prepared plan catalogue');
+it.each(fixtures)('prepares $id from its original source and derives its root from open theorem obligations', (fixture) => {
+  const task = prepareAngle(fixture.kind, fixture.input());
+  expect(task.status).toBe('ready');
+  if (task.status !== 'ready' || !task.incremental) throw Error('Missing admitted source');
+  expect(ANGLE_RULES.some((rule) => rule.theorem?.inverse === incrementalAngleRoots)).toBe(true);
+  const sourceRules = new Set([
+    'source.admit',
+    'definition.box',
+    'definition.prism',
+    'definition.regular-base',
+    'definition.octahedron',
+    'pyramid.height-direction',
+    'pyramid.stated-height',
+    'pyramid.apothem-height',
+    'pyramid.stated-apothem',
+  ]);
+  const workspace = createExtensibleInferenceWorkspace(
+    task.incremental.source,
+    task.context,
+    ANGLE_RULES,
+    FIGURE_AUTHORITY,
+    undefined,
+    ANGLE_RULES.filter((rule) => sourceRules.has(rule.id)).map((rule) => rule.check),
+  );
+  const search = createIncrementalSearch({
+    workspace,
+    authority: FIGURE_AUTHORITY,
+    registry: ANGLE_RULES,
+    context: task.context,
+    roots: [{ kind: 'angle', target: task.question.target }],
+    limits: { work: 12288, auxiliaries: 8 },
+    discover: ordinaryDiscovery,
   });
-  const recipes = vi.spyOn(family, 'metricFamilyRecipes').mockImplementation(() => {
-    throw Error('No family proof script');
-  });
-  try {
-    const task = prepareAngle(fixture.kind, fixture.input());
-    expect(task.status).toBe('ready');
-    if (task.status !== 'ready' || !task.incremental) throw Error('Missing admitted source');
-    expect(ANGLE_RULES.some((rule) => rule.theorem?.inverse === incrementalAngleRoots)).toBe(true);
-    const sourceRules = new Set([
-      'source.admit',
-      'definition.box',
-      'definition.prism',
-      'definition.regular-base',
-      'definition.octahedron',
-      'pyramid.height-direction',
-      'pyramid.stated-height',
-      'pyramid.apothem-height',
-      'pyramid.stated-apothem',
-    ]);
-    const workspace = createExtensibleInferenceWorkspace(
-      task.incremental.source,
-      task.context,
-      ANGLE_RULES,
-      FIGURE_AUTHORITY,
-      undefined,
-      ANGLE_RULES.filter((rule) => sourceRules.has(rule.id)).map((rule) => rule.check),
-    );
-    const search = createIncrementalSearch({
-      workspace,
-      authority: FIGURE_AUTHORITY,
-      registry: ANGLE_RULES,
-      context: task.context,
-      roots: [{ kind: 'angle', target: task.question.target }],
-      limits: { work: 12288, auxiliaries: 8 },
-      discover: ordinaryDiscovery,
-    });
-    while (!search.roots().length && search.diagnostics().state === 'running') search.resume(64);
-    expect(
-      search.roots().length,
-      JSON.stringify(search.diagnostics(), (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
-    ).toBeGreaterThan(0);
-    expect(workspace.facts[search.roots()[0]]).toMatchObject({ kind: 'angle', value: { cosSquared: parseExact(fixture.square) } });
-  } finally {
-    planning.mockRestore();
-    recipes.mockRestore();
-  }
+  while (!search.roots().length && search.diagnostics().state === 'running') search.resume(64);
+  expect(
+    search.roots().length,
+    JSON.stringify(search.diagnostics(), (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+  ).toBeGreaterThan(0);
+  expect(workspace.facts[search.roots()[0]]).toMatchObject({ kind: 'angle', value: { cosSquared: parseExact(fixture.square) } });
 });
 
 it.each(fixtures.filter((fixture, index) => index < 3 || fixture.id.startsWith('three-authored-carriers')))(
@@ -227,26 +214,15 @@ it.each(fixtures.filter((fixture, index) => index < 3 || fixture.id.startsWith('
   },
 );
 
-it.each(fixtures)('solves $id through the public angle adapter with plan discovery disabled', (fixture) => {
-  const planning = vi.spyOn(plans, 'prepareGoalPlans').mockImplementation(() => {
-    throw Error('No prepared plan catalogue');
-  });
-  const recipes = vi.spyOn(family, 'metricFamilyRecipes').mockImplementation(() => {
-    throw Error('No family proof script');
-  });
-  try {
-    const result = solveAngle(fixture.kind, fixture.input(), { rules: ANGLE_RULES });
-    expect(
-      result.status,
-      result.status === 'proved' ? undefined : JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
-    ).toBe('proved');
-    if (result.status !== 'proved') throw Error(result.status);
-    expect(result.value.cosSquared).toEqual(parseExact(fixture.square));
-    expect(result.incremental?.route).toBe('incremental-tabled-v1');
-    expect(result.rendered.semanticExplanation).toBeDefined();
-    expect(result.derivation.gaps).toEqual([]);
-  } finally {
-    planning.mockRestore();
-    recipes.mockRestore();
-  }
+it.each(fixtures)('solves $id through the public source-owned angle adapter', (fixture) => {
+  const result = solveAngle(fixture.kind, fixture.input(), { rules: ANGLE_RULES });
+  expect(
+    result.status,
+    result.status === 'proved' ? undefined : JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+  ).toBe('proved');
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(result.value.cosSquared).toEqual(parseExact(fixture.square));
+  expect(result.incremental?.route).toBe('incremental-tabled-v1');
+  expect(result.rendered.semanticExplanation).toBeDefined();
+  expect(result.derivation.gaps).toEqual([]);
 });

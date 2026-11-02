@@ -1,14 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import { factKey, freezeSnapshot, immutable, stableKey } from './identity';
-import { createInferenceWorkspace, type InferenceMaterializationLimits } from './inferenceWorkspace';
+import { createInferenceWorkspace, isOwnedInferenceWorkspace, type InferenceMaterializationLimits } from './inferenceWorkspace';
 import { exhaustiveInference } from './inferenceOracle.testSupport';
-import { extractInference, extractionStats, type InferenceGraph, type InferenceSupportRef } from './inferenceExtraction';
+import { type InferenceGraph, type InferenceSupportRef } from './inferenceExtraction';
 import { replay } from './replay';
 import { proofSemanticSignature } from './proofQuality';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
-import { search, createSearchJob } from './search';
-import { compete } from './competition';
-import { fixtureAuthority as authority, GOAL, graphRule, q, R, SHARED, source, world, X, Y } from './core.testSupport';
+import { createLiveInferenceExtraction, type LiveExtractionLimits } from './liveInferenceExtraction';
+import { buildRenderPlan } from './render';
+import {
+  fixtureAuthority as authority,
+  application,
+  candidate,
+  ref,
+  GOAL,
+  graphRule,
+  q,
+  R,
+  SHARED,
+  source,
+  world,
+  X,
+  Y,
+} from './core.testSupport';
 import type { Claim, RuleBinding, RuleSpec } from './types';
 
 const x: RuleBinding = { kind: 'metric.pythagoras', at: 'A', a: 'B', b: 'C' };
@@ -17,7 +31,6 @@ const lemma: RuleBinding = { kind: 'square.centre', square: ['A', 'B', 'C', 'D']
 const viaX: RuleBinding = { kind: 'incidence.affine', point: 'A', carrier: { kind: 'line', line: ['A', 'C'] } };
 const viaY: RuleBinding = { kind: 'incidence.line-in-plane', line: ['A', 'B'], plane: 'base' };
 const root: RuleBinding = { kind: 'distance.perpendicular', point: 'D', foot: 'A', plane: 'base' };
-const goal = (claim: Claim) => factKey(claim) === factKey(GOAL);
 const graphRules = () => [
   source(),
   graphRule(x, [R], [X], 4),
@@ -27,13 +40,27 @@ const graphRules = () => [
   graphRule(viaY, [SHARED], [Y], 1),
   graphRule(root, [X, Y], [GOAL]),
 ];
-const all = (graph: InferenceGraph, fact: number, queueLimit = 4096) => {
-  const stats = extractionStats();
-  let work = 0;
-  const proofs = [...extractInference(graph, [fact], { queueLimit, depth: 32, stats, spend: () => ++work <= 100_000 })].filter(
-    (ref): ref is InferenceSupportRef => !!ref,
-  );
-  return { proofs, stats, work };
+const all = (graph: InferenceGraph, facts: number | readonly number[], limits: Partial<LiveExtractionLimits> = {}) => {
+  const roots = typeof facts === 'number' ? [facts] : facts;
+  const owned = isOwnedInferenceWorkspace(graph)
+    ? graph
+    : {
+        namespace: immutable(graph.namespace),
+        edges: immutable(graph.edges),
+        producers: graph.producers,
+      };
+  const cursor = createLiveInferenceExtraction(owned, () => roots, {
+    depth: 32,
+    limits: { work: 2_000_000, queries: 65536, arms: 65536, answers: 65536, batches: 65536, bytes: 16 * 1024 * 1024, ...limits },
+  });
+  cursor.close();
+  const proofs: InferenceSupportRef[] = [];
+  for (let turn = 0; turn < 100000; turn++) {
+    const next = cursor.advance(1024);
+    if (next.support) proofs.push(next.support);
+    if (next.status !== 'running') return { proofs, status: next.status, stats: next.stats, work: next.stats.work };
+  }
+  throw Error('Bounded live extraction did not settle');
 };
 const shape = (ref: InferenceSupportRef): string => stableKey([ref.node.inference, ref.output, ref.node.premises.map(shape)]);
 
@@ -64,40 +91,46 @@ function populate(rules: readonly RuleSpec[], materializationLimits?: InferenceM
 
 describe('compact inference and independent finite extraction', () => {
   it('agrees with the exhaustive oracle over shared-lemma and direct-cost grids, including zero cost', () => {
-    for (const direct of [0, 2, 4])
-      for (const shared of [0, 3, 5, 9]) {
+    for (let direct = 0; direct <= 4; direct++)
+      for (let shared = 0; shared <= 9; shared++) {
         const rules = graphRules().map((rule) => ({
           ...rule,
-          cost: rule.id === x.kind || rule.id === y.kind ? direct : rule.id === lemma.kind ? shared : rule.cost,
+          cost: rule.id === x.kind || rule.id === y.kind ? direct : rule.id === lemma.kind ? shared : 0,
         }));
-        const workspace = populate(rules),
-          fact = workspace.fact(factKey(GOAL))!;
-        const oracle = exhaustiveInference(workspace, fact),
-          bounded = all(workspace, fact);
-        expect(new Set(bounded.proofs.map(shape))).toEqual(new Set(oracle.map(shape)));
-        expect(bounded.stats.exhausted).toBe(true);
-        const costs = bounded.proofs.map((ref) => {
-          const { candidate, store } = workspace.materialize(ref);
-          const checked = replay(world(), candidate, store, rules, {}, authority, { context });
-          expect(checked.ok).toBe(true);
-          return checked.ok ? checked.proof.cost : Infinity;
-        });
-        expect(Math.min(...costs)).toBe(Math.min(direct * 2, shared + 2));
+        for (const ordered of [rules, [...rules].reverse()]) {
+          const workspace = populate(ordered),
+            fact = workspace.fact(factKey(GOAL))!;
+          const oracle = exhaustiveInference(workspace, fact),
+            bounded = all(workspace, fact);
+          expect(new Set(bounded.proofs.map(shape))).toEqual(new Set(oracle.map(shape)));
+          expect(bounded.status).toBe('exhausted');
+          const proofs = bounded.proofs.map((support) => {
+            const { candidate, store } = workspace.materialize(support);
+            const checked = replay(world(), candidate, store, ordered, {}, authority, { context });
+            if (!checked.ok) throw Error(checked.error);
+            return checked.proof;
+          });
+          expect(Math.min(...proofs.map((proof) => proof.cost))).toBe(Math.min(direct * 2, shared));
+          // Both routes use AC and AD; the shared lemma additionally uses BC.
+          expect(Math.min(...proofs.map((proof) => proof.quality!.cost))).toBe(Math.min(direct * 2 + 2, shared + 3));
+        }
       }
   });
 
   it('retains the locally expensive shared lemma and counts its selected concrete application once', () => {
     const rules = graphRules(),
-      workspace = createInferenceWorkspace(world(), context, rules, authority);
-    const result = search({ snapshot: world(), context, authority, rules, workspace, goal, limits: { alternatives: 1 } });
-    expect(result.status).toBe('proved');
-    if (result.status !== 'proved') throw Error(result.status);
-    expect(result.proof.cost).toBe(7);
-    expect(result.proof.applications.filter((app) => app.rule === lemma.kind)).toHaveLength(1);
-    expect(result.proof.applications.some((app) => app.rule === x.kind || app.rule === y.kind)).toBe(false);
-    expect(result.agenda?.inference?.templates).toBe(7);
-    expect(result.agenda?.inference?.witnessLinks).toBeLessThan(12);
-    expect(replay(world(), result.candidate, result.store, rules, {}, authority, { context }).ok).toBe(true);
+      workspace = populate(rules);
+    const candidates = all(workspace, workspace.fact(factKey(GOAL))!).proofs.map((support) => {
+      const concrete = workspace.materialize(support);
+      const checked = replay(world(), concrete.candidate, concrete.store, rules, {}, authority, { context });
+      if (!checked.ok) throw Error(checked.error);
+      return checked.proof;
+    });
+    const proof = candidates.sort((first, second) => first.cost - second.cost)[0];
+    expect(proof.cost).toBe(7);
+    expect(proof.applications.filter((app) => app.rule === lemma.kind)).toHaveLength(1);
+    expect(proof.applications.some((app) => app.rule === x.kind || app.rule === y.kind)).toBe(false);
+    expect(workspace.edges).toHaveLength(7);
   });
 
   it('preserves co-output slots and independent equal-fact producer dependencies', () => {
@@ -132,36 +165,23 @@ describe('compact inference and independent finite extraction', () => {
     const workspace = populate(rules),
       fact = workspace.fact(factKey(X))!;
     expect(all(workspace, fact).proofs.map(shape)).toEqual(exhaustiveInference(workspace, fact).map(shape));
-    const found = search({
-      snapshot: world(),
-      context,
-      authority,
-      rules,
-      workspace: createInferenceWorkspace(world(), context, rules, authority),
-      goal: (claim) => factKey(claim) === factKey(X),
-    });
-    expect(found.status).toBe('proved');
+    for (const support of all(workspace, fact).proofs) {
+      const concrete = workspace.materialize(support);
+      expect(replay(world(), concrete.candidate, concrete.store, rules, {}, authority, { context }).ok).toBe(true);
+    }
   });
 
-  it('reports heuristic truncation and charges failed extraction without claiming exhaustion', () => {
-    const workspace = populate(graphRules());
-    const bounded = all(workspace, workspace.fact(factKey(GOAL))!, 1);
-    expect(bounded.stats.dropped).toBeGreaterThan(0);
-    expect(bounded.stats.exhausted).toBe(false);
-    expect(bounded.work).toBeGreaterThan(bounded.stats.candidates);
-    const stats = extractionStats();
-    let remaining = 3;
-    expect(
-      [
-        ...extractInference(workspace, [workspace.fact(factKey(GOAL))!], {
-          queueLimit: 64,
-          depth: 32,
-          stats,
-          spend: () => remaining-- > 0,
-        }),
-      ].filter(Boolean),
-    ).toEqual([]);
-    expect(stats.exhausted).toBe(false);
+  it('reports resource exhaustion and charges failed extraction without claiming completion', () => {
+    const workspace = populate(graphRules()),
+      fact = workspace.fact(factKey(GOAL))!;
+    const bounded = all(workspace, fact, { answers: 1 });
+    expect(bounded.status).toBe('resource');
+    expect(bounded.stats.caps).toContain('answers');
+    expect(bounded.work).toBeGreaterThan(bounded.proofs.length);
+    const interrupted = all(workspace, fact, { work: 3 });
+    expect(interrupted.proofs).toEqual([]);
+    expect(interrupted.status).toBe('resource');
+    expect(interrupted.stats.caps).toContain('work');
   });
 
   it('forks indexes without mutable cross-plan residue and rejects foreign source namespaces', () => {
@@ -204,15 +224,11 @@ describe('compact inference and independent finite extraction', () => {
     const bad = graphRule(x, [R], [{ ...X, value: q('2') } as Claim]);
     const rules = [source(), bad];
     for (const admitted of [authority, { validate: () => false }]) {
-      const result = search({
-        snapshot: world(),
-        context,
-        authority: admitted,
-        rules,
-        workspace: createInferenceWorkspace(world(), context, rules, admitted),
-        goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes('C'),
-      });
-      expect(result.status).toBe('not-found');
+      const workspace = createInferenceWorkspace(world(), context, rules, admitted);
+      const sourceEdge = workspace.intern({ kind: 'source.admit', source: 'edge' }, []);
+      if (sourceEdge) workspace.intern(x, [sourceEdge.edge.outputs[0]]);
+      const target = workspace.fact(factKey({ ...X, value: q('2') } as Claim));
+      expect(target).toBeUndefined();
     }
   });
 });
@@ -240,38 +256,13 @@ it('finds compatible construction ownership through an alternative equal fact an
       return null;
     },
   };
-  for (const [recover, prolongedWork] of [
-    [false, false],
-    [true, false],
-    [false, true],
-    [true, true],
-  ] as const) {
+  for (const recover of [false, true]) {
     const rules = [construction, graphRule(root, [X, Y], [GOAL]), ...(recover ? [graphRule(viaX, [Y], [X])] : [])];
-    const result = search({
-      snapshot,
-      ...(prolongedWork ? { prolongedWork: true as const } : {}),
-      authority,
-      context,
-      rules,
-      workspace: createInferenceWorkspace(snapshot, context, rules, authority),
-      goal,
-    });
-    expect(result.status).toBe(recover ? 'proved' : 'not-found');
-    expect(result.stats.pruned).toContain('incompatible-producers');
-    if (prolongedWork) {
-      const memory = result.agenda!.inference!;
-      expect(memory.recoveryCapturePeak).toBeGreaterThan(0);
-      expect(memory.recoveryCapturePeak).toBeLessThanOrEqual(memory.recoveryCaptureLimit!);
-      expect(memory.recoveryCaptureCells).toBe(0);
-    }
-    if (result.status !== 'proved') continue;
-    expect(result.proof.applications.filter((app) => app.introduces.includes('M'))).toHaveLength(1);
-    expect(replay(snapshot, result.candidate, result.store, rules, {}, authority, { context }).ok).toBe(true);
     // Re-run the bounded and exhaustive extractors over exactly this finite archive.
     const workspace = createInferenceWorkspace(snapshot, context, rules, authority);
     workspace.intern(first, []);
     workspace.intern(second, []);
-    workspace.intern(viaX, [workspace.fact(factKey(Y))!]);
+    if (recover) workspace.intern(viaX, [workspace.fact(factKey(Y))!]);
     workspace.intern(root, [workspace.fact(factKey(X))!, workspace.fact(factKey(Y))!]);
     const fact = workspace.fact(factKey(GOAL))!;
     const accepted = (refs: InferenceSupportRef[]) =>
@@ -284,105 +275,43 @@ it('finds compatible construction ownership through an alternative equal fact an
         }),
       );
     expect(accepted(all(workspace, fact).proofs)).toEqual(accepted(exhaustiveInference(workspace, fact)));
+    const concrete = all(workspace, fact).proofs.map((support) => workspace.materialize(support));
+    const checked = concrete.map((entry) => replay(snapshot, entry.candidate, entry.store, rules, {}, authority, { context }));
+    expect(checked.some((entry) => entry.ok)).toBe(recover);
+    for (const entry of checked)
+      if (entry.ok) expect(entry.proof.applications.filter((app) => app.introduces.includes('M'))).toHaveLength(1);
   }
 });
 
-it('defers incompatible recovery requests beyond four live cursors and drains every request under one shared queue envelope', () => {
-  const snapshot = freezeSnapshot({
-    ...world(),
-    points: { ...world().points, M: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } } },
+it('scores every complete candidate independently and retains printable rivals after presentation rejection', () => {
+  const rules = graphRules(),
+    workspace = populate(rules);
+  const proofs = all(workspace, workspace.fact(factKey(GOAL))!).proofs.map((support) => {
+    const concrete = workspace.materialize(support);
+    const checked = replay(world(), concrete.candidate, concrete.store, rules, {}, authority, { context });
+    if (!checked.ok) throw Error(checked.error);
+    return checked.proof;
   });
-  const first: RuleBinding = { kind: 'construction.midpoint', point: 'M', a: 'A', b: 'B' };
-  const second: RuleBinding = { ...first, a: 'B', b: 'A' };
-  const midpoint: Claim = { kind: 'division', point: 'M', a: 'A', b: 'B', t: q('1/2') };
-  const construction: RuleSpec = {
-    ...graphRule(first, [], [midpoint, X]),
-    *propose(view) {
-      for (const binding of [first, second]) {
-        if (!view.spend()) return;
-        yield { binding, premises: [] };
-      }
-    },
-    check(_snapshot, binding, premises) {
-      if (premises.length) return null;
-      if (stableKey(binding) === stableKey(first)) return { outputs: [midpoint, X], introduces: ['M'] };
-      if (stableKey(binding) === stableKey(second)) return { outputs: [midpoint, Y], introduces: ['M'] };
-      return null;
-    },
-  };
-  const bindings: RuleBinding[] = ['A', 'B', 'C', 'D', 'M'].map((foot) => ({
-    kind: 'distance.perpendicular',
-    point: 'D',
-    foot,
-    plane: 'base',
-  }));
-  const premises = [factKey(X), factKey(Y)];
-  const conclusion: RuleSpec = {
-    ...graphRule(root, [X, Y], [GOAL]),
-    *propose(view) {
-      if (!premises.every((key) => view.facts.some((fact) => fact.key === key))) return;
-      for (const binding of bindings) {
-        if (!view.spend()) return;
-        yield { binding, premises };
-      }
-    },
-    check(_snapshot, binding, inputs) {
-      return bindings.some((candidate) => stableKey(candidate) === stableKey(binding)) &&
-        stableKey(inputs.map(factKey)) === stableKey(premises)
-        ? { outputs: [GOAL], introduces: [] }
-        : null;
-    },
-  };
-  const rules = [construction, conclusion];
-  const result = search({
-    snapshot,
-    authority,
-    context,
-    rules,
-    goal,
-    prolongedWork: true,
-    workspace: createInferenceWorkspace(snapshot, context, rules, authority),
+  expect(Math.min(...proofs.map((proof) => proof.cost))).toBe(7);
+  const printable = proofs.filter((proof) => {
+    try {
+      buildRenderPlan(world(), proof, rules, {
+        policy: {
+          id: 'reject-shared-lemma',
+          split(block) {
+            if (block.applications.some((app) => app.rule === lemma.kind)) throw Error('Cannot print shared lemma');
+            return [block.applications.map((app) => app.id)];
+          },
+        },
+      });
+      return true;
+    } catch {
+      return false;
+    }
   });
-  expect(result.status).toBe('not-found');
-  const memory = result.agenda!.inference!;
-  expect(memory.recoveryActivePeak).toBe(4);
-  expect(memory.recoveryDeferredPeak).toBeGreaterThan(0);
-  expect(memory.recoveryActive).toBe(0);
-  expect(memory.recoveryDeferred).toBe(0);
-  expect(memory.recoveryQueuePeak).toBeGreaterThan(0);
-  expect(memory.recoveryQueuePeak).toBeLessThanOrEqual(memory.recoveryQueueLimit!);
-  expect(memory.recoveryQueueCells).toBe(0);
-  expect(memory.pendingTemplateCount).toBe(bindings.length);
-  expect(result.stats.caps).not.toContain('alternatives');
-});
-
-it('scores the same finite complete candidate pool with root-dependent quality and continues after presentation rejection', () => {
-  const rules = graphRules();
-  const request = { snapshot: world(), authority, context, rules, goal };
-  const ordinary = search(request);
-  const compact = search({ ...request, workspace: createInferenceWorkspace(world(), context, rules, authority), retainGoals: true });
-  expect(ordinary.status).toBe('proved');
-  expect(compact.status).toBe('proved');
-  if (ordinary.status !== 'proved' || compact.status !== 'proved') throw Error('Expected complete candidates');
-  expect(compact.proof.quality).toEqual(ordinary.proof.quality);
-  expect(compact.proof.root).toEqual(ordinary.proof.root);
-  const rejected = search({
-    ...request,
-    workspace: createInferenceWorkspace(world(), context, rules, authority),
-    renderPolicy: {
-      id: 'reject-shared-lemma',
-      split(block) {
-        if (block.applications.some((app) => app.rule === lemma.kind)) throw Error('Cannot print shared lemma');
-        return [block.applications.map((app) => app.id)];
-      },
-    },
-  });
-  expect(rejected.status).toBe('proved');
-  if (rejected.status !== 'proved') throw Error(rejected.status);
-  expect(rejected.proof.cost).toBe(8);
-  expect(rejected.agenda?.renderRejectedCount).toBeGreaterThan(0);
-  const partition = Object.values(rejected.agenda!.combinationWork).reduce((sum, count) => sum + count, 0);
-  expect(partition + rejected.agenda!.inference!.extractionCharges).toBe(rejected.stats.combinations);
+  expect(printable.length).toBeGreaterThan(0);
+  expect(printable.length).toBeLessThan(proofs.length);
+  expect(Math.min(...printable.map((proof) => proof.cost))).toBe(8);
 });
 
 it('preserves different concrete dependencies of two instances of the same inference', () => {
@@ -401,9 +330,9 @@ it('preserves different concrete dependencies of two instances of the same infer
   };
   const bounded = all(graph, 4);
   expect(new Set(bounded.proofs.map(shape))).toEqual(new Set(exhaustiveInference(graph, 4).map(shape)));
-  expect(bounded.stats.exhausted).toBe(true);
+  expect(bounded.status).toBe('exhausted');
   expect(bounded.proofs).toHaveLength(4);
-  expect(bounded.stats.supportInterning.duplicateRoots).toBeGreaterThan(0);
+  expect(new Set(bounded.proofs.map(shape)).size).toBe(bounded.proofs.length);
 });
 
 it('evaluates quality for each root slot rather than assigning a root-independent edge score', () => {
@@ -425,66 +354,47 @@ it('evaluates quality for each root slot rather than assigning a root-independen
   expect(qualities[0].cost).not.toBe(qualities[1].cost);
 });
 
-it.each(['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals', 'depth', 'replayOperations'] as const)(
-  'keeps the compact engine within its %s boundary',
+it.each(['work', 'queries', 'arms', 'answers', 'batches', 'bytes'] as const)(
+  'reports the live extractor %s resource boundary without claiming exhaustive completion',
   (cap) => {
-    const rules = [source(), graphRule(x, [R], [X])];
-    const result = search({
-      snapshot: world(),
-      context,
-      authority,
-      rules,
-      workspace: createInferenceWorkspace(world(), context, rules, authority),
-      goal: (claim) => factKey(claim) === factKey(X),
-      limits: { [cap]: cap === 'goals' ? 0 : 1 },
-    });
-    expect(result).toMatchObject({ status: 'not-found', reason: 'budget' });
+    const workspace = populate([source(), graphRule(x, [R], [X])]);
+    const result = all(workspace, workspace.fact(factKey(X))!, { [cap]: 0 });
+    expect(result.status).toBe('resource');
     expect(result.stats.caps).toContain(cap);
   },
 );
 
-it('captures the workspace before the first search slice and isolates later caller mutations', () => {
-  const workspace = populate([source()]);
-  const job = createSearchJob({
-    snapshot: world(),
-    context,
-    authority,
-    rules: [],
-    workspace,
-    goal: (claim) => factKey(claim) === factKey(R),
-  });
-  workspace.establish(workspace.fact(factKey(R))!, exhaustiveInference(workspace, workspace.fact(factKey(R))!)[0]);
-  let result;
-  while (!(result = job.resume(1))) {
-    /* Same captured job, no restarts. */
-  }
-  expect(result.status).toBe('not-found');
+it('isolates later caller witness mutations from an already captured workspace fork', () => {
+  const workspace = populate([source()]),
+    captured = workspace.fork();
+  const fact = workspace.fact(factKey(R))!;
+  workspace.establish(fact, all(workspace, fact).proofs[0]);
+  expect(workspace.witness(fact)).toBeDefined();
+  expect(captured.witness(fact)).toBeUndefined();
 });
 
-it('shares identical-source inference records while keeping rival goal obligations and application identities separate', () => {
-  const snapshot = freezeSnapshot({ ...world(), section: { kind: 'section', plane: 'base', goalCorners: [] } });
-  const rules = graphRules();
-  const result = compete({
-    plans: [
-      { id: 'first', snapshot, rules, goal, goalPolicy: { id: 'reject-all', accept: () => false } },
-      { id: 'second', snapshot, rules, goal, goalPolicy: { id: 'accept', accept: () => true } },
-    ],
-    registry: rules,
-    context,
-    authority,
-    renderPolicy: { id: 'ordinary', split: (block) => [block.applications.map((app) => app.id)] },
-    readValue: () => 1,
-    equalValues: (a, b) => a === b,
-  });
-  expect(result.status).toBe('proved');
-  if (result.status !== 'proved') throw Error(result.status);
-  expect(result.planId).toBe('second');
-  expect(result.attempts[0].found.status).toBe('not-found');
-  expect(result.attempts[1].found.agenda?.inference?.inheritedTemplates).toBeGreaterThan(0);
-  for (const block of result.renderPlan.blocks)
-    for (const app of block.applications) {
-      expect(result.proof.applications.find((item) => item.id === app.id)).toBe(app);
+it('shares immutable source records while independently checking rival goal obligations', () => {
+  const rules = graphRules(),
+    workspace = populate(rules),
+    rival = workspace.fork();
+  expect(rival.edges[0]).toBe(workspace.edges[0]);
+  for (const [owner, accept] of [
+    [workspace, false],
+    [rival, true],
+  ] as const) {
+    const support = all(owner, owner.fact(factKey(GOAL))!).proofs[0];
+    const concrete = owner.materialize(support);
+    const checked = replay(world(), concrete.candidate, concrete.store, rules, {}, authority, {
+      context,
+      goalPolicy: { id: String(accept), accept: () => accept },
+    });
+    expect(checked.ok).toBe(accept);
+    if (checked.ok) {
+      const plan = buildRenderPlan(world(), checked.proof, rules);
+      for (const block of plan.blocks)
+        for (const app of block.applications) expect(checked.proof.applications.find((item) => item.id === app.id)).toBe(app);
     }
+  }
 });
 
 it('interns semantic facts while preserving each theorem output representation for unchanged independent replay', () => {
@@ -550,7 +460,7 @@ it('suppresses repeated completed roots before materialization without removing 
   const bounded = all(workspace, fact);
   expect(new Set(bounded.proofs.map(shape))).toEqual(new Set(expected.map(shape)));
   expect(bounded.proofs).toHaveLength(4);
-  expect(bounded.stats.supportInterning.duplicateRoots).toBeGreaterThan(0);
+  expect(new Set(bounded.proofs.map(shape)).size).toBe(bounded.proofs.length);
   expect(bounded.stats.supportInterning.hits).toBeGreaterThan(0);
   const evidence = (support: InferenceSupportRef) => {
     const concrete = workspace.materialize(support);
@@ -569,36 +479,24 @@ it('suppresses repeated completed roots before materialization without removing 
 it('keeps distinct co-output roots while sharing their completed support node', () => {
   const workspace = populate([source(), graphRule(viaX, [R], [X, Y])]);
   const roots = [X, Y].map((claim) => workspace.fact(factKey(claim))!);
-  const stats = extractionStats();
-  const supports = [...extractInference(workspace, roots, { queueLimit: 64, depth: 32, stats, spend: () => true })].filter(
-    (support): support is InferenceSupportRef => !!support,
-  );
+  const result = all(workspace, roots),
+    supports = result.proofs;
   expect(supports).toHaveLength(2);
   expect(supports[0].node).toBe(supports[1].node);
   expect(new Set(supports.map((support) => support.output))).toEqual(new Set([0, 1]));
-  expect(stats.supportInterning.duplicateRoots).toBe(0);
-  expect(stats.exhausted).toBe(true);
+  expect(result.status).toBe('exhausted');
 });
 
-it('charges completed nodes, ordered references and duplicate-root lookups even when their cache entries are reused', () => {
+it('charges reused completed supports and suppresses repeated root emissions', () => {
   const workspace = populate([source(), graphRule(viaX, [R], [X, Y])]);
   const roots = [X, Y, X].map((claim) => workspace.fact(factKey(claim))!);
-  const stats = extractionStats();
-  let work = 0;
-  const supports = [...extractInference(workspace, roots, { queueLimit: 64, depth: 32, stats, spend: () => ++work < 1000 })].filter(
-    Boolean,
-  );
-  expect(supports).toHaveLength(2);
-  expect(stats.exhausted).toBe(true);
-  expect(stats.supportInterning).toMatchObject({ lookups: 6, premiseVisits: 3, rootLookups: 3, hits: 4, duplicateRoots: 1 });
-  expect(work).toBe(
-    stats.ordering +
-      stats.states +
-      stats.choices +
-      stats.supportInterning.lookups +
-      stats.supportInterning.premiseVisits +
-      stats.supportInterning.rootLookups,
-  );
+  const result = all(workspace, roots);
+  expect(result.proofs).toHaveLength(2);
+  expect(result.status).toBe('exhausted');
+  expect(result.stats.supportInterning.hits).toBeGreaterThan(0);
+  expect(result.stats.supportInterning.lookups).toBeGreaterThan(0);
+  expect(result.stats.supportInterning.premiseVisits).toBeGreaterThan(0);
+  expect(result.work).toBeGreaterThan(result.stats.supportInterning.lookups);
 });
 
 describe('bounded immutable-support materialization reuse', () => {
@@ -709,4 +607,72 @@ describe('bounded immutable-support materialization reuse', () => {
     ])
       expect(() => populate([source()], limits)).toThrow('Invalid materialization cache limit');
   });
+});
+
+it('preserves both consumed sibling copies and rejects corrupted concrete ports', () => {
+  const snapshot = world();
+  const rules = [graphRule(x, [], [X, Y], 3), graphRule(y, [], [Y, SHARED], 5), graphRule(root, [X, Y, Y, SHARED], [GOAL], 1)];
+  const workspace = populate(rules);
+  const certificates = all(workspace, workspace.fact(factKey(GOAL))!).proofs.map((support) => workspace.materialize(support));
+  const graph = certificates.find(({ candidate, store }) => {
+    const ports = store[candidate.root.app].premises;
+    return ports[0].app === ports[1].app && ports[2].app === ports[3].app && ports[0].app !== ports[2].app;
+  })!;
+  expect(graph).toBeDefined();
+  const conclusion = graph.store[graph.candidate.root.app];
+  const first = graph.store[conclusion.premises[0].app],
+    second = graph.store[conclusion.premises[2].app];
+  expect(conclusion.premises).toEqual([ref(first), ref(first, 1), ref(second), ref(second, 1)]);
+  expect(Object.isFrozen(conclusion.premises)).toBe(true);
+  const cheaper = application(snapshot, lemma, [], [Y]);
+  const store = { ...graph.store, [cheaper.id]: cheaper };
+  const checked = replay(snapshot, graph.candidate, store, [...rules, graphRule(lemma, [], [Y])], {}, authority, { context });
+  expect(checked).toMatchObject({ ok: true, proof: { cost: 9 } });
+  for (const corrupt of [
+    { ...conclusion, premises: [ref(first), { ...ref(first, 1), output: 99 }, ref(second), ref(second, 1)] },
+    { ...conclusion, premises: [ref(first), { ...ref(first, 1), fact: factKey(X) }, ref(second), ref(second, 1)] },
+    { ...conclusion, premises: [ref(first), ref(second), ref(second), ref(second, 1)] },
+    { ...conclusion, premises: [ref(conclusion), ref(first, 1), ref(second), ref(second, 1)] },
+  ]) {
+    const bad = candidate([first, second, corrupt]);
+    expect(replay(snapshot, bad.candidate, bad.store, rules, {}, authority, { context }).ok).toBe(false);
+  }
+  expect(
+    replay(snapshot, { ...graph.candidate, applications: [...graph.candidate.applications, cheaper.id] }, store, rules, {}, authority, {
+      context,
+    }),
+  ).toMatchObject({ ok: false, error: 'Unreachable candidate applications' });
+  expect(
+    replay(snapshot, { ...graph.candidate, root: { ...graph.candidate.root, output: 99 } }, store, rules, {}, authority, { context }).ok,
+  ).toBe(false);
+});
+
+it('keeps root-output-specific presentations distinct for one shared co-output application', () => {
+  const rules = [source(), graphRule(x, [R], [X, Y])],
+    workspace = populate(rules);
+  const roots = new Set<number>();
+  const supports = all(
+    workspace,
+    [X, Y].map((claim) => workspace.fact(factKey(claim))!),
+  ).proofs;
+  expect(supports).toHaveLength(2);
+  const presentations = supports.map((support) => {
+    const concrete = workspace.materialize(support);
+    const checked = replay(world(), concrete.candidate, concrete.store, rules, {}, authority, { context });
+    if (!checked.ok) throw Error(checked.error);
+    const plan = buildRenderPlan(world(), checked.proof, rules, {
+      policy: {
+        id: 'consumed-output-shape',
+        split(block, proof) {
+          roots.add(proof.root.output);
+          return proof.root.output === 0 ? block.applications.map((app) => [app.id]) : [block.applications.map((app) => app.id)];
+        },
+      },
+    });
+    return { root: concrete.candidate.root, blocks: plan.blocks.length };
+  });
+  expect(roots).toEqual(new Set([0, 1]));
+  expect(presentations.find(({ root }) => root.output === 0)?.blocks).toBe(2);
+  expect(presentations.find(({ root }) => root.output === 1)?.blocks).toBe(1);
+  expect(presentations[0].root.app).toBe(presentations[1].root.app);
 });

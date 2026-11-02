@@ -33,12 +33,3 @@ export function* drainInspectionCursor<T>(cursor: InspectionCursor<T>, spend: ()
     } else yield step.value;
   }
 }
-
-/** Delegate nested explicit cursors without hiding any inspection boundary. */
-export function* inspectionSteps<T>(cursor: InspectionCursor<T>): InspectionSequence<T> {
-  while (true) {
-    const step = cursor.step();
-    if (step.kind === 'done') return;
-    yield step;
-  }
-}

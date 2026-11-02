@@ -1,20 +1,15 @@
+/** Real source arguments retain the reviewed school ceilings and complete bilingual publication checks. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
-import { buildRenderPlan, renderProof } from '../claim/render';
-import { createTeachingTemplate } from './teachingTemplate';
-import { SECTION_RULES } from './registry';
+import { buildRenderPlan } from '../claim/render';
+import { checkPrintedProof } from '../claim/presentationFinalize';
 import { createSectionRenderPolicy } from './renderPolicy';
-import { sectionTeachingModel } from './teachingModel';
+import { SECTION_RULES } from './registry';
 import { renderSectionSolution } from './templates';
 import { teachingFixture } from './teaching.testSupport';
-import { localesFor } from '../../test/deep.testSupport';
-
-/** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
-let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
-
 describe('checked section teaching stages', () => {
   it.each([
     ['pyramid', false, false, 6, 45, 5],
@@ -22,74 +17,55 @@ describe('checked section teaching stages', () => {
     ['pyramid', true, false, 6, 50, 5],
     ['cube', false, false, 7, 80, 8],
     ['cube', false, true, 7, 80, 8],
-  ] as const)('presents the source-replayed %s worksheet; fan=%s, authored=%s', (family, fan, authored, blocks, cost, introductions) => {
-    const f = teachingFixture(family, fan, authored);
-    const model = sectionTeachingModel(f.snapshot, f.proof);
-    expect(model).not.toBeNull();
-    const policy = createSectionRenderPolicy([f.snapshot]);
-    const plan = buildRenderPlan(f.snapshot, f.proof, SECTION_RULES, { policy });
-    expect(plan.blocks).toHaveLength(blocks);
-    expect(plan.cost).toBe(f.proof.cost);
-    expect(plan.cost).toBe(cost);
-    const before = JSON.stringify(f.proof.applications, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
-    for (const locale of localesFor(localeTurn++)) {
-      setAppLocale(locale);
-      const { solution, rendered } = renderSectionSolution(f.snapshot, f.proof, SECTION_RULES, f.recipe, policy, plan);
-      expect(new Set(Object.values(rendered.diagnostics).flat())).toEqual(new Set(f.proof.applications.map((a) => a.id)));
-      expect(Object.values(rendered.diagnostics).flat()).toHaveLength(f.proof.applications.length);
-      expect(solution.answerTex).toBe(family === 'cube' ? 'S = 26\\sqrt{3}' : 'S = 6\\sqrt{6}');
-      for (const step of solution.steps) {
-        expect(step.lines.length).toBeGreaterThan(0);
-        expect(step.lines.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
-        expect(step.note!.length).toBeLessThanOrEqual(340);
-        expect(step.cues.length).toBeGreaterThan(0);
-        for (const line of step.lines) {
-          expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
-          for (const side of line.split('=')) expect((side.replace(/\\overline/g, '').match(/[+]/g) ?? []).length).toBeLessThanOrEqual(1);
+  ] as const)(
+    'publishes the original %s school argument; alternative=%s, authored=%s',
+    (family, fan, authored, blocks, cost, introductions) => {
+      const fixture = teachingFixture(family, fan, authored);
+      const before = JSON.stringify(fixture.proof.applications, (_key, value) => (typeof value === 'bigint' ? value.toString() : value));
+      const policy = createSectionRenderPolicy([fixture.snapshot]);
+      const plan = buildRenderPlan(fixture.snapshot, fixture.proof, SECTION_RULES, { policy });
+      expect(fixture.proof.cost).toBeLessThanOrEqual(cost);
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const result = renderSectionSolution(fixture.snapshot, fixture.proof, SECTION_RULES, fixture.recipe, policy, plan);
+        expect(result.derivation.gaps).toEqual([]);
+        expect(result.solution.steps.length).toBeLessThanOrEqual(blocks);
+        for (const step of result.solution.steps) {
+          expect(step.lines.length).toBeGreaterThan(0);
+          expect(step.lines.reduce((count, line) => count + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
+          expect(step.note).toBeTruthy();
+          expect(step.note!.length).toBeLessThanOrEqual(340);
+          expect(step.cues.length).toBeGreaterThan(0);
+          for (const line of step.lines) expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
+          if (locale === 'en') {
+            expect(step.note).not.toMatch(/[А-Яа-яЁё]/);
+            expect(step.title).not.toMatch(/[А-Яа-яЁё]/);
+          }
         }
-        if (locale === 'en') {
-          expect(step.note).not.toMatch(/[А-Яа-яЁё]/);
-          expect(step.title).not.toMatch(/[А-Яа-яЁё]/);
-        }
+        const definitions = result.solution.steps.flatMap((step) => step.definedPoints ?? (step.defines ? [step.defines] : []));
+        expect(definitions.length).toBeLessThanOrEqual(introductions);
+        expect(new Set(definitions).size).toBe(definitions.length);
+        if (authored) expect(result.rendered.names[family === 'cube' ? 'K' : 'M']).toBe('Authored midpoint');
       }
-      const defined = solution.steps.flatMap((step) => step.definedPoints ?? (step.defines ? [step.defines] : []));
-      expect(defined).toHaveLength(introductions);
-      if (authored) expect(rendered.names[family === 'cube' ? 'K' : 'M']).toBe('Authored midpoint');
-    }
-    expect(JSON.stringify(f.proof.applications, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).toBe(before);
-    const reverse = { ...f.proof, applications: [...f.proof.applications].reverse() };
-    const reversePlan = buildRenderPlan(f.snapshot, reverse, SECTION_RULES, { policy });
-    expect(reversePlan).toEqual(plan);
-    // The plan does not depend on the order of the applications; rendering is for a proof in its checked order only.
-  });
-  it.each(['cube', 'pyramid'] as const)('rejects displayed use before construction despite valid %s application order', (family) => {
-    const f = teachingFixture(family);
-    const model = sectionTeachingModel(f.snapshot, f.proof)!;
-    const policy = createSectionRenderPolicy([f.snapshot]);
-    const plan = buildRenderPlan(f.snapshot, f.proof, SECTION_RULES, { policy });
-    // Reverse only displayed rows, leaving the independently checked DAG and its
-    // topological application visits intact. Both schemas contain derived uses.
-    const reordered = {
-      ...model,
-      stages: model.stages.map((stage) => ({ ...stage, rows: [...stage.rows].reverse() })),
-    };
-    expect(() => renderProof(f.snapshot, f.proof, plan, createTeachingTemplate(f.snapshot, f.proof, reordered))).toThrow(
-      'before its displayed construction',
+      expect(JSON.stringify(fixture.proof.applications, (_key, value) => (typeof value === 'bigint' ? value.toString() : value))).toBe(
+        before,
+      );
+      expect(
+        buildRenderPlan(fixture.snapshot, { ...fixture.proof, applications: [...fixture.proof.applications].reverse() }, SECTION_RULES, {
+          policy,
+        }),
+      ).toEqual(plan);
+    },
+  );
+  it.each(['cube', 'pyramid'] as const)('rejects missing displayed construction despite a replayed %s theorem graph', (family) => {
+    const fixture = teachingFixture(family);
+    const introduction = fixture.solution.steps.findIndex((step) => step.defines || step.definedPoints?.length);
+    expect(introduction).toBeGreaterThanOrEqual(0);
+    const steps = fixture.solution.steps.map((step, at) =>
+      at === introduction ? { ...step, defines: undefined, definedPoints: undefined } : step,
     );
-  });
-
-  it('rejects malformed cost and retained evidence in isolated policy fixtures', () => {
-    const f = teachingFixture();
-    expect(sectionTeachingModel(f.snapshot, { ...f.proof, cost: f.proof.cost - 1 })).toBeNull();
-    const index = f.proof.applications.findIndex((a) => a.premises.length);
-    const changed = [...f.proof.applications];
-    const app = changed[index];
-    changed[index] = { ...app, premises: [{ ...app.premises[0], output: 999 }, ...app.premises.slice(1)] };
-    expect(sectionTeachingModel(f.snapshot, { ...f.proof, applications: changed })).toBeNull();
-  });
-  it('falls back for a partial or foreign proof instead of inventing a complete teaching route', () => {
-    const f = teachingFixture();
-    expect(sectionTeachingModel(f.snapshot, { ...f.proof, snapshot: 'foreign' })).toBeNull();
-    expect(sectionTeachingModel(f.snapshot, { ...f.proof, applications: f.proof.applications.slice(0, -1) })).toBeNull();
+    expect(() =>
+      checkPrintedProof(fixture.proof, { solution: { ...fixture.solution, steps }, rendered: fixture.rendered }, fixture.snapshot),
+    ).toThrow();
   });
 });

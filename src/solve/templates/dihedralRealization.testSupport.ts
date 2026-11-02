@@ -2,7 +2,7 @@
  * Actual native-source search certificates live in dihedralStrategies.test.ts instead.
  */
 import { application, candidate, ref } from '../claim/core.testSupport';
-import { freezeSnapshot } from '../claim/identity';
+import { applicationId, freezeSnapshot } from '../claim/identity';
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 import { replay } from '../claim/replay';
 import { buildRenderPlan } from '../claim/render';
@@ -10,7 +10,7 @@ import { holds } from '../claim/truth';
 import type { Application, Claim, NamingContext, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { createMathTemplate } from './math';
 
-export function fragmentFixture(base: ProofSnapshot, inputs: readonly Claim[], binding: RuleBinding, rule: RuleSpec) {
+export function fragmentFixture(base: ProofSnapshot, inputs: readonly Claim[], binding: RuleBinding, rule: RuleSpec, rootOutput = 0) {
   const snapshot = freezeSnapshot({
     ...base,
     sources: {
@@ -38,16 +38,20 @@ export function fragmentFixture(base: ProofSnapshot, inputs: readonly Claim[], b
   );
   const checked = rule.check(snapshot, binding, inputs);
   if (!checked) throw Error('Fragment fixture theorem failed');
-  const root = application(
+  const originalRoot = application(
     snapshot,
     binding,
     apps.map((app) => ref(app)),
     checked.outputs,
     checked.introduces,
   );
+  const { id: _originalId, ...originalPayload } = originalRoot;
+  const payload = { ...originalPayload, revision: rule.revision };
+  const root = { ...payload, id: applicationId(payload) };
   apps.push(root);
-  const submitted = candidate(apps, root),
-    rules = [source, rule];
+  const submitted = candidate(apps, root);
+  submitted.candidate = { ...submitted.candidate, root: ref(root, rootOutput) };
+  const rules = [source, rule];
   const replayed = replay(
     snapshot,
     submitted.candidate,
@@ -73,6 +77,7 @@ export function fragmentFixture(base: ProofSnapshot, inputs: readonly Claim[], b
   };
   return {
     snapshot,
+    rules,
     proof,
     root: proof.applications.find((a) => a.id === root.id)!,
     context: { naming, block: plan.blocks.find((b) => b.applications.some((a) => a.id === root.id))! },

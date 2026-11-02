@@ -1,5 +1,6 @@
 /** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
 import { tr } from '../../i18n/messages';
+import { planSegment } from '../segmentConstruction';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize, displayName } from '../../math/format';
@@ -18,7 +19,6 @@ import {
   updateCircle,
   withBody,
   withCircle,
-  withSegment,
   withoutBody,
   withoutCircle,
 } from '../../model/sceneObjects';
@@ -95,7 +95,7 @@ export type ObjectAction =
   /** Take a construction off the drawings or put it back on them (D-055). */
   | { type: 'set-object-hidden'; object: HideableRef; hidden: boolean }
   | { type: 'show-all-objects' }
-  | { type: 'add-segment'; a: string; b: string }
+  | { type: 'add-segment'; a: string; b: string; reveal?: true }
   | { type: 'remove-segment'; id: string }
   | { type: 'remove-drawn-segments' }
   | { type: 'reverse-segment'; id: string }
@@ -527,11 +527,15 @@ export const objectHandlers: Handlers<ObjectAction> = {
   },
 
   'add-segment': (state, action) => {
-    if (!hasLivePointRefs(state.scene, [action.a, action.b])) return state;
-    {
-      const scene = withSegment(state.scene, edgesOf(state.scene), action.a, action.b, 'drawn');
-      return scene === state.scene ? state : { ...state, scene };
-    }
+    const plan = planSegment(state.scene, resolveScene(state.scene), edgesOf(state.scene), action.a, action.b);
+    if (!plan.ok) return state;
+    return {
+      ...state,
+      scene: plan.scene,
+      ...(action.reveal
+        ? { created: { kind: 'segment' as const, id: plan.id, pointIds: [action.a, action.b] as [string, string] }, message: null }
+        : {}),
+    };
   },
 
   'remove-segment': (state, action) => {

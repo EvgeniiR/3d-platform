@@ -21,10 +21,10 @@ import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { preparePointPlane } from '../pointPlane/prepare';
 import { pointPlaneMethodPolicy } from '../pointPlane/pointPlaneMethodPolicy';
 import { sectionGoalPolicy } from '../sections/goalPolicy';
-import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from '../sections/registry';
+import { SECTION_RULES } from '../sections/registry';
 import { SECTION_ACTIVATION_ENABLED, sectionOutcome } from '../sections/publicAdapter';
 import { solveSection } from '../sections/solve';
-import { sectionKindLabel } from '../templates/sectionShapes';
+import { sectionKindLabel } from '../claim/schoolProofNames';
 import { skewMethodPolicy } from '../skew/methodPolicy';
 import { prepareSkew } from '../skew/prepare';
 import { SKEW_RULES } from '../skew/registry';
@@ -225,7 +225,7 @@ function checkSection(
   ceiling: number,
   english: boolean,
 ) {
-  const outcome = solveSection(input, kind, { planners: kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS });
+  const outcome = solveSection(input, kind);
   expect(outcome.status, 'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : outcome.status).toBe('proved');
   if (outcome.status !== 'proved') throw Error('Expected original-source search');
   expect(outcome.kind).toBe(kind);

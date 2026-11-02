@@ -1,11 +1,4 @@
-import {
-  chooseWalkthroughAction,
-  nextFrames,
-  openTaskbookTask,
-  openWalkthrough,
-  sceneSwitch,
-  waitForScene,
-} from './helpers';
+import { chooseWalkthroughAction, nextFrames, openTaskbookTask, openWalkthrough, sceneSwitch, waitForScene } from './helpers';
 import { type Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 
@@ -43,15 +36,44 @@ for (const [tab, id, panel] of [
     const fit = surface.getByRole('button', { name: 'вписать', exact: true });
     await expect(drawing).toBeVisible();
     const card = await openWalkthrough(page);
-    const next = card.getByRole('button', { name: /^(Показать первый шаг|Следующий шаг|Показать вычисление)/ });
-    await next.click();
-    await next.click();
     const total = Number((await card.locator('.walkthrough__counter').innerText()).match(/\d+/g)!.at(-1));
-    expect(total).toBeGreaterThanOrEqual(3);
+    expect(total).toBeGreaterThan(0);
     await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
-    await page.locator('.step-remote__next').click();
-    await expect(page.getByTestId('step-caption')).toContainText(new RegExp(`^3/${total}\\b`));
-    await expect.poll(() => clearOfCaption(drawing)).toBe(true);
+    await expect(card).toBeHidden();
+    const remote = page.locator('.step-remote');
+    await expect(remote).toBeVisible();
+    const titles: string[] = [];
+    const seen = new Set<number>();
+    const assertCaption = async (step: number) => {
+      const caption = page.getByTestId('step-caption');
+      await expect(caption).toContainText(new RegExp(`^${step}/${total}\\b`));
+      await expect.poll(() => clearOfCaption(drawing)).toBe(true);
+      seen.add(step);
+      titles[step - 1] = await caption.locator('.step-caption__title').innerText();
+    };
+    // Walk the complete live proof, including both disclosure stages when enabled.
+    // Shorter checked proofs still exercise every actual caption and drawing cue.
+    for (let step = 1; step <= total; step += 1) {
+      await remote.locator('.step-remote__next').click();
+      await assertCaption(step);
+      const compute = remote.getByRole('button', { name: 'Показать вычисление', exact: true });
+      if (await compute.count()) {
+        await compute.click();
+        await assertCaption(step);
+      }
+    }
+    expect([...seen]).toEqual(Array.from({ length: total }, (_, index) => index + 1));
+    await expect(remote.locator('.step-remote__next')).toHaveCount(0);
+    await expect(remote.locator('.step-remote__done')).toBeVisible();
+    await expect(page.locator('.answer__value')).toHaveCount(0);
+
+    // Use the longest actual title for the wrapping check rather than a historical ordinal.
+    const longest = titles.reduce((best, title, index) => (title.length > titles[best].length ? index : best), 0);
+    await remote.getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
+    await expect(card.locator('.steps > li')).toHaveCount(total);
+    await card.locator('.steps > li').nth(longest).locator('button.step').click();
+    await chooseWalkthroughAction(page, 'Свернуть', { exact: true });
+    await assertCaption(longest + 1);
 
     for (const paired of [true, false]) {
       const toggle = page.getByRole('checkbox', { name: 'фигура рядом', exact: true });
@@ -76,17 +98,8 @@ for (const [tab, id, panel] of [
     await expect(drawing).toHaveAttribute('viewBox', manual!);
     await fit.click();
     await expect.poll(() => clearOfCaption(drawing)).toBe(true);
-    // Exercise every remaining cue, including proof steps introduced by explicit premises.
-    const seen = new Set([3]);
-    for (let advance = 0; advance < total * 3 && (await page.locator('.step-remote__next').count()) > 0; advance += 1) {
-      await page.locator('.step-remote__next').click();
-      const caption = page.getByTestId('step-caption');
-      await expect(caption).toContainText(new RegExp(`^\\d+/${total}\\b`));
-      seen.add(Number((await caption.locator('.step-caption__number').innerText()).split('/')[0]));
-      await expect.poll(() => clearOfCaption(drawing)).toBe(true);
-    }
-    expect([...seen].sort((a, b) => a - b)).toEqual(Array.from({ length: total - 2 }, (_, index) => index + 3));
-    await expect(page.locator('.step-remote__next')).toHaveCount(0);
+    // The complete inventory was checked before changing the fit or the manual frame.
+    await expect(remote.locator('.step-remote__next')).toHaveCount(0);
     await page.getByRole('button', { name: 'Развернуть разбор', exact: true }).click();
     await expect(page.getByTestId('step-caption')).toHaveCount(0);
     await fit.click();

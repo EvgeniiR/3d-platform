@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { availableParallelism, cpus, freemem, loadavg, platform, release, totalmem } from 'node:os';
 import type { Locator, Page } from '@playwright/test';
 import type { SolveSearchDiagnostics } from '../src/solve/searchDiagnostics';
-import type { SolverRequest, SolverResponse } from '../src/app/solverProtocol';
+import type { SolverRequest, SolverCommand, SolverResponse } from '../src/app/solverProtocol';
 import type { Rad } from '../src/math/rad';
 import { radEq } from '../src/math/rad';
 import { expect, test } from './fixtures';
@@ -95,19 +95,10 @@ async function observeCamera(button: Locator): Promise<void> {
 }
 
 /** Use the exact asset the application launches, including production chunking and dynamic imports. */
-async function builtWorkerURL(page: Page): Promise<string> {
-  await expect
-    .poll(() =>
-      page
-        .workers()
-        .map((worker) => worker.url())
-        .find((url) => /\/assets\/solverWorker-[^/]+\.js$/.test(url)),
-    )
-    .toBeTruthy();
-  return page
-    .workers()
-    .map((worker) => worker.url())
-    .find((url) => /\/assets\/solverWorker-[^/]+\.js$/.test(url))!;
+async function builtWorkerURL(observed: readonly string[]): Promise<string> {
+  const ordinaryRuntime = () => observed.find((url) => /\/assets\/solverWorker-[^/]+\.js$/.test(url));
+  await expect.poll(ordinaryRuntime).toBeTruthy();
+  return ordinaryRuntime()!;
 }
 
 async function measureWorkers(page: Page, url: string, request: SolverRequest): Promise<Sample[]> {
@@ -178,7 +169,7 @@ async function measureWorkers(page: Page, url: string, request: SolverRequest): 
                 resolve();
               }
             };
-            worker.postMessage({ id: commandId, request });
+            worker.postMessage({ id: commandId, request } satisfies SolverCommand);
           });
           const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(selectedData));
           // Compare the complete mathematical outcome, presentation, cues and execution
@@ -239,11 +230,13 @@ for (const entry of BROWSER_RUNTIME_CASES) {
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text());
     });
+    const applicationWorkers: string[] = [];
+    page.on('worker', (worker) => applicationWorkers.push(worker.url()));
     await controlWorkerMessages(page);
     await page.goto('/?lang=ru');
     await waitForScene(page);
     await openDocumentState(page, fixture.state);
-    // Finish the application's own discovery before the serial measurement: no competing solver worker.
+    // Finish the application's own discovery before the serial measurement: no competing solver work.
     await expect
       .poll(
         () =>
@@ -260,7 +253,7 @@ for (const entry of BROWSER_RUNTIME_CASES) {
       await expect(page.locator('.task-panel .solution-method__reason')).not.toHaveText('');
       await expect(page.locator('.answer__value, .scene-label--cue')).toHaveCount(0);
     }
-    const url = await builtWorkerURL(page);
+    const url = await builtWorkerURL(applicationWorkers);
     const before = await pointLabelAnchors(page);
     // Measure the visible camera action and its rendering; prepare menu navigation before the timed probe.
     const cameraMenu = await openViewMenu(page);
@@ -323,6 +316,7 @@ for (const entry of BROWSER_RUNTIME_CASES) {
       },
       execution: {
         workerURL: url,
+        protocol: 'Production ordinary solver protocol on one retained native worker',
         clock: 'Browser performance.now; milliseconds from postMessage to native selected/methods response',
         cold: 'Fresh native worker and JavaScript module graph; browser HTTP/OS caches are retained',
         warm: 'One unrecorded warmup, then identical source data cloned through postMessage; bounded worker input reuse stays enabled',

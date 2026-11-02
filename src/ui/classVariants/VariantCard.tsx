@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { tr } from '../../i18n/messages';
 import { looseAnswerText, teacherVariantWarningParts, type TeacherVariantWarning, type WarningPart } from '../../tasks/classVariants';
 import type { SetEntry } from '../../tasks/classVariantsSet';
@@ -37,6 +37,10 @@ export function VariantCard({
   onOpen,
   onRemove,
   register,
+  expanded,
+  answerVisible,
+  onExpand,
+  onReveal,
 }: {
   entry: SetEntry;
   sheet: SheetEntry;
@@ -48,48 +52,81 @@ export function VariantCard({
   onOpen?: () => void;
   onRemove: () => void;
   /** Hands the card's element to whoever scrolls to it. */
-  register: (element: HTMLLIElement | null) => void;
+  register: (element: HTMLTableRowElement | null) => void;
+  expanded: boolean;
+  answerVisible: boolean;
+  onExpand: () => void;
+  onReveal: () => void;
 }): ReactNode {
   const number = entry.variant.number;
   const loose = entry.variant.balance === 'loose';
   return (
-    <li className="class-variant" tabIndex={-1} aria-label={tr('Вариант {{0}}', [number])} ref={register}>
-      <div className="class-variant__bar">
-        <span className="class-variant__tags">
-          {entry.source === 'teacher' ? <span className="class-variant__chip">{tr('свой')}</span> : null}
-          {loose ? <span className="class-variant__chip class-variant__chip--loose">{looseAnswerText(entry.variant)}</span> : null}
-        </span>
-        <span className="class-variant__actions">
-          <Button variant="ghost" disabled={busy || !onOpen} ariaLabel={tr('Открыть вариант {{0}}', [number])} onClick={onOpen}>
-            {tr('Открыть вариант')}
+    <Fragment>
+      <tr className="class-variant" tabIndex={-1} aria-label={tr('Вариант {{0}}', [number])} ref={register}>
+        <th scope="row">
+          <span>{tr('Вариант {{0}}', [number])}</span>
+          <Button variant="ghost" ariaExpanded={expanded} onClick={onExpand} ariaLabel={tr('Условие и чертёж варианта {{0}}', [number])}>
+            {tr('Условие и чертёж')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} ariaLabel={tr('Заменить вариант {{0}}', [number])} onClick={onReplace}>
-            {tr('Заменить')}
+        </th>
+        {sheet.givens.map((given, index) => (
+          <td key={index}>{given.text}</td>
+        ))}
+        <td>
+          <div className="class-variant__bar">
+            <span className="class-variant__tags">
+              {entry.source === 'teacher' ? <span className="class-variant__chip">{tr('свой')}</span> : null}
+              {loose ? (
+                <span className="class-variant__chip class-variant__chip--loose">
+                  {answerVisible ? looseAnswerText(entry.variant) : tr('Другая форма ответа')}
+                </span>
+              ) : null}
+              {cautions.length > 0 ? <span className="class-variant__chip">{tr('Есть замечания')}</span> : null}
+            </span>
+            <span className="class-variant__actions">
+              <Button variant="ghost" disabled={busy || !onOpen} ariaLabel={tr('Открыть вариант {{0}}', [number])} onClick={onOpen}>
+                {tr('Открыть вариант')}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} ariaLabel={tr('Заменить вариант {{0}}', [number])} onClick={onReplace}>
+                {tr('Заменить')}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} ariaLabel={tr('Убрать вариант {{0}}', [number])} onClick={onRemove}>
+                {tr('Убрать')}
+              </Button>
+            </span>
+          </div>
+        </td>
+      </tr>
+      <tr className="class-variant__detail" hidden={!expanded && !answerVisible}>
+        <td colSpan={sheet.givens.length + 2}>
+          {expanded ? (
+            <div className="class-sheets class-variant__paper">
+              <ClassCard entry={sheet} withFigure={withFigure} nameLine={nameLine} />
+            </div>
+          ) : null}
+          <Button variant="ghost" ariaExpanded={answerVisible} onClick={onReveal}>
+            {answerVisible ? tr('Скрыть ответ и замечания') : tr('Показать ответ и замечания')}
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} ariaLabel={tr('Убрать вариант {{0}}', [number])} onClick={onRemove}>
-            {tr('Убрать')}
-          </Button>
-        </span>
-      </div>
-      <div className="class-sheets class-variant__paper">
-        <ClassCard entry={sheet} withFigure={withFigure} nameLine={nameLine} />
-      </div>
-      <p className="class-variant__answer">
-        <span className="class-variant__answer-label">{tr('Ответ')}: </span>
-        <AnswerCell answer={sheet.answer} />
-      </p>
-      {cautions.length > 0 ? (
-        <div className="class-variant__cautions">
-          <Callout kind="warning">
-            <p>
-              <strong>{tr('Замечания к варианту {{0}}', [number])}</strong>
+          {answerVisible ? (
+            <p className="class-variant__answer">
+              <span className="class-variant__answer-label">{tr('Ответ')}: </span>
+              <AnswerCell answer={sheet.answer} />
             </p>
-            {cautions.map((caution, at) => (
-              <WarningLine key={at} parts={teacherVariantWarningParts(caution)} />
-            ))}
-          </Callout>
-        </div>
-      ) : null}
-    </li>
+          ) : null}
+          {answerVisible && cautions.length > 0 ? (
+            <div className="class-variant__cautions">
+              <Callout kind="warning">
+                <p>
+                  <strong>{tr('Замечания к варианту {{0}}', [number])}</strong>
+                </p>
+                {cautions.map((caution, at) => (
+                  <WarningLine key={at} parts={teacherVariantWarningParts(caution)} />
+                ))}
+              </Callout>
+            </div>
+          ) : null}
+        </td>
+      </tr>
+    </Fragment>
   );
 }

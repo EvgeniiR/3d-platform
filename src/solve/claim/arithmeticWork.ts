@@ -221,6 +221,28 @@ function auditArithmetic(
     return use({ key: id, value });
   };
   const constant = (value: number) => leaf(`constant:${value}`, radFromInt(value));
+  // Presentation compares mathematical DAG structure, never provenance or local ledger ids.
+  const displayComparisons = new Map<number, Map<number, number>>();
+  const compareDisplayOperands = (first: number, second: number): number => {
+    if (first === second) return 0;
+    const retained = displayComparisons.get(first)?.get(second);
+    if (retained !== undefined) return retained;
+    const a = capture!.expressions.get(first)!, b = capture!.expressions.get(second)!;
+    let order = compare(a.kind, b.kind);
+    if (!order && a.kind === 'quantity' && b.kind === 'quantity') order = compare(a.quantity, b.quantity);
+    if (!order && a.kind === 'operation' && b.kind === 'operation') {
+      order = compare(a.operation, b.operation) || a.operands.length - b.operands.length;
+      for (let at = 0; !order && at < a.operands.length; at++)
+        order = compareDisplayOperands(a.operands[at], b.operands[at]);
+    }
+    const forward = displayComparisons.get(first) ?? new Map<number, number>();
+    forward.set(second, order);
+    displayComparisons.set(first, forward);
+    const reverse = displayComparisons.get(second) ?? new Map<number, number>();
+    reverse.set(first, -order);
+    displayComparisons.set(second, reverse);
+    return order;
+  };
   const operation = (kind: Operation, ...operands: Expression[]): Expression => {
     const ordered = kind === 'add' || kind === 'multiply' ? [...operands].sort((a, b) => a.key - b.key) : operands;
     const key = identity(stableKey([kind, ordered.map((operand) => operand.key)]));
@@ -259,7 +281,9 @@ function auditArithmetic(
         id: key,
         kind: 'operation',
         operation: kind,
-        operands: ordered.map((operand) => operand.key),
+        operands: (kind === 'add' || kind === 'multiply'
+          ? [...operands].sort((a, b) => compareDisplayOperands(a.key, b.key))
+          : operands).map((operand) => operand.key),
         ...(value ? { value } : {}),
       });
     return use({ key, value });
@@ -385,7 +409,18 @@ function auditArithmetic(
           if (established) known.set(scalarKey(output), read(established));
           else if (b.kind === 'angle.equilateral')
             known.set(scalarKey(output), leaf('constant:equilateral-cos-squared', scalarValue(output)!));
-          else if (b.kind === 'angle.line-plane-parallel') known.set(scalarKey(output), constant(1));
+          else if (b.kind === 'angle.lines-directions' || b.kind === 'angle.rays-directions') {
+            const relation = premises[0];
+            if (
+              !relation ||
+              !['orthogonal-directions', 'parallel-directions', 'equal-directed-segments', 'division'].includes(relation.kind)
+            )
+              throw Error('Missing checked angle direction relation');
+            const value = constant(relation.kind === 'orthogonal-directions' ? 0 : 1);
+            if (!value.value || stableKey(value.value) !== stableKey(scalarValue(output)))
+              throw Error('Direction relation and terminal angle disagree');
+            known.set(scalarKey(output), value);
+          } else if (b.kind === 'angle.line-plane-parallel') known.set(scalarKey(output), constant(1));
           else if (b.kind === 'distance.to-line' && b.point === b.foot) known.set(scalarKey(output), constant(0));
           else known.set(scalarKey(output), read(output));
           if (established && ordinary.has(scalarKey(established))) ordinary.set(scalarKey(output), ordinary.get(scalarKey(established))!);
@@ -739,6 +774,61 @@ function auditArithmetic(
               }
               if (positions.has(b.target.point) || !changed) break;
             }
+            // Two equations on one carrier can each keep two unknown positions (the shared line fixes only the unknown ratio):
+            // the pair is then a 2×2 linear system, solved by Cramer's rule with every operand explicit.
+            const unresolved = [...new Set(b.equations.flatMap((equation) => [equation.point, equation.a, equation.b]))].filter(
+              (id) => !positions.has(id),
+            );
+            if (!positions.has(b.target.point) && b.equations.length === 2 && unresolved.length === 2) {
+              const [u, v] = unresolved;
+              // x_point − (1 − t)·x_a − t·x_b = 0, with the known positions moved to the right-hand side.
+              const row = (equation: (typeof b.equations)[number]) => {
+                const t = share(equation.point, equation.a, equation.b);
+                const coefficient = new Map<string, Expression>();
+                let known: Expression | undefined;
+                const term = (id: string, c: Expression) => {
+                  const placed = positions.get(id);
+                  if (!placed) coefficient.set(id, coefficient.has(id) ? operation('add', coefficient.get(id)!, c) : c);
+                  else {
+                    const moved = operation('multiply', c, placed);
+                    known = known ? operation('add', known, moved) : moved;
+                  }
+                };
+                term(equation.point, constant(1));
+                term(equation.a, operation('subtract', t, constant(1)));
+                term(equation.b, operation('subtract', constant(0), t));
+                const right = known ? operation('subtract', constant(0), known) : constant(0);
+                return { u: coefficient.get(u) ?? constant(0), v: coefficient.get(v) ?? constant(0), right };
+              };
+              const [first, second] = b.equations.map(row);
+              const determinant = operation(
+                'subtract',
+                operation('multiply', first.u, second.v),
+                operation('multiply', second.u, first.v),
+              );
+              const solved = new Map<string, Expression>([
+                [
+                  u,
+                  operation(
+                    'divide',
+                    operation('subtract', operation('multiply', first.right, second.v), operation('multiply', second.right, first.v)),
+                    determinant,
+                  ),
+                ],
+                [
+                  v,
+                  operation(
+                    'divide',
+                    operation('subtract', operation('multiply', first.u, second.right), operation('multiply', second.u, first.right)),
+                    determinant,
+                  ),
+                ],
+              ]);
+              for (const [id, value] of solved) {
+                if (!value.value) throw Error('Degenerate affine division arithmetic');
+                positions.set(id, value);
+              }
+            }
             result = positions.get(b.target.point);
             if (!result) throw Error('Unresolved affine division arithmetic');
             break;
@@ -1064,6 +1154,11 @@ function auditArithmetic(
               else unknown.add(app.rule);
             continue;
           }
+          case 'section.parallel-chord-intercept': {
+            const [a, z, c, d] = b.cycle;
+            result = operation('subtract', operation('add', share(b.reference, a, z), share(b.through, d, c)), constant(1));
+            break;
+          }
           case 'section.parallel-intercept':
             // The intercept theorem carries the established directed share to the parallel carrier.
             result = share(b.h, b.a, b.p);
@@ -1077,6 +1172,15 @@ function auditArithmetic(
                 leaf(`constant:regular-central-angle:${b.cycle.length}:${stableKey(scalarValue(output)!)}`, scalarValue(output)!),
               );
             continue;
+          case 'regular.diameter': {
+            const radius = premises.at(-1);
+            if (radius?.kind !== 'length-sq') throw Error('Missing checked diameter radius');
+            const value = operation('multiply', constant(2), ordinaryValue(radius));
+            if (outputs.length !== 1 || !value.value || stableKey(radSquare(value.value)) !== stableKey(scalarValue(outputs[0])))
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), value);
+            continue;
+          }
           case 'regular.chord': {
             // Cosine rule in the central isosceles triangle: chord² = 2R²(1 − cos θ).
             const angle = premises.find((claim) => claim.kind === 'angle');
@@ -1137,6 +1241,21 @@ function auditArithmetic(
           case 'metric.pythagoras-leg':
             result = operation('subtract', length(b.a, b.b), length(b.at, b.a));
             break;
+          case 'metric.isosceles-trapezoid-altitude': {
+            const larger = ordinaryLength(...b.bases[0]),
+              smaller = ordinaryLength(...b.bases[1]);
+            const offset = operation('divide', operation('subtract', larger, smaller), constant(2));
+            const legs = b.cycle.map((point, at) => [point, b.cycle[(at + 1) % 4]] as const);
+            const leg = legs.find((line) => line.includes(b.vertex) && !line.every((point) => b.bases[1].includes(point)))!;
+            const squaredOffset = operation('square', offset);
+            const height = operation('subtract', length(...leg), squaredOffset);
+            for (const output of outputs) {
+              const expression = output.kind === 'length-sq' && output.segment.includes(b.vertex) ? height : squaredOffset;
+              if (!expression.value || stableKey(expression.value) !== stableKey(scalarValue(output))) unknown.add(app.rule);
+              else known.set(scalarKey(output), expression);
+            }
+            continue;
+          }
           case 'metric.isosceles-altitude':
             result = operation('subtract', length(b.vertex, b.a), operation('divide', length(b.a, b.b), constant(4)));
             break;
@@ -1183,6 +1302,19 @@ function auditArithmetic(
             const first = b.kind === 'area.right-triangle' ? ordinaryLength(at, ends[0]) : ordinaryLength(ends[0], ends[1]);
             const second = b.kind === 'area.right-triangle' ? ordinaryLength(at, ends[1]) : ordinaryLength(at, b.foot);
             const raw = operation('divide', operation('multiply', first, second), constant(2));
+            if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
+              unknown.add(app.rule);
+            else ordinary.set(scalarKey(outputs[0]), raw);
+            continue;
+          }
+          case 'area.regular-hexagon': {
+            // Six equilateral triangles of the same side: S = 6·sqrt(3)·s²/4.
+            const triangle = operation(
+              'divide',
+              operation('multiply', leaf('constant:sqrt3', radSqrt(radFromInt(3))!), length(b.cycle[0], b.cycle[1])),
+              constant(4),
+            );
+            const raw = operation('multiply', constant(6), triangle);
             if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
               unknown.add(app.rule);
             else ordinary.set(scalarKey(outputs[0]), raw);
@@ -1323,8 +1455,10 @@ function auditArithmetic(
             );
             break;
           case 'similarity.parallel-division': {
-            // The segment cut by a parallel is the share of the base: KN = (AK : AD) · CD.
-            const raw = operation('multiply', share(b.point, b.vertex, b.first), ordinaryLength(b.first, b.second));
+            // The segment cut by a parallel is the share of the base: KN = (AK : AD) · CD. A point on the extension has a
+            // negative directed share, and the length is the absolute value of that share times the base.
+            const t = share(b.point, b.vertex, b.first);
+            const raw = operation('multiply', t.value && radSign(t.value) < 0 ? operation('absolute', t) : t, ordinaryLength(b.first, b.second));
             if (
               outputs.length !== 1 ||
               !raw.value ||

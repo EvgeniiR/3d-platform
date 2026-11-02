@@ -137,7 +137,10 @@ describe('fixed interface practice', () => {
       const choice = practiceNamedChoice(state, step, empty)!;
       expect(choice.selection).toEqual(lineOf(state, 'A', midpoint.id));
       expect(practicePickAllowed(state, step, empty, choice.selection)).toBe(true);
-      expect(practiceWait(state, step, { chosen: [choice.selection], collecting: null })).toEqual({ kind: 'action', id: step === 7 ? 'intersect-lines' : 'section-pair' });
+      expect(practiceWait(state, step, { chosen: [choice.selection], collecting: null })).toEqual({
+        kind: 'action',
+        id: step === 7 ? 'intersect-lines' : 'section-pair',
+      });
       expect(practiceNamedChoice(state, step, { ...empty, collecting: step === 7 ? 'intersect-lines' : 'section-pair' })).toBeNull();
     }
     for (const step of [0, 1, 2, 4, 5, 6, 8, 10, 11]) expect(practiceNamedChoice(state, step, empty)).toBeNull();

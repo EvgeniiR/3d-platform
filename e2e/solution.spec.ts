@@ -8,6 +8,7 @@ import {
   libraryDialog,
   nextFrames,
   openTaskFields,
+  openWorkPanel,
   fillTaskField,
   openWalkthrough,
   waitForScene,
@@ -127,30 +128,52 @@ for (const [method, label] of [
 test('a unit of length recalculates the solution without collapsing what is shown to the class', async ({ page }) => {
   await solveAngleLines(page);
 
-  await page.getByRole('button', { name: 'Показать первый шаг' }).click();
-  await page.getByRole('button', { name: 'Следующий шаг' }).click();
-  const shown = await page.locator('.step__title').allTextContents();
-  expect(shown).toHaveLength(2);
+  const card = walkthroughCard(page);
+  const counter = card.locator('.walkthrough__counter');
+  await expect(counter).toHaveText(/^Шагов: \d+$/u);
+  const total = Number((await counter.textContent())!.match(/\d+$/u)![0]);
+  expect(total).toBeGreaterThan(0);
+  const expectedRevealed = Math.min(2, total);
+  const rows = card.locator('.steps > li');
+  const navigation = card.locator('[data-practice-target="solution-step"]');
+  // Each actual step takes one or two presses according to its prepared reveal mode.
+  for (let count = 1; count <= expectedRevealed; count += 1) {
+    await navigation.click();
+    await expect(rows).toHaveCount(count);
+    const current = rows.last().locator('button.step');
+    await expect(current).toHaveAttribute('data-step-stage', /^(question|full)$/u);
+    if ((await current.getAttribute('data-step-stage')) === 'question') {
+      await navigation.click();
+      await expect(rows).toHaveCount(count);
+      await expect(current).toHaveAttribute('data-step-stage', 'full');
+    }
+  }
+  await expect(rows).toHaveCount(expectedRevealed);
+  const shown = await card.locator('.step__title').allTextContents();
+  expect(shown).toHaveLength(expectedRevealed);
 
-  // Highlight the second step and open the answer — this is what a prepared show looks like.
-  const secondStep = page.locator('.step').nth(1);
-  await secondStep.click();
-  await expect(secondStep).toHaveAttribute('aria-pressed', 'true');
+  // Keep the actual last discussed step active, including a complete one-step argument.
+  const discussed = page.locator('.step').nth(shown.length - 1);
+  await discussed.click();
+  await expect(discussed).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   const answer = page.locator('.answer__value');
   await expect(answer).toBeVisible();
 
   await chooseScale(page, 'масштаб a');
+  await openWorkPanel(page, 'solution');
 
-  // The solution stayed on screen and is already in the new units.
-  await expect(page.locator('.solution__question')).toHaveCount(1);
+  // Returning to the retained Solution tab restores the disclosed argument in the new units.
+  await expect(walkthroughCard(page)).toBeVisible();
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toBeVisible();
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toContainText('AB');
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toContainText('AC');
   await expect(walkthroughEntry(page)).toHaveCount(0);
   await expect(answer).toBeVisible();
 
   // The shown steps are in place, scale normalisation was added to them, the highlight is kept.
-  const after = await page.locator('.step__title').allTextContents();
-  expect(after).toEqual(['Нормировка масштаба', ...shown]);
-  await expect(page.locator('.step[aria-pressed="true"] .step__title')).toHaveText(shown[1]);
+  await expect(page.locator('.step__title')).toHaveText(['Нормировка масштаба', ...shown]);
+  await expect(page.locator('.step[aria-pressed="true"] .step__title')).toHaveText(shown.at(-1)!);
 });
 
 test('switching off the unit of length restores the original solution', async ({ page }) => {
@@ -161,10 +184,13 @@ test('switching off the unit of length restores the original solution', async ({
   expect(withScale[0]).toBe('Нормировка масштаба');
 
   await chooseScale(page, 'без единицы');
+  await openWorkPanel(page, 'solution');
 
-  await expect(page.locator('.solution__question')).toHaveCount(1);
-  const plain = await page.locator('.step__title').allTextContents();
-  expect(plain).toEqual(withScale.slice(1));
+  await expect(walkthroughCard(page)).toBeVisible();
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toBeVisible();
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toContainText('AB');
+  await expect(walkthroughCard(page).locator('.statement--linked-view')).toContainText('AC');
+  await expect(page.locator('.step__title')).toHaveText(withScale.slice(1));
 });
 
 /**
@@ -209,11 +235,11 @@ test('a task field token wears the accent its own object has in the drawing', as
   // The accent belongs to the solution and leaves with it: a question that changed has no
   // drawing to point at any more.
   await exitWalkthrough(page);
-  await page
-    .locator('.task-panel')
-    .getByRole('button', { name: /Убрать точку .* из поля/ })
-    .first()
-    .click();
+  await openTaskFields(page);
+  const field = page.locator('.question-field[data-slot-key="l1"]');
+  const edit = field.getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true });
+  if (await edit.isVisible()) await edit.click();
+  await field.getByRole('button', { name: 'Убрать точку A из поля «Первая прямая»', exact: true }).click();
   await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);
   await expect(page.locator('.statement-token--cue-b')).toHaveCount(0);
@@ -339,12 +365,18 @@ test('a recomputed solution keeps the step under discussion in its place', async
   await expect(discussed).toHaveAttribute('aria-pressed', 'true');
   const scroll = walkthroughCard(page).locator('.walkthrough__scroll');
   expect(await scroll.evaluate((node) => node.scrollHeight > node.clientHeight), 'the steps overflow the card').toBe(true);
+  await expect(discussed).toBeInViewport();
+  const discussedTitle = await discussed.locator('.step__title').textContent();
   const before = (await discussed.boundingBox())!;
 
   await chooseScale(page, 'масштаб a');
+  await openWorkPanel(page, 'solution');
+  await expect(walkthroughCard(page)).toBeVisible();
   await expect(page.locator('.step__title').first()).toHaveText('Нормировка масштаба');
 
   const active = page.locator('.step[aria-pressed="true"]');
+  await expect(active).toHaveCount(1);
+  await expect(active.locator('.step__title')).toHaveText(discussedTitle!);
   await expect(active).toBeInViewport();
   const after = (await active.boundingBox())!;
   expect(Math.abs(after.y - before.y), 'the step stayed at the same place on the screen').toBeLessThan(3);

@@ -38,7 +38,6 @@ describe('source-owned qualitative roles before common search', () => {
           );
           expect(task.status).toBe('ready');
           if (task.status !== 'ready') throw new Error(task.status);
-          expect(task.plans).toEqual([]);
           expect(task.source.sources['definition.N'].claim).toMatchObject({ kind: 'division', point: 'N', a: b, b: 'S' });
           const outcome = solvePosition(
             'prove-lines-parallel',
@@ -66,7 +65,6 @@ describe('source-owned qualitative roles before common search', () => {
       // Share 1 keeps the authored endpoint identities and derives their checked carrier incidences.
       const task = preparePosition('prove-lines-parallel', input);
       if (task.status !== 'ready') throw new Error(task.status);
-      expect(task.plans).toEqual([]);
       const outcome = solvePosition('prove-lines-parallel', input, { rules: POSITION_ADAPTER_RULES });
       expect(outcome.status).toBe('proved');
       if (outcome.status !== 'proved') throw new Error(outcome.status);
@@ -79,7 +77,6 @@ describe('source-owned qualitative roles before common search', () => {
         const task = preparePosition('prove-lines-skew', skew(t, reverse));
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw new Error(task.status);
-        expect(task.plans).toEqual([]);
         expect(task.source.sources['definition.N'].origin).toEqual({ kind: 'point-definition', point: 'N' });
         expect(task.source.points.N.name).toBe('TeacherN');
         const outcome = solvePosition('prove-lines-skew', skew(t, reverse), { rules: POSITION_ADAPTER_RULES });
@@ -103,7 +100,6 @@ describe('source-owned qualitative roles before common search', () => {
           );
         expect(task.status).toBe('ready');
         if (task.status !== 'ready') throw new Error(task.status);
-        expect(task.plans).toEqual([]);
         const outcome = solvePosition(
           'lines-position',
           assembleSolveInput({ scene, slots: reverse ? { l1: [...l2].reverse(), l2: [...l1].reverse() } : { l1: [...l1], l2: [...l2] } }),

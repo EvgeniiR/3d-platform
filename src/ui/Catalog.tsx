@@ -458,15 +458,21 @@ export function PublicationDetails({
           <span>{tr('Открытия задачи; повторные открытия в одном браузере за день не добавляются.')}</span>,
         ])}
       </p>
-      {discussionOnDemand ? <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>{tr('Оценки и обсуждение')}</Button> : null}
-      {discussionOpen ? <TaskDiscussion
-        key={`publication:${publication.publicationId}`}
-        target={{ source: 'publication', id: publication.publicationId }}
-        catalog={catalog}
-        signedIn={signedIn}
-        online={online}
-        onSignIn={onSignIn}
-      /> : null}
+      {discussionOnDemand ? (
+        <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>
+          {tr('Оценки и обсуждение')}
+        </Button>
+      ) : null}
+      {discussionOpen ? (
+        <TaskDiscussion
+          key={`publication:${publication.publicationId}`}
+          target={{ source: 'publication', id: publication.publicationId }}
+          catalog={catalog}
+          signedIn={signedIn}
+          online={online}
+          onSignIn={onSignIn}
+        />
+      ) : null}
     </article>
   );
 }

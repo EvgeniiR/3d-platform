@@ -1,7 +1,7 @@
+import { PLAIN_SCALE } from '../math/dimension';
 import { presentPublicSolution } from './publicPresentation';
 import { retainedEvidence } from './claim/presentationFinalize';
 import { stableKey } from './claim/identity';
-import { activeCompetitionScope, scopedPreparation } from './claim/competitionScope';
 import { proofContext } from './claim/policy';
 import { observePhase, observePrimarySolve } from './observation';
 import { positionOutcome } from './positions/publicAdapter';
@@ -54,7 +54,7 @@ import { perpendicularOutcome } from './perpendicularPublic';
 import { SKEW_ACTIVATION_ENABLED, SKEW_RULES } from './skew/registry';
 import { prepareSkew } from './skew/prepare';
 import { solvePreparedSkew } from './skew/solve';
-import { sectionOutcome } from './sections/publicAdapter';
+import { sectionOutcome, sectionConstructionOutcome } from './sections/publicAdapter';
 import { ordinaryPointPlaneInput } from './planning/pointPlaneInput';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
@@ -91,7 +91,7 @@ function worded(kind: TaskKind, input: SolveInput, offered: Offered): SolveOutco
   if (solved.ok)
     return {
       ok: true,
-      solution: input.scale ? applyMeasureScale(solved.solution, kind, input.scale) : solved.solution,
+      solution: applyMeasureScale(solved.solution, kind, input.scale ?? PLAIN_SCALE),
       ...(solved.diagnostics ? { diagnostics: solved.diagnostics } : {}),
       ...(solved.search ? { search: solved.search } : {}),
     };
@@ -254,6 +254,7 @@ const refused = (error: string): Solved => ({ ok: false, error, search: noSearch
 function dispatched(kind: TaskKind, input: SolveInput): MethodSolveOutcome {
   return memoized('method', kind, input, () => {
     const semantic =
+      sectionConstructionOutcome(kind, input) ??
       schoolTraceMeasurement(kind, input) ??
       sectionOutcome(kind, input) ??
       classificationOutcome(kind, input) ??
@@ -324,13 +325,7 @@ function semanticAngle(kind: TaskKind, input: SolveInput): MethodSolveOutcome | 
   )
     return null;
   // Preparation authenticates the source; the retained owner independently refreshes its live definition domain.
-  const scope = activeCompetitionScope();
-  const prepared =
-    scope?.session
-      ? scopedPreparation('ordinary-angle-source', { kind, input, proofLanguage: scope.proofLanguage }, () =>
-          prepareAngle(kind, input),
-        )
-      : prepareAngle(kind, input);
+  const prepared = prepareAngle(kind, input);
   if (prepared.status === 'outside-framework')
     return frameworkRefusal(kind, input, noSearchDiagnostics('angle', prepared.status, prepared.reason, prepared.generation));
   const outcome = prepared.status === 'ready' ? solvePreparedAngle(prepared, { rules: ANGLE_RULES }) : prepared;
@@ -338,7 +333,7 @@ function semanticAngle(kind: TaskKind, input: SolveInput): MethodSolveOutcome | 
     'angle',
     outcome,
     prepared.status === 'ready' ? prepared.context : undefined,
-    'incremental' in outcome && outcome.incremental ? outcome.incremental.route : scope?.proofLanguage,
+    'incremental' in outcome && outcome.incremental ? outcome.incremental.route : undefined,
   );
   if (outcome.status === 'proved')
     return semanticProof(

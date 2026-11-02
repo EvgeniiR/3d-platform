@@ -115,7 +115,7 @@ cope within its budget. That change of direction is right and is kept; what it l
 
 ## 3 Why the geometric method refuses
 
-Each cause has a code anchor and was checked by experiment.
+These experiments describe the revisions measured in section 2; current ownership and scheduling contracts are in [solver-search.md](architecture/solver-search.md).
 
 1. **The work allowance is spent without progress.** The deterministic allowance is 49152 units
    (`src/solve/claim/ordinaryFamily.ts`); an interactive command runs under a two-and-a-half-second clock
@@ -123,8 +123,10 @@ Each cause has a code anchor and was checked by experiment.
    (`p8-cube-skew-AC-BD1` is solved only just below it, `ctl-box-A-to-BDA1` at about nine tenths of it). What
    spent the allowance without progress was not the choice of roles but the dispatch: proposer lanes re-ran on
    every fact batch (about 90% of the proposals of a dihedral search), forward rules rescanned the facts per rule,
-   and the parallel rules enumerated all point pairs per direction. The remaining lever is ranking the deferred
-   independent branches by relevance to the goal instead of by age or time. The pyramid
+   and the parallel rules enumerated all point pairs per direction. A row one premise short of firing
+   now closes a missing area or volume first (lengths, angles and distances keep queue order), and the
+   forward section rules are charged only for the facts and bindings they examine. What remains is ranking the
+   deferred independent branches by relevance to the goal instead of by age or time. The pyramid
    problems whose given is a height or an apothem (`ctl-pyr4-dihedral-base`, `p9`, `p11`, `p12`) spend the
    allowance on the lateral lengths and stay refused at ten times the work: that is the metric cause of step 7,
    not a missing role.
@@ -144,7 +146,7 @@ Each cause has a code anchor and was checked by experiment.
    releases its oldest branch only when the job queue drains or a research tranche asks (a work timer opens a branch that re-expands every goal and exhausts the fact store; a tuned interval solved `ctl-box-A-to-BDA1` and lost `p8-cube-skew-AC-BD1`), collinear carriers of a foot are one
    candidate, rows that need no new object come first, and the translated end of a linear dihedral angle is a
    figure point when its position is one, in either orientation of the two sides (the unsigned dihedral angle is
-   symmetric). The technique limits in `src/solve/planning/techniques/types.ts` are not the constraint: raising
+   symmetric). The technique enumeration limits at those measured revisions are not the constraint: raising
    them tenfold changes no outcome and no timing.
 4. **Admission gates.** The angle family in `src/solve/angles/prepare.ts` rejects general prisms,
    pyramids and parallelepipeds before any search and admits only midpoint, division, ratio and foot
@@ -170,6 +172,10 @@ of them, and none is needed here.
    equal lengths and division relations over the index points and canonical auxiliaries are computed
    as a closure and looked up; an obligation such as "this edge is perpendicular to that face" becomes
    a table lookup instead of a search subtree.
+   The closure is demand-scoped: a rule that pairs every perpendicular with every line of its plane proposes
+   only the pairs an open goal reads, because eager saturation of a 16-vertex prism fills the 512-fact cap
+   with irrelevant orthogonalities before the volume's own construction runs (the regression introduced by
+   `c867f470`, when source closure became eager).
 3. **Budget by time, not by a constant.** Two to three seconds for the first proof in the interactive
    path, then background continuation from the same frontier. A constant is spent mostly on dispatch, not
    on search, until every rule runs only for the facts it reads (section 3, cause 1).
@@ -180,16 +186,21 @@ of them, and none is needed here.
    lengths and angles) for oblique templates; everything downstream is unchanged, and the metric layer
    receives the law of cosines where the chapter allows it.
 7. **Metric by the oracle.** The exact model already says which lengths are determined and which are
-   simple. The metric search targets only the lengths of the final triangle, through chains of right
-   triangles first and the law of cosines last, instead of demanding every length a rule could produce.
+   simple. Chains of right triangles come first and the law of cosines last (a deferred tool). The search
+   still opens a length goal for every premise of every metric row, most of them outside the final proof,
+   so relevance to the goal is not yet decided by the oracle.
    Guards (distinct points, non-collinear triples, a line not parallel to a plane) are decided by one
    exact evaluation and stated as routine, never searched.
 
 **Several proofs.** After the first proof, run the same search with the main reduction forbidden, then
 with the key lemma forbidden. Each run that proves is a different approach. Techniques remain useful
-as priority hints. Today the mechanism runs once: after a first proof
-that applies a general-purpose tool, the search repeats with every tool class forbidden and both proofs compete, the rival replacing
-the first proof only when it is strictly cheaper by the objective; a second run that forbids the key lemma of a structural proof is not built, and the continuation of the first search after its proof, measured over the 22 non-optimal entries, changed no verdict.
+as priority hints. The ordinary path retains one source job and bounded complete-proof alternatives;
+its tool-free, main-reduction and key-lemma restrictions use the same agenda and compete only after
+original-rule replay. Interactive search has one request clock and continues a bounded unsuccessful
+job in worker slices; proof depth, constructor domain, support diversity, residency and saved-proof
+replay keep separate limits. These mechanisms do not establish completeness or school quality:
+structural section discovery, composed theorem coverage and the printed argument remain acceptance
+conditions for the concrete affected problems.
 
 **Not to repeat.** The following foundations were tried on the same toy problems and do not lead to a
 practical solver; the measured outcomes are recorded so that they are not tried again as the way out.

@@ -104,7 +104,7 @@ describe('walkthrough answer-local notation with frozen outcomes', () => {
     props = { ...props, solution: { ...props.solution! } };
     await render(props);
     expect(button()!.getAttribute('aria-expanded')).toBe('false');
-    props = { ...props, state: { ...props.state, exploring: true } };
+    props = { ...props, state: { ...props.state, followAnswer: true } };
     await render(props);
     await open();
     props = { ...props, solution: { ...props.solution!, question: 'Another question' } };
@@ -117,7 +117,7 @@ describe('walkthrough answer-local notation with frozen outcomes', () => {
 
   it('follows a whole replacement and clears the closure on refusal', async () => {
     const props = fixture();
-    const state: AppState = { ...props.state, exploring: true };
+    const state: AppState = { ...props.state, followAnswer: true };
     await render({ ...props, state });
     await open();
     const solution = answer('37');

@@ -1,3 +1,4 @@
+import { validRuleRevision } from './ruleRevision';
 import { observePhase } from '../observation';
 import {
   checkApplicationHeader,
@@ -261,6 +262,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, ...plane(binding.plane)];
     case 'section.noncollinear':
       return [...binding.triangle, ...binding.cycle];
+    case 'incidence.noncollinear':
     case 'section.noncollinear-area':
       return [...binding.triangle];
     case 'section.noncollinear-transfer':
@@ -311,6 +313,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, binding.first, binding.second];
     case 'section.parallelogram-trace-division':
       return [...binding.cycle, binding.first, binding.second, binding.point];
+    case 'section.parallel-chord-intercept':
+      return [...binding.cycle, binding.reference, binding.through, binding.point];
     case 'section.parallel-intercept':
     case 'section.parallel-division-transfer':
       return [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m];
@@ -356,6 +360,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
     case 'section.area-goal':
       return [...binding.cycle, ...plane(binding.plane)];
+    case 'section.cube-midpoint-chords':
     case 'section.kind-goal':
       return [...binding.cycle, ...plane(binding.plane)];
     case 'construction.translation':
@@ -374,6 +379,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.a, binding.b, binding.vertex];
     case 'metric.isosceles-altitude':
       return [binding.vertex, binding.a, binding.b, binding.midpoint];
+    case 'metric.isosceles-trapezoid-altitude':
+      return [...binding.cycle, binding.vertex, binding.foot];
     case 'metric.foot-line-lengths':
       return [binding.point, binding.a, binding.b, binding.foot];
     case 'metric.pythagoras-converse':
@@ -455,6 +462,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, ...binding.line, binding.foot];
     case 'projection.common-foot':
       return [binding.point, binding.other, ...binding.line, binding.foot];
+    case 'regular.diameter':
     case 'regular.diameter-incidence':
       return [...binding.cycle, binding.centre, ...binding.diameter];
     case 'regular.inscribed-right-angle':
@@ -576,6 +584,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.fixed, binding.a, binding.b, binding.point];
     case 'area.triangle-polygon':
       return binding.cycle;
+    case 'area.regular-hexagon':
+      return binding.cycle;
     case 'area.regular-fan':
       return [...binding.cycle, binding.centre];
     case 'solid.tetrahedron-volume':
@@ -688,8 +698,10 @@ export function replayOrdinaryAcyclicProgram(
   overrides: Partial<SearchLimits> | undefined,
   authority: SourceAuthority | undefined,
   options: ReplayOptions,
-): ReplayResult {
-  return replay(snapshot, candidate, store, rules, overrides, authority, options);
+): CoreReplayResult {
+  return observePhase('independent-replay', () =>
+    replayInternal(snapshot, candidate, store, rules, overrides, authority, undefined, options),
+  );
 }
 
 /**
@@ -856,7 +868,7 @@ function replayInternal(
     if (registry.size !== rules.length) throw new Error('Duplicate rule registration');
     for (const rule of rules) {
       ruleMetadata(rule);
-      if (!Number.isSafeInteger(rule.cost) || rule.cost < 0 || rule.revision !== 1) throw new Error('Invalid rule metadata');
+      if (!Number.isSafeInteger(rule.cost) || rule.cost < 0 || !validRuleRevision(rule.revision)) throw new Error('Invalid rule metadata');
     }
     const supplied = new Set(candidate.applications);
     if (supplied.size !== candidate.applications.length) throw new Error('Duplicate candidate application');

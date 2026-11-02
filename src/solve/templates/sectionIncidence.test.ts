@@ -24,6 +24,7 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { definitionBox } from '../rules/definitionBoxPrism';
 import { sourceAdmit } from '../rules/pilotSources';
 import { metricPythagoras } from '../rules/pilotMetric';
+import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { areaEquilateral } from '../rules/triangleArea';
 import { incidenceAffine, incidenceLineInPlane } from '../rules/pilotIncidence';
 import * as R from '../rules/sectionIncidence';
@@ -103,7 +104,40 @@ function check(s: ProofSnapshot, r: RuleSpec, b: RuleBinding, p: readonly Claim[
   return result!;
 }
 afterEach(() => setAppLocale('ru'));
-describe('all registered section incidence fragments', () => {
+describe('all registered section incidence rules and fragments', () => {
+  it('replays the routine noncollinearity guard with native or original construction-existence evidence', () => {
+    const native = cube();
+    for (const triangle of [['A', 'B', 'C'], ['A', 'B1', 'D1']] as const) {
+      const binding = { kind: 'incidence.noncollinear' as const, triangle };
+      const checked = check(native, R.incidenceNoncollinear, binding, []);
+      expect(checked.outputs).toEqual([nc(triangle)]);
+      expect(checked.introduces).toEqual([]);
+      const app = application(native, binding, [], checked.outputs, checked.introduces);
+      const graph = candidate([app]);
+      const answer = replay(native, graph.candidate, graph.store, [R.incidenceNoncollinear], {}, FIGURE_AUTHORITY, { context });
+      expect(answer.ok, answer.ok ? '' : answer.error).toBe(true);
+      if (!answer.ok) throw Error(answer.error);
+      expect(answer.proof.applications.map((step) => step.rule)).toEqual(['incidence.noncollinear']);
+      covered.add(app.rule);
+    }
+    const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' }, point = auxiliaryId(definition);
+    const snapshot = cube({ [point]: { origin: 'auxiliary', definition, preferredName: 'M' } });
+    const midpointBinding = { kind: 'construction.midpoint' as const, point, a: 'A', b: 'B' };
+    const midpointResult = check(snapshot, constructionMidpoint, midpointBinding, []);
+    const midpoint = application(snapshot, midpointBinding, [], midpointResult.outputs, midpointResult.introduces);
+    const binding = { kind: 'incidence.noncollinear' as const, triangle: [point, 'B', 'C'] as const };
+    expect(R.incidenceNoncollinear.check(snapshot, binding, [])).toBeNull();
+    const checked = check(snapshot, R.incidenceNoncollinear, binding, midpoint.outputs);
+    expect(checked.outputs).toEqual([nc(binding.triangle)]);
+    const guard = application(snapshot, binding, [ref(midpoint)], checked.outputs, checked.introduces);
+    const graph = candidate([midpoint, guard]);
+    const rules = [constructionMidpoint, R.incidenceNoncollinear];
+    expect(replay(snapshot, graph.candidate, graph.store, rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
+    expect(replay(snapshot, { ...graph.candidate, applications: [guard.id] }, graph.store,
+      rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(false);
+    for (const triangle of [[point, 'A', 'B'], ['A', 'A', 'B']] as const)
+      expect(R.incidenceNoncollinear.check(snapshot, { kind: 'incidence.noncollinear', triangle }, midpoint.outputs)).toBeNull();
+  });
   it('renders native face, noncollinearity, contained and transferred directions with their actual evidence', () => {
     const s = cube();
     isolated(s, { kind: 'section.native-face', cycle: ['A', 'B', 'C', 'D'], plane: 'base' }, [], R.sectionNativeFace);

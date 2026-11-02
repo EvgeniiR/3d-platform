@@ -21,6 +21,8 @@ export interface Removal {
   taskFields: number;
   /** The statement names the figure itself, and the figure goes with the replacement. */
   figureReference: boolean;
+  /** Authored statement references removed when the source figure changes identity. */
+  statementReferences?: number;
 }
 
 /** The part of the state a removal is read against. */
@@ -93,7 +95,12 @@ export function removalOf(
 
 /** How many things the removal names: every object, plus the task data and the statement's reference when they go too. */
 export function removalCount(removal: Removal): number {
-  return sceneRemovalCount(removal.scene) + (removal.taskFields > 0 ? 1 : 0) + (removal.figureReference ? 1 : 0);
+  return (
+    sceneRemovalCount(removal.scene) +
+    (removal.taskFields > 0 ? 1 : 0) +
+    (removal.figureReference ? 1 : 0) +
+    (removal.statementReferences ?? 0)
+  );
 }
 
 /** The words for a removal — one string for the dialog and the toast; `null` when nothing goes. */
@@ -103,6 +110,7 @@ export function describeRemovalOf(removal: Removal): string | null {
   if (scene) parts.push(scene);
   if (removal.figureReference) parts.push(tr('упоминание фигуры в условии'));
   if (removal.taskFields > 0) parts.push(tr('данные задачи'));
+  if (removal.statementReferences) parts.push(tr('ссылки в условии: {{0}}', [removal.statementReferences]));
   return parts.length > 0 ? parts.join(', ') : null;
 }
 

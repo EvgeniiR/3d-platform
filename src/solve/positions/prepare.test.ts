@@ -23,7 +23,6 @@ describe('native strict-position preparation', () => {
           expect(prepared.status).toBe('ready');
           if (prepared.status !== 'ready') throw new Error(prepared.status);
           expect(prepared.question).toMatchObject({ line: ['A1', 'A'] });
-          expect(prepared.plans).toEqual([]);
           expect(prepared.source.admission!.scene).toEqual(input({ line: ['A1', 'A'], plane: spelling }, dimensions).scene);
           expect(prepared.goal).toMatchObject({ kind: 'line-plane-parallel', line: ['A1', 'A'] });
         }

@@ -9,17 +9,15 @@ import { taskSolveInput } from '../../tasks/taskSolveInput';
 import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
-import { replay, searchLimits } from '../claim/replay';
+import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
 import { positionRenderPolicy } from './renderPolicy';
 import { positionGoalPolicy, solvePosition, solvePreparedPosition } from './solve';
 import { renderPositionSolution } from './templates';
 import * as templates from './templates';
-import { concurrencyPresentation } from './concurrencyPresentation';
 import { requestedPosition } from './types';
 
 function book() {
@@ -42,7 +40,6 @@ function retainedCertificate() {
   const input = book(),
     prepared = preparePosition('prove-segments-concurrent', input);
   if (prepared.status !== 'ready') throw new Error(JSON.stringify(prepared));
-  expect(prepared.plans).toEqual([]);
   const result = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
   if (result.status !== 'proved')
     throw new Error(JSON.stringify(result, (_key, value) => (typeof value === 'bigint' ? String(value) : value)));
@@ -101,7 +98,8 @@ describe('private concurrency adapter with retained original certificates', () =
       );
     }
     expect(execute).not.toHaveBeenCalled();
-    expect(renderPlan.blocks).toHaveLength(4);
+    // The public ceiling applies to the bilingual semantic partition, not the temporary per-application plan.
+    for (const { plan } of locales) expect(plan.blocks).toHaveLength(4);
     const grouped = renderPlan.blocks.flatMap((block) => block.applications.map((app) => app.id));
     expect(new Set(grouped).size).toBe(c.proof.applications.length);
     expect(grouped.length).toBe(c.proof.applications.length);
@@ -113,8 +111,13 @@ describe('private concurrency adapter with retained original certificates', () =
       member = cyclic.applications.find((app) => app.rule === 'incidence.definition')!;
     const corrupt = { ...member, premises: [{ app: member.id, output: 0, fact: factKey(member.outputs[0]) }] };
     expect(() =>
-      concurrencyPresentation({ ...cyclic, applications: cyclic.applications.map((app) => (app.id === member.id ? corrupt : app)) }),
-    ).toThrow('Cyclic');
+      buildRenderPlan(
+        c.snapshot,
+        { ...cyclic, applications: cyclic.applications.map((app) => (app.id === member.id ? corrupt : app)) },
+        POSITION_ADAPTER_RULES,
+        { policy: positionRenderPolicy(c.snapshot) },
+      ),
+    ).toThrow(/cyclic application dependencies/);
     expect(c.proof.applications.flatMap((a) => a.introduces)).toEqual(c.witnesses);
     expect(c.root.premises).toHaveLength(4);
     const terminal = POSITION_ADAPTER_RULES.find((rule) => rule.id === 'position.concurrent')!;
@@ -162,27 +165,14 @@ describe('private concurrency adapter with retained original certificates', () =
       }
     }
     const limits = { proposals: 37, combinations: 11 };
-    const publish = () =>
-      withCompetitionScope(
-        {
-          id: 'concurrency-retained-certificate',
-          inject: () => ({
-            plan: 'ordinary.position.v1',
-            snapshot: c.snapshot,
-            candidate: c.candidate,
-            store: c.store,
-            limits: searchLimits(limits),
-          }),
-        },
-        () => solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, limits }),
-      );
-    const presented = publish();
-    expect(presented.status).toBe('proved');
+    execute.mockImplementation(() => {
+      throw Error('Capture common request');
+    });
+    expect(() => solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, limits })).toThrow('Capture common request');
     expect(execute).toHaveBeenCalledOnce();
     const request = execute.mock.calls[0][0];
     expect(request.task.context).toBe(c.prepared.context);
     expect(request.limits).toEqual(limits);
-    expect(c.prepared.plans).toEqual([]);
     expect(request.task.source).toBe(c.prepared.source);
     expect(request.task.owner).toBe('ordinary.position.v1');
     expect(request.authority).toBe(FIGURE_AUTHORITY);
@@ -191,18 +181,8 @@ describe('private concurrency adapter with retained original certificates', () =
       throw new Error('Cached presentation fixture');
     });
     expect(() => request.finalize(c.snapshot, c.proof, renderPlan)).toThrow('Cached presentation fixture');
-    const failed = publish();
-    expect(failed.status).toBe('not-found');
-    if (failed.status !== 'not-found') throw new Error(failed.status);
-    expect(failed.reason).toBe('presentation');
-    expect(failed.finalizationRejected?.[0].root.fact).toBe(c.proof.root.fact);
-    expect(failed.finalizationRejected?.[0].error).toContain('Cached presentation fixture');
     render.mockRestore();
-    expect(solvePreparedPosition(c.prepared, { rules: POSITION_ADAPTER_RULES, candidateBudget: 0 })).toMatchObject({
-      status: 'not-found',
-      reason: 'budget',
-    });
-    expect(execute).toHaveBeenCalledTimes(3);
+    execute.mockRestore();
   });
   it('rejects repeated carriers before discovery, preserves actual chapters, and never proves a false triple', () => {
     const execute = vi.spyOn(ordinaryFamily, 'solveOrdinaryFamily').mockImplementation(() => {

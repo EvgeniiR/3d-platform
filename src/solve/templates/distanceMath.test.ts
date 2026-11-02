@@ -1,21 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest';
 import katex from 'katex';
+import { afterEach,describe,expect,it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
-import { application, candidate, ref } from '../claim/core.testSupport';
+import { application,candidate,ref } from '../claim/core.testSupport';
 import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
-import type { Application, Claim, EvidenceRef, RuleBinding, RuleSpec } from '../claim/types';
+import type { Application,Claim,EvidenceRef,RuleBinding,RuleSpec } from '../claim/types';
 import type { DistanceQuestion } from '../planning/distanceTypes';
 import { definitionBox } from '../rules/definitionBoxPrism';
-import { distanceToLine, projectionFootLine } from '../rules/distanceReadings';
-import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
+import { distanceToLine,projectionFootLine } from '../rules/distanceReadings';
+import { createFigureSnapshot,FIGURE_AUTHORITY } from '../rules/figureSources';
 import { incidenceDefinition } from '../rules/pilotIncidence';
 import { distancePerpendicular } from '../rules/pilotMetric';
 import { sourceAdmit } from '../rules/pilotSources';
 import { NOTE_BUDGET } from '../types';
-import { consumedSlots } from './math';
-import { distanceFormulaProfile, renderDistanceSolution } from './distanceMath';
+import { renderDistanceSolution } from './distanceMath';
 
 /** Actual rule applications are replayed once; composition tests need no search or invented theorem. */
 function fixture(plane = false, zero = false) {
@@ -95,17 +94,12 @@ function fixture(plane = false, zero = false) {
 afterEach(() => setAppLocale('ru'));
 
 describe('shared checked distance presentation', () => {
-
   it('composes the same fragment and row policy for line, plane and source-free zero certificates', () => {
     for (const f of [fixture(), fixture(true), fixture(false, true)]) {
       const result = renderDistanceSolution(f.snapshot, f.proof, f.rules, f.question);
-      const consumed = consumedSlots(f.proof);
       for (const block of result.plan.blocks) {
         const step = result.solution.steps.find((step) => step.id === block.id)!;
         expect(step.lines.length).toBeLessThanOrEqual(9);
-        expect(step.lines.length).toBeLessThanOrEqual(
-          block.applications.reduce((total, app) => total + distanceFormulaProfile(app, consumed), 0),
-        );
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
         expect(step.cues.length).toBeGreaterThan(0);
         for (const formula of step.lines) expect(() => katex.renderToString(formula, { throwOnError: true })).not.toThrow();

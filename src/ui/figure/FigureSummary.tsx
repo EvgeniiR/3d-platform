@@ -16,12 +16,14 @@ export function FigureSummary({
   faces,
   onEdit,
   compact = false,
+  editing = false,
   children,
 }: {
   state: AppState;
   faces: readonly FigureFace[];
   onEdit: () => void;
   compact?: boolean;
+  editing?: boolean;
   children?: ReactNode;
 }) {
   const headingId = useId();
@@ -68,9 +70,11 @@ export function FigureSummary({
     return (
       <section className="figure-identity" aria-labelledby={headingId}>
         <strong id={headingId}>{overviewTitle}</strong>
-        <Button practiceTarget="figure-editor" variant="ghost" onClick={onEdit}>
-          {tr('Изменить фигуру')}
-        </Button>
+        {editing ? null : (
+          <Button practiceTarget="figure-editor" variant="ghost" onClick={onEdit}>
+            {tr('Изменить фигуру')}
+          </Button>
+        )}
       </section>
     );
   }

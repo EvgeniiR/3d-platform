@@ -8,6 +8,51 @@ import { CenterTabs } from './CenterTabs';
 import type { SceneController } from '../ui/ScenePanel';
 
 describe('direct figure framing', () => {
+  it('keeps the notes control visible but natively disabled during practice and restores ordinary activation', async () => {
+    Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = createRoot(host);
+    const onToggleNotes = vi.fn();
+    try {
+      for (const practice of [true, false]) {
+        await act(async () =>
+          root.render(
+            <CenterTabs
+              headerRef={{ current: null }}
+              state={createInitialState()}
+              dispatch={() => undefined}
+              practice={practice}
+              withFigure
+              sceneNotesEditing={false}
+              onToggleNotes={onToggleNotes}
+              dashedAvailable
+              closeViewMenu={false}
+              controller={{ current: null }}
+              onPreset={() => undefined}
+            />,
+          ),
+        );
+        const notes = host.querySelector<HTMLButtonElement>('.center-tabs__notes')!;
+        expect(notes).not.toBeNull();
+        expect(notes.textContent).toBe('Пометки');
+        expect(notes.querySelector('svg')).not.toBeNull();
+        expect(notes.disabled).toBe(practice);
+        expect(notes.hidden).toBe(false);
+        expect(notes.title).toBe(practice ? 'Пометки недоступны во время знакомства' : '');
+        if (practice) {
+          const before = document.activeElement;
+          notes.focus();
+          expect(document.activeElement).toBe(before);
+        }
+        await act(async () => notes.click());
+        expect(onToggleNotes).toHaveBeenCalledTimes(practice ? 0 : 1);
+      }
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
   it('fits the visible 3D scene once in solo and paired drawings, and offers no camera action on flat-only drawings', async () => {
     Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');

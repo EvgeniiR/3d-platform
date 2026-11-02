@@ -7,7 +7,6 @@ import { templateScene } from '../test/scenes';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { taskFieldAccent } from '../tasks/statement';
 import { claimRefusal } from './claims';
-import * as search from './claim/search';
 import type { SearchStats } from './claim/types';
 import * as coordinate from './coordinate';
 import * as lettering from './cueLabels';
@@ -58,9 +57,6 @@ function input(kind: PerpendicularTaskKind): SolveInput {
 }
 beforeEach(() => {
   activation.enabled = true;
-  vi.spyOn(search, 'search').mockImplementation(() => {
-    throw Error('Public seam tests must not run proof search');
-  });
 });
 afterEach(() => {
   setAppLocale('ru');

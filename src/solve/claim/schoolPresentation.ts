@@ -55,6 +55,7 @@ const PHASE_RULES: ReadonlySet<RuleId> = new Set([
   'incidence.definition',
   'incidence.line-in-plane',
   'metric.isosceles-altitude',
+  'metric.isosceles-trapezoid-altitude',
   'metric.pythagoras',
   'metric.pythagoras-leg',
   'metric.right-triangle-altitude',

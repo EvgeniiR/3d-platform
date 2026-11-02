@@ -1,3 +1,4 @@
+import { parameterGroups } from './parameterGroups';
 import { tr } from '../../i18n/messages';
 /** The figure editor route: the template, its dimensions and the vertex coordinates. */
 
@@ -60,9 +61,8 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
   const vertices = scene.points.filter((p) => p.role === 'vertex' && p.def.kind === 'coords');
   const roundTemplate = isRoundTemplate(state.templateId);
   const parameters = template ? activeParams(template, state.templateParams) : [];
-  const givenSelectors = parameters.filter((param) => param.kind === 'choice' && param.role === 'givens');
+  const grouped = parameterGroups(parameters);
   const coordinateChoices = parameters.filter((param) => param.kind === 'choice' && param.role === 'coordinates');
-  const dimensions = parameters.filter((param) => param.kind !== 'choice' || !param.role);
 
   const parameterField = (param: ParamDef): ReactNode => {
     if (param.kind === 'choice') {
@@ -123,25 +123,35 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
         explanation={[tr('Выберите заготовку и задайте размеры — фигура перестроится сразу.'), template?.note]}
       >
         <div className="figure-parameters">
-          <Field label={tr('Заготовка')}>
-            <Select
-              value={state.templateId}
-              onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
-              options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
-              ariaLabel={tr('Заготовка фигуры')}
-              ariaDescribedBy={showTemplateDescription ? templateDescriptionId : undefined}
-              taught={taughtTemplate}
-            />
-            {showTemplateDescription ? (
-              <span id={templateDescriptionId} className="hint">
-                {template?.title}
-              </span>
-            ) : null}
-          </Field>
-
-          {givenSelectors.length > 0 ? <div className="figure-parameters__given">{givenSelectors.map(parameterField)}</div> : null}
+          {grouped.independent.length > 0 ? (
+            <div className="figure-parameters__values params">{grouped.independent.map(parameterField)}</div>
+          ) : null}
+          {grouped.groups.map((group) => (
+            <div key={group.given.key} className="figure-parameter-group">
+              {group.dimensions.length > 0 ? (
+                <div className="figure-parameters__values params">{group.dimensions.map(parameterField)}</div>
+              ) : null}
+              <div className="figure-parameters__given">{parameterField(group.given)}</div>
+            </div>
+          ))}
           <LengthUnitRow scale={state.scale} dispatch={dispatch} />
-          {dimensions.length > 0 ? <div className="figure-parameters__values params">{dimensions.map(parameterField)}</div> : null}
+          <div className="figure-parameters__template">
+            <Field label={tr('Заготовка')}>
+              <Select
+                value={state.templateId}
+                onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
+                options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
+                ariaLabel={tr('Заготовка фигуры')}
+                ariaDescribedBy={showTemplateDescription ? templateDescriptionId : undefined}
+                taught={taughtTemplate}
+              />
+              {showTemplateDescription ? (
+                <span id={templateDescriptionId} className="hint">
+                  {template?.title}
+                </span>
+              ) : null}
+            </Field>
+          </div>
           {coordinateChoices.length > 0 ? (
             <div className="figure-parameters__coordinates">
               <PanelDisclosure title={tr('Расположение в координатах')}>{coordinateChoices.map(parameterField)}</PanelDisclosure>

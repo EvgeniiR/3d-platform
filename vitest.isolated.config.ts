@@ -5,6 +5,7 @@ import { ISOLATED, ISOLATED_REGRESSION, workerCount } from './vitest.shared';
 export default defineConfig({
   test: {
     environment: 'node',
+    runner: './src/test/acknowledgedRunner.ts',
     maxWorkers: workerCount(),
     minWorkers: workerCount(),
     testTimeout: 60_000,

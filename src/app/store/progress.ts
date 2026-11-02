@@ -21,13 +21,9 @@ export type ProgressAction =
 
 export const progressHandlers: Handlers<ProgressAction> = {
   'automatic-solution-choice': (state) => {
-    const progress = state.solutionProgress;
-    const { walkthrough: _walkthrough, ...remaining } = progress ?? {};
     return {
       ...state,
-      solutionProgress: progress?.exploration
-        ? ({ ...remaining, surface: progress.surface === 'walkthrough' ? null : progress.surface } as StoredSolutionProgress)
-        : null,
+      solutionProgress: null,
       solved: false,
       solutionStale: false,
       revealed: 0,
@@ -35,7 +31,7 @@ export const progressHandlers: Handlers<ProgressAction> = {
       activeStepId: null,
       stepPlaneId: null,
       hideAnswer: true,
-      exploring: false,
+      followAnswer: false,
       revision: state.revision + 1,
     };
   },
@@ -60,7 +56,7 @@ export const progressHandlers: Handlers<ProgressAction> = {
       return state;
     const reveal = action.reveal;
     const walkthrough = progress.surface === 'walkthrough' ? reveal.walkthrough : null;
-    const next: AppState = { ...state, solved: true, solutionStale: false, ...reveal, walkthrough, exploring: false };
+    const next: AppState = { ...state, solved: true, solutionStale: false, ...reveal, walkthrough, followAnswer: false };
     return {
       ...next,
       lessonCheckpoint:
@@ -114,8 +110,7 @@ export function withSolutionProgress(before: AppState, after: AppState, action: 
       (!selectedArgument || action.type === 'set-solution-method' || action.type === 'set-solution-route') &&
       (before.solutionMethod !== after.solutionMethod || !sameRoute(before.solutionRoute, after.solutionRoute))
     ) {
-      const { walkthrough: _walkthrough, ...remaining } = progress;
-      progress = remaining.exploration ? { ...remaining, surface: progress.surface === 'walkthrough' ? null : progress.surface } : null;
+      progress = null;
     }
   }
   if (progress?.walkthrough && after.solved && REVEAL_ACTIONS.has(action.type)) {

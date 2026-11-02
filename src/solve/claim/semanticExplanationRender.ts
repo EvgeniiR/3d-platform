@@ -4,12 +4,18 @@ import { RAD_ONE, radEq, radFromRat, radIsZero, radNeg, radSign, radSqrt, radSub
 import { rat } from '../../math/rational';
 import { formatPlane, readPlaneRef } from '../../model/planeRef';
 import { tr } from '../../i18n/messages';
-import { regularPolygonLabel, schoolGoalTitle, schoolIntroduction, schoolRuleWeight, schoolTheoremLabel } from './schoolProofNames';
+import {
+  sectionKindLabel,
+  regularPolygonLabel,
+  schoolGoalTitle,
+  schoolIntroduction,
+  schoolRuleWeight,
+  schoolTheoremLabel,
+} from './schoolProofNames';
 import { angleFromValue, conversionLines } from '../helpers';
-import { sectionKindLabel } from '../templates/sectionShapes';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { schoolArithmeticQuantityKey, scalarValue } from './arithmeticWork';
-import { stableKey } from './identity';
+import { canonicalLine, factKey, planeId, stableKey } from './identity';
 import { requireCheckedSemanticExplanation } from './semanticExplanation';
 import type { GraphNamingContext } from './renderGraphTypes';
 import type {
@@ -20,13 +26,15 @@ import type {
   SemanticInference,
   SemanticReading,
 } from './semanticExplanationTypes';
-import type { AngleTarget, Claim, EvidenceRef, LineRef, RuleId } from './types';
+import type { AngleTarget, Claim, EvidenceRef, LineRef, PointDefinition, RuleId } from './types';
 import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 
 export interface SemanticExplanationFragment {
   readonly lines: readonly string[];
   /** Mathematical predicates that school notation expresses in words. */
   readonly notes: readonly string[];
+  /** Checked geometric reductions read before their arithmetic, retained by note budgeting. */
+  readonly reductions?: readonly string[];
   readonly uses: readonly string[];
   readonly aliases: readonly { readonly symbol: string; readonly expression: number }[];
   readonly justifications: readonly {
@@ -35,6 +43,8 @@ export interface SemanticExplanationFragment {
     readonly conclusions: readonly EvidenceRef[];
     readonly text: string;
     readonly basis: string;
+    /** Applicability of this checked theorem instance in the named figure. */
+    readonly explanation?: string;
     readonly foundational?: true;
     readonly goals: readonly string[];
     /** The goals that are statements of a relation, and those that name a quantity; the note words them differently. */
@@ -49,6 +59,8 @@ export interface SemanticExplanationFragment {
   readonly introducedClaims: readonly Claim[];
   /** The points the introductions announce, in the order of `introducedClaims`. */
   readonly introducedPoints: readonly string[];
+  /** The definitions of those points: what each one is, in the order of `introducedPoints`. */
+  readonly introducedDefinitions: readonly PointDefinition[];
   /** An unsupported display never obtains completeness from its inference owner. */
   readonly obligations: readonly SemanticExplanationGap[];
 }
@@ -58,9 +70,16 @@ interface DisplayQuantity {
   readonly value: string;
 }
 class UnsupportedDisplay extends Error {}
+const isMidlineInference = (inference: SemanticInference): boolean =>
+  inference.binding.kind === 'section.thales-converse' &&
+  inference.premises.filter(
+    (premise) => premise.claim.kind === 'division' && radEq(premise.claim.t, radFromRat(rat(1, 2))),
+  ).length === 2;
+
 /** These elementary definitions and incidence axioms share one explicit paragraph justification. */
 const foundational = new Set([
   'incidence.definition',
+  'incidence.noncollinear',
   'incidence.affine',
   'incidence.line-in-plane',
   'incidence.point-on-contained-line',
@@ -111,7 +130,7 @@ const statedRule = (rule: string) =>
  * lines a teacher writes (a side fact is a phrase of the step that uses it). A derived scalar and the root are always
  * printed. The assertion stays in the checked paragraph: only its row is omitted.
  */
-export function isBookkeepingAssertion(
+function isBookkeepingAssertion(
   assertion: SemanticAssertion,
   inference: Pick<SemanticInference, 'rule'> | undefined,
   root?: EvidenceRef,
@@ -206,19 +225,36 @@ export function budgetSemanticNode(
   return renderNodeRows(checked, nodeId, naming, grouped, rootEvidence, reservedSymbols, showBookkeeping).fragment;
 }
 
-function renderNodeRows(
+/** What every paragraph of one checked explanation shares: read from the whole, not from the paragraph being rendered. */
+interface WholeExplanation {
+  readonly supporting: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly angles: ReadonlyMap<string, string>;
+  readonly angleTargets: ReadonlyMap<string, AngleTarget>;
+  readonly sameAngle: ReadonlyMap<string, string>;
+  readonly expressions: ReadonlyMap<number, CheckedSemanticExplanation['expressions'][number]>;
+  readonly knownMagnitude: (id: number) => boolean;
+  readonly byEvidence: ReadonlyMap<string, SemanticAssertion>;
+  readonly quantities: ReadonlyMap<string, ReadonlyMap<string, { assertion: SemanticAssertion; reading: SemanticReading }>>;
+}
+const wholes = new WeakMap<object, Map<string, WholeExplanation>>();
+/** The packing renders many paragraphs of one proposal, in both locales: the whole is read once per proposal and root. */
+function wholeOf(
   checked: Pick<CheckedSemanticExplanation, 'nodes' | 'expressions'>,
-  nodeId: string,
-  naming: GraphNamingContext,
-  grouped: boolean,
   rootEvidence: EvidenceRef | undefined,
-  reservedSymbols: readonly string[],
-  showBookkeeping: boolean,
-): { readonly fragment: SemanticExplanationFragment; readonly lines: readonly string[]; readonly omitted: boolean } {
-  const node = checked.nodes.find((entry) => entry.id === nodeId);
-  if (!node) throw Error('Semantic explanation renderer: unknown checked paragraph');
+): WholeExplanation {
+  const byRoot = wholes.get(checked) ?? new Map<string, WholeExplanation>();
+  wholes.set(checked, byRoot);
+  const rootKey = rootEvidence ? stableKey([rootEvidence.app, rootEvidence.output]) : '';
+  const known = byRoot.get(rootKey) ?? readWhole(checked, rootEvidence);
+  byRoot.set(rootKey, known);
+  return known;
+}
+function readWhole(
+  checked: Pick<CheckedSemanticExplanation, 'nodes' | 'expressions'>,
+  rootEvidence: EvidenceRef | undefined,
+): WholeExplanation {
   const evidenceKey = (evidence: EvidenceRef) => stableKey([evidence.app, evidence.output]);
-  const supporting = supportingAssertionPlan(checked, rootEvidence).get(node.id) ?? new Set<string>();
+  const supporting = supportingAssertionPlan(checked, rootEvidence);
   /** The angles the paragraphs speak of: the root one is φ, any other is named by its own points (cos ∠AMC), never by a letter. */
   const angles = new Map<string, string>();
   const angleTargets = new Map<string, AngleTarget>();
@@ -251,19 +287,9 @@ function renderNodeRows(
     }
   }
   const expressions = new Map(checked.expressions.map((expression) => [expression.id, expression]));
-  /** Whether a paragraph this one depends on already states an assertion over the same expression: its derivation is printed there. */
-  const derivedEarlier = (expression: number): boolean => {
-    const byId = new Map(checked.nodes.map((entry) => [entry.id, entry]));
-    const seen = new Set<string>();
-    const walk = (id: string): boolean => {
-      for (const dependency of byId.get(id)?.dependencies ?? []) {
-        if (seen.has(dependency)) continue;
-        seen.add(dependency);
-        if (byId.get(dependency)?.assertions.some((entry) => entry.expression === expression) || walk(dependency)) return true;
-      }
-      return false;
-    };
-    return walk(nodeId);
+  const knownMagnitude = (id: number): boolean => {
+    const expression = expressions.get(id);
+    return expression?.kind === 'operation' && expression.operation === 'absolute' && expression.value !== undefined;
   };
   const claims = checked.nodes.flatMap((entry) => [...entry.assertions, ...entry.inferences.flatMap((inference) => inference.premises)]);
   const byEvidence = new Map(claims.map((assertion) => [evidenceKey(assertion.evidence), assertion]));
@@ -283,12 +309,57 @@ function renderNodeRows(
     if (assertion.claim.kind.endsWith('-sq'))
       remember(stableKey(['given-value', schoolArithmeticQuantityKey(assertion.claim)]), assertion, 'positive-root');
   }
+  return { supporting, angles, angleTargets, sameAngle, expressions, knownMagnitude, byEvidence, quantities };
+}
+
+function renderNodeRows(
+  checked: Pick<CheckedSemanticExplanation, 'nodes' | 'expressions'>,
+  nodeId: string,
+  naming: GraphNamingContext,
+  grouped: boolean,
+  rootEvidence: EvidenceRef | undefined,
+  reservedSymbols: readonly string[],
+  showBookkeeping: boolean,
+): { readonly fragment: SemanticExplanationFragment; readonly lines: readonly string[]; readonly omitted: boolean } {
+  const node = checked.nodes.find((entry) => entry.id === nodeId);
+  if (!node) throw Error('Semantic explanation renderer: unknown checked paragraph');
+  const evidenceKey = (evidence: EvidenceRef) => stableKey([evidence.app, evidence.output]);
+  const { angles, angleTargets, sameAngle, expressions, knownMagnitude, byEvidence, quantities } = wholeOf(checked, rootEvidence);
+  const supporting = wholeOf(checked, rootEvidence).supporting.get(node.id) ?? new Set<string>();
+  const isRootAngle = (evidence: EvidenceRef) => !!rootEvidence && evidenceKey(evidence) === evidenceKey(rootEvidence);
+  const baseAngle = (key: string): string => (sameAngle.has(key) ? baseAngle(sameAngle.get(key)!) : key);
+  const positiveLengthFactors = new Set(
+    node.inferences.flatMap((inference) =>
+      inference.binding.kind === 'section.scale-length' ? inference.arithmetic.expressions.filter(knownMagnitude) : [],
+    ),
+  );
+  /** Whether a paragraph this one depends on already states an assertion over the same expression: its derivation is printed there. */
+  const derivedEarlier = (expression: number): boolean => {
+    const byId = new Map(checked.nodes.map((entry) => [entry.id, entry]));
+    const seen = new Set<string>();
+    const walk = (id: string): boolean => {
+      for (const dependency of byId.get(id)?.dependencies ?? []) {
+        if (seen.has(dependency)) continue;
+        seen.add(dependency);
+        if (byId.get(dependency)?.assertions.some((entry) => entry.expression === expression) || walk(dependency)) return true;
+      }
+      return false;
+    };
+    return walk(nodeId);
+  };
   const lines: string[] = [],
     notes: string[] = [],
+    reductions: string[] = [],
     uses = new Set<string>(),
     obligations: SemanticExplanationGap[] = [],
     justifications: SemanticExplanationFragment['justifications'][number][] = [],
     aliases: SemanticExplanationFragment['aliases'][number][] = [];
+  // A paragraph that only reads one angle off another has no row but the angle: it states it, since a step is never an empty board.
+  const aliasOnly =
+    node.assertions.length > 0 &&
+    node.assertions.every(
+      (entry) => entry.claim.kind === 'angle' && sameAngle.has(evidenceKey(entry.evidence)) && !isRootAngle(entry.evidence),
+    );
   let omitted = false;
   const add = (row: string) => {
     if (!lines.includes(row)) lines.push(row);
@@ -300,6 +371,7 @@ function renderNodeRows(
   /** The rows a chain wider than a row continues on, keyed by the chain in one row. */
   const splittable = new Map<string, readonly string[]>();
   const equalAreas = new Map<string, { readonly index: number; readonly symbols: string[] }>();
+  const equalLengths: { readonly index: number; readonly symbols: string[] }[] = [];
   const commonComputations = new Map<
     string,
     { readonly index: number; readonly symbols: string[]; readonly tail: string; readonly roots: string[]; readonly rootValue?: string }
@@ -362,7 +434,166 @@ function renderNodeRows(
       inference.premises.some((premise) => premise.claim.kind === 'division' && radEq(premise.claim.t, radFromRat(rat(1, 2))))
     )
       return tr('по формуле длины медианы');
+    // A section that is one triangle is not a partition: its area is the area of that triangle.
+    if (inference.binding.kind === 'section.area-fan' && inference.binding.triangles.length === 1)
+      return tr('как площадь самого треугольника сечения');
     return schoolTheoremLabel(inference.binding.kind);
+  };
+  const applicability = (inference: SemanticInference, names: ReturnType<typeof pointNames>): string | undefined => {
+    const b = inference.binding;
+    const line = (value: LineRef) => names.plain(value);
+    if (b.kind === 'section.parallelogram-bimedian')
+      return tr('Диагонали параллелограмма {{0}} делятся пополам в точке {{1}}. Центральная симметрия с центром {{1}} переводит сторону {{2}} в {{3}}, а её середину {{4}} — в {{5}}. Поэтому точки {{4}}, {{1}}, {{5}} лежат на одной прямой и {{1}} — середина {{4}}{{5}}.', [
+        names.plain(b.cycle), names.plain([b.centre]), line([b.cycle[0], b.cycle[1]]), line([b.cycle[2], b.cycle[3]]),
+        names.plain([b.first]), names.plain([b.second]),
+      ]);
+    if (b.kind === 'angle.dihedral-half-plane')
+      return inference.premises.flatMap(({ claim }) => claim.kind === 'in-plane' ? [
+        tr('Точка {{0}} принадлежит плоскости ({{1}}) и лежит по ту же сторону от {{2}}, что и {{3}}.', [
+          names.plain([claim.point]), names.plainPlane(claim.plane), line(b.edge),
+          names.plain([claim.plane === planeId([b.edge[0], b.edge[1], b.firstSame]) ? b.firstSame : b.secondSame]),
+        ]),
+      ] : []).join(' ');
+    if (
+      b.kind === 'section.kind-goal' &&
+      b.value === 'regular-polygon' &&
+      inference.premises.some((premise) => premise.claim.kind === 'regular-polygon')
+    )
+      return tr('Все стороны равны и все углы равны: многоугольник правильный.');
+    if (b.kind === 'section.kind-goal' && b.value === 'polygon') {
+      const sides = inference.premises.map((premise) => premise.claim).filter((claim) => claim.kind === 'length-sq');
+      for (let at = 0; at < sides.length; at++)
+        for (const other of sides.slice(at + 1))
+          if (!radEq(sides[at].value, other.value))
+            return `${line(sides[at].segment)} ≠ ${line(other.segment)}. ${tr('Неравные стороны исключают правильный многоугольник.')}`;
+    }
+    // The foot of a perpendicular is placed by the cosine rule, and only then does Pythagoras give the height.
+    if (
+      b.kind === 'metric.foot-line-lengths' &&
+      inference.conclusions.some((ref) => byEvidence.get(evidenceKey(ref))?.claim.kind === 'length-sq')
+    )
+      return tr('Отношение {{0}}/{{1}} = ({{2}}² + {{1}}² − {{3}}²)/(2·{{1}}²) по теореме косинусов; {{4}}² = {{2}}² − {{0}}² по теореме Пифагора.', [
+        line([b.a, b.foot]),
+        line([b.a, b.b]),
+        line([b.point, b.a]),
+        line([b.point, b.b]),
+        line([b.point, b.foot]),
+      ]);
+    if (isMidlineInference(inference))
+      return tr('Отрезок, соединяющий середины двух сторон треугольника, параллелен третьей стороне и равен её половине.');
+    if (b.kind === 'section.rhombus-diagonals')
+      return tr(
+        'Диагонали ромба делятся пополам. В равнобедренном треугольнике медиана к основанию является высотой, поэтому диагонали ромба перпендикулярны.',
+      );
+    if (b.kind === 'section.area-parallelogram')
+      return tr(
+        'Теорема косинусов в треугольнике из двух сторон и диагонали даёт косинус угла. Площадь параллелограмма равна произведению сторон на синус угла; используем sin²θ=1−cos²θ.',
+      );
+    if (b.kind === 'section.diagonal-midpoints')
+      return `${names.plain(b.cycle)}: ${tr('Диагонали параллелограмма делятся точкой пересечения пополам. Середина одной диагонали поэтому является серединой другой.')}`;
+    if (b.kind === 'section.cube-midpoint-chords')
+      return tr(
+        'Стороны {{0}} — половины диагоналей равных квадратных граней куба. Симметрии куба совмещают пары рёбер для малых диагоналей, поэтому малые диагонали попарно равны.',
+        [names.plain(b.cycle)],
+      );
+    if (
+      b.kind === 'section.kind-goal' &&
+      b.value === 'regular-polygon' &&
+      inference.premises.filter((premise) => premise.claim.kind === 'equal-length').length >= 2 * (b.cycle.length - 1)
+    )
+      return b.cycle.length === 6
+        ? tr(
+            'Стороны {{0}} равны между собой, и его малые диагонали равны между собой. Треугольники из двух соседних сторон и малой диагонали равны по трём сторонам, поэтому все углы равны: (6 − 2)·180°/6 = 120°. Значит, {{0}} — правильный шестиугольник.',
+            [names.plain(b.cycle)],
+          )
+        : tr(
+            'Стороны {{0}} равны между собой, и его малые диагонали равны между собой. Треугольники из двух соседних сторон и малой диагонали равны по трём сторонам, поэтому все углы равны. Следовательно, многоугольник {{0}} правильный.',
+            [names.plain(b.cycle)],
+          );
+    if (b.kind === 'area.regular-hexagon')
+      return tr(
+        'Правильный шестиугольник {{0}} разбивается на шесть равносторонних треугольников со стороной {{1}}. Складываем их площади.',
+        [names.plain(b.cycle), line([b.cycle[0], b.cycle[1]])],
+      );
+    if (b.kind === 'section.parallel-chord-intercept') {
+      const [a, z, c, d] = b.cycle;
+      return tr(
+        'Так как {{0}} ∥ {{1}} и {{2}} ∥ {{3}}, направленные отрезки {{4}} и {{5}} равны. Складываем направленные отрезки вдоль {{0}} и получаем указанную долю.',
+        [
+          line([a, z]),
+          line([d, c]),
+          line([b.through, b.point]),
+          line([b.reference, c]),
+          line([b.reference, b.point]),
+          line([c, b.through]),
+        ],
+      );
+    }
+    if (b.kind === 'section.parallel-membership')
+      return tr('{{0}} ∈ ({{1}}), {{2}} ∥ {{3}}, причём направление {{3}} лежит в этой плоскости. Поэтому {{2}} ⊂ ({{1}}).', [
+        names.plain([b.through]),
+        names.plainPlane(b.plane),
+        line([b.through, b.point]),
+        line(b.direction),
+      ]);
+    if (b.kind === 'section.boundary') {
+      const cycle = names.plain(b.cycle);
+      return b.cycle.length <= 6
+        ? tr('Отрезки {{0}} лежат в гранях и секущей плоскости. Замкнутый контур {{1}} — всё сечение выпуклого многогранника.', [
+            b.cycle.map((point, at) => line([point, b.cycle[(at + 1) % b.cycle.length]])).join(', '),
+            cycle,
+          ])
+        : tr(
+            'Все стороны контура {{0}} лежат на гранях и в секущей плоскости; замкнутость контура и выпуклость многогранника подтверждают, что найдено всё сечение.',
+            [cycle],
+          );
+    }
+    if (b.kind === 'section.area-rectangle') {
+      const sides = inference.premises.map((premise) => premise.claim).filter((claim) => claim.kind === 'length-sq');
+      if (sides.length === 2)
+        return tr('Площадь прямоугольника {{0}} равна произведению соседних сторон {{1}} и {{2}}.', [
+          names.plain(b.cycle),
+          line(sides[0].segment),
+          line(sides[1].segment),
+        ]);
+    }
+    if (b.kind === 'perpendicular.plane-direction')
+      return tr('{{0}} ⟂ ({{1}}), а {{2}} лежит в ({{1}}), поэтому {{0}} ⟂ {{2}}.', [
+        line(b.normal),
+        names.plainPlane(b.plane),
+        line(b.line),
+      ]);
+    if (b.kind === 'section.parallelogram') {
+      const equal = inference.premises
+        .map((premise) => premise.claim)
+        .find((claim) => claim.kind === 'equal-directed-segments' || (claim.kind === 'directed-scale' && radEq(claim.scale, RAD_ONE)));
+      if (equal && (equal.kind === 'equal-directed-segments' || equal.kind === 'directed-scale'))
+        return tr('{{0}} и {{1}} равны и параллельны, поэтому {{2}} — параллелограмм.', [
+          line(equal.first),
+          line(equal.second),
+          names.plain(b.cycle),
+        ]);
+    }
+    if (b.kind === 'section.shape' && b.property === 'rectangle') {
+      const premises = inference.premises.map((premise) => premise.claim);
+      const right = premises.find((claim) => claim.kind === 'orthogonal-directions');
+      if (right?.kind === 'orthogonal-directions' && premises.some((claim) => claim.kind === 'shape' && claim.property === 'parallelogram'))
+        return tr('В параллелограмме {{0}} стороны {{1}} и {{2}} перпендикулярны, поэтому {{0}} — прямоугольник.', [
+          names.plain(b.cycle),
+          line(right.first),
+          line(right.second),
+        ]);
+    }
+    if (b.kind === 'regular.side-altitude' && b.cycle.length === 6 && b.side.includes(b.foot)) {
+      const offset = (b.cycle.indexOf(b.vertex) - b.cycle.indexOf(b.foot) + 6) % 6;
+      if (offset === 2 || offset === 4)
+        return tr('Малая диагональ {{0}} правильного шестиугольника {{1}} в √3 раза больше его стороны {{2}}.', [
+          line([b.vertex, b.foot]),
+          names.plain(b.cycle),
+          line(b.side),
+        ]);
+    }
+    return undefined;
   };
   const conciseGoal = (claim: Claim, names: ReturnType<typeof pointNames>): string | undefined => {
     const line = (value: LineRef) => names.plain(value),
@@ -399,6 +630,19 @@ function renderNodeRows(
   };
   const reserved = new Set(reservedSymbols.flatMap((name) => [plainName(name), displayName(name), escapeName(name)]));
   const inferences = new Map(checked.nodes.flatMap((entry) => entry.inferences).map((inference) => [inference.owner, inference]));
+  // The vector statement defines the midline; keep k whenever another scalar formula still reads it.
+  const unusedMidlineAlias = (assertion: SemanticAssertion): boolean => {
+    if (rootEvidence && evidenceKey(assertion.evidence) === evidenceKey(rootEvidence)) return false;
+    const producer = inferences.get(assertion.evidence.app);
+    if (!producer || !isMidlineInference(producer)) return false;
+    let consumed = false;
+    for (const inference of inferences.values())
+      if (inference.premises.some((premise) => evidenceKey(premise.evidence) === evidenceKey(assertion.evidence))) {
+        consumed = true;
+        if (inference.binding.kind !== 'section.scale-length' || !inference.arithmetic.expressions.some(knownMagnitude)) return false;
+      }
+    return consumed;
+  };
   let radiusSerial = 0;
   const allocateRadius = () => {
     let symbol: string;
@@ -576,9 +820,27 @@ function renderNodeRows(
       case 'directed-scale':
         add(`${vector(c.first)}=${radToTex(c.scale)}\\cdot ${vector(c.second)}`);
         return;
-      case 'equal-length':
-        add(`${line(c.first)}=${line(c.second)}`);
+      case 'equal-length': {
+        const first = line(canonicalLine(c.first)),
+          second = line(canonicalLine(c.second));
+        if (first === second) {
+          add(`${first}=${second}`);
+          return;
+        }
+        const group = equalLengths.find((group) => group.symbols.includes(first) || group.symbols.includes(second));
+        const symbols = [...new Set([...(group?.symbols ?? []), first, second])];
+        const row = symbols.join('=');
+        if (group && visibleLength(row) <= ROW_WIDTH) {
+          group.symbols.splice(0, group.symbols.length, ...symbols);
+          lines[group.index] = row;
+        } else {
+          const row = `${first}=${second}`,
+            index = lines.indexOf(row);
+          equalLengths.push({ index: index < 0 ? lines.length : index, symbols: [first, second] });
+          add(row);
+        }
         return;
+      }
       case 'unequal-length':
         add(`${line(c.first)}\\ne ${line(c.second)}`);
         return;
@@ -607,6 +869,12 @@ function renderNodeRows(
         return;
       case 'segments-concurrent':
         add(`${c.segments.map(line).join('\\cap ')}=${tex(c.point)}`);
+        return;
+      case 'shape':
+        add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel(c.property, c.cycle.length)}}`);
+        return;
+      case 'square':
+        add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel('square', c.cycle.length)}}`);
         return;
       case 'regular-polygon':
         add(`${polygon(c.cycle)}\\text{ — ${regularPolygonLabel(c.cycle.length)}}`);
@@ -911,6 +1179,8 @@ function renderNodeRows(
       case 'cube-root':
         return { tex: `\\sqrt[3]{${a.tex}}`, precedence: 3, summands: a.summands };
       case 'absolute':
+        // The original signed operand is still checked and priced; a length uses its known positive magnitude.
+        if (positiveLengthFactors.has(id) && node.value) return valueView(radToTex(node.value));
         return { tex: `\\left|${a.tex}\\right|`, precedence: 3, summands: a.summands };
     }
   };
@@ -1246,6 +1516,7 @@ function renderNodeRows(
     if (!root || lengths.length !== 2 || !lengths[0] || !lengths[1]) return undefined;
     return [...new Set([root.symbol, `\\dfrac{${lengths[0].value}}{${lengths[1].value}}`, root.value])].join('=');
   };
+  const displayedOwners = new Set<string>();
   for (const owner of node.owners) {
     activeNaming = grouped ? naming.forApplication(owner) : naming;
     // Visiting the introduction is required even when a compressed conclusion does not name it again.
@@ -1253,6 +1524,35 @@ function renderNodeRows(
       uses.add(introduction.point);
       activeNaming.point(introduction.point);
     }
+    const metric = inferences.get(owner)?.binding;
+    if (metric?.kind === 'angle.right-ratio' || metric?.kind === 'angle.right-tangent') {
+      const reduction = node.inferences.find((entry) => {
+        const b = entry.binding;
+        if (b.kind !== 'angle.linear-dihedral' && b.kind !== 'angle.dihedral-realization') return false;
+        const at = b.kind === 'angle.linear-dihedral' ? b.firstFoot : b.at;
+        const first = b.kind === 'angle.linear-dihedral' ? b.first : b.firstRay;
+        const second = b.kind === 'angle.linear-dihedral' ? b.second : b.secondRay;
+        return (
+          at === metric.at &&
+          b.firstFoot === at &&
+          b.secondFoot === at &&
+          ((first === metric.a && second === metric.b) || (first === metric.b && second === metric.a)) &&
+          entry.premises
+            .filter((premise) => premise.claim.kind !== 'angle')
+            .every((premise) => !node.owners.includes(premise.evidence.app) || displayedOwners.has(premise.evidence.app))
+        );
+      });
+      if (reduction) {
+        const names = pointNames(activeNaming);
+        add(`\\theta=\\angle ${names.tex(metric.a)}${names.tex(metric.at)}${names.tex(metric.b)}`);
+        reductions.push(
+          tr(
+            'Оба луча лежат в соответствующих гранях и перпендикулярны общему ребру. Поэтому угол между ними — линейный угол искомого двугранного угла.',
+          ),
+        );
+      }
+    }
+    displayedOwners.add(owner);
     for (const intermediate of inferences.get(owner)?.arithmetic.namedIntermediates ?? []) {
       const value = expressions.get(intermediate.expression)?.value;
       if (!value) throw new UnsupportedDisplay('The named intermediate has no exact value');
@@ -1291,20 +1591,33 @@ function renderNodeRows(
             ) as string[],
           ),
         ];
+        const transferCycle = inference.binding.kind === 'section.area-goal' ? inference.binding.cycle : undefined;
+        const sameCarrierArea =
+          transferCycle &&
+          node.assertions.some(
+            (assertion) =>
+              assertion.claim.kind === 'polygon-area-sq' &&
+              assertion.evidence.app !== owner &&
+              factKey({ kind: 'convex-polygon', cycle: assertion.claim.cycle }) ===
+                factKey({ kind: 'convex-polygon', cycle: transferCycle }),
+          );
         justifications.push({
           owner,
           premises: inference.premises.map((premise) => premise.evidence),
           conclusions: inference.conclusions,
           basis,
+          explanation: applicability(inference, names),
           ...(foundational.has(inference.binding.kind) && !conclusions.some((assertion) => supporting.has(evidenceKey(assertion.evidence)))
             ? { foundational: true as const }
             : {}),
           goals: [...new Set(goals)],
           facts: ofKind(false),
           quantities: ofKind(true),
-          bookkeeping: conclusions.every(
-            (assertion) => !supporting.has(evidenceKey(assertion.evidence)) && isBookkeepingAssertion(assertion, inference, rootEvidence),
-          ),
+          bookkeeping:
+            !!sameCarrierArea ||
+            conclusions.every(
+              (assertion) => !supporting.has(evidenceKey(assertion.evidence)) && isBookkeepingAssertion(assertion, inference, rootEvidence),
+            ),
           text: `${basis}: ${[...new Set(goals)].join('; ')}.`,
         });
       } else if (conclusions.length)
@@ -1333,7 +1646,12 @@ function renderNodeRows(
         continue;
       }
       activeLetters = undefined;
-      if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRootAngle(assertion.evidence)) continue;
+      if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRootAngle(assertion.evidence) && !aliasOnly)
+        continue;
+      if (assertion.claim.kind === 'directed-scale' && unusedMidlineAlias(assertion)) {
+        predicate(assertion);
+        continue;
+      }
       if (isRootSquare(assertion)) {
         const root = rootDisplay(assertion);
         const stated = root && lines.some((row) => row.startsWith(`${root.symbol}=`) && row.endsWith(`=${root.value}`));
@@ -1609,7 +1927,8 @@ function renderNodeRows(
   // Each auxiliary point is announced in words where the paragraph defines it.
   const announcements: string[] = [],
     introducedClaims: Claim[] = [],
-    introducedPoints: string[] = [];
+    introducedPoints: string[] = [],
+    introducedDefinitions: PointDefinition[] = [];
   const goalNames = {
     points: (ids: readonly string[]) => pointNames(naming).plain(ids),
     plane: (id: string) => {
@@ -1621,14 +1940,41 @@ function renderNodeRows(
       }
     },
   };
+  // A segment from a vertex to the midpoint of the opposite side is a median where the figure proves the triangle.
+  const triangles = new Set<string>();
+  for (const claim of checked.nodes.flatMap((entry) => [
+    ...entry.assertions.map((assertion) => assertion.claim),
+    ...entry.inferences.flatMap((inference) => inference.premises.map((premise) => premise.claim)),
+  ])) {
+    const corners =
+      claim.kind === 'noncollinear' && 'triangle' in claim
+        ? claim.triangle
+        : (claim.kind === 'regular-polygon' || claim.kind === 'convex-polygon') && claim.cycle.length === 3
+          ? claim.cycle
+          : claim.kind === 'triangle-centroid'
+            ? claim.triangle
+            : undefined;
+    if (corners) triangles.add([...corners].sort().join('\0'));
+  }
+  const medianOf = (claim: Claim, owner: string): readonly [string, string, string] | undefined => {
+    if (claim.kind !== 'division') return undefined;
+    const end = inferences.get(owner)?.definitions.find((entry) => entry.point === claim.b)?.definition;
+    if (end?.kind !== 'midpoint' || claim.a === end.a || claim.a === end.b) return undefined;
+    return triangles.has([claim.a, end.a, end.b].sort().join('\0')) ? [claim.a, end.a, end.b] : undefined;
+  };
   for (const introduction of node.introductions) {
-    const claim = (inferences.get(introduction.owner)?.conclusions ?? [])
-      .map((ref) => byEvidence.get(evidenceKey(ref))?.claim)
-      .find((candidate) => !!candidate && introducedPoint(candidate) === introduction.point);
+    const conclusions = (inferences.get(introduction.owner)?.conclusions ?? []).map((ref) => byEvidence.get(evidenceKey(ref))?.claim);
+    // The point's definition says what it is; a translated point has no claim of its own kind, and the translation is its meaning.
+    const claim =
+      conclusions.find((candidate) => !!candidate && introducedPoint(candidate) === introduction.point) ??
+      (introduction.definition.kind === 'translation' ? conclusions.find((candidate) => !!candidate) : undefined);
     if (claim) {
-      announcements.push(schoolIntroduction(claim, introduction.point, goalNames));
+      announcements.push(
+        schoolIntroduction(claim, introduction.point, goalNames, introduction.definition, medianOf(claim, introduction.owner)),
+      );
       introducedClaims.push(claim);
       introducedPoints.push(introduction.point);
+      introducedDefinitions.push(introduction.definition);
     }
   }
   return {
@@ -1640,8 +1986,10 @@ function renderNodeRows(
       justifications,
       aliases,
       introductions: announcements,
+      reductions: [...new Set(reductions)],
       introducedClaims,
       introducedPoints,
+      introducedDefinitions,
     },
     lines,
     omitted,

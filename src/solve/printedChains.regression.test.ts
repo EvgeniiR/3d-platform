@@ -14,12 +14,15 @@ const ALWAYS = [
   'supplement1-prism-kb1c1',
 ];
 
-it.each(sampledBook(ALWAYS).map((task) => [task.id, task] as const))('%s prints only true equalities in every advertised method', (_id, task) => {
-  for (const method of supportedLibraryMethods(task)) {
-    const result = solve(task.kind, { ...libraryInput(task).input, method });
-    // Whether a method solves is the coverage tests' question; this one reads what a solution prints. The entries named above must print.
-    if (ALWAYS.includes(task.id) && method === 'synthetic') expect(result.ok, `${task.id}/${method}`).toBe(true);
-    if (!result.ok) continue;
-    for (const step of result.solution.steps) expect(printedChainFailures(step.lines), `${task.id}/${method}: ${step.title}`).toEqual([]);
-  }
-});
+it.each(sampledBook(ALWAYS).map((task) => [task.id, task] as const))(
+  '%s prints only true equalities in every advertised method',
+  (_id, task) => {
+    for (const method of supportedLibraryMethods(task)) {
+      const result = solve(task.kind, { ...libraryInput(task).input, method });
+      // Whether a method solves is the coverage tests' question; this one reads what a solution prints. The entries named above must print.
+      if (ALWAYS.includes(task.id) && method === 'synthetic') expect(result.ok, `${task.id}/${method}`).toBe(true);
+      if (!result.ok) continue;
+      for (const step of result.solution.steps) expect(printedChainFailures(step.lines), `${task.id}/${method}: ${step.title}`).toEqual([]);
+    }
+  },
+);

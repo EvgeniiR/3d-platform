@@ -1,6 +1,6 @@
 /** The class of a selected body that a certificate can prove: a right prism, a pyramid (a tetrahedron is the triangular one), or a regular tetrahedron. */
 import { classifyPolyhedron } from '../../geometry/polyhedronKind';
-import { selectedHullFaces } from '../solids/selectedShape';
+import { selectedHullFaces } from '../rules/selectedShapeInventory';
 import { resolvePoint } from '../claim/truth';
 import type { ProofSnapshot } from '../claim/types';
 import type { PartBodyKind } from './types';

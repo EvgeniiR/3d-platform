@@ -4,13 +4,8 @@ import { setAppLocale } from '../../i18n/locale';
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 import { buildRenderPlan } from '../claim/render';
 import type { Application, NamingContext } from '../claim/types';
-import { centralBoxSectionAreaPlanner } from '../sections/centralBoxAreaStrategies';
-import {
-  centralBoxDeclaredSnapshot,
-  centralBoxInput,
-  executeDeclaredSectionRecipe,
-} from '../sections/centralBoxAreaStrategies.testSupport';
-import { prepareSectionSource } from '../sections/prepare';
+import { centralSectionInput } from '../claim/sectionSource.testSupport';
+import { AREA_CARRIER_WITNESS, replaySectionWitness } from './areaCarrierWitness.testSupport';
 import { SECTION_RULES } from '../sections/registry';
 import { interiorFanTriangles } from '../rules/interiorFanArea';
 import { areaCarrierNoteProfile, areaCarrierProfile, createAreaCarrierTemplate } from './areaCarrier';
@@ -19,13 +14,8 @@ import { createMathNames, createMathTemplate } from './math';
 afterEach(() => setAppLocale('ru'));
 
 function fixture() {
-  const input = centralBoxInput(),
-    source = prepareSectionSource(input, 'section');
-  if (source.status !== 'ready') throw Error(source.reason);
-  const [recipe] = centralBoxSectionAreaPlanner(source),
-    { snapshot, context } = centralBoxDeclaredSnapshot(input, recipe);
-  const { proof } = executeDeclaredSectionRecipe(snapshot, context, recipe),
-    plan = buildRenderPlan(snapshot, proof, SECTION_RULES);
+  const { snapshot, proof } = replaySectionWitness(centralSectionInput(), AREA_CARRIER_WITNESS);
+  const plan = buildRenderPlan(snapshot, proof, SECTION_RULES);
   let constructed = 0;
   const names = Object.fromEntries(
     Object.entries(snapshot.points).map(([id, record]) => [

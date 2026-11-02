@@ -11,3 +11,118 @@
   font-size: var(--fs-secondary);
   overflow-wrap: anywhere;
 }
+
+/* One radio per method: the name, what it does, and why it cannot be used when it cannot. */
+.method-options {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.method-options legend {
+  padding: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+}
+
+.method-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 8px;
+  min-height: var(--target);
+  box-sizing: border-box;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .method-option:hover:not(.is-unavailable) {
+    background: var(--panel);
+  }
+}
+
+.method-option.is-unavailable {
+  cursor: not-allowed;
+}
+
+.method-option input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 1px 0 0;
+}
+
+.method-option__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.method-option__copy small {
+  color: var(--text-secondary);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
+
+.method-option.is-unavailable .method-option__copy strong {
+  color: var(--text-disabled);
+}
+
+.method-option__reason {
+  grid-column: 1 / -1;
+  color: var(--text);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.method-option__selection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--target);
+  cursor: pointer;
+}
+.method-option.is-unavailable .method-option__selection {
+  cursor: not-allowed;
+}
+.method-option__details {
+  min-width: 0;
+  max-width: 100%;
+  cursor: auto;
+}
+.method-option__details summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--target);
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.method-option__details summary::before {
+  content: '▸';
+}
+.method-option__details[open] summary::before {
+  content: '▾';
+}
+.method-option__details[open] {
+  grid-column: 1 / -1;
+  margin-inline-start: 30px;
+}
+.solution-method {
+  container: method-choice / inline-size;
+}
+@container method-choice (max-width: 260px) {
+  .method-option {
+    grid-template-columns: 1fr;
+  }
+  .method-option__details {
+    margin-inline-start: 30px;
+  }
+}

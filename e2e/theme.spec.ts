@@ -34,7 +34,7 @@ async function legible(page: Page, screen: string, scope = 'body'): Promise<void
     await document.fonts.ready;
   });
   await nextFrames(page);
-  expect(await illegibleText(page, scope), screen).toEqual([]);
+  await expect.poll(() => illegibleText(page, scope), { message: screen }).toEqual([]);
 }
 
 test('the stored theme is painted by the page itself, before any application script has run', async ({ page }) => {

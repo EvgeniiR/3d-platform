@@ -1,11 +1,12 @@
 import { expect, it } from 'vitest';
 import { planeId } from '../claim/identity';
 import { factShape } from '../claim/factShape';
-import type { ClaimPattern, PlaneRecord, ProofSnapshot, Triple } from '../claim/types';
+import type { Claim, ClaimPattern, PlaneRecord, ProofSnapshot, Triple } from '../claim/types';
 import { incrementalGeometryFixtures } from '../planning/incrementalGeometryFixtures.testSupport';
 import { constructionCandidates, admitConstructionWorld } from '../planning/constructionRequests';
 import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
 import { createFigureSnapshot } from './figureSources';
+import { perpendicularTwoDirections } from './pilotIncidence';
 import { definitionBox } from './definitionBoxPrism';
 import { sectionParallelMembership } from './sectionIncidence';
 import { incrementalGeometry, type IncrementalGeometryCursor, type IncrementalGeometryEvent } from './incrementalGeometry';
@@ -52,8 +53,14 @@ it.each(incrementalGeometryFixtures)('discovers the edge foot only when the line
     directionWitness.value.obligation.binding.kind !== 'perpendicular.two-directions'
   )
     throw Error('Missing independent normal directions');
-  expect(directionWitness.value.obligation.binding.intersection).toBe(root.binding.secondSide);
-  expect(directionWitness.value.obligation.premises).toHaveLength(6);
+  const { binding, premises } = directionWitness.value.obligation;
+  expect(snapshot.points[binding.intersection]).toBeDefined();
+  expect(premises).toHaveLength(6);
+  expect(perpendicularTwoDirections.check(snapshot, binding, premises as Claim[])?.outputs).toEqual([
+    { kind: 'line-perp-plane', line: binding.line, plane: binding.plane },
+  ]);
+  for (let missing = 0; missing < premises.length; missing++)
+    expect(perpendicularTwoDirections.check(snapshot, binding, premises.filter((_premise, index) => index !== missing) as Claim[])).toBeNull();
   const dihedral = root.premises.find((premise) => premise.kind === 'angle')!;
   const linear = acquire(open(dihedral));
   expect(linear.binding.kind).toBe('angle.linear-dihedral');

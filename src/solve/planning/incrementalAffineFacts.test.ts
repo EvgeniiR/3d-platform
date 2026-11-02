@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { auxiliaryId, factKey, planeId, stableKey } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractInference, extractionStats } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { replay } from '../claim/replay';
 import { proofContext } from '../claim/policy';
 import type { ClaimPattern, RuleBinding, RuleRegistry, Triple } from '../claim/types';
@@ -132,9 +132,7 @@ it.each(['1', '1/2'] as const)(
     expect(workspace.namespace).toBe(namespace);
     prior.forEach((edge) => expect(workspace.edges[edge.id]).toBe(edge));
     expect(search.diagnostics().work).toBeGreaterThan(before.work);
-    const support = [
-      ...extractInference(workspace, search.roots(), { depth: 16, queueLimit: 128, stats: extractionStats(), spend: () => true }),
-    ].find(Boolean)!;
+    const support = [...liveFixtureSupports(workspace, search.roots(), { depth: 16 })].find(Boolean)!;
     const concrete = workspace.materialize(support);
     expect(replay(snapshot, concrete.candidate, concrete.store, registry, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
     expect(

@@ -1,4 +1,8 @@
 /** Opposite vertices of an even regular polygon lie on a diameter through its proved centre. */
+import { structuralIndex } from '../planning/structure';
+import { acquireIndexedDefinition } from './incrementalObjects';
+import { centreId } from '../planning/structure/virtualPoints';
+import { radFromInt, radMul, radSign } from '../../math/rad';
 import { compare } from '../claim/identity';
 import type { Cycle, LineRef } from '../claim/types';
 import { direction, line, makeRule, result } from './pilotIncidence';
@@ -12,6 +16,7 @@ function antipodal(cycle: Cycle, diameter: LineRef): boolean {
 
 export const regularDiameterIncidence = makeRule({
   id: 'regular.diameter-incidence',
+  theorem: { forwardFacts: true, outputKinds: ['on-line'], reads: ['regular-polygon', 'polygon-centre'] },
   family: 'definition',
   chapter: 'planimetry',
   cost: 0,
@@ -39,4 +44,64 @@ export const regularDiameterIncidence = makeRule({
     ];
   },
   conclude: (_snapshot, { centre, diameter }) => result({ kind: 'on-line', point: centre, line: line(...diameter) }),
+});
+
+/** A diameter of a regular even polygon is twice its circumradius, with no triangle reconstruction. */
+export const regularDiameter = makeRule({
+  id: 'regular.diameter',
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['length-sq'],
+    reads: ['regular-polygon', 'polygon-centre', 'length-sq'],
+    outputs: (binding) => [{ kind: 'length-sq', segment: binding.diameter }],
+    dependencies: (binding) => ({ points: [...binding.cycle, binding.centre, ...binding.diameter], planes: [] }),
+    *inverse(view) {
+      if (view.goal.kind !== 'length-sq') return;
+      const index = structuralIndex(view.snapshot());
+      for (const ring of index.structure.rings) {
+        if (!view.spend()) return;
+        if (!ring.stated || !antipodal(ring.cycle, view.goal.segment)) continue;
+        const proposed = index.centre(ring.cycle) ?? centreId(ring.cycle);
+        if (!proposed) continue;
+        const centre = yield* acquireIndexedDefinition(view, proposed, 'O', undefined, true);
+        if (!centre) continue;
+        yield { kind: 'row', obligation: {
+          binding: { kind: 'regular.diameter', cycle: ring.cycle, centre, diameter: view.goal.segment },
+          premises: [
+            { kind: 'regular-polygon', cycle: ring.cycle },
+            { kind: 'polygon-centre', point: centre, cycle: ring.cycle },
+            { kind: 'length-sq', segment: line(centre, view.goal.segment[0]) },
+          ], conditions: [],
+        } };
+      }
+    },
+  },
+  family: 'planimetry', chapter: 'planimetry', cost: 1,
+  *bindings(view) {
+    for (const { claim } of view.facts) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'polygon-centre') continue;
+      for (let at = 0; at < claim.cycle.length / 2; at++) {
+        const diameter = line(claim.cycle[at], claim.cycle[at + claim.cycle.length / 2]);
+        if (antipodal(claim.cycle, diameter))
+          yield { kind: 'regular.diameter', cycle: claim.cycle, centre: claim.point, diameter };
+      }
+    }
+  },
+  hypotheses(snapshot, { cycle, centre, diameter }, facts) {
+    if (!antipodal(cycle, diameter) || cycle.includes(centre) || !direction(snapshot, diameter)) return null;
+    const radius = facts.find((claim): claim is Extract<import('../claim/types').Claim, { kind: 'length-sq' }> =>
+      claim.kind === 'length-sq' && radSign(claim.value) > 0 &&
+      diameter.some((vertex) => (claim.segment[0] === centre && claim.segment[1] === vertex) || (claim.segment[1] === centre && claim.segment[0] === vertex)),
+    );
+    return radius ? [
+      { kind: 'regular-polygon', cycle }, { kind: 'polygon-centre', point: centre, cycle }, radius,
+    ] : null;
+  },
+  conclude(_snapshot, { diameter }, premises) {
+    const radius = premises[2];
+    return radius.kind === 'length-sq'
+      ? result({ kind: 'length-sq', segment: line(...diameter), value: radMul(radFromInt(4), radius.value) })
+      : null;
+  },
 });

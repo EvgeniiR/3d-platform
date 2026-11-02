@@ -22,10 +22,9 @@ import { partSourceAuthority } from '../parts/authority';
 it('proves a whole volume from independently generated source base and normal carriers', () => {
   const scene = templateScene('box', { a: '2', b: '3', c: '5' }),
     input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
-  const task = prepareSolid('solid-volume', input, []);
+  const task = prepareSolid('solid-volume', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans.every((p) => p.recipe.id.startsWith('goal.solid.'))).toBe(true);
-  const outcome = solvePreparedSolid({ ...task, plans: task.plans.slice(0, 1) });
+  const outcome = solvePreparedSolid(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact('900'))).toBe(true);
@@ -51,10 +50,9 @@ it('proves native parallel lines through generic source direction and face exclu
       ...assembleSolveInput({ scene, taskKind: 'prove-lines-parallel', slots: { l1: ['A', 'B'], l2: ['D', 'C'] } }),
       method: 'synthetic' as const,
     };
-  const task = preparePosition('prove-lines-parallel', input, { planners: [], concurrencyPlanners: [] });
+  const task = preparePosition('prove-lines-parallel', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans.every((p) => p.recipe.id.startsWith('goal.position.'))).toBe(true);
-  const outcome = solvePreparedPosition({ ...task, plans: task.plans.slice(0, 1) }, { rules: POSITION_ADAPTER_RULES });
+  const outcome = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   const store = Object.fromEntries(outcome.proof.applications.map((app) => [app.id, app]));
@@ -121,9 +119,9 @@ it.each([
 ] as const)('proves a whole %s volume without its specialized planner', (family, dimensions, squared) => {
   const scene = templateScene(family, dimensions),
     input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
-  const task = prepareSolid('solid-volume', input, []);
+  const task = prepareSolid('solid-volume', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedSolid({ ...task, plans: task.plans.slice(0, 1) });
+  const outcome = solvePreparedSolid(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact(squared))).toBe(true);
@@ -141,9 +139,9 @@ it.each([
       }),
       method: 'synthetic' as const,
     };
-  const task = preparePosition(kind, input, { planners: [], concurrencyPlanners: [] });
+  const task = preparePosition(kind, input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedPosition({ ...task, plans: task.plans.slice(0, 1) }, { rules: POSITION_ADAPTER_RULES });
+  const outcome = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
 });
@@ -159,9 +157,9 @@ it.each(['1/3', '2/5'])('generates triangular-face parallelism from authored equ
     ...assembleSolveInput({ scene, taskKind: 'prove-lines-parallel', slots: { l1: ['M', 'N'], l2: ['B', 'C'] } }),
     method: 'synthetic' as const,
   };
-  const task = preparePosition('prove-lines-parallel', input, { planners: [], concurrencyPlanners: [] });
+  const task = preparePosition('prove-lines-parallel', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedPosition({ ...task, plans: task.plans.slice(0, 1) }, { rules: POSITION_ADAPTER_RULES });
+  const outcome = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(true);
@@ -201,9 +199,9 @@ it('generates concurrency for midpoint carriers in an affine tetrahedron inside 
     ...assembleSolveInput({ scene, taskKind: 'prove-segments-concurrent', slots: { s1: ['M', 'R'], s2: ['N', 'Q'], s3: ['K', 'P'] } }),
     method: 'synthetic' as const,
   };
-  const task = preparePosition('prove-segments-concurrent', input, { planners: [], concurrencyPlanners: [] });
+  const task = preparePosition('prove-segments-concurrent', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedPosition({ ...task, plans: task.plans.slice(0, 1) }, { rules: POSITION_ADAPTER_RULES });
+  const outcome = solvePreparedPosition(task, { rules: POSITION_ADAPTER_RULES });
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   const store = Object.fromEntries(outcome.proof.applications.map((app) => [app.id, app]));
@@ -223,9 +221,9 @@ it('generates concurrency for midpoint carriers in an affine tetrahedron inside 
 it('generates octahedron volume from source-admitted square bipyramid partitions', () => {
   const scene = templateScene('octahedron', { a: '2' }),
     input = { ...assembleSolveInput({ scene, taskKind: 'solid-volume', slots: {} }), method: 'synthetic' as const };
-  const task = prepareSolid('solid-volume', input, []);
+  const task = prepareSolid('solid-volume', input);
   if (task.status !== 'ready') throw Error(task.reason);
-  const outcome = solvePreparedSolid({ ...task, plans: task.plans.slice(0, 1) });
+  const outcome = solvePreparedSolid(task);
   if (outcome.status !== 'proved')
     throw Error(`${outcome.status}:${'error' in outcome ? outcome.error : 'reason' in outcome ? outcome.reason : ''}`);
   expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact('128/9'))).toBe(true);

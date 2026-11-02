@@ -1,24 +1,14 @@
-import { inspectSelectedMetricDefinitionClosure } from '../planning/structure/metricGoalCapabilities';
-import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { observePhase } from '../observation';
-import { retainedPointPlane, ordinaryPointPlaneInput } from '../planning/pointPlaneInput';
-import { figureVertices } from '../claim/sectionTruth';
+import { admitOrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
+import { ordinaryPointPlaneInput, retainedPointPlane } from '../planning/pointPlaneInput';
 /** Original-source admission and structural capability selection precede bounded angle search. */
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
-import { canonicalPlaneRecord, compare, immutable, planeId, stableKey } from '../claim/identity';
-import { proofContext } from '../claim/policy';
-import { resolvePoint } from '../claim/truth';
+import { canonicalLine, canonicalPlaneRecord, immutable, planeId } from '../claim/identity';
 import type { FigureSource, PlaneRecord, ProofContext, ProofSnapshot, Triple } from '../claim/types';
-import { checkedFigureSource, createFigureSnapshot as createSourceSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { Pt, SolveInput } from '../types';
-import type { AngleKind, AnglePreparation, AngleQuestion } from './types';
-import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
-import { authoredRelativeDefinition } from '../definitions/declarations';
+import type { AngleKind, AnglePreparation, AngleQuestion, WrittenLines } from './types';
 
-function nativePoints(source: FigureSource): readonly string[] {
-  return figureVertices(source);
-}
 export interface ParsedAngleQuestion {
   readonly question: AngleQuestion;
   readonly points: readonly Pt[];
@@ -45,9 +35,17 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
   if (input.surfaceError) return { status: 'invalid-input', reason: 'geometry' };
   const points = fields.flatMap((field) => (retained && field === 'plane' ? retained.points : input.slots[field]));
   const planes: Record<string, PlaneRecord> = {};
-  function line(field: string): readonly [string, string] | null {
+  const written: { -readonly [field in keyof WrittenLines]: WrittenLines[field] } = {};
+  /**
+   * The endpoints of a line in one order: the line AB is the line BA. The written order is kept for the statement. The edge of a
+   * dihedral angle keeps its written direction, which orients the angle.
+   */
+  function line(field: 'l1' | 'l2' | 'line' | 'edge'): readonly [string, string] | null {
     const [a, b] = input.slots[field];
-    return a.id !== b.id && !vEq(a.position, b.position) ? [a.id, b.id] : null;
+    if (a.id === b.id || vEq(a.position, b.position)) return null;
+    if (field === 'edge') return [a.id, b.id];
+    written[field] = [a.id, b.id];
+    return canonicalLine([a.id, b.id]);
   }
   function plane(points: readonly Pt[]): string | null {
     if (new Set(points.map((point) => point.id)).size !== 3 || !planeFromPoints(points[0].position, points[1].position, points[2].position))
@@ -66,13 +64,13 @@ function readQuestion(kind: AngleKind, input: SolveInput): ParseResult {
     const first = line('l1'),
       second = line('l2');
     if (!first || !second) return { status: 'invalid-input', reason: 'geometry' };
-    question = { kind, target: { kind: 'lines', first, second } };
+    question = { kind, target: { kind: 'lines', first, second }, written };
   } else if (kind === 'angle-line-plane') {
     const carrier = line('line'),
       face = retained ? retained.id : plane(input.slots.plane);
     if (retained) planes[retained.id] = retained.record;
     if (!carrier || !face) return { status: 'invalid-input', reason: 'geometry' };
-    question = { kind, target: { kind: 'line-plane', line: carrier, plane: face } };
+    question = { kind, target: { kind: 'line-plane', line: carrier, plane: face }, written };
   } else if (kind === 'angle-planes') {
     const first = plane(input.slots.plane1),
       second = plane(input.slots.plane2);
@@ -93,7 +91,7 @@ export type AngleSourcePreparation =
       readonly status: 'ready';
       readonly input: SolveInput;
       readonly scene: NonNullable<SolveInput['scene']>;
-      readonly source: Exclude<FigureSource, { readonly kind: 'general-prism' | 'general-pyramid' }>;
+      readonly source: FigureSource;
       readonly native: readonly string[];
       readonly selected: readonly string[];
       readonly parsed: ParsedAngleQuestion;
@@ -110,48 +108,11 @@ export function prepareAngleSource(kind: AngleKind, input: SolveInput): AngleSou
     return { status: 'outside-framework', reason: 'method' };
   const parsed = readQuestion(kind, input);
   if ('status' in parsed) return parsed;
-  if (!input.scene) return { status: 'outside-framework', reason: 'source-mode' };
-  const scene = structuredClone(input.scene);
-  const source = checkedFigureSource(scene, parsed.planes);
-  if (!source || source.kind === 'general-prism' || source.kind === 'general-pyramid')
-    return { status: 'outside-framework', reason: 'source-mode' };
-  const native = nativePoints(source),
-    nativeSet = new Set(native);
-  const selected = [...new Set(parsed.points.map((point) => point.id))].sort(compare);
-  const closure = allowedAngleClosure(scene, nativeSet, selected);
-  if (closure === 'invalid') return { status: 'invalid-input', reason: 'definitions' };
-  if (closure === 'outside') return { status: 'outside-framework', reason: 'closure' };
-  const base = createFigureSnapshot(scene, selected, parsed.planes, {}, 'definition-arena-v1');
-  if (!base) {
-    const domain = inspectSelectedMetricDefinitionClosure(scene, selected);
-    if (domain?.generation.capHit) return { status: 'outside-framework', reason: 'generation-budget', generation: [domain.generation] };
-    return { status: 'invalid-input', reason: 'definitions' };
-  }
-  for (const point of parsed.points) {
-    const position = resolvePoint(base, point.id);
-    if (!position || !vEq(position, point.position)) return { status: 'invalid-input', reason: 'point-mismatch' };
-  }
-  const context = proofContext({
-    ...(input.curriculum ? { curriculum: input.curriculum } : {}),
-    chapter: input.chapter ?? 'perpendicularity',
-    method: input.method === 'volume' ? 'volume' : 'synthetic',
-    allowBeyondSyllabus: false,
-  });
-  return { status: 'ready' as const, input, scene, source, native, selected, parsed, base, context };
-}
+  const admitted = admitOrdinaryDistanceSource(input, parsed.points, parsed.planes, true);
+  if (admitted.status !== 'ready') return admitted;
+  const { scene, figure: source, native, selected, base, context } = admitted;
 
-function allowedAngleClosure(
-  scene: NonNullable<SolveInput['scene']>,
-  native: ReadonlySet<string>,
-  ids: readonly string[],
-): 'invalid' | 'outside' | 'allowed' {
-  const closure = selectedDefinitionClosure(scene, ids);
-  if (!closure) return 'invalid';
-  for (const id of closure) {
-    const point = scene.points.find((point) => point.id === id)!;
-    if (!native.has(id) && !authoredRelativeDefinition(point.def)) return 'outside';
-  }
-  return 'allowed';
+  return { status: 'ready' as const, input, scene, source, native, selected, parsed, base, context };
 }
 
 /** Source admission and the value-free goal are independent of theorem discovery and presentation. */
@@ -160,26 +121,12 @@ export function prepareAngle(kind: AngleKind, input: SolveInput): AnglePreparati
     const admitted = prepareAngleSource(kind, input);
     if (admitted.status !== 'ready') return admitted;
     if (admitted.input.route) return { status: 'outside-framework', reason: 'route' };
-    const { scene, source, selected, parsed, base, context } = admitted;
-    const closure = selectedDefinitionClosure(scene, selected)!;
-    const closureKinds = [...new Set([...closure].map((id) => base.points[id].definition.kind))].sort(compare);
+    const { parsed, base, context } = admitted;
     return immutable({
       status: 'ready',
       question: parsed.question,
       context,
-      incremental: { source: ordinaryConstructorFrame(declareMetricSourcePlanes(base))! },
-      capability: {
-        partition: stableKey([kind, source.kind, source.mode, parsed.question, closureKinds]),
-        sourceKind: source.kind,
-        sourceMode: source.mode,
-        closureKinds,
-      },
+      incremental: { source: base },
     });
   });
-}
-
-/** Source admission owns one constructor inventory context before any world is compiled. */
-function createFigureSnapshot(...args: Parameters<typeof createSourceSnapshot>) {
-  const snapshot = createSourceSnapshot(...args);
-  return snapshot ? ordinaryConstructorFrame(snapshot) : null;
 }

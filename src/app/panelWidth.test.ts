@@ -41,8 +41,54 @@ describe('responsive work panel widths', () => {
     expect(defaultPanelWidth('wide', 1920)).toBe(560);
     expect(defaultPanelWidth('wide', 1920, true)).toBe(600);
     expect(defaultPanelWidth('wide', 900)).toBe(420);
-    expect(defaultPanelWidth('solutionWide', 1366)).toBe(574);
-    expect(defaultPanelWidth('solutionWide', 1920, true)).toBe(640);
+    expect(defaultPanelWidth('solutionWide', 1366)).toBe(614);
+    expect(defaultPanelWidth('solutionWide', 1920)).toBe(704);
+    expect(defaultPanelWidth('solutionWide', 1920, true)).toBe(712);
+  });
+  it('retains the notebook reading room after the single resize strip', () => {
+    expect(defaultPanelWidth('solutionWide', 1366)).toBe(614);
+    expect(defaultPanelWidth('solutionWide', 1366, true)).toBe(688);
+  });
+  it('keeps more than 45 percent of every adjacent notebook for the drawing by default', () => {
+    for (let viewport = 900; viewport <= 1600; viewport++) {
+      for (const coarse of [false, true]) {
+        const width = defaultPanelWidth('solutionWide', viewport, coarse);
+        expect((viewport - width) / viewport).toBeGreaterThan(0.45);
+        expect(viewport - width).toBeGreaterThanOrEqual(480);
+      }
+    }
+    expect(defaultPanelWidth('solutionWide', 1200, true)).toBe(648);
+    expect(defaultPanelWidth('solutionWide', 1199, true)).toBe(647);
+    // A teacher's explicit choice retains the existing 480 px drawing allowance.
+    expect(effectivePanelWidth(688, 'solutionWide', 1200, true)).toBe(688);
+  });
+  it('budgets wide-screen formula text while retaining at least 480 px for the drawing', () => {
+    for (const viewport of [1920, 2560, 3840]) {
+      for (const coarse of [false, true]) {
+        const width = defaultPanelWidth('solutionWide', viewport, coarse);
+        expect(width - (coarse ? 48 : 40) - 64).toBeGreaterThanOrEqual(600);
+        expect(viewport - width).toBeGreaterThanOrEqual(480);
+        expect(width).toBeLessThanOrEqual(coarse ? 736 : 720);
+      }
+    }
+  });
+  it('does not reserve a phantom resizing strip in drawer or stacked layouts', () => {
+    for (const coarse of [false, true]) {
+      for (const viewport of WINDOWS) {
+        const nominal = coarse ? 640 : Math.min(640, Math.max(520, viewport * 0.42));
+        expect(defaultPanelWidth('solutionDrawer', viewport, coarse)).toBe(clampPanelWidth(nominal, 'solutionDrawer', viewport));
+        if (viewport < 900)
+          expect(defaultPanelWidth('solutionWide', viewport, coarse)).toBe(clampPanelWidth(nominal, 'solutionWide', viewport));
+      }
+    }
+  });
+  it('preserves every explicit reading width rather than adding the default strip budget', () => {
+    for (const coarse of [false, true]) {
+      for (const mode of ['solutionWide', 'solutionDrawer'] as const) {
+        for (const stored of [520, 640, 720, 1200])
+          expect(effectivePanelWidth(stored, mode, 1920, coarse)).toBe(clampPanelWidth(stored, mode, 1920));
+      }
+    }
   });
   it('clamps and rounds without an old480/640/720 storage or reading ceiling', () => {
     expect(clampPanelWidth(10, 'wide', 1920)).toBe(PANEL_MIN);

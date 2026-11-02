@@ -36,16 +36,22 @@ const changes = (page: Page): Locator => card(page).getByTestId('lesson-changes'
 const offer = (page: Page): Locator => page.getByTestId('walkthrough-offer');
 const strip = (page: Page): Locator => page.locator('.center-status');
 
-/** The walkthrough of the prism task opened at the given step; the answer stays hidden. */
-async function walkTo(page: Page, step: number): Promise<void> {
+/** Open a real proof stage, keeping its current printed grouping out of the checkpoint contract. */
+async function walkTo(page: Page, position: number | 'last'): Promise<number> {
   await openTaskbookTask(page, PRISM);
   await openWalkthrough(page);
   await card(page).getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
+  await expect(counter(page)).toHaveText(/^Шаг 1 из \d+$/);
+  const total = Number((await counter(page).innerText()).match(/из (\d+)/)![1]);
+  expect(total, 'the real prism proof supports progress and a following step').toBeGreaterThanOrEqual(2);
+  const step = position === 'last' ? total : position;
+  expect(step).toBeLessThanOrEqual(total);
   for (let at = 1; at < step; at += 1)
     await card(page)
       .getByRole('button', { name: /^Следующий шаг/ })
       .click();
   await expect(counter(page)).toHaveText(new RegExp(`^Шаг ${step} из`));
+  return step;
 }
 
 /** The segment A₁B, drawn with the tool of the rail: a face diagonal the statement does not name. */
@@ -70,31 +76,31 @@ test.beforeEach(async ({ page }) => {
   await waitForScene(page);
 });
 
-test('a segment drawn at step 2 leaves the step and the hidden answer, and the card names it', async ({ page }) => {
-  await walkTo(page, 2);
+test('a segment drawn before the final step preserves progress and the hidden answer, and the card names it', async ({ page }) => {
+  await walkTo(page, 1);
   await expect(changes(page)).toHaveCount(0);
   await drawDiagonal(page);
 
   await expect(changes(page)).toBeVisible();
   await expect(changes(page)).toContainText('Изменено во время разбора');
   await expect(changes(page)).toContainText(/Добавлено: отрезок/);
-  // The class is where it was: step 2, the answer closed, the two rows still there.
-  await expect(counter(page)).toHaveText(/^Шаг 2 из/);
-  await expect(card(page).locator('.steps > li')).toHaveCount(2);
+  // The same non-final stage and its row remain open, with the answer hidden.
+  await expect(counter(page)).toHaveText(/^Шаг 1 из/);
+  await expect(card(page).locator('.steps > li')).toHaveCount(1);
   await expect(card(page).locator('.answer__hidden')).toBeVisible();
 
-  // Pressing on goes on from step 2, not from the start.
+  // The next press advances instead of reopening the first stage.
   await card(page)
     .getByRole('button', { name: /^Следующий шаг/ })
     .click();
-  await expect(counter(page)).toHaveText(/^Шаг 3 из/);
+  await expect(counter(page)).toHaveText(/^Шаг 2 из/);
 });
 
 test('a point the task names restarts the steps, and the way back returns them with the drawing, undoably', async ({ page }) => {
   await page.clock.install();
-  await walkTo(page, 3);
+  const last = await walkTo(page, 'last');
   await drawDiagonal(page);
-  await expect(counter(page)).toHaveText(/^Шаг 3 из/);
+  await expect(counter(page)).toHaveText(new RegExp(`^Шаг ${last} из`));
 
   await moveM(page);
   await openWorkPanel(page, 'solution');
@@ -106,9 +112,9 @@ test('a point the task names restarts the steps, and the way back returns them w
 
   await card(page).getByRole('button', { name: 'Вернуть чертёж к началу разбора', exact: true }).click();
   await expect(changes(page)).toHaveCount(0);
-  // Drawing and progress are back: the segment is gone, M stands where it stood, step 3 is open.
-  await expect(counter(page)).toHaveText(/^Шаг 3 из/);
-  await expect(card(page).locator('.steps > li')).toHaveCount(3);
+  // Drawing and progress are back: the segment is gone, M stands where it stood, the same final stage is open.
+  await expect(counter(page)).toHaveText(new RegExp(`^Шаг ${last} из`));
+  await expect(card(page).locator('.steps > li')).toHaveCount(last);
   await expect(strip(page)).toContainText('Возвращено');
   await expect(strip(page)).toContainText('Чертёж возвращён к началу разбора');
 
@@ -134,7 +140,7 @@ test('a point placed on a face at step 2 is drawing as well', async ({ page }) =
 });
 
 test('leaving with something built offers to remove it or keep it', async ({ page }) => {
-  await walkTo(page, 3);
+  const last = await walkTo(page, 'last');
   await drawDiagonal(page);
   await exitWalkthrough(page);
 
@@ -158,11 +164,11 @@ test('leaving with something built offers to remove it or keep it', async ({ pag
   await strip(page).getByRole('button', { name: 'Убрать', exact: true }).click();
   await expect(offer(page)).toHaveCount(0);
   await expect(page.locator('[data-catalog-group="drawn"]')).toHaveCount(0);
-  await expect(page.getByTestId('walkthrough-hint')).toContainText('Разбор продолжится с шага 3 из');
+  await expect(page.getByTestId('walkthrough-hint')).toContainText(`Разбор продолжится с шага ${last} из`);
 });
 
 test('keeping what was built ends the offer and leaves the drawing as it is', async ({ page }) => {
-  await walkTo(page, 3);
+  const last = await walkTo(page, 'last');
   await drawDiagonal(page);
   await exitWalkthrough(page);
   await expect(offer(page)).toBeVisible();
@@ -173,7 +179,7 @@ test('keeping what was built ends the offer and leaves the drawing as it is', as
   await expect(page.locator('[data-catalog-group="drawn"]').getByTestId('segment-row')).toHaveCount(1);
   // The segment is a construction the task does not name: the solution stays with the original
   // question (D-024, D-099), so the next walkthrough goes on from the step reached, as after Remove.
-  await expect(page.getByTestId('walkthrough-hint')).toContainText('Разбор продолжится с шага 3 из');
+  await expect(page.getByTestId('walkthrough-hint')).toContainText(`Разбор продолжится с шага ${last} из`);
   await expect(page.getByTestId('walkthrough-hint')).not.toContainText('Чертёж изменился');
 });
 
@@ -192,7 +198,7 @@ test('an unchanged drawing leaves no row on the card and no offer on the strip',
 });
 
 test('a reload leaves neither the row nor the offer: the start of a walkthrough is not saved', async ({ page }) => {
-  await walkTo(page, 3);
+  await walkTo(page, 'last');
   await drawDiagonal(page);
   await expect(changes(page)).toBeVisible();
   await waitForStoredWork(page);

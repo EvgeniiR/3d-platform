@@ -126,7 +126,7 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
       expect(search.quality?.cost).toBeGreaterThan(0);
       expect(search.stats.proposals).toBe(search.attempts.reduce((total, attempt) => total + attempt.stats.proposals, 0));
       if (!search.candidates) throw Error('Missing candidate accounting');
-      expect(search.candidates.available).toBe(search.candidates.attempted + search.candidates.unsearchedPlanIds.length);
+      expect(search.candidates.available).toBe(search.candidates.attempted);
       expect(search.candidates.attempted).toBe(search.attempts.length);
     }
     // All proof work is retained alongside printed steps; an unattempted plan is never counted as a loser.
@@ -138,7 +138,11 @@ function accept(reference: AcceptedReference, source: LibraryTask, inBook: boole
       stepCount: result.solution.steps.length,
       steps: result.solution.steps,
       answer: copyPublicAnswer(result.solution),
-      diagnostics: { ...corpusDiagnostics(reference.method, result.solution.steps, true), semanticProof: serialized, ...(search ? { search } : {}) },
+      diagnostics: {
+        ...corpusDiagnostics(reference.method, result.solution.steps, true),
+        semanticProof: serialized,
+        ...(search ? { search } : {}),
+      },
     };
     if (locale === 'ru' && inBook) {
       const score = scoreCorpus([record], baseline, [reference], 'references'),

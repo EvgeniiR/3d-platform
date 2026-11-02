@@ -11,6 +11,7 @@ import { definitionWitnesses } from '../definitions/declarations';
 import { structuralIndex } from '../planning/structure';
 import { acquireIndexedDefinition, acquireSemanticPlane } from './incrementalObjects';
 import { regularAltitudeFoot } from './regularMetric';
+import { isoscelesApex } from './incrementalMeasures';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const length = (line: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(line) });
@@ -35,10 +36,27 @@ function* pointLine(view: IncrementalGeometryView): IncrementalGeometryCursor {
     yield row({ kind: 'distance.to-line', point: goal.point, line: goal.line, foot: goal.point }, [on(goal.point, goal.line)]);
     return;
   }
-  const proposed = structuralIndex(snapshot).footOnLine(goal.point, goal.line);
+  const index = structuralIndex(snapshot),
+    proposed = index.footOnLine(goal.point, goal.line);
+  const feet = new Set<string>();
+  // A midpoint on the target carrier exposes the median theorem; a coincident midpoint of another diagonal does not.
+  if (isoscelesApex(index, goal.point, goal.line)) {
+    const midpoint = yield {
+      kind: 'acquire',
+      request: { kind: 'midpoint', a: goal.line[0], b: goal.line[1], preferredName: 'H', structural: true },
+    };
+    if (midpoint && midpoint !== goal.point) {
+      feet.add(midpoint);
+      yield row({ kind: 'distance.to-line', point: goal.point, line: goal.line, foot: midpoint }, [
+        { kind: 'foot-line', point: goal.point, line: goal.line, foot: midpoint },
+        length([goal.point, midpoint]),
+      ]);
+    }
+  }
+  // Retain the projection argument as a rival: measuring two equal legs can cost more than using a known planar projection.
   let foot = proposed ? yield* acquireIndexedDefinition(view, proposed, 'H') : null;
   if (!foot) foot = yield { kind: 'acquire', request: { kind: 'foot-line', point: goal.point, line: goal.line, preferredName: 'H' } };
-  if (foot && foot !== goal.point)
+  if (foot && foot !== goal.point && !feet.has(foot))
     yield row({ kind: 'distance.to-line', point: goal.point, line: goal.line, foot }, [
       { kind: 'foot-line', point: goal.point, line: goal.line, foot },
       length([goal.point, foot]),
@@ -51,7 +69,8 @@ function regularFootShare(view: IncrementalGeometryView, vertex: string, first: 
   for (const ring of structuralIndex(snapshot).structure.rings) {
     if (!view.spend()) return null;
     const share = regularAltitudeFoot(ring.cycle, vertex, [first, second]);
-    if (share && holds(snapshot, { kind: 'regular-polygon', cycle: ring.cycle } as Extract<ClaimPattern, { kind: 'regular-polygon' }>)) return share;
+    if (share && holds(snapshot, { kind: 'regular-polygon', cycle: ring.cycle } as Extract<ClaimPattern, { kind: 'regular-polygon' }>))
+      return share;
   }
   return null;
 }
@@ -180,7 +199,10 @@ function* perpendicularFeet(
 }
 
 /** Authored and acquired affine relationships retain their original directed shares; they need no new object. */
-function* divisionScales(view: IncrementalGeometryView, goal: { readonly point: string; readonly plane: string }): IncrementalGeometryCursor {
+function* divisionScales(
+  view: IncrementalGeometryView,
+  goal: { readonly point: string; readonly plane: string },
+): IncrementalGeometryCursor {
   for (const [point, record] of Object.entries(view.snapshot().points)) {
     if (!view.spend()) return;
     for (const division of definitionWitnesses(point, record.definition)) {

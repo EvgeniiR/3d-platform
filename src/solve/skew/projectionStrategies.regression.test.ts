@@ -86,7 +86,6 @@ function run(item: LibraryTask, method: 'synthetic' | 'coordinate' = 'synthetic'
 afterEach(() => setAppLocale('ru'));
 
 describe('skew distance through the plane of one line and a parallel to the other', () => {
-
   it('keeps the proof of a pair the native orbits already prove', () => {
     const item = task(
       { name: 'box AA1-CD1', template: { id: 'box', params: { a: '3', b: '4', c: '5' } }, l1: ['A', 'A1'], l2: ['C', 'D1'] },

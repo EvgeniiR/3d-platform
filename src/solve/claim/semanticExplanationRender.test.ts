@@ -5,8 +5,7 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { solve } from '../solvers';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { EXPLANATION_PROFILE_RULES } from './explanationProfile';
-import { explanationProfileRequestFixture } from './explanationProfile.testSupport';
+import { PRIMITIVE_SCHOOL_RULES, primitiveSchoolProofFixture } from './primitiveSchoolProof.testSupport';
 import { planeReference } from './planes';
 import { factKey, stableKey } from './identity';
 import { application, ref } from './core.testSupport';
@@ -19,8 +18,8 @@ import type { CheckedSemanticExplanation } from './semanticExplanationTypes';
 import type { Application, EvidenceRef, ProofSnapshot, ReplayedProof, RuleBinding } from './types';
 
 function fixture(mode: 'scalar' | 'distance') {
-  const { request } = explanationProfileRequestFixture({ mode });
-  const checked = replay(request.snapshot, request.candidate, request.store, EXPLANATION_PROFILE_RULES, {}, FIGURE_AUTHORITY, {
+  const { request } = primitiveSchoolProofFixture({ mode });
+  const checked = replay(request.snapshot, request.candidate, request.store, PRIMITIVE_SCHOOL_RULES, {}, FIGURE_AUTHORITY, {
     context: request.context,
   });
   if (!checked.ok) throw Error(checked.error);

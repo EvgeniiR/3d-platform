@@ -8,7 +8,7 @@ import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { retainedTraceSectionAreaPlanner, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { sectionGoalPolicy } from './goalPolicy';
 import { solveSection } from './solve';
 
@@ -28,9 +28,7 @@ function solve(task: LibraryTask, method: 'synthetic' | 'traces' = 'synthetic', 
     if (Array.isArray(slots.plane)) slots.plane = [...slots.plane].reverse();
   }
   const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots }), method, chapter: 'polyhedra' as const };
-  return solveSection(input, 'section', {
-    planners: retainedTraceSectionAreaPlanner,
-  });
+  return solveSection(input, 'section', {});
 }
 function checked(result: ReturnType<typeof solve>) {
   expect(result.status, 'error' in result ? result.error : result.status).toBe('proved');

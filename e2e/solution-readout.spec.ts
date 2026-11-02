@@ -13,7 +13,6 @@ import {
   stepRows,
   useCoarsePointer,
   waitForScene,
-  walkthroughCard,
   walkthroughEntry,
 } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
@@ -188,6 +187,8 @@ function roundState(body: 'cone' | 'cylinder' | 'sphere', axial = false): AppSta
   state = reducer(state, { type: 'set-template-param', key: 'r', value: '3' });
   if (body !== 'sphere') state = reducer(state, { type: 'set-template-param', key: 'h', value: '6' });
   state = reducer(state, { type: 'set-task-kind', kind: 'section' });
+  // These fixtures deliberately test the round body's own formula argument.
+  state = reducer(state, { type: 'set-solution-method', method: 'coordinate' });
   let scene = state.scene;
   const coordinates = axial
     ? [
@@ -245,8 +246,13 @@ test.describe('solution conclusion disclosure', () => {
       await page.goto('/');
       await waitForScene(page);
       await importState(page, example.state, example.id);
-      await openWalkthrough(page);
-      const solution = walkthroughCard(page);
+      if (example.state.scene.bodies.length > 0) {
+        await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('#work-problem .solution-method__name')).toHaveText('По формулам тела');
+      }
+      const solution = await openWalkthrough(page);
+      if (example.state.scene.bodies.length > 0)
+        await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(solution.locator('.answer__value')).toHaveCount(0);
       await expect(solution.locator('.step')).toHaveCount(0);
       await expect(solution.locator('.callout')).toHaveCount(0);
@@ -281,6 +287,7 @@ test.describe('solution conclusion disclosure', () => {
   test('dependent round dimension limitations remain visible before any result is disclosed', async ({ page }) => {
     let state = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
     state = reducer(state, { type: 'set-task-kind', kind: 'solid-volume' });
+    state = reducer(state, { type: 'set-solution-method', method: 'coordinate' });
     let scene = addPoint(state.scene, { name: 'T', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '10' } }).scene;
     scene = {
       ...scene,
@@ -290,8 +297,10 @@ test.describe('solution conclusion disclosure', () => {
     await page.goto('/');
     await waitForScene(page);
     await importState(page, state, 'dependent-height');
-    await openWalkthrough(page);
-    const solution = walkthroughCard(page);
+    await expect(page.getByRole('tab', { name: 'Задача', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#work-problem .solution-method__name')).toHaveText('По формулам тела');
+    const solution = await openWalkthrough(page);
+    await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(solution.locator('.callout')).toContainText('из зависимого построения здесь не расписано');
     await expect(solution.locator('.step')).toHaveCount(0);
     await expect(solution.locator('.answer__value')).toHaveCount(0);

@@ -117,9 +117,7 @@ interface ExportBudget {
     available: number;
     attempted: number;
     completed: number;
-    budget: number;
     capHit: boolean;
-    unsearched: number;
   } | null;
   readonly generationCapHits: readonly string[];
   readonly attempts: number | null;
@@ -277,9 +275,7 @@ function budgetOf(record: CorpusRecord): ExportBudget | null {
           available: candidates.available,
           attempted: candidates.attempted,
           completed: candidates.completed,
-          budget: candidates.budget,
           capHit: candidates.capHit,
-          unsearched: candidates.unsearchedPlanIds.length,
         }
       : null,
     generationCapHits: (generation ?? []).filter((stage) => stage.capHit).map((stage) => stage.id),

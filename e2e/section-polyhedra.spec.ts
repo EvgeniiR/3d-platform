@@ -74,7 +74,10 @@ test('a transverse section constructs both solid parts together and exposes thei
     .click();
   await openTaskFields(page);
   const numerator = await openTaskField(page, 'Тело в числителе');
-  const choices = numerator.getByRole('combobox').locator('option').filter({ hasText: /многогранник/i });
+  const choices = numerator
+    .getByRole('combobox')
+    .locator('option')
+    .filter({ hasText: /многогранник/i });
   const names = (await choices.allTextContents()).filter((name) => !name.includes('фигуры'));
   expect(names).toHaveLength(2);
   await numerator.getByRole('combobox').selectOption({ label: names[0] });

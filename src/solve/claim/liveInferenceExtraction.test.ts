@@ -165,6 +165,23 @@ it('reopens an exhausted live domain for a late checked producer without replaci
   expect(drain(cursor).status).toBe('exhausted');
 });
 
+it('reopens after a producer grows the graph and still rejects a changed retained prefix', () => {
+  const source = growing([leaf(0)]);
+  const roots = [0];
+  const cursor = createLiveInferenceExtraction(source.graph, () => roots, { depth: 8 });
+  cursor.close();
+  const prior = drain(cursor);
+  source.append({ premises: [0], outputs: [1], estimate: 1 });
+  roots.push(1);
+  expect(() => cursor.reopen()).not.toThrow();
+  expect(drain(cursor).answers).toHaveLength(1);
+  expect(cursor.diagnostics().stats.work).toBeGreaterThan(prior.stats.work);
+  cursor.close();
+  drain(cursor);
+  source.replace(source.graph.edges.map((edge, i) => (i ? edge : { ...edge, estimate: 99 })));
+  expect(() => cursor.reopen()).toThrow('prefix changed');
+});
+
 it('never resets a resource boundary when a live domain is explicitly reopened', () => {
   for (const limits of [{ answers: 0 }, { work: 1 }]) {
     const source = growing([leaf(0)]);
@@ -259,26 +276,124 @@ it('widens only the work allowance and retains an independent residency refusal'
     expect(() => cursor.widenWork(value)).toThrow('Invalid live extraction work');
 });
 
-it('reads a certified derivation back as one support per fact, before any alternative is searched', () => {
+it('reads an ordinary derivation back as one support per fact, before any alternative is searched', () => {
   // A ladder of diamonds: fact 2k+2 rests on two facts that both rest on 2k, so the unfolded proof tree doubles at each rung.
   const rungs = 12;
   const records: Omit<InferenceEdge, 'id'>[] = [leaf(0)];
-  const certified = new Set<number>();
   for (let rung = 0; rung < rungs; rung++) {
     const base = 3 * rung;
     for (const [at, output] of [base + 1, base + 2].entries()) {
-      certified.add(records.length);
       records.push({ premises: [base], outputs: [output], estimate: at });
     }
-    certified.add(records.length);
     records.push({ premises: [base + 1, base + 2], outputs: [base + 3], estimate: 1 });
   }
   const source = growing(records);
   const root = 3 * rungs;
-  const cursor = createLiveInferenceExtraction(source.graph, () => [root], { depth: 64, certified });
+  const cursor = createLiveInferenceExtraction(source.graph, () => [root], { depth: 64 });
   cursor.notifyGrowth();
-  const first = cursor.advance(1);
+  let first = cursor.advance(1);
+  while (!first.support && first.status === 'running') first = cursor.advance(1);
   expect(first.support?.node.edge.outputs).toEqual([root]);
-  // The certificate is read back by walking its facts once each, not by opening a query per path through the diamonds.
+  expect(first.stats.tupleVisits).toBe(0);
+  // Ordinary checked records receive the same shared traceback as imported certificates.
   expect(first.stats.queries).toBeLessThan(4 * rungs);
+});
+
+it('keeps distinct construction footprints when a first witness cannot share an auxiliary with another role', () => {
+  const source = growing([
+    { ...leaf(0), introduces: ['X'] },
+    { ...leaf(0), introduces: ['Y'] },
+    { premises: [0, 0], outputs: [1], estimate: 1 },
+  ]);
+  const cursor = createLiveInferenceExtraction(source.graph, () => [1], {
+    depth: 8,
+    alternatives: { footprints: 3, supports: 1 },
+  });
+  cursor.close();
+  const result = drain(cursor);
+  const footprints = result.answers.map((support) =>
+    [...new Set(support.node.premises.flatMap(({ node }) => node.edge.introduces ?? []))].sort().join(','),
+  );
+  expect(footprints).toContain('X');
+  expect(footprints).toContain('Y');
+  expect(footprints).toContain('X,Y');
+  expect(result.status).toBe('resource');
+  expect(result.stats.caps).toContain('alternative-retention');
+  expect(result.stats.alternativesExcluded).toBeGreaterThan(0);
+});
+
+it('retains locally more expensive supports whose shared full bundle reduces complete proof work', () => {
+  const source = growing([
+    { ...leaf(0), estimate: 2 },
+    { ...leaf(1), estimate: 2 },
+    { premises: [], outputs: [0, 1], estimate: 3 },
+    { premises: [0, 1], outputs: [2], estimate: 0 },
+  ]);
+  const cursor = createLiveInferenceExtraction(source.graph, () => [2], {
+    depth: 8,
+    alternatives: { footprints: 1, supports: 4 },
+  });
+  cursor.close();
+  const result = drain(cursor);
+  const shared = result.answers.find((support) => support.node.premises.every(({ node }) => node.edge.id === 2));
+  expect(shared).toBeDefined();
+  expect(shared!.node.premises[0].node).toBe(shared!.node.premises[1].node);
+  expect(shared!.node.premises.map(({ output }) => output)).toEqual([0, 1]);
+  expect(shared!.node.premises[0].node.edge.outputs).toEqual([0, 1]);
+  expect(result.answers).toHaveLength(4);
+});
+
+it('shares fact-depth queries through a diamond graph without copying every ancestor path', () => {
+  const records: Omit<InferenceEdge, 'id'>[] = [leaf(0)];
+  const rungs = 8;
+  for (let rung = 0; rung < rungs; rung++) {
+    const base = 3 * rung;
+    records.push({ premises: [base], outputs: [base + 1], estimate: 0 });
+    records.push({ premises: [base], outputs: [base + 2], estimate: 0 });
+    records.push({ premises: [base + 1, base + 2], outputs: [base + 3], estimate: 0 });
+  }
+  const source = growing(records);
+  const cursor = createLiveInferenceExtraction(source.graph, () => [3 * rungs], { depth: 32 });
+  cursor.close();
+  const result = drain(cursor);
+  expect(result.status).toBe('exhausted');
+  expect(result.answers).toHaveLength(1);
+  expect(result.stats.queries).toBe(records.length);
+  expect(result.stats.tupleVisits).toBeLessThan(records.length * 2);
+});
+
+it('reuses a later sibling full cooutput instead of retaining an independent calculation', () => {
+  const source = growing([
+    leaf(0),
+    { premises: [0], outputs: [1], estimate: 4 },
+    { premises: [0], outputs: [2, 1], estimate: 1 },
+    { premises: [1, 2, 1], outputs: [3], estimate: 1 },
+  ]);
+  const cursor = createLiveInferenceExtraction(source.graph, () => [3], { depth: 8 });
+  const first = cursor.advance(1000).support!;
+  expect(first).toBeDefined();
+  expect(first.node.premises.map((ref) => ref.output)).toEqual([1, 0, 1]);
+  expect(first.node.premises[0].node).toBe(first.node.premises[1].node);
+  expect(first.node.premises[0].node).toBe(first.node.premises[2].node);
+  expect(first.node.premises[0].node.inference).toBe(2);
+  expect(first.node.premises[0].node.edge.outputs).toEqual([2, 1]);
+});
+
+it('qualifies the root producer before retention without restricting the same fact inside its proof', () => {
+  const source = growing([
+    leaf(0),
+    { premises: [0], outputs: [1], estimate: 0 },
+    { premises: [1], outputs: [2], estimate: 0 },
+    { premises: [2], outputs: [1], estimate: 1 },
+  ]);
+  const cursor = createLiveInferenceExtraction(source.graph, () => [1], {
+    depth: 8,
+    rootInference: (edge) => edge.id === 3,
+    alternatives: { footprints: 1, supports: 1 },
+  });
+  cursor.close();
+  const result = drain(cursor);
+  expect(result.answers.length).toBeGreaterThan(0);
+  expect(result.answers.every((ref) => ref.node.inference === 3)).toBe(true);
+  expect(result.answers[0].node.premises[0].node.premises[0].node.inference).toBe(1);
 });

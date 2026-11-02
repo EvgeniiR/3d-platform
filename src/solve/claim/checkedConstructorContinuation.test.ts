@@ -1,12 +1,11 @@
 import { expect, it } from 'vitest';
-import { radEq } from '../../math/rad';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { definitionBox } from '../rules/definitionBoxPrism';
 import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { constructionDivision } from '../rules/regularMetric';
 import { incidenceDefinition } from '../rules/pilotIncidence';
-import { compete, type CompetitionPlan } from './competition';
-import { createCheckedFragmentScope, type CheckedFragmentData } from './checkedFragments';
+import { createInferenceWorkspace } from './inferenceWorkspace';
+import { createLiveInferenceExtraction } from './liveInferenceExtraction';
 import { checkedConstructorProgram, constructorSnapshot } from './constructorComposition.testSupport';
 import { application, q, ref } from './core.testSupport';
 import { auxiliaryId, factKey, freezeSnapshot } from './identity';
@@ -46,14 +45,7 @@ function fixture(kind: 'midpoint' | 'division', nested: boolean) {
     );
     const owner = program.add(binding, orderedParents);
     const consumer = program.add({ kind: 'incidence.definition', point, carrier: { kind: 'line', line: ['A', point] } }, [ref(owner)]);
-    const data: CheckedFragmentData = {
-      snapshot,
-      context,
-      applications: program.applications,
-      outputs: [...ports(box), ...parentApps.flatMap(ports), ...ports(owner), ...ports(consumer)],
-      required: [ref(consumer)],
-    };
-    return { snapshot, box, owner, parentApps, consumer, data };
+    return { snapshot, box, owner, parentApps, consumer, applications: program.applications };
   };
   return { point, first, reversed, left: build(first), right: build(reversed) };
 }
@@ -70,96 +62,85 @@ function replayClosure(snapshot: ProofSnapshot, applications: readonly Applicati
   return replay(snapshot, { root, applications: [...ancestors] }, store, rules, {}, FIGURE_AUTHORITY, { context });
 }
 
+function checkedSupports(workspace: ReturnType<typeof createInferenceWorkspace>, roots: readonly number[]) {
+  const cursor = createLiveInferenceExtraction(workspace, () => roots, { depth: 16 });
+  cursor.close();
+  const supports = [];
+  for (let turn = 0; turn < 10000; turn++) {
+    const next = cursor.advance(64);
+    if (next.support) supports.push(next.support);
+    if (next.status !== 'running') {
+      expect(next.status).toBe('exhausted');
+      return supports;
+    }
+  }
+  throw Error('Constructor support extraction did not settle');
+}
+
 for (const kind of ['midpoint', 'division'] as const)
   for (const nested of [false, true]) {
-    it(`composes genuine ${nested ? 'auxiliary-parent' : 'native-parent'} ${kind} owners and every exposed cooutput through original checks`, () => {
+    it(`checks every genuine ${nested ? 'auxiliary-parent' : 'native-parent'} ${kind} cooutput in both directed representations`, () => {
       const f = fixture(kind, nested);
-      const scope = createCheckedFragmentScope({ snapshot: f.left.snapshot, rules, authority: FIGURE_AUTHORITY, context });
-      const left = scope.check(f.left.data),
-        right = scope.check(f.right.data);
-      expect(left.ok, left.ok ? '' : left.error).toBe(true);
-      expect(right.ok, right.ok ? '' : right.error).toBe(true);
-      if (!left.ok || !right.ok) throw Error('Genuine original-rule fragment rejected');
-      const combined = scope.compose([left.fragment, right.fragment]);
-      expect(combined.ok, combined.ok ? '' : combined.error).toBe(true);
-      if (!combined.ok) throw Error(combined.error);
-      const view = scope.inspect(combined.fragment);
-      expect(view.applications).toHaveLength(f.left.data.applications.length);
-      expect(view.constructions.filter((construction) => construction.point === f.point)).toHaveLength(1);
-      const owner = view.applications.find((app) => app.introduces.includes(f.point))!;
-      expect(owner.binding).toEqual(f.left.owner.binding);
-      expect(owner.premises).toEqual(f.left.parentApps.map((app) => ref(app)));
-      expect(view.applications.find((app) => app.rule === definitionBox.id)?.outputs).toEqual(f.left.box.outputs);
-      expect(f.left.box.outputs.length).toBeGreaterThan(2);
-      // Admission reports every old slot, including full bundles unrelated to the selected root.
-      for (const app of f.right.data.applications)
-        for (const from of ports(app)) {
-          const binding = right.rebindings.find((entry) => entry.from.app === from.app && entry.from.output === from.output);
-          expect(binding, `${app.rule} output ${from.output}`).toBeDefined();
-          const target = view.applications.find((app) => app.id === binding!.to.app)!;
-          expect(factKey(target.outputs[binding!.to.output])).toBe(from.fact);
-        }
-      const consumer = view.applications.find((app) => app.rule === incidenceDefinition.id)!;
-      expect(consumer.premises).toEqual([ref(owner)]);
-      expect(replayClosure(view.snapshot, view.applications, ref(consumer)).ok).toBe(true);
-      expect(scope.check(scope.transfer(combined.fragment)).ok).toBe(true);
+      for (const side of [f.left, f.right]) {
+        expect(side.box.outputs.length).toBeGreaterThan(2);
+        for (const app of side.applications)
+          for (const output of ports(app)) expect(replayClosure(side.snapshot, side.applications, output).ok).toBe(true);
+        if (side.owner.binding.kind !== 'construction.midpoint' && side.owner.binding.kind !== 'construction.division')
+          throw Error('Original constructor binding expected');
+        expect(side.owner.premises).toEqual(
+          [side.owner.binding.a, side.owner.binding.b].flatMap((point) =>
+            side.parentApps.filter((app) => app.introduces.includes(point)).map((app) => ref(app)),
+          ),
+        );
+        expect(side.consumer.premises).toEqual([ref(side.owner)]);
+      }
+      for (const app of f.right.applications) {
+        const corresponding = f.left.applications.find(
+          (candidate) => candidate.rule === app.rule && candidate.introduces.every((point) => app.introduces.includes(point)),
+        )!;
+        expect(new Set(app.outputs.map(factKey))).toEqual(new Set(corresponding.outputs.map(factKey)));
+      }
     });
 
-    it(`continues competition from both ${nested ? 'auxiliary-parent' : 'native-parent'} ${kind} fragments when constructor discovery is unavailable`, () => {
-      const f = fixture(kind, nested),
-        goalClaim = f.left.consumer.outputs[0];
-      const consumer = {
-        ...incidenceDefinition,
-        *propose(view: Parameters<typeof incidenceDefinition.propose>[0]) {
-          if (view.spend() && view.facts.some((fact) => fact.key === ref(f.left.owner).fact))
-            yield { binding: f.left.consumer.binding, premises: [ref(f.left.owner).fact] };
-        },
-      };
-      const partial = (side: typeof f.left): CheckedFragmentData => ({
-        ...side.data,
-        applications: side.data.applications.filter((app) => app.id !== side.consumer.id),
-        outputs: side.data.outputs.filter((port) => port.app !== side.consumer.id),
-        required: [ref(side.owner)],
-      });
-      const plan: CompetitionPlan = {
-        id: 'continued-original-constructor',
-        snapshot: f.left.snapshot,
-        rules: [consumer],
-        continuation: [partial(f.left), partial(f.right)],
-        goal: (claim) => factKey(claim) === factKey(goalClaim),
-        goalPolicy: { id: 'actual-incidence', accept: () => true },
-      };
-      const run = (plan: CompetitionPlan) =>
-        compete({
-          plans: [plan],
-          context,
-          registry: rules,
-          authority: FIGURE_AUTHORITY,
-          renderPolicy: { id: 'whole', split: (block) => [block.applications.map((app) => app.id)] },
-          readValue: (_plan, claim) => (factKey(claim) === factKey(goalClaim) ? q('1') : null),
-          equalValues: radEq,
-        });
-      expect(run({ ...plan, continuation: undefined }).status).toBe('not-found');
-      const result = run(plan);
-      expect(result.status, result.candidates?.continuationRefusals?.map((refusal) => refusal.reason).join()).toBe('proved');
-      if (result.status !== 'proved') throw Error(result.status);
-      expect(result.proof.applications.filter((app) => app.introduces.includes(f.point))).toHaveLength(1);
-      expect(result.proof.applications.find((app) => app.introduces.includes(f.point))!.binding).toEqual(f.left.owner.binding);
-      expect(result.proof.applications.some((app) => app.rule === 'source.admit')).toBe(false);
-      expect(result.attempts[0].execution?.continuation?.preparation.operations).toBeGreaterThan(0);
-      expect(replay(result.snapshot, result.candidate, result.store, rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
+    it(`rechecks ${nested ? 'auxiliary-parent' : 'native-parent'} ${kind} bindings in an owned workspace without importing proof authority`, () => {
+      const f = fixture(kind, nested);
+      const workspace = createInferenceWorkspace(f.left.snapshot, context, rules, FIGURE_AUTHORITY);
+      // Bindings and semantic premise roles are requests; every row is checked again by its original theorem.
+      for (const side of [f.left, f.right])
+        for (const app of side.applications) {
+          const premises = app.premises.map((port) => workspace.fact(port.fact));
+          expect(premises.every((fact) => fact !== undefined)).toBe(true);
+          const checked = workspace.intern(app.binding, premises as number[]);
+          expect(checked).not.toBeNull();
+          if (!checked) throw Error('Original constructor checker refused an equivalent binding');
+          expect(checked.edge.outputs.map((fact) => factKey(workspace.facts[fact]))).toEqual(app.outputs.map(factKey));
+        }
+      const goal = workspace.fact(factKey(f.left.consumer.outputs[0]))!;
+      const supports = checkedSupports(workspace, [goal]);
+      expect(supports.length).toBeGreaterThan(0);
+      for (const support of supports) {
+        const concrete = workspace.materialize(support);
+        const checked = replay(workspace.snapshot, concrete.candidate, concrete.store, rules, {}, FIGURE_AUTHORITY, { context });
+        expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
+        if (!checked.ok) throw Error(checked.error);
+        expect(checked.proof.applications.filter((app) => app.introduces.includes(f.point))).toHaveLength(1);
+        expect(checked.proof.applications.some((app) => app.rule === 'source.admit')).toBe(false);
+        const owner = checked.proof.applications.find((app) => app.introduces.includes(f.point))!;
+        expect(owner.outputs.map(factKey)).toEqual(f.left.owner.outputs.map(factKey));
+      }
     });
   }
 
-it('refuses noncomplementary directed division, coordinate aliases and changed authored metadata atomically', () => {
-  const f = fixture('division', false),
-    scope = createCheckedFragmentScope({ snapshot: f.left.snapshot, rules, authority: FIGURE_AUTHORITY, context });
+it('rejects noncomplementary directed division, coordinate aliases and stale authored metadata', () => {
+  const f = fixture('division', false);
+  const workspace = createInferenceWorkspace(f.left.snapshot, context, rules, FIGURE_AUTHORITY);
   if (f.right.owner.binding.kind !== 'construction.division') throw Error('Expected division');
   const wrongBinding = { ...f.right.owner.binding, t: q('-1/4') };
   expect(constructionDivision.check(f.right.snapshot, wrongBinding, [])).toBeNull();
+  expect(workspace.intern(wrongBinding, [])).toBeNull();
   const wrongClaim: Claim = { kind: 'division', point: f.point, a: wrongBinding.a, b: wrongBinding.b, t: wrongBinding.t };
   const wrong = application(f.right.snapshot, wrongBinding, [], [wrongClaim], [f.point]);
-  expect(scope.check({ ...f.right.data, applications: [wrong], outputs: [ref(wrong)], required: [] }).ok).toBe(false);
+  expect(replayClosure(f.right.snapshot, [wrong], ref(wrong)).ok).toBe(false);
 
   const midpoint = fixture('midpoint', false);
   const aliasDefinition = { kind: 'division', a: 'A', b: 'C', t: q('1/2') } as const;
@@ -172,16 +153,24 @@ it('refuses noncomplementary directed division, coordinate aliases and changed a
     ...source,
     points: { ...source.points, [midpoint.point]: { origin: 'auxiliary', definition: aliasDefinition } },
   });
-  const midpointScope = createCheckedFragmentScope({ snapshot: midpoint.left.snapshot, rules, authority: FIGURE_AUTHORITY, context });
-  expect(midpointScope.check({ ...midpoint.right.data, snapshot: forged }).ok).toBe(false);
+  expect(replayClosure(forged, midpoint.right.applications, ref(midpoint.right.consumer)).ok).toBe(false);
   for (const override of [{ name: 'Different teacher name' }, { preferredName: 7 }]) {
     const { id: _id, ...source } = f.right.snapshot;
     const snapshot = freezeSnapshot({
       ...source,
       points: { ...source.points, [f.point]: { ...source.points[f.point], ...JSON.parse(JSON.stringify(override)) } },
     });
-    expect(scope.check({ ...f.right.data, snapshot }).ok).toBe(false);
+    expect(workspace.matches(snapshot, context, rules, FIGURE_AUTHORITY)).toBe(false);
+    expect(replayClosure(snapshot, f.right.applications, ref(f.right.consumer)).ok).toBe(false);
   }
-  // All failed admissions leave the original checked namespace usable.
-  expect(scope.check(f.left.data).ok).toBe(true);
+  // Rejected bindings and foreign records leave the original checked namespace usable.
+  const checked = workspace.intern(f.left.owner.binding, []);
+  expect(checked).not.toBeNull();
+  if (!checked) throw Error('Original division refused after negative checks');
+  const retained = checkedSupports(workspace, [checked.edge.outputs[0]]);
+  expect(retained.length).toBeGreaterThan(0);
+  for (const support of retained) {
+    const concrete = workspace.materialize(support);
+    expect(replay(workspace.snapshot, concrete.candidate, concrete.store, rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
+  }
 });

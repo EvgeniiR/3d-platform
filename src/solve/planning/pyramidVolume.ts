@@ -19,7 +19,7 @@ import type {
 } from '../claim/types';
 import { Plan, regular, length, volume, shape, type Pattern } from './demands';
 
-export interface PyramidLateralWitnesses {
+interface PyramidLateralWitnesses {
   readonly cycle: Cycle;
   readonly apex: string;
   readonly centre: string;
@@ -33,7 +33,7 @@ export interface PyramidLateralWitnesses {
 }
 
 /** One spine for both families; callers append their own final quantity. */
-export function appendPyramidLateralVolumeSpine(plan: Plan, witnesses: PyramidLateralWitnesses): void {
+function appendPyramidLateralVolumeSpine(plan: Plan, witnesses: PyramidLateralWitnesses): void {
   const { cycle: b, apex: s, centre: o, midpoint: n, foot: f, base, axial, lateral } = witnesses;
   const snapshot = plan.snapshot,
     tri = witnesses.baseTriangle ?? requirePlaneTriple(snapshot, base);

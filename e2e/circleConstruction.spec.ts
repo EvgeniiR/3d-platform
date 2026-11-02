@@ -14,6 +14,7 @@ import {
   waitForStoredWork,
   openAppearance,
 } from './helpers';
+import { gestureSlop, pickRadiusPx } from '../src/input/gesture';
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
@@ -147,6 +148,97 @@ async function contourAt(circle: Locator, degrees: number): Promise<{ x: number;
   }, degrees);
 }
 
+/** Bring this exact rendered contour point into the receiving area by ordinary flat pans. */
+async function reachableContourAt(page: Page, circle: Locator, degrees: number): Promise<{ x: number; y: number }> {
+  const svg = circle.locator('xpath=ancestor::*[local-name()="svg"][1]');
+  await expect(svg).toHaveAttribute('data-native-pointer-stream', 'ready');
+  const revision = page.locator('.save-status[data-revision]');
+  const originalRevision = await revision.getAttribute('data-revision');
+  const originalPoints = await pointDefs(page).count();
+  const modes = page.locator('.toolrail .tool[aria-pressed="true"]');
+  await expect(modes).toHaveCount(1);
+  const originalModes = await modes.allTextContents();
+  const pending = page.locator('.segment-end, .capture-bar, .construction-operation');
+  const originalPending = await pending.allTextContents();
+  const readBox = async () => (await svg.getAttribute('viewBox'))!.trim().split(/\s+/).map(Number);
+  const originalBox = await readBox();
+  const margin = pickRadiusPx('mouse');
+
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const target = await contourAt(circle, degrees);
+    const receiving = await svg.evaluate(
+      (element, { target, margin }) => {
+        const svg = element as SVGSVGElement;
+        const box = svg.getBoundingClientRect();
+        const stage = svg.closest('.flat-stage')!.getBoundingClientRect();
+        const left = Math.max(0, box.left, stage.left);
+        const right = Math.min(innerWidth, box.right, stage.right);
+        const top = Math.max(0, box.top, stage.top);
+        const bottom = Math.min(innerHeight, box.bottom, stage.bottom);
+        const inside = target.x >= left && target.x <= right && target.y >= top && target.y <= bottom;
+        const hit = inside ? document.elementFromPoint(target.x, target.y) : null;
+        const resize = inside && Boolean(hit?.closest('.panel-resize'));
+        const own = Boolean(hit && svg.contains(hit));
+        // Only the flat drawing's own known floating controls can require a pan around them.
+        const flatControl = Boolean(hit?.closest('.canvas-overlay') && svg.closest('.flat-stage')!.contains(hit));
+        const reachable =
+          own && target.x >= left + margin && target.x <= right - margin && target.y >= top + margin && target.y <= bottom - margin;
+        const candidates = [0.5, 0.25, 0.75].flatMap((y) =>
+          [0.5, 0.25, 0.75].map((x) => ({
+            x: left + margin + x * (right - left - 2 * margin),
+            y: top + margin + y * (bottom - top - 2 * margin),
+          })),
+        );
+        const start = candidates.find((point) => svg.contains(document.elementFromPoint(point.x, point.y)));
+        return { left, right, top, bottom, inside, own, flatControl, resize, reachable, start, obstruction: hit?.tagName ?? 'none' };
+      },
+      { target, margin },
+    );
+    expect(receiving.resize, `contour ${degrees}° inside SVG is never owned by the splitter`).toBe(false);
+    if (receiving.inside && !receiving.own && !receiving.flatControl) {
+      throw new Error(`Contour ${degrees}° is obstructed by ${receiving.obstruction} inside its SVG`);
+    }
+    if (receiving.reachable) return target;
+    const start = receiving.start;
+    if (!start || receiving.right - receiving.left <= 2 * margin || receiving.bottom - receiving.top <= 2 * margin)
+      throw new Error('The circle has no visible SVG-owned receiving area for a real pan');
+    // The destination is a measured SVG-owned position, not a guessed contour coordinate.
+    const dx = start.x - target.x,
+      dy = start.y - target.y;
+    const length = Math.hypot(dx, dy);
+    if (length === 0) throw new Error('The measured contour cannot be moved into an unobscured receiving area');
+    const factor = 1 + gestureSlop('mouse', 'click') / length;
+    const rawX = dx * factor,
+      rawY = dy * factor;
+    const bound = Math.min(
+      1,
+      rawX > 0 ? (receiving.right - margin - start.x) / rawX : rawX < 0 ? (receiving.left + margin - start.x) / rawX : 1,
+      rawY > 0 ? (receiving.bottom - margin - start.y) / rawY : rawY < 0 ? (receiving.top + margin - start.y) / rawY : 1,
+    );
+    const end = { x: start.x + rawX * bound, y: start.y + rawY * bound };
+    expect(Math.hypot(end.x - start.x, end.y - start.y), 'a pan exceeds the shared click slop').toBeGreaterThan(
+      gestureSlop('mouse', 'click'),
+    );
+    const before = await svg.getAttribute('viewBox');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    try {
+      await page.mouse.move(end.x, end.y, { steps: 8 });
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(svg, 'the real drag pans the drawing').not.toHaveAttribute('viewBox', before!);
+    expect((await readBox()).slice(2), 'panning preserves the double-zoom scale').toEqual(originalBox.slice(2));
+    await expect(revision, 'a pan never edits the lesson').toHaveAttribute('data-revision', originalRevision!);
+    await expect(pointDefs(page), 'a pan never adds an endpoint').toHaveCount(originalPoints);
+    expect(await modes.allTextContents(), 'a pan preserves the drawing tool').toEqual(originalModes);
+    expect(await pending.allTextContents(), 'a pan preserves any pending chord endpoint').toEqual(originalPending);
+    // preserveAspectRatio can letterbox the SVG: re-read the actual CTM after each bounded
+    // gesture rather than pretending one pointer pixel always moves one contour pixel.
+  }
+  throw new Error(`Could not bring contour ${degrees}° into its visible receiving area with bounded native pans`);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
@@ -210,7 +302,7 @@ for (const [tab, circleId, zoomIn] of [
     // These twelve positions miss the original square vertices, and all lie outside
     // its face. Every probe starts with the same scene so old points cannot mask a miss.
     for (let degrees = 0; degrees < 360; degrees += 30) {
-      const at = await contourAt(circle, degrees);
+      const at = await reachableContourAt(page, circle, degrees);
       await page.mouse.click(at.x, at.y);
       await nextFrames(page);
       await expect(pointDefs(page), `contour at ${degrees} degrees`).toHaveCount(2);
@@ -227,7 +319,7 @@ for (const [tab, circleId, zoomIn] of [
     const circle = page.getByTestId(circleId);
     await zoomDrawing(page);
     for (const degrees of [0, 120]) {
-      const at = await contourAt(circle, degrees);
+      const at = await reachableContourAt(page, circle, degrees);
       await page.mouse.click(at.x, at.y);
       await nextFrames(page);
     }

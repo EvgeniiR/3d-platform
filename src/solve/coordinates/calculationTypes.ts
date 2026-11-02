@@ -1,5 +1,4 @@
 /** Exact coordinate calculations form a separate finite mathematical language, never an ordinary school-proof certificate. */
-import type { AppLocale } from '../../i18n/locale';
 import type { RootSumTerm } from '../../math/format';
 import type { Rad } from '../../math/rad';
 import type { V3 } from '../../math/vec3';
@@ -22,7 +21,7 @@ export interface CalculationSource {
   readonly fingerprint: string;
 }
 
-export type CalculationLabel =
+type CalculationLabel =
   | { readonly kind: 'point'; readonly point: string }
   | { readonly kind: 'segment' | 'vector'; readonly a: string; readonly b: string }
   | { readonly kind: 'symbol'; readonly name: 'u' | 'v' | 'w' | 'n' | 'n1' | 'n2' | 'd' | 'S' | 'V' | 'k' | 't' | 'phi' };
@@ -81,7 +80,7 @@ export interface CalculationInstruction {
   readonly operation: CalculationOperation;
   readonly label?: CalculationLabel;
 }
-export interface CalculationStage {
+interface CalculationStage {
   readonly id: string;
   readonly topic:
     'source' | 'vectors' | 'normal' | 'scalar-product' | 'cross-product' | 'lengths' | 'angle' | 'distance' | 'area' | 'volume' | 'ratio';
@@ -108,16 +107,6 @@ export interface CheckedCalculation {
   readonly program: CalculationProgram;
   readonly values: readonly CalculationValue[];
   readonly primitiveWork: number;
-}
-export interface CoordinateCalculationDiagnostics {
-  readonly kind: 'coordinate-calculation';
-  readonly calculation: CheckedCalculation;
-  readonly selectionIntent: CoordinateCalculationIntent;
-  readonly publication: {
-    readonly contract: 'coordinate-calculation-publication-v1';
-    readonly locale: AppLocale;
-    readonly blocks: Readonly<Record<string, readonly number[]>>;
-  };
 }
 
 export interface CoordinateCalculationIntent {

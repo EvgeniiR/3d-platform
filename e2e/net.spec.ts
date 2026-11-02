@@ -9,6 +9,7 @@ import {
   nextFrames,
   openCircleForm,
   openObjectCatalog,
+  pointCentres,
   pointDefs,
   sceneSwitch,
   svgTouchCancel,
@@ -100,7 +101,12 @@ test('a point from the net is visible on the figure, and vice versa', async ({ p
 
   // Place it in the scene — the net picks it up.
   const before = await page.getByTestId('net-name').count();
-  await clickScene(page, await faceSpot(page));
+  const [a, b, a1] = await pointCentres(page, ['A', 'B', 'A1']);
+  // A positive weighted combination lies strictly inside the projected triangular half
+  // of face ABB₁A₁, away from the existing face centre and every edge.
+  const interior: [number, number] = [a[0] * 0.5 + b[0] * 0.2 + a1[0] * 0.3, a[1] * 0.5 + b[1] * 0.2 + a1[1] * 0.3];
+  await chooseDrawingTool(page, 'Поставить точку');
+  await clickScene(page, interior);
   await expect(pointDefs(page)).toHaveCount(2);
   expect(await page.getByTestId('net-name').count()).toBeGreaterThan(before);
 });

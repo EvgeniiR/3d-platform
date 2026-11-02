@@ -4,6 +4,9 @@ export function isAuthoringField(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     target.matches('input, select, textarea, [contenteditable="true"]') &&
+    // Method activation cancels captures through its command, after the pointer completes.
+    // Cancelling on focus first can collapse the active field and move the radio under it.
+    !target.matches('.method-option input[type="radio"]') &&
     !target.closest(
       '.construction-navigator, .statement-picker, .question-operand-picker, .question-target-input, .construction-operand-picker, .construction-object-search',
     )

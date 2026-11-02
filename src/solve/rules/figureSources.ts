@@ -246,9 +246,28 @@ export function checkedFigureSource(input: Scene, planes: Readonly<Record<string
   }
 }
 
+/** Frozen source snapshots share one authored-point index and exact resolution across all admission checks. */
+interface SceneSourceIndex {
+  readonly points: ReadonlyMap<string, Scene['points'][number]>;
+  resolved?: ReturnType<typeof resolveScene>;
+}
+const sourceIndexes = new WeakMap<Scene, SceneSourceIndex>();
+function sceneSourceIndex(scene: Scene): SceneSourceIndex {
+  const frozen = isImmutableData(scene);
+  const known = frozen ? sourceIndexes.get(scene) : undefined;
+  if (known) return known;
+  const made: SceneSourceIndex = { points: new Map(scene.points.map((point) => [point.id, point])) };
+  if (frozen) sourceIndexes.set(scene, made);
+  return made;
+}
+function resolvedSourceScene(scene: Scene): ReturnType<typeof resolveScene> {
+  const index = sceneSourceIndex(scene);
+  return (index.resolved ??= resolveScene(structuredClone(scene)));
+}
+
 /** Only the requested points and their semantic ancestors can authorize definitions. */
 export function selectedDefinitionClosure(scene: Scene, selected: readonly string[]): ReadonlySet<string> | null {
-  const points = new Map(scene.points.map((point) => [point.id, point]));
+  const points = sceneSourceIndex(scene).points;
   if (points.size !== scene.points.length) return null;
   const done = new Set<string>();
   const visiting = new Set<string>();
@@ -267,7 +286,7 @@ export function selectedDefinitionClosure(scene: Scene, selected: readonly strin
 
 export function authoredDivision(scene: Scene, selected: ReadonlySet<string>, point: string): { a: string; b: string; t: Rad } | null {
   if (!selected.has(point)) return null;
-  const authored = scene.points.find((entry) => entry.id === point)?.def;
+  const authored = sceneSourceIndex(scene).points.get(point)?.def;
   const definition = authored && authoredRelativeDefinition(authored);
   return definition?.kind === 'division' ? { a: definition.a, b: definition.b, t: definition.t } : null;
 }
@@ -283,7 +302,7 @@ export function authoredFaceCentre(
   claim: Extract<Claim, { kind: 'triangle-centroid' | 'parallelogram-centre' }>;
 } | null {
   if (!selected.has(point)) return null;
-  const authored = scene.points.find((entry) => entry.id === point)?.def;
+  const authored = sceneSourceIndex(scene).points.get(point)?.def;
   if (authored?.kind !== 'face-center') return null;
   const { refs, definition: mode } = authored;
   if (mode !== 'triangle-medians' && mode !== 'parallelogram-diagonals') return null;
@@ -298,7 +317,7 @@ export function authoredFaceCentre(
     );
   });
   if (!nativeFace) return null;
-  const resolved = resolveScene(structuredClone(scene));
+  const resolved = resolvedSourceScene(scene);
   const actual = resolved.byId.get(point)?.position;
   const positions = refs.map((id) => resolved.byId.get(id)?.position);
   if (!actual || !positions.every((value): value is V3 => !!value)) return null;
@@ -335,7 +354,7 @@ function authoredIntersection(
   point: string,
 ): Extract<PointDefinition, { kind: 'authored-intersection' }> | null {
   if (!selected.has(point)) return null;
-  const definition = scene.points.find((entry) => entry.id === point)?.def;
+  const definition = sceneSourceIndex(scene).points.get(point)?.def;
   if (!definition || (definition.kind !== 'cross-lines' && definition.kind !== 'cross-plane')) return null;
   if (!['regular-tetrahedron', 'six-edge-tetrahedron'].includes(figure.kind)) {
     if (definition.kind !== 'cross-lines' || !definition.b || !definitionRefs(definition).every((id) => selected.has(id))) return null;
@@ -387,7 +406,7 @@ export function authoredFigureDefinition(
   point: string,
 ): PointDefinition | null {
   if (!closure.has(point)) return null;
-  const authored = scene.points.find((entry) => entry.id === point)?.def;
+  const authored = sceneSourceIndex(scene).points.get(point)?.def;
   return (
     (authored && authoredRelativeDefinition(authored)) ||
     authoredFaceCentre(scene, closure, figure, point)?.definition ||
@@ -529,7 +548,6 @@ function admission(snapshot: ProofSnapshot): CheckedAdmission | null {
  */
 interface SceneAdmission {
   readonly closure: ReadonlySet<string> | null;
-  resolved?: ReturnType<typeof resolveScene>;
   readonly rebuiltKeys: Map<string, string | null>;
   readonly sources: Map<string, { readonly table: Readonly<Record<string, SourceFact>>; readonly key: string }>;
 }
@@ -564,11 +582,11 @@ function checkAdmission(snapshot: ProofSnapshot): CheckedAdmission | null {
   if (!closure) return null;
   const native = new Set(figureVertices(figure)),
     allowed = new Set([...native, ...closure]);
-  const resolved = (common.resolved ??= resolveScene(structuredClone(original.scene)));
+  const resolved = resolvedSourceScene(original.scene);
   for (const [point, record] of Object.entries(snapshot.points)) {
     if (record.origin !== 'given') continue;
     if (!allowed.has(point)) return null;
-    const authored = original.scene.points.find((entry) => entry.id === point),
+    const authored = sceneSourceIndex(original.scene).points.get(point),
       actual = resolved.byId.get(point)?.position;
     if (!authored || !actual || record.name !== authored.name) return null;
     if (native.has(point) || authored.def.kind === 'coords') {
@@ -664,11 +682,11 @@ export function createFigureSnapshot(
       planes[plane.id] = plane.record;
     }
   }
-  const resolved = resolveScene(structuredClone(scene)),
+  const resolved = resolvedSourceScene(scene),
     native = new Set(figureVertices(figure)),
     points: Record<string, PointRecord> = {};
   for (const point of [...new Set([...native, ...closure])].sort(compare)) {
-    const authored = scene.points.find((entry) => entry.id === point),
+    const authored = sceneSourceIndex(scene).points.get(point),
       actual = resolved.byId.get(point)?.position;
     if (!authored || !actual) return null;
     const definition = authoredFigureDefinition(scene, closure, figure, point);

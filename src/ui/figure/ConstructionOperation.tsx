@@ -1,24 +1,17 @@
 /** A running contextual construction uses the drawing's same operand acceptance and command. */
 import { useMemo, useState } from 'react';
 import { tr } from '../../i18n/messages';
-import { plainName } from '../../math/format';
+import { OperandNamePicker } from './OperandSelect';
 import { catalogGroups } from '../../app/catalogGroups';
-import { collectingAction } from '../../app/multiObjectActions';
+import type { collectingAction } from '../../app/multiObjectActions';
 import { acceptsOperand, describeSelection } from '../../app/objectActions';
 import { sameSelection } from '../../app/selection';
 import { Button } from '../atoms';
 import type { FigurePanelProps } from './types';
 
-export function ConstructionOperation(props: FigurePanelProps) {
+export function ConstructionOperation(props: FigurePanelProps & { operation: NonNullable<ReturnType<typeof collectingAction>> }) {
   const [byName, setByName] = useState(false);
-  const [query, setQuery] = useState('');
-  const operation = props.collectingActionId
-    ? collectingAction(
-        { state: props.state, faces: props.faces, projectionBase: props.projectionBase },
-        props.collectingActionId,
-        props.selections,
-      )
-    : null;
+  const { operation } = props;
   const groups = useMemo(
     () =>
       catalogGroups({
@@ -34,15 +27,11 @@ export function ConstructionOperation(props: FigurePanelProps) {
       }),
     [props.state, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges],
   );
-  if (!operation) return null;
-  const normalized = plainName(query.trim()).toLocaleLowerCase();
   const rows = groups
     .flatMap((group) => group.rows)
     .filter(
       (row) =>
-        acceptsOperand(operation.request, row.selection) &&
-        !props.selections.some((selection) => sameSelection(selection, row.selection)) &&
-        plainName(`${row.title} ${row.detail}`).toLocaleLowerCase().includes(normalized),
+        acceptsOperand(operation.request, row.selection) && !props.selections.some((selection) => sameSelection(selection, row.selection)),
     );
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
@@ -54,38 +43,27 @@ export function ConstructionOperation(props: FigurePanelProps) {
       </div>
       <ol className="construction-operation__objects">
         {props.selections.map((selection, index) => (
-          <li key={index}>{describeSelection(props.state.scene, props.faces, selection, props.state)}</li>
+          <li key={index}>
+            <span>{describeSelection(props.state.scene, props.faces, selection, props.state)}</span>
+            {index > 0 ? (
+              <Button size="sm" variant="ghost" onClick={() => props.onCorrectCollect?.(index)}>
+                {tr('Изменить')}
+              </Button>
+            ) : null}
+          </li>
         ))}
       </ol>
-      <p className="hint hint--tight" role="status">
-        {operation.request.prompt} ·{' '}
-        {operation.request.atLeast === undefined
-          ? tr('{{0}} из {{1}}', [props.selections.length, operation.request.total])
-          : tr('Выбрано {{0}}; нужно не менее {{1}}.', [props.selections.length, operation.request.atLeast])}
-      </p>
       <Button size="sm" ariaExpanded={byName} onClick={() => setByName(!byName)}>
         {tr('Выбрать по имени')}
       </Button>
       {byName ? (
-        <div className="construction-operand-picker">
-          <input
-            className="text-input"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={tr('Поиск объекта для построения')}
-            placeholder={tr('Поиск объектов по имени')}
-          />
-          <div className="construction-operand-picker__options">
-            {rows.map((row) => (
-              <button type="button" key={row.key} onClick={() => props.onCollectOperand?.(row.selection)}>
-                {row.title}
-                {row.detail ? ` · ${row.detail}` : ''}
-              </button>
-            ))}
-            {rows.length === 0 ? <p className="hint">{tr('Ничего не найдено.')}</p> : null}
-          </div>
-        </div>
+        <OperandNamePicker
+          options={rows.map((row) => ({ value: row.key, label: `${row.title}${row.detail ? ` · ${row.detail}` : ''}` }))}
+          onPick={(key) => {
+            const row = rows.find((row) => row.key === key);
+            if (row) props.onCollectOperand?.(row.selection);
+          }}
+        />
       ) : null}
       {operation.request.atLeast !== undefined && props.selections.length >= operation.request.atLeast ? (
         <Button onClick={props.onFinishCollect}>{tr('Готово')}</Button>

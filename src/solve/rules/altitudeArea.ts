@@ -35,7 +35,10 @@ export const metricAltitudeArea = makeRule({
       const foot = boundPremises(view, [footClaim(b)]);
       if (!foot) return;
       for (const base of view.matching('length-sq', (claim) => sameLine(claim.segment, line(b.a, b.b)) && radSign(claim.value) > 0))
-        for (const area of view.matching('triangle-area-sq', (claim) => sameTriangle(claim.triangle, triangleOf(b)) && radSign(claim.value) > 0)) {
+        for (const area of view.matching(
+          'triangle-area-sq',
+          (claim) => sameTriangle(claim.triangle, triangleOf(b)) && radSign(claim.value) > 0,
+        )) {
           if (!view.spend()) return;
           yield [foot[0], base, area];
         }

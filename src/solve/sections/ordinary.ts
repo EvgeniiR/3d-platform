@@ -13,8 +13,8 @@ import { supportedSectionKind } from '../rules/sectionShapes';
 import type { SolveInput } from '../types';
 import { authenticateSectionArgumentSnapshot } from './argumentSource';
 import { sectionBoundaryProducer } from './boundaryProducer';
-import { publishSectionSemanticArgument, type SectionFinalization } from './finalize';
-import { sectionGoalPolicy } from './goalPolicy';
+import { publishSectionSemanticArgument, publishSectionConstruction, type SectionFinalization } from './finalize';
+import { sectionGoalPolicy, sectionConstructionGoalPolicy } from './goalPolicy';
 import { prepareSectionSource, type PreparedSectionSource, type PreparedSectionTask, type SectionPreparation } from './prepare';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { SECTION_RULES } from './registry';
@@ -22,7 +22,7 @@ import type { SectionSolveOptions } from './solve';
 
 /** A section proof joins a construction, a metric argument and an area or kind argument; extracting it takes more than the default. */
 const SECTION_EXTRACTION_WORK = 8192;
-export const SECTION_SEMANTIC_OWNER = 'ordinary.section.semantic-v1';
+const SECTION_SEMANTIC_OWNER = 'ordinary.section.semantic-v1';
 const sectionSourceIdentity = (snapshot: ProofSnapshot) =>
   stableKey({
     figure: snapshot.figure,
@@ -43,14 +43,13 @@ export function prepareOrdinarySection(input: SolveInput, kind: 'section' | 'sec
     question: source.question,
     context: source.context,
     capability: source.capability,
-    plans: [],
     source,
     ordinary: { owner: SECTION_SEMANTIC_OWNER, source: source.base, context: source.context, question: source.question },
   });
 }
 
 /** The task fixes a plane; only a freshly checked complete boundary supplies the concrete contour roles. */
-export function sectionRootGoals(snapshot: ProofSnapshot, facts: readonly Claim[], spend: () => boolean): readonly ClaimPattern[] {
+function sectionRootGoals(snapshot: ProofSnapshot, facts: readonly Claim[], spend: () => boolean): readonly ClaimPattern[] {
   if (!facts.some((claim) => claim.kind === 'section-boundary')) return [];
   if (!SECTION_AUTHORITY.validate(snapshot)) return [];
   const request = snapshot.section!,
@@ -88,7 +87,6 @@ function refreshSectionSource(source: PreparedSectionSource, current: ProofSnaps
 }
 
 export function solveOrdinarySection(task: PreparedSectionTask, options: SectionSolveOptions = {}) {
-  if (!task.ordinary || !task.source || !task.input) throw Error('Section source-only task is missing');
   const registry = options.rules ?? SECTION_RULES,
     source = task.source;
   const result = solveOrdinaryFamily<Rad | SectionKindValue>({
@@ -97,7 +95,7 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
     authority: SECTION_AUTHORITY,
     goalPolicy: (snapshot) => sectionGoalPolicy(snapshot, source.context),
     renderPolicy: (snapshot) => createSectionRenderPolicy([snapshot]),
-    finalize: (snapshot, proof, plan) => publishSectionSemanticArgument(source, snapshot, proof, plan, registry, task.input!),
+    finalize: (snapshot, proof, plan) => publishSectionSemanticArgument(source, snapshot, proof, plan, registry, task.input),
     readValue: (claim) =>
       source.question.kind === 'section' && claim.kind === 'section-area-sq' && claim.plane === source.question.plane
         ? claim.value
@@ -110,10 +108,9 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
       ...options.limits,
       goalCorners: Math.min(options.limits?.goalCorners ?? source.inventory.slots.length, source.inventory.slots.length),
     },
-    candidateBudget: options.candidateBudget,
     rootGoals: sectionRootGoals,
     sourceIdentity: sectionSourceIdentity,
-    producers: [sectionBoundaryProducer(source, registry)],
+    discoveryProducers: [sectionBoundaryProducer(source)],
     refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
     teaching: { domain: source.question.kind, weights: options.teachingWeights, incomplete: 'measured-first' },
     gaps: presentationGaps,
@@ -132,4 +129,33 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
     visibleSteps: finalized.solution.steps.length,
     ...(source.question.kind === 'section' ? { squaredArea: result.value as Rad } : { sectionKind: result.value as SectionKindValue }),
   };
+}
+
+/** The construction and its metric continuations consume the same source producer and checked contour. */
+export function solveOrdinarySectionConstruction(input: SolveInput, options: SectionSolveOptions = {}) {
+  const prepared = prepareSectionSource(input, 'section');
+  if (prepared.status !== 'ready') return prepared;
+  const source = prepared;
+  const registry = options.rules ?? SECTION_RULES;
+  return solveOrdinaryFamily<boolean>({
+    task: { owner: 'ordinary.section.construction-v1', source: source.base, context: source.context, question: source.question },
+    rules: registry,
+    authority: SECTION_AUTHORITY,
+    goalPolicy: (snapshot) => sectionConstructionGoalPolicy(snapshot, source.context),
+    renderPolicy: (snapshot) => createSectionRenderPolicy([snapshot]),
+    finalize: (snapshot, proof, plan) => publishSectionConstruction(source, snapshot, proof, plan, input),
+    readValue: (claim) => (claim.kind === 'section-boundary' && claim.plane === source.question.plane ? true : null),
+    equalValues: (first, second) => first === second,
+    rootGoals: (_snapshot, facts) =>
+      facts.flatMap((claim) =>
+        claim.kind === 'section-boundary' && claim.plane === source.question.plane
+          ? [{ kind: 'section-boundary' as const, plane: claim.plane, cycle: claim.cycle }]
+          : [],
+      ),
+    discoveryProducers: [sectionBoundaryProducer(source)],
+    sourceIdentity: sectionSourceIdentity,
+    refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
+    limits: { ...options.limits, goalCorners: source.inventory.goalCorners },
+    gaps: presentationGaps,
+  });
 }

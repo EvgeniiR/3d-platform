@@ -27,8 +27,10 @@ export function selectionContextStatus(
   // The strip never points at a closed drawer: it names the control that opens it, the way
   // the task panel's hint does (`taskPanelHint`).
   const inColumn = (action: string): string =>
-    column.open ? tr('в левой колонке «{{0}}»', [action]) : tr('откройте «{{0}}» → «{{1}}»', [column.entry, action]);
-  const chooseAction = column.open ? tr('выберите действие в левой колонке') : tr('откройте «{{0}}» и выберите действие', [column.entry]);
+    column.open ? tr('в панели «{{0}}» — «{{1}}»', [column.entry, action]) : tr('откройте «{{0}}» → «{{1}}»', [column.entry, action]);
+  const chooseAction = column.open
+    ? tr('выберите действие в панели «{{0}}»', [column.entry])
+    : tr('откройте «{{0}}» и выберите действие', [column.entry]);
   const descriptions = selections.map((selection) => selectionDescription(context.state.scene, context.faces, selection, context.state));
   if (descriptions.some((description) => description === null)) return null;
 

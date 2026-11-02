@@ -1,16 +1,16 @@
 /** Original direct dimensions and complete native topology precede bounded search. */
 import { vEq } from '../../math/vec3';
-import { immutable, planeId, stableKey } from '../claim/identity';
+import { immutable, planeId } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { resolvePoint } from '../claim/truth';
 import type { Triple } from '../claim/types';
-import { nativeMeasurePoints } from '../measures/recipes';
+import { figureVertices } from '../claim/sectionTruth';
 import { checkedFigureSource, createFigureSnapshot } from '../rules/figureSources';
 import { FIGURE_TARGET, type SolveInput } from '../types';
 import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
 import { figureStructure } from '../planning/structure/figureStructure';
-import type { SolidKind, SolidPreparation, SolidQuestion, SolidPlanner } from './types';
+import type { SolidKind, SolidPreparation, SolidQuestion } from './types';
 
 export function prepareSolidSource(
   kind: SolidKind,
@@ -38,7 +38,7 @@ export function prepareSolidSource(
   const scene = structuredClone(input.scene),
     source = checkedFigureSource(scene);
   if (!source) return { status: 'outside-framework', reason: 'source-mode' };
-  const vertices = nativeMeasurePoints(source),
+  const vertices = figureVertices(source),
     cycle =
       source.kind === 'general-prism' || source.kind === 'general-pyramid'
         ? source.base.cycle
@@ -79,19 +79,13 @@ export function prepareSolidSource(
   return immutable({ status: 'ready', question, context, base, scene, selected: vertices, native: vertices });
 }
 
-export function prepareSolid(kind: SolidKind, input: SolveInput, _planners?: readonly SolidPlanner[]): SolidPreparation {
+export function prepareSolid(kind: SolidKind, input: SolveInput): SolidPreparation {
   const admitted = prepareSolidSource(kind, input);
   if (admitted.status !== 'ready') return admitted;
-  const source = admitted.base.figure!;
   return immutable({
     status: 'ready',
     question: admitted.question,
     context: admitted.context,
     source: admitted.base,
-    plans: [],
-    capability: {
-      partition: stableKey([kind, source.kind, 'mode' in source ? source.mode : source.base.given.mode]),
-      recipeIds: [],
-    },
   });
 }

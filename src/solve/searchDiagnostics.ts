@@ -76,7 +76,7 @@ interface SolveSearchAttempt {
   readonly stats: SearchStats;
   readonly quality?: ProofQuality;
 }
-export interface IncrementalLifecycleObservation {
+interface IncrementalLifecycleObservation {
   readonly id: string;
   readonly turns: number;
   readonly revision: number;

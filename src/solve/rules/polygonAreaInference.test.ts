@@ -4,8 +4,8 @@ import { v3int } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { graphRule } from '../claim/core.testSupport';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import type { Claim, Triple } from '../claim/types';
 import { areaHeron } from './triangleArea';
 import { sectionAreaFan } from './sectionAreas';
@@ -55,10 +55,12 @@ describe('configuration-independent polygon area inference', () => {
           sectionAreaFan,
         ];
         const authority = { validate: () => true };
-        const found = search({
+        const found = solveOrdinaryFixture({
           snapshot: f.snapshot,
           rules: registry,
           authority,
+          bindings: [{ kind: 'metric.pythagoras', at: f.cycle[0], a: f.cycle[1], b: f.cycle[2] }],
+          root: { kind: 'polygon-area-sq', cycle: f.cycle },
           context: PILOT_PROOF_CONTEXT,
           goal: (claim) =>
             claim.kind === 'polygon-area-sq' &&
@@ -69,7 +71,8 @@ describe('configuration-independent polygon area inference', () => {
         const root = found.store[found.candidate.root.app];
         expect(root.outputs[found.candidate.root.output]).toEqual({ kind: 'polygon-area-sq', cycle: f.cycle, value: f.expected });
         expect(found.proof.applications.filter((app) => app.rule === 'area.heron')).toHaveLength(size - 2);
-        expect(replay(f.snapshot, found.candidate, found.store, registry, {}, authority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+        expect(found.snapshot.sources).toEqual(f.snapshot.sources);
+        expect(replay(found.snapshot, found.candidate, found.store, registry, {}, authority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
         // A polygon is an enumeration hint; no missing side length becomes evidence.
         const triangle: Triple = [f.cycle[0], f.cycle[1], f.cycle[2]];
         expect(areaHeron.check(f.snapshot, { kind: 'area.heron', triangle }, [])).toBeNull();

@@ -7,7 +7,7 @@ import type { Cycle, Placement, PlaneRecord, PointRecord, ProofSnapshot, Replaye
 import { createFigureSnapshot } from '../rules/figureSources';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
-import { sectionGoalPolicy } from './goalPolicy';
+import { sectionGoalPolicy, sectionConstructionGoalPolicy } from './goalPolicy';
 import type { PreparedSectionSource } from './prepare';
 
 export interface SectionDefinitionContext {
@@ -57,10 +57,12 @@ export interface SectionArgumentFrame {
 }
 
 /** Presentation reads the freshly checked goal and complete boundary, never the producer's discovery label. */
-export function sectionArgumentFrame(snapshot: ProofSnapshot, proof: ReplayedProof): SectionArgumentFrame {
-  if (!sectionGoalPolicy(snapshot, proof.context).accept(snapshot, proof)) throw Error('Invalid current section argument');
+export function sectionArgumentFrame(snapshot: ProofSnapshot, proof: ReplayedProof, construction = false): SectionArgumentFrame {
+  const policy = construction ? sectionConstructionGoalPolicy(snapshot, proof.context) : sectionGoalPolicy(snapshot, proof.context);
+  if (!policy.accept(snapshot, proof)) throw Error('Invalid current section argument');
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
-  if (!root || (root.kind !== 'section-area-sq' && root.kind !== 'section-kind')) throw Error('Section argument has no section root');
+  if (!root || (root.kind !== 'section-area-sq' && root.kind !== 'section-kind' && !(construction && root.kind === 'section-boundary')))
+    throw Error('Section argument has no section root');
   const inventory = sectionBoundaryInventory(snapshot);
   const selected = snapshot.section!.goalCorners.filter((role) => root.cycle.includes(role.point));
   const cycle = inventory && boundaryInventoryCycle(inventory, selected, root.cycle);

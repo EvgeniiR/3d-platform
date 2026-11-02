@@ -18,7 +18,6 @@ export function solveIncrementalAngle(task: PreparedAngleTask, options: AngleSol
     shape = factShape(request.task.goal);
   const result = solveOrdinaryFamily<AngleValue>({
     ...request,
-    candidateBudget: options.candidateBudget,
     goalPolicy: (snapshot) => angleMethodPolicy(snapshot, task.question, task.context.method === 'volume' ? 'volume' : 'geometry'),
     renderPolicy: (snapshot) => createAngleRenderPolicy(snapshot, options.rules, task.question),
     teaching: { domain: task.question.kind },

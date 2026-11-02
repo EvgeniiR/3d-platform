@@ -1,25 +1,40 @@
-import { setAppLocale } from '../i18n/locale';
+import { setAppLocale, type AppLocale } from '../i18n/locale';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
+import { createSolverWorkerExecution } from './solverWorkerExecution';
 
-// Static translated metadata must evaluate only after the request's locale is installed.
-// A locale change replaces this worker; its imported metadata never changes in place.
+// Translated metadata evaluates only after the first locale is installed.
+// A language change replaces the worker instead of mutating imported metadata.
 const scope = globalThis as unknown as {
   onmessage: ((event: MessageEvent<SolverCommand>) => void) | null;
   postMessage: (response: SolverResponse) => void;
 };
-let execute: ReturnType<typeof import('./solverExecution').createSolverExecutor> | undefined;
+let locale: AppLocale | undefined;
+let revision = 0;
+let execution: ReturnType<typeof createSolverWorkerExecution> | undefined;
+let loading: Promise<ReturnType<typeof createSolverWorkerExecution>> | undefined;
 
 scope.onmessage = async ({ data }) => {
-  const {
-    id,
-    request: { key, locale },
-  } = data;
+  const received = ++revision;
+  const { id, request: { key } } = data;
   try {
+    if (locale !== undefined && locale !== data.request.locale) {
+      execution?.cancel();
+      throw Error('A solver worker cannot change its interface language');
+    }
+    locale ??= data.request.locale;
     setAppLocale(locale);
-    const { createSolverExecutor } = await import('./solverExecution');
-    execute ??= createSolverExecutor();
-    execute(data, (response) => scope.postMessage(response));
+    loading ??= import('./solverExecution').then(({ createSolverExecutor }) => {
+      execution = createSolverWorkerExecution({
+        execute: createSolverExecutor(),
+        post: (response) => scope.postMessage(response),
+        schedule: (callback) => setTimeout(callback, 0),
+        cancel: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+      });
+      return execution;
+    });
+    const owner = await loading;
+    if (received === revision) owner.handle(data);
   } catch (error) {
-    scope.postMessage({ id, key, type: 'error', error: error instanceof Error ? error.message : String(error) });
+    if (received === revision) scope.postMessage({ id, key, type: 'error', error: error instanceof Error ? error.message : String(error) });
   }
 };

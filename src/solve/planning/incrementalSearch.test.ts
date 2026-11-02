@@ -325,3 +325,76 @@ it('stops at the wall-clock allowance of a command and continues the same fronti
   expect(search.roots().length).toBeGreaterThan(0);
   for (const fact of search.roots()) expect(workspace.facts[fact]).toMatchObject({ kind: 'angle' });
 });
+
+it('runs a structural quantity join before a general fact-driven enumerator', async () => {
+  const { metricPythagoras, metricPythagorasLeg } = await import('../rules/pilotMetric');
+  const { templateScene } = await import('../../test/scenes');
+  const visits: string[] = [];
+  const registry = [
+    { ...metricPythagoras, backward: undefined, theorem: { ...metricPythagoras.theorem!, *inverse() { visits.push('structural'); } } },
+    { ...metricPythagorasLeg, theorem: { ...metricPythagorasLeg.theorem!, backwardEarly: undefined,
+      inverse: undefined, reads: undefined, backwardFacts: true as const },
+      *backward(view: Parameters<NonNullable<typeof metricPythagorasLeg.backward>>[0]) {
+        visits.push('general');
+        while (view.spend()) { /* A large original role enumeration consumes this slice. */ }
+      } },
+  ];
+  const snapshot = ordinaryConstructorFrame(createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {}, 'definition-arena-v1')!)!;
+  const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
+    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }], limits: { work: 128 } });
+  while (search.diagnostics().state === 'running') search.resume(16);
+  expect(visits[0]).toBe('structural');
+});
+
+
+it('offers original relational roles before generic geometry and preserves the requested target hint', async () => {
+  const { metricPythagoras } = await import('../rules/pilotMetric');
+  const { templateScene } = await import('../../test/scenes');
+  const visits: string[] = [];
+  const root: ClaimPattern = { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] };
+  const registry = [{ ...metricPythagoras, theorem: undefined,
+    backwardKinds: ['orthogonal-directions' as const],
+    *backward() { visits.push('original-role'); } }];
+  const snapshot = ordinaryConstructorFrame(createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {}, 'definition-arena-v1')!)!;
+  const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  function* discover(view: IncrementalGeometryView): IncrementalGeometryCursor {
+    expect(view.requestedGoals?.()).toEqual([root]);
+    visits.push('generic');
+    while (!view.spend()) yield { kind: 'checkpoint' };
+  }
+  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
+    roots: [root], discover, limits: { work: 128 } });
+  while (search.diagnostics().state === 'running') search.resume(16);
+  expect(visits.slice(0, 2)).toEqual(['original-role', 'generic']);
+});
+
+
+it('does not wake an inverse which has not inspected checked facts', async () => {
+  const { metricPythagoras, metricPythagorasLeg } = await import('../rules/pilotMetric');
+  const { templateScene } = await import('../../test/scenes');
+  const snapshot = ordinaryConstructorFrame(createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {}, 'definition-arena-v1')!)!;
+  const source = Object.entries(snapshot.sources).find(([, item]) => item.claim.kind === 'length-sq')![0];
+  let unrelatedVisits = 0;
+  function* reading(view: IncrementalGeometryView): IncrementalGeometryCursor {
+    view.factsOfKinds?.('length-sq');
+    for (let i = 0; i < 1000; i++) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      yield { kind: 'row', obligation: { binding: { kind: 'source.admit', source }, premises: [], conditions: [] } };
+    }
+  }
+  function* unread(): IncrementalGeometryCursor { unrelatedVisits++; }
+  const registry = [ANGLE_RULES.find((rule) => rule.id === 'source.admit')!,
+    { ...metricPythagoras, backward: undefined, theorem: { ...metricPythagoras.theorem!, inverse: reading, reads: ['length-sq'] as const } },
+    { ...metricPythagorasLeg, backward: undefined, theorem: { ...metricPythagorasLeg.theorem!, inverse: unread, reads: ['length-sq'] as const } }];
+  const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
+    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }], limits: { work: 256 } });
+  while (search.diagnostics().state === 'running') search.resume(16);
+  expect(workspace.facts.some((claim) => claim.kind === 'length-sq')).toBe(true);
+  expect(search.diagnostics().factDispatches).toBeGreaterThan(0);
+  expect(unrelatedVisits).toBe(0);
+});

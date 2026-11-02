@@ -151,7 +151,7 @@ coordinates beside the empty template, and then no premises by definition apply 
 `src/tasks/classVariants.ts` rebuilds the figure, statement and answers from other values of the
 figure's stated quantities, retaining dependent constructions through the template rebuild.
 New series for admitted ordinary programs preserve the original's complete selected argument under
-the [checked reconstruction contract](solver-search.md#saved-intent-and-ordinary-argument-selection);
+the [checked reconstruction contract](solver-search.md#saved-complete-arguments);
 other task families and unsupported ordinary method/source profiles retain automatic search when no
 argument is pinned.
 The deterministic search runs through a locale-bound worker, with cancellation, progress and fully
@@ -172,7 +172,7 @@ retaining current names and excluding unrelated lesson additions.
   correct freshly checked chosen argument still required; an unsupported reconstruction never
   substitutes another optimizer winner.
   Sets prefer the original answer form and fill remaining places with other eligible forms; fewer
-  accepted candidates are reported explicitly, with a minimum of two.
+  accepted candidates are reported explicitly; printing needs two cards, with repetition chosen explicitly.
 - **The stored set** (`classVariantsSet.ts`, `app/classVariantsTypes.ts`) holds numeric givens,
   print settings and, for preserved series, the original selector once plus the source binding of each
   row's selector (a row repeating the whole selector would multiply a proof by the number of rows),
@@ -188,9 +188,7 @@ retaining current names and excluding unrelated lesson additions.
   document replacement/recovery transaction (`app/classVariantDocument.ts`): preserved rows carry a
   hidden checked chosen walkthrough, while automatic/legacy rows start with ordinary choice.
   The new document inherits neither the parent set nor its lesson checkpoint or unrelated solution intent.
-- Printing (`ClassVariantSheets` in `.print-root`, a portal that exists only with a printable set) is
-  black on white in either theme through `--print-ink` / `--print-paper`, shares the card component
-  with the dialog, and ends with a teacher's answer key.
-- The dialog (`ClassVariantsModal.tsx`) only draws; hooks in `src/ui/classVariants/` own commands
+- Printing (`ClassVariantSheets` in `.print-root`, a portal that exists only with a printable set) shares complete A4 pages with the dialog’s printing stage, uses black on white in either theme, and includes exact answers with optional marked approximations only when the teacher selects an answer key.
+- The dialog (`ClassVariantsModal.tsx`) first compares numeric givens with deliberate statement and answer disclosure, then configures printing without discarding the collection; hooks in `src/ui/classVariants/` own commands
   over one pure reducer (`dialogState.ts`), and late replies must match the current task, locale,
   preservation policy and complete selector identity before they can update a row or open work.

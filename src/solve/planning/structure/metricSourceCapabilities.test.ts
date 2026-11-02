@@ -3,7 +3,6 @@ import { templateScene } from '../../../test/scenes';
 import { parseExact } from '../../../math/parse';
 import { assembleSolveInput } from '../../../tasks/taskSolveInput';
 import { prepareMeasure } from '../../measures/prepare';
-import { admittedMeasurePoints } from '../../measures/divisionRecipes';
 import { freezeSnapshot } from '../../claim/identity';
 import type { ProofSnapshot } from '../../claim/types';
 import { createFigureSnapshot } from '../../rules/figureSources';
@@ -128,13 +127,14 @@ describe('shared selected metric definition inventory', () => {
     const source = createFigureSnapshot(scene, ['P27', 'C'], {}, {})!;
     expect(inspectMetricGoalCapability(source).capability?.divisions).toHaveLength(27);
     let enumerations = 0;
-    const sources = new Proxy(source.sources, {
+    const points = new Proxy(source.points, {
       ownKeys(target) {
         enumerations++;
         return Reflect.ownKeys(target);
       },
     });
-    expect(admittedMeasurePoints({ ...source, sources }, ['P27', 'P26'])).toBe(true);
+    const admitted = metricSourceCapabilities({ ...source, points });
+    expect(admitted.capability?.ancestryDepth).toBe(27);
     expect(enumerations).toBeLessThanOrEqual(27);
   });
   it('preserves the separate native constructor enrollment boundary', () => {

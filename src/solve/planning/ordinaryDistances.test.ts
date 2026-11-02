@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
@@ -10,24 +10,8 @@ import { solveSkew } from '../skew/solve';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { SKEW_RULES } from '../skew/registry';
-import * as plans from './goalPlan';
-import * as families from './metricFamilyGoals';
-import { MetricSpine } from './metricDemands';
 import type { Candidate, ApplicationStore, ProofSnapshot, ReplayedProof, RuleRegistry } from '../claim/types';
 
-afterEach(() => vi.restoreAllMocks());
-function disableLegacyDiscovery() {
-  vi.spyOn(plans, 'prepareGoalPlans').mockImplementation(() => {
-    throw Error('Prepared distance plans are disabled');
-  });
-  vi.spyOn(families, 'metricFamilyRecipes').mockImplementation(() => {
-    throw Error('Family proof scripts are disabled');
-  });
-  for (const method of ['ensureLength', 'membership', 'probe', 'commit'] as const)
-    vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-      throw Error('Imperative metric assembly is disabled');
-    });
-}
 function rejectsMissingRootChecker(
   snapshot: ProofSnapshot,
   candidate: Candidate,
@@ -49,7 +33,6 @@ function rejectsMissingRootChecker(
   ).toBe(false);
 }
 it('publishes an exact point-line semantic proof without prepared plans or imperative metric assembly', () => {
-  disableLegacyDiscovery();
   const result = solvePointLine(
     {
       ...assembleSolveInput({ scene: templateScene('tetrahedron', { a: '4' }), slots: { point: ['A'], line: ['B', 'C'] } }),
@@ -68,7 +51,6 @@ it('publishes an exact point-line semantic proof without prepared plans or imper
   rejectsMissingRootChecker(result.snapshot, result.candidate, result.store, result.proof, POINT_LINE_RULES);
 });
 it('publishes an independent-volume point-plane argument through the common checked semantic boundary', () => {
-  disableLegacyDiscovery();
   const result = solvePointPlane(
     {
       ...assembleSolveInput({ scene: templateScene('box', { a: '3', b: '4', c: '12' }), slots: { point: ['A'], plane: ['B', 'D', 'A1'] } }),
@@ -89,7 +71,6 @@ it('publishes an independent-volume point-plane argument through the common chec
   rejectsMissingRootChecker(result.snapshot, result.proof, result.applications, result.checkedProof, POINT_PLANE_RULES);
 });
 it('publishes a common-perpendicular skew argument with original checked midpoint introductions', () => {
-  disableLegacyDiscovery();
   const result = solveSkew(
     {
       ...assembleSolveInput({ scene: templateScene('tetrahedron', { a: '6' }), slots: { l1: ['A', 'B'], l2: ['C', 'D'] } }),
@@ -109,7 +90,6 @@ it('publishes a common-perpendicular skew argument with original checked midpoin
   rejectsMissingRootChecker(result.snapshot, result.candidate, result.store, result.proof, SKEW_RULES);
 });
 it('retains the crossed-face cube distance with the public three-constructor allowance', () => {
-  disableLegacyDiscovery();
   const result = solveSkew(
     {
       ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] } }),

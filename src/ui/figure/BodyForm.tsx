@@ -1,3 +1,4 @@
+import { OperandSelect } from './OperandSelect';
 import { tr } from '../../i18n/messages';
 /** The add form of a round body. */
 
@@ -127,7 +128,8 @@ export function BodyForm({
         <>
           {needed.map((anchor) => (
             <Field key={anchor.key} label={anchor.label}>
-              <Select
+              <OperandSelect
+                operand="point"
                 value={anchors[anchor.key] ?? ''}
                 onChange={(value) => setAnchors((prev) => ({ ...prev, [anchor.key]: value }))}
                 options={pointOptions}
@@ -163,9 +165,16 @@ export function BodyForm({
               />
             </Field>
           ) : radiusKind === 'to-point' ? (
-            <Select value={radiusPoint} onChange={setRadiusPoint} options={pointOptions} ariaLabel={tr('Точка на поверхности')} />
+            <OperandSelect
+              operand="point"
+              value={radiusPoint}
+              onChange={setRadiusPoint}
+              options={pointOptions}
+              ariaLabel={tr('Точка на поверхности')}
+            />
           ) : (
-            <Select
+            <OperandSelect
+              operand="face"
               value={radiusFace}
               onChange={setRadiusFace}
               options={[

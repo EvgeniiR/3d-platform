@@ -1,65 +1,67 @@
 import { expect, it } from 'vitest';
-import { incrementalGeometryFixtures } from '../planning/incrementalGeometryFixtures.testSupport';
-import { prepareAngle } from './prepare';
-import { solvePreparedAngle } from './solve';
-import { ANGLE_RULES } from './registry';
-import { incrementalAngleSession, createIncrementalAngleSession } from './incrementalSession';
-import { createCompetitionSearchSession } from '../claim/competitionSession';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { factKey } from '../claim/identity';
-import { replayOrdinaryAcyclicProgram } from '../claim/replay';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { angleMethodPolicy } from './methodPolicy';
 import { proofSemanticSignature } from '../claim/proofQuality';
+import { replayOrdinaryAcyclicProgram } from '../claim/replay';
+import { incrementalGeometryFixtures } from '../planning/incrementalGeometryFixtures.testSupport';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { createIncrementalAngleSession, incrementalAngleSession } from './incrementalSession';
+import { angleMethodPolicy } from './methodPolicy';
+import { prepareAngle } from './prepare';
+import { ANGLE_RULES } from './registry';
+import { solvePreparedAngle } from './solve';
 
-it.each(incrementalGeometryFixtures)('retains the actual first-publication owner while research continues for $id', (fixture) => {
-  const task = prepareAngle('angle-planes', fixture.input());
-  if (task.status !== 'ready' || !task.incremental) throw Error('Not an admitted incremental source');
-  const first = solvePreparedAngle(task, { rules: ANGLE_RULES });
-  expect(first.status).toBe('proved');
-  if (first.status !== 'proved') throw Error(first.status);
-  const owner = incrementalAngleSession(task, { rules: ANGLE_RULES });
-  expect(owner.id).toBe(first.incremental!.session.id);
-  const initial = owner.diagnostics(),
-    namespace = owner.workspace.namespace;
-  const templates = [...owner.workspace.edges];
-  const scheduling = createCompetitionSearchSession(8);
-  const seen = new Set<string>();
-  for (let slice = 0; slice < 16; slice++) {
-    scheduling.beginSlice();
-    withCompetitionScope(
-      {
-        id: 'continuing-incremental-owner',
-        session: scheduling,
-        collect: (pool) => {
-          for (const candidate of pool.candidates) seen.add(proofSemanticSignature(candidate.proof));
-        },
-      },
-      () => solvePreparedAngle(task, { rules: ANGLE_RULES }),
-    );
-  }
-  expect(scheduling.jobs).toBe(1);
-  expect(owner.workspace.namespace).toBe(namespace);
-  expect(owner.id).toBe(first.incremental!.session.id);
-  expect(owner.diagnostics().turns).toBeGreaterThan(initial.turns);
-  expect(owner.diagnostics().extraction.stats.work).toBeGreaterThan(initial.extraction.stats.work);
-  templates.forEach((template) => expect(owner.workspace.edges[template.id]).toBe(template));
-  expect(seen.size).toBeGreaterThan(0);
-  expect(
-    replayOrdinaryAcyclicProgram(first.snapshot, first.candidate, first.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
-      context: task.context,
-      goalPolicy: angleMethodPolicy(first.snapshot, task.question, 'geometry'),
-    }).ok,
-  ).toBe(true);
-  const selected = first.proof.applications.find((application) => application.id === first.proof.root.app)!.outputs[
-    first.proof.root.output
-  ];
-  expect(factKey(selected)).toBe(first.proof.root.fact);
-  if (fixture.id === 'cube-crossed-diagonal-planes') {
-    expect(owner.diagnostics().agenda.acquisitions.length).toBeGreaterThan(initial.agenda.acquisitions.length);
-    expect(owner.diagnostics().agenda.acquisitions.some(({ point }) => point !== null && !first.snapshot.points[point])).toBe(true);
-  }
-});
+it.each(incrementalGeometryFixtures)(
+  'retains the actual first-publication owner while the same theorem frontier continues for $id',
+  (fixture) => {
+    const task = prepareAngle('angle-planes', fixture.input());
+    if (task.status !== 'ready' || !task.incremental) throw Error('Not an admitted incremental source');
+    const first = solvePreparedAngle(task, { rules: ANGLE_RULES });
+    expect(first.status).toBe('proved');
+    if (first.status !== 'proved') throw Error(first.status);
+    const owner = incrementalAngleSession(task, { rules: ANGLE_RULES });
+    expect(owner.id).toBe(first.incremental!.session.id);
+    const initial = owner.diagnostics(),
+      namespace = owner.workspace.namespace;
+    const templates = [...owner.workspace.edges];
+    const seen = new Set<string>();
+    for (let slice = 0; slice < 16; slice++) {
+      owner.advance(16);
+      for (const support of owner.supports) {
+        const concrete = owner.workspace.materialize(support);
+        const replayed = replayOrdinaryAcyclicProgram(
+          owner.workspace.snapshot,
+          concrete.candidate,
+          concrete.store,
+          ANGLE_RULES,
+          undefined,
+          FIGURE_AUTHORITY,
+          { context: task.context, goalPolicy: angleMethodPolicy(owner.workspace.snapshot, task.question, 'geometry') },
+        );
+        if (replayed.ok) seen.add(proofSemanticSignature(replayed.proof));
+      }
+    }
+    expect(owner.workspace.namespace).toBe(namespace);
+    expect(owner.id).toBe(first.incremental!.session.id);
+    expect(owner.diagnostics().turns).toBeGreaterThan(initial.turns);
+    expect(owner.diagnostics().extraction.stats.work).toBeGreaterThan(initial.extraction.stats.work);
+    templates.forEach((template) => expect(owner.workspace.edges[template.id]).toBe(template));
+    expect(seen.size).toBeGreaterThan(0);
+    expect(
+      replayOrdinaryAcyclicProgram(first.snapshot, first.candidate, first.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: task.context,
+        goalPolicy: angleMethodPolicy(first.snapshot, task.question, 'geometry'),
+      }).ok,
+    ).toBe(true);
+    const selected = first.proof.applications.find((application) => application.id === first.proof.root.app)!.outputs[
+      first.proof.root.output
+    ];
+    expect(factKey(selected)).toBe(first.proof.root.fact);
+    if (fixture.id === 'cube-crossed-diagonal-planes') {
+      expect(owner.diagnostics().agenda.acquisitions.length).toBeGreaterThan(initial.agenda.acquisitions.length);
+      expect(owner.diagnostics().agenda.acquisitions.some(({ point }) => point !== null && !first.snapshot.points[point])).toBe(true);
+    }
+  },
+);
 
 it('accepts independently checked complete evidence after a discovery resource stop without resetting its budget', () => {
   const task = prepareAngle('angle-planes', incrementalGeometryFixtures[0].input());
@@ -71,13 +73,15 @@ it('accepts independently checked complete evidence after a discovery resource s
   const before = owner.diagnostics();
   expect(before.agenda.state).toBe('bounded');
   expect(before.agenda.caps).toContain('work');
-  const data = {
-    snapshot: checked.snapshot,
-    context: task.context,
-    outputs: [checked.proof.root],
-    applications: checked.proof.applications,
-  };
-  expect(owner.admitContinuations([data]).ok).toBe(true);
+  expect(owner.agenda.admitSnapshot(checked.snapshot).ok).toBe(true);
+  const archive = new Map(checked.proof.applications.map((application) => [application.id, application]));
+  for (const application of checked.proof.applications) {
+    const premises = application.premises.map((port) => owner.workspace.fact(factKey(archive.get(port.app)!.outputs[port.output])));
+    expect(premises.every((fact) => fact !== undefined)).toBe(true);
+    const retained = owner.workspace.intern(application.binding, premises as number[]);
+    expect(retained?.edge.conclusions.map(factKey)).toEqual(application.outputs.map(factKey));
+  }
+  owner.agenda.observeCheckedFacts();
   expect(owner.agenda.diagnostics().caps).toEqual(before.agenda.caps);
   expect(owner.agenda.diagnostics().work).toBe(before.agenda.work);
   for (let turn = 0; !owner.supports.length && owner.diagnostics().extraction.status !== 'resource' && turn < 4096; turn++)
@@ -99,10 +103,10 @@ it('accepts independently checked complete evidence after a discovery resource s
   ).toBe(true);
   const retained = [...owner.workspace.edges],
     spent = owner.agenda.diagnostics().work;
-  owner.widenResearch({ proposals: 16384, depth: 32, goals: 512 });
+  owner.widenLimits({ proposals: 16384, depth: 32, goals: 512 });
   expect(owner.limits.goals).toBe(512);
   expect(owner.agenda.diagnostics().work).toBe(spent);
-  expect(() => owner.advance(64, true)).not.toThrow();
+  expect(() => owner.advance(64)).not.toThrow();
   expect(owner.agenda.diagnostics().work).toBeGreaterThan(spent);
   retained.forEach((edge) => expect(owner.workspace.edges[edge.id]).toBe(edge));
 });

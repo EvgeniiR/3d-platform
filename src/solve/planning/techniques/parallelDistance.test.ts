@@ -5,16 +5,15 @@ import { auxiliaryId } from '../../claim/identity';
 import { preparePointPlane } from '../../pointPlane/prepare';
 import { solvePreparedPointPlane } from '../../pointPlane/solve';
 import { POINT_PLANE_RULES } from '../../rules/pointPlaneRegistry';
-import { createFigureSnapshot } from '../../rules/figureSources';
+import { FIGURE_AUTHORITY } from '../../rules/figureSources';
+import { replay } from '../../claim/replay';
+import { preparePointLine } from '../../pointLine/prepare';
+import { solvePreparedPointLine } from '../../pointLine/solve';
+import { POINT_LINE_RULES } from '../../pointLine/registry';
 import { prepareSkew } from '../../skew/prepare';
 import { SKEW_RULES } from '../../skew/registry';
 import { solvePreparedSkew } from '../../skew/solve';
 import { world } from '../../worlds.testSupport';
-import { distanceScheme } from './distanceSchemes';
-import { structuralIndex } from '../structure';
-import { parallelDistance } from './parallelDistance';
-import { withTechniques } from './registry';
-
 
 function pyramid(a: string, h: string, shift = 0, renamed = false) {
   const w = world('pyramid', { n: '4', a, h }, []);
@@ -32,7 +31,6 @@ function pyramid(a: string, h: string, shift = 0, renamed = false) {
 }
 
 describe('equal-distance transfer along a parallel to the plane', () => {
-
   it('keeps native cube distance and common-perpendicular arguments available in the enlarged pool', () => {
     const w = world('cube', { a: '2' }, []),
       pt = (id: string) => w.points.find((point) => point.id === id)!,
@@ -63,17 +61,34 @@ describe('equal-distance transfer along a parallel to the plane', () => {
       m = named('M'),
       k = named('K'),
       apex = named('S'),
-      base = createFigureSnapshot(w.input.scene!, [m, k, apex], {}, {})!,
-      scheme = distanceScheme(structuralIndex(base), { spend: () => true }),
-      foot = scheme.altitude(m, [apex, k]);
-    expect(foot).not.toBeNull();
-    expect(scheme.objects.auxiliaries[auxiliaryId({ kind: 'midpoint', a: apex, b: k })]).toBeUndefined();
-    expect(Object.values(scheme.objects.auxiliaries).filter((point) => point.definition.kind === 'foot-line')).toHaveLength(1);
+      pt = (id: string) => w.points.find((point) => point.id === id)!,
+      task = preparePointLine({
+        ...w.input,
+        method: 'synthetic',
+        slots: { point: [pt(m)], line: [pt(apex), pt(k)] },
+      });
+    expect(task.status).toBe('ready');
+    if (task.status !== 'ready') throw Error(task.status);
+    const result = solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(radEq(result.squared, parseExact('576/25'))).toBe(true);
+    expect(result.derivation.gaps).toEqual([]);
+    expect(replay(result.snapshot, result.candidate, result.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
+      context: task.context,
+    }).ok).toBe(true);
+    const introduced = [...new Set(result.proof.applications.flatMap((application) => application.introduces))];
+    expect(introduced.length).toBeLessThanOrEqual(3);
+    expect(introduced).not.toContain(auxiliaryId({ kind: 'midpoint', a: apex, b: k }));
+    for (const point of introduced) {
+      const definition = result.snapshot.points[point].definition;
+      if (definition.kind === 'midpoint') expect([definition.a, definition.b].sort()).not.toEqual([apex, k].sort());
+    }
   });
 
   it('does not offer the geometric transfer through the independent volume method', () => {
     const { input } = pyramid('6', '4'),
-      prepared = withTechniques([parallelDistance], () => preparePointPlane({ ...input, method: 'volume' }));
+      prepared = preparePointPlane({ ...input, method: 'volume' });
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.status);
     const result = solvePreparedPointPlane(prepared, { rules: POINT_PLANE_RULES });

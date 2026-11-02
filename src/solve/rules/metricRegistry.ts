@@ -1,3 +1,4 @@
+import { rightTriangleOffsetAltitude } from './rightTriangleOffsetAltitude';
 import { GENERAL_DEFINITION_RULES } from './generalDefinitions';
 import { COSINE_LENGTH_RULES } from './cosineLength';
 import { parallelogramSupplement } from './parallelogramSupplement';
@@ -11,7 +12,7 @@ import {
   sectionDivisionSolve,
   sectionParallelDivisionTransfer,
 } from './sectionRatios';
-import { sectionNativeFace, sectionNoncollinear, sectionCollinearDirections } from './sectionIncidence';
+import { sectionNativeFace, incidenceNoncollinear, sectionNoncollinear, sectionCollinearDirections } from './sectionIncidence';
 import { pyramidStatedApothem } from './pyramidDimensions';
 import { inverseBoxEdge } from './inverseDimensions';
 import type { RuleRegistry } from '../claim/types';
@@ -67,6 +68,7 @@ import { pyramidApothemHeight } from './pyramidAltitude';
 
 /** Common checked metric catalog; query obligations determine discovery separately. */
 const common: RuleRegistry = [
+  rightTriangleOffsetAltitude,
   squareDiagonalDirections,
   regularInscribedRightAngle,
   pyramidApothemHeight,
@@ -91,6 +93,7 @@ const common: RuleRegistry = [
   sectionThalesConverse,
   sectionScaleLength,
   sectionNativeFace,
+  incidenceNoncollinear,
   sectionNoncollinear,
   inverseBoxEdge,
   pyramidStatedApothem,

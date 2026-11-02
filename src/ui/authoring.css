@@ -156,8 +156,7 @@
 .question-operand-picker {
   padding-top: 8px;
 }
-.question-operand-picker > strong,
-.question-operand-picker > .field > .field__label {
+.question-operand-picker > strong {
   display: none;
 }
 .statement-reference-ending {
@@ -644,4 +643,13 @@
   margin: 0;
   font-size: var(--fs-secondary);
   color: var(--text-secondary);
+}
+
+.task-scene-alternatives {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.task-scene-alternatives p {
+  flex-basis: 100%;
 }

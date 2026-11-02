@@ -1,3 +1,4 @@
+import type { IncrementalGeometryView, IncrementalGeometryCursor } from './incrementalGeometry';
 import { incrementalAngleRoots } from './incrementalAngles';
 import { incrementalPerpendicular } from './perpendicularInverse';
 import { auxiliaryId, factKey, stableKey } from '../claim/identity';
@@ -67,6 +68,7 @@ export const perpendicularPlanes = makeRule({
   id: 'perpendicular.planes',
   theorem: {
     inverse: incrementalPerpendicular,
+    backwardEarly: true,
     outputKinds: ['planes-perpendicular'],
     reads: ['line-in-plane', 'line-perp-plane'],
     outputs: (binding) => {
@@ -115,7 +117,7 @@ export const perpendicularPlanes = makeRule({
 
 export const perpendicularPlaneSection = makeRule({
   id: 'perpendicular.plane-section',
-  theorem: { inverse: incrementalPerpendicular },
+  theorem: { inverse: incrementalPerpendicular, backwardEarly: true, outputKinds: ['line-perp-plane'] },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -351,7 +353,7 @@ export const angleLinePlaneProjection = makeRule({
 
 /** In perpendicular planes the projection of a nonnormal line follows their common line.
  * `along` lies on that line; it is not claimed to be the projection of `far`. */
-export const angleLinePlaneSection = makeRule({
+const angleLinePlaneSection = makeRule({
   id: 'angle.line-plane-section',
   theorem: {
     inverse: incrementalAngleRoots,
@@ -631,10 +633,42 @@ export const angleLinePlaneParallel = makeRule({
   conclude: (_snapshot, { line: carrier, plane }) => result(angle(carrier, plane, { cosSquared: RAD_ONE, cosSign: 1 })),
 });
 
+/** A held angle and a proved parallel pair supply only the requested plane-angle transport roles. */
+function* parallelPlaneAngleInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'angle' || goal.target.kind !== 'line-plane') return;
+  const target = goal.target;
+  const relations: Of<'parallel-plane-directions'>[] = [];
+  const measured: Of<'angle'>[] = [];
+  for (const claim of view.factsOfKinds?.('parallel-plane-directions', 'angle') ?? view.facts?.() ?? []) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    if (claim.kind === 'parallel-plane-directions' && (claim.first === target.plane || claim.second === target.plane))
+      relations.push(claim);
+    if (claim.kind === 'angle' && claim.target.kind === 'line-plane' && sameLine(claim.target.line, target.line)) measured.push(claim);
+  }
+  const seen = new Set<string>();
+  for (const relation of relations) {
+    const reference = relation.first === target.plane ? relation.second : relation.first;
+    if (reference === target.plane) continue;
+    for (const measure of measured) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      if (measure.target.kind !== 'line-plane' || measure.target.plane !== reference) continue;
+      const binding = { kind: 'angle.line-plane-parallel-plane' as const, line: target.line, plane: target.plane, reference };
+      const key = stableKey([binding, factKey(relation), factKey(measure)]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      yield { kind: 'row', obligation: { binding, premises: [relation, measure], conditions: [] } };
+    }
+  }
+}
+
 export const angleLinePlaneParallelPlane = makeRule({
   id: 'angle.line-plane-parallel-plane',
   theorem: {
-    inverse: incrementalAngleRoots,
+    inverse: parallelPlaneAngleInverse,
+    backwardEarly: true,
+    outputKinds: ['angle'],
+    reads: ['parallel-plane-directions', 'angle'],
     outputs: (binding) => {
       return [{ kind: 'angle', target: { kind: 'line-plane', line: binding.line, plane: binding.plane } }];
     },

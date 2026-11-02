@@ -1,4 +1,3 @@
-import { measurePlanId } from '../../measures/ruleDemands';
 import { describe, expect, it } from 'vitest';
 import { radEq, radMul, radMulRat } from '../../../math/rad';
 import { rat } from '../../../math/rational';
@@ -7,19 +6,14 @@ import { assembleSolveInput } from '../../../tasks/taskSolveInput';
 import { loadLibraryTask } from '../../../tasks/library';
 import { enumerateGrid, GRID_FIGURES, gridTask } from '../../bench/grid';
 import { prepareMeasure } from '../../measures/prepare';
-import { solvePreparedMeasure } from '../../measures/solve';
+import { measureGoalPolicy, solvePreparedMeasure } from '../../measures/solve';
 import type { MeasureKind } from '../../measures/types';
-import { withDisabledRecipes } from './legacy';
-import { TECHNIQUES, withTechniques } from './registry';
+import { replayOrdinaryAcyclicProgram } from '../../claim/replay';
+import { FIGURE_AUTHORITY } from '../../rules/figureSources';
+import { MEASURE_RULES } from '../../measures/registry';
 
-/**
- * Every area and volume technique, alone against the old recipes, on every triangle and tetrahedron question of the grid
- * (two dimension sets of each figure): where a technique applies it proves the coordinate value, and in the classes it is the
- * argument for it takes no more steps than the class estimate (one more when it avoids Heron's formula, which the estimates
- * of the classes count as natural) or the old winner.
- */
+/** Representative school arguments retain their exact values, original rules and teacher step bounds on the shared source path. */
 const kinds: readonly MeasureKind[] = ['triangle-area', 'tetrahedron-volume'];
-/** The measure partition cannot yet print the lengths of the two equal lateral edges of a hexagonal pyramid within a note. */
 
 function inputOf(task: ReturnType<typeof gridTask>) {
   const loaded = loadLibraryTask(task);
@@ -40,7 +34,7 @@ function coordinate(kind: MeasureKind, input: ReturnType<typeof assembleSolveInp
   return radMulRat(radMul(triple, triple), rat(1, 36));
 }
 
-describe('area and volume techniques over the core grid', () => {
+describe('area and volume questions in the core grid', () => {
   const cases = GRID_FIGURES.flatMap((def) =>
     def.variants.flatMap((variant) =>
       enumerateGrid(def, variant.id, { constructed: false })
@@ -56,7 +50,6 @@ describe('area and volume techniques over the core grid', () => {
 
 describe('boards a teacher shows', () => {
   const board = (
-    technique: string,
     kind: MeasureKind,
     slots: Record<string, string[]>,
     template: { id: string; params: Record<string, string> },
@@ -75,49 +68,55 @@ describe('boards a teacher shows', () => {
       method: 'synthetic',
     } as ReturnType<typeof gridTask>;
     const input = inputOf(task);
-    const bare = withTechniques([], () => prepareMeasure(kind, input));
-    // A question the old recipes refuse has no recipe to switch off.
-    const legacy = bare.status === 'ready' ? bare.plans.map((plan) => measurePlanId(plan)) : [];
-    const outcome = withTechniques(
-      TECHNIQUES.filter((entry) => entry.id === technique),
-      () =>
-        withDisabledRecipes(legacy, () => {
-          const prepared = prepareMeasure(kind, input);
-          if (prepared.status !== 'ready') throw Error(prepared.reason);
-          return solvePreparedMeasure(prepared);
-        }),
-    );
+    const prepared = prepareMeasure(kind, input);
+    expect(prepared.status).toBe('ready');
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const outcome = solvePreparedMeasure(prepared);
     if (outcome.status !== 'proved') throw Error(`${outcome.status} ${'reason' in outcome ? outcome.reason : ''}`);
     expect(radEq(outcome.value.squared, coordinate(kind, input))).toBe(true);
-    // Inside one plan the search may still prefer Heron's formula over the argument the plan prepares (the objective decides).
+    const root = outcome.proof.applications.find((app) => app.id === outcome.proof.root.app)!;
+    if (kind === 'tetrahedron-volume') {
+      expect(root.rule).toBe('volume.base-height');
+      expect(outcome.proof.applications.some((app) => app.outputs.some((claim) => claim.kind === 'triangle-area-sq'))).toBe(true);
+    } else {
+      expect(['area.base-altitude', 'area.heron']).toContain(root.rule);
+      if (root.rule === 'area.base-altitude')
+        expect(outcome.proof.applications.some((app) => app.rule === 'metric.isosceles-altitude')).toBe(true);
+    }
+    expect(
+      replayOrdinaryAcyclicProgram(outcome.snapshot, outcome.candidate, outcome.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: prepared.context,
+        goalPolicy: measureGoalPolicy(outcome.snapshot, prepared.question),
+      }).ok,
+    ).toBe(true);
+    const missingRoot = MEASURE_RULES.map((rule) => (rule.id === root.rule ? { ...rule, check: () => null } : rule));
+    expect(
+      replayOrdinaryAcyclicProgram(outcome.snapshot, outcome.candidate, outcome.store, missingRoot, undefined, FIGURE_AUTHORITY, {
+        context: prepared.context,
+        goalPolicy: measureGoalPolicy(outcome.snapshot, prepared.question),
+      }).ok,
+    ).toBe(false);
+    // The ordinary objective may prefer the independently checked Heron argument to a median construction.
     if (!heron) expect(outcome.proof.applications.some((app) => app.rule === 'area.heron')).toBe(false);
     return outcome.solution.steps.length;
   };
-    const pyramid6 = { id: 'pyramid', params: { n: '6', a: '2', h: '3', origin: 'center' } };
+  const pyramid6 = { id: 'pyramid', params: { n: '6', a: '2', h: '3', origin: 'center' } };
 
   it('shows the triangle BDK of a cube by the median of the isosceles triangle, which the search may still weigh against Heron', () => {
     const ratio = [{ name: 'K', def: { kind: 'ratio', a: 'A', b: 'A1', m: '1', n: '2' } }] as ReturnType<typeof gridTask>['extras'];
-    expect(
-      board('area.triangle.isosceles-median', 'triangle-area', { tri: ['B', 'D', 'K'] }, { id: 'cube', params: { a: '6' } }, ratio, true),
-    ).toBeLessThanOrEqual(4);
+    expect(board('triangle-area', { tri: ['B', 'D', 'K'] }, { id: 'cube', params: { a: '6' } }, ratio, true)).toBeLessThanOrEqual(4);
   });
 
-  it('takes the volume of a tetrahedron over the centre of a hexagon by its base area and the height', () => {
-    expect(
-      board('volume.tetra.base-height', 'tetrahedron-volume', { tetra: ['S', 'A', 'C', 'E'] }, pyramid6, undefined, true),
-    ).toBeLessThanOrEqual(4);
-    expect(
-      board('volume.tetra.base-height', 'tetrahedron-volume', { tetra: ['S', 'A', 'B', 'C'] }, pyramid6, undefined, true),
-    ).toBeLessThanOrEqual(4);
-    expect(
-      board(
-        'volume.tetra.base-height',
-        'tetrahedron-volume',
-        { tetra: ['A', 'C', 'E', 'A1'] },
-        { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
-        undefined,
-        true,
-      ),
-    ).toBeLessThanOrEqual(3);
+  it.each([
+    { title: 'the alternating base vertices of a hexagonal pyramid', points: ['S', 'A', 'C', 'E'], template: pyramid6, ceiling: 4 },
+    { title: 'three adjacent base vertices of a hexagonal pyramid', points: ['S', 'A', 'B', 'C'], template: pyramid6, ceiling: 4 },
+    {
+      title: 'an alternating base triangle of a hexagonal prism',
+      points: ['A', 'C', 'E', 'A1'],
+      template: { id: 'prism', params: { n: '6', a: '2', h: '3', origin: 'vertex' } },
+      ceiling: 3,
+    },
+  ])('takes the tetrahedron volume over $title by its base area and height', ({ points, template, ceiling }) => {
+    expect(board('tetrahedron-volume', { tetra: points }, template, undefined, true)).toBeLessThanOrEqual(ceiling);
   });
 });

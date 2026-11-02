@@ -8,13 +8,7 @@ import { CLASS_VARIANTS_LIMITS, type ClassVariantsSet } from '../app/document';
 import { createInitialState, reducer, type AppState } from '../app/store';
 import { classVariantsBasis } from '../tasks/classVariants';
 import { newSet, paramsKey, settingsOf, DEFAULT_CLASS_VARIANTS_SETTINGS } from '../tasks/classVariantsSet';
-import {
-  classVariantsRefusalText,
-  variantsCountText,
-  variantsFewReasonText,
-  type ClassVariantsOptions,
-  type ClassVariantsResult,
-} from '../tasks/classVariants';
+import { variantsCountText, type ClassVariantsOptions, type ClassVariantsResult } from '../tasks/classVariants';
 import * as engine from '../tasks/classVariants';
 import { LIBRARY } from '../tasks/library';
 import { ClassVariantsModal } from './ClassVariantsModal';
@@ -146,6 +140,27 @@ async function click(target: Element): Promise<void> {
   });
 }
 
+async function configurePrinting(): Promise<void> {
+  const configure = button('Настроить печать');
+  if (configure) await click(configure);
+}
+async function choosePrint(output: 'cards' | 'answers' | 'both'): Promise<void> {
+  await configurePrinting();
+  await click(button(output === 'cards' ? 'Только карточки' : output === 'answers' ? 'Только ответы' : 'Карточки и ответы')!);
+  await click(button('Назад к вариантам')!);
+}
+async function expandVariant(number: number): Promise<void> {
+  await click(button(`Условие и чертёж варианта ${number}`)!);
+}
+async function revealVariant(number: number): Promise<void> {
+  const row = query('.class-variant')[number - 1];
+  if (row.querySelector('[aria-expanded]')?.getAttribute('aria-expanded') !== 'true') await expandVariant(number);
+  const reveal = [...row.nextElementSibling!.querySelectorAll<HTMLButtonElement>('button')].find(
+    (button) => button.textContent === 'Показать ответ и замечания',
+  );
+  if (reveal) await click(reveal);
+}
+
 // A task the real engine finds many variants for: one whose own solution is whole numbers (a Pythagorean pair) allows only variants that are as whole.
 const task = reducer(createInitialState(), {
   type: 'load-library-task',
@@ -199,7 +214,76 @@ const progressbar = () => query('[role="progressbar"]')[0];
 const attr = (element: Element | undefined, name: string) => element?.getAttribute(name);
 
 describe('ClassVariantsModal', () => {
-  it('shows the progress of the search and offers to stop only once enough variants are found', async () => {
+  it('collects compact rows with deliberate answers and preserves collection and printing settings across Back', async () => {
+    const found = await realVariants(4);
+    override = async () => ({ ok: true, variants: found, requested: 4, tried: 8, stats: NO_STATS });
+    await open();
+    await settleTimers();
+    expect(query('.class-variants__comparison tbody > .class-variant')).toHaveLength(4);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(0);
+    expect(query('.class-variant__answer')).toHaveLength(0);
+    expect(query('.class-variants__options input[type="checkbox"]')).toHaveLength(0);
+    expect(query('.print-root .class-answers')).toHaveLength(0);
+    const before = query('.class-variant td:not(:last-child)').map((cell) => cell.textContent);
+    await expandVariant(2);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(1);
+    expect(query('.class-variant__answer')).toHaveLength(0);
+    await revealVariant(2);
+    expect(query('.class-variant__answer')).toHaveLength(1);
+    await configurePrinting();
+    expect(query('.class-variants__a4-preview .class-sheet--2')).toHaveLength(2);
+    expect(query('.class-variants__a4-preview .class-answers')).toHaveLength(0);
+    await click(button('4 карточки')!);
+    await click(button('Карточки и ответы')!);
+    const decimalSwitch = query('.class-variants__options input[type="checkbox"]')[2];
+    await click(decimalSwitch);
+    expect(query('.class-variants__a4-preview .class-sheet--4')).toHaveLength(1);
+    expect(query('.class-variants__a4-preview .class-answers tbody tr')).toHaveLength(4);
+    await click(button('Назад к вариантам')!);
+    expect(query('.class-variant td:not(:last-child)').map((cell) => cell.textContent)).toEqual(before);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(1);
+    expect(query('.class-variant__answer')).toHaveLength(1);
+    await configurePrinting();
+    expect((query('.class-variants__options input[type="checkbox"]')[2] as HTMLInputElement).checked).toBe(true);
+    await click(button('Печать')!);
+    expect(board.classVariants).toMatchObject({ perPage: 4, print: 'both', decimals: true });
+    const saved = board.classVariants!;
+    await act(async () => root.render(<></>));
+    await open(saved);
+    await settleTimers();
+    expect(query('.class-variant__answer')).toHaveLength(0);
+    await configurePrinting();
+    expect(query('.class-variants__a4-preview .class-answers tbody tr')).toHaveLength(4);
+    expect((query('.class-variants__options input[type="checkbox"]')[2] as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('prints one checked variant only after explicit repetition and restores that choice after reopening', async () => {
+    const found = (await realVariants(4)).slice(0, 1);
+    override = async () => ({ ok: false, code: 'too-few', found: 1, tried: 8, stats: NO_STATS, variants: found });
+    await open();
+    await settleTimers();
+    expect(button('Настроить печать')?.disabled).toBe(true);
+    await click(button('Повторить найденные (ещё 3)')!);
+    expect(button('Настроить печать')?.disabled).toBe(false);
+    expect(query('.print-root .class-card').map((card) => card.getAttribute('data-variant'))).toEqual(['1', '1', '1', '1']);
+    expect(board.classVariants).toBeNull();
+    await configurePrinting();
+    await click(button('Печать')!);
+    expect(print).toHaveBeenCalledTimes(1);
+    const saved = board.classVariants!;
+    expect(saved.repeat).toBe(true);
+    expect(saved.variants).toHaveLength(1);
+    await act(async () => root.render(<></>));
+    await open(saved);
+    await settleTimers();
+    expect(button('Настроить печать')?.disabled).toBe(false);
+    expect(query('.print-root .class-card')).toHaveLength(4);
+    await click(button('Повторить найденные (ещё 3)')!);
+    expect(button('Настроить печать')?.disabled).toBe(true);
+    expect(query('.print-root')).toHaveLength(0);
+  });
+
+  it('shows search progress and offers to keep a partial collection once a variant is found', async () => {
     let report: ((accepted: number) => void) | null = null;
     override = (_task, options) =>
       new Promise(() => {
@@ -210,10 +294,10 @@ describe('ClassVariantsModal', () => {
     expect(attr(progressbar(), 'aria-valuenow')).toBe('0');
     expect(attr(progressbar(), 'aria-valuemax')).toBe('4');
     expect(button('Остановить и взять найденные')).toBeUndefined();
-    expect(button('Печать')?.disabled).toBe(true);
+    expect(button('Настроить печать')?.disabled).toBe(true);
 
     await act(async () => report!(1));
-    expect(button('Остановить и взять найденные')).toBeUndefined();
+    expect(button('Остановить и взять найденные')).toBeDefined();
     await act(async () => report!(3));
     expect(attr(progressbar(), 'aria-valuenow')).toBe('3');
     expect(progressbar().getAttribute('aria-valuetext')).toBe('Подбираем варианты: найдено 3 из 4');
@@ -237,7 +321,8 @@ describe('ClassVariantsModal', () => {
 
     expect(aborted).toBe(true);
     expect(query('[role="progressbar"]')).toHaveLength(0);
-    expect(document.body.textContent).toContain(`${variantsCountText(3, 4)} ${variantsFewReasonText()}`);
+    expect(document.body.textContent).toContain('Найдено 3 из 4.');
+    await choosePrint('both');
     // One card for each variant, and a row of the key for each.
     const numbersOnCards = () => query('.print-root .class-card').map((card) => Number(card.getAttribute('data-variant')));
     expect(numbersOnCards()).toEqual([1, 2, 3]);
@@ -255,8 +340,10 @@ describe('ClassVariantsModal', () => {
     expect(cards[0].querySelector('.class-card__name')?.textContent).toContain('Фамилия, имя');
     expect(cards[0].querySelector('.class-card__statement')?.textContent?.length).toBeGreaterThan(20);
     expect(cards[0].querySelector('svg.class-card__figure')).not.toBeNull();
-    expect(query('.class-variants__preview .class-card')).toHaveLength(3);
-    expect(button('Печать')?.disabled).toBe(false);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(0);
+    await expandVariant(1);
+    expect(query('.class-variants__preview .class-card')).toHaveLength(1);
+    expect(button('Настроить печать')?.disabled).toBe(false);
     // Searching alone does not touch the document.
     expect(board.classVariants).toBeNull();
 
@@ -268,7 +355,9 @@ describe('ClassVariantsModal', () => {
     expect(query('.print-root .class-answers tbody tr')).toHaveLength(3);
     expect(document.body.textContent).toContain('Повторяющихся карточек: 1.');
     expect(button('Повторить найденные (ещё 1)')?.getAttribute('aria-pressed')).toBe('true');
-    expect(document.body.textContent).toContain('На печать: карточек — 4, листов A4 — 2.');
+    await configurePrinting();
+    expect(document.body.textContent).toContain('На печать: карточек — 4, листов A4 с карточками — 2.');
+    await click(button('Назад к вариантам')!);
     await click(button('Повторить найденные (ещё 1)')!);
     expect(numbersOnCards()).toEqual([1, 2, 3]);
   });
@@ -278,6 +367,7 @@ describe('ClassVariantsModal', () => {
     override = async () => ({ ok: true, variants: found, requested: 8, tried: 40, stats: NO_STATS });
     await open();
     expect(board.classVariants).toBeNull();
+    await configurePrinting();
     await click(button('Печать')!);
     expect(print).toHaveBeenCalledTimes(1);
     // The first print stores the set it prints, with the choices of the moment; the count follows the variants.
@@ -309,8 +399,9 @@ describe('ClassVariantsModal', () => {
   it('explains a refusal instead of offering a printout', async () => {
     override = async () => ({ ok: false, code: 'too-few', found: 0, tried: 60, stats: NO_STATS });
     await open();
-    expect(document.body.textContent).toContain(classVariantsRefusalText('too-few'));
-    expect(button('Печать')?.disabled).toBe(true);
+    expect(document.body.textContent).toContain('Поиск не нашёл подходящих вариантов. Это не означает, что их нет.');
+    expect(button(/Повторить найденные/)).toBeUndefined();
+    expect(button('Настроить печать')?.disabled).toBe(true);
     expect(query('.print-root')).toHaveLength(0);
     expect(query('.class-variants__preview')).toHaveLength(0);
   });
@@ -437,7 +528,7 @@ describe('ClassVariantsModal', () => {
     await expectSettled(() => expect(query('.class-variant')).toHaveLength(2));
     expect(solve).not.toHaveBeenCalled();
     expect(check).not.toHaveBeenCalled();
-    expect(button('Печать')?.disabled).toBe(false);
+    expect(button('Настроить печать')?.disabled).toBe(false);
   });
 
   describe('a stored set', () => {
@@ -447,7 +538,7 @@ describe('ClassVariantsModal', () => {
       return {
         ...newSet(
           task,
-          { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count },
+          { ...DEFAULT_CLASS_VARIANTS_SETTINGS, count, print: 'both' },
           variants.map((variant) => ({ variant, source: 'generated' as const })),
         ),
         ...patch,
@@ -484,9 +575,11 @@ describe('ClassVariantsModal', () => {
       expect(generate).not.toHaveBeenCalled();
       expect(query('[role="progressbar"]')).toHaveLength(0);
       expect(query('.print-root .class-card')).toHaveLength(8);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
+      await configurePrinting();
       await click(button('Печать')!);
       expect(print).toHaveBeenCalledTimes(1);
+      await click(button('Назад к вариантам')!);
       // Printing a stored set changes nothing in the document.
       expect(board.classVariants).toEqual(set);
     });
@@ -510,7 +603,7 @@ describe('ClassVariantsModal', () => {
       generate.mockImplementation(async () => ({ ok: true, variants: found, requested: 8, tried: 9, stats: NO_STATS }));
       await open(set);
       expect(document.body.textContent).toContain('Задача изменилась с тех пор, как был подобран этот набор');
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(query('.print-root')).toHaveLength(0);
       expect(query('.class-variants__preview')).toHaveLength(0);
       expect(generate).not.toHaveBeenCalled();
@@ -524,7 +617,7 @@ describe('ClassVariantsModal', () => {
       expect(generate).toHaveBeenCalledTimes(1);
       expect(board.classVariants?.basis).toBe(classVariantsBasis(task));
       expect(query('.class-variants__preview .class-variant')).toHaveLength(5);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(buttons()).not.toContain('Подобрать варианты для изменённой задачи');
       // The replacement is an ordinary document edit: undo brings the old set back.
       await act(async () => dispatchBoard({ type: 'undo' }));
@@ -537,7 +630,7 @@ describe('ClassVariantsModal', () => {
       const broken = { ...set, variants: [...set.variants, { params: { ...set.variants[0].params, a: '0' }, source: 'teacher' as const }] };
       await open(broken);
       await expectSettled(() => expect(document.body.textContent).toContain('Задача изменилась с тех пор'));
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
     });
 
     it('replaces a variant in its place, keeps the number of variants, and an undo on the board shows at once', async () => {
@@ -574,7 +667,7 @@ describe('ClassVariantsModal', () => {
       expect(countInput().value).toBe('5');
       expect(board.classVariants?.excluded.map(paramsKey)).toEqual([paramsKey(set.variants[2].params)]);
       // The cards are renumbered in order.
-      expect(query('.class-variant .class-card__number').map((node) => node.textContent)).toEqual([
+      expect(query('.class-variant th[scope="row"] > span').map((node) => node.textContent)).toEqual([
         'Вариант 1',
         'Вариант 2',
         'Вариант 3',
@@ -663,9 +756,13 @@ describe('ClassVariantsModal', () => {
       expect(document.body.textContent).not.toContain('Размеры выходят за пределы');
       const cards = query('.class-variant');
       const card = cards[6];
-      expect(card.querySelector('.class-variant__cautions')?.textContent).toContain('Замечания к варианту 7');
-      expect(card.querySelector('.class-variant__cautions')?.textContent).toMatch(/= \d+: это ×7 к значению \d+ в исходной задаче/);
+      await revealVariant(7);
+      expect(card.nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toContain('Замечания к варианту 7');
+      expect(card.nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toMatch(
+        /= \d+: это ×7 к значению \d+ в исходной задаче/,
+      );
       expect(cards.slice(0, 6).every((other) => other.querySelector('.class-variant__cautions') === null)).toBe(true);
+      (card as HTMLElement).focus();
       expect(document.activeElement).toBe(card);
       await act(async () => {
         (cards[0] as HTMLElement).focus();
@@ -677,7 +774,10 @@ describe('ClassVariantsModal', () => {
       await act(async () => root.render(<></>));
       await open(board.classVariants);
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(7));
-      expect(query('.class-variant')[6].querySelector('.class-variant__cautions')?.textContent).toContain('это ×7 к значению');
+      await revealVariant(7);
+      expect(query('.class-variant')[6].nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toContain(
+        'это ×7 к значению',
+      );
     });
 
     it('shows what was found when there is one, and prints once the teacher has added their own', async () => {
@@ -687,8 +787,8 @@ describe('ClassVariantsModal', () => {
       generate.mockImplementation(async () => ({ ok: false, code: 'too-few', found: 1, tried: 40, stats: NO_STATS, variants: [a] }));
       await open();
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(1));
-      expect(document.body.textContent).toContain('Найдено вариантов: 1. Добавьте свои, чтобы набралось хотя бы два.');
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(document.body.textContent).toContain('Для печати нужны хотя бы две карточки: добавьте свой вариант или повторите найденный.');
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(query('.print-root')).toHaveLength(0);
       // Searching alone has written nothing.
       expect(board.classVariants).toBeNull();
@@ -700,7 +800,7 @@ describe('ClassVariantsModal', () => {
       // The first edit stores the one found and the teacher's own; the own variant took a free place of the four.
       expect(board.classVariants?.variants.map((variant) => variant.source)).toEqual(['generated', 'teacher']);
       expect(board.classVariants?.count).toBe(4);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(cardNumbers()).toEqual([1, 2]);
     });
 
@@ -708,7 +808,7 @@ describe('ClassVariantsModal', () => {
       const set = await storedSet(3, { count: 6 });
       await open(set);
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(3));
-      expect(document.body.textContent).toContain(`${variantsCountText(3, 6)} ${variantsFewReasonText()}`);
+      expect(document.body.textContent).toContain('Найдено 3 из 6.');
       expect(toolbar()).toEqual(['Повторить найденные (ещё 3)', 'Добавить свой вариант', 'Подобрать заново с выбранным ходом']);
       expect(cardNumbers()).toEqual([1, 2, 3]);
 
@@ -749,23 +849,26 @@ describe('ClassVariantsModal', () => {
         .join(' ');
       expect(descriptions).toContain('Число от');
       expect(descriptions).toContain('Исправьте число вариантов перед печатью.');
-      expect(button('Печать')?.disabled).toBe(true);
-      await click(button('Печать')!);
+      expect(button('Настроить печать')?.disabled).toBe(true);
+      await click(button('Настроить печать')!);
+      expect(button('Печать')).toBeUndefined();
       expect(print).not.toHaveBeenCalled();
       expect(query('.print-root')).toHaveLength(0);
       await typeInto(countInput(), '6');
       expect(countInput().getAttribute('aria-invalid')).toBeNull();
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(document.body.textContent).toContain('Дождитесь применения запрошенного числа вариантов перед печатью.');
-      await click(button('Печать')!);
+      await click(button('Настроить печать')!);
+      expect(button('Печать')).toBeUndefined();
       expect(print).not.toHaveBeenCalled();
       await act(async () => vi.advanceTimersByTimeAsync(399));
       expect(next).not.toHaveBeenCalled();
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       await act(async () => vi.runAllTimersAsync());
       expect(board.classVariants?.count).toBe(6);
       expect(countInput().value).toBe('6');
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
+      await configurePrinting();
       await click(button('Печать')!);
       expect(print).toHaveBeenCalledTimes(1);
     });
@@ -786,14 +889,16 @@ describe('ClassVariantsModal', () => {
       vi.useFakeTimers();
       await open(set);
       await act(async () => vi.runAllTimersAsync());
+      await configurePrinting();
+      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
+      await click(drawing);
+      await click(button('Назад к вариантам')!);
       await click(button('Заменить вариант 1')!);
       await typeInto(countInput(), '6');
       await act(async () => vi.runAllTimersAsync());
       expect(next).toHaveBeenCalledTimes(1);
       expect(countInput().value).toBe('6');
       expect(board.classVariants?.count).toBe(4);
-      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
-      await click(drawing);
       expect(board.classVariants?.drawing).toBe(false);
       await act(async () => finish({ ok: true, variants: [found[4]], requested: 1, exhausted: false, tried: 1, stats: NO_STATS }));
       await act(async () => vi.runAllTimersAsync());
@@ -802,7 +907,7 @@ describe('ClassVariantsModal', () => {
       expect(countInput().value).toBe('6');
       expect(board.classVariants?.count).toBe(6);
       expect(board.classVariants?.drawing).toBe(false);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
     });
 
     it.each([4, 8])('keeps the newest count %s after an earlier fill finishes', async (wanted) => {
@@ -821,14 +926,16 @@ describe('ClassVariantsModal', () => {
       vi.useFakeTimers();
       await open(set);
       await act(async () => vi.runAllTimersAsync());
+      await configurePrinting();
+      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
+      await click(drawing);
+      await click(button('Назад к вариантам')!);
       await typeInto(countInput(), '6');
       await act(async () => vi.runAllTimersAsync());
       expect(next).toHaveBeenCalledTimes(1);
       await typeInto(countInput(), String(wanted));
       await act(async () => vi.runAllTimersAsync());
       expect(next).toHaveBeenCalledTimes(1);
-      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
-      await click(drawing);
       expect(countInput().value).toBe(String(wanted));
       await act(async () => finish({ ok: true, variants: found.slice(4, 6), requested: 2, exhausted: false, tried: 2, stats: NO_STATS }));
       await act(async () => vi.runAllTimersAsync());
@@ -836,7 +943,7 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants?.count).toBe(wanted);
       expect(board.classVariants?.variants).toHaveLength(wanted);
       expect(board.classVariants?.drawing).toBe(false);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(next).toHaveBeenCalledTimes(wanted === 8 ? 2 : 1);
     });
 
@@ -857,11 +964,14 @@ describe('ClassVariantsModal', () => {
       await open();
       await act(async () => vi.runAllTimersAsync());
       expect(board.classVariants).toBeNull();
+      await configurePrinting();
+      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
+      await click(drawing);
+      await click(button('Назад к вариантам')!);
+      expect(board.classVariants).toBeNull();
       await click(button('Заменить вариант 1')!);
       await typeInto(countInput(), '6');
       await act(async () => vi.runAllTimersAsync());
-      const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
-      await click(drawing);
       expect(next).toHaveBeenCalledTimes(1);
       await act(async () => finish({ ok: true, variants: [found[4]], requested: 1, exhausted: false, tried: 1, stats: NO_STATS }));
       await act(async () => vi.runAllTimersAsync());
@@ -870,7 +980,7 @@ describe('ClassVariantsModal', () => {
       expect(board.classVariants?.drawing).toBe(false);
       expect(next).toHaveBeenCalledTimes(2);
       expect(generate).toHaveBeenCalledTimes(1);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
     });
 
     it('does not automatically retry a refused count until the teacher makes another request', async () => {
@@ -886,12 +996,12 @@ describe('ClassVariantsModal', () => {
       expect(next).toHaveBeenCalledTimes(1);
       expect(countInput().value).toBe('6');
       expect(board.classVariants?.count).toBe(4);
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(document.body.textContent).toContain('Запрошенное число вариантов не применено.');
       await act(async () => vi.runAllTimersAsync());
       expect(next).toHaveBeenCalledTimes(1);
       await typeInto(countInput(), '4');
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(next).toHaveBeenCalledTimes(1);
     });
 
@@ -908,8 +1018,10 @@ describe('ClassVariantsModal', () => {
       vi.useFakeTimers();
       await open(set);
       await act(async () => vi.runAllTimersAsync());
+      await configurePrinting();
       const drawing = query('input').find((input) => input.parentElement?.textContent === 'Чертёж в условии') as HTMLInputElement;
       await click(drawing);
+      await click(button('Назад к вариантам')!);
       await typeInto(countInput(), '6');
       await act(async () => vi.runAllTimersAsync());
       expect(next).toHaveBeenCalledTimes(1);
@@ -920,7 +1032,7 @@ describe('ClassVariantsModal', () => {
       await act(async () => vi.runAllTimersAsync());
       expect(board.classVariants?.count).toBe(4);
       expect(board.classVariants?.drawing).toBe(true);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(next).toHaveBeenCalledTimes(1);
     });
 
@@ -968,6 +1080,7 @@ describe('ClassVariantsModal', () => {
       expect(buttons()).not.toContain('На каждого ученика');
       expect(buttons()).not.toContain('По одной на вариант');
 
+      await configurePrinting();
       await click(button('Только ответы')!);
       expect(board.classVariants?.print).toBe('answers');
       expect(query('.print-root .class-card')).toHaveLength(0);
@@ -991,11 +1104,11 @@ describe('ClassVariantsModal', () => {
       const set = await storedSet(6);
       await open(set);
       await expectSettled(() => expect(query('.print-root .class-card')).toHaveLength(6));
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
 
       await act(async () => dispatchBoard({ type: 'set-solution-method', method: otherMethod() }));
       await expectSettled(() => expect(document.body.textContent).toContain('Задача изменилась с тех пор'));
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(query('.print-root')).toHaveLength(0);
       expect(query('.class-variant')).toHaveLength(0);
       expect(generate).not.toHaveBeenCalled();
@@ -1025,7 +1138,7 @@ describe('ClassVariantsModal', () => {
       expect(labels()).not.toContain('A');
       expect(query('.print-root .class-card__statement')[0].textContent).toContain('XBC');
       expect(query('.print-root .class-answers tbody tr').map((row) => row.lastElementChild?.textContent)).toEqual(originalAnswers);
-      expect(button('Печать')?.disabled).toBe(false);
+      expect(button('Настроить печать')?.disabled).toBe(false);
       expect(board.classVariants).toEqual(set);
       expect(generate).not.toHaveBeenCalled();
       await act(async () => dispatchBoard({ type: 'undo' }));
@@ -1060,7 +1173,7 @@ describe('ClassVariantsModal', () => {
       // The old variants are gone from the screen and from the printer, and the new search is for the new task.
       expect(query('.print-root')).toHaveLength(0);
       expect(query('.class-variant')).toHaveLength(0);
-      expect(button('Печать')?.disabled).toBe(true);
+      expect(button('Настроить печать')?.disabled).toBe(true);
       expect(generate.mock.calls[1][0].solutionMethod).not.toBe(before.solutionMethod);
       expect(board.classVariants).toBeNull();
     });

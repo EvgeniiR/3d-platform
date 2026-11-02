@@ -1,3 +1,5 @@
+import { vLenSq, vSub } from '../math/vec3';
+import { segmentLength } from '../model/measures';
 import { tr } from '../i18n/messages';
 /** Puts the chosen quantity into an already computed dimensionless solution. */
 
@@ -9,7 +11,7 @@ import {
   type DimensionPower,
   type MeasureScale,
 } from '../math/dimension';
-import { plainName, type CoordinateSymbols } from '../math/format';
+import { plainName, rootValue, radIsReadable, type CoordinateSymbols } from '../math/format';
 import { stepDefinedLabels } from './solutionLabels';
 import { isPerpendicularTaskKind, type Cue, type Solution, type SolutionStep, type TaskKind } from './types';
 
@@ -79,6 +81,26 @@ function normalizationContext(solution: Solution): Cue[] {
  * start, so exactly a label is added to the answer, with no filler steps.
  */
 export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: MeasureScale): Solution {
+  const formatCues = (cues: Cue[]): Cue[] => {
+    let changed = false;
+    const formatted = cues.map((cue): Cue => {
+      if ((cue.kind !== 'segment' && cue.kind !== 'vector') || !cue.measurementName) return cue;
+      const exact = rootValue(vLenSq(vSub(cue.to, cue.from))).exact;
+      const value = exact && radIsReadable(exact) ? segmentLength(cue.from, cue.to, scale, 'exact') : null;
+      const label = value ? `${cue.measurementName} = ${value}` : cue.measurementName;
+      const labelKind = value ? ('measurement' as const) : undefined;
+      if (cue.label === label && cue.labelKind === labelKind) return cue;
+      changed = true;
+      return { ...cue, label, labelKind };
+    });
+    return changed ? formatted : cues;
+  };
+  const cues = formatCues(solution.cues);
+  const steps = solution.steps.map((step) => {
+    const cues = formatCues(step.cues);
+    return cues === step.cues ? step : { ...step, cues };
+  });
+  if (cues !== solution.cues || steps.some((step, at) => step !== solution.steps[at])) solution = { ...solution, cues, steps };
   // Perpendicularity proofs and volume ratios contain no scale-dependent quantity.
   if (
     !hasLabel(scale) ||

@@ -10,6 +10,7 @@ import { ISOLATED, ISOLATED_REGRESSION, include, integration, regression, worker
 export default defineConfig({
   test: {
     environment: 'node',
+    runner: './src/test/acknowledgedRunner.ts',
     // Each worker retains the solver and corpus caches. More forks duplicate that work and
     // compete with PGlite for memory; --maxWorkers can override this for a dedicated runner.
     maxWorkers: workerCount(),

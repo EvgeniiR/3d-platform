@@ -15,7 +15,6 @@ import { renderPointLineSolution } from './templates';
 export interface PointLineSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export type PointLineOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
   | Exclude<PointLinePreparation, PreparedPointLineTask>
@@ -81,7 +80,6 @@ export function solvePreparedPointLine(task: PreparedPointLineTask, options: Poi
     renderPolicy: () => POINT_LINE_RENDER_POLICY,
     teaching: { domain: 'distance-point-line' },
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     readValue: (claim) => requestedValue(task.question, claim),
     equalValues: radEq,
     finalize: (snapshot, proof, plan) =>

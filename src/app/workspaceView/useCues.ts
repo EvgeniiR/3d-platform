@@ -35,6 +35,9 @@ export function useCues(input: {
   drawingBase: DrawingBase | null;
   /** The cues of the solution step on screen. */
   stepCues: readonly Cue[];
+  /** A focused step plane excludes unrelated overlays and labels. */
+  focusCues?: readonly Cue[] | null;
+  projectionFigure?: RenderFigure;
   /** The introduction compares views before it teaches projection planes and rays. */
   practice: boolean;
   theme: Theme;
@@ -63,12 +66,23 @@ export function useCues(input: {
     () =>
       projectCues(
         input.projection,
-        [...stepCues, ...contactCues, ...statementCues, ...hoverCues],
-        state.presentation.flags.labels ? figure.points : [],
+        input.focusCues ?? [...stepCues, ...contactCues, ...statementCues, ...hoverCues],
+        state.presentation.flags.labels ? (input.projectionFigure ?? figure).points : [],
       ),
     // `theme` is not read here, but the cue colours `projectCues` writes down are.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [contactCues, stepCues, figure.points, hoverCues, input.projection, state.presentation.flags.labels, statementCues, input.theme],
+    [
+      contactCues,
+      stepCues,
+      figure.points,
+      hoverCues,
+      input.projection,
+      input.focusCues,
+      input.projectionFigure,
+      state.presentation.flags.labels,
+      statementCues,
+      input.theme,
+    ],
   );
 
   // The hints go to the scene — computing them when there is no scene beside the drawing is pointless.

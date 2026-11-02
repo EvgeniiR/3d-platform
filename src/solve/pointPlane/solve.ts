@@ -27,12 +27,11 @@ import type { Solution, SolveInput } from '../types';
 import { preparePointPlane, type PointPlanePreparation, type PreparedPointPlaneTask } from './prepare';
 import { pointPlaneMethodPolicy } from './pointPlaneMethodPolicy';
 import { renderPointPlaneSolution } from './templates';
-import type { PointPlaneArgumentPlan } from './strategies';
+import type { PointPlaneArgumentPlan } from './prepare';
 
 export interface PointPlaneSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 interface PlanDiagnostic {
   readonly planId: string;
@@ -55,6 +54,8 @@ interface PlanDiagnostic {
   readonly renderRejected?: NonNullable<AgendaDiagnostics['renderRejected']>;
   /** Each bounded archive belongs to its own immutable snapshot; archives are never merged. */
   readonly applications: ApplicationStore;
+  /** The snapshot this plan's proof was checked in; absent for a plan that does not record one. */
+  readonly snapshot?: ProofSnapshot;
 }
 interface PointPlaneCertificate {
   readonly candidates?: CandidateAccounting;
@@ -137,7 +138,6 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
     renderPolicy: () => pointPlaneSemanticRenderPolicy,
     teaching: { domain: 'distance-point-plane' },
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     readValue: (claim) =>
       claim.kind === 'distance-sq' && claim.point === task.question.point && claim.plane === task.question.plane ? claim.value : null,
     equalValues: radEq,
@@ -145,8 +145,9 @@ export function solvePreparedPointPlane(task: PreparedPointPlaneTask, options: P
   });
   const argumentPlan = (proof?: ReplayedProof): PointPlaneArgumentPlan =>
     proof?.applications.some((app) => app.rule === 'distance.from-volume') ? 'volume' : 'geometry';
-  const planDiagnostics: PlanDiagnostic[] = result.attempts.map(({ id, allocatedLimits, execution, found }) => ({
+  const planDiagnostics: PlanDiagnostic[] = result.attempts.map(({ id, allocatedLimits, execution, found, snapshot }) => ({
     planId: id,
+    ...(snapshot ? { snapshot } : {}),
     allocatedLimits,
     ...(execution ? { execution } : {}),
     stats: found.stats,

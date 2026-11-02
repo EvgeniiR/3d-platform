@@ -37,8 +37,8 @@ function solvedCube(): AppState {
 
 /** The same task with its answer shown and followed (D-024). */
 function exploringCube(): AppState {
-  const following = run(solvedCube(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
-  expect(following.exploring).toBe(true);
+  const following = run(solvedCube(), { type: 'toggle-hide-answer' }, { type: 'set-follow-answer', value: true });
+  expect(following.followAnswer).toBe(true);
   return following;
 }
 
@@ -76,7 +76,7 @@ function corpusFor(state: AppState): Action[] {
     { type: 'toggle-hide-answer' },
     // Following the answer keeps it through a change of values; it must never keep a
     // stale one, so the pair it forms with every edit above is walked too.
-    { type: 'set-exploring', value: true },
+    { type: 'set-follow-answer', value: true },
     { type: 'set-presentation', key: 'stepReveal', value: 'question' },
     { type: 'set-scene-title', title: 'Урок' },
     { type: 'set-scale', scale: SYMBOL_SCALE },

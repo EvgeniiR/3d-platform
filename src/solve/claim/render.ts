@@ -1,7 +1,6 @@
 import { observePhase } from '../observation';
 import { CONSTRUCTOR_DECLARATION_RULES } from '../definitions/declarations';
 import { appLocale } from '../../i18n/locale';
-import { activeCompetitionScope } from './competitionScope';
 import { describeTeachingMotifs } from './teachingMotifs';
 import { checkSchoolPresentation, prepareSchoolPresentation, schoolPresentationGraph } from './schoolPresentation';
 import { isSchoolContinuationPlan, schoolPlanRootBlock } from './schoolRenderPlan';
@@ -130,6 +129,44 @@ function proofGraph(snapshot: ProofSnapshot, proof: ReplayedProof) {
   for (const id of applications.keys()) sign(id);
   const order = topological([...applications.keys()], dependencies, (id) => signatures.get(id)!);
   requireRender(order, 'cyclic application dependencies');
+  // Keys of the mathematical structure alone: a line, a plane or a polygon is keyed by its set of points, however it was
+  // written, and the lines hidden in the identity of a constructed point likewise. They order choices that must not follow
+  // how a question was spelled; the signatures above keep identifying the applications and ordering the published blocks.
+  const canonical = (value: unknown): unknown => {
+    if (typeof value === 'string' && value.startsWith('aux:')) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value.slice(4));
+      } catch {
+        return value;
+      }
+      return canonical(parsed);
+    }
+    if (Array.isArray(value)) return value.map(canonical).sort((a, b) => compare(stableKey(a), stableKey(b)));
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.entries(value)
+          .sort(([a], [b]) => compare(a, b))
+          .map(([key, item]) => [key, canonical(item)]),
+      );
+    return value;
+  };
+  const orderKeys = new Map<AppId, string>();
+  const orderKey = (id: AppId): string => {
+    const known = orderKeys.get(id);
+    if (known) return known;
+    const app = applications.get(id)!;
+    const key = fingerprint(
+      stableKey([
+        app.rule,
+        canonical(JSON.parse(applicationShape(app))),
+        app.premises.map((ref) => [orderKey(ref.app), ref.output]).sort(),
+      ]),
+    );
+    orderKeys.set(id, key);
+    return key;
+  };
+  for (const id of order) orderKey(id);
   const ancestry = new Map<AppId, Set<AppId>>();
   for (const id of order) {
     const parents = new Set(dependencies.get(id));
@@ -140,7 +177,7 @@ function proofGraph(snapshot: ProofSnapshot, proof: ReplayedProof) {
     );
     ancestry.set(id, parents);
   }
-  return { applications, dependencies, signatures, order, introductions, ancestry };
+  return { applications, dependencies, signatures, orderKeys, order, introductions, ancestry };
 }
 
 /** Structural bounds complement the consumer policy's mathematical grouping schemas. */
@@ -288,8 +325,21 @@ export function renderProof(
   return renderGraphProof(graph, scene, plan, template, fixedNames);
 }
 
+let activeRenderNames: RenderNamePins | undefined;
+
+/** Names are presentation context only; they grant no source, theorem or search authority. */
+export function withRenderNamePins<T>(pins: RenderNamePins | undefined, run: () => T): T {
+  const previous = activeRenderNames;
+  activeRenderNames = pins;
+  try {
+    return run();
+  } finally {
+    activeRenderNames = previous;
+  }
+}
+
 export function currentRenderNamePins(): RenderNamePins | undefined {
-  return activeCompetitionScope()?.renderNames;
+  return activeRenderNames;
 }
 
 function renderScene(snapshot: ProofSnapshot, proof: ReplayedProof): RenderScene {
@@ -333,9 +383,9 @@ export function buildPublicationRenderPlan(
   policy: RenderPolicy | undefined,
 ): RenderPlan {
   try {
-    return buildSchoolRenderPlan(snapshot, proof, rules, { policy });
+    return buildRenderPlan(snapshot, proof, rules, { policy });
   } catch {
-    return buildSchoolRenderPlan(snapshot, proof, rules);
+    return buildRenderPlan(snapshot, proof, rules);
   }
 }
 

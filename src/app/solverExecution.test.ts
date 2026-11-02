@@ -169,17 +169,25 @@ describe('worker solver execution', () => {
               request: { key: `${locale}-${method}-${scale.kind}`, kind, locale, input: { ...input, method, scale } },
             });
             const responses: SolverResponse[] = [];
+            const published: SolverResponse[] = [];
             executeSolverCommand(command, (response) => {
               if (response.type === 'selected') expect(availability).not.toHaveBeenCalled();
+              published.push(response);
               responses.push(structuredClone(response));
             });
+            // Every search diagnostic and exact BigInt survives the worker transport intact.
+            expect(responses).toEqual(published);
             expect(responses.map((response) => response.type)).toEqual(['selected', 'methods']);
             const selected = responses[0];
             const completed = responses[1];
             if (selected.type !== 'selected' || completed.type !== 'methods') throw new Error('Expected ordered solver responses');
             const expected = solve(kind, command.request.input);
             expect(selected.outcome).toEqual(expected);
-            expect(completed.methods).toEqual(methods.getMethodOptions(kind, { ...command.request.input, route: undefined }));
+            expect(completed.methods).toEqual(methods.getMethodOptions(
+              kind,
+              { ...command.request.input, route: undefined },
+              selected.outcome.ok ? { method, outcome: selected.outcome } : undefined,
+            ));
             if (!expected.ok) {
               const answering = completed.methods.filter((option) => option.available).map((option) => option.method);
               expect(completed.outcome).toEqual(solveAmong(kind, command.request.input, answering));
@@ -220,7 +228,8 @@ describe('worker solver execution', () => {
 
       expect(selected.outcome.ok).toBe(false);
       expect(selected.outcome).toEqual(solve(kind, command.request.input));
-      expect(completed.methods).toEqual(methods.getMethodOptions(kind, input));
+      // Availability shares the exact cloned request source and its discovered method memo.
+      expect(completed.methods).toEqual(methods.getMethodOptions(kind, { ...command.request.input, route: undefined }));
       expect(completed.methods.find((option) => option.method === 'synthetic')?.available).toBe(true);
       const answering = completed.methods.filter((option) => option.available).map((option) => option.method);
       expect(completed.outcome).toEqual(solveAmong(kind, command.request.input, answering));

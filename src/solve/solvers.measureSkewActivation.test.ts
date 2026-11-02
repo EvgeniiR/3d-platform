@@ -23,7 +23,7 @@ import * as lettering from './cueLabels';
 import * as views from './stepViews';
 import * as questions from './question';
 import * as dimensions from './dimensions';
-import * as search from './claim/search';
+import * as ordinary from './claim/ordinaryFamily';
 import { solve, solveAmong } from './solvers';
 import { callsForMethod } from './refusalProbe.testSupport';
 import { answerKey, type SolveInput, type TaskKind } from './types';
@@ -307,7 +307,7 @@ describe('activated measure and skew public seams', () => {
   it.each(['triangle-area', 'tetrahedron-volume'] as const)(
     'passes a source-checked %s certificate through one finish and correct scale power',
     (kind) => {
-      const noSearch = vi.spyOn(search, 'search').mockImplementation(() => {
+      const noSearch = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation(() => {
         throw Error('This seam fixture must not search');
       });
       const source = input(kind);

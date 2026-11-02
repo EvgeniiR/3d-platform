@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { templateScene } from '../../test/scenes';
+import { freezeSnapshot, planeId } from '../claim/identity';
+import { incrementalParts } from '../rules/incrementalParts';
+import type { ConstructionRequest } from '../planning/constructionRequests';
+import { radEq } from '../../math/rad';
+import { replayOrdinaryAcyclicProgram } from '../claim/replay';
+import { partGoalPolicy } from './solve';
 import { parseExact } from '../../math/parse';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
@@ -129,4 +135,84 @@ it('publishes the requested ordered ratio through the declared ordinary language
   expect(
     solvePartVolume('solid-volume-ratio', input, { rules: PART_RULES.filter((rule) => rule.id !== 'volume.tetrahedron-cut') }).status,
   ).not.toBe('proved');
+});
+
+it('keeps selected-body height acquisition on its actual target while retaining a cut pyramid height', () => {
+  let scene = templateScene('pyramid', { n: '4', a: '6', h: '9' });
+  const base = ['A', 'B', 'C', 'D'],
+    cut = ['E', 'F', 'G', 'H'];
+  for (let at = 0; at < cut.length; at++)
+    scene.points.push({ id: cut[at], name: cut[at], role: 'aux', def: { kind: 'on-line', a: 'S', b: base[at], t: '1/3' } });
+  scene = withPolyhedron(scene, ['S', ...base]);
+  scene = withPolyhedron(scene, ['S', ...cut]);
+  const prepared = preparePartSource('solid-volume', {
+    scene,
+    slots: {},
+    method: 'synthetic',
+    targetSlots: { body: polyhedronId(['S', ...cut]) },
+  });
+  if (prepared.status !== 'ready') throw Error(prepared.reason);
+  const { id: _, ...data } = prepared.snapshot;
+  const planes = { ...prepared.snapshot.planes };
+  for (const cycle of [base, cut])
+    for (let at = 0; at < cycle.length; at++) {
+      const triple = [cycle[at], cycle[(at + 1) % cycle.length], cycle[(at + 2) % cycle.length]] as const;
+      planes[planeId(triple)] = { triple };
+    }
+  const snapshot = freezeSnapshot({ ...data, planes });
+  const requested: ConstructionRequest[][] = [];
+  for (const vertices of [
+    ['S', ...base],
+    ['S', ...cut],
+  ]) {
+    const requests: ConstructionRequest[] = [];
+    const cursor = incrementalParts({
+      snapshot: () => snapshot,
+      points: () => Object.keys(snapshot.points),
+      goal: { kind: 'polyhedron-volume-sq', vertices },
+      context: prepared.context,
+      spend: () => true,
+    });
+    for (let next = cursor.next(); !next.done; next = cursor.next(null))
+      if (next.value.kind === 'acquire') requests.push(next.value.request);
+    requested.push(requests);
+  }
+  const isCutHeight = (request: ConstructionRequest) => {
+    if (request.kind !== 'plane-projection' || request.point !== 'S') return false;
+    const record = snapshot.planes[request.plane];
+    return record && 'triple' in record && record.triple.every((point) => cut.includes(point));
+  };
+  expect(requested[0].some(isCutHeight)).toBe(false);
+  expect(requested[1].some(isCutHeight)).toBe(true);
+  expect(requested[0].some((request) => request.kind === 'plane-projection' && request.point === 'S')).toBe(true);
+});
+
+
+it.each([
+  { mode: 'height', params: { n: '4', a: '2', h: '3' } as Record<string, string>, share: '1/5', wholeSquared: '16', smallSquared: '16/15625', heightRule: 'pyramid.stated-height', ceiling: 4 },
+  { mode: 'apothem', params: { n: '4', a: '6', heightMode: 'apothem', apothem: '5' } as Record<string, string>, share: '1/2', wholeSquared: '2304', smallSquared: '36', heightRule: 'pyramid.apothem-height', ceiling: 7 },
+])('proves the started $mode cut volumes through the original height producer and fresh replay', ({ params, share, wholeSquared, smallSquared, heightRule, ceiling }) => {
+  let scene = templateScene('pyramid', params);
+  const base = ['A', 'B', 'C', 'D'], cut = ['E', 'F', 'G', 'H'];
+  for (let at = 0; at < cut.length; at++)
+    scene.points.push({ id: cut[at], name: cut[at], role: 'aux', def: { kind: 'on-line', a: 'S', b: base[at], t: share } });
+  for (const refs of [['S', ...base], ['S', ...cut], [...base, ...cut]]) scene = withPolyhedron(scene, refs);
+  for (const [vertices, expected] of [[['S', ...base], wholeSquared], [['S', ...cut], smallSquared]] as const) {
+    const input = { scene, slots: {}, method: 'synthetic' as const, targetSlots: { body: polyhedronId(vertices) } };
+    const prepared = preparePartSource('solid-volume', input);
+    const outcome = solvePartVolume('solid-volume', input);
+    expect(outcome.status).toBe('proved');
+    if (prepared.status !== 'ready' || outcome.status !== 'proved') throw Error('Missing original selected-volume argument');
+    expect('squared' in outcome.value && radEq(outcome.value.squared, parseExact(expected))).toBe(true);
+    expect(outcome.visibleSteps).toBeLessThanOrEqual(ceiling);
+    const authority = partSourceAuthority(prepared.question);
+    const options = { context: outcome.proof.context, goalPolicy: partGoalPolicy(outcome.snapshot, prepared.question) };
+    expect(replayOrdinaryAcyclicProgram(outcome.snapshot, outcome.candidate, outcome.store, PART_RULES, undefined, authority, options).ok).toBe(true);
+    const height = outcome.proof.applications.find((app) => app.rule === heightRule)!;
+    expect(height).toBeDefined();
+    for (const app of [height.id, ...height.premises.map((premise) => premise.app)]) {
+      const missing = { ...outcome.store }; delete missing[app];
+      expect(replayOrdinaryAcyclicProgram(outcome.snapshot, outcome.candidate, missing, PART_RULES, undefined, authority, options).ok).toBe(false);
+    }
+  }
 });

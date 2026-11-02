@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { admitConstructionWorld } from '../planning/constructionRequests';
 import { createExtensibleInferenceWorkspace } from './inferenceWorkspace';
-import { extractInference, extractionStats, type InferenceSupportRef } from './inferenceExtraction';
+import { liveFixtureSupports } from './ordinaryFixture.testSupport';
 import { factKey, freezeSnapshot } from './identity';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import { replay } from './replay';
@@ -17,9 +17,7 @@ function extend(snapshot: ProofSnapshot, records: Record<string, PointRecord> = 
   return result.snapshot;
 }
 function support(workspace: ReturnType<typeof createExtensibleInferenceWorkspace>, fact: number) {
-  const proofs = [...extractInference(workspace, [fact], { depth: 8, queueLimit: 64, stats: extractionStats(), spend: () => true })].filter(
-    (ref): ref is InferenceSupportRef => !!ref,
-  );
+  const proofs = [...liveFixtureSupports(workspace, [fact], { depth: 8 })];
   expect(proofs).toHaveLength(1);
   return proofs[0];
 }
@@ -99,7 +97,7 @@ describe('source-owned incremental checked inference arena', () => {
   );
 
   it.each(['identity', 'point-domain', 'negative-object', 'constructors'] as const)(
-    'records an unknown checker dependency on %s even when its conclusion names only existing points',
+    'rechecks an unknown checker after its %s dependency changes and preserves an unchanged application',
     (read) => {
       const { workspace } = setup((rule) => ({
         ...rule,
@@ -111,10 +109,10 @@ describe('source-owned incremental checked inference arena', () => {
           return rule.check(snapshot, binding, premises);
         },
       }));
-      expect(workspace.extend(extend(workspace.snapshot))).toMatchObject({
-        ok: false,
-        reason: 'A checked inference depends on the changed object domain',
-      });
+      const checked = workspace.extensionStatistics().checked;
+      expect(workspace.extend(extend(workspace.snapshot))).toEqual({ ok: true });
+      expect(workspace.extensionStatistics().checked).toBeGreaterThan(checked);
+      expect(workspace.authorized).toBe(true);
     },
   );
 

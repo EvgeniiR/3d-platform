@@ -16,6 +16,7 @@ import * as dimensions from '../dimensions';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { stepDefinedLabels } from '../solutionLabels';
 import { solve } from '../solvers';
+import { expectMeasurementStepsEqual } from '../measurementSteps.testSupport';
 import * as views from '../stepViews';
 import { NOTE_BUDGET } from '../types';
 import { prepareSolid } from './prepare';
@@ -103,7 +104,7 @@ describe('whole-solid actual public dispatch under local activation', () => {
         expect(solution.steps.length).toBe(raw.solution.steps.length + 2);
         expect(solution.steps.filter((step) => step.id === 'scale-normalization')).toHaveLength(1);
         expect(solution.steps.filter((step) => step.id === 'scale-restore')).toHaveLength(1);
-        expect(solution.steps.slice(1, -1)).toEqual(actualViews.mock.results[0].value.steps);
+        expectMeasurementStepsEqual(solution.steps.slice(1, -1), SYMBOL_SCALE, actualViews.mock.results[0].value.steps, 'raw');
         expect(solution.steps[0].id).toBe('scale-normalization');
         expect(solution.steps.at(-1)!.id).toBe('scale-restore');
         expect((solution.answerTex.split(' \\approx ')[0].match(new RegExp(`a\\^\\{${power}\\}`, 'g')) ?? []).length).toBe(1);

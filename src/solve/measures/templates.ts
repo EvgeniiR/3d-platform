@@ -6,9 +6,8 @@ import { RAD_ZERO } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import type { LineRef, ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
-import type { Solution } from '../types';
 import { ratioAnswerTex } from '../helpers';
-import { createMeasureTemplate } from './fragments';
+import type { Solution } from '../types';
 import { createMeasureRenderPolicy } from './renderPolicy';
 import type { MeasureQuestion } from './types';
 
@@ -39,14 +38,7 @@ export function renderMeasureSolution(
     throw Error('Measure template root does not match its semantic question');
   const originalPlan =
     suppliedPlan ?? buildRenderPlan(snapshot, proof, rules, { policy: createMeasureRenderPolicy(snapshot, rules, fixedNames) });
-  const { plan, rendered } = renderSemanticProof(
-    snapshot,
-    proof,
-    originalPlan,
-    createMeasureTemplate(snapshot, proof),
-    fixedNames,
-    keepParagraphs,
-  );
+  const { plan, rendered } = renderSemanticProof(snapshot, proof, originalPlan, fixedNames, keepParagraphs);
   const points =
       question.kind === 'segment-ratio'
         ? [...question.numerator, ...question.denominator]

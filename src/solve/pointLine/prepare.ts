@@ -1,8 +1,7 @@
 /** Source-only point-line admission; theorem and construction acquisition belong to the common runtime. */
 import { vEq } from '../../math/vec3';
-import { canonicalLine, immutable, stableKey } from '../claim/identity';
+import { canonicalLine, immutable } from '../claim/identity';
 import type { OrdinaryFamilyTask } from '../claim/ordinaryFamily';
-import type { FigureSource, PointDefinition } from '../claim/types';
 import type { SolveInput } from '../types';
 import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
 import type { DistanceQuestion } from '../planning/distanceTypes';
@@ -12,13 +11,6 @@ export type PointLineSource = OrdinaryDistanceSource & { readonly question: Poin
 export interface PreparedPointLineTask extends PointLineSource {
   readonly ordinary: OrdinaryFamilyTask;
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
-  readonly capability: {
-    readonly partition: string;
-    readonly sourceKind: FigureSource['kind'];
-    readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
-    readonly closureKinds: readonly PointDefinition['kind'][];
-    readonly route?: SolveInput['route'];
-  };
 }
 export type PointLinePreparation =
   | PreparedPointLineTask
@@ -48,8 +40,7 @@ export function preparePointLineSource(input: SolveInput): PointLineSource | Exc
 export function preparePointLine(input: SolveInput): PointLinePreparation {
   const prepared = preparePointLineSource(input);
   if (prepared.status !== 'ready') return prepared;
-  const { source, question, context, figure } = prepared;
-  const closureKinds = [...new Set(Object.values(source.points).map((point) => point.definition.kind))].sort();
+  const { source, question, context } = prepared;
   return immutable({
     ...prepared,
     ordinary: {
@@ -57,12 +48,6 @@ export function preparePointLine(input: SolveInput): PointLinePreparation {
       context,
       owner: 'ordinary.point-line.v1',
       goal: { kind: 'distance-to-line-sq', point: question.point, line: question.line },
-    },
-    capability: {
-      partition: stableKey([question, figure]),
-      sourceKind: figure.kind,
-      sourceMode: ('mode' in figure ? figure.mode : figure.base.given.mode) as PreparedPointLineTask['capability']['sourceMode'],
-      closureKinds,
     },
   });
 }

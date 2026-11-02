@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact as n } from '../../math/parse';
 import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { v3 } from '../../math/vec3';
@@ -116,8 +116,9 @@ describe('incidence.translation-direction', () => {
     const snapshot = seeded(f.snapshot, [f.parallel, ...f.members]);
     const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
     const rules = [source, constructionTranslation, incidenceTranslationDirection];
+    const root = { kind: 'in-plane', point: f.point, plane: 'other' } as const;
     const goal = (claim: Claim) => claim.kind === 'in-plane' && claim.point === f.point && claim.plane === 'other';
-    const found = search({ snapshot, rules, authority, context, goal });
+    const found = solveOrdinaryFixture({ snapshot, rules, authority, context, goal, root });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.applications.map((app) => app.rule)).toEqual(
@@ -130,7 +131,7 @@ describe('incidence.translation-direction', () => {
         [f.parallel, ...f.members].filter((_, at) => at !== missing),
       );
       expect(
-        search({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal }).status,
+        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root }).status,
       ).not.toBe('proved');
     }
   });
@@ -182,8 +183,9 @@ describe('projection.common-foot', () => {
     const snapshot = seeded(f.snapshot, f.premises);
     const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
     const rules = [source, projectionCommonFoot];
+    const root = projectionCommonFoot.check(f.snapshot, f.binding, f.premises)!.outputs[0];
     const goal = (claim: Claim) => claim.kind === 'foot-line' && claim.point === 'C';
-    const found = search({ snapshot, rules, authority, context, goal });
+    const found = solveOrdinaryFixture({ snapshot, rules, authority, context, goal, root });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') return;
     expect(replay(snapshot, found.candidate, found.store, rules, undefined, authority, { context }).ok).toBe(true);
@@ -193,7 +195,7 @@ describe('projection.common-foot', () => {
         f.premises.filter((_, at) => at !== missing),
       );
       expect(
-        search({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal }).status,
+        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root }).status,
       ).not.toBe('proved');
     }
     expect(factKey(f.premises[0])).toBeTruthy();

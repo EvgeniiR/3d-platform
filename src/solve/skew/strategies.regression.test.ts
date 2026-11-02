@@ -4,11 +4,10 @@ import type { Scene } from '../../model/types';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radDiv, radEq, radSquare } from '../../math/rad';
 import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { mathematicalSourceIdentity } from '../claim/sourceLifecycle';
 import { replay, searchLimits } from '../claim/replay';
 import { resolvePoint } from '../claim/truth';
-import type { LineRef, ReplayedProof } from '../claim/types';
+import type { LineRef } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareSkew } from './prepare';
 import { solvePreparedSkew } from './solve';
@@ -22,21 +21,9 @@ function prepare(scene: Scene, target: SkewQuestion, method: 'synthetic' | 'volu
   if (task.status !== 'ready') throw Error(JSON.stringify(task));
   return task;
 }
-function certify(
-  scene: Scene,
-  target: SkewQuestion,
-  argument: 'geometry' | 'volume' = 'geometry',
-  accept?: (proof: ReplayedProof) => boolean,
-) {
+function certify(scene: Scene, target: SkewQuestion, argument: 'geometry' | 'volume' = 'geometry') {
   const task = prepare(scene, target, argument === 'volume' ? 'volume' : 'synthetic');
-  const result = withCompetitionScope(
-    {
-      id: `skew-original-${argument}`,
-      accept: (_owner, snapshot, proof) =>
-        skewMethodPolicy(snapshot, target, argument).accept(snapshot, proof) && (!accept || accept(proof)),
-    },
-    () => solvePreparedSkew(task, { rules: SKEW_RULES }),
-  );
+  const result = solvePreparedSkew(task, { rules: SKEW_RULES });
   expect(result.status, JSON.stringify('stats' in result ? result.stats : result)).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(

@@ -1,44 +1,25 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import type { Scene } from '../../model/types';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { MetricSpine } from '../planning/metricDemands';
-import { withTechniques } from '../planning/techniques/registry';
-import * as strategies from './strategies';
-import * as fallbacks from './goalConstructions';
-import { prepareMeasure as prepareWithConstructionContexts } from './prepare';
-import { withMetricGoalConstructions } from '../planning/metricGoalConstructions';
-// These contracts isolate the existing fixed-domain producer; auxiliary worlds have their own production contracts.
-const prepareMeasure: typeof prepareWithConstructionContexts = (...args) =>
-  withMetricGoalConstructions(false, () => prepareWithConstructionContexts(...args));
+
+import { prepareMeasure } from './prepare';
+
 import { measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { MEASURE_RULES } from './registry';
 import type { MeasureKind } from './types';
 
-afterEach(() => vi.restoreAllMocks());
-function disableWholeMeasureProducers() {
-  vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-  vi.spyOn(fallbacks, 'constructMeasureGoals').mockReturnValue([]);
-}
-function forbidLegacyLeaves() {
-  for (const method of ['ensureLength', 'orthogonal', 'normal', 'membership'] as const)
-    vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-      throw Error(`Legacy ${method} called`);
-    });
-}
 function prepare(kind: MeasureKind, scene: Scene, points: string[]) {
-  const task = withTechniques([], () =>
-    prepareMeasure(
-      kind,
-      assembleSolveInput({
-        scene,
-        taskKind: kind,
-        slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
-      }),
-    ),
+  const task = prepareMeasure(
+    kind,
+    assembleSolveInput({
+      scene,
+      taskKind: kind,
+      slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points },
+    }),
   );
   if (task.status !== 'ready') throw Error(task.reason);
   return task;
@@ -54,8 +35,6 @@ describe('native graph prerequisites in ordinary measures', () => {
   ] as [MeasureKind, string, Record<string, string>, string[], string][])(
     'publishes %s over %s %j without any compatibility metric helper',
     (kind, id, params, points, squared) => {
-      disableWholeMeasureProducers();
-      forbidLegacyLeaves();
       const scene = templateScene(id, params);
       // Vary point identity and presentation independently of the source's mathematical capabilities.
       const names = new Map(scene.points.map((point, index) => [point.id, `native-${scene.points.length - index}`]));
@@ -103,8 +82,6 @@ describe('native graph prerequisites in ordinary measures', () => {
   );
 
   it('discovers a missing leg through an alternative non-source length', () => {
-    disableWholeMeasureProducers();
-    forbidLegacyLeaves();
     const task = prepare('triangle-area', templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C1']);
     const rules = MEASURE_RULES.map((rule) =>
       rule.id === 'metric.pythagoras'
@@ -132,8 +109,6 @@ describe('native graph prerequisites in ordinary measures', () => {
   });
 
   it('does not turn coordinate truth into source evidence', () => {
-    disableWholeMeasureProducers();
-    forbidLegacyLeaves();
     const task = prepare('triangle-area', templateScene('box', { a: '2', b: '3', c: '5' }), ['A', 'B', 'C1']);
     const unsupported = solvePreparedMeasure(task, {
       rules: MEASURE_RULES.map((rule) => ({
@@ -151,11 +126,9 @@ describe('native graph prerequisites in ordinary measures', () => {
   });
 
   it('derives inverse dimensions through open source productions without compatibility leaves', () => {
-    disableWholeMeasureProducers();
-    const ensure = vi.spyOn(MetricSpine.prototype, 'ensureLength');
     const scene = templateScene('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' });
     const task = prepare('triangle-area', scene, ['A', 'B', 'C1']);
-    expect(ensure).not.toHaveBeenCalled();
+
     const result = solvePreparedMeasure(task);
     expect(result.status).toBe('proved');
     if (result.status !== 'proved') throw Error(result.status);

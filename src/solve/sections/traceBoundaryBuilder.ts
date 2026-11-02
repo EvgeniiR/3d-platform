@@ -1,13 +1,14 @@
 /** Shared finite trace bookkeeping. Every inferred share is registered only with its theorem demand. */
-import { appendParallelDirections } from '../planning/schoolConstructions';
-import { RAD_ONE, radDiv, radMul, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radEq, radIsZero, radDiv, radMul, radSub, type Rad } from '../../math/rad';
 import { auxiliaryId, compare, factKey, immutable, stableKey } from '../claim/identity';
 import type { Cycle, DivisionRef, LineRef, Placement, ProofSnapshot, Triple } from '../claim/types';
 import type { ClaimDemand } from '../planning/demandTypes';
-import { MetricSpine, metricLine as line } from '../planning/metricDemands';
+import { ConstructionProgram } from '../planning/constructionProgram';
+import { canonicalLine } from '../claim/identity';
+const line = (a: string, b: string): LineRef => canonicalLine([a, b]);
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
-import type { SectionPlanRecipe, SectionTraceEvent } from './types';
+import type { SectionBoundaryProposal, SectionTraceEvent } from './types';
 
 export type Division = Extract<ClaimDemand, { kind: 'division' }>;
 export const member = (point: string, plane: string): ClaimDemand => ({ kind: 'in-plane', point, plane });
@@ -26,7 +27,7 @@ export const nc = (triangle: Triple): Extract<ClaimDemand, { kind: 'noncollinear
 const sameLine = (a: LineRef, b: LineRef) => stableKey(line(...a)) === stableKey(line(...b));
 
 export class TraceBoundaryBuilder {
-  readonly s: MetricSpine;
+  readonly s: ConstructionProgram;
   readonly native: readonly Cycle[];
   readonly shares = new Map<string, Division>();
   readonly goals: Placement[] = [];
@@ -38,9 +39,9 @@ export class TraceBoundaryBuilder {
   private readonly carried = new Map<string, Triple>();
   constructor(
     readonly base: ProofSnapshot,
-    readonly question: SectionPlanRecipe['question'],
+    readonly question: SectionBoundaryProposal['question'],
   ) {
-    this.s = new MetricSpine(base);
+    this.s = new ConstructionProgram(base);
     this.native = sectionNativeFaces(base.figure!);
     for (const point of Object.keys(base.points)) {
       const d = this.s.division(point);
@@ -62,14 +63,43 @@ export class TraceBoundaryBuilder {
     if (!d || !sameLine([d.a, d.b], [a, b])) throw Error('A trace share needs a retained theorem');
     return { kind: 'division', point, a, b, t: d.a === a ? d.t : radSub(RAD_ONE, d.t) };
   }
+  /** Native faces and apex-diagonal triangles are carriers; only native faces certify boundary chords. */
+  get carriers(): readonly Cycle[] {
+    const carriers = [...this.native];
+    const figure = this.base.figure;
+    if (figure?.kind === 'regular-pyramid')
+      for (let i = 0; i < figure.base.length; i++)
+        for (let j = i + 1; j < figure.base.length; j++)
+          if (!this.native.some((face) => [figure.apex, figure.base[i], figure.base[j]].every((point) => face.includes(point))))
+            carriers.push([figure.apex, figure.base[i], figure.base[j]]);
+    return carriers.map((carrier) => {
+      const points = new Set(carrier);
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const share of this.shares.values())
+          if (!points.has(share.point) && points.has(share.a) && points.has(share.b)) {
+            points.add(share.point);
+            changed = true;
+          }
+      }
+      return [...points];
+    });
+  }
   facePlane(face: Cycle) {
-    const plane = this.s.carrier([face[0], face[1], face[2]]);
-    this.s.add({ kind: 'section.native-face', cycle: face, plane });
+    const vertices = new Set(this.native.flat());
+    const native = this.native.find(
+      (cycle) =>
+        face.slice(0, 3).every((point) => cycle.includes(point)) && face.every((point) => !vertices.has(point) || cycle.includes(point)),
+    );
+    if (!native) return this.carry([face[0], face[1], face[2]]);
+    const plane = this.s.carrier([native[0], native[1], native[2]]);
+    this.s.add({ kind: 'section.native-face', cycle: native, plane });
     return plane;
   }
   plane(points: readonly string[]) {
-    const face = this.native.find((f) => points.every((p) => f.includes(p)));
-    if (!face) throw Error('A trace must name a native face plane');
+    const face = this.carriers.find((f) => points.every((p) => f.includes(p)));
+    if (!face) throw Error('A trace must name an authenticated carrier plane');
     return this.facePlane(face);
   }
   evidence(points: readonly string[]): ClaimDemand[] {
@@ -106,13 +136,18 @@ export class TraceBoundaryBuilder {
     }
     return plane;
   }
-  inPlane(point: string, plane: string): void {
+  inPlane(point: string, plane: string, active = new Set<string>()): void {
     if (plane === this.question.plane || this.carried.get(plane)?.includes(point)) return;
-    const face = this.native.find((f) => this.facePlane(f) === plane);
+    const face = this.carried.get(plane) ?? this.native.find((f) => this.facePlane(f) === plane);
     if (!face) throw Error('Unknown trace carrier');
     if (face.includes(point)) return;
     const d = this.shares.get(point);
-    if (d && [d.a, d.b].every((p) => face.includes(p))) {
+    if (d) {
+      if (active.has(point)) throw Error('Circular carrier division requests');
+      active.add(point);
+      this.inPlane(d.a, plane, active);
+      this.inPlane(d.b, plane, active);
+      active.delete(point);
       this.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'plane', plane } }, [d, member(d.a, plane), member(d.b, plane)]);
       return;
     }
@@ -229,107 +264,14 @@ export class TraceBoundaryBuilder {
       direction(carrier, first),
     ]);
   }
-  /** Native face convexity or a separating native face proves every noncollinearity. */
+  /** Noncollinearity is a routine guard over existing definitions, never a second relation or metric search. */
   noncollinearTriangle(triangle: Triple): void {
     const key = factKey(nc(triangle));
     if (this.noncollinear.has(key)) return;
+    this.s.add({ kind: 'incidence.noncollinear', triangle }, this.s.evidence(triangle));
     this.noncollinear.add(key);
-    const face = this.native.find((f) => triangle.every((p) => f.includes(p)));
-    if (face) {
-      this.s.add({ kind: 'section.noncollinear', triangle, cycle: face }, [{ kind: 'convex-polygon', cycle: face }]);
-      return;
-    }
-    // Two rays from one native vertex: a nonzero proved side share preserves noncollinearity.
-    for (let at = 0; at < 3; at++) {
-      const [a, b, c] = [triangle[at], triangle[(at + 1) % 3], triangle[(at + 2) % 3]],
-        replace = (p: string) => {
-          const d = this.shares.get(p);
-          return d && [d.a, d.b].includes(a) ? (d.a === a ? d.b : d.a) : p;
-        },
-        rb = replace(b),
-        rc = replace(c);
-      if ((rb === b && rc === c) || new Set([a, rb, rc]).size !== 3) continue;
-      if (!this.native.some((f) => [a, rb, rc].every((p) => f.includes(p)))) continue;
-      const reference: Triple = [a, rb, rc],
-        proposed: Triple = [a, b, c];
-      this.noncollinearTriangle(reference);
-      const relation = (p: string, r: string) => (p === r ? this.subparallel([a, p], [a, r]) : this.divisionScale(p, a, r));
-      this.s.add({ kind: 'section.noncollinear-transfer', triangle: proposed, reference }, [
-        nc(reference),
-        relation(b, rb),
-        relation(c, rc),
-      ]);
-      return;
-    }
-    for (const f of this.native) {
-      const supported = (p: string) =>
-        f.includes(p) || (!!this.shares.get(p) && [this.shares.get(p)!.a, this.shares.get(p)!.b].every((q) => f.includes(q)));
-      const inside = triangle.filter(supported);
-      if (inside.length !== 2) continue;
-      const outside = triangle.find((p) => !inside.includes(p))!,
-        d = this.native.flat().includes(outside) ? undefined : this.shares.get(outside),
-        plane = this.facePlane(f);
-      if (d && !f.includes(d.a) && !f.includes(d.b)) {
-        const carrier = line(d.a, d.b);
-        if (![d.a, d.b].every((p) => this.native.flat().includes(p))) continue;
-        const pairs = f.flatMap((a, i) => f.slice(i + 1).map((b) => line(a, b)));
-        const reference = pairs.find((pair) => appendParallelDirections(this.s, carrier, pair));
-        if (!reference) continue;
-        inside.forEach((p) => this.inPlane(p, plane));
-        this.inDirection(reference, plane);
-        this.transferDirection(carrier, reference, plane);
-        this.online(d.a, carrier);
-        this.online(outside, carrier);
-        this.s.add({ kind: 'position.native-outside', point: d.a, plane, face: f });
-        this.s.add({ kind: 'position.parallel-line-plane', line: carrier, plane, witness: d.a }, [
-          direction(carrier, plane),
-          on(d.a, carrier),
-          { kind: 'not-in-plane', point: d.a, plane },
-        ]);
-        this.s.add({ kind: 'position.parallel-carrier-outside', point: outside, line: carrier, plane }, [
-          on(outside, carrier),
-          { kind: 'line-plane-parallel', line: carrier, plane },
-        ]);
-        this.s.add({ kind: 'incidence.noncollinear-plane', triangle: [inside[0], inside[1], outside], plane }, [
-          ...inside.map((p) => member(p, plane)),
-          { kind: 'not-in-plane', point: outside, plane },
-        ]);
-        return;
-      }
-      if (d ? f.includes(d.a) === f.includes(d.b) : !this.native.flat().includes(outside)) continue;
-      inside.forEach((p) => this.inPlane(p, plane));
-      if (d) {
-        const a = f.includes(d.a) ? d.a : d.b,
-          b = a === d.a ? d.b : d.a;
-        this.s.add({ kind: 'position.native-outside', point: b, plane, face: f });
-        this.s.add({ kind: 'position.division-outside', point: outside, a, b, plane }, [
-          d,
-          member(a, plane),
-          { kind: 'not-in-plane', point: b, plane },
-        ]);
-      } else this.s.add({ kind: 'position.native-outside', point: outside, plane, face: f });
-      this.s.add({ kind: 'incidence.noncollinear-plane', triangle: [inside[0], inside[1], outside], plane }, [
-        ...inside.map((p) => member(p, plane)),
-        { kind: 'not-in-plane', point: outside, plane },
-      ]);
-      return;
-    }
-    // A positive area supplies an independent school certificate when no separating
-    // native face proves noncollinearity (for example, three distinct parallel edges).
-    if (triangle.every((point, i) => this.s.ensureLength(point, triangle[(i + 1) % 3]))) {
-      this.s.add(
-        { kind: 'area.heron', triangle },
-        triangle.map((point, i) => ({
-          kind: 'length-sq' as const,
-          segment: [point, triangle[(i + 1) % 3]] as LineRef,
-        })),
-      );
-      this.s.add({ kind: 'section.noncollinear-area', triangle }, [{ kind: 'triangle-area-sq', triangle }]);
-      return;
-    }
-    this.noncollinear.delete(key);
-    throw Error('A trace noncollinearity has no structural or metric proof');
   }
+
   nonparallel(first: LineRef, second: LineRef, triangle: Triple) {
     this.noncollinearTriangle(triangle);
     this.s.add({ kind: 'section.nonparallel', first, second, triangle }, [nc(triangle)]);
@@ -416,7 +358,7 @@ export class TraceBoundaryBuilder {
     ]);
     return this.register({ kind: 'division', point: target, a: c, b: a, t });
   }
-  finish(id: string, proposed: Cycle): SectionPlanRecipe {
+  finish(proposed: Cycle): SectionBoundaryProposal {
     const placements: Placement[] = proposed.map((point) => {
       const goal = this.goals.find((g) => g.point === point);
       if (goal) return goal;
@@ -442,8 +384,13 @@ export class TraceBoundaryBuilder {
               : factKey(this.shares.get(b.point)!),
           );
     });
-    const supports = (p: string, face: Cycle) =>
-      face.includes(p) || placements.find((g) => g.point === p)!.edge.every((v) => face.includes(v));
+    const supports = (p: string, face: Cycle) => {
+      const division = this.shares.get(p);
+      const endpoint = division && (radIsZero(division.t) ? division.a : radEq(division.t, RAD_ONE) ? division.b : undefined);
+      return endpoint
+        ? face.includes(endpoint)
+        : face.includes(p) || placements.find((g) => g.point === p)!.edge.every((v) => face.includes(v));
+    };
     const chords = this.native
       .flatMap((face) => {
         const touched = proposed.filter((p) => supports(p, face));
@@ -509,13 +456,11 @@ export class TraceBoundaryBuilder {
       });
     }
     return immutable({
-      id,
       question: this.question,
       cycle,
       auxiliaries: this.s.auxiliaries,
       goalCorners: this.goals,
       planes: this.s.planes,
-      ruleIds: [...new Set(this.s.demands.map((d) => d.binding.kind))],
       demands: this.s.demands,
       traceEvents: this.events,
     });

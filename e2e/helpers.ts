@@ -1142,7 +1142,7 @@ export function methodLine(page: Page): Locator {
  * The current-method control of the method line that is on screen. The task panel stays in the document, inert, while the
  * walkthrough is open, and the walkthrough carries the same line; only the one a person can press counts.
  */
-function methodChange(page: Page): Locator {
+export function methodChange(page: Page): Locator {
   return page.getByRole('button', { name: /^(Метод решения|Solution method):/ }).filter({ visible: true });
 }
 
@@ -1174,12 +1174,37 @@ function methodRadio(group: Locator, code: string): Locator {
 
 /** Choose from expanded authoring rows or from the Solution card's compact disclosure. */
 export async function chooseMethod(page: Page, code: string): Promise<void> {
+  // Formula-only tasks render this name only after the coordinate/formula code is selected.
+  // A saved formula task can already be in that state before this helper is called.
+  const formula = page.locator('.solution-method__name').filter({ visible: true });
+  const formulaName = /^(По формулам тела|Solid formulas)$/u;
+  if (code === 'coordinate') {
+    if (!(await formula.isVisible()) && !(await methodChange(page).isVisible())) await openWorkPanel(page, 'problem');
+    if (await formula.isVisible()) {
+      await expect(formula).toHaveText(formulaName);
+      return;
+    }
+  }
   const group = await openMethodChoice(page);
   const radio = methodRadio(group, code);
+  const selectedName = (await radio.locator('..').locator('strong').textContent())!.trim();
+  expect(selectedName).not.toBe('');
   if (await radio.isChecked()) await closeMethodChoice(page);
   else await radio.click();
-  if (await group.isVisible()) await expect(methodRadio(group, code)).toBeChecked();
-  else await expect(methodChange(page)).toHaveAttribute('aria-expanded', 'false');
+  // Wait for the actual selected state, including the deliberate switch from choices
+  // to the body's sole formula argument; no menu opener remains in that state.
+  await expect
+    .poll(async () => {
+      if (await group.isVisible()) return await methodRadio(group, code).isChecked();
+      if (code === 'coordinate' && (await formula.isVisible()))
+        return (await formula.textContent())!.trim() === selectedName && formulaName.test(selectedName);
+      const change = methodChange(page);
+      if (!(await change.isVisible())) return false;
+      return (
+        (await change.getAttribute('aria-expanded')) === 'false' && (await change.locator('strong').textContent())!.trim() === selectedName
+      );
+    })
+    .toBe(true);
 }
 
 /** Which method the line names: opens the list, reads the checked radio, folds it. */
@@ -1462,6 +1487,8 @@ export async function inspectorAction(page: Page, name: string): Promise<Locator
 /** Open wording controls without toggling an editor that is already open. */
 export async function openStatementEditor(page: Page): Promise<void> {
   await openWorkPanel(page, 'problem');
+  const editTask = page.getByRole('button', { name: 'Изменить задачу', exact: true });
+  if (await editTask.isVisible()) await editTask.click();
   const button = page.locator('.statement-mode__actions button');
   await expect(button).toBeVisible();
   if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();

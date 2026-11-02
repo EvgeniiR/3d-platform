@@ -6,8 +6,7 @@ import { application, candidate, fixtureAuthority, graphRule, q, ref, world } fr
 import { auxiliaryId, freezeSnapshot, stableKey } from './identity';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { replay } from './replay';
-import { EXPLANATION_PROFILE_RULES } from './explanationProfile';
-import { explanationProfileRequestFixture } from './explanationProfile.testSupport';
+import { PRIMITIVE_SCHOOL_RULES, primitiveSchoolProofFixture } from './primitiveSchoolProof.testSupport';
 import { checkSemanticExplanation, proposeSemanticExplanation, requireCheckedSemanticExplanation } from './semanticExplanation';
 import type { SemanticExplanation } from './semanticExplanationTypes';
 import type { Claim, ProofSnapshot, ReplayedProof, RuleSpec } from './types';
@@ -68,6 +67,30 @@ describe('independent semantic explanation contract', () => {
     requireCheckedSemanticExplanation(checked);
     expect(() => requireCheckedSemanticExplanation({ ...checked })).toThrow(/not been independently checked/);
     expect(stableKey(checkSemanticExplanation(snapshot, proof, structuredClone(proposal)).proposal)).toBe(stableKey(proposal));
+  });
+
+  it('checks the same replayed DAG under every caller application order without accepting invalid edges', () => {
+    const { snapshot, proof, proposal, root } = fixture();
+    const permutations = <T>(items: readonly T[]): T[][] => items.length
+      ? items.flatMap((item, at) => permutations(items.filter((_, index) => index !== at)).map((rest) => [item, ...rest]))
+      : [[]];
+    const before = stableKey(proof);
+    for (const applications of permutations(proof.applications)) {
+      const reordered = { ...proof, applications };
+      expect(checkSemanticExplanation(snapshot, reordered, proposal).gaps).toEqual([]);
+    }
+    expect(stableKey(proof)).toBe(before);
+    const leaf = proof.applications[0];
+    const cyclic = { ...proof, applications: proof.applications.map((app) =>
+      app.id === leaf.id ? { ...leaf, premises: [ref(leaf)] } : app) };
+    expect(() => checkSemanticExplanation(snapshot, cyclic, proposal)).toThrow(/cyclic mathematical proof/);
+    const missing = { ...proof, applications: proof.applications.filter((app) => app.id !== leaf.id) };
+    expect(() => checkSemanticExplanation(snapshot, missing, proposal)).toThrow(/foreign conclusion evidence/);
+    for (const wrong of [{ ...root.premises[0], fact: 'foreign' }, { ...root.premises[0], output: 99 }]) {
+      const foreign = { ...proof, applications: proof.applications.map((app) =>
+        app.id === root.id ? { ...root, premises: [wrong, ...root.premises.slice(1)] } : app) };
+      expect(() => checkSemanticExplanation(snapshot, foreign, proposal)).toThrow(/foreign conclusion evidence/);
+    }
   });
 
   it('rejects a right value attached to a wrong segment or perpendicular direction', () => {
@@ -163,7 +186,7 @@ describe('independent semantic explanation contract', () => {
   });
 
   it('checks the exact original tangent operands and rejects a substituted calculation', () => {
-    const { request } = explanationProfileRequestFixture({ mode: 'scalar' });
+    const { request } = primitiveSchoolProofFixture({ mode: 'scalar' });
     const previous = request.store[request.candidate.root.app];
     const archive = new Map(Object.values(request.store).map((app) => [app.id, app]));
     const binding = { kind: 'angle.right-tangent' as const, at: 'B', a: 'A', b: 'D', right: 'A' };
@@ -178,7 +201,7 @@ describe('independent semantic explanation contract', () => {
       request.snapshot,
       { root: ref(app), applications: [...request.candidate.applications.filter((id) => id !== previous.id), app.id] },
       { ...request.store, [app.id]: app },
-      [...EXPLANATION_PROFILE_RULES, angleRightTangent],
+      [...PRIMITIVE_SCHOOL_RULES, angleRightTangent],
       {},
       FIGURE_AUTHORITY,
       { context: request.context },

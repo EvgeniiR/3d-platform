@@ -112,9 +112,18 @@ describe('the checkpoint follows the reveal while the question is the start’s 
     expect(back.scene).toBe(state.scene);
     expect(reveal(back)).toEqual(reveal(state));
     expect(back.walkthrough).toBe('card');
-    expect(back.exploring).toBe(false);
+    expect(back.followAnswer).toBe(false);
     expect(back.stepPlaneId).toBeNull();
-    expect(explain(back)).toEqual(explain(state));
+    const restored = explain(back), original = explain(state);
+    expect(restored.ok).toBe(true);
+    expect(original.ok).toBe(true);
+    if (!restored.ok || !original.ok) throw new Error('The original question must still have its proof');
+    expect(restored.solution).toEqual(original.solution);
+    expect(original.diagnostics?.kind).toBe('semantic-proof');
+    if (original.diagnostics?.kind !== 'semantic-proof') throw new Error('The school proof must retain original evidence');
+    expect(original.diagnostics.snapshot).toBeDefined();
+    // Search attempts carry transient execution allowances; the complete published proof and source remain identical.
+    expect(restored.diagnostics).toEqual(original.diagnostics);
   });
 
   it('is unmoved by a drawing the question does not name', () => {

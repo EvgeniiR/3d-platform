@@ -3,22 +3,21 @@ import { deserialize, serialize } from 'node:v8';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { templateScene } from '../../test/scenes';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { templateScene } from '../../test/scenes';
+import type * as competition from '../claim/competition';
 import { factKey, stableKey } from '../claim/identity';
+import * as ordinary from '../claim/ordinaryFamily';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
 import type { ApplicationStore, Candidate } from '../claim/types';
-import type * as competition from '../claim/competition';
-import * as ordinary from '../claim/ordinaryFamily';
-import * as searchModule from '../claim/search';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { SolidMeasureRenderingLimit } from '../templates/solidMeasures';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
-import { createSolidRenderPolicy, solidBlockProfile } from './renderPolicy';
+import { createSolidRenderPolicy } from './renderPolicy';
 import { solidGoal, solidGoalPolicy, solvePreparedSolid, solveSolid, type SolidOutcome } from './solve';
 import * as templates from './templates';
 import type { PreparedSolidTask, SolidValue } from './types';
@@ -127,8 +126,9 @@ describe('whole-native-volume certificates and presentation', () => {
     expect(outcome.proofBlocks).toBeLessThanOrEqual(maxBlocks);
     expect(outcome.solution.method).toBe(task.context.method);
     expect(outcome.attempts.length).toBeGreaterThan(0);
-    expect(task.plans).toEqual([]);
-    expect(outcome.attempts.map((attempt) => attempt.id)).toEqual(['ordinary.solid.v1']);
+    // The first argument is the unrestricted search; any other attempt is a bounded rival that omits one original rule.
+    expect(outcome.attempts[0].id).toBe('ordinary.solid.v1');
+    expect(outcome.attempts.slice(1).every((attempt) => attempt.id.startsWith('ordinary.solid.v1.without:'))).toBe(true);
     expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
     // Open prerequisite rivals share the ordinary work allowance with the declared move.
     for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
@@ -153,7 +153,8 @@ describe('whole-native-volume certificates and presentation', () => {
       buildRenderPlan(outcome.snapshot, outcome.proof, SOLID_RULES, { policy }),
     );
     expect(stableKey(repeated.plan)).toBe(stableKey(outcome.renderPlan));
-    for (const saved of goals) {
+    // A rival searches its own source snapshot, which the competition result does not expose: replay the winner's plan.
+    for (const saved of goals.filter(({ planId }) => planId === outcome.planId)) {
       const snapshot = outcome.snapshot,
         store = saved.store,
         checked = replay(snapshot, saved.candidate, store, SOLID_RULES, undefined, FIGURE_AUTHORITY, {
@@ -167,15 +168,12 @@ describe('whole-native-volume certificates and presentation', () => {
         setAppLocale(locale);
         const result = templates.renderSolidSolution(snapshot, checked.proof, SOLID_RULES, task.question, policy, plan);
         expect(Object.values(result.rendered.diagnostics).flat().sort()).toEqual(checked.proof.applications.map((a) => a.id).sort());
-        for (const [at, step] of result.solution.steps.entries()) {
+        for (const step of result.solution.steps) {
           const rows = step.lines.reduce((n, line) => n + 1 + (line.match(/\\\\/g)?.length ?? 0), 0);
           expect(rows).toBeLessThanOrEqual(9);
           expect((step.note ?? '').length).toBeLessThanOrEqual(340);
           expect(step.cues.length).toBeGreaterThan(0);
           if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
-          const profile = solidBlockProfile(result.plan.blocks[at].applications, snapshot, checked.proof);
-          expect(rows).toBeLessThanOrEqual(profile.rows);
-          expect((step.note ?? '').length).toBeLessThanOrEqual(profile.notes);
         }
       }
     }
@@ -208,7 +206,7 @@ describe('whole-native-volume certificates and presentation', () => {
   });
   it('rejects unsupported and corrupted prepared requests before common search', () => {
     const input = inputFor('box-native-volume'),
-      search = vi.spyOn(searchModule, 'search');
+      search = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     expect(solveSolid('solid-volume', { ...input, method: 'coordinate' }).status).toBe('outside-framework');
     expect(solveSolid('solid-volume', { ...input, targets: { 'solid-volume': 'chosen-hull' } }).status).toBe('outside-framework');
     const task = prepareSolid('solid-volume', input);
@@ -227,7 +225,9 @@ describe('whole-native-volume certificates and presentation', () => {
     const result = solvePreparedSolid(task);
     expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
     if (result.status !== 'not-found') throw Error(result.status);
-    expect(result.stats.applications).toBeGreaterThanOrEqual(outcome.stats.applications);
+    const primary = outcome.attempts.find((attempt) => attempt.id === result.attempts[0]?.id);
+    expect(primary).toBeDefined();
+    expect(result.stats.applications).toBeGreaterThanOrEqual(primary!.found.stats.applications);
     expect(result.finalizationRejected?.[0].root.fact).toBe(outcome.proof.root.fact);
     expect(result.finalizationRejected?.[0].data).toMatchObject({
       code: 'solid-measure-rendering-limit',

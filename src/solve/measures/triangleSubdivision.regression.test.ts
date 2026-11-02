@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+afterEach(() => {
+  activation.enabled = false;
+  setAppLocale('ru');
+});
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
@@ -7,7 +11,7 @@ import { rat } from '../../math/rational';
 import { vCross, vLenSq, vSub } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { solve } from '../solvers';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
@@ -16,7 +20,7 @@ import { measureGoal, measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind } from './types';
 import { localesFor } from '../../test/deep.testSupport';
-import { withTechniques } from '../planning/techniques/registry';
+
 import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
@@ -59,11 +63,6 @@ function independent(kind: MeasureKind, input: ReturnType<typeof assembleSolveIn
   const [a, b, c] = input.slots.tri.map((point) => point.position);
   return radMulRat(vLenSq(vCross(vSub(b, a), vSub(c, a))), rat(1, 4));
 }
-afterEach(() => {
-  activation.enabled = false;
-  setAppLocale('ru');
-  vi.restoreAllMocks();
-});
 
 describe('bounded native triangle subdivision metrics', () => {
   it.each(references)('proves the fixed $kind reference from authored sources', ({ kind, slots, squared }) => {
@@ -195,7 +194,7 @@ describe('bounded native triangle subdivision metrics', () => {
   it('measures exterior subdivisions and excessive depth exactly, and refuses degeneracy', () => {
     // Beyond the native boundary the answer is still the exact area.
     const goalOnly = (input: ReturnType<typeof assembleSolveInput>) => {
-      const prepared = withTechniques([], () => prepareMeasure('triangle-area', input));
+      const prepared = prepareMeasure('triangle-area', input);
       if (prepared.status !== 'ready') throw Error(prepared.status);
       const outcome = solvePreparedMeasure(prepared);
       if (outcome.status !== 'proved') throw Error(outcome.status);

@@ -18,6 +18,7 @@ import {
   faceSpots,
   findPointSpot,
   libraryButton,
+  libraryDialog,
   moreItem,
   nextFrames,
   openFigureEditor,
@@ -433,7 +434,14 @@ test('a face with no inscribed circle says so instead of offering one', async ({
   await page.getByLabel('Способ задания точки').selectOption('face-incenter');
 
   await expect(page.getByLabel('Грань для центра').locator('option')).toHaveCount(1);
-  await expect(page.locator('.derived-form .hint').first()).toContainText('вписать окружность');
+  await expect(
+    page.locator('.derived-form .hint').filter({ hasText: 'в этот многоугольник нельзя вписать окружность' }).first(),
+  ).toBeVisible();
+  // Native option state must be read directly: Playwright follows the wrapping label to the enabled select.
+  const incircleOption = page.getByLabel('Способ задания точки').locator('option[value="face-incenter"]');
+  await expect(incircleOption).toHaveAttribute('disabled', '');
+  await expect(incircleOption).toHaveJSProperty('disabled', true);
+  await expect(page.getByRole('button', { name: 'Добавить точку', exact: true })).toBeDisabled();
 
   await page.getByLabel('Способ задания точки').selectOption('face-circumcenter');
   await expect(page.getByLabel('Грань для центра').locator('option')).not.toHaveCount(1);
@@ -514,8 +522,13 @@ test('“New problem” leaves the previous work in recovery', async ({ page }) 
   await expect(pointDefs(page)).toHaveCount(0);
 
   await libraryButton(page).click();
-  await page.getByRole('tab', { name: /Восстановление/ }).click();
-  await page.getByRole('button', { name: 'Восстановить' }).click();
+  const library = libraryDialog(page);
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await library.getByRole('tab', { name: /Недавние замены/ }).click();
+  await library
+    .getByRole('tabpanel', { name: /Недавние замены/ })
+    .getByRole('button', { name: 'Восстановить копию', exact: true })
+    .click();
   // The work comes straight back, and the silence on the way is the rule rather than an
   // accident: «Новая задача» restarts the document (`reset-figure` — revision 1, `new`
   // provenance), and a replacement asks only when there is work on the screen to lose.
@@ -609,19 +622,20 @@ test('a base-rim point accepts 15-degree steps and blocks unsupported angles', a
  * to the next field, and the solution computed out of all of it.
  */
 test('the statement is assembled with the right button at the drawing', async ({ page }) => {
-  await chooseDrawingTool(page, 'Двигать точки');
-  const spots = {
-    A: await findPointSpot(page, 'A'),
-    B: await findPointSpot(page, 'B'),
-    C: await findPointSpot(page, 'C'),
-  };
-  await chooseDrawingTool(page, 'Выбор объектов');
+  await openTaskFields(page);
+  const [a, b, c] = await pointCentres(page, ['A', 'B', 'C']);
+  const spots = { A: a, B: b, C: c };
 
   const bounds = await canvas(page).boundingBox();
   if (!bounds) throw new Error('Scene canvas has no bounds');
   const rightClick = async (name: keyof typeof spots): Promise<void> => {
+    const current = await canvas(page).boundingBox();
+    if (!current) throw new Error('Scene canvas has no bounds');
+    // Captures must survive these menu presses; re-probing by changing tools would cancel them.
+    expect(current.width, 'the measured drawing width remains stable during this capture').toBeCloseTo(bounds.width, 0);
+    expect(current.height, 'the measured drawing height remains stable during this capture').toBeCloseTo(bounds.height, 0);
     const spot = spots[name];
-    await page.mouse.click(bounds.x + bounds.width * spot[0], bounds.y + bounds.height * spot[1], { button: 'right' });
+    await page.mouse.click(current.x + current.width * spot[0], current.y + current.height * spot[1], { button: 'right' });
   };
 
   const menu = page.getByRole('menu', { name: 'Действия с объектом' });
@@ -630,7 +644,23 @@ test('the statement is assembled with the right button at the drawing', async ({
   await expect(menu.locator('.scene-context-menu__title')).toHaveText('Вершина A');
   await menu.getByRole('menuitem', { name: 'В условие: Первая прямая (0/2)' }).click();
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('A');
+  const firstLine = page.locator('.question-field[data-slot-key="l1"]');
+  const firstChips = firstLine.locator('.chip');
+  await expect(firstChips).toHaveCount(1);
+  await expect
+    .poll(() =>
+      firstChips.evaluateAll((elements) =>
+        elements.map((element) => {
+          const text = element.cloneNode(true) as HTMLElement;
+          text.querySelectorAll('.chip__remove').forEach((remove) => remove.remove());
+          return text.textContent?.trim();
+        }),
+      ),
+    )
+    .toEqual(['A']);
+  await expect(firstChips.getByRole('button', { name: 'Убрать точку A из поля «Первая прямая»', exact: true })).toBeVisible();
+  await expect(firstLine.locator('.slot__count')).toHaveText('1/2');
+  await expect(taskFieldToken(page, 'Первая прямая')).toHaveText('первая прямая');
 
   await rightClick('B');
   // The waiting field leads and says how much of it is already gathered.
@@ -753,7 +783,10 @@ test('clearing a task field keeps Draw active until an explicit field request', 
   await openStatementEditor(page);
 
   await chooseDrawingTool(page, 'Строить отрезки');
-  await page.locator('[data-slot-key="l1"]').getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
+  const firstLine = page.locator('.question-field[data-slot-key="l1"]');
+  await firstLine.getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await expectDrawingToolState(page, 'Строить отрезки', true);
+  await firstLine.getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
   await expectDrawingToolState(page, 'Строить отрезки', true);
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await armTaskField(page, 'Первая прямая');
@@ -936,10 +969,7 @@ test('digits switch tools, and inside a text field they do not', async ({ page }
  * drawing and the row of the inspector are one and the same text.
  */
 test('the selected object keeps its size closed until it is asked for', async ({ page }) => {
-  await chooseDrawingTool(page, 'Двигать точки');
-  const a = await findPointSpot(page, 'A');
-  const b = await findPointSpot(page, 'B');
-  await chooseDrawingTool(page, 'Выбор объектов');
+  const [a, b] = await pointCentres(page, ['A', 'B']);
   await clickScene(page, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
 
   const inspector = page.locator('.column--left .object-inspector');

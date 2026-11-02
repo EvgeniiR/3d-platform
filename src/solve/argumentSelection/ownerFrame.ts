@@ -1,6 +1,7 @@
 /** The retained frame describes exact chosen objects and source roles, independently of a discovery plan. */
 import { immutable, stableKey } from '../claim/identity';
 import { bindingPoints } from '../claim/replay';
+import { planeDependencies } from '../claim/planes';
 import { claimPoints, definitionParents } from '../claim/truth';
 import type { Claim, ClaimPattern, ProofContext, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { createFigureSnapshot } from '../rules/figureSources';
@@ -122,11 +123,17 @@ export function selectedArgumentOwner(
   }
   for (const point of referenced) if (snapshot.points[point]?.origin === 'given') given.add(point);
   for (const point of [...used, ...given]) visit(point);
+  const retainedPoints = new Set([...given, ...used]);
+  // A resident search can declare planes through unused auxiliary candidates.
+  // The saved whole proof owns only planes closed over its retained point frame.
+  const planes = Object.fromEntries(
+    Object.entries(snapshot.planes).filter(([id]) => planeDependencies(snapshot, id).every((point) => retainedPoints.has(point))),
+  );
   const restricted = snapshot.admission
     ? createFigureSnapshot(
         snapshot.admission.scene,
         [...given],
-        snapshot.planes,
+        planes,
         Object.fromEntries([...used].map((id) => [id, snapshot.points[id]])),
         'definition-arena-v1',
       )

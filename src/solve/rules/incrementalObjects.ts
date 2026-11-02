@@ -49,7 +49,12 @@ export function* acquireIndexedDefinition(
   active.delete(id);
   return yield {
     kind: 'acquire',
-    request: { kind: 'definition', definition: { ...definition, a: parents[0], b: parents[1] }, preferredName, ...(structural ? { structural: true as const } : {}) },
+    request: {
+      kind: 'definition',
+      definition: { ...definition, a: parents[0], b: parents[1] },
+      preferredName,
+      ...(structural ? { structural: true as const } : {}),
+    },
   };
 }
 

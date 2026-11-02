@@ -1,3 +1,13 @@
+import { solve } from '../solvers';
+import { captureArgument } from '../argumentSelection/reconstruct';
+import { createArgumentOperation } from '../argumentSelection/operation';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { preparePointPlane } from '../pointPlane/prepare';
+import { solvePreparedPointPlane } from '../pointPlane/solve';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { FIGURE_AUTHORITY } from './figureSources';
+import { METRIC_RULES } from './metricRegistry';
 import { describe, expect, it } from 'vitest';
 import { parseExact as q } from '../../math/parse';
 import { radEq } from '../../math/rad';
@@ -41,6 +51,16 @@ describe('offset altitude in a right triangle', () => {
             result = rightTriangleOffsetAltitude.check(snapshot, binding, premises);
           expect(result).not.toBeNull();
           result!.outputs.forEach((output) => expect(holds(snapshot, output)).toBe(true));
+          const proposed = [
+            ...rightTriangleOffsetAltitude.backward!({
+              goal: { kind: 'length-sq', segment: ['K', foot] },
+              snapshot,
+              points: Object.keys(snapshot.points),
+              spend: () => true,
+            }),
+          ];
+          expect(proposed.some((row) => JSON.stringify(row.binding) === JSON.stringify(binding))).toBe(true);
+          expect(proposed.every((row) => row.premises.length === 7)).toBe(true);
           const output = result!.outputs[0];
           if (output.kind !== 'length-sq') throw Error('Expected squared altitude');
           expect(radEq(output.value, q(`(1-(${t}))^2*(${w})^2*(${h})^2/((${w})^2+(${h})^2)`))).toBe(true);
@@ -55,4 +75,43 @@ describe('offset altitude in a right triangle', () => {
           expect(rightTriangleOffsetAltitude.check(snapshot, binding, [...premises, premises[0]])).toBeNull();
         }
   });
+});
+
+it('uses the original offset-altitude theorem for the cube vertex distance to an oblique plane', () => {
+  const input = {
+    ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { point: ['A'], plane: ['B', 'D', 'C1'] } }),
+    method: 'synthetic' as const,
+  };
+  const task = preparePointPlane(input);
+  if (task.status !== 'ready') throw Error(task.status);
+  const outcome = solvePreparedPointPlane(task, { rules: METRIC_RULES });
+  expect(outcome.status).toBe('proved');
+  if (outcome.status !== 'proved') throw Error(outcome.status);
+  const published = solve('distance-point-plane', input);
+  expect(published.ok).toBe(true);
+  const captured = captureArgument('distance-point-plane', input, published, createArgumentOperation());
+  expect(captured.status, captured.status === 'ready' ? undefined : captured.reason).toBe('ready');
+  expect(outcome.squared).toEqual(q('16/3'));
+  expect(outcome.derivation.gaps).toEqual([]);
+  const altitude = outcome.checkedProof.applications.find(({ rule }) => rule === 'metric.right-triangle-offset-altitude');
+  expect(altitude).toBeDefined();
+  expect(
+    replay(outcome.snapshot, outcome.proof, outcome.applications, METRIC_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
+  ).toBe(true);
+  const incomplete = { ...outcome.applications };
+  delete incomplete[altitude!.id];
+  expect(replay(outcome.snapshot, outcome.proof, incomplete, METRIC_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok).toBe(
+    false,
+  );
+  expect(
+    replay(
+      outcome.snapshot,
+      outcome.proof,
+      outcome.applications,
+      METRIC_RULES.filter(({ id }) => id !== 'metric.right-triangle-offset-altitude'),
+      undefined,
+      FIGURE_AUTHORITY,
+      { context: task.context },
+    ).ok,
+  ).toBe(false);
 });

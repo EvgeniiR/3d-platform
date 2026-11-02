@@ -244,9 +244,7 @@ export function ReplaceDocumentModal({
           to a draft and to “Recent replacements” (`replaceDocument` in `App.tsx`) and only then
           puts another document on the screen. */}
       <p className="hint">
-        {tr(
-          'Она останется в разделе «Библиотека → Мои задачи → Недавние замены», поэтому её можно вернуть даже после перезагрузки.',
-        )}
+        {tr('Она останется в разделе «Библиотека → Мои задачи → Недавние замены», поэтому её можно вернуть даже после перезагрузки.')}
       </p>
       <div className="confirm__actions">
         <Button

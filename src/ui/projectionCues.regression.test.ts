@@ -5,6 +5,7 @@
  * words stand beside what they name: an angle's letter just outside its arc, a side's name
  * off the side.
  */
+import { uniqueCues } from '../scene/cueStrokes';
 import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { defaultBase, project, spaceToFlat, type DrawingBase } from '../geometry/project';
@@ -83,7 +84,7 @@ describe('step cues on the orthographic drawing', () => {
         if (!step.view?.trueShape) continue;
         const projection = project(drawing, { kind: 'direction', direction: step.view.direction, through: step.view.plane.through });
         const shapes = projectCues(projection, step.cues);
-        const cueAngles = step.cues.flatMap((cue) => (cue.kind === 'angle' ? [cue] : []));
+        const cueAngles = uniqueCues(step.cues).flatMap((cue) => (cue.kind === 'angle' ? [cue] : []));
         const marks = shapes.filter((shape) => shape.kind === 'angle');
         expect(marks.length, `${task.id} / ${method} / ${step.id}`).toBe(cueAngles.length);
         for (const [index, cue] of cueAngles.entries()) {

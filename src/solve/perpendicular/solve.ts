@@ -66,7 +66,7 @@ export function perpendicularGoalPolicy(snapshot: ProofSnapshot, question: Perpe
 
 export function solvePreparedPerpendicular(
   task: PreparedPerpendicularTask,
-  options: { rules: RuleRegistry; limits?: Partial<SearchLimits>; candidateBudget?: number },
+  options: { rules: RuleRegistry; limits?: Partial<SearchLimits> },
 ): PerpendicularOutcome {
   if (task.context.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   const searched = solveOrdinaryFamily<PerpendicularConclusion>({
@@ -78,7 +78,6 @@ export function solvePreparedPerpendicular(
     readValue: (claim) => requestedPerpendicular(task.question, claim),
     equalValues: (a, b) => factKey(a) === factKey(b),
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     teaching: { domain: 'perpendicular' },
     stableChecks: options.rules
       .filter((rule) =>

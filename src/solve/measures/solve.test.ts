@@ -1,12 +1,15 @@
 import { writeFileSync } from 'node:fs';
 import { serialize } from 'node:v8';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+afterEach(() => {
+  setAppLocale('ru');
+});
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { stableKey } from '../claim/identity';
 import { holds } from '../claim/truth';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -15,7 +18,7 @@ import { prepareMeasure } from './prepare';
 import { measureGoal, measureGoalPolicy, solveMeasure, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind } from './types';
-import { withTechniques } from '../planning/techniques/registry';
+
 import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 function book(id: string) {
@@ -37,10 +40,6 @@ function book(id: string) {
   };
   return { task, input, kind: task.kind as MeasureKind };
 }
-afterEach(() => {
-  setAppLocale('ru');
-  vi.restoreAllMocks();
-});
 
 describe('native measure proof roots and shared presentation', () => {
   it.each([
@@ -49,7 +48,7 @@ describe('native measure proof roots and shared presentation', () => {
     ['school-box-corner-tetrahedron', '576', 3],
   ] as const)('proves and independently replays the actual %s target', (id, squared, maxBlocks) => {
     const { input, kind, task } = book(id),
-      prepared = withTechniques([], () => prepareMeasure(kind, input));
+      prepared = prepareMeasure(kind, input);
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const outcome = solvePreparedMeasure(prepared);

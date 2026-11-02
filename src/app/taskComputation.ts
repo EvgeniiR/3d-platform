@@ -29,7 +29,7 @@ export function useTaskComputation(request: SolverRequest | null, deferred: bool
   const current = request && !deferred && snapshot.key === request.key ? snapshot : IDLE;
   return {
     ...current,
-    pending: request !== null && (deferred || current.status === 'idle' || current.status === 'pending'),
+    pending: request !== null && (deferred || current.status === 'idle' || current.status === 'pending' || current.continuing === true),
     retry: () => service.current?.retry(),
   };
 }

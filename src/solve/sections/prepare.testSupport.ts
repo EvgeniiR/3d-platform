@@ -9,7 +9,9 @@ import { createFigureSnapshot } from '../rules/figureSources';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { sectionCapability, sectionPlaneRecord } from '../rules/sectionSources';
 import type { SolveInput } from '../types';
-import type { SectionPlanner, SectionTraceEvent } from './types';
+import type { SectionBoundaryInput, SectionBoundaryProposal, SectionTraceEvent } from './types';
+
+type SectionInventoryFixture = (input: SectionBoundaryInput) => readonly SectionBoundaryProposal[];
 
 export function sectionInput(family: 'cube' | 'pyramid' = 'cube', t = '1/3', size = '6'): SolveInput {
   let scene = templateScene(family, family === 'cube' ? { a: size } : { n: '4', a: size, h: size });
@@ -47,7 +49,7 @@ export function sectionBase(input = sectionInput()): ProofSnapshot {
     section: { kind: 'section', plane, goalCorners: [] },
   });
 }
-export const inventoryFixture: SectionPlanner = ({ base, question }) => {
+export const inventoryFixture: SectionInventoryFixture = ({ base, question }) => {
   const cap = sectionCapability(base);
   if (!cap || (cap.family !== 'cube-parallel-triangle' && cap.family !== 'pyramid-midpoint-diagonal')) return [];
   const auxiliaries: Record<string, PointRecord & { origin: 'auxiliary' }> = {};
@@ -65,7 +67,6 @@ export const inventoryFixture: SectionPlanner = ({ base, question }) => {
     const V = add({ kind: 'parallel-intersection', through: U, direction: [A, C], carrier: [A1, D1] });
     return [
       {
-        id: 'admission-fixture.cube',
         question,
         cycle: [K, P, Q, R, U, V],
         auxiliaries,
@@ -77,7 +78,6 @@ export const inventoryFixture: SectionPlanner = ({ base, question }) => {
           { point: V, edge: [A1, D1] },
         ],
         planes: {},
-        ruleIds: [],
         demands: [],
         traceEvents: [],
       },
@@ -91,7 +91,6 @@ export const inventoryFixture: SectionPlanner = ({ base, question }) => {
   const P = add({ kind: 'line-intersection', first: [C, T], second: [S, A] });
   return [
     {
-      id: 'admission-fixture.pyramid',
       question,
       cycle: [P, M, C, N],
       auxiliaries,
@@ -100,7 +99,6 @@ export const inventoryFixture: SectionPlanner = ({ base, question }) => {
         { point: P, edge: [S, A] },
       ],
       planes: {},
-      ruleIds: [],
       demands: [],
       traceEvents: [],
     },
@@ -119,7 +117,7 @@ export function sectionSnapshot(family: 'cube' | 'pyramid' = 'cube'): ProofSnaps
 }
 
 /** Admission inventory only: semantic meet definitions, without theorem demands or derived shares. */
-export const homotheticInventoryFixture: SectionPlanner = ({ base, question }) => {
+export const homotheticInventoryFixture: SectionInventoryFixture = ({ base, question }) => {
   const cap = sectionCapability(base);
   if (cap?.family !== 'homothetic-section') return [];
   const auxiliaries: Record<string, PointRecord & { origin: 'auxiliary' }> = {};
@@ -167,7 +165,6 @@ export const homotheticInventoryFixture: SectionPlanner = ({ base, question }) =
   }
   return [
     {
-      id: 'homothetic-admission-only',
       question,
       cycle: complete,
       goalCorners: cap.rays.flatMap((r, i) => (r.given ? [] : [{ point: complete[i], edge: r.edge }])),
@@ -175,7 +172,6 @@ export const homotheticInventoryFixture: SectionPlanner = ({ base, question }) =
       planes,
       traceEvents,
       demands: [],
-      ruleIds: [],
     },
   ];
 };

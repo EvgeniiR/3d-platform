@@ -1,3 +1,4 @@
+import { projectionDivisionInverse } from './projectionDivisionInverse';
 /** Orthogonal projection preserves signed division on a noncollapsed projected carrier. */
 import { RAD_ONE, radSub } from '../../math/rad';
 import { compare, factKey, stableKey } from '../claim/identity';
@@ -9,6 +10,8 @@ const correspondence = (point: string, foot: string, plane: string): Claim =>
 
 export const projectionDivision = makeRule({
   id: 'projection.division',
+  theorem: { inverse: projectionDivisionInverse, backwardEarly: true, forwardFacts: true,
+    reads: ['division', 'foot-plane', 'in-plane'], outputKinds: ['division'] },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

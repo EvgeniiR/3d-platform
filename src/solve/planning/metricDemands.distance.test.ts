@@ -1,100 +1,108 @@
 import { describe, expect, it } from 'vitest';
+import type { Scene } from '../../model/types';
+import { ordinaryConstructorFrame } from './ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from './structure/metricSourceCapabilities';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
 import { vLenSq, vSub } from '../../math/vec3';
-import { factKey } from '../claim/identity';
+import { factShape } from '../claim/factShape';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
-import { search } from '../claim/search';
-import { replay } from '../claim/replay';
-import { resolvePoint } from '../claim/truth';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { holds, resolvePoint } from '../claim/truth';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
-import { ELEMENTARY_METRIC_RULES } from '../rules/elementaryMetric';
-import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
-import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
-import { regularCentralAngle, regularChord } from '../rules/regularPolygon';
-import { MetricSpine, lengthDemand, metricLine } from './metricDemands';
-import { focusRules } from './focus';
-import type { Claim } from '../claim/types';
+import { METRIC_RULES } from '../rules/metricRegistry';
+import { metricDivisionLength } from '../rules/elementaryMetric';
+import { regularChord } from '../rules/regularPolygon';
+import type { ClaimPattern, ProofSnapshot } from '../claim/types';
 
-const registry = [
-  ...new Map(
-    [
-      ...POINT_PLANE_RULES,
-      ...ELEMENTARY_METRIC_RULES,
-      ...DIVISION_PAIR_RULES,
-      ...DISTANCE_READING_RULES,
-      regularCentralAngle,
-      regularChord,
-    ].map((rule) => [rule.id, rule]),
-  ).values(),
-];
-function prove(spine: MetricSpine, goal: (claim: Claim) => boolean) {
-  const recipe = spine.finish('metric.fixture')!;
-  expect(recipe).not.toBeNull();
-  const snapshot = createFigureSnapshot(spine.base.admission!.scene, spine.base.admission!.selected, recipe.planes, recipe.auxiliaries)!;
-  const found = search({
+const source = (scene: Scene, selected: readonly string[]) =>
+  ordinaryConstructorFrame(declareMetricSourcePlanes(createFigureSnapshot(scene, selected, {}, {}, 'definition-arena-v1')!))!;
+function prove(snapshot: ProofSnapshot, root: ClaimPattern) {
+  const found = solveOrdinaryFixture({
     snapshot,
-    rules: focusRules(snapshot, recipe.demands, registry),
-    context: PILOT_PROOF_CONTEXT,
+    root,
+    rules: METRIC_RULES,
     authority: FIGURE_AUTHORITY,
-    goal,
+    context: PILOT_PROOF_CONTEXT,
+    goal: (claim) => factShape(claim) === factShape(root),
   });
-  expect(found.status, JSON.stringify(found.stats)).toBe('proved');
-  if (found.status !== 'proved') throw new Error(found.reason);
-  expect(replay(snapshot, found.candidate, found.store, registry, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
-    true,
+  expect(found.status, JSON.stringify({ root, status: found.status, reason: found.status === 'not-found' ? found.reason : '' })).toBe(
+    'proved',
   );
-  return { found, snapshot, root: found.store[found.candidate.root.app].outputs[found.candidate.root.output] };
+  if (found.status !== 'proved') throw Error(found.status);
+  expect(
+    replay(found.snapshot, found.candidate, found.store, METRIC_RULES, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+  ).toBe(true);
+  expect(holds(found.snapshot, found.value)).toBe(true);
+  return found;
 }
-describe('shared metric demands for finite distance recipes', () => {
-  it('replays same-carrier division pairs with reversed carriers and signed or endpoint shares', () => {
-    for (const share of ['-1/3', '0', '1/3', '1', '3/2']) {
-      const scene = templateScene('box', { a: '3/2', b: '4', c: '2' });
-      scene.points.push(
-        { id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: share } },
-        { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'A', t: '1/4' } },
-      );
-      const base = createFigureSnapshot(scene, ['P', 'Q'], {}, {})!,
-        spine = new MetricSpine(base);
-      expect(spine.ensureLength('Q', 'P')).toBe(true);
-      const { found, root, snapshot } = prove(
-        spine,
-        (claim) => claim.kind === 'length-sq' && factKey(claim) === factKey({ ...claim, segment: ['P', 'Q'] }),
-      );
-      expect(root.kind === 'length-sq' && root.value).toEqual(vLenSq(vSub(resolvePoint(snapshot, 'P')!, resolvePoint(snapshot, 'Q')!)));
-      expect(found.proof.applications.some((app) => app.rule === 'metric.division-pair')).toBe(true);
-    }
-  });
-  it('requests only the applicable endpoint construction while retaining explicit point identity', () => {
-    for (const [share, carrier] of [
-      ['0', ['A', 'D']],
-      ['1', ['B', 'C']],
-    ] as const) {
-      const scene = templateScene('cube');
-      scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: share } });
-      const base = createFigureSnapshot(scene, ['P'], {}, {})!,
-        spine = new MetricSpine(base);
-      expect(spine.onLine('P', carrier)).toBe(true);
-      expect(spine.membership('P', { kind: 'line', line: carrier })).toBe(true);
-      spine.add({ kind: 'distance.to-line', point: 'P', line: carrier, foot: 'P' }, [{ kind: 'on-line', point: 'P', line: carrier }]);
-      const { root } = prove(spine, (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P');
-      expect(root).toEqual({ kind: 'distance-to-line-sq', point: 'P', line: carrier, value: parseExact('0') });
-      expect(spine.ensureLength('P', share === '0' ? 'A' : 'B')).toBe(false);
-    }
-  });
-  it('allows either already proved endpoint radius in a shared multi-chord proposal', () => {
-    const base = createFigureSnapshot(templateScene('prism', { n: '12', a: '2', h: '3' }), ['A', 'C', 'E'], {}, {})!;
-    const spine = new MetricSpine(base);
-    expect(spine.ensureLength('E', 'A')).toBe(true);
-    expect(spine.ensureLength('A', 'C')).toBe(true);
-    const demand = spine.demands.find(
-      (entry) => entry.binding.kind === 'regular.chord' && entry.binding.first === 'A' && entry.binding.second === 'E',
-    )!;
-    if (demand.binding.kind !== 'regular.chord') throw new Error('Expected chord demand');
-    expect(demand.facts).toEqual(
-      expect.arrayContaining([lengthDemand(demand.binding.centre, 'A'), lengthDemand(demand.binding.centre, 'E')]),
+
+describe('ordinary shared metric distance arguments', () => {
+  it.each(['-1/3', '0', '1/3', '1', '3/2'])('replays reversed same-carrier division pairs at signed or endpoint share %s', (share) => {
+    const scene = templateScene('box', { a: '3/2', b: '4', c: '2' });
+    scene.points.push(
+      { id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: share } },
+      { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'A', t: '1/4' } },
     );
-    prove(spine, (claim) => claim.kind === 'length-sq' && factKey(claim) === factKey({ ...claim, segment: metricLine('A', 'E') }));
+    const snapshot = source(scene, ['P', 'Q']);
+    const found = prove(snapshot, { kind: 'length-sq', segment: ['Q', 'P'] });
+    expect(found.value.kind === 'length-sq' && found.value.value).toEqual(
+      vLenSq(vSub(resolvePoint(found.snapshot, 'P')!, resolvePoint(found.snapshot, 'Q')!)),
+    );
+    expect(found.proof.applications.some(({ rule }) => rule === 'metric.division-pair')).toBe(true);
+  });
+  it.each([
+    ['0', ['A', 'D'], 'A'],
+    ['1', ['B', 'C'], 'B'],
+  ] as const)('retains authored endpoint identity in the zero-distance reading at share %s', (share, carrier, endpoint) => {
+    const scene = templateScene('cube');
+    scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: share } });
+    const snapshot = source(scene, ['P']);
+    const found = prove(snapshot, { kind: 'distance-to-line-sq', point: 'P', line: carrier });
+    expect(found.value).toEqual({ kind: 'distance-to-line-sq', point: 'P', line: carrier, value: parseExact('0') });
+    // Coincidence does not rename P or create a positive segment from P to the endpoint.
+    expect(found.proof.points.P).toBeDefined();
+    const base = Object.values(snapshot.sources)
+      .map(({ claim }) => claim)
+      .find((claim) => claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B'))!;
+    const result = metricDivisionLength.check(snapshot, { kind: 'metric.division-length', point: 'P', a: 'A', b: 'B' }, [
+      { kind: 'division', point: 'P', a: 'A', b: 'B', t: parseExact(share) },
+      base,
+    ]);
+    expect(result).not.toBeNull();
+    expect(
+      result!.outputs.some((claim) => claim.kind === 'length-sq' && claim.segment.includes('P') && claim.segment.includes(endpoint)),
+    ).toBe(false);
+  });
+  it('accepts either checked endpoint radius in the original regular-polygon chord theorem', () => {
+    const snapshot = source(templateScene('prism', { n: '12', a: '2', h: '3' }), ['A', 'C', 'E']);
+    const found = prove(snapshot, { kind: 'length-sq', segment: ['A', 'E'] });
+    const chord = found.proof.applications.find(
+      (app) =>
+        app.rule === 'regular.chord' &&
+        app.binding.kind === 'regular.chord' &&
+        [app.binding.first, app.binding.second].includes('A') &&
+        [app.binding.first, app.binding.second].includes('E'),
+    );
+    expect(chord).toBeDefined();
+    if (!chord || chord.binding.kind !== 'regular.chord') throw Error('Expected the checked chord theorem');
+    const binding = chord.binding,
+      byId = new Map(found.proof.applications.map((app) => [app.id, app]));
+    const premises = chord.premises.map((ref) => byId.get(ref.app)!.outputs[ref.output]);
+    const radius = premises.find((claim) => claim.kind === 'length-sq' && claim.segment.includes(binding.centre));
+    if (!radius || radius.kind !== 'length-sq') throw Error('Expected a checked radius');
+    const geometric = premises.filter((claim) => claim !== radius);
+    for (const endpoint of ['A', 'E']) {
+      const endpointRadius = { ...radius, segment: [binding.centre, endpoint] as const };
+      expect(holds(found.snapshot, endpointRadius)).toBe(true);
+      const result = regularChord.check(found.snapshot, binding, [...geometric, endpointRadius]);
+      expect(result?.outputs[0]).toEqual(found.value);
+    }
+    expect(regularChord.check(found.snapshot, binding, geometric)).toBeNull();
+    const second = prove(snapshot, { kind: 'length-sq', segment: ['A', 'C'] });
+    expect(second.value.kind === 'length-sq' && second.value.value).toEqual(
+      vLenSq(vSub(resolvePoint(second.snapshot, 'A')!, resolvePoint(second.snapshot, 'C')!)),
+    );
   });
 });

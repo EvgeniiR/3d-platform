@@ -33,33 +33,34 @@ describe('audited task-book method advertisements', () => {
     expect(source.methods).toContain(source.method);
   });
 
-  it.each([
-    'supplement1-cube-proof-planes-ab1d1-c1bd',
-    'supplement1-box-polyhedron-volume-face-centres',
-  ])('%s retains its newly supported checked school proof', (id) => {
-    const source = task(id);
-    expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
-    const result = librarySolve(source, 'synthetic');
-    expect(result.ok, result.ok ? '' : result.error).toBe(true);
-    if (result.ok) expect(result.search).toMatchObject({ outcome: 'proved' });
-  });
+  it.each(['supplement1-cube-proof-planes-ab1d1-c1bd', 'supplement1-box-polyhedron-volume-face-centres'])(
+    '%s retains its newly supported checked school proof',
+    (id) => {
+      const source = task(id);
+      expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
+      const result = librarySolve(source, 'synthetic');
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      if (result.ok) expect(result.search).toMatchObject({ outcome: 'proved' });
+    },
+  );
 
-  it.each([
-    ['supplement1-cube-polyhedron-kind-face-centres', 'synthetic'],
-  ] as const)('%s advertises its replayed school proof and opens with %s', (id, opening) => {
-    const source = task(id);
-    expect(libraryMatchesMethod(source, 'synthetic')).toBe(true);
-    expect(source.methods).toContain('synthetic');
-    expect(source.method).toBe(opening);
-    expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
-    const loaded = loadLibraryTask(source);
-    expect(loaded.ok && loaded.loaded.method).toBe(opening);
-    const result = librarySolve(source, 'synthetic');
-    expect(result.ok, result.ok ? '' : result.error).toBe(true);
-    if (result.ok) {
-      expect(result.solution.method).toBe('synthetic');
-      expect(result.diagnostics?.kind).toBe('semantic-proof');
-      expect(result.search).toMatchObject({ outcome: 'proved' });
-    }
-  });
+  it.each([['supplement1-cube-polyhedron-kind-face-centres', 'synthetic']] as const)(
+    '%s advertises its replayed school proof and opens with %s',
+    (id, opening) => {
+      const source = task(id);
+      expect(libraryMatchesMethod(source, 'synthetic')).toBe(true);
+      expect(source.methods).toContain('synthetic');
+      expect(source.method).toBe(opening);
+      expect(retiredLibraryMethod(source, 'synthetic')).toBeUndefined();
+      const loaded = loadLibraryTask(source);
+      expect(loaded.ok && loaded.loaded.method).toBe(opening);
+      const result = librarySolve(source, 'synthetic');
+      expect(result.ok, result.ok ? '' : result.error).toBe(true);
+      if (result.ok) {
+        expect(result.solution.method).toBe('synthetic');
+        expect(result.diagnostics?.kind).toBe('semantic-proof');
+        expect(result.search).toMatchObject({ outcome: 'proved' });
+      }
+    },
+  );
 });

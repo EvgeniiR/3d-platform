@@ -1,4 +1,5 @@
 /** General inverse measure roles propose one original theorem at a time; the shared agenda owns all evidence. */
+import { projectedDivisionLengthRoles } from './projectionDivisionInverse';
 import { parseExact } from '../../math/parse';
 import { radEq } from '../../math/rad';
 import { vLenSq, vSub } from '../../math/vec3';
@@ -184,6 +185,7 @@ export function* ratioRelations(
 
 function* scaledLengths(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind !== 'length-sq') return;
+  yield* projectedDivisionLengthRoles(view);
   const first = canonicalLine(view.goal.segment),
     candidates = new Map<string, LineRef>();
   const offer = (line: LineRef) => {
@@ -210,7 +212,11 @@ function* scaledLengths(view: IncrementalGeometryView): IncrementalGeometryCurso
     if (same(claim.first)) yield* emit(claim, claim.second);
     else if (same(claim.second)) yield* emit(claim, claim.first);
   }
-  for (const second of candidates.values()) for (const relation of ratioRelations(view, first, second)) yield* emit(relation.claim, second);
+  for (const second of candidates.values())
+    for (const relation of ratioRelations(view, first, second)) {
+      yield row(relation.binding, relation.premises);
+      yield* emit(relation.claim, second);
+    }
 }
 
 function* exactScaleRelations(view: IncrementalGeometryView): IncrementalGeometryCursor {
@@ -219,13 +225,34 @@ function* exactScaleRelations(view: IncrementalGeometryView): IncrementalGeometr
     if (factShape(candidate.claim) === factShape(view.goal)) yield row(candidate.binding, candidate.premises);
 }
 
+/** A requested height cannot also compute the volume from which the volume method recovers it. */
+function independentVolumeApices(view: IncrementalGeometryView, tetra: readonly string[]): readonly string[] {
+  if (view.context?.method !== 'volume') return tetra;
+  const snapshot = view.snapshot();
+  const inPlane = (point: string, plane: string) => holds(snapshot, member(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>);
+  const targets = (view.requestedGoals?.() ?? []).flatMap((goal) => {
+    if (goal.kind === 'distance-sq') return [{ plane: goal.plane, point: goal.point }];
+    if (goal.kind !== 'angle' || goal.target.kind !== 'line-plane') return [];
+    const { plane, line } = goal.target;
+    const [a, b] = line.map((point) => inPlane(point, plane));
+    return [{ plane, point: a !== b ? line[a ? 1 : 0] : undefined }];
+  });
+  const sameBase = (apex: string, plane: string) => tetra.filter((point) => point !== apex).every((point) => inPlane(point, plane));
+  const circular = (apex: string) => targets.some((target) => target.point === apex && sameBase(apex, target.plane));
+  const measuredBase = (apex: string) => targets.some((target) => sameBase(apex, target.plane));
+  // This excludes only a known method-ineligible use of the requested height. Other bases,
+  // and the unrestricted synthetic method, retain their original theorem proposals.
+  return tetra.filter((apex) => !circular(apex)).sort((a, b) => Number(measuredBase(a)) - Number(measuredBase(b)));
+}
+
 function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind !== 'tetra-volume-sq') return;
   const tetra = view.goal.tetra,
     snapshot = view.snapshot(),
-    seen = new Set<string>();
+    seen = new Set<string>(),
+    apices = independentVolumeApices(view, tetra);
   // A height whose foot is a given point needs no construction: it is offered before any apex that waits for an object.
-  for (const apex of tetra) {
+  for (const apex of apices) {
     const base = tetra.filter((point) => point !== apex) as unknown as Triple;
     for (const plane of Object.keys(snapshot.planes)) {
       if (!base.every((point) => holds(snapshot, member(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))) continue;
@@ -245,6 +272,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
   }
   // Scaling toward the body a tetrahedron was cut from removes divided vertices. Scaling the other way adds one, and a
   // tetrahedron of three divided vertices has a goal for every cut, so that direction stops at two.
+  let scaled = 0;
   const divided = (ids: readonly string[]) => ids.filter((id) => divisionsAt(view, id).length > 0).length;
   for (const point of Object.keys(snapshot.points))
     for (const division of divisionsAt(view, point)) {
@@ -268,10 +296,17 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
           if (seen.has(key)) continue;
           seen.add(key);
           const parent = vertex === point ? b : point;
+          scaled++;
           yield row(binding, affineScaleRoles(binding, plane, division, { kind: 'tetra-volume-sq', tetra: [parent, ...fixed] }));
         }
     }
-  for (const apex of tetra) {
+  // A foot that needs no generic projection is offered for every apex first: a projection onto an arbitrary plane waits
+  // for an independent construction, and the cursor of the goal does not reach the next apex until it is built.
+  const projected = new Set<string>();
+  // A tetrahedron cut from a known body is measured by scaling that body; it needs no projection onto an arbitrary plane.
+  for (const generic of [false, true])
+    for (const apex of apices) {
+    if (generic && scaled) return;
     if (!view.spend()) return;
     const base = tetra.filter((point) => point !== apex) as unknown as Triple;
     const planes = Object.keys(view.snapshot().planes).filter((plane) =>
@@ -282,6 +317,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
       if (plane) planes.push(plane);
     }
     for (const plane of planes) {
+      if (generic && !projected.has(stableKey([apex, plane]))) continue;
       if (!view.spend()) return;
       const current = view.snapshot(),
         index = structuralIndex(current),
@@ -326,7 +362,8 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
         )
           candidates.push(foot);
       }
-      if (!candidates.length) {
+      if (!candidates.length && !generic) projected.add(stableKey([apex, plane]));
+      else if (!candidates.length) {
         const foot = yield { kind: 'acquire', request: { kind: 'plane-projection', point: apex, plane, preferredName: 'H' } };
         if (foot) candidates.push(foot);
       }

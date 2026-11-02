@@ -4,9 +4,10 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { METRIC_RULES } from '../rules/metricRegistry';
 import { SECTION_RULES } from '../sections/registry';
 import { application, q, ref } from './core.testSupport';
-import { factKey, freezeSnapshot, immutable } from './identity';
+import { factKey, freezeSnapshot } from './identity';
 import { createInferenceWorkspace } from './inferenceWorkspace';
-import { createExactExtractionCursor, extractInference, extractionStats, type InferenceSupportRef } from './inferenceExtraction';
+import type { InferenceSupportRef } from './inferenceExtraction';
+import { createLiveInferenceExtraction } from './liveInferenceExtraction';
 import { PILOT_PROOF_CONTEXT as context } from './policy';
 import {
   createReplaySession,
@@ -166,49 +167,16 @@ describe('ordinary acyclic programs retain original checker and source authority
       expect(workspace.intern(app.binding, premises)).not.toBeNull();
     }
     const fact = workspace.fact(factKey(target))!;
-    const extract = (language?: 'acyclic-simple-inference-v1') =>
-      [
-        ...extractInference(workspace, [fact], {
-          language,
-          depth: 24,
-          queueLimit: 1024,
-          stats: extractionStats(),
-          spend: () => true,
-        }),
-      ].filter((ref): ref is InferenceSupportRef => !!ref);
-    expect(extract()).toEqual([]);
-    const supports = extract('acyclic-simple-inference-v1');
-    expect(supports.length).toBeGreaterThan(0);
-    for (const support of supports) {
-      const concrete = workspace.materialize(support);
-      const checked = replayOrdinaryAcyclicProgram(snapshot, concrete.candidate, concrete.store, registry, {}, FIGURE_AUTHORITY, options);
-      expect(checked.ok).toBe(true);
-      expect(concrete.store[concrete.candidate.root.app].outputs).toEqual(root.outputs);
-      expect(concrete.candidate.root.output).toBe(1);
-    }
-    // The finite exact cursor retains its narrower declared arity language.
-    const originalExact = createExactExtractionCursor({ graph: workspace, roots: [{ fact }], depth: 24 });
-    let originalCompletion = originalExact.completion();
-    while (originalCompletion.status === 'running') originalCompletion = originalExact.advance(1000).completion;
-    expect(originalCompletion).toMatchObject({ status: 'unsupported', reason: 'Invalid owned template or outside arity envelope' });
-
-    // This structural graph isolates ancestor exclusion inside that arity envelope;
-    // its prefix is not offered to replay as a new geometric source premise.
-    const edges = immutable([
-      { id: 0, premises: [], outputs: [0], estimate: 0 },
-      { id: 1, premises: [0], outputs: [1, 2, 3, 4], estimate: 0 },
-      { id: 2, premises: [1, 2, 3, 4], outputs: [0, 5], estimate: 0 },
-    ]);
-    const graph = { namespace: immutable({}), edges, producers: () => [] };
-    const cursor = createExactExtractionCursor({ graph, roots: [{ fact: 5 }], depth: 4 });
-    let completion = cursor.completion();
-    while (completion.status === 'running') {
-      const step = cursor.advance(1000);
-      expect(step.support).toBeUndefined();
-      completion = step.completion;
-    }
-    expect(completion.status, JSON.stringify(completion)).toBe('exhausted');
-    expect(completion.stats.cycles).toBeGreaterThan(0);
+    const cursor = createLiveInferenceExtraction(workspace, () => [fact], { depth: 24 });
+    cursor.close();
+    let support: InferenceSupportRef | undefined;
+    for (let turn = 0; turn < 1000 && !support; turn++) support = cursor.advance(64).support;
+    expect(support).toBeDefined();
+    const concrete = workspace.materialize(support!);
+    const checked = replayOrdinaryAcyclicProgram(snapshot, concrete.candidate, concrete.store, registry, {}, FIGURE_AUTHORITY, options);
+    expect(checked.ok).toBe(true);
+    expect(concrete.store[concrete.candidate.root.app].outputs).toEqual(root.outputs);
+    expect(concrete.candidate.root.output).toBe(1);
   });
 
   it('rejects forged ordered outputs, ports, source definitions and actual application cycles', () => {

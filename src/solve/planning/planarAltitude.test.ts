@@ -1,119 +1,158 @@
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
-import { factKey, stableKey } from '../claim/identity';
+import { auxiliaryId, stableKey } from '../claim/identity';
+import { factShape } from '../claim/factShape';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { createOrdinaryFamilySession, ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { ANGLE_RULES } from '../angles/registry';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { MetricSpine, lengthDemand } from './metricDemands';
-import { focusRules } from './focus';
-import { appendIsoscelesBaseAltitudeArea } from './isoscelesArea';
-import { planarAltitude, retainedPlanarAltitude, type PlanarAltitude } from './planeProjection';
-import { appendSlantHeight } from './techniques/imperativeTriangleArea';
+import { holds } from '../claim/truth';
+import type { ClaimPattern, PointDefinition, RuleRegistry } from '../claim/types';
+import { ordinaryConstructorFrame } from './ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from './structure/metricSourceCapabilities';
 
-function fixture() {
+function fixture(definition?: PointDefinition) {
   const scene = templateScene('cube', { a: '6' });
   scene.points.push(
     { id: 'K', name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
     { id: 'L', name: 'L', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'D' } },
     { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'C1' } },
   );
-  const base = createFigureSnapshot(scene, ['K', 'L', 'P'], {}, {})!;
-  return new MetricSpine(base, false, true, new Set(ANGLE_RULES.map((rule) => rule.id)));
+  const point = definition ? auxiliaryId(definition) : undefined;
+  const snapshot = ordinaryConstructorFrame(
+    declareMetricSourcePlanes(
+      createFigureSnapshot(
+        scene,
+        ['K', 'L', 'P'],
+        {},
+        definition ? { [point!]: { origin: 'auxiliary', definition, preferredName: 'H' } } : {},
+        'definition-arena-v1',
+      )!,
+    ),
+  )!;
+  return { snapshot, point };
 }
 
-function proveArea(s: MetricSpine, projection?: PlanarAltitude['projection']) {
-  const recipe = s.finish('shared-planar-altitude')!,
-    snapshot = createFigureSnapshot(s.base.admission!.scene, s.base.admission!.selected, recipe.planes, recipe.auxiliaries)!;
-  const found = search({
-    snapshot,
-    rules: focusRules(snapshot, recipe.demands, ANGLE_RULES, recipe.ruleIds, { finiteOnly: true }),
-    context: PILOT_PROOF_CONTEXT,
+/** One original workspace serves both goals; fresh extraction/replay checks each consumed certificate. */
+function kernel(snapshot: ReturnType<typeof fixture>['snapshot'], rules: RuleRegistry = ANGLE_RULES) {
+  const owner = createOrdinaryFamilySession({
+    task: { owner: 'shared-planar-altitude-fixture', source: snapshot, context: PILOT_PROOF_CONTEXT, goals: [] },
+    rules,
     authority: FIGURE_AUTHORITY,
-    goal: (claim) =>
-      projection
-        ? claim.kind === 'foot-line' && factKey(claim) === factKey(projection)
-        : claim.kind === 'triangle-area-sq' &&
-          factKey(claim) === factKey({ kind: 'triangle-area-sq', triangle: ['C', 'K', 'L'], value: parseExact('729/4') }),
+    limits: { proposals: ORDINARY_WORK, expansions: ORDINARY_WORK },
   });
-  expect(found.status, JSON.stringify(found.stats)).toBe('proved');
-  if (found.status !== 'proved') throw Error(found.reason);
-  expect(
-    replay(snapshot, found.candidate, found.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
-  ).toBe(true);
-  return { snapshot, found };
+  const { workspace, agenda } = owner;
+  const prove = (root: ClaimPattern) => {
+    expect(agenda.addRoot(root)).toBe(true);
+    for (let slice = 0; slice < 2048; slice++) {
+      owner.advance(64);
+      const support = owner.supports.find((ref) => factShape(workspace.facts[ref.node.edge.outputs[ref.output]]) === factShape(root));
+      if (support) {
+        const concrete = workspace.materialize(support);
+        const checked = replay(workspace.snapshot, concrete.candidate, concrete.store, rules, undefined, FIGURE_AUTHORITY, {
+          context: PILOT_PROOF_CONTEXT,
+        });
+        expect(checked.ok).toBe(true);
+        if (!checked.ok) throw Error(checked.error);
+        const claim = checked.proof.applications.find((app) => app.id === checked.proof.root.app)!.outputs[checked.proof.root.output];
+        expect(holds(workspace.snapshot, claim)).toBe(true);
+        return { ...concrete, snapshot: workspace.snapshot, proof: checked.proof, claim };
+      }
+      const diagnostic = owner.diagnostics();
+      if (diagnostic.agenda.state !== 'running' && diagnostic.extraction.status !== 'running') break;
+    }
+    const diagnostic = owner.diagnostics();
+    throw Error(
+      `No original proof for ${factShape(root)}: ${stableKey({ agenda: diagnostic.agenda.state, caps: diagnostic.agenda.caps, work: diagnostic.agenda.work, extraction: diagnostic.extraction })}`,
+    );
+  };
+  return { workspace, agenda, prove };
 }
+const area: ClaimPattern = { kind: 'triangle-area-sq', triangle: ['C', 'K', 'L'] };
+const slant: ClaimPattern = { kind: 'distance-to-line-sq', point: 'P', line: ['K', 'L'] };
 
-describe('theorem-demand-backed planar altitudes', () => {
-  it.each([false, true])('shares the same isosceles altitude with the inclination, area first=%s', (areaFirst) => {
-    const s = fixture();
-    if (areaFirst) expect(appendIsoscelesBaseAltitudeArea(s, ['C', 'K', 'L'], 'C')).toBe(true);
-    const foot = appendSlantHeight(s, 'P', areaFirst ? ['K', 'L'] : ['L', 'K'], 'C');
-    expect(foot).not.toBeNull();
-    if (!areaFirst) expect(appendIsoscelesBaseAltitudeArea(s, ['C', 'K', 'L'], 'C')).toBe(true);
-    expect(Object.keys(s.auxiliaries)).toEqual([foot]);
-    expect(s.auxiliaries[foot!].definition).toMatchObject({ kind: 'midpoint' });
-    const retained = retainedPlanarAltitude(s, 'C', ['L', 'K']);
-    expect(retained?.foot).toBe(foot);
-    expect(retained?.premises.map((claim) => claim.kind)).toEqual(['on-line', 'orthogonal-directions', 'length-sq']);
-    expect(s.demands.some((demand) => demand.binding.kind === 'metric.foot-line-lengths')).toBe(false);
-    // This root consumes the original projection proposer, not merely the same altitude length.
-    proveArea(s, retained!.projection);
-    const { snapshot, found } = proveArea(s),
-      checked = replay(snapshot, found.candidate, found.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT });
-    if (!checked.ok) throw Error(checked.error);
-    const altitude = checked.proof.applications.find((app) => app.rule === 'metric.isosceles-altitude')!;
-    const incomplete = { ...found.store };
-    delete incomplete[altitude.id];
+describe('original-theorem-backed shared planar altitudes', () => {
+  it.each([false, true])('shares one isosceles altitude between inclination and area, area first=%s', (areaFirst) => {
+    const job = kernel(fixture().snapshot);
+    const slantTarget: ClaimPattern = { kind: 'distance-to-line-sq', point: 'P', line: areaFirst ? ['K', 'L'] : ['L', 'K'] };
+    const first = job.prove(areaFirst ? area : slantTarget),
+      second = job.prove(areaFirst ? slantTarget : area);
+    const areaProof = areaFirst ? first : second,
+      slantProof = areaFirst ? second : first;
+    expect(areaProof.claim).toMatchObject({ kind: 'triangle-area-sq', value: parseExact('729/4') });
+    expect(slantProof.claim).toMatchObject({ kind: 'distance-to-line-sq', value: parseExact('99/2') });
+    const foot = slantProof.proof.applications.find((app) => app.binding.kind === 'distance.to-line')?.binding;
+    if (!foot || foot.kind !== 'distance.to-line') throw Error('Expected the proved slant foot');
+    expect(job.workspace.snapshot.points[foot.foot].definition).toMatchObject({ kind: 'midpoint', a: 'K', b: 'L' });
+    const projection = job.prove({ kind: 'foot-line', point: 'C', line: ['L', 'K'], foot: foot.foot });
+    expect(projection.claim).toMatchObject({ kind: 'foot-line', foot: foot.foot });
+    expect(areaProof.proof.applications.some((app) => app.binding.kind === 'area.base-altitude' && app.binding.foot === foot.foot)).toBe(
+      true,
+    );
+    const introductions = new Set(
+      [...areaProof.proof.applications, ...slantProof.proof.applications, ...projection.proof.applications].flatMap(
+        ({ introduces }) => introduces,
+      ),
+    );
+    expect([...introductions]).toEqual([foot.foot]);
     expect(
-      replay(snapshot, found.candidate, incomplete, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+      [...areaProof.proof.applications, ...slantProof.proof.applications].some(({ rule }) => rule === 'metric.foot-line-lengths'),
+    ).toBe(false);
+    const altitude = areaProof.proof.applications.find(({ rule }) => rule === 'metric.isosceles-altitude');
+    expect(altitude).toBeDefined();
+    const incomplete = { ...areaProof.store };
+    delete incomplete[altitude!.id];
+    expect(
+      replay(areaProof.snapshot, areaProof.candidate, incomplete, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: PILOT_PROOF_CONTEXT,
+      }).ok,
     ).toBe(false);
   });
-
-  it('keeps an existing foot definition and its constructor cooutputs instead of replacing it by a coincident midpoint', () => {
-    const s = fixture(),
-      foot = s.addAux({ kind: 'foot-line', point: 'C', line: ['K', 'L'] }, 'H');
-    expect(s.construct(foot)).toBe(true);
-    for (const [a, b] of [
-      ['K', 'L'],
-      ['C', 'K'],
-      ['C', 'L'],
-    ])
-      expect(s.ensureLength(a, b)).toBe(true);
-    s.add({ kind: 'metric.foot-line-lengths', point: 'C', a: 'K', b: 'L', foot }, [
-      { kind: 'foot-line', point: 'C', line: ['K', 'L'], foot },
-      lengthDemand('K', 'L'),
-      lengthDemand('C', 'K'),
-      lengthDemand('C', 'L'),
-    ]);
-    s.registerLength('C', foot);
-    expect(appendIsoscelesBaseAltitudeArea(s, ['C', 'K', 'L'], 'C')).toBe(true);
-    expect(appendSlantHeight(s, 'P', ['K', 'L'], 'C')).toBe(foot);
-    expect(Object.keys(s.auxiliaries)).toEqual([foot]);
-    expect(s.demands.some(({ binding }) => binding.kind === 'projection.foot-line' && binding.foot === foot)).toBe(false);
-    proveArea(s);
+  it('retains an existing foot definition and its original constructor cooutputs instead of a coincident midpoint', () => {
+    const definition = { kind: 'foot-line' as const, point: 'C', line: ['K', 'L'] as const },
+      input = fixture(definition),
+      job = kernel(input.snapshot);
+    const projection = job.prove({ kind: 'foot-line', point: 'C', line: ['K', 'L'], foot: input.point! });
+    const found = job.prove(area);
+    const slantProof = job.prove(slant);
+    expect(slantProof.proof.applications.some((app) => app.binding.kind === 'distance.to-line' && app.binding.foot === input.point)).toBe(
+      true,
+    );
+    expect(found.claim).toMatchObject({ kind: 'triangle-area-sq', value: parseExact('729/4') });
+    expect(job.workspace.snapshot.points[input.point!].definition).toEqual(definition);
+    expect(found.proof.applications.some((app) => app.binding.kind === 'area.base-altitude' && app.binding.foot === input.point)).toBe(
+      true,
+    );
+    expect(new Set([...found.proof.applications, ...slantProof.proof.applications].flatMap(({ introduces }) => introduces))).toEqual(
+      new Set([input.point]),
+    );
+    expect(
+      projection.proof.applications.some((app) => app.rule === 'construction.foot-line' && app.introduces.includes(input.point!)),
+    ).toBe(true);
+    expect(
+      [...projection.proof.applications, ...found.proof.applications, ...slantProof.proof.applications].some(
+        (app) => app.binding.kind === 'projection.foot-line' && app.binding.foot === input.point,
+      ),
+    ).toBe(false);
   });
-
-  it('neither treats coincidence as a foot witness nor retains failed or unregistered attempts', () => {
-    const s = fixture(),
-      midpoint = s.addAux({ kind: 'midpoint', a: 'K', b: 'L' });
-    expect(s.construct(midpoint)).toBe(true);
-    expect(retainedPlanarAltitude(s, 'C', ['K', 'L'])).toBeNull();
-    const before = stableKey([s.snapshot, s.demands]);
-    expect(planarAltitude(s, 'B', ['A', 'C1'])).toBeNull();
-    expect(stableKey([s.snapshot, s.demands])).toBe(before);
-    const rules = new Set<string>(),
-      limited = new MetricSpine(s.base, false, true, rules),
-      initial = stableKey([limited.snapshot, limited.demands]);
-    expect(planarAltitude(limited, 'C', ['K', 'L'])).toBeNull();
-    expect(stableKey([limited.snapshot, limited.demands])).toBe(initial);
-    ANGLE_RULES.forEach((rule) => rules.add(rule.id));
-    expect(planarAltitude(limited, 'C', ['K', 'L'])).not.toBeNull();
-    rules.delete('projection.foot-line');
-    const retained = stableKey([limited.snapshot, limited.demands]);
-    expect(retainedPlanarAltitude(limited, 'C', ['K', 'L'])).toBeNull();
-    expect(stableKey([limited.snapshot, limited.demands])).toBe(retained);
+  it('does not make coincidence or an unregistered rule a foot witness and preserves the original source on failed queries', () => {
+    const definition = { kind: 'midpoint' as const, a: 'K', b: 'L' },
+      input = fixture(definition),
+      job = kernel(input.snapshot);
+    const before = stableKey(input.snapshot);
+    const empty = kernel(input.snapshot, []);
+    expect(() => empty.prove({ kind: 'foot-line', point: 'C', line: ['K', 'L'], foot: input.point! })).toThrow();
+    expect(stableKey(input.snapshot)).toBe(before);
+    const actual = job.prove({ kind: 'foot-line', point: 'C', line: ['K', 'L'], foot: input.point! });
+    const lacking = ANGLE_RULES.filter(({ id }) => id !== 'projection.foot-line');
+    expect(
+      replay(actual.snapshot, actual.candidate, actual.store, lacking, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+    ).toBe(false);
+    // A coincident named point still needs its own original projection or construction producer.
+    expect(actual.proof.applications.some(({ rule }) => rule === 'projection.foot-line' || rule === 'construction.foot-line')).toBe(true);
+    expect(holds(input.snapshot, { kind: 'foot-line', point: 'B', line: ['A', 'C1'], foot: input.point! })).toBe(false);
+    expect(stableKey(input.snapshot)).toBe(before);
   });
 });

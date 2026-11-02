@@ -17,20 +17,20 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
       locale,
     ]),
   ),
-  ['cube-line-plane', 'synthetic', /\\cap/, ['C₁', 'C', 'O'], 'ru'],
-  ['cube-line-plane', 'synthetic', /\\cap/, ['C₁', 'C', 'O'], 'en'],
+  ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'ru'],
+  ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'en'],
   ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'ru'],
   ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'en'],
-  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /\\triangle LCX/, ['L', 'C', 'X', 'A', 'M'], 'ru'],
-  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /\\triangle LCX/, ['L', 'C', 'X', 'A', 'M'], 'en'],
-  ['cube-distance-skew', 'synthetic', /\\nparallel/, ['A', 'B₁', 'D₁'], 'ru'],
-  ['cube-distance-skew', 'synthetic', /\\nparallel/, ['A', 'B₁', 'D₁'], 'en'],
+  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'ru'],
+  ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'en'],
+  ['cube-distance-skew', 'synthetic', /B_\{1\}M\\perp MN/, ['A', 'B₁', 'M', 'N'], 'ru'],
+  ['cube-distance-skew', 'synthetic', /B_\{1\}M\\perp MN/, ['A', 'B₁', 'M', 'N'], 'en'],
   ['school-sphere-latitude-section', 'coordinate', 'body-section-circle', ['r', 'R', 'd']],
   ['school-cone-half-height-section', 'coordinate', 'body-section-circle', ['r', 'R', 'h', 'h₁']],
-  ['school-prism6-triangle-altitude', 'synthetic', /2S_/, ['AC', 'AF₁', 'CF₁']],
+  ['school-prism6-triangle-altitude', 'synthetic', /\\left\(AH\\right\)\^2=\\left\(\\left\(AC\\right\)\^2/, ['AC', 'AF₁', 'CF₁']],
   ['cube-distance-skew', 'coordinate', 'common-perpendicular', ['AB₁', 'BC₁', 'u×v']],
-  ['cube-distance-skew', 'volume', /\\cos\\varphi=\|\\cos\\theta\|/, ['AB₁', 'BC₁', 'AD₁', '∠B₁AD₁']],
-  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\|\\cos\\theta\|/, ['AD', 'BE', 'OA', 'OB', '∠AOB']],
+  ['cube-distance-skew', 'volume', /\\cos\\angle\(AB_\{1\},BC_\{1\}\)=/, ['AB₁', 'BC₁', 'DC₁', 'BD']],
+  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\\cos\\angle DAF/, ['AD', 'BE', 'AF', 'DF']],
 ];
 
 for (const [id, method, selector, labels, locale = 'ru'] of cases) {
@@ -79,19 +79,21 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
         );
       }
       const board = test.info().project.name === 'board';
-      if (locale === 'ru') await openWalkthrough(page, { tap: board, timeout: Math.max(test.info().timeout, 60_000) });
-      else {
-        const entry = page.getByRole('button', { name: 'Solution walkthrough', exact: true });
-        if (board) await entry.tap();
-        else await entry.click();
-        await expect(walkthroughCard(page)).toBeVisible({ timeout: Math.max(test.info().timeout, 60_000) });
-      }
+      await openWalkthrough(page, { tap: board, timeout: Math.max(test.info().timeout, 60_000) });
       const showAll = walkthroughCard(page).getByRole('button', {
         name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps',
         exact: true,
       });
-      if (board) await showAll.tap();
-      else await showAll.click();
+      // A compatible saved reveal comes back with the reloaded document; then every step is already open.
+      const collapse = walkthroughCard(page).getByRole('button', {
+        name: locale === 'ru' ? 'Свернуть шаги' : 'Collapse steps',
+        exact: true,
+      });
+      await expect(showAll.or(collapse)).toBeVisible();
+      if (await showAll.isVisible()) {
+        if (board) await showAll.tap();
+        else await showAll.click();
+      }
       for (const step of [index + 1, 1, index + 1]) {
         if (board) {
           const button = walkthroughCard(page)

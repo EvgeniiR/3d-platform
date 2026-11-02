@@ -147,12 +147,19 @@ describe('definition facts from independently checked figure sources', () => {
         expect(outputs[0].kind).toBe('line-perp-plane');
         if (kind === 'tetrahedron')
           expect(
-            pyramidStatedHeight.check(snapshot, { kind: 'pyramid.stated-height', apex, centre: 'O', base: (snapshot.figure as { basePlane: string }).basePlane }, [centre]),
+            pyramidStatedHeight.check(
+              snapshot,
+              { kind: 'pyramid.stated-height', apex, centre: 'O', base: (snapshot.figure as { basePlane: string }).basePlane },
+              [centre],
+            ),
           ).toBeNull();
         else {
-          const stated = checked(pyramidStatedHeight, snapshot, { kind: 'pyramid.stated-height', apex, centre: 'O', base: (snapshot.figure as { basePlane: string }).basePlane }, [
-            centre,
-          ]);
+          const stated = checked(
+            pyramidStatedHeight,
+            snapshot,
+            { kind: 'pyramid.stated-height', apex, centre: 'O', base: (snapshot.figure as { basePlane: string }).basePlane },
+            [centre],
+          );
           expect(stated).toContainEqual({ kind: 'length-sq', segment: ['O', 'S'], value: radMul(parseExact('3'), parseExact('3')) });
         }
       }

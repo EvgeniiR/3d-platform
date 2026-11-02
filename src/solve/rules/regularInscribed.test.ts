@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { RAD_ZERO } from '../../math/rad';
 import { templateScene } from '../../test/scenes';
+import { createOrdinaryFamilySession } from '../claim/ordinaryFamilySession';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { application, candidate, ref } from '../claim/core.testSupport';
-import { factKey } from '../claim/identity';
+import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
@@ -108,4 +111,76 @@ describe('right inscribed angles in an admitted regular polygon', () => {
     }
     expect(regularInscribedRightAngle).toMatchObject({ family: 'planimetry', chapter: 'planimetry', cost: 1 });
   });
+});
+
+it.each(['orthogonal-directions', 'angle'] as const)(
+  'discovers the native hexagon %s through the common source kernel and replays regularity',
+  (kind) => {
+    const f = fixture(6);
+    const source = ordinaryConstructorFrame(f.snapshot)!;
+    const rules = [definitionRegularBase, regularInscribedRightAngle];
+    const goal: Claim =
+      kind === 'angle'
+        ? { kind, target: { kind: 'rays', at: 'D', first: 'E', second: 'B' }, value: { cosSquared: RAD_ZERO, cosSign: 0 } }
+        : { kind, first: ['B', 'D'], second: ['D', 'E'] };
+    const context = PILOT_PROOF_CONTEXT;
+    const limits = { proposals: 4096, facts: 128, applications: 256 };
+    const session = createOrdinaryFamilySession({
+      task: { owner: 'original-inscribed-angle', source, context },
+      rules,
+      authority: FIGURE_AUTHORITY,
+      limits,
+      rootGoals: () => [goal],
+    });
+    for (let turn = 0; turn < 256 && !session.supports.length && session.diagnostics().state === 'running'; turn++) session.advance(16);
+    expect(session.supports.length, JSON.stringify(session.diagnostics().agenda.caps)).toBeGreaterThan(0);
+    const issued = session.workspace.materialize(session.supports[0]);
+    const fresh = replay(session.workspace.snapshot, issued.candidate, issued.store, rules, limits, FIGURE_AUTHORITY, { context });
+    expect(fresh.ok, fresh.ok ? '' : fresh.error).toBe(true);
+    if (!fresh.ok) throw Error(fresh.error);
+    expect(factKey(fresh.proof.applications.find((app) => app.id === fresh.proof.root.app)!.outputs[fresh.proof.root.output])).toBe(
+      factKey(goal),
+    );
+    const theorem = fresh.proof.applications.find((app) => app.rule === 'regular.inscribed-right-angle')!;
+    expect(theorem).toBeDefined();
+    expect(theorem.premises).toHaveLength(1);
+    const regular = issued.store[theorem.premises[0].app].outputs[theorem.premises[0].output];
+    expect(regular.kind).toBe('regular-polygon');
+    expect(regularInscribedRightAngle.check(session.workspace.snapshot, theorem.binding, [])).toBeNull();
+    const missing = { ...issued.store };
+    delete missing[theorem.premises[0].app];
+    expect(replay(session.workspace.snapshot, issued.candidate, missing, rules, limits, FIGURE_AUTHORITY, { context }).ok).toBe(false);
+  },
+);
+
+it('targets the requested inscribed rays from held regularity without a native figure or a forward angle grid', () => {
+  const f = fixture(6);
+  const { id: _, ...data } = f.snapshot;
+  const snapshot = freezeSnapshot({ ...data, figure: undefined });
+  const cycle = [...f.cycle].reverse();
+  const regular: Claim = { kind: 'regular-polygon', cycle };
+  const run = (kind: 'angle' | 'orthogonal-directions', held: readonly Claim[], paused = false) => {
+    let inspections = 0;
+    const cursor = regularInscribedRightAngle.theorem!.inverse!({
+      goal:
+        kind === 'angle'
+          ? { kind, target: { kind: 'rays', at: 'D', first: 'E', second: 'B' } }
+          : { kind, first: ['D', 'B'], second: ['E', 'D'] },
+      snapshot: () => snapshot,
+      points: () => Object.keys(snapshot.points),
+      facts: () => held,
+      factsOfKinds: () => held,
+      spend: () => !paused || ++inspections % 3 !== 0,
+    });
+    const rows: import('../claim/types').BackwardObligation[] = [];
+    for (let next = cursor.next(); !next.done; next = cursor.next(null)) if (next.value.kind === 'row') rows.push(next.value.obligation);
+    return rows;
+  };
+  const orthogonal = run('orthogonal-directions', [regular]);
+  expect(orthogonal).toHaveLength(1);
+  expect(orthogonal[0].premises).toEqual([regular]);
+  expect(run('orthogonal-directions', [regular], true)).toEqual(orthogonal);
+  expect(run('angle', [regular])).toHaveLength(1);
+  expect(run('orthogonal-directions', [])).toEqual([]);
+  expect(regularInscribedRightAngle.theorem!.forwardFacts).toBeUndefined();
 });

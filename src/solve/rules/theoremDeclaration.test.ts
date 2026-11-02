@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fixtureAuthority, world } from '../claim/core.testSupport';
 import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { obligationDependencies } from '../claim/objectDependencies';
 import { proofContext } from '../claim/policy';
 import { replay } from '../claim/replay';
@@ -83,15 +83,9 @@ describe('original theorem declaration packages', () => {
     expect(search.roots()).toHaveLength(2);
     expect(workspace.edges[0]).toBe(checkedBefore);
     const fact = workspace.fact(factKey(root as Claim))!;
-    const support = [
-      ...extractInference(workspace, [fact], {
-        depth: 8,
-        queueLimit: 64,
-        stats: extractionStats(),
-        spend: () => true,
-      }),
-    ].find((support): support is InferenceSupportRef => !!support)!;
+    const support = liveFixtureSupports(workspace, [fact], { depth: 8 }).next().value;
     expect(support).toBeDefined();
+    if (!support) throw Error('Missing checked translation support');
     const materialized = workspace.materialize(support);
     expect(replay(workspace.snapshot, materialized.candidate, materialized.store, registry, {}, fixtureAuthority, { context }).ok).toBe(
       true,

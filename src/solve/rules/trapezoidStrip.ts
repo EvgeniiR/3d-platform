@@ -1,7 +1,11 @@
 /** Equal outer bases let two adjacent trapezoid areas share their full perpendicular height. */
 import { radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt } from '../../math/rad';
+import { vLenSq, vSub } from '../../math/vec3';
+import { holds, resolvePoint } from '../claim/truth';
+import type { IncrementalGeometryView, IncrementalGeometryCursor } from './incrementalGeometry';
+import { openPolygonMetric } from './polygonMetricProposals';
 import { factKey } from '../claim/identity';
-import { certifiesPolygonPartition, polygonChordPartitions } from '../claim/polygonPartitions';
+import { certifiesPolygonPartition, polygonChordPartitions, polygonChordPartitionsCursor } from '../claim/polygonPartitions';
 import type { Claim, Cycle, LineRef, RuleBinding, RuleRegistry, Square } from '../claim/types';
 import { boundPremises, direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
@@ -34,8 +38,63 @@ function valid(b: Binding) {
   return trapezoidStripLayouts(b.cycle, b.parts).some((layout) => layout.bases.every((base, i) => sameLine(base, b.bases[i])));
 }
 
+/** Invert the original strip theorem over polygon chords, retaining every premise as an open obligation. */
+function* stripInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'polygon-area-sq') return;
+  const partitions = polygonChordPartitionsCursor(goal.cycle);
+  while (true) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    const step = partitions.step();
+    if (step.kind === 'done') return;
+    if (step.kind !== 'value') continue;
+    for (const layout of trapezoidStripLayouts(step.value.cycle, step.value.parts))
+      for (const first of layout.bases[0])
+        for (const second of layout.bases[2]) {
+          while (!view.spend()) yield { kind: 'checkpoint' };
+          const binding: Binding = { kind: 'section.area-trapezoid-strip', ...layout, transversal: [first, second] };
+          const snapshot = view.snapshot();
+          // The exact model selects a perpendicular transversal and equal outer-base roles, never their proof.
+          const geometric = support(binding);
+          if (!geometric.every((claim) => holds(snapshot, claim))) continue;
+          const metrics: Extract<Claim, { kind: 'length-sq' }>[] = [];
+          for (const segment of [...binding.bases, binding.transversal]) {
+            while (!view.spend()) yield { kind: 'checkpoint' };
+            const a = resolvePoint(snapshot, segment[0]),
+              b = resolvePoint(snapshot, segment[1]);
+            if (!a || !b) break;
+            const value = vLenSq(vSub(b, a));
+            if (radSign(value) <= 0) break;
+            metrics.push({ kind: 'length-sq', segment, value });
+          }
+          const [outer, middle, opposite] = metrics;
+          if (
+            !outer ||
+            !middle ||
+            !opposite ||
+            metrics.length !== 4 ||
+            !radEq(outer.value, opposite.value) ||
+            !radSqrt(radMul(outer.value, middle.value))
+          )
+            continue;
+          yield {
+            kind: 'row',
+            obligation: { binding, premises: [...geometric, ...metrics.map((claim) => openPolygonMetric(claim))], conditions: [] },
+          };
+        }
+  }
+}
+
 export const sectionAreaTrapezoidStrip = makeRule({
   id: 'section.area-trapezoid-strip',
+  theorem: {
+    outputKinds: ['polygon-area-sq'],
+    reads: [],
+    backwardEarly: true,
+    inverse: stripInverse,
+    outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }],
+    dependencies: (binding) => ({ points: [...new Set([...binding.cycle, ...binding.transversal])], planes: [] }),
+  },
   backwardKinds: ['polygon-area-sq'],
   *backward(view) {
     if (view.goal.kind !== 'polygon-area-sq') return;

@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
-import { search } from '../claim/search';
-import { replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
 import { parseExact as q } from '../../math/parse';
 import { radAdd, radEq, radMul, radSquare, radSub, type Rad } from '../../math/rad';
 import { v3 } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
 import { metricPythagoras } from './pilotMetric';
+import { incrementalPerpendicular } from './perpendicularInverse';
+import { factShape } from '../claim/factShape';
 import {
   ELEMENTARY_METRIC_RULES,
   metricDivisionLength,
@@ -166,6 +168,18 @@ describe('elementary metric rules', () => {
           { kind: 'metric.isosceles-altitude', vertex: 'V', a: 'A', b: 'B', midpoint: 'P' },
           [f.division, f.first, f.second, f.base],
         );
+        const binding = { kind: 'metric.isosceles-altitude' as const, vertex: 'V', a: 'A', b: 'B', midpoint: 'P' };
+        expect(metricIsoscelesAltitude.theorem!.outputs!(binding)!.map(factShape)).toEqual(outputs.map(factShape));
+        const inverseCursor = incrementalPerpendicular({
+          goal: { kind: 'length-sq', segment: ['V', 'P'] },
+          snapshot: () => f.snapshot,
+          points: () => Object.keys(f.snapshot.points),
+          spend: () => true,
+        });
+        const inverse = [];
+        for (let next = inverseCursor.next(null); !next.done; next = inverseCursor.next(null)) inverse.push(next.value);
+        const proposal = inverse.find((event) => event.kind === 'row' && event.obligation.binding.kind === binding.kind);
+        expect(proposal).toMatchObject({ kind: 'row', obligation: { binding } });
         expectLength(outputs, 'V', 'P', radSquare(f.y));
         expect(outputs).toContainEqual(orthogonal(line('V', 'P'), line('A', 'B')));
       }
@@ -265,7 +279,14 @@ describe('elementary metric rules', () => {
       const snapshot = admit(f.snapshot, premises),
         rules = [source, rule];
       const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
-      const found = search({ snapshot, rules, authority, context, goal: (claim) => factKey(claim) === factKey(goal) });
+      const found = solveOrdinaryFixture({
+        snapshot,
+        rules,
+        authority,
+        context,
+        root: goal,
+        goal: (claim) => factKey(claim) === factKey(goal),
+      });
       expect(found.status, rule.id).toBe('proved');
       if (found.status !== 'proved') continue;
       expect(found.proof.cost).toBe(rule.cost);
@@ -282,8 +303,9 @@ describe('elementary metric rules', () => {
     const rules = [source, metricPythagoras, metricPythagorasConverse];
     const snapshot = admit(f.snapshot, [f.first, f.base, f.second]);
     const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
-    const goal = (claim: Claim) => claim.kind === 'orthogonal-directions';
-    const found = search({ snapshot, rules, authority, context, goal });
+    const root = orthogonal(line('A', 'V'), line('A', 'B'));
+    const goal = (claim: Claim) => factKey(claim) === factKey(root);
+    const found = solveOrdinaryFixture({ snapshot, rules, authority, context, root, goal });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.cost).toBe(1);
@@ -294,17 +316,24 @@ describe('elementary metric rules', () => {
     }
     const missing = admit(f.snapshot, [f.first, f.base]);
     expect(
-      search({ snapshot: missing, rules, authority: { validate: (actual) => actual.id === missing.id }, context, goal }).status,
+      solveOrdinaryFixture({ snapshot: missing, rules, authority: { validate: (actual) => actual.id === missing.id }, context, root, goal })
+        .status,
     ).not.toBe('proved');
     const footOnly = admit(f.snapshot, [f.foot]);
-    expect(
-      search({
-        snapshot: footOnly,
-        rules: [source, ...ELEMENTARY_METRIC_RULES, metricPythagoras],
-        authority: { validate: (actual) => actual.id === footOnly.id },
-        context,
-        goal: (claim) => claim.kind === 'length-sq',
-      }).status,
-    ).not.toBe('proved');
+    const points = Object.keys(footOnly.points);
+    for (let first = 0; first < points.length; first++)
+      for (let second = first + 1; second < points.length; second++) {
+        const root = { kind: 'length-sq' as const, segment: line(points[first], points[second]) };
+        expect(
+          solveOrdinaryFixture({
+            snapshot: footOnly,
+            rules: [source, ...ELEMENTARY_METRIC_RULES, metricPythagoras],
+            authority: { validate: (actual) => actual.id === footOnly.id },
+            context,
+            root,
+            goal: (claim) => claim.kind === 'length-sq',
+          }).status,
+        ).not.toBe('proved');
+      }
   });
 });

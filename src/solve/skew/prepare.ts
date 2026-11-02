@@ -3,7 +3,6 @@ import { radIsZero } from '../../math/rad';
 import { vCross, vDot, vEq, vIsZero, vSub } from '../../math/vec3';
 import { canonicalLine, compare, immutable, stableKey } from '../claim/identity';
 import type { OrdinaryFamilyTask } from '../claim/ordinaryFamily';
-import type { FigureSource, PointDefinition } from '../claim/types';
 import type { SolveInput } from '../types';
 import { admitOrdinaryDistanceSource, type OrdinaryDistanceSource } from '../planning/ordinaryDistanceSource';
 import type { SkewQuestion } from './types';
@@ -13,13 +12,6 @@ export interface PreparedSkewTask extends SkewSource {
   readonly ordinary: OrdinaryFamilyTask;
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
   readonly originalSkewQuestion: SkewQuestion;
-  readonly capability: {
-    readonly partition: string;
-    readonly sourceKind: FigureSource['kind'];
-    readonly sourceMode: Extract<FigureSource, { readonly mode: string }>['mode'];
-    readonly closureKinds: readonly PointDefinition['kind'][];
-    readonly route?: SolveInput['route'];
-  };
 }
 export type SkewPreparation =
   | PreparedSkewTask
@@ -52,7 +44,7 @@ export function prepareSkewSource(input: SolveInput): SkewSource | Exclude<SkewP
 export function prepareSkew(input: SolveInput): SkewPreparation {
   const prepared = prepareSkewSource(input);
   if (prepared.status !== 'ready') return prepared;
-  const { source, question, context, figure } = prepared;
+  const { source, question, context } = prepared;
   const [first, second] = [canonicalLine(question.first), canonicalLine(question.second)].sort((a, b) =>
     compare(stableKey(a), stableKey(b)),
   );
@@ -60,12 +52,6 @@ export function prepareSkew(input: SolveInput): SkewPreparation {
     ...prepared,
     originalSkewQuestion: question,
     ordinary: { source, context, owner: 'ordinary.skew.v1', goal: { kind: 'distance-between-lines-sq', first, second } },
-    capability: {
-      partition: stableKey([{ kind: question.kind, first, second }, figure]),
-      sourceKind: figure.kind,
-      sourceMode: ('mode' in figure ? figure.mode : figure.base.given.mode) as PreparedSkewTask['capability']['sourceMode'],
-      closureKinds: [...new Set(Object.values(source.points).map((point) => point.definition.kind))].sort(),
-    },
   });
 }
 export function supportsSkew(input: SolveInput): boolean {

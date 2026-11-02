@@ -1,29 +1,20 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { serialize } from 'node:v8';
+import { sectionRenderRoot } from './sectionRendering';
+import { sectionProofFixture } from './proof.testSupport';
+
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact as q } from '../../math/parse';
 import { radEq, radMul, radSquare } from '../../math/rad';
-import { application, ref } from '../claim/core.testSupport';
-import { factKey, stableKey } from '../claim/identity';
+
 import { replay } from '../claim/replay';
-import type { Application, EvidenceRef, FactEntry, ProofContext, ProofSnapshot } from '../claim/types';
-import { focusRules } from '../planning/focus';
+
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { nativeSectionCorners } from './nativeSectionStrategies';
-import { extendNativeSectionAreaRecipes } from './nativeSectionAreaStrategies';
-import { prepareSection } from './prepare';
-import { SECTION_RULES } from './registry';
-import { sectionTraceCertificate } from './traceCertificate';
-import type { SectionPlanner, SectionPlanRecipe } from './types';
 
-const planner: SectionPlanner = (input) =>
-  nativeSectionCorners(input).flatMap((corner) => extendNativeSectionAreaRecipes(input.base, input.context, corner));
+import { SECTION_RULES } from './registry';
+
 function input(shape: string, params: Record<string, string>, anchors: readonly string[], midpoint = false) {
   let scene = templateScene(shape, params);
   if (midpoint) scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'A1' } }).scene;
@@ -31,94 +22,6 @@ function input(shape: string, params: Record<string, string>, anchors: readonly 
     ...assembleSolveInput({ scene, taskKind: 'section', slots: { target: ['figure'], plane: [...anchors] } }),
     chapter: 'polyhedra' as const,
   };
-}
-
-/** A bounded unit executor of only declared original proposers, without search,
- * competition, production dispatch or a coordinate answer as a metric premise. */
-function checkedRecipe(snapshot: ProofSnapshot, recipe: SectionPlanRecipe, context: ProofContext) {
-  const ordered = [...SECTION_RULES].sort((a, b) => a.cost - b.cost);
-  const rules = focusRules(snapshot, recipe.demands, ordered, recipe.ruleIds);
-  const facts = new Map<string, FactEntry>(),
-    evidence = new Map<string, EvidenceRef>(),
-    apps = new Map<string, Application>();
-  const applied = new Set<string>();
-  let root: EvidenceRef | undefined,
-    charges = 0;
-  for (let round = 0; round < 30 && !root; round++) {
-    let progress = false;
-    for (const rule of rules)
-      for (const proposal of rule.propose({ snapshot, facts: [...facts.values()], spend: () => ++charges <= 200000 })) {
-        const key = stableKey(proposal.binding);
-        if (applied.has(key)) continue;
-        const premises = proposal.premises.map((key) => facts.get(key)!.claim);
-        const checked = rule.check(snapshot, proposal.binding, premises);
-        expect(checked, key).not.toBeNull();
-        applied.add(key);
-        if (checked!.outputs.every((claim) => facts.has(factKey(claim)))) continue;
-        const app = application(
-          snapshot,
-          proposal.binding,
-          proposal.premises.map((key) => evidence.get(key)!),
-          checked!.outputs,
-          checked!.introduces,
-        );
-        apps.set(app.id, app);
-        checked!.outputs.forEach((claim, i) => {
-          const key = factKey(claim);
-          if (!facts.has(key)) {
-            facts.set(key, { key, claim });
-            evidence.set(key, ref(app, i));
-          }
-          if (claim.kind === 'section-area-sq') root = ref(app, i);
-        });
-        progress = true;
-      }
-    if (!progress) break;
-  }
-  if (!root)
-    throw new Error(
-      `Unresolved native recipe (${charges} charges): ${recipe.demands
-        .filter((d) => !applied.has(stableKey(d.binding)))
-        .map((d) => JSON.stringify(d.binding, (_key, value) => (typeof value === 'bigint' ? String(value) : value)))
-        .join('\n')}`,
-    );
-  const used = new Set<string>();
-  const visit = (r: EvidenceRef) => {
-    if (used.has(r.app)) return;
-    used.add(r.app);
-    apps.get(r.app)!.premises.forEach(visit);
-  };
-  visit(root);
-  const candidate = { root, applications: [...used] },
-    store = Object.fromEntries(apps);
-  const answer = replay(snapshot, candidate, store, SECTION_RULES, { auxiliaries: 3, goalCorners: 0 }, SECTION_AUTHORITY, {
-    context,
-    goalPolicy: sectionGoalPolicy(snapshot, context),
-  });
-  if (!answer.ok) throw new Error(answer.error);
-  const claim = apps.get(root.app)!.outputs[root.output];
-  if (claim.kind !== 'section-area-sq') throw new Error('Expected area root');
-  return { proof: answer.proof, store, candidate, claim, charges };
-}
-function run(original: ReturnType<typeof input>, method: 'synthetic' | 'traces' = 'synthetic') {
-  const prepared = prepareSection({ ...original, method }, 'section', planner);
-  expect(prepared.status).toBe('ready');
-  if (prepared.status !== 'ready') throw new Error(prepared.reason);
-  // The planner under test proposes at most two recipes; the open generator adds its own rivals beside them.
-  const proposed = prepared.plans.filter((plan) => plan.origin === 'declared' && !plan.goalGraph);
-  expect(proposed.length).toBeLessThanOrEqual(2);
-  const { recipe, snapshot } = proposed[0];
-  expect(recipe.demands.length).toBeLessThanOrEqual(160);
-  const checked = checkedRecipe(snapshot, recipe, prepared.context);
-  expect(sectionTraceCertificate(snapshot, recipe, checked.proof)?.events).toHaveLength(recipe.cycle.length);
-  // Opt-in external unit-proof caches are not common-search candidates or benchmarks.
-  const cache = process.env.NATIVE_SECTION_CACHE_DIR;
-  if (cache) {
-    mkdirSync(cache, { recursive: true });
-    const suffix = createHash('sha256').update(snapshot.id).digest('hex').slice(0, 12);
-    writeFileSync(join(cache, `${recipe.id}.${suffix}.bin`), serialize({ ...checked, snapshot, recipe, context: prepared.context }));
-  }
-  return { ...checked, snapshot, recipe, context: prepared.context };
 }
 
 function rejectDeletedPremises(result: ReturnType<typeof run>, kinds: readonly string[]) {
@@ -200,7 +103,7 @@ describe('native section area recipes through original sources and independent r
       }).ok,
     ).toBe(false);
     const bad = { ...first.recipe, cycle: ['A', 'C1', 'C', 'A1'] };
-    expect(extendNativeSectionAreaRecipes(first.snapshot, first.context, bad)).toEqual([]);
+    expect(() => sectionRenderRoot(first.proof, bad)).toThrow();
     for (const app of first.proof.applications)
       for (const claim of app.outputs)
         if (claim.kind === 'length-sq' && app.rule === 'source.admit') {
@@ -210,3 +113,6 @@ describe('native section area recipes through original sources and independent r
         }
   });
 });
+
+const run = (input: Parameters<typeof sectionProofFixture>[0], method: 'synthetic' | 'traces' = 'synthetic') =>
+  sectionProofFixture(input, method);

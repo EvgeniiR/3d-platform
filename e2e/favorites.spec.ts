@@ -118,10 +118,12 @@ test('the mark is reachable from the task description and from a narrow board', 
   const expectReachable = async () => {
     for (const button of primaryActions) {
       await expect(button).toBeInViewport({ ratio: 1 });
-      expect(await button.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-      })).toBe(true);
+      expect(
+        await button.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        }),
+      ).toBe(true);
     }
   };
   await expectReachable();

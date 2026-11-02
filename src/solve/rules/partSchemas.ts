@@ -32,7 +32,7 @@ export function volumePartOutputs(binding: RuleBinding): readonly ClaimPattern[]
 }
 
 /** The partition's definition ports are shared by inverse discovery and the original ordered checker. */
-export function volumeCutDefinitionPremises(snapshot: ProofSnapshot, tetra: Tetra, cut: Triple): readonly Claim[] | null {
+function volumeCutDefinitionPremises(snapshot: ProofSnapshot, tetra: Tetra, cut: Triple): readonly Claim[] | null {
   if (tetra.length !== 4 || cut.length !== 3) return null;
   const divisions = cut.map((point, at) => {
     const definition = snapshot.points[point]?.definition;
@@ -121,7 +121,7 @@ export function* pyramidPartObligations(snapshot: ProofSnapshot, binding: RuleBi
     };
   }
 }
-export const inPlane = (points: readonly string[], plane: string): Claim[] =>
+const inPlane = (points: readonly string[], plane: string): Claim[] =>
   [...new Set(points)].map((point) => ({ kind: 'in-plane' as const, point, plane }));
 export const prismPremises = (b: Extract<RuleBinding, { kind: 'body.prism' }>, nondegenerate: ClaimPattern): readonly ClaimPattern[] => [
   nondegenerate,

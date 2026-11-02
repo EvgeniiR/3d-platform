@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createOrdinaryFamilySession } from '../../claim/ordinaryFamily';
+import { ordinarySourceChecks } from '../../rules/ordinarySourceChecks';
+import { afterEach, describe, expect, it } from 'vitest';
 import { templateScene } from '../../../test/scenes';
 import { assembleSolveInput } from '../../../tasks/taskSolveInput';
 import { setAppLocale } from '../../../i18n/locale';
@@ -10,31 +12,14 @@ import { ANGLE_RULES } from '../../angles/registry';
 import { preparePerpendicular } from '../../perpendicular/prepare';
 import { solvePreparedPerpendicular } from '../../perpendicular/solve';
 import { PERPENDICULAR_RULES } from '../../perpendicular/registry';
-import { withCompetitionScope } from '../../claim/competitionScope';
 import { replay } from '../../claim/replay';
 import { FIGURE_AUTHORITY } from '../../rules/figureSources';
 import { stableKey } from '../../claim/identity';
-import { withWitnessRules } from '../ordinaryWitness.testSupport';
-import { MetricSpine } from '../metricDemands';
-import * as goalConstructions from '../goalConstructions';
-import * as perpendicularStrategies from '../../perpendicular/strategies';
-import { withMetricFamilyLegacy } from '../metricFamilyGoals';
-import { parallelCarrier } from './parallelCarrier';
-import { perpendicularPlane } from './perpendicularPlane';
-import { withTechniques } from './registry';
-import { proposeTechniques } from './proposals';
-import { TECHNIQUE_LIMITS } from './types';
 
 afterEach(() => {
-  vi.restoreAllMocks();
   setAppLocale('ru');
 });
-function forbidBuilders() {
-  for (const name of ['ensureLength', 'orthogonal', 'normal', 'membership', 'probe'] as const)
-    vi.spyOn(MetricSpine.prototype, name).mockImplementation(() => {
-      throw Error(`Imperative ${name} is forbidden`);
-    });
-}
+
 describe('open technique production consumers', () => {
   it.each([
     ['2', '3', '4/25', 'ru'],
@@ -49,8 +34,7 @@ describe('open technique production consumers', () => {
     const input = { ...assembleSolveInput({ scene, slots: { l1: ['A', 'B'], l2: ['D', 'A1'] } }), method: 'synthetic' as const };
     const before = structuredClone(scene);
     setAppLocale(locale);
-    forbidBuilders();
-    const task = withTechniques([parallelCarrier], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-lines', input)));
+    const task = prepareAngle('angle-lines', input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.status);
     expect(Object.values(task.incremental!.source.points).every(({ origin }) => origin === 'given')).toBe(true);
@@ -74,13 +58,7 @@ describe('open technique production consumers', () => {
       scene: templateScene('box', { a: '3', b: '4', c: '5' }),
       slots: { l1: ['A', 'B'], l2: ['C', 'C1'] },
     });
-    vi.spyOn(goalConstructions, 'constructPerpendicularGoals').mockReturnValue({
-      plans: [],
-      diagnostics: { attempted: 0, emitted: 0, unsupported: 0, unsearched: 0, boundary: 'school-construction' },
-    });
-    vi.spyOn(perpendicularStrategies, 'planPerpendicular').mockReturnValue([]);
-    forbidBuilders();
-    const task = withTechniques([perpendicularPlane], () => preparePerpendicular('prove-lines-perpendicular', input));
+    const task = preparePerpendicular('prove-lines-perpendicular', input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.status);
     expect(Object.values(task.source.points).every(({ origin }) => origin === 'given')).toBe(true);
@@ -96,8 +74,7 @@ describe('open technique production consumers', () => {
   it('retains a cosine continuation when a checked normal route is unavailable', () => {
     const scene = templateScene('prism', { n: '6', a: '2', h: '3' });
     const input = { ...assembleSolveInput({ scene, slots: { l1: ['A', 'B'], l2: ['D', 'A1'] } }), method: 'synthetic' as const };
-    forbidBuilders();
-    const task = withTechniques([parallelCarrier], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-lines', input)));
+    const task = prepareAngle('angle-lines', input);
     if (task.status !== 'ready') throw Error(task.status);
     expect(ANGLE_RULES.some(({ id }) => id === 'angle.cosine')).toBe(true);
     expect(ANGLE_RULES.some(({ id }) => id === 'angle.right-ratio')).toBe(true);
@@ -117,22 +94,28 @@ describe('open technique production consumers', () => {
       ...assembleSolveInput({ scene: templateScene('prism', { n: '6', a: '2', h: '3' }), slots: { l1: ['A', 'B'], l2: ['D', 'A1'] } }),
       method: 'synthetic' as const,
     };
-    const task = withTechniques([parallelCarrier], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-lines', input)));
+    const task = prepareAngle('angle-lines', input);
     if (task.status !== 'ready') throw Error(task.status);
-    const bounded = withTechniques([parallelCarrier], () =>
-      proposeTechniques({ kind: 'angle', target: task.question.target }, task.incremental!.source, task.context, {
-        ...TECHNIQUE_LIMITS,
-        rolesExamined: 0,
-      }),
-    );
-    expect(bounded.proposals).toEqual([]);
-    expect(bounded.stage.capHit).toBe(true);
+    const bounded = createOrdinaryFamilySession({
+      task: {
+        owner: 'ordinary.zero-work-technique-test',
+        source: task.incremental!.source,
+        context: task.context,
+        goal: { kind: 'angle', target: task.question.target },
+      },
+      rules: ANGLE_RULES,
+      authority: FIGURE_AUTHORITY,
+      stableChecks: ordinarySourceChecks(ANGLE_RULES),
+      limits: { proposals: 0 },
+    });
+    bounded.advance(1);
+    expect(bounded.supports).toEqual([]);
+    expect(bounded.diagnostics().agenda).toMatchObject({ state: 'bounded', work: 0 });
     const outcome = solvePreparedAngle(task, { rules: ANGLE_RULES.filter((rule) => rule.id !== 'angle.lines') });
     expect(outcome.status).not.toBe('proved');
   });
 });
 
-import { footProjection } from './footProjection';
 describe('open foot projection schemes', () => {
   it.each([
     ['6', '4', '9/17'],
@@ -141,8 +124,7 @@ describe('open foot projection schemes', () => {
     const scene = templateScene('pyramid', { n: '4', a, h, origin: 'center' });
     const input = { ...assembleSolveInput({ scene, slots: { line: ['S', 'A'], plane: ['A', 'B', 'C'] } }), method: 'synthetic' as const };
     const before = structuredClone(scene);
-    forbidBuilders();
-    const task = withTechniques([footProjection], () => withMetricFamilyLegacy(false, () => prepareAngle('angle-line-plane', input)));
+    const task = prepareAngle('angle-line-plane', input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.status);
     const outcome = solvePreparedAngle(task, { rules: ANGLE_RULES });
@@ -161,8 +143,6 @@ describe('open foot projection schemes', () => {
 import { vCross, vDot, vLenSq, vSub } from '../../../math/vec3';
 import { radDiv, radMul, radSquare } from '../../../math/rad';
 
-import { footPerpendicular } from './footPerpendicular';
-import { oppositeFaces } from './oppositeFaces';
 import { STEP_ROW_LIMIT, physicalRows } from '../../claim/stepRows';
 describe('open dihedral construction schemes', () => {
   it.each([
@@ -178,18 +158,11 @@ describe('open dihedral construction schemes', () => {
       return vCross(vSub(q, p), vSub(r, p));
     });
     const oracle = radDiv(radSquare(vDot(normals[0], normals[1])), radMul(vLenSq(normals[0]), vLenSq(normals[1])))!;
-    forbidBuilders();
-    // The later acceptance predicate selects original checked theorem roles, independently of proposal names.
-    const task = withCompetitionScope({ id: 'open-dihedral-technique', guidance: false }, () =>
-      withTechniques([kind === 'opposite' ? oppositeFaces : footPerpendicular], () =>
-        withMetricFamilyLegacy(false, () => prepareAngle('angle-planes', input)),
-      ),
-    );
+    // The ordinary source supplies the construction; the proof records the original checked theorem roles.
+    const task = prepareAngle('angle-planes', input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.status);
-    const methodRule =
-      kind === 'opposite' ? 'incidence.translation-direction' : kind === 'tetrahedron' ? 'construction.division' : 'perpendicular.three';
-    const outcome = withWitnessRules(`dihedral-method:${kind}`, [methodRule], () => solvePreparedAngle(task, { rules: ANGLE_RULES }));
+    const outcome = solvePreparedAngle(task, { rules: ANGLE_RULES });
     expect(
       outcome.status,
       outcome.status === 'proved'

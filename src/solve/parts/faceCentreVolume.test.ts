@@ -3,6 +3,8 @@ import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import { solve } from '../solvers';
 import { radEq } from '../../math/rad';
 import { parseExact } from '../../math/parse';
+import { checkedTeachingQuality } from '../claim/teachingQuality';
+import { PART_RULES } from './registry';
 it.each([
   ['6', '6', '6', '1296'],
   ['2', '3', '4', '16'],
@@ -18,4 +20,8 @@ it.each([
   expect(p.applications.some((a) => a.rule === 'volume.bipyramid-partition')).toBe(true);
   expect(p.applications.filter((a) => a.rule === 'solid.pyramid-volume')).toHaveLength(2);
   expect(p.applications.some((a) => a.rule === 'definition.octahedron')).toBe(false);
+  if (!result.diagnostics.snapshot) throw Error('The body proof needs its checked source');
+  const teaching = checkedTeachingQuality(result.diagnostics.snapshot, p, PART_RULES);
+  expect(teaching.status).toBe('measured');
+  expect(teaching.events.some((event) => event.technique === 'body.pyramid' && event.idea === 'classification')).toBe(true);
 });

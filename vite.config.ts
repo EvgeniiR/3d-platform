@@ -1,7 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import {
   HEAD_FENCE,
   HEAD_PLACEHOLDER,
@@ -76,9 +75,6 @@ const SECTION_SUPPORT =
 function runtimeChunk(id: string): string | undefined {
   if (id.includes('/node_modules/three/')) return 'three';
   if (id.includes('/node_modules/katex/')) return 'katex';
-  // Only the SAT backend and its WASM are the leaf chunk. The resource-optimization wallet orchestrates the
-  // section modules and those import it back, so it belongs to the solver chunk above them.
-  if (/\/src\/solve\/runtime\/(?:browserSat(?:Module)?\.ts|wasm\/)/.test(id)) return 'solve-runtime';
   // Keep the exact model below both solver chunks. Its plane adapter and runtime task
   // contract live in solve/, but the model imports them too; splitting those off would
   // make exact and solve import each other during translated metadata initialization.
@@ -88,7 +84,7 @@ function runtimeChunk(id: string): string | undefined {
   if (
     /\/src\/solve\/templates\//.test(id) ||
     /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder)\.ts$/.test(id) ||
-    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize)\.ts$/.test(
+    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph)\.ts$/.test(
       id,
     )
   )
@@ -104,34 +100,6 @@ function runtimeChunk(id: string): string | undefined {
   if (/\/src\/solve\/sections\//.test(id) || SECTION_SUPPORT.test(id)) return 'solve-sections';
   if (id.includes('/src/solve/')) return 'solve';
   if (id.includes('/src/i18n/')) return 'i18n';
-}
-
-/** Native runtime notices remain delivered even when minification removes comments. */
-function browserSatNotices(): Plugin {
-  return {
-    name: 'browser-sat-notices',
-    apply: 'build',
-    generateBundle() {
-      const directory = new URL('./src/solve/runtime/wasm/', import.meta.url);
-      const manifest = JSON.parse(readFileSync(new URL('manifest.json', directory), 'utf8')) as {
-        licenses: Record<string, string>;
-        assets: Record<string, { sha256: string }>;
-        runtimePinsSha256: string;
-      };
-      const verify = (name: string, expected: string) => {
-        const source = readFileSync(new URL(name, directory));
-        if (createHash('sha256').update(source).digest('hex') !== expected)
-          this.error(`The native runtime file ${name} does not match its pin`);
-        return source;
-      };
-      for (const [name, pin] of Object.entries(manifest.assets)) verify(name, pin.sha256);
-      verify('runtimePins.ts', manifest.runtimePinsSha256);
-      for (const [name, expected] of Object.entries(manifest.licenses)) {
-        const source = verify(name, expected);
-        this.emitFile({ type: 'asset', name: `sat-${name}`, source });
-      }
-    },
-  };
 }
 
 /** The hosting bound also applies to WASM and worker files, which JS warnings omit. */
@@ -174,7 +142,6 @@ export default defineConfig({
   define: { 'import.meta.env.VITE_BUILD_ID': JSON.stringify(buildId) },
   plugins: [
     react(),
-    browserSatNotices(),
     {
       name: 'site-version',
       apply: 'build',

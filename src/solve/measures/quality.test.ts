@@ -12,7 +12,6 @@ import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
 import { measureGoalPolicy, solvePreparedMeasure, type MeasureOutcome } from './solve';
 import { renderMeasureSolution } from './templates';
-import { equalHexagonAltitudes } from './renderFolds';
 import type { PreparedMeasureTask } from './types';
 import { physicalRows } from '../claim/stepRows';
 
@@ -57,32 +56,14 @@ describe('cheaper native base-height measure arguments', () => {
         ['regular.centre', 'regular.radius', 'regular.central-angle', 'regular.chord'].includes(app.rule),
       ),
     ).toBe(false);
-    if (id === 'school-prism6-alternate-base-volume') {
-      const group = equalHexagonAltitudes(outcome.proof.applications, outcome.proof)[0];
-      expect(group).toHaveLength(3);
-      const first = group[0],
-        orthogonal = first.outputs.findIndex((claim) => claim.kind === 'orthogonal-directions');
-      const consumedNormal = { ...outcome.proof, root: { app: first.id, output: orthogonal, fact: factKey(first.outputs[orthogonal]) } };
-      expect(equalHexagonAltitudes(consumedNormal.applications, consumedNormal).some((group) => group.includes(first))).toBe(false);
-      const metricRef = first.premises.find((ref) => outcome.store[ref.app].outputs[ref.output].kind === 'length-sq')!;
-      const changed = {
-        ...outcome.proof,
-        applications: outcome.proof.applications.map((app) =>
-          app.id !== metricRef.app
-            ? app
-            : {
-                ...app,
-                outputs: app.outputs.map((claim, index) =>
-                  index === metricRef.output && claim.kind === 'length-sq'
-                    ? { ...claim, value: radMul(claim.value, radFromInt(2)) }
-                    : claim,
-                ),
-              },
-        ),
-      };
-      expect(equalHexagonAltitudes(changed.applications, changed).some((group) => group.includes(first))).toBe(false);
-      expect(() => equalHexagonAltitudes([{ ...first }], outcome.proof)).toThrow('outside its checked proof');
-    }
+    const measured = outcome.proof.applications.find((app) => app.outputs.some((claim) => claim.kind === 'length-sq'))!;
+    const altered = {
+      ...measured,
+      outputs: measured.outputs.map((claim) => claim.kind === 'length-sq'
+        ? { ...claim, value: radMul(claim.value, radFromInt(2)) } : claim),
+    };
+    expect(replay(outcome.snapshot, outcome.candidate, { ...outcome.store, [measured.id]: altered },
+      MEASURE_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
     for (const app of outcome.proof.applications) {
       const archive = { ...outcome.store };
       delete archive[app.id];

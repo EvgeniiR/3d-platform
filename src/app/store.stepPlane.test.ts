@@ -1,3 +1,5 @@
+import { reconcileLiveProgress, reconcileLiveStepPlane } from './workspaceView/stepProgress';
+import { stepPlaneOf } from './workspaceView/projectionView';
 import { buildSolveInput } from './solveInput';
 import { describe, expect, it } from 'vitest';
 import { vParallel } from '../math/vec3';
@@ -20,7 +22,7 @@ function explain(state: AppState): Solution {
   return outcome.solution;
 }
 
-/** “Cube: angle between two planes” (two steps stand on a plane), every step open, the linear angle's plane on the drawing. */
+/** The actual cube proof, every step open, with its linear angle plane on the drawing. */
 function onStepPlane(): { state: AppState; stepId: string } {
   const task = LIBRARY.find((candidate) => candidate.id === 'cube-planes-angle')!;
   const solved = run(createInitialState(), { type: 'load-library-task', task }, { type: 'solve' });
@@ -55,9 +57,16 @@ describe('a step plane on the orthographic drawing', () => {
   });
 
   it('moves to another step on its press, and survives the tab and the figure beside it', () => {
+    // The view consumer validates geometry; this reducer records whichever disclosed step the caller supplies.
+    const stepIds = ['first-disclosed-plane', 'second-disclosed-plane'];
+    const opened = run(createInitialState(), { type: 'solve' }, { type: 'reveal-all', stepIds });
+    const first = run(opened, { type: 'show-step-plane', stepId: stepIds[0] });
+    const second = run(first, { type: 'show-step-plane', stepId: stepIds[1] });
+    expect(second.stepPlaneId).toBe(stepIds[1]);
+    expect(second.activeStepId).toBe(stepIds[1]);
+    expect(second.revision).toBe(first.revision);
+    expect(second.history).toBe(first.history);
     const { state, stepId } = onStepPlane();
-    const other = explain(state).steps.find((step) => step.view?.trueShape && step.id !== stepId)!;
-    expect(run(state, { type: 'show-step-plane', stepId: other.id }).stepPlaneId).toBe(other.id);
     const shown = run(
       state,
       { type: 'set-presentation', key: 'centerView', value: 'figure' },
@@ -78,16 +87,25 @@ describe('a step plane on the orthographic drawing', () => {
       solved,
       { type: 'reveal-all', stepIds: steps.map((candidate) => candidate.id) },
       { type: 'toggle-hide-answer' },
-      { type: 'set-exploring', value: true },
+      { type: 'set-follow-answer', value: true },
       { type: 'show-step-plane', stepId: step.id },
     );
     const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
     expect(moved.stepPlaneId).toBe(step.id);
     // The plane is the step's view as the solution now computes it — here the vertical plane
     // through A and C, which M moves in — so the drawing stays on the step, showing it anew.
-    const after = explain(moved).steps.find((candidate) => candidate.id === step.id)?.view;
-    expect(after?.trueShape).toBe(true);
-    expect(vParallel(after!.direction, step.view!.direction)).toBe(true);
+    const current = explain(moved);
+    const progress = reconcileLiveProgress(steps.map((entry) => entry.id), current.steps.map((entry) => entry.id), {
+      revealed: moved.revealed, activeStepId: moved.activeStepId, stage: moved.revealedStage,
+    }, moved.followAnswer);
+    const stepPlaneId = reconcileLiveStepPlane(steps, current.steps, moved.stepPlaneId, progress.revealed, moved.followAnswer);
+    const synced = run(moved, { type: 'sync-step-progress', ...progress, stepPlaneId });
+    expect(synced.stepPlaneId).not.toBeNull();
+    const after = stepPlaneOf(current, synced.stepPlaneId!, synced.revealed, synced.revealedStage);
+    expect(after?.view.trueShape).toBe(true);
+    expect(vParallel(after!.view.direction, step.view!.direction)).toBe(true);
+    expect(synced.revision).toBe(moved.revision);
+    expect(synced.history).toBe(moved.history);
     expect(run(start, { type: 'rename-point', id: 'M', name: 'K' }).stepPlaneId).toBeNull();
   });
 

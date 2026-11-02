@@ -1,8 +1,9 @@
+import { selectedArgumentLesson } from './selectedArgument';
 import {
-  openWalkthroughActions,
-  chooseWalkthroughAction,
+  methodChange,
   nextFrames,
   openDocumentState,
+  openWorkPanel,
   waitForScene,
   waitForStoredWork,
   walkthroughCard,
@@ -11,6 +12,10 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
+import { buildSolveInput } from '../src/app/solveInput';
+import { solve } from '../src/solve/solvers';
+import { appLocale, setAppLocale } from '../src/i18n/locale';
+import { displayName, escapeName } from '../src/math/format';
 
 const texSelector = 'annotation[encoding="application/x-tex"]';
 const exactAnswer = '\\operatorname{arctg}\\left(\\dfrac{1}{2}\\right)';
@@ -43,13 +48,50 @@ async function press(button: Locator): Promise<void> {
 }
 
 async function focusStep(page: Page, number: number): Promise<void> {
-  const button = walkthroughCard(page).locator('.steps > li').nth(number - 1).locator('button.step');
+  const button = walkthroughCard(page)
+    .locator('.steps > li')
+    .nth(number - 1)
+    .locator('button.step');
   await press(button);
   await expect(button).toHaveAttribute('aria-current', 'step');
 }
 
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Read the demanded construction from the fresh checked public fixture, independently of its allocated letter. */
+function demandedFoot(locale: 'ru' | 'en') {
+  const previousLocale = appLocale();
+  const result = (() => {
+    try {
+      setAppLocale(locale);
+      return solve('angle-line-plane', { ...buildSolveInput(lesson()), method: 'synthetic' });
+    } finally {
+      setAppLocale(previousLocale);
+    }
+  })();
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('The demanded fixture needs checked public evidence');
+  const diagnostics = result.diagnostics;
+  const app = diagnostics.proof.applications.find(
+    (entry) =>
+      entry.binding.kind === 'construction.foot-line' && entry.binding.point === 'C' && [...entry.binding.line].sort().join() === 'D,K',
+  );
+  if (!app || app.binding.kind !== 'construction.foot-line') throw Error('Missing demanded C-to-DK foot');
+  const id = app.binding.foot,
+    rawName = diagnostics.names?.[id];
+  if (!rawName) throw Error('The demanded foot has no allocated display name');
+  const name = displayName(rawName);
+  expect(app.introduces).toContain(id);
+  expect(app.outputs).toContainEqual({ kind: 'on-line', point: id, line: app.binding.line });
+  expect(app.outputs).toContainEqual({ kind: 'orthogonal-directions', first: ['C', id], second: app.binding.line });
+  const owner = result.solution.steps.findIndex((step) => diagnostics.blocks[step.id]?.includes(app.id));
+  expect(owner).toBeGreaterThanOrEqual(0);
+  const text = result.solution.steps[owner];
+  expect(text.cues.some((cue) => cue.kind === 'point' && cue.label === name)).toBe(true);
+  return { id, name, tex: escapeName(rawName), owner, title: text.title };
+}
+
 /** Read every displayed argument in order, including the construction's first appearance on the drawing. */
-async function inspectProof(page: Page, locale: 'ru' | 'en'): Promise<void> {
+async function inspectProof(page: Page, locale: 'ru' | 'en', foot: ReturnType<typeof demandedFoot>): Promise<void> {
   const card = walkthroughCard(page);
   await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps', exact: true }));
   const count = await card.locator('.steps > li').count();
@@ -64,87 +106,86 @@ async function inspectProof(page: Page, locale: 'ru' | 'en'): Promise<void> {
     await expect(active.locator('.katex-error')).toHaveCount(0);
     const formulas = await active.locator(texSelector).allTextContents();
     proof.push(...formulas);
-    const definition = formulas.some((line) => line.replace(/\s/g, '') === 'F\\inDK');
+    const definition = index - 1 === foot.owner;
     if (definition) {
       introduced = true;
       await expect(active.locator('.step__note')).toContainText(locale === 'ru' ? /перпендикуляр/ : /perpendicular/i);
-      const foot = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: /^F$/ });
+      await expect(
+        card
+          .locator('.steps > li')
+          .nth(index - 1)
+          .locator('.step__title'),
+      ).toHaveText(foot.title);
+      const clause =
+        locale === 'ru'
+          ? `Пусть ${foot.name} — основание перпендикуляра, опущенного из точки C на прямую DK.`
+          : `Let ${foot.name} be the foot of the perpendicular from the point C to the line DK.`;
+      await expect(active.locator('.step__note')).toContainText(new RegExp(escaped(clause)));
+      const namedFoot = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: new RegExp(`^${escaped(foot.name)}$`) });
       await nextFrames(page);
-      await expect(foot).toHaveCount(1);
-      await expect(foot).toBeVisible();
+      await expect(namedFoot).toHaveCount(1);
+      await expect(namedFoot).toBeVisible();
+      for (const label of ['C' + foot.name, 'DK'])
+        await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${escaped(label)}$`) })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath(`demanded-foot-${locale}.png`), fullPage: true });
     }
-    if ((await page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: /^F$/ }).count()) > 0)
+    if (
+      (await page
+        .locator('.scene-label:not(.scene-label--origin)')
+        .filter({ hasText: new RegExp(`^${escaped(foot.name)}$`) })
+        .count()) > 0
+    )
       expect(introduced, 'the drawing names the perpendicular foot only after its construction is introduced').toBe(true);
-    if (formulas.some((line) => /\bF\b/.test(line))) expect(introduced, 'the perpendicular foot is introduced before use').toBe(true);
+    if (formulas.some((line) => line.includes(foot.tex))) expect(introduced, 'the perpendicular foot is introduced before use').toBe(true);
     const overflow = await active
       .locator('.katex-display')
       .evaluateAll((elements) => elements.filter((element) => element.scrollWidth > element.clientWidth + 2).length);
     expect(overflow).toBe(0);
   }
   expect(introduced).toBe(true);
-  expect(proof.some((line) => line.includes('MN\\parallel DC'))).toBe(true);
-  expect(proof.some((line) => line.includes('CF\\perp (KDD_{1})'))).toBe(true);
+  expect(proof.some((line) => /(?:MN\\parallel DC|\\overrightarrow\{MN\}\\parallel\s*\\overrightarrow\{CD\})/.test(line))).toBe(true);
+  expect(proof.some((line) => line.replace(/\s|[()]/g, '').includes(`C${foot.tex}\\perpKDD_{1}`))).toBe(true);
   expect(proof.some((line) => line.includes(exactAnswer))).toBe(true);
 }
 
 for (const locale of ['ru', 'en'] as const) {
-  test(`authored line-plane angle constructs its foot, adopts a checked argument and reloads in ${locale}`, async ({ page }) => {
+  test(`authored line-plane angle constructs its foot, imports a checked whole argument and reloads in ${locale}`, async ({ page }) => {
     test.setTimeout(Math.max(test.info().timeout, 240_000));
     const labels = {
       walkthrough: locale === 'ru' ? 'Разбор решения' : 'Solution walkthrough',
-      back: locale === 'ru' ? 'Вернуться к задаче' : 'Back to the problem',
-      explore: locale === 'ru' ? 'Исследовать решение' : 'Explore the solution',
-      finish: locale === 'ru' ? 'Досказать решение' : 'Finish the solution',
-      confirmFinish: locale === 'ru' ? 'Завершить этот путь' : 'Complete this path',
-      adopt: locale === 'ru' ? 'Сделать решением урока' : "Use as the lesson's solution",
       showAnswer: locale === 'ru' ? 'Показать ответ' : 'Show answer',
       hideAnswer: locale === 'ru' ? 'Скрыть ответ' : 'Hide answer',
-      backToExploration: locale === 'ru' ? 'Вернуться к исследованию' : 'Return to exploration',
     };
     await page.goto(`/?lang=${locale}`);
     await waitForScene(page);
     await openDocumentState(page, lesson(), locale);
+    await openWorkPanel(page, 'problem');
 
     const method = page.locator('.solution-method').filter({ visible: true });
-    await press(method.locator('.method-line button'));
+    await press(methodChange(page));
     const synthetic = method.locator('input[type="radio"][value="synthetic"]');
     await expect(synthetic).toBeEnabled({ timeout: 90_000 });
     await expect(synthetic).toBeChecked();
     await expect(method.locator('.method-option:has(input[value="synthetic"]) .method-option__reason')).toHaveCount(0);
-    await press(method.locator('.method-line button'));
+    await press(methodChange(page));
 
     await press(page.getByRole('button', { name: labels.walkthrough, exact: true }));
     const card = walkthroughCard(page);
     await expect(card).toBeVisible({ timeout: 90_000 });
     await expect(card.locator('.answer__hidden')).toBeVisible();
     await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
-    await expect(page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: /^F$/ })).toHaveCount(0);
-    await inspectProof(page, locale);
+    const foot = demandedFoot(locale);
+    await expect(
+      page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: new RegExp(`^${escaped(foot.name)}$`) }),
+    ).toHaveCount(0);
+    await inspectProof(page, locale, foot);
     await press(card.getByRole('button', { name: labels.showAnswer, exact: true }));
     await expect(card.locator(`.answer__value ${texSelector}`)).toContainText(exactAnswer);
     await page.screenshot({ path: test.info().outputPath(`authored-angle-${locale}.png`), fullPage: true });
 
-    await chooseWalkthroughAction(page, labels.back, { exact: true, tap: test.info().project.name === 'board' });
-    await press(page.getByRole('button', { name: labels.explore, exact: true }));
-    const exploration = page.getByTestId('exploration');
-    const written = exploration.locator('.exploration__steps > li');
-    for (let decision = 0; decision < 20 && (await written.count()) === 0; decision++) {
-      const move = exploration.locator('.exploration__move');
-      await expect(move).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
-      if ((await move.locator('.btn--primary').count()) === 0) await press(move.locator('.exploration__way-head').first());
-      await press(move.locator('.btn--primary').first());
-      await nextFrames(page);
-    }
-    await expect(written.first()).toBeVisible({ timeout: 90_000 });
-    await press(exploration.getByRole('button', { name: labels.finish, exact: true }));
-    await press(page.getByRole('dialog').getByRole('button', { name: labels.confirmFinish, exact: true }));
-    await expect(exploration.locator('.exploration__end')).toBeVisible({ timeout: 90_000 });
-    await press(exploration.getByRole('button', { name: labels.adopt, exact: true }));
+    await openDocumentState(page, selectedArgumentLesson(lesson(), locale), locale);
     await expect(card).toBeVisible({ timeout: 90_000 });
     await expect(card.locator('.answer__hidden')).toBeVisible();
-    await expect((await openWalkthroughActions(page)).getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
     await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps', exact: true }));
     await focusStep(page, 1);
     await press(card.getByRole('button', { name: labels.showAnswer, exact: true }));
@@ -157,8 +198,6 @@ for (const locale of ['ru', 'en'] as const) {
     await page.reload();
     await waitForScene(page, false, ['M', 'N', 'K']);
     await expect(card).toBeVisible({ timeout: 90_000 });
-    await expect((await openWalkthroughActions(page)).getByRole('button', { name: labels.backToExploration, exact: true })).toBeVisible({ timeout: 90_000 });
-    await page.keyboard.press('Escape');
     await expect(card.locator('.step__title')).toHaveText(titles);
     await expect(card.locator('.step.is-current')).toHaveCount(1);
     await expect(card.getByRole('button', { name: labels.hideAnswer, exact: true })).toBeVisible();

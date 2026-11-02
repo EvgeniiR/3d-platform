@@ -52,9 +52,12 @@ for (const profile of ['desktop', 'touch-board'] as const) {
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
         // The step that answers the angle: the angle between the planes of the cube, or the linear angle
         // of the dihedral angle of the octahedron, where the cosine is read from the triangle.
-        const angleStep = stepRows(page, /^(Угол между плоскостями|Линейный угол двугранного угла)$/).last();
+        const goalTitle = label === 'acute-planes' ? /^угол между плоскостями \(ABC\) и \(BDC₁\)$/iu : /^двугранный угол при ребре AB$/iu;
+        const angleStep = stepRows(page, goalTitle);
+        await expect(angleStep).toHaveCount(1);
         await angleStep.locator('button.step').click();
         await expect(angleStep.locator('button.step')).toHaveAttribute('aria-pressed', 'true');
+        await expect(angleStep.locator('button.step')).toHaveAttribute('aria-current', 'step');
         await expect
           .poll(() =>
             angleStep.locator('.formula--block').evaluateAll((nodes) => nodes.every((node) => node.scrollWidth <= node.clientWidth + 1)),

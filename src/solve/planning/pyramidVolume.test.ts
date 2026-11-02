@@ -7,12 +7,7 @@ import { resolvePoint } from '../claim/truth';
 import type { PointRecord, ProofSnapshot, Triple } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { definitionRegularBase } from '../rules/definitionRegular';
-import {
-  incidenceDefinition,
-  
-  
-  
-} from '../rules/pilotIncidence';
+import { incidenceDefinition } from '../rules/pilotIncidence';
 import { pyramidBaseVolumeRecipe } from './pyramidVolume';
 
 function fixture(triple: Triple = ['A', 'B', 'C'], a = '4', h = '3') {
@@ -27,7 +22,6 @@ function recipe(base: ProofSnapshot) {
 }
 
 describe('pure lateral pyramid volume demands', () => {
-
   it('requests measurements without deriving their values from rational or radical coordinates', () => {
     let reference: string | undefined;
     for (const [a, h] of [

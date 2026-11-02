@@ -3,6 +3,12 @@ export type PanelMode = 'wide' | 'drawer' | 'solutionWide' | 'solutionDrawer';
 
 export const PANEL_MIN = 360;
 const DRAWING_MIN = 480;
+// Match the adjacent shell's breakpoint and its one internal --target resizing strip.
+const ADJACENT_PANEL_MIN_VIEWPORT = 900;
+const WIDE_READING_VIEWPORT = 1600;
+const READING_TEXT_BUDGET = 600;
+// Scroll padding 32 px + focused-step inset 16 px + thin scrollbar/borders fit inside 64 px.
+const READING_FRAME_BUDGET = 64;
 export const PANEL_STEP = 24;
 export const PANEL_STEP_BIG = 96;
 export type StoredPanelWidths = Record<PanelMode, number | null>;
@@ -37,7 +43,19 @@ export function clampPanelWidth(width: number, mode: PanelMode, windowWidth: num
 /** Defaults are generous for preparation; explicit user choices always take precedence. */
 export function defaultPanelWidth(mode: PanelMode, windowWidth: number, coarse = false): number {
   const authoring = (windowWidth < 1200 ? 440 : windowWidth < 1600 ? 500 : 560) + (coarse ? 40 : 0);
-  const width = reading(mode) ? (coarse ? 640 : Math.min(640, Math.max(520, windowWidth * 0.42))) : Math.min(600, authoring);
+  const nominalReading = coarse ? 640 : Math.min(640, Math.max(520, windowWidth * 0.42));
+  const resizableReading = mode === 'solutionWide' && windowWidth >= ADJACENT_PANEL_MIN_VIEWPORT;
+  // Compensate the strip on laptops too; wide screens additionally reserve the measured
+  // text budget. Stacked and legacy drawer layouts have no separator and charge no strip.
+  const readingContent =
+    resizableReading && windowWidth >= WIDE_READING_VIEWPORT
+      ? Math.max(nominalReading, READING_TEXT_BUDGET + READING_FRAME_BUDGET)
+      : nominalReading;
+  const resizeStrip = resizableReading ? (coarse ? 48 : 40) : 0;
+  // An automatic reading panel reserves 46 percent of the notebook for the drawing. Explicit
+  // teacher widths still use the existing absolute drawing limit in clampPanelWidth.
+  const readingWidth = resizableReading ? Math.min(readingContent + resizeStrip, windowWidth * 0.54) : readingContent;
+  const width = reading(mode) ? readingWidth : Math.min(600, authoring);
   return clampPanelWidth(width, mode, windowWidth);
 }
 

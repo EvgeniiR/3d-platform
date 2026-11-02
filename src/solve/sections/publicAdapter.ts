@@ -5,21 +5,25 @@ import { lengthAnswer, rootValue } from '../../math/format';
 import { otherMethodsTail } from '../methodSupport';
 import { withDistinctTitles } from '../restatedLines';
 import type { MethodSolveOutcome, SolveInput, TaskKind } from '../types';
-import { scopedPreparation } from '../claim/competitionScope';
 import { retainedEvidence } from '../claim/presentationFinalize';
 import { prepareSectionShared } from './sharedPreparation';
+import { solveOrdinarySectionConstruction } from './ordinary';
+import { publishSectionConstruction } from './finalize';
+import { sectionTraceProofCertificate } from './traceCertificate';
+import { traceProofRoute } from './traceRoute';
+import { routeKey } from '../routes';
 import { solvePreparedSection } from './solve';
 
 export const SECTION_ACTIVATION_ENABLED: boolean = true;
 
 export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECTION_ACTIVATION_ENABLED): MethodSolveOutcome | null {
   if (!enabled || (kind !== 'section' && kind !== 'section-kind') || input.method !== 'synthetic') return null;
-  const prepared = scopedPreparation('section', { kind, input }, () => prepareSectionShared(input, kind));
+  const prepared = prepareSectionShared(input, kind);
   if (prepared.status === 'outside-framework') {
     const tail = otherMethodsTail(kind, input.method);
     return {
       ok: false,
-      search: noSearchDiagnostics('section', prepared.status, prepared.reason, prepared.generation),
+      search: noSearchDiagnostics('section', prepared.status, prepared.reason),
       error: input.route
         ? tr(
             'Геометрическое доказательство по сохранённому построению для этих данных пока не поддерживается. Выберите другое построение или метод. {{0}}',
@@ -31,7 +35,7 @@ export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECT
   const outcome = prepared.status === 'ready' ? solvePreparedSection(prepared) : prepared;
   const execution = searchDiagnostics(
     'section',
-    { ...outcome, ...(prepared.status === 'ready' ? { generation: prepared.generation } : {}) },
+    outcome,
     prepared.status === 'ready' ? prepared.context : undefined,
   );
   if (outcome.status !== 'proved')
@@ -56,5 +60,34 @@ export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECT
       ...(outcome.kind === 'section' ? { answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` } : {}),
     },
     diagnostics: retainedEvidence(outcome.proof, outcome.rendered, outcome.snapshot, outcome.derivation),
+  };
+}
+
+/** A constructed section ends at the complete boundary certified by the ordinary source agenda. */
+export function sectionConstructionOutcome(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
+  if (kind !== 'construct-section' || input.method !== 'traces') return null;
+  const outcome = solveOrdinarySectionConstruction(input);
+  const execution = searchDiagnostics('section-construction', outcome);
+  const refuse = (): MethodSolveOutcome => ({
+    ok: false,
+    search: execution,
+    error: tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', [otherMethodsTail(kind, 'traces')]),
+  });
+  if (outcome.status !== 'proved') return refuse();
+  const certificate = sectionTraceProofCertificate(outcome.snapshot, outcome.proof);
+  const route =
+    certificate &&
+    traceProofRoute(
+      outcome.snapshot,
+      certificate.events.map(({ event }) => event),
+    );
+  if (!route || (input.route && routeKey(input.route) !== routeKey(route.code))) return refuse();
+  const finalized = outcome.finalized as ReturnType<typeof publishSectionConstruction>;
+  return {
+    ok: true,
+    finish: 'semantic-proof',
+    search: execution,
+    solution: { ...finalized.solution, route: route.code, routeLabel: route.label },
+    diagnostics: retainedEvidence(outcome.proof, finalized.rendered, outcome.snapshot, finalized.derivation),
   };
 }

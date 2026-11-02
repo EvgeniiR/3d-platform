@@ -11,11 +11,9 @@ import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView } from '../claim/types';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
 import { prismPremises, pyramidPremises } from './partSchemas';
-export { selectedBodyObligations, selectedBodyOutputs } from './partSchemas';
 import { selectedBodyOutputs, partBindingDependencies } from './partSchemas';
 import { incrementalParts } from './incrementalParts';
 import { prismLateralFace } from './bodyShapeFrames';
-export { prismLateralFace } from './bodyShapeFrames';
 
 const cycleKey = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
 const present = (expected: readonly Claim[], facts: readonly Claim[]) =>

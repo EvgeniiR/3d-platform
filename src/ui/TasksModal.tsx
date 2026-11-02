@@ -276,7 +276,12 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
   const readFailure = useMemo(() => {
     if (!item.incompatible && !unreadable) return '';
     const parsed = parseDocument(item.payload);
-    return parsed.ok ? '' : parsed.errors.slice(0, 3).map((issue) => issue.message).join(' · ');
+    return parsed.ok
+      ? ''
+      : parsed.errors
+          .slice(0, 3)
+          .map((issue) => issue.message)
+          .join(' · ');
   }, [item, unreadable]);
   const openNow = kind === 'saved' && item.documentId === props.current.documentId && item.revision === props.current.revision;
   return (
@@ -313,7 +318,11 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
         ) : device ? (
           <Button onClick={() => props.onAddDevice(item)}>{tr('Добавить в аккаунт')}</Button>
         ) : (
-          <Button onClick={() => (openNow ? props.onClose() : kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload))}>
+          <Button
+            onClick={() =>
+              openNow ? props.onClose() : kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)
+            }
+          >
             {openNow ? tr('Открыта сейчас') : kind === 'recovery' ? tr('Восстановить копию') : tr('Открыть')}
           </Button>
         )}
@@ -381,8 +390,16 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     const filtering = Object.keys(patch).some((key) => !['selectedTask', 'mine'].includes(key));
     if (view.selectedTask && filtering) {
       const task = view.selectedTask.startsWith('builtin:') ? LIBRARY.find((item) => `builtin:${item.id}` === view.selectedTask) : null;
-      const matches = task && next.section === 'library' && next.source === 'builtin' &&
-        matchesLibraryFilters(task, { kind: next.taskKind, figure: next.libraryFigure, method: next.libraryMethod, level: next.libraryLevel }) &&
+      const matches =
+        task &&
+        next.section === 'library' &&
+        next.source === 'builtin' &&
+        matchesLibraryFilters(task, {
+          kind: next.taskKind,
+          figure: next.libraryFigure,
+          method: next.libraryMethod,
+          level: next.libraryLevel,
+        }) &&
         (!next.libraryCollection || libraryCollection(task) === next.libraryCollection) &&
         (!next.favoritesOnly || props.favorites.isFavorite({ source: 'builtin', id: task.id })) &&
         collectionSearchMatches(`${tr(task.title)} ${libraryStatementText(task)} ${task.focus ? tr(task.focus) : ''}`, next.libraryQuery);
@@ -426,12 +443,15 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const previousSelection = useRef(view.selectedTask);
   useLayoutEffect(() => {
     if (view.selectedTask) {
-      surfaceScroll.current.forEach(({ element }) => { element.scrollTop = 0; });
+      surfaceScroll.current.forEach(({ element }) => {
+        element.scrollTop = 0;
+      });
       detailRef.current?.focus();
-    }
-    else if (previousSelection.current && restoreResultsFocus.current) {
+    } else if (previousSelection.current && restoreResultsFocus.current) {
       if (listRef.current) listRef.current.scrollTop = listScroll.current;
-      surfaceScroll.current.forEach(({ element, top }) => { element.scrollTop = top; });
+      surfaceScroll.current.forEach(({ element, top }) => {
+        element.scrollTop = top;
+      });
       if (returnCard.current?.isConnected) {
         const card = returnCard.current;
         card.focus({ preventScroll: true });
@@ -569,12 +589,12 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     view.mine === 'unreadable'
       ? unreadable
       : view.mine === 'recovery'
-      ? recovery
-      : view.mine === 'device'
-        ? deviceDraft
-          ? [deviceDraft, ...deviceScenes]
-          : deviceScenes
-        : scenes;
+        ? recovery
+        : view.mine === 'device'
+          ? deviceDraft
+            ? [deviceDraft, ...deviceScenes]
+            : deviceScenes
+          : scenes;
   const filteredOwn = useMemo(() => filterSceneCollection(ownItems, view.mineQuery, view.sort), [ownItems, view.mineQuery, view.sort]);
   const communityList = view.section === 'library' && view.source === 'community';
   const favoritesFetched = communityList && Boolean(catalog) && online && signedIn && markedPublications > 0;
@@ -608,7 +628,10 @@ export function TasksModal(props: TasksModalProps): ReactNode {
   const builtin = view.selectedTask?.startsWith('builtin:')
     ? LIBRARY.find((task) => task.id === view.selectedTask?.slice('builtin:'.length))
     : null;
-  const closePreview = () => { restoreResultsFocus.current = true; change({ selectedTask: null }); };
+  const closePreview = () => {
+    restoreResultsFocus.current = true;
+    change({ selectedTask: null });
+  };
   const select = (selectedTask: string, card: HTMLButtonElement) => {
     listScroll.current = listRef.current?.scrollTop ?? 0;
     surfaceScroll.current = [];
@@ -672,7 +695,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       if (epoch !== requestEpoch.current) return;
       setPublications((old) => old.map((row) => (row.publicationId === item.publicationId ? detail : row)));
       setListingConfirm(null);
-      setSelectedPublication((currentDetail) => currentDetail?.publicationId === detail.publicationId ? detail : currentDetail);
+      setSelectedPublication((currentDetail) => (currentDetail?.publicationId === detail.publicationId ? detail : currentDetail));
     } catch (failure) {
       if (epoch === requestEpoch.current) setPublicError(catalogError(failure));
     } finally {
@@ -730,7 +753,8 @@ export function TasksModal(props: TasksModalProps): ReactNode {
       view.favoritesOnly ||
       (view.source === 'builtin' && (view.libraryFigure || view.libraryMethod || view.libraryLevel)),
     );
-  const additionalFilterCount = Number(Boolean(view.libraryMethod)) + Number(Boolean(view.libraryLevel)) + Number(Boolean(view.libraryCollection));
+  const additionalFilterCount =
+    Number(Boolean(view.libraryMethod)) + Number(Boolean(view.libraryLevel)) + Number(Boolean(view.libraryCollection));
   const toolbar = (
     <div className="tasks-toolbar">
       {view.section === 'library' ? (
@@ -1010,7 +1034,12 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     </section>
   );
   const detail = (
-    <aside ref={detailRef} tabIndex={-1} className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`} aria-label={tr('Просмотр задачи')}>
+    <aside
+      ref={detailRef}
+      tabIndex={-1}
+      className={`tasks-detail${builtin ? ' tasks-detail--school' : ''}`}
+      aria-label={tr('Просмотр задачи')}
+    >
       <Button onClick={closePreview}>
         <span className="tasks-preview-back">{tr('Назад к результатам')}</span>
         <span className="tasks-preview-close">{tr('Закрыть просмотр')}</span>
@@ -1042,15 +1071,19 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 </p>
               ) : null}
             </div>
-            <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>{tr('Оценки и обсуждение')}</Button>
-            {discussionOpen ? <TaskDiscussion
-              key={`builtin:${builtin.id}`}
-              target={{ source: 'builtin', id: builtin.id }}
-              catalog={catalog}
-              signedIn={signedIn}
-              online={online}
-              onSignIn={onSignIn}
-            /> : null}
+            <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>
+              {tr('Оценки и обсуждение')}
+            </Button>
+            {discussionOpen ? (
+              <TaskDiscussion
+                key={`builtin:${builtin.id}`}
+                target={{ source: 'builtin', id: builtin.id }}
+                catalog={catalog}
+                signedIn={signedIn}
+                online={online}
+                onSignIn={onSignIn}
+              />
+            ) : null}
           </article>
           <div className="school-task-preview__actions">
             {/* One row, not one column: a second full-width button ate the whole statement
@@ -1110,7 +1143,18 @@ export function TasksModal(props: TasksModalProps): ReactNode {
     </div>
   );
   return (
-    <Modal title={tr('Библиотека')} onClose={props.onClose} closeText={tr('К чертежу')} headerActions={<>{props.onNew ? <Button onClick={props.onNew}>{tr('Новая задача')}</Button> : null}<Button onClick={props.onImport}>{tr('Открыть файл')}</Button></>} wide>
+    <Modal
+      title={tr('Библиотека')}
+      onClose={props.onClose}
+      closeText={tr('К чертежу')}
+      headerActions={
+        <>
+          {props.onNew ? <Button onClick={props.onNew}>{tr('Новая задача')}</Button> : null}
+          <Button onClick={props.onImport}>{tr('Открыть файл')}</Button>
+        </>
+      }
+      wide
+    >
       <div className="tasks-workspace">
         {props.guidance}
         <Tabs
@@ -1127,14 +1171,21 @@ export function TasksModal(props: TasksModalProps): ReactNode {
         <section role="tabpanel" id={`${id}-main-panel`} aria-labelledby={`${id}-main-${view.section}`}>
           {view.section === 'library' ? (
             <div className="tasks-library">
-
               <div className="tasks-library__main">
                 <div className="tasks-source" role="group" aria-label={tr('Источник задач')}>
-                  <Button active={view.source === 'builtin'} onClick={() => change({ source: 'builtin', selectedTask: null })}>{tr('Готовые задачи')}</Button>
-                  <Button active={view.source === 'community'} onClick={() => change({ source: 'community', selectedTask: null })}>{tr('Задачи учителей')}</Button>
+                  <Button active={view.source === 'builtin'} onClick={() => change({ source: 'builtin', selectedTask: null })}>
+                    {tr('Готовые задачи')}
+                  </Button>
+                  <Button active={view.source === 'community'} onClick={() => change({ source: 'community', selectedTask: null })}>
+                    {tr('Задачи учителей')}
+                  </Button>
                 </div>
                 {toolbar}
-                {selectionNotice ? <p className="tasks-selection-notice" role="status">{tr('Выбранная задача вне результатов. Измените отбор или выберите другую.')}</p> : null}
+                {selectionNotice ? (
+                  <p className="tasks-selection-notice" role="status">
+                    {tr('Выбранная задача вне результатов. Измените отбор или выберите другую.')}
+                  </p>
+                ) : null}
                 <div className="tasks-filters">
                   <select
                     className="text-input tasks-kind"
@@ -1177,10 +1228,19 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 </div>
                 {view.source === 'builtin' && moreFilters ? (
                   <div className="tasks-filters tasks-filters--more" id={`${id}-more-filters`}>
-                    <select className="text-input" aria-label={tr('Сборник в задачнике')} value={view.libraryCollection}
-                      onChange={(event) => change({ libraryCollection: event.target.value as LibraryCollection | '', selectedTask: null })}>
+                    <select
+                      className="text-input"
+                      aria-label={tr('Сборник в задачнике')}
+                      value={view.libraryCollection}
+                      onChange={(event) => change({ libraryCollection: event.target.value as LibraryCollection | '', selectedTask: null })}
+                    >
                       <option value="">{tr('Все сборники')}</option>
-                      {presentCollections.map((collection) => <option key={collection.id} value={collection.id}>{collection.label}{collection.subtitle ? ` · ${collection.subtitle}` : ''}</option>)}
+                      {presentCollections.map((collection) => (
+                        <option key={collection.id} value={collection.id}>
+                          {collection.label}
+                          {collection.subtitle ? ` · ${collection.subtitle}` : ''}
+                        </option>
+                      ))}
                     </select>
                     <select
                       className="text-input"
@@ -1212,7 +1272,12 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 ) : null}
                 {view.source === 'builtin' && additionalFilterCount > 0 ? (
                   <div className="tasks-active-filters" aria-label={tr('Выбранные фильтры')}>
-                    {view.libraryCollection ? <Button variant="ghost" onClick={() => change({ libraryCollection: '', selectedTask: null })}>{tr('Сборник: {{0}}', [presentCollections.find((item) => item.id === view.libraryCollection)?.label ?? ''])} · {tr('Убрать')}</Button> : null}
+                    {view.libraryCollection ? (
+                      <Button variant="ghost" onClick={() => change({ libraryCollection: '', selectedTask: null })}>
+                        {tr('Сборник: {{0}}', [presentCollections.find((item) => item.id === view.libraryCollection)?.label ?? ''])} ·{' '}
+                        {tr('Убрать')}
+                      </Button>
+                    ) : null}
                     {view.libraryMethod ? (
                       <Button variant="ghost" onClick={() => change({ libraryMethod: '', selectedTask: null })}>
                         {tr('Способ решения: {{0}}', [LIBRARY_METHODS.find((method) => method.id === view.libraryMethod)?.label ?? ''])} ·{' '}
@@ -1308,12 +1373,17 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 aria-labelledby={`${id}-mine-${view.mine}`}
                 ref={listRef}
               >
-                {view.mine === 'unreadable' ? <p className="catalog-callout">{tr('Эти файлы не удалось прочитать. Скачайте оригинал, чтобы открыть его подходящей версией площадки. Удаление требует подтверждения.')}</p> : view.mine === 'recovery' ? (
+                {view.mine === 'unreadable' ? (
+                  <p className="catalog-callout">
+                    {tr(
+                      'Эти файлы не удалось прочитать. Скачайте оригинал, чтобы открыть его подходящей версией площадки. Удаление требует подтверждения.',
+                    )}
+                  </p>
+                ) : view.mine === 'recovery' ? (
                   <p className="catalog-callout">
                     {tr(
                       'Здесь последние пять работ, которые вы заменили другой задачей. Каждая работа занимает одно место — сохраняется её последнее состояние. Восстановление сохранит текущую работу в этом же разделе.',
                     )}
-
                   </p>
                 ) : view.mine === 'device' ? (
                   <p className="catalog-callout">
@@ -1362,8 +1432,8 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                         : view.mine === 'unreadable'
                           ? tr('Файлов для восстановления нет')
                           : view.mine === 'recovery'
-                          ? tr('Заменённых работ пока нет')
-                          : tr('Сохраните задачу для следующего урока')}
+                            ? tr('Заменённых работ пока нет')
+                            : tr('Сохраните задачу для следующего урока')}
                     </h3>
                     <p>
                       {query
@@ -1371,10 +1441,10 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                         : view.mine === 'unreadable'
                           ? tr('Все сохранённые файлы доступны для работы.')
                           : view.mine === 'recovery'
-                          ? tr('Когда вы откроете другую задачу, предыдущая работа появится здесь.')
-                          : tr(
-                              'Нажмите «Сохранить», чтобы вернуться к этой задаче на следующем уроке, или начните с готовой задачи из задачника.',
-                            )}
+                            ? tr('Когда вы откроете другую задачу, предыдущая работа появится здесь.')
+                            : tr(
+                                'Нажмите «Сохранить», чтобы вернуться к этой задаче на следующем уроке, или начните с готовой задачи из задачника.',
+                              )}
                     </p>
                     {view.mine === 'saved' && !query ? (
                       <Button onClick={() => change({ section: 'library' })}>{tr('Открыть задачник')}</Button>

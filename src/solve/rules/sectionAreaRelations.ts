@@ -1,11 +1,12 @@
 /** Area relations consume complete incidence and metric certificates. */
-import { RAD_ONE, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
+import { RAD_ONE, radEq, radSub, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { figureVertices } from '../claim/sectionTruth';
 import { definitionWitnesses } from '../definitions/declarations';
 import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleView, Square } from '../claim/types';
 import { direction, findClaim, line, makeRule, matchingShape, orthogonal, result, sameLine } from './pilotIncidence';
-import { holds } from '../claim/truth';
+import { holds, resolvePoint } from '../claim/truth';
+import { vLenSq, vSub } from '../../math/vec3';
 import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
 import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 import { homothetyRatios } from './homothetyRatios';
@@ -147,7 +148,33 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
     for (const vertex of second) {
       const foot = yield { kind: 'acquire', request: { kind: 'foot-line', point: vertex, line: first, preferredName: 'H' } };
       if (!foot) continue;
-      const binding = { kind: 'section.area-parallel-bases', cycle, bases: [first, second], vertex, foot } as const;
+      const bases = [first, second] as const;
+      const legs = [
+        [cycle[(at + 1) % 4], cycle[(at + 2) % 4]],
+        [cycle[(at + 3) % 4], cycle[at]],
+      ] as const;
+      const squared = (segment: LineRef) => {
+        const a = resolvePoint(view.snapshot(), segment[0]),
+          b = resolvePoint(view.snapshot(), segment[1]);
+        return a && b ? vLenSq(vSub(b, a)) : null;
+      };
+      const [a, b, c, d] = [...bases, ...legs].map(squared);
+      // The model selects the equal-leg roles, while the shared agenda proves all four lengths and the parallelism.
+      if (a && b && c && d && radSign(radSub(a, b)) > 0 && radEq(c, d))
+        yield {
+          kind: 'row',
+          obligation: {
+            binding: { kind: 'metric.isosceles-trapezoid-altitude', cycle, bases, vertex, foot },
+            conditions: [],
+            premises: [
+              convex(cycle),
+              { kind: 'parallel-directions', first, second },
+              { kind: 'foot-line', point: vertex, line: first, foot },
+              ...[...bases, ...legs].map((segment) => ({ kind: 'length-sq' as const, segment })),
+            ],
+          },
+        };
+      const binding = { kind: 'section.area-parallel-bases', cycle, bases, vertex, foot } as const;
       const facts = polygonMetricProposals(view.snapshot(), [...cycle, foot], [], view.spend);
       const premises = parallelBasesHypotheses(view.snapshot(), binding, (segment) =>
         findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, segment) && radSign(claim.value) > 0),

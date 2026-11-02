@@ -128,6 +128,21 @@ describe('"Add construction" → "Solid": a cube or a cuboid on a face', () => {
     expect(added[0]).toMatchObject({ request: { shape: 'cube' } });
   });
 
+  it('disables an entirely coincident cube and explains the refusal before construction', async () => {
+    const dispatched: Action[] = [];
+    const panel = await openSolidForm(createInitialState(), dispatched);
+    await choose(selectByLabel(panel, 'Вид тела'), 'куб');
+    await choose(selectByLabel(panel, 'Основание'), 'грань ABCD');
+    await choose(selectByLabel(panel, 'Сторона'), 'внутрь фигуры');
+    expect(buildButton(panel).disabled).toBe(true);
+    expect(panel.textContent).toContain('Все грани нового тела совпадают с гранями основной фигуры.');
+    await act(async () => buildButton(panel).click());
+    expect(dispatched.some((action) => action.type === 'add-box')).toBe(false);
+    await choose(selectByLabel(panel, 'Сторона'), 'наружу от фигуры');
+    expect(buildButton(panel).disabled).toBe(false);
+    expect(panel.textContent).not.toContain('Все грани нового тела совпадают');
+  });
+
   it('marks a cuboid height that is not positive and keeps the button off', async () => {
     const panel = await openSolidForm(createInitialState(), []);
     await choose(selectByLabel(panel, 'Вид тела'), 'прямоугольный параллелепипед');

@@ -1,0 +1,28 @@
+/** An explicit, transient request to fill one construction form field. */
+import type { OperandKind, SceneObjectSelection } from './selection';
+import { acceptsOperand } from './objectActions';
+import { canonicalFaceKey } from '../model/sceneObjects';
+
+export type FormOperandKind = 'point' | 'face' | 'body' | 'plane';
+export interface FormOperandRequest {
+  owner: string;
+  title: string;
+  accepts: readonly OperandKind[];
+  /** Returns false for an object outside this field's currently offered choices. */
+  pick: (selection: SceneObjectSelection) => boolean;
+}
+export const formOperandKinds = (kind: FormOperandKind): readonly OperandKind[] => (kind === 'plane' ? ['face', 'section'] : [kind]);
+
+/** Match mathematical identity, preserving the form's own value and allowed-option guards. */
+export function formOperandValue(kind: FormOperandKind, selection: SceneObjectSelection, values: readonly string[]): string | null {
+  if (!acceptsOperand({ accepts: formOperandKinds(kind) }, selection)) return null;
+  if (selection.kind === 'face') {
+    const key = canonicalFaceKey(selection.ids);
+    return values.find((value) => (kind === 'plane' ? value === `face:${key}` : canonicalFaceKey(value.split('|')) === key)) ?? null;
+  }
+  if ('id' in selection) {
+    const value = kind === 'plane' ? `section:${selection.id}` : selection.id;
+    return values.includes(value) ? value : null;
+  }
+  return null;
+}

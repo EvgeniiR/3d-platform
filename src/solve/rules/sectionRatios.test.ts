@@ -518,3 +518,24 @@ describe('typed signed section ratios', () => {
       ).not.toBeNull();
   });
 });
+
+describe('targeted original signed-scale composition', () => {
+  it('uses held equality ports without demanding a duplicate scale representation', () => {
+    const snapshot = createFigureSnapshot(templateScene('cube', { a: '6' }), [], {}, {})!;
+    const first: LineRef = ['A', 'B'], via: LineRef = ['A1', 'B1'], second: LineRef = ['D1', 'C1'];
+    const facts: Claim[] = [scale(first, via, '1'), { kind: 'equal-directed-segments', first: via, second }];
+    const cursor = R.sectionScaleCompose.theorem!.inverse!({
+      goal: scale(first, second, '1'), snapshot: () => snapshot, points: () => Object.keys(snapshot.points),
+      facts: () => facts, factsOfKinds: () => facts, spend: () => true,
+    });
+    const rows: Extract<import('./incrementalGeometry').IncrementalGeometryEvent, { kind: 'row' }>[] = [];
+    for (let next = cursor.next(); !next.done; next = cursor.next(null))
+      if (next.value.kind === 'row') rows.push(next.value);
+    const row = rows.find((event) => event.obligation.premises.every((pattern) => facts.some((claim) => factKey(claim) === factKey(pattern as Claim))));
+    expect(row).toBeDefined();
+    if (!row) throw Error('Missing original composition ports');
+    const premises = row.obligation.premises.map((pattern) => facts.find((claim) => factKey(claim) === factKey(pattern as Claim))!);
+    expect(premises.some((claim) => claim.kind === 'equal-directed-segments')).toBe(true);
+    check(snapshot, R.sectionScaleCompose, row.obligation.binding, premises);
+  });
+});

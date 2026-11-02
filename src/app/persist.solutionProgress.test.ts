@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DOCUMENT_VERSION, publicationPayload } from './document';
 import { parseArchive, parseDocument, readDocumentFile } from './persist';
 import { initialProgress, progressTask } from './solutionProgress.testSupport';
-import { SOLUTION_PROGRESS_LIMITS } from './solutionProgress';
 import { createInitialState, reducer, toDocumentState } from './store';
 import { MemorySceneRepository } from './memoryRepository';
 import { IndexedDbSceneRepository } from './indexedDbRepository';
@@ -62,11 +61,10 @@ describe('versioned solution progress document boundary', () => {
       { ...progress, basis: 'localized problem title' },
       { ...progress, session: 'forged-live-session' },
       { ...progress, source: { ...progress.source, points: ['A', 'A'] } },
-      { ...progress, exploration: { ...progress.exploration!, history: Array(SOLUTION_PROGRESS_LIMITS.history + 1).fill({}) } },
+      { ...progress, exploration: { history: [] } },
       {
         ...progress,
         exploration: {
-          ...progress.exploration!,
           history: [
             {
               kind: 'perform',

@@ -12,7 +12,7 @@ import { EMPTY_HISTORY, appendBounded, draftSnapshot, remember } from '../histor
 import { createInitialState } from './initial';
 import { sameRoute } from './invariants';
 import { undoableAs } from './messages';
-import { followsExploration, questionSceneOf, sameTaskSlots } from './question';
+import { followsAnswer, questionSceneOf, sameTaskSlots } from './question';
 import { settledTransientState } from './transactions';
 import type { AppState, RevealCheckpoint } from './types';
 
@@ -69,7 +69,7 @@ export function returnToWalkthroughStart(source: AppState): AppState {
     history: remember(state.history, draftSnapshot(state)),
     lastEdit: null,
     ...reveal,
-    exploring: false,
+    followAnswer: false,
     stepPlaneId: null,
     message: { ...undoableAs(tr('Возвращено'), tr('Чертёж возвращён к началу разбора.')), lasting: true },
   };
@@ -150,13 +150,13 @@ export function travel(state: AppState, direction: 'undo' | 'redo'): AppState {
   // must preserve an already computed solution just like the original hide/show action.
   // The sketch is the same story: it is illustration, not the question,
   // so an undo/redo that only changes `scene.sketch` must not touch a computed solution.
-  // An undo or redo inside an exploration that only moves values back or forth is a
+  // An undo or redo while following an answer that only moves values back or forth is a
   // change of values like any other, and the answer follows it too (D-024).
   const keepsAnswer =
     ((entry.scene === state.scene || questionScene(questionSceneOf(state, entry)) === questionScene(questionSceneOf(state, state))) &&
       entry.taskKind === state.taskKind &&
       sameTaskSlots(entry.slots, state.slots)) ||
-    followsExploration(state, state, entry);
+    followsAnswer(state, state, entry);
 
   return {
     ...state,

@@ -7,9 +7,9 @@ The interface: the composition root, emphasis, the construction column, selectio
 The primary scenario is a teacher at a PC; the second is an interactive whiteboard, where significant
 actions need neither keyboard nor hover and targets are large. The interface speaks domain terms; an
 internal model distinction becomes a user-facing action only where a correct geometric operation stands
-behind it. The "Problem" tab leads with the statement, with canonical data behind an explicit edit action (open automatically for incomplete questions) and compact operand rows that expand without clearing their values; walkthrough and guided exploration explain the current task in mutually exclusive cards in the Solution tab beside the live drawing (D-099).
-Guided exploration exposes mathematical proof replacement explicitly and shows the current argument in
-dependency order, with valid unused steps and superseded arguments in separate disclosures.
+behind it. The "Problem" tab leads with the statement, with canonical data behind an explicit edit action (open automatically for incomplete questions) and compact operand rows that expand without clearing their values; the walkthrough explains the current task in the Solution tab beside the live drawing (D-099).
+The same walkthrough compares complete arguments and restores a saved selection, keeping unavailable results
+hidden and preserving the teacher's drawing when automatic choice resumes.
 
 **The composition root.** `src/app/App.tsx` holds `WorkspaceSessions` and the workspace component, which owns the reducer
 and wires the rest; each concern has its own module and the workspace passes them values and setters. Persistence is
@@ -37,7 +37,7 @@ per section (local state, never persisted, never hover). What stays on screen: w
 refused, empty-state guidance, a status or result, the one instruction of an active mode, a warning about
 data loss, a number format.
 
-**Construction** retains its overview, figure editor and add-form routes while an inspector is open; one inspector header owns its selected title and searchable navigator, which reads the same object catalogue and semantic selection as the drawing; compact subroute figure identity leaves full dimensions in the overview and editor. The figure editor owns the figure, while the catalogue and inspector own its constructions; a secondary polyhedron's face inspector offers guarded measurements and owner navigation, with alternative coplanar owners and the body's face list behind disclosures; result-first Add forms keep their own operands and submit, and active contextual operations share drawing and name-based operand collection; invalid drafts keep the last valid drawing, and rebuilding remains one undoable edit.
+**Construction** retains its overview, figure editor and add-form routes while an inspector is open; one inspector header owns its selected title and searchable navigator, which reads the same object catalogue and semantic selection as the drawing; compact subroute figure identity leaves full dimensions in the overview and editor. The figure editor owns the figure, while the catalogue and inspector own its constructions; a secondary polyhedron's face inspector offers guarded measurements and owner navigation, with alternative coplanar owners and the body's face list behind disclosures; result-first Add forms keep their own operands and submit, sharing explicit drawing and name-based operand collection with contextual operations; active collection owns the instruction and suppresses unrelated inspector commands, while figure dimensions precede their alternative givens; invalid drafts keep the last valid drawing, and rebuilding remains one undoable edit.
 
 **Selection** is one transient ordered `SceneObjectSelections` of at most three (`MAX_SELECTED_OBJECTS`) (a
 cutting plane is named by three points and nothing takes four), the only selection state there is (D-082),
@@ -196,7 +196,7 @@ the drawing and takes no presses except its "Stop selecting" (a swallowed press 
 unreachable); standing it in the layout would shift the drawing under the aiming hand. Appearing content must
 never resize the canvas during an interaction, because a refit would move the point under the pointer.
 
-**Panel width** is a device preference (`src/app/panelWidth.ts`), never lesson state; one numeric width supplies the rendered authoring panel, accessible separator and pointer drag, and Solution remembers a separate reading width through the same resizing path.
+**Panel width** is a device preference (`src/app/panelWidth.ts`), never lesson state; one numeric width supplies the rendered panel including its internal resizing strip, accessible separator and pointer drag, and Solution remembers a separate reading width through the same resizing path; the strip leaves drawing and panel controls clear.
 
 **Fitting a flat drawing** ("fit" on the net and projection) is computed in screen points, with
 labels, leaving room for the buttons only when the drawing runs into them, and in the strip a drawer leaves. Two

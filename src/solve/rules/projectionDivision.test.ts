@@ -5,7 +5,7 @@ import { v3, type V3 } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { applicationCost } from '../claim/policy';
 import { holds } from '../claim/truth';
-import type { Claim, RuleBinding } from '../claim/types';
+import type { Claim, RuleBinding, RuleSpec } from '../claim/types';
 import { fragmentFixture } from '../templates/dihedralRealization.testSupport';
 import { projectionDivision } from './projectionDivision';
 
@@ -187,4 +187,95 @@ describe('division preserved by actual orthogonal projections', () => {
     expect(stopped).toBe(3);
     expect([...projectionDivision.propose({ snapshot: f.snapshot, facts: facts.slice(0, -1), spend: () => true })]).toEqual([]);
   });
+});
+
+it.each([
+  { identity: 'a' as const, share: '1/3' },
+  { identity: 'b' as const, share: '3/2' },
+  { identity: 'point' as const, share: '-1' },
+])('wakes the filtered original projection join after a late $identity identity membership', async ({ identity, share }) => {
+  const { createExtensibleInferenceWorkspace } = await import('../claim/inferenceWorkspace');
+  const { createIncrementalSearch } = await import('../planning/incrementalSearch');
+  const { liveFixtureSupports } = await import('../claim/ordinaryFixture.testSupport');
+  const { replay } = await import('../claim/replay');
+  const f = fixture(share, { identity });
+  const inputs: Claim[] = [...f.inputs, { kind: 'length-sq', segment: ['X', 'Y'], value: q('1') }];
+  const snapshot = freezeSnapshot({
+    ...f.snapshot,
+    planes: { base: f.snapshot.planes.base },
+    sources: Object.fromEntries(
+      inputs.map((claim, at) => [`fixture:${at}`, { claim, origin: { kind: 'template' as const, clause: 'isolated-projection-closure' } }]),
+    ),
+  });
+  // Only the literal truthful givens of this isolated source are admitted; the projected division is never a source fact.
+  const declared: RuleSpec = {
+    id: 'source.admit',
+    revision: 1,
+    family: 'definition',
+    chapter: 'foundations',
+    cost: 0,
+    print: 'inline',
+    *propose() {},
+    check(frame, binding, premises) {
+      const entry = binding.kind === 'source.admit' ? frame.sources[binding.source] : undefined;
+      return frame.id === snapshot.id && !premises.length && entry && holds(frame, entry.claim)
+        ? { outputs: [entry.claim], introduces: [] }
+        : null;
+    },
+  };
+  const views: Claim['kind'][][] = [];
+  const forward: RuleSpec = {
+    ...projectionDivision,
+    theorem: { ...projectionDivision.theorem!, inverse: undefined },
+    *propose(view) {
+      views.push(view.facts.map((entry) => entry.claim.kind));
+      yield* projectionDivision.propose(view);
+    },
+  };
+  const context = { method: 'synthetic' as const, chapter: 'perpendicularity' as const, allowBeyondSyllabus: false as const };
+  const registry = [declared, forward],
+    authority = { validate: (frame: typeof snapshot) => frame.id === snapshot.id };
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, authority);
+  const membership = inputs.findIndex((claim) => claim.kind === 'in-plane');
+  expect(membership).toBeGreaterThanOrEqual(0);
+  inputs.forEach((_claim, at) => {
+    if (at !== membership) expect(workspace.intern({ kind: 'source.admit', source: `fixture:${at}` }, [])).not.toBeNull();
+  });
+  const target = { kind: 'division' as const, point: f.binding.foot, a: f.binding.firstFoot, b: f.binding.secondFoot, t: f.t };
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority,
+    roots: [target],
+    inheritedDiscovery: false,
+    *discover() {},
+  });
+  const drain = () => {
+    while (search.state() === 'running') search.resume(16);
+  };
+  drain();
+  expect(search.roots()).toEqual([]);
+  expect(views.length).toBeGreaterThan(0);
+  const before = views.length;
+  expect(workspace.intern({ kind: 'source.admit', source: `fixture:${membership}` }, [])).not.toBeNull();
+  search.observeCheckedFacts();
+  drain();
+  expect(search.state()).toBe('closed');
+  expect(views.length).toBeGreaterThan(before);
+  expect(views.at(-1)).toContain('in-plane');
+  expect(views.every((kinds) => !kinds.includes('length-sq'))).toBe(true);
+  expect(search.roots()).toHaveLength(1);
+  expect(workspace.facts[search.roots()[0]]).toEqual(target);
+  const support = [...liveFixtureSupports(workspace, search.roots(), { depth: 16 })][0]!;
+  const concrete = workspace.materialize(support),
+    checked = replay(snapshot, concrete.candidate, concrete.store, registry, {}, authority, { context });
+  expect(checked.ok).toBe(true);
+  if (!checked.ok) throw Error(checked.error);
+  const app = checked.proof.applications.find((entry) => entry.rule === 'projection.division')!;
+  expect(app.premises).toHaveLength(4);
+  expect(app.outputs).toEqual([target]);
+  const missing = { ...concrete.store };
+  delete missing[app.premises.find((port) => concrete.store[port.app].outputs[port.output].kind === 'in-plane')!.app];
+  expect(replay(snapshot, concrete.candidate, missing, registry, {}, authority, { context }).ok).toBe(false);
 });

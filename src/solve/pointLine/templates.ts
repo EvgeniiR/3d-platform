@@ -1,4 +1,4 @@
-/** Point-line presentation shares checked fragments with the remaining point-plane recipes. */
+/** Point-line and point-plane questions share semantic distance publication. */
 import type { ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import { renderDistanceSolution } from '../templates/distanceMath';
 import type { PointLineQuestion } from './prepare';

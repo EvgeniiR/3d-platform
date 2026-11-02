@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { closeMore, languageSelect, openTaskbookTask, walkthroughCard, waitForScene } from './helpers';
+import { closeMore, languageSelect, openWalkthrough, openTaskbookTask, walkthroughCard, waitForScene } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
 const catalog: Record<string, string> = english;
@@ -13,7 +13,7 @@ for (const locale of ['ru', 'en'] as const) {
       await closeMore(page);
     }
     const label = (source: string) => (locale === 'en' ? catalog[source] : source);
-    await page.getByRole('button', { name: label('Разбор решения'), exact: true }).click();
+    await openWalkthrough(page);
     const card = walkthroughCard(page);
     await expect(card).toBeVisible();
     await expect(card.locator('.answer__value')).toHaveCount(0);

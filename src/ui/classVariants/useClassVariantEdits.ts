@@ -11,6 +11,7 @@ import { classVariantsService } from '../../app/classVariantsService';
 import { tr } from '../../i18n/messages';
 import { classVariantCheckText, classVariantsRefusalText, MIN_VARIANTS } from '../../tasks/classVariants';
 import {
+  cardPlan,
   excludedParams,
   hasRoom,
   newSet,
@@ -352,7 +353,13 @@ export function useClassVariantEdits(
           ])
         : tr('Дождитесь применения запрошенного числа вариантов перед печатью.')
       : null;
-  const printable = countSettled && entries !== null && entries.length >= MIN_VARIANTS && !running;
+  const printableSet = entries ? current() : null;
+  const printable =
+    countSettled &&
+    entries !== null &&
+    entries.length > 0 &&
+    (entries.length >= MIN_VARIANTS || Boolean(printableSet && cardPlan(printableSet).length >= MIN_VARIANTS)) &&
+    !running;
   const printNow = () => {
     if (!printable) return;
     // The first print stores the set it prints, so that the answer key can be printed again later.

@@ -188,11 +188,9 @@ describe('preserved argument class-series generation', () => {
     expect(result.preservation).toBeDefined();
   });
 
-  it('reports unsupported live exploration and stale saved choices without replacing them', async () => {
+  it('reports stale saved choices without replacing them', async () => {
     const spy = vi.spyOn(solvers, 'solve');
     const { task } = fixtures[0];
-    const unsupported = await generateClassVariants({ ...task, unsupportedSelection: true }, { count: 2 });
-    expect(unsupported).toMatchObject({ ok: false, code: 'argument-unsupported', tried: 0 });
     const original = structuredClone(task.argument!);
     const changed = {
       ...original,

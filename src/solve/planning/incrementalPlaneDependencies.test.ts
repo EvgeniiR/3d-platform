@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { planeId } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractionStats, extractInference } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
 import { obligationDependencies } from '../claim/objectDependencies';
 import { PILOT_PROOF_CONTEXT as context } from '../claim/policy';
 import { replay } from '../claim/replay';
@@ -94,9 +94,7 @@ it('wakes an exhausted original consumer through a typed late plane footprint wi
   expect(search.diagnostics().work).toBeGreaterThan(before.work);
   expect(search.diagnostics().acquisitions).toContainEqual(expect.objectContaining({ request: { kind: 'plane', triple }, point: plane }));
   expect(workspace.extensionStatistics().invalidations).toBe(0);
-  const support = [
-    ...extractInference(workspace, search.roots(), { depth: 8, queueLimit: 64, stats: extractionStats(), spend: () => true }),
-  ].find(Boolean)!;
+  const support = [...liveFixtureSupports(workspace, search.roots(), { depth: 8 })].find(Boolean)!;
   const concrete = workspace.materialize(support);
   expect(replay(workspace.snapshot, concrete.candidate, concrete.store, registry, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
   expect(

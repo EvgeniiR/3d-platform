@@ -17,6 +17,7 @@ import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
+import { checkedTeachingQuality } from '../claim/teachingQuality';
 import { holds } from '../claim/truth';
 import { partsOutcome } from '../partsPublic';
 import { partSourceAuthority } from './authority';
@@ -115,6 +116,9 @@ describe('selected slabs and layer prisms of a box', () => {
         throw Error(`volume ${JSON.stringify({ status: volume.status, reason: 'reason' in volume ? volume.reason : '' })}`);
       expect('squared' in volume.value && radEq(volume.value.squared, radSquare(f.volume))).toBe(true);
       expect(volume.proof.applications.some((app) => app.rule === 'body.prism')).toBe(true);
+      const teaching = checkedTeachingQuality(volume.snapshot, volume.proof, PART_RULES);
+      expect(teaching.status).toBe('measured');
+      expect(teaching.events.some((event) => event.technique === 'body.prism' && event.idea === 'classification')).toBe(true);
     },
     120000,
   );

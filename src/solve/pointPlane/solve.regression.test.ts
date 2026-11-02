@@ -110,7 +110,8 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   expect(result.solution.steps.every((step) => !step.view)).toBe(true);
   const selectedDiagnostic = result.planDiagnostics.find((plan) => plan.proof && stableKey(plan.proof) === stableKey(result.proof))!;
   const viaRecipe = result.solution.steps[0]?.title === 'Идея метода объёмов';
-  expect(selectedDiagnostic.planId).toBe('ordinary.point-plane.v1');
+  // The ordinary owner or one of its bounded rivals (`.structural`, `.without:<rule>`) may supply the selected proof.
+  expect(selectedDiagnostic.planId).toMatch(/^ordinary\.point-plane\.v1(\.|$)/);
   // Method purpose belongs to the first mathematical paragraph; every paragraph retains checked provenance.
   if (result.argumentPlan === 'volume') {
     if (viaRecipe) {
@@ -155,9 +156,11 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   if (prepared.status !== 'ready') throw new Error('Missing prepared plans');
   const independent: ReplayedProof[] = [];
   for (const diagnostic of eligible) {
-    expect(compatibleSourceExtension(prepared.source, result.snapshot)).toBe(true);
+    // A restricted rival may extend the source differently from the winner, so its proof replays in its own snapshot.
+    const found = diagnostic.snapshot ?? result.snapshot;
+    expect(compatibleSourceExtension(prepared.source, found)).toBe(true);
     const independentlyChecked = replay(
-      result.snapshot,
+      found,
       diagnostic.proof!,
       diagnostic.applications,
       POINT_PLANE_RULES,
@@ -165,7 +168,7 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
       FIGURE_AUTHORITY,
       {
         context: prepared.context,
-        goalPolicy: pointPlaneMethodPolicy(result.snapshot, prepared.question, diagnostic.argumentPlan),
+        goalPolicy: pointPlaneMethodPolicy(found, prepared.question, diagnostic.argumentPlan),
       },
     );
     expect(independentlyChecked.ok).toBe(true);

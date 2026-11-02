@@ -1,9 +1,39 @@
 /** Shared localized mathematical goals and theorem names; display only, never saved. */
 import { tr } from '../../i18n/messages';
 import { polygonName } from '../../geometry/polygonKind';
-import { radEq, radFromRat } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radAsRat, radCmp, radEq, radFromRat } from '../../math/rad';
+import { radToPlain } from '../../math/format';
 import { rat } from '../../math/rational';
-import type { Claim, Cycle, LineRef, RuleId, SectionShapeProperty } from './types';
+import type { Claim, Cycle, LineRef, PointDefinition, RuleId, SectionShapeProperty, SectionKindValue } from './types';
+
+/** «AO₁ : O₁O = 2 : 1» for a point strictly between the ends, «→AH = −1/2·→AB» for any other share. */
+function divisionShare(claim: Extract<Claim, { kind: 'division' }>, names: PointNames): string {
+  const share = radAsRat(claim.t);
+  if (share && share.n > 0n && share.n < share.d)
+    return `${names([claim.a, claim.point])} : ${names([claim.point, claim.b])} = ${share.n} : ${share.d - share.n}`;
+  return `→${names([claim.a, claim.point])} = ${radToPlain(claim.t)}·→${names([claim.a, claim.b])}`;
+}
+
+const divisionOnSegment = (claim: Extract<Claim, { kind: 'division' }>): boolean =>
+  radCmp(claim.t, RAD_ZERO) >= 0 && radCmp(claim.t, RAD_ONE) <= 0;
+
+const SECTION_KIND_LABELS: Readonly<Record<SectionKindValue, string>> = {
+  parallelogram: 'параллелограмм',
+  rectangle: 'прямоугольник',
+  rhombus: 'ромб',
+  square: 'квадрат',
+  'equilateral-triangle': 'равносторонний треугольник',
+  'isosceles-triangle': 'равнобедренный треугольник',
+  'isosceles-right-triangle': 'равнобедренный прямоугольный треугольник',
+  trapezoid: 'трапеция',
+  'right-trapezoid': 'прямоугольная трапеция',
+  'isosceles-trapezoid': 'равнобедренная трапеция',
+  'regular-polygon': 'правильный многоугольник',
+  polygon: 'многоугольник',
+};
+/** Localized display name; proof snapshots retain the enum code. */
+export const sectionKindLabel = (value: SectionKindValue, corners?: number): string =>
+  value === 'polygon' && corners !== undefined ? polygonName(corners) : tr(SECTION_KIND_LABELS[value]);
 
 /** Display names of the scene points, by point id. */
 type PointNames = (ids: readonly string[]) => string;
@@ -282,7 +312,9 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
     case 'division':
       return radEq(claim.t, radFromRat(rat(1, 2)))
         ? tr('точка {{0}} — середина отрезка {{1}}', [names([claim.point]), names([claim.a, claim.b])])
-        : tr('положение точки {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
+        : divisionOnSegment(claim)
+          ? tr('положение точки {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])])
+          : tr('положение точки {{0}} на прямой {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
     case 'in-plane':
       return named(
         [claim.plane],
@@ -323,9 +355,13 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
 /** The school theorem or definition a step relies on, such as «по теореме Пифагора»; undefined for bookkeeping rules. */
 export function schoolTheoremLabel(rule: RuleId): string | undefined {
   switch (rule) {
+    case 'incidence.noncollinear':
+      return tr('по расположению заданных и построенных точек');
     case 'source.admit':
     case 'inverse.volume-source':
       return undefined;
+    case 'metric.isosceles-trapezoid-altitude':
+      return tr('по свойству высот равнобедренной трапеции и теореме Пифагора');
     case 'metric.pythagoras':
     case 'metric.pythagoras-leg':
     case 'metric.foot-line-lengths':
@@ -348,6 +384,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'section.thales':
     case 'section.parallel-intercept':
       return tr('по теореме Фалеса');
+    case 'section.parallel-chord-intercept':
+      return tr('по равенству направленных отрезков между параллельными прямыми');
     case 'section.parallel-division-transfer':
       return tr('через равенство векторов');
     case 'section.thales-converse':
@@ -534,6 +572,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'section.area-fan':
     case 'section.area-interior-fan':
     case 'area.regular-fan':
+    case 'area.regular-hexagon':
       return tr('через разбиение многоугольника на треугольники');
     case 'section.area-partition':
       return tr('через сумму площадей частей');
@@ -548,6 +587,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству ортогональной проекции выпуклого многоугольника');
     case 'section.area-goal':
       return tr('по определению площади сечения');
+    case 'section.cube-midpoint-chords':
+      return tr('по симметрии куба');
     case 'section.kind-goal':
       return tr('по определению вида сечения');
     case 'section.pyramid-lateral-congruence':
@@ -571,8 +612,9 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'relation.equidistant-axis':
       return tr('по свойству серединного перпендикуляра');
     case 'metric.right-triangle-altitude':
-    case 'metric.right-triangle-offset-altitude':
       return tr('по свойству высоты прямоугольного треугольника');
+    case 'metric.right-triangle-offset-altitude':
+      return tr('по подобию прямоугольных треугольников');
     case 'metric.altitude-area':
       return tr('по формуле высоты треугольника через его площадь');
     case 'angle.equilateral':
@@ -675,6 +717,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'regular.hexagon-centre-directions':
       return tr('по свойству правильного шестиугольника');
     case 'regular.parallel-chords':
+    case 'regular.diameter':
     case 'regular.diameter-incidence':
     case 'regular.centre':
     case 'regular.side-altitude':
@@ -782,7 +825,9 @@ export function schoolConstructionTitle(claim: Claim, point: string, goalNames: 
     case 'division':
       if (radEq(claim.t, radFromRat(rat(1, 2))))
         return tr('Построить точку {{0}} — середину отрезка {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
-      return tr('Построить точку {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
+      return divisionOnSegment(claim)
+        ? tr('Построить точку {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])])
+        : tr('Построить точку {{0}} на прямой {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
     case 'on-line':
       return tr('Построить точку {{0}} на прямой {{1}}', [names([claim.point]), line(claim.line)]);
     case 'in-plane': {
@@ -826,15 +871,28 @@ export function schoolConstructionTitle(claim: Claim, point: string, goalNames: 
   }
 }
 
-/** What an introduced point is, as a noun phrase («середина отрезка AB»); undefined for a point that is only marked. */
-function introducedPhrase(claim: Claim, goalNames: GoalNames): string | undefined {
+/**
+ * What an introduced point is, as a noun phrase («середина отрезка AB»); undefined for a point that is only marked.
+ * A point built from lines is named by its whole definition: one of the lines it lies on is not its meaning.
+ */
+function introducedPhrase(claim: Claim, point: string, goalNames: GoalNames, definition?: PointDefinition): string | undefined {
   const names = goalNames.points;
   const line = (l: LineRef): string => names(l);
+  if (definition?.kind === 'line-intersection')
+    return tr('точка пересечения прямых {{0}} и {{1}}', [line(definition.first), line(definition.second)]);
+  if (definition?.kind === 'parallel-intersection')
+    return tr('точка прямой {{0}}, для которой {{1}} ∥ {{2}}', [
+      line(definition.carrier),
+      names([definition.through, point]),
+      line(definition.direction),
+    ]);
   switch (claim.kind) {
     case 'division':
       return radEq(claim.t, radFromRat(rat(1, 2))) ? tr('середина отрезка {{0}}', [names([claim.a, claim.b])]) : undefined;
     case 'line-position':
-      return claim.value === 'intersecting' ? tr('точка пересечения прямых {{0}} и {{1}}', [line(claim.first), line(claim.second)]) : undefined;
+      return claim.value === 'intersecting'
+        ? tr('точка пересечения прямых {{0}} и {{1}}', [line(claim.first), line(claim.second)])
+        : undefined;
     case 'polygon-centre':
       return tr('центр многоугольника {{0}}', [names(claim.cycle)]);
     case 'parallelogram-centre':
@@ -857,14 +915,40 @@ function introducedPhrase(claim: Claim, goalNames: GoalNames): string | undefine
 }
 
 /** The sentence that introduces an auxiliary point in the note of the step that defines it, as a teacher says it. */
-export function schoolIntroduction(claim: Claim, point: string, goalNames: GoalNames): string {
+export function schoolIntroduction(
+  claim: Claim,
+  point: string,
+  goalNames: GoalNames,
+  definition?: PointDefinition,
+  /** The triangle whose median the divided segment is, only where the figure proves it. */
+  median?: readonly [string, string, string],
+): string {
   const names = goalNames.points;
   const p = names([point]);
-  const phrase = introducedPhrase(claim, goalNames);
+  if (definition?.kind === 'translation')
+    return tr('Отложим от точки {{0}} вектор {{1}}, равный вектору {{2}}.', [
+      names([definition.origin]),
+      names([definition.origin, point]),
+      names([definition.from, definition.to]),
+    ]);
+  const phrase = introducedPhrase(claim, point, goalNames, definition);
   if (phrase) return tr('Пусть {{0}} — {{1}}.', [p, phrase]);
   switch (claim.kind) {
-    case 'division':
-      return tr('Отметим точку {{0}} на отрезке {{1}}.', [p, names([claim.a, claim.b])]);
+    case 'division': {
+      // A point that is neither the midpoint nor an endpoint is placed by its share of the segment, and the share is stated:
+      // as the ratio of the two parts where the point lies between the ends, as a vector equation anywhere else.
+      const share = divisionShare(claim, names);
+      if (median)
+        return tr('Отметим точку {{0}} на медиане {{1}} треугольника {{2}} так, что {{3}}.', [
+          p,
+          names([claim.a, claim.b]),
+          names(median),
+          share,
+        ]);
+      return divisionOnSegment(claim)
+        ? tr('Отметим точку {{0}} на отрезке {{1}} так, что {{2}}.', [p, names([claim.a, claim.b]), share])
+        : tr('Отметим точку {{0}} на прямой {{1}} так, что {{2}}.', [p, names([claim.a, claim.b]), share]);
+    }
     case 'on-line':
       return tr('Отметим точку {{0}} на прямой {{1}}.', [p, names(claim.line)]);
     case 'in-plane': {
@@ -880,15 +964,52 @@ export function schoolIntroduction(claim: Claim, point: string, goalNames: GoalN
  * The clause that defines a point where a title already names it: «B₁M, где M — середина отрезка CC₁». A title is read before
  * the note that introduces the point, so a title that uses a new point carries its definition.
  */
-export function schoolIntroducedClause(claim: Claim, point: string, goalNames: GoalNames): string | undefined {
-  const phrase = introducedPhrase(claim, goalNames);
-  if (phrase) return tr('{{0}} — {{1}}', [goalNames.points([point]), phrase]);
+export function schoolIntroducedClause(
+  claim: Claim,
+  point: string,
+  goalNames: GoalNames,
+  definition?: PointDefinition,
+): string | undefined {
+  const names = goalNames.points;
+  if (definition?.kind === 'parallel-intersection')
+    return tr('{{0}} на прямой {{1}}, {{2}} ∥ {{3}}', [
+      names([point]),
+      names(definition.carrier),
+      names([definition.through, point]),
+      names(definition.direction),
+    ]);
+  if (definition?.kind === 'translation')
+    return `→${names([definition.origin, point])} = →${names([definition.from, definition.to])}`;
+  const phrase = introducedPhrase(claim, point, goalNames, definition);
+  if (phrase) return tr('{{0}} — {{1}}', [names([point]), phrase]);
   return schoolIntroducedTitle(claim, goalNames);
 }
 
 /** The title of a step that only puts a point on the board: its place, not a restated incidence. */
-export function schoolIntroducedTitle(claim: Claim, goalNames: GoalNames): string | undefined {
+export function schoolIntroducedTitle(
+  claim: Claim,
+  goalNames: GoalNames,
+  introduced?: { readonly point: string; readonly definition: PointDefinition },
+): string | undefined {
   const names = goalNames.points;
+  if (introduced?.definition.kind === 'line-intersection')
+    return tr('точка {{0}} пересечения прямых {{1}} и {{2}}', [
+      names([introduced.point]),
+      names(introduced.definition.first),
+      names(introduced.definition.second),
+    ]);
+  if (introduced?.definition.kind === 'parallel-intersection')
+    return tr('точка {{0}} на прямой {{1}}, {{2}} ∥ {{3}}', [
+      names([introduced.point]),
+      names(introduced.definition.carrier),
+      names([introduced.definition.through, introduced.point]),
+      names(introduced.definition.direction),
+    ]);
+  if (introduced?.definition.kind === 'translation')
+    return tr('векторы {{0}} и {{1}} равны', [
+      names([introduced.definition.origin, introduced.point]),
+      names([introduced.definition.from, introduced.definition.to]),
+    ]);
   switch (claim.kind) {
     case 'on-line':
       return tr('точка {{0}} на прямой {{1}}', [names([claim.point]), names(claim.line)]);
@@ -899,7 +1020,9 @@ export function schoolIntroducedTitle(claim: Claim, goalNames: GoalNames): strin
     case 'division':
       return radEq(claim.t, radFromRat(rat(1, 2)))
         ? undefined
-        : tr('точка {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
+        : divisionOnSegment(claim)
+          ? tr('точка {{0}} на отрезке {{1}}', [names([claim.point]), names([claim.a, claim.b])])
+          : tr('точка {{0}} на прямой {{1}}', [names([claim.point]), names([claim.a, claim.b])]);
     default:
       return undefined;
   }

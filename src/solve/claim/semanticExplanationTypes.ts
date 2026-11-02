@@ -6,7 +6,7 @@ import type { Claim, EvidenceRef, PointDefinition, RuleBinding, SourceFact } fro
 export type SemanticReading =
   'predicate' | 'squared' | 'scalar' | 'positive-root' | 'cos-squared' | 'cosine' | 'sine' | 'degrees' | 'angle' | 'surface-sum';
 /** A surface sum can retain exact formal radicals beyond the coordinate field. */
-export interface SemanticSurfaceSum {
+interface SemanticSurfaceSum {
   readonly operands: readonly { readonly evidence: EvidenceRef; readonly claim: Extract<Claim, { kind: 'polygon-area-sq' }> }[];
   readonly conclusion: EvidenceRef;
   readonly terms: Extract<Claim, { kind: 'solid-surface-area' }>['terms'];
@@ -19,7 +19,7 @@ export interface SemanticAssertion {
   /** Optional substitution from the independently reconstructed school arithmetic DAG. */
   readonly expression?: number;
 }
-export interface SemanticPremise extends SemanticAssertion {
+interface SemanticPremise extends SemanticAssertion {
   /** Original ordered theorem role; repeated roles remain distinct. */
   readonly role: number;
 }
@@ -34,7 +34,7 @@ export interface SemanticInference {
   readonly source?: { readonly id: string; readonly fact: SourceFact };
   readonly surfaceSum?: SemanticSurfaceSum;
 }
-export interface SemanticIntroduction {
+interface SemanticIntroduction {
   readonly point: string;
   readonly owner: string;
   readonly definition: PointDefinition;

@@ -70,8 +70,7 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
         text.includes(reversed) ||
         statesChain(text, ratio(c.a, c.point, c.b), radToTex(c.t)) ||
         statesChain(text, ratio(c.b, c.point, c.a), radToTex(radSub(RAD_ONE, c.t)));
-      if (!aliased && !step.lines.some(stated))
-        throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
+      if (!aliased && !step.lines.some(stated)) throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
     }
     const law =
       b.kind === 'section.menelaus'
@@ -91,7 +90,8 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
       const members = new Set<string>();
       for (const text of step.lines)
         for (const chain of equalityChains(text))
-          if (chain[0] === ratio(c.a, c.point, c.b) || chain[0] === ratio(c.b, c.point, c.a)) for (const member of chain.slice(1)) members.add(member);
+          if (chain[0] === ratio(c.a, c.point, c.b) || chain[0] === ratio(c.b, c.point, c.a))
+            for (const member of chain.slice(1)) members.add(member);
       return members.size >= 2 && [...members].some((member) => member.includes('\\dfrac'));
     });
     if (!law && !specializedFaceLaw && !substitutedLaw) throw Error(`Missing substantive ratio derivation: ${app.rule}`);

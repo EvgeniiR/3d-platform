@@ -30,6 +30,27 @@ describe('capture handoff on authoring intent', () => {
       expect(isAuthoringField(search)).toBe(false);
     },
   );
+  it('leaves method radio focus stable until the method-change command owns capture handoff', () => {
+    const row = document.createElement('div');
+    row.className = 'method-option';
+    const label = document.createElement('label');
+    const method = document.createElement('input');
+    method.type = 'radio';
+    label.append(method);
+    row.append(label);
+    expect(isAuthoringField(method)).toBe(false);
+    // Only the method choice has this command-owned handoff; other edits still cancel.
+    for (const type of ['number', 'text', 'checkbox']) {
+      const input = document.createElement('input');
+      input.type = type;
+      row.append(input);
+      expect(isAuthoringField(input)).toBe(true);
+    }
+    const otherRadio = document.createElement('input');
+    otherRadio.type = 'radio';
+    expect(isAuthoringField(otherRadio)).toBe(true);
+    expect(isAuthoringField(document.createElement('select'))).toBe(true);
+  });
   it('recognizes numeric, selected and authored-text edits while ignoring navigation buttons', () => {
     for (const tag of ['input', 'select', 'textarea']) expect(isAuthoringField(document.createElement(tag))).toBe(true);
     const wording = document.createElement('div');

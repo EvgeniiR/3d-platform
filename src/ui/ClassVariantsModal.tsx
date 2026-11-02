@@ -1,52 +1,16 @@
 import { tr } from '../i18n/messages';
-/**
- * «Варианты задачи»: the dialog that finds equally hard variants of the task on the board, lets the teacher
- * correct them, and prepares them for the printer.
- *
- * Two sources feed one list of variants:
- *  - No stored set (`stored === null`): the search, `generateClassVariants` (engine and criteria:
- *    `src/tasks/classVariants.ts`). It starts when the dialog opens and again, a moment after the teacher stops
- *    typing, when the number of variants changes; closing the dialog aborts it. «Stop and take what is found» aborts too, but
- *    keeps the variants accepted so far: the engine accepts in a fixed order, so they are a prefix of what the full
- *    search would give. Searching alone does not touch the document.
- *  - A stored set (`DocumentState.classVariants`): shown at once, with no search, once it is checked — its basis must
- *    be the task's own and every variant must still be solved. Otherwise the set is stale: the dialog says so, does
- *    not print it, and offers one action, to find the variants for the changed task. The number of variants then does
- *    not restart anything: raising it asks the engine for the next variants of the same sequence and appends them,
- *    lowering it takes the last ones out (one step, undoable).
- *
- * Every variant on the list is printed — there are no spare ones — and the number of variants follows the list
- * (`classVariantsSet.ts`: an own variant, a removed one, a lowered number). When fewer equally hard variants exist than
- * the number asked for, the teacher fills the gap their way: the found variants repeat in order on the free cards
- * (the card keeps its variant's number), or an own variant takes a place.
- *
- * An own variant is judged when it is added, and its warnings stay on its card while the dialog is open and are worked
- * out again when a stored set is opened (they are derived from the numbers, never stored).
- *
- * The set is written to the document by the first print or the first edit (replace, remove, add, fill up, search
- * again), together with the choices of the moment; from then on a change of the choices is stored too. Edits go
- * through `onStore`, i.e. they are ordinary document edits (undo, save, cloud). The dialog reads the stored set from
- * its props on every render, so an undo on the board while it is open shows at once. Its own «Undo the last change»
- * button steps back only what was done in this dialog, never the board's earlier work.
- *
- * What the dialog shows is one card for each distinct variant, with the controls to edit it (screen only; nothing of
- * that prints). What the printer gets is `ClassVariantSheets` in `.print-root`, a portal on `document.body` that is not
- * displayed on screen and is the only thing displayed when printing (`classVariants.css`). «Print» is
- * `window.print()`; the browser's own dialog offers «Save as PDF».
- *
- * This file only draws. The search, the stored-set check and the edits are in `classVariants/`
- * (`useClassVariantDialog.ts` is the model; the reducer that decides what a late answer is worth is `dialogState.ts`).
- */
+/** Collection and print preparation share one command model and one checked variant set. */
 
-import { type ReactNode, useEffect, useId, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { type ClassVariantsSet, type DocumentState } from '../app/document';
 import type { ClassVariantsTask } from '../tasks/classVariants';
-import { paramsKey } from '../tasks/classVariantsSet';
+import { paramsKey, storedVariantKey } from '../tasks/classVariantsSet';
 import { Button } from './atoms';
 import { ClassVariantAddForm } from './ClassVariantAddForm';
 import { ClassVariantSheets, type SheetEntry } from './ClassVariantSheets';
 import { EditToolbar, NoticeCallout } from './classVariants/EditToolbar';
+import { PrintPreview } from './classVariants/PrintPreview';
 import { OptionsBar } from './classVariants/OptionsBar';
 import { resolveVariant } from './classVariants/resolveVariant';
 import { StatusBlocks } from './classVariants/StatusBlocks';
@@ -76,6 +40,23 @@ export function ClassVariantsModal({
 }): ReactNode {
   const dialog = useClassVariantDialog(liveTask, stored, onStore, onOpenDocument);
   const { settings, entries, found, plan, pages, stale, adding, busy, printable, countPrintReason, focusKey, lengths, unit } = dialog;
+  const [view, setView] = useState({
+    task: liveTask,
+    stage: 'collection' as 'collection' | 'printing',
+    expanded: new Set<string>(),
+    answers: new Set<string>(),
+  });
+  if (view.task !== liveTask) setView({ task: liveTask, stage: 'collection', expanded: new Set(), answers: new Set() });
+  const currentView =
+    view.task === liveTask ? view : { ...view, stage: 'collection' as const, expanded: new Set<string>(), answers: new Set<string>() };
+  const stage = currentView.stage;
+  const toggle = (field: 'expanded' | 'answers', key: string) =>
+    setView((previous) => {
+      const values = new Set(previous[field]);
+      if (values.has(key)) values.delete(key);
+      else values.add(key);
+      return { ...previous, [field]: values };
+    });
   const countErrorId = useId();
   const countPrintReasonId = useId();
 
@@ -85,7 +66,7 @@ export function ClassVariantsModal({
   );
 
   // Goes to the card an own variant was added as, and leaves the focus on it.
-  const cardRefs = useRef(new Map<string, HTMLLIElement>());
+  const cardRefs = useRef(new Map<string, HTMLTableRowElement>());
   const goTo = (key: string) => {
     const card = cardRefs.current.get(key);
     card?.scrollIntoView?.({ block: 'center' });
@@ -104,43 +85,83 @@ export function ClassVariantsModal({
 
   return (
     <Modal title={tr('Варианты задачи')} onClose={onClose} wide className="class-variants">
-      <OptionsBar dialog={dialog} countErrorId={countErrorId} printReasonId={countPrintReasonId} />
-      <StatusBlocks dialog={dialog} stored={stored !== null} />
-      <EditToolbar dialog={dialog} />
+      <p className="class-variants__stage" aria-live="polite">
+        {stage === 'collection' ? tr('1. Подберите и проверьте варианты') : tr('2. Настройте печать')}
+      </p>
+      <OptionsBar dialog={dialog} countErrorId={countErrorId} printReasonId={countPrintReasonId} stage={stage} />
+      {stage === 'collection' ? (
+        <>
+          <StatusBlocks dialog={dialog} stored={stored !== null} />
+          <EditToolbar dialog={dialog} />
 
-      {adding && entries ? (
-        <ClassVariantAddForm lengths={lengths} unit={unit} submit={dialog.addOwn} onCancel={() => dialog.setAdding(false)} />
-      ) : null}
+          {adding && entries ? (
+            <ClassVariantAddForm lengths={lengths} unit={unit} submit={dialog.addOwn} onCancel={() => dialog.setAdding(false)} />
+          ) : null}
 
-      <NoticeCallout dialog={dialog} goTo={goTo} />
+          <NoticeCallout dialog={dialog} goTo={goTo} />
 
-      {entries && found > 0 ? (
-        <div className="class-variants__preview" role="region" aria-label={tr('Предварительный просмотр карточек')}>
-          <ol className="class-variants__list">
-            {entries.map((entry, index) => {
-              const key = paramsKey(entry.variant.params);
-              return (
-                <VariantCard
-                  key={`${entry.variant.number}-${key}`}
-                  entry={entry}
-                  sheet={sheetEntries[index]}
-                  cautions={dialog.warningsByCard.get(key) ?? []}
-                  busy={busy !== null}
-                  withFigure={settings.drawing}
-                  nameLine={settings.nameLine}
-                  onOpen={dialog.canOpen ? () => dialog.openVariant(index) : undefined}
-                  onReplace={() => dialog.replaceVariant(index)}
-                  onRemove={() => dialog.removeVariant(index)}
-                  register={(element) => {
-                    if (element) cardRefs.current.set(key, element);
-                    else cardRefs.current.delete(key);
-                  }}
-                />
-              );
-            })}
-          </ol>
-        </div>
-      ) : null}
+          {entries && found > 0 ? (
+            <div className="class-variants__preview" role="region" aria-label={tr('Предварительный просмотр карточек')}>
+              <table className="class-variants__comparison">
+                <thead>
+                  <tr>
+                    <th scope="col">{tr('Вариант')}</th>
+                    {sheetEntries[0].givens.map((given, index) => (
+                      <th scope="col" key={index}>
+                        {given.label}
+                      </th>
+                    ))}
+                    <th scope="col">{tr('Действия')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {entries.map((entry, index) => {
+                    const key = paramsKey(entry.variant.params);
+                    const displayKey = storedVariantKey(entry.variant);
+                    return (
+                      <VariantCard
+                        key={`${entry.variant.number}-${displayKey}`}
+                        entry={entry}
+                        sheet={sheetEntries[index]}
+                        cautions={dialog.warningsByCard.get(key) ?? []}
+                        busy={busy !== null}
+                        withFigure={true}
+                        nameLine={false}
+                        expanded={currentView.expanded.has(displayKey)}
+                        answerVisible={currentView.answers.has(displayKey)}
+                        onExpand={() => toggle('expanded', displayKey)}
+                        onReveal={() => toggle('answers', displayKey)}
+                        onOpen={dialog.canOpen ? () => dialog.openVariant(index) : undefined}
+                        onReplace={() => dialog.replaceVariant(index)}
+                        onRemove={() => dialog.removeVariant(index)}
+                        register={(element) => {
+                          if (element) cardRefs.current.set(key, element);
+                          else cardRefs.current.delete(key);
+                        }}
+                      />
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </>
+      ) : printable ? (
+        <PrintPreview>
+          <ClassVariantSheets
+            entries={sheetEntries}
+            plan={plan}
+            perPage={settings.perPage}
+            withFigure={settings.drawing}
+            nameLine={settings.nameLine}
+            title={title}
+            print={settings.print}
+            decimals={settings.decimals}
+          />
+        </PrintPreview>
+      ) : (
+        <StatusBlocks dialog={dialog} stored={stored !== null} />
+      )}
 
       <div className="modal__footer class-variants__footer">
         {countPrintReason ? (
@@ -148,12 +169,27 @@ export function ClassVariantsModal({
             {countPrintReason}
           </p>
         ) : null}
-        {printable && settings.print !== 'answers' ? (
-          <p className="class-variants__sum">{tr('На печать: карточек — {{0}}, листов A4 — {{1}}.', [plan.length, pages])}</p>
+        {stage === 'printing' && printable && settings.print !== 'answers' ? (
+          <p className="class-variants__sum">{tr('На печать: карточек — {{0}}, листов A4 с карточками — {{1}}.', [plan.length, pages])}</p>
         ) : null}
-        <Button variant={printIsMain ? 'primary' : 'default'} disabled={!printable} onClick={dialog.printNow}>
-          {tr('Печать')}
-        </Button>
+        {stage === 'collection' ? (
+          <Button
+            variant={printIsMain ? 'primary' : 'default'}
+            disabled={!printable || adding}
+            onClick={() => setView((previous) => ({ ...previous, stage: 'printing' }))}
+          >
+            {tr('Настроить печать')}
+          </Button>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={() => setView((previous) => ({ ...previous, stage: 'collection' }))}>
+              {tr('Назад к вариантам')}
+            </Button>
+            <Button variant="primary" disabled={!printable} onClick={dialog.printNow}>
+              {tr('Печать')}
+            </Button>
+          </>
+        )}
         <Button variant="ghost" onClick={onClose}>
           {tr('Закрыть')}
         </Button>
@@ -170,6 +206,7 @@ export function ClassVariantsModal({
                 nameLine={settings.nameLine}
                 title={title}
                 print={settings.print}
+                decimals={settings.decimals}
               />
             </div>,
             document.body,

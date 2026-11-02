@@ -17,7 +17,9 @@ const input = fixture.input();
 const first = input.slots.plane1.map(({ id }) => id) as unknown as Triple;
 const second = input.slots.plane2.map(({ id }) => id) as unknown as Triple;
 const planes: Record<string, PlaneRecord> = { [planeId(first)]: { triple: first }, [planeId(second)]: { triple: second } };
-const snapshot = ordinaryConstructorFrame(declareMetricSourcePlanes(createFigureSnapshot(input.scene!, [...first, ...second], planes, {})!))!;
+const snapshot = ordinaryConstructorFrame(
+  declareMetricSourcePlanes(createFigureSnapshot(input.scene!, [...first, ...second], planes, {})!),
+)!;
 const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
 const plane = planeId(first);
 

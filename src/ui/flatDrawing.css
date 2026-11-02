@@ -357,3 +357,15 @@
   stroke: var(--panel);
   stroke-linejoin: round;
 }
+
+.projection-subject {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+.projection-subject p {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}

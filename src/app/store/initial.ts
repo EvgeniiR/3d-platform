@@ -53,7 +53,7 @@ export function createInitialState(): AppState {
     revealedStage: 'full',
     activeStepId: null,
     hideAnswer: true,
-    exploring: false,
+    followAnswer: false,
     walkthrough: null,
     lessonCheckpoint: null,
     reservedLabels: [],

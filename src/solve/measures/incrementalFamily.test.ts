@@ -3,8 +3,7 @@ import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
-import { withTechniques } from '../planning/techniques/registry';
-import { withDisabledRecipes } from '../planning/techniques/legacy';
+
 import { replayOrdinaryAcyclicProgram } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Scene } from '../../model/types';
@@ -19,10 +18,9 @@ function run(kind: MeasureKind, input: SolveInput) {
   expect(source.status).toBe('ready');
   if (source.status !== 'ready') throw Error(source.reason);
   expect(FIGURE_AUTHORITY.validate(source.base)).toBe(true);
-  const task = withDisabledRecipes(['*'], () => withTechniques([], () => prepareMeasure(kind, input)));
+  const task = prepareMeasure(kind, input);
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans).toEqual([]);
-  const result = withDisabledRecipes(['*'], () => withTechniques([], () => solvePreparedMeasure(task)));
+  const result = solvePreparedMeasure(task);
   expect(
     result.status,
     'error' in result ? result.error : JSON.stringify('stats' in result ? { status: result.status, stats: result.stats } : result),
@@ -92,10 +90,10 @@ it('joins retained exact division facts through the original algebraic proposer 
     ...assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1: ['A', 'Q'], s2: ['A', 'B'] } }),
     method: 'synthetic' as const,
   };
-  const task = withDisabledRecipes(['*'], () => withTechniques([], () => prepareMeasure('segment-ratio', input)));
+  const task = prepareMeasure('segment-ratio', input);
   if (task.status !== 'ready') throw Error(task.reason);
   const rules = MEASURE_RULES.filter((rule) => rule.id !== 'measure.ratio-lengths');
-  const result = withDisabledRecipes(['*'], () => withTechniques([], () => solvePreparedMeasure(task, { rules })));
+  const result = solvePreparedMeasure(task, { rules });
   expect(result.status, 'stats' in result ? JSON.stringify(result.stats) : result.status).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(result.value.squared).toEqual(parseExact('4/9'));

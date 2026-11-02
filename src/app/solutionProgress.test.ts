@@ -1,22 +1,18 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
-import { stableKey } from '../solve/claim/identity';
 import { solve } from '../solve/solvers';
 import { buildSolveInput } from './solveInput';
 import { parseDocument } from './persist';
 import { applyDocumentState, createInitialState, toDocumentState } from './store';
-import { questionView } from './lessonAdditions';
 import {
-  captureExplorationProgress,
   captureSolutionSource,
-  resolveExplorationChoice,
   restoreWalkthroughProgress,
   solutionProofFingerprint,
   solutionProgressCompatibility,
   solutionSourceFingerprint,
   solutionSourceScene,
 } from './solutionProgress';
-import { completedProgress, initialProgress, progressTask, readyExploration, replayIntent, value } from './solutionProgress.testSupport';
+import { completedProgress, initialProgress, progressTask } from './solutionProgress.testSupport';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -100,30 +96,6 @@ describe('durable solution intent identity', () => {
 });
 
 describe('fresh selected argument restoration', () => {
-  it('replays the saved selected argument separately from the earlier interactive prefix in both languages', () => {
-    const state = progressTask();
-    setAppLocale('ru');
-    const saved = completedProgress(state);
-    const selected = saved.progress.walkthrough!.selection;
-    if (selected.kind !== 'exploration') throw new Error('Expected selected exploration intent');
-    expect(saved.progress.exploration!.history.length).toBeLessThan(selected.exploration.history.length);
-    expect(selected.exploration.history.some(({ automatic }) => automatic)).toBe(true);
-    for (const locale of ['ru', 'en'] as const) {
-      setAppLocale(locale);
-      const fresh = replayIntent(state, selected.exploration);
-      const completed = value(fresh.session.complete(fresh.view.state));
-      const restored = restoreWalkthroughProgress(saved.progress.walkthrough!, completed.solution, completed.evidence);
-      expect(restored.status).toBe('ready');
-      if (restored.status === 'ready') expect(restored.reveal).toMatchObject({ revealed: 2, hideAnswer: false });
-      const oldPrefix = replayIntent(state, saved.progress.exploration!);
-      expect(oldPrefix.view.proven).toEqual([]);
-      expect(oldPrefix.view.history).toHaveLength(saved.progress.exploration!.history.length);
-      expect(saved.progress.walkthrough!.selection).toEqual(selected);
-      fresh.session.cancel();
-      oldPrefix.session.cancel();
-    }
-  });
-
   it('uses namespace-free actual checked proof structure across a canonical JSON source round trip', () => {
     for (const edge of ['2,5', '5 / 2']) {
       const state = progressTask(edge),
@@ -132,12 +104,9 @@ describe('fresh selected argument restoration', () => {
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) continue;
       const restored = applyDocumentState(createInitialState(), parsed.document);
-      const selected = saved.progress.walkthrough!.selection;
-      if (selected.kind !== 'exploration') throw new Error('Expected selected exploration');
-      const fresh = replayIntent(restored, selected.exploration);
-      const completed = value(fresh.session.complete(fresh.view.state));
-      expect(restoreWalkthroughProgress(saved.progress.walkthrough!, completed.solution, completed.evidence).status).toBe('ready');
-      fresh.session.cancel();
+      const fresh = solve(restored.taskKind, { ...buildSolveInput(restored), method: 'synthetic', scale: restored.scale });
+      if (!fresh.ok) throw Error(fresh.error);
+      expect(restoreWalkthroughProgress(saved.progress.walkthrough!, fresh.solution, fresh.diagnostics).status).toBe('ready');
     }
   });
 
@@ -169,24 +138,4 @@ describe('fresh selected argument restoration', () => {
     expect(solutionProofFingerprint(fresh.solution, fresh.diagnostics)).toBe(solutionProofFingerprint(translated, fresh.diagnostics));
   });
 
-  it('requires exactly one current goal and choice instead of accepting persisted handles or a first match', () => {
-    const { session, view } = readyExploration();
-    const first = view.choices[0],
-      goal = view.openGoals.find((candidate) => candidate.ref === first.targetGoal)!;
-    const intent = {
-      kind: first.kind === 'replace-method' ? ('replace' as const) : first.kind,
-      target: goal.quantity,
-      action: first.action,
-      automatic: false,
-    };
-    expect(resolveExplorationChoice(view, intent).status).toBe('ready');
-    expect(resolveExplorationChoice({ ...view, choices: [...view.choices, first] }, intent).status).toBe('ambiguous-choice');
-    expect(resolveExplorationChoice({ ...view, openGoals: [...view.openGoals, goal] }, intent).status).toBe('ambiguous-goal');
-    expect(resolveExplorationChoice({ ...view, openGoals: [] }, intent).status).toBe('missing-goal');
-    const serialized = stableKey(captureExplorationProgress(view));
-    for (const forbidden of ['session', 'world', 'proven', 'givens', 'tex', 'snapshot', 'state'])
-      expect(serialized).not.toContain(`"${forbidden}"`);
-    expect(questionView(progressTask()).points).toHaveLength(6);
-    session.cancel();
-  });
 });

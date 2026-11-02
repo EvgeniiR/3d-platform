@@ -9,8 +9,6 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { preparePointLine } from '../pointLine/prepare';
 import { solvePreparedPointLine } from '../pointLine/solve';
-import { withPointLineSchemes } from '../pointLine/goals';
-import { withTechniques } from './techniques/registry';
 import { nativeMetricPrerequisites } from './metricPrerequisites';
 
 it('keeps a right-triangle altitude as an open alternative with its ordered original hypotheses', () => {
@@ -60,14 +58,10 @@ it.each([
   const rules = POINT_LINE_RULES.filter(({ id }) => id !== 'metric.foot-line-lengths'),
     scene = templateScene('box', { a, b, c: '7' }),
     original = structuredClone(scene),
-    task = withTechniques([], () =>
-      withPointLineSchemes([], () =>
-        preparePointLine({
-          ...assembleSolveInput({ scene, slots: { point: [point], line: [...line] } }),
-          method: 'synthetic',
-        }),
-      ),
-    );
+    task = preparePointLine({
+      ...assembleSolveInput({ scene, slots: { point: [point], line: [...line] } }),
+      method: 'synthetic',
+    });
   if (task.status !== 'ready') throw Error(task.reason);
   const result = solvePreparedPointLine(task, { rules });
   expect(result.status).toBe('proved');

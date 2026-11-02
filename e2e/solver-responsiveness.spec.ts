@@ -9,6 +9,8 @@ import {
   chooseCameraView,
   chooseMethod,
   openLibraryTaskWithMethod,
+  openWorkPanel,
+  openWalkthrough,
   expectOpenedTask,
   languageSelect,
   nextFrames,
@@ -137,25 +139,19 @@ test(
     await nextFrames(page);
     await page.screenshot({ path: testInfo.outputPath('current-explanation.png') });
 
-    // Ordinary geometry uses solver-channel leases; a physical owner may survive an A/B/A handoff.
+    // A replacement terminates synchronous work; late deliveries still carry the old generation.
     const transport = await page.evaluate(() => {
-      const { urls, commands, released, messages } = (window as unknown as WorkerWindow).solverWorkerMessages;
-      return { urls, commands, released, messages: messages.map(({ id, worker, port }) => ({ id, worker, port })) };
+      const { urls, commands, terminated, messages } = (window as unknown as WorkerWindow).solverWorkerMessages;
+      return { urls, commands, terminated, messages: messages.map(({ id, worker }) => ({ id, worker })) };
     });
     expect(transport.urls.length).toBeGreaterThan(0);
-    expect(transport.urls.every((url) => /\/assets\/solverRuntimeWorker-[^/]+\.js$/.test(url))).toBe(true);
+    expect(transport.urls.every((url) => /\/assets\/solverWorker-[^/]+\.js$/.test(url))).toBe(true);
     const generations = [oldId, middleId, currentId].map((id) => transport.commands.find((command) => command.id === id)!);
-    for (const generation of generations) {
-      expect(generation.port).toBeDefined();
-      expect(
-        transport.messages.some(({ id, worker, port }) => id === generation.id && worker === generation.worker && port === generation.port),
-      ).toBe(true);
-    }
-    for (const generation of generations.slice(0, 2)) {
-      expect(transport.released).toContainEqual({ worker: generation.worker, port: generation.port });
-    }
-    expect(new Set(generations.map(({ worker, port }) => `${worker}:${port}`)).size).toBe(3);
-    expect(transport.released).not.toContainEqual({ worker: generations[2].worker, port: generations[2].port });
+    for (const generation of generations)
+      expect(transport.messages.some(({ id, worker }) => id === generation.id && worker === generation.worker)).toBe(true);
+    for (const generation of generations.slice(0, 2)) expect(transport.terminated).toContain(generation.worker);
+    expect(new Set(generations.map(({ worker }) => worker)).size).toBe(3);
+    expect(transport.terminated).not.toContain(generations[2].worker);
     await waitForStoredWork(page);
     await page.reload();
     await waitForScene(page);
@@ -197,7 +193,7 @@ test('transport retry preserves the proof letters while the teacher adds a point
   await page.goto('/?lang=ru');
   await waitForScene(page);
   await openLibraryTaskWithMethod(page, source.title, 'synthetic');
-  await walkthroughEntry(page).click();
+  await openWalkthrough(page);
   const card = walkthroughCard(page);
   await expect(card).toBeVisible();
   await showAllSteps(page);
@@ -220,8 +216,14 @@ test('transport retry preserves the proof letters while the teacher adds a point
   const points = page.getByTestId('point-row');
   // Native source vertices are not rows in this list; the only auxiliary object is the lesson addition.
   await expect(points.filter({ hasText: new RegExp(`^${otherwiseSuggested}(?:\\s|$)`) })).toHaveCount(0);
+  await openWorkPanel(page, 'solution');
+  await expect(card).toBeVisible();
   await expect(card).toContainText('Добавлено: точка');
-  await card.getByRole('button', { name: 'Повторить', exact: true }).click();
+  await expect(card.getByText('Не удалось подготовить решение. Попробуйте ещё раз.', { exact: true })).toBeVisible();
+  const retry = card.getByRole('button', { name: 'Повторить', exact: true });
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeEnabled();
+  await retry.click();
   await expect(card.locator('.answer__value')).toBeVisible();
   await expect(card.locator('.answer__value annotation[encoding="application/x-tex"]')).toHaveText(answer!);
   await expect(card).not.toContainText('Переименуйте или удалите эту точку');

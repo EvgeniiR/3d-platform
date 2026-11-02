@@ -42,6 +42,11 @@ describe('bounded closed argument data', () => {
     };
     // Data admission issues no source, constructor, rule or goal certificate; fresh reconstruction checks all of them.
     expect(parseArgumentIntent(value).status).toBe('ready');
+    for (const revision of [1, 2, 65535])
+      expect(parseArgumentIntent({ ...value, nodes: value.nodes.map((node) => ({ ...node, revision })) }).status).toBe('ready');
+    for (const revision of [0, -1, 1.5, Number.NaN, 65536])
+      expect(parseArgumentIntent({ ...value, nodes: value.nodes.map((node) => ({ ...node, revision })) }).status).toBe('invalid');
+
     // The forty-vertex figure scope does not cap authored definition inventory metadata.
     expect(
       parseArgumentIntent({ ...value, owner: { ...value.owner, points: Array.from({ length: 41 }, (_, index) => `P${index}`) } }).status,

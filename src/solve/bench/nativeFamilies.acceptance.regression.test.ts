@@ -13,7 +13,7 @@ import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from '../sections/goalPolicy';
-import { SECTION_KIND_PLANNERS, SECTION_RULES } from '../sections/registry';
+import { SECTION_RULES } from '../sections/registry';
 import { solveSection } from '../sections/solve';
 import { skewMethodPolicy } from '../skew/methodPolicy';
 import { prepareSkew } from '../skew/prepare';
@@ -56,7 +56,7 @@ describe('native family source acceptance against independent references', () =>
           ? solveAngle('angle-planes', input, { rules: ANGLE_RULES })
           : reference.family === 'skew'
             ? solveSkew(input, { rules: SKEW_RULES })
-            : solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+            : solveSection(input, 'section-kind', {});
       expect(outcome.status, `${reference.task}: ${outcome.status}`).toBe('proved');
       if (outcome.status !== 'proved') continue;
       if (reference.expected.quantity === 'cosine-angle') {

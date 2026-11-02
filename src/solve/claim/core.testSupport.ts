@@ -45,6 +45,12 @@ export function graphRule(
   return {
     id: binding.kind,
     revision: 1,
+    theorem: {
+      forwardFacts: true,
+      reads: [...new Set(premises.map((claim) => claim.kind))],
+      outputKinds: [...new Set(outputs.map((claim) => claim.kind))],
+      outputs: (actual) => stableKey(actual) === stableKey(binding) ? outputs : undefined,
+    },
     family: 'definition',
     chapter: 'foundations',
     cost,

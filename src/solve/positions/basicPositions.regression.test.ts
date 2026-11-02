@@ -137,15 +137,15 @@ describe('skew diagonals of opposite faces', () => {
     // A translated diagonal must land on vertices: the faces of a cube, a box and a square prism do; those of a hexagon do not.
     const proved = ['cube', 'box'].includes(template) || (template === 'prism' && params.n === '4');
     if (proved)
-    it(`${w.label}: no pair of face diagonals gets a verdict against the float truth`, () => {
-      const failures: string[] = [];
-      for (const [x, y] of spread(combos(faceDiagonals(w), 2), 70)) {
-        const out = ask(w, 'lines-position', { l1: x.diagonal, l2: y.diagonal });
-        if (out.ok && word(out.solution.answerText ?? '') !== verdict(x.diagonal, y.diagonal))
-          failures.push(`${names(x.diagonal)}/${names(y.diagonal)}: ${out.solution.answerText}`);
-      }
-      expect(failures).toEqual([]);
-    });
+      it(`${w.label}: no pair of face diagonals gets a verdict against the float truth`, () => {
+        const failures: string[] = [];
+        for (const [x, y] of spread(combos(faceDiagonals(w), 2), 70)) {
+          const out = ask(w, 'lines-position', { l1: x.diagonal, l2: y.diagonal });
+          if (out.ok && word(out.solution.answerText ?? '') !== verdict(x.diagonal, y.diagonal))
+            failures.push(`${names(x.diagonal)}/${names(y.diagonal)}: ${out.solution.answerText}`);
+        }
+        expect(failures).toEqual([]);
+      });
   }
 });
 

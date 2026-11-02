@@ -40,26 +40,41 @@
 /* The same metrics as `.topbar`: the taskbook button the lesson teaches has to sit where
    the teacher will later reach for it, not merely somewhere in a similar bar. */
 .practice-topbar {
-  display: flex;
+  display: grid;
   align-items: center;
   gap: 12px;
-  padding: 10px 16px;
+  padding: 10px 16px 10px 0;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
 }
 /* The one-row profile shares the ordinary title/status stack's height and padding. */
 @media (min-width: 601px) and (max-width: 1279px) {
   .practice-topbar {
-    padding: var(--compact-header-padding-block) var(--compact-header-padding-inline);
     min-height: calc(var(--compact-header-content-height) + 2 * var(--compact-header-padding-block) + 1px);
+  }
+  .practice-topbar__identity {
+    min-height: var(--compact-header-content-height);
   }
 }
 .practice-topbar__identity {
+  min-width: 0;
   margin-right: auto;
   display: flex;
   gap: 14px;
   align-items: baseline;
+}
+.practice-topbar__actions {
+  grid-column: 3 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.practice-topbar__actions > .btn {
+  max-width: 100%;
+  white-space: normal;
 }
 .practice-topbar__identity strong {
   font-size: 17px;
@@ -590,12 +605,17 @@ option[data-practice-wanted] {
   }
 }
 @media (max-width: 600px) {
-  .practice-topbar {
+  .app .topbar.practice-topbar {
     gap: 8px;
-    padding: 8px 12px;
+    grid-template-columns: var(--workspace-rail) minmax(0, 1fr) auto;
   }
   .practice-topbar__identity {
+    grid-column: 2 / -1;
     width: 100%;
+  }
+  .practice-topbar__actions {
+    grid-row: 2;
+    grid-column: 2 / -1;
   }
   .practice-topbar__identity span {
     display: inline;
@@ -733,11 +753,11 @@ option[data-practice-wanted] {
   grid-template-rows: 152px minmax(0, 1fr);
 }
 .workspace.workspace--practice > .work-panel {
-  grid-column: 1;
+  grid-column: 2;
   grid-row: 2;
 }
 .workspace.workspace--practice > .column--center {
-  grid-column: 2;
+  grid-column: 1;
   grid-row: 2;
 }
 .workspace--practice .practice-guide {
@@ -750,6 +770,20 @@ option[data-practice-wanted] {
 .workspace.workspace--practice.workspace--work-overlay > .column--center,
 .workspace.workspace--practice.workspace--work-closed > .column--center {
   grid-column: 1;
+}
+@media (max-width: 899px) {
+  .workspace.workspace--practice.workspace--work-stacked {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 152px minmax(300px, 1fr) minmax(220px, 0.8fr);
+  }
+  .workspace.workspace--practice.workspace--work-stacked > .column--center {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .workspace.workspace--practice.workspace--work-stacked > .work-panel {
+    grid-column: 1;
+    grid-row: 3;
+  }
 }
 /* Named selection replaces the footer hint, keeping the existing instruction rows. */
 .workspace--practice-row .practice-guide[data-named-choice='true'] {

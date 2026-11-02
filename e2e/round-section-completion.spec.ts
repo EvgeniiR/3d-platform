@@ -4,14 +4,17 @@ import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/sceneObjects';
 import { LIBRARY } from '../src/tasks/library';
 import {
+  chooseMethod,
   forEachStep,
   libraryButton,
   libraryDialog,
   nextFrames,
   openWalkthrough,
+  openWorkPanel,
   stepRows,
   useCoarsePointer,
   waitForScene,
+  waitForStoredWork,
   walkthroughEntry,
 } from './helpers';
 
@@ -77,7 +80,8 @@ for (const profile of ['desktop', 'touch'] as const) {
         });
         await expect(modal).toBeHidden();
         if (example.name === 'cylinder-minimal-givens') await expect(page.getByText(/Автоматическое условие не задаёт/)).toHaveCount(0);
-        await openWalkthrough(page);
+        await chooseMethod(page, 'coordinate');
+        await openWalkthrough(page, { tap: profile === 'touch' });
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
@@ -112,8 +116,13 @@ for (const profile of ['desktop', 'touch'] as const) {
         await step.screenshot({ path: `${directory}/${profile}-${example.name}-detail.png` });
         await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
+        await waitForStoredWork(page);
         await page.reload();
         await page.waitForSelector('.viewport canvas');
+        const restoredCard = page.getByTestId('walkthrough');
+        await expect(restoredCard.getByRole('img', { name: /^Открыто шагов: 0 из \d+$/ })).toBeVisible();
+        await expect(restoredCard.getByRole('button', { name: '‹ Шаг назад', exact: true })).toBeDisabled();
+        await openWorkPanel(page, 'problem');
         await expect(walkthroughEntry(page)).toBeVisible();
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);

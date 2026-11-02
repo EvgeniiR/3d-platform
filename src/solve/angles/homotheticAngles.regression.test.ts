@@ -52,7 +52,6 @@ const lines = (frame: Frame): readonly (readonly [string, string])[] => [
   [rays(frame)[0], rays(frame)[2]],
 ];
 
-
 const transported = (result: ReturnType<typeof solve>): boolean =>
   result.ok &&
   result.diagnostics?.kind === 'semantic-proof' &&

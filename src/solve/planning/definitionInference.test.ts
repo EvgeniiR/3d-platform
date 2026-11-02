@@ -4,13 +4,12 @@ import { parseExact } from '../../math/parse';
 import { radAdd, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { definitionBox } from '../rules/definitionBoxPrism';
 import { sourceAdmit } from '../rules/pilotSources';
 import { metricPythagoras } from '../rules/pilotMetric';
-import { focusRules } from './focus';
 
 describe('theorem closure from figure definitions', () => {
   it('derives unplanned face diagonals over exact dimensions without any recipe bindings', () => {
@@ -19,10 +18,11 @@ describe('theorem closure from figure definitions', () => {
       for (const b of ['1/2', '3']) {
         const snapshot = createFigureSnapshot(templateScene('box', { a, b, c: '4' }), [], {}, {})!;
         // Neither a geometric configuration nor a Pythagorean binding is proposed by a planner.
-        const rules = focusRules(snapshot, [], registry, undefined, { goals: [{ kind: 'length-sq', segment: ['A', 'C'] }] });
-        const found = search({
+        const rules = registry;
+        const found = solveOrdinaryFixture({
           snapshot,
           rules,
+          root: { kind: 'length-sq', segment: ['A', 'C'] },
           authority: FIGURE_AUTHORITY,
           context: PILOT_PROOF_CONTEXT,
           goal: (claim) => claim.kind === 'length-sq' && factKey(claim) === factKey({ ...claim, segment: ['A', 'C'] }),
@@ -37,7 +37,7 @@ describe('theorem closure from figure definitions', () => {
           value: radAdd(radSquare(parseExact(a)), radSquare(parseExact(b))),
         });
         expect(found.proof.applications.some((app) => app.rule === 'definition.box')).toBe(true);
-        expect(replay(snapshot, found.candidate, found.store, registry, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
+        expect(replay(found.snapshot, found.candidate, found.store, registry, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
           true,
         );
       }

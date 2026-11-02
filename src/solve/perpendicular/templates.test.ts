@@ -4,7 +4,7 @@ import { vEq } from '../../math/vec3';
 import { PERPENDICULAR_REFERENCES } from '../bench/references.perpendicular';
 import { planeId, stableKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
-import * as search from '../claim/search';
+import * as ordinary from '../claim/ordinaryFamily';
 import type { LineRef, ProofSnapshot } from '../claim/types';
 import type { Cue } from '../types';
 import { PERPENDICULAR_RULES } from './registry';
@@ -20,12 +20,12 @@ afterEach(() => {
 const withoutColors = (cues: readonly Cue[]) => cues.map(({ color: _color, ...cue }) => cue);
 
 it.each([1, 2, 4])('colours requested fields and auxiliary witnesses on the same checked certificate: reference %i', (index) => {
-  const execute = vi.spyOn(search, 'search').mockImplementation(() => {
-    throw new Error('Legacy plan search is disabled in a cue test');
-  });
   const reference = PERPENDICULAR_REFERENCES[index],
     { task } = readyReference(reference.fixture, reference.question);
   const { snapshot, proof } = referenceCertificate(task);
+  const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation(() => {
+    throw new Error('Rendering a checked certificate must not start another solve');
+  });
   const plan = buildRenderPlan(snapshot, proof, PERPENDICULAR_RULES, { policy: PERPENDICULAR_RENDER_POLICY });
   const before = stableKey({ snapshot, proof, plan }),
     question = task.question;

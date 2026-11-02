@@ -26,7 +26,6 @@ describe('native measure preparation', () => {
     expect(FIGURE_AUTHORITY.validate(prepared.source!)).toBe(true);
     expect(prepared.source!.admission!.scene).toEqual(input.scene);
     expect(Object.values(prepared.source!.points).filter((point) => point.origin === 'auxiliary')).toEqual([]);
-    expect(prepared.plans).toEqual([]);
     const explicit = prepareMeasure('triangle-area', { ...input, chapter: 'volumes', method: 'synthetic' });
     expect(explicit.status === 'ready' && explicit.context.chapter).toBe('volumes');
   });
@@ -65,7 +64,6 @@ describe('native measure preparation', () => {
       if (prepared.status !== 'ready') throw Error(prepared.reason);
       expect(FIGURE_AUTHORITY.validate(prepared.source!)).toBe(true);
       expect(prepared.source!.admission!.scene).toEqual(source);
-      expect(prepared.plans).toEqual([]);
     }
   });
   it('rejects repeated and coplanar measure fields before search', () => {

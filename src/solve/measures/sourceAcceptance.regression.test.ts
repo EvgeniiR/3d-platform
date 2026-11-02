@@ -1,9 +1,9 @@
 import { writeFileSync } from 'node:fs';
 /** Development acceptance of existing measure roots; the public activation flag stays false. */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'katex';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { SYMBOL_SCALE, unitScale } from '../../math/dimension';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../../math/dimension';
 import { plainName } from '../../math/format';
 import { printedArithmetic } from '../../math/printedArithmetic.testSupport';
 import { radDiv, radEq, radMulRat, radSquare, radToNumber } from '../../math/rad';
@@ -13,19 +13,18 @@ import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { inspectProofDiagnostics, serializeProofDiagnostics } from '../bench/proofDiagnostics';
 import { replay } from '../claim/replay';
-import * as search from '../claim/search';
+import * as ordinary from '../claim/ordinaryFamily';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 import type { ApplicationStore, Candidate } from '../claim/types';
+import { expectMeasurementStepsEqual } from '../measurementSteps.testSupport';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { solve } from '../solvers';
 import { stepDefinedLabels } from '../solutionLabels';
+import { solve } from '../solvers';
 import { NOTE_BUDGET, type Solution, type SolveInput } from '../types';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { measureBlockRows } from './renderPolicy';
-import { residualMeasureAssembly, residualMeasureRows } from './residualPresentation';
 import { measureGoal, measureGoalPolicy } from './solve';
 import type { MeasureKind } from './types';
-import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 const activation = vi.hoisted(() => ({ enabled: false, production: false }));
 vi.mock('./registry', async (original) => {
@@ -170,7 +169,7 @@ describe('existing measure family public development acceptance', () => {
       new Set(['segment-length', 'segment-ratio', 'triangle-area', 'tetrahedron-volume']),
     );
     activation.enabled = false;
-    const run = vi.spyOn(search, 'search');
+    const run = vi.spyOn(ordinary, 'solveOrdinaryFamily');
     for (const source of sources) expect(solve(source.kind, sourceInput(source, variations[0])).ok).toBe(false);
     expect(run).not.toHaveBeenCalled();
   });
@@ -204,26 +203,7 @@ describe('existing measure family public development acceptance', () => {
       expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
       if (!checked.ok) throw new Error(checked.error);
       expect(checked.proof).toEqual(proof);
-      const assembly = residualMeasureAssembly(proof);
-      if (assembly) {
-        expect(assembly.stages.every((stage) => stage.length > 0)).toBe(true);
-        expect(
-          assembly.stages
-            .flat()
-            .map((app) => app.id)
-            .sort(),
-        ).toEqual(proof.applications.map((app) => app.id).sort());
-        expect(assembly.stages).toHaveLength(result.solution.steps.length);
-        for (const [stage, applications] of assembly.stages.entries()) {
-          const rows = physicalRows(result.solution.steps[stage].lines);
-          expect(rows).toBeLessThanOrEqual(measureBlockRows(applications, proof));
-          expect(measureBlockRows(applications, proof)).toBeLessThanOrEqual(9);
-        }
-        expect(() => residualMeasureRows({ ...proof.applications[0] }, proof)).toThrow('outside its checked proof');
-        // A different consumer or an extra application cannot inherit the native partition.
-        expect(residualMeasureAssembly({ ...proof, root: { ...proof.root, app: proof.applications[0].id } })).toBeNull();
-        expect(residualMeasureAssembly({ ...proof, applications: [...proof.applications, proof.applications[0]] })).toBeNull();
-      }
+      for (const step of result.solution.steps) expect(physicalRows(step.lines)).toBeLessThanOrEqual(9);
 
       const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
       if (!measureGoal(prepared.question)(root)) throw new Error('Public root must measure its original requested object');
@@ -260,16 +240,16 @@ describe('existing measure family public development acceptance', () => {
       if (!symbolic.ok || !unit.ok) throw new Error('A positive common scale must preserve the accepted measure proof');
       expect(symbolic.diagnostics).toEqual(result.diagnostics);
       expect(unit.diagnostics).toEqual(result.diagnostics);
-      expect(unit.solution.steps).toEqual(result.solution.steps);
+      expectMeasurementStepsEqual(unit.solution.steps, unitScale('cm'), result.solution.steps, input.scale ?? PLAIN_SCALE);
       expect(symbolic.solution.steps[0].id).toBe('scale-normalization');
       if (source.kind === 'segment-ratio') {
-        expect(symbolic.solution.steps.slice(1)).toEqual(result.solution.steps);
+        expectMeasurementStepsEqual(symbolic.solution.steps.slice(1), SYMBOL_SCALE, result.solution.steps, input.scale ?? PLAIN_SCALE);
         expect(symbolic.solution.answerTex).toBe(result.solution.answerTex);
         expect(unit.solution.answerTex).toBe(result.solution.answerTex);
       } else {
         const power = source.kind === 'segment-length' ? 1 : source.kind === 'triangle-area' ? 2 : 3;
         expect(symbolic.solution.steps.at(-1)!.id).toBe('scale-restore');
-        expect(symbolic.solution.steps.slice(1, -1)).toEqual(result.solution.steps);
+        expectMeasurementStepsEqual(symbolic.solution.steps.slice(1, -1), SYMBOL_SCALE, result.solution.steps, input.scale ?? PLAIN_SCALE);
         expect(symbolic.solution.answerTex).toContain(power === 1 ? '\\,a' : `a^{${power}}`);
         const label = variation.locale === 'ru' ? '\\text{см}' : '\\text{cm}';
         expect(unit.solution.answerTex).toContain(power === 1 ? label : `${label}^{${power}}`);

@@ -98,7 +98,12 @@ test.beforeEach(async ({ page }) => {
 
 const states: [string, (page: Page) => Promise<void>, minimumCount?: number][] = [
   ['начальный экран', async () => {}],
-  ['visible drawing tools', async (page) => { await drawingTools(page); }],
+  [
+    'visible drawing tools',
+    async (page) => {
+      await drawingTools(page);
+    },
+  ],
   [
     'режим постановки точек',
     async (page) => {

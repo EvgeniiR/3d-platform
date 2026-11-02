@@ -62,8 +62,7 @@ export function chooseFlatObject(
   polyhedronArea: { id: string; ids?: readonly string[] } | null = null,
 ): FlatPick | null {
   const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
-  // A round solid answers no request over several objects, so while one is waiting it is
-  // not a target at all; a section is one only for a request that names it.
+  // Each filled region answers only requests that explicitly accept its mathematical kind.
   const free = wanted === null;
   /*
    * A point takes the press whether or not it is what was asked for. It is a distinct,
@@ -98,7 +97,7 @@ export function chooseFlatObject(
       ? { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] }
       : { kind: 'polyhedron', id: polyhedronArea.id };
   if (!reference) return null;
-  if (reference.kind === 'body') return free ? { kind: 'body', id: reference.bodyId } : null;
+  if (reference.kind === 'body') return wants('body') ? { kind: 'body', id: reference.bodyId } : null;
   if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;
   return null;
 }

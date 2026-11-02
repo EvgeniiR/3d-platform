@@ -1,0 +1,51 @@
+.operand-field {
+  min-width: 0;
+}
+.operand-field__value .select {
+  width: 100%;
+}
+.operand-field__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.operand-field__actions .btn {
+  min-height: 40px;
+}
+.operand-field--active {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.figure-parameter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.figure-parameters__template {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.construction-operation__objects li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.point-operation-groups {
+  display: grid;
+  gap: 12px;
+}
+.point-operation-groups h4 {
+  margin: 0 0 4px;
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+}
+.point-operation-groups .btn {
+  width: 100%;
+  min-height: 40px;
+  text-align: start;
+}

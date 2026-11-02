@@ -1,33 +1,20 @@
 /** Held-over source modes use open checked prerequisites in the same ordinary measure path. */
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { MetricSpine } from '../planning/metricDemands';
-import { withTechniques } from '../planning/techniques/registry';
-import { withMetricGoalConstructions } from '../planning/metricGoalConstructions';
-import * as strategies from './strategies';
-import * as fallback from './goalConstructions';
 import { prepareMeasure } from './prepare';
 import { measureGoalPolicy, solvePreparedMeasure } from './solve';
 import { MEASURE_RULES } from './registry';
 import type { Scene } from '../../model/types';
 import type { MeasureKind } from './types';
 import type { RuleRegistry } from '../claim/types';
-afterEach(() => vi.restoreAllMocks());
 function prepare(scene: Scene, kind: MeasureKind, points: string[]) {
-  vi.spyOn(strategies, 'planMeasure').mockReturnValue([]);
-  vi.spyOn(fallback, 'constructMeasureGoals').mockReturnValue([]);
-  for (const method of ['ensureLength', 'normal', 'orthogonal', 'membership'] as const)
-    vi.spyOn(MetricSpine.prototype, method).mockImplementation(() => {
-      throw Error('Imperative metric leaf');
-    });
-  const task = withTechniques([], () =>
-    withMetricGoalConstructions(false, () =>
-      prepareMeasure(kind, assembleSolveInput({ scene, taskKind: kind, slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points } })),
-    ),
+  const task = prepareMeasure(
+    kind,
+    assembleSolveInput({ scene, taskKind: kind, slots: { [kind === 'triangle-area' ? 'tri' : 'tetra']: points } }),
   );
   if (task.status !== 'ready') throw Error(task.reason);
   return task;
@@ -69,8 +56,7 @@ it.each([['triangle-area', ['A', 'B', 'O'], '3']] as [MeasureKind, string[], str
     expect(result.status, 'reason' in result ? result.reason : result.status).toBe('proved');
     if (result.status !== 'proved') throw Error(result.status);
     expect(result.value.squared).toEqual(parseExact(squared));
-    for (const rule of ['regular.centre', 'regular.radius'])
-      expect(result.proof.applications.some((app) => app.rule === rule)).toBe(true);
+    for (const rule of ['regular.centre', 'regular.radius']) expect(result.proof.applications.some((app) => app.rule === rule)).toBe(true);
     expect(result.proof.applications.some((app) => app.outputs.some((claim) => claim.kind === 'division' && claim.point === 'O'))).toBe(
       true,
     );

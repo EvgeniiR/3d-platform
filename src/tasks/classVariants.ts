@@ -160,8 +160,6 @@ export type ClassVariantsTask = Pick<AppState, 'scene' | 'scale' | 'taskKind' | 
   documentToken?: string;
   /** Current deliberately selected ordinary argument; never an optimizer cache. */
   argument?: StoredArgumentIntent;
-  /** A selected Explorer argument has no ordinary capture bridge in this profile. */
-  unsupportedSelection?: true;
   /** A stored set fixes its original choices across later worker commands. */
   preservation?: ClassVariantsPreservation;
   /** Only existing legacy sets keep automatic-solution validation. */
@@ -1036,7 +1034,6 @@ export function createClassVariantCommand(task: ClassVariantsTask, signal?: Abor
     statement: task.statement,
     documentToken: task.documentToken,
     ...(task.argument ? { argument: task.argument } : {}),
-    ...(task.unsupportedSelection ? { unsupportedSelection: true as const } : {}),
     ...(task.preservation ? { preservation: task.preservation } : {}),
     ...(task.legacyVariants ? { legacyVariants: true as const } : {}),
   });
@@ -1105,7 +1102,7 @@ function prepareFresh(task: ClassVariantsTask, probe: boolean, operation: Argume
   let selected: ArgumentPublication | undefined;
   let series: ArgumentSeries | undefined;
   const admitted = task.taskKind === 'distance-point-plane' || task.taskKind === 'solid-volume';
-  if (task.unsupportedSelection || (!admitted && (task.argument || task.preservation))) return { ok: false, code: 'argument-unsupported' };
+  if (!admitted && (task.argument || task.preservation)) return { ok: false, code: 'argument-unsupported' };
   // Families outside reconstruction retain the established automatic policy when no choice is pinned.
   if (!task.legacyVariants && (task.taskKind === 'distance-point-plane' || task.taskKind === 'solid-volume')) {
     const input = { ...originalInput, method: primary, route: task.solutionRoute, scale: PLAIN_SCALE };

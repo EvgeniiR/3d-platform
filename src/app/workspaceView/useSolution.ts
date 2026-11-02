@@ -11,7 +11,7 @@ import type { SolutionMethodOption } from '../../solve/methods';
 import { getSolutionMethodSpec, SOLUTION_METHODS } from '../../solve/solutionMethodSpecs';
 import { solutionPointLabels } from '../../solve/solutionLabels';
 import type { Solution, SolveInput, SolveOutcome, SolveProofDiagnostics } from '../../solve/types';
-import { reconcileProgress } from '../../solve/steps';
+import { reconcileLiveProgress, reconcileLiveStepPlane } from './stepProgress';
 import type { Cue, Pt } from '../../solve/types';
 import type { ResolvedScene, Scene } from '../../model/types';
 import { describeLessonChanges, type LessonChanges } from '../lessonChanges';
@@ -41,7 +41,6 @@ export function useSolution(
     polyhedra: ResolvedPolyhedron[];
   },
   selected: { readonly key: string; readonly solution: Solution; readonly evidence?: SolveProofDiagnostics } | null = null,
-  suspendComputation = false,
   sourceScene?: Scene,
   sourceEpoch = 0,
   argumentRecheck?: { source: string; selection: string; attempt: number },
@@ -82,7 +81,7 @@ export function useSolution(
     [state.taskKind, state.slots, solveInput],
   );
   const locale = appLocale();
-  const explorationKey = JSON.stringify([
+  const sourceKey = JSON.stringify([
     state.documentId,
     sourceEpoch,
     taskKey,
@@ -101,8 +100,8 @@ export function useSolution(
     argumentRecheck.source === solutionSourceFingerprint(state, sourceScene),
   );
   const explanationKey = argument
-    ? JSON.stringify([explorationKey, selectionKey, recheck ? argumentRecheck!.attempt : null])
-    : explorationKey;
+    ? JSON.stringify([sourceKey, selectionKey, recheck ? argumentRecheck!.attempt : null])
+    : sourceKey;
   const taskReady = taskIsReady(state);
   // One authority feeds the card, answer, cues, projection, names and reveal reconciliation.
   // A selected checked argument is usable only for its exact current source and locale.
@@ -120,9 +119,9 @@ export function useSolution(
       }
     : null;
   const computation = useTaskComputation(
-    suspendComputation ? null : solverRequest,
-    state.dragging && !state.exploring,
-    state.exploring && state.dragging,
+    solverRequest,
+    state.dragging && !state.followAnswer,
+    state.followAnswer && state.dragging,
   );
   // A refusal may recommend alternatives only after their availability is known.
   const workerOutcome = computation.outcome;
@@ -136,7 +135,6 @@ export function useSolution(
           : computation.outcome;
   const computationPending =
     !selectedSolution &&
-    !suspendComputation &&
     (computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null));
   const [openingKey, setOpeningKey] = useState<string | null>(null);
   const opening = openingKey === explanationKey;
@@ -236,7 +234,7 @@ export function useSolution(
     if (incomingSolution && state.solved) {
       const labels = solutionNameConflict ? [...new Set([...state.reservedLabels, ...incomingLabels])].sort() : incomingLabels;
       dispatch({ type: 'sync-solution-labels', labels });
-    } else if (state.solved && (computationPending || computation.error || state.exploring)) {
+    } else if (state.solved && (computationPending || computation.error || state.followAnswer)) {
       return;
     } else {
       dispatch({ type: 'sync-solution-labels', labels: [] });
@@ -247,7 +245,7 @@ export function useSolution(
     solutionNameConflict,
     state.solved,
     state.reservedLabels,
-    state.exploring,
+    state.followAnswer,
     computationPending,
     computation.error,
     dispatch,
@@ -261,11 +259,14 @@ export function useSolution(
    */
   const drawnSolution = drawnSolutionOf(solution, state.walkthrough !== null);
   const framingCues = useMemo<readonly Cue[]>(() => (drawnSolution ? drawnSolution.cues : []), [drawnSolution]);
-  const revealedCues = useMemo(() => revealedCuesOf(drawnSolution, state.revealed), [drawnSolution, state.revealed]);
+  const revealedCues = useMemo(
+    () => revealedCuesOf(drawnSolution, state.revealed, state.revealedStage),
+    [drawnSolution, state.revealed, state.revealedStage],
+  );
   const framingSteps = useMemo(() => framingStepsOf(drawnSolution), [drawnSolution]);
   const cues = useMemo(
-    () => activeCuesOf(drawnSolution, state.revealed, state.activeStepId),
-    [drawnSolution, state.activeStepId, state.revealed],
+    () => activeCuesOf(drawnSolution, state.revealed, state.activeStepId, state.revealedStage),
+    [drawnSolution, state.activeStepId, state.revealed, state.revealedStage],
   );
 
   /**
@@ -277,24 +278,27 @@ export function useSolution(
    * and the reveal waits in the store until a position it accepts again. The list to carry
    * over from is therefore the last one that had steps, not an empty one in between.
    */
-  const shownStepIds = useRef<readonly string[]>([]);
+  const shownSteps = useRef<Solution['steps']>([]);
   useEffect(() => {
-    const nextIds = solution?.steps.map((step) => step.id) ?? [];
-    const previousIds = shownStepIds.current;
+    const nextSteps = solution?.steps ?? [];
+    const nextIds = nextSteps.map((step) => step.id);
+    const previousSteps = shownSteps.current;
+    const previousIds = previousSteps.map((step) => step.id);
     if (
       nextIds.length === 0 &&
-      (computation.pending || state.exploring || solutionNameConflict !== null || (state.solved && currentOutcome === null))
+      (computation.pending || state.followAnswer || solutionNameConflict !== null || (state.solved && currentOutcome === null))
     )
       return;
-    shownStepIds.current = nextIds;
+    shownSteps.current = nextSteps;
     if (previousIds.length === 0 || nextIds.length === 0) return;
 
-    const next = reconcileProgress(previousIds, nextIds, {
+    const next = reconcileLiveProgress(previousIds, nextIds, {
       revealed: state.revealed,
       activeStepId: state.activeStepId,
       stage: state.revealedStage,
-    });
-    dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId, stage: next.stage });
+    }, state.followAnswer);
+    const stepPlaneId = reconcileLiveStepPlane(previousSteps, nextSteps, state.stepPlaneId, next.revealed, state.followAnswer);
+    dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId, stage: next.stage, stepPlaneId });
     if (next.dropped) {
       dispatch({ type: 'set-message', message: tr('Решение пересчитано: часть шагов изменилась') });
     }
@@ -304,7 +308,6 @@ export function useSolution(
 
   return {
     solverRequest,
-    explorationRequest: solverRequest ? { ...solverRequest, key: explorationKey, selection: undefined } : null,
     computedSolution: argument ? (workerOutcome?.ok ? workerOutcome.solution : null) : incomingSolution,
     computedDiagnostics: argument
       ? workerOutcome?.ok

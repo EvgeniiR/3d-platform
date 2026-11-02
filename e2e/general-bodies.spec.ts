@@ -48,7 +48,13 @@ test('a general parallelepiped is chosen, its angle and projection rebuild the f
   await expect(page.getByText('Вершины изменены вручную')).toHaveCount(0);
 
   await openFigureRoute(page, 'overview');
-  await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText('∠BAD 90°');
+  const summary = page.getByRole('region', { name: 'Параллелепипед', exact: true });
+  const angle = summary.locator('.figure-summary__parameters > div').filter({
+    has: page.locator('dt').filter({ hasText: /^∠BAD$/ }),
+  });
+  await expect(angle).toHaveCount(1);
+  await expect(angle.locator('dt')).toHaveText('∠BAD');
+  await expect(angle.locator('dd')).toHaveText('90°');
   await expect(page.getByRole('region', { name: 'Параллелепипед' })).toContainText(
     'вершина A₁ проектируется в точку пересечения диагоналей ABCD',
   );
@@ -70,17 +76,22 @@ test('a pyramid over a parallelogram is sectioned by traces with the parallel it
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  const parallel = stepRows(page, /^Параллельные основания сечения$/);
+  const parallel = stepRows(page, /^След на грани CDS параллелен CD$/);
   await expect(parallel).toHaveCount(1);
   await parallel.locator('button.step').click();
-  // The base is named as a parallelogram before the line drawn parallel to its side in the lateral face.
-  await expect(parallel).toContainText('Основание — параллелограмм');
-  await expect
-    .poll(async () => (await parallel.locator('annotation').allTextContents()).join(' '))
-    .toContain('ABCD:\\quad AB\\parallel DC');
-  await expect.poll(async () => (await parallel.locator('annotation').allTextContents()).join(' ')).toContain('KP_{1}\\parallel CD');
+  // The face trace cites the defining parallelogram before constructing its parallel through K.
+  await expect(parallel).toContainText('прямую AB, параллельную CD (ABCD — параллелограмм)');
+  await expect(parallel).toContainText('проводим её через K');
+  const lines = await parallel.locator('annotation[encoding="application/x-tex"]').allTextContents();
+  expect(lines).toContain('AB\\subset\\alpha');
+  expect(lines).toContain('AB\\parallel CD');
+  expect(lines).toContain('\\alpha\\cap(CDS)=KP_{1}\\parallel CD');
+  expect(lines.indexOf('AB\\parallel CD')).toBeLessThan(lines.indexOf('\\alpha\\cap(CDS)=KP_{1}\\parallel CD'));
+  await expect(parallel).toContainText('P₁ — пересечение следа с ребром DS');
+  await expect(page.locator('.scene-label--cue').filter({ hasText: /^KP₁$/ })).toBeVisible();
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText(/32.*3/);
+  await expect(page.locator('.answer__value annotation')).toHaveText(/^S = \\dfrac\{32\\sqrt\{3\}\}\{3\}/);
 });
 
 test('a pentagonal pyramid given by coordinates opens as a hand-made polyhedron without a warning', async ({ page }) => {

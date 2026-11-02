@@ -14,9 +14,9 @@ import { replay } from '../claim/replay';
 import { solve } from '../solvers';
 import { answerKey, type SolveInput } from '../types';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { prepareSection } from './prepare';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { solveSection } from './solve';
-import { SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { sectionGoalPolicy } from './goalPolicy';
 import { localesFor } from '../../test/deep.testSupport';
 
@@ -56,10 +56,10 @@ describe('retained section classifications through the enabled public boundary',
         for (const locale of localesFor(localeTurn++)) {
           setAppLocale(locale);
           const original = { ...input, method: 'synthetic' as const, chapter: 'polyhedra' as const };
-          const prepared = prepareSection(original, 'section-kind', SECTION_KIND_PLANNERS);
+          const prepared = prepareSection(original, 'section-kind');
           expect(prepared.status).toBe('ready');
           if (prepared.status !== 'ready') throw Error(prepared.reason);
-          const result = solveSection(original, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+          const result = solveSection(original, 'section-kind', {});
           expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
           if (result.status !== 'proved') return;
           if (reference.expected.quantity !== 'polygon-kind') throw Error('Expected polygon kind');
@@ -70,7 +70,7 @@ describe('retained section classifications through the enabled public boundary',
             result.candidate,
             result.store,
             SECTION_RULES,
-            prepared.plans[0].limits,
+            { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length },
             SECTION_AUTHORITY,
             { context: prepared.context, goalPolicy: sectionGoalPolicy(result.snapshot, prepared.context) },
           );
@@ -166,7 +166,7 @@ function varied(
  * Many of these configurations are refused (producer-inventory.md, "Where the section searches stop"); no proof shape is pinned.
  */
 function strongest(input: SolveInput, value: SectionKindValue) {
-  const result = solveSection(input, 'section-kind', { planners: SECTION_KIND_PLANNERS });
+  const result = solveSection(input, 'section-kind', {});
   expect(result.status, result.status === 'render-error' ? result.error : result.status).not.toBe('render-error');
   if (result.status !== 'proved') return;
   expect(result.sectionKind).toBe(value);
@@ -271,14 +271,12 @@ describe('section classification source and proof authority negatives', () => {
     for (const reference of references) {
       const { input } = libraryInput(reference.source ?? findLibraryTask(reference.task)!);
       const original = { ...input, method: 'synthetic' as const, chapter: 'polyhedra' as const };
-      expect(prepareSection({ ...original, route: { kind: 'traces', sections: [] } }, 'section-kind', SECTION_KIND_PLANNERS).status).toBe(
-        'outside-framework',
-      );
+      expect(prepareSection({ ...original, route: { kind: 'traces', sections: [] } }, 'section-kind').status).toBe('outside-framework');
       const changed = structuredClone(original);
       const native = changed.scene!.points.find((point) => point.def.kind === 'coords')!;
       if (native.def.kind !== 'coords') throw Error('Expected native coordinate definition');
       native.def = { ...native.def, x: `(${native.def.x})+1` };
-      expect(prepareSection(changed, 'section-kind', SECTION_KIND_PLANNERS).status).not.toBe('ready');
+      expect(prepareSection(changed, 'section-kind').status).not.toBe('ready');
     }
   });
 });

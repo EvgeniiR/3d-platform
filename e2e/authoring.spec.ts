@@ -151,7 +151,8 @@ for (const profile of [
       await press(operation.getByRole('button', { name: 'Выбрать по имени', exact: true }));
       await capture('construction-operands');
       await press(operation.getByRole('button', { name: /^A ·/ }));
-      await expect(operation).toContainText('2 из 3');
+      await expect(operation.locator('.construction-operation__objects > li > span')).toHaveText(['Точка M', 'Вершина A']);
+      await expect(page.locator('.capture-bar__progress')).toHaveText('2 из 3');
       await press(operation.getByRole('button', { name: /^B ·/ }));
       await expect(operation).toHaveCount(0);
       await expect(inspector).toHaveAttribute('data-inspects', 'section');
@@ -550,6 +551,64 @@ for (const coarse of [false, true]) {
           if (width === 500) await page.screenshot({ path: testInfo.outputPath(`short-statement-${locale}.png`) });
         }
       }
+    });
+  });
+}
+
+for (const coarse of [false, true]) {
+  test.describe(`coincident cube refusal with a ${coarse ? 'coarse' : 'fine'} pointer`, () => {
+    test.use({ viewport: { width: 1920, height: 1080 }, hasTouch: coarse, deviceScaleFactor: coarse ? 2 : 1 });
+    test('refuses a cube with every face coincident while allowing an adjacent cube and a smaller corner cube', async ({
+      page,
+    }, testInfo) => {
+      test.skip((testInfo.project.name === 'board') !== coarse, 'Each pointer profile belongs to one browser project.');
+      test.setTimeout(Math.max(testInfo.timeout, 90_000));
+      const press = async (control: Locator) => (coarse ? control.tap() : control.click());
+      await page.goto('/');
+      await waitForScene(page);
+      await openConstructionForm(page, 'body');
+      await page.getByLabel('Вид тела', { exact: true }).selectOption('cube');
+      await page.getByLabel('Основание', { exact: true }).selectOption({ label: 'грань ABCD' });
+      await page.getByLabel('Сторона', { exact: true }).selectOption('in');
+      const build = page.getByRole('button', { name: 'Построить тело', exact: true });
+      await expect(build).toBeDisabled();
+      await expect(page.locator('.add-object-panel')).toContainText('Все грани нового тела совпадают с гранями основной фигуры.');
+      await expect(page.locator('.viewport-labels [data-point-label]')).toHaveCount(8);
+      await page.screenshot({ path: testInfo.outputPath('coincident-cube-refused-ru.png') });
+      await waitForStoredWork(page);
+      await page.reload();
+      await waitForScene(page);
+      await openObjectCatalog(page);
+      await expect(page.getByTestId('polyhedron-row')).toHaveCount(0);
+      await expect(page.locator('.viewport-labels [data-point-label]')).toHaveCount(8);
+      await (await languageSelect(page)).selectOption('en');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await closeMore(page);
+      await openConstructionForm(page, 'body');
+      await page.getByLabel('Solid type', { exact: true }).selectOption('cube');
+      await page.getByLabel('Base', { exact: true }).selectOption({ label: 'face ABCD' });
+      await page.getByLabel('Side', { exact: true }).selectOption('in');
+      await expect(page.getByRole('button', { name: 'Construct solid', exact: true })).toBeDisabled();
+      await expect(page.locator('.add-object-panel')).toContainText(
+        'All faces of the new solid coincide with the faces of the main figure.',
+      );
+      await page.screenshot({ path: testInfo.outputPath('coincident-cube-refused-en.png') });
+      await page.getByLabel('Side', { exact: true }).selectOption('out');
+      await expect(page.getByRole('button', { name: 'Construct solid', exact: true })).toBeEnabled();
+      await press(page.getByRole('button', { name: 'Construct solid', exact: true }));
+      await expect(page.locator('.created-object-notice')).toContainText('Created: Cube');
+      await openObjectCatalog(page);
+      await expect(page.getByTestId('polyhedron-row')).toHaveCount(1);
+      await press(page.locator('.topbar__history').getByRole('button', { name: 'Undo', exact: true }));
+      await expect(page.getByTestId('polyhedron-row')).toHaveCount(0);
+      await (await languageSelect(page)).selectOption('ru');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+      await closeMore(page);
+      await buildSmallCube(page, press);
+      await expect(page.locator('.object-inspector[data-inspects="polyhedron"]')).toBeVisible();
+      await openObjectCatalog(page);
+      await expect(page.getByTestId('polyhedron-row')).toHaveCount(1);
+      await page.screenshot({ path: testInfo.outputPath('smaller-corner-cube-allowed.png') });
     });
   });
 }

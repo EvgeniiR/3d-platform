@@ -100,6 +100,10 @@ test('a click on the section fill puts its plane into the waiting field as one c
   await expect(page.locator('.statement-token--taskField').first()).toContainText(PLANE);
   await expect(page.locator('.slot').filter({ hasText: FIELD }).locator('.slot__count')).toHaveCount(0);
 
+  // Explicit editing exposes the completed plane's chip without starting capture.
+  const planeField = page.locator('.question-field').filter({ has: page.getByText(FIELD, { exact: true }) });
+  await planeField.getByRole('button', { name: `Изменить поле «${FIELD}»`, exact: true }).click();
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
   // «×» on the chip takes the whole plane out.
   await chips(page)
     .getByRole('button', { name: /Убрать плоскость/ })

@@ -2,9 +2,8 @@
 import { RAD_ONE, radEq, radSub } from '../math/rad';
 import { vEq } from '../math/vec3';
 import { freezeSnapshot } from './claim/identity';
-import { resolvePoint } from './claim/truth';
+import { holds, resolvePoint } from './claim/truth';
 import type { LineRef, RuleBinding, Triple } from './claim/types';
-import { appendParallelDirections, appendPrismDivisionTransfers } from './planning/schoolConstructions';
 import { prepareSectionSource } from './sections/prepare';
 import { TraceBoundaryBuilder, member, nc, parallel, direction } from './sections/traceBoundaryBuilder';
 import { solvePreparedPlaneDivision } from './traceSchoolContinuation';
@@ -42,18 +41,18 @@ export function prepareParallelPlaneDivision(kind: 'segment-plane-ratio' | 'segm
   if (a === c) return null;
   const m = shares.find((d) => d!.at === at)?.point;
   if (!m) return null;
-  appendPrismDivisionTransfers(g.s, record.triple);
-  // A shared section direction is transferred from its proved translated base chord.
+  // The model selects a reference chord; its parallelism remains an open original-theorem obligation.
   let reference: LineRef | null = null;
   for (let i = 0; i < 3 && !reference; i++)
     for (let j = i + 1; j < 3; j++) {
       const edge = [record.triple[i], record.triple[j]] as const;
-      if (appendParallelDirections(g.s, [a, c], edge)) {
+      if (holds(g.s.snapshot, { kind: 'parallel-directions', first: [a, c], second: edge })) {
         reference = edge;
         break;
       }
     }
-  if (!reference || !g.s.contained(reference, base.section!.plane)) return null;
+  if (!reference) return null;
+  g.contain(reference, base.section!.plane);
   g.s.add({ kind: 'section.direction-contained', line: reference, plane: base.section!.plane }, [
     { kind: 'line-in-plane', line: reference, plane: base.section!.plane },
   ]);
@@ -61,8 +60,8 @@ export function prepareParallelPlaneDivision(kind: 'segment-plane-ratio' | 'segm
     parallel([a, c], reference),
     direction(reference, base.section!.plane),
   ]);
-  const bottomPlane = g.s.carrier(bottom.slice(0, 3) as unknown as Triple);
-  for (const p of [a, c]) if (!g.s.membership(p, { kind: 'plane', plane: bottomPlane })) return null;
+  const bottomPlane = g.facePlane(bottom);
+  for (const point of [a, c]) g.inPlane(point, bottomPlane);
   g.s.add({ kind: 'position.native-outside', point: b, plane: bottomPlane, face: bottom });
   const triangle: Triple = [a, c, b];
   g.s.add({ kind: 'incidence.noncollinear-plane', triangle, plane: bottomPlane }, [
@@ -84,7 +83,6 @@ export function prepareParallelPlaneDivision(kind: 'segment-plane-ratio' | 'segm
     kind === 'segment-plane-ratio'
       ? { kind: 'segment-ratio', numerator: [from.id, point], denominator: [point, to.id] }
       : { kind: 'segment-length', segment: [from.id, point] };
-  if (kind === 'segment-plane-length' && !g.s.ensureLength(from.id, to.id)) return null;
   const target: Extract<RuleBinding, { kind: 'measure.trace-meeting' }> = {
     kind: 'measure.trace-meeting',
     point,

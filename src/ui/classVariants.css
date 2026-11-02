@@ -144,9 +144,73 @@
   list-style: none;
 }
 
-.class-variant {
-  display: grid;
-  gap: 6px;
+.class-variants__comparison {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.class-variants__comparison th,
+.class-variants__comparison td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.class-variants__comparison th[scope='row'] {
+  min-width: 160px;
+}
+.class-variants__comparison th[scope='row'] > span {
+  display: block;
+}
+.class-variants__comparison .class-variant__detail > td {
+  padding: 8px;
+}
+.class-variant__detail[hidden] {
+  display: none;
+}
+.class-variants__stage {
+  margin: 0 0 12px;
+  font-weight: 650;
+}
+.class-variants__preview {
+  overflow-x: auto;
+}
+
+/* Screen pages use the same printable area and typography as the print portal. */
+.class-variants__a4-preview {
+  overflow: auto;
+  padding: 12px;
+  background: var(--panel-soft);
+  border: 1px solid var(--border-strong);
+}
+.class-variants__scaled-pages {
+  width: 210mm;
+  margin: auto;
+}
+.class-variants__scaled-pages > .class-sheets {
+  background: transparent;
+}
+.class-variants__a4-preview {
+  max-height: calc(90dvh - 240px);
+}
+.class-variants__a4-preview .class-sheet,
+.class-variants__a4-preview .class-answers {
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 0 16px;
+  padding: 10mm 10mm 12mm;
+  background: var(--print-paper);
+  box-sizing: border-box;
+  border: 0;
+  outline: 1px solid var(--border-strong);
+}
+.class-variants__a4-preview .class-sheet {
+  height: 297mm;
+}
+.class-variants__a4-preview .class-answers {
+  overflow: visible;
 }
 
 .class-variant__bar {
@@ -246,7 +310,7 @@
   display: grid;
   box-sizing: border-box;
   margin: 0 0 12px;
-  border: 1px solid var(--border-strong);
+  border: 0;
 }
 
 .class-sheet--2 {
@@ -393,6 +457,7 @@
 .class-answers__table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 10.5pt;
 }
 
@@ -435,6 +500,14 @@
     display: none !important;
   }
 
+  /* Font completion can repaginate while print media is active. This one off-page,
+     invisible measuring surface has layout, but never paints or enters page flow. */
+  body > .class-variant-measure {
+    display: block !important;
+    position: fixed !important;
+    visibility: hidden !important;
+  }
+
   /* The dark theme's `color-scheme` paints the whole page canvas dark, margins included. */
   :root,
   :root[data-theme] {
@@ -469,4 +542,29 @@
     padding: 0;
     border: 0;
   }
+}
+
+@media print {
+  .print-root .class-answers {
+    break-after: page;
+    page-break-after: always;
+  }
+  .print-root .class-answers:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
+
+.class-answers__table th:nth-child(1) {
+  width: 10%;
+}
+.class-answers__table th:nth-child(2) {
+  width: 30%;
+}
+.class-answers__table th:nth-child(3) {
+  width: 60%;
+}
+.class-answers__continued {
+  display: block;
+  font-weight: normal;
 }

@@ -21,7 +21,7 @@ function projection(s: ProofSnapshot, facts: readonly Claim[], point: string, fo
   return null;
 }
 export const uniqueProjectionPremises = (claims: readonly Claim[]) => [...new Map(claims.map((c) => [factKey(c), c])).values()];
-export const projectionAxisPremises = (plane: string, axis: LineRef): Claim[] => [
+const projectionAxisPremises = (plane: string, axis: LineRef): Claim[] => [
   member(axis[0], plane),
   { kind: 'not-in-plane', point: axis[1], plane },
 ];

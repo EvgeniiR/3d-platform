@@ -5,8 +5,8 @@ import { application, candidate, graphRule, ref } from '../claim/core.testSuppor
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { polygonChordPartitions } from '../claim/polygonPartitions';
-import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { holds } from '../claim/truth';
 import type { Claim, Cycle, RuleBinding } from '../claim/types';
 import { POLYGON_PARTITION_RULES, sectionAreaPartition, sectionPolygonPartition } from './polygonPartitions';
@@ -70,9 +70,11 @@ describe('school polygon partition and area sum rules', () => {
     const facts = [f.parent, ...parts.map(f.metric)];
     const source = graphRule({ kind: 'metric.pythagoras', at: 'P0', a: 'P1', b: 'P2' }, [], facts);
     const rules = [source, ...POLYGON_PARTITION_RULES];
-    const found = search({
+    const found = solveOrdinaryFixture({
       snapshot: f.snapshot,
       rules,
+      bindings: [{ kind: 'metric.pythagoras', at: 'P0', a: 'P1', b: 'P2' }],
+      root: { kind: 'polygon-area-sq', cycle: f.cycle },
       authority: { validate: () => true },
       context: PILOT_PROOF_CONTEXT,
       goal: (claim) => factKey(claim) === factKey(f.metric(f.cycle)),
@@ -81,7 +83,7 @@ describe('school polygon partition and area sum rules', () => {
     if (found.status !== 'proved') return;
     expect(found.proof.applications.some((app) => app.rule === 'section.polygon-partition')).toBe(true);
     expect(found.proof.applications.at(-1)?.rule).toBe('section.area-partition');
-    expect(replay(f.snapshot, found.candidate, found.store, rules, {}, { validate: () => true }, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
+    expect(replay(found.snapshot, found.candidate, found.store, rules, {}, { validate: () => true }, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
       true,
     );
   });

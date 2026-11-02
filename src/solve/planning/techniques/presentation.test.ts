@@ -55,7 +55,6 @@ describe('technique presentation registry', () => {
 });
 
 describe('presentation stages', () => {
-
   it('claims afresh on every call, so a presentation can try several stagings', () => {
     const view = presentationView(proof);
     const [three] = view.apps('perpendicular.three');

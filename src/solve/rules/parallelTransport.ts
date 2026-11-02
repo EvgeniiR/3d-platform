@@ -1,10 +1,11 @@
+import { congruentMetricInverse } from './congruentMetricInverse';
 import { equalSegmentObligation } from './metricTransferSchema';
-export { equalSegmentObligation } from './metricTransferSchema';
+import { incrementalPositions } from './positionInverse';
 import { incrementalPerpendicular } from './perpendicularInverse';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, LineRef } from '../claim/types';
 import { radEq, radFromInt, radDiv, radSign } from '../../math/rad';
-import { direction, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
+import { demandedPerpendicularPairs, direction, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
 const HALF = radDiv(radFromInt(1), radFromInt(2))!;
 const lineKey = (value: LineRef): string => stableKey(line(...value));
@@ -38,18 +39,31 @@ export function parallelRelation(facts: readonly Claim[], first: LineRef, second
 
 export const parallelMidpointTransfer = makeRule({
   id: 'parallel.midpoint-transfer',
+  theorem: {
+    inverse: incrementalPositions,
+    outputKinds: ['equal-directed-segments', 'parallel-directions'],
+    reads: ['division', 'equal-directed-segments'],
+    backwardFacts: true,
+    forwardFacts: true,
+    outputs: (binding) => [
+      { kind: 'equal-directed-segments', first: [binding.h, binding.m], second: [binding.a, binding.p] },
+      { kind: 'parallel-directions', first: [binding.h, binding.m], second: [binding.a, binding.p] },
+    ],
+    dependencies: (binding) => ({ points: [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m], planes: [] }),
+  },
   family: 'stereometry',
   chapter: 'parallelism',
   cost: 1,
   *bindings(view) {
-    const midpoints = new Map<string, string[]>(),
-      translations: Translation[] = [];
+    const midpoints = new Map<string, { point: string; key: string }[]>(),
+      translations: Translation[] = [],
+      changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
     for (const { claim } of view.facts) {
       if (!view.spend()) return;
       if (claim.kind === 'equal-directed-segments') translations.push(claim);
       if (claim.kind === 'division' && radEq(claim.t, HALF)) {
         const key = lineKey([claim.a, claim.b]);
-        midpoints.set(key, [...(midpoints.get(key) ?? []), claim.point]);
+        midpoints.set(key, [...(midpoints.get(key) ?? []), { point: claim.point, key: factKey(claim) }]);
       }
     }
     for (const claim of translations)
@@ -57,7 +71,8 @@ export const parallelMidpointTransfer = makeRule({
         for (const h of midpoints.get(lineKey(first)) ?? [])
           for (const m of midpoints.get(lineKey(second)) ?? []) {
             if (!view.spend()) return;
-            yield { kind: 'parallel.midpoint-transfer', a: first[0], b: first[1], p: second[0], q: second[1], h, m };
+            if (changed && !changed.has(factKey(claim)) && !changed.has(h.key) && !changed.has(m.key)) continue;
+            yield { kind: 'parallel.midpoint-transfer', a: first[0], b: first[1], p: second[0], q: second[1], h: h.point, m: m.point };
           }
   },
   hypotheses(snapshot, binding, facts) {
@@ -88,6 +103,9 @@ export const parallelMidpointTransfer = makeRule({
 export const parallelPerpendicularTransfer = makeRule({
   id: 'parallel.perpendicular-transfer',
   theorem: {
+    forwardFacts: true,
+    demandScoped: true,
+    demandedBy: ['line-perp-plane'],
     inverse: incrementalPerpendicular,
     outputKinds: ['orthogonal-directions'],
     reads: ['parallel-directions', 'equal-directed-segments', 'orthogonal-directions'],
@@ -121,8 +139,9 @@ export const parallelPerpendicularTransfer = makeRule({
   },
   *bindings(view) {
     const relations: Relation[] = [],
-      normals = new Map<string, LineRef[]>();
-    for (const { claim } of view.facts) {
+      normals = new Map<string, { normal: LineRef; key: string }[]>(),
+      changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    for (const { claim, key: fact } of view.facts) {
       if (!view.spend()) return;
       if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push(claim);
       if (claim.kind === 'orthogonal-directions')
@@ -131,15 +150,18 @@ export const parallelPerpendicularTransfer = makeRule({
           [claim.second, claim.first],
         ] as const) {
           const key = lineKey(carrier);
-          normals.set(key, [...(normals.get(key) ?? []), normal]);
+          normals.set(key, [...(normals.get(key) ?? []), { normal, key: fact }]);
         }
     }
+    const wanted = view.demandedOutputs && demandedPerpendicularPairs(view);
     for (const claim of relations)
       for (const [first, second] of [
         [claim.first, claim.second],
         [claim.second, claim.first],
       ] as const)
-        for (const normal of normals.get(lineKey(first)) ?? []) {
+        for (const { normal, key } of normals.get(lineKey(first)) ?? []) {
+          // Semi-naive join: unchanged relation/normal pairs already ran in this authenticated domain.
+          if (wanted ? !wanted(second, normal) : changed && !changed.has(factKey(claim)) && !changed.has(key)) continue;
           if (!view.spend()) return;
           yield { kind: 'parallel.perpendicular-transfer', first: line(...first), second: line(...second), normal: line(...normal) };
         }
@@ -175,9 +197,10 @@ export const metricEqualSegment = makeRule({
     }
   },
   theorem: {
+    inverse: congruentMetricInverse,
     backwardFacts: ['equal-directed-segments', 'equal-length'],
     outputKinds: ['length-sq'],
-    reads: ['equal-directed-segments', 'equal-length', 'length-sq'],
+    reads: ['equal-directed-segments', 'equal-length', 'length-sq', 'orthogonal-directions'],
     outputs: (binding) => {
       return [{ kind: 'length-sq', segment: binding.second }];
     },
@@ -239,6 +262,7 @@ export const metricEqualSegment = makeRule({
 export const perpendicularParallelNormal = makeRule({
   id: 'perpendicular.parallel-normal',
   theorem: {
+    forwardFacts: true,
     inverse: incrementalPerpendicular,
     outputKinds: ['line-perp-plane'],
     reads: ['parallel-directions', 'equal-directed-segments', 'line-perp-plane'],
@@ -271,22 +295,32 @@ export const perpendicularParallelNormal = makeRule({
     },
   },
   *bindings(view) {
-    const relations: Relation[] = [],
-      normals: Extract<Claim, { kind: 'line-perp-plane' }>[] = [];
-    for (const { claim } of view.facts) {
+    // Semi-naive join over an index of the perpendicular lines: unchanged relation/normal pairs already ran in this domain.
+    const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    const relations: { claim: Relation; key: string }[] = [],
+      normals = new Map<string, { claim: Extract<Claim, { kind: 'line-perp-plane' }>; key: string }[]>();
+    for (const { claim, key } of view.facts) {
       if (!view.spend()) return;
-      if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push(claim);
-      if (claim.kind === 'line-perp-plane') normals.push(claim);
+      if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push({ claim, key });
+      if (claim.kind === 'line-perp-plane') {
+        const at = lineKey(claim.line);
+        normals.set(at, [...(normals.get(at) ?? []), { claim, key }]);
+      }
     }
-    for (const relation of relations)
+    for (const { claim: relation, key } of relations)
       for (const [carrier, normal] of [
         [relation.first, relation.second],
         [relation.second, relation.first],
       ] as const)
-        for (const perpendicular of normals) {
+        for (const perpendicular of normals.get(lineKey(normal)) ?? []) {
+          if (changed && !changed.has(key) && !changed.has(perpendicular.key)) continue;
           if (!view.spend()) return;
-          if (sameLine(perpendicular.line, normal))
-            yield { kind: 'perpendicular.parallel-normal', line: line(...carrier), normal: line(...normal), plane: perpendicular.plane };
+          yield {
+            kind: 'perpendicular.parallel-normal',
+            line: line(...carrier),
+            normal: line(...normal),
+            plane: perpendicular.claim.plane,
+          };
         }
   },
   hypotheses(snapshot, { line: carrier, normal, plane }, facts) {

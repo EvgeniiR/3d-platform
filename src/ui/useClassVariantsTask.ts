@@ -19,7 +19,6 @@ export function useClassVariantsTask(
   const scene = sourceScene;
   const saved = state.solutionProgress?.walkthrough?.selection;
   const argument = selected?.kind === 'argument' ? selected.intent : saved?.kind === 'argument' ? saved.argument : undefined;
-  const unsupported = selected?.kind === 'exploration' || (!selected && saved?.kind === 'exploration');
   return useMemo<ClassVariantsTask>(
     () => ({
       scene,
@@ -31,8 +30,7 @@ export function useClassVariantsTask(
       solutionRoute,
       documentToken,
       ...(argument ? { argument } : {}),
-      ...(unsupported ? { unsupportedSelection: true } : {}),
     }),
-    [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute, argument, unsupported, documentToken],
+    [scene, statement, scale, taskKind, slots, solutionMethod, solutionRoute, argument, documentToken],
   );
 }

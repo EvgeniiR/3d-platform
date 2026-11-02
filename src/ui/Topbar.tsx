@@ -77,20 +77,11 @@ function accountMeta(auth: AuthState): string {
   return tr('вход не выполнен');
 }
 
-export function Topbar(props: TopbarProps) {
-  const [narrow, setNarrow] = useState(() => window.matchMedia(COMPACT_TOOLBAR_QUERY).matches);
-  const [expanded, setExpanded] = useState(false);
+/** Both workspace headers own the shared navigation corner's measured height. */
+export function useTopbarHeight(active = true) {
   const header = useRef<HTMLElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const helpTrigger = useRef<HTMLButtonElement>(null);
-  const fullscreen = useFullscreen();
   useLayoutEffect(() => {
-    if (props.helpReturnRef) props.helpReturnRef.current = narrow ? trigger.current : helpTrigger.current;
-  }, [narrow, props.helpReturnRef]);
-  const disclosure = useRef<HTMLDivElement>(null);
-  const panelId = useId();
-  const settingsId = useId();
-  useLayoutEffect(() => {
+    if (!active) return;
     const element = header.current;
     const app = element?.closest<HTMLElement>('.app');
     if (!element || !app) return;
@@ -102,7 +93,23 @@ export function Topbar(props: TopbarProps) {
       observer.disconnect();
       app.style.removeProperty('--topbar-height');
     };
-  }, []);
+  }, [active]);
+  return header;
+}
+
+export function Topbar(props: TopbarProps) {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(COMPACT_TOOLBAR_QUERY).matches);
+  const [expanded, setExpanded] = useState(false);
+  const header = useTopbarHeight();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const helpTrigger = useRef<HTMLButtonElement>(null);
+  const fullscreen = useFullscreen();
+  useLayoutEffect(() => {
+    if (props.helpReturnRef) props.helpReturnRef.current = narrow ? trigger.current : helpTrigger.current;
+  }, [narrow, props.helpReturnRef]);
+  const disclosure = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+  const settingsId = useId();
   useEffect(() => {
     const query = window.matchMedia(COMPACT_TOOLBAR_QUERY);
     const resize = () => {
@@ -135,10 +142,12 @@ export function Topbar(props: TopbarProps) {
     action();
   };
   const saveButton = (
-    <Button variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>
+    <Button key="save" variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>
       {tr('Сохранить')}
     </Button>
   );
+  // Responsive groups and commands keep their semantic keys: a retained compact
+  // Save node must never become the wide Undo control during a pointer gesture.
   // One emphasis per region: Save is the top bar's only primary (and only while there is
   // something to save); navigation and history are quiet ghost buttons.
   const library = (
@@ -158,12 +167,24 @@ export function Topbar(props: TopbarProps) {
     </Button>
   );
   const history = (
-    <div className="topbar__history" role="group" aria-label={tr('История изменений')}>
-      <Button variant="ghost" onClick={run(props.onUndo)} disabled={!props.canUndo} title={tr('Отменить последнее изменение (Ctrl+Z)')}>
+    <div key="history" className="topbar__history" role="group" aria-label={tr('История изменений')}>
+      <Button
+        key="undo"
+        variant="ghost"
+        onClick={run(props.onUndo)}
+        disabled={!props.canUndo}
+        title={tr('Отменить последнее изменение (Ctrl+Z)')}
+      >
         <Icon kind="undo" />
         {tr('Отменить')}
       </Button>
-      <Button variant="ghost" onClick={run(props.onRedo)} disabled={!props.canRedo} title={tr('Вернуть отменённое (Ctrl+Shift+Z)')}>
+      <Button
+        key="redo"
+        variant="ghost"
+        onClick={run(props.onRedo)}
+        disabled={!props.canRedo}
+        title={tr('Вернуть отменённое (Ctrl+Shift+Z)')}
+      >
         <Icon kind="redo" />
         {tr('Вернуть', [], undefined, 'history.redo')}
       </Button>
@@ -289,24 +310,28 @@ export function Topbar(props: TopbarProps) {
     </div>
   );
   return (
-    <header className={`topbar${narrow ? ' topbar--narrow' : ''}`} ref={header}>
+    <header className={`topbar${narrow ? ' topbar--narrow' : ''}${expanded ? ' topbar--expanded' : ''}`} ref={header}>
       <h1 className="sr-only">{props.appTitle}</h1>
       {narrow ? (
         <>
-          <div className="topbar__navigation">{library}</div>
-          <div className="topbar__document">
+          <div key="navigation" className="topbar__navigation">
+            {library}
+          </div>
+          <div key="document" className="topbar__document">
             {title}
             {status}
           </div>
-          <div className="topbar__compact-actions">
+          <div key="compact-actions" className="topbar__compact-actions">
             {saveButton}
             {more}
           </div>
         </>
       ) : (
         <>
-          <div className="topbar__navigation">{library}</div>
-          <div className="topbar__document" role="group" aria-label={tr('Текущая задача')}>
+          <div key="navigation" className="topbar__navigation">
+            {library}
+          </div>
+          <div key="document" className="topbar__document" role="group" aria-label={tr('Текущая задача')}>
             {title}
             <div className="topbar__save">
               {saveButton}
@@ -314,7 +339,7 @@ export function Topbar(props: TopbarProps) {
             </div>
           </div>
           {history}
-          <div className="topbar__workspace" role="group" aria-label={tr('Поделиться и справка')}>
+          <div key="workspace" className="topbar__workspace" role="group" aria-label={tr('Поделиться и справка')}>
             {share}
             {help}
             {more}

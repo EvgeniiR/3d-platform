@@ -1,39 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../../tasks/library';
 import { librarySolve } from '../../tasks/libraryCorpus.testSupport';
-import type { SolutionStep } from '../types';
-import { angleKey, auxiliaryAngleSymbol, renameAuxiliaryAngles } from './auxiliaryAngleSymbols';
+// Compare an explicitly named angle up to the order of its rays.
+const POINT = /[^\\=\s_](?:_\{[^}]*\})?(?:\^\{\\prime\})?/g;
+function angleKey(written: string): string {
+  const points = written.match(POINT) ?? [];
+  return points.length === 3 ? `${points[1]}|${[points[0], points[2]].sort().join('|')}` : written;
+}
 
-const step = (lines: string[], note = ''): SolutionStep => ({ id: 's', title: 't', lines, note, cues: [] }) as unknown as SolutionStep;
-
-describe('one symbol names one angle in a proof', () => {
-  it('keeps the same angle under reversed rays and gives a second angle the next symbol', () => {
-    expect(angleKey('C_{1}BC')).toBe(angleKey('CBC_{1}'));
-    expect(angleKey('AOC')).not.toBe(angleKey('ASC'));
-    const renamed = renameAuxiliaryAngles([
-      step(['\\theta=\\angle AOC=\\dfrac{2\\cdot 360^\\circ}{4}']),
-      step(['\\theta=\\angle ASC', '\\cos\\theta=-\\dfrac{1}{17}'], 'Угол θ тупой.'),
-      step(['\\cos\\varphi=|\\cos\\theta|'], 'Берём модуль косинуса θ.'),
-      step(['\\theta=\\angle CSA', '\\varphi=\\theta']),
-    ]);
-    expect(renamed.map((s) => s.lines)).toEqual([
-      ['\\theta=\\angle AOC=\\dfrac{2\\cdot 360^\\circ}{4}'],
-      ['\\alpha=\\angle ASC', '\\cos\\alpha=-\\dfrac{1}{17}'],
-      ['\\cos\\varphi=|\\cos\\alpha|'],
-      ['\\alpha=\\angle CSA', '\\varphi=\\alpha'],
-    ]);
-    expect(renamed.map((s) => s.note)).toEqual(['', 'Угол α тупой.', 'Берём модуль косинуса α.', '']);
-  });
-  it('allocates distinct symbols, never φ, and fails loudly when the pool is exhausted', () => {
-    const pool: string[] = [];
-    for (let i = 0; i < 8; i++) pool.push(auxiliaryAngleSymbol(i).tex);
-    expect(new Set(pool).size).toBe(8);
-    expect(pool).not.toContain('\\varphi');
-    expect(() => auxiliaryAngleSymbol(8)).toThrow(/exhausted/);
-    const nine = Array.from({ length: 9 }, (_, i) => step([`\\theta=\\angle A${'B'.repeat(i + 1)}C`]));
-    expect(() => renameAuxiliaryAngles(nine)).toThrow(/exhausted/);
-    expect(() => renameAuxiliaryAngles(nine.slice(0, 8))).not.toThrow();
-  });
+describe('one symbol names one angle in a published proof', () => {
   const kinds = ['angle-lines', 'angle-planes', 'angle-line-plane', 'dihedral-edge'];
   const tasks = LIBRARY.filter((task) => kinds.includes(task.kind));
   it.each(tasks.map((task) => task.id))('binds no auxiliary angle symbol to two angles in %s', (id) => {

@@ -19,13 +19,10 @@ The document and workspace state, the reducer, validation and migration, local s
   invalidation of the mathematical question (`PREPARATION_ACTIONS`), and it does not turn a fresh board
   into work (`pristineRevision`).
 
-Bounded language-independent solution choices and replacements, original question membership and
-proof-bound disclosure are saved without computed proofs, chronological event indices or live session handles.
-The version-two wire form shares exact sibling arguments and redundant selectors without changing command order; aggregate bytes and
-expanded history stay separately bounded, and version-one intent keeps its original grammar. Opening keeps results hidden while the current
-provider reconstructs and validates the selected argument; matching progress restores its steps, answer and
-step plane, while stale or unavailable progress offers explicit recovery under the
-[selected-argument contract](solver-search.md#saved-intent-and-ordinary-argument-selection).
+Saved progress holds bounded language-independent whole-proof intent, original question membership and
+proof-bound disclosure, never a computed proof or live session handle; reopening reconstructs the argument
+against current givens before restoring matching reveal. Migration discards retired research histories,
+retaining only an existing complete selected argument; otherwise results reopen hidden.
 Progress advances the document revision for ordinary local/cloud/file/share saving without mathematical Undo; catalog publication starts
 neutral. Camera, flights, hover, selection, tools, gestures, incidental windows, live-answer mode and the old
 lesson checkpoint remain workspace state (D-016); a restored walkthrough uses the current drawing as its
@@ -49,7 +46,7 @@ reducer freshness and proof caching (point names/roles/definitions, template pro
 definitions; not titles, styling, visibility, sketch ink). `questionShape` is the same key with every
 value left out; an edit that changes the key but keeps the shape and task data is a change of values,
 which is what "Update answer as you edit" (D-024) follows. `src/app/taskComputation.ts` binds worker results
-to the exact current task: ordinary gestures defer computation, exploration retains only the latest pending
+to the exact current task: ordinary gestures defer computation, following the answer retains only the latest pending
 edit, and mismatched proofs stay hidden while reveal progress waits. Scene-view types live in
 `src/scene/view.ts` so persistence tests need no Three.js.
 
@@ -70,7 +67,7 @@ keeps what was typed, the file gets the canonical text.
 
 **Identifiers.** A point id is readable and derived from its birth name (`A`, `B1`) so a document can be
 written by hand; it never changes on renaming. A segment id derives from its endpoints. Because ids are
-names, equal ids across different figures are not equal objects: a template rebuild reports whether identity was kept, and task fields and the statement survive a rebuild only then.
+names, equal ids across different figures are not equal objects: a template rebuild reports whether identity was kept, and task fields and live statement references survive a rebuild only then; authored prose remains verbatim, and removed references are counted in the confirmation and undo notice.
 `src/model/templateNativeSlots.ts` maps template-owned points and bodies to their stable birth ids for
 presentation, provenance checks and rebuilds; array position can never turn an auxiliary construction into
 a missing native vertex, legacy ids are recognized only on a unique exact position and role match, and
@@ -107,11 +104,11 @@ link's address is consumed in the commit that shows its copy, so following the s
 **Validation and migration.** `parseDocument` reports every finding with its path (D-075): duplicate ids,
 dangling definition references, foreign task fields, degenerate faces, unknown task kinds and unparseable
 expressions reject the document. `src/app/sketchParser.ts` owns independent sketch decoding and
-recovery, clearing malformed illustration with a warning. Preparation and legacy optional solution progress
-are repaired field by field; malformed selected-argument or semantic-move progress and preserved variant
-sets use unreadable-document recovery, and
-a statement reference to a vanished point is a remark, because the platform creates that state itself
-(D-012). Some input fields are optional (ids, revision, provenance, template vertices); the application
+recovery, clearing malformed illustration with a warning. Preparation is repaired field by field and
+malformed optional ordinary progress is cleared with a warning;
+malformed whole-proof selection or variant data uses unreadable-document recovery, while a statement
+reference to a vanished point remains a remark because the platform creates that state itself (D-012).
+Some input fields are optional (ids, revision, provenance, template vertices); the application
 always writes them. A statement may be a string with placeholders (`{figure}`, `{param:a}`, `{field:l1}`),
 with one compiler for hand-written and book problems (`statementSource.ts`). Migration is an explicit
 forward chain (D-076): every new persisted field or task kind gets a version, even when the step rewrites

@@ -2,8 +2,9 @@ import { expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { resolveScene } from '../../model/resolveScene';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
-import { extractInference, extractionStats, type InferenceSupportRef } from '../claim/inferenceExtraction';
-import { replay } from '../claim/replay';
+import type { InferenceSupportRef } from '../claim/inferenceExtraction';
+import { liveFixtureSupports } from '../claim/ordinaryFixture.testSupport';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { stableKey } from '../claim/identity';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -13,7 +14,10 @@ import { PERPENDICULAR_RULES } from './registry';
 import type { PerpendicularKind } from './types';
 import type { Scene } from '../../model/types';
 
-function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<string, readonly string[]>>,
+function checked(
+  scene: Scene,
+  kind: PerpendicularKind,
+  slots: Readonly<Record<string, readonly string[]>>,
   rules: typeof PERPENDICULAR_RULES = PERPENDICULAR_RULES,
 ) {
   const resolved = resolveScene(scene);
@@ -29,24 +33,25 @@ function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<s
   });
   expect(task.status).toBe('ready');
   if (task.status !== 'ready') throw Error(task.reason);
-  expect(task.plans).toEqual([]);
   const workspace = createExtensibleInferenceWorkspace(
     task.source,
     task.context,
     rules,
     FIGURE_AUTHORITY,
     undefined,
-    rules.filter((rule) =>
-      [
-        'source.admit',
-        'definition.box',
-        'definition.prism',
-        'definition.regular-base',
-        'definition.octahedron',
-        'pyramid.height-direction',
-        'pyramid.stated-height',
-      ].includes(rule.id),
-    ).map((rule) => rule.check),
+    rules
+      .filter((rule) =>
+        [
+          'source.admit',
+          'definition.box',
+          'definition.prism',
+          'definition.regular-base',
+          'definition.octahedron',
+          'pyramid.height-direction',
+          'pyramid.stated-height',
+        ].includes(rule.id),
+      )
+      .map((rule) => rule.check),
   );
   const search = createIncrementalSearch({
     workspace,
@@ -59,11 +64,8 @@ function checked(scene: Scene, kind: PerpendicularKind, slots: Readonly<Record<s
   while (search.diagnostics().state === 'running') search.resume(64);
   expect(search.roots().length, stableKey(search.diagnostics())).toBeGreaterThan(0);
   let support: InferenceSupportRef | undefined;
-  for (const candidate of extractInference(workspace, search.roots(), {
+  for (const candidate of liveFixtureSupports(workspace, search.roots(), {
     depth: 32,
-    queueLimit: 4096,
-    stats: extractionStats(),
-    spend: () => true,
   }))
     if (candidate) {
       support = candidate;

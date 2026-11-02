@@ -1,23 +1,22 @@
-import { finalizePresentation } from '../claim/presentationFinalize';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { deserialize, serialize } from 'node:v8';
-import { afterEach, describe, expect, it } from 'vitest';
+import { readFileSync,writeFileSync } from 'node:fs';
+import { deserialize,serialize } from 'node:v8';
+import { afterEach,describe,expect,it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
+import { findLibraryTask,loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { factKey, stableKey } from '../claim/identity';
+import { factKey,stableKey } from '../claim/identity';
+import { finalizePresentation } from '../claim/presentationFinalize';
 import { replay } from '../claim/replay';
+import { physicalRows } from '../claim/stepRows';
 import { holds } from '../claim/truth';
 import type { Candidate } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { measureGoal, measureGoalPolicy, solvePreparedMeasure, type MeasureOutcome } from './solve';
+import { measureGoal,measureGoalPolicy,solvePreparedMeasure,type MeasureOutcome } from './solve';
 import { renderMeasureSolution } from './templates';
-import { measureBlockRows } from './renderPolicy';
 import type { PreparedMeasureTask } from './types';
-import { physicalRows } from '../claim/stepRows';
 
 function bookOutcome(id: string, task: PreparedMeasureTask): MeasureOutcome {
   if (!process.env.MEASURE_PROOF_REPLAY) return solvePreparedMeasure(task);
@@ -136,10 +135,9 @@ describe('retained ratio measure roots', () => {
       setAppLocale(locale);
       const rendered = renderMeasureSolution(outcome.snapshot, outcome.proof, MEASURE_RULES, task.question, outcome.renderPlan);
       expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(outcome.proof.applications.map((app) => app.id).sort());
-      for (const [index, step] of rendered.solution.steps.entries()) {
+      for (const step of rendered.solution.steps) {
         const rows = physicalRows(step.lines);
         expect(rows).toBeLessThanOrEqual(9);
-        expect(rows).toBeLessThanOrEqual(measureBlockRows(rendered.plan.blocks[index].applications, outcome.proof));
         expect(step.cues.length).toBeGreaterThan(0);
         if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
       }

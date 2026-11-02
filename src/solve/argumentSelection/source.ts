@@ -91,10 +91,10 @@ import { withDistinctTitles } from '../restatedLines';
 import { FIGURE_TARGET, type Solution, type SolveInput } from '../types';
 import { requireArgumentOperation, type ArgumentOperation } from './operation';
 import { ArgumentSourceFailure, restoredChoice } from './choices';
-import { ownerDescriptor, outputRole, selectedArgumentOwner } from './ownerFrame';
+import { ownerDescriptor, outputRole } from './ownerFrame';
 import { ANGLE_ARGUMENT_OWNER, type ArgumentFamily, type ArgumentKind, type ArgumentOwner, type OutputRole } from './types';
-export { ArgumentSourceFailure, exactLiteral, literalValue } from './choices';
-export { ownerDescriptor, outputRole, mathematicalSourceFingerprint, selectedArgumentOwner } from './ownerFrame';
+export { ArgumentSourceFailure } from './choices';
+export { outputRole, mathematicalSourceFingerprint, selectedArgumentOwner } from './ownerFrame';
 
 export interface PreparedArgumentOwner {
   readonly descriptor: ArgumentOwner;
@@ -527,11 +527,4 @@ export function prepareArgumentOwners(
       authority: family.authority,
     },
   ];
-}
-export function selectedAngleOwner(
-  snapshot: ProofSnapshot,
-  proof: ReplayedProof,
-  suppliedNames: Readonly<Record<string, string>> = {},
-): ArgumentOwner {
-  return selectedArgumentOwner(snapshot, proof, 'angle', ANGLE_ARGUMENT_OWNER, 'geometry', suppliedNames);
 }

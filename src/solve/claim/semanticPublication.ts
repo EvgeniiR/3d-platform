@@ -1,18 +1,29 @@
+import {
+  checkedTeachingApplications,
+  completeTeachingWitnesses,
+  rootAngleWitness,
+  sameWitnessRays,
+  witnessCues,
+  witnessPointIds,
+} from '../templates/witnesses';
 /** Localized presentation consumes checked mathematical assertions, never the old formula strings. */
+import { radFromRat } from '../../math/rad';
+import { rat } from '../../math/rational';
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
-import { capitalize, displayName, escapeName } from '../../math/format';
-import { vEq, type V3 } from '../../math/vec3';
+import { capitalize, displayName } from '../../math/format';
+import { vAdd, vEq, vScale, type V3 } from '../../math/vec3';
 import { schoolGoalTitle, schoolIntroducedClause, schoolIntroducedTitle } from './schoolProofNames';
-import { NOTE_BUDGET, type Cue } from '../types';
+import { NOTE_BUDGET, type CueColor, type Cue } from '../types';
 import { inTaskPlaneOrder } from '../planeNameOrder';
 import { planeReference } from './planes';
 import { claimPoints } from './truth';
+import { factKey, semanticPlaneId, stableKey } from './identity';
 import { semanticPlaneCue } from './planeCue';
 import { figureFaces } from './sectionTruth';
 import { proofRenderSource, renderProof } from './render';
-import { buildGraphRenderPlan } from './renderGraph';
-import { checkSemanticExplanation, proposeSemanticExplanation } from './semanticExplanation';
+import { allocateRenderNames, buildGraphRenderPlan, renderFingerprint, renderTopologicalOrder, validateGraphRenderPlan } from './renderGraph';
+import { assertionReading, checkSemanticExplanation, proposeForBudgeting, proposeSemanticExplanation } from './semanticExplanation';
 import {
   budgetSemanticNode,
   mainAssertions,
@@ -21,28 +32,33 @@ import {
 } from './semanticExplanationRender';
 import type { SemanticExplanationGap } from './semanticExplanationTypes';
 import type { GraphNamingContext } from './renderGraphTypes';
-import type { BlockTemplate, Claim, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
+import type { Application, Claim, LineRef, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
 import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
+import { planarAreaCompatibility } from './planarAreaParagraph';
 
 /**
  * The note of a paragraph says what follows and why, as a teacher would: one sentence per theorem, with the reason
  * attached to the fact it proves. Definitions, incidence and the given values are not narrated; where no theorem is
  * left, the note falls back to the definitions the paragraph stands on.
  */
-function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly string[] {
+export function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly string[] | null {
   const covered = new Set(fragment.justifications.flatMap((reason) => reason.goals));
   const sentences = (reasons: SemanticExplanationFragment['justifications'], most: number): string[] => {
     const byBasis = new Map<string, { facts: string[]; quantities: string[] }>();
     for (const reason of reasons) {
+      if (reason.explanation) continue;
       const entry = byBasis.get(reason.basis) ?? { facts: [], quantities: [] };
       for (const fact of reason.facts) if (!entry.facts.includes(fact)) entry.facts.push(fact);
       for (const quantity of reason.quantities) if (!entry.quantities.includes(quantity)) entry.quantities.push(quantity);
       byBasis.set(reason.basis, entry);
     }
-    return [...byBasis].flatMap(([basis, { facts, quantities }]) => [
-      ...(facts.length ? [tr('Получаем: {{0}} {{1}}.', [facts.slice(0, most).join('; '), basis])] : []),
-      ...(quantities.length ? [tr('Найдём {{0}} {{1}}.', [quantities.slice(0, most).join(', '), basis])] : []),
-    ]);
+    return [
+      ...reasons.flatMap((reason) => (reason.explanation ? [reason.explanation] : [])),
+      ...[...byBasis].flatMap(([basis, { facts, quantities }]) => [
+        ...(facts.length ? [tr('Получаем: {{0}} {{1}}.', [facts.slice(0, most).join('; '), basis])] : []),
+        ...(quantities.length ? [tr('Найдём {{0}} {{1}}.', [quantities.slice(0, most).join(', '), basis])] : []),
+      ]),
+    ];
   };
   const reasons = fragment.justifications.filter((reason) => !reason.foundational && !reason.bookkeeping);
   // A predicate without a theorem of its own is still a statement of the paragraph.
@@ -59,10 +75,9 @@ function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly 
             fragment.justifications.filter((reason) => reason.goals.length <= 3 && !reason.bookkeeping),
             most,
           );
-    return [...fragment.introductions, ...reasoned, ...said, ...definitions];
+    return [...fragment.introductions, ...(fragment.reductions ?? []), ...reasoned, ...said, ...definitions];
   };
-  // The fullest wording that fits the reading budget; the last one names no goals and always fits. A point the step puts on
-  // the board is always introduced: it is the first thing a reader needs, and it is never dropped for room.
+  // Choose the fullest wording that fits. Mandatory introductions and geometric reductions stay; an overflow refines the paragraph.
   for (const [most, withStated] of [
     [99, true],
     [3, true],
@@ -72,20 +87,18 @@ function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly 
     const parts = wordings(most, withStated);
     if (parts.length && parts.join(' ').length <= NOTE_BUDGET) return parts;
   }
-  // Too many theorems for a sentence each: the paragraph still says which it stands on, without the goals they prove.
-  // A definition is not a theorem of the step: «По теореме косинусов и по формуле площади прямоугольного треугольника.»
-  const bases = [...new Set(reasons.map((reason) => reason.basis))].filter((basis) => !/^(по определению|by the definition)/.test(basis));
-  const said = (count: number) => {
-    const names = bases.slice(0, count);
-    const sentence = names.length === 1 ? names[0] : tr('{{0}} и {{1}}', [names.slice(0, -1).join(', '), names.at(-1)!]);
-    return [...fragment.introductions, `${capitalize(sentence)}.`];
-  };
-  for (let count = bases.length; count > 0; count--) if (said(count).join(' ').length <= NOTE_BUDGET) return said(count);
-  if (bases.length) return said(1);
-  if (fragment.introductions.length) return [...fragment.introductions];
+  // A list of theorem names cannot replace their conclusions and applicability.
+  // The checked paragraph refinement must separate the mathematical ideas.
+  if (reasons.length) return null;
+  const mandatory = [...fragment.introductions, ...(fragment.reductions ?? [])];
+  if (mandatory.length) return mandatory.join(' ').length <= NOTE_BUDGET ? mandatory : null;
   return [tr('Используем данные условия и определения построений.')];
 }
-const mathematicalNote = (fragment: SemanticExplanationFragment) => mathematicalNoteParts(fragment).join(' ');
+const mathematicalNote = (fragment: SemanticExplanationFragment) => {
+  const parts = mathematicalNoteParts(fragment);
+  if (!parts) throw Error('Semantic paragraph has over-budget mandatory mathematical wording');
+  return parts.join(' ');
+};
 
 /** Claims that restate an incidence, a position or a definition: a step is never titled by one while it proves something else. */
 const TRIVIAL_TITLES: ReadonlySet<string> = new Set([
@@ -103,6 +116,13 @@ const TRIVIAL_TITLES: ReadonlySet<string> = new Set([
   'length-less',
   'parallel-plane-directions',
 ]);
+
+/**
+ * How many candidate orders the packing of paragraphs tries; each is derived from the structure of the proof alone. One
+ * order is exact but can leave a paragraph that another order merges: four never gave more steps than the earlier packing
+ * over the library corpus, and fewer orders did.
+ */
+const PACKING_ORDERS = 4;
 
 /** What one step of the board holds: its formula lines and the rows they wrap into. */
 const BOARD_ITEMS = 6;
@@ -169,20 +189,100 @@ function retainedCues(cues: readonly Cue[], available: ReadonlySet<string>, name
   });
 }
 
+/** Ordering metadata only: this relation never supplies proof ancestry, points or evidence. */
+export function addPresentationPrecedence(parents: Map<string, Set<string>>, before: string, after: string): boolean {
+  if (!parents.has(before) || !parents.has(after)) throw Error('Unknown presentation application');
+  const pending = [before],
+    seen = new Set<string>();
+  // A path from before back to after would close a cycle. Original and accepted presentation dependencies both count.
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (id === after) return false;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    pending.push(...parents.get(id)!);
+  }
+  parents.get(after)!.add(before);
+  return true;
+}
+
 /** Refine presentation paragraphs for readability without changing a mathematical application or its price. */
 export function renderSemanticProof(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
   originalPlan: RenderPlan,
-  layout: BlockTemplate,
   fixedNames: Readonly<Record<string, string>> = {},
   keepParagraphs = false,
+  cueColors?: { readonly line: (line: LineRef) => CueColor; readonly plane: (id: string) => CueColor },
 ): { readonly rendered: RenderedProof; readonly plan: RenderPlan } {
-  const graph = proofRenderSource(snapshot, proof).graph;
-  const genericLayout: BlockTemplate = (block, context) => {
+  const renderSource = proofRenderSource(snapshot, proof);
+  const graph = renderSource.graph;
+  // Teaching order never authorizes a point, fact or name: the original graph remains the authority below.
+  const presentationParents = new Map(graph.order.map((id) => [id, new Set(graph.dependencies.get(id)!)]));
+  const anglePremises = (app: (typeof proof.applications)[number]) =>
+    app.premises.filter((ref) => graph.applications.get(ref.app)!.outputs[ref.output].kind === 'angle');
+  for (const reductionId of graph.order) {
+    const reduction = graph.applications.get(reductionId)!;
+    if (
+      !['angle.linear-dihedral', 'angle.dihedral-realization', 'angle.dihedral-half-plane', 'angle.planes'].includes(reduction.binding.kind)
+    )
+      continue;
+    if (!anglePremises(reduction).length) continue;
+    const ancestors = graph.ancestry.get(reduction.id)!;
+    const metrics = graph.order.filter((id) => {
+      const app = graph.applications.get(id)!;
+      return ancestors.has(id) && app.outputs.some((claim) => claim.kind === 'angle') && !anglePremises(app).length;
+    });
+    for (const metric of metrics) {
+      for (const geometry of graph.order) {
+        const app = graph.applications.get(geometry)!;
+        if (!ancestors.has(geometry) || !app.outputs.length || !app.outputs.every((claim) => assertionReading(claim) === 'predicate'))
+          continue;
+        // Metric-dependent geometry keeps its original dependency order; shared source ancestors already precede arithmetic.
+        if (graph.ancestry.get(geometry)!.has(metric) || graph.ancestry.get(metric)!.has(geometry)) continue;
+        addPresentationPrecedence(presentationParents, geometry, metric);
+      }
+    }
+  }
+
+  const fitsPlanarArea = planarAreaCompatibility(snapshot, proof);
+  const consumedOutputs = new Map<string, Set<number>>();
+  for (const ref of [proof.root, ...proof.applications.flatMap((application) => application.premises)]) {
+    const outputs = consumedOutputs.get(ref.app) ?? new Set<number>();
+    outputs.add(ref.output);
+    consumedOutputs.set(ref.app, outputs);
+  }
+  const rootClaim = graph.applications.get(proof.root.app)!.outputs[proof.root.output];
+  const sectionArea = rootClaim.kind === 'section-area-sq';
+  // Grouping hints over existing checked claims, never a second proof language.
+  const phase = (id: string): string | undefined => {
+    if (!sectionArea) return undefined;
+    const app = graph.applications.get(id)!;
+    if (app.rule === 'source.admit' || app.rule.startsWith('definition.')) return undefined;
+    const claims = app.outputs.filter((_, output) => consumedOutputs.get(id)?.has(output));
+    if (claims.some((claim) => claim.kind === 'section-boundary')) return 'boundary';
+    if (claims.some((claim) => claim.kind === 'shape' || claim.kind === 'square' || claim.kind === 'regular-polygon')) return 'shape';
+    if (claims.some((claim) => claim.kind === 'length-sq')) return 'metric';
+    if (claims.some((claim) => claim.kind === 'polygon-area-sq' || claim.kind === 'triangle-area-sq')) return 'area';
+    return undefined;
+  };
+  const boundary = graph.order.find((id) => phase(id) === 'boundary');
+  if (boundary)
+    for (const id of graph.order) {
+      const role = phase(id);
+      if (role && role !== 'boundary') addPresentationPrecedence(presentationParents, boundary, id);
+    }
+  for (const shape of graph.order.filter((id) => phase(id) === 'shape'))
+    for (const metric of graph.order.filter((id) => phase(id) === 'metric')) addPresentationPrecedence(presentationParents, shape, metric);
+  const oneIdea = (owners: readonly string[]) => new Set(owners.map(phase).filter(Boolean)).size <= 1;
+  const drawParagraph = (applications: readonly Application[], active: GraphNamingContext) => {
     const named = new Map<string, ReturnType<GraphNamingContext['point']>>();
     const cues: Cue[] = [];
-    let active = context;
+    const comparedPlanes = new Set(
+      applications.flatMap((app) => (app.binding.kind === 'section.area-projection' ? [app.binding.first, app.binding.second] : [])),
+    );
+    const drawnSegments = new Set<string>(),
+      drawnPlanes = new Set<string>();
     const point = (id: string) => {
       const value = active.point(id);
       named.set(id, value);
@@ -191,21 +291,62 @@ export function renderSemanticProof(
     const segment = (line: readonly [string, string]) => {
       const first = point(line[0]),
         second = point(line[1]);
+      const key = JSON.stringify([...line].sort());
+      if (drawnSegments.has(key)) return;
+      drawnSegments.add(key);
       if (!vEq(first.position, second.position))
         cues.push({
           kind: 'segment',
           from: first.position,
           to: second.position,
           label: `${displayName(first.name)}${displayName(second.name)}`,
-          color: 'aux',
+          color: cueColors?.line(line) ?? 'aux',
         });
     };
-    for (const application of block.applications) {
-      active = block.grouped ? context.forApplication(application.id) : context;
-      for (const id of [...application.introduces, ...application.outputs.flatMap((claim) => claimPoints(snapshot, claim))]) point(id);
-      for (const claim of application.outputs) {
+    const plane = (id: string) => {
+      if (comparedPlanes.has(id)) return;
+      const key = semanticPlaneId(snapshot.planes[id]);
+      if (drawnPlanes.has(key)) return;
+      drawnPlanes.add(key);
+      cues.push(semanticPlaneCue(snapshot, active, id, cueColors?.plane(id) ?? 'aux'));
+    };
+    for (const application of applications) {
+      // The projection theorem supplies both compared contours; source ports certify
+      // correspondence and do not add separate perpendicular construction drawings.
+      if (comparedPlanes.size && application.rule === 'source.admit') continue;
+      const outputs = application.outputs.filter((_claim, index) => consumedOutputs.get(application.id)?.has(index));
+      for (const id of [...application.introduces, ...outputs.flatMap((claim) => claimPoints(snapshot, claim))]) point(id);
+      for (const claim of outputs) {
         if (claim.kind === 'length-sq') segment(claim.segment);
-        else if (claim.kind === 'on-line') segment(claim.line);
+        else if (claim.kind === 'angle') {
+          const target = claim.target;
+          if (target.kind === 'lines') {
+            segment(target.first);
+            segment(target.second);
+          } else if (target.kind === 'rays') {
+            segment([target.at, target.first]);
+            segment([target.at, target.second]);
+          } else if (target.kind === 'line-plane') {
+            segment(target.line);
+            plane(target.plane);
+          } else if (target.kind === 'planes') {
+            plane(target.first);
+            plane(target.second);
+          } else segment(target.edge);
+        } else if (claim.kind === 'planes-perpendicular' || claim.kind === 'planes-parallel') {
+          plane(claim.first);
+          plane(claim.second);
+        } else if (claim.kind === 'line-position' || claim.kind === 'distance-between-lines-sq') {
+          segment(claim.first);
+          segment(claim.second);
+        } else if (claim.kind === 'distance-to-line-sq') segment(claim.line);
+        else if (claim.kind === 'distance-sq') plane(claim.plane);
+        else if (claim.kind === 'square-bipyramid-boundary') {
+          cues.push(...claim.faces.map((face): Cue => ({ kind: 'polygon', points: face.map((id) => point(id).position), color: 'aux' })));
+        } else if (claim.kind === 'bipyramid-poles' || claim.kind === 'bipyramid-partition') {
+          segment(claim.poles);
+          cues.push({ kind: 'polygon', points: claim.equator.map((id) => point(id).position), color: 'aux' });
+        } else if (claim.kind === 'on-line') segment(claim.line);
         else if (claim.kind === 'foot-line') {
           segment(claim.line);
           segment([claim.point, claim.foot]);
@@ -217,15 +358,30 @@ export function renderSemanticProof(
         ) {
           segment(claim.first);
           segment(claim.second);
+          if (claim.kind === 'orthogonal-directions') {
+            const at = claim.first.find((id) => claim.second.includes(id));
+            if (at) {
+              const first = claim.first.find((id) => id !== at)!,
+                second = claim.second.find((id) => id !== at)!;
+              cues.push({
+                kind: 'angle',
+                at: point(at).position,
+                toward1: point(first).position,
+                toward2: point(second).position,
+                color: 'aux',
+              });
+            }
+          }
         } else if (claim.kind === 'line-perp-plane' || claim.kind === 'line-in-plane' || claim.kind === 'line-plane-parallel') {
           segment(claim.line);
-          cues.push(semanticPlaneCue(snapshot, active, claim.plane));
+          plane(claim.plane);
         } else if (claim.kind === 'foot-plane') {
           segment([claim.point, claim.foot]);
-          cues.push(semanticPlaneCue(snapshot, active, claim.plane));
+          plane(claim.plane);
         } else if (claim.kind === 'triangle-area-sq')
-          cues.push({ kind: 'polygon', points: claim.triangle.map((id) => point(id).position), color: 'a' });
-        else if ('cycle' in claim) cues.push({ kind: 'polygon', points: claim.cycle.map((id) => point(id).position), color: 'a' });
+          cues.push({ kind: 'polygon', points: claim.triangle.map((id) => point(id).position), color: cueColors ? 'aux' : 'a' });
+        else if ('cycle' in claim)
+          cues.push({ kind: 'polygon', points: claim.cycle.map((id) => point(id).position), color: cueColors ? 'aux' : 'a' });
       }
     }
     const names = [...named.values()],
@@ -233,42 +389,70 @@ export function renderSemanticProof(
     cues.push(...names.map((point): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })));
     return {
       title: tr('Свойства заданной фигуры'),
-      lines: [`\\{${names.map((point) => escapeName(point.name)).join(',')}\\}`],
-      note: tr('Используем данные условия и определения построений.'),
       cues,
       uses: points,
     };
   };
-  const layoutOnly: BlockTemplate = (block, context) => {
-    const fallback = genericLayout(block, context);
-    const hints: GraphNamingContext = { ...context, forApplication: () => hints };
-    try {
-      const proposed = layout(block, hints);
-      return { ...fallback, title: proposed.title, cues: proposed.cues, uses: [...new Set([...fallback.uses, ...proposed.uses])] };
-    } catch {
-      return fallback;
-    }
+  // Drawings depend on checked claims and theorem witnesses; no discarded
+  // mathematical template is evaluated just to obtain layout hints.
+  validateGraphRenderPlan(graph, originalPlan);
+  const allocatedNames = allocateRenderNames(graph, renderSource.scene, fixedNames);
+  const naming = fixedNaming(snapshot, proof, allocatedNames),
+    reserved = [...snapshot.reservedNames, ...Object.values(allocatedNames)];
+  const angleCorrespondence = rootAngleWitness(proof);
+  const resultAngle = angleCorrespondence?.kind === 'rays' ? angleCorrespondence : null;
+  const resultRays = resultAngle && {
+    at: proof.points[resultAngle.at],
+    first: proof.points[resultAngle.first],
+    second: proof.points[resultAngle.second],
   };
-  // Optional family layout can suggest drawings; a historical mathematical fragment cannot authorize or veto a checked explanation.
-  let old: RenderedProof;
-  try {
-    old = renderProof(snapshot, proof, originalPlan, layoutOnly, fixedNames);
-  } catch {
-    const individual = buildGraphRenderPlan(graph, {
-      anchors: new Set(graph.order),
-      policy: {
-        id: 'semantic-layout-only-v1',
-        split: (block) => block.applications.map((app) => [app.id]),
-      },
-    });
-    old = renderProof(snapshot, proof, individual, genericLayout, fixedNames);
-  }
-  const naming = fixedNaming(snapshot, proof, old.names),
-    reserved = [...snapshot.reservedNames, ...Object.values(old.names)];
-  const oldOwner = new Map(old.steps.flatMap((stage) => old.diagnostics[stage.id].map((owner) => [owner, stage] as const)));
+  const teachingDrawing = (applications: readonly import('./types').Application[]) => {
+    const teaching = checkedTeachingApplications(proof, applications);
+    const rootBlock = applications.some((app) => app.id === proof.root.app);
+    if (!teaching.length && !(resultAngle && rootBlock)) return null;
+    const witnesses = completeTeachingWitnesses(teaching);
+    const angles = [
+      ...(witnesses.angles ?? []).map((angle) => ({
+        ...angle,
+        color:
+          rootBlock &&
+          angle.color === 'result' &&
+          !(
+            resultRays &&
+            sameWitnessRays(
+              { at: proof.points[angle.at], first: proof.points[angle.first], second: proof.points[angle.second] },
+              resultRays,
+            )
+          )
+            ? ('aux' as const)
+            : angle.color,
+      })),
+      ...(resultAngle && rootBlock ? [resultAngle] : []),
+      ...teaching.flatMap((app) => {
+        const b = app.binding;
+        if (b.kind !== 'metric.isosceles-trapezoid-altitude' && b.kind !== 'section.area-parallel-bases') return [];
+        const along = b.bases[0].find((id) => !vEq(proof.points[id], proof.points[b.foot]))!;
+        return [{ at: b.foot, first: b.vertex, second: along, color: 'aux' as const }];
+      }),
+    ];
+    const complete = {
+      ...witnesses,
+      angles: [
+        ...new Map(angles.map((angle) => [JSON.stringify([angle.at, [angle.first, angle.second].sort(), angle.color]), angle])).values(),
+      ],
+    };
+    const required = witnessPointIds(snapshot, complete);
+    const ancestry = new Set(applications.flatMap((app) => [app.id, ...graph.ancestry.get(app.id)!]));
+    for (const id of required) {
+      const owner = graph.introductions.get(id);
+      if (!proof.points[id] || (owner ? !ancestry.has(owner) : snapshot.points[id]?.origin !== 'given'))
+        throw Error('Required teaching witness lacks checked introduction ancestry');
+    }
+    return { teaching, witnesses: complete, required };
+  };
   // Contiguous topological groups preserve the checked quotient and make grouping independent of discovery and locale.
-  const planFor = (groups: readonly (readonly string[])[]) =>
-    buildGraphRenderPlan(graph, {
+  const planFor = (groups: readonly (readonly string[])[]) => {
+    const initial = buildGraphRenderPlan(graph, {
       anchors: new Set(graph.order),
       policy: {
         id: 'semantic-explanation-paragraphs-v1',
@@ -276,13 +460,60 @@ export function renderSemanticProof(
         split: (block) => [block.applications.map((app) => app.id)],
       },
     });
+    const plan = {
+      ...initial,
+      blocks: (() => {
+        const owner = new Map(initial.blocks.flatMap((block, at) => block.applications.map((app) => [app.id, at] as const)));
+        const parents = new Map(initial.blocks.map((_, at) => [at, new Set<number>()]));
+        for (const [id, dependencies] of presentationParents)
+          for (const dependency of dependencies)
+            if (owner.get(id) !== owner.get(dependency)) parents.get(owner.get(id)!)!.add(owner.get(dependency)!);
+        const ordered = renderTopologicalOrder(
+          initial.blocks.map((_, at) => at),
+          parents,
+          (at) => String(at).padStart(12, '0'),
+        );
+        if (!ordered) throw Error('Semantic paragraphs cross checked witness teaching order');
+        return ordered.map((at) => initial.blocks[at]);
+      })().map((block) => {
+        const geometricReduction = block.applications.some((app) =>
+          ['angle.linear-dihedral', 'angle.dihedral-realization'].includes(app.binding.kind),
+        );
+        const pending = new Set(block.applications.map((app) => app.id));
+        const applications: (typeof block.applications)[number][] = [];
+        while (pending.size) {
+          const ready = block.applications.filter(
+            (app) => pending.has(app.id) && [...presentationParents.get(app.id)!].every((parent) => !pending.has(parent)),
+          );
+          if (!ready.length) throw Error('Semantic paragraph has cyclic application dependencies');
+          // Geometry precedes independent arithmetic; premise and point-introduction ancestry remain authoritative.
+          const chosen =
+            (geometricReduction ? ready.find((app) => app.outputs.every((claim) => assertionReading(claim) === 'predicate')) : undefined) ??
+            ready[0];
+          applications.push(chosen);
+          pending.delete(chosen.id);
+        }
+        const { defines: _defines, definedPoints: _definedPoints, ...unchanged } = block;
+        const introduced = applications.flatMap((app) => app.introduces);
+        return {
+          ...unchanged,
+          applications,
+          ...(introduced.length === 1 ? { defines: introduced[0] } : introduced.length > 1 ? { definedPoints: introduced } : {}),
+        };
+      }),
+    };
+    validateGraphRenderPlan(graph, plan);
+    for (const block of plan.blocks) teachingDrawing(block.applications);
+    return plan;
+  };
   const make = (groups: readonly (readonly string[])[]) => {
     const plan = planFor(groups);
     return { plan, checked: checkSemanticExplanation(snapshot, proof, proposeSemanticExplanation(snapshot, proof, plan.blocks)) };
   };
   /** An unchecked proposal of a candidate partition, for budgeting only: the packed partition is checked once at the end. */
-  const budgeted = (groups: readonly (readonly string[])[]) => proposeSemanticExplanation(snapshot, proof, planFor(groups).blocks);
+  const budgeted = (groups: readonly (readonly string[])[]) => proposeForBudgeting(snapshot, proof, planFor(groups).blocks);
   const fits = (checked: Pick<ReturnType<typeof checkSemanticExplanation>, 'nodes' | 'expressions'>, owners: readonly string[]) => {
+    if (!fitsPlanarArea(owners) || !oneIdea(owners)) return false;
     const node = checked.nodes.find(
       (item) => item.owners.length === owners.length && item.owners.every((owner) => owners.includes(owner)),
     )!;
@@ -291,7 +522,8 @@ export function renderSemanticProof(
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const fragment = budgetSemanticNode(checked, node.id, naming, false, proof.root, reserved);
-        if (fragment.lines.length > BOARD_ITEMS || physicalRows(fragment.lines) > STEP_ROW_LIMIT) return false;
+        if (fragment.lines.length > BOARD_ITEMS || physicalRows(fragment.lines) > STEP_ROW_LIMIT || !mathematicalNoteParts(fragment))
+          return false;
       }
       return true;
     } finally {
@@ -310,7 +542,7 @@ export function renderSemanticProof(
     const owner = new Map(groups.flatMap((group, at) => group.map((id) => [id, at] as const)));
     const parents = groups.map(() => new Set<number>());
     const children = groups.map(() => [] as number[]);
-    for (const [id, ids] of graph.dependencies)
+    for (const [id, ids] of presentationParents)
       for (const parent of ids) {
         const from = owner.get(parent)!,
           to = owner.get(id)!;
@@ -323,6 +555,25 @@ export function renderSemanticProof(
     const ready = pending.flatMap((count, at) => (count === 0 ? [at] : []));
     for (let at = 0; at < ready.length; at++) for (const child of children[ready[at]]) if (--pending[child] === 0) ready.push(child);
     return ready.length === groups.length;
+  };
+  /**
+   * Whether a paragraph made of these applications may be written as one step. A merge that makes the quotient cyclic or a
+   * paragraph unsupported is not made. The same paragraph is asked for again by every candidate order of the packing, so the
+   * answer is kept by its applications.
+   */
+  const fitted = new Map<string, boolean>();
+  const mergeFits = (candidate: readonly (readonly string[])[], merged: readonly string[]): boolean => {
+    try {
+      if (!acyclic(candidate)) return false;
+      // The cheap refusals come before the proposal of a whole partition for budgeting.
+      if (!fitsPlanarArea(merged) || !oneIdea(merged)) return false;
+      const key = [...merged].sort().join('\0');
+      let known = fitted.get(key);
+      if (known === undefined) fitted.set(key, (known = fits(budgeted(candidate), merged)));
+      return known;
+    } catch {
+      return false;
+    }
   };
   const inlineIntoConsumers = (order: readonly string[]): string[][] => {
     const position = new Map(order.map((id, at) => [id, at]));
@@ -342,11 +593,7 @@ export function renderSemanticProof(
         const merged = [...target, id];
         if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
         const candidate = [...groups.filter((group) => group !== target && group !== source), merged];
-        try {
-          if (!acyclic(candidate) || !fits(budgeted(candidate), merged)) continue;
-        } catch {
-          continue; // a merge that makes the quotient cyclic or a paragraph unsupported is not made
-        }
+        if (!mergeFits(candidate, merged)) continue;
         groups = candidate;
         break;
       }
@@ -362,29 +609,22 @@ export function renderSemanticProof(
     };
     for (const user of [...new Set(groups.map(firstUser))]) {
       if (!user) continue;
-      let base: string[] | undefined;
-      for (const sibling of groups.filter((group) => firstUser(group) === user).sort((x, y) => position.get(x[0])! - position.get(y[0])!)) {
-        if (!groups.includes(sibling)) continue;
-        if (!base) {
-          base = sibling;
-          continue;
-        }
-        const merged = [...base, ...sibling];
-        if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) {
-          base = sibling;
-          continue;
-        }
-        const candidate = [...groups.filter((group) => group !== base && group !== sibling), merged];
-        try {
-          if (acyclic(candidate) && fits(budgeted(candidate), merged)) {
-            groups = candidate;
-            base = merged;
-            continue;
+      // Any two siblings that fit together share a step, not only neighbours in the visiting order: a merge that fails for one
+      // pair must not hide another pair that fits.
+      for (let merging = true; merging; ) {
+        merging = false;
+        const siblings = groups.filter((group) => firstUser(group) === user).sort((x, y) => position.get(x[0])! - position.get(y[0])!);
+        search: for (let i = 0; i < siblings.length; i++)
+          for (let j = i + 1; j < siblings.length; j++) {
+            const merged = [...siblings[i], ...siblings[j]];
+            if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+            const candidate = [...groups.filter((group) => group !== siblings[i] && group !== siblings[j]), merged];
+            if (mergeFits(candidate, merged)) {
+              groups = candidate;
+              merging = true;
+              break search;
+            }
           }
-        } catch {
-          /* a merge that makes the quotient cyclic is not made */
-        }
-        base = sibling;
       }
     }
     return groups;
@@ -399,7 +639,25 @@ export function renderSemanticProof(
     suggested = graph.order.map((owner) => [owner]);
   }
   const groups: string[][] = suggestedFits ? suggested : [];
-  if (!suggestedFits) groups.push(...inlineIntoConsumers(suggested.flat()));
+  if (!suggestedFits) {
+    const original = suggested.flat();
+    // The order of the packing follows the structure of the proof, not how a line was written: two spellings of one
+    // question pack the same paragraphs. The other candidate orders are derived from the same keys, so the fewest
+    // paragraphs over all of them is spelling-independent too.
+    const keys = graph.orderKeys ?? graph.signatures;
+    const packings = ['', ...Array.from({ length: PACKING_ORDERS - 1 }, (_, at) => `order-${at}`)].map((seed) => {
+      const order = renderTopologicalOrder(original, presentationParents, (id) => (seed ? renderFingerprint(seed + keys.get(id)!) : keys.get(id)!));
+      // Reverse packing must use the same precedence DAG as contraction checks. Otherwise a new
+      // geometry-before-metric edge can make a source visit precede its still-unpacked consumer.
+      if (!order) throw Error('Semantic presentation precedence is cyclic');
+      return inlineIntoConsumers(order);
+    });
+    // Equally short packings are ordered by their candidate order, the unseeded one first: it is the packing the proof's own
+    // structure gives, and numeric variants of one problem then share it unless a width flips a fit.
+    const fewest = Math.min(...packings.map((partition) => partition.length));
+    const best = packings.find((partition) => partition.length === fewest)!;
+    groups.push(...best);
+  }
   // Optional teaching paragraphs may keep a separate conclusion or construction stage after compact packing.
   // Every refinement remains a checked graph quotient and must fit the same exact semantic budgets.
   if (keepParagraphs && groups.length < suggested.length) {
@@ -432,6 +690,8 @@ export function renderSemanticProof(
     }
   }
   const { plan, checked } = make(groups);
+  if (plan.blocks.some((block) => !fitsPlanarArea(block.applications.map((app) => app.id))))
+    throw Error('A planar area paragraph includes a foreign helper drawing');
   const seenTitles = new Map<string, number>();
   const blockAncestry = new Map<string, Set<string>>();
   const definer = new Map<string, string>();
@@ -456,11 +716,11 @@ export function renderSemanticProof(
       );
       for (const application of block.applications) for (const point of application.introduces) definer.set(point, block.id);
       const goalNames = {
-        points: (ids: readonly string[]) => ids.map((id) => displayName(old.names[id])).join(''),
+        points: (ids: readonly string[]) => ids.map((id) => displayName(allocatedNames[id])).join(''),
         plane: (id: string) => {
           const record = snapshot.planes[id];
           return record && 'triple' in record
-            ? `(${(record.displayOrder ?? record.triple).map((point) => displayName(old.names[point])).join('')})`
+            ? `(${(record.displayOrder ?? record.triple).map((point) => displayName(allocatedNames[point])).join('')})`
             : undefined;
         },
       };
@@ -470,6 +730,10 @@ export function renderSemanticProof(
             ? tr('Тело — правильный тетраэдр')
             : tr('Тело — правильный октаэдр')
           : schoolGoalTitle(claim, goalNames);
+      const introducedAt = (at: number) =>
+        fragment.introducedPoints[at] === undefined
+          ? undefined
+          : { point: fragment.introducedPoints[at], definition: fragment.introducedDefinitions[at] };
       // The title states the idea of the step: its last result that is more than an incidence or a restated definition.
       const node = checked.nodes.find((entry) => entry.id === block.id)!;
       const visible = mainAssertions(node, proof.root);
@@ -477,43 +741,147 @@ export function renderSemanticProof(
       const headline = [...visible].reverse().find((assertion) => !TRIVIAL_TITLES.has(assertion.claim.kind) && titleOf(assertion.claim));
       // Several polygon areas in one step (the equal faces of a prism) are titled as a set, not by the last of them.
       const areas = visible.filter((assertion) => assertion.claim.kind === 'polygon-area-sq').length;
+      const chordGroup = block.applications.find((app) => app.binding.kind === 'section.cube-midpoint-chords');
+      const groupTitle =
+        chordGroup?.binding.kind === 'section.cube-midpoint-chords'
+          ? tr('Равенство сторон и малых диагоналей {{0}}', [goalNames.points(chordGroup.binding.cycle)])
+          : undefined;
       const goal =
+        groupTitle ??
         (headline?.claim.kind === 'polygon-area-sq' && areas >= 3 ? tr('площади {{0}} многоугольников', [areas]) : undefined) ??
         (headline && titleOf(headline.claim)) ??
         (fragment.introducedClaims[0] &&
-          (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames) ?? titleOf(fragment.introducedClaims[0]))) ??
+          (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames, introducedAt(0)) ??
+            titleOf(fragment.introducedClaims[0]))) ??
         (results.length || node.assertions.length ? titleOf((results.at(-1) ?? node.assertions.at(-1)!.claim) as Claim) : undefined);
-      // The drawing and the fallback wording are those of the step the headline belongs to.
-      const stage = oldOwner.get(headline?.evidence.app ?? block.applications.at(-1)!.id) ?? oldOwner.get(block.applications.at(-1)!.id)!;
+      // Draw this checked paragraph, not the wider provisional block used to allocate names.
+      const stage = drawParagraph(block.applications, context);
       // A title is read before the note that introduces a point: a title that names a point of this step defines it.
       const namedIn = (text: string, id: string) =>
         [...text.matchAll(/(?<!\p{L})((?:[A-Z][₀-₉]*)+)(?!\p{L})/gu)].some((run) =>
-          (run[1].match(/[A-Z][₀-₉]*/g) ?? ([] as string[])).includes(displayName(old.names[id])),
-        ) && !text.includes(`${displayName(old.names[id])} —`);
-      const placedTitle = fragment.introducedClaims[0] && schoolIntroducedTitle(fragment.introducedClaims[0], goalNames);
+          (run[1].match(/[A-Z][₀-₉]*/g) ?? ([] as string[])).includes(displayName(allocatedNames[id])),
+        ) && !text.includes(`${displayName(allocatedNames[id])} —`);
+      const placedTitle = fragment.introducedClaims[0] && schoolIntroducedTitle(fragment.introducedClaims[0], goalNames, introducedAt(0));
+      const titleClaim = headline?.claim ?? fragment.introducedClaims[0] ?? results.at(-1) ?? node.assertions.at(-1)?.claim;
       const defined = fragment.introducedPoints.flatMap((id, at) => {
         if (!goal || goal === placedTitle || !namedIn(goal, id)) return [];
-        const clause = schoolIntroducedClause(fragment.introducedClaims[at], id, goalNames);
+        const introduced = fragment.introducedClaims[at];
+        if (titleClaim && introduced && factKey(titleClaim) === factKey(introduced) && goal === titleOf(introduced)) return [];
+        const clause = schoolIntroducedClause(fragment.introducedClaims[at], id, goalNames, fragment.introducedDefinitions[at]);
         return clause ? [clause] : [];
       });
       const title = (goal && defined.length ? tr('{{0}}, где {{1}}', [goal, defined.join('; ')]) : goal) ?? stage.title,
         ordinal = (seenTitles.get(title) ?? 0) + 1;
       seenTitles.set(title, ordinal);
-      const cues = retainedCues(stage.cues, available, old.names, proof);
-      for (const id of fragment.uses) {
-        if (cues.some((cue) => cue.kind === 'point' && cue.label === displayName(old.names[id]))) continue;
-        cues.push({ kind: 'point', at: proof.points[id], label: displayName(old.names[id]), color: 'aux' });
+      const cues = retainedCues(stage.cues, available, allocatedNames, proof).map((cue): Cue => {
+        if (
+          !block.applications.some((app) => app.id === proof.root.app) ||
+          !angleCorrespondence ||
+          cue.kind !== 'angle' ||
+          cue.color !== 'result'
+        )
+          return cue;
+        const matches = resultRays && sameWitnessRays({ at: cue.at, first: cue.toward1, second: cue.toward2 }, resultRays);
+        if (matches) return cue;
+        const { label: _label, ...geometry } = cue;
+        return { ...geometry, color: 'aux' };
+      });
+      const drawing = teachingDrawing(block.applications);
+      if (drawing) {
+        for (const id of drawing.required) available.add(id);
+        cues.push(...witnessCues(snapshot, context, drawing.witnesses));
+        const { teaching } = drawing;
+        const archive = new Map(proof.applications.map((app) => [app.id, app]));
+        const measured = new Set<string>();
+        for (const app of teaching)
+          for (const claim of [...app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]), ...app.outputs]) {
+            if (claim.kind !== 'length-sq' || !claim.segment.every((id) => available.has(id))) continue;
+            const key = [...claim.segment].sort().join('\0');
+            if (measured.has(key)) continue;
+            measured.add(key);
+            cues.push({
+              kind: 'segment',
+              from: proof.points[claim.segment[0]],
+              to: proof.points[claim.segment[1]],
+              color: 'a',
+              labelKind: 'measurement',
+              measurementName: claim.segment.map((id) => displayName(allocatedNames[id])).join(''),
+              label: claim.segment.map((id) => displayName(allocatedNames[id])).join(''),
+            });
+          }
       }
+
+      const comparisonPoints = new Set(
+        block.applications.flatMap((app) =>
+          app.binding.kind === 'section.area-projection' ? [...app.binding.cycle, ...app.binding.projected] : [],
+        ),
+      );
+      // This anonymous center illustrates the checked six-equilateral decomposition.
+      // It is not a named construction or a premise of any arithmetic or theorem check.
+      for (const app of block.applications) {
+        if (app.rule !== 'area.regular-hexagon' || app.binding.kind !== 'area.regular-hexagon' || app.binding.cycle.length !== 6)
+          continue;
+        const vertices = app.binding.cycle.map((id) => context.point(id).position);
+        const center = vScale(vertices.reduce((sum, point) => vAdd(sum, point)), radFromRat(rat(1, 6)));
+        for (let at = 0; at < vertices.length; at++)
+          cues.push({
+            kind: 'polygon',
+            points: [center, vertices[at], vertices[(at + 1) % vertices.length]],
+            color: at % 2 ? 'b' : 'a',
+            filled: true,
+          });
+      }
+      for (const id of fragment.uses) {
+        if (comparisonPoints.size && !comparisonPoints.has(id)) continue;
+        if (cues.some((cue) => cue.kind === 'point' && cue.label === displayName(allocatedNames[id]))) continue;
+        cues.push({ kind: 'point', at: proof.points[id], label: displayName(allocatedNames[id]), color: 'aux' });
+      }
+      const polygons = new Map<string, Cue>();
+      const distinct = cues.filter((cue, at) => {
+        if (cue.kind === 'angle')
+          return !cues
+            .slice(at + 1)
+            .some(
+              (other) =>
+                other.kind === 'angle' &&
+                sameWitnessRays(
+                  { at: cue.at, first: cue.toward1, second: cue.toward2 },
+                  { at: other.at, first: other.toward1, second: other.toward2 },
+                ),
+            );
+        if (cue.kind === 'point' || cue.kind === 'segment') {
+          // The same mark drawn twice (the stage's own cue and a witness or measurement of the same figure)
+          // would letter the drawing twice; the later one carries the checked styling.
+          const key = (other: Cue): string | undefined =>
+            other.kind === 'point'
+              ? `point\0${stableKey(other.at)}\0${other.label ?? ''}`
+              : other.kind === 'segment'
+                ? `segment\0${[stableKey(other.from), stableKey(other.to)].sort().join('\0')}\0${other.label ?? ''}\0${other.labelKind ?? ''}`
+                : undefined;
+          const mine = key(cue);
+          return !cues.slice(at + 1).some((other) => key(other) === mine);
+        }
+        if (cue.kind !== 'polygon') return true;
+        const vertices = cue.points.map((point) => stableKey(point));
+        const rotations = vertices.flatMap((_, at) => {
+          const cycle = [...vertices.slice(at), ...vertices.slice(0, at)];
+          return [JSON.stringify(cycle), JSON.stringify([...cycle].reverse())];
+        });
+        const key = rotations.sort()[0];
+        polygons.set(key, cue); // Checked witness styling takes precedence over the generic outline.
+        return false;
+      });
+      distinct.push(...polygons.values());
       return {
         title: ordinal === 1 ? title : `${title} (${ordinal})`,
         // An unsupported display is retained as an explicit gap by the independent regeneration below.
-        lines: fragment.lines.length ? fragment.lines : stage.lines,
+        lines: fragment.lines,
         note: mathematicalNote(fragment),
-        cues: cues.length ? cues : stage.cues,
+        cues: distinct.length ? distinct : stage.cues,
         uses: [...available],
       };
     },
-    old.names,
+    allocatedNames,
   );
   return { plan, rendered: { ...rendered, semanticExplanation: checked.proposal, semanticLocale: appLocale() } };
 }
@@ -565,7 +933,9 @@ export function auditSemanticPublication(
         throw Error('Semantic publication contains an unexpected mathematical assertion');
       if (!stage || JSON.stringify(stage.lines) !== JSON.stringify(expected.lines))
         gaps.push({ kind: 'assertion', node: node.id, detail: 'Displayed mathematical rows differ from the checked semantic assertions' });
-      const expectedNotes = mathematicalNoteParts(fragment).map((part) => normalize([], part).note!);
+      const noteParts = mathematicalNoteParts(fragment);
+      if (!noteParts) throw Error('Semantic publication exceeds the mandatory-note budget');
+      const expectedNotes = noteParts.map((part) => normalize([], part).note!);
       if (stage && !onlyOmittedStatements(stage.note ?? '', expectedNotes))
         throw Error(
           `Semantic publication contains an altered or additional mathematical statement in ${node.id}: ${JSON.stringify({ actual: stage.note, expected: expected.note })}`,

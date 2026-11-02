@@ -5,10 +5,9 @@ import { type CompetitionCertificate, type CompetitionResult } from '../claim/co
 import { type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from '../claim/identity';
 import type { Claim, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
-import { nativeMeasurePoints } from '../measures/recipes';
+import { figureVertices } from '../claim/sectionTruth';
 import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { SolidMeasureRenderingLimit } from '../templates/solidMeasures';
 import type { Solution, SolveInput } from '../types';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
@@ -19,7 +18,6 @@ import type { PreparedSolidTask, SolidKind, SolidPreparation, SolidQuestion, Sol
 export interface SolidSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export type SolidOutcome = (
   | Exclude<SolidPreparation, PreparedSolidTask>
@@ -37,13 +35,6 @@ export type SolidOutcome = (
       readonly status: 'render-error';
       readonly reason: 'presentation';
       readonly error: string;
-      readonly renderingLimit?: {
-        readonly code: 'solid-measure-rendering-limit';
-        readonly rule: string;
-        readonly detail: string;
-        readonly requiredRows: number;
-        readonly summands: number;
-      };
     })
 ) & {
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
@@ -66,7 +57,7 @@ export function solidGoal(question: SolidQuestion) {
 function exactNativeTarget(snapshot: ProofSnapshot, question: SolidQuestion): boolean {
   const figure = snapshot.figure;
   if (!figure || !FIGURE_AUTHORITY.validate(snapshot)) return false;
-  const native = nativeMeasurePoints(figure);
+  const native = figureVertices(figure);
   return (
     (question.kind === 'solid-volume' || question.kind === 'solid-surface-area') &&
     question.target === 'figure' &&
@@ -117,7 +108,6 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
           : { kind: 'solid-surface-area', vertices: task.question.vertices },
     },
     teaching: { domain: task.question.kind },
-    candidateBudget: options.candidateBudget,
     authority: FIGURE_AUTHORITY,
     rules: registry,
     goalPolicy: (snapshot) => solidGoalPolicy(snapshot, task.question),
@@ -156,17 +146,6 @@ export function solvePreparedSolid(task: PreparedSolidTask, options: SolidSolveO
       status: 'render-error',
       reason: 'presentation',
       error: error instanceof Error ? error.message : String(error),
-      ...(error instanceof SolidMeasureRenderingLimit
-        ? {
-            renderingLimit: {
-              code: error.code,
-              rule: error.rule,
-              detail: error.detail,
-              requiredRows: error.requiredRows,
-              summands: error.summands,
-            },
-          }
-        : {}),
     };
   }
 }

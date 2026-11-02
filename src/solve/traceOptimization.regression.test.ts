@@ -6,12 +6,10 @@ import { crossSection, polygonArea } from '../geometry/section';
 import { vEq } from '../math/vec3';
 import { setAppLocale } from '../i18n/locale';
 import { planeOfSlot } from './givenPlane';
-import { prepareSectionSource } from './sections/prepare';
-import { sourceTraceSectionBoundaries } from './sections/sourceTraceSectionStrategies';
 import { resolvePoint } from './claim/truth';
 import { solve } from './solvers';
 import { prepareTraceContinuation, schoolSegmentPlaneContinuation } from './traceSchoolContinuation';
-import { prismMeetingTrace, replayTraceBoundary, reviewedTraceInput } from './traceOptimization.testSupport';
+import { prismMeetingTrace, checkedTraceBoundary, reviewedTraceInput } from './traceOptimization.testSupport';
 
 it('replays opposite-face contours across scale and nearby authored shares', () => {
   for (const scale of ['1', '2', '3', '7/2'])
@@ -26,17 +24,14 @@ it('replays opposite-face contours across scale and nearby authored shares', () 
               { name: 'M', def: { kind: 'on-line', a: 'C1', b: 'D1', t: m } },
             ];
           });
-          const admitted = prepareSectionSource(input, 'section');
-          if (admitted.status !== 'ready') throw Error(admitted.reason);
-          const recipe = sourceTraceSectionBoundaries(admitted).plans[0];
-          expect(Object.keys(recipe.auxiliaries).length - recipe.goalCorners.length).toBe(1);
-          const { snapshot, verified } = replayTraceBoundary(admitted, recipe);
+          const { snapshot, verified, cycle, exteriorCount } = checkedTraceBoundary(input);
+          expect(exteriorCount).toBe(1);
           expect(verified.ok).toBe(true);
           const field = planeOfSlot(input, 'plane');
           if (typeof field === 'string') throw Error(field);
           const exact = crossSection(input.faces!, field.plane);
           if (!exact.ok || exact.section.kind !== 'polygon') throw Error('Expected a complete cut');
-          const actual = recipe.cycle.map((point) => resolvePoint(snapshot, point)!);
+          const actual = cycle.map((point) => resolvePoint(snapshot, point)!);
           expect(actual.length).toBe(exact.section.polygon.length);
           expect(actual.every((point) => exact.section.kind === 'polygon' && exact.section.polygon.some((p) => vEq(p, point)))).toBe(true);
           // Both constructions carry the same exact area; coordinate positions only certify it here.

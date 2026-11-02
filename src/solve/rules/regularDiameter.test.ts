@@ -4,13 +4,14 @@ import { application, candidate, ref } from '../claim/core.testSupport';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
-import { holds } from '../claim/truth';
+import { holds, resolvePoint } from '../claim/truth';
+import { vLenSq, vSub } from '../../math/vec3';
 import type { Claim, RuleBinding, RuleSpec } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { definitionRegularBase } from './definitionRegular';
 import { sourceAdmit } from './pilotSources';
 import { regularCentre } from './regularMetric';
-import { regularDiameterIncidence } from './regularDiameter';
+import { regularDiameter, regularDiameterIncidence } from './regularDiameter';
 
 function fixture(n: number, a = '2', origin = 'vertex') {
   const scene = templateScene('prism', { n: String(n), a, h: '3', origin });
@@ -122,5 +123,27 @@ describe('regular diameter incidence', () => {
       expect(run(false)).toEqual(run(true));
     }
     expect(regularDiameterIncidence).toMatchObject({ cost: 0, family: 'definition', chapter: 'planimetry', print: 'inline' });
+  });
+});
+
+describe('regular diameter length', () => {
+  it('uses one proved radius for every antipodal segment and rejects adjacent vertices or a missing premise', () => {
+    for (const n of [4, 6, 8, 12]) {
+      const f = fixture(n);
+      for (let at = 0; at < n; at++) {
+        const diameter = [f.cycle[at], f.cycle[(at + n / 2) % n]] as const;
+        const radius: Claim = { kind: 'length-sq', segment: ['TeacherCentre', diameter[0]], value:
+          vLenSq(vSub(resolvePoint(f.snapshot, diameter[0])!, resolvePoint(f.snapshot, 'TeacherCentre')!)),
+        };
+        const binding = { kind: 'regular.diameter' as const, cycle: f.cycle, centre: 'TeacherCentre', diameter };
+        const premises = [...f.premises, radius];
+        const checked = regularDiameter.check(f.snapshot, binding, premises);
+        expect(checked?.outputs).toHaveLength(1);
+        expect(holds(f.snapshot, checked!.outputs[0])).toBe(true);
+        for (let missing = 0; missing < premises.length; missing++)
+          expect(regularDiameter.check(f.snapshot, binding, premises.filter((_, index) => index !== missing))).toBeNull();
+        expect(regularDiameter.check(f.snapshot, { ...binding, diameter: [f.cycle[at], f.cycle[(at + 1) % n]] }, premises)).toBeNull();
+      }
+    }
   });
 });

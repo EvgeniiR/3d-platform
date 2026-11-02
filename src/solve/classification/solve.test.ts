@@ -9,7 +9,7 @@ import { solve } from '../solvers';
 import { replay } from '../claim/replay';
 import { freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
-import { CLASSIFICATION_REGISTRY, classificationAuthority, prepareClassification, solveClassification } from './solve';
+import { CLASSIFICATION_REGISTRY, classificationAuthority, prepareClassificationSource, solveClassification } from './solve';
 
 const task = LIBRARY.find((t) => t.id === 'supplement1-cube-polyhedron-kind-face-centres')!;
 const input = () => ({ ...libraryInput(task).input, method: 'synthetic' as const });
@@ -84,7 +84,7 @@ describe('checked school classification of the cube face centres', () => {
         const point = scene.points.find((p) => p.def.kind === 'face-center')!;
         if (point.def.kind === 'face-center') point.def.refs = ['A', 'B', 'C', 'A1'];
       }
-      expect(prepareClassification({ ...original, scene }).status).toBe('outside-framework');
+      expect(prepareClassificationSource({ ...original, scene }).status).toBe('outside-framework');
     }
     const box = LIBRARY.find((t) => t.id === 'supplement1-box-polyhedron-kind-face-centres')!;
     expect(solveClassification({ ...libraryInput(box).input, method: 'synthetic' }).status).toBe('outside-framework');

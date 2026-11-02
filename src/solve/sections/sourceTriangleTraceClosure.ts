@@ -11,7 +11,7 @@ export function extendTriangleTrace(
   skip = 0,
   diagonal = false,
 ): string | null {
-  for (const face of g.native)
+  for (const face of g.carriers)
     for (const apex of face) {
       const rays = [...known].flatMap((point) => {
         const d = g.shares.get(point);

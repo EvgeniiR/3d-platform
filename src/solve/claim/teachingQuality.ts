@@ -76,6 +76,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'metric.pythagoras-leg',
       'metric.pythagoras-converse',
       'metric.isosceles-altitude',
+      'metric.isosceles-trapezoid-altitude',
       'metric.right-triangle-altitude',
       'metric.right-triangle-offset-altitude',
       'regular.inscribed-right-angle',
@@ -215,6 +216,8 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
   [
     'classification',
     [
+      'body.prism',
+      'body.pyramid',
       'position.skew',
       'position.parallel-lines',
       'position.parallel-planes',
@@ -487,4 +490,23 @@ export function scoreTeachingQuality(
     Object.entries(quality.features).map(([key, value]) => [key, value * weights[key as keyof TeachingWeights]]),
   ) as unknown as TeachingQuality['features'];
   return { score: Object.values(contributions).reduce((a, b) => a + b, 0), contributions };
+}
+
+/**
+ * How much teaching work each rule of a checked proof carries: the number of teaching events its applications own. An
+ * audit that cannot complete reports no rule (the caller then has nothing to rank by), never a partial count.
+ */
+export function teachingEventsByRule(snapshot: ProofSnapshot, proof: ReplayedProof, registry: RuleRegistry): ReadonlyMap<RuleId, number> {
+  const counts = new Map<RuleId, number>();
+  try {
+    const quality = checkedTeachingQuality(snapshot, proof, registry);
+    const rules = new Map(proof.applications.map((app) => [app.id, app.rule]));
+    for (const event of quality.events) {
+      const rule = rules.get(event.owner);
+      if (rule) counts.set(rule, (counts.get(rule) ?? 0) + 1);
+    }
+  } catch {
+    counts.clear();
+  }
+  return counts;
 }

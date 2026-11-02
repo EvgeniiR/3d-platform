@@ -114,6 +114,7 @@ function heightBase(snapshot: ProofSnapshot, apex: string, base: string): Cycle 
 // its variable snapshot/source scans need a shared paid admission helper.
 export const pyramidHeightDirection = makeRule({
   id: 'pyramid.height-direction',
+  theorem: { forwardFacts: true, outputKinds: ['line-perp-plane'], reads: ['polygon-centre', 'centre', 'regular-tetrahedron'] },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,

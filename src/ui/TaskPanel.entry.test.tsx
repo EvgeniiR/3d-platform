@@ -70,7 +70,7 @@ async function renderPanel(
         solveBlocked={options.solveBlocked ?? null}
         faces={figure.faces}
         resolved={resolved}
-        bodies={[]}
+        bodies={input.bodies ?? []}
         polyhedra={[]}
         sceneHoverPointId={null}
         onStatementReferenceFocus={() => undefined}
@@ -403,4 +403,32 @@ it('opens a complete task for explicit editing and closes wording capture with k
   expect(host.querySelector('[contenteditable="true"]')).toBeNull();
   expect(document.activeElement).toBe(host.querySelector('.task-edit'));
   expect(actions.filter((action) => action.type === 'restart-slot' || action.type === 'set-scene-statement')).toEqual([]);
+});
+
+it('explains an inherited point question on a round body and retains explicit question choices', async () => {
+  const state = run(createInitialState(), { type: 'set-task-kind', kind: 'dihedral-edge' }, { type: 'set-template', id: 'cylinder' });
+  const actions: Action[] = [];
+  const host = await renderPanel(state, { actions });
+  expect(host.textContent).toContain('Сейчас на чертеже доступно: 2');
+  expect(host.textContent).toContain('Добавьте точки или измените фигуру.');
+  const select = host.querySelector<HTMLSelectElement>('select[aria-label="Что найти"]')!;
+  expect(select.value).toBe('dihedral-edge');
+  expect([...select.options].every((option) => !option.disabled)).toBe(true);
+  const volume = host.querySelector<HTMLButtonElement>('.task-scene-alternatives button')!;
+  await act(async () => volume.click());
+  expect(actions).toContainEqual({ type: 'set-task-kind', kind: 'solid-volume' });
+});
+
+it('describes the whole dihedral question rather than saying its edge needs three points', async () => {
+  const initial = createInitialState();
+  for (const count of [0, 1, 2]) {
+    const state = {
+      ...initial,
+      taskKind: 'dihedral-edge' as const,
+      scene: { ...initial.scene, points: initial.scene.points.slice(0, count) },
+    };
+    const host = await renderPanel(state);
+    expect(host.textContent).toContain(`Для этого вопроса нужны точки: 3. Сейчас на чертеже доступно: ${count}.`);
+    expect(host.textContent).not.toContain('Для поля «Ребро угла» нужны точки: 3');
+  }
 });

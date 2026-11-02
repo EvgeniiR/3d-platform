@@ -1,5 +1,3 @@
-import { withTechniques } from '../planning/techniques/registry';
-import { withMetricFamilyGoals } from '../planning/metricFamilyGoals';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
@@ -8,7 +6,7 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { SolveInput } from '../types';
 import { preparePointLine } from './prepare';
-import { pointLineMetric, withPointLineSchemes } from './goals';
+import * as ordinary from '../claim/ordinaryFamily';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,7 +39,7 @@ describe('point-line preparation from the original scene', () => {
     ]) {
       const task = ready(bookInput(id));
       expect(Object.isFrozen(task)).toBe(true);
-      expect(Object.isFrozen(task.capability)).toBe(true);
+      expect(Object.isFrozen(task.ordinary)).toBe(true);
       expect(Object.isFrozen(task.context)).toBe(true);
       expect(task.context.method).toBe('synthetic');
       expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
@@ -61,10 +59,11 @@ describe('point-line preparation from the original scene', () => {
       const task = ready(input);
       const reverse = ready({ ...input, slots: { ...input.slots, line: [...input.slots.line].reverse() } });
       expect(reverse.question).toEqual(task.question);
-      expect(reverse.capability).toEqual(task.capability);
+      expect(reverse.ordinary.goal).toEqual(task.ordinary.goal);
+      expect(reverse.source.figure).toEqual(task.source.figure);
       expect(task.question.point).toBe('P');
       expect(task.source.points.P.origin).toBe('given');
-      expect(task.capability.closureKinds).toContain('division');
+      expect(Object.values(task.source.points).map((point) => point.definition.kind)).toContain('division');
     }
   });
 
@@ -123,21 +122,15 @@ describe('point-line preparation from the original scene', () => {
     expect(task.source.points.A1.name).toBe('A1');
   });
 
-  it('keeps technique proposals from authorizing source eligibility or method policy', () => {
-    const unavailable = {
-      ...pointLineMetric,
-      *roles() {
-        throw Error('No legacy role planner');
-      },
-    };
-    const admitted = withTechniques([], () =>
-      withMetricFamilyGoals(false, () => withPointLineSchemes([unavailable], () => ready(cubeInput()))),
-    );
+  it('keeps theorem discovery out of source admission and method policy', () => {
+    const execute = vi.spyOn(ordinary, 'solveOrdinaryFamily').mockImplementation(() => {
+      throw Error('Preparation must not run theorem discovery');
+    });
+    const admitted = ready(cubeInput());
     expect(FIGURE_AUTHORITY.validate(admitted.source)).toBe(true);
-    const wrongMethod = { ...pointLineMetric, argument: 'volume' as const };
-    const independent = withTechniques([], () =>
-      withMetricFamilyGoals(false, () => withPointLineSchemes([wrongMethod], () => ready(cubeInput()))),
-    );
-    expect(independent.ordinary).toEqual(admitted.ordinary);
+    expect(admitted.context.method).toBe('synthetic');
+    expect(ready(cubeInput()).ordinary).toEqual(admitted.ordinary);
+    expect(preparePointLine({ ...cubeInput(), method: 'volume' })).toEqual({ status: 'outside-framework', reason: 'method' });
+    expect(execute).not.toHaveBeenCalled();
   });
 });

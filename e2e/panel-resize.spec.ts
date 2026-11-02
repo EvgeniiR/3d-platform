@@ -214,10 +214,18 @@ test.describe('adjacent layout', () => {
     const drawing = (await page.locator('.column--center').boundingBox())!;
     const boundary = panelBounds.x;
     expect(drawing.x + drawing.width).toBeCloseTo(boundary, 0);
-    const leftBorder = await panel(page).evaluate((element) => parseFloat(getComputedStyle(element).borderLeftWidth));
-    // The target deliberately uses 10 px of panel padding and extends into the drawing.
-    expect(hitArea.x + hitArea.width).toBeCloseTo(boundary + leftBorder + 10, 0);
-    expect(hitArea.x).toBeLessThan(boundary);
+    const gutter = await panel(page).evaluate((element) => {
+      const style = getComputedStyle(element);
+      return { border: parseFloat(style.borderLeftWidth), padding: parseFloat(style.paddingLeft) };
+    });
+    // The full 40/48 px receiving area is reserved inside the panel's border box.
+    expect(hitArea.x).toBeCloseTo(boundary + gutter.border, 0);
+    expect(hitArea.x + hitArea.width).toBeCloseTo(boundary + gutter.border + gutter.padding, 0);
+    expect(hitArea.width).toBeCloseTo(gutter.padding, 0);
+    expect(hitArea.x).toBeGreaterThanOrEqual(boundary);
+    expect(hitArea.x + hitArea.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width);
+    expect(hitArea.y).toBeGreaterThanOrEqual(panelBounds.y);
+    expect(hitArea.y + hitArea.height).toBeLessThanOrEqual(panelBounds.y + panelBounds.height);
     const grip = (await handle(page).locator('.panel-resize__grip').boundingBox())!;
     expect(
       await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.panel-resize')), {
@@ -228,10 +236,44 @@ test.describe('adjacent layout', () => {
     const canvasBounds = (await page.locator('.viewport canvas').boundingBox())!;
     expect(
       await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.viewport')), {
-        x: Math.min(canvasBounds.x + canvasBounds.width - 2, hitArea.x - 2),
+        x: canvasBounds.x + canvasBounds.width - 2,
         y: canvasBounds.y + canvasBounds.height / 2,
       }),
     ).toBe(true);
+    // Sweep the actual SVG edge opposite the splitter's full vertical receiving band.
+    // A contour at that edge must belong to its drawing, never to a hidden resize target.
+    for (const [tab, id] of [
+      ['Развёртка', 'net'],
+      ['Проекция', 'projection'],
+    ] as const) {
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      const svg = page.getByTestId(id);
+      await expect(svg).toBeVisible();
+      const ownership = await svg.evaluate((element) => {
+        const frame = element.getBoundingClientRect();
+        const strip = document.querySelector('.panel-resize')!.getBoundingClientRect();
+        const top = Math.max(frame.top + 2, strip.top + 2);
+        const bottom = Math.min(frame.bottom - 2, strip.bottom - 2);
+        const points = [0, 0.25, 0.5, 0.75, 1].map((share) => ({ x: frame.right - 2, y: top + share * (bottom - top) }));
+        return {
+          top,
+          bottom,
+          points: points.map((point) => {
+            const hit = document.elementFromPoint(point.x, point.y);
+            return { ...point, own: element.contains(hit), resize: Boolean(hit?.closest('.panel-resize')) };
+          }),
+        };
+      });
+      expect(ownership.bottom, 'the SVG and splitter have a real vertical overlap to probe').toBeGreaterThan(ownership.top);
+      expect(
+        ownership.points.every((point) => point.own),
+        `${tab}: every edge press belongs to the SVG`,
+      ).toBe(true);
+      expect(
+        ownership.points.some((point) => point.resize),
+        `${tab}: no drawing press belongs to the splitter`,
+      ).toBe(false);
+    }
     for (const tab of ['construction', 'problem'] as const) {
       await openWorkPanel(page, tab);
       await expect(handle(page)).toBeVisible();

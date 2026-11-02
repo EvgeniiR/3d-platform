@@ -11,12 +11,13 @@ import {
   libraryDialog,
   nextFrames,
   openStep,
+  openWalkthrough,
+  openWorkPanel,
   stepRows,
   useCoarsePointer,
   waitForScene,
   waitForStoredWork,
   walkthroughCard,
-  walkthroughEntry,
 } from './helpers';
 
 const cases = [
@@ -88,8 +89,8 @@ for (const profile of ['desktop', 'touch'] as const)
           buffer: Buffer.from(JSON.stringify(toDocumentState(state))),
         });
         await expect(modal).toBeHidden();
-        if ('method' in example) await chooseMethod(page, example.method);
-        await activate(walkthroughEntry(page));
+        await chooseMethod(page, 'method' in example ? example.method : 'coordinate');
+        await openWalkthrough(page, { tap: profile === 'touch' });
         await expect(page.locator('.answer__value')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.step__title').filter({ hasText: example.step })).toHaveCount(0);
@@ -156,6 +157,8 @@ for (const profile of ['desktop', 'touch'] as const)
         await page.waitForSelector('.viewport canvas');
         // The folded walkthrough is what was saved: it returns with no step shown and the answer hidden, once the
         // proof is checked again.
+        await expect(walkthroughCard(page)).toBeAttached({ timeout: 60_000 });
+        await openWorkPanel(page, 'solution');
         await expect(walkthroughCard(page)).toBeVisible({ timeout: 60_000 });
         await expect(walkthroughCard(page).locator('.steps > li')).toHaveCount(0);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);

@@ -383,12 +383,17 @@ test('replacing a sole round-solid template keeps its volume task ready', async 
     ['cone', 'конус'],
     ['sphere', 'шар'],
   ] as const) {
+    await openFigureEditor(page, false);
     if ((await page.getByLabel('Заготовка фигуры').inputValue()) !== templateId) {
       await page.getByLabel('Заготовка фигуры').selectOption(templateId);
       // The task data names the solid that is leaving, so the replacement is asked about first.
       await page.getByRole('dialog', { name: 'Это другая фигура' }).getByRole('button', { name: 'Собрать заново' }).click();
     }
 
+    await openTaskFields(page);
+    const bodyRow = page.locator('.question-field:visible').filter({ has: page.getByText('Тело', { exact: true }) });
+    const editBody = bodyRow.getByRole('button', { name: 'Изменить поле «Тело»', exact: true });
+    if (await editBody.isVisible()) await editBody.click();
     await expect(page.getByLabel('Тело', { exact: true })).toHaveValue(/^body-/);
     await expect(walkthroughEntry(page)).toBeEnabled();
     await expect(page.locator('.capture-bar')).toHaveCount(0);

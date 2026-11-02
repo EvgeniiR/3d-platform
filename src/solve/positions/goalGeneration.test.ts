@@ -8,12 +8,11 @@ import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POSITION_ADAPTER_RULES } from './registry';
 
-it('proves the advertised prism line-plane task with all specialized planners disabled', () => {
+it('proves the advertised prism line-plane task through the common source and theorem agenda', () => {
   const task = LIBRARY.find((entry) => entry.id === 'supplement1-prism-proof-a1l-abc')!;
   const input = { ...libraryInput(task).input, method: 'synthetic' as const };
-  const prepared = preparePosition('prove-line-plane-parallel', input, { planners: [], concurrencyPlanners: [] });
+  const prepared = preparePosition('prove-line-plane-parallel', input);
   if (prepared.status !== 'ready') throw new Error(prepared.reason);
-  expect(prepared.plans).toEqual([]);
   expect(prepared.goal.kind).toBe('line-plane-parallel');
   const result = solvePreparedPosition(prepared, { rules: POSITION_ADAPTER_RULES });
   if (result.status !== 'proved')

@@ -100,16 +100,17 @@ export function solveAnswer(
 interface Expected {
   code: ClassVariantsRefusal;
   reason: string;
+  minimumRetained?: number;
 }
 
-function refuse(code: ClassVariantsRefusal, reason: string, ids: readonly string[]): [string, Expected][] {
-  return ids.map((id) => [id, { code, reason }]);
+function refuse(code: ClassVariantsRefusal, reason: string, ids: readonly string[], minimumRetained?: number): [string, Expected][] {
+  return ids.map((id) => [id, { code, reason, ...(minimumRetained !== undefined ? { minimumRetained } : {}) }]);
 }
 
 /**
  * Every library task the generator does not give four variants, with the code it is refused by and why that is
  * the geometry or the rule and not a gap. The corpus loop below fails if any other task is refused, or if one of
- * these turns up with variants.
+ * these unexpectedly produces a complete set.
  */
 export const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
   // A cube, a regular tetrahedron and a regular octahedron each have exactly one length — their own edge. Changing it
@@ -204,6 +205,18 @@ export const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
   // The shape of the answer: a variant must have the original's, and for these tasks the original is a special proportion
   // (a table angle, a Pythagorean slant height, a whole multiple of π, a rational cosine) that few other lengths reproduce
   // within one more digit.
+  ...refuse(
+    'too-few',
+    'a rational tangent and the original rational cosine require both box diagonals to be whole; the profile permits only one new angle',
+    ['school-box-diagonal-base'],
+    1,
+  ),
+  ...refuse(
+    'too-few',
+    'a rational cosine requires a Pythagorean height and half-side; the profile permits only the original tangent 4/3 and the new tangent 3/4',
+    ['school-pyramid4-base-dihedral'],
+    1,
+  ),
   ...refuse('too-few', 'the answer is a table angle (60°) for the original proportions only; the others give arctg(…)', [
     'pyramid-lateral-edge-angle',
   ]),
@@ -217,6 +230,26 @@ export const REFUSED_BY_ID: Record<string, Expected> = Object.fromEntries([
  * equally hard ones it has (two or three), which the dialog reports as «found K of N».
  */
 export const FEWER_THAN_FOUR: Record<string, string> = Object.fromEntries([
+  ...['school-box-distance-intercepts'].map((id) => [
+    id,
+    'the rationalized distance and squared face area exceed the original intermediate digit limits for most proportions; the bounded second sweep retains three checked answers',
+  ]),
+  ...['school-prism6-triangle-altitude'].map((id) => [
+    id,
+    'the original lateral diagonal is whole; the profile permits only the original 3-4-5 pair and the three new pairs 6-8-10, 5-12-13 and 9-12-15',
+  ]),
+  ...['school-pyramid4-centre-face-distance'].map((id) => [
+    id,
+    'a rational altitude requires a Pythagorean height and half-side; other proportions add a proof paragraph or exceed the intermediate digit limit',
+  ]),
+  ...['school-pyramid6-parallel-section'].map((id) => [
+    id,
+    'the section area and intermediate vector lengths must keep the original digit limits; only three distinct areas survive the profile and arithmetic gates',
+  ]),
+  ...['supplement1-cube-km'].map((id) => [
+    id,
+    'only edges 2 and 4 retain the original three proof paragraphs; every other candidate edge in 2..30 needs four or five paragraphs',
+  ]),
   ...['sphere-volume'].map((id) => [
     id,
     'a whole multiple of π only when the radius is a multiple of 3, and the cube of the radius outgrows the digit limit after 9',

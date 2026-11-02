@@ -23,7 +23,6 @@ describe('native whole-solid admission', () => {
     expect(Object.isFrozen(task)).toBe(true);
     expect(task.context).toEqual({ chapter: 'perpendicularity', method: 'volume', allowBeyondSyllabus: false });
     expect(task.question.vertices).toHaveLength(kind === 'pyramid' ? 5 : 8);
-    expect(task.plans).toEqual([]);
     expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
     expect(task.source.admission!.scene).toEqual(input.scene);
     expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);
@@ -53,7 +52,6 @@ describe('native whole-solid admission', () => {
         expect(task.status, `${kind}:${family}:${n}`).toBe('ready');
         if (task.status !== 'ready') continue;
         expect(input).toEqual(before);
-        expect(task.plans).toEqual([]);
         expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
         expect(task.source.admission!.lifecycle).toBe('definition-arena-v1');
         expect(Object.values(task.source.points).every((point) => point.origin === 'given')).toBe(true);

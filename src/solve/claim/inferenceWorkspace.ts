@@ -47,7 +47,7 @@ export interface InferenceTemplate extends InferenceEdge {
   /** Exact checked output representation, independently of interned semantic fact identity. */
   readonly conclusions: readonly Claim[];
   readonly rule: RuleBinding['kind'];
-  readonly revision: 1;
+  readonly revision: number;
   readonly binding: RuleBinding;
   /** Object identities required in premise ancestry, excluding this inference's own introductions. */
   readonly requires: readonly string[];
@@ -88,7 +88,7 @@ export interface InferenceWorkspace extends InferenceGraph {
   };
 }
 
-export interface InferenceExtensionStats {
+interface InferenceExtensionStats {
   readonly checked: number;
   readonly reused: number;
   readonly extensions: number;
@@ -278,7 +278,7 @@ function createWorkspace(
       authorized = originallyAuthorized,
       sourceKey = stableKey(snapshot);
     const extension = { checked: 0, reused: 0, extensions: 0, retainedTemplates: 0, invalidations: 0 };
-    const footprints: SnapshotReadFootprint[] = [];
+    const footprints = new Map<InferenceTemplate, SnapshotReadFootprint>();
     // Weak keys do not retain a support's ancestry; each immutable application is charged in full.
     // Forks share checked templates but start a fresh memo, including its admission bounds.
     let materialized = new WeakMap<InferenceSupportRef['node'], Application>();
@@ -400,7 +400,7 @@ function createWorkspace(
           requires: required,
           estimate: applicationCost(rule, checked, context),
         });
-        if (footprint) footprints.push(footprint);
+        if (footprint) footprints.set(edge, footprint);
         templateIds.set(key, edge.id);
         edges.push(edge);
         factView = Object.freeze([...facts]);
@@ -531,7 +531,12 @@ function createWorkspace(
             return { ok: false as const, reason };
           };
           if (!authorized) return reject('Session source is invalidated');
-          if (authority.validate !== validate || authority.goalCorner !== goalCorner || authority.compatibleExtension !== compatibleExtension || !producerFrame.valid())
+          if (
+            authority.validate !== validate ||
+            authority.goalCorner !== goalCorner ||
+            authority.compatibleExtension !== compatibleExtension ||
+            !producerFrame.valid()
+          )
             return reject('Source authority or rule metadata changed');
           const next = immutable(nextInput);
           if (!hasSnapshotIdentity(next) || !validate(next)) return reject('Unauthenticated source extension');
@@ -564,8 +569,28 @@ function createWorkspace(
             return reject('Unauthenticated constructor catalogue');
           if (!Object.keys(auxiliaries).every((point) => resolvePoint(next, point))) return reject('Unresolved object definition');
           if (stableKey(next) === sourceKey) return { ok: true as const };
-          if (footprints.some((footprint) => !footprint.compatible(next)))
-            return reject('A checked inference depends on the changed object domain');
+          const refreshed = new Map<InferenceTemplate, SnapshotReadFootprint>();
+          for (const [edge, footprint] of footprints) {
+            if (footprint.compatible(next)) continue;
+            // A collection read can change after an append even when the theorem's actual result does not.
+            // Recheck that original application, preserving every ordered premise and full cooutput bundle.
+            const rule = registry.find((rule) => rule.id === edge.rule)!;
+            const observation = snapshotReadFootprint(next);
+            extension.checked++;
+            const checked = rule.check(
+              observation.snapshot,
+              edge.binding,
+              edge.premises.map((fact) => facts[fact]),
+            );
+            if (
+              !checked ||
+              stableKey(checked.outputs) !== stableKey(edge.conclusions) ||
+              stableKey(checked.introduces) !== stableKey(edge.introduces)
+            )
+              return reject('A checked inference depends on the changed object domain');
+            refreshed.set(edge, observation);
+          }
+          for (const [edge, footprint] of refreshed) footprints.set(edge, footprint);
           snapshot = next;
           sourceKey = stableKey(next);
           // Concrete application ids bind their final source snapshot; templates and their

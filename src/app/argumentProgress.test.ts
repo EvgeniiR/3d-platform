@@ -188,26 +188,17 @@ describe('durable selected arguments', () => {
     expect(readablePayload(await second.getScene(saved.documentId)).solutionProgress).toEqual(saved.solutionProgress);
   });
 
-  it('makes Automatic an explicit disclosure reset and preserves the independent Explorer prefix', () => {
+  it('makes Automatic an explicit disclosure reset while preserving mathematical Undo', () => {
     const { state } = argumentProgressTask();
-    const active = {
-      version: 'guided-solution-exploration-v1',
-      profile: 'native-section-area-exploration-v1',
-      actions: 'native-section-school-actions-v1',
-      method: 'synthetic',
-      history: [],
-    } as const;
     const prepared = {
       ...state,
       solved: true,
       revealed: 1,
       hideAnswer: false,
-      solutionProgress: { ...state.solutionProgress!, exploration: { ...active, history: [] } },
     };
     const next = reducer(prepared, { type: 'automatic-solution-choice' });
     expect(next).toMatchObject({ solved: false, revealed: 0, activeStepId: null, stepPlaneId: null, hideAnswer: true });
-    expect(next.solutionProgress?.walkthrough).toBeUndefined();
-    expect(next.solutionProgress?.exploration).toEqual(active);
+    expect(next.solutionProgress).toBeNull();
     expect(next.history).toBe(prepared.history);
     expect(reducer(state, { type: 'set-solution-method', method: 'coordinate' }).solutionProgress).toBeNull();
   });

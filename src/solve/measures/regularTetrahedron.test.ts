@@ -1,22 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { parseExact } from '../../math/parse';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { regularTetrahedronVolume } from './divisionRecipes';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { PILOT_PROOF_CONTEXT } from '../claim/policy';
+import { replayOrdinaryAcyclicProgram } from '../claim/replay';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { MEASURE_RULES } from './registry';
+import { prepareMeasure } from './prepare';
 
-describe('shared regular tetrahedron volume recipe', () => {
-  it('shares the unchanged native regular tetrahedron volume declaration with a bounded consumer', () => {
+describe('regular tetrahedron source volume', () => {
+  it('keeps authored midpoint identity while proving the exact native volume', () => {
     const scene = templateScene('tetrahedron', { a: '6' });
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-    const base = createFigureSnapshot(scene, ['A', 'B', 'C', 'D', 'M'], {}, {})!;
-    const recipes = regularTetrahedronVolume(base, ['A', 'B', 'C', 'D']);
-    expect(recipes).toHaveLength(1);
-    const recipe = recipes[0];
-    expect(recipe.demands.some((d) => d.binding.kind === 'volume.base-height')).toBe(true);
-    expect(Object.keys(recipe.auxiliaries)).toHaveLength(1);
-    expect(recipe.demands.find((d) => d.binding.kind === 'regular.centre')?.binding).toMatchObject({ medianMidpoint: 'M' });
-    const snapshot = createFigureSnapshot(scene, ['A', 'B', 'C', 'D', 'M'], recipe.planes, recipe.auxiliaries)!;
-    expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-    expect(regularTetrahedronVolume(base, ['A', 'B', 'C', 'M'])).toEqual([]);
-    expect(regularTetrahedronVolume({ ...base, admission: undefined }, ['A', 'B', 'C', 'D'])).toEqual([]);
+    const base = createFigureSnapshot(scene, ['A', 'B', 'C', 'D', 'M'], {}, {}, 'definition-arena-v1')!;
+    const snapshot = ordinaryConstructorFrame(base)!;
+    const found = solveOrdinaryFixture({
+      snapshot,
+      rules: MEASURE_RULES,
+      authority: FIGURE_AUTHORITY,
+      context: PILOT_PROOF_CONTEXT,
+      root: { kind: 'tetra-volume-sq', tetra: ['A', 'B', 'C', 'D'] },
+      goal: (claim) => claim.kind === 'tetra-volume-sq' && ['A', 'B', 'C', 'D'].every((point) => claim.tetra.includes(point)),
+    });
+    expect(found.status).toBe('proved');
+    if (found.status !== 'proved') throw Error(found.status);
+    expect(found.value).toMatchObject({ kind: 'tetra-volume-sq', value: parseExact('648') });
+    expect(found.proof.applications.some((app) => app.rule === 'volume.base-height')).toBe(true);
+    expect(found.proof.quality!.auxiliaryPoints).toBeLessThanOrEqual(1);
+    expect(found.snapshot.points.M).toEqual(base.points.M);
+    expect(
+      found.proof.applications.filter(
+        (app) =>
+          app.binding.kind === 'construction.midpoint' && [app.binding.a, app.binding.b].every((point) => ['A', 'B'].includes(point)),
+      ),
+    ).toEqual([]);
+    expect(
+      replayOrdinaryAcyclicProgram(found.snapshot, found.candidate, found.store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: PILOT_PROOF_CONTEXT,
+      }).ok,
+    ).toBe(true);
+    expect(
+      prepareMeasure(
+        'tetrahedron-volume',
+        assembleSolveInput({ scene, taskKind: 'tetrahedron-volume', slots: { tetra: ['A', 'B', 'C', 'M'] } }),
+      ).status,
+    ).not.toBe('ready');
   });
 });

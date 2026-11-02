@@ -64,7 +64,7 @@ describe('faithful original-checker observation views', () => {
       // A fresh owner really reevaluates the wrapper's new condition instead of transporting the old original result.
       const fresh = createExtensibleInferenceWorkspace(next, PILOT_PROOF_CONTEXT, [wrapped], FIGURE_AUTHORITY);
       expect(fresh.intern(binding, [])).toBeNull();
-      expect(check).toHaveBeenCalledTimes(2);
+      expect(check).toHaveBeenCalledTimes(3);
     },
   );
 

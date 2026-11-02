@@ -24,7 +24,7 @@ export interface CentreBody {
   readonly poles: LineRef;
   readonly centre: string;
 }
-export type ClassificationRule = Extract<RuleId, `classification.${string}`>;
+type ClassificationRule = Extract<RuleId, `classification.${string}`>;
 type ClassificationBinding = Extract<RuleBinding, { kind: ClassificationRule }>;
 export function cubeCentreBody(snapshot: ProofSnapshot, vertices: readonly string[]): Omit<CentreBody, 'centre'> | null {
   const f = snapshot.figure;
@@ -60,7 +60,7 @@ function edgeSource(snapshot: ProofSnapshot): Extract<Claim, { kind: 'length-sq'
   return f?.kind === 'box' ? { kind: 'length-sq', segment: [f.bottom[0], f.bottom[1]], value: radSquare(f.edges[0]) } : null;
 }
 /** One original schema owns both open prerequisites and the checker that consumes actual ordered evidence. */
-export function classificationPrerequisites(snapshot: ProofSnapshot, binding: ClassificationBinding): readonly ClaimPattern[] | null {
+function classificationPrerequisites(snapshot: ProofSnapshot, binding: ClassificationBinding): readonly ClaimPattern[] | null {
   const sources = sourcePremises(snapshot, binding);
   switch (binding.kind) {
     case 'classification.cube-equator':
@@ -113,7 +113,7 @@ function hypotheses(snapshot: ProofSnapshot, binding: ClassificationBinding, fac
   }
   return premises;
 }
-export function classificationOutputs(snapshot: ProofSnapshot, binding: ClassificationBinding): readonly Claim[] {
+function classificationOutputs(snapshot: ProofSnapshot, binding: ClassificationBinding): readonly Claim[] {
   switch (binding.kind) {
     case 'classification.cube-equator':
       return [square(binding), centre(binding)];
@@ -159,7 +159,7 @@ function* frames(snapshot: ProofSnapshot, goal: ClaimPattern, spend: () => boole
   }
 }
 /** Point and carrier acquisition are untrusted role proposals; no completed proof sequence is manufactured. */
-export function* classificationInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+function* classificationInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind !== 'polyhedron-kind' || view.goal.value !== 'regular-octahedron' || !view.spend()) return;
   const b = cubeCentreBody(view.snapshot(), view.goal.vertices);
   if (!b) return;

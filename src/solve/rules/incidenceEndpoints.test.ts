@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
 import { application, candidate, ref } from '../claim/core.testSupport';
-import { factKey } from '../claim/identity';
+import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
 import type { Application, Claim, LineRef, RuleBinding, RuleSpec, RuleView } from '../claim/types';
@@ -10,8 +10,6 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { incidenceAffine, incidenceDefinition } from './pilotIncidence';
 import { sourceAdmit } from './pilotSources';
 import { distanceToLine } from './distanceReadings';
-import { focusRules } from '../planning/focus';
-import type { RuleDemand } from '../planning/demandTypes';
 
 function fixture(t: string) {
   const scene = templateScene('cube', { a: '3/2' });
@@ -61,7 +59,7 @@ describe('authored endpoint incidence without aliasing', () => {
     }
   });
 
-  it('selects the division supported by the requested carrier from a focused union of facts', () => {
+  it('selects the division supported by the requested carrier from the actual union of checked facts', () => {
     const scene = templateScene('cube', { a: '2' });
     scene.points.push({ id: 'O', name: 'O', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C' } });
     const snapshot = createFigureSnapshot(scene, ['O'], { diagonal: { triple: ['A', 'C', 'A1'] } }, {})!;
@@ -83,19 +81,21 @@ describe('authored endpoint incidence without aliasing', () => {
         ),
       ];
     });
-    const demands: RuleDemand[] = bindings.map((binding, i) => ({ binding, facts: premises[i] }));
-    const [focused] = focusRules(snapshot, demands, [incidenceAffine]);
-    for (const field of ['check', 'revision', 'cost', 'family', 'chapter'] as const) expect(focused[field]).toBe(incidenceAffine[field]);
     for (const facts of [premises.flat(), premises.flat().reverse()]) {
       const proposals = [
-        ...focused.propose({ snapshot, facts: facts.map((claim) => ({ key: factKey(claim), claim })), spend: () => true }),
+        ...bindings.flatMap((binding) => [
+          ...incidenceAffine.boundDiscovery!.propose(
+            { snapshot, facts: facts.map((claim) => ({ key: factKey(claim), claim })), spend: () => true },
+            binding,
+          ),
+        ]),
       ];
       for (let i = 0; i < bindings.length; i++) {
         expect(proposals).toContainEqual({ binding: bindings[i], premises: premises[i].map(factKey) });
-        expect(focused.check(snapshot, bindings[i], premises[i])).not.toBeNull();
+        expect(incidenceAffine.check(snapshot, bindings[i], premises[i])).not.toBeNull();
         for (let omitted = 0; omitted < premises[i].length; omitted++)
           expect(
-            focused.check(
+            incidenceAffine.check(
               snapshot,
               bindings[i],
               premises[i].filter((_, at) => at !== omitted),
@@ -137,6 +137,42 @@ describe('authored endpoint incidence without aliasing', () => {
     }
   });
 
+  it('reuses immutable definition roles while new auxiliary witnesses activate their ordered ports', () => {
+    const { id: _id, ...base } = fixture('1/3');
+    const snapshot = freezeSnapshot({
+      ...base,
+      points: { ...base.points, H: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } } },
+      planes: { ...base.planes, cut: { triple: ['H', 'C', 'C1'] } },
+    });
+    const witness: Claim = { kind: 'division', point: 'H', a: 'A', b: 'B', t: parseExact('1/2') };
+    const added = { claim: witness, key: factKey(witness) };
+    const readFacts = [added].filter((entry) => incidenceDefinition.theorem!.reads!.includes(entry.claim.kind));
+    const run = (delta: boolean) => [
+      ...incidenceDefinition.propose({ snapshot, facts: readFacts, ...(delta ? { changedFacts: readFacts } : {}), spend: () => true }),
+    ];
+    const full = run(false),
+      delta = run(true);
+    expect(delta).toEqual(full.filter((proposal) => proposal.premises.includes(added.key)));
+    expect(delta.length).toBeGreaterThan(0);
+    for (const proposal of delta)
+      expect(
+        incidenceDefinition.check(
+          snapshot,
+          proposal.binding,
+          proposal.premises.map(() => witness),
+        ),
+      ).not.toBeNull();
+    const { id: _nextId, ...next } = snapshot;
+    const extended = freezeSnapshot({ ...next, planes: { ...next.planes, other: { triple: ['A', 'D', 'D1'] } } });
+    expect(
+      [...incidenceDefinition.propose({ snapshot: extended, facts: [added], spend: () => true })].some(
+        (proposal) =>
+          proposal.binding.kind === 'incidence.definition' &&
+          proposal.binding.carrier.kind === 'plane' &&
+          proposal.binding.carrier.plane === 'other',
+      ),
+    ).toBe(true);
+  });
   it('adds charged endpoint carrier proposals without changing nonendpoint enumeration', () => {
     for (const t of ['0', '1/3']) {
       const snapshot = fixture(t);

@@ -81,22 +81,31 @@ describe('problem variants over the task book', () => {
         if (expected?.code === 'answer-independent') expect(await refusalOf(coordinateFixture(task)), expected.reason).toBe(expected.code);
         return;
       }
-      if (expected !== undefined) {
+      if (expected !== undefined && expected.code !== 'too-few') {
         expect(await refusalOf(state), expected.reason).toBe(expected.code);
         return;
       }
       expect(eligibility.ok, eligibility.ok ? '' : `refused by ${eligibility.code}`).toBe(true);
-      const count = DEEP || id in FEWER_THAN_FOUR ? SAMPLE_COUNT : MIN_VARIANTS;
+      const count = DEEP || expected?.code === 'too-few' || id in FEWER_THAN_FOUR ? SAMPLE_COUNT : MIN_VARIANTS;
       const result = await generateClassVariants(state, { count });
-      expect(result.ok, result.ok ? '' : `refused by ${result.code} with ${result.found} found`).toBe(true);
-      if (!result.ok) return;
-      expect(result.requested).toBe(count);
-      const short = FEWER_THAN_FOUR[id];
-      if (short !== undefined) {
-        // A named shortfall is an allowance, not a count to hit: the search may find the full set.
-        expect(result.variants.length, short).toBeGreaterThanOrEqual(MIN_VARIANTS);
+      if (expected?.code === 'too-few') {
+        expect(result.ok, expected.reason).toBe(false);
+        if (result.ok) return;
+        expect(result.code, expected.reason).toBe(expected.code);
+        expect(result.found).toBeLessThan(MIN_VARIANTS);
+        expect(result.found).toBeGreaterThanOrEqual(expected.minimumRetained ?? 0);
+        expect(result.variants).toHaveLength(result.found);
       } else {
-        expect(result.variants).toHaveLength(count);
+        expect(result.ok, result.ok ? '' : `refused by ${result.code} with ${result.found} found`).toBe(true);
+        if (!result.ok) return;
+        expect(result.requested).toBe(count);
+        const short = FEWER_THAN_FOUR[id];
+        if (short !== undefined) {
+          // A named shortfall is an allowance, not a count to hit: the search may find the full set.
+          expect(result.variants.length, short).toBeGreaterThanOrEqual(MIN_VARIANTS);
+        } else {
+          expect(result.variants).toHaveLength(count);
+        }
       }
 
       const primary = task.method ?? 'coordinate';
@@ -114,7 +123,8 @@ describe('problem variants over the task book', () => {
       const originalStatement = statementText(state);
       const seen = new Set<string>([answerKey({ answerTex: original.answerTex, answerText: original.answerText })]);
 
-      for (const variant of result.variants) {
+      // A retained choice remains subject to every quality check even when it cannot fill a set.
+      for (const variant of result.variants ?? []) {
         // A choice (n-gon side count, angle, coordinate origin) is not a dimension and is never touched (D-004).
         for (const key of choiceKeys)
           expect(variant.params[key]).toBe(state.scene.template!.params[key] ?? template.params.find((p) => p.key === key)!.default);

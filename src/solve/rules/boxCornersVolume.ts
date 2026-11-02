@@ -4,7 +4,7 @@ import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 
 /** Native incidence, rather than equal edge values, fixes the five-piece dissection. */
-export function boxCornerVolumeAxes(snapshot: ProofSnapshot, tetra: Tetra): readonly [LineRef, LineRef, LineRef] | null {
+function boxCornerVolumeAxes(snapshot: ProofSnapshot, tetra: Tetra): readonly [LineRef, LineRef, LineRef] | null {
   const box = validateFigureSource(snapshot);
   if (box?.kind !== 'box' || tetra.length !== 4 || new Set(tetra).size !== 4) return null;
   const { bottom: b, top: t } = box;

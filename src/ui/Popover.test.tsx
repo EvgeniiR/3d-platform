@@ -68,7 +68,10 @@ describe('Popover keyboard route', () => {
     await act(async () => {
       const owner = host.querySelector('.workspace')!;
       await new Promise<void>((resolve) => {
-        const delivery = new MutationObserver(() => { delivery.disconnect(); resolve(); });
+        const delivery = new MutationObserver(() => {
+          delivery.disconnect();
+          resolve();
+        });
         delivery.observe(owner, { attributes: true });
         owner.setAttribute(attribute, '');
       });

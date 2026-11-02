@@ -7,24 +7,38 @@ import type { Vec } from '../geometry/vec';
 
 const project = (world: Vec, camera: THREE.Camera, width: number, height: number): PracticeScreenPoint => {
   const p = new THREE.Vector3(...world).project(camera);
-  return [(p.x + 1) * width / 2, (1 - p.y) * height / 2];
+  return [((p.x + 1) * width) / 2, ((1 - p.y) * height) / 2];
 };
 
-function pickerFor(camera: THREE.Camera, width: number, height: number, points: Record<string, Vec>, span: readonly [Vec, Vec], competing = false) {
+function pickerFor(
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  points: Record<string, Vec>,
+  span: readonly [Vec, Vec],
+  competing = false,
+) {
   const tuple = (point: Vec): [number, number, number] => [point[0], point[1], point[2]];
   const figure: RenderFigure = {
     points: Object.entries(points).map(([id, xyz]) => ({ id, name: id, xyz: tuple(xyz), role: 'aux', coords: '' })),
     segments: [{ id: 'AM', aId: 'A', bId: 'M', a: tuple(points.A), b: tuple(points.M), kind: 'drawn', color: 0, extend: true }],
-    faces: [], sections: [], circles: [], bodies: [], polyhedra: [],
+    faces: [],
+    sections: [],
+    circles: [],
+    bodies: [],
+    polyhedra: [],
   };
   // Match the practice viewport's six face pickers and 10×8 point-sphere meshes.
   // Empty raycast groups hide the cost of searching on every moving-camera frame.
   const pickGroup = new THREE.Group();
   const material = new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide });
   for (const [width, height, x, y, z, rx, ry] of [
-    [4, 3, 2, 1.5, 0, 0, 0], [4, 3, 2, 1.5, 5, 0, 0],
-    [4, 5, 2, 0, 2.5, Math.PI / 2, 0], [4, 5, 2, 3, 2.5, Math.PI / 2, 0],
-    [5, 3, 0, 1.5, 2.5, 0, Math.PI / 2], [5, 3, 4, 1.5, 2.5, 0, Math.PI / 2],
+    [4, 3, 2, 1.5, 0, 0, 0],
+    [4, 3, 2, 1.5, 5, 0, 0],
+    [4, 5, 2, 0, 2.5, Math.PI / 2, 0],
+    [4, 5, 2, 3, 2.5, Math.PI / 2, 0],
+    [5, 3, 0, 1.5, 2.5, 0, Math.PI / 2],
+    [5, 3, 4, 1.5, 2.5, 0, Math.PI / 2],
   ]) {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
     mesh.position.set(x, y, z);
@@ -41,9 +55,15 @@ function pickerFor(camera: THREE.Camera, width: number, height: number, points: 
   pickGroup.updateMatrixWorld(true);
   const host: PickerHost = {
     element: { getBoundingClientRect: () => ({ left: 0, top: 0, width, height }) } as unknown as HTMLElement,
-    pickGroup, figure: () => figure, fillShown: () => true, unit: () => 1,
-    view: () => camera, projection: () => camera instanceof THREE.PerspectiveCamera ? 'perspective' : 'parallel',
-    eyePosition: () => camera.position, bodyOutlines: () => [], folded: () => false,
+    pickGroup,
+    figure: () => figure,
+    fillShown: () => true,
+    unit: () => 1,
+    view: () => camera,
+    projection: () => (camera instanceof THREE.PerspectiveCamera ? 'perspective' : 'parallel'),
+    eyePosition: () => camera.position,
+    bodyOutlines: () => [],
+    folded: () => false,
   };
   const picker = new ScenePicker(host);
   picker.segmentSpans.push({ id: 'AM', a: span[0], b: span[1] });
@@ -51,7 +71,8 @@ function pickerFor(camera: THREE.Camera, width: number, height: number, points: 
     figure.segments.push({ ...figure.segments[0], id: '0', aId: 'X', bId: 'Y' });
     picker.segmentSpans.push({ id: '0', a: span[0], b: span[1] });
   }
-  return (at: PracticeScreenPoint, pointerType: string) => picker.pick({ clientX: at[0], clientY: at[1], pointerType }, ['point', 'segment']);
+  return (at: PracticeScreenPoint, pointerType: string) =>
+    picker.pick({ clientX: at[0], clientY: at[1], pointerType }, ['point', 'segment']);
 }
 
 describe('truthful practice markers across screen geometry', () => {
@@ -60,33 +81,58 @@ describe('truthful practice markers across screen geometry', () => {
     let absent = 0;
     const points: Record<string, Vec> = { A: [0, 0, 0], M: [4, 0, 2.5], D: [0, 3, 0], N: [8, 0, 5], B: [4, 0, 0], B1: [4, 0, 5] };
     const span = [points.A, points.N] as const;
-    for (const [width, height] of [[544, 245], [800, 600]]) {
-      for (const azimuth of [0, 45, 90, 135, 225, 315]) for (const elevation of [-25, 20, 65]) {
-        for (const distance of [10, 24, 80]) for (const perspective of [true, false]) {
-          const camera = perspective
-            ? new THREE.PerspectiveCamera(40, width / height, 0.01, 1000)
-            : new THREE.OrthographicCamera(-distance * width / height / 3, distance * width / height / 3, distance / 3, -distance / 3, 0.01, 1000);
-          const az = azimuth * Math.PI / 180;
-          const el = elevation * Math.PI / 180;
-          camera.up.set(0, 0, 1);
-          camera.position.set(4 + distance * Math.cos(el) * Math.cos(az), 1.5 + distance * Math.cos(el) * Math.sin(az), 2.5 + distance * Math.sin(el));
-          camera.lookAt(4, 1.5, 2.5);
-          camera.updateMatrixWorld();
-          camera.updateProjectionMatrix();
-          const pick = pickerFor(camera, width, height, points, span);
-          for (const pointer of ['mouse', 'touch']) {
-            const accepts = (at: PracticeScreenPoint) => pick(at, pointer)?.kind === 'segment';
-            const result = findPracticeSpot(project(span[0], camera, width, height), project(span[1], camera, width, height), width, height, accepts);
-            if (!result) { absent++; continue; }
-            found++;
-            expect(pick(result, pointer)).toMatchObject({ kind: 'segment', pointIds: ['A', 'M'] });
-            expect(result[0]).toBeGreaterThanOrEqual(24 - 1e-8);
-            expect(result[0]).toBeLessThanOrEqual(width - 24 + 1e-8);
-            expect(result[1]).toBeGreaterThanOrEqual(24 - 1e-8);
-            expect(result[1]).toBeLessThanOrEqual(height - 24 + 1e-8);
-          }
+    for (const [width, height] of [
+      [544, 245],
+      [800, 600],
+    ]) {
+      for (const azimuth of [0, 45, 90, 135, 225, 315])
+        for (const elevation of [-25, 20, 65]) {
+          for (const distance of [10, 24, 80])
+            for (const perspective of [true, false]) {
+              const camera = perspective
+                ? new THREE.PerspectiveCamera(40, width / height, 0.01, 1000)
+                : new THREE.OrthographicCamera(
+                    (-distance * width) / height / 3,
+                    (distance * width) / height / 3,
+                    distance / 3,
+                    -distance / 3,
+                    0.01,
+                    1000,
+                  );
+              const az = (azimuth * Math.PI) / 180;
+              const el = (elevation * Math.PI) / 180;
+              camera.up.set(0, 0, 1);
+              camera.position.set(
+                4 + distance * Math.cos(el) * Math.cos(az),
+                1.5 + distance * Math.cos(el) * Math.sin(az),
+                2.5 + distance * Math.sin(el),
+              );
+              camera.lookAt(4, 1.5, 2.5);
+              camera.updateMatrixWorld();
+              camera.updateProjectionMatrix();
+              const pick = pickerFor(camera, width, height, points, span);
+              for (const pointer of ['mouse', 'touch']) {
+                const accepts = (at: PracticeScreenPoint) => pick(at, pointer)?.kind === 'segment';
+                const result = findPracticeSpot(
+                  project(span[0], camera, width, height),
+                  project(span[1], camera, width, height),
+                  width,
+                  height,
+                  accepts,
+                );
+                if (!result) {
+                  absent++;
+                  continue;
+                }
+                found++;
+                expect(pick(result, pointer)).toMatchObject({ kind: 'segment', pointIds: ['A', 'M'] });
+                expect(result[0]).toBeGreaterThanOrEqual(24 - 1e-8);
+                expect(result[0]).toBeLessThanOrEqual(width - 24 + 1e-8);
+                expect(result[1]).toBeGreaterThanOrEqual(24 - 1e-8);
+                expect(result[1]).toBeLessThanOrEqual(height - 24 + 1e-8);
+              }
+            }
         }
-      }
     }
     expect(found).toBeGreaterThan(0);
     expect(absent).toBeGreaterThan(0);
@@ -115,7 +161,12 @@ describe('truthful practice markers across screen geometry', () => {
 
   it('returns no promise for covered or offscreen spans and bounds work even on huge canvases', () => {
     let probes = 0;
-    expect(findPracticeSpot([0, 100], [10000, 100], 10000, 200, () => { probes++; return false; })).toBeNull();
+    expect(
+      findPracticeSpot([0, 100], [10000, 100], 10000, 200, () => {
+        probes++;
+        return false;
+      }),
+    ).toBeNull();
     expect(probes).toBeLessThanOrEqual(257);
     expect(findPracticeSpot([-100, -100], [-50, -50], 300, 200, () => true)).toBeNull();
     expect(findPracticeSpot([30, 30], [40, 40], 40, 40, () => true)).toBeNull();
@@ -128,7 +179,10 @@ describe('truthful practice markers across screen geometry', () => {
     const points: Record<string, Vec> = { A: [100, 100, 0], M: [130, 100, 0] };
     const finite = pickerFor(camera, 300, 200, points, [points.A, points.M]);
     expect(findPracticeSpot([100, 100], [130, 100], 300, 200, (at) => finite(at, 'touch')?.kind === 'segment')).toBeNull();
-    const continued = pickerFor(camera, 300, 200, points, [[70, 100, 0], [190, 100, 0]]);
+    const continued = pickerFor(camera, 300, 200, points, [
+      [70, 100, 0],
+      [190, 100, 0],
+    ]);
     const result = findPracticeSpot([70, 100], [190, 100], 300, 200, (at) => continued(at, 'touch')?.kind === 'segment');
     expect(result).not.toBeNull();
     expect(continued(result!, 'touch')).toMatchObject({ kind: 'segment', segmentId: 'AM' });
@@ -137,15 +191,23 @@ describe('truthful practice markers across screen geometry', () => {
 
   it('records bounded real-mesh search costs for safe and competing lines during camera motion', () => {
     const points: Record<string, Vec> = {
-      A: [0, 0, 0], B: [4, 0, 0], C: [4, 3, 0], D: [0, 3, 0],
-      A1: [0, 0, 5], B1: [4, 0, 5], C1: [4, 3, 5], D1: [0, 3, 5], M: [4, 0, 2.5], N: [8, 0, 5],
+      A: [0, 0, 0],
+      B: [4, 0, 0],
+      C: [4, 3, 0],
+      D: [0, 3, 0],
+      A1: [0, 0, 5],
+      B1: [4, 0, 5],
+      C1: [4, 3, 5],
+      D1: [0, 3, 5],
+      M: [4, 0, 2.5],
+      N: [8, 0, 5],
     };
     for (const competing of [false, true]) {
       const durations: number[] = [];
       let mostQueries = 0;
       for (let frame = 0; frame < 24; frame++) {
         const camera = new THREE.PerspectiveCamera(40, 1440 / 900, 0.1, 1000);
-        const angle = (30 + frame * 3) * Math.PI / 180;
+        const angle = ((30 + frame * 3) * Math.PI) / 180;
         camera.up.set(0, 0, 1);
         camera.position.set(4 + 15 * Math.cos(angle), 1.5 - 15 * Math.sin(angle), 10);
         camera.lookAt(4, 1.5, 2.5);
@@ -165,7 +227,17 @@ describe('truthful practice markers across screen geometry', () => {
         else if (result) expect(pick(result, 'touch')).toMatchObject({ kind: 'segment', segmentId: 'AM' });
       }
       durations.sort((a, b) => a - b);
-      console.info('practice marker real-mesh timing', JSON.stringify({ competing, frames: durations.length, medianMs: durations[12], p95Ms: durations[22], maxMs: durations[23], mostQueries }));
+      console.info(
+        'practice marker real-mesh timing',
+        JSON.stringify({
+          competing,
+          frames: durations.length,
+          medianMs: durations[12],
+          p95Ms: durations[22],
+          maxMs: durations[23],
+          mostQueries,
+        }),
+      );
     }
   });
 });

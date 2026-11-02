@@ -4,7 +4,7 @@ import { serialize } from 'node:v8';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import katex from 'katex';
 import { appLocale, setAppLocale } from '../../i18n/locale';
-import { SYMBOL_SCALE, unitScale } from '../../math/dimension';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../../math/dimension';
 import { displayName } from '../../math/format';
 import { parseExact } from '../../math/parse';
 import { radAdd, radFromInt, radMul, radSquare, type Rad } from '../../math/rad';
@@ -193,7 +193,8 @@ function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   for (const spy of [prepare, plan, view, question]) expect(spy, id).toHaveBeenCalledTimes(1);
   // The request budget reserves every retained candidate for one fresh batch replay.
   expect(checked).toHaveBeenCalledTimes(1);
-  expect(scale).toHaveBeenCalledTimes(input.scale ? 1 : 0);
+  expect(scale).toHaveBeenCalledTimes(1);
+  expect(scale.mock.calls[0][2]).toEqual(input.scale ?? PLAIN_SCALE);
   for (const spy of [old, letter]) expect(spy).not.toHaveBeenCalled();
   expect(solution.method).toBe('coordinate');
   expect(proof.cost).toBe(cost);
@@ -238,7 +239,8 @@ function accepted(id: string, input: SolveInput, squared: Rad, cost: number) {
   expect(memo.diagnostics).toBe(diagnostics);
   for (const spy of [prepare, plan, view, question]) expect(spy).toHaveBeenCalledTimes(1);
   expect(checked).toHaveBeenCalledTimes(1);
-  expect(scale).toHaveBeenCalledTimes(input.scale ? 2 : 0);
+  expect(scale).toHaveBeenCalledTimes(2);
+  expect(scale.mock.calls[1][2]).toEqual(input.scale ?? PLAIN_SCALE);
   const cached = certificates[id];
   if (cached) {
     expect(proof.source).toEqual(cached.source);

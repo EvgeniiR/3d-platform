@@ -1,17 +1,17 @@
-import { factShape } from './claim/factShape';
-import { applicationId, factKey, freezeSnapshot, stableKey } from './claim/identity';
+/** Real source discovery and independent replay for trace-continuation regressions. */
 import { replay } from './claim/replay';
-import type { Application, Claim, EvidenceRef } from './claim/types';
 import { SECTION_AUTHORITY } from './rules/sectionSources';
-import { prepareSectionSource } from './sections/prepare';
+import { checkedSectionBoundary } from './sections/boundary.testSupport';
+import { sectionConstructionGoalPolicy } from './sections/goalPolicy';
 import { SECTION_RULES } from './sections/registry';
-import type { SectionPlanRecipe } from './sections/types';
+import { sectionTraceProofCertificate } from './sections/traceCertificate';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { planeOfSlot } from './givenPlane';
 import { segmentMeetsPlane } from './segmentPlane';
 import { traceOnPlane } from './traces';
 import type { SolveInput } from './types';
+
 export function reviewedTraceInput(id: string, transform: (task: LibraryTask) => void = () => {}) {
   const task = structuredClone(LIBRARY.find((entry) => entry.id === id)!);
   transform(task);
@@ -36,76 +36,17 @@ export function prismMeetingTrace(input: SolveInput) {
   return { trace, meeting: { id: 'trace-L', name: 'L', position: meeting.point } };
 }
 
-/** Execute the finite source script, then independently replay only the boundary ancestry. */
-export function replayTraceBoundary(
-  admitted: Extract<ReturnType<typeof prepareSectionSource>, { status: 'ready' }>,
-  recipe: SectionPlanRecipe,
-) {
-  const snapshot = freezeSnapshot({
-    ...admitted.base,
-    points: { ...admitted.base.points, ...recipe.auxiliaries },
-    planes: recipe.planes,
-    section: { ...admitted.base.section!, goalCorners: recipe.goalCorners },
-  });
-  const facts = new Map<string, { claim: Claim; ref: EvidenceRef }>();
-  const patterns = new Map<string, { claim: Claim; ref: EvidenceRef }>();
-  const archive: Record<string, Application> = {};
-  const done = new Set<string>();
-  let progress = true;
-  while (progress) {
-    progress = false;
-    for (const demand of recipe.demands) {
-      const key = stableKey(demand.binding);
-      if (done.has(key) || !demand.facts.every((pattern) => patterns.has(factShape(pattern)))) continue;
-      // Patterns identify the demanded quantity; only checked producer outputs supply its value.
-      const selected = demand.facts.map((pattern) => patterns.get(factShape(pattern))!);
-      const rule = SECTION_RULES.find((entry) => entry.id === demand.binding.kind)!;
-      const checked = rule.check(
-        snapshot,
-        demand.binding,
-        selected.map((entry) => entry.claim),
-      );
-      if (!checked) throw Error(`The declared ${demand.binding.kind} does not replay`);
-      const payload = {
-        snapshot: snapshot.id,
-        rule: rule.id,
-        revision: rule.revision,
-        binding: demand.binding,
-        premises: selected.map((entry) => entry.ref),
-        outputs: checked.outputs,
-        introduces: checked.introduces,
-      };
-      const app = { ...payload, id: applicationId(payload) };
-      archive[app.id] = app;
-      app.outputs.forEach((claim, output) => {
-        const entry = { claim, ref: { app: app.id, output, fact: factKey(claim) } };
-        if (!facts.has(factKey(claim))) facts.set(factKey(claim), entry);
-        if (!patterns.has(factShape(claim))) patterns.set(factShape(claim), entry);
-      });
-      done.add(key);
-      progress = true;
-    }
-  }
-  const boundary = facts.get(factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle }))!;
-  if (!boundary) throw Error('The declared contour is incomplete');
-  const ancestors = new Set<string>();
-  const visit = (id: string) => {
-    if (ancestors.has(id)) return;
-    ancestors.add(id);
-    archive[id].premises.forEach((ref) => visit(ref.app));
-  };
-  visit(boundary.ref.app);
-  const verified = replay(
-    snapshot,
-    { root: boundary.ref, applications: [...ancestors] },
-    archive,
-    SECTION_RULES,
-    { auxiliaries: 8, goalCorners: recipe.goalCorners.length },
-    SECTION_AUTHORITY,
-    {
-      context: admitted.context,
-      goalPolicy: { id: 'complete-native-face-contour', accept: (_s, proof) => proof.root.fact === boundary.ref.fact },
-    },
-  );
-  return { snapshot, archive, boundary, verified };
+/** Read the actual checked boundary; this view neither proposes nor executes a theorem program. */
+export function checkedTraceBoundary(input: SolveInput) {
+  const issued = checkedSectionBoundary({ ...input, method: 'traces' });
+  const { snapshot, proof, candidate, store, context, limits } = issued;
+  const certificate = sectionTraceProofCertificate(snapshot, proof);
+  if (!certificate) throw Error('The checked boundary has no trace certificate');
+  const verified = replay(snapshot, candidate, store, SECTION_RULES, limits, SECTION_AUTHORITY,
+    { context, goalPolicy: sectionConstructionGoalPolicy(snapshot, context) });
+  const introduced = new Set(proof.applications.flatMap((app) => app.introduces));
+  const goalCorners = snapshot.section!.goalCorners.filter(({ point }) => introduced.has(point)).length;
+  return { snapshot, archive: store, boundary: store[certificate.boundaryApplication], verified,
+    cycle: certificate.cycle, events: certificate.events.map(({ event }) => event),
+    exteriorCount: introduced.size - goalCorners };
 }

@@ -1,27 +1,31 @@
-/**
- * A specialized retained planar trace proposes intersection and ratio bindings, rather than a general search language.
- * Only original ordered theorem checks and fresh ordinary replay certify its root ancestry; unused requests grant no evidence.
- */
-import { factShape } from './claim/factShape';
-import { applicationId, factKey, immutable, stableKey } from './claim/identity';
+/** Retained traces supply original bindings to the same agenda and replay used by ordinary school arguments. */
+import { ordinaryFamilySession } from './claim/ordinaryFamilySession';
+import type { OrdinaryDiscoveryProducer } from './claim/ordinaryFamilyTypes';
+import { replay, searchLimits } from './claim/replay';
 import { ruleAllowed } from './claim/policy';
-import { replayOrdinaryAcyclicProgram, searchLimits } from './claim/replay';
 import type {
-  Application,
-  Candidate,
   Claim,
-  EvidenceRef,
   GoalProofPolicy,
   ProofContext,
   ProofSnapshot,
   RuleBinding,
   RuleRegistry,
-  RuleView,
   SearchLimits,
   SearchStats,
   SourceAuthority,
 } from './claim/types';
+import type { IncrementalSourceCursor } from './rules/incrementalGeometry';
 import type { RuleDemand } from './planning/demandTypes';
+
+const sourceDemands = new WeakMap<ProofSnapshot, readonly RuleDemand[]>();
+function* acquireTraceBindings(view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0]): IncrementalSourceCursor {
+  const demands = sourceDemands.get(view.source);
+  if (!demands) throw Error('Retained trace source bindings are missing');
+  for (const demand of demands) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    yield { kind: 'binding', binding: demand.binding, prerequisites: demand.facts };
+  }
+}
 
 export function lowerTraceMeasureCertificate(input: {
   readonly snapshot: ProofSnapshot;
@@ -34,165 +38,88 @@ export function lowerTraceMeasureCertificate(input: {
   readonly authority: SourceAuthority;
   readonly limits?: Partial<SearchLimits>;
 }) {
-  const limits = searchLimits(input.limits),
-    registry = new Map(input.rules.map((rule) => [rule.id, rule]));
-  const applications: Application[] = [],
-    store: Record<string, Application> = Object.create(null);
-  const facts = new Map<string, { claim: Claim; ref: EvidenceRef }>();
-  const shapedFacts = new Map<string, Map<string, Claim>>();
-  const pending = new Map(input.demands.map((demand, index) => [index, demand]));
-  let work = 0,
-    visits = 0,
-    checks = 0;
-  const caps = new Set<keyof SearchLimits>();
-  const spend = () => (work < limits.proposals ? (++work, true) : (caps.add('proposals'), false));
-  const stats = (): SearchStats => ({
-    proposals: work,
-    combinations: checks,
-    expansions: visits,
+  const limits = searchLimits(input.limits);
+  const empty: SearchStats = {
+    proposals: 0,
+    combinations: 0,
+    expansions: 0,
     goals: 0,
-    applications: applications.length,
-    facts: facts.size,
+    applications: 0,
+    facts: 0,
     discarded: 0,
-    caps: [...caps],
+    caps: [],
     pruned: [],
+  };
+  if (!input.authority.validate(input.snapshot) || new Set(input.rules.map((rule) => rule.id)).size !== input.rules.length)
+    return { status: 'invalid' as const, reason: 'source-authority', stats: empty };
+  if (input.demands.some((demand) => !input.rules.some((rule) => rule.id === demand.binding.kind && ruleAllowed(rule, input.context))))
+    return { status: 'invalid' as const, reason: 'unavailable-rule', stats: empty };
+  if (input.target.kind !== 'measure.trace-meeting') return { status: 'invalid' as const, reason: 'target', stats: empty };
+  const zero = (['applications', 'proposals', 'expansions', 'combinations', 'goals'] as const).find((capacity) => limits[capacity] === 0);
+  if (zero) return { status: 'bounded' as const, reason: 'search-budget', stats: { ...empty, caps: [zero] } };
+  sourceDemands.set(input.snapshot, input.demands);
+  const session = ordinaryFamilySession({
+    task: {
+      owner: 'trace-measure',
+      source: input.snapshot,
+      context: input.context,
+      question: input.target,
+      rootRules: [input.target.kind],
+    },
+    acceptsRoot: input.goal,
+    rules: input.rules,
+    authority: input.authority,
+    limits,
+    discoveryProducers: [{ id: 'source.retained-trace-original-bindings', acquire: acquireTraceBindings }],
   });
-  if (registry.size !== input.rules.length || !input.authority.validate(input.snapshot))
-    return { status: 'invalid' as const, reason: 'source-authority', stats: stats() };
-  while (pending.size && !caps.size) {
-    let progressed = false;
-    for (const [index, demand] of pending) {
-      if (!spend()) break;
-      if (visits >= limits.expansions) {
-        caps.add('expansions');
-        break;
-      }
-      visits++;
-      const rule = registry.get(demand.binding.kind);
-      if (!rule || !ruleAllowed(rule, input.context)) return { status: 'invalid' as const, reason: 'unavailable-rule', stats: stats() };
-      const shapes = new Set(demand.facts.map(factShape));
-      const entries: { key: string; claim: Claim }[] = [];
-      for (const shape of shapes) {
-        if (!spend()) break;
-        for (const [key, claim] of shapedFacts.get(shape) ?? []) {
-          if (!spend()) break;
-          entries.push({ key, claim });
-        }
-      }
-      if (caps.size) break;
-      const byKey = new Map(entries.map((entry) => [entry.key, entry]));
-      const view: RuleView = {
-        snapshot: input.snapshot,
-        facts: entries,
-        byKey,
-        spend,
-        requestedBindings: [demand.binding],
-        requestedParallelBindings:
-          demand.binding.kind === 'parallel.transitive' || demand.binding.kind === 'regular.parallel-chords' ? [demand.binding] : undefined,
-        requestedLengthRatios:
-          demand.binding.kind === 'measure.ratio-lengths' || demand.binding.kind === 'measure.ratio-scale'
-            ? [{ numerator: demand.binding.numerator, denominator: demand.binding.denominator }]
-            : undefined,
-        requestedLines: demand.facts.flatMap((claim) =>
-          claim.kind === 'on-line' ? [claim.line] : claim.kind === 'line-in-plane' ? [claim.line] : [],
-        ),
-      };
-      const proposals = rule.boundDiscovery ? rule.boundDiscovery.propose(view, demand.binding) : rule.propose(view);
-      for (const proposal of proposals) {
-        if (!spend()) break;
-        if (stableKey(proposal.binding) !== stableKey(demand.binding)) continue;
-        const actual = proposal.premises.map((key) => facts.get(key));
-        if (actual.some((entry) => !entry)) continue;
-        if (checks >= limits.combinations) {
-          caps.add('combinations');
-          break;
-        }
-        checks++;
-        const checked = rule.check(
-          input.snapshot,
-          proposal.binding,
-          actual.map((entry) => entry!.claim),
-        );
-        if (!checked) continue;
-        if (
-          applications.length >= limits.applications ||
-          facts.size + checked.outputs.filter((claim) => !facts.has(factKey(claim))).length > limits.facts
-        ) {
-          if (applications.length >= limits.applications) caps.add('applications');
-          if (facts.size + checked.outputs.filter((claim) => !facts.has(factKey(claim))).length > limits.facts) caps.add('facts');
-          break;
-        }
-        const payload = immutable({
-          snapshot: input.snapshot.id,
-          rule: rule.id,
-          revision: rule.revision,
-          binding: proposal.binding,
-          premises: actual.map((entry) => entry!.ref),
-          ...checked,
-        });
-        const application = immutable({ ...payload, id: applicationId(payload) });
-        if (!store[application.id]) {
-          store[application.id] = application;
-          applications.push(application);
-        }
-        for (const [output, claim] of application.outputs.entries()) {
-          if (!spend()) break;
-          const key = factKey(claim);
-          if (!facts.has(key)) {
-            facts.set(key, { claim, ref: { app: application.id, output, fact: key } });
-            const shape = factShape(claim),
-              entries = shapedFacts.get(shape) ?? new Map<string, Claim>();
-            entries.set(key, claim);
-            shapedFacts.set(shape, entries);
-          }
-        }
-        pending.delete(index);
-        progressed = true;
-        break;
-      }
-      if (caps.size) break;
-    }
-    if (!progressed) break;
-  }
-  if (caps.size) return { status: 'bounded' as const, reason: 'certificate-budget', stats: stats() };
-  const rootApplication = applications.find((application) => stableKey(application.binding) === stableKey(input.target));
-  const output = rootApplication?.outputs.findIndex(input.goal) ?? -1;
-  if (!rootApplication || output < 0)
+  const stats = (): SearchStats => {
+    const diagnostics = session.diagnostics();
+    const extractionCaps: (keyof SearchLimits)[] = diagnostics.extraction.stats.caps.includes('work') ? ['expansions'] : [];
     return {
-      status: 'invalid' as const,
-      reason: pending.size ? 'missing-original-prerequisites' : 'target',
-      pending: [...pending.values()].map((demand) => demand.binding),
-      stats: stats(),
+      ...empty,
+      proposals: diagnostics.work,
+      applications: session.workspace.edges.length,
+      facts: session.workspace.facts.length,
+      goals: session.supports.length,
+      caps: [
+        ...new Set([
+          ...diagnostics.agenda.caps.map((capacity): keyof SearchLimits =>
+            capacity === 'work'
+              ? 'proposals'
+              : capacity === 'rows'
+                ? 'combinations'
+                : capacity === 'constructionDepth'
+                  ? 'depth'
+                  : capacity,
+          ),
+          ...extractionCaps,
+        ]),
+      ],
     };
-  if (limits.goals === 0) {
-    caps.add('goals');
-    return { status: 'bounded' as const, reason: 'certificate-budget', stats: stats() };
+  };
+  let inspected = 0;
+  for (;;) {
+    session.advance(16);
+    while (inspected < session.supports.length) {
+      const materialized = session.workspace.materialize(session.supports[inspected++]);
+      const checked = replay(session.workspace.snapshot, materialized.candidate, materialized.store, input.rules, limits, input.authority, {
+        context: input.context,
+        goalPolicy: input.goalPolicy,
+      });
+      if (checked.ok && input.goal(materialized.store[checked.proof.root.app].outputs[checked.proof.root.output]))
+        return {
+          status: 'checked' as const,
+          profile: 'ordinary-trace-measure-v1' as const,
+          ...materialized,
+          proof: checked.proof,
+          stats: stats(),
+        };
+    }
+    const diagnostics = session.diagnostics();
+    if (diagnostics.extraction.status === 'resource' || (diagnostics.state !== 'running' && diagnostics.extraction.status !== 'running'))
+      break;
   }
-  const root: EvidenceRef = { app: rootApplication.id, output, fact: factKey(rootApplication.outputs[output]) };
-  const reachable = new Set<string>();
-  const visit = (id: string) => {
-    if (reachable.has(id)) return;
-    if (!spend()) return;
-    reachable.add(id);
-    store[id].premises.forEach((premise) => visit(premise.app));
-  };
-  visit(root.app);
-  if (caps.size) return { status: 'bounded' as const, reason: 'certificate-budget', stats: stats() };
-  const candidate: Candidate = immutable({
-    root,
-    applications: applications.filter((application) => reachable.has(application.id)).map((application) => application.id),
-  });
-  const checked = replayOrdinaryAcyclicProgram(input.snapshot, candidate, store, input.rules, limits, input.authority, {
-    context: input.context,
-    goalPolicy: input.goalPolicy,
-  });
-  if (!checked.ok) return { status: 'invalid' as const, reason: checked.error, stats: stats() };
-  return {
-    status: 'checked' as const,
-    profile: 'retained-trace-measure-v1' as const,
-    candidate,
-    store: immutable(store),
-    proof: checked.proof,
-    stats: { ...stats(), goals: 1 },
-  };
+  return session.diagnostics().state === 'bounded' || session.diagnostics().extraction.status === 'resource'
+    ? { status: 'bounded' as const, reason: 'search-budget', stats: stats(), ordinary: session.diagnostics() }
+    : { status: 'invalid' as const, reason: 'missing-original-prerequisites', stats: stats(), ordinary: session.diagnostics() };
 }

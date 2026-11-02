@@ -90,19 +90,14 @@ it('extends authored side shares across a diagonal of a convex polygon face with
 
 it('starts a source-parallel plane from one anchor and its retained directions with every special planner disabled', async () => {
   const { sectionInput } = await import('./prepare.testSupport');
-  const { prepareSection } = await import('./prepare');
-  const prepared = prepareSection(sectionInput(), 'section', []);
-  expect(prepared.status).toBe('ready');
-  if (prepared.status !== 'ready') return;
-  expect(prepared.plans.length).toBeGreaterThan(0);
-  expect(prepared.plans.every((plan) => plan.recipe.id.startsWith('section.source.face-trace-closure'))).toBe(true);
-  const first = prepared.plans[0];
-  expect(first.recipe.demands.some((d) => d.binding.kind === 'construction.parallel-intersection')).toBe(true);
-  const boundary = first.recipe.demands.find((d) => d.binding.kind === 'section.boundary');
+  const { checkedSectionBoundary } = await import('./boundary.testSupport');
+  const first = checkedSectionBoundary(sectionInput());
+  expect(first.proof.applications.some((app) => app.binding.kind === 'construction.parallel-intersection')).toBe(true);
+  const boundary = first.proof.applications.find((app) => app.binding.kind === 'section.boundary');
   expect(boundary).toBeDefined();
   if (boundary?.binding.kind === 'section.boundary')
     for (const point of boundary.binding.cycle)
-      expect(holds(first.snapshot, { kind: 'in-plane', point, plane: prepared.question.plane })).toBe(true);
+      expect(holds(first.snapshot, { kind: 'in-plane', point, plane: first.source.question.plane })).toBe(true);
 });
 
 const generationBudgetFixture = async () => {

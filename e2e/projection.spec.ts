@@ -11,7 +11,6 @@ import {
   nextFrames,
   openCircleForm,
   openFigureEditor,
-  openFigureRoute,
   openObjectCatalog,
   pointDefs,
   revealMeasures,
@@ -408,7 +407,7 @@ test('a view from a vertex gives a hexagon with three hidden edges', async ({ pa
 });
 
 test('a positive scale a applies to coordinates and dimension labels', async ({ page }) => {
-  await openFigureRoute(page, 'overview');
+  await openFigureEditor(page, false);
   const scale = page.getByLabel('Единица длины', { exact: true });
   await expect(scale).toHaveValue('plain');
   await chooseScale(page, 'масштаб a');
@@ -434,7 +433,7 @@ test('a positive scale a applies to coordinates and dimension labels', async ({ 
   await incoming.getByRole('button', { name: 'Открыть', exact: true }).click();
   await expect(incoming).toHaveCount(0);
   await waitForScene(page);
-  await openFigureRoute(page, 'overview');
+  await openFigureEditor(page, false);
   await expect(page.getByLabel('Единица длины', { exact: true })).toHaveValue('symbol');
 });
 

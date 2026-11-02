@@ -1,4 +1,3 @@
-import { createSolverTransport } from './solverRuntimeTransport';
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
 import type { SolutionMethodOption } from '../solve/methods';
 import type { SolveOutcome } from '../solve/types';
@@ -12,6 +11,7 @@ export interface SolverSnapshot {
   outcome: SolveOutcome | null;
   methods: SolutionMethodOption[] | null;
   error: string | null;
+  continuing?: boolean;
   argument?: SolverArgumentResult;
 }
 
@@ -27,7 +27,7 @@ export interface SolverWorker {
 const idle = (): SolverSnapshot => ({ status: 'idle', key: null, outcome: null, methods: null, error: null });
 
 /** Owns transport lifetime only: exact mathematics stays in the worker and synchronous core. */
-export function createSolverService(createWorker: () => SolverWorker = createSolverTransport) {
+export function createSolverService(createWorker: () => SolverWorker = () => new Worker(new URL('./solverWorker.ts', import.meta.url), { type: 'module' })) {
   let snapshot = idle();
   let worker: SolverWorker | null = null;
   let workerLocale: SolverRequest['locale'] | null = null;
@@ -65,14 +65,14 @@ export function createSolverService(createWorker: () => SolverWorker = createSol
       status: 'error',
       outcome: null,
       methods: null,
+      continuing: false,
       error: error instanceof Error ? error.message : String(error),
     });
   };
   const start = () => {
     if (!current || disposed) return;
     const request = current;
-    // Replacing a dedicated worker stops synchronous arithmetic. A migrated worker releases
-    // this command's lease and ignores its replies while other live source consumers remain.
+    // Replacing the worker stops synchronous arithmetic; generation checks reject late replies.
     if (busy || workerLocale !== request.locale) stop();
     const id = ++generation;
     selectedReady = false;
@@ -118,14 +118,22 @@ export function createSolverService(createWorker: () => SolverWorker = createSol
               promote();
               return;
             }
-            busy = false;
+            busy = data.continuing === true && request.input.method === 'synthetic' && request.selection?.kind !== 'argument' &&
+              snapshot.outcome !== null && !snapshot.outcome.ok;
             // Availability can refine a refusal's advice, but never publish a
             // different proof after a walkthrough has received its first result.
             publish({
               ...snapshot,
               methods: data.methods,
+              continuing: busy,
               outcome: snapshot.outcome && !snapshot.outcome.ok && data.outcome && !data.outcome.ok ? data.outcome : snapshot.outcome,
             });
+            break;
+          case 'continued':
+            if (!selectedReady || request.selection?.kind === 'argument' || !snapshot.outcome || snapshot.outcome.ok) return;
+            if (pending) { promote(); return; }
+            busy = data.continuing && !data.outcome.ok;
+            publish({ ...snapshot, status: 'ready', outcome: data.outcome, methods: data.methods, error: null, continuing: busy });
             break;
           case 'error':
             fail(data.error);
@@ -169,7 +177,7 @@ export function createSolverService(createWorker: () => SolverWorker = createSol
         // this detached snapshot for retry; callers may replace their own objects later.
         const detached = structuredClone(request);
         if (policy === 'latest' && busy && !selectedReady) {
-          // During exploration, finish one selected solve while retaining only the
+          // While following the answer, finish one selected solve while retaining only the
           // newest edit. A pointer stream cannot repeatedly abort a long exact proof.
           pending = detached;
           publish({ status: 'pending', key: request.key, outcome: null, methods: null, error: null });

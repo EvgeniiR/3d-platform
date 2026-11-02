@@ -312,6 +312,10 @@ export interface ProofSnapshot {
 export type SnapshotInput = Omit<ProofSnapshot, 'id'>;
 
 interface BindingFields {
+  'area.regular-hexagon': { readonly cycle: Cycle };
+
+  'section.cube-midpoint-chords': { readonly plane: PlaneId; readonly cycle: Cycle };
+
   'angle.area-projection': { readonly first: PlaneId; readonly second: PlaneId; readonly triangle: Triple; readonly projected: Triple };
 
   'pyramid.apothem-height': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
@@ -407,6 +411,7 @@ interface BindingFields {
   'parallel.transitive': { readonly first: LineRef; readonly via: LineRef; readonly second: LineRef };
   'measure.ratio-lengths': { readonly numerator: LineRef; readonly denominator: LineRef };
   'measure.ratio-scale': { readonly numerator: LineRef; readonly denominator: LineRef };
+  'incidence.noncollinear': { readonly triangle: Triple };
   'incidence.noncollinear-plane': { readonly triangle: Triple; readonly plane: PlaneId };
   'projection.division': {
     readonly point: PointId;
@@ -575,6 +580,12 @@ interface BindingFields {
     readonly mode: 'adjacent' | 'opposite';
     readonly point: PointId;
   };
+  'section.parallel-chord-intercept': {
+    readonly cycle: Square;
+    readonly reference: PointId;
+    readonly through: PointId;
+    readonly point: PointId;
+  };
   'section.parallel-intercept': {
     readonly a: PointId;
     readonly b: PointId;
@@ -658,6 +669,12 @@ interface BindingFields {
   'metric.affine-length': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly vertex: PointId };
   'metric.pythagoras-converse': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.isosceles-altitude': { readonly vertex: PointId; readonly a: PointId; readonly b: PointId; readonly midpoint: PointId };
+  'metric.isosceles-trapezoid-altitude': {
+    readonly cycle: Square;
+    readonly bases: readonly [LineRef, LineRef];
+    readonly vertex: PointId;
+    readonly foot: PointId;
+  };
   'metric.foot-line-lengths': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly foot: PointId };
   'angle.lines-directions': { readonly first: LineRef; readonly second: LineRef };
   'angle.rays-directions': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
@@ -772,6 +789,7 @@ interface BindingFields {
   };
   'distance.lines-volume': { readonly first: LineRef; readonly second: LineRef };
   'distance.to-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
+  'regular.diameter': { readonly cycle: Cycle; readonly centre: PointId; readonly diameter: LineRef };
   'regular.diameter-incidence': { readonly cycle: Cycle; readonly centre: PointId; readonly diameter: LineRef };
   'regular.inscribed-right-angle': { readonly cycle: Cycle; readonly diameter: LineRef; readonly vertex: PointId };
   'regular.chord': { readonly cycle: Cycle; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
@@ -939,12 +957,18 @@ export type CombinationWorkPhase = 'queue' | 'frontier' | 'preparation' | 'leaf'
 export interface RuleView {
   readonly snapshot: ProofSnapshot;
   readonly facts: readonly FactEntry[];
+  /** New checked facts since this retained proposer last ran; a join hint, never extra evidence. */
+  readonly changedFacts?: readonly FactEntry[];
+  /** For a demand-scoped forward proposer: the open goal patterns of its output kinds. Absent in hand-built views. */
+  readonly demandedOutputs?: readonly ClaimPattern[];
   /** Optional enumeration index hint, never evidence. Full facts remain authoritative. */
   readonly factRevision?: FactRevision;
   /** Key lookup over exactly `facts`, built once by the search-local index; absent for hand-built views. */
   readonly byKey?: ReadonlyMap<string, FactEntry>;
   /** Immutable shape buckets over exactly `facts`, in that slice's order; never a live index. */
   readonly byShape?: ReadonlyMap<string, readonly FactEntry[]>;
+  /** Immutable kind buckets over exactly `facts`, in that slice's order; never a live index. */
+  readonly byKind?: ReadonlyMap<Claim['kind'], readonly FactEntry[]>;
   /** Optional finite carrier hints for charged proposal enumeration; never theorem premises. */
   readonly requestedLines?: readonly LineRef[];
   /** Exact finite bindings for audited proposers only; never facts or permission to skip checking. */
@@ -1154,7 +1178,7 @@ export interface RuleSpec {
   readonly family: RuleFamily;
   readonly chapter: Chapter;
   readonly id: RuleId;
-  readonly revision: 1;
+  readonly revision: number;
   /** Nonnegative integer, excluding the shared cost of point introductions. */
   readonly cost: number;
   readonly print: 'inline' | 'step';
@@ -1181,6 +1205,13 @@ export interface TheoremDeclaration {
   readonly backwardEarly?: true;
   /** One retained original proposer joins checked facts for this rule, independently of the number of consumers. */
   readonly forwardFacts?: true | readonly Claim['kind'][];
+  /**
+   * The forward proposer fans out over every pair of its read facts, so it receives the unresolved goal patterns of its
+   * output kinds (`RuleView.demandedOutputs`) and proposes only those pairs; it is idle while no such goal is open.
+   */
+  readonly demandScoped?: true;
+  /** Goal kinds, besides the output kinds, whose open goals also demand this proposer: a consumer joins its outputs. */
+  readonly demandedBy?: readonly Claim['kind'][];
   /** Value-free target roles; the original checker recomputes the full bundle, including numeric cooutputs. */
   outputs?(binding: RuleBinding): readonly ClaimPattern[] | undefined;
   /** Absent dependencies require conservative domain-change discovery. */
@@ -1191,7 +1222,7 @@ export interface Application extends RuleResult {
   readonly id: AppId;
   readonly snapshot: string;
   readonly rule: RuleId;
-  readonly revision: 1;
+  readonly revision: number;
   readonly binding: RuleBinding;
   readonly premises: readonly EvidenceRef[];
 }

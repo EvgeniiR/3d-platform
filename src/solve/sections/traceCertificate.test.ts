@@ -14,14 +14,15 @@ import { sectionThales, sectionThalesConverse } from '../rules/sectionRatios';
 import * as incidence from '../rules/sectionIncidence';
 import { positionNativeOutside } from '../rules/positions';
 import { sectionBoundary, sectionNativeFace, sectionNativeFaces, sectionPlaneDefinition } from '../rules/sectionIncidence';
-import type { SectionPlanRecipe } from './types';
 import { auxiliaryId, factKey, planeId } from '../claim/identity';
 import { holds } from '../claim/truth';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
-import { cubeParallelReferenceCorners, pyramidMidpointDiagonalCorners } from './cornerStrategies';
-import { prepareSection } from './prepare';
+import { checkedSectionBoundary } from './boundary.testSupport';
+import { prepareSectionSource } from './prepare';
+import { authenticateSectionArgumentSnapshot } from './argumentSource';
 import { homotheticInventoryFixture, rebuild, sectionBase, sectionInput } from './prepare.testSupport';
-import { cubeCornerInventory, pyramidCornerInventory, sectionTraceCertificate } from './traceCertificate';
+import { cubeCornerInventory, pyramidCornerInventory } from './traceCertificate.testSupport';
+import { sectionTraceProofCertificate } from './traceCertificate';
 
 describe('cube trace inventory', () => {
   it('reserves three semantic feet outside the five paid boundary introductions', () => {
@@ -44,9 +45,7 @@ describe('cube trace inventory', () => {
   });
   it('uses exact realization only to validate the proposed complete cycle, independently of demand execution', () => {
     for (const t of ['1/7', '1/3', '1/2', '5/6', 'sqrt(2)/2']) {
-      const task = prepareSection(sectionInput('cube', t), 'section', cubeParallelReferenceCorners);
-      if (task.status !== 'ready') throw new Error(task.reason);
-      const { snapshot, recipe } = task.plans[0];
+      const { snapshot, recipe } = checkedSectionBoundary(sectionInput('cube', t));
       const claim = { kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle } as const;
       expect(holds(snapshot, claim)).toBe(true);
       expect(holds(snapshot, { ...claim, cycle: recipe.cycle.slice(1) })).toBe(false);
@@ -80,9 +79,7 @@ describe('pyramid trace inventory', () => {
   });
   it('truth-checks the complete cut separately from the theorem proof', () => {
     for (const size of ['1/2', '6', 'sqrt(2)']) {
-      const task = prepareSection(sectionInput('pyramid', '1/3', size), 'section', pyramidMidpointDiagonalCorners);
-      if (task.status !== 'ready') throw new Error(task.reason);
-      const { snapshot, recipe } = task.plans[0];
+      const { snapshot, recipe } = checkedSectionBoundary(sectionInput('pyramid', '1/3', size));
       const boundary = { kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle } as const;
       expect(holds(snapshot, boundary)).toBe(true);
       expect(holds(snapshot, { ...boundary, cycle: recipe.cycle.slice(1) })).toBe(false);
@@ -108,26 +105,6 @@ describe('zero-introduction native trace certificates', () => {
       return { point, edge: [point, f[(f.indexOf(point) + 1) % f.length]] as const };
     });
     const faces = cycle.map((p, i) => native.find((f) => f.includes(p) && f.includes(cycle[(i + 1) % cycle.length]))!);
-    const recipe: SectionPlanRecipe = {
-      id: 'native-boundary-certificate-only',
-      question: base.section!,
-      cycle,
-      goalCorners: [],
-      auxiliaries: {},
-      planes: facePlanes,
-      demands: [],
-      ruleIds: [],
-      traceEvents: cycle.map((p, i) => {
-        const target = cycle[(i + 1) % cycle.length];
-        return {
-          kind: 'join',
-          carrier: planeId(faces[i].slice(0, 3) as unknown as Triple),
-          through: [p, target],
-          target,
-          edge: placements.find((p) => p.point === target)!.edge,
-        };
-      }),
-    };
     const apps: Application[] = [],
       evidence = new Map<string, EvidenceRef>();
     const add = (rule: RuleSpec, binding: RuleBinding, premises: Claim[] = []) => {
@@ -179,35 +156,31 @@ describe('zero-introduction native trace certificates', () => {
     );
     if (!checked.ok) throw new Error(checked.error);
     expect(checked).toMatchObject({ ok: true });
-    const certificate = sectionTraceCertificate(snapshot, recipe, checked.proof);
+    const certificate = sectionTraceProofCertificate(snapshot, checked.proof);
     expect(certificate?.events).toHaveLength(3);
     expect(certificate?.events.every((e) => e.application === apps.at(-1)!.id)).toBe(true);
     expect(checked.proof.applications.flatMap((a) => a.introduces)).toEqual([]);
     expect(checked.proof.applications.some((a) => a.rule === 'incidence.line-in-plane')).toBe(false);
-    for (const events of [
-      recipe.traceEvents.slice(1),
-      [...recipe.traceEvents, recipe.traceEvents[0]],
-      recipe.traceEvents.map((e, i) => (i ? e : { ...e, carrier: planeId(['A', 'B', 'C']) })),
-      recipe.traceEvents.map((e, i) => (i ? e : { ...e, edge: ['A', 'B'] as const })),
-    ])
-      expect(sectionTraceCertificate(snapshot, { ...recipe, traceEvents: events }, checked.proof)).toBeNull();
     expect(
-      sectionTraceCertificate(snapshot, recipe, {
+      sectionTraceProofCertificate(snapshot, {
         ...checked.proof,
         applications: checked.proof.applications.filter((a) => a.rule !== 'section.plane-definition'),
       }),
     ).toBeNull();
-    expect(sectionTraceCertificate(snapshot, { ...recipe, cycle: ['A1', 'B', 'C'] }, checked.proof)).toBeNull();
+    expect(sectionTraceProofCertificate(snapshot, { ...checked.proof, root: { ...checked.proof.root,
+      fact: factKey({ kind: 'section-boundary', plane, cycle: ['A1', 'B', 'C'] }) } })).toBeNull();
   });
 });
 
 describe('homothetic trace coverage', () => {
   it('certifies a real one-corner H boundary DAG and distinguishes a later join from a second introduction', () => {
     const input = libraryInput(LIBRARY.find((t) => t.id === 'supplement1-pyramid-mn-parallel-sa')!).input;
-    const task = prepareSection(input, 'section', homotheticInventoryFixture);
-    if (task.status !== 'ready') throw new Error(task.reason);
-    const { recipe, snapshot: original } = task.plans[0],
-      plane = recipe.question.plane;
+    const source = prepareSectionSource(input, 'section');
+    if (source.status !== 'ready') throw new Error(source.reason);
+    const recipe = homotheticInventoryFixture({ base: source.base, question: source.question, context: source.context })[0];
+    const original = authenticateSectionArgumentSnapshot(source, recipe);
+    if (!original) throw Error('Independent constructor fixture is not source-authorized');
+    const plane = recipe.question.plane;
     const native = sectionNativeFaces(original.figure!);
     const allPlanes = Object.fromEntries(
       native.map((f) => [planeId(f.slice(0, 3) as unknown as Triple), { triple: f.slice(0, 3) as unknown as Triple }]),
@@ -353,22 +326,14 @@ describe('homothetic trace coverage', () => {
       },
     );
     if (!checked.ok) throw new Error(checked.error);
-    expect(sectionTraceCertificate(snapshot, recipe, checked.proof)?.events).toHaveLength(3);
+    expect(sectionTraceProofCertificate(snapshot, checked.proof)?.events).toHaveLength(4);
     expect(checked.proof.applications.flatMap((a) => a.introduces)).toEqual([P]);
-    // Reaching P again draws a proved chord; it does not create a second point.
-    const closing = recipe.traceEvents.map((e, i) =>
-      i === 1 ? { ...e, kind: 'join' as const, through: [N, P] as LineRef, target: P, edge: cap.rays[1].edge } : e,
-    );
-    expect(sectionTraceCertificate(snapshot, { ...recipe, traceEvents: closing }, checked.proof)?.events).toHaveLength(3);
-    for (const traceEvents of [
-      closing.slice(1),
-      [closing[1], closing[0], closing[2]],
-      [...closing, closing[0]],
-      closing.map((e, i) => (i === 0 ? { ...e, edge: ['S', 'A'] as LineRef } : e)),
-    ])
-      expect(sectionTraceCertificate(snapshot, { ...recipe, traceEvents }, checked.proof)).toBeNull();
+    // The complete boundary has three joins; its retained constructor introduces P once.
+    const certificate = sectionTraceProofCertificate(snapshot, checked.proof)!;
+    expect(certificate.events.filter((event) => event.application === certificate.boundaryApplication)).toHaveLength(3);
+    expect(certificate.events.filter((event) => event.application !== certificate.boundaryApplication)).toHaveLength(1);
     expect(
-      sectionTraceCertificate(snapshot, recipe, {
+      sectionTraceProofCertificate(snapshot, {
         ...checked.proof,
         applications: checked.proof.applications.filter((a) => a.rule !== 'construction.parallel-intersection'),
       }),

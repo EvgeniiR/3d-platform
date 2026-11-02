@@ -42,6 +42,18 @@ function expectSameCamera(actual: Awaited<ReturnType<typeof anchors>>, expected:
     for (let j = 0; j < after.length; j++) expect(Math.abs(after[j] - before[j])).toBeLessThan(tolerance);
   }
 }
+/** Only the canvas origin changes while both frames remain landscape and retain vertical reach. */
+function relativeToCanvasCentre(points: Awaited<ReturnType<typeof anchors>>, frame: { width: number; height: number }) {
+  // CameraRig.setAspect preserves the limiting frame reach. In this 1920×1080 fixture
+  // both canvases are landscape, so vertical FOV remains limiting and its scale is unchanged.
+  expect(frame.width, "the camera-origin oracle retains the fixture's landscape reach").toBeGreaterThanOrEqual(frame.height);
+  return points.map((point) => {
+    const at = [...point.transform.matchAll(/(-?[\d.]+)px/g)].map((match) => Number(match[1]));
+    if (at.length !== 2) throw new Error(`Point ${point.id} has no canvas-local projected anchor`);
+    return { ...point, transform: `translate(${at[0] - frame.width / 2}px, ${at[1] - frame.height / 2}px)` };
+  });
+}
+
 async function capture(page: Page, file: string) {
   await page.waitForSelector('.viewport canvas');
   await nextFrames(page);
@@ -184,13 +196,18 @@ for (const profile of ['desktop', 'touch-board'] as const)
         }
         await nextFrames(page, 60);
         const chosen = await anchors(page);
+        const chosenCanvas = await page.locator('.viewport canvas').boundingBox();
+        if (!chosenCanvas) throw new Error('Missing scene canvas before the walkthrough');
         await openWalkthrough(page);
-        // The card takes the right side and the canvas changes shape: the teacher's view keeps its
-        // direction and its reach, and a label may stand a few pixels off where the new middle of
-        // the canvas puts it. What follows is exact: no step moves the camera.
+        // Compare every projected point in the same camera-centred frame. The wider Solution
+        // panel changes the canvas origin, but cannot erase the teacher's orbit, zoom or pan.
         const entered = await anchors(page);
-        expectSameCamera(entered, chosen, 4);
+        const enteredCanvas = await page.locator('.viewport canvas').boundingBox();
+        if (!enteredCanvas) throw new Error('Missing scene canvas inside the walkthrough');
+        expect(enteredCanvas.height).toBe(chosenCanvas.height);
+        expectSameCamera(relativeToCanvasCentre(entered, enteredCanvas), relativeToCanvasCentre(chosen, chosenCanvas), 4);
         await angleStep(page);
+        // After entry the canvas is unchanged: retain the original tight raw-anchor check.
         expectSameCamera(await anchors(page), entered);
       });
     }

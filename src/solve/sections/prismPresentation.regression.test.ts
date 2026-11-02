@@ -1,14 +1,19 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { radIsZero } from '../../math/rad';
+import { vCross, vDot, vSub } from '../../math/vec3';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { taskSolveInput } from '../../tasks/taskSolveInput';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS, SECTION_RULES } from './registry';
-import { solvePreparedSection } from './solve';
-import { sectionTeachingModel } from './teachingModel';
+import { sectionProofFixture } from './proof.testSupport';
+import { sectionArgumentFrame } from './argumentSource';
+import { replay } from '../claim/replay';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
+import { sectionGoalPolicy } from './goalPolicy';
+import { radEq } from '../../math/rad';
+import { SECTION_RULES } from './registry';
 import { renderSectionSolution } from './templates';
 import { createSectionRenderPolicy } from './renderPolicy';
-import { prismAreaTeachingModel } from './prismAreaTeaching';
+import { planarAreaCompatibility } from '../claim/planarAreaParagraph';
 import { localesFor } from '../../test/deep.testSupport';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
@@ -29,40 +34,45 @@ it('presents the real cheap library winner and alternative strip without losing 
   });
   if (!assembled) throw Error('Incomplete library task');
   const input = { ...assembled, method: 'synthetic' as const };
-  const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
-  if (prepared.status !== 'ready') throw Error(prepared.reason);
-  const result = solvePreparedSection(prepared);
-  if (result.status !== 'proved') throw Error(result.status);
+  const result = sectionProofFixture(input);
   expect(result.proof.applications.some((a) => a.rule === 'section.area-projection' || a.rule === 'section.area-trapezoid-strip')).toBe(
     true,
   );
-  const fan = result.attempts.find(
-    (a) => a.found.status === 'proved' && a.found.proof.applications.some((app) => app.rule === 'section.area-fan'),
+  // Independent original theorem registries expose whole-proof alternatives, without a recipe archive.
+  const variants = ['section.area-projection', 'section.area-trapezoid-strip', 'section.area-fan'] as const;
+  const alternatives = variants.map((winner) =>
+    sectionProofFixture(
+      input,
+      'synthetic',
+      SECTION_RULES.filter((rule) => !variants.some((id) => id === rule.id) || rule.id === winner),
+    ),
   );
-  if (fan?.found.status !== 'proved') throw Error('Missing independent fan comparison');
-  expect(result.proof.quality!.cost).toBeLessThan(fan.found.proof.quality!.cost);
-  for (const attempt of result.attempts) {
-    if (
-      attempt.found.status !== 'proved' ||
-      !attempt.found.proof.applications.some((a) => ['section.area-projection', 'section.area-trapezoid-strip'].includes(a.rule))
-    )
-      continue;
-    const plan = prepared.plans.find((p) => p.recipe.id === attempt.id)!;
-    const proof = attempt.found.proof;
-    const model = sectionTeachingModel(plan.snapshot, proof)!;
-    expect(model).not.toBeNull();
-    // A trace contour needs four construction events; projection then retains
-    // the base area, projected vertices, perpendiculars, angle and area identity.
-    const ceiling = proof.applications.some((app) => app.rule === 'section.area-projection') ? 9 : 8;
-    if (model) {
-      expect(model.stages.length).toBeLessThanOrEqual(ceiling);
-      expect(new Set(model.stages.flatMap((s) => s.applications))).toEqual(new Set(proof.applications.map((a) => a.id)));
+  const fan = alternatives[2];
+  expect(fan.proof.applications.some((app) => app.rule === 'section.area-fan')).toBe(true);
+  expect(result.proof.quality!.cost).toBeLessThan(fan.proof.quality!.cost);
+  for (const alternative of alternatives) expect(radEq(alternative.squaredArea, result.squaredArea)).toBe(true);
+  let projections = 0;
+  for (const plan of alternatives.slice(0, 2)) {
+    const proof = plan.proof;
+    if (proof.applications.some((app) => app.binding.kind === 'section.area-projection')) {
+      projections++;
+      const root = proof.applications.find((app) => app.id === proof.root.app)!;
+      expect(root.binding.kind).toBe('section.area-goal');
+      const projection = proof.applications.find((app) => app.binding.kind === 'section.area-projection')!;
+      if (projection.binding.kind !== 'section.area-projection') throw Error('Missing projection atom');
+      const [p, q, r] = projection.binding.cycle.slice(0, 3).map((id) => proof.points[id]);
+      const normal = vCross(vSub(q, p), vSub(r, p));
+      expect(projection.binding.projected.some((id) => !radIsZero(vDot(vSub(proof.points[id], p), normal)))).toBe(true);
+      expect(planarAreaCompatibility(plan.snapshot, proof)(proof.applications.map((app) => app.id))).toBe(true);
     }
-    const reversed = { ...proof, applications: [...proof.applications].reverse() };
-    expect(sectionTeachingModel(plan.snapshot, reversed)?.stages.map((s) => s.id)).toEqual(model?.stages.map((s) => s.id));
+    const ceiling = proof.applications.some((app) => app.rule === 'section.area-projection') ? 9 : 8;
+    const frame = sectionArgumentFrame(plan.snapshot, proof);
+    const render = (argument: typeof proof) =>
+      renderSectionSolution(plan.snapshot, argument, SECTION_RULES, frame, createSectionRenderPolicy([plan.snapshot]));
+    expect(render({ ...proof, applications: [...proof.applications].reverse() }).solution.steps).toEqual(render(proof).solution.steps);
     for (const locale of localesFor(localeTurn++)) {
       setAppLocale(locale);
-      const rendered = renderSectionSolution(plan.snapshot, proof, SECTION_RULES, plan.recipe, createSectionRenderPolicy([plan.snapshot]));
+      const rendered = render(proof);
       expect(new Set(Object.values(rendered.rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((app) => app.id)));
       expect(rendered.solution.steps.length).toBeLessThanOrEqual(ceiling);
       expect(rendered.solution.steps.every((step) => step.lines.reduce((n, line) => n + line.split('\\\\').length, 0) <= 9)).toBe(true);
@@ -72,10 +82,19 @@ it('presents the real cheap library winner and alternative strip without losing 
       expect(new Set(comparison.map((cue) => cue.color))).toEqual(new Set(['a', 'b']));
       if (locale === 'en') expect(rendered.solution.steps.map((s) => s.note + s.title).join('')).not.toMatch(/[А-Яа-я]/);
     }
-    const foreign = {
-      ...proof,
-      applications: proof.applications.map((a) => (a.rule === 'area.equilateral' ? { ...a, rule: 'angle.equilateral' as const } : a)),
-    };
-    if (proof.applications.some((a) => a.rule === 'area.equilateral')) expect(prismAreaTeachingModel(plan.snapshot, foreign)).toBeNull();
+    const foreign = proof.applications.map((a) => (a.rule === 'area.equilateral' ? { ...a, rule: 'angle.equilateral' as const } : a));
+    if (proof.applications.some((a) => a.rule === 'area.equilateral'))
+      expect(
+        replay(
+          plan.snapshot,
+          plan.candidate,
+          Object.fromEntries(foreign.map((app) => [app.id, app])),
+          SECTION_RULES,
+          plan.attempts[0].allocatedLimits,
+          SECTION_AUTHORITY,
+          { context: proof.context, goalPolicy: sectionGoalPolicy(plan.snapshot, proof.context) },
+        ).ok,
+      ).toBe(false);
   }
+  expect(projections).toBeGreaterThan(0);
 }, 120_000);

@@ -105,7 +105,7 @@ test('opens in an empty document, without a 3D figure beside it', async ({ page 
   await expect(page.getByTestId('sketch')).toBeVisible();
   await expect(sketchPointNames(page)).toHaveCount(0);
   // «Фигура рядом» is not offered here: there is nothing to put beside it — the document has no figure.
-  await expect(page.locator('.center-tabs').getByText('фигура рядом')).toHaveCount(0);
+  await expect(page.locator('.drawing-tools__pair').getByText('фигура рядом', { exact: true })).toHaveCount(0);
 });
 
 test('wide owner labels stay fitted and selectable at their painted far edge', async ({ page }) => {
@@ -189,7 +189,7 @@ test('“figure alongside” puts the sketch beside the figure and does not hind
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   await expect(page.getByTestId('sketch')).toBeVisible();
 
-  const toggle = page.locator('.center-tabs').locator('label.switch').filter({ hasText: 'фигура рядом' });
+  const toggle = page.locator('.drawing-tools__pair').locator('label.switch').filter({ hasText: 'фигура рядом' });
   await expect(toggle).toBeVisible();
   // The toggle is shared by all flat drawings and is on by default — the figure is already beside it.
   await expect(page.locator('.viewport canvas')).toBeVisible();
@@ -512,15 +512,15 @@ test('a line becomes dashed only inside an explicitly chosen plane', async ({ pa
   expect(realSegmentTargets.every((target) => target.width >= 40)).toBe(true);
   expect(realSegmentTargets.every((target) => target.after === 'none')).toBe(true);
 
-  // At the drawer breakpoint the picker owns the drawing width. Starting it closes the
-  // left drawer, then Done/Cancel/Escape restore the exact previous state and focus.
+  // On a stacked screen the picker owns the drawing while the work panel stays below.
+  // Done/Cancel/Escape preserve the authoring route and return focus to its trigger.
   await page.setViewportSize({ width: 800, height: 900 });
   await openWorkPanel(page, 'construction');
   const relationTrigger = inspector.getByRole('button', { name: 'Выбрать плоскости на чертеже' });
   await relationTrigger.click();
   let relationPicker = page.getByTestId('sketch-relation-picker');
   const planeCheckbox = relationPicker.getByRole('checkbox').first();
-  await expect(page.locator('main.workspace')).toHaveClass(/workspace--work-closed/);
+  await expect(page.locator('main.workspace')).toHaveClass(/workspace--work-stacked/);
   await expect(page.getByRole('tab', { name: 'Построение', exact: true, includeHidden: true })).toBeDisabled();
   await expect(planeCheckbox).toBeFocused();
   await expect(relationPicker.getByRole('button', { name: 'Готово' })).toBeEnabled();
@@ -1587,7 +1587,10 @@ test('“Edit → Empty scene” opens a figure without a single vertex, and “
   await page.getByLabel('Заготовка фигуры').selectOption('empty');
 
   await openFigureRoute(page, 'overview');
-  await expect(page.getByText('вершины: 0', { exact: true })).toBeVisible();
+  const counts = page.locator('.column--left .figure-summary__counts');
+  await expect(counts).toBeVisible();
+  await expect(counts).toHaveText('Вершины 0');
+  await expect(counts.locator('strong')).toHaveText('0');
 
   await page.getByRole('button', { name: 'Набросок', exact: true }).click();
   await expect(page.getByTestId('sketch')).toBeVisible();

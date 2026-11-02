@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
-import { libraryRequest } from '../exploration/schoolProofExploration.testSupport';
+import { findLibraryTask } from '../../tasks/library';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { preparePointPlane } from './prepare';
 import { solvePreparedPointPlane } from './solve';
 
-const input = () => libraryRequest('school-pyramid4-centre-face-distance').input;
+const input = () => ({ ...libraryInput(findLibraryTask('school-pyramid4-centre-face-distance')!).input, method: 'synthetic' as const });
 
 it('admits an authentic source independently of a caller theorem registry', () => {
   const task = preparePointPlane(input());

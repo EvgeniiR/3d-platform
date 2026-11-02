@@ -9,6 +9,7 @@ import { solve } from './solvers';
 import type { Pt, Solution, SolveInput } from './types';
 import { templateScene } from '../test/scenes';
 import { sweepSize } from '../test/deep.testSupport';
+import { yieldSweep } from '../test/sweep';
 
 /**
  * The angle of a line with a plane by the volume method: `sin φ = d : PQ`, `d` by volumes.
@@ -78,7 +79,7 @@ const PLANES = sweepSize(3, 10);
 describe('the angle of a line with a plane by volumes', () => {
   it(
     'answers like the coordinate method wherever it answers, and refuses with a reason elsewhere',
-    () => {
+    async () => {
       let answered = 0,
         refused = 0;
       for (const item of FIGURES()) {
@@ -93,6 +94,7 @@ describe('the angle of a line with a plane by volumes', () => {
         );
         for (const line of lines)
           for (const plane of planes) {
+            await yieldSweep();
             const reference = run(item, line, plane, 'coordinate');
             if (!reference.ok) continue;
             const label = `${item.label}: ${line.map((p) => p.name).join('')} / ${plane.map((p) => p.name).join('')}`;
@@ -114,7 +116,8 @@ describe('the angle of a line with a plane by volumes', () => {
       expect(answered).toBeGreaterThan(sweepSize(5, 40));
       expect(refused).toBeGreaterThan(0);
     },
-    sweepSize(120_000, 900_000),
+    // The full grid needs shared-worker headroom over its measured isolated duration.
+    sweepSize(120_000, 1_800_000),
   );
 
   it('offers the volume method in the list for a task it answers and words the refusal for one it does not', () => {

@@ -5,7 +5,7 @@ import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCap
 import { relativeDefinitionEligible } from '../definitions/declarations';
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
-import { immutable, planeId, stableKey } from '../claim/identity';
+import { immutable, planeId } from '../claim/identity';
 import { proofContext } from '../claim/policy';
 import { holds, resolvePoint } from '../claim/truth';
 import type { LineRef, PlaneRecord, Triple } from '../claim/types';
@@ -127,8 +127,6 @@ export function preparePerpendicularSource(kind: PerpendicularKind, input: Solve
     context,
     source: base,
     goal,
-    plans: [],
-    capability: { partition: stableKey([kind, source.kind, question]), recipeIds: [], sourceKind: source.kind },
   });
 }
 

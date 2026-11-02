@@ -1,30 +1,28 @@
 /** Reconstruct choices through current theorem checks, independent replay and the common publishers. */
-import { traceMeasureRoute } from '../traceSchoolContinuation';
+import { lengthAnswer, plainName, rootValue } from '../../math/format';
 import { radSign } from '../../math/rad';
-import { lengthAnswer, rootValue, plainName } from '../../math/format';
-import { applicationId, factKey, immutable, stableKey } from '../claim/identity';
-import { replayAcyclicProgram, searchLimits } from '../claim/replay';
-import { valueFreeKey } from '../claim/valueFree';
-import { checkedProofQuality, proofSemanticSignature } from '../claim/proofQuality';
-import { buildPublicationRenderPlan } from '../claim/render';
+import { parseExact } from '../../math/parse';
+import { applicationId, canonicalLine, factKey, immutable, stableKey } from '../claim/identity';
 import { auditPublishedSolution, retainedEvidence } from '../claim/presentationFinalize';
-import { INCREMENTAL_ANGLE_PLAN } from '../angles/incrementalCapability';
-import { activeCompetitionScope, withCompetitionScope } from '../claim/competitionScope';
-import type { TransferredCandidate } from '../claim/competition';
+import { checkedProofQuality, proofSemanticSignature } from '../claim/proofQuality';
+import { buildPublicationRenderPlan, withRenderNamePins } from '../claim/render';
+import { replayAcyclicProgram } from '../claim/replay';
+import type { Application, Claim, LineRef, ReplayedProof, RuleBinding } from '../claim/types';
+import { valueFreeKey } from '../claim/valueFree';
 import { presentPublicSolution } from '../publicPresentation';
 import { publicSolidAnswer } from '../solids/publish';
-import type { Application, ApplicationStore, Candidate, Claim, ReplayedProof, RuleBinding } from '../claim/types';
+import { traceMeasureRoute } from '../traceSchoolContinuation';
 import type { SemanticProofDiagnostics, Solution, SolveInput, SolveOutcome } from '../types';
-import { argumentIntentIdentity, parseArgumentIntent, validStoredBindingV2 } from './codec';
 import { restoredChoice, storedChoice } from './choices';
+import { argumentIntentIdentity, parseArgumentIntent, validStoredBindingV2 } from './codec';
 import { ArgumentInterruption, requireArgumentOperation, type ArgumentOperation, type ArgumentUsage } from './operation';
 import {
+  argumentFamily,
   ArgumentSourceFailure,
   mathematicalSourceFingerprint,
   outputRole,
   prepareArgumentOwners,
   selectedArgumentOwner,
-  argumentFamily,
   semanticArgumentOwner,
   type PreparedArgumentOwner,
 } from './source';
@@ -50,8 +48,6 @@ export interface ArgumentPublication {
   readonly argumentIdentity: string;
   readonly optimization: 'not-requested';
   readonly usage: ArgumentUsage;
-  /** Freshly reconstructed plain data; an adopter must still replay and publish it. */
-  readonly transfer: TransferredCandidate;
 }
 export type ArgumentResult = ArgumentPublication | ArgumentFailure;
 function failure(error: unknown, operation: ArgumentOperation): ArgumentFailure {
@@ -66,6 +62,21 @@ function decode(intent: unknown, operation: ArgumentOperation): StoredArgumentIn
   if (parsed.status !== 'ready') throw new ArgumentSourceFailure(parsed.status, `intent:${parsed.reason}`);
   operation.charge('selectorBytes', parsed.bytes);
   return parsed.intent;
+}
+/**
+ * An angle between lines, or between a line and a plane, is asked of lines, not of the order of their endpoints. An argument
+ * saved before the question admitted a line by its canonical pair holds the endpoints as the teacher wrote them; it is read
+ * as the same goal. The stored data is not rewritten.
+ */
+function lineOrderFree<T>(goal: T): T {
+  const role = goal as unknown as { kind?: string; target?: { kind?: string; line?: LineRef; first?: LineRef; second?: LineRef } };
+  if (role?.kind !== 'angle' || !role.target) return goal;
+  const { target } = role;
+  if (target.kind === 'line-plane' && target.line)
+    return { ...role, target: { ...target, line: canonicalLine(target.line) } } as unknown as T;
+  if (target.kind === 'lines' && target.first && target.second)
+    return { ...role, target: { ...target, first: canonicalLine(target.first), second: canonicalLine(target.second) } } as unknown as T;
+  return goal;
 }
 function locate(kind: ArgumentKind, input: SolveInput, intent: StoredArgumentIntent, operation: ArgumentOperation): PreparedArgumentOwner {
   if (input.method !== intent.context.method) throw new ArgumentSourceFailure('stale', 'method');
@@ -83,7 +94,7 @@ function locate(kind: ArgumentKind, input: SolveInput, intent: StoredArgumentInt
     (p) =>
       stableKey(p.descriptor) === stableKey(intent.owner) &&
       stableKey(p.context) === stableKey(intent.context) &&
-      stableKey(p.goal) === stableKey(intent.goal),
+      stableKey(lineOrderFree(p.goal)) === stableKey(lineOrderFree(intent.goal)),
   );
   if (owners.length !== 1) throw new ArgumentSourceFailure('unsupported', owners.length ? 'ambiguous-owner' : 'owner-unavailable');
   return owners[0];
@@ -96,11 +107,7 @@ function storedBinding(binding: RuleBinding): StoredBinding {
   if (!validStoredBindingV2(result)) throw new ArgumentSourceFailure('unsupported', `binding-language:${binding.kind}`);
   return result;
 }
-function checkedCandidate(
-  owner: PreparedArgumentOwner,
-  intent: StoredArgumentIntent,
-  operation: ArgumentOperation,
-): { proof: ReplayedProof; store: ApplicationStore; candidate: Candidate } {
+function checkedCandidate(owner: PreparedArgumentOwner, intent: StoredArgumentIntent, operation: ArgumentOperation): ReplayedProof {
   const { snapshot, rules, context, goalPolicy } = owner;
   if (context.curriculum && !owner.descriptor.requiredChapters.every((chapter) => context.curriculum!.chapters.includes(chapter)))
     throw new ArgumentSourceFailure('invalid', 'required-chapters');
@@ -110,8 +117,13 @@ function checkedCandidate(
   const applications: Application[] = [];
   const store: Record<string, Application> = {};
   for (const node of intent.nodes) {
+    if (node.rule === 'angle.dihedral-half-plane' && node.revision === 1)
+      throw new ArgumentSourceFailure('unsupported', 'half-plane-membership-required');
     const rule = registry.get(node.rule);
-    if (!rule || rule.revision !== node.revision) throw new ArgumentSourceFailure('unsupported', 'rule-unavailable');
+    const apothemUpgrade = node.rule === 'pyramid.stated-apothem' && node.revision === 1 && rule?.revision === 2;
+    const bimedianUpgrade = node.rule === 'section.parallelogram-bimedian' && node.revision === 1 && rule?.revision === 2;
+    if (!rule || (rule.revision !== node.revision && !apothemUpgrade && !bimedianUpgrade))
+      throw new ArgumentSourceFailure('unsupported', 'rule-unavailable');
     const premises = node.premises.map((p) => {
       const app = applications[p.producer],
         claim = app?.outputs[p.output];
@@ -127,10 +139,35 @@ function checkedCandidate(
     );
     if (!checked) throw new ArgumentSourceFailure('invalid', `hypotheses:${rule.id}`);
     operation.charge('outputSlots', checked.outputs.length);
+    // Each known historical change appends one specific relation to its unchanged
+    // port. Recheck the exact complete new bundle; never accept arbitrary prefixes.
     if (
-      stableKey(checked.outputs.map(outputRole)) !== stableKey(node.outputs) ||
-      stableKey(checked.introduces) !== stableKey(node.introduces)
+      apothemUpgrade &&
+      (binding.kind !== 'pyramid.stated-apothem' ||
+        checked.outputs.length !== 2 ||
+        checked.outputs[0].kind !== 'length-sq' ||
+        checked.outputs[1].kind !== 'orthogonal-directions' ||
+        factKey(checked.outputs[1]) !==
+          factKey({ kind: 'orthogonal-directions', first: [binding.apex, binding.midpoint], second: binding.side }) ||
+        checked.introduces.length !== 0 ||
+        node.outputs.length !== 1)
     )
+      throw new ArgumentSourceFailure('invalid', 'output-bundle');
+    if (
+      bimedianUpgrade &&
+      (binding.kind !== 'section.parallelogram-bimedian' ||
+        checked.outputs.length !== 2 ||
+        checked.outputs[0].kind !== 'division' ||
+        factKey(checked.outputs[0]) !==
+          factKey({ kind: 'division', point: binding.centre, a: binding.first, b: binding.second, t: parseExact('1/2') }) ||
+        checked.outputs[1].kind !== 'on-line' ||
+        factKey(checked.outputs[1]) !== factKey({ kind: 'on-line', point: binding.second, line: [binding.first, binding.centre] }) ||
+        checked.introduces.length !== 0 ||
+        node.outputs.length !== 1)
+    )
+      throw new ArgumentSourceFailure('invalid', 'output-bundle');
+    const storedRoles = apothemUpgrade || bimedianUpgrade ? [outputRole(checked.outputs[0])] : checked.outputs.map(outputRole);
+    if (stableKey(storedRoles) !== stableKey(node.outputs) || stableKey(checked.introduces) !== stableKey(node.introduces))
       throw new ArgumentSourceFailure('invalid', 'output-bundle');
     const payload = immutable({ snapshot: snapshot.id, rule: rule.id, revision: rule.revision, binding, premises, ...checked });
     const app = immutable({ ...payload, id: applicationId(payload) });
@@ -141,7 +178,8 @@ function checkedCandidate(
   const rootApp = applications[intent.root.producer],
     rootClaim = rootApp?.outputs[intent.root.output];
   // The asked quantity, not the vertex order a rule happened to print it in: a tetrahedron's volume has no first vertex.
-  if (!rootClaim || valueFreeKey(rootClaim) !== valueFreeKey(owner.goal as Claim)) throw new ArgumentSourceFailure('invalid', 'goal');
+  if (!rootClaim || valueFreeKey(lineOrderFree(rootClaim)) !== valueFreeKey(lineOrderFree(owner.goal as Claim)))
+    throw new ArgumentSourceFailure('invalid', 'goal');
   if (
     intent.profile === LEGACY_ARGUMENT_PROFILE &&
     intent.kind !== 'angle-planes' &&
@@ -181,7 +219,7 @@ function checkedCandidate(
   // presentation, since snapshot-bound application hashes can reorder siblings.
   const selected = { ...replayed.proof, applications };
   const proof = immutable({ ...selected, quality: checkedProofQuality(snapshot, selected, rules) });
-  return { proof, store: immutable(store), candidate };
+  return proof;
 }
 function publish(
   owner: PreparedArgumentOwner,
@@ -189,9 +227,8 @@ function publish(
   input: SolveInput,
   operation: ArgumentOperation,
 ): ArgumentPublication {
-  const { proof, store, candidate } = checkedCandidate(owner, intent, operation);
+  const proof = checkedCandidate(owner, intent, operation);
   operation.charge('publications');
-  const current = activeCompetitionScope();
   if (new Set((intent.owner.names ?? []).map(({ name }) => plainName(name))).size !== (intent.owner.names?.length ?? 0))
     throw new ArgumentSourceFailure('invalid', 'conflicting-selected-aliases');
   const reserved = new Set(
@@ -204,14 +241,8 @@ function publish(
   );
   const displayPins =
     intent.profile === ARGUMENT_PROFILE ? intent.owner.names?.filter(({ name }) => !reserved.has(plainName(name))) : intent.owner.names;
-  const printed = withCompetitionScope(
-    {
-      ...current,
-      id: current?.id ?? 'selected-argument-publication',
-      ...(intent.owner.names
-        ? { renderNames: { points: Object.fromEntries((displayPins ?? []).map(({ point, name }) => [point, name])) } }
-        : {}),
-    },
+  const printed = withRenderNamePins(
+    intent.owner.names ? { points: Object.fromEntries((displayPins ?? []).map(({ point, name }) => [point, name])) } : undefined,
     () => {
       const plan = buildPublicationRenderPlan(owner.snapshot, proof, owner.rules, owner.renderPolicy);
       return owner.publish(proof, plan);
@@ -253,16 +284,6 @@ function publish(
     argumentIdentity: argumentIntentIdentity(intent),
     optimization: 'not-requested',
     usage: operation.usage(),
-    transfer: {
-      snapshot: owner.snapshot,
-      plan:
-        intent.kind === 'angle-planes' && intent.owner.plan === 'ordinary.angle.acyclic-v1'
-          ? INCREMENTAL_ANGLE_PLAN
-          : owner.descriptor.plan,
-      candidate,
-      store,
-      limits: searchLimits({ auxiliaries: 4, ...owner.replayLimits }),
-    },
   };
 }
 /** Same exact mathematical source only; current names and language are selected at publication. */
@@ -271,7 +292,11 @@ export function reconstructArgument(kind: ArgumentKind, input: SolveInput, value
     requireArgumentOperation(operation);
     const intent = decode(value, operation),
       owner = locate(kind, input, intent, operation);
-    if (mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal) !== intent.sourceFingerprint)
+    // The fingerprint of a goal written in the stored line order is the stored one: `locate` has shown the goals are one.
+    if (
+      mathematicalSourceFingerprint(owner.snapshot, owner.context, owner.goal) !== intent.sourceFingerprint &&
+      mathematicalSourceFingerprint(owner.snapshot, owner.context, intent.goal) !== intent.sourceFingerprint
+    )
       throw new ArgumentSourceFailure('stale', 'source-fingerprint');
     return publish(owner, intent, input, operation);
   } catch (error) {

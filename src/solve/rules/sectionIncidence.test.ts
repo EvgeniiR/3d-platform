@@ -556,7 +556,7 @@ describe('typed section incidence', () => {
         }
     }
   });
-  it('rejects shortened edges, endpoint aliases, redundant collinear corners and coplanar contact', () => {
+  it('requires checked endpoint shares and rejects shortened edges, redundant collinear corners and coplanar contact', () => {
     const scene = templateScene('cube', { a: '6' });
     for (const [id, t] of [
       ['M', '1/2'],
@@ -591,7 +591,16 @@ describe('typed section incidence', () => {
         ...cycle.filter((p) => p === 'M' || p === 'X').map((p) => div(p, 'A', 'A1', p === 'M' ? '1/2' : '0')),
         nc([cycle[0], cycle[1], cycle[2]]),
       ];
-      expect(R.sectionBoundary.check(s, b, facts)).toBeNull();
+      if (cycle[0] === 'X') {
+        expect(R.sectionBoundary.check(s, b, facts)).not.toBeNull();
+        expect(
+          R.sectionBoundary.check(
+            s,
+            b,
+            facts.filter((claim) => claim.kind !== 'division'),
+          ),
+        ).toBeNull();
+      } else expect(R.sectionBoundary.check(s, b, facts)).toBeNull();
     }
   });
   it('charges and stops every proposer without hidden coordinate enumeration', () => {

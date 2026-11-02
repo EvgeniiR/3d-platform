@@ -48,11 +48,12 @@ export function parseStoredClassVariants(value: unknown): ClassVariantsParseResu
   const { basis, count, perPage, drawing, repeat, print, variants, excluded } = value;
   // A set stored without an explicit name-line preference keeps the line.
   const nameLine = value.nameLine ?? true;
+  const decimals = value.decimals === undefined ? false : value.decimals;
   if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr('не распознана основа набора'));
   if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max)
     return dropped(tr('число вариантов вне допустимых пределов'));
   if (perPage !== 2 && perPage !== 4) return dropped(tr('карточек на листе может быть 2 или 4'));
-  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean' || typeof nameLine !== 'boolean')
+  if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean' || typeof nameLine !== 'boolean' || typeof decimals !== 'boolean')
     return dropped(tr('нужно true или false'));
   if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr('не распознано, что печатать'));
   if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr('слишком много вариантов или список повреждён'));
@@ -107,6 +108,7 @@ export function parseStoredClassVariants(value: unknown): ClassVariantsParseResu
       nameLine,
       repeat,
       print,
+      ...(value.decimals !== undefined ? { decimals } : {}),
       variants: stored,
       excluded: left,
     },

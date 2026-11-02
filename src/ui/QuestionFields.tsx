@@ -263,7 +263,7 @@ function QuestionField({
         >
           <strong>{field.label}</strong>
           <label className="field">
-            <span className="field__label">{tr('Поиск объекта для поля «{{0}}»', [field.label])}</span>
+            <span className="sr-only">{tr('Поиск объекта для поля «{{0}}»', [field.label])}</span>
             <input
               ref={search}
               className="text-input"

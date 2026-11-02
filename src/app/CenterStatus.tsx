@@ -37,8 +37,6 @@ export function CenterStatus({
   collectedCount,
   onFinishCollecting,
   onStopCapture,
-  explanationHint,
-  explanationRemote,
   remoteVisible,
   onOpenSolution,
 }: {
@@ -60,9 +58,6 @@ export function CenterStatus({
   collectedCount: number;
   onFinishCollecting: () => void;
   onStopCapture: () => void;
-  /** Replaces task guidance without hiding scene, selection, or construction instructions. */
-  explanationHint?: { mode: string; message: string };
-  explanationRemote?: ReactNode;
   remoteVisible?: boolean;
   onOpenSolution?: () => void;
 }): ReactNode {
@@ -75,10 +70,7 @@ export function CenterStatus({
         )
       : tr('Решение готово — шаги и ответ в «Разборе решения»');
 
-  const statusLine: ReactNode =
-    strip.taskFallback && explanationHint
-      ? sceneStatus(explanationHint.mode, explanationHint.message)
-      : sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
+  const statusLine = sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
   const captureFeedback = [
     ...new Set(
       [
@@ -181,7 +173,6 @@ export function CenterStatus({
         </span>
       ) : null}
 
-      {!captureRequest && !removalNotice ? explanationRemote : null}
       {stepRemoteShown && !captureRequest && !removalNotice ? (
         <StepRemote
           state={state}
@@ -191,7 +182,7 @@ export function CenterStatus({
           onExit={() => dispatch({ type: 'exit-walkthrough' })}
         />
       ) : null}
-      {!captureRequest && !removalNotice && !exitOffer && !stepRemoteShown && !explanationRemote ? selectionAction : null}
+      {!captureRequest && !removalNotice && !exitOffer && !stepRemoteShown ? selectionAction : null}
     </div>
   );
 }

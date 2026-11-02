@@ -26,10 +26,10 @@ export const shape = (claim: Claim): string =>
 export const length = (segment: LineRef): Claim => ({ kind: 'length-sq', segment, value: RAD_ZERO });
 const area = (triangle: Triple): Claim => ({ kind: 'triangle-area-sq', triangle, value: RAD_ZERO });
 export const volume = (tetra: Tetra): Claim => ({ kind: 'tetra-volume-sq', tetra, value: RAD_ZERO });
-export const ortho = (first: LineRef, second: LineRef): Claim => ({ kind: 'orthogonal-directions', first, second });
-export const normal = (line: LineRef, plane: string): Claim => ({ kind: 'line-perp-plane', line, plane });
+const ortho = (first: LineRef, second: LineRef): Claim => ({ kind: 'orthogonal-directions', first, second });
+const normal = (line: LineRef, plane: string): Claim => ({ kind: 'line-perp-plane', line, plane });
 export const regular = (cycle: Cycle): Claim => ({ kind: 'regular-polygon', cycle });
-export const member = (point: string, carrier: Carrier): Claim =>
+const member = (point: string, carrier: Carrier): Claim =>
   carrier.kind === 'line' ? { kind: 'on-line', point, line: carrier.line } : { kind: 'in-plane', point, plane: carrier.plane };
 export type Pattern = { [K in RuleId]: { readonly kind: K } & Partial<Omit<Extract<RuleBinding, { kind: K }>, 'kind'>> }[RuleId];
 interface Demand {

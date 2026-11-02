@@ -65,8 +65,9 @@ function* boundScales(view: BoundRuleView, first: LineRef, second: LineRef): Ite
 }
 function* scales(view: RuleView): Iterable<Scale> {
   for (const { claim } of view.facts) {
+    if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
     if (!view.spend()) return;
-    if (claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments') yield claim;
+    yield claim;
   }
 }
 const directed = (first: LineRef, second: LineRef, value: Rad): Claim => ({ kind: 'directed-scale', first, second, scale: value });
@@ -78,9 +79,24 @@ const isDirectionEvidence = (claim: Claim): claim is DirectionEvidence =>
   (claim.kind === 'directed-scale' && !radIsZero(claim.scale));
 function* directionEvidence(view: RuleView): Iterable<DirectionEvidence> {
   for (const { claim } of view.facts) {
+    if (!isDirectionEvidence(claim)) continue;
     if (!view.spend()) return;
-    if (isDirectionEvidence(claim)) yield claim;
+    yield claim;
   }
+}
+const lineKey = (line: LineRef) => [...new Set(line)].sort().join('|');
+/** Pairs `(other, line)` of each fact line with its opposite, keyed by the point set of `line`, in fact order. */
+function indexByLine<T extends { readonly first: LineRef; readonly second: LineRef }>(claims: Iterable<T>) {
+  const index = new Map<string, LineRef[]>();
+  for (const claim of claims)
+    for (const [other, line] of [
+      [claim.first, claim.second],
+      [claim.second, claim.first],
+    ] as const) {
+      const key = lineKey(line);
+      index.set(key, [...(index.get(key) ?? []), other]);
+    }
+  return index;
 }
 function correspondingDirection(facts: readonly Claim[], first: LineRef, second: LineRef): DirectionEvidence | undefined {
   const matches = (claim: Claim): claim is DirectionEvidence =>
@@ -98,36 +114,31 @@ export const sectionTriangleScale = makeRule({
   cost: 1,
   print: 'step',
   *bindings(view) {
+    // Both fact families are read once and keyed by the line they pair with, so that only facts about the triangle's own
+    // sides are charged and enumerated for each triangle.
+    const known = indexByLine(scales(view)),
+      evidence = indexByLine(directionEvidence(view));
     for (const { triangle } of sectionFacts(view, 'noncollinear'))
       for (let i = 0; i < 3; i++)
         for (const reverse of [false, true]) {
           const second: Triple = [triangle[i], triangle[(i + (reverse ? 2 : 1)) % 3], triangle[(i + (reverse ? 1 : 2)) % 3]];
-          for (const c of scales(view))
-            for (const [edge, ref] of [
-              [c.first, c.second],
-              [c.second, c.first],
-            ] as const) {
-              if (!view.spend()) return;
-              if (!sameLine(ref, [second[0], second[1]])) continue;
-              for (const knownFirst of [edge, reversed(edge)])
-                for (const p of directionEvidence(view))
-                  for (const [other, reference] of [
-                    [p.first, p.second],
-                    [p.second, p.first],
-                  ] as const) {
-                    if (!view.spend()) return;
-                    if (!sameLine(reference, [second[0], second[2]]) || !other.includes(knownFirst[0])) continue;
-                    const third = other.find((p) => p !== knownFirst[0]);
-                    if (third)
-                      yield {
-                        kind: 'section.triangle-scale',
-                        first: [knownFirst[0], knownFirst[1], third],
-                        second,
-                        knownFirst,
-                        knownSecond: [second[0], second[1]],
-                      };
-                  }
-            }
+          for (const edge of known.get(lineKey([second[0], second[1]])) ?? []) {
+            if (!view.spend()) return;
+            for (const knownFirst of [edge, reversed(edge)])
+              for (const other of evidence.get(lineKey([second[0], second[2]])) ?? []) {
+                if (!view.spend()) return;
+                if (!other.includes(knownFirst[0])) continue;
+                const third = other.find((p) => p !== knownFirst[0]);
+                if (third)
+                  yield {
+                    kind: 'section.triangle-scale',
+                    first: [knownFirst[0], knownFirst[1], third],
+                    second,
+                    knownFirst,
+                    knownSecond: [second[0], second[1]],
+                  };
+              }
+          }
         }
   },
   bound: {
@@ -151,10 +162,12 @@ export const sectionTriangleScale = makeRule({
               ((sameLine(c.first, first) && sameLine(c.second, second)) || (sameLine(c.first, second) && sameLine(c.second, first))),
           );
       }
+      // The witnesses of each side pair are read, and charged, once rather than once per outer candidate.
+      const [firstWitnesses, secondWitnesses, thirdWitnesses] = pairs.map(([first, second]) => [...witnesses(first, second)]);
       for (const known of boundScales(view, b.knownFirst, b.knownSecond))
-        for (const a of witnesses(...pairs[0]))
-          for (const c of witnesses(...pairs[1]))
-            for (const d of witnesses(...pairs[2])) {
+        for (const a of firstWitnesses)
+          for (const c of secondWitnesses)
+            for (const d of thirdWitnesses) {
               if (!view.spend()) return;
               const selected = sectionUnique([nc, a, c, d, known.claim]);
               // At most five claims: shared witnesses must select themselves in the literal replay order.
@@ -196,14 +209,21 @@ export const sectionTriangleScale = makeRule({
   },
 });
 function* thalesBindings(view: RuleView, includeOnLine = true): Iterable<{ apex: string; first: LineRef; second: LineRef }> {
-  const divisions: Division[] = [],
-    points: Extract<Claim, { kind: 'on-line' }>[] = [],
+  const divisions: { claim: Division; key: string }[] = [],
+    points: { claim: Extract<Claim, { kind: 'on-line' }>; key: string }[] = [],
     triangles = new Set<string>();
-  for (const { claim } of view.facts) {
+  const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+  let triangleChanged = false;
+  // Only the facts this join reads are examined; the others of the slice are not part of it.
+  for (const { claim, key } of view.facts) {
+    if (claim.kind !== 'division' && claim.kind !== 'noncollinear' && !(includeOnLine && claim.kind === 'on-line')) continue;
     if (!view.spend()) return;
-    if (claim.kind === 'division') divisions.push(claim);
-    else if (includeOnLine && claim.kind === 'on-line') points.push(claim);
-    else if (claim.kind === 'noncollinear') triangles.add(factKey(claim));
+    if (claim.kind === 'division') divisions.push({ claim, key });
+    else if (claim.kind === 'on-line') points.push({ claim, key });
+    else {
+      triangles.add(factKey(claim));
+      if (changed?.has(key)) triangleChanged = true;
+    }
   }
   if (!triangles.size) return;
   const seen = new Set<string>();
@@ -215,26 +235,30 @@ function* thalesBindings(view: RuleView, includeOnLine = true): Iterable<{ apex:
     seen.add(key);
     return binding;
   };
-  for (const claim of divisions)
-    for (const d of orientations(claim)) {
-      for (const q of points) {
-        if (!view.spend()) return;
-        if (!q.line.includes(d.a)) continue;
-        const b = q.line.find((point) => point !== d.a);
-        if (b) {
-          const binding = offer(d.a, [d.b, b], [d.point, q.point]);
-          if (binding) yield binding;
-        }
-      }
-      for (const other of divisions)
-        for (const q of orientations(other)) {
-          if (!view.spend()) return;
-          if (q.a === d.a) {
-            const binding = offer(d.a, [d.b, q.b], [d.point, q.point]);
-            if (binding) yield binding;
-          }
-        }
+  // A pair whose facts are all old and that the triangles did not newly admit was offered, or rejected, by an earlier run.
+  const fresh = (...keys: string[]) => !changed || triangleChanged || keys.some((key) => changed.has(key));
+  // Both joins need the same apex, so each candidate is looked up by it instead of being scanned for among all facts.
+  const pointsAt = new Map<string, typeof points>();
+  for (const q of points) for (const end of q.claim.line) pointsAt.set(end, [...(pointsAt.get(end) ?? []), q]);
+  const oriented = divisions.flatMap(({ claim, key }) => [...orientations(claim)].map((d) => ({ d, key })));
+  const orientedAt = new Map<string, typeof oriented>();
+  for (const q of oriented) orientedAt.set(q.d.a, [...(orientedAt.get(q.d.a) ?? []), q]);
+  for (const { d, key: dKey } of oriented) {
+    for (const { claim: q, key: qKey } of pointsAt.get(d.a) ?? []) {
+      const b = q.line.find((point) => point !== d.a);
+      if (!b) continue;
+      const binding = offer(d.a, [d.b, b], [d.point, q.point]);
+      if (!binding && !fresh(dKey, qKey)) continue;
+      if (!view.spend()) return;
+      if (binding) yield binding;
     }
+    for (const { d: q, key: qKey } of orientedAt.get(d.a) ?? []) {
+      const binding = offer(d.a, [d.b, q.b], [d.point, q.point]);
+      if (!binding && !fresh(dKey, qKey)) continue;
+      if (!view.spend()) return;
+      if (binding) yield binding;
+    }
+  }
 }
 export const sectionThales = makeRule({
   id: 'section.thales',
@@ -503,6 +527,54 @@ export const sectionScaleAsDivision = makeRule({
 export const sectionScaleCompose = makeRule({
   id: 'section.scale-compose',
   theorem: {
+    backwardFacts: ['directed-scale', 'equal-directed-segments'],
+    *inverse(view) {
+      const goal = view.goal;
+      if (goal.kind !== 'directed-scale' || sameLine(goal.first, goal.second)) return;
+      const facts = view.factsOfKinds?.('directed-scale', 'equal-directed-segments') ?? view.facts?.() ?? [];
+      const seen = new Set<string>();
+      for (const claim of facts) {
+        if (!view.spend()) return;
+        if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
+        for (const via of [claim.first, claim.second]) {
+          if (!view.spend()) return;
+          if (sameLine(via, goal.first) || sameLine(via, goal.second)) continue;
+          const before = directedScaleValue(claim, goal.first, via);
+          const after = directedScaleValue(claim, via, goal.second);
+          if (!before && !after) continue;
+          const binding = { kind: 'section.scale-compose' as const, first: goal.first, via, second: goal.second };
+          const key = stableKey(binding);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          yield {
+            kind: 'row' as const,
+            obligation: {
+              binding,
+              conditions: [],
+              premises: before
+                ? [
+                    claim,
+                    scale(facts, via, goal.second)?.claim ?? {
+                      kind: 'directed-scale' as const,
+                      first: via,
+                      second: goal.second,
+                      scale: radDiv(goal.scale, before!)!,
+                    },
+                  ]
+                : [
+                    scale(facts, goal.first, via)?.claim ?? {
+                      kind: 'directed-scale' as const,
+                      first: goal.first,
+                      second: via,
+                      scale: radDiv(goal.scale, after!)!,
+                    },
+                    claim,
+                  ],
+            },
+          };
+        }
+      }
+    },
     forwardFacts: true,
     reads: ['directed-scale', 'equal-directed-segments'],
     outputKinds: ['directed-scale'],
@@ -633,8 +705,43 @@ function divisionEquationKey(division: Division): string {
 
 export const sectionDivisionSolve = makeRule({
   id: 'section.division-solve',
+  backwardKinds: ['division'],
+  // A requested division is composed from at most two held divisions that already contain its three points; the
+  // bindings are a subset of those the forward enumeration proposes, and the original check decides each one.
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'division' || new Set([goal.point, goal.a, goal.b]).size !== 3) return;
+    const target: DivisionRef = { point: goal.point, a: goal.a, b: goal.b };
+    const wanted = new Set([goal.point, goal.a, goal.b]);
+    const idsOf = (d: Division) => [d.point, d.a, d.b];
+    // Only divisions that share at least two of the requested points can take part in a two-equation composition.
+    const near = new Map<string, Division>();
+    for (const claim of view.factsOfKind?.('division') ?? view.facts ?? []) {
+      if (claim.kind !== 'division' || claim.point === target.point && sameLine([claim.a, claim.b], [target.a, target.b])) continue;
+      if (idsOf(claim).filter((id) => wanted.has(id)).length < 2) continue;
+      if (!view.spend()) return;
+      const key = divisionEquationKey(claim);
+      if (!near.has(key)) near.set(key, claim);
+    }
+    const held = [...near.values()];
+    for (let i = 0; i < held.length; i++)
+      for (let j = i; j < held.length; j++) {
+        const pair = i === j ? [held[i]] : [held[i], held[j]];
+        if (new Set(pair.flatMap(idsOf)).size > 4) continue;
+        if (!view.spend()) return;
+        const oriented = pair.map((d): Division => ({ kind: 'division', ...divisionRef(d), t: d.t }));
+        const t = solveDivisions(view.snapshot, oriented, target);
+        if (!t || !radEq(t, goal.t)) continue;
+        yield {
+          binding: { kind: 'section.division-solve', equations: pair.length === 1 ? [divisionRef(pair[0])] : [divisionRef(pair[0]), divisionRef(pair[1])], target },
+          premises: pair,
+          conditions: [],
+        };
+      }
+  },
   theorem: {
     forwardFacts: true,
+    backwardFacts: ['division'],
     reads: ['division'],
     outputKinds: ['division'],
   },
@@ -729,6 +836,7 @@ export const sectionParallelDivisionTransfer = makeRule({
     const equalities: Extract<Claim, { kind: 'equal-directed-segments' }>[] = [];
     const divisionsOnLine = new Map<string, Division[]>();
     for (const { claim } of view.facts) {
+      if (claim.kind !== 'equal-directed-segments' && claim.kind !== 'division') continue;
       if (!view.spend()) return;
       if (claim.kind === 'equal-directed-segments') equalities.push(claim);
       if (claim.kind === 'division' && claim.a !== claim.b) {
@@ -784,6 +892,7 @@ export const sectionScaleLength = makeRule({
   id: 'section.scale-length',
   theorem: {
     inverse: incrementalMeasures,
+    backwardEarly: true,
     outputKinds: ['length-sq'],
     reads: ['directed-scale', 'equal-directed-segments', 'length-sq', 'division'],
     outputs: (binding) => {

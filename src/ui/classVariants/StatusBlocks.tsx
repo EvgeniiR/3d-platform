@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { tr } from '../../i18n/messages';
-import { classVariantsRefusalText, MIN_VARIANTS, variantsCountText, variantsFewReasonText } from '../../tasks/classVariants';
+import { classVariantsRefusalText, variantsCountText } from '../../tasks/classVariants';
 import { Button, Callout } from '../atoms';
 import type { ClassVariantDialog } from './useClassVariantDialog';
 
@@ -11,14 +11,6 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
 
   const summary = (() => {
     if (!entries) return null;
-    if (found < MIN_VARIANTS) {
-      return (
-        <Callout kind="warning" live="polite">
-          {tr('Найдено вариантов: {{0}}. Добавьте свои, чтобы набралось хотя бы два.', [found])}
-          {!stored && search.phase === 'few' ? <> {classVariantsRefusalText('too-few')}</> : null}
-        </Callout>
-      );
-    }
     if (gap === 0)
       return (
         <Callout kind="success" live="polite">
@@ -27,7 +19,15 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
       );
     return (
       <Callout kind="info" live="polite">
-        {variantsCountText(found, settings.count)} {variantsFewReasonText()}
+        {found === 0
+          ? tr('Поиск не нашёл подходящих вариантов. Это не означает, что их нет. Добавьте свои числа или повторите поиск.')
+          : tr('Найдено {{0}} из {{1}}. Можно оставить найденные, добавить свои или повторить найденные на свободных карточках.', [
+              found,
+              settings.count,
+            ])}
+        {found === 1 && !settings.repeat ? (
+          <> {tr('Для печати нужны хотя бы две карточки: добавьте свой вариант или повторите найденный.')}</>
+        ) : null}
         {settings.repeat ? <> {tr('Повторяющихся карточек: {{0}}.', [gap])}</> : null}
       </Callout>
     );
@@ -89,7 +89,7 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
             />
           </div>
           <p aria-live="polite">{progressText}</p>
-          {!again && progress.accepted >= MIN_VARIANTS ? <Button onClick={stopSearch}>{tr('Остановить и взять найденные')}</Button> : null}
+          {!again && progress.accepted > 0 ? <Button onClick={stopSearch}>{tr('Остановить и взять найденные')}</Button> : null}
         </div>
       ) : null}
 
@@ -112,13 +112,6 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
         <div className="class-variants__status">
           <Callout kind="warning" live="polite">
             {classVariantsRefusalText(search.code)}
-          </Callout>
-        </div>
-      ) : null}
-      {!stored && search.phase === 'few' && found === 0 ? (
-        <div className="class-variants__status">
-          <Callout kind="warning" live="polite">
-            {classVariantsRefusalText('too-few')}
           </Callout>
         </div>
       ) : null}

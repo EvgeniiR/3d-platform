@@ -5,14 +5,13 @@ import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
 import { factKey } from '../claim/identity';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
 import { measureGoal, measureGoalPolicy, solveMeasure, solvePreparedMeasure } from './solve';
 import { renderMeasureSolution } from './templates';
-import { measureAssembly } from './qualityAssemblies';
 import type { MeasureKind } from './types';
 import { physicalRows } from '../claim/stepRows';
 
@@ -56,7 +55,6 @@ describe('authored division measure roots', () => {
       task = prepareMeasure(kind, input);
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') throw Error(task.reason);
-    expect(task.plans).toEqual([]);
     expect(task.source && FIGURE_AUTHORITY.validate(task.source)).toBe(true);
     const outcome = solvePreparedMeasure(task);
     expect(outcome.status, 'error' in outcome ? outcome.error : JSON.stringify('stats' in outcome ? outcome.stats : outcome)).toBe(
@@ -64,18 +62,17 @@ describe('authored division measure roots', () => {
     );
     if (outcome.status !== 'proved') throw Error(outcome.status);
     if (id === 'school-tetrahedron-midpoint-face-area') {
+      const root = outcome.store[outcome.candidate.root.app];
       const altered = {
-        ...outcome.proof,
-        applications: outcome.proof.applications.map((app) =>
-          app.rule === 'section.thales-converse'
-            ? {
-                ...app,
-                outputs: app.outputs.map((claim) => (claim.kind === 'directed-scale' ? { ...claim, scale: parseExact('1/3') } : claim)),
-              }
-            : app,
-        ),
+        ...outcome.store,
+        [root.id]: {
+          ...root,
+          outputs: root.outputs.map((claim) => (claim.kind === 'triangle-area-sq' ? { ...claim, value: parseExact('1/3') } : claim)),
+        },
       };
-      expect(measureAssembly(altered)).toBeNull();
+      expect(
+        replay(outcome.snapshot, outcome.candidate, altered, MEASURE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
+      ).toBe(false);
     }
     expect(outcome.value.squared).toEqual(parseExact(squared));
     expect(outcome.solution.answerTex).toBe(source.expected);

@@ -5,7 +5,7 @@ import { application, candidate, graphRule, ref } from '../claim/core.testSuppor
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replay } from '../claim/replay';
-import { search } from '../claim/search';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import type { Claim, RuleBinding } from '../claim/types';
 import { polygonProjectionConvex } from './polygonProjection';
 
@@ -82,14 +82,16 @@ describe('convexity of noncollapsed orthogonal polygon projections', () => {
     expect(
       replay(f.snapshot, graph.candidate, graph.store, rules, {}, { validate: () => true }, { context: PILOT_PROOF_CONTEXT }),
     ).toMatchObject({ ok: true });
-    const found = search({
+    const found = solveOrdinaryFixture({
       snapshot: f.snapshot,
       rules,
+      bindings: [sourceBinding],
+      root: { kind: 'convex-polygon', cycle: f.projected },
       authority: { validate: () => true },
       context: PILOT_PROOF_CONTEXT,
       goal: (claim) => factKey(claim) === factKey({ kind: 'convex-polygon', cycle: f.projected }),
     });
-    expect(found.status).toBe('proved');
+    expect(found.status, JSON.stringify(found.stats)).toBe('proved');
     if (found.status === 'proved') expect(found.proof.applications.at(-1)?.rule).toBe('polygon.projection-convex');
   });
 

@@ -32,15 +32,17 @@ const wantedSets: (readonly OperandKind[] | null)[] = [
   ['point', 'line'],
   ['section'],
   ['face', 'section'],
+  ['body'],
 ];
 
-/** The operand a picked object would stand for; a solid stands for none. */
+/** The mathematical operand a picked object stands for. */
 function operandOf(kind: string): OperandKind | null {
   if (kind === 'point') return 'point';
   if (kind === 'line') return 'line';
   if (kind === 'face') return 'face';
   if (kind === 'circle') return 'circle';
   if (kind === 'section') return 'section';
+  if (kind === 'body') return 'body';
   return null;
 }
 

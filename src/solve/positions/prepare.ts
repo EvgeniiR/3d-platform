@@ -1,15 +1,15 @@
 /** Source-only qualitative admission. Discovery owns theorem and construction choices. */
-import { figureVertices } from '../claim/sectionTruth';
 import { planeFromPoints } from '../../geometry/section';
 import { vEq } from '../../math/vec3';
 import { auxiliaryId, canonicalLine, compare, immutable, planeId, stableKey } from '../claim/identity';
 import { proofContext } from '../claim/policy';
+import { figureVertices } from '../claim/sectionTruth';
 import { holds, resolvePoint } from '../claim/truth';
 import type { ClaimPattern, PlaneRecord, PointDefinition, ProofSnapshot, Triple } from '../claim/types';
-import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import { relativeDefinitionEligible } from '../definitions/declarations';
 import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
 import { declareMetricSourcePlanes } from '../planning/structure/metricSourceCapabilities';
+import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } from '../rules/figureSources';
 import type { Pt, SolveInput } from '../types';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
@@ -131,22 +131,10 @@ export function preparePositionSource(kind: PositionKind, input: SolveInput): Po
     source: base,
     goal: goals[0],
     goals,
-    plans: [],
-    capability: { partition: stableKey([kind, source.kind, question]), recipeIds: [], sourceKind: source.kind },
   });
 }
 
-/** Kept as the public entry; optional historical planner arguments never grant discovery or source authority. */
-export function preparePosition(
-  kind: PositionKind,
-  input: SolveInput,
-  _options: {
-    planners?: readonly ((input: import('./types').PositionPlannerInput) => readonly import('./types').PositionRecipe[])[];
-    concurrencyPlanners?: readonly (typeof import('./concurrencyRecipes').planPositionConcurrency)[];
-  } = {},
-): PositionPreparation {
-  return preparePositionSource(kind, input);
-}
+export const preparePosition = preparePositionSource;
 
 function positionGoals(snapshot: ProofSnapshot, question: PositionQuestion): ClaimPattern[] {
   if (question.kind === 'prove-segments-concurrent') {

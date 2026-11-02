@@ -30,6 +30,7 @@ async function renderPanel(
   route: 'editor' | 'overview' | 'add' = 'editor',
   dispatched: Action[] = [],
   selectedPointId?: string,
+  collectingActionId?: string,
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
   if (!host) {
@@ -53,6 +54,7 @@ async function renderPanel(
         faces={geometry.faces}
         projectionBase={null}
         edges={topologyEdgeKeys(geometry.faces)}
+        collectingActionId={collectingActionId}
         selections={selectedPointId ? [{ kind: 'point', id: selectedPointId }] : []}
         onSelect={() => undefined}
         onHover={() => undefined}
@@ -110,14 +112,17 @@ describe('figure parameters as the teacher states them', () => {
   it('keeps coordinate placement after the mathematical data', async () => {
     const state = reducer(createInitialState(), { type: 'set-template', id: 'pyramid' });
     const editor = await renderPanel(state);
-    const groups = [...editor.querySelector('.figure-parameters')!.children].map((node) => node.className);
-    expect(groups).toEqual([
-      'field',
-      'figure-parameters__given',
-      'overview-unit',
-      'figure-parameters__values params',
-      'figure-parameters__coordinates',
-    ]);
+    const parameters = editor.querySelector('.figure-parameters')!;
+    const coordinate = parameters.querySelector('.figure-parameters__coordinates')!;
+    const values = [...parameters.querySelectorAll('.figure-parameters__values')];
+    expect(values.length).toBeGreaterThan(0);
+    for (const value of values) expect(value.compareDocumentPosition(coordinate) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    for (const group of parameters.querySelectorAll('.figure-parameter-group')) {
+      const dimensions = group.querySelector('.figure-parameters__values');
+      const givens = group.querySelector('.figure-parameters__given')!;
+      if (dimensions) expect(dimensions.compareDocumentPosition(givens) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(editor.querySelector('.figure-summary__facts')).toBeNull();
     expect(editor.querySelector('.figure-parameters__coordinates select')?.getAttribute('aria-label')).toBe('Начало координат');
   });
 
@@ -506,4 +511,18 @@ describe('retained construction drafts', () => {
     expect(field.value).toBe('sqrt(');
     expect(field.closest('[hidden]')).toBeNull();
   });
+});
+
+it('gives a valid contextual request the operand panel and keeps an invalidated request recoverable', async () => {
+  const state = createInitialState();
+  const point = state.scene.points[0].id;
+  const panel = await renderPanel(state, 'overview', [], point, 'section-pair');
+  expect(panel.querySelector('.construction-operation')).not.toBeNull();
+  const inspector = panel.querySelector('.object-inspector')!;
+  expect(inspector.closest('[hidden]')).not.toBeNull();
+  expect(inspector.closest('[inert]')).not.toBeNull();
+  expect(panel.querySelector('.construction-operation')?.textContent).not.toContain('Укажите прямую');
+  await renderPanel(state, 'overview', [], point, 'no-longer-supported');
+  expect(panel.querySelector('.construction-operation')).toBeNull();
+  expect(panel.querySelector('.object-inspector')?.closest('[hidden]')).toBeNull();
 });

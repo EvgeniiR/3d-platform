@@ -7,6 +7,8 @@ import { availableParallelism } from 'node:os';
  * fresh process) and the rest through `vitest.config.ts` (root `isolate: false`).
  */
 export const ISOLATED = [
+  // Reimports sweep support after resetModules while preserving the runner's live reporting bridge.
+  'src/test/taskAcknowledgements.test.ts',
   // Proxies real WASM factories for initialization, proof-corruption and trap controls.
   'src/solve/runtime/browserSatModule.test.ts',
   // Sets the interface language to English before importing, to check what module-level `tr()`

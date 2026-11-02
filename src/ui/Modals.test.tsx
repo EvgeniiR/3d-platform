@@ -265,8 +265,7 @@ function scenesMarkup(override: {
 /** Which tab greets the teacher: it has `aria-selected="true"`. */
 function openTab(markup: string): 'mine' | 'library' {
   const mine =
-    /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup) ||
-    /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
+    /aria-selected="true"[^>]*>\s*Мои задачи/.test(markup) || /aria-selected="true"[^>]*class="is-active"[^>]*>\s*Мои задачи/.test(markup);
   const library = /aria-selected="true"[^>]*>\s*Задачник/.test(markup);
   if (mine === library) throw new Error('Ровно одна вкладка должна быть выбрана');
   return mine ? 'mine' : 'library';
@@ -351,10 +350,25 @@ describe('ScenesModal', () => {
 
 describe('Library preview navigation', () => {
   const props = (overrides: Partial<TasksModalProps> = {}): TasksModalProps => ({
-    current: CURRENT, currentMeaningful: false, currentNamed: false, currentStatus: 'Draft',
-    scenes: [], recovery: [], deviceDraft: null, deviceScenes: [], favorites: favoritesStub(),
-    onClose: vi.fn(), onOpen: vi.fn(), onCopy: vi.fn(), onSaveCurrent: vi.fn(), onAddDevice: vi.fn(),
-    onDelete: vi.fn(), onPickTask: vi.fn(), onImport: vi.fn(), onExport: vi.fn(), ...overrides,
+    current: CURRENT,
+    currentMeaningful: false,
+    currentNamed: false,
+    currentStatus: 'Draft',
+    scenes: [],
+    recovery: [],
+    deviceDraft: null,
+    deviceScenes: [],
+    favorites: favoritesStub(),
+    onClose: vi.fn(),
+    onOpen: vi.fn(),
+    onCopy: vi.fn(),
+    onSaveCurrent: vi.fn(),
+    onAddDevice: vi.fn(),
+    onDelete: vi.fn(),
+    onPickTask: vi.fn(),
+    onImport: vi.fn(),
+    onExport: vi.fn(),
+    ...overrides,
   });
   it('reopens an older named revision while an identical saved snapshot only returns to the drawing', async () => {
     const saved = { ...envelope(CURRENT.documentId), revision: CURRENT.revision, payload: CURRENT };
@@ -402,20 +416,45 @@ describe('Library preview navigation', () => {
     expect(testWindow.document.activeElement).toBe(input);
     expect(query('.tasks-detail')).toHaveLength(0);
   });
-  const publication = (id: string): CatalogDetail => ({ publicationId: id, title: `Problem ${id}`, description: `Condition ${id}`,
-    authorName: 'Teacher', publishedAt: '2026-01-01', taskKind: CURRENT.taskKind, templateId: null, views: 0, status: 'published', payload: CURRENT });
-  const tick = async () => { await act(async () => { await vi.runOnlyPendingTimersAsync(); }); };
+  const publication = (id: string): CatalogDetail => ({
+    publicationId: id,
+    title: `Problem ${id}`,
+    description: `Condition ${id}`,
+    authorName: 'Teacher',
+    publishedAt: '2026-01-01',
+    taskKind: CURRENT.taskKind,
+    templateId: null,
+    views: 0,
+    status: 'published',
+    payload: CURRENT,
+  });
+  const tick = async () => {
+    await act(async () => {
+      await vi.runOnlyPendingTimersAsync();
+    });
+  };
   it('retries only a late-page preview while preserving loaded results and search focus', async () => {
     vi.useFakeTimers();
     const oldObserver = Reflect.get(globalThis, 'IntersectionObserver');
     let reachEnd!: () => void;
-    Reflect.set(globalThis, 'IntersectionObserver', class {
-      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) { reachEnd = () => callback([{ isIntersecting: true }]); }
-      observe() {} disconnect() {}
-    });
+    Reflect.set(
+      globalThis,
+      'IntersectionObserver',
+      class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          reachEnd = () => callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     try {
-      const a = publication('a'); const b = publication('b');
-      const listCatalog = vi.fn().mockResolvedValueOnce({ publications: [a], nextCursor: 'page-2' }).mockResolvedValueOnce({ publications: [b], nextCursor: null });
+      const a = publication('a');
+      const b = publication('b');
+      const listCatalog = vi
+        .fn()
+        .mockResolvedValueOnce({ publications: [a], nextCursor: 'page-2' })
+        .mockResolvedValueOnce({ publications: [b], nextCursor: null });
       const getPublication = vi.fn().mockResolvedValue(b).mockRejectedValueOnce(new Error('Preview failed'));
       const backend = { listCatalog, getPublication } as unknown as CatalogBackend;
       await act(async () => root.render(<TasksModal {...props({ catalog: backend, viewState: undefined })} />));
@@ -438,21 +477,36 @@ describe('Library preview navigation', () => {
       const search = query('input[aria-label="Поиск по задачнику"]')[0] as HTMLInputElement;
       await act(async () => {
         search.focus();
-        root.render(<TasksModal {...props({ catalog: backend, viewState: { ...initialTasksView(false), source: 'community', libraryQuery: 'different', selectedTask: null } })} />);
+        root.render(
+          <TasksModal
+            {...props({
+              catalog: backend,
+              viewState: { ...initialTasksView(false), source: 'community', libraryQuery: 'different', selectedTask: null },
+            })}
+          />,
+        );
       });
       expect(testWindow.document.activeElement).toBe(search);
-
-    } finally { vi.useRealTimers(); Reflect.set(globalThis, 'IntersectionObserver', oldObserver); }
+    } finally {
+      vi.useRealTimers();
+      Reflect.set(globalThis, 'IntersectionObserver', oldObserver);
+    }
   });
   it('does not replace a newer preview when an earlier listing change finishes', async () => {
     vi.useFakeTimers();
     try {
-      const a = publication('a'); const b = publication('b');
+      const a = publication('a');
+      const b = publication('b');
       let finish!: (value: CatalogDetail) => void;
       const backend = {
         listOwnPublications: vi.fn().mockResolvedValue({ publications: [a, b], nextCursor: null }),
         getPublication: vi.fn((id: string) => Promise.resolve(id === 'a' ? a : b)),
-        setListed: vi.fn(() => new Promise<CatalogDetail>((resolve) => { finish = resolve; })),
+        setListed: vi.fn(
+          () =>
+            new Promise<CatalogDetail>((resolve) => {
+              finish = resolve;
+            }),
+        ),
       } as unknown as CatalogBackend;
       await act(async () => root.render(<TasksModal {...props({ catalog: backend, signedIn: true })} />));
       await act(async () => (query('.tasks-workspace > .tasks-tabs button')[2] as HTMLElement).click());
@@ -466,11 +520,15 @@ describe('Library preview navigation', () => {
       expect(query('.tasks-detail h3')[0].textContent).toBe('Problem b');
       await act(async () => finish({ ...a, status: 'withdrawn' }));
       expect(query('.tasks-detail h3')[0].textContent).toBe('Problem b');
-    } finally { vi.useRealTimers(); }
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('keeps unreadable files separate and never offers an unsafe open', async () => {
     const broken = { ...envelope('broken'), incompatible: true, payload: { version: 999 } } as unknown as DocumentEnvelope;
-    await act(async () => root.render(<TasksModal {...props({ unreadable: [broken], viewState: { ...initialTasksView(true), mine: 'unreadable' } })} />));
+    await act(async () =>
+      root.render(<TasksModal {...props({ unreadable: [broken], viewState: { ...initialTasksView(true), mine: 'unreadable' } })} />),
+    );
     const card = query('.tasks-scene-card')[0];
     expect(card.textContent).toContain('Выгрузить файл');
     expect(card.textContent).not.toContain('Открыть');

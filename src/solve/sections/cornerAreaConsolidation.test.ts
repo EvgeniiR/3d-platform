@@ -6,17 +6,16 @@ import { parseExact } from '../../math/parse';
 import { radAdd, radDiv, radMul, radSquare } from '../../math/rad';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { prepareSection } from './prepare';
-import { nativeSectionAreaPlanner, SECTION_RULES } from './registry';
+import { prepareOrdinarySection } from './ordinary';
+import { SECTION_RULES } from './registry';
 import { solvePreparedSection } from './solve';
 import { sectionGoalPolicy } from './goalPolicy';
-import { withLegacySectionArea } from './metricAreaGoalGraph';
 afterEach(() => setAppLocale('ru'));
 it.each([
   ['2', '3', '5', ['B', 'D', 'A1']],
   ['7/3', '5/2', '2', ['A1', 'D', 'B']],
   ['sqrt(2)', '3/2', 'sqrt(3)', ['D', 'B', 'A1']],
-] as const)('compares the retained corner tail with open graph publication at %s/%s/%s', (a, b, c, plane) => {
+] as const)('publishes the exact corner triangle at %s/%s/%s through the shared graph', (a, b, c, plane) => {
   const scene = templateScene('box', { a, b, c });
   scene.points.forEach((point, at) => {
     point.name = `Teacher${at}`;
@@ -27,21 +26,12 @@ it.each([
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
       const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: [...plane] } }), method };
-      const legacy = prepareSection(input, 'section', (planning) =>
-        nativeSectionAreaPlanner({ ...planning, openMetricAreaCycles: undefined }),
-      );
-      const graph = withLegacySectionArea(false, () => prepareSection(input, 'section', []));
-      if (legacy.status !== 'ready' || graph.status !== 'ready') throw Error('Missing area comparison');
-      const ordinary = prepareSection(input, 'section', nativeSectionAreaPlanner);
-      if (ordinary.status !== 'ready') throw Error('Missing ordinary replacement');
-      expect(ordinary.plans.every((plan) => plan.goalGraph || plan.origin !== 'declared')).toBe(true);
-      const old = solvePreparedSection({ ...legacy, plans: legacy.plans.filter((plan) => !plan.goalGraph && plan.origin === 'declared') });
+      const graph = prepareOrdinarySection(input, 'section');
+      if (graph.status !== 'ready') throw Error('Missing exact section source');
       const next = solvePreparedSection(graph);
-      if (old.status !== 'proved' || next.status !== 'proved' || old.kind !== 'section' || next.kind !== 'section')
-        throw Error('Missing ordinary publication');
+      if (next.status !== 'proved' || next.kind !== 'section') throw Error('Missing checked section publication');
       expect(next.squaredArea).toEqual(expected);
-      expect(old.squaredArea).toEqual(expected);
-      for (const result of [old, next]) {
+      for (const result of [next]) {
         expect(result.derivation.gaps).toEqual([]);
         expect(result.solution.steps.length).toBeLessThanOrEqual(12);
         expect(result.solution.steps.every((step) => step.lines.length <= 9 && (step.note?.length ?? 0) <= 340)).toBe(true);
@@ -53,8 +43,6 @@ it.each([
           }).ok,
         ).toBe(true);
       }
-      expect(next.solution.steps.length).toBeLessThanOrEqual(old.solution.steps.length);
-      expect(next.proof.cost).toBeLessThanOrEqual(old.proof.cost);
     }
 });
 
@@ -64,11 +52,11 @@ it('retains method and explicit curriculum refusals for the replacement', () => 
     taskKind: 'section',
     slots: { plane: ['B', 'D', 'A1'] },
   });
-  expect(prepareSection({ ...original, method: 'volume' }, 'section', nativeSectionAreaPlanner)).toMatchObject({
+  expect(prepareOrdinarySection({ ...original, method: 'volume' }, 'section')).toMatchObject({
     status: 'outside-framework',
     reason: 'method',
   });
-  const task = prepareSection({ ...original, curriculum: { provenance: 'explicit', chapters: [] } }, 'section', nativeSectionAreaPlanner);
+  const task = prepareOrdinarySection({ ...original, curriculum: { provenance: 'explicit', chapters: [] } }, 'section');
   if (task.status !== 'ready') throw Error('Missing restricted task');
   expect(solvePreparedSection(task).status).not.toBe('proved');
 });

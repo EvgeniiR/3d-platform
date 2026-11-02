@@ -5,6 +5,8 @@ import {
   dragScene,
   nextFrames,
   openTaskbookTask,
+  openObjectCatalog,
+  openWorkPanel,
   openWalkthrough,
   pointLabelAnchors,
   setParallelProjection,
@@ -231,3 +233,87 @@ for (const parallel of [false, true]) {
     await expect(page.locator('.viewport-labels .scene-label--cue').filter({ hasText: /^n$/ })).toHaveCount(1);
   });
 }
+
+test('a detached section offers its focused exact figure and retains an explicit whole projection choice', async ({ page }) => {
+  await openTaskbookTask(page, 'Куб: сечение плоскостью BDA₁');
+  await chooseMethod(page, 'coordinate');
+  const column = await openWalkthrough(page);
+  await activateLastStep(page, column);
+  const flatten = column.getByRole('button', { name: /^Вынести на плоскость/ });
+  await flatten.click();
+  const drawing = page.getByTestId('projection');
+  const step = page.getByRole('button', { name: 'Фигура шага', exact: true });
+  const whole = page.getByRole('button', { name: 'Вся проекция', exact: true });
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  const focusedIds = await drawing
+    .locator('[data-point-id]')
+    .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-point-id')!));
+  expect(focusedIds.length).toBeGreaterThan(0);
+  expect(focusedIds.length).toBeLessThan(8);
+  const lengths = page.locator('.proj-panel').getByRole('checkbox', { name: 'длины', exact: true });
+  const lengthSwitch = page.locator('.proj-panel label.switch').filter({ has: page.getByRole('checkbox', { name: 'длины', exact: true }) });
+  await expect(lengths).toBeChecked();
+  await lengthSwitch.click();
+  await expect(lengths).not.toBeChecked();
+  await expect(drawing.getByTestId('projection-length')).toHaveCount(0);
+  await lengthSwitch.click();
+  await expect(lengths).toBeChecked();
+  await expect(drawing.getByTestId('projection-length').first()).toBeVisible();
+  await lengthSwitch.click();
+  await expect(lengths).not.toBeChecked();
+  const polygon = drawing.getByTestId('projection-cue-polygon').first();
+  const before = await polygon.getAttribute('points');
+  await column.locator('.steps > li').first().locator('.step').click();
+  // Another active step cannot change the subject of the already chosen plane.
+  await expect(polygon).toHaveAttribute('points', before!);
+  expect(await drawing.locator('[data-point-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-point-id')!))).toEqual(
+    focusedIds,
+  );
+  // The reduced hit model resolves the visible identity, even when another cube vertex
+  // projects onto the same place in the whole drawing.
+  const marker = drawing.locator(`[data-point-id="${focusedIds[0]}"]`);
+  await marker.click({ force: true });
+  await expect(marker.locator('..')).toHaveAttribute('data-selected', 'true');
+  await whole.click();
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => drawing.locator('[data-point-id]').count()).toBeGreaterThan(focusedIds.length);
+  await column.locator('.steps > li').last().locator('.step').click();
+  await column.getByRole('button', { name: /^Вынести на плоскость/ }).click();
+  await expect(whole).toHaveAttribute('aria-pressed', 'true');
+  await step.click();
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  expect(await drawing.locator('[data-point-id]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-point-id')!))).toEqual(
+    focusedIds,
+  );
+  expect((await step.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+});
+
+test('a followed typed ratio keeps the selected certified plane bound to the current disclosed proof', async ({ page }) => {
+  await openTaskbookTask(page, 'Треугольная призма: точка на четверти бокового ребра');
+  const column = await openWalkthrough(page);
+  await activateLastStep(page, column);
+  await column.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  const answer = column.locator('.answer__value');
+  const before = await answer.textContent();
+  await column.locator('label.switch').filter({ hasText: 'Следить за ответом' }).click();
+  await column.getByRole('button', { name: /^Вынести на плоскость/ }).click();
+  await expect.poll(() => chosenBase(page)).toMatch(/^шаг \d+ · ∠\(AM, ABC\)$/);
+
+  await openObjectCatalog(page);
+  await page.getByTestId('point-row').filter({ hasText: /^M/ }).first().click();
+  await page.getByLabel('Вторая часть отношения для точки M', { exact: true }).fill('1');
+  await openWorkPanel(page, 'solution');
+  await expect.poll(() => answer.textContent()).not.toBe(before);
+  await expect(answer).toBeVisible();
+  await expect.poll(() => chosenBase(page)).toMatch(/^шаг \d+ · ∠\(AM, ABC\)$/);
+  const selected = await basePicker(page).inputValue();
+  const stage = Number((await chosenBase(page)).match(/^шаг (\d+) · /)![1]);
+  // The base belongs to this disclosed stage of the CURRENT proof, whether its id survived or changed.
+  const current = column.locator('.steps > li').nth(stage - 1);
+  await expect(current.locator('.step')).toBeVisible();
+  await current.locator('.step').click();
+  await current.getByRole('button', { name: /^Вынести на плоскость/ }).click();
+  await expect(basePicker(page)).toHaveValue(selected);
+  await expect(page.getByTestId('projection')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Фигура шага', exact: true })).toHaveAttribute('aria-pressed', 'true');
+});

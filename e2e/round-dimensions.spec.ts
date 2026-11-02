@@ -5,6 +5,7 @@ import { createInitialState, reducer, toDocumentState } from '../src/app/store';
 import { addPoint } from '../src/model/sceneObjects';
 import { LIBRARY } from '../src/tasks/library';
 import {
+  chooseMethod,
   libraryButton,
   libraryDialog,
   nextFrames,
@@ -37,6 +38,7 @@ for (const profile of ['desktop', 'touch'] as const) {
           .click();
         await page.getByLabel(`x точки ${name}`, { exact: true }).fill(profile === 'touch' ? '-3' : '3');
         await page.getByLabel(`z точки ${name}`, { exact: true }).fill('4');
+        await chooseMethod(page, 'coordinate');
         await openWalkthrough(page);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
@@ -93,6 +95,7 @@ test.describe('selected round-body dimensions', () => {
       await openFigureEditor(page);
       await expect(page.getByLabel('Основание задано', { exact: true })).toHaveValue('diameter');
       await expect(page.getByLabel('Высота определяется', { exact: true })).toHaveValue(alternate);
+      await chooseMethod(page, 'coordinate');
       const card = await openWalkthrough(page);
       await expect(card.locator('.statement--linked-view')).toContainText('диаметром основания 6');
       await expect(card.locator('.statement--linked-view')).toContainText(
@@ -141,10 +144,11 @@ for (const profile of ['desktop', 'touch'] as const) {
           await chooser
         ).setFiles({ name: 'section.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(toDocumentState(state))) });
         await expect(modal).toBeHidden();
-        const overview = page.locator('.overview-card').filter({ has: page.locator('#figure-overview-heading') });
+        const overview = page.getByRole('region', { name: 'Цилиндр', exact: true });
         await expect(overview).toContainText(dependent ? 'радиуса IT' : 'радиуса IJ');
         await expect(overview).not.toContainText('радиус основания 2');
         await expect(overview).toContainText('высота равна 5');
+        await chooseMethod(page, 'coordinate');
         await openWalkthrough(page);
         await expect(page.locator('.scene-label--cue')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);

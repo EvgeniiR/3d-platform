@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
-import { SYMBOL_SCALE } from '../../math/dimension';
+import { PLAIN_SCALE, SYMBOL_SCALE } from '../../math/dimension';
 import { plainName } from '../../math/format';
 import { printedArithmetic } from '../../math/printedArithmetic.testSupport';
 import { radDiv, radEq, radSquare, radToNumber } from '../../math/rad';
@@ -19,6 +19,7 @@ import type { ApplicationStore, Candidate, ProofSnapshot, ReplayedProof } from '
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { solve } from '../solvers';
+import { expectMeasurementStepsEqual } from '../measurementSteps.testSupport';
 import { stepDefinedLabels } from '../solutionLabels';
 import { NOTE_BUDGET, type Solution, type SolveInput } from '../types';
 import { preparePointPlane } from './prepare';
@@ -218,7 +219,7 @@ describe('strict public point-to-plane source acceptance', () => {
           expect(scaled.diagnostics).toEqual(result.diagnostics);
           expect(scaled.solution.steps[0].id).toBe('scale-normalization');
           expect(scaled.solution.steps.at(-1)!.id).toBe('scale-restore');
-          expect(scaled.solution.steps.slice(1, -1)).toEqual(result.solution.steps);
+          expectMeasurementStepsEqual(scaled.solution.steps.slice(1, -1), SYMBOL_SCALE, result.solution.steps, input.scale ?? PLAIN_SCALE);
           expect(scaled.solution.answerTex).toMatch(/\\,a(?:\s|$|\\)/);
           readable(scaled.solution, checked.snapshot, proof, input, locale === 'en');
         }

@@ -323,7 +323,11 @@ export function practicePickAllowed(
 }
 
 /** The ordinary named selection offered alongside a press on an object in the lesson. */
-export function practiceNamedChoice(state: AppState, step: number, surface: PracticeSurface): { selection: SceneObjectSelection; name: string } | null {
+export function practiceNamedChoice(
+  state: AppState,
+  step: number,
+  surface: PracticeSurface,
+): { selection: SceneObjectSelection; name: string } | null {
   const wait = practiceWait(state, step, surface);
   if (wait?.kind !== 'line' || wait.role !== 'object') return null;
   const segment = segmentBetween(state, wait.a, wait.b);

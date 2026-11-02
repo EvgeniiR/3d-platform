@@ -20,6 +20,7 @@ import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import { presentPublicSolution } from './publicPresentation';
 import { solveTraces, traceConstruction, traceOnPlane } from './traces';
 import { TRACE_NO_START, TRACE_STUCK, TRACE_VERTEX_UNSUPPORTED } from './traceTypes';
+import type { RouteCode } from './routes';
 import { NOTE_BUDGET, type Pt, type Solution, type SolveInput, type TaskKind } from './types';
 import { routeCost } from './routes';
 import { checkHow, constructionSteps, fixture, statedInput } from './traces.testSupport';
@@ -811,8 +812,13 @@ describe('the routes of the task book', () => {
   });
 });
 
+const isSchool = (kind: TaskKind, input: SolveInput, route: RouteCode) => {
+  const chosen = solve(kind, { ...input, method: 'traces', route });
+  return chosen.ok && chosen.solution.argument === 'school';
+};
 describe('the routes of the segment tasks of the task book', () => {
-  // The trace that reaches the meeting is drawn on a face holding the edge; its routes are listed cheapest first, and the default is the first.
+  // The trace that reaches the meeting is drawn on a face holding the edge; the routes that end in a school argument are listed first,
+  // each group cheapest first, and the default is the first.
   const tasks = LIBRARY.filter(
     (task) => (task.methods ?? []).includes('traces') && ['segment-plane-ratio', 'segment-plane-length'].includes(task.kind),
   ).filter(inSampledBook);
@@ -824,8 +830,9 @@ describe('the routes of the segment tasks of the task book', () => {
     const coordinate = solve(task.kind, { ...input, method: 'coordinate' });
     expect(coordinate.ok && coordinate.solution.answerTex).toBe(solved.solution.answerTex);
     if (!solved.solution.routes) return;
-    const costs = solved.solution.routes.map((route) => route.cost);
-    expect(costs).toEqual([...costs].sort((p, q) => p - q));
+    const finished = solved.solution.routes.map((route) => isSchool(task.kind, input, route.code));
+    const ordered = solved.solution.routes.map((route, at) => ({ cost: route.cost, rank: finished[at] ? 0 : 1 }));
+    expect(ordered).toEqual([...ordered].sort((p, q) => p.rank - q.rank || p.cost - q.cost));
     expect(solved.solution.route).toEqual(solved.solution.routes[0].code);
   });
 });

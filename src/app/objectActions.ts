@@ -146,7 +146,7 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 }
 
 /** Does this object fit the step now waiting? */
-export function acceptsOperand(request: OperandRequest, selection: SceneObjectSelection): boolean {
+export function acceptsOperand(request: Pick<OperandRequest, 'accepts'>, selection: SceneObjectSelection): boolean {
   const kind = operandKind(selection);
   return kind !== null && request.accepts.includes(kind);
 }

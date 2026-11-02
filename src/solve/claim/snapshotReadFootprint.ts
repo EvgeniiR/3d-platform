@@ -8,8 +8,11 @@ export function sourceAdmissionSnapshot(snapshot: ProofSnapshot): ProofSnapshot 
   return checkedSourceViews.get(snapshot) ?? snapshot;
 }
 const readonlyTraps = {
-  set: () => false, deleteProperty: () => false, defineProperty: () => false,
-  setPrototypeOf: () => false, preventExtensions: () => false,
+  set: () => false,
+  deleteProperty: () => false,
+  defineProperty: () => false,
+  setPrototypeOf: () => false,
+  preventExtensions: () => false,
 };
 
 export interface SnapshotReadFootprint {
@@ -36,7 +39,7 @@ export function snapshotReadFootprint(snapshot: ProofSnapshot): SnapshotReadFoot
         { ...snapshot[name] },
         {
           ...readonlyTraps,
-      get(target, key, receiver) {
+          get(target, key, receiver) {
             reads.add(key);
             return Reflect.get(target, key, receiver);
           },

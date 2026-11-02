@@ -33,30 +33,46 @@ function domain({ cycle, projected }: Binding) {
 
 export const polygonProjectionConvex = makeRule({
   id: 'polygon.projection-convex',
+  theorem: {
+    forwardFacts: true,
+    reads: ['convex-polygon', 'in-plane', 'foot-plane', 'angle'],
+    outputKinds: ['convex-polygon'],
+    outputs: (binding) => [{ kind: 'convex-polygon', cycle: binding.projected }],
+    dependencies: (binding) => ({ points: [...binding.cycle, ...binding.projected], planes: [binding.first, binding.second] }),
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
   print: 'inline',
   *bindings(view) {
-    const facts: Claim[] = [],
-      memberships = new Set<string>();
+    // Only the facts of the four kinds this rule reads are charged and kept; the rest of the resident facts cost nothing.
+    const memberships = new Set<string>(),
+      angles: Extract<Claim, { kind: 'angle' }>[] = [],
+      parents: Extract<Claim, { kind: 'convex-polygon' }>[] = [],
+      feet = new Map<string, string[]>();
     for (const { claim } of view.facts) {
+      if (claim.kind !== 'in-plane' && claim.kind !== 'foot-plane' && claim.kind !== 'convex-polygon' && claim.kind !== 'angle') continue;
       if (!view.spend()) return;
-      facts.push(claim);
       if (claim.kind === 'in-plane') memberships.add(factKey(claim));
+      else if (claim.kind === 'angle') angles.push(claim);
+      else if (claim.kind === 'convex-polygon') parents.push(claim);
+      else {
+        const key = `${claim.point}\0${claim.plane}`;
+        feet.set(key, [...(feet.get(key) ?? []), claim.foot]);
+      }
     }
     const on = (point: string, plane: string) => memberships.has(factKey({ kind: 'in-plane', point, plane }));
-    for (const angle of facts) {
+    for (const angle of angles) {
       if (!view.spend()) return;
-      if (angle.kind !== 'angle' || angle.target.kind !== 'planes') continue;
+      if (angle.target.kind !== 'planes') continue;
       for (const [first, second] of [
         [angle.target.first, angle.target.second],
         [angle.target.second, angle.target.first],
       ]) {
         if (!positiveAngle(angle, first, second)) continue;
-        for (const parent of facts) {
+        for (const parent of parents) {
           if (!view.spend()) return;
-          if (parent.kind !== 'convex-polygon' || !validFanCycle(parent.cycle)) continue;
+          if (!validFanCycle(parent.cycle)) continue;
           const cycle = parent.cycle;
           if (view.requestedPolygons && !view.requestedPolygons.some((cycle) => factKey(convex(cycle)) === factKey(parent))) continue;
           const choices: string[][] = [];
@@ -65,10 +81,9 @@ export const polygonProjectionConvex = makeRule({
             const images: string[] = [];
             if (on(point, first)) {
               if (on(point, second)) images.push(point);
-              for (const claim of facts) {
+              for (const foot of feet.get(`${point}\0${second}`) ?? []) {
                 if (!view.spend()) return;
-                if (claim.kind === 'foot-plane' && claim.point === point && claim.plane === second && on(claim.foot, second))
-                  images.push(claim.foot);
+                if (on(foot, second)) images.push(foot);
               }
             }
             choices.push([...new Set(images)]);

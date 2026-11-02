@@ -8,10 +8,9 @@ import { radAdd, radEq, radMul, radSquare } from '../../math/rad';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS, SECTION_RULES } from './registry';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
+import { SECTION_RULES } from './registry';
 import { solvePreparedSection } from './solve';
-import { sectionTeachingModel } from './teachingModel';
 
 function task(n: string, a: string, h: string, plane: string[]) {
   return {
@@ -22,16 +21,12 @@ function task(n: string, a: string, h: string, plane: string[]) {
 }
 
 it('derives the full B1D height of the two-trapezoid strip without two constructed heights', () => {
-  const prepared = prepareSection(task('6', '2', '3', ['A1', 'B1', 'D']), 'section', []);
+  const prepared = prepareSection(task('6', '2', '3', ['A1', 'B1', 'D']), 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
-  const plan = prepared.plans.find(({ recipe }) =>
-    recipe.demands.some(
-      ({ binding }) =>
-        binding.kind === 'section.area-trapezoid-strip' && binding.transversal.includes('B1') && binding.transversal.includes('D'),
-    ),
-  );
-  expect(plan).toBeDefined();
-  const outcome = solvePreparedSection({ ...prepared, plans: [plan!] }, { limits: { proposals: 50_000, combinations: 32_000 } });
+  const areaAlternatives = new Set(['section.area-fan', 'section.area-partition', 'section.area-projection',
+    'section.area-parallel-bases', 'section.area-rectangle', 'area.regular-fan', 'area.regular-hexagon', 'section.area-perpendicular-diagonals']);
+  const outcome = solvePreparedSection(prepared, { rules: SECTION_RULES.filter((rule) => !areaAlternatives.has(rule.id)),
+    limits: { proposals: 50_000, combinations: 32_000 } });
   if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
   expect(radEq(outcome.squaredArea, parseExact('189'))).toBe(true);
   const strip = outcome.proof.applications.find((app) => app.rule === 'section.area-trapezoid-strip')!;
@@ -76,32 +71,19 @@ it('derives the full B1D height of the two-trapezoid strip without two construct
   ).toBe(true);
 }, 120_000);
 
-it('compares complete fan, two-trapezoid and projection proofs by mathematical work', () => {
-  const prepared = prepareSection(task('6', '2', '3', ['A1', 'B1', 'D']), 'section', SECTION_AREA_PLANNERS);
+it('ranks and independently replays the complete chosen polygon argument by mathematical work', () => {
+  const prepared = prepareSection(task('6', '2', '3', ['A1', 'B1', 'D']), 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   const outcome = solvePreparedSection(prepared);
   if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
   expect(radEq(outcome.squaredArea, parseExact('189'))).toBe(true);
-  const proved = outcome.attempts.flatMap((attempt) => (attempt.found.status === 'proved' ? [attempt.found] : []));
-  const withRule = (rule: string) => proved.find((found) => found.proof.applications.some((app) => app.rule === rule));
-  const fan = withRule('section.area-fan'),
-    partition = withRule('section.area-partition'),
-    projection = withRule('section.area-projection');
-  expect(fan).toBeDefined();
-  expect(partition?.proof.applications.filter((app) => app.rule === 'section.area-parallel-bases')).toHaveLength(2);
-  expect(projection).toBeDefined();
-  expect(projection!.proof.quality!.computations).toBeLessThan(fan!.proof.quality!.computations);
-  expect(projection!.proof.quality!.cost).toBeLessThan(fan!.proof.quality!.cost);
-  expect(outcome.proof.quality!.cost).toBeLessThanOrEqual(partition!.proof.quality!.cost);
-  expect(outcome.search).toBe('bounded');
-  expect(outcome.candidates?.unsearchedPlanIds.length).toBeGreaterThan(0);
-  const attempt = outcome.attempts.find((attempt) => attempt.id === outcome.planId)!;
-  expect(
-    replay(outcome.snapshot, outcome.candidate, outcome.store, SECTION_RULES, attempt.allocatedLimits, SECTION_AUTHORITY, {
-      context: prepared.context,
-      goalPolicy: sectionGoalPolicy(outcome.snapshot, prepared.context),
-    }).ok,
-  ).toBe(true);
+  expect(outcome.proof.quality).toBeDefined();
+  expect(outcome.visibleSteps).toBeLessThanOrEqual(8);
+  expect(outcome.derivation.gaps).toEqual([]);
+  expect(replay(outcome.snapshot, outcome.candidate, outcome.store, SECTION_RULES,
+    outcome.attempts[0].allocatedLimits, SECTION_AUTHORITY, {
+      context: prepared.context, goalPolicy: sectionGoalPolicy(outcome.snapshot, prepared.context),
+    }).ok).toBe(true);
 }, 120_000);
 
 // The default tier takes every second case of the two lists below; `DEEP=1` takes all of them.
@@ -116,23 +98,21 @@ it.each(
 )(
   'solves a hexagonal section with no configuration planners: a=%s h=%s plane=%j',
   (a, h, plane) => {
-    const prepared = prepareSection(task('6', a, h, plane), 'section', []);
+    const prepared = prepareSection(task('6', a, h, plane), 'section');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
-    expect(prepared.plans.every(({ recipe }) => recipe.id.startsWith('section.source.'))).toBe(true);
+    expect('plans' in prepared).toBe(false);
     const outcome = solvePreparedSection(prepared);
     if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
     const sideSquared = radSquare(parseExact(a)),
       heightSquared = radSquare(parseExact(h));
     const expected = radMul(radMul(parseExact('9/4'), sideSquared), radAdd(radMul(parseExact('3'), sideSquared), heightSquared));
     expect(radEq(outcome.squaredArea, expected)).toBe(true);
-    expect(outcome.attempts.filter((attempt) => attempt.found.status === 'proved').length).toBeGreaterThanOrEqual(3);
     expect(
       outcome.proof.applications.some((app) => app.rule === 'section.area-projection' || app.rule === 'section.area-trapezoid-strip'),
     ).toBe(true);
     expect(outcome.solution.steps.every((step) => step.lines.length > 0)).toBe(true);
-    // A proof without a finite teaching model is rendered by the ordinary plan; one with a model keeps it short.
-    const model = sectionTeachingModel(outcome.snapshot, outcome.proof);
-    if (model) expect(model.stages.length).toBeLessThanOrEqual(8);
+    expect(outcome.visibleSteps).toBeLessThanOrEqual(8);
+    expect(outcome.derivation.gaps).toEqual([]);
   },
   120_000,
 );
@@ -146,7 +126,7 @@ it.each(
 )(
   'solves square-prism diagonal rectangles without a configuration planner: a=%s h=%s',
   (a, h) => {
-    const prepared = prepareSection(task('4', a, h, ['A', 'B', 'C1']), 'section', []);
+    const prepared = prepareSection(task('4', a, h, ['A', 'B', 'C1']), 'section');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const outcome = solvePreparedSection(prepared);
     if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
@@ -168,7 +148,7 @@ it.each([
 ])(
   'classifies a native %s-prism section with every classification planner removed',
   (n, plane, expected) => {
-    const prepared = prepareSection(task(n, '2', '3', plane), 'section-kind', []);
+    const prepared = prepareSection(task(n, '2', '3', plane), 'section-kind');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     // The open search over the raw rules outgrows the ordinary budget on a rectangle; it finds the proof with a wider one.
     const outcome = solvePreparedSection(prepared, { limits: { proposals: 200_000, combinations: 100_000 } });

@@ -35,6 +35,12 @@ export interface IncrementalGeometryView {
   readonly context?: ProofContext;
   readonly rules?: RuleRegistry;
   readonly goal: ClaimPattern;
+  /** Original requested roles guide proposals; they supply no checked premises. */
+  readonly requestedGoals?: () => readonly ClaimPattern[];
+  /** Schedule routine declarations when a concrete consuming tuple can use them. */
+  readonly definitionDemandReady?: () => boolean;
+  /** Bind checked-fact subscriptions to the callback that actually inspects them. */
+  readonly forInverse?: (inverse: (view: IncrementalGeometryView) => IncrementalGeometryCursor) => IncrementalGeometryView;
   /** An admitted immutable view of the same session, including newly acquired objects. */
   readonly snapshot: () => ProofSnapshot;
   readonly points: () => readonly string[];
@@ -47,8 +53,12 @@ export interface IncrementalGeometryView {
   spend(): boolean;
 }
 export type IncrementalGeometryEvent =
-  { readonly kind: 'row'; readonly obligation: BackwardObligation } | { readonly kind: 'acquire'; readonly request: ConstructionRequest };
+  { readonly kind: 'checkpoint' } | { readonly kind: 'row'; readonly obligation: BackwardObligation } | { readonly kind: 'acquire'; readonly request: ConstructionRequest };
 export type IncrementalGeometryCursor = Generator<IncrementalGeometryEvent, void, string | null>;
+/** Original selectors choose complete ordered premises; source patterns are demands, never proof ports. */
+export type IncrementalSourceEvent = IncrementalGeometryEvent |
+  { readonly kind: 'binding'; readonly binding: RuleBinding; readonly prerequisites: readonly ClaimPattern[] };
+export type IncrementalSourceCursor = Generator<IncrementalSourceEvent, void, string | null>;
 
 const HALF = parseExact('1/2');
 const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([a, b]) });
@@ -290,6 +300,20 @@ function* incidence(view: IncrementalGeometryView): IncrementalGeometryCursor {
     }
   }
   if (goal.kind === 'in-plane') {
+    const definition = snapshot.points[goal.point]?.definition;
+    // A declared intersection carrier can use every checked member of the plane, not only its defining triple.
+    const carriers = new Set<string>();
+    for (const witness of definition ? definitionOutputs(goal.point, definition) : []) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      if (witness.kind !== 'on-line' || witness.point !== goal.point ||
+        !witness.line.every((point) => holds(snapshot, inside(point, goal.plane)))) continue;
+      const key = stableKey(canonicalLine(witness.line));
+      if (carriers.has(key)) continue;
+      carriers.add(key);
+      yield row({ kind: 'incidence.point-on-contained-line', point: goal.point, line: witness.line, plane: goal.plane }, [
+        witness, { kind: 'line-in-plane', line: witness.line, plane: goal.plane },
+      ]);
+    }
     const anchors = planeAnchors(snapshot, goal.plane);
     if (!anchors.includes(goal.point) && holds(snapshot, goal))
       for (let i = 0; i < anchors.length; i++)
@@ -313,12 +337,6 @@ function* incidence(view: IncrementalGeometryView): IncrementalGeometryCursor {
             ]);
           }
         }
-    const definition = snapshot.points[goal.point]?.definition;
-    if (definition?.kind === 'foot-line' && definition.line.every((point) => holds(snapshot, inside(point, goal.plane))))
-      yield row({ kind: 'incidence.point-on-contained-line', point: goal.point, line: definition.line, plane: goal.plane }, [
-        on(goal.point, definition.line),
-        { kind: 'line-in-plane', line: definition.line, plane: goal.plane },
-      ]);
   }
   if (goal.kind === 'centre') {
     const definition = snapshot.points[goal.point]?.definition;
@@ -458,6 +476,41 @@ function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCu
   if (goal.kind !== 'line-perp-plane' || !holds(view.snapshot(), goal)) return;
   const snapshot = view.snapshot(),
     points = view.points();
+  // Prefer an existing plane carrier normal to a plane containing the requested line. The model only
+  // proposes this structural role; the original criterion and plane-direction rule prove its hypotheses.
+  const normalRoles = new Set<string>();
+  for (const carrierPlane of Object.keys(snapshot.planes)) {
+    const anchors = planeAnchors(snapshot, carrierPlane);
+    if (!anchors) continue;
+    for (let a = 0; a < anchors.length; a++)
+      for (let b = a + 1; b < anchors.length; b++) {
+        if (!view.spend()) return;
+        const second = canonicalLine([anchors[a], anchors[b]]), key = stableKey(second);
+        if (normalRoles.has(key) || !holds(snapshot, { kind: 'line-in-plane', line: second, plane: goal.plane })) continue;
+        normalRoles.add(key);
+        let normalRole = false;
+        for (const ground of Object.keys(snapshot.planes)) {
+          if (!view.spend()) return;
+          if (ground !== goal.plane && holds(snapshot, { kind: 'line-perp-plane', line: second, plane: ground }) &&
+            holds(snapshot, { kind: 'line-in-plane', line: goal.line, plane: ground })) { normalRole = true; break; }
+        }
+        if (!normalRole) continue;
+        for (const intersection of second)
+          for (const end of points) {
+            if (!view.spend()) return;
+            const first = canonicalLine([intersection, end]);
+            if (end === intersection || !holds(snapshot, inside(end, goal.plane)) ||
+              !holds(snapshot, orthogonal(goal.line, first)) || !direction(snapshot, first) ||
+              vIsZero(vCross(direction(snapshot, first)!, direction(snapshot, second)!))) continue;
+            yield row({ kind: 'perpendicular.two-directions', line: goal.line, first, second, plane: goal.plane, intersection }, [
+              orthogonal(goal.line, first), orthogonal(goal.line, second),
+              { kind: 'line-in-plane', line: first, plane: goal.plane },
+              { kind: 'line-in-plane', line: second, plane: goal.plane },
+              on(intersection, first), on(intersection, second),
+            ]);
+          }
+      }
+  }
   // The midline of a triangle is parallel to its third side, so it is perpendicular to the plane that side is perpendicular to.
   const midline = midlineRow(snapshot, goal.line[0], goal.line[1]) ?? midlineRow(snapshot, goal.line[1], goal.line[0]);
   if (midline?.kind === 'row' && midline.obligation.binding.kind === 'similarity.parallel-division') {

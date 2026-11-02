@@ -42,7 +42,7 @@ export function useClassVariantOpen(core: DialogCore, entries: SetEntry[] | null
         }
       : task.preservation
         ? task
-        : { ...task, argument: undefined, unsupportedSelection: undefined, legacyVariants: true as const };
+        : { ...task, argument: undefined, legacyVariants: true as const };
     const current = () =>
       !abort.signal.aborted &&
       latest.current.task === task &&

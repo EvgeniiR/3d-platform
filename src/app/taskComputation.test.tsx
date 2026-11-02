@@ -67,7 +67,7 @@ function Harness() {
     const geometry = computeFigure(state.scene, resolved);
     return { resolved, geometry, points: toSolvePoints(geometry), bodies: [], polyhedra: [] };
   }, [state.scene]);
-  view = useSolution(state, dispatch, model, externalSelection, false, undefined, sourceEpoch);
+  view = useSolution(state, dispatch, model, externalSelection, undefined, sourceEpoch);
   return null;
 }
 const worker = () => services.at(-1)!;
@@ -218,7 +218,7 @@ it('keys every explanation input while ignoring styling and hides late answers i
   expect(request().key).not.toBe(before);
 });
 
-it('defers ordinary drags, queues only the latest exploration frame, and promotes it immediately on release', async () => {
+it('defers ordinary drags, queues only the latest answer-following frame, and promotes it immediately on release', async () => {
   await render();
   const original = state;
   for (let frame = 1; frame <= 12; frame++) {
@@ -247,7 +247,7 @@ it('defers ordinary drags, queues only the latest exploration frame, and promote
     callbacks.delete(id);
   });
   for (let frame = 1; frame <= 12; frame++)
-    await render({ ...original, exploring: true, dragging: true, scale: frame % 2 ? { kind: 'plain' } : { kind: 'symbol', symbol: 'a' } });
+    await render({ ...original, followAnswer: true, dragging: true, scale: frame % 2 ? { kind: 'plain' } : { kind: 'symbol', symbol: 'a' } });
   expect(callbacks.size).toBe(1);
   expect(worker().request).toHaveBeenCalledTimes(2);
   await act(async () => [...callbacks.values()][0](0));
@@ -261,7 +261,7 @@ it('defers ordinary drags, queues only the latest exploration frame, and promote
 });
 
 it('preserves reveal progress through pending and refusal while infrastructure failure stays retryable', async () => {
-  await render({ ...state, solved: true, walkthrough: 'card', exploring: true, revealed: 1, activeStepId: 'start' });
+  await render({ ...state, solved: true, walkthrough: 'card', followAnswer: true, revealed: 1, activeStepId: 'start' });
   await complete();
   dispatch.mockClear();
   await render({ ...state, scale: { kind: 'symbol', symbol: 'a' } });
@@ -271,7 +271,7 @@ it('preserves reveal progress through pending and refusal while infrastructure f
   expect(view.outcome).toEqual({ ok: false, error: 'Unsupported fixture' });
   await render({ ...state, scale: { kind: 'plain' } });
   await complete({ ok: true, solution: solution(['scale', 'start', 'answer']) });
-  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-step-progress', revealed: 2, activeStepId: 'start', stage: 'full' });
+  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-step-progress', revealed: 2, activeStepId: 'start', stage: 'full', stepPlaneId: null });
   await act(async () => worker().publish({ status: 'error', key: request().key, outcome: null, methods: null, error: 'Worker failed' }));
   expect(view.outcome).toBeNull();
   expect(view.computationError).toBe('Worker failed');
@@ -422,13 +422,13 @@ it.each(['school', 'traces-coordinate'] as const)(
   },
 );
 
-it('keeps a stored argument private until atomic selection adoption and keys exact intent separately from Explorer', async () => {
+it('keeps a stored argument private until atomic selection adoption and keys its exact intent', async () => {
   const fixture = argumentProgressTask();
   await render({ ...fixture.state, solved: true, walkthrough: 'card', revealed: 1, hideAnswer: false });
   const first = request();
   expect(first.selection?.kind).toBe('argument');
   expect(JSON.parse(first.key)[1]).toBe(argumentSelectionKey(fixture.publication.intent));
-  const nativeKey = view.explorationRequest!.key;
+  const sourceKey = JSON.parse(first.key)[0];
   await complete({ ok: true, solution: fixture.publication.solution, diagnostics: fixture.publication.diagnostics });
   expect(view.computedSolution).toBe(fixture.publication.solution);
   expect(view.readSolution).toBeNull();
@@ -449,13 +449,12 @@ it('keeps a stored argument private until atomic selection adoption and keys exa
     },
   });
   expect(request().key).not.toBe(first.key);
-  expect(view.explorationRequest!.key).toBe(nativeKey);
   expect(view.readSolution).toBeNull();
   expect(view.cues).toEqual([]);
   externalSelection = null;
   await render({ ...state, solutionProgress: null });
   expect(request().selection).toBeUndefined();
-  expect(request().key).toBe(nativeKey);
+  expect(request().key).toBe(sourceKey);
 });
 
 const refusedThenCoordinate = (): NonNullable<SolverSnapshot['methods']> => [
@@ -481,4 +480,34 @@ it('leaves a method the teacher chose, or a document stores, with its refusal', 
   await complete({ ok: false, error: 'Fixture refusal' }, request().key, refusedThenCoordinate());
   expect(view.selectedMethodUnavailable).toBe(true);
   expect(dispatch.mock.calls.some(([action]) => action.type === 'set-solution-method')).toBe(false);
+});
+
+it('keeps a bounded ordinary continuation pending without exposing stale geometry', async () => {
+  await render({ ...state, solved: true, walkthrough: 'card' });
+  const key = request().key;
+  await act(async () => worker().publish({ status: 'ready', key, outcome: { ok: false, error: 'First allowance' },
+    methods: refusedThenCoordinate(), error: null, continuing: true }));
+  expect(view.computationPending).toBe(true);
+  expect(view.readSolution).toBeNull();
+  expect(view.cues).toEqual([]);
+  await complete({ ok: true, solution: solution() }, key, refusedThenCoordinate());
+  expect(view.computationPending).toBe(false);
+  expect(view.readSolution?.answerTex).toBe('1');
+});
+
+
+it('synchronizes the selected exact plane with disclosure after a followed proof changes identity', async () => {
+  const old = solution(['old']);
+  const viewPlane = { trueShape: true as const, direction: v3int(0, 0, 1), along: 'plane',
+    plane: { through: v3int(0, 0, 0), name: 'triangle', short: 'ABC' } };
+  old.steps[0].view = viewPlane;
+  await render({ ...state, solved: true, walkthrough: 'card', followAnswer: true, revealed: 1, activeStepId: 'old', stepPlaneId: 'old' });
+  await complete({ ok: true, solution: old });
+  dispatch.mockClear();
+  await render({ ...state, scale: { kind: 'symbol', symbol: 'a' } });
+  expect(dispatch.mock.calls.some(([action]) => action.type === 'sync-step-progress')).toBe(false);
+  const next = solution(['new', 'answer']);
+  next.steps[0].view = { ...viewPlane, plane: { ...viewPlane.plane, through: v3int(3, 2, 0) } };
+  await complete({ ok: true, solution: next });
+  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-step-progress', revealed: 1, activeStepId: 'new', stage: 'full', stepPlaneId: 'new' });
 });

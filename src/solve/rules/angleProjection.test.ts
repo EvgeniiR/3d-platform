@@ -1,5 +1,12 @@
-import { focusRules } from '../planning/focus';
 import { describe, expect, it } from 'vitest';
+import { application, candidate } from '../claim/core.testSupport';
+import { createOrdinaryFamilySession } from '../claim/ordinaryFamilySession';
+import { replay } from '../claim/replay';
+import { PILOT_PROOF_CONTEXT } from '../claim/policy';
+import { ordinaryConstructorFrame } from '../planning/ordinaryConstructorFrame';
+import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
+import { ANGLE_RULES } from '../angles/registry';
+import { templateScene } from '../../test/scenes';
 import { auxiliaryId, factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec } from '../claim/types';
@@ -83,9 +90,11 @@ describe('elementary line-plane angle and projection rules', () => {
       on('B', ['A', 'B']),
       on('B', ['B', 'P']),
     ];
-    const focused = focusRules(snapshot, [{ binding, facts: premises }], [perpendicularPlaneSection], undefined, { finiteOnly: true });
     const proposals = [
-      ...focused[0].propose({ snapshot, facts: premises.map((claim) => ({ key: factKey(claim), claim })), spend: () => true }),
+      ...perpendicularPlaneSection.boundDiscovery!.propose(
+        { snapshot, facts: premises.map((claim) => ({ key: factKey(claim), claim })), spend: () => true },
+        binding,
+      ),
     ];
     expect(proposals).toHaveLength(1);
     expect(proposals[0].premises).toEqual(premises.map(factKey));
@@ -277,10 +286,12 @@ describe('elementary line-plane angle and projection rules', () => {
       { kind: 'equal-directed-segments', first: ['A', 'N'], second: ['B', 'P'] },
     ];
     const claims = [metric[0], ...relations, ...metric.slice(1)];
-    const [focused] = focusRules(snapshot, [{ binding: carried, facts: claims }], [angleLinePlaneDistance], [angleLinePlaneDistance.id], {
-      finiteOnly: true,
-    });
-    const proposals = [...focused.propose({ snapshot, facts: claims.map((claim) => ({ key: factKey(claim), claim })), spend: () => true })];
+    const proposals = [
+      ...angleLinePlaneDistance.boundDiscovery!.propose(
+        { snapshot, facts: claims.map((claim) => ({ key: factKey(claim), claim })), spend: () => true },
+        carried,
+      ),
+    ];
     expect(proposals).toHaveLength(2);
     expect(proposals.map((proposal) => proposal.premises)).toEqual(
       expect.arrayContaining(relations.map((relation) => [metric[0], relation, ...metric.slice(1)].map(factKey))),
@@ -314,7 +325,7 @@ describe('elementary line-plane angle and projection rules', () => {
       ),
     ).toBeNull();
   });
-  it('charges all indexed proposals and stops immediately at a refused spend', () => {
+  it('charges native discovery and checks explicit theorem ports without an audited binding wrapper', () => {
     const snapshot = fixture();
     const facts: Claim[] = [
       inPlane('A'),
@@ -344,20 +355,46 @@ describe('elementary line-plane angle and projection rules', () => {
     ];
     const entries = facts.map((claim) => ({ claim, key: factKey(claim) }));
     for (const rule of ANGLE_PROJECTION_RULES) {
-      const requestedBindings: readonly RuleBinding[] | undefined =
-        rule.id === 'angle.line-plane-section'
-          ? [{ kind: 'angle.line-plane-section', line: ['A', 'P'], plane: 'base', section: 'section', at: 'A', far: 'P', along: 'B' }]
-          : rule.id === 'angle.line-plane-parallel'
-            ? [{ kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'B'] }]
-            : rule.id === 'angle.line-plane-parallel-plane'
-              ? [{ kind: 'angle.line-plane-parallel-plane', line: ['A', 'P'], plane: 'raised', reference: 'base' }]
-              : undefined;
+      if (['angle.line-plane-section', 'angle.line-plane-parallel', 'angle.line-plane-parallel-plane'].includes(rule.id)) {
+        const binding: RuleBinding =
+          rule.id === 'angle.line-plane-section'
+            ? { kind: 'angle.line-plane-section', line: ['A', 'P'], plane: 'base', section: 'section', at: 'A', far: 'P', along: 'B' }
+            : rule.id === 'angle.line-plane-parallel'
+              ? { kind: 'angle.line-plane-parallel', line: ['N', 'P'], plane: 'base', parallel: ['A', 'B'] }
+              : { kind: 'angle.line-plane-parallel-plane', line: ['A', 'P'], plane: 'raised', reference: 'base' };
+        const selected: Claim[] =
+          binding.kind === 'angle.line-plane-section'
+            ? [
+                { kind: 'planes-perpendicular', first: 'section', second: 'base' },
+                { kind: 'line-in-plane', line: ['A', 'P'], plane: 'section' },
+                { kind: 'line-in-plane', line: ['A', 'B'], plane: 'section' },
+                { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
+                on('A', ['A', 'P']),
+                on('P', ['A', 'P']),
+                { kind: 'angle', target: { kind: 'rays', at: 'A', first: 'P', second: 'B' }, value: { cosSquared: n('9/25'), cosSign: 1 } },
+              ]
+            : binding.kind === 'angle.line-plane-parallel'
+              ? [
+                  { kind: 'parallel-directions', first: ['N', 'P'], second: ['A', 'B'] },
+                  { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
+                ]
+              : [
+                  { kind: 'parallel-plane-directions', first: 'raised', second: 'base' },
+                  {
+                    kind: 'angle',
+                    target: { kind: 'line-plane', line: ['A', 'P'], plane: 'base' },
+                    value: { cosSquared: n('9/25'), cosSign: 1 },
+                  },
+                ];
+        checked(rule, snapshot, binding, selected);
+        expect([...rule.propose({ snapshot, facts: entries, spend: () => true })]).toEqual([]);
+        continue;
+      }
       let spent = 0;
       const proposals = [
         ...rule.propose({
           snapshot,
           facts: entries,
-          requestedBindings,
           spend: () => {
             spent++;
             return true;
@@ -365,7 +402,7 @@ describe('elementary line-plane angle and projection rules', () => {
         }),
       ];
       expect(proposals.length, rule.id).toBeGreaterThan(0);
-      expect(spent).toBeGreaterThan(requestedBindings ? 1 : facts.length);
+      expect(spent).toBeGreaterThan(facts.length);
       for (const proposal of proposals)
         expect(
           rule.check(
@@ -374,9 +411,9 @@ describe('elementary line-plane angle and projection rules', () => {
             proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!),
           ),
         ).not.toBeNull();
-      for (const cap of requestedBindings ? [0, 1] : [0, 1, facts.length]) {
+      for (const cap of [0, 1, facts.length]) {
         let used = 0;
-        expect([...rule.propose({ snapshot, facts: entries, requestedBindings, spend: () => ++used <= cap })]).toEqual([]);
+        expect([...rule.propose({ snapshot, facts: entries, spend: () => ++used <= cap })]).toEqual([]);
         expect(used).toBe(cap + 1);
       }
     }
@@ -440,4 +477,136 @@ describe('elementary line-plane angle and projection rules', () => {
       ),
     ).toBeNull();
   });
+});
+
+it('discovers only held plane-angle transports and preserves original operand ports across pauses', () => {
+  const snapshot = fixture();
+  const same: Claim = { kind: 'parallel-plane-directions', first: 'base', second: 'raised' };
+  const measured: Claim = {
+    kind: 'angle',
+    target: { kind: 'line-plane', line: ['A', 'P'], plane: 'base' },
+    value: { cosSquared: n('9/25'), cosSign: 1 },
+  };
+  const irrelevant: Claim = {
+    kind: 'angle',
+    target: { kind: 'line-plane', line: ['A', 'B'], plane: 'base' },
+    value: { cosSquared: n('1'), cosSign: 1 },
+  };
+  const held = [irrelevant, same, measured];
+  const collect = (claims: readonly Claim[], cap = Infinity, paused = false) => {
+    let spent = 0;
+    const cursor = angleLinePlaneParallelPlane.theorem!.inverse!({
+      goal: { kind: 'angle', target: { kind: 'line-plane', line: ['P', 'A'], plane: 'raised' } },
+      snapshot: () => snapshot,
+      points: () => Object.keys(snapshot.points),
+      facts: () => claims,
+      factsOfKinds: () => claims,
+      spend: () => ++spent <= cap && (!paused || spent % 3 !== 0),
+    });
+    const rows: import('../claim/types').BackwardObligation[] = [];
+    for (let next = cursor.next(); !next.done; next = cursor.next(null)) {
+      if (next.value.kind === 'row') rows.push(next.value.obligation);
+      if (next.value.kind === 'checkpoint' && !paused) break;
+    }
+    return { rows, spent };
+  };
+  const found = collect(held);
+  expect(found.rows).toHaveLength(1);
+  expect(found.rows[0].premises).toEqual([same, measured]);
+  checked(angleLinePlaneParallelPlane, snapshot, found.rows[0].binding, [same, measured]);
+  expect(collect(held, Infinity, true).rows).toEqual(found.rows);
+  expect(collect([same]).rows).toEqual([]);
+  expect(collect([measured]).rows).toEqual([]);
+  for (let cap = 0; cap < found.spent; cap++) {
+    const bounded = collect(held, cap);
+    expect(bounded.spent).toBe(cap + 1);
+    expect(bounded.rows).toEqual([]);
+  }
+});
+
+it('replays a plane-angle transport whose two premises come from the actual ordinary cube kernel', () => {
+  const source = ordinaryConstructorFrame(
+    createFigureSnapshot(
+      templateScene('cube', { a: '2' }),
+      [],
+      {
+        base: { triple: ['A', 'B', 'D'] },
+        raised: { triple: ['A1', 'B1', 'D1'] },
+      },
+      {},
+    )!,
+  )!;
+  const same: Claim = { kind: 'parallel-plane-directions', first: 'raised', second: 'base' };
+  const measured: Claim = {
+    kind: 'angle',
+    target: { kind: 'line-plane', line: ['A', 'B'], plane: 'base' },
+    value: { cosSquared: n('1'), cosSign: 1 },
+  };
+  const rules = ANGLE_RULES.filter((rule) =>
+    [
+      'source.admit',
+      'definition.box',
+      'incidence.definition',
+      'incidence.line-in-plane',
+      'section.direction-contained',
+      'section.direction-transfer',
+      'section.nonparallel',
+      'incidence.noncollinear',
+      'section.noncollinear',
+      'parallel.transitive',
+      'position.plane-directions',
+      'angle.line-plane-parallel',
+      'angle.line-plane-parallel-plane',
+    ].includes(rule.id),
+  );
+  const context = PILOT_PROOF_CONTEXT;
+  const limits = { proposals: 8192, facts: 256, applications: 512 };
+  const session = createOrdinaryFamilySession({
+    task: { owner: 'original-plane-angle-transport', source, context, goals: [same, measured] },
+    rules,
+    authority: FIGURE_AUTHORITY,
+    limits,
+  });
+  const witnessed = (claim: Claim) =>
+    session.supports.find((root) => factKey(session.workspace.edges[root.node.inference].conclusions[root.output]) === factKey(claim));
+  for (let turn = 0; turn < 512 && (!witnessed(same) || !witnessed(measured)) && session.diagnostics().state === 'running'; turn++)
+    session.advance(16);
+  expect(witnessed(same), 'Missing original plane-direction support').toBeDefined();
+  expect(witnessed(measured), 'Missing original native angle proof').toBeDefined();
+  const given = [same, measured].map((claim) => session.workspace.materialize(witnessed(claim)!));
+  for (const graph of given)
+    expect(replay(session.workspace.snapshot, graph.candidate, graph.store, rules, limits, FIGURE_AUTHORITY, { context }).ok).toBe(true);
+  const actual = given.map((graph) => graph.store[graph.candidate.root.app].outputs[graph.candidate.root.output]);
+  const cursor = angleLinePlaneParallelPlane.theorem!.inverse!({
+    goal: { kind: 'angle', target: { kind: 'line-plane', line: ['A', 'B'], plane: 'raised' } },
+    snapshot: () => session.workspace.snapshot,
+    points: () => Object.keys(session.workspace.snapshot.points),
+    facts: () => session.workspace.facts,
+    factsOfKinds: (...kinds) => session.workspace.facts.filter((claim) => kinds.includes(claim.kind)),
+    spend: () => true,
+  });
+  const offered: import('../claim/types').BackwardObligation[] = [];
+  for (let next = cursor.next(); !next.done; next = cursor.next(null)) if (next.value.kind === 'row') offered.push(next.value.obligation);
+  const selected = offered.find(({ binding }) => binding.kind === 'angle.line-plane-parallel-plane' && binding.reference === 'base')!;
+  expect(selected).toBeDefined();
+  expect(selected.premises.map((premise) => factKey(premise as Claim))).toEqual(actual.map(factKey));
+  const binding = selected.binding;
+  const checked = angleLinePlaneParallelPlane.check(session.workspace.snapshot, binding, actual)!;
+  expect(checked).not.toBeNull();
+  const final = application(
+    session.workspace.snapshot,
+    binding,
+    given.map((graph) => graph.candidate.root),
+    checked.outputs,
+  );
+  const apps = [...new Map(given.flatMap((graph) => Object.values(graph.store)).map((app) => [app.id, app])).values(), final];
+  const graph = candidate(apps);
+  const result = replay(session.workspace.snapshot, graph.candidate, graph.store, rules, limits, FIGURE_AUTHORITY, { context });
+  expect(result.ok, result.ok ? '' : result.error).toBe(true);
+  expect(final.premises).toEqual(given.map((proof) => proof.candidate.root));
+  for (const premise of final.premises) {
+    const missing = { ...graph.store };
+    delete missing[premise.app];
+    expect(replay(session.workspace.snapshot, graph.candidate, missing, rules, limits, FIGURE_AUTHORITY, { context }).ok).toBe(false);
+  }
 });

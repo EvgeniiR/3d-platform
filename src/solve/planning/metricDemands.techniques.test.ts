@@ -1,133 +1,142 @@
 import { describe, expect, it } from 'vitest';
+import { ordinaryConstructorFrame } from './ordinaryConstructorFrame';
+import { declareMetricSourcePlanes } from './structure/metricSourceCapabilities';
 import { templateScene } from '../../test/scenes';
-import { factKey } from '../claim/identity';
+import { parseExact } from '../../math/parse';
+import { toolClassOf } from '../claim/toolClasses';
+import { factShape } from '../claim/factShape';
+import { planeId } from '../claim/identity';
 import { PILOT_PROOF_CONTEXT } from '../claim/policy';
-import { search } from '../claim/search';
-import { replay } from '../claim/replay';
+import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { holds } from '../claim/truth';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { ANGLE_RULES as ANGLE_REGISTRY } from '../angles/registry';
-import { GENERAL_DEFINITION_RULES } from '../rules/generalDefinitions';
-import type { Claim, LineRef } from '../claim/types';
-import { MetricSpine, metricLine, orthogonalDemand } from './metricDemands';
-import { focusRules } from './focus';
+import { ANGLE_RULES } from '../angles/registry';
+import type { ClaimPattern, LineRef, PlaneRecord, ProofSnapshot, RuleRegistry } from '../claim/types';
 import type { Scene } from '../../model/types';
 import { addPoint } from '../../model/sceneObjects';
-import { appendIsoscelesAltitude, appendStructuralLength } from './nativeMetric';
 
-const ANGLE_RULES = [...new Map([...ANGLE_REGISTRY, ...GENERAL_DEFINITION_RULES].map((rule) => [rule.id, rule])).values()];
-
-function spineOn(scene: Scene, structural: boolean) {
-  return new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, structural);
-}
-function prove(spine: MetricSpine, goal: (claim: Claim) => boolean) {
-  const recipe = spine.finish('metric.technique')!;
-  expect(recipe).not.toBeNull();
-  const snapshot = createFigureSnapshot(spine.base.admission!.scene, spine.base.admission!.selected, recipe.planes, recipe.auxiliaries)!;
-  const found = search({
+const source = (scene: Scene, selected: readonly string[] = [], planes: Record<string, PlaneRecord> = {}) =>
+  ordinaryConstructorFrame(declareMetricSourcePlanes(createFigureSnapshot(scene, selected, planes, {}, 'definition-arena-v1')!))!;
+function attempt(snapshot: ProofSnapshot, root: ClaimPattern, rules: RuleRegistry = ANGLE_RULES) {
+  return solveOrdinaryFixture({
     snapshot,
-    rules: focusRules(snapshot, recipe.demands, ANGLE_RULES),
-    context: PILOT_PROOF_CONTEXT,
+    root,
+    rules,
     authority: FIGURE_AUTHORITY,
-    goal,
+    context: PILOT_PROOF_CONTEXT,
+    goal: (claim) => factShape(claim) === factShape(root),
   });
-  expect(found.status, JSON.stringify(found.stats)).toBe('proved');
-  if (found.status !== 'proved') throw new Error(found.reason);
-  expect(
-    replay(snapshot, found.candidate, found.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
-  ).toBe(true);
+}
+function prove(snapshot: ProofSnapshot, root: ClaimPattern) {
+  const found = attempt(snapshot, root);
+  expect(found.status, JSON.stringify({ root, status: found.status, reason: found.status === 'not-found' ? found.reason : '' })).toBe(
+    'proved',
+  );
+  if (found.status !== 'proved') throw Error(found.status);
+  expect(replay(found.snapshot, found.candidate, found.store, ANGLE_RULES, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
+    true,
+  );
+  expect(holds(found.snapshot, found.value)).toBe(true);
   return found;
 }
 function proveOrthogonal(scene: Scene, first: LineRef, second: LineRef) {
-  const spine = spineOn(scene, true);
-  expect(spine.orthogonal(first, second), `${first} and ${second}`).toBe(true);
-  const target = orthogonalDemand(first, second);
-  prove(spine, (claim) => claim.kind === 'orthogonal-directions' && factKey(claim) === factKey(target as Claim));
+  const result = prove(source(scene, [...first, ...second]), { kind: 'orthogonal-directions', first, second });
+  expect(result.proof.applications.filter(({ rule }) => toolClassOf(rule)).map(({ rule }) => rule)).toEqual([]);
+  return result;
 }
 
-describe('fact techniques of the structural metric spine', () => {
-  it('proves the perpendiculars of a regular hexagonal prism from the inscribed right angle and a normal of a plane', () => {
-    const scene = templateScene('prism', { n: '6', a: '2', h: '5' });
-    proveOrthogonal(scene, ['A', 'F'], ['A', 'C']);
-    proveOrthogonal(scene, ['A', 'F'], ['A', 'C1']);
-    proveOrthogonal(scene, ['A', 'F'], ['B', 'B1']);
+describe('ordinary structural metric facts', () => {
+  it.each([
+    [
+      ['A', 'F'],
+      ['A', 'C'],
+    ],
+    [
+      ['A', 'F'],
+      ['A', 'C1'],
+    ],
+    [
+      ['A', 'F'],
+      ['B', 'B1'],
+    ],
+  ] as const)('proves regular hexagonal prism perpendiculars %s and %s from school rules', (first, second) => {
+    proveOrthogonal(templateScene('prism', { n: '6', a: '2', h: '5' }), first, second);
   });
-  it('proves the perpendicular diagonals of a square base and the perpendicular opposite edges of a regular tetrahedron', () => {
+  it('proves square diagonals and the opposite edges of a regular tetrahedron perpendicular', () => {
     proveOrthogonal(templateScene('cube', { a: '3' }), ['A', 'C'], ['B', 'D']);
     proveOrthogonal(templateScene('tetrahedron', { a: '2' }), ['A', 'B'], ['C', 'D']);
   });
-  it('proves the perpendicular edges of a regular pyramid through the plane of the axis', () => {
-    const scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
-    proveOrthogonal(scene, ['A', 'C'], ['B', 'D']);
+  it('proves regular pyramid perpendiculars through the axial plane', () => {
+    proveOrthogonal(templateScene('pyramid', { n: '4', a: '4', h: '3' }), ['A', 'C'], ['B', 'D']);
     proveOrthogonal(templateScene('pyramid', { n: '6', a: '2', h: '3' }), ['A', 'F'], ['A', 'C']);
   });
-  it('keeps the derivations of the recipes unless the spine asks for the structural techniques', () => {
-    const scene = templateScene('tetrahedron', { a: '2' });
-    expect(spineOn(scene, false).orthogonal(['A', 'B'], ['C', 'D'])).toBe(false);
-    expect(spineOn(scene, true).orthogonal(['A', 'B'], ['C', 'D'])).toBe(true);
+  it('requires original theorem evidence for the structural tetrahedron argument', () => {
+    const result = proveOrthogonal(templateScene('tetrahedron', { a: '2' }), ['A', 'B'], ['C', 'D']);
+    const source = result.proof.applications.find(({ rule }) => rule === 'source.admit')!;
+    expect(
+      replay(
+        result.snapshot,
+        { ...result.candidate, applications: result.candidate.applications.filter((id) => id !== source.id) },
+        result.store,
+        ANGLE_RULES,
+        {},
+        FIGURE_AUTHORITY,
+        { context: PILOT_PROOF_CONTEXT },
+      ).ok,
+    ).toBe(false);
   });
-  it('leaves no demand behind when a technique fails, and does not claim a perpendicular that is not exact', () => {
-    const scene = templateScene('prism', { n: '6', a: '2', h: '5' });
-    const spine = spineOn(scene, true);
-    const start = spine.demands.length;
-    expect(spine.orthogonal(['A', 'B'], ['A', 'D1'])).toBe(false);
-    expect(spine.demands.length).toBe(start);
+  it('rejects a false perpendicular without changing the source or poisoning a later true argument', () => {
+    const scene = templateScene('prism', { n: '6', a: '2', h: '5' }),
+      original = structuredClone(scene),
+      snapshot = source(scene);
+    const before = structuredClone(snapshot);
+    expect(attempt(snapshot, { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D1'] }).status).not.toBe('proved');
+    expect(snapshot).toEqual(before);
+    prove(snapshot, { kind: 'orthogonal-directions', first: ['A', 'F'], second: ['A', 'C'] });
+    expect(scene).toEqual(original);
   });
-  it('probes an attempt on a fork, and commits it only when it succeeds', () => {
-    const scene = templateScene('prism', { n: '6', a: '2', h: '5' });
-    const spine = spineOn(scene, true),
-      start = spine.demands.length;
-    const probed = spine.probe((fork) => fork.orthogonal(['A', 'F'], ['A', 'C']));
-    expect(probed.value).toBe(true);
-    expect(probed.cost).toBeGreaterThan(0);
-    expect(spine.demands.length).toBe(start);
-    expect(spine.commit((s) => s.orthogonal(['A', 'B'], ['A', 'D1']))).toBe(false);
-    expect(spine.demands.length).toBe(start);
-    expect(spine.commit((s) => s.orthogonal(['A', 'F'], ['A', 'C']))).toBe(true);
-    expect(spine.demands.length).toBe(start + probed.cost);
+  it('derives the plane normal and both a proper and an in-plane projection foot', () => {
+    const scene = templateScene('pyramid', { n: '4', a: '4', h: '3' }),
+      triple = ['A', 'B', 'C'] as const,
+      plane = planeId(triple);
+    const snapshot = source(scene, ['S', ...triple], { [plane]: { triple } });
+    const result = prove(snapshot, { kind: 'distance-sq', point: 'S', plane });
+    expect(result.value).toMatchObject({ kind: 'distance-sq', value: parseExact('9') });
+    const foot = result.proof.applications
+      .flatMap(({ outputs }) => outputs)
+      .find((claim) => claim.kind === 'foot-plane' && claim.point === 'S' && claim.plane === plane);
+    expect(foot?.kind).toBe('foot-plane');
+    if (!foot || foot.kind !== 'foot-plane') throw Error('Expected the proved pyramid altitude foot');
+    expect(foot.foot).not.toBe('S');
+    prove(result.snapshot, { kind: 'line-perp-plane', line: ['S', foot.foot], plane });
+    expect(attempt(snapshot, { kind: 'line-perp-plane', line: ['A', 'B'], plane }).status).not.toBe('proved');
+    prove(snapshot, { kind: 'foot-plane', point: 'A', plane, foot: 'A' });
   });
-  it('derives the normal of a plane and the foot of a point on it', () => {
-    const scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
-    const spine = spineOn(scene, true);
-    const base = spine.carrier(['A', 'B', 'C']);
-    const foot = spine.foot('S', base);
-    expect(foot).not.toBeNull();
-    expect(foot).not.toBe('S');
-    expect(spine.normal(metricLine('S', foot!), base)).toBe(true);
-    expect(spine.normal(metricLine('A', 'B'), base)).toBe(false);
-    expect(spine.foot('A', base)).toBe('A');
-    prove(spine, (claim) => claim.kind === 'orthogonal-directions' || claim.kind === 'line-perp-plane' || claim.kind === 'in-plane');
-  });
-  it('reads the median of an isosceles triangle as its altitude, with the right angle at the base', () => {
+  it('reads the isosceles median as an altitude with the right angle at the base', () => {
     let scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
     scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } }).scene;
-    const spine = new MetricSpine(createFigureSnapshot(scene, ['M'], {}, {})!, false, true);
-    expect(appendIsoscelesAltitude(spine, 'S', 'M', 'A', 'B')).toBe(true);
-    expect(spine.demands.some(({ binding }) => binding.kind === 'metric.isosceles-altitude')).toBe(true);
-    prove(spine, (claim) => claim.kind === 'length-sq' && claim.segment.join() === 'M,S');
+    const snapshot = source(scene, ['M', 'S']);
+    const length = prove(snapshot, { kind: 'length-sq', segment: ['M', 'S'] });
+    expect(length.value).toMatchObject({ kind: 'length-sq', value: parseExact('13') });
+    const altitude = prove(snapshot, { kind: 'orthogonal-directions', first: ['M', 'S'], second: ['A', 'B'] });
+    for (const result of [length, altitude])
+      expect(result.proof.applications.filter(({ rule }) => toolClassOf(rule)).map(({ rule }) => rule)).toEqual([]);
   });
-  it('reads the apex height of a general pyramid and the hypotenuse of a right corner', () => {
+  it('reads a general pyramid apex height and a right-prism hypotenuse from their actual source', () => {
     const pyramid = templateScene('parallelogram-pyramid', { a: '6', b: '4', h: '9', angle: '60', foot: 'A' });
-    const spine = new MetricSpine(createFigureSnapshot(pyramid, [], {}, {})!, false, true);
-    expect(spine.ensureLength('A', 'S')).toBe(true);
-    prove(spine, (claim) => claim.kind === 'length-sq' && claim.segment.join() === 'A,S');
-    const prism = new MetricSpine(createFigureSnapshot(templateScene('prism', { n: '6', a: '2', h: '5' }), [], {}, {})!, false, true);
-    expect(appendStructuralLength(prism, 'A', 'D1')).toBe(true);
+    const height = prove(source(pyramid), { kind: 'length-sq', segment: ['A', 'S'] });
+    expect(height.value).toMatchObject({ kind: 'length-sq', value: parseExact('81') });
+    const hypotenuse = prove(source(templateScene('prism', { n: '6', a: '2', h: '5' })), { kind: 'length-sq', segment: ['A', 'D1'] });
+    expect(hypotenuse.value).toMatchObject({ kind: 'length-sq', value: parseExact('41') });
   });
-  it('skips a structural fact technique whose rule the family does not register, and leaves nothing behind', () => {
-    const scene = templateScene('tetrahedron', { a: '2' });
-    const open = spineOn(scene, true);
-    expect(open.orthogonal(['A', 'B'], ['C', 'D'])).toBe(true);
-    const used = [...new Set(open.demands.map(({ binding }) => binding.kind))].sort();
-    const lacking = (id: string) =>
-      new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, true, new Set(used.filter((kind) => kind !== id)));
-    const plain = new MetricSpine(createFigureSnapshot(scene, [], {}, {})!, false, true, new Set(used));
-    expect(plain.orthogonal(['A', 'B'], ['C', 'D'])).toBe(true);
-    expect(plain.demands).toEqual(open.demands);
-    const structuralRule = 'perpendicular.plane-direction';
-    expect(used).toContain(structuralRule);
-    const closed = lacking(structuralRule),
-      start = closed.demands.length;
-    expect(closed.orthogonal(['A', 'B'], ['C', 'D'])).toBe(false);
-    expect(closed.demands.length).toBe(start);
+  it('does not replay a structural fact after its original theorem is removed from the family registry', () => {
+    const result = proveOrthogonal(templateScene('tetrahedron', { a: '2' }), ['A', 'B'], ['C', 'D']);
+    const structural = result.proof.applications.find((app) => app.id === result.proof.root.app)!;
+    expect(structural.rule).not.toBe('source.admit');
+    const lacking = ANGLE_RULES.filter(({ id }) => id !== structural.rule);
+    expect(
+      replay(result.snapshot, result.candidate, result.store, lacking, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+    ).toBe(false);
   });
 });

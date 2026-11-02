@@ -1,19 +1,15 @@
 import { canonicalTaskSlots, legacyTaskSlotSpellings } from '../tasks/taskSlots';
-import { encodeSolutionProgress } from './solutionProgressWire';
 /** Compatibility checks for durable intent; only the current solver/provider establishes facts. */
 import type { Scene } from '../model/types';
 import type { Cue, Solution, SolveProofDiagnostics } from '../solve/types';
-import type { ExplorationNextChoice, ExplorationView } from '../solve/exploration/types';
 import { stableKey } from '../solve/claim/identity';
 import { questionView, sourceSceneFromMembership } from './lessonAdditions';
 import { canonicalScene } from './persist';
 import { decodeSolutionProgress } from './solutionProgressCodec';
-import { isStoredNativeExplorationProgress, isStoredSchoolProofExplorationProgress } from './solutionProgressTypes';
 import { questionScene } from './questionScene';
 import type { AppState } from './store/types';
 import type {
   RestoredWalkthroughReveal,
-  StoredExplorationChoice,
   StoredSolutionProgress,
   StoredSolutionSelection,
   StoredSolutionSource,
@@ -22,8 +18,6 @@ import type {
 } from './solutionProgressTypes';
 export type {
   RestoredWalkthroughReveal,
-  StoredExplorationChoice,
-  StoredAnyExplorationProgress,
   StoredSolutionProgress,
   StoredSolutionSelection,
   StoredSolutionSource,
@@ -33,11 +27,7 @@ export type {
 export {
   SOLUTION_PROGRESS_LIMITS,
   SOLUTION_PROGRESS_VERSION,
-  isStoredNativeExplorationProgress,
-  isStoredSchoolProofExplorationProgress,
 } from './solutionProgressTypes';
-export { nativeExplorationAreaIntent, resolveNativeExplorationChoice } from './solutionProgressNative';
-export { captureExplorationProgress, captureNativeExplorationProgress } from './solutionProgressIntent';
 
 export type SolutionProgressSource = Pick<
   AppState,
@@ -257,39 +247,13 @@ export function solutionProgressCompatibility(
   if (!progress) return 'absent';
   if (
     progress.version !== 1 ||
-    [
-      progress.exploration,
-      progress.walkthrough?.selection.kind === 'exploration' ? progress.walkthrough.selection.exploration : undefined,
-    ].some((intent) => intent && !isStoredNativeExplorationProgress(intent) && !isStoredSchoolProofExplorationProgress(intent))
-  )
-    return 'unsupported';
+    'exploration' in progress ||
+    (progress.surface !== null && progress.surface !== 'walkthrough') ||
+    (progress.walkthrough?.selection.kind !== 'ordinary' && progress.walkthrough?.selection.kind !== 'argument')
+  ) return 'unsupported';
   return legacyTaskSlotSpellings(state.taskKind, state.slots).some((slots) => progress.basis === fingerprintWithSlots(state, scene, slots))
     ? 'ready'
     : 'stale';
-}
-
-/** A caller must focus the uniquely matched current goal before resolving a current issued choice. */
-export function resolveExplorationChoice(
-  view: ExplorationView,
-  intent: StoredExplorationChoice,
-):
-  | { status: 'ready'; choice: ExplorationNextChoice }
-  | { status: 'missing-goal' | 'ambiguous-goal' | 'missing-choice' | 'ambiguous-choice' } {
-  const goals =
-    intent.kind === 'replace'
-      ? (view.outline?.nodes ?? [])
-          .filter((goal) => goal.status === 'proved' && stableKey(goal.quantity) === stableKey(intent.target))
-          .map((goal) => ({ ...goal, ref: goal.goal }))
-      : view.openGoals.filter((goal) => stableKey(goal.quantity) === stableKey(intent.target));
-  if (goals.length !== 1) return { status: goals.length === 0 ? 'missing-goal' : 'ambiguous-goal' };
-  const choices = view.choices.filter(
-    (choice) =>
-      stableKey(choice.targetGoal) === stableKey(goals[0].ref) &&
-      choice.kind === (intent.kind === 'replace' ? 'replace-method' : intent.kind) &&
-      stableKey(choice.action) === stableKey(intent.action),
-  );
-  if (choices.length !== 1) return { status: choices.length === 0 ? 'missing-choice' : 'ambiguous-choice' };
-  return { status: 'ready', choice: choices[0] };
 }
 
 /** Own capture reports refusal before a UI can claim that the current progress was stored. */
@@ -297,7 +261,7 @@ export function validateSolutionProgressCapture(
   progress: StoredSolutionProgress,
   state: SolutionProgressSource,
 ): SolutionProgressCaptureResult {
-  const decoded = decodeSolutionProgress(encodeSolutionProgress(progress), new Set(state.scene.points.map(({ id }) => id)));
+  const decoded = decodeSolutionProgress(progress, new Set(state.scene.points.map(({ id }) => id)));
   if (decoded.status !== 'ready')
     return { status: 'refused', reason: decoded.status === 'refused' && decoded.reason === 'capacity' ? 'capacity' : 'invalid' };
   if (solutionProgressCompatibility(decoded.progress, state) !== 'ready') return { status: 'refused', reason: 'stale' };

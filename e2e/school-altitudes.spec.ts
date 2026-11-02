@@ -1,3 +1,4 @@
+import { displayName, plainName, escapeName } from '../src/math/format';
 import { mkdirSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import {
@@ -8,7 +9,6 @@ import {
   libraryDialog,
   nextFrames,
   openWalkthrough,
-  stepRows,
   useCoarsePointer,
   waitForScene,
   waitForStoredWork,
@@ -22,7 +22,9 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       deviceScaleFactor: profile === 'touch-board' ? 2 : 1,
       hasTouch: profile === 'touch-board',
     });
-    test('the plane-angle argument displays its midpoint and auxiliary segment only with the relevant steps', async ({ page }) => {
+    test('the plane-angle construction reveals its midpoint and retains its exact witnesses through the dependent computations', async ({
+      page,
+    }) => {
       if (profile === 'touch-board') await useCoarsePointer(page);
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -40,12 +42,67 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await expectOpenedTask(page, /угол между плоскостями ABC и BDC₁/);
       await chooseMethod(page, 'synthetic');
       await openWalkthrough(page);
+      await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-      const altitude = stepRows(page, 'Середина отрезка BD');
-      const lengths = stepRows(page, 'Длины отрезков BC₁, C₁D, BD');
+      const rows = page.getByTestId('walkthrough').locator('.steps > li');
+      let introducedAt = -1;
+      let altitudeIndex = -1;
+      let geometricIndex = -1;
+      let perpendicularFromC = -1;
+      let lengthIndex = -1;
+      let footName = '';
+      let footTex = '';
+      const records: { note: string; math: string; labels: string[] }[] = [];
+      for (let index = 0; index < (await rows.count()); index++) {
+        await rows.nth(index).locator('button.step').click();
+        await nextFrames(page);
+        const active = page.getByTestId('walkthrough-step');
+        const note = await active.locator('.step__note').innerText();
+        const math = (await active.locator('annotation[encoding="application/x-tex"]').allTextContents()).join(' ');
+        const labels = await page.locator('.scene-label--cue').allTextContents();
+        records.push({ note, math, labels });
+        const definition = note.match(/Пусть ([A-Z][₀-₉]*) — середина отрезка AC/);
+        if (definition) {
+          introducedAt = index;
+          footName = displayName(plainName(definition[1]));
+          footTex = escapeName(plainName(definition[1]));
+          // The midpoint of AC is the centre of the square, hence the midpoint of its other diagonal BD (the row BH:BD = 1:2).
+          expect(note).toContain(`точка ${footName} — центр квадрата ABCD`);
+          expect(math).toContain(`\\dfrac{\\overline{B${footTex}}}{\\overline{BD}}=\\dfrac{1}{2}`);
+        }
+        // The foot is joined to the vertex B on the edge BD, and both C and C₁ stand perpendicular to it.
+        if (footTex && math.includes(`C${footTex}\\perp B${footTex}`)) perpendicularFromC = index;
+        if (footTex && perpendicularFromC >= 0 && math.includes(`C_{1}${footTex}\\perp B${footTex}`)) geometricIndex = index;
+        if (footTex && math.includes(`C${footTex}=`) && math.includes('2\\sqrt{2}')) lengthIndex = index;
+        if (footTex && math.includes(`\\cos\\angle C${footTex}C_{1}`)) altitudeIndex = index;
+      }
+      expect(introducedAt).toBeGreaterThanOrEqual(0);
+      expect(geometricIndex).toBeGreaterThanOrEqual(introducedAt);
+      expect(lengthIndex).toBeGreaterThanOrEqual(geometricIndex);
+      expect(altitudeIndex).toBeGreaterThanOrEqual(lengthIndex);
+      for (const record of records.slice(0, introducedAt)) expect(record.labels).not.toContain(footName);
+      for (const index of new Set([introducedAt, geometricIndex, lengthIndex, altitudeIndex])) {
+        expect(records[index].labels).toContain(footName);
+        expect(
+          records[index].labels.some(
+            (label) =>
+              label === `C${footName}` ||
+              label === `${footName}C` ||
+              label.startsWith(`C${footName} =`) ||
+              label.startsWith(`${footName}C =`),
+          ),
+        ).toBe(true);
+      }
+      const altitude = rows.nth(altitudeIndex);
+      const lengths = rows.nth(lengthIndex);
       await altitude.locator('button.step').click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toBeVisible();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: 'CH' })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${footName}$`) })).toBeVisible();
+      await expect(
+        page
+          .locator('.scene-label--cue')
+          .filter({ hasText: new RegExp(`^(?:C${footName}|${footName}C)(?: =.*)?$`) })
+          .first(),
+      ).toBeVisible();
       await expect(altitude.locator('.katex-error')).toHaveCount(0);
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await page.waitForSelector('.viewport canvas');
@@ -57,9 +114,9 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await nextFrames(page);
       await page.screenshot({ path: `${evidence}/${profile}-isosceles-altitude-answer.png` });
       await lengths.locator('button.step').click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toHaveCount(0);
+      await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${footName}$`) })).toBeVisible();
       await altitude.locator('button.step').click();
-      await expect(page.locator('.scene-label--cue').filter({ hasText: /^H$/ })).toBeVisible();
+      await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${footName}$`) })).toBeVisible();
       await page.getByRole('button', { name: 'Свернуть шаги', exact: true }).click();
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);
       await chooseMethod(page, 'coordinate');
@@ -68,6 +125,7 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       await waitForStoredWork(page);
       await page.reload();
       await page.waitForSelector('.viewport canvas');
+      await expect(page.getByTestId('walkthrough').getByRole('img', { name: /^Открыто шагов: 0 из \d+$/ })).toBeVisible();
       await expectMethod(page, 'synthetic');
       await expect(page.locator('.answer__value')).toHaveCount(0);
       await expect(page.locator('.scene-label--cue')).toHaveCount(0);

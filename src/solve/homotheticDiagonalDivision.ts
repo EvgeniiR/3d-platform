@@ -9,7 +9,7 @@ import { vEq } from '../math/vec3';
 import { freezeSnapshot } from './claim/identity';
 import { resolvePoint } from './claim/truth';
 import type { LineRef, RuleBinding, Square, Triple } from './claim/types';
-import { nativeFaceShape } from './measures/crossingCentres';
+import { nativeFaceShape } from './planning/nativeFaceShape';
 import type { MeasureQuestion } from './measures/types';
 import { homotheticCarrier } from './planning/planeCarrier';
 import { prepareSectionSource } from './sections/prepare';
@@ -80,7 +80,6 @@ export function prepareHomotheticDiagonalDivision(kind: 'segment-plane-ratio' | 
     kind === 'segment-plane-ratio'
       ? { kind: 'segment-ratio', numerator: [from.id, l], denominator: [l, to.id] }
       : { kind: 'segment-length', segment: [from.id, l] };
-  if (kind === 'segment-plane-length' && !g.s.ensureLength(from.id, to.id)) return null;
   const target: Extract<RuleBinding, { kind: 'measure.trace-meeting' }> = {
     kind: 'measure.trace-meeting',
     point: l,

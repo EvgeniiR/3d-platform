@@ -70,7 +70,8 @@ describe('retained native diagonal sections keep their original school ceilings'
       for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
         const answer = sectionOutcome('section', request, true);
-        if (!answer?.ok || answer.diagnostics?.kind !== 'semantic-proof') throw Error(answer && !answer.ok ? answer.error : 'Missing semantic certificate');
+        if (!answer?.ok || answer.diagnostics?.kind !== 'semantic-proof')
+          throw Error(answer && !answer.ok ? answer.error : 'Missing semantic certificate');
         const { proof, snapshot } = answer.diagnostics;
         if (!snapshot) throw Error('Expected the proof snapshot');
         const root = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];

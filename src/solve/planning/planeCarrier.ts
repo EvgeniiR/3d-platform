@@ -10,8 +10,8 @@ import { vCross, vDot, vIsZero, vSub } from '../../math/vec3';
 import { planeTriple } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
 import type { PointId, ProofSnapshot, Triple } from '../claim/types';
-import type { ClaimDemand } from './demandTypes';
-import { MetricSpine } from './metricDemands';
+import type { Claim } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
 
 interface HomotheticRay {
   /** The point of the carrier plane, authored on the ray. */
@@ -19,7 +19,7 @@ interface HomotheticRay {
   /** The other end of the ray, which belongs to the reference plane. */
   readonly image: PointId;
   /** The authored division, exactly as the point's definition states it. */
-  readonly division: Extract<ClaimDemand, { kind: 'division' }>;
+  readonly division: Extract<Claim, { kind: 'division' }>;
 }
 export interface HomotheticCarrier {
   readonly plane: string;
@@ -36,8 +36,14 @@ export interface HomotheticCarrier {
 export function homotheticCarrier(base: ProofSnapshot, plane: string): HomotheticCarrier | null {
   const triple = planeTriple(base, plane);
   if (!triple) return null;
-  const spine = new MetricSpine(base);
-  const divisions = triple.map((point) => spine.division(point));
+  const divisions = triple.map((point) => {
+    const definition = base.points[point]?.definition;
+    return definition
+      ? definitionWitnesses(point, definition).find(
+          (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division',
+        )
+      : undefined;
+  });
   if (divisions.some((d) => !d)) return null;
   const ends = divisions.map((d) => [d!.a, d!.b]);
   const apex = ends[0].find((candidate) => ends.every((pair) => pair.includes(candidate)));

@@ -1,11 +1,4 @@
-import {
-  chooseDrawingTool,
-  chooseTaughtValue,
-  nextFrames,
-  waitForScene,
-  useCoarsePointer,
-  touchDrag,
-} from './helpers';
+import { chooseDrawingTool, chooseTaughtValue, nextFrames, waitForScene, useCoarsePointer, touchDrag } from './helpers';
 import { type Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { buildSection } from './practiceRoute';
@@ -25,20 +18,52 @@ async function safe(page: Page) {
   const report = await cue(page).evaluate((element) => {
     const a = element.getBoundingClientRect();
     const overlaps = (b: DOMRect) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const workspace = element.closest('.workspace')!;
+    const visible = (el: HTMLElement | SVGElement) => {
+      const box = el.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]');
+    };
     const controls = [
-      ...document.querySelectorAll<HTMLElement>(
-        '.practice-target,.practice-point-target,.center-tabs__camera,[data-practice-target="cancel-segment"]',
+      ...workspace.querySelectorAll<HTMLElement>(
+        '.practice-target,.practice-point-target,.center-tabs__actions button,.center-tabs__views button,' +
+          '.canvas-overlay--top button,[data-practice-target="cancel-segment"]',
       ),
-    ].filter((el) => el.getClientRects().length && !el.hidden && !el.closest('[inert]'));
+    ].filter(visible);
+    const surfaces = [
+      ...workspace.querySelectorAll<HTMLElement | SVGElement>(
+        '.viewport canvas,[data-testid="net"],[data-testid="projection"],[data-testid="sketch"]',
+      ),
+    ].filter(visible);
+    const frames = surfaces.map((surface) => {
+      const box = surface.getBoundingClientRect();
+      return { name: surface.getAttribute('data-testid') ?? 'scene', left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+    });
+    const receiving = controls.filter(
+      (control) =>
+        !control.classList.contains('practice-point-target') &&
+        !control.matches(':disabled') &&
+        !control.closest('.practice-unavailable') &&
+        getComputedStyle(control).pointerEvents !== 'none',
+    );
+    const blocked = receiving
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        return !control.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })
+      .map((control) => control.getAttribute('aria-label') ?? control.textContent);
     const coach = element.closest('.practice-guide')!.getBoundingClientRect();
-    const progress = document.querySelector('.practice-guide__progress')!.getBoundingClientRect();
-    const restart = document.querySelector('.practice-guide__footer button')!.getBoundingClientRect();
+    const progress = workspace.querySelector('.practice-guide__progress')!.getBoundingClientRect();
+    const restart = workspace.querySelector('.practice-guide__footer button')!.getBoundingClientRect();
     return {
       left: a.left,
       right: a.right,
       bottom: a.bottom,
       top: a.top,
-      canvas: overlaps(document.querySelector('.viewport canvas')!.getBoundingClientRect()),
+      frames,
+      coveredSurfaces: surfaces
+        .filter((surface) => overlaps(surface.getBoundingClientRect()))
+        .map((surface) => surface.getAttribute('data-testid') ?? 'scene'),
+      blocked,
       controls: controls.filter((el) => overlaps(el.getBoundingClientRect())).map((el) => el.className),
       width: innerWidth,
       height: innerHeight,
@@ -51,7 +76,15 @@ async function safe(page: Page) {
   expect(report.right).toBeLessThanOrEqual(report.width);
   expect(report.top).toBeGreaterThanOrEqual(0);
   expect(report.bottom).toBeLessThanOrEqual(report.height);
-  expect(report.canvas).toBe(false);
+  expect(report.frames.length, 'the active practice drawing remains visible').toBeGreaterThan(0);
+  for (const frame of report.frames) {
+    expect(frame.left, `${frame.name} left`).toBeGreaterThanOrEqual(0);
+    expect(frame.right, `${frame.name} right`).toBeLessThanOrEqual(report.width);
+    expect(frame.top, `${frame.name} top`).toBeGreaterThanOrEqual(0);
+    expect(frame.bottom, `${frame.name} bottom`).toBeLessThanOrEqual(report.height);
+  }
+  expect(report.coveredSurfaces).toEqual([]);
+  expect(report.blocked, 'every active taught/drawing command receives its press').toEqual([]);
   expect(report.controls).toEqual([]);
   expect(report.clipped).toBe(false);
   expect(report.restartOverlapsProgress).toBe(false);
@@ -107,13 +140,31 @@ test.describe('coarse guidance layout', () => {
       await page.setViewportSize({ width, height: 900 });
       await safe(page);
       await expect(cue(page)).toContainText('кнопка «+» над ним');
-      const height = (await page.locator('.viewport canvas').boundingBox())!.height;
-      const svg = page.locator('.net-panel svg');
+      const practice = page.locator('.workspace--practice');
+      const svg = practice.getByTestId('net');
+      await expect(svg).toBeVisible();
+      await expect(svg).toBeInViewport({ ratio: 1 });
+      await expect(practice.getByRole('button', { name: 'Развёртка', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      const frame = await svg.boundingBox();
+      const companion = practice.locator('.viewport canvas:visible');
+      const companionFrame = (await companion.count()) ? await companion.boundingBox() : null;
+      if (!companionFrame) {
+        // Narrow paired views explicitly give the useful space to the chosen flat drawing.
+        await expect(practice.locator('.center-views__note')).toBeVisible();
+        await expect(practice.locator('.center-views__note')).toContainText('Фигура рядом не помещается');
+        await expect(practice.getByRole('checkbox', { name: 'фигура рядом', exact: true })).toBeChecked();
+      }
       const before = await svg.getAttribute('viewBox');
-      await page.getByRole('button', { name: 'Приблизить развёртку', exact: true }).tap();
+      const zoom = practice.getByRole('button', { name: 'Приблизить развёртку', exact: true });
+      await expect(zoom).toBeInViewport({ ratio: 1 });
+      expect((await zoom.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+      await zoom.tap();
       await expect(svg).not.toHaveAttribute('viewBox', before!);
       await expect(cue(page)).toHaveAttribute('data-subaction', '11:projection-tab:');
-      expect((await page.locator('.viewport canvas').boundingBox())!.height).toBe(height);
+      expect(await svg.boundingBox(), 'zoom changes the drawing, not the receiving area').toEqual(frame);
+      if (companionFrame) expect(await companion.boundingBox()).toEqual(companionFrame);
+      else await expect(practice.locator('.viewport canvas')).toBeHidden();
+      await safe(page);
     }
     await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
     await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'v:A');

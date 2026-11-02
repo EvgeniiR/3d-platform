@@ -1,3 +1,8 @@
+import { sectionProofFixture } from './proof.testSupport';
+import { sectionTraceProofCertificate } from './traceCertificate';
+import { sectionArgumentFrame } from './argumentSource';
+import { renderSectionSolution } from './templates';
+import { createSectionRenderPolicy } from './renderPolicy';
 /** Source-to-replay acceptance for complete general-solid area arguments. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
@@ -7,31 +12,12 @@ import { rat } from '../../math/rational';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { setAppLocale } from '../../i18n/locale';
-import { search } from '../claim/search';
-import { buildRenderPlan, renderProof } from '../claim/render';
-import { focusRules } from '../planning/focus';
-import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { SECTION_RULES } from './registry';
-import { prepareSection } from './prepare';
-import { parallelFaceSectionCorners } from './parallelFaceSectionStrategies';
-import { extendParallelFaceSectionAreaRecipes } from './parallelFaceSectionAreaStrategies';
-import { extendRightGeneralPrismAreaRecipe } from './generalSectionAreaMetrics';
-import { generalParallelFaceAreaTeachingModel } from './generalParallelFaceAreaTeaching';
-import { createTeachingTemplate } from './teachingTemplate';
-import { teachingPartitions } from './teachingModel';
-import { sectionGoalPolicy } from './goalPolicy';
-import { sectionTraceCertificate } from './traceCertificate';
-import type { SectionPlanner } from './types';
 import { localesFor } from '../../test/deep.testSupport';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
 
-const planner: SectionPlanner = (input) =>
-  parallelFaceSectionCorners(input).flatMap((c) => {
-    const right = extendRightGeneralPrismAreaRecipe(input.base, input.context, c);
-    return right ? [right] : extendParallelFaceSectionAreaRecipes(input.base, input.context, c);
-  });
 afterEach(() => setAppLocale('ru'));
 describe('searched general-source complete area teaching', () => {
   it.each([
@@ -41,45 +27,21 @@ describe('searched general-source complete area teaching', () => {
     '%s retains every checked theorem within %i full steps',
     (id, limit, numerator, denominator) => {
       const input = { ...libraryInput(LIBRARY.find((t) => t.id === id)!).input, method: 'traces' as const };
-      const task = prepareSection(input, 'section', planner);
-      if (task.status !== 'ready') throw Error(JSON.stringify(task));
-      const { snapshot, recipe } = task.plans[0];
-      const found = search({
-        snapshot,
-        context: task.context,
-        authority: SECTION_AUTHORITY,
-        rules: focusRules(snapshot, recipe.demands, SECTION_RULES, recipe.ruleIds, { gated: true }),
-        producers: 'first',
-        goal: (c) => c.kind === 'section-area-sq',
-        goalPolicy: sectionGoalPolicy(snapshot, task.context),
-        limits: { ...task.plans[0].limits, proposals: 70 * recipe.demands.length },
-      });
-      expect(found.status, found.status === 'proved' ? '' : JSON.stringify(found)).toBe('proved');
-      if (found.status !== 'proved') return;
-      const proof = found.proof,
-        model = generalParallelFaceAreaTeachingModel(snapshot, proof);
-      expect(sectionTraceCertificate(snapshot, recipe, proof)).not.toBeNull();
-      expect(model).not.toBeNull();
-      if (!model) return;
+      const found = sectionProofFixture(input, 'traces');
+      const { snapshot, proof } = found;
+      expect(sectionTraceProofCertificate(snapshot, proof)).not.toBeNull();
       const goal = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
       expect(goal.kind).toBe('section-area-sq');
       if (goal.kind === 'section-area-sq') expect(radEq(goal.value, radFromRat(rat(numerator, denominator)))).toBe(true);
       const before = JSON.stringify(proof, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
-      const reversedModel = generalParallelFaceAreaTeachingModel(snapshot, { ...proof, applications: [...proof.applications].reverse() });
-      expect(reversedModel).not.toBeNull();
-      expect(reversedModel?.stages.map(({ rows, ...stage }) => ({ ...stage, rows: rows.map((r) => r.app) }))).toEqual(
-        model.stages.map(({ rows, ...stage }) => ({ ...stage, rows: rows.map((r) => r.app) })),
-      );
-      const policy = {
-        id: 'test.general-area-teaching',
-        partition: () => model.stages.map((s) => s.applications),
-        split: (block: Parameters<typeof teachingPartitions>[0]) => teachingPartitions(block, model),
-      };
-      const plan = buildRenderPlan(snapshot, proof, SECTION_RULES, { policy });
-      expect(plan.blocks.length).toBeLessThanOrEqual(limit);
+      const frame = sectionArgumentFrame(snapshot, proof);
+      const render = (argument: typeof proof) =>
+        renderSectionSolution(snapshot, argument, SECTION_RULES, frame, createSectionRenderPolicy([snapshot])).rendered;
+      expect(render({ ...proof, applications: [...proof.applications].reverse() }).steps).toEqual(render(proof).steps);
       for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
-        const rendered = renderProof(snapshot, proof, plan, createTeachingTemplate(snapshot, proof, model));
+        const rendered = render(proof);
+        expect(rendered.steps.length).toBeLessThanOrEqual(limit);
         expect(new Set(Object.values(rendered.diagnostics).flat())).toEqual(new Set(proof.applications.map((a) => a.id)));
         expect(Object.values(rendered.diagnostics).flat()).toHaveLength(proof.applications.length);
         for (const step of rendered.steps) {

@@ -1,12 +1,20 @@
 /** Goal-owned geometric requests enumerate definitions; original rules still introduce and prove every object. */
 import { auxiliaryDefinitionMatches, auxiliaryId, canonicalLine, freezeSnapshot, stableKey } from '../claim/identity';
+import { mathematicalPlane } from '../claim/sourceLifecycle';
 import { freezeConstructorCatalogue } from '../claim/constructorCatalogue';
-import { planeAnchors } from '../claim/planes';
+import { planeAnchors, planeTriple } from '../claim/planes';
 import { holds, resolvePoint } from '../claim/truth';
-import type { LineRef, PointDefinition, PointRecord, ProofSnapshot, Triple } from '../claim/types';
+import type { LineRef, Placement, PlaneRecord, PointDefinition, PointRecord, ProofSnapshot, Triple } from '../claim/types';
 import { definitionPlanes, generatedDefinitionEligible, sameDefinition } from '../definitions/declarations';
 
+export interface ConstructionContext {
+  readonly points: Readonly<Record<string, PointRecord>>;
+  readonly planes: Readonly<Record<string, PlaneRecord>>;
+  readonly goalCorners?: readonly Placement[];
+}
+
 export type ConstructionRequest =
+  | ({ readonly kind: 'definition-context' } & ConstructionContext)
   | { readonly kind: 'plane'; readonly triple: Triple }
   | { readonly kind: 'authored-point'; readonly point: string }
   | {
@@ -61,7 +69,7 @@ export function* constructionCandidates(
   request: ConstructionRequest,
   work: { spend(): boolean; pruned?(): void } = { spend: () => true },
 ): Iterable<ConstructionCandidate> {
-  if (request.kind === 'authored-point' || request.kind === 'plane') return;
+  if (request.kind === 'authored-point' || request.kind === 'plane' || request.kind === 'definition-context') return;
   const candidate = (definition: PointDefinition, preferredName: string): ConstructionCandidate | null => {
     const point = auxiliaryId(definition);
     let existing: string | undefined;
@@ -107,6 +115,7 @@ export function* constructionCandidates(
   const anchors = planeAnchors(snapshot, request.plane);
   const carriers = request.carriers ?? anchors.flatMap((a, at) => anchors.slice(at + 1).map((b): LineRef => [a, b]));
   const seen = new Set<string>();
+  let onCarrier = false;
   for (const original of carriers) {
     if (!work.spend()) return;
     const line = canonicalLine(original),
@@ -132,8 +141,18 @@ export function* constructionCandidates(
       resolvePoint(probe, proposed.point) &&
       holds(probe, { kind: 'in-plane', point: proposed.point, plane: request.plane }) &&
       holds(probe, { kind: 'line-perp-plane', line: canonicalLine([request.point, proposed.point]), plane: request.plane })
-    )
+    ) {
+      onCarrier = true;
       yield proposed;
+    }
+  }
+  // A perpendicular to a plane exists even when its foot lies on none of the named carrier lines.
+  // Its original construction rule supplies the incidence and normal; the model only places the candidate.
+  const triple = planeTriple(snapshot, request.plane);
+  if (!onCarrier && request.carriers === undefined && triple && !holds(snapshot, { kind: 'in-plane', point: request.point, plane: request.plane })) {
+    if (!work.spend()) return;
+    const proposed = candidate({ kind: 'foot-plane', point: request.point, plane: triple }, 'H');
+    if (proposed && !degenerateInModel(snapshot, proposed)) yield proposed;
   }
 }
 
@@ -166,7 +185,7 @@ export function admitConstructionWorld(
   const planes = { ...source.planes };
   for (const record of Object.values(points)) {
     for (const [id, plane] of Object.entries(definitionPlanes(record.definition))) {
-      if (planes[id] && stableKey(planes[id]) !== stableKey(plane))
+      if (planes[id] && stableKey(mathematicalPlane(planes[id])) !== stableKey(mathematicalPlane(plane)))
         return { ok: false as const, reason: 'source-mismatch' as const, examined: catalogue.examined };
       planes[id] ??= plane;
     }
@@ -176,4 +195,36 @@ export function admitConstructionWorld(
     if (!resolvePoint(snapshot, point))
       return { ok: false as const, reason: 'unresolved-definition' as const, examined: catalogue.examined };
   return { ok: true as const, snapshot, examined: catalogue.examined, depth: catalogue.depth };
+}
+
+/** Build an entire proposed definition/plane/corner union privately; the owning source authority validates it before adoption. */
+export function admitConstructionContext(
+  source: ProofSnapshot,
+  context: ConstructionContext,
+  limits: { readonly auxiliaries: number; readonly depth: number; readonly enumeration: number },
+) {
+  const planes = { ...source.planes };
+  for (const [id, plane] of Object.entries(context.planes)) {
+    if (planes[id] && stableKey(mathematicalPlane(planes[id])) !== stableKey(mathematicalPlane(plane)))
+      return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
+    planes[id] ??= plane;
+  }
+  if (context.goalCorners?.length && !source.section)
+    return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
+  const placements = new Map((source.section?.goalCorners ?? []).map((placement) => [placement.point, placement]));
+  const edges = new Map((source.section?.goalCorners ?? []).map((placement) => [stableKey(canonicalLine(placement.edge)), placement.point]));
+  for (const placement of context.goalCorners ?? []) {
+    const edge = canonicalLine(placement.edge), key = stableKey(edge), existing = placements.get(placement.point);
+    if ((existing && stableKey(canonicalLine(existing.edge)) !== key) || (edges.has(key) && edges.get(key) !== placement.point))
+      return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
+    placements.set(placement.point, { ...placement, edge });
+    edges.set(key, placement.point);
+  }
+  const { id: _id, ...data } = source;
+  const staged = freezeSnapshot({
+    ...data,
+    planes,
+    ...(source.section ? { section: { ...source.section, goalCorners: [...placements.values()] } } : {}),
+  });
+  return admitConstructionWorld(staged, context.points, limits);
 }

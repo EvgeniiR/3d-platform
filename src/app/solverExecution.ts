@@ -4,6 +4,7 @@ import { observePhase } from '../solve/observation';
 import { getMethodOptions } from '../solve/methods';
 import { solve, solveAmong } from '../solve/solvers';
 import { stableKey } from '../solve/claim/identity';
+import { invalidateSolveMemo } from '../solve/solveMemo';
 import { wallClockAllowance, withSearchAllowance } from '../solve/claim/searchAllowance';
 import type { SolveInput } from '../solve/types';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
@@ -14,12 +15,17 @@ import type { SolverCommand, SolverResponse } from './solverProtocol';
  * method, route and scale still key the core memo independently. Full data keys
  * avoid hash collisions and include newly added input fields automatically.
  */
+export interface SolverExecutionSlice {
+  readonly resume?: boolean;
+  readonly milliseconds?: number;
+}
+
 export function createSolverExecutor() {
   const inputs = new Map<string, SolveInput>();
   const maxTasks = 4,
     maxKeyCharacters = 1_000_000;
   let characters = 0;
-  return (command: SolverCommand, publish: (response: SolverResponse) => void): void => {
+  return (command: SolverCommand, publish: (response: SolverResponse) => void, slice: SolverExecutionSlice = {}): void => {
     const { method, route, scale, ...source } = command.request.input;
     const key = stableKey([command.request.locale, command.request.kind, source]);
     let retained = inputs.get(key);
@@ -37,19 +43,26 @@ export function createSolverExecutor() {
         inputs.delete(oldest);
       }
     }
-    executeSolverCommand(
-      { ...command, request: { ...command.request, input: { ...(retained ?? source), method, route, scale } } },
-      publish,
-    );
+    const input = { ...(retained ?? source), method, route, scale };
+    if (slice.resume) invalidateSolveMemo(command.request.kind, input);
+    executeSolverCommand({ ...command, request: { ...command.request, input } }, publish, slice.milliseconds);
   };
 }
 
-/** The first proof of an interactive solve gets this much wall clock; "Search further" continues the retained frontier. */
-export const FIRST_PROOF_MILLISECONDS = 2500;
-const interactive = <T>(run: () => T): T => withSearchAllowance(wallClockAllowance(FIRST_PROOF_MILLISECONDS), run);
+/** The first proof uses a wall-clock allowance; the worker owns automatic continuation. */
+const FIRST_PROOF_MILLISECONDS = 2500;
 
 /** One immutable input shares the core's memo between the explanation and availability. */
-export function executeSolverCommand(command: SolverCommand, publish: (response: SolverResponse) => void): void {
+export function executeSolverCommand(
+  command: SolverCommand,
+  publish: (response: SolverResponse) => void,
+  milliseconds = FIRST_PROOF_MILLISECONDS,
+): void {
+  withSearchAllowance(wallClockAllowance(milliseconds), () => executeUnderAllowance(command, publish));
+}
+
+/** Selected proof, availability and refusal advice consume the same command clock. */
+function executeUnderAllowance(command: SolverCommand, publish: (response: SolverResponse) => void): void {
   const {
     id,
     request: { key, kind, input },
@@ -96,11 +109,13 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     publish({ id, key, type: 'methods', methods });
     return;
   }
-  const outcome = observePhase('selected-method', () => interactive(() => solve(kind, input)));
+  const outcome = observePhase('selected-method', () => solve(kind, input));
   publish({ id, key, type: 'selected', outcome });
   // Switching method clears the saved route, so discovery asks about each default
   // argument. Keep the selected route only in its own explanation and refusal.
-  const methods = observePhase('alternative-methods', () => interactive(() => getMethodOptions(kind, { ...input, route: undefined })));
+  const methods = observePhase('alternative-methods', () =>
+    getMethodOptions(kind, { ...input, route: undefined }, outcome.ok && input.method ? { method: input.method, outcome } : undefined),
+  );
   publish({
     id,
     key,
@@ -108,12 +123,10 @@ export function executeSolverCommand(command: SolverCommand, publish: (response:
     methods,
     ...(!outcome.ok
       ? {
-          outcome: interactive(() =>
-            solveAmong(
-              kind,
-              input,
-              methods.filter((method) => method.available).map((method) => method.method),
-            ),
+          outcome: solveAmong(
+            kind,
+            input,
+            methods.filter((method) => method.available).map((method) => method.method),
           ),
         }
       : {}),

@@ -161,7 +161,13 @@ class RetainedTrace {
       for (let b = a + 1; b < candidates.length; b++)
         for (let c = b + 1; c < candidates.length; c++) {
           const triple: Triple = [candidates[a], candidates[b], candidates[c]];
-          if (!this.g.s.noncollinear(...triple)) continue;
+          const coordinates = triple.map((point) => resolvePoint(this.g.s.snapshot, point));
+          if (
+            coordinates.some((point) => !point) ||
+            vIsZero(vCross(vSub(coordinates[1]!, coordinates[0]!), vSub(coordinates[2]!, coordinates[0]!)))
+          )
+            continue;
+          this.g.noncollinearTriangle(triple);
           const plane = this.g.s.carrier(triple);
           this.g.s.add({ kind: 'section.plane-definition', plane }, this.g.evidence(triple));
           return plane;
@@ -468,12 +474,21 @@ class RetainedTrace {
     for (const [apex, end] of orientations(carrier))
       for (const [u, v] of orientations(along)) {
         if (v !== end) continue;
-        const forward = this.share(through, apex, u);
+        let forward = this.share(through, apex, u);
         const inverse = this.share(u, apex, through);
-        if (!forward && !inverse) continue;
+        // A retained point and `u` may divide one native edge, so `through` divides the ray to `u` by the ratio of their shares.
+        const retained = !forward && !inverse ? this.g.shares.get(through) : undefined;
+        if (!forward && !inverse) {
+          const ratio = this.nativeScale([apex, through], [apex, u]);
+          const t = ratio && directedScaleValue(ratio, [apex, through], [apex, u]);
+          if (!ratio || !t) continue;
+          forward = this.g.asDivision(through, apex, u, t, ratio);
+        }
         if (forward) {
           this.g.online(through, [apex, u]);
           this.g.thales(apex, [u, v], [through, point]);
+          // The edge share of `through` stays its retained division.
+          if (retained) this.g.register(retained);
         } else {
           this.g.online(u, [apex, through]);
           this.g.online(v, [apex, end]);
@@ -522,10 +537,14 @@ class RetainedTrace {
 
 /** Source admission does not enumerate a trace or choose a mathematical meeting point. */
 export function prepareTraceMeasureSource(kind: 'segment-plane-ratio' | 'segment-plane-length', input: SolveInput) {
-  const admitted = prepareSectionSource({ ...input, route: undefined }, 'section');
-  if (admitted.status !== 'ready') return admitted;
   const [from] = input.slots.from,
     [to] = input.slots.to;
+  const admitted = prepareSectionSource(
+    { ...input, route: undefined },
+    'section',
+    [from?.id, to?.id].filter((id): id is string => !!id),
+  );
+  if (admitted.status !== 'ready') return admitted;
   if (
     !from ||
     !to ||
@@ -625,7 +644,6 @@ export function prepareTraceContinuation(
     kind === 'segment-plane-ratio'
       ? { kind: 'segment-ratio', numerator: [from.id, point], denominator: [point, to.id] }
       : { kind: 'segment-length', segment: [from.id, point] };
-  if (kind === 'segment-plane-length' && !g.s.ensureLength(from.id, to.id)) return refused('measure-length');
   const target: Extract<RuleBinding, { kind: 'measure.trace-meeting' }> = immutable({
     kind: 'measure.trace-meeting',
     point,

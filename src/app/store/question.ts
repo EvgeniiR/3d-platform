@@ -1,4 +1,4 @@
-/** Comparing the mathematical question before and after an action: what the exploration follows and what invalidates a solution. */
+/** Comparing the mathematical question before and after an action: which value edits preserve answer following and which invalidate a solution. */
 import { questionScene, questionShape } from '../questionScene';
 import { questionView } from '../lessonAdditions';
 import { solutionProgressCompatibility, solutionSourceScene } from '../solutionProgress';
@@ -21,7 +21,7 @@ export function sameTaskSlots(one: Record<string, SlotValue>, two: Record<string
 /**
  * The parts of a state that make up the mathematical question. The statement is among them
  * for one reason: a token naming a drawn object makes it part of a retained original
- * question (`excludedLessonAdditions`), inside a walkthrough or a saved exploration.
+ * question (`excludedLessonAdditions`), inside a walkthrough or a saved selected argument.
  */
 type QuestionParts = Pick<AppState, 'scene' | 'taskKind' | 'slots' | 'statement'>;
 
@@ -47,18 +47,18 @@ export function questionSceneOf(state: AppState, parts: QuestionParts): Scene {
  * figure for a new dimension hands back fresh slot arrays holding the very same points —
  * and the scene must keep its shape: the same points attached to the same objects, the
  * same constructions, the same template (`questionShape`). Anything else is a different
- * question and ends the exploration the ordinary way.
+ * question and ends answer following.
  */
-export function followsExploration(state: AppState, from: QuestionParts, to: QuestionParts): boolean {
-  if (!state.exploring || from.taskKind !== to.taskKind || !sameTaskSlots(from.slots, to.slots)) return false;
+export function followsAnswer(state: AppState, from: QuestionParts, to: QuestionParts): boolean {
+  if (!state.followAnswer || from.taskKind !== to.taskKind || !sameTaskSlots(from.slots, to.slots)) return false;
   const before = questionSceneOf(state, from);
   const after = questionSceneOf(state, to);
   return before === after || questionShape(before) === questionShape(after);
 }
 
 /**
- * The answer and the reveal exactly as they stood before a value edit the exploration
- * follows. The solution itself is not stored: it is recomputed from the new values by
+ * The answer and the reveal exactly as they stood before a value edit that answer following
+ * accepts. The solution itself is not stored: it is recomputed from the new values by
  * whoever draws it, so keeping `solved` is what keeps it live.
  */
 export function keepingReveal(next: AppState, state: AppState): AppState {
@@ -70,7 +70,7 @@ export function keepingReveal(next: AppState, state: AppState): AppState {
     revealedStage: state.revealedStage,
     activeStepId: state.activeStepId,
     hideAnswer: state.hideAnswer,
-    exploring: state.exploring,
+    followAnswer: state.followAnswer,
   };
 }
 

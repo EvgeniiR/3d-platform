@@ -1,3 +1,4 @@
+import { displayName, plainName, escapeName } from '../src/math/format';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -8,7 +9,6 @@ import {
   openObjectCatalog,
   openTaskbookTask,
   openWalkthrough,
-  stepRows,
   touchDrag,
   useCoarsePointer,
   waitForScene,
@@ -159,15 +159,66 @@ for (const profile of ['desktop', 'touch-board'] as const)
       if (profile === 'touch-board') await useCoarsePointer(page);
       await page.goto('/');
       await waitForScene(page);
-      for (const [title, stepTitle, label] of [
-        ['Тетраэдр: медиана грани и её сторона', 'Длины отрезков AC, AB, BC, AM', 'median-height'],
-        ['Тетраэдр: высота правильного тетраэдра', 'Перпендикулярные направления DO и AO', 'base-centre'],
+      for (const [title, role, label] of [
+        ['Тетраэдр: медиана грани и её сторона', 'median', 'median-height'],
+        ['Тетраэдр: высота правильного тетраэдра', 'centre', 'base-centre'],
       ]) {
         await openTask(page, title);
         await chooseMethod(page, 'synthetic');
         await openWalkthrough(page);
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-        const step = stepRows(page, stepTitle);
+        const rows = page.getByTestId('walkthrough').locator('.steps > li');
+        let selected = -1;
+        let centreTex = '';
+        let centreName = '';
+        let centreIntroducedAt = -1;
+        const cueLabelsByStep: string[][] = [];
+        for (let index = 0; index < (await rows.count()); index++) {
+          await rows.nth(index).locator('button.step').click();
+          await nextFrames(page);
+          const active = page.getByTestId('walkthrough-step');
+          cueLabelsByStep.push(await page.locator('.scene-label--cue').allTextContents());
+          const formulas = await active.locator('annotation[encoding="application/x-tex"]').allTextContents();
+          const math = formulas.join(' ');
+          await expect(active.locator('.katex-error')).toHaveCount(0);
+          const centre = formulas.map((line) => line.match(/^([A-Z](?:_\{\d+\})?)\\text\{ — центр \}ABC$/)).find(Boolean);
+          if (centre) {
+            centreIntroducedAt = index;
+            const rawName = plainName(centre[1].replace(/_\{(\d+)\}/g, '$1'));
+            centreTex = escapeName(rawName);
+            centreName = displayName(rawName);
+            await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${centreName}$`) })).toBeVisible();
+          }
+          if (role === 'median' && math.includes('AM\\perp BC') && math.includes('AM=3\\sqrt{3}')) {
+            selected = index;
+            await expect(page.locator('.scene-label[data-point-label="M"]')).toBeVisible();
+            await expect(
+              page
+                .locator('.scene-label--cue')
+                .filter({ hasText: /^AM(?: =.*)?$/ })
+                .first(),
+            ).toBeVisible();
+          }
+          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp ABC`)) {
+            selected = index;
+            expect(math).toContain(`D${centreTex}\\perp A${centreTex}`);
+            expect(math).toContain('36-12=24');
+            expect(math).toContain('2\\sqrt{6}');
+            for (const label of [centreName, `D${centreName}`])
+              await expect(
+                page
+                  .locator('.scene-label--cue')
+                  .filter({ hasText: new RegExp(`^${label}(?: =.*)?$`) })
+                  .first(),
+              ).toBeVisible();
+          }
+        }
+        if (role === 'centre') {
+          expect(centreIntroducedAt).toBeGreaterThanOrEqual(0);
+          for (const earlier of cueLabelsByStep.slice(0, centreIntroducedAt)) expect(earlier).not.toContain(centreName);
+        }
+        expect(selected).toBeGreaterThanOrEqual(0);
+        const step = rows.nth(selected);
         await step.locator('button.step').click();
         await expect(page.locator('.katex-error')).toHaveCount(0);
         await expect

@@ -1,4 +1,7 @@
 import { expect, it } from 'vitest';
+import { SYMBOL_SCALE } from '../math/dimension';
+import { homotheticDiagonalDivision, prepareHomotheticDiagonalDivision } from './homotheticDiagonalDivision';
+import { replayOrdinaryAcyclicProgram } from './claim/replay';
 import { setAppLocale } from '../i18n/locale';
 import { templateScene } from '../test/scenes';
 import { addPoint } from '../model/sceneObjects';
@@ -7,7 +10,7 @@ import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { radDiv, radEq, radSquare, RAD_ONE, radSub } from '../math/rad';
 import { parseExact as n } from '../math/parse';
 import { solve } from './solvers';
-import { prepareParallelPlaneDivision } from './parallelPlaneDivision';
+import { parallelPlaneDivision, prepareParallelPlaneDivision } from './parallelPlaneDivision';
 import { candidate } from './claim/core.testSupport';
 import { freezeSnapshot } from './claim/identity';
 import { replay } from './claim/replay';
@@ -124,5 +127,73 @@ it('preserves renamed source definitions before the off-edge construction and su
       claim = proof.applications.find((a) => a.id === proof.root.app)!.outputs[proof.root.output];
     expect(claim.kind).toBe('length-sq');
     if (claim.kind === 'length-sq') expect(radEq(claim.value, n('437/324'))).toBe(true);
+  }
+});
+
+it.each([
+  ['parallel ratio with reversed endpoints and shares', false, 'segment-plane-ratio', true, '4'],
+  ['scaled parallel transversal length', false, 'segment-plane-length', false, '437/324'],
+  ['scaled reversed homothetic diagonal length', true, 'segment-plane-length', true, '53/16'],
+] as const)('proves %s from constructor-only division requests', (_label, homothetic, kind, reversed, squared) => {
+  let scene = source('1/3', 'on-line', reversed);
+  if (homothetic) {
+    scene = templateScene('box', { a: '2/3', b: '7/3', c: '5/2' });
+    for (const [name, b] of [
+      ['K', 'B'],
+      ['L', 'D'],
+      ['M', 'A1'],
+    ])
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'midpoint', a: 'A', b } }).scene;
+  }
+  const far = homothetic ? 'C' : 'C1';
+  const input = {
+    ...assembleSolveInput({
+      scene,
+      taskKind: kind,
+      slots: {
+        from: [reversed ? far : 'A'],
+        to: [reversed ? 'A' : far],
+        plane: reversed ? ['M', 'L', 'K'] : ['K', 'L', 'M'],
+      },
+    }),
+    method: homothetic ? ('traces' as const) : ('synthetic' as const),
+    chapter: 'parallelism' as const,
+    ...(kind === 'segment-plane-length' ? { scale: SYMBOL_SCALE } : {}),
+  };
+  const prepared = homothetic ? prepareHomotheticDiagonalDivision(kind, input) : prepareParallelPlaneDivision(kind, input);
+  expect(prepared).not.toBeNull();
+  const result = homothetic ? homotheticDiagonalDivision(kind, input) : parallelPlaneDivision(kind, input);
+  expect(result).not.toBeNull();
+  if (!result) throw Error('Expected the retained division entry point');
+  expect(
+    result.ok,
+    result.ok
+      ? ''
+      : `${result.error}: ${JSON.stringify(result.search, (_key, value) => (typeof value === 'bigint' ? String(value) : value))}`,
+  ).toBe(true);
+  if (!prepared || !result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a source-bound school certificate');
+  const proof = result.diagnostics.proof;
+  const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
+  expect(root.kind).toBe(kind === 'segment-plane-ratio' ? 'length-ratio-sq' : 'length-sq');
+  if (root.kind === 'length-ratio-sq' || root.kind === 'length-sq') expect(radEq(root.value, n(squared))).toBe(true);
+  const graph = candidate(proof.applications),
+    snapshot = result.diagnostics.snapshot ?? prepared.snapshot;
+  const checked = replayOrdinaryAcyclicProgram(
+    snapshot,
+    { ...graph.candidate, root: proof.root },
+    graph.store,
+    TRACE_MEASURE_RULES,
+    undefined,
+    SECTION_AUTHORITY,
+    {
+      context: prepared.context,
+      goalPolicy: traceMeasureGoalPolicy(snapshot, prepared.question, prepared.target),
+    },
+  );
+  expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
+  if (kind === 'segment-plane-length') {
+    const published = solve(kind, input);
+    expect(published.ok, published.ok ? '' : published.error).toBe(true);
+    if (published.ok) expect(published.solution.steps.at(-1)?.id).toBe('scale-restore');
   }
 });

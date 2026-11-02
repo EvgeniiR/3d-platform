@@ -11,7 +11,6 @@ import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 
 afterEach(() => vi.restoreAllMocks());
 
-
 it('re-enters a retained midpoint for a subsequent point-line demand under the same constructor arena', () => {
   const scene = templateScene('pyramid', { n: '4', a: '6', h: '4', origin: 'center' });
   const original = structuredClone(scene);

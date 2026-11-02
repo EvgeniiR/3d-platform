@@ -209,7 +209,8 @@ export function metricSourcePrerequisites(
   for (const claim of observations)
     if (claim.kind === 'division') observedDivisions.set(claim.point, [...(observedDivisions.get(claim.point) ?? []), claim]);
   const divisionsAt = new Map<string, NonNullable<typeof domain.capability>['divisions'][number][]>();
-  for (const division of domain.capability!.divisions) divisionsAt.set(division.point, [...(divisionsAt.get(division.point) ?? []), division]);
+  for (const division of domain.capability!.divisions)
+    divisionsAt.set(division.point, [...(divisionsAt.get(division.point) ?? []), division]);
   const sourceGeneration = {
     id: 'metric-source-catalogue',
     get examined() {

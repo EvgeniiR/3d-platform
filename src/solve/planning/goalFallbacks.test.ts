@@ -1,40 +1,26 @@
 import { replay } from '../claim/replay';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { preparePointPlane as preparePointPlaneWithAlternatives } from '../pointPlane/prepare';
+import { preparePointPlane } from '../pointPlane/prepare';
 import { solvePreparedPointPlane } from '../pointPlane/solve';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
-import * as planeStrategies from '../pointPlane/strategies';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { ANGLE_RULES } from '../angles/registry';
-import { prepareAngle as prepareAngleWithAlternatives } from '../angles/prepare';
+import { prepareAngle } from '../angles/prepare';
 import { solvePreparedAngle } from '../angles/solve';
 import { PERPENDICULAR_RULES } from '../perpendicular/registry';
 import { preparePerpendicular } from '../perpendicular/prepare';
 import { solvePreparedPerpendicular } from '../perpendicular/solve';
-import { prepareMeasure as prepareMeasureWithAlternatives } from '../measures/prepare';
-import { withTechniques } from './techniques/registry';
+import { prepareMeasure } from '../measures/prepare';
 import { solvePreparedMeasure } from '../measures/solve';
 import { MEASURE_RULES } from '../measures/registry';
-import * as measureStrategies from '../measures/strategies';
 import { prepareSkew } from '../skew/prepare';
 import { solvePreparedSkew } from '../skew/solve';
 import { skewMethodPolicy } from '../skew/methodPolicy';
 import { SKEW_RULES } from '../skew/registry';
-import * as perpendicularStrategies from '../perpendicular/strategies';
 
-import { withDisabledRecipes } from './techniques/legacy';
 
-// The declared theorem language remains available with optional proposal producers disabled.
-const preparePointPlane = (...args: Parameters<typeof preparePointPlaneWithAlternatives>) =>
-  withDisabledRecipes(['graph.*'], () => withTechniques([], () => preparePointPlaneWithAlternatives(...args)));
-const prepareAngle = (...args: Parameters<typeof prepareAngleWithAlternatives>) =>
-  withDisabledRecipes(['graph.*'], () => withTechniques([], () => prepareAngleWithAlternatives(...args)));
-const prepareMeasure = (...args: Parameters<typeof prepareMeasureWithAlternatives>) =>
-  withDisabledRecipes(['graph.*'], () => withTechniques([], () => prepareMeasureWithAlternatives(...args)));
-
-afterEach(() => vi.restoreAllMocks());
 const limits = { proposals: 50000, combinations: 50000, applications: 512, facts: 512, depth: 40, auxiliaries: 3 };
 const scene = () => templateScene('box', { a: '2', b: '3', c: '4' });
 
@@ -47,10 +33,7 @@ describe('preparation independent of specialized planners', () => {
     expect(solvePreparedAngle(task, { rules: ANGLE_RULES, limits }).status).toBe('proved');
   });
   it('proves native perpendicular directions without the perpendicular recipe planner', () => {
-    vi.spyOn(perpendicularStrategies, 'planPerpendicular').mockReturnValue([]);
-    const task = withTechniques([], () =>
-      preparePerpendicular('prove-lines-perpendicular', assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'A1'], l2: ['A', 'B'] } })),
-    );
+    const task = preparePerpendicular('prove-lines-perpendicular', assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'A1'], l2: ['A', 'B'] } }));
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
     expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
@@ -97,16 +80,13 @@ describe('preparation independent of specialized planners', () => {
     ['triangle-area', { tri: ['A', 'B', 'C1'] }],
     ['tetrahedron-volume', { tetra: ['A', 'B', 'D', 'A1'] }],
   ] as const)('proves %s without the measure recipe selector', (kind, slots) => {
-    vi.spyOn(measureStrategies, 'planMeasure').mockReturnValue([]);
-    const task = withTechniques([], () =>
-      prepareMeasure(
+    const task = prepareMeasure(
         kind,
         assembleSolveInput({
           scene: scene(),
           slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
         }),
-      ),
-    );
+      );
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
     expect(task.source).toBeDefined();
@@ -116,7 +96,6 @@ describe('preparation independent of specialized planners', () => {
   });
 
   it('proves a native point-plane normal without strategy matching or special projection recipes', () => {
-    vi.spyOn(planeStrategies, 'matchPointPlaneStrategy').mockReturnValue(null);
     const task = preparePointPlane(assembleSolveInput({ scene: scene(), slots: { point: ['A1'], plane: ['A', 'B', 'C'] } }));
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;

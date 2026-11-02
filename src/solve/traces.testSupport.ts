@@ -49,7 +49,9 @@ export const tracePublicOutcomes = { answered: 0, unsupportedVertex: 0 };
  */
 function refusalKind(error: string): 'vertex' | 'school-proof' | null {
   if (error.startsWith(TRACE_VERTEX_UNSUPPORTED)) return 'vertex';
-  return error.startsWith(tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', ['']).trim()) ? 'school-proof' : null;
+  return error.startsWith(tr('Не удалось завершить точное школьное доказательство для этих данных. {{0}}', ['']).trim())
+    ? 'school-proof'
+    : null;
 }
 /** The built cells of a grid sweep whose tail is checked: one in 12 in the default tier, one in 4 with `DEEP=1` (which also solves every cell's metric part). */
 const TAIL_EVERY = sweepSize(12, 4);

@@ -143,7 +143,7 @@ describe('revisioned solution progress', () => {
   });
 
   it('restores the selected proof in the background without opening a different saved surface', () => {
-    for (const surface of [null, 'exploration'] as const) {
+    for (const surface of [null] as const) {
       const state = prepared();
       const loaded = reopen({ ...state, solutionProgress: { ...state.solutionProgress!, surface } });
       expect(restore(loaded)).toMatchObject({ solved: true, revealed: 2, hideAnswer: false, walkthrough: null });
@@ -159,7 +159,7 @@ describe('revisioned solution progress', () => {
     expect(changed.solutionProgress).toBeNull();
     const method = reducer(state, { type: 'set-solution-method', method: 'coordinate' });
     expect(method.solutionProgress?.walkthrough).toBeUndefined();
-    expect(method.solutionProgress?.exploration).toEqual(state.solutionProgress?.exploration);
+    expect(method.solutionProgress).toBeNull();
     expect(method).toMatchObject({ revealed: 0, hideAnswer: true, stepPlaneId: null });
     const styled = reducer(state, { type: 'set-flag', key: 'grid', value: false });
     expect(styled.solutionProgress).toEqual(state.solutionProgress);
@@ -172,7 +172,7 @@ describe('revisioned solution progress', () => {
       ...preparedState,
       walkthrough: null,
       lessonCheckpoint: null,
-      solutionProgress: { ...preparedState.solutionProgress!, surface: 'exploration' },
+      solutionProgress: { ...preparedState.solutionProgress!, surface: null },
     };
     const drawn = reducer(state, { type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: 'A', b: 'B' } });
     expect(drawn.scene.points.some(({ id }) => id === 'M')).toBe(true);
@@ -212,7 +212,7 @@ describe('revisioned solution progress', () => {
       ...original,
       walkthrough: null,
       lessonCheckpoint: null,
-      solutionProgress: { ...original.solutionProgress!, surface: 'exploration' },
+      solutionProgress: { ...original.solutionProgress!, surface: null },
     };
     const drawn = reducer(state, { type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: 'A', b: 'B' } });
     const related = reducer(drawn, { type: 'add-derived-point', name: 'N', def: { kind: 'midpoint', a: 'M', b: 'C' } });

@@ -26,7 +26,7 @@ export function boxAxisDirectedEdges(box: Box, axis: 0 | 1 | 2): readonly LineRe
             ] as LineRef[]),
       );
 }
-export const boxAxisEdges = (box: Box, axis: 0 | 1 | 2): readonly LineRef[] => boxAxisDirectedEdges(box, axis).map((edge) => line(...edge));
+const boxAxisEdges = (box: Box, axis: 0 | 1 | 2): readonly LineRef[] => boxAxisDirectedEdges(box, axis).map((edge) => line(...edge));
 /** This finite list names only actual active givens, never resolved edges. */
 export function inverseBoxInputs(box: Box): readonly LineRef[] {
   const b = box.bottom,

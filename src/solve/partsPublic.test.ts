@@ -8,7 +8,6 @@ import { PART_RULES } from './parts/registry';
 import * as family from './parts/solve';
 import * as preparation from './parts/prepare';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
-import * as search from './claim/search';
 import type { SearchStats } from './claim/types';
 import * as coordinate from './coordinate';
 import * as lettering from './cueLabels';
@@ -90,9 +89,6 @@ function spies() {
 }
 beforeEach(() => {
   activation.enabled = true;
-  vi.spyOn(search, 'search').mockImplementation(() => {
-    throw Error('Public parts tests must not run graph search');
-  });
 });
 afterEach(() => {
   activation.enabled = activation.production;

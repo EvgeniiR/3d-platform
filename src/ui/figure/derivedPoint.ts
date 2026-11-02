@@ -9,7 +9,7 @@ import type { V3 } from '../../math/vec3';
 import { heightShareInRange, latitudeInRange } from '../../model/bodySurface';
 import { parseAnglePart, parseRatioPart } from '../../model/definitions';
 import { recognizeFaceCenter } from '../../model/faceCenter';
-import { FACE_KINDS, type FaceKind } from '../../model/faceCircles';
+import { faceSupport, FACE_KINDS, type FaceKind } from '../../model/faceCircles';
 import type { FigureFace } from '../../model/figure';
 import { recognizePolyhedronCenter } from '../../model/polyhedronCenter';
 import { faceRefsForDisplay } from '../../model/sceneNames';
@@ -203,4 +203,27 @@ export function pendingPointDefinition(inputs: DerivedPointInputs, env: DerivedP
     return { kind: 'face-center', refs: faceRefsForDisplay(scene, selectedFace.ids), definition: support.definition };
   }
   return { kind, refs: faceRefsForDisplay(scene, selectedFace.ids) };
+}
+
+/** Prerequisites for choosing an operation, independent of the form's partly entered operands. */
+export function pointKindPrerequisite(
+  kind: DerivedKind,
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+): string | null {
+  const needs = pointKindNeeds(kind);
+  const points = scene.points.filter((point) => Boolean(resolved.byId.get(point.id)?.position) && !resolved.byId.get(point.id)?.error);
+  if (needs.polyhedronCenter) {
+    const center = polyhedronCenterOf(scene, resolved);
+    return center.support.supported ? null : center.support.reason;
+  }
+  if (needs.body && !scene.bodies.some((body) => bodyFitsKind(kind, body)))
+    return needs.sphereAngle ? tr('Сначала добавьте шар.') : tr('Сначала добавьте цилиндр или конус.');
+  if ((needs.ends || needs.center) && points.length < 2) return tr('Нужны хотя бы две точки.');
+  if (needs.source && points.length === 0) return tr('Сначала добавьте точку.');
+  if ((needs.plane || isFaceKind(kind)) && faces.length === 0) return tr('Сначала постройте многогранник с гранями.');
+  if (isFaceKind(kind) && !faces.some((face) => faceSupport(kind, face.positions).supported))
+    return tr('Ни одна грань не поддерживает это построение.');
+  return null;
 }

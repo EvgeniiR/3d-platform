@@ -1,6 +1,5 @@
 /** Source, theorem language and publication policies have independent ownership; no prepared plan grants any of them. */
-import type { IncrementalGeometryCursor, IncrementalGeometryView } from '../rules/incrementalGeometry';
-import type { CheckedFragmentData } from './checkedFragments';
+import type { IncrementalGeometryCursor, IncrementalGeometryView, IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { CompetitionRequest } from './competition';
 import type {
   Claim,
@@ -12,12 +11,14 @@ import type {
   RenderPolicy,
   ReplayedProof,
   RuleRegistry,
+  RuleId,
   RuleSpec,
   SearchLimits,
   SourceAuthority,
 } from './types';
 
 export interface OrdinaryFamilyTask {
+  /** Semantic policy version: source admission, root reading and discovery semantics share this identity. */
   readonly owner: string;
   readonly source: ProofSnapshot;
   readonly context: ProofContext;
@@ -25,16 +26,13 @@ export interface OrdinaryFamilyTask {
   readonly question?: unknown;
   /** Alternative value-free target roles, independently checked by the same final goal policy. */
   readonly goals?: readonly ClaimPattern[];
+  /** Restrict proposed root producers; the final goal policy still verifies the checked rule and target. */
+  readonly rootRules?: readonly RuleId[];
 }
-export interface OrdinaryCertificateProducer {
+export interface OrdinaryDiscoveryProducer {
   readonly id: string;
   readonly progress?: () => { readonly state: 'running' | 'closed' | 'resource'; readonly caps?: readonly string[] };
-  /** Specialized exact boundary/finite algorithms supply original checked applications, never source authority. */
-  acquire(view: {
-    readonly source: ProofSnapshot;
-    readonly snapshot: () => ProofSnapshot;
-    readonly spend: () => boolean;
-  }): Iterator<CheckedFragmentData | undefined, void>;
+  acquire(view: Omit<IncrementalGeometryView, 'goal'> & { readonly source: ProofSnapshot }): IncrementalSourceCursor;
 }
 export interface OrdinarySessionRequest {
   readonly task: OrdinaryFamilyTask;
@@ -45,9 +43,11 @@ export interface OrdinarySessionRequest {
   readonly structureFirst?: number;
   /** Names a search that differs from the ordinary one of the same question (a rival without a tool), so that it has its own session. */
   readonly variant?: string;
+  /** The allowance a restricted rival was created with: a session is reused only for the same one, so a larger allowance never leaks into a smaller one. */
+  readonly allowance?: number;
   readonly discovery?: (view: IncrementalGeometryView) => IncrementalGeometryCursor;
   readonly stableChecks?: readonly RuleSpec['check'][];
-  readonly producers?: readonly OrdinaryCertificateProducer[];
+  readonly discoveryProducers?: readonly OrdinaryDiscoveryProducer[];
   readonly sourceIdentity?: (snapshot: ProofSnapshot) => string;
   readonly refreshSource?: (current: ProofSnapshot, source: ProofSnapshot) => ProofSnapshot | null;
   readonly rootGoals?: (snapshot: ProofSnapshot, facts: readonly Claim[], spend: () => boolean) => readonly ClaimPattern[];
@@ -55,7 +55,6 @@ export interface OrdinarySessionRequest {
   readonly acceptsRoot?: (claim: Claim) => boolean;
 }
 export interface OrdinaryFamilyRequest<Value> extends OrdinarySessionRequest {
-  readonly candidateBudget?: number;
   readonly goalPolicy: (snapshot: ProofSnapshot) => GoalProofPolicy;
   readonly renderPolicy: (snapshot: ProofSnapshot) => RenderPolicy;
   readonly finalize: (snapshot: ProofSnapshot, proof: ReplayedProof, plan: RenderPlan) => unknown;

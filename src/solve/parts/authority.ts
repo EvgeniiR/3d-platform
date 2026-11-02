@@ -10,7 +10,7 @@ import type { PartRole, ProofSnapshot, SourceAuthority, Square, Tetra, Triple } 
 import { authoredDivision, FIGURE_AUTHORITY, selectedDefinitionClosure } from '../rules/figureSources';
 import { pyramidPartVertices } from '../rules/pyramidParts';
 import { volumePartVertices } from '../rules/volumeParts';
-import { selectedShapes } from '../solids/selectedShape';
+import { selectedShapes } from '../rules/selectedShapeInventory';
 import { FIGURE_TARGET } from '../types';
 import { requestedBodies, type PartBody, type PartConfiguration, type PartQuestion } from './types';
 import { sameRequestedPartBody, partQuestionMathematics } from '../rules/partRoles';

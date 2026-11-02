@@ -6,6 +6,33 @@ import { figureFaces } from './sectionTruth';
 import { holds, resolvePoint } from './truth';
 import type { ProofSnapshot, SourceAuthority } from './types';
 
+/** Definition ancestry classifies a carrier; final replay still requires checked incidence on the requested edge. */
+export function definitionOnLine(
+  snapshot: ProofSnapshot,
+  point: string,
+  edge: readonly [string, string],
+  active = new Set<string>(),
+): boolean {
+  if (edge.includes(point)) return true;
+  if (active.has(point)) return false;
+  const definition = snapshot.points[point]?.definition;
+  if (!definition) return false;
+  active.add(point);
+  const carriers =
+    definition.kind === 'division' || definition.kind === 'midpoint'
+      ? [[definition.a, definition.b] as const]
+      : definition.kind === 'parallel-intersection'
+        ? [definition.carrier]
+        : definition.kind === 'line-intersection'
+          ? [definition.first, definition.second]
+          : [];
+  const supported = carriers.some(
+    (carrier) => carrier[0] !== carrier[1] && carrier.every((parent) => definitionOnLine(snapshot, parent, edge, active)),
+  );
+  active.delete(point);
+  return supported;
+}
+
 /** Source roles classify paid introductions, never establish incidence or boundary evidence. */
 export function goalCornerRoles(snapshot: ProofSnapshot, authority: SourceAuthority): ReadonlySet<string> {
   const roles = new Set<string>();
@@ -37,7 +64,8 @@ export function goalCornerRoles(snapshot: ProofSnapshot, authority: SourceAuthor
     )
       throw new Error('Invalid section corner role');
     const d = record.definition;
-    const onCarrier = (line: readonly [string, string]) => lineKey(line) === lineKey(edge);
+    const onCarrier = (line: readonly [string, string]) =>
+      line[0] !== line[1] && line.every((endpoint) => definitionOnLine(snapshot, endpoint, edge));
     const supported =
       d.kind === 'line-intersection'
         ? onCarrier(d.first) || onCarrier(d.second)

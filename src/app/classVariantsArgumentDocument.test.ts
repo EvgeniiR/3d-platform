@@ -65,7 +65,7 @@ describe('variant argument persistence and opening', () => {
     expect(document.documentId).not.toBe('documentId' in task ? task.documentId : undefined);
     expect(document.classVariants).toBeUndefined();
     expect(document.solutionProgress?.walkthrough).toMatchObject({ revealed: 0, hideAnswer: true, selection: { kind: 'argument' } });
-    expect(document.solutionProgress?.exploration).toBeUndefined();
+    expect(document.solutionProgress).not.toHaveProperty('exploration');
     const parsed = parseDocument(JSON.parse(JSON.stringify(document)));
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
@@ -170,11 +170,18 @@ describe('variant argument persistence and opening', () => {
 
   it('reads a set whose rows each repeat the chosen argument, keeping only the binding of every row', () => {
     const document = toDocumentState(argumentProgressTask().state);
-    const repeated = { ...set, variants: set.variants.map((row, at) => ({ params: row.params, source: row.source, argument: variant.argument, at })) };
+    const repeated = {
+      ...set,
+      variants: set.variants.map((row, at) => ({ params: row.params, source: row.source, argument: variant.argument, at })),
+    };
     const parsed = parseDocument({ ...document, classVariants: { ...set, variants: repeated.variants.map(({ at: _at, ...row }) => row) } });
     expect(parsed.ok && parsed.document.classVariants).toEqual({
       ...set,
-      variants: set.variants.map((row) => ({ params: row.params, source: row.source, sourceFingerprint: variant.argument!.sourceFingerprint })),
+      variants: set.variants.map((row) => ({
+        params: row.params,
+        source: row.source,
+        sourceFingerprint: variant.argument!.sourceFingerprint,
+      })),
     });
   });
 

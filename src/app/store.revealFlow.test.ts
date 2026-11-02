@@ -41,7 +41,7 @@ function stepIds(state: AppState): string[] {
 const PRISM = LIBRARY.find((task) => task.id === 'school-prism3-quarter-edge')!;
 
 /** The prism task solved, two steps open, the answer shown, and the answer followed. */
-function exploring(): AppState {
+function followAnswer(): AppState {
   const solved = run(createInitialState(), { type: 'load-library-task', task: PRISM }, { type: 'solve' });
   const ids = stepIds(solved);
   expect(ids.length).toBeGreaterThanOrEqual(2);
@@ -50,9 +50,9 @@ function exploring(): AppState {
     { type: 'reveal-next', stepIds: ids },
     { type: 'reveal-next', stepIds: ids },
     { type: 'toggle-hide-answer' },
-    { type: 'set-exploring', value: true },
+    { type: 'set-follow-answer', value: true },
   );
-  expect(shown.exploring).toBe(true);
+  expect(shown.followAnswer).toBe(true);
   return shown;
 }
 
@@ -63,18 +63,18 @@ function expectAnswerKept(before: AppState, after: AppState, trail: string): voi
   expect(after.revealed, `${trail}: the open steps stay open`).toBe(before.revealed);
   expect(after.revealedStage, `${trail}: the stage stays`).toBe(before.revealedStage);
   expect(after.activeStepId, `${trail}: the cues stay on their step`).toBe(before.activeStepId);
-  expect(after.exploring, `${trail}: the exploration goes on`).toBe(true);
+  expect(after.followAnswer, `${trail}: the exploration goes on`).toBe(true);
 }
 
 function expectAnswerHidden(after: AppState, trail: string): void {
-  expect(after.exploring, `${trail}: the exploration ends`).toBe(false);
+  expect(after.followAnswer, `${trail}: the exploration ends`).toBe(false);
   expect(after.revealed, `${trail}: the steps close`).toBe(0);
   expect(after.solved && !after.hideAnswer, `${trail}: no answer is shown`).toBe(false);
 }
 
 describe('“Update answer as you edit”: the answer follows a change of values', () => {
   it('keeps the answer and the open steps through a typed ratio, and recomputes the answer', () => {
-    const start = exploring();
+    const start = followAnswer();
     const first = answer(start);
 
     const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
@@ -88,7 +88,7 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('keeps the answer through a typed dimension of the figure', () => {
-    const start = exploring();
+    const start = followAnswer();
     const taller = run(start, { type: 'set-template-param', key: 'h', value: '16' });
     expect(taller.scene).not.toBe(start.scene);
     expectAnswerKept(start, taller, 'h = 16');
@@ -96,7 +96,7 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('keeps the answer through every snapped step of a drag along the edge, and at its end', () => {
-    const start = exploring();
+    const start = followAnswer();
     const resolved = resolveScene(start.scene);
     const c = vApprox(resolved.byId.get('C')!.position!);
     const c1 = vApprox(resolved.byId.get('C1')!.position!);
@@ -119,7 +119,7 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('follows an undo and a redo of a change of values', () => {
-    const start = exploring();
+    const start = followAnswer();
     const moved = run(start, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
     const undone = run(moved, { type: 'undo' });
     expectAnswerKept(start, undone, 'undo');
@@ -130,7 +130,7 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('ends at any change of the structure and hides the answer as before', () => {
-    const start = exploring();
+    const start = followAnswer();
     const structural: [string, Action][] = [
       ['a renamed point', { type: 'rename-point', id: 'M', name: 'K' }],
       ['a new construction', { type: 'add-derived-point', def: { kind: 'midpoint', a: 'A', b: 'B' } }],
@@ -157,7 +157,7 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('keeps the exploration over a position the solver refuses, and moving back restores the answer', () => {
-    const start = exploring();
+    const start = followAnswer();
     const refused = run(start, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
     expectAnswerKept(start, refused, 'an unreadable ratio');
     const refusal = explain(refused);
@@ -173,9 +173,9 @@ describe('“Update answer as you edit”: the answer follows a change of values
   });
 
   it('returns later edits to the ordinary rule once switched off, hiding nothing by itself', () => {
-    const start = exploring();
-    const off = run(start, { type: 'set-exploring', value: false });
-    expect(off.exploring).toBe(false);
+    const start = followAnswer();
+    const off = run(start, { type: 'set-follow-answer', value: false });
+    expect(off.followAnswer).toBe(false);
     expect(off.hideAnswer).toBe(false);
     expect(off.revealed).toBe(start.revealed);
     expect(off.revision).toBe(start.revision);
@@ -186,26 +186,26 @@ describe('“Update answer as you edit”: the answer follows a change of values
 
   it('is offered over a shown answer only, and hiding the answer ends it', () => {
     const loaded = run(createInitialState(), { type: 'load-library-task', task: PRISM });
-    expect(run(loaded, { type: 'set-exploring', value: true }).exploring, 'nothing solved').toBe(false);
+    expect(run(loaded, { type: 'set-follow-answer', value: true }).followAnswer, 'nothing solved').toBe(false);
     const solved = run(loaded, { type: 'solve' });
-    expect(run(solved, { type: 'set-exploring', value: true }).exploring, 'the answer is hidden').toBe(false);
-    const start = exploring();
+    expect(run(solved, { type: 'set-follow-answer', value: true }).followAnswer, 'the answer is hidden').toBe(false);
+    const start = followAnswer();
     const hidden = run(start, { type: 'toggle-hide-answer' });
-    expect(hidden.exploring).toBe(false);
+    expect(hidden.followAnswer).toBe(false);
     // A new solve hides the answer, so it ends the exploration too.
-    expect(run(start, { type: 'solve' }).exploring).toBe(false);
+    expect(run(start, { type: 'solve' }).followAnswer).toBe(false);
   });
 
   it('belongs to the running lesson: not to the document, the history or a reopened lesson', () => {
-    const start = exploring();
+    const start = followAnswer();
     const document = toDocumentState(start);
-    expect(JSON.stringify(document)).not.toContain('exploring');
+    expect(JSON.stringify(document)).not.toContain('followAnswer');
     expect(JSON.stringify(document)).not.toContain('revealedStage');
-    expect(applyDocumentState(start, document).exploring).toBe(false);
-    expect(run(start, { type: 'apply-document', document }).exploring).toBe(false);
-    expect(run(start, { type: 'load-library-task', task: PRISM }).exploring).toBe(false);
+    expect(applyDocumentState(start, document).followAnswer).toBe(false);
+    expect(run(start, { type: 'apply-document', document }).followAnswer).toBe(false);
+    expect(run(start, { type: 'load-library-task', task: PRISM }).followAnswer).toBe(false);
     // Neither the switch nor the edits it follows lay down an undo step of their own.
-    expect(start.history.past.length).toBe(run(start, { type: 'set-exploring', value: false }).history.past.length);
+    expect(start.history.past.length).toBe(run(start, { type: 'set-follow-answer', value: false }).history.past.length);
   });
 });
 
@@ -369,12 +369,12 @@ describe('“Reveal steps in two taps”: a step opens its question before its f
       { type: 'reveal-next', stepIds: ids },
       { type: 'reveal-next', stepIds: ids },
       { type: 'toggle-hide-answer' },
-      { type: 'set-exploring', value: true },
+      { type: 'set-follow-answer', value: true },
     );
-    expect([waiting.revealed, waiting.revealedStage, waiting.exploring]).toEqual([2, 'question', true]);
+    expect([waiting.revealed, waiting.revealedStage, waiting.followAnswer]).toEqual([2, 'question', true]);
     const moved = run(waiting, { type: 'set-point-param', id: 'M', key: 'n', value: '1' });
     expectAnswerKept(waiting, moved, 'a change of values at a question');
     const structural = run(waiting, { type: 'rename-point', id: 'M', name: 'K' });
-    expect([structural.revealed, structural.revealedStage, structural.exploring]).toEqual([0, 'full', false]);
+    expect([structural.revealed, structural.revealedStage, structural.followAnswer]).toEqual([0, 'full', false]);
   });
 });

@@ -1,3 +1,4 @@
+import { defaultPanelWidth } from '../src/app/panelWidth';
 import {
   openWalkthroughActions,
   chooseWalkthroughAction,
@@ -37,7 +38,7 @@ const counter = (page: Page): Locator => card(page).locator('.walkthrough__count
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
   await fillTaskField(page, 'Первая прямая', ['A', 'C']);
-  await fillTaskField(page, 'Вторая прямая', ['B', 'C1']);
+  await fillTaskField(page, 'Вторая прямая', ['B', 'D1']);
 }
 
 async function openLibraryTask(page: Page, title: string): Promise<void> {
@@ -76,8 +77,8 @@ test('entry opens Solution in the retained panel and exit returns to the canonic
   const workspace = (await page.locator('.workspace').boundingBox())!;
   const centre = (await page.locator('.column--center').boundingBox())!;
   const reading = (await page.locator('.work-panel').boundingBox())!;
-  expect(reading.width).toBeGreaterThanOrEqual(520);
-  expect(reading.width).toBeLessThanOrEqual(640);
+  // The reading default of the window (`panelWidth.ts`): the text budget plus the one resize strip on a wide screen.
+  expect(reading.width).toBe(defaultPanelWidth('solutionWide', page.viewportSize()!.width));
   expect(centre.width / workspace.width).toBeGreaterThan(0.5);
   await expect(page.locator('.center-status')).toContainText('Разбор решения: шаг 0 из');
   await exitWalkthrough(page);

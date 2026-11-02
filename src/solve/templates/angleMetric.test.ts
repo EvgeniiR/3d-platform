@@ -8,18 +8,19 @@ import { factKey, stableKey } from '../claim/identity';
 import { application, candidate, ref } from '../claim/core.testSupport';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
-import { search } from '../claim/search';
-import { AngleMetricSpine, metricLine } from '../angles/metricDemands';
-import { focusAngleRules } from '../angles/demands';
-import type { Application, Claim, NamingContext, ReplayedProof } from '../claim/types';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import type { Application, NamingContext, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { angleLinesDirections } from '../rules/angleMetric';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
-import { LINE_TEST_CONTEXT, LINE_TEST_RULES, proveLines } from '../angles/lineStrategies.testSupport';
+import { proveOrdinaryLines } from '../angles/ordinaryAngleProof.testSupport';
+import { ANGLE_RULES } from '../angles/registry';
+import { auxiliaryId } from '../claim/identity';
 import { createMathTemplate, consumedSlots } from './math';
 import { angleMetricProfile, createAngleMetricTemplate } from './angleMetric';
 
+const LINE_TEST_CONTEXT = { chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false } as const;
 afterEach(() => setAppLocale('ru'));
-function renderer(f: Pick<ReturnType<typeof proveLines>['successes'][number], 'snapshot' | 'proof'>, proof: ReplayedProof = f.proof!) {
+function renderer(f: { readonly snapshot: ProofSnapshot; readonly proof: ReplayedProof }, proof: ReplayedProof = f.proof!) {
   const names = Object.fromEntries(Object.entries(f.snapshot.points).map(([id, record], i) => [id, record.name ?? `P${i}`]));
   const naming: NamingContext = {
     planeRef: (id) => planeReference(f.snapshot.planes[id]),
@@ -32,7 +33,7 @@ function renderer(f: Pick<ReturnType<typeof proveLines>['successes'][number], 's
   };
   const math = createMathTemplate(f.snapshot, proof),
     render = createAngleMetricTemplate(f.snapshot, proof, math);
-  const plan = buildRenderPlan(f.snapshot, proof, LINE_TEST_RULES),
+  const plan = buildRenderPlan(f.snapshot, proof, ANGLE_RULES),
     consumed = consumedSlots(proof);
   return {
     names,
@@ -51,8 +52,7 @@ function rows(lines: readonly string[]) {
 describe('checked elementary angle fragments', () => {
   it('retains the signed intermediate witness in the non-obtuse line-result step', () => {
     const scene = templateScene('pyramid', { n: '4', a: '3/2', h: '1/3' });
-    const result = proveLines(scene, ['S', 'A'], ['S', 'C']);
-    const f = result.successes.find((attempt) => attempt.proof!.applications.some((app) => app.rule === 'angle.cosine'))!;
+    const f = proveOrdinaryLines(scene, ['S', 'A'], ['S', 'C']);
     const r = renderer(f),
       before = stableKey([f.snapshot, f.proof]);
     const cosine = f.proof!.applications.find((app) => app.rule === 'angle.cosine')!,
@@ -81,13 +81,11 @@ describe('checked elementary angle fragments', () => {
       point.name = `Point${at}`;
     });
     setAppLocale('en');
-    const found = proveLines(scene, ['A', 'B'], ['D', 'A1']).successes.find((attempt) => {
-      const root = attempt.proof!.applications.find((app) => app.id === attempt.proof!.root.app)!,
-        binding = root.binding;
-      return binding.kind === 'angle.lines' && [binding.first, binding.second].filter((line) => line.includes(binding.at)).length === 1;
-    });
-    expect(found).toBeDefined();
-    if (!found) throw Error('No checked single-carrier angle transfer');
+    const found = proveOrdinaryLines(scene, ['A', 'B'], ['D', 'A1']);
+    const transfer = found.proof.applications.find((app) => app.id === found.proof.root.app)!.binding;
+    expect(transfer.kind === 'angle.lines' && [transfer.first, transfer.second].filter((line) => line.includes(transfer.at))).toHaveLength(
+      1,
+    );
     const root = found.proof!.applications.find((app) => app.id === found.proof!.root.app)!,
       fragment = renderer(found).fragment(root)!;
     expect(root.outputs[0]).toMatchObject({ kind: 'angle', value: { cosSign: 1 } });
@@ -98,45 +96,45 @@ describe('checked elementary angle fragments', () => {
   it('prints only consumed directed equality slots and the paid median derivation', () => {
     // The fragment contract belongs to this checked argument, independently of whether
     // ordinary angle search chooses a shorter perpendicular argument on the same tetrahedron.
-    const scene = templateScene('tetrahedron', { a: '6' }),
-      selected = ['A', 'B', 'C', 'D'],
-      base = createFigureSnapshot(scene, selected, {}, {})!,
-      spine = new AngleMetricSpine(base),
-      point = spine.addAux({ kind: 'translation', origin: 'A', from: 'C', to: 'D' }, 'X'),
-      midpoint = spine.addAux({ kind: 'midpoint', a: 'A', b: 'D' }, 'M');
-    expect(spine.construct(point) && spine.construct(midpoint)).toBe(true);
-    for (const [a, b] of [
-      ['B', midpoint],
-      ['B', 'C'],
-      ['C', midpoint],
-    ])
-      expect(spine.ensureLength(a, b)).toBe(true);
-    spine.add({ kind: 'metric.translation-length', point, origin: 'A', from: 'C', to: 'D', vertex: 'B', midpoint }, [
-      { kind: 'equal-directed-segments', first: ['A', point], second: ['C', 'D'] },
-      spine.division(midpoint)!,
-      { kind: 'length-sq', segment: metricLine('B', midpoint) },
-      { kind: 'length-sq', segment: metricLine('B', 'C') },
-      { kind: 'length-sq', segment: metricLine('C', midpoint) },
-    ]);
-    const recipe = spine.finish('translation-fragment-fixture')!,
-      snapshot = createFigureSnapshot(scene, selected, recipe.planes, recipe.auxiliaries)!,
-      found = search({
-        snapshot,
-        rules: focusAngleRules({ snapshot, recipe }, LINE_TEST_RULES),
-        authority: FIGURE_AUTHORITY,
-        context: LINE_TEST_CONTEXT,
-        goal: (claim: Claim) => claim.kind === 'length-sq' && claim.segment.includes(point) && claim.segment.includes('B'),
-      });
+    const scene = templateScene('tetrahedron', { a: '6' });
+    const translationDefinition = { kind: 'translation' as const, origin: 'A', from: 'C', to: 'D' };
+    const midpointDefinition = { kind: 'midpoint' as const, a: 'A', b: 'D' };
+    const point = auxiliaryId(translationDefinition),
+      midpoint = auxiliaryId(midpointDefinition);
+    const snapshot = createFigureSnapshot(
+      scene,
+      ['A', 'B', 'C', 'D'],
+      {},
+      {
+        [point]: { origin: 'auxiliary', definition: translationDefinition, preferredName: 'X' },
+        [midpoint]: { origin: 'auxiliary', definition: midpointDefinition, preferredName: 'M' },
+      },
+    )!;
+    const root = { kind: 'length-sq' as const, segment: [point, 'B'] as const };
+    const found = solveOrdinaryFixture({
+      snapshot,
+      rules: ANGLE_RULES,
+      authority: FIGURE_AUTHORITY,
+      context: LINE_TEST_CONTEXT,
+      root,
+      bindings: [
+        { ...translationDefinition, kind: 'construction.translation', point },
+        { kind: 'construction.midpoint', point: midpoint, a: 'A', b: 'D' },
+        ...['B', 'C'].map((vertex) => ({ kind: 'metric.affine-length' as const, point: midpoint, a: 'A', b: 'D', vertex })),
+        { kind: 'metric.translation-length', point, origin: 'A', from: 'C', to: 'D', vertex: 'B', midpoint },
+      ],
+      goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes(point) && claim.segment.includes('B'),
+    });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') throw Error(found.reason);
-    const fullReplay = replay(snapshot, found.candidate, found.store, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {
+    const fullReplay = replay(found.snapshot, found.candidate, found.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
       context: LINE_TEST_CONTEXT,
     });
     if (!fullReplay.ok) throw Error(fullReplay.error);
-    const f = { snapshot, proof: fullReplay.proof };
+    const f = { snapshot: found.snapshot, proof: fullReplay.proof };
     const translation = f.proof!.applications.find((app) => app.rule === 'construction.translation')!;
     const certificate = { root: ref(translation, 2), applications: [translation.id] };
-    const checked = replay(f.snapshot, certificate, { [translation.id]: translation }, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {
+    const checked = replay(f.snapshot, certificate, { [translation.id]: translation }, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
       context: LINE_TEST_CONTEXT,
     });
     expect(checked.ok).toBe(true);
@@ -159,7 +157,7 @@ describe('checked elementary angle fragments', () => {
     expect(median.lines.some((line) => line.includes('\\begin{aligned}'))).toBe(true);
   });
   it('owns all rule profiles explicitly and returns null for other applications', () => {
-    const f = proveLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'D']).successes[0];
+    const f = proveOrdinaryLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'D']);
     const source = f.proof!.applications.find((app) => app.rule === 'definition.box')!;
     const binding = { kind: 'angle.lines-directions', first: ['A', 'B'], second: ['A', 'D'] } as const;
     const output = source.outputs.findIndex(
@@ -168,7 +166,7 @@ describe('checked elementary angle fragments', () => {
     const checked = angleLinesDirections.check(f.snapshot, binding, [source.outputs[output]])!;
     const root = application(f.snapshot, binding, [ref(source, output)], checked.outputs);
     const graph = candidate([source, root]);
-    const replayed = replay(f.snapshot, graph.candidate, graph.store, LINE_TEST_RULES, undefined, FIGURE_AUTHORITY, {
+    const replayed = replay(f.snapshot, graph.candidate, graph.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
       context: LINE_TEST_CONTEXT,
     });
     expect(replayed.ok).toBe(true);
@@ -187,9 +185,9 @@ describe('checked elementary angle fragments', () => {
     }
   });
   it('reads the tangent of an acute angle from its legs and closes the conclusion in the same function', () => {
-    const f = proveLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'C1']).successes.find((attempt) =>
-      attempt.proof!.applications.some((app) => app.rule === 'angle.right-tangent'),
-    )!;
+    // The direct route (plane-direction perpendicular, Pythagoras, right-ratio) takes 4 ideas against 6 for the
+    // foot route that ends in the tangent, so the search prefers it; forbidding its closing rule keeps the tangent route exercised.
+    const f = proveOrdinaryLines(templateScene('box', { a: '2', b: '3', c: '4' }), ['A', 'B'], ['A', 'C1'], ['angle.right-ratio']);
     const r = renderer(f);
     const tangent = f.proof!.applications.find((app) => app.rule === 'angle.right-tangent')!,
       root = f.proof!.applications.find((app) => app.id === f.proof!.root.app)!;

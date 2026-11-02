@@ -1,6 +1,6 @@
 import { incrementalAngleRoots } from './incrementalAngles';
-import { compare, factKey } from '../claim/identity';
-import type { AngleTarget, Claim, LineRef, RuleView } from '../claim/types';
+import { compare, factKey, planeId } from '../claim/identity';
+import type { AngleTarget, Claim, LineRef, ProofSnapshot, RuleBinding, RuleView } from '../claim/types';
 import { RAD_ZERO } from '../../math/rad';
 import { vCross, vIsZero } from '../../math/vec3';
 import { boundPremises, direction, findClaim, makeRule, orthogonal, result, sameHalfPlane, sameLine } from './pilotIncidence';
@@ -244,9 +244,23 @@ export const anglePlanes = makeRule({
   },
 });
 
+/** The old angle fixes its carrier by these three declared points; membership of a new point is evidence. */
+function halfPlaneMemberships(snapshot: ProofSnapshot, binding: Extract<RuleBinding, { kind: 'angle.dihedral-half-plane' }>): Claim[] | null {
+  const required: Claim[] = [];
+  for (const [point, reference] of [[binding.first, binding.firstSame], [binding.second, binding.secondSame]]) {
+    if (point === reference) continue;
+    const id = planeId([binding.edge[0], binding.edge[1], reference]);
+    const declared = snapshot.planes[id];
+    if (!declared || !('triple' in declared) || planeId(declared.triple) !== id) return null;
+    required.push(inside(point, id));
+  }
+  return required;
+}
+
 /** A dihedral angle depends on its half-planes, not on the points chosen in them: a point of the same half-plane stands for it. */
 export const angleDihedralHalfPlane = makeRule({
   id: 'angle.dihedral-half-plane',
+  revision: 2,
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -262,15 +276,25 @@ export const angleDihedralHalfPlane = makeRule({
       !!direction(snapshot, edge) &&
       (first === firstSame || sameHalfPlane(snapshot, edge, first, firstSame)) &&
       (second === secondSame || sameHalfPlane(snapshot, edge, second, secondSame)),
-    *select(view, { edge, firstSame, secondSame }) {
+    *select(view, binding) {
+      const { edge, firstSame, secondSame } = binding;
+      const required = halfPlaneMemberships(view.snapshot, binding);
+      if (!required) return;
+      const memberships = boundPremises(view, required);
+      if (!memberships) return;
       const target: AngleTarget = { kind: 'dihedral', edge, first: firstSame, second: secondSame };
       for (const measured of view.matching('angle', (claim) => targetKey(claim.target) === targetKey(target))) {
         if (!view.spend()) return;
-        yield [measured];
+        yield [measured, ...memberships];
       }
     },
   },
-  hypotheses(snapshot, { edge, first, second, firstSame, secondSame }, facts) {
+  hypotheses(snapshot, binding, facts) {
+    const { edge, first, second, firstSame, secondSame } = binding;
+    const required = halfPlaneMemberships(snapshot, binding);
+    if (!required) return null;
+    const memberships = required.map((wanted) => facts.find((fact) => factKey(fact) === factKey(wanted)));
+    if (memberships.some((claim) => !claim)) return null;
     if (
       !direction(snapshot, edge) ||
       (first !== firstSame && !sameHalfPlane(snapshot, edge, first, firstSame)) ||
@@ -278,7 +302,7 @@ export const angleDihedralHalfPlane = makeRule({
     )
       return null;
     const measured = angle(facts, { kind: 'dihedral', edge, first: firstSame, second: secondSame });
-    return measured ? [measured] : null;
+    return measured ? [measured, ...memberships.filter((claim): claim is Claim => !!claim)] : null;
   },
   conclude(_snapshot, { edge, first, second }, premises) {
     const measured = premises[0];

@@ -6,7 +6,7 @@ import { application, candidate, fixtureAuthority, GOAL, graphRule, q, ref, worl
 import { auxiliaryId, freezeSnapshot } from './identity';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { createReplaySession, replay } from './replay';
-import { goalCornerRoles } from './sectionRoles';
+import { definitionOnLine, goalCornerRoles } from './sectionRoles';
 import { existence } from '../rules/pilotIncidence';
 import type { Claim, ProofSnapshot, SourceAuthority } from './types';
 
@@ -169,4 +169,29 @@ describe('paid section corner role admission', () => {
     ]);
     expect(existence(snapshot, ['X'], [{ kind: 'on-line', point: 'X', line: ['A', 'B'] }])).toBeNull();
   });
+});
+
+it('classifies nested declared subcarriers without granting incidence to coordinate aliases or cycles', () => {
+  const f = fixture();
+  const nested = freezeSnapshot({
+    ...f.snapshot,
+    points: {
+      ...f.snapshot.points,
+      K: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } },
+      T: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'K' } },
+      X: { origin: 'auxiliary', definition: { kind: 'line-intersection', first: ['A', 'T'], second: ['C', 'D'] } },
+    },
+  });
+  expect(definitionOnLine(nested, 'T', ['A', 'B'])).toBe(true);
+  expect(definitionOnLine(nested, 'X', ['A', 'B'])).toBe(true);
+  const changed = freezeSnapshot({ ...nested, points: { ...nested.points,
+    K: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'C' } },
+  } });
+  expect(definitionOnLine(changed, 'T', ['A', 'B'])).toBe(false);
+  const circular = { ...nested, points: { ...nested.points,
+    K: { origin: 'auxiliary' as const, definition: { kind: 'midpoint' as const, a: 'A', b: 'T' } },
+  } };
+  expect(definitionOnLine(circular, 'T', ['A', 'B'])).toBe(false);
+  const alias = { ...nested, points: { ...nested.points, Q: { ...nested.points.A } } };
+  expect(definitionOnLine(alias, 'Q', ['A', 'B'])).toBe(false);
 });

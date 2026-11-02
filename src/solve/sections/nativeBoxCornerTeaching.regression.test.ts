@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE } from '../../math/dimension';
 import { displayName, escapeName, plainName } from '../../math/format';
-import { radAdd, radEq, radFromInt, radMul, radSquare, radDiv, radSign } from '../../math/rad';
+import { radAdd, radEq, radFromInt, radMul, radSquare, radDiv, radSign, RAD_ONE } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { templateScene } from '../../test/scenes';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
@@ -23,9 +23,9 @@ import { auditPublishedSolution } from '../claim/presentationFinalize';
 import { physicalRows, STEP_ROW_LIMIT } from '../claim/stepRows';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { prepareSection } from './prepare';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { sectionOutcome, SECTION_ACTIVATION_ENABLED } from './publicAdapter';
-import { SECTION_AREA_PLANNERS, SECTION_KIND_PLANNERS, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { factKey } from '../claim/identity';
 import type { ReplayedProof } from '../claim/types';
 import { rat } from '../../math/rational';
@@ -36,16 +36,25 @@ import { localesFor } from '../../test/deep.testSupport';
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
 
+/**
+ * Every side of the triangle is established by the proof: an area needs each side measured, and a kind needs each side either
+ * measured or equated with another side of the cycle (the equal face diagonals of congruent right triangles).
+ */
 function expectAllSideLengths(proof: ReplayedProof) {
   const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
   if (root.kind !== 'section-kind' && root.kind !== 'section-area-sq') throw Error('Missing native triangle root');
-  const lengths = proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'length-sq');
+  const outputs = proof.applications.flatMap((app) => app.outputs);
+  const lengths = outputs.filter((claim) => claim.kind === 'length-sq');
+  const equalities = root.kind === 'section-kind' ? outputs.filter((claim) => claim.kind === 'equal-length') : [];
   for (const [i, a] of root.cycle.entries()) {
     const b = root.cycle[(i + 1) % root.cycle.length];
+    const side = factKey({ kind: 'length-sq', segment: [a, b], value: RAD_ONE });
+    const named = (segment: readonly string[]) =>
+      factKey({ kind: 'length-sq', segment: [segment[0], segment[1]], value: RAD_ONE }) === side;
     expect(
       lengths.some(
         (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey({ kind: 'length-sq', segment: [a, b], value: claim.value }),
-      ),
+      ) || equalities.some((claim) => claim.kind === 'equal-length' && (named(claim.first) || named(claim.second))),
     ).toBe(true);
   }
 }
@@ -75,7 +84,7 @@ describe('complete native box-corner arguments', () => {
         const base = libraryInput(LIBRARY.find((t) => t.id === c.id)!).input;
         for (const method of ['traces', 'synthetic'] as const) {
           const input = { ...base, method },
-            prepared = prepareSection(input, c.kind, c.kind === 'section' ? SECTION_AREA_PLANNERS : SECTION_KIND_PLANNERS);
+            prepared = prepareSection(input, c.kind);
           if (prepared.status !== 'ready') throw Error(prepared.reason);
           const outcome = method === 'traces' ? solve(c.kind, input) : sectionOutcome(c.kind, input, true);
           if (!outcome?.ok || outcome.diagnostics?.kind !== 'semantic-proof')

@@ -16,9 +16,49 @@ function located(facts: readonly Claim[], point: string, a: string, b: string): 
 
 export const metricDivisionPair = makeRule({
   id: 'metric.division-pair',
+  backwardKinds: ['length-sq'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'length-sq' || goal.segment[0] === goal.segment[1]) return;
+    const divisions = view.factsOfKind?.('division') ?? view.facts ?? [];
+    const memberships = view.factsOfKind?.('on-line') ?? view.facts ?? [];
+    const carriers = new Map<string, LineRef>();
+    for (const claim of divisions) {
+      if (claim.kind !== 'division' || !goal.segment.includes(claim.point)) continue;
+      if (!view.spend()) return;
+      const carrier = line(claim.a, claim.b);
+      carriers.set(JSON.stringify(carrier), carrier);
+    }
+    for (const carrier of carriers.values()) {
+      const witnesses: Claim[][] = [[], []];
+      for (let at = 0; at < 2; at++) {
+        const point = goal.segment[at];
+        for (const claim of carrier.includes(point) ? memberships : divisions) {
+          // Only the facts about this endpoint are examined; the others are not charged.
+          if (!('point' in claim) || claim.point !== point) continue;
+          if (!view.spend()) return;
+          if (carrier.includes(point)
+            ? claim.kind === 'on-line' && sameLine(claim.line, carrier)
+            : claim.kind === 'division' && sameLine([claim.a, claim.b], carrier))
+            witnesses[at].push(claim);
+        }
+      }
+      for (const first of witnesses[0])
+        for (const second of witnesses[1]) {
+          if (!view.spend()) return;
+          yield {
+            binding: { kind: 'metric.division-pair', first: goal.segment[0], second: goal.segment[1], a: carrier[0], b: carrier[1] },
+            premises: [first, second, { kind: 'length-sq', segment: carrier }],
+            conditions: [],
+          };
+        }
+    }
+  },
   theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division', 'on-line'],
     outputKinds: ['length-sq'],
-    reads: ['division', 'length-sq'],
+    reads: ['division', 'on-line', 'length-sq'],
     outputs: (binding) => {
       return [theoremLength(binding.first, binding.second)];
     },

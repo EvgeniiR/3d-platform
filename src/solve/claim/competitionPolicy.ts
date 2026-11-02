@@ -1,10 +1,8 @@
 /** Shared objective enrollment, global value agreement, ranking and publication for every collector. */
-import { observePhase, observeProofEvent } from '../observation';
-import { activeCompetitionScope, activePoolObserver, competitionIdentity } from './competitionScope';
+import { activeRankedPoolObserver, observePhase, observeProofEvent } from '../observation';
 import { compare, immutable, stableKey } from './identity';
-import { finiteInterruption, finiteReplayInterruption } from './finiteCompetition';
 import { compareProofRank, objectiveRejection } from './ranking';
-import { replay, replayOrdinaryAcyclicProgram } from './replay';
+import { replayOrdinaryAcyclicProgram } from './replay';
 import { enrolledObjective } from './teachingEnrollment';
 import { proofSemanticSignature } from './proofQuality';
 import type {
@@ -15,33 +13,25 @@ import type {
   CompetitionRequest,
   CompetitionResult,
 } from './competition';
-import type { SchoolContinuationPolicy, SchoolRenderPlan } from './schoolRenderPlanTypes';
-import type { GraphRenderPlan } from './renderGraphTypes';
 import type {
   Claim,
   CompleteProofObjective,
   EvidenceRef,
   ProofContext,
-  ProofSnapshot,
   ReplayedProof,
-  ReplayResult,
-  SearchLimits,
   RuleRegistry,
+  RenderPlan,
   SearchResult,
   SearchStats,
 } from './types';
 
-interface CompetitionPolicyGuard {
-  readonly stops: Set<string>;
-  assertUnchanged(): void;
-}
-type ProvedAttempt<Plan extends GraphRenderPlan<unknown>> = CompetitionAttempt<Plan> & {
+type ProvedAttempt<Plan extends RenderPlan> = CompetitionAttempt<Plan> & {
   readonly found: Extract<SearchResult<Plan>, { status: 'proved' }>;
 };
 
 /** Enrollment sees the complete declared inventory, never a page or a set of local winners. */
-export function createCompetitionObjective<Value, Plan extends GraphRenderPlan<unknown> = SchoolRenderPlan>(
-  request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined, Plan>,
+export function createCompetitionObjective<Value, Plan extends RenderPlan = RenderPlan>(
+  request: CompetitionRequest<Value, Plan>,
   plans: readonly CompetitionPlan[],
   context: ProofContext,
 ) {
@@ -57,7 +47,7 @@ export function createCompetitionObjective<Value, Plan extends GraphRenderPlan<u
   );
 }
 
-export function aggregate<Plan extends GraphRenderPlan<unknown>>(attempts: readonly CompetitionAttempt<Plan>[]): SearchStats {
+export function aggregate<Plan extends RenderPlan>(attempts: readonly CompetitionAttempt<Plan>[]): SearchStats {
   const sum = (key: keyof Omit<SearchStats, 'caps' | 'pruned'>) => attempts.reduce((total, attempt) => total + attempt.found.stats[key], 0);
   return {
     proposals: sum('proposals'),
@@ -98,86 +88,27 @@ export function compatibleRules(plans: readonly CompetitionPlan[], registry: Rul
   );
 }
 
-export interface CompetitionFinalState<Plan extends GraphRenderPlan<unknown> = SchoolRenderPlan> {
+export interface CompetitionFinalState<Plan extends RenderPlan = RenderPlan> {
   readonly plans: readonly CompetitionPlan[];
   readonly context: ProofContext;
   readonly attempts: readonly CompetitionAttempt<Plan>[];
   readonly candidates: CandidateAccounting;
   readonly completeObjective?: CompleteProofObjective;
-  readonly finite?: CompetitionPolicyGuard;
-  readonly observer?: (pool: CompetitionPool<Plan>) => void;
 }
-/**
- * The owning native adapter authenticates its private source, query, candidate and publication before this callback.
- * The owning policy validates a current authenticated checked receipt or performs fresh original replay.
- * The callback's structural result alone issues no native/source authority.
- */
-type CompetitionFinalCheck<Plan extends GraphRenderPlan<unknown>> = (input: {
-  readonly plan: CompetitionPlan;
-  readonly found: Extract<SearchResult<Plan>, { status: 'proved' }>;
-  readonly limits: SearchLimits;
-  readonly context: ProofContext;
-}) => ReplayResult;
-export interface CheckedCompetitionFinalState<Plan extends GraphRenderPlan<unknown>> extends CompetitionFinalState<Plan> {
-  readonly completeObjective: CompleteProofObjective;
-  readonly finite: CompetitionPolicyGuard;
-  readonly finalCheck: CompetitionFinalCheck<Plan>;
-}
-
-/** Selection data only. The owning native adapter must reauthenticate its opaque source/query/publication before use. */
-export type CheckedCompetitionSelection<Value, Plan extends GraphRenderPlan<unknown>> =
-  | Exclude<CompetitionResult<Value, Plan>, { readonly status: 'proved' }>
-  | (Omit<Extract<CompetitionResult<Value, Plan>, { readonly status: 'proved' }>, 'status'> & {
-      readonly status: 'selected';
-      readonly authority: 'owning-adapter-revalidation-required';
-    });
-
-/** Ordinary collectors retain their original school-language replay boundary. */
-export function finalizeCompetition<Value>(
-  request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined>,
-  state: CompetitionFinalState,
-): CompetitionResult<Value, SchoolRenderPlan> {
-  const { plans, context, attempts, candidates, completeObjective, finite, observer } = state;
-  // Explicit fields prevent an extra structural finalCheck property from replacing the legacy replay contract.
-  return reduceCompetition(request, { plans, context, attempts, candidates, completeObjective, finite, observer });
-}
-/** Same selection policy for externally checked events; this function issues no native mathematical/publication authority. */
-export function selectCheckedCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
-  request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined, Plan>,
-  state: CheckedCompetitionFinalState<Plan>,
-): CheckedCompetitionSelection<Value, Plan> {
-  const data = (object: unknown, key: string): unknown => {
-    if (!object || typeof object !== 'object') return undefined;
-    const descriptor = Object.getOwnPropertyDescriptor(object, key);
-    return descriptor && 'value' in descriptor ? descriptor.value : undefined;
-  };
-  const finalCheck = data(state, 'finalCheck'),
-    finite = data(state, 'finite'),
-    objective = data(state, 'completeObjective');
-  const assertCurrent = data(finite, 'assertUnchanged');
-  if (
-    typeof finalCheck !== 'function' ||
-    typeof assertCurrent !== 'function' ||
-    !(data(finite, 'stops') instanceof Set) ||
-    typeof data(objective, 'rank') !== 'function' ||
-    typeof data(objective, 'id') !== 'string'
-  )
-    throw Error('Checked selection requires explicit data ports for its guard, objective and final checker');
-  const result = reduceCompetition(request, state);
-  // Native selection remains current after value/equality callbacks and final proof observations as well.
-  assertCurrent.call(finite);
-  if (result.status !== 'proved') return result;
-  const { status: _status, ...selected } = result;
-  return { ...selected, status: 'selected', authority: 'owning-adapter-revalidation-required' };
+/** Every completed candidate is ranked here and the selected proof receives fresh original replay. */
+export function finalizeCompetition<Value, Plan extends RenderPlan = RenderPlan>(
+  request: CompetitionRequest<Value, Plan>,
+  state: CompetitionFinalState<Plan>,
+): CompetitionResult<Value, Plan> {
+  return reduceCompetition(request, state);
 }
 /** All collectors feed this one tail; no collector is allowed to choose a local winner. */
-function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
-  request: CompetitionRequest<Value, SchoolContinuationPolicy | undefined, Plan>,
-  state: CompetitionFinalState<Plan> & { readonly finalCheck?: CompetitionFinalCheck<Plan> },
+function reduceCompetition<Value, Plan extends RenderPlan>(
+  request: CompetitionRequest<Value, Plan>,
+  state: CompetitionFinalState<Plan>,
 ): CompetitionResult<Value, Plan> {
-  const { plans, context, attempts, candidates, completeObjective, finite, observer, finalCheck } = state;
+  const { plans, context, attempts, candidates, completeObjective } = state;
   const { authority, registry, readValue, equalValues } = request;
-  if (finalCheck && (!finite || !completeObjective)) throw Error('An explicit final checker requires a guard and complete objective');
   const stats = aggregate(attempts);
   const observedAttempts = () =>
     !request.finalize
@@ -190,7 +121,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   let proved = attempts.filter((attempt): attempt is ProvedAttempt<Plan> => attempt.found.status === 'proved');
   const finalized = new Map<ProvedAttempt<Plan>, unknown>();
   const rejected: { plan: string; root: EvidenceRef; error: string; data?: unknown }[] = [];
-  if (request.finalize || finite)
+  if (request.finalize)
     proved = proved.flatMap((attempt) =>
       (attempt.found.completedGoals ?? [attempt.found]).map((goal) => ({ ...attempt, found: { ...attempt.found, ...goal } })),
     );
@@ -198,7 +129,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     return {
       status: 'not-found',
       reason:
-        candidates.capHit || stats.caps.length || finite?.stops.size || attempts.some(({ execution }) => execution?.planning?.capHit)
+        candidates.capHit || stats.caps.length || attempts.some(({ execution }) => execution?.planning?.capHit)
           ? 'budget'
           : rejected.length
             ? 'presentation'
@@ -216,7 +147,6 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
     const root = rootClaim(found.proof);
     return root && plan.goal(root) ? readValue(plan, root) : null;
   });
-  finite?.assertUnchanged();
   const agreedValue = values[0];
   if (agreedValue === null || values.some((value) => value === null || !equalValues(value, agreedValue)))
     return { status: 'invalid-input', reason: 'inconsistent-plans', attempts: observedAttempts(), stats, candidates };
@@ -244,7 +174,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
         }),
       ),
     });
-  const observeCandidates = request.observeCandidates ?? observer;
+  const observeCandidates = request.observeCandidates;
   if (observeCandidates) observeCandidates(poolOf(proved));
   const retainedCount = proved.length;
   const unknownRules = [
@@ -268,7 +198,6 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
       return [attempt, completeObjective?.rank(plan, attempt.found.proof, registry)];
     }),
   );
-  finite?.assertUnchanged();
   // A candidate the declared objective cannot rate is ineligible, with or without a formatter.
   const rated = proved.filter((attempt) => !objectiveRejection(completeRanks.get(attempt)));
   for (const attempt of proved) {
@@ -328,18 +257,10 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
         },
       ) || compare(a.id, b.id),
   );
-  // The active scope sees the eligible candidates in final rank order, before any of them is finalized.
-  const scope = activeCompetitionScope();
-  const poolWatcher = activePoolObserver();
-  if (scope?.collect || poolWatcher) {
-    const pool = poolOf(proved, (attempt) => ({
-      objective: !controlFallback && objective ? objective.id : 'base',
-      cost: score(attempt),
-      signature: signatureOf(attempt),
-    })) as unknown as CompetitionPool;
-    scope?.collect?.(pool, competitionIdentity(request));
-    poolWatcher?.(pool, competitionIdentity(request));
-  }
+  activeRankedPoolObserver()?.(poolOf(proved, (attempt) => ({
+    objective: completeObjective && !controlFallback ? completeObjective.id : 'checked-dag-quality-v1',
+    cost: score(attempt), signature: signatureOf(attempt),
+  })));
   let finalizationAttempts = 0;
   const incomplete: { plan: string; gaps: readonly string[] }[] = [];
   let publishedGaps: { plan: string; gaps: readonly string[] } | undefined;
@@ -354,9 +275,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
       const plan = plans.find((item) => item.id === attempt.id)!;
       try {
         const value = observePhase('final-formatting', () => request.finalize!(plan, attempt.found.proof, attempt.found.renderPlan));
-        finite?.assertUnchanged();
         const gaps = request.gaps?.(value) ?? [];
-        finite?.assertUnchanged();
         if (gaps.length) {
           fallback ??= { attempt, value, gaps };
           incomplete.push({ plan: attempt.id, gaps });
@@ -367,14 +286,6 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
         accepted = attempt;
         break;
       } catch (error) {
-        if (finite) {
-          if (finiteInterruption(error)) finite.stops.add(String(error));
-          try {
-            finite.assertUnchanged();
-          } catch (changed) {
-            finite.stops.add(String(changed));
-          }
-        }
         rejected.push({
           plan: attempt.id,
           root: attempt.found.proof.root,
@@ -404,39 +315,21 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   const { id, found, allocatedLimits } = winner;
   const plan = plans.find((item) => item.id === id)!;
   // Never reuse a search session's replay cache at this public certificate boundary.
-  const finalGoalPolicy = finite
-    ? {
-        id: plan.goalPolicy.id,
-        accept: (snapshot: ProofSnapshot, proof: ReplayedProof) => {
-          try {
-            return plan.goalPolicy.accept(snapshot, proof);
-          } catch (error) {
-            finite.stops.add(`final goal policy: ${String(error)}`);
-            throw error;
-          }
-        },
-      }
-    : plan.goalPolicy;
-  if (finalCheck) finite!.assertUnchanged();
-  const checked = finalCheck
-    ? finalCheck({ plan, found, limits: allocatedLimits, context })
-    : (plan.proofLanguage === 'acyclic-program-v1' && !finite ? replayOrdinaryAcyclicProgram : replay)(
-        plan.snapshot,
-        found.candidate,
-        found.store,
-        registry,
-        allocatedLimits,
-        authority,
-        {
-          context,
-          goalPolicy: finalGoalPolicy,
-        },
-      );
+  const checked = replayOrdinaryAcyclicProgram(plan.snapshot, found.candidate, found.store, registry, allocatedLimits, authority, {
+    context,
+    goalPolicy: plan.goalPolicy,
+  });
   if (!checked.ok) {
-    if (finite && finiteReplayInterruption(checked.error)) finite.stops.add(`final replay: ${checked.error}`);
+    if (checked.kind === 'inconclusive')
+      return {
+        status: 'not-found',
+        reason: 'budget',
+        attempts: observedAttempts(),
+        stats,
+        candidates,
+      };
     return { status: 'invalid-input', reason: 'replay', attempts: observedAttempts(), stats, candidates };
   }
-  finite?.assertUnchanged();
   const root = rootClaim(checked.proof);
   const value = root && plan.goal(root) ? readValue(plan, root) : null;
   if (
@@ -448,7 +341,7 @@ function reduceCompetition<Value, Plan extends GraphRenderPlan<unknown>>(
   )
     return { status: 'invalid-input', reason: 'replay', attempts: observedAttempts(), stats, candidates };
   let certificateProof = checked.proof;
-  if (plan.proofLanguage === 'acyclic-program-v1' && !finite) {
+  {
     // Presentation already consumed this complete topological program. Align its
     // retained certificate using freshly replayed records, never caller outputs.
     const current = new Map(checked.proof.applications.map((application) => [application.id, application]));

@@ -111,6 +111,8 @@ export interface RouteOption {
   cost: number;
   /** The shape the cost was taken from; the tie-breaks read it. */
   shape: StepKind[];
+  /** The route ends in a school argument; such a route is ordered before one that has a coordinate tail. */
+  finished?: boolean;
   solution: Solution;
 }
 
@@ -120,8 +122,15 @@ export function compareShapes(a: readonly StepKind[], b: readonly StepKind[]): n
 }
 
 /** Equal mathematical work is ordered by semantic route identity, never by rendered steps or carrier recipes. */
-export function compareRoutes(a: Pick<RouteOption, 'code' | 'shape'>, b: Pick<RouteOption, 'code' | 'shape'>): number {
-  return compareShapes(a.shape, b.shape) || (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0);
+export function compareRoutes(
+  a: Pick<RouteOption, 'code' | 'shape' | 'finished'>,
+  b: Pick<RouteOption, 'code' | 'shape' | 'finished'>,
+): number {
+  return (
+    Number(!a.finished) - Number(!b.finished) ||
+    compareShapes(a.shape, b.shape) ||
+    (routeKey(a.code) < routeKey(b.code) ? -1 : routeKey(a.code) > routeKey(b.code) ? 1 : 0)
+  );
 }
 
 /** The default route: the minimum of `compareRoutes`. `options` must not be empty. */

@@ -7,12 +7,8 @@ import { application, ref } from './core.testSupport';
 import type { Application, ProofSnapshot } from './types';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { SECTION_RULES } from '../sections/registry';
-import {
-  centralBoxDeclaredSnapshot,
-  centralBoxInput,
-  centralBoxMetricFanRecipes,
-  executeDeclaredSectionRecipe,
-} from '../sections/centralBoxAreaStrategies.testSupport';
+import { centralSectionInput } from './sectionSource.testSupport';
+import { checkedSectionBoundary } from '../sections/boundary.testSupport';
 
 /** Only exact declared construction ancestry is retained; positional coincidences play no role. */
 function cornerPiece(
@@ -67,11 +63,9 @@ describe('checked fragment section construction contexts', () => {
     [['5/2', '7', '11'], true],
   ] as const)
     it(`unions independently checked boundary-corner namespaces with reverse=${reverse}`, () => {
-      const input = centralBoxInput([...dimensions], { reverse, names: reverse ? ['U', 'V', 'W'] : undefined });
-      const recipe = centralBoxMetricFanRecipes(input)[0];
-      expect(recipe).toBeDefined();
-      const { snapshot, context } = centralBoxDeclaredSnapshot(input, recipe),
-        executed = executeDeclaredSectionRecipe(snapshot, context, recipe);
+      const input = centralSectionInput([...dimensions], { reverse, names: reverse ? ['U', 'V', 'W'] : undefined });
+      const executed = checkedSectionBoundary(input);
+      const { snapshot, context } = executed;
       const owners = executed.proof.applications.filter((app) =>
         app.introduces.some((point) => snapshot.section!.goalCorners.some((role) => role.point === point)),
       );

@@ -308,6 +308,10 @@ test('appearance presets switch a coherent set of drawing flags', async ({ page 
   const menu = page.locator('.display-settings');
 
   const defaultView = menu.getByRole('button', { name: 'По умолчанию' });
+  await expect(menu.getByRole('button', { name: 'Чистый чертёж' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(menu.getByText('Оси', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await expect(menu.getByText('Сетка', { exact: true }).locator('..').locator('input')).not.toBeChecked();
+  await defaultView.click();
   await expect(defaultView).toHaveAttribute('aria-pressed', 'true');
 
   await menu.getByRole('button', { name: 'Чистый чертёж' }).click();
@@ -344,7 +348,7 @@ test('secondary text remains readable at classroom distance', async ({ page }) =
   await openTaskFields(page);
   await fillTaskField(page, 'Первая прямая', ['A', 'B']);
   await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
-  await expect(page.locator('.center-status')).toContainText('«Разбор решения» в правой колонке');
+  await expect(page.locator('.center-status')).toContainText('«Разбор решения» в панели «Задача»');
   await expect(page.locator('.center-status .status__mode')).toHaveCount(0);
   await openWalkthrough(page);
 

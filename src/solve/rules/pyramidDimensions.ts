@@ -1,4 +1,4 @@
-/** A stated apothem belongs to a proved midpoint of a native side, never to a coordinate alias. */
+/** A stated apothem is the lateral-face altitude to a proved native-side midpoint, never a coordinate alias. */
 import { factKey } from '../claim/identity';
 import type { ProofSnapshot } from '../claim/types';
 import { radEq, radFromRat, radMul } from '../../math/rad';
@@ -18,6 +18,26 @@ function native(snapshot: ProofSnapshot, apex: string, side: readonly [string, s
 }
 export const pyramidStatedApothem = makeRule({
   id: 'pyramid.stated-apothem',
+  revision: 2,
+  backwardKinds: ['orthogonal-directions'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'orthogonal-directions') return;
+    for (const [altitude, side] of [[goal.first, goal.second], [goal.second, goal.first]] as const) {
+      const figure = view.snapshot.figure;
+      if (figure?.kind !== 'regular-pyramid' || !altitude.includes(figure.apex)) continue;
+      const midpoint = altitude.find((point) => point !== figure.apex);
+      if (!midpoint || !native(view.snapshot, figure.apex, side)) continue;
+      yield {
+        binding: { kind: 'pyramid.stated-apothem', apex: figure.apex, midpoint, side },
+        premises: [
+          { kind: 'regular-polygon', cycle: figure.base },
+          { kind: 'division', point: midpoint, a: side[0], b: side[1], t: HALF },
+        ],
+        conditions: [],
+      };
+    }
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
@@ -48,7 +68,10 @@ export const pyramidStatedApothem = makeRule({
   conclude(snapshot, binding) {
     const figure = native(snapshot, binding.apex, binding.side);
     return figure
-      ? result({ kind: 'length-sq', segment: line(binding.apex, binding.midpoint), value: radMul(figure.apothem, figure.apothem) })
+      ? result(
+          { kind: 'length-sq', segment: line(binding.apex, binding.midpoint), value: radMul(figure.apothem, figure.apothem) },
+          { kind: 'orthogonal-directions', first: line(binding.apex, binding.midpoint), second: binding.side },
+        )
       : null;
   },
 });

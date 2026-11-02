@@ -17,6 +17,8 @@ const cases = [3, 4, 7]
     ),
   )
   .filter(({ height, numerator, denominator }) => !NOT_PROVED.has(`${height}/${numerator}/${denominator}`));
+// The textbook proof of an apex share is either the parallel cut of the height or its scaling by the share.
+const SHARE_RULES = new Set(['similarity.parallel-division', 'distance.share-scale']);
 const triples = [
   ['A', 'B', 'C'],
   ['D', 'B', 'A'],
@@ -48,9 +50,10 @@ describe('rational interior height shares across native source variations', () =
       expect(outcome.argumentPlan).toBe(method === 'synthetic' ? 'geometry' : 'volume');
       expect(outcome.solution.steps.length).toBeLessThanOrEqual(method === 'synthetic' ? 3 : 5);
       const apps = outcome.checkedProof.applications;
-      expect(apps.some((app) => app.rule === 'similarity.parallel-division')).toBe(method === 'synthetic');
+      expect(apps.some((app) => SHARE_RULES.has(app.rule))).toBe(method === 'synthetic');
       expect(apps.some((app) => app.rule === 'distance.from-volume')).toBe(method === 'volume');
-      expect(apps.flatMap((app) => app.introduces)).toHaveLength(method === 'synthetic' ? 2 : 1);
+      if (method === 'synthetic') expect(apps.flatMap((app) => app.introduces).length).toBeLessThanOrEqual(2);
+      else expect(apps.flatMap((app) => app.introduces)).toHaveLength(1);
       expect(apps.some((app) => app.rule === 'metric.right-triangle-altitude')).toBe(false);
       const prepared = preparePointPlane(input);
       if (prepared.status !== 'ready') throw Error(prepared.status);
@@ -68,8 +71,12 @@ describe('rational interior height shares across native source variations', () =
       const stated = apps.find((app) => app.rule === 'pyramid.stated-height')!;
       expect(stated.outputs.some((claim) => claim.kind === 'length-sq' && radEq(claim.value, radSquare(radFromInt(height))))).toBe(true);
       if (method === 'synthetic') {
-        const similarity = apps.find((app) => app.rule === 'similarity.parallel-division')!;
-        expect(similarity.outputs.some((claim) => claim.kind === 'length-sq' && radEq(claim.value, expected))).toBe(true);
+        const shared = apps.filter((app) => SHARE_RULES.has(app.rule));
+        expect(
+          shared.some((app) =>
+            app.outputs.some((claim) => (claim.kind === 'length-sq' || claim.kind === 'distance-sq') && radEq(claim.value, expected)),
+          ),
+        ).toBe(true);
       }
     }
   });

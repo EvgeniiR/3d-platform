@@ -1,32 +1,31 @@
 /** Finite admitted native fixtures retain independent school arguments and absolute public-output ceilings. */
-import { appendFileSync } from 'node:fs';
 import katex from 'katex';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { appendFileSync } from 'node:fs';
+import { afterEach,describe,expect,it,vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { plainName, radToPlain, rootSumValue, rootValue } from '../../math/format';
+import { plainName,radToPlain,rootSumValue,rootValue } from '../../math/format';
 import { parseExact } from '../../math/parse';
-import { radEq, radMul, radSquare } from '../../math/rad';
+import { radEq,radMul,radSquare } from '../../math/rad';
 import { vEq } from '../../math/vec3';
-import { templateScene } from '../../test/scenes';
-import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
+import { findLibraryTask,loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { inspectProofDiagnostics, serializeProofDiagnostics } from '../bench/proofDiagnostics';
+import { DEEP,localesFor } from '../../test/deep.testSupport';
+import { templateScene } from '../../test/scenes';
+import { inspectProofDiagnostics,serializeProofDiagnostics } from '../bench/proofDiagnostics';
 import type * as competition from '../claim/competition';
-import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { stableKey } from '../claim/identity';
+import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { ORDINARY_WORK } from '../claim/ordinaryFamily';
-import { replay, searchLimits } from '../claim/replay';
+import { replay,searchLimits } from '../claim/replay';
+import { STEP_ROW_LIMIT,physicalRows } from '../claim/stepRows';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { stepDefinedLabels } from '../solutionLabels';
 import { NOTE_BUDGET } from '../types';
 import { prepareSolid } from './prepare';
 import { solidOutcome } from './publicAdapter';
 import { SOLID_RULES } from './registry';
-import { solidBlockProfile } from './renderPolicy';
 import { solidGoalPolicy } from './solve';
 import type { SolidValue } from './types';
-import { DEEP, localesFor } from '../../test/deep.testSupport';
-import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -279,13 +278,7 @@ describe('finite retained whole-solid source acceptance', () => {
         expect(solution.answerTex.split(' \\approx ')[0]).toBe(
           `${fixture.quantity === 'volume' ? 'V' : 'S'} = ${rootValue(radSquare(expected)).tex}`,
         );
-        const profiles = solution.steps.map((step) =>
-          solidBlockProfile(
-            diagnostics.blocks[step.id].map((id) => found.proof.applications.find((app) => app.id === id)!),
-            found.snapshot,
-            found.proof,
-          ),
-        );
+        const profiles = solution.steps.map(step => ({rows: step.lines.reduce((sum, line) => sum + line.split('\\\\').length, 0), notes: step.note?.length ?? 0}));
         const receipt = process.env.SOLVER_FINITE_SOLID_RECEIPT;
         if (receipt)
           appendFileSync(

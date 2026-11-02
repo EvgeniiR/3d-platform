@@ -4,7 +4,6 @@ import { holds } from '../claim/truth';
 import type { Claim } from '../claim/types';
 import { drainInspectionCursor, INSPECTED, inspectionCursor, type InspectionSequence } from '../claim/inspectionCursor';
 import type { BackwardObligation, BackwardView, ClaimPattern, RuleSpec } from '../claim/types';
-import { registerBackwardGoalCursor } from '../planning/goalGraphCursor';
 const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([a, b]) });
 const right = (at: string, a: string, b: string): ClaimPattern => ({
   kind: 'orthogonal-directions',
@@ -72,13 +71,9 @@ function* triangleAreaSteps(kind: TriangleKind, view: Omit<BackwardView, 'spend'
 }
 export function triangleAreaBackward(kind: TriangleKind): NonNullable<RuleSpec['backward']> {
   const open = (view: Omit<BackwardView, 'spend'>) => inspectionCursor(triangleAreaSteps(kind, view));
-  return registerBackwardGoalCursor(
-    function* (view) {
-      yield* drainInspectionCursor(open(view), view.spend);
-    },
-    open,
-    `${kind}-cursor-v1`,
-  );
+  return function* (view) {
+    yield* drainInspectionCursor(open(view), view.spend);
+  };
 }
 function* pythagorasSteps(
   kind: 'metric.pythagoras' | 'metric.pythagoras-leg',
@@ -87,6 +82,13 @@ function* pythagorasSteps(
   if (view.goal.kind !== 'length-sq') return;
   const [u, v] = canonicalLine(view.goal.segment);
   if (u === v || ![u, v].every((p) => view.points.includes(p))) return;
+  const held = view.early
+    ? new Map(
+        (view.factsOfKind?.('length-sq') ?? view.facts ?? [])
+          .filter((claim) => claim.kind === 'length-sq')
+          .map((claim) => [canonicalLine(claim.segment).join('\0'), claim]),
+      )
+    : null;
   for (const third of view.points) {
     yield INSPECTED;
     if (third === u || third === v) continue;
@@ -96,17 +98,18 @@ function* pythagorasSteps(
         : [{ kind, at: u, a: third, b: v } as const, { kind, at: v, a: third, b: u } as const];
     for (const binding of bindings) {
       yield INSPECTED;
+      const first = length(binding.at, binding.a),
+        second = kind === 'metric.pythagoras' ? length(binding.at, binding.b) : length(binding.a, binding.b);
+      const firstHeld = held?.get(canonicalLine([binding.at, binding.a]).join('\0')),
+        secondHeld = held?.get(canonicalLine(kind === 'metric.pythagoras' ? [binding.at, binding.b] : [binding.a, binding.b]).join('\0'));
+      if (view.early && (!firstHeld || !secondHeld)) continue;
       // Exact geometry screens theorem roles only; the perpendicular remains an independently checked open hypothesis.
       if (view.geometricScreening && !holds(view.snapshot, right(binding.at, binding.a, binding.b) as Claim)) continue;
       yield {
         kind: 'value',
         value: {
           binding,
-          premises: [
-            right(binding.at, binding.a, binding.b),
-            length(binding.at, binding.a),
-            kind === 'metric.pythagoras' ? length(binding.at, binding.b) : length(binding.a, binding.b),
-          ],
+          premises: [right(binding.at, binding.a, binding.b), firstHeld ?? first, secondHeld ?? second],
           conditions: kind === 'metric.pythagoras' ? ['positive-lengths'] : ['positive-lengths', 'positive-difference'],
         },
       };
@@ -115,11 +118,7 @@ function* pythagorasSteps(
 }
 export function pythagorasBackward(kind: 'metric.pythagoras' | 'metric.pythagoras-leg'): NonNullable<RuleSpec['backward']> {
   const open = (view: Omit<BackwardView, 'spend'>) => inspectionCursor(pythagorasSteps(kind, view));
-  return registerBackwardGoalCursor(
-    function* (view) {
-      yield* drainInspectionCursor(open(view), view.spend);
-    },
-    open,
-    `${kind}-cursor-v1`,
-  );
+  return function* (view) {
+    yield* drainInspectionCursor(open(view), view.spend);
+  };
 }

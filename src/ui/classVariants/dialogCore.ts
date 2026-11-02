@@ -26,7 +26,6 @@ function taskKey(task: ClassVariantsTask): string {
     appLocale(),
     task.documentToken ?? null,
     task.argument ? argumentSelectionKey(task.argument) : null,
-    task.unsupportedSelection ?? false,
     task.preservation ? argumentSelectionKey(task.preservation.original) : null,
     task.legacyVariants ?? false,
   ])}`;

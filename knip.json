@@ -10,7 +10,9 @@
     "tools/solve/*.mjs",
     "src/solve/bench/corpus.ts",
     "src/solve/bench/coverage.ts",
-    "src/solve/bench/gridCli.ts"
+    "src/solve/bench/gridCli.ts",
+    "src/solve/claim/competition.ts",
+    "src/solve/bench/optimality.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx}",

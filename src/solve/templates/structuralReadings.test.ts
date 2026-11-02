@@ -9,7 +9,6 @@ import { createFigureSnapshot } from '../rules/figureSources';
 import { ANGLE_METRIC_RULES } from '../rules/angleMetric';
 import { createAngleMetricTemplate, angleMetricProfile } from './angleMetric';
 import { createMathTemplate } from './math';
-import { parallelBasesAreaSubstitution } from './sectionAreaRelations';
 
 afterEach(() => setAppLocale('ru'));
 function fragment(binding: RuleBinding, inputs: Claim[]) {
@@ -75,9 +74,4 @@ it('retains the reversed ray and reads the supplement of its proved reference an
       { at: 'A', first: 'B', second: 'C' },
     ]),
   );
-});
-it('uses the positive trapezoid product and rejects degenerate metric readings', () => {
-  expect(parallelBasesAreaSubstitution(q('2'), q('8'), q('3'))).not.toContain('^{2}');
-  expect(() => parallelBasesAreaSubstitution(q('0'), q('8'), q('3'))).toThrow('positive');
-  expect(() => parallelBasesAreaSubstitution(q('2'), q('8'), q('-3'))).toThrow('positive');
 });

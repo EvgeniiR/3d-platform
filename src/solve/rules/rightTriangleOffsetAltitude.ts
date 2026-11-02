@@ -1,6 +1,9 @@
 /** Similar right triangles give the distance of any point on a leg's line to the hypotenuse line. */
 import { radDiv, radMul, radSign } from '../../math/rad';
-import type { Claim, RuleBinding } from '../claim/types';
+import { holds } from '../claim/truth';
+import { structuralIndex } from '../planning/structure';
+import { theoremLength } from './theoremDeclaration';
+import type { BackwardObligation, BackwardView, Claim, RuleBinding } from '../claim/types';
 import { boundPremises, direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 type Binding = Extract<RuleBinding, { kind: 'metric.right-triangle-offset-altitude' }>;
 const geometric = (b: Binding): readonly Claim[] => [
@@ -9,8 +12,44 @@ const geometric = (b: Binding): readonly Claim[] => [
   { kind: 'orthogonal-directions', first: [b.right, b.a], second: [b.right, b.b] },
   { kind: 'foot-line', point: b.point, line: [b.a, b.b], foot: b.foot },
 ];
+function* offsetAltitudeRoles(view: BackwardView): Iterable<BackwardObligation> {
+  if (view.goal.kind !== 'length-sq') return;
+  const snapshot = view.snapshot;
+  const index = structuralIndex(snapshot);
+  for (const foot of view.goal.segment) {
+    const definition = snapshot.points[foot]?.definition;
+    const point = view.goal.segment.find((end) => end !== foot);
+    if (definition?.kind !== 'foot-line' || definition.point !== point) continue;
+    for (const [a, b] of [definition.line, [...definition.line].reverse()] as [string, string][]) {
+      for (const right of index.domain) {
+        if (!view.spend()) return;
+        const binding = { kind: 'metric.right-triangle-offset-altitude' as const, point, a, b, right, foot };
+        if (!geometric(binding).every((claim) => holds(snapshot, claim))) continue;
+        yield {
+          binding,
+          premises: [
+            ...geometric(binding),
+            { kind: 'length-sq', segment: [point, a] },
+            { kind: 'length-sq', segment: [right, b] },
+            { kind: 'length-sq', segment: [a, b] },
+          ],
+          conditions: [],
+        };
+      }
+    }
+  }
+}
+
 export const rightTriangleOffsetAltitude = makeRule({
   id: 'metric.right-triangle-offset-altitude',
+  backwardKinds: ['length-sq'],
+  backward: offsetAltitudeRoles,
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['length-sq'],
+    outputs: (binding) => [theoremLength(binding.point, binding.foot)],
+    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b, binding.right, binding.foot], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 2,

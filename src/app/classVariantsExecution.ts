@@ -21,7 +21,7 @@ export async function executeClassVariantsCommand(command: ClassVariantsCommand,
     operation.kind === 'generate'
       ? { ...command.task, preservation: undefined, legacyVariants: undefined }
       : operation.kind === 'open' && !operation.variant.argument && !command.task.preservation
-        ? { ...command.task, argument: undefined, unsupportedSelection: undefined, legacyVariants: true as const }
+        ? { ...command.task, argument: undefined, legacyVariants: true as const }
         : command.task;
   const context = createClassVariantCommand(task);
   const header = { id, taskToken, selectionKey, locale };

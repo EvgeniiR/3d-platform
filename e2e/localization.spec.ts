@@ -189,7 +189,11 @@ for (const locale of ['ru', 'en'] as const) {
     // The explicit method chooser explains the mathematical scope before solving.
     await openMethodChoice(page);
     const row = page.locator('.method-option:visible').filter({ has: page.locator('input[value="traces"]') });
-    const description = row.locator('.method-option__copy small').first();
+    const details = row.locator('.method-option__details');
+    await expect(details).not.toHaveAttribute('open');
+    await details.locator('summary').click();
+    await expect(details).toHaveAttribute('open', '');
+    const description = details.locator(':scope > p').first();
     await expect(description).toHaveText(locale === 'en' ? /^We build the section by traces/ : /^Сечение строим по следам/);
     // The area comes from plane-geometry formulas, and only without them from the found vertices' coordinates.
     await expect(description).toContainText(

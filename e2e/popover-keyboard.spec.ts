@@ -26,12 +26,10 @@ for (const profile of [
       expect(actualProfile.coarse).toBe(profile.touch);
       expect(actualProfile.noHover).toBe(profile.touch);
       expect(actualProfile.touchPoints > 0).toBe(profile.touch);
-      // Construction is the initial panel; compact screens leave it folded so the drawing
-      // header and its appearance control remain reachable through the native focus route.
+      // Construction starts in the retained panel; narrow screens stack it below the drawing.
       await expect(page.locator('#work-tab-construction')).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#work-problem')).toBeHidden();
-      if (profile.width >= 900) await expect(page.locator('#work-construction')).toBeVisible();
-      else await expect(page.locator('#work-construction')).toBeHidden();
+      await expect(page.locator('#work-construction')).toBeVisible();
       await nextFrames(page);
       const trigger = viewMenuButton(page);
       const menu = page.locator('.popover__panel');

@@ -1,33 +1,33 @@
-import { ORDINARY_WORK } from '../claim/ordinaryFamily';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { deserialize, serialize } from 'node:v8';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { tr } from '../../i18n/messages';
+import { existsSync,readFileSync,writeFileSync } from 'node:fs';
+import { deserialize,serialize } from 'node:v8';
+import { afterEach,describe,expect,it,vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { tr } from '../../i18n/messages';
 import { rootSumValue } from '../../math/format';
 import { parseExact } from '../../math/parse';
 import { radSquare } from '../../math/rad';
-import { templateScene } from '../../test/scenes';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { localesFor } from '../../test/deep.testSupport';
+import { templateScene } from '../../test/scenes';
 import type * as competition from '../claim/competition';
-import { applicationShape, compare, factKey, stableKey } from '../claim/identity';
-import { buildRenderPlan } from '../claim/render';
+import { applicationShape,compare,factKey,stableKey } from '../claim/identity';
+import { ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { regularRadiusIntroductionGroup } from '../claim/regularIntroductionGroup';
-import { replay, searchLimits } from '../claim/replay';
-import type { Candidate, ApplicationStore } from '../claim/types';
-import { solidEstablishedOctahedronHeights, solidMeasuresProfile } from '../templates/solidMeasures';
+import { buildRenderPlan } from '../claim/render';
+import { replay,searchLimits } from '../claim/replay';
+import { physicalRows } from '../claim/stepRows';
+import type { ApplicationStore,Candidate } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { solidEstablishedOctahedronHeights,solidMeasuresProfile } from '../templates/solidMeasures';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
-import { createSolidRenderPolicy, solidHexagonRadiusPairs } from './renderPolicy';
-import { solidGoal, solidGoalPolicy, solvePreparedSolid } from './solve';
+import { createSolidRenderPolicy } from './renderPolicy';
+import { solidGoal,solidGoalPolicy,solvePreparedSolid } from './solve';
 import { renderSolidSolution } from './templates';
-import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
-import type { PreparedSolidTask, SolidKind, SolidValue } from './types';
-import { localesFor } from '../../test/deep.testSupport';
-import { physicalRows } from '../claim/stepRows';
+import { triangularPyramidGroups,triangularPyramidProfile } from './triangularPyramidTeaching';
+import type { PreparedSolidTask,SolidKind,SolidValue } from './types';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -200,18 +200,6 @@ describe('native total measure proof partitions', () => {
             const ref = octa.premises[6],
               corrupt = { ...octa, premises: octa.premises.map((edge, at) => (at === 6 ? { ...ref, fact: 'forged' } : edge)) };
             expect(solidEstablishedOctahedronHeights(corrupt, checked.proof)).toBe(false);
-          }
-          for (const pair of solidHexagonRadiusPairs(
-            plan.blocks.flatMap((block) => block.applications),
-            checked.proof,
-          )) {
-            const changed = { ...pair[1], premises: [] },
-              apps = [pair[0], changed];
-            const changedProof = {
-              ...checked.proof,
-              applications: checked.proof.applications.map((app) => (app === pair[1] ? changed : app)),
-            };
-            expect(solidHexagonRadiusPairs(apps, changedProof)).toEqual([]);
           }
           for (const locale of localesFor(localeTurn++)) {
             setAppLocale(locale);

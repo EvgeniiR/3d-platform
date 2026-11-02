@@ -139,13 +139,21 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await openTask(page, 'Треугольная призма: диагональ грани и противоположное ребро', 'triangular-prism');
       await chooseMethod(page, 'synthetic');
       await dragScene(page, [0.7, 0.3], [0.45, 0.55]);
-      const turned = await restingLabel(page, 'A1');
+      const centredAnchor = async (): Promise<[number, number]> => {
+        const anchor = await restingLabel(page, 'A1');
+        const frame = await page.locator('.viewport canvas').boundingBox();
+        if (!frame) throw new Error('Missing scene canvas');
+        // Label transforms are canvas-local: a wider Solution panel moves the canvas centre.
+        return [anchor[0] - frame.width / 2, anchor[1] - frame.height / 2];
+      };
+      const turned = await centredAnchor();
       await openWalkthrough(page);
       await nextFrames(page, 30);
-      // The canvas changes shape under the card, so a label may stand a few pixels off; the view itself is the teacher's.
-      expect(moved(await restingLabel(page, 'A1'), turned)).toBeLessThan(4);
+      // At this landscape size the vertical field of view still limits the reach. Removing
+      // only the changed canvas origin preserves the same tight camera/zoom/pan comparison.
+      expect(moved(await centredAnchor(), turned)).toBeLessThan(4);
       await chooseCameraView(page, 'вписать');
-      expect(moved(await restingLabel(page, 'A1'), turned)).toBeGreaterThan(20);
+      expect(moved(await centredAnchor(), turned)).toBeGreaterThan(20);
     });
 
     test('the grouped coordinate norm is readable as complete squared-component lines', async ({ page }) => {
@@ -180,12 +188,17 @@ for (const profile of ['desktop', 'touch-board'] as const)
       await chooseMethod(page, 'volume');
       await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-      const step = stepRows(page, /^Площадь треугольника \S+ по Герону$/).last();
+      const step = stepRows(page, /^площадь треугольника BDA₁$/i).last();
       await step.locator('button.step').click();
       // Heron's formula in the form 16S² = 2xy + 2yz + 2zx − x² − y² − z², evaluated to S² = 936 (= 36 · 26), which the
       // distance step then uses squared.
       await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('=14976');
-      await expect.poll(async () => (await step.locator('annotation').allTextContents()).join(' ')).toContain('S_{BDA_{1}}^{2}=936');
+      await expect
+        .poll(async () => (await step.locator('annotation').allTextContents()).join(' '))
+        .toContain('16\\cdot \\left(S_{BDA_{1}}\\right)^2=2\\cdot');
+      await expect
+        .poll(async () => (await step.locator('annotation').allTextContents()).join(' '))
+        .toMatch(/S_\{BDA_\{1\}\}.*(?:\^2|\^\{2\}).*=14976:16=936/);
       await expect
         .poll(() =>
           page

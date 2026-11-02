@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
-import { search } from '../claim/search';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
 import { replay } from '../claim/replay';
 import type { Claim, PointRecord, ProofSnapshot, RuleBinding, RuleSpec, Triple } from '../claim/types';
 import { parseExact as q } from '../../math/parse';
@@ -180,7 +180,14 @@ describe('exact triangle area rules', () => {
     const rules = [source, areaHeron, areaEquilateral];
     const authority = { validate: (actual: ProofSnapshot) => actual.id === snapshot.id };
     const context = { chapter: 'planimetry' as const, method: 'synthetic' as const, allowBeyondSyllabus: false as const };
-    const found = search({ snapshot, rules, authority, context, goal: (claim) => claim.kind === 'triangle-area-sq' });
+    const found = solveOrdinaryFixture({
+      snapshot,
+      rules,
+      authority,
+      context,
+      root: { kind: 'triangle-area-sq', triangle: ['A', 'B', 'C'] },
+      goal: (claim) => claim.kind === 'triangle-area-sq',
+    });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.cost).toBe(1);

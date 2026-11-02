@@ -1,3 +1,4 @@
+import { regularHexagonArea } from './regularHexagonArea';
 import { holds } from '../claim/truth';
 import { centreId } from '../planning/structure/virtualPoints';
 import { openPolygonMetric } from './polygonMetricProposals';
@@ -12,7 +13,6 @@ import type { Claim, Cycle, FigureSource, LineRef, RuleRegistry, Square, Triple,
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
 import { nativeOrbits, selectedBodyFaces, selectedBodyVertices } from './solidObligations';
-export { solidSurfaceObligations, nativeCongruentFaceObligations } from './solidObligations';
 
 const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
 const sameCycle = (a: Cycle, b: Cycle) => cycleKey(a) === cycleKey(b);
@@ -382,6 +382,7 @@ export const solidSurfaceSum = makeRule({
   },
 });
 export const SOLID_MEASURE_RULES: RuleRegistry = Object.freeze([
+  regularHexagonArea,
   areaTrianglePolygon,
   areaRegularFan,
   solidTetrahedronVolume,

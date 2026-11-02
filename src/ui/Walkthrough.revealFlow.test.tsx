@@ -46,11 +46,11 @@ describe('“Update answer as you edit” in the answer card', () => {
     expect(input).not.toBeNull();
     expect(input!.checked).toBe(false);
     await act(async () => input!.click());
-    expect(dispatched).toContainEqual({ type: 'set-exploring', value: true });
+    expect(dispatched).toContainEqual({ type: 'set-follow-answer', value: true });
   });
 
   it("shows a refused position in the answer's place and keeps the way out of it", async () => {
-    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
+    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-follow-answer', value: true });
     const ids = stepIds(shown);
     const open = run(shown, { type: 'reveal-next', stepIds: ids });
     const { host: live } = await renderCard(open);
@@ -58,7 +58,7 @@ describe('“Update answer as you edit” in the answer card', () => {
     expect(live.querySelectorAll('.steps .step')).toHaveLength(1);
 
     const refused = run(open, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
-    expect(refused.exploring).toBe(true);
+    expect(refused.followAnswer).toBe(true);
     const { host } = await renderCard(refused);
     const refusal = host.querySelector('[data-testid="answer-refusal"]');
     expect(refusal?.textContent).toBeTruthy();
@@ -71,7 +71,7 @@ describe('“Update answer as you edit” in the answer card', () => {
   });
 
   it('names the point that cannot be placed, not the count of the points left, and says it once', async () => {
-    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-exploring', value: true });
+    const shown = run(solvedPrism(), { type: 'toggle-hide-answer' }, { type: 'set-follow-answer', value: true });
     const refused = run(shown, { type: 'set-point-param', id: 'M', key: 'm', value: '1/' });
     const cause = resolveScene(refused.scene).byId.get('M')?.error;
     expect(cause).toBeTruthy();

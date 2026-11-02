@@ -1,6 +1,8 @@
 import {
   openMethodChoice,
   openWorkPanel,
+  openTaskFields,
+  openStatementEditor,
   chooseCameraView,
   chooseMethod,
   dragScene,
@@ -10,7 +12,7 @@ import {
   openLibraryTaskWithMethod,
   openTaskbookTask,
   openWalkthrough,
-  openStatementEditor,
+  showAnswer,
   pointLabelAnchors,
   steadyReading,
   useCoarsePointer,
@@ -285,11 +287,21 @@ for (const [title, method] of [
     await openDrawer(page);
     await chooseMethod(page, method);
     const card = await openWalkthrough(page);
-    await expect(card.locator('.answer')).toBeVisible();
+    await expect(card.locator('.answer__hidden')).toBeVisible();
+    await expect(card.locator('.answer__value')).toHaveCount(0);
+    const reveal = card.getByRole('button', { name: 'Показать ответ', exact: true });
+    await expect(reveal).toBeVisible();
+    const hidden = (await card.locator('.answer__hidden').boundingBox())!;
+    const action = (await reveal.boundingBox())!;
+    expect(hidden.y).toBeGreaterThanOrEqual(0);
+    expect(hidden.y + hidden.height).toBeLessThanOrEqual(768);
+    expect(action.y).toBeGreaterThanOrEqual(0);
+    expect(action.y + action.height).toBeLessThanOrEqual(768);
+    await showAnswer(page);
+    await expect(card.locator('.answer__value')).toBeVisible();
     const answer = (await card.locator('.answer').boundingBox())!;
     const scroll = (await card.locator('.walkthrough__scroll').boundingBox())!;
     const controls = (await card.locator('.walkthrough__nav').boundingBox())!;
-    // The answer is under the scrolling part and over the controls, whole, without any scrolling.
     expect(answer.y).toBeGreaterThanOrEqual(scroll.y + scroll.height - 1);
     expect(answer.y + answer.height).toBeLessThanOrEqual(controls.y + 1);
   });
@@ -299,19 +311,29 @@ test('on the card a fine pointer sets the statement objects at the height of the
   await start(page, 1366, 768);
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
+  await openTaskFields(page);
   await openStatementEditor(page);
-  const token = page.locator('#work-problem .statement-token__value').first();
+  await expect(page.locator('#work-problem .statement-editor__surface')).toHaveAttribute('contenteditable', 'true');
+  const token = page.locator('#work-problem .statement-token--taskField .statement-token__value:visible').first();
+  await expect(token).toBeVisible();
   const editing = (await token.boundingBox())!.height;
   expect(editing).toBeGreaterThanOrEqual(40);
   const card = await openWalkthrough(page);
   await expect(card.locator('.statement--linked-view')).toBeVisible();
-  for (const chip of await card.locator('.statement--linked-view .statement-token__value').all()) {
+  const readingTokens = card.locator('.statement--linked-view .statement-token__value');
+  expect(await readingTokens.count()).toBeGreaterThan(0);
+  for (const chip of await readingTokens.all()) {
     expect((await chip.boundingBox())!.height).toBeLessThanOrEqual(30);
   }
   // Back to the task, the editor brings the full size back.
   await exitWalkthrough(page);
   await expect(page.locator('#work-problem')).toBeVisible();
-  expect((await page.locator('#work-problem .statement-token__value').first().boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await openTaskFields(page);
+  await openStatementEditor(page);
+  await expect(page.locator('#work-problem .statement-editor__surface')).toHaveAttribute('contenteditable', 'true');
+  expect(
+    (await page.locator('#work-problem .statement-token--taskField .statement-token__value:visible').first().boundingBox())!.height,
+  ).toBeGreaterThanOrEqual(40);
 });
 
 test('the notes button remains reachable beside the adjacent authoring panel', async ({ page }) => {

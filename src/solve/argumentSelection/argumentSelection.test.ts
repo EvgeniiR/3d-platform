@@ -1,3 +1,4 @@
+import { yieldSweep } from '../../test/sweep';
 import { appendFileSync } from 'node:fs';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
@@ -58,8 +59,9 @@ function recordSelector(id: string, intent: StoredArgumentIntent): void {
       `${JSON.stringify({ id, kind: intent.kind, bindings: intent.nodes.length, outputs: intent.nodes.reduce((sum, n) => sum + n.outputs.length, 0), bytes })}\n`,
     );
 }
-beforeAll(() => {
+beforeAll(async () => {
   for (const [id, kind] of fixtures) {
+    await yieldSweep();
     const input = { ...libraryInput(findLibraryTask(id)!).input, method: 'synthetic' as const };
     const outcome = solve(kind, input),
       captured = captureArgument(kind, input, outcome, createArgumentOperation());

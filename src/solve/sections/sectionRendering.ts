@@ -2,20 +2,14 @@
 import { tr } from '../../i18n/messages';
 import { displayName, rootValue } from '../../math/format';
 import { factKey } from '../claim/identity';
-import {
-  checkPrintedProof,
-  inspectPrintedProof,
-  type PresentationRecord,
-  type PresentationObservation,
-} from '../claim/presentationFinalize';
+import { checkPrintedProof, type PresentationRecord } from '../claim/presentationFinalize';
 import type { ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from '../claim/types';
-import { sectionKindLabel } from '../templates/sectionShapes';
+import { sectionKindLabel } from '../claim/schoolProofNames';
 import type { Solution } from '../types';
-import type { NativeSectionRulePlan } from './nativeSectionRuleRender';
 import { SECTION_EXTENSIONS } from './presentationContract';
-import type { SectionPlanRecipe } from './types';
+import type { SectionBoundaryProposal } from './types';
 
-type Recipe = Pick<SectionPlanRecipe, 'question' | 'cycle'>;
+type Recipe = Pick<SectionBoundaryProposal, 'question' | 'cycle'>;
 export function sectionRenderRoot(proof: ReplayedProof, recipe: Recipe) {
   const root = proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
   if (
@@ -29,14 +23,14 @@ export function sectionRenderRoot(proof: ReplayedProof, recipe: Recipe) {
     throw new Error('Section template root does not match its requested plane and cycle');
   return root;
 }
-interface SectionRenderingResult<Plan extends RenderPlan | NativeSectionRulePlan> {
+interface SectionRenderingResult<Plan extends RenderPlan> {
   readonly solution: Solution;
   readonly plan: Plan;
   readonly rendered: RenderedProof;
   readonly gaps: readonly string[];
-  readonly derivation: Plan extends NativeSectionRulePlan ? PresentationObservation : PresentationRecord;
+  readonly derivation: PresentationRecord;
 }
-export function sectionRenderingFromProof<Plan extends RenderPlan | NativeSectionRulePlan>(
+export function sectionRenderingFromProof<Plan extends RenderPlan>(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
   recipe: Recipe,
@@ -60,9 +54,6 @@ export function sectionRenderingFromProof<Plan extends RenderPlan | NativeSectio
     cues: [...rendered.steps.at(-1)!.cues],
     warnings: [],
   };
-  const presentation =
-    'kind' in plan && plan.kind === 'native-section-rule-plan'
-      ? inspectPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS)
-      : checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
+  const presentation = checkPrintedProof(proof, { solution, rendered }, snapshot, SECTION_EXTENSIONS);
   return { solution, plan, rendered, gaps: presentation.gaps, derivation: presentation } as SectionRenderingResult<Plan>;
 }

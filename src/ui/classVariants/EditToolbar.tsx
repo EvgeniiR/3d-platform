@@ -13,7 +13,7 @@ export function EditToolbar({ dialog }: { dialog: ClassVariantDialog }): ReactNo
   const searchIsMain = !adding;
   return (
     <div className="class-variants__toolbar">
-      {entries && gap > 0 ? (
+      {entries && gap > 0 && found > 0 ? (
         <Button
           active={settings.repeat}
           disabled={found === 0 || busy !== null}
@@ -31,7 +31,12 @@ export function EditToolbar({ dialog }: { dialog: ClassVariantDialog }): ReactNo
           {tr('Добавить свой вариант')}
         </Button>
       ) : null}
-      {viewSet && !viewSet.preservation && !stale ? (
+      {entries && !stale && (viewSet?.preservation || found === 0) ? (
+        <Button disabled={busy !== null || again !== null} onClick={dialog.searchAgain}>
+          {tr('Повторить поиск')}
+        </Button>
+      ) : null}
+      {viewSet && !viewSet.preservation && !stale && found > 0 ? (
         <Button disabled={busy !== null || again !== null} onClick={dialog.searchAgain}>
           {tr('Подобрать заново с выбранным ходом')}
         </Button>

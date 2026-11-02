@@ -12,7 +12,7 @@ import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import { factKey } from '../claim/identity';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
-import { SECTION_AREA_PLANNERS, SECTION_RULES } from './registry';
+import { SECTION_RULES } from './registry';
 import { sectionGoalPolicy } from './goalPolicy';
 import { solveSection } from './solve';
 afterEach(() => setAppLocale('ru'));
@@ -30,9 +30,7 @@ function solve(source: LibraryTask, method: 'synthetic' | 'traces', reverse = fa
     });
     if (Array.isArray(slots.plane)) slots.plane = [...slots.plane].reverse();
   }
-  return solveSection({ ...assembleSolveInput({ scene, taskKind: 'section', slots }), method, chapter: 'polyhedra' }, 'section', {
-    planners: SECTION_AREA_PLANNERS,
-  });
+  return solveSection({ ...assembleSolveInput({ scene, taskKind: 'section', slots }), method, chapter: 'polyhedra' }, 'section', {});
 }
 function checked(result: ReturnType<typeof solve>) {
   expect(result.status, 'error' in result ? result.error : result.status).toBe('proved');

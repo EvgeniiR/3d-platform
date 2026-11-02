@@ -1,19 +1,14 @@
+import { checkedSectionBoundary } from './boundary.testSupport';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { sectionConstructionGoalPolicy } from './goalPolicy';
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radDiv, radEq, radFromInt, radMul, radSquare } from '../../math/rad';
-import { application, ref } from '../claim/core.testSupport';
-import { factKey, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
-import type { Application, EvidenceRef, FactEntry, ProofContext, ProofSnapshot } from '../claim/types';
-import { focusRules } from '../planning/focus';
-import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { SECTION_RULES } from './registry';
-import { prepareSection } from './prepare';
-import { midpointSectionCorners, extendMidpointSectionMetricRecipes } from './midpointSectionStrategies';
-import type { SectionPlanRecipe, SectionPlanner } from './types';
-
 
 function input(
   a = '4',
@@ -29,106 +24,53 @@ function input(
     scene = addPoint(scene, { name, role: 'aux', def: { kind: 'midpoint', a: edges[i][0], b: edges[i][1] } }).scene;
   return { ...assembleSolveInput({ scene, taskKind: 'section-kind', slots: { plane: anchors } }), chapter: 'polyhedra' as const };
 }
-const planner: SectionPlanner = (args) =>
-  midpointSectionCorners(args).flatMap((corner) => extendMidpointSectionMetricRecipes(args.base, args.context, corner));
-
-function checkRecipe(snapshot: ProofSnapshot, recipe: SectionPlanRecipe, context: ProofContext) {
-  const rules = focusRules(snapshot, recipe.demands, SECTION_RULES, recipe.ruleIds, { gated: true });
-  const facts = new Map<string, FactEntry>(),
-    evidence = new Map<string, EvidenceRef>(),
-    apps = new Map<string, Application>();
-  const applied = new Set<string>();
-  let charges = 0;
-  for (let round = 0; round < recipe.demands.length; round++) {
-    let progress = false;
-    for (const rule of rules)
-      for (const proposal of rule.propose({ snapshot, facts: [...facts.values()], spend: () => ++charges < 500000 })) {
-        const binding = stableKey(proposal.binding);
-        if (applied.has(binding)) continue;
-        const checked = rule.check(
-          snapshot,
-          proposal.binding,
-          proposal.premises.map((k) => facts.get(k)!.claim),
-        );
-        expect(checked).not.toBeNull();
-        applied.add(binding);
-        if (checked!.outputs.every((claim) => facts.has(factKey(claim)))) continue;
-        const app = application(
-          snapshot,
-          proposal.binding,
-          proposal.premises.map((k) => evidence.get(k)!),
-          checked!.outputs,
-          checked!.introduces,
-        );
-        apps.set(app.id, app);
-        checked!.outputs.forEach((claim, i) => {
-          const key = factKey(claim);
-          if (!facts.has(key)) {
-            facts.set(key, { key, claim });
-            evidence.set(key, ref(app, i));
-          }
-        });
-        progress = true;
-      }
-    if (!progress) break;
-  }
-  const boundaryKey = factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle });
-  expect(
-    facts.has(boundaryKey),
-    recipe.demands
-      .filter((d) => !applied.has(stableKey(d.binding)))
-      .map((d) => d.binding.kind)
-      .join(','),
-  ).toBe(true);
-  const root = evidence.get(boundaryKey)!;
-  const used = new Set<string>();
-  function visit(r: EvidenceRef) {
-    if (used.has(r.app)) return;
-    used.add(r.app);
-    apps.get(r.app)!.premises.forEach(visit);
-  }
-  visit(root);
-  const checked = replay(
-    snapshot,
-    { root, applications: [...used] },
-    Object.fromEntries(apps),
-    SECTION_RULES,
-    { auxiliaries: 3, goalCorners: 3 },
-    SECTION_AUTHORITY,
-    {
-      context,
-      goalPolicy: {
-        id: 'test.midpoint-boundary',
-        accept: (_s, p) => p.applications.find((a) => a.id === p.root.app)?.outputs[p.root.output].kind === 'section-boundary',
-      },
-    },
-  );
-  expect(checked.ok, checked.ok ? '' : checked.error).toBe(true);
-  return { facts, apps: [...apps.values()], boundaryApps: [...used].map((id) => apps.get(id)!) };
-}
-
 describe('cube midpoint section boundary and metric obligations', () => {
   it('independently replays all three constructed corners and every side and short diagonal', () => {
-    const task = prepareSection(input(), 'section-kind', planner);
-    expect(task.status).toBe('ready');
-    if (task.status !== 'ready') throw Error(task.reason);
-    const { snapshot, recipe } = task.plans[0];
-    const checked = checkRecipe(snapshot, recipe, task.context);
+    const checked = checkedSectionBoundary(input());
+    const { snapshot, recipe, proof } = checked;
     expect(recipe.goalCorners).toHaveLength(3);
-    expect(Object.keys(recipe.auxiliaries)).toHaveLength(4);
-    expect(checked.boundaryApps.filter((a) => a.rule === 'construction.midpoint')).toHaveLength(4);
-    const cap = sectionCapability(snapshot);
-    if (cap?.family !== 'midpoint-section' || snapshot.figure?.kind !== 'box') throw Error('Expected midpoint cube');
+    expect(snapshot.figure?.kind).toBe('box');
+    if (snapshot.figure?.kind !== 'box') throw Error('Expected midpoint cube');
+    for (const point of recipe.goalCorners) {
+      const division = proof.applications
+        .flatMap((app) => app.outputs)
+        .find((claim) => claim.kind === 'division' && claim.point === point.point);
+      expect(division).toBeDefined();
+      if (division?.kind === 'division') expect(radEq(division.t, radDiv(radFromInt(1), radFromInt(2))!)).toBe(true);
+    }
     const edgeSquare = radSquare(snapshot.figure.edges[0]);
     for (let i = 0; i < recipe.cycle.length; i++)
       for (const offset of [1, 2]) {
         const a = recipe.cycle[i],
           b = recipe.cycle[(i + offset) % recipe.cycle.length];
-        const claim = [...checked.facts.values()]
-          .map((f) => f.claim)
-          .find((c) => c.kind === 'length-sq' && c.segment.includes(a) && c.segment.includes(b));
-        expect(claim, `${i}:${offset}`).toBeDefined();
-        if (claim?.kind === 'length-sq')
+        const metric = solveOrdinaryFixture({
+          snapshot,
+          rules: SECTION_RULES,
+          authority: SECTION_AUTHORITY,
+          context: checked.context,
+          root: { kind: 'length-sq', segment: [a, b] },
+          goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b),
+        });
+        expect(
+          metric.status,
+          JSON.stringify({
+            index: i,
+            offset,
+            a,
+            b,
+            reason: 'reason' in metric ? metric.reason : '',
+            caps: 'stats' in metric ? metric.stats.caps : [],
+          }),
+        ).toBe('proved');
+        if (metric.status !== 'proved') throw Error(metric.reason);
+        const claim = metric.proof.applications.find((app) => app.id === metric.proof.root.app)!.outputs[metric.proof.root.output];
+        expect(
+          replay(metric.snapshot, metric.candidate, metric.store, SECTION_RULES, undefined, SECTION_AUTHORITY, {
+            context: checked.context,
+          }).ok,
+        ).toBe(true);
+        expect(claim.kind).toBe('length-sq');
+        if (claim.kind === 'length-sq')
           expect(radEq(claim.value, radDiv(offset === 1 ? edgeSquare : radMul(radFromInt(3), edgeSquare), radFromInt(2))!)).toBe(true);
       }
   }, 120000);
@@ -156,12 +98,14 @@ describe('cube midpoint section boundary and metric obligations', () => {
           ['M', 'N', 'K'],
           ['K', 'N', 'M'],
         ]) {
-          const task = prepareSection(input(a, anchors, edges), 'section-kind', midpointSectionCorners);
-          expect(task.status, `${a}:${edges}:${anchors}`).toBe('ready');
-          if (task.status !== 'ready') continue;
-          const { snapshot, recipe } = task.plans[0];
-          checkRecipe(snapshot, recipe, task.context);
-          expect(recipe.demands.some((d) => d.binding.kind.startsWith('metric.'))).toBe(false);
+          const checked = checkedSectionBoundary(input(a, anchors, edges));
+          expect(
+            replay(checked.snapshot, checked.candidate, checked.store, SECTION_RULES, checked.limits, SECTION_AUTHORITY, {
+              context: checked.context,
+              goalPolicy: sectionConstructionGoalPolicy(checked.snapshot, checked.context),
+            }).ok,
+          ).toBe(true);
+          expect(checked.proof.applications.some((app) => app.rule.startsWith('metric.'))).toBe(false);
         }
   }, 120000);
 });

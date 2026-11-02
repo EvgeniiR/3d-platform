@@ -139,6 +139,9 @@ export const distanceEqualTransfer = makeRule({
 
 export const projectionFootPlane = makeRule({
   id: 'projection.foot-plane',
+  theorem: { backwardEarly: true, outputKinds: ['foot-plane'], reads: ['in-plane', 'line-perp-plane'],
+    outputs: (binding) => [{ kind: 'foot-plane', point: binding.point, foot: binding.foot, plane: binding.plane }],
+    dependencies: (binding) => ({ points: [binding.point, binding.foot], planes: [binding.plane] }) },
   family: 'definition',
   chapter: 'perpendicularity',
   cost: 0,

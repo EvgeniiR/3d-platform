@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact as q } from '../../math/parse';
 import { radEq, radMul, radSquare, radFromInt, radAdd, radDiv } from '../../math/rad';
+import { factShape } from '../claim/factShape';
 import { freezeSnapshot } from '../claim/identity';
 import type { Claim, LineRef, PointRecord } from '../claim/types';
 import { sectionAreaTrapezoid } from './sectionTrapezoidArea';
@@ -36,6 +37,25 @@ function trapezoid(a: string, b: string, shift: string, height: string) {
 }
 
 describe('checked trapezoid area from the four sides', () => {
+  it('opens quantity demands and rechecks every proposed area through the original theorem', () => {
+    const { snapshot, premises } = trapezoid('7', '3', '1/2', '5/2');
+    const rows = [
+      ...sectionAreaTrapezoid.backward!({
+        snapshot,
+        goal: { kind: 'polygon-area-sq', cycle },
+        points: Object.keys(snapshot.points),
+        spend: () => true,
+      }),
+    ];
+    expect(rows).toHaveLength(1);
+    const row = rows[0];
+    expect(row.premises.filter((claim) => claim.kind === 'length-sq').every((claim) => !('value' in claim))).toBe(true);
+    const supplied = row.premises.map((pattern) => premises.find((claim) => factShape(claim) === factShape(pattern))!);
+    expect(supplied.every(Boolean)).toBe(true);
+    expect(sectionAreaTrapezoid.check(snapshot, row.binding, supplied)?.outputs[0].kind).toBe('polygon-area-sq');
+    expect(sectionAreaTrapezoid.check(snapshot, row.binding, supplied.slice(1))).toBeNull();
+  });
+
   it('equals the half-sum of the bases times the height for a right, an isosceles and a general trapezoid', () => {
     for (const [a, b, shift, height] of [
       ['6', '2', '0', '3'],

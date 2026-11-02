@@ -3,7 +3,7 @@ import { templateScene } from '../../test/scenes';
 import { RAD_ONE, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { application, candidate, ref } from '../claim/core.testSupport';
-import { auxiliaryId, factKey } from '../claim/identity';
+import { applicationId, auxiliaryId, canonicalLine, factKey } from '../claim/identity';
 import { replay } from '../claim/replay';
 import { holds } from '../claim/truth';
 import type { Claim, PointDefinition, Square } from '../claim/types';
@@ -49,7 +49,10 @@ describe('checked parallelogram centre reuse', () => {
             const checked = sectionParallelogramBimedian.check(snapshot, binding, premises);
             expect(checked).not.toBeNull();
             expect(checked!.introduces).toEqual([]);
-            expect(checked!.outputs).toEqual([{ kind: 'division', point: centre, a: first, b: second, t: half }]);
+            expect(checked!.outputs).toEqual([
+              { kind: 'division', point: centre, a: first, b: second, t: half },
+              { kind: 'on-line', point: second, line: canonicalLine([first, centre]) },
+            ]);
             expect(holds(snapshot, checked!.outputs[0])).toBe(true);
             for (let omitted = 0; omitted < premises.length; omitted++)
               expect(
@@ -59,7 +62,16 @@ describe('checked parallelogram centre reuse', () => {
                   premises.filter((_, i) => i !== omitted),
                 ),
               ).toBeNull();
-            const derived = application(snapshot, binding, [ref(box, square), ...mids.map((a) => ref(a))], checked!.outputs);
+            const payload = {
+              snapshot: snapshot.id,
+              rule: binding.kind,
+              revision: sectionParallelogramBimedian.revision,
+              binding,
+              premises: [ref(box, square), ...mids.map((a) => ref(a))],
+              outputs: checked!.outputs,
+              introduces: checked!.introduces,
+            };
+            const derived = { ...payload, id: applicationId(payload) };
             const apps = [box, ...mids, derived],
               proof = candidate(apps, derived);
             const replayed = replay(
@@ -117,6 +129,9 @@ it('enumerates concrete shape and diagonal witnesses without a global first-matc
     const premises = proposal.premises.map((key) => facts.find((claim) => factKey(claim) === key)!);
     expect(premises.map((claim) => claim.kind)).toEqual([premises[0].kind, 'division', 'division', 'division']);
     const checked = sectionParallelogramBimedian.check(snapshot, binding, premises);
-    expect(checked?.outputs).toEqual([{ kind: 'division', point: centre, a: first, b: second, t: half }]);
+    expect(checked?.outputs).toEqual([
+      { kind: 'division', point: centre, a: first, b: second, t: half },
+      { kind: 'on-line', point: second, line: canonicalLine([first, centre]) },
+    ]);
   }
 });

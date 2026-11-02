@@ -7,10 +7,10 @@ import { crossSection, polygonArea } from '../../geometry/section';
 import { parseExact } from '../../math/parse';
 import { radEq } from '../../math/rad';
 import { planeOfSlot } from '../givenPlane';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS } from './registry';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
+
 import { solvePreparedSection } from './solve';
-import { sectionTraceCertificate } from './traceCertificate';
+import { sectionTraceProofCertificate } from './traceCertificate';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 
 it.each([
@@ -29,10 +29,10 @@ it.each([
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+  const prepared = prepareSection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
-  expect(prepared.generation?.some((stage) => stage.id === 'boundary')).toBe(true);
+  expect('plans' in prepared).toBe(false);
   const outcome = solvePreparedSection(prepared);
   if (outcome.status !== 'proved') throw Error(`${outcome.status}:${'reason' in outcome ? outcome.reason : ''}`);
   const given = planeOfSlot(input, 'plane');
@@ -42,8 +42,7 @@ it.each([
   expect(radEq(outcome.squaredArea, polygonArea(exact.section.polygon).underRoot)).toBe(true);
   expect(outcome.proof.applications.filter((app) => app.rule === 'section.menelaus').length).toBeGreaterThan(0);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.boundary')).toBe(true);
-  const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
-  expect(sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof)).not.toBeNull();
+  expect(sectionTraceProofCertificate(outcome.snapshot, outcome.proof)).not.toBeNull();
 });
 
 it.each([
@@ -62,7 +61,7 @@ it.each([
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', []);
+  const prepared = prepareSection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -73,8 +72,7 @@ it.each([
   if (!exact.ok || exact.section.kind !== 'polygon' || outcome.kind !== 'section') throw Error('Expected complete section area');
   expect(radEq(outcome.squaredArea, polygonArea(exact.section.polygon).underRoot)).toBe(true);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.parallelogram-trace-division')).toBe(true);
-  const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
-  expect(sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof)).not.toBeNull();
+  expect(sectionTraceProofCertificate(outcome.snapshot, outcome.proof)).not.toBeNull();
 });
 
 it('uses the same face closure on a regular prism without a new boundary scenario', () => {
@@ -90,7 +88,7 @@ it('uses the same face closure on a regular prism without a new boundary scenari
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', []);
+  const prepared = prepareSection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -102,8 +100,7 @@ it('uses the same face closure on a regular prism without a new boundary scenari
   expect(radEq(outcome.squaredArea, polygonArea(exact.section.polygon).underRoot)).toBe(true);
   expect(outcome.proof.applications.some((app) => app.rule === 'definition.prism')).toBe(true);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.parallelogram-trace-division')).toBe(true);
-  const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
-  expect(sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof)).not.toBeNull();
+  expect(sectionTraceProofCertificate(outcome.snapshot, outcome.proof)).not.toBeNull();
 });
 
 it.each([
@@ -128,7 +125,7 @@ it.each([
     method: 'synthetic' as const,
     chapter: 'perpendicularity' as const,
   };
-  const prepared = prepareSection(input, 'section', []);
+  const prepared = prepareSection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   expect(prepared.capability.family).toBe('source-boundary');
   const outcome = solvePreparedSection(prepared);
@@ -139,8 +136,7 @@ it.each([
   expect(radEq(outcome.squaredArea, parseExact(squared))).toBe(true);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.thales-converse')).toBe(true);
   expect(outcome.proof.applications.some((app) => app.rule === 'section.thales')).toBe(true);
-  const selected = prepared.plans.find((plan) => plan.recipe.id === outcome.planId)!;
-  expect(sectionTraceCertificate(outcome.snapshot, selected.recipe, outcome.proof)).not.toBeNull();
+  expect(sectionTraceProofCertificate(outcome.snapshot, outcome.proof)).not.toBeNull();
 });
 
 it.each(['1/3', '4', 'sqrt(2)'])('reuses the direct Thales scale of a parallel construction at cube scale %s', (a) => {
@@ -153,7 +149,7 @@ it.each(['1/3', '4', 'sqrt(2)'])('reuses the direct Thales scale of a parallel c
     });
     loaded.loaded.scene.points.reverse();
     const input = { ...assembleSolveInput({ scene: loaded.loaded.scene, slots: loaded.loaded.slots, taskKind: 'section' }), method };
-    const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+    const prepared = prepareSection(input, 'section');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const outcome = solvePreparedSection(prepared);
     if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);

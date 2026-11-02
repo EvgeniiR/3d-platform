@@ -58,6 +58,26 @@ function* polygonAreas(view: IncrementalGeometryView): IncrementalGeometryCursor
   const cycle = goal.cycle;
   if (cycle.length < 3 || cycle.length > 40 || new Set(cycle).size !== cycle.length) return;
   for (const obligation of nativeCongruentFaceObligations(view.snapshot(), cycle, view.spend)) yield { kind: 'row', obligation };
+  // A checked regular section has its own constructible centre, even when it is not a native figure ring.
+  const regular = (view.factsOfKinds?.('regular-polygon') ?? view.facts?.() ?? []).find(
+    (claim) => claim.kind === 'regular-polygon' && sameCycle(claim.cycle, cycle),
+  );
+  if (!regular || ![4, 6, 8, 12].includes(cycle.length) || !view.spend()) return;
+  const opposite = cycle[cycle.length / 2];
+  const point = yield { kind: 'acquire', request: { kind: 'midpoint', a: cycle[0], b: opposite, preferredName: 'O', structural: true } };
+  if (!point) return;
+  yield row({ kind: 'regular.centre', cycle, centre: point }, [regular, { kind: 'division', point, a: cycle[0], b: opposite, t: HALF }]);
+  if (cycle.length === 6)
+    yield row({ kind: 'area.equilateral', triangle: [point, cycle[0], cycle[1]] }, [
+      length(point, cycle[0]),
+      length(cycle[0], cycle[1]),
+      length(cycle[1], point),
+    ]);
+  yield row({ kind: 'area.regular-fan', cycle, centre: point }, [
+    regular,
+    { kind: 'polygon-centre', point, cycle },
+    { kind: 'triangle-area-sq', triangle: [point, cycle[0], cycle[1]] },
+  ]);
 }
 
 function* solidMeasures(view: IncrementalGeometryView): IncrementalGeometryCursor {

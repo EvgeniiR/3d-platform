@@ -34,7 +34,7 @@ export function findPracticeSpot(
   // Exhaustion means no verified candidate, not that selecting the line is impossible.
   const count = Math.max(1, Math.min(256, Math.ceil(length)));
   const at = (index: number): PracticeScreenPoint => {
-    const share = low + (high - low) * index / count;
+    const share = low + ((high - low) * index) / count;
     return [from[0] + dx * share, from[1] + dy * share];
   };
   const answers = new Map<number, boolean>();
@@ -52,7 +52,7 @@ export function findPracticeSpot(
     const point = at(index);
     if (!accepted(index)) continue;
     narrow ??= point;
-    const reach = length > 0 ? Math.ceil(4 * count / length) : count + 1;
+    const reach = length > 0 ? Math.ceil((4 * count) / length) : count + 1;
     if (index >= reach && index + reach <= count && accepted(index - reach) && accepted(index + reach)) return point;
   }
   return narrow;

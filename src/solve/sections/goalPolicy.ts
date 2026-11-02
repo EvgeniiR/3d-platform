@@ -5,7 +5,7 @@ import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionBoundaryInventory, boundaryInventoryCycle } from '../rules/sectionBoundaryInventory';
 
 /** Data inspected by the goal predicate; it carries no replay or ownership authority. */
-export interface SectionGoalWitness {
+interface SectionGoalWitness {
   readonly context: ProofContext;
   readonly snapshot: string;
   readonly root: EvidenceRef;
@@ -16,11 +16,11 @@ interface SectionGoalWitnessPolicy {
   readonly accept: (candidate: ProofSnapshot, proof: SectionGoalWitness) => boolean;
 }
 
-export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: ProofContext): SectionGoalWitnessPolicy {
+function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: ProofContext, construction = false): SectionGoalWitnessPolicy {
   const request = immutable(snapshot.section),
     expectedContext = immutable(context);
   return Object.freeze({
-    id: `section-method:${stableKey({ snapshot: snapshot.id, request, context })}`,
+    id: `section-method:${stableKey({ snapshot: snapshot.id, request, context, construction })}`,
     accept(candidate: ProofSnapshot, proof) {
       if (
         !request ||
@@ -45,12 +45,18 @@ export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: Proof
       if (
         !root ||
         !rootApp ||
-        (request.kind === 'section'
-          ? root.kind !== 'section-area-sq' || rootApp.rule !== 'section.area-goal'
-          : root.kind !== 'section-kind' || rootApp.rule !== 'section.kind-goal')
+        (construction
+          ? root.kind !== 'section-boundary' || rootApp.rule !== 'section.boundary'
+          : request.kind === 'section'
+            ? root.kind !== 'section-area-sq' || rootApp.rule !== 'section.area-goal'
+            : root.kind !== 'section-kind' || rootApp.rule !== 'section.kind-goal')
       )
         return false;
-      if ((root.kind !== 'section-area-sq' && root.kind !== 'section-kind') || root.plane !== request.plane) return false;
+      if (
+        (root.kind !== 'section-area-sq' && root.kind !== 'section-kind' && root.kind !== 'section-boundary') ||
+        root.plane !== request.plane
+      )
+        return false;
       const inventory = sectionBoundaryInventory(candidate);
       const selectedCorners = request.goalCorners.filter((role) => root.cycle.includes(role.point));
       const expectedCycle = inventory && boundaryInventoryCycle(inventory, selectedCorners, root.cycle);
@@ -76,7 +82,11 @@ export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: Proof
       const rootAncestors = ancestors(rootApp);
       if (!rootAncestors || rootAncestors.size !== apps.size) return false;
       const boundaryRef = rootApp.premises.find((ref) => ref.fact === boundaryKey);
-      const boundary = boundaryRef && output(boundaryRef)?.kind === 'section-boundary' ? apps.get(boundaryRef.app) : undefined;
+      const boundary = construction
+        ? rootApp
+        : boundaryRef && output(boundaryRef)?.kind === 'section-boundary'
+          ? apps.get(boundaryRef.app)
+          : undefined;
       if (!boundary || boundary.rule !== 'section.boundary') return false;
       if (
         !root.cycle.every((point) =>
@@ -146,4 +156,9 @@ export function sectionGoalWitnessPolicy(snapshot: ProofSnapshot, context: Proof
 const originalGoalWitnessPolicy = sectionGoalWitnessPolicy;
 export function sectionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
   return originalGoalWitnessPolicy(snapshot, context);
+}
+
+/** A construction concludes at the same fully checked boundary that a metric proof consumes. */
+export function sectionConstructionGoalPolicy(snapshot: ProofSnapshot, context: ProofContext): GoalProofPolicy {
+  return sectionGoalWitnessPolicy(snapshot, context, true);
 }

@@ -1,9 +1,8 @@
+import { argumentProgressTask } from './solutionProgress.argument.testSupport';
+import { toDocumentState } from './store';
 /** Shape-only intent checks storage boundaries; mathematical restoration is tested by the real section paths. */
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { parseExact } from '../math/parse';
-import { auxiliaryId } from '../solve/claim/identity';
-import { valueFreeClaim } from '../solve/claim/valueFree';
 import { readablePayload } from '../test/documentPayload';
 import { parseDocumentRecord } from '../../server/documents/record';
 import { parseShareSubmission } from '../../server/shares/shareRecord';
@@ -14,59 +13,17 @@ import { IndexedDbSceneRepository } from './indexedDbRepository';
 import { MemorySceneRepository } from './memoryRepository';
 import { parseArchive, parseDocument, readDocumentFile } from './persist';
 import { isRecord } from './persistValidation';
-import { captureSolutionSource, solutionSourceFingerprint } from './solutionProgress';
-import { SOLUTION_PROGRESS_LIMITS, type StoredSchoolProofExplorationChoice, type StoredSolutionProgress } from './solutionProgressTypes';
-import { createInitialState, toDocumentState } from './store';
+import { SOLUTION_PROGRESS_LIMITS } from './solutionProgressTypes';
 import { readShare, shareRecord, shareUrlEmbedded } from './share';
 
 beforeEach(() => vi.stubGlobal('IDBKeyRange', IDBKeyRange));
 afterEach(() => vi.unstubAllGlobals());
 
 function fixture(): DocumentState {
-  const state = createInitialState();
-  const midpoint = auxiliaryId({ kind: 'midpoint', a: 'A', b: 'B' });
-  const first = auxiliaryId({ kind: 'parallel-intersection', through: midpoint, direction: ['A', 'C'], carrier: ['B', 'C'] });
-  const point = auxiliaryId({ kind: 'parallel-intersection', through: first, direction: [midpoint, 'D'], carrier: [first, 'C'] });
-  const target = { claim: valueFreeClaim({ kind: 'length-sq', segment: [point, 'A'], value: parseExact('1') }) };
-  const action = {
-    kind: 'school-move' as const,
-    rule: 'metric.pythagoras' as const,
-    binding: { kind: 'metric.pythagoras' as const, at: 'C', a: point, b: 'A' },
-    target,
-  };
-  const history: StoredSchoolProofExplorationChoice[] = Array.from({ length: 24 }, () => [
-    { kind: 'choose-method' as const, target, action, automatic: false },
-    { kind: 'perform' as const, target, action, automatic: true },
-  ]).flat();
-  const progress: StoredSolutionProgress = {
-    version: 1,
-    basis: solutionSourceFingerprint(state),
-    source: captureSolutionSource(state),
-    surface: 'exploration',
-    exploration: {
-      version: 'guided-solution-exploration-v1',
-      profile: 'checked-school-proof-v1',
-      actions: 'school-proof-moves-v2',
-      method: 'synthetic',
-      history,
-      activeGoal: target,
-    },
-  };
-  // Presenting the same explored proof retains both the editable intent and selected disclosure.
-  progress.walkthrough = {
-    selection: { kind: 'exploration', exploration: structuredClone(progress.exploration!) },
-    proof: 'sp1:00000000000000000000000000000000',
-    stepIds: [],
-    revealed: 0,
-    stage: 'full',
-    activeStepId: null,
-    stepPlaneId: null,
-    hideAnswer: true,
-    view: 'card',
-  };
-  progress.surface = 'walkthrough';
-  return toDocumentState({ ...state, scene: { ...state.scene, title: 'A teacher-authored lesson' }, solutionProgress: progress });
+  const { state } = argumentProgressTask();
+  return toDocumentState({ ...state, scene: { ...state.scene, title: 'A teacher-authored lesson' } });
 }
+
 function normalized(raw: unknown): DocumentState {
   const result = parseDocument(raw);
   if (!result.ok) throw Error(JSON.stringify(result.errors));
@@ -90,10 +47,10 @@ async function stored(factory: IDBFactory, store: string, key?: IDBValidKey): Pr
   }
 }
 
-it('keeps compact writes idempotent and normalized reads exactly equal under the same progress budget', () => {
+it('keeps whole-proof writes idempotent and normalized reads exactly equal under the progress budget', () => {
   const document = fixture(),
     wire = encodeDocumentPayload(document);
-  expect(new TextEncoder().encode(JSON.stringify(document.solutionProgress)).length).toBeGreaterThan(SOLUTION_PROGRESS_LIMITS.bytes);
+  expect(new TextEncoder().encode(JSON.stringify(document.solutionProgress)).length).toBeLessThanOrEqual(SOLUTION_PROGRESS_LIMITS.bytes);
   expect(new TextEncoder().encode(JSON.stringify(wire.solutionProgress)).length).toBeLessThanOrEqual(SOLUTION_PROGRESS_LIMITS.bytes);
   expect(encodeDocumentPayload(wire)).toEqual(wire);
   expect(normalized(wire).solutionProgress).toEqual(document.solutionProgress);
@@ -120,9 +77,7 @@ it.each(['memory', 'IndexedDB'] as const)('normalizes draft, scene and outbox re
         payload: {
           version: DOCUMENT_VERSION,
           solutionProgress: {
-            exploration: {
-              history: expect.arrayContaining([expect.objectContaining({ kind: 'choose-perform', automatic: [false, true] })]),
-            },
+            walkthrough: { selection: { kind: 'argument' } },
           },
         },
       },
@@ -184,7 +139,7 @@ it('uses compact payloads in actual HTTP writes and preserves normalized caller 
   expect(envelope.payload).toEqual(document);
 });
 
-it('bypasses incompatible exports and preserves malformed v2 data for unreadable recovery', async () => {
+it('bypasses incompatible exports and preserves malformed selected-proof data for unreadable recovery', async () => {
   const document = fixture(),
     envelope = envelopeDocument(document);
   const raw = { ...envelope, incompatible: true as const, payload: { version: 900, teacherText: 'A teacher wrote this verbatim.' } };
@@ -194,10 +149,7 @@ it('bypasses incompatible exports and preserves malformed v2 data for unreadable
     ...document,
     solutionProgress: {
       ...document.solutionProgress!,
-      exploration: {
-        ...document.solutionProgress!.exploration!,
-        unknownIntent: 'preserve this malformed selector',
-      },
+      walkthrough: { ...document.solutionProgress!.walkthrough!, selection: { kind: 'argument' as const, argument: { invalid: true } as never } },
     },
   };
   const repository = new MemorySceneRepository();

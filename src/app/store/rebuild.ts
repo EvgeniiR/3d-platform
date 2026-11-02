@@ -6,7 +6,8 @@ import { rebuildFromTemplate, type Rebuilt } from '../../model/sceneTemplate';
 import { activeParams, getTemplate } from '../../model/templates';
 import type { Scene } from '../../model/types';
 import type { SlotValue } from '../../solve/types';
-import { createSceneStatement, statementReferencesFigure, statementWithoutFigureReference } from '../../tasks/statement';
+import { createSceneStatement, statementReferencesFigure } from '../../tasks/statement';
+import { statementTextNode } from '../document';
 import { undoableAs } from './messages';
 import { emptySlots, withOnlyBody } from './slots';
 import type { AppState } from './types';
@@ -27,8 +28,6 @@ type RebuildPlan =
       /** The task fields as they will stand, before a sole body is put back into an emptied one. */
       slots: Record<string, SlotValue>;
       removal: Removal;
-      /** The statement names the figure itself and the figure disappears outright. */
-      losesFigureReference: boolean;
     };
 
 function planRebuild(state: AppState, options: { keepWork: boolean }): RebuildPlan {
@@ -70,8 +69,17 @@ function planRebuild(state: AppState, options: { keepWork: boolean }): RebuildPl
     scene: rebuilt.removed,
     taskFields: lostFieldObjects(state.slots, slots),
     figureReference: losesFigureReference,
+    ...(!keepWork && options.keepWork && state.statement.mode === 'scene' && state.statement.edited
+      ? {
+          statementReferences: state.statement.nodes.filter(
+            (node) =>
+              node.kind === 'reference' &&
+              !(losesFigureReference && (node.reference.kind === 'figure' || node.reference.kind === 'parameter')),
+          ).length,
+        }
+      : {}),
   };
-  return { ok: true, rebuilt, keepWork, slots, removal, losesFigureReference };
+  return { ok: true, rebuilt, keepWork, slots, removal };
 }
 
 /**
@@ -138,17 +146,13 @@ export function rebuild(state: AppState, options: { keepWork: boolean; refit?: b
       ? { ...next, statement: createSceneStatement(next) }
       : next;
   }
-  // A statement the teacher never touched (`edited: false`) is the platform's own default
-  // wording, not the teacher's — regenerating it for the new, figureless scene is the same
-  // move `createSceneStatement` already makes for any other different template, and it
-  // produces a clean sentence (`createTaskStatementNodes` itself knows how to open one with
-  // no figure to name) instead of a hand-edited one with a hole cut into it. A statement the
-  // teacher did write (`edited: true`) is preserved instead, and only stripped of the
-  // reference that names the figure itself — silently replacing the teacher's own words
-  // would be the more surprising move (see `docs/architecture/sketch.md`, “Sketch”).
-  // `losesFigureReference` already implies `state.statement.edited` (see above).
-  if (plan.losesFigureReference) {
-    return { ...next, statement: statementWithoutFigureReference(state.statement) };
+  // Another template creates a fresh scene: even a reused letter has a new identity.
+  // Preserve authored text, but remove its old-source references without freezing generated
+  // localized labels into the document. The same removal plan warns before and offers Undo.
+  if (options.keepWork && state.statement.edited) {
+    if (state.statement.mode === 'plain') return next;
+    const nodes = state.statement.nodes.filter((node) => node.kind === 'text');
+    return { ...next, statement: { ...state.statement, nodes: nodes.length ? nodes : [statementTextNode('')] } };
   }
   return { ...next, statement: createSceneStatement(next) };
 }

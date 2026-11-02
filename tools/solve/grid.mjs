@@ -1,7 +1,6 @@
 // The measurement grid (docs: src/solve/bench/grid.ts). Manual tool: one child process per figure chunk, checkpoints per case.
 // Never run it together with vitest or a second grid run; results go to --out, only --write-baseline writes into the repository.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,13 +12,12 @@ const BASELINE = join(root, 'src/solve/bench/grid-baseline.json');
 const MORE_WORK = 75;
 const usage = `Usage: NODE_OPTIONS=--max-old-space-size=2500 npm run solve:grid -- --tier core|mid|full --out DIR
          [--figure cube,box,prism-3,...] [--kind angle-lines,...] [--compare baseline.json] [--write-baseline]
-         [--batch N] [--stride N] [--no-review] [--fresh] [--disable-recipes id,id]
+         [--batch N] [--stride N] [--no-review] [--fresh]
 --out        directory of checkpoints and results (outside the repository); a finished chunk is skipped on a rerun
 --compare    gate the run against a baseline (default: none); exit status 1 when the gate fails
 --write-baseline  the core run on all figures and kinds becomes src/solve/bench/grid-baseline.json
 --stride     measure every N-th case of each chunk (a sample of the large tiers)
---fresh      discard the checkpoints of --out first
---disable-recipes  drop these recipe ids (and their alternatives) from every plan pool, to compare a retirement; not a baseline`;
+--fresh      discard the checkpoints of --out first`;
 
 function parse(argv) {
   const options = {
@@ -33,7 +31,6 @@ function parse(argv) {
     stride: 1,
     review: null,
     fresh: false,
-    disabled: [],
     child: null,
   };
   const list = (v) => v.split(',').filter(Boolean);
@@ -54,7 +51,8 @@ function parse(argv) {
     else if (flag === '--write-baseline') options.write = true;
     else if (flag === '--no-review') options.review = false;
     else if (flag === '--fresh') options.fresh = true;
-    else if (flag === '--disable-recipes') options.disabled = list(value());
+    else if (flag === '--disable-recipes')
+      throw new Error('--disable-recipes is retired; the current solver does not expose recipe-disable experiments.');
     else if (flag === '--child') options.child = value();
     else throw new Error(`Unknown option ${flag}`);
   }
@@ -69,8 +67,6 @@ function parse(argv) {
     throw new Error('Expected --tier core|mid|full, --out DIR, a positive --batch and a positive --stride');
   if (options.write && (options.tier !== 'core' || options.figure || options.kind || options.review === false || options.stride !== 1))
     throw new Error('--write-baseline needs the whole core run: no --figure, --kind, --stride or --no-review');
-  if (options.write && options.disabled.length)
-    throw new Error('--write-baseline records the production configuration: no --disable-recipes');
   options.review ??= !options.figure && !options.kind;
   return options;
 }
@@ -85,14 +81,7 @@ async function openServer() {
     logLevel: 'silent',
   });
 }
-const switchesOf = (options) => ({ disabledRecipes: [...options.disabled].sort() });
-/** Checkpoints of runs with other switches never mix: the directory name carries them. */
-const disabledTag = (options) => {
-  const joined = [...options.disabled].sort().join('+');
-  return joined.length <= 60 ? joined : `${joined.slice(0, 40)}~${createHash('sha1').update(joined).digest('hex').slice(0, 12)}`;
-};
-const tierDir = (options) =>
-  `${options.tier}${options.stride > 1 ? `-s${options.stride}` : ''}${options.disabled.length ? `-no-${disabledTag(options)}` : ''}`;
+const tierDir = (options) => `${options.tier}${options.stride > 1 ? `-s${options.stride}` : ''}`;
 const checkpointOf = (options, chunk) => join(options.out, 'chunks', tierDir(options), `${chunk.replace('/', '__')}.jsonl`);
 const readLines = (file) =>
   existsSync(file)
@@ -109,14 +98,12 @@ async function runChild(options) {
   try {
     const grid = await server.ssrLoadModule('/src/solve/bench/gridCli.ts');
     const record = grid;
-    const legacy = await server.ssrLoadModule('/src/solve/planning/techniques/legacy.ts');
-    const scoped = (run) => legacy.withDisabledRecipes(options.disabled, run);
     const file = checkpointOf(options, options.child);
     mkdirSync(dirname(file), { recursive: true });
     const done = new Set(readLines(file).map((line) => line.key));
     let todo;
     if (options.child === 'review/review')
-      todo = record.REVIEW_INPUTS.map((review) => ({ key: review.task.id, run: () => scoped(() => record.measureReviewTask(review)) }));
+      todo = record.REVIEW_INPUTS.map((review) => ({ key: review.task.id, run: () => record.measureReviewTask(review) }));
     else {
       const [figure, variant] = options.child.split('/');
       const def = grid.GRID_FIGURES.find((d) => d.id === figure);
@@ -126,7 +113,7 @@ async function runChild(options) {
       });
       todo = cases
         .filter((_, at) => at % options.stride === 0)
-        .map((c) => ({ key: c.key, run: () => scoped(() => record.measureGridCase(c)) }));
+        .map((c) => ({ key: c.key, run: () => record.measureGridCase(c) }));
     }
     const pending = todo.filter((item) => !done.has(item.key));
     for (const item of pending.slice(0, options.batch)) {
@@ -219,7 +206,6 @@ async function runParent(options) {
           '--child',
           chunk,
           ...(options.kind ? ['--kind', options.kind.join(',')] : []),
-          ...(options.disabled.length ? ['--disable-recipes', options.disabled.join(',')] : []),
         ];
         const result = spawnSync(process.execPath, args, { stdio: ['ignore', 'inherit', 'inherit'], cwd: root });
         const status = result.status;
@@ -244,7 +230,7 @@ async function runParent(options) {
         dirty: !!git(['status', '--porcelain']),
         collectedAt: null,
       },
-      record.gridPolicy(options.tier, options.figure, options.kind, options.stride, switchesOf(options)),
+      record.gridPolicy(options.tier, options.figure, options.kind, options.stride),
       {
         process: 'node tools/solve/grid.mjs, one child process per figure chunk',
         node: process.version,
@@ -254,7 +240,7 @@ async function runParent(options) {
       measured,
     );
     const text = stringifyLines(doc);
-    const suffix = `${options.disabled.length ? `-no-${disabledTag(options)}` : ''}${options.figure || options.kind ? `-${[...(options.figure ?? []), ...(options.kind ?? [])].join('+')}` : ''}${options.stride > 1 ? `-s${options.stride}` : ''}`;
+    const suffix = `${options.figure || options.kind ? `-${[...(options.figure ?? []), ...(options.kind ?? [])].join('+')}` : ''}${options.stride > 1 ? `-s${options.stride}` : ''}`;
     writeFileSync(join(options.out, `grid-${options.tier}${suffix}.json`), text);
     if (options.write) writeFileSync(BASELINE, text);
     const cells = record.summarizeGrid(doc);

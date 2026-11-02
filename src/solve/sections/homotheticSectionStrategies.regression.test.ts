@@ -4,9 +4,9 @@ import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { factKey, stableKey } from '../claim/identity';
 import { sectionCapability } from '../rules/sectionSources';
-import { prepareSection } from './prepare';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { sectionBase } from './prepare.testSupport';
-import { homotheticSectionCorners } from './homotheticSectionStrategies';
+import { checkedSectionBoundary } from './boundary.testSupport';
 
 function level(n: '4' | '6', share: string, reverse = false, cyclic = 0) {
   let scene = templateScene('pyramid', { n, a: '4', h: '3' });
@@ -24,7 +24,6 @@ function level(n: '4' | '6', share: string, reverse = false, cyclic = 0) {
     }).scene;
   return { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' as const };
 }
-const context = { method: 'synthetic', chapter: 'polyhedra', allowBeyondSyllabus: false } as const;
 
 describe('finite homothetic section corner declarations', () => {
   it('retains strict common levels under native rotations and authored endpoint reversals', () => {
@@ -37,16 +36,16 @@ describe('finite homothetic section corner declarations', () => {
         const original = level(n, t, reverse, cyclic),
           base = sectionBase(original),
           before = stableKey(base);
-        const prepared = prepareSection(original, 'section', homotheticSectionCorners);
+        const prepared = prepareSection(original, 'section');
         expect(prepared.status).toBe('ready');
         if (prepared.status !== 'ready') throw new Error(prepared.reason);
-        const { recipe } = prepared.plans[0];
+        const { recipe } = checkedSectionBoundary(original);
         expect(recipe.goalCorners).toHaveLength(Number(n) - 3);
         expect(Object.keys(recipe.auxiliaries)).toHaveLength(Number(n) - 3);
         expect(recipe.traceEvents).toHaveLength(Number(n));
         expect(recipe.ruleIds).toContain('position.plane-directions');
         expect(recipe.ruleIds).toContain('section.thales-converse');
-        expect(recipe.ruleIds).toContain('incidence.noncollinear-plane');
+        expect(recipe.ruleIds).toContain('incidence.noncollinear');
         expect(recipe.ruleIds.some((r) => r.includes('area'))).toBe(false);
         expect(recipe.demands.length).toBeLessThanOrEqual(240);
         expect(stableKey(base)).toBe(before);
@@ -58,19 +57,16 @@ describe('finite homothetic section corner declarations', () => {
   });
 
   it('does not admit endpoints, exterior levels, unequal levels or nonconsecutive anchors', () => {
-    for (const t of ['0', '1', '-1/3', '4/3'])
-      expect(prepareSection(level('4', t), 'section', homotheticSectionCorners).status).not.toBe('ready');
+    for (const t of ['0', '1', '-1/3', '4/3']) expect(prepareSection(level('4', t), 'section').status).not.toBe('ready');
     const base = sectionBase(level('6', '1/3'));
     expect(sectionCapability(base)?.family).toBe('homothetic-section');
-    expect(homotheticSectionCorners({ base, context: { ...context, method: 'volume' }, question: base.section! })).toEqual([]);
-    expect(homotheticSectionCorners({ base, context, question: { kind: 'section', plane: 'other' } })).toEqual([]);
+    expect(prepareSection({ ...level('6', '1/3'), method: 'volume' }, 'section').status).toBe('outside-framework');
     const unequal = structuredClone(level('4', '1/3').scene!);
     unequal.points = unequal.points.map((p) => (p.id === 'M2' ? { ...p, def: { kind: 'on-line', a: 'S', b: 'C', t: '1/2' } } : p));
     expect(
       prepareSection(
         { ...assembleSolveInput({ scene: unequal, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' },
         'section',
-        homotheticSectionCorners,
       ).status,
     ).not.toBe('ready');
     const original = level('6', '1/3');
@@ -80,7 +76,6 @@ describe('finite homothetic section corner declarations', () => {
       prepareSection(
         { ...assembleSolveInput({ scene: wrong, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' },
         'section',
-        homotheticSectionCorners,
       ).status,
     ).not.toBe('ready');
   });
@@ -97,15 +92,15 @@ describe('finite homothetic section corner declarations', () => {
       }),
       chapter: 'polyhedra' as const,
     };
-    const prepared = prepareSection(original, 'section', homotheticSectionCorners);
+    const prepared = prepareSection(original, 'section');
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw new Error(prepared.reason);
-    const { recipe } = prepared.plans[0];
+    const { recipe, snapshot } = checkedSectionBoundary(original);
     expect(recipe.cycle).not.toContain('K');
     expect(recipe.ruleIds).toContain('section.triangle-scale');
     expect(recipe.ruleIds).toContain('section.division-solve');
     expect(recipe.ruleIds).toContain('incidence.convex-triangle');
-    const sourceFacts = new Set(Object.values(prepared.plans[0].snapshot.sources).map((s) => factKey(s.claim)));
+    const sourceFacts = new Set(Object.values(snapshot.sources).map((s) => factKey(s.claim)));
     for (const d of recipe.demands.filter((d) => d.binding.kind === 'section.boundary').flatMap((d) => d.facts))
       if (d.kind === 'division' && recipe.goalCorners.some((p) => p.point === d.point)) expect(sourceFacts.has(factKey(d))).toBe(false);
     for (const goal of recipe.goalCorners) {

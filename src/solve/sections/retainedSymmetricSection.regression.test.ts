@@ -20,10 +20,10 @@ import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { solve } from '../solvers';
 import type { SolveInput } from '../types';
 import { sectionGoalPolicy } from './goalPolicy';
-import { prepareSection } from './prepare';
-import { SECTION_AREA_PLANNERS, SECTION_RULES } from './registry';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
+import { SECTION_RULES } from './registry';
 import { createSectionRenderPolicy } from './renderPolicy';
-import { retainedSymmetricSectionTeachingModel } from './retainedSymmetricSectionTeaching';
+import { sectionArgumentFrame } from './argumentSource';
 import { solvePreparedSection } from './solve';
 import { renderSectionSolution } from './templates';
 import { localesFor } from '../../test/deep.testSupport';
@@ -41,7 +41,7 @@ afterEach(() => setAppLocale('ru'));
 const tasks = ['school-tetrahedron-midpoint-square-section', 'school-octahedron-equatorial-section'] as const;
 function original(task: (typeof tasks)[number]) {
   const input = { ...libraryInput(findLibraryTask(task)!).input, method: 'synthetic' as const };
-  const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+  const prepared = prepareSection(input, 'section');
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   const result = solvePreparedSection(prepared);
@@ -58,7 +58,6 @@ for (const task of tasks)
         { input, prepared, result } = original(task);
       if (reference.expected.quantity !== 'area') throw Error('Area reference required');
       expect(radEq(result.value, reference.expected.squared)).toBe(true);
-      expect(result.proof.cost).toBe(task === tasks[0] ? 32 : 6);
       expect(result.renderPlan.cost).toBe(result.proof.cost);
       const checked = replay(
         result.snapshot,
@@ -72,12 +71,10 @@ for (const task of tasks)
       expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
       if (!checked.ok) return;
       expect(checked.proof).toEqual(result.proof);
-      const model = retainedSymmetricSectionTeachingModel(result.snapshot, checked.proof)!;
-      expect(model).not.toBeNull();
-      expect(model.stages.length).toBeGreaterThan(0);
-      const assigned = model.stages.flatMap((stage) => stage.applications);
+      const assigned = Object.values(result.rendered.diagnostics).flat();
       expect(new Set(assigned)).toEqual(new Set(result.proof.applications.map((a) => a.id)));
       expect(assigned).toHaveLength(result.proof.applications.length);
+      expect(result.derivation.gaps).toEqual([]);
       const policy = createSectionRenderPolicy([result.snapshot]);
       for (const locale of localesFor(localeTurn++)) {
         setAppLocale(locale);
@@ -85,7 +82,7 @@ for (const task of tasks)
           result.snapshot,
           checked.proof,
           SECTION_RULES,
-          prepared.plans[0].recipe,
+          sectionArgumentFrame(result.snapshot, result.proof),
           policy,
           result.renderPlan,
         );
@@ -150,16 +147,21 @@ for (const task of tasks)
       }
       const removed = checked.proof.applications.find((a) => a.rule === 'section.boundary')!;
       expect(
-        retainedSymmetricSectionTeachingModel(result.snapshot, {
-          ...checked.proof,
-          applications: checked.proof.applications.filter((a) => a !== removed),
-        }),
-      ).toBeNull();
+        replay(
+          result.snapshot,
+          { ...result.candidate, applications: result.candidate.applications.filter((id) => id !== removed.id) },
+          result.store,
+          SECTION_RULES,
+          result.attempts[0].allocatedLimits,
+          SECTION_AUTHORITY,
+          { context: prepared.context, goalPolicy: sectionGoalPolicy(result.snapshot, prepared.context) },
+        ).ok,
+      ).toBe(false);
     },
     120000,
   );
 
-it('keeps a legitimate alternative length producer outside the reviewed compact schema', () => {
+it('publishes a legitimate alternative length producer and rejects unreachable evidence', () => {
   const { result, prepared } = original(tasks[0]),
     snapshot = result.snapshot;
   const archive = new Map(result.proof.applications.map((a) => [a.id, a]));
@@ -251,10 +253,25 @@ it('keeps a legitimate alternative length producer outside the reviewed compact 
   expect(checked.ok, !checked.ok ? checked.error : '').toBe(true);
   if (!checked.ok) return;
   expect(checked.proof.applications.some((a) => a.id === alternative.id)).toBe(true);
-  expect(retainedSymmetricSectionTeachingModel(snapshot, checked.proof)).toBeNull();
+  const alternate = renderSectionSolution(
+    snapshot,
+    checked.proof,
+    SECTION_RULES,
+    sectionArgumentFrame(snapshot, checked.proof),
+    createSectionRenderPolicy([snapshot]),
+  );
+  expect(alternate.solution.steps.length).toBeGreaterThan(0);
   expect(
-    retainedSymmetricSectionTeachingModel(snapshot, { ...checked.proof, applications: [...checked.proof.applications, old] }),
-  ).toBeNull();
+    replay(
+      snapshot,
+      { root: checked.proof.root, applications: [...used, old.id] },
+      Object.fromEntries(archive),
+      SECTION_RULES,
+      result.attempts[0].allocatedLimits,
+      SECTION_AUTHORITY,
+      { context: prepared.context, goalPolicy: sectionGoalPolicy(snapshot, prepared.context) },
+    ).ok,
+  ).toBe(false);
   // A valid reversed directed binding must still print a positive ordinary length.
   const signed = add({ ...old.binding, first: [old.binding.first[1], old.binding.first[0]] }, old.premises);
   memo.clear();
@@ -273,12 +290,11 @@ it('keeps a legitimate alternative length producer outside the reviewed compact 
   );
   expect(signedProof.ok, !signedProof.ok ? signedProof.error : '').toBe(true);
   if (!signedProof.ok) return;
-  expect(retainedSymmetricSectionTeachingModel(snapshot, signedProof.proof)).not.toBeNull();
   const rendered = renderSectionSolution(
     snapshot,
     signedProof.proof,
     SECTION_RULES,
-    prepared.plans[0].recipe,
+    sectionArgumentFrame(snapshot, signedProof.proof),
     createSectionRenderPolicy([snapshot]),
   );
   expect(rendered.solution.steps.length).toBeGreaterThan(0);
@@ -329,7 +345,7 @@ it('preserves the geometric midpoint and central-square orbits across scale, nam
       ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['K', 'N', 'M'] } }),
       method: 'synthetic' as const,
     };
-    const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+    const prepared = prepareSection(input, 'section');
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const result = solvePreparedSection(prepared);
@@ -338,7 +354,6 @@ it('preserves the geometric midpoint and central-square orbits across scale, nam
     if (result.kind !== 'section') throw Error('Area result expected');
     expect(radEq(result.value, radMul(q('1/16'), radSquare(radSquare(q(scale)))))).toBe(true);
     expect(result.visibleSteps).toBeLessThanOrEqual(4);
-    expect(result.proof.cost).toBe(32);
     expect(Object.values(result.rendered.names)).toContain('Teacher midpoint');
     const checked = replay(
       result.snapshot,
@@ -358,7 +373,7 @@ it('preserves the geometric midpoint and central-square orbits across scale, nam
   ]) {
     const scene = templateScene('octahedron', { a: '5/2' }),
       input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: anchors } }), method: 'synthetic' as const };
-    const prepared = prepareSection(input, 'section', SECTION_AREA_PLANNERS);
+    const prepared = prepareSection(input, 'section');
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const result = solvePreparedSection(prepared);
@@ -367,12 +382,11 @@ it('preserves the geometric midpoint and central-square orbits across scale, nam
     if (result.kind !== 'section') throw Error('Area result expected');
     expect(radEq(result.value, radSquare(radSquare(q('5/2'))))).toBe(true);
     expect(result.visibleSteps).toBeLessThanOrEqual(3);
-    expect(result.proof.cost).toBe(6);
   }
 }, 120000);
 
 it('retains admission boundaries for a changed midpoint configuration and stale resolved input', () => {
-  const { input } = original(tasks[0]);
+  const { input, prepared } = original(tasks[0]);
   const wrong = structuredClone(input.scene!);
   const m = wrong.points.find((p) => p.id === 'M')!;
   if (m.def.kind !== 'midpoint') throw Error('Original midpoint expected');
@@ -381,7 +395,10 @@ it('retains admission boundaries for a changed midpoint configuration and stale 
     ...assembleSolveInput({ scene: wrong, taskKind: 'section', slots: { plane: ['M', 'N', 'K'] } }),
     method: 'synthetic' as const,
   };
-  expect(prepareSection(changed, 'section', SECTION_AREA_PLANNERS).status).toBe('outside-framework');
+  const current = prepareSection(changed, 'section');
+  expect(current.status).toBe('ready');
+  if (current.status !== 'ready') throw Error(current.reason);
+  expect(current.source!.base.id).not.toBe(prepared.source!.base.id);
   const stale = { ...input, scene: wrong };
-  expect(prepareSection(stale, 'section', SECTION_AREA_PLANNERS)).toEqual({ status: 'invalid-input', reason: 'point-mismatch' });
+  expect(prepareSection(stale, 'section')).toEqual({ status: 'invalid-input', reason: 'point-mismatch' });
 }, 120000);

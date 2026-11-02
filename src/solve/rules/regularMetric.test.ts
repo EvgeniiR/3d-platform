@@ -10,6 +10,7 @@ import { RAD_ONE, radEq, radMul, radSub } from '../../math/rad';
 import { v3, vScale } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
 import { constructionDivision, regularCentre, regularRadius, regularSideAltitude } from './regularMetric';
+import { fragmentFixture } from '../templates/dihedralRealization.testSupport';
 
 function fixture(n: number, scale: string, rotation = 0, sign = 1) {
   const coords =
@@ -263,4 +264,136 @@ describe('regular polygon metric rules', () => {
       expect(spent).toBeLessThanOrEqual(2);
     }
   });
+});
+
+it('opens native endpoint altitudes in every square and hexagon orientation without constructing a foot', () => {
+  for (const n of [4, 6])
+    for (const scale of ['1/3', '4', 'sqrt(2)'])
+      for (let rotation = 0; rotation < n; rotation++)
+        for (const direction of [1, -1]) {
+          const f = fixture(n, scale, rotation, direction),
+            snapshot = f.snapshot();
+          const target = {
+            kind: 'length-sq' as const,
+            segment: n === 4 ? ([f.cycle[2], f.cycle[1]] as const) : ([f.cycle[0], f.cycle[2]] as const),
+          };
+          const rows = [
+            ...regularSideAltitude.backward!({
+              snapshot,
+              goal: target,
+              points: Object.keys(snapshot.points),
+              facts: [{ kind: 'regular-polygon', cycle: f.cycle }],
+              spend: () => true,
+              early: true,
+            }),
+          ];
+          expect(rows).toHaveLength(2);
+          for (const row of rows) {
+            expect(row.premises.map((claim) => claim.kind)).toEqual(['regular-polygon', 'on-line', 'length-sq']);
+            const inputs = row.premises.map((claim) => (claim.kind === 'length-sq' ? { ...claim, value: f.square } : claim)) as Claim[];
+            const result = regularSideAltitude.check(snapshot, row.binding, inputs)!;
+            expect(result.outputs.map((claim) => claim.kind)).toEqual(['orthogonal-directions', 'length-sq']);
+            expect(result.outputs[1]).toMatchObject({ kind: 'length-sq', value: radMul(f.square, q(n === 4 ? '1' : '3')) });
+            expect(result.introduces).toEqual([]);
+            for (let at = 0; at < inputs.length; at++)
+              expect(
+                regularSideAltitude.check(
+                  snapshot,
+                  row.binding,
+                  inputs.filter((_claim, index) => index !== at),
+                ),
+              ).toBeNull();
+            expect(regularSideAltitude.theorem!.outputs!(row.binding)!.map((claim) => claim.kind)).toEqual([
+              'orthogonal-directions',
+              'length-sq',
+            ]);
+            expect(fragmentFixture(snapshot, inputs, row.binding, regularSideAltitude, 1).proof.root.output).toBe(1);
+          }
+        }
+});
+
+it('subscribes the native altitude role only to a late checked regular-polygon given', async () => {
+  const { incidenceDefinition } = await import('./pilotIncidence');
+  const { createExtensibleInferenceWorkspace } = await import('../claim/inferenceWorkspace');
+  const { createIncrementalSearch } = await import('../planning/incrementalSearch');
+  const { liveFixtureSupports } = await import('../claim/ordinaryFixture.testSupport');
+  const f = fixture(6, '4');
+  const inputs: Claim[] = [
+    { kind: 'length-sq', segment: ['2', '3'], value: f.square },
+    ...f.cycle.flatMap((point, at): Claim[] => {
+      const side = line(point, f.cycle[(at + 1) % 6]);
+      return side.map((point) => ({ kind: 'on-line', point, line: side }));
+    }),
+    { kind: 'regular-polygon', cycle: f.cycle },
+  ];
+  const snapshot = freezeSnapshot({
+    points: Object.fromEntries(Object.entries(f.points).filter(([, record]) => record.origin === 'given')),
+    planes: {},
+    sources: Object.fromEntries(
+      inputs.map((claim, at) => [`given:${at}`, { claim, origin: { kind: 'template' as const, clause: 'isolated-regular-worksheet' } }]),
+    ),
+    reservedNames: [],
+  });
+  // The source agenda delivers the literal regularity given after its checked numeric/incidence givens.
+  const declared: RuleSpec = {
+    id: 'source.admit',
+    revision: 1,
+    family: 'definition',
+    chapter: 'foundations',
+    cost: 0,
+    print: 'inline',
+    *propose() {},
+    check(frame, binding, premises) {
+      const claim = binding.kind === 'source.admit' ? frame.sources[binding.source]?.claim : undefined;
+      return frame.id === snapshot.id && !premises.length && claim && holds(frame, claim) ? { outputs: [claim], introduces: [] } : null;
+    },
+  };
+  const observations: boolean[] = [];
+  const reading: RuleSpec = {
+    ...regularSideAltitude,
+    *backward(view) {
+      observations.push((view.factsOfKind?.('regular-polygon') ?? view.facts ?? []).some((claim) => claim.kind === 'regular-polygon'));
+      yield* regularSideAltitude.backward!(view);
+    },
+  };
+  const registry = [declared, incidenceDefinition, reading],
+    authority = { validate: (frame: ProofSnapshot) => frame.id === snapshot.id };
+  const context = { method: 'synthetic', chapter: 'perpendicularity', allowBeyondSyllabus: false } as const;
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, authority);
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority,
+    roots: [{ kind: 'length-sq', segment: ['0', '2'] }],
+    *discover() {},
+  });
+  const drain = () => {
+    while (search.state() === 'running') search.resume(16);
+  };
+  drain();
+  expect(search.state()).toBe('closed');
+  expect(observations).toContain(false);
+  expect(observations).toContain(true);
+  expect(search.roots()).toHaveLength(1);
+  expect(workspace.facts[search.roots()[0]]).toMatchObject({ kind: 'length-sq', value: q('48') });
+  const before = observations.length;
+  expect(workspace.intern({ kind: 'incidence.definition', point: '0', carrier: { kind: 'line', line: ['0', '3'] } }, [])).not.toBeNull();
+  search.observeCheckedFacts();
+  drain();
+  expect(observations).toHaveLength(before);
+  const support = [...liveFixtureSupports(workspace, search.roots(), { depth: 16 })][0]!;
+  const concrete = workspace.materialize(support);
+  expect(replay(snapshot, concrete.candidate, concrete.store, registry, {}, authority, { context }).ok).toBe(true);
+  expect(
+    replay(
+      snapshot,
+      concrete.candidate,
+      concrete.store,
+      registry.filter((rule) => rule.id !== 'regular.side-altitude'),
+      {},
+      authority,
+      { context },
+    ).ok,
+  ).toBe(false);
 });

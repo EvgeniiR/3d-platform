@@ -1,36 +1,23 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { templateScene } from '../../test/scenes';
-import { compileTetraDivisionLength } from '../algebra/tetraDivisionCompiler';
-import { MEASURE_RULES } from '../measures/registry';
 import { renderMeasureSolution } from '../measures/templates';
-import { createFigureSnapshot } from '../rules/figureSources';
+import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { auditPublishedSolution, finalizePresentation, retainedEvidence } from './presentationFinalize';
+import { PRIMITIVE_SCHOOL_RULES, primitiveSchoolProofFixture } from './primitiveSchoolProof.testSupport';
+import { replay } from './replay';
 
-const target = ['M', 'N'] as const;
 function printed(locale: 'ru' | 'en' = 'en') {
   setAppLocale(locale);
-  const scene = templateScene('general-tetrahedron', {
-    baseMode: 'six-edges',
-    a: '3',
-    b: '4',
-    c: '5',
-    d: '12',
-    e: 'sqrt(153)',
-    f: 'sqrt(160)',
+  const { request } = primitiveSchoolProofFixture({ mode: 'scalar', a: 3 / 2, b: 2, c: 6 });
+  const replayed = replay(request.snapshot, request.candidate, request.store, PRIMITIVE_SCHOOL_RULES, undefined, FIGURE_AUTHORITY, {
+    context: PILOT_PROOF_CONTEXT,
   });
-  scene.points.push(
-    { id: 'M', name: 'M', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '1/2' } },
-    { id: 'N', name: 'N', role: 'aux', def: { kind: 'on-line', a: 'C', b: 'D', t: '1/2' } },
-  );
-  const snapshot = createFigureSnapshot(scene, target, {}, {});
-  if (!snapshot) throw Error('Missing tetrahedron snapshot');
-  const compiled = compileTetraDivisionLength(snapshot, target, PILOT_PROOF_CONTEXT);
-  if (compiled.status !== 'compiled') throw Error(compiled.status);
-  const proof = compiled.result.proof,
-    formatted = finalizePresentation(
-      renderMeasureSolution(snapshot, proof, MEASURE_RULES, { kind: 'segment-length', segment: target }),
+  if (!replayed.ok) throw Error(replayed.error);
+  const snapshot = request.snapshot,
+    proof = replayed.proof;
+  const formatted = finalizePresentation(
+      renderMeasureSolution(snapshot, proof, PRIMITIVE_SCHOOL_RULES, { kind: 'segment-length', segment: ['B', 'D'] }),
       proof,
       snapshot,
     ),
@@ -78,7 +65,7 @@ function numberAlterations(line: string): string[] {
 }
 
 describe('independent arithmetic audit of aligned equality chains', () => {
-  it.each(['ru', 'en'] as const)('reads the actual compiled chains and finds no gap in %s', (locale) => {
+  it.each(['ru', 'en'] as const)('reads the actual original-rule chains and finds no gap in %s', (locale) => {
     const result = printed(locale);
     for (const audit of [result.formatted.derivation, result.audit()]) {
       expect(audit.gaps).toEqual([]);

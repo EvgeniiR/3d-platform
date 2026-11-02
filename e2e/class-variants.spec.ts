@@ -35,7 +35,25 @@ const countField = (page: Page) => dialogOf(page).getByLabel('Вариантов
 const printedCards = (page: Page) => page.locator('.print-root .class-card');
 const printedNumbers = (page: Page) =>
   printedCards(page).evaluateAll((nodes) => nodes.map((node) => Number(node.getAttribute('data-variant'))));
-const statements = (page: Page) => dialogOf(page).locator('.class-variant .class-card__statement').allTextContents();
+const statements = async (page: Page) => {
+  const dialog = dialogOf(page);
+  for (const button of await dialog.getByRole('button', { name: /Условие и чертёж варианта/ }).all()) {
+    if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+  }
+  return dialog.locator('.class-variant__detail .class-card__statement').allTextContents();
+};
+async function configurePrinting(page: Page) {
+  const configure = dialogOf(page).getByRole('button', { name: 'Настроить печать', exact: true });
+  if (await configure.count()) await configure.click();
+}
+async function backToVariants(page: Page) {
+  await dialogOf(page).getByRole('button', { name: 'Назад к вариантам', exact: true }).click();
+}
+async function printAndReturn(page: Page) {
+  await configurePrinting(page);
+  await dialogOf(page).getByRole('button', { name: 'Печать', exact: true }).click();
+  await backToVariants(page);
+}
 
 test.beforeEach(async ({ page }) => {
   // The browser's print dialog is not under test (and a headless one has no window): count the calls instead.
@@ -51,6 +69,11 @@ test.beforeEach(async ({ page }) => {
 
 async function openDialog(page: Page) {
   await variantsButton(page).click();
+  await expect(dialogOf(page)).toBeVisible();
+  // These print/recovery scenarios deliberately request the teacher's answer key.
+  await configurePrinting(page);
+  await dialogOf(page).getByRole('button', { name: 'Карточки и ответы', exact: true }).click();
+  await backToVariants(page);
   return dialogOf(page);
 }
 
@@ -79,10 +102,12 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   const cards = printedCards(page);
   await expect(cards).toHaveCount(4);
   expect(await printedNumbers(page)).toEqual([1, 2, 3, 4]);
+  await expect(dialog.locator('.class-variants__preview .class-card')).toHaveCount(0);
+  await statements(page);
   await expect(dialog.locator('.class-variants__preview .class-card')).toHaveCount(4);
   await expect(dialog.locator('.class-card').first()).toContainText('Вариант 1');
   await expect(dialog.locator('.class-card__figure').first()).toBeVisible();
-  const print = dialog.getByRole('button', { name: 'Печать', exact: true });
+  const print = dialog.getByRole('button', { name: 'Настроить печать', exact: true });
   await expect(print).toBeEnabled();
   expect((await print.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
 
@@ -105,6 +130,7 @@ test('a teacher asks for variants and prints a card for each, then the answer ke
   await countField(page).fill('4');
   await expect(cards).toHaveCount(4);
 
+  await configurePrinting(page);
   // The line for the name goes with its switch, in the preview and in the print root alike.
   await expect(page.locator('.print-root .class-card__name')).toHaveCount(4);
   await dialog.locator('label.switch', { hasText: 'Строка для фамилии' }).click();
@@ -201,7 +227,7 @@ test('a printed set is stored with the task: after a reload the dialog shows the
   const dialog = await openDialog(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
   const before = await statements(page);
-  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  await printAndReturn(page);
   expect(await page.evaluate(() => Reflect.get(window, '__prints'))).toBe(1);
   await dialog.locator('.class-variants__footer').getByRole('button', { name: 'Закрыть', exact: true }).click();
   await waitForStoredWork(page);
@@ -217,7 +243,7 @@ test('a printed set is stored with the task: after a reload the dialog shows the
   expect(await reopened.getByRole('progressbar').count()).toBe(0);
   expect(await statements(page)).toEqual(before);
   await expect(printedCards(page)).toHaveCount(4);
-  await expect(reopened.getByRole('button', { name: 'Печать', exact: true })).toBeEnabled();
+  await expect(reopened.getByRole('button', { name: 'Настроить печать', exact: true })).toBeEnabled();
   // The one way to search again is a stale set's: a set of the task as it is has no such button.
   await expect(reopened.getByRole('button', { name: /Подобрать/ })).toHaveCount(0);
 });
@@ -229,7 +255,7 @@ test('replacing a variant is an edit of the document: the undo on the board brin
   // Printing stores the set; the replacement after it is the step the undo takes back. The stored set is
   // checked again against the task before the list returns, so the list is read once it has.
   const before = await statements(page);
-  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  await printAndReturn(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
   expect(await statements(page)).toEqual(before);
   await dialog.getByRole('button', { name: 'Заменить вариант 2', exact: true }).click();
@@ -279,12 +305,15 @@ test('a teacher adds a variant of their own: the number follows the list, and th
   await expect(printedCards(page)).toHaveCount(31);
   expect((await printedNumbers(page)).at(-1)).toBe(31);
   await expect(page.locator('.print-root .class-answers tbody tr')).toHaveCount(31);
-  await expect(dialog.getByRole('button', { name: 'Печать', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Настроить печать', exact: true })).toBeEnabled();
 
   // The remarks stand on the variant's card and name the numbers; the top of the dialog only says where to look.
-  const cautions = added.locator('.class-variant__cautions');
+  await added.getByRole('button', { name: /Условие и чертёж/ }).click();
+  await dialog.getByRole('button', { name: 'Показать ответ и замечания', exact: true }).last().click();
+  const cautions = added.locator('xpath=following-sibling::tr[1]').locator('.class-variant__cautions');
   await expect(cautions).toContainText('Замечания к варианту 31');
   await expect(cautions).toContainText('в исходной задаче');
+  await added.focus();
   await expect(added).toBeFocused();
   const status = dialog.getByRole('button', { name: 'Вариант 31 добавлен — есть замечания', exact: true });
   await expect(status).toBeVisible();
@@ -299,6 +328,7 @@ test('prints only the answer key, or only the cards, with one card for each vari
   await openTaskbookTask(page, PYRAMID);
   const dialog = await openDialog(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
+  await configurePrinting(page);
   await dialog.getByRole('button', { name: 'Только ответы', exact: true }).click();
   await expect(printedCards(page)).toHaveCount(0);
 
@@ -315,6 +345,7 @@ test('prints only the answer key, or only the cards, with one card for each vari
   await expect(printedCards(page)).toHaveCount(4);
   await dialog.getByRole('button', { name: 'Карточки и ответы', exact: true }).click();
   await dialog.getByRole('button', { name: '4 карточки', exact: true }).click();
+  await backToVariants(page);
   await countField(page).fill('12');
   await expect(printedCards(page)).toHaveCount(12);
   await expect(page.locator('.print-root .class-sheet--4')).toHaveCount(3);
@@ -327,15 +358,15 @@ test('when fewer variants exist than asked for, the gap is filled by repeating t
   await openTaskbookTask(page, SHORT_OF_THIRTY);
   const dialog = await openDialog(page);
   await countField(page).fill('30');
-  const outcome = dialog.getByText(/Равноценных вариантов нашлось \d+ из 30\./);
+  const outcome = dialog.getByText(/Найдено \d+ из 30\./);
   await expect(outcome).toBeVisible({ timeout: SEARCH_OF_THIRTY });
-  const found = Number(/нашлось (\d+) из 30/.exec(await outcome.innerText())![1]);
+  const found = Number(/Найдено (\d+) из 30/.exec(await outcome.innerText())![1]);
   expect(found).toBeGreaterThanOrEqual(2);
   expect(found).toBeLessThan(30);
   await expect(dialog.locator('.class-variant')).toHaveCount(found);
   // One row of actions under the outcome, and nothing else to fill the gap with.
   const row = dialog.locator('.class-variants__toolbar').getByRole('button');
-  await expect(row).toHaveText([`Повторить найденные (ещё ${30 - found})`, 'Добавить свой вариант']);
+  await expect(row).toHaveText([`Повторить найденные (ещё ${30 - found})`, 'Добавить свой вариант', 'Повторить поиск']);
   for (const name of await row.allInnerTexts()) expect(name).not.toBe('');
   expect((await row.first().boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(40);
   await expect(printedCards(page)).toHaveCount(found);
@@ -366,7 +397,7 @@ test('a stored set raises the number by continuing the search and lowers it by t
   const dialog = await openDialog(page);
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
   const first = await statements(page);
-  await dialog.getByRole('button', { name: 'Печать', exact: true }).click();
+  await printAndReturn(page);
   // The stored set is checked again against the task before the list returns: it is the same four variants.
   await expect(dialog.locator('.class-variant')).toHaveCount(4);
   expect(await statements(page)).toEqual(first);
@@ -383,4 +414,52 @@ test('a stored set raises the number by continuing the search and lowers it by t
   await dialog.getByRole('button', { name: 'Отменить последнее изменение набора', exact: true }).click();
   await expect(dialog.locator('.class-variant')).toHaveCount(7);
   await expect(countField(page)).toHaveValue('7');
+});
+
+test('collects parameters before printing, reveals answers deliberately and preserves choices through Back', async ({ page }) => {
+  await openTaskbookTask(page, PYRAMID);
+  await variantsButton(page).click();
+  const dialog = dialogOf(page);
+  await expect(dialog.locator('.class-variant')).toHaveCount(4);
+  await expect(dialog.locator('.class-variant__answer')).toHaveCount(0);
+  await expect(dialog.locator('.class-variants__preview .class-card')).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.locator('.print-root .class-answers')).toHaveCount(0);
+  const values = await dialog.locator('.class-variant td:not(:last-child)').allTextContents();
+  await dialog.getByRole('button', { name: 'Условие и чертёж варианта 2', exact: true }).click();
+  await expect(dialog.locator('.class-variant__detail .class-card')).toHaveCount(1);
+  await expect(dialog.locator('.class-variant__answer')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Показать ответ и замечания', exact: true }).click();
+  await expect(dialog.locator('.class-variant__answer')).toHaveCount(1);
+  await configurePrinting(page);
+  const preview = dialog.getByRole('region', { name: 'Предварительный просмотр листов A4', exact: true });
+  await expect(preview.locator('.class-sheet--2')).toHaveCount(2);
+  await expect(preview.locator('.class-answers')).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const paper = await preview.locator('.class-sheet').first().boundingBox();
+      return paper ? paper.height / paper.width : 0;
+    })
+    .toBeCloseTo(297 / 210, 2);
+  await dialog.getByRole('button', { name: '4 карточки', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Карточки и ответы', exact: true }).click();
+  const decimals = dialog.getByRole('checkbox', { name: 'Добавить приближённые значения к точным ответам', exact: true });
+  const surname = dialog.getByRole('checkbox', { name: 'Строка для фамилии', exact: true });
+  await expect(decimals).not.toBeChecked();
+  await dialog.locator('label.switch').filter({ hasText: 'Добавить приближённые значения к точным ответам' }).click();
+  await expect(decimals).toBeChecked();
+  await expect(surname).toBeChecked();
+  await dialog.locator('label.switch').filter({ hasText: 'Строка для фамилии' }).click();
+  await expect(surname).not.toBeChecked();
+  await expect(preview.locator('.class-sheet--4')).toHaveCount(1);
+  await expect(preview.locator('.class-answers tbody tr')).toHaveCount(4);
+  await expect(preview.locator('.class-card__name')).toHaveCount(0);
+  await backToVariants(page);
+  expect(await dialog.locator('.class-variant td:not(:last-child)').allTextContents()).toEqual(values);
+  await expect(dialog.locator('.class-variant__answer')).toHaveCount(1);
+  await expect(dialog.locator('.class-variant__detail .class-card')).toHaveCount(1);
+  await configurePrinting(page);
+  await expect(dialog.getByRole('checkbox', { name: 'Добавить приближённые значения к точным ответам', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: 'Строка для фамилии', exact: true })).not.toBeChecked();
+  await expect(preview.locator('.class-sheet--4')).toHaveCount(1);
 });

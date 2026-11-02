@@ -1,4 +1,5 @@
 import { theoremLength } from './theoremDeclaration';
+import { heldPythagoras } from './heldPythagoras';
 import { pythagorasBackward } from './backwardMetric';
 import { incrementalDistanceRoots } from './incrementalDistances';
 import { compare } from '../claim/identity';
@@ -118,6 +119,8 @@ export const constructionFootPlane = makeRule({
 export const metricPythagoras = makeRule({
   id: 'metric.pythagoras',
   theorem: {
+    inverse: heldPythagoras,
+    backwardEarly: true,
     outputKinds: ['length-sq'],
     reads: ['orthogonal-directions', 'length-sq'],
     outputs: (binding) => {
@@ -169,6 +172,8 @@ export const metricPythagoras = makeRule({
 export const metricPythagorasLeg = makeRule({
   id: 'metric.pythagoras-leg',
   theorem: {
+    inverse: heldPythagoras,
+    backwardEarly: true,
     outputKinds: ['length-sq'],
     reads: ['orthogonal-directions', 'length-sq'],
     outputs: (binding) => {

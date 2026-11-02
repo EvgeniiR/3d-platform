@@ -37,7 +37,7 @@ function pixels(value: string): number {
 }
 
 /** What the open overlay drawers cover of this element right now. */
-export function drawerCover(element: Element | null): SideCover {
+function drawerCover(element: Element | null): SideCover {
   const workspace = element?.closest('.workspace');
   if (!element || !workspace || typeof getComputedStyle === 'undefined') return NO_COVER;
   const style = getComputedStyle(workspace);

@@ -193,7 +193,10 @@ test('the solution starts closed and leaves with the walkthrough when the data c
   await expect(firstStep).toHaveAttribute('aria-pressed', 'true');
 
   await exitWalkthrough(page);
-  await page.locator('.question-field[data-slot-key="l1"]').getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
+  await openTaskFields(page);
+  const firstLine = page.locator('.question-field[data-slot-key="l1"]');
+  await firstLine.getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await firstLine.getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
   await expect(walkthroughEntry(page)).toBeDisabled();
   await expect(page.locator('.solution__question')).toHaveCount(0);
 });
@@ -292,7 +295,9 @@ test('prepared data is deactivated and cleared only explicitly', async ({ page }
   const before = await operands.allTextContents();
   await clickScene(page, SPOT.topFace);
   expect(await operands.allTextContents()).toEqual(before);
-  await page.locator('.question-field[data-slot-key="l1"]').getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
+  const firstLine = page.locator('.question-field[data-slot-key="l1"]');
+  await firstLine.getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await firstLine.getByRole('button', { name: 'Очистить поле «Первая прямая»', exact: true }).click();
   await expect(operands.first()).toHaveText('первая прямая');
   await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(operands.first()).toHaveText('AB');
@@ -325,7 +330,19 @@ test('a statement placeholder switches picking on the drawing on and offers only
   // A click on the drawing and a choice from the list fill one and the same field.
   await clickScene(page, vertexA);
   await expect(operand).toHaveText('первая прямая');
-  await expect(field.locator('.chip')).toHaveText(['A']);
+  // Read the exact operand text independently of its visible removal action.
+  await expect
+    .poll(() =>
+      field.locator('.chip').evaluateAll((chips) =>
+        chips.map((chip) => {
+          const value = chip.cloneNode(true) as HTMLElement;
+          value.querySelector('.chip__remove')?.remove();
+          return value.textContent?.trim() ?? '';
+        }),
+      ),
+    )
+    .toEqual(['A']);
+  await expect(field.locator('.chip__remove')).toHaveAttribute('aria-label', 'Убрать точку A из поля «Первая прямая»');
   await expect(field.locator('.slot__count')).toHaveText('1/2');
   await expect(page.locator('.statement-token--taskField').first()).toBeVisible();
 
@@ -380,15 +397,17 @@ test("a placeholder's cross first erases the selection and removes the mention o
   await expect(page.getByRole('button', { name: /Объект условия, данные задачи: (первая прямая|точка|плоскость)/ }).first()).toBeVisible();
 });
 
-test('canonical fields precede the linked statement and retain the same values after reload', async ({ page }) => {
+test('the linked statement precedes canonical fields and both retain the same values after reload', async ({ page }) => {
   const fields = page.locator('.question-field');
   await expect(fields).toHaveCount(2);
   await expect(fields.first()).toContainText('Первая прямая');
   await expect(fields.nth(1)).toContainText('Вторая прямая');
   const question = (await page.locator('.question-section').boundingBox())!;
   const statement = (await page.locator('.statement-mode').boundingBox())!;
-  expect(question.y + question.height).toBeLessThanOrEqual(statement.y);
+  expect(statement.y + statement.height).toBeLessThanOrEqual(question.y);
   await fillTaskField(page, 'Первая прямая', ['A', 'B']);
+  await fields.first().getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await expect(fields.first().locator('.chip').first()).toBeVisible();
   await expect(fields.first().locator('.chip')).toHaveCount(2);
   await expect(fields.first().locator('.chip__remove').first()).toHaveAttribute('aria-label', 'Убрать точку A из поля «Первая прямая»');
   await expect(fields.first().locator('.chip__remove').nth(1)).toHaveAttribute('aria-label', 'Убрать точку B из поля «Первая прямая»');
@@ -400,6 +419,8 @@ test('canonical fields precede the linked statement and retain the same values a
   await waitForScene(page);
   await openTaskFields(page);
   await expect(fields).toHaveCount(2);
+  await fields.first().getByRole('button', { name: 'Изменить поле «Первая прямая»', exact: true }).click();
+  await expect(fields.first().locator('.chip').first()).toBeVisible();
   await expect(fields.first().locator('.chip')).toHaveCount(2);
   await expect(fields.first().locator('.chip__remove').first()).toHaveAttribute('aria-label', 'Убрать точку A из поля «Первая прямая»');
   await expect(fields.first().locator('.chip__remove').nth(1)).toHaveAttribute('aria-label', 'Убрать точку B из поля «Первая прямая»');
@@ -474,7 +495,7 @@ test('statement selection preserves an unfinished segment as an independent tran
   await expect(page.locator('.statement-token--face')).toBeVisible();
   await expect(page.getByText(/Отрезок начат в/)).toBeVisible();
   await expect(pointLabels).toHaveCount(initialPointCount + 1);
-  await expect((await drawingTools(page)).getByRole('button', { name: 'Строить отрезки' })).toHaveClass(/is-active/);
+  await expect((await drawingTools(page)).getByRole('button', { name: 'Строить отрезки' })).toHaveAttribute('aria-pressed', 'true');
   await closeDrawingTools(page);
 
   // The same pending endpoint remains usable after the statement picker closes.

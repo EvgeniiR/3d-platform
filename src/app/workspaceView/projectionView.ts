@@ -1,3 +1,5 @@
+import { stepCuesOf } from './cues';
+import type { RevealStage } from '../../solve/steps';
 /**
  * What the orthographic drawing stands on and how it is built: the saved base, the plane of a
  * solution step that temporarily replaces it, the projection itself, its exact labels and the
@@ -13,7 +15,7 @@ import { faceRefsForDisplay } from '../../model/sceneNames';
 import type { ResolvedScene, Scene } from '../../model/types';
 import { stepPlaneLabel } from '../../solve/stepViews';
 import { tr } from '../../i18n/messages';
-import type { Solution, StepView } from '../../solve/types';
+import type { Cue, Solution, StepView } from '../../solve/types';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
 import type { RenderFigure } from '../../scene/renderFigure';
 
@@ -26,6 +28,7 @@ export const STEP_PLANE_KEY = 'step:';
 /** A step whose plane the drawing stands on, with its place in the list of steps. */
 export interface StepPlane {
   number: number;
+  cues: readonly Cue[];
   view: Extract<StepView, { trueShape: true }>;
 }
 
@@ -66,10 +69,10 @@ export function standingProjectionBase(figure: RenderFigure, chosen: ProjectionB
  * on screen with a plane of its own. Its view is read from the solution as it is now, so
  * a followed answer carries the drawing along with the moving point.
  */
-export function stepPlaneOf(solution: Solution, stepPlaneId: string, revealed: number): StepPlane | null {
+export function stepPlaneOf(solution: Solution, stepPlaneId: string, revealed: number, stage: RevealStage = 'full'): StepPlane | null {
   const index = solution.steps.findIndex((step) => step.id === stepPlaneId);
   const view = index >= 0 && index < revealed ? solution.steps[index].view : undefined;
-  return view?.trueShape ? { number: index + 1, view } : null;
+  return view?.trueShape ? { number: index + 1, view, cues: stepCuesOf(solution, index, revealed, stage) } : null;
 }
 
 /** What the drawing is built relative to: the step's plane, or the base the lesson keeps. */

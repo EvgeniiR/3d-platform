@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { application, fixed, q, ref, world } from './core.testSupport';
-import { checkedArithmeticWork } from './arithmeticWork';
+import { checkedArithmeticWork, schoolArithmeticExplanation } from './arithmeticWork';
 import { freezeSnapshot } from './identity';
 import type { Claim } from './types';
 
@@ -62,6 +62,23 @@ describe('school arithmetic operand DAG', () => {
       [ref(given, 1), ref(given, 0)],
       [length('C', 'B', '13')],
     );
+    const reversedGiven = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], [...given.outputs].reverse());
+    const reversed = application(snapshot, b.binding, [ref(reversedGiven, 0), ref(reversedGiven, 1)], b.outputs);
+    const operandQuantities = (apps: typeof a[], root: typeof a) => {
+      const explanation = schoolArithmeticExplanation(snapshot, apps, ref(root));
+      const sum = explanation.expressions.find((expression) => expression.kind === 'operation' && expression.operation === 'add');
+      if (sum?.kind !== 'operation') throw Error('Expected the checked Pythagoras sum');
+      return sum.operands.map((id) => {
+        const operand = explanation.expressions.find((expression) => expression.id === id);
+        if (operand?.kind !== 'quantity') throw Error('Expected the original checked leg quantity');
+        return operand.quantity;
+      });
+    };
+    expect(operandQuantities([reversedGiven, reversed], reversed)).toEqual(operandQuantities([given, a], a));
+    expect(operandQuantities([given, b], b)).toEqual(operandQuantities([given, a], a));
+    expect(checkedArithmeticWork(snapshot, [reversedGiven, reversed], ref(reversed))).toEqual(
+      checkedArithmeticWork(snapshot, [given, a], ref(a)),
+    );
     const done = application(
       snapshot,
       { kind: 'metric.equal-segment', first: ['B', 'C'], second: ['C', 'B'] },
@@ -77,6 +94,32 @@ describe('school arithmetic operand DAG', () => {
       premises: app.premises.map((p) => ({ ...p, app: `opaque-${apps.findIndex((x) => x.id === p.app)}` })),
     }));
     expect(checkedArithmeticWork(snapshot, renamed, { ...ref(done), app: 'opaque-3' })).toEqual(work);
+  });
+
+  it('keeps nested commutative display operands stable without reordering a quotient', () => {
+    const snapshot = freezeSnapshot({ ...world(), sources: {} });
+    const inspect = (reverse: boolean) => {
+      const lengths = [length('A', 'B', '4'), length('C', 'D', '16'), length('A', 'D', '9')];
+      const given = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], reverse ? [...lengths].reverse() : lengths);
+      const area = application(snapshot, {
+        kind: 'section.area-parallel-bases', cycle: ['A', 'B', 'C', 'D'],
+        bases: reverse ? [['C', 'D'], ['A', 'B']] : [['A', 'B'], ['C', 'D']], vertex: 'A', foot: 'D',
+      }, given.outputs.map((_claim, at) => ref(given, at)),
+      [{ kind: 'section-area-sq', plane: 'fixture', cycle: ['A', 'B', 'C', 'D'], value: q('81') }]);
+      const explanation = schoolArithmeticExplanation(snapshot, [given, area], ref(area));
+      expect(explanation.unsupported).toEqual([]);
+      const result = explanation.applications.find((entry) => entry.owner === area.id)!.results[0].expression;
+      const shape = (id: number): unknown => {
+        const expression = explanation.expressions.find((entry) => entry.id === id)!;
+        return expression.kind === 'quantity' ? expression.quantity : [expression.operation, ...expression.operands.map(shape)];
+      };
+      return { shape: shape(result), work: checkedArithmeticWork(snapshot, [given, area], ref(area)) };
+    };
+    const original = inspect(false), reversed = inspect(true);
+    expect(reversed).toEqual(original);
+    expect(original.shape).toMatchObject(['divide', expect.any(Array), 'constant:2']);
+    expect(JSON.stringify(original.shape)).toContain('add');
+    expect(JSON.stringify(original.shape)).toContain('multiply');
   });
 
   it('shares a division evaluation across cooutputs without merging equal-valued unrelated lengths', () => {
@@ -143,6 +186,24 @@ describe('school arithmetic operand DAG', () => {
         unknown: [],
       });
     }
+  });
+
+  it.each([
+    ['1/3', '1'],
+    ['3/2', '81/4'],
+    ['-1/2', '9/4'],
+    ['-2', '36'],
+  ])('explains a parallel-division length at the directed share %s through its absolute value', (share, squared) => {
+    const snapshot = freezeSnapshot({ ...world(), sources: {} });
+    const division = (point: string, end: string): Claim => ({ kind: 'division', point, a: 'A', b: end, t: q(share) });
+    const given = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], [division('K', 'B'), division('N', 'D'), length('B', 'D', '9')]);
+    const cut = application(
+      snapshot,
+      { kind: 'similarity.parallel-division', vertex: 'A', first: 'B', second: 'D', point: 'K', image: 'N' },
+      [ref(given, 0), ref(given, 1), ref(given, 2)],
+      [length('K', 'N', squared)],
+    );
+    expect(checkedArithmeticWork(snapshot, [given, cut], ref(cut)).unknown).toEqual([]);
   });
 
   it('reports missing decomposition instead of assigning a free evaluation', () => {

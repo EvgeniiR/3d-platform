@@ -432,18 +432,24 @@ test('notes survive representation, save-as, and return to the same saved docume
   await expect(page.getByLabel('Название задачи')).toHaveValue('Пометки для сохранения — копия');
   await expect(note).toHaveCount(1);
 
-  await libraryButton(page).click();
-  const library = libraryDialog(page);
-  await library
-    .locator('.scene-card')
-    .filter({ hasText: 'Пометки для сохранения — копия' })
-    .getByRole('button', { name: 'Открыть' })
-    .click();
-  const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
-  await replace.getByRole('button', { name: 'Открыть задачу' }).click();
-  await waitForScene(page);
-  await expect(page.locator('.scene-ink')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Пометки', exact: true })).toBeVisible();
+  // The current saved row only closes Library. Leave for the original before
+  // returning to the copy, so both openings perform real document replacement.
+  for (const title of ['Пометки для сохранения', 'Пометки для сохранения — копия']) {
+    await libraryButton(page).click();
+    const library = libraryDialog(page);
+    await library
+      .locator('.scene-card')
+      .filter({ has: page.getByText(title, { exact: true }) })
+      .getByRole('button', { name: 'Открыть', exact: true })
+      .click();
+    const replace = page.getByRole('dialog', { name: 'Открыть другую задачу?' });
+    await expect(replace).toBeVisible();
+    await replace.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+    await waitForScene(page);
+    await expect(page.getByLabel('Название задачи')).toHaveValue(title);
+    await expect(page.locator('.scene-ink')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Пометки', exact: true })).toBeVisible();
+  }
 });
 
 test('turning off a paired figure suspends note editing and restores passive notes on return', async ({ page }, info) => {

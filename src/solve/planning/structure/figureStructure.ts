@@ -148,14 +148,30 @@ function build(figure: FigureSource): FigureStructure {
           : centre
             ? { line: line(apex, centre), ring: cycle, foot: 'centre', source: 'general-height' }
             : null;
-      const edges = f.kind === 'general-prism' ? classes(lateral(cycle, f.top)) : [];
+      const corresponding =
+        f.kind === 'general-prism'
+          ? cycle.map((p, i) => [line(p, cycle[(i + 1) % cycle.length]), line(f.top[i], f.top[(i + 1) % cycle.length])])
+          : [];
+      // Opposite sides are a consequence of the stated parallelogram, not of its measured shape.
+      const opposite =
+        f.base.kind === 'parallelogram'
+          ? [
+              [line(cycle[0], cycle[1]), line(cycle[2], cycle[3]!)],
+              [line(cycle[1], cycle[2]), line(cycle[3]!, cycle[0])],
+            ]
+          : [];
+      const edgeClasses = classes(
+        ...(f.kind === 'general-prism' ? [lateral(cycle, f.top)] : []),
+        ...corresponding,
+        ...opposite,
+      );
       return {
         faces,
         rings: [base],
         laterals: f.kind === 'general-prism' ? pairs(cycle, f.top) : [],
         normals: normal ? [normal] : [],
-        parallelClasses: edges,
-        equalClasses: edges,
+        parallelClasses: edgeClasses,
+        equalClasses: edgeClasses,
       };
     }
   }

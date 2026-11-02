@@ -1,7 +1,5 @@
 import { factKey } from '../claim/identity';
 import type { Claim, ClaimPattern, LineRef, ProofContext, ProofSnapshot } from '../claim/types';
-import type { DistanceRecipe, PreparedDistancePlan } from '../planning/distanceTypes';
-import type { SolveInput } from '../types';
 
 export type PositionKind =
   | 'prove-lines-parallel'
@@ -20,13 +18,6 @@ export type PositionConclusion = Extract<
   Claim,
   { kind: 'line-position' | 'line-plane-parallel' | 'planes-parallel' | 'segments-concurrent' }
 >;
-export type PositionRecipe = DistanceRecipe;
-export interface PositionPlannerInput {
-  readonly base: ProofSnapshot;
-  readonly context: ProofContext;
-  readonly question: Exclude<PositionQuestion, { kind: 'prove-segments-concurrent' }>;
-  readonly route?: SolveInput['route'];
-}
 export interface PreparedPositionTask {
   readonly status: 'ready';
   readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[];
@@ -35,12 +26,6 @@ export interface PreparedPositionTask {
   readonly source: ProofSnapshot;
   readonly goal: ClaimPattern;
   readonly goals: readonly ClaimPattern[];
-  readonly plans: readonly PreparedDistancePlan[];
-  readonly capability: {
-    readonly partition: string;
-    readonly recipeIds: readonly string[];
-    readonly sourceKind: NonNullable<ProofSnapshot['figure']>['kind'];
-  };
 }
 export type PositionPreparation =
   | PreparedPositionTask

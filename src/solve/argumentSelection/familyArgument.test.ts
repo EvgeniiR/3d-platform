@@ -10,8 +10,6 @@ import { captureArgument, reconstructArgument } from './reconstruct';
 import { createArgumentOperation } from './operation';
 import { ARGUMENT_PROFILE, type ArgumentKind, type StoredArgumentIntent } from './types';
 import { proofSemanticSignature } from '../claim/proofQuality';
-import { createExplorationExecutor } from '../../app/explorationExecution';
-import type { ExplorationResponse } from '../../app/explorationProtocol';
 import { createSolverExecutor } from '../../app/solverExecution';
 import type { SolverResponse } from '../../app/solverProtocol';
 import type { SolveInput } from '../types';
@@ -247,38 +245,18 @@ it('refuses an unrelated selected trace carrier and a different request route af
   ).toMatchObject({ status: 'stale', reason: 'route' });
 });
 
-it('reopens the exact selected section through the continuing Explorer owner and common publisher without discovery', () => {
+it('reopens the exact selected section through current replay and publication without discovery', () => {
   const input = { ...libraryInput(findLibraryTask('supplement1-cube-kind-a1bc1')!).input, method: 'synthetic' as const };
   const published = solve('section-kind', input),
     captured = captureArgument('section-kind', input, published, createArgumentOperation());
   if (captured.status !== 'ready' || !published.ok || published.diagnostics?.kind !== 'semantic-proof')
     throw Error('Missing selected section');
-  const stored = {
-    version: 'guided-solution-exploration-v1' as const,
-    profile: 'checked-school-proof-v1' as const,
-    actions: 'school-proof-moves-v2' as const,
-    method: 'synthetic' as const,
-    history: [],
-    argument: JSON.parse(JSON.stringify(captured.intent)),
-  };
   vi.spyOn(incrementalSearch, 'createIncrementalSearch').mockImplementation(() => {
     throw Error('No selected theorem rediscovery');
   });
-  const execute = createExplorationExecutor(),
-    binding = { key: 'selected-section-common-owner', epoch: 1 };
-  let response: ExplorationResponse = execute({
-    type: 'create',
-    ...binding,
-    sequence: 1,
-    request: { key: binding.key, locale: 'ru', kind: 'section-kind', input: structuredClone(input), constraints: { method: 'synthetic' } },
-    selected: stored,
-    resume: [],
-  });
-  for (let slice = 0; slice < 8 && response.type === 'view' && response.view.status === 'pending'; slice++)
-    response = execute({ type: 'advance', ...binding, sequence: slice + 2, session: response.view.binding.session });
-  expect(response.type, response.type === 'view' ? '' : JSON.stringify(response)).toBe('view');
-  if (response.type !== 'view') throw Error(JSON.stringify(response));
-  expect(response.restoring).toBe(false);
-  expect(response.restoredSelection?.solution).toEqual(published.solution);
-  expect(proofSemanticSignature(response.restoredSelection!.evidence.proof)).toBe(proofSemanticSignature(published.diagnostics.proof));
+  const restored = reconstructArgument('section-kind', structuredClone(input), JSON.parse(JSON.stringify(captured.intent)), createArgumentOperation());
+  expect(restored.status).toBe('published');
+  if (restored.status !== 'published') throw Error(JSON.stringify(restored));
+  expect(selectedSolution(restored.solution)).toEqual(selectedSolution(published.solution));
+  expect(proofSemanticSignature(restored.diagnostics.proof)).toBe(proofSemanticSignature(published.diagnostics.proof));
 });

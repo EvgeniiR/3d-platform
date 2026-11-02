@@ -8,7 +8,11 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
 import { replay } from '../claim/replay';
 import { resolvePoint } from '../claim/truth';
-import { withCompetitionScope } from '../claim/competitionScope';
+import { solveOrdinaryFixture } from '../claim/ordinaryFixture.testSupport';
+import { buildRenderPlan } from '../claim/render';
+import { finalizePresentation } from '../claim/presentationFinalize';
+import { POINT_LINE_RENDER_POLICY } from './renderPolicy';
+import { renderPointLineSolution } from './templates';
 import { mathematicalSourceIdentity } from '../claim/sourceLifecycle';
 import type { LineRef, ReplayedProof } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -33,10 +37,38 @@ function programs(scene: Scene, point: string, line: LineRef) {
   return task;
 }
 function certify(task: PreparedPointLineTask, accept?: (proof: ReplayedProof) => boolean) {
-  const found = withCompetitionScope(
-    { id: 'point-line-declared-mathematical-way', accept: (_owner, _snapshot, proof) => !accept || accept(proof) },
-    () => solvePreparedPointLine(task, { rules: POINT_LINE_RULES }),
-  );
+  const found = accept
+    ? (() => {
+        const selected = solveOrdinaryFixture({
+          snapshot: task.source,
+          context: task.context,
+          rules: POINT_LINE_RULES,
+          authority: FIGURE_AUTHORITY,
+          root: { kind: 'distance-to-line-sq', point: task.question.point, line: task.question.line },
+          goal: (claim) => claim.kind === 'distance-to-line-sq',
+          goalPolicy: {
+            id: 'point-line-declared-mathematical-way',
+            accept: (snapshot, proof) => pointLineGoalPolicy(snapshot, task.question).accept(snapshot, proof) && accept(proof),
+          },
+        });
+        if (selected.status !== 'proved') throw Error(`Declared point-line method: ${selected.status}:${selected.reason}`);
+        const root = selected.store[selected.candidate.root.app].outputs[selected.candidate.root.output];
+        if (root.kind !== 'distance-to-line-sq') throw Error('Expected point-line distance');
+        const checked = replay(selected.snapshot, selected.candidate, selected.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
+          context: task.context,
+          goalPolicy: pointLineGoalPolicy(selected.snapshot, task.question),
+        });
+        if (!checked.ok) throw Error(checked.error);
+        const plan = buildRenderPlan(selected.snapshot, checked.proof, POINT_LINE_RULES, { policy: POINT_LINE_RENDER_POLICY });
+        const rendered = finalizePresentation(
+          renderPointLineSolution(selected.snapshot, checked.proof, POINT_LINE_RULES, task.question, plan),
+          checked.proof,
+          selected.snapshot,
+        );
+        expect(rendered.derivation.gaps).toEqual([]);
+        return { ...selected, ...rendered, value: root.value, squared: root.value, renderPlan: rendered.plan };
+      })()
+    : solvePreparedPointLine(task, { rules: POINT_LINE_RULES });
   if (found.status !== 'proved')
     throw Error(JSON.stringify({ status: found.status, reason: 'reason' in found ? found.reason : undefined }));
   const { snapshot } = found;

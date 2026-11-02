@@ -1,7 +1,7 @@
 /** Measure consumers supply a source, a goal and a publisher to the common retained theorem runtime. */
 import { RAD_ZERO, radEq } from '../../math/rad';
 import { factKey, immutable, stableKey } from '../claim/identity';
-import { ordinaryRenderPlan, type CompetitionCertificate, type CompetitionRequest, type CompetitionResult } from '../claim/competition';
+import { type CompetitionCertificate, type CompetitionResult } from '../claim/competition';
 import { finalizePresentation, presentationGaps, type Finalized, type PresentationRecord } from '../claim/presentationFinalize';
 import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
 import type { Claim, ClaimPattern, GoalProofPolicy, ProofSnapshot, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
@@ -9,7 +9,7 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import type { Solution, SolveInput } from '../types';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { createMeasureRenderPolicy, MEASURE_RENDER_POLICY } from './renderPolicy';
+import { createMeasureRenderPolicy } from './renderPolicy';
 import { renderMeasureSolution } from './templates';
 import type { MeasureKind, MeasurePreparation, MeasureQuestion, MeasureValue, PreparedMeasureTask } from './types';
 
@@ -17,7 +17,6 @@ export const MEASURE_ARGUMENT_OWNER = 'ordinary.measure.v1';
 export interface MeasureSolveOptions {
   readonly rules?: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 type Certificate = CompetitionCertificate<MeasureValue>;
 export type MeasureOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
@@ -86,54 +85,11 @@ export function solvePreparedMeasure(task: PreparedMeasureTask, options: Measure
     equalValues: (a, b) => radEq(a.squared, b.squared),
     gaps: presentationGaps,
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     teaching: { domain: task.question.kind },
   });
   return finishMeasureCompetition(task, searched);
 }
 
-/** A source-only request remains available to bounded competition clients; it contains no prepared proof language. */
-export function createMeasureCompetitionRequest(
-  task: PreparedMeasureTask,
-  options: MeasureSolveOptions = {},
-): CompetitionRequest<MeasureValue> {
-  if (!task.source) throw Error('Measure competition requires an authenticated source');
-  const snapshot = task.source,
-    registry = options.rules ?? MEASURE_RULES,
-    goal = measureGoal(task.question);
-  return {
-    plans: [
-      {
-        id: MEASURE_ARGUMENT_OWNER,
-        snapshot,
-        rules: registry,
-        goal,
-        goalPolicy: measureGoalPolicy(snapshot, task.question),
-        renderPolicy: createMeasureRenderPolicy(snapshot, registry),
-        adoptSnapshot: (adopted) => ({
-          goalPolicy: measureGoalPolicy(adopted, task.question),
-          renderPolicy: createMeasureRenderPolicy(adopted, registry),
-        }),
-      },
-    ],
-    teaching: { domain: task.question.kind },
-    candidateBudget: options.candidateBudget,
-    context: task.context,
-    authority: FIGURE_AUTHORITY,
-    registry,
-    renderPolicy: MEASURE_RENDER_POLICY,
-    limits: options.limits,
-    readValue: (_plan, claim) => (goal(claim) ? { squared: claim.value } : null),
-    equalValues: (a, b) => radEq(a.squared, b.squared),
-    finalize: (plan, proof, rendering) =>
-      finalizePresentation(
-        renderMeasureSolution(plan.snapshot, proof, registry, task.question, ordinaryRenderPlan(rendering)),
-        proof,
-        plan.snapshot,
-      ),
-    gaps: presentationGaps,
-  };
-}
 export function finishMeasureCompetition(task: PreparedMeasureTask, searched: CompetitionResult<MeasureValue>): MeasureOutcome {
   const found = { ...searched, generation: task.generation };
   if (found.status !== 'proved') return found;

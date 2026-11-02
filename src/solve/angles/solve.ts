@@ -1,5 +1,5 @@
 /** Standalone semantic angle adapter; a bounded failure never invokes a legacy solver. */
-import type { CompetitionCertificate, CompetitionEngine, CompetitionResult } from '../claim/competition';
+import type { CompetitionCertificate, CompetitionResult } from '../claim/competition';
 import type { Finalized, PresentationRecord } from '../claim/presentationFinalize';
 import type { AngleValue, RenderedProof, RuleRegistry, SearchLimits } from '../claim/types';
 import { planeTriple } from '../claim/planes';
@@ -10,11 +10,8 @@ import type { AngleKind, AnglePreparation, PreparedAngleTask } from './types';
 import { solveIncrementalAngle, type IncrementalAngleDiagnostics } from './incremental';
 
 export interface AngleSolveOptions {
-  /** Engineering-only angle-lines comparison; public SolveInput never selects an engine. */
-  readonly engine?: CompetitionEngine;
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 type Certificate = CompetitionCertificate<AngleValue>;
 export type AngleOutcome = {
@@ -36,12 +33,7 @@ export type AngleOutcome = {
   | (Certificate & { readonly status: 'render-error'; readonly reason: 'presentation'; readonly error: string })
 );
 
-function checkEngineScope(kind: AngleKind, options: AngleSolveOptions): void {
-  if (options.engine !== undefined && kind !== 'angle-lines') throw Error('Engine comparison only supports angle-lines');
-}
-
 export function solveAngle(kind: AngleKind, input: SolveInput, options: AngleSolveOptions): AngleOutcome {
-  checkEngineScope(kind, options);
   const prepared = prepareAngle(kind, input);
   return prepared.status === 'ready' ? solvePreparedAngle(prepared, options) : prepared;
 }
@@ -73,7 +65,6 @@ function volumeHeightIsGiven(task: PreparedAngleTask): 'face-height-volume' | 'p
 }
 
 export function solvePreparedAngle(task: PreparedAngleTask, options: AngleSolveOptions): AngleOutcome {
-  checkEngineScope(task.question.kind, options);
   if (task.context.method === 'volume' && task.question.kind !== 'angle-line-plane')
     return { status: 'outside-framework', reason: 'method' };
   const circular = volumeHeightIsGiven(task);

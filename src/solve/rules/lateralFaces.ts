@@ -19,6 +19,13 @@ const unique = (claims: readonly Claim[]): Claim[] => [...new Map(claims.map((cl
  */
 export const incidenceTranslationDirection = makeRule({
   id: 'incidence.translation-direction',
+  theorem: {
+    forwardFacts: true,
+    reads: ['in-plane', 'parallel-directions', 'equal-directed-segments'],
+    outputKinds: ['in-plane'],
+    outputs: ({ point, plane }) => [{ kind: 'in-plane', point, plane }],
+    dependencies: ({ point, origin, from, to, along, plane }) => ({ points: [point, origin, from, to, ...along], planes: [plane] }),
+  },
   family: 'definition',
   chapter: 'parallelism',
   cost: 0,
@@ -85,6 +92,17 @@ const measured = (facts: readonly Claim[], a: string, b: string): Length | undef
  */
 export const projectionCommonFoot = makeRule({
   id: 'projection.common-foot',
+  theorem: {
+    forwardFacts: true,
+    reads: ['foot-line', 'length-sq'],
+    outputKinds: ['foot-line', 'orthogonal-directions', 'length-sq'],
+    outputs: ({ point, line: carrier, foot }) => [
+      { kind: 'foot-line', point, line: carrier, foot },
+      orthogonal(line(point, foot), carrier),
+      { kind: 'length-sq', segment: line(point, foot) },
+    ],
+    dependencies: ({ point, other, line: carrier, foot }) => ({ points: [point, other, ...carrier, foot], planes: [] }),
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

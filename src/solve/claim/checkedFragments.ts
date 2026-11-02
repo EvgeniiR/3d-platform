@@ -159,8 +159,11 @@ export function createCheckedFragmentScope(input: CheckedFragmentScopeInput): Ch
   const base = immutable(input.snapshot),
     context = proofContext(input.context),
     registry = Object.freeze(input.rules.map((rule) => Object.freeze({ ...rule }))),
-    authority = Object.freeze({ validate: input.authority.validate, goalCorner: input.authority.goalCorner,
-      compatibleExtension: input.authority.compatibleExtension }),
+    authority = Object.freeze({
+      validate: input.authority.validate,
+      goalCorner: input.authority.goalCorner,
+      compatibleExtension: input.authority.compatibleExtension,
+    }),
     limits = searchLimits(input.limits),
     frame = stableKey(sourceFrame(base)),
     proofLanguage = input.proofLanguage ?? 'acyclic-program-v1';

@@ -1,6 +1,5 @@
+import { selectedArgumentLesson } from './selectedArgument';
 import {
-  openWalkthroughActions,
-  chooseWalkthroughAction,
   nextFrames,
   openDocumentState,
   openWorkPanel,
@@ -122,7 +121,7 @@ async function focusStep(page: Page, index: number): Promise<void> {
   await nextFrames(page);
 }
 
-async function savedArgumentAndActiveIntent(page: Page) {
+async function savedArgumentIntent(page: Page) {
   const rows = JSON.parse(await readDraft(page)) as { key: string; value: { payload: unknown } }[];
   const saved = rows.find((row) => row.key === 'current');
   if (!saved) return undefined;
@@ -130,14 +129,7 @@ async function savedArgumentAndActiveIntent(page: Page) {
   if (!parsed.ok) return undefined;
   const progress = parsed.document.solutionProgress,
     selection = progress?.walkthrough?.selection;
-  const argument =
-    selection?.kind === 'argument' ? selection.argument : selection?.kind === 'exploration' ? selection.exploration.argument : undefined;
-  return argument && progress?.exploration
-    ? {
-        selection: JSON.stringify(selection),
-        active: JSON.stringify(progress.exploration),
-      }
-    : undefined;
+  return selection?.kind === 'argument' ? JSON.stringify(selection) : undefined;
 }
 
 async function inspectProof(page: Page, fixture: (typeof fixtures)[number], locale: 'ru' | 'en'): Promise<void> {
@@ -202,7 +194,7 @@ async function inspectProof(page: Page, fixture: (typeof fixtures)[number], loca
 
 for (const fixture of fixtures)
   for (const locale of ['ru', 'en'] as const)
-    test(`incremental ${fixture.id} introduces dependent points and continues research, selects its argument and reloads in ${locale}`, async ({
+    test(`incremental ${fixture.id} introduces dependent points, imports its checked whole argument and reloads in ${locale}`, async ({
       page,
     }) => {
       test.setTimeout(Math.max(test.info().timeout, 240_000));
@@ -240,44 +232,9 @@ for (const fixture of fixtures)
       await expect(answer).toHaveText(exactAnswer);
       await expect(card.locator('.katex-error')).toHaveCount(0);
 
-      await chooseWalkthroughAction(page, locale === 'ru' ? 'Вернуться к задаче' : 'Back to the problem', {
-        exact: true,
-        tap: test.info().project.name === 'board',
-      });
-      await openWorkPanel(page, 'problem');
-      await press(page.getByRole('button', { name: locale === 'ru' ? 'Исследовать решение' : 'Explore the solution', exact: true }));
-      const exploration = page.getByTestId('exploration');
-      await expect(exploration).toBeVisible({ timeout: 90_000 });
-      await press(exploration.getByRole('button', { name: locale === 'ru' ? 'Искать дальше' : 'Search further', exact: true }));
-      const search = exploration.locator('.exploration__search');
-      await expect(search).not.toContainText(locale === 'ru' ? '«Искать дальше» включает' : '“Search further” starts', { timeout: 90_000 });
-      const stop = search.getByRole('button', { name: locale === 'ru' ? 'Остановить' : 'Stop', exact: true });
-      if (await stop.isVisible()) await press(stop);
-      const written = exploration.locator('.exploration__steps > li');
-      for (let turn = 0; turn < 32 && (await written.count()) === 0; turn++) {
-        const move = exploration.locator('.exploration__move');
-        await expect(move).toHaveAttribute('aria-busy', 'false', { timeout: 90_000 });
-        if ((await move.locator('.btn--primary').count()) === 0) await press(move.locator('.exploration__way-head').first());
-        await press(move.locator('.btn--primary').first());
-        await nextFrames(page);
-      }
-      await expect(written.first()).toBeVisible();
-      await press(exploration.getByRole('button', { name: locale === 'ru' ? 'Досказать решение' : 'Finish the solution', exact: true }));
-      await press(
-        page.getByRole('dialog').getByRole('button', { name: locale === 'ru' ? 'Завершить этот путь' : 'Complete this path', exact: true }),
-      );
-      await expect(exploration.locator('.exploration__end')).toBeVisible({ timeout: 90_000 });
-      await press(
-        exploration.getByRole('button', { name: locale === 'ru' ? 'Сделать решением урока' : "Use as the lesson's solution", exact: true }),
-      );
+      await openDocumentState(page, selectedArgumentLesson(lesson(fixture), locale), locale);
       await expect(card).toBeVisible({ timeout: 90_000 });
-      const returnToResearch = async () =>
-        (await openWalkthroughActions(page)).getByRole('button', {
-          name: locale === 'ru' ? 'Вернуться к исследованию' : 'Return to exploration',
-          exact: true,
-        });
-      await expect(await returnToResearch()).toBeVisible();
-      await page.keyboard.press('Escape');
+      await expect(card.locator('.answer__hidden')).toBeVisible();
       await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps', exact: true }));
       await focusStep(page, 0);
       await press(card.getByRole('button', { name: locale === 'ru' ? 'Показать ответ' : 'Show answer', exact: true }));
@@ -286,8 +243,8 @@ for (const fixture of fixtures)
       const selectedAnswer = (await answer.textContent())!;
       await waitForStoredWork(page);
       await expect(page.getByText(/Прогресс этого решения слишком велик|This solution's progress is too large/)).toHaveCount(0);
-      await expect.poll(() => savedArgumentAndActiveIntent(page)).toBeDefined();
-      const selectedIntent = await savedArgumentAndActiveIntent(page);
+      await expect.poll(() => savedArgumentIntent(page)).toBeDefined();
+      const selectedIntent = await savedArgumentIntent(page);
       await page.screenshot({ path: test.info().outputPath(`${fixture.id}-selected-${locale}.png`), fullPage: true });
       await page.reload();
       await waitForScene(
@@ -296,12 +253,10 @@ for (const fixture of fixtures)
         fixture.template === 'pyramid' ? ['S', 'A', 'B', 'C', 'D'] : ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'],
       );
       await expect(card).toBeVisible({ timeout: 90_000 });
-      await expect(await returnToResearch()).toBeVisible();
-      await page.keyboard.press('Escape');
       await expect(card.locator('.step__title')).toHaveText(selectedTitles);
       await expect(answer).toHaveText(selectedAnswer);
       await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
       await expect(card.locator('.katex-error')).toHaveCount(0);
       await expect(page.getByText(/Прогресс этого решения слишком велик|This solution's progress is too large/)).toHaveCount(0);
-      expect(await savedArgumentAndActiveIntent(page)).toEqual(selectedIntent);
+      expect(await savedArgumentIntent(page)).toEqual(selectedIntent);
     });

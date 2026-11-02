@@ -62,14 +62,42 @@ describe('comparing the steps of two solutions', () => {
     expect(compareSolutionSteps(original, [step('b', 'y=5'), step('a', 'x=5')]).heavier).toBe(false);
   });
 
+  it('keeps a warning when the numbers move a row into another step', () => {
+    // The variant's longer numbers push `AC ⊥ CC₁` out of the first step: the steps differ in id and in number of lines.
+    const original = [
+      step('first', 'AM\\perp BM', '\\left(AC\\right)^2=16+16=32,\\quad AC=4\\sqrt{2}', 'AC\\perp CC_{1}'),
+      step('last', 'C_{1}M^2=16+8=24', 'd=\\dfrac{4\\sqrt{3}}{3}'),
+    ];
+    const moved = [
+      step('first-2', 'AM\\perp BM', '\\left(AC\\right)^2=900+900=1800,\\quad AC=30\\sqrt{2}'),
+      step('last-2', 'AC\\perp CC_{1}', 'C_{1}M^2=900+450=1350', 'd=10\\sqrt{3}'),
+    ];
+    expect(compareSolutionSteps(original, moved)).toMatchObject({ heavier: true, reason: 'longer-number', first: { original: '32' } });
+    const same = [
+      step('x', 'AM\\perp BM', '\\left(AC\\right)^2=36+36=72,\\quad AC=6\\sqrt{2}'),
+      step('y', 'C_{1}M^2=36+18=54', 'd=2\\sqrt{3}'),
+    ];
+    expect(compareSolutionSteps(original, same)).toMatchObject({ heavier: false, compared: 6 });
+    // Rows of one quantity are paired in order of appearance, wherever the steps cut them.
+    const repeated = [step('a', 'S=3', 'S=4')];
+    expect(compareSolutionSteps(repeated, [step('b', 'S=3'), step('c', 'S=5')]).heavier).toBe(false);
+    expect(compareSolutionSteps(repeated, [step('b', 'S=3'), step('c', 'S=\\sqrt{5}')])).toMatchObject({ heavier: true });
+  });
+
+  it('does not judge rows of one quantity that are written in another shape in another step', () => {
+    // The original expands the sum of squares and the candidate does not: the chains are not one derivation.
+    const original = [step('a', 'AC^2=AB^2+BC^2=9+16=25,\\quad AC=5'), step('z', 'S=1')];
+    const candidate = [step('b', 'AC^2=16+25=41,\\quad AC=\\sqrt{41}'), step('y', 'S=1')];
+    expect(compareSolutionSteps(original, candidate)).toMatchObject({ heavier: false });
+    // The same shape is compared wherever the candidate writes it.
+    const sameShape = [step('b', 'AC^2=AB^2+BC^2=16+25=41,\\quad AC=\\sqrt{41}'), step('y', 'S=1')];
+    expect(compareSolutionSteps(original, sameShape)).toMatchObject({ heavier: true, reason: 'rational-became-irrational' });
+  });
+
   it('counts what it cannot align or read instead of judging it', () => {
-    // Another number of lines, another number of facts or equals signs, rows of a system, a value that only one side reads.
-    expect(compareSolutionSteps([step('a', 'x=3', 'y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({
-      heavier: false,
-      compared: 0,
-      skipped: 2,
-    });
-    expect(compareSolutionSteps([step('a', 'x=3')], [step('b', 'x=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    // A row the candidate does not state, another number of facts or equals signs, rows of a system, a value that only one side reads.
+    expect(compareSolutionSteps([step('a', 'x=3', 'y=4')], [step('a', 'x=3')])).toEqual({ heavier: false, compared: 1, skipped: 1 });
+    expect(compareSolutionSteps([step('a', 'x=3')], [step('b', 'z=\\sqrt{3}')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
     expect(compareSolutionSteps([step('a', 'x=3,\\qquad y=4')], [step('a', 'x=\\sqrt{3}')])).toEqual({
       heavier: false,
       compared: 0,

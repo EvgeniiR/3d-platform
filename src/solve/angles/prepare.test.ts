@@ -4,10 +4,10 @@ import { vAdd, v3 } from '../../math/vec3';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import type { SolveInput } from '../types';
-import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { FIGURE_AUTHORITY, checkedFigureSource } from '../rules/figureSources';
+import { figureVertices } from '../claim/sectionTruth';
 import { templateScene } from '../../test/scenes';
 import { stableKey } from '../claim/identity';
-import { withCompetitionScope } from '../claim/competitionScope';
 import { prepareAngle, prepareAngleSource } from './prepare';
 import type { AngleKind } from './types';
 
@@ -24,7 +24,7 @@ function book(id: string): { kind: AngleKind; input: SolveInput } {
 }
 
 describe('angle preparation admission boundary', () => {
-  it('keeps authenticated source admission independent of the requested proof language', () => {
+  it('keeps authenticated source admission independent of theorem discovery', () => {
     const input = {
       ...assembleSolveInput({
         scene: templateScene('pyramid', { n: '4', a: '6', h: '4' }),
@@ -35,9 +35,7 @@ describe('angle preparation admission boundary', () => {
     };
     const source = prepareAngleSource('angle-planes', input);
     if (source.status !== 'ready') throw Error(source.reason);
-    const prepared = withCompetitionScope({ id: 'materialized-angle-source-contract', proofLanguage: 'full-cooutput-ancestor-v1' }, () =>
-      prepareAngle('angle-planes', input),
-    );
+    const prepared = prepareAngle('angle-planes', input);
     expect(prepared.status).toBe('ready');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
     const snapshot = prepared.incremental!.source;
@@ -113,4 +111,25 @@ describe('angle preparation admission boundary', () => {
     point.def = { kind: 'coords', x: '4', y: '4', z: '2' };
     expect(prepareAngle(kind, { ...input, scene })).toEqual({ status: 'outside-framework', reason: 'closure' });
   });
+});
+
+it.each([
+  ['parallelepiped', { a: '4', b: '3', angle: '60', h: '4', foot: 'A' }],
+  ['general-prism', { a: '5', b: '10', angle: '60', h: '4', foot: 'A' }],
+  ['parallelogram-pyramid', { a: '6', b: '4', angle: '60', h: '6', foot: 'center' }],
+  ['general-tetrahedron', { a: '6', b: '4', angle: '90', h: '9', foot: 'A' }],
+] as const)('admits %s angle data through the same checked figure provider', (template, params) => {
+  const scene = templateScene(template, params);
+  const source = checkedFigureSource(scene);
+  if (!source) throw Error('Missing authenticated general source');
+  const vertices = figureVertices(source);
+  const input = {
+    ...assembleSolveInput({ scene, taskKind: 'angle-lines', slots: { l1: vertices.slice(0, 2), l2: vertices.slice(1, 3) } }),
+    method: 'synthetic' as const,
+  };
+  const prepared = prepareAngle('angle-lines', input);
+  expect(prepared.status).toBe('ready');
+  if (prepared.status !== 'ready') throw Error(prepared.reason);
+  expect(FIGURE_AUTHORITY.validate(prepared.incremental!.source)).toBe(true);
+  expect(prepared.incremental!.source.figure?.kind).toBe(source.kind);
 });

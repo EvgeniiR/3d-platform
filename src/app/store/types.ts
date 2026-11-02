@@ -204,7 +204,7 @@ export interface AppState {
   /**
    * “Update answer as you edit”: the answer stays shown while the teacher moves the question's values.
    *
-   * An exploration the teacher opens deliberately over a revealed answer (D-024). While it
+   * Answer following starts deliberately over a revealed answer (D-024). While it
    * is on, an edit that keeps the question's structure (`questionShape`) and changes only
    * its values — a point moved, a ratio or a dimension typed — keeps `solved`, the answer
    * and the reveal progress, and the solution is recomputed for the new position. An edit
@@ -214,7 +214,7 @@ export interface AppState {
    * or a reload. It holds only over a solved task
    * whose answer is shown — `reducer` ends it the moment either stops being true.
    */
-  exploring: boolean;
+  followAnswer: boolean;
   /**
    * The solution walkthrough (D-099): whether the workspace shows the card beside the drawing,
    * only the step remote under it, or neither (`null`, the problem column).

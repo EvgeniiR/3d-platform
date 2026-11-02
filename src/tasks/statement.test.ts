@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { statementReferenceNode, statementTextNode } from '../app/document';
-import { createInitialState, reducer } from '../app/store';
+import { createInitialState, rebuildLoss, reducer } from '../app/store';
 import { activeParams, choiceLabel, defaultParams, TEMPLATES } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { LIBRARY, libraryStatementText } from './library';
@@ -203,7 +203,7 @@ describe('statement of a scene without a figure', () => {
     expect(statementText(emptied)).toBe('В фигуре  найдите что-нибудь.');
   });
 
-  it('next to a figure reference the surviving reference to a deleted point stays broken — that loss belongs to the point, not the figure', () => {
+  it('removes old figure and point references on source replacement while preserving authored text and Undo', () => {
     const initial = createInitialState();
     const point = initial.scene.points[0];
     const withBothMentions = reducer(initial, {
@@ -217,16 +217,22 @@ describe('statement of a scene without a figure', () => {
       ],
     });
 
+    if (withBothMentions.statement.mode !== 'scene') throw Error('Expected an authored scene statement');
+    const loss = rebuildLoss(withBothMentions, 'empty', {})!;
+    expect(loss.figureReference).toBe(true);
+    expect(loss.statementReferences).toBe(1);
     const emptied = reducer(withBothMentions, { type: 'set-template', id: 'empty' });
-    // The figure reference is removed proactively (it can only ever say “the figure is not
-    // set” from here on), but the point reference is left exactly as it was — that
-    // loss belongs to the point the teacher built and `set-template('empty')` deleted,
-    // not to removing the figure, and stays broken for the warning and the statement
-    // editor's own repair path to catch.
     expect(statementReferencesFigure(emptied.statement)).toBe(false);
-    const references = statementParts(emptied).filter((part) => part.kind === 'reference');
-    expect(references).toHaveLength(1);
-    expect(references[0]).toMatchObject({ valid: false, text: 'удалённая точка' });
+    expect(statementParts(emptied).filter((part) => part.kind === 'reference')).toEqual([]);
+    expect(emptied.statement).toEqual({
+      ...withBothMentions.statement,
+      nodes: withBothMentions.statement.nodes.filter((node) => node.kind === 'text'),
+    });
+    expect(statementText(emptied)).toBe('В фигуре  дана точка .');
+    expect(emptied.message?.text).toContain('упоминание фигуры в условии');
+    expect(emptied.message?.text).toContain('ссылки в условии: 1');
+    expect(emptied.message?.undo).toBe(true);
+    expect(reducer(emptied, { type: 'undo' }).statement).toEqual(withBothMentions.statement);
   });
 
   it('statementWithoutFigureReference leaves alone a statement that does not name the figure by itself', () => {

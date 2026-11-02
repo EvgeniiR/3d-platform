@@ -4,12 +4,11 @@ import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { factKey, stableKey } from '../claim/identity';
 import { sectionCapability } from '../rules/sectionSources';
-import { nativeSectionCorners } from './nativeSectionStrategies';
+import { checkedSectionBoundary } from './boundary.testSupport';
+import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionBase } from './prepare.testSupport';
-import { prepareSection } from './prepare';
-import type { ProofContext } from '../claim/types';
+import { prepareOrdinarySection as prepareSection } from './ordinary';
 
-const context: ProofContext = { method: 'synthetic', chapter: 'polyhedra', allowBeyondSyllabus: false };
 const key = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
 function input(shape: string, dimensions: Record<string, string>, anchors: readonly string[], midpoint = false) {
   let scene = templateScene(shape, dimensions);
@@ -33,9 +32,7 @@ describe('bounded native section corner declarations', () => {
           before = stableKey(base);
         const cap = sectionCapability(base);
         expect(cap?.family).toBe('native-section');
-        const plans = nativeSectionCorners({ base, context, question: base.section! });
-        expect(plans).toHaveLength(1);
-        const plan = plans[0];
+        const { recipe: plan } = checkedSectionBoundary(original);
         expect(key(plan.cycle)).toBe(key(anchors));
         expect(plan.goalCorners).toEqual([]);
         expect(plan.auxiliaries).toEqual({});
@@ -43,16 +40,15 @@ describe('bounded native section corner declarations', () => {
         expect(plan.traceEvents).toHaveLength(3);
         expect(plan.demands.length).toBeLessThan(20);
         expect(plan.ruleIds).toContain('position.native-outside');
-        expect(plan.ruleIds).toContain('incidence.noncollinear-plane');
+        expect(plan.ruleIds).toContain('incidence.noncollinear');
         expect(plan.ruleIds.some((id) => id.startsWith('area.') || id.startsWith('metric.'))).toBe(false);
         expect(stableKey(base)).toBe(before);
-        expect(prepareSection(original, 'section', nativeSectionCorners).status).toBe('ready');
+        expect(prepareSection(original, 'section').status).toBe('ready');
       }
   });
 
   it('retains authored midpoint evidence and derives its plane exclusion without an area premise', () => {
-    const base = sectionBase(input('cube', { a: '4' }, ['B', 'D', 'M'], true));
-    const [recipe] = nativeSectionCorners({ base, context, question: base.section! });
+    const { recipe } = checkedSectionBoundary(input('cube', { a: '4' }, ['B', 'D', 'M'], true));
     expect(recipe).toBeDefined();
     expect(recipe.goalCorners).toEqual([]);
     expect(recipe.auxiliaries).toEqual({});
@@ -74,10 +70,10 @@ describe('bounded native section corner declarations', () => {
       input('pyramid', { n: '12', a: '3', h: '4' }, ['S', 'A', 'G']),
     ];
     for (const original of cases) {
-      const prepared = prepareSection(original, 'section', nativeSectionCorners);
+      const prepared = prepareSection(original, 'section');
       expect(prepared.status).toBe('ready');
       if (prepared.status !== 'ready') throw new Error(prepared.reason);
-      const { recipe } = prepared.plans[0];
+      const { recipe } = checkedSectionBoundary(original);
       expect(recipe.traceEvents).toHaveLength(recipe.cycle.length);
       expect(recipe.traceEvents.every((event) => event.kind === 'join')).toBe(true);
       expect(recipe.goalCorners).toEqual([]);
@@ -95,10 +91,8 @@ describe('bounded native section corner declarations', () => {
 
   it('rejects unsupported requests, stale authored definitions and unproved coordinate aliases', () => {
     const base = sectionBase(input('cube', { a: '3' }, ['B', 'D', 'A1']));
-    expect(nativeSectionCorners({ base, context: { ...context, method: 'volume' }, question: base.section! })).toEqual([]);
-    expect(nativeSectionCorners({ base, context, question: { kind: 'section', plane: 'unrelated' } })).toEqual([]);
-    const outside = sectionBase(input('cube', { a: '3' }, ['A', 'B', 'C']));
-    expect(nativeSectionCorners({ base: outside, context, question: outside.section! })).toEqual([]);
+    expect(prepareSection({ ...input('cube', { a: '3' }, ['B', 'D', 'A1']), method: 'volume' }, 'section').status).toBe('outside-framework');
+    expect(prepareSection(input('cube', { a: '3' }, ['A', 'B', 'C']), 'section').status).not.toBe('ready');
     const aliasScene = addPoint(templateScene('cube', { a: '4' }), {
       name: 'M',
       role: 'aux',
@@ -108,10 +102,9 @@ describe('bounded native section corner declarations', () => {
       prepareSection(
         { ...assembleSolveInput({ scene: aliasScene, taskKind: 'section', slots: { plane: ['B', 'D', 'M'] } }), chapter: 'polyhedra' },
         'section',
-        nativeSectionCorners,
       ).status,
     ).not.toBe('ready');
     const forged = { ...base, sources: {} };
-    expect(nativeSectionCorners({ base: forged, context, question: base.section! })).toEqual([]);
+    expect(SECTION_AUTHORITY.validate(forged)).toBe(false);
   });
 });

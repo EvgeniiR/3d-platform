@@ -17,7 +17,6 @@ import { renderSkewSolution } from './templates';
 export interface SkewSolveOptions {
   readonly rules: RuleRegistry;
   readonly limits?: Partial<SearchLimits>;
-  readonly candidateBudget?: number;
 }
 export type SkewOutcome = { readonly generation?: readonly import('../planning/generationAccounting').GenerationStage[] } & (
   | Exclude<SkewPreparation, PreparedSkewTask>
@@ -62,7 +61,6 @@ export function solvePreparedSkew(task: PreparedSkewTask, options: SkewSolveOpti
     renderPolicy: () => SKEW_RENDER_POLICY,
     teaching: { domain: 'distance-skew-lines' },
     limits: options.limits,
-    candidateBudget: options.candidateBudget,
     readValue: (claim) => requestedValue(task.question, claim),
     equalValues: radEq,
     finalize: (snapshot, proof, plan) =>

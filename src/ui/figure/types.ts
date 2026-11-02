@@ -48,10 +48,15 @@ export interface FigurePanelProps {
   onSelect: (selection: SceneObjectSelection | null) => void;
   /**
    * The action over several objects that is collecting them right now, and how to start
-   * one. A request is cancelled from the bar above the drawing and by Escape, so this
-   * column only lights the button that opened it.
+   * one. The active request owns this column's operand list and name input; the drawing
+   * bar owns its instruction, and either surface or Escape can cancel it.
    */
   collectingActionId?: string | null;
+  /** Form drafts stay local; App owns only this explicit, scoped operand capture. */
+  formOperand?: import('../../app/formOperand').FormOperandRequest | null;
+  onStartFormOperand?: (request: import('../../app/formOperand').FormOperandRequest) => void;
+  onCancelFormOperand?: (owner?: string) => void;
+  onCorrectCollect?: (index: number) => void;
   onCollect?: (action: ObjectAction) => void;
   onCollectOperand?: (selection: SceneObjectSelection) => void;
   onCancelCollect?: () => void;
