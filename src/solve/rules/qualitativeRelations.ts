@@ -1,8 +1,9 @@
 import { directedScaleValue } from './sectionRatios';
 /** Qualitative consequences of cosine/Pythagorean identities and the perpendicular-plane criterion. */
-import { RAD_ONE, radAbs, radIsZero, radAdd, radEq, radSign, radSub } from '../../math/rad';
-import type { Claim, LineRef, RuleBinding, RuleView, RuleId } from '../claim/types';
-import { factKey } from '../claim/identity';
+import { RAD_ONE, radAbs, radDiv, radIsZero, radAdd, radEq, radSign, radSub, type Rad } from '../../math/rad';
+import { vCross, vDot, vIsZero, vLenSq } from '../../math/vec3';
+import type { Claim, ClaimPattern, LineRef, ProofSnapshot, RuleBinding, RuleView, RuleId } from '../claim/types';
+import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 const unique = (claims: readonly Claim[]) => [...new Map(claims.map((c) => [factKey(c), c])).values()];
 function* requested<K extends RuleBinding['kind']>(v: RuleView, kind: K) {
@@ -18,6 +19,13 @@ const nonorthogonal = (first: LineRef, second: LineRef): Claim => ({ kind: 'not-
 const samePair = (c: { first: LineRef; second: LineRef }, a: LineRef, b: LineRef) =>
   (sameLine(c.first, a) && sameLine(c.second, b)) || (sameLine(c.first, b) && sameLine(c.second, a));
 const contained = (line: LineRef, plane: string): Claim => ({ kind: 'line-in-plane', line, plane });
+/** The exact scale of a parallel segment against a reference line in the figure; a screen for an open premise, not a proof of it. */
+function modelScale(snapshot: ProofSnapshot, line: LineRef, reference: LineRef): Rad | null {
+  const u = direction(snapshot, line),
+    v = direction(snapshot, reference);
+  if (!u || !v || !vIsZero(vCross(u, v))) return null;
+  return radDiv(vDot(u, v), vLenSq(v));
+}
 type Definition<K extends RuleId> = Parameters<typeof makeRule<K>>[0];
 /** Each bound selector pays for a semantic slice, then retains every actual producer of each selected fact. */
 function qualitativeRule<K extends RuleId>(definition: Definition<K>) {
@@ -330,6 +338,37 @@ export const scaledLengthsUnequal = qualitativeRule({
   chapter: 'parallelism',
   cost: 1,
   print: 'step',
+  theorem: { backwardFacts: ['directed-scale', 'equal-directed-segments'] },
+  backwardKinds: ['unequal-length'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'unequal-length') return;
+    const seen = new Set<string>();
+    // A checked scale of one segment names the line both are measured against: the Thales scale of a side of a section.
+    for (const claim of [...(view.factsOfKind?.('directed-scale') ?? []), ...(view.factsOfKind?.('equal-directed-segments') ?? [])]) {
+      if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
+      for (const [read, other] of [
+        [goal.first, goal.second],
+        [goal.second, goal.first],
+      ] as const)
+        for (const reference of [claim.first, claim.second]) {
+          if (!view.spend()) return;
+          if (sameLine(reference, goal.first) || sameLine(reference, goal.second)) continue;
+          const known = directedScaleValue(claim, read, reference),
+            scale = known && modelScale(view.snapshot, other, reference);
+          if (!known || !scale || radEq(radAbs(known), radAbs(scale))) continue;
+          const key = stableKey(canonicalLine(reference));
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const open: ClaimPattern = { kind: 'directed-scale', first: other, second: reference, scale };
+          yield {
+            binding: { kind: 'relation.scaled-lengths-unequal', first: goal.first, second: goal.second, reference },
+            premises: read === goal.first ? [claim, open] : [open, claim],
+            conditions: [],
+          };
+        }
+    }
+  },
   *bindings(v) {
     yield* requested(v, 'relation.scaled-lengths-unequal');
   },

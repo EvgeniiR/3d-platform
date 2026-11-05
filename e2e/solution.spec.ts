@@ -202,6 +202,9 @@ test('switching off the unit of length restores the original solution', async ({
  */
 test('a task field token wears the accent its own object has in the drawing', async ({ page }) => {
   await solveAngleLines(page);
+  // The geometric proof of this angle is one triangle step that draws both lines in one accent; the coordinate
+  // argument gives the two lines their own accents, which is what the tokens must follow.
+  await chooseMethod(page, 'coordinate');
   // A solved question with every step still folded puts no step colours on the figure, and
   // so may promise none in the text either.
   await expect(page.locator('.statement-token--cue-a')).toHaveCount(0);

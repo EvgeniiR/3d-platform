@@ -113,6 +113,8 @@ export function buildHoverCues(input: {
       ?.faces.find((face) => [...face.ids].sort().join('|') === [...hovered.ids].sort().join('|'));
     return face ? [{ kind: 'polygon', points: face.positions, color: 'focus', filled: true }] : [];
   }
+  // The axes are not in the net or the projection, so there is nothing for them to light there.
+  if (hovered.kind === 'axis') return [];
   if (hiddenNow(scene, hovered, hidden)) return [];
   const positionOf = (id: string) => geometry.points.find((point) => point.id === id)?.position;
   if (hovered.kind === 'point') {

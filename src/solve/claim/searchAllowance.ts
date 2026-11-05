@@ -1,15 +1,20 @@
 /**
- * The wall-clock allowance of an interactive command. Deterministic callers (tests, the measurement grid and probe)
- * install none and keep the work-unit allowance of the search; an installed allowance replaces that work ceiling
- * by a clock for the command that installed it. Running out only stops discovery: the resident search keeps its
- * frontier and cumulative work, and a later command slice continues it.
+ * The wall clock of an interactive command. The clock decides when a search hands the worker back, never what the search
+ * does: every limit of the search is counted in work, so a solve under a clock publishes what a solve without one publishes.
+ * Deterministic callers (tests, the measurement grid and probe) install none. Running out unwinds the solve between two blocks
+ * of a search's turns with no result to read, so nothing can take a stopped search for a refusal or remember it; the resident
+ * session keeps its frontier and cumulative work, and solving the same input again continues it.
  */
 export interface SearchAllowance {
   readonly exhausted: () => boolean;
 }
 
-/** Work ceiling under an allowance: the clock, not this count, normally ends the search. */
-export const ALLOWANCE_WORK_CEILING = 600_000;
+/** Thrown through a solve whose clock ran out. It says only that the answer is not known yet. */
+export class SearchSuspended extends Error {
+  constructor() {
+    super('The search handed the worker back before it finished');
+  }
+}
 
 let active: SearchAllowance | null = null;
 
@@ -28,23 +33,12 @@ export function activeSearchAllowance(): SearchAllowance | null {
   return active;
 }
 
+/** The point at which a search may be handed back: the state it would continue from is already kept. */
+export function yieldToAllowance(): void {
+  if (active?.exhausted()) throw new SearchSuspended();
+}
+
 export function wallClockAllowance(milliseconds: number, now: () => number = () => performance.now()): SearchAllowance {
   const deadline = now() + milliseconds;
   return { exhausted: () => now() >= deadline };
-}
-
-/**
- * Runs `run` under the enclosing allowance narrowed to at most `milliseconds` more; without an enclosing allowance the
- * deterministic work limits bound `run` and nothing changes.
- */
-export function withNarrowedAllowance<T>(milliseconds: number, run: () => T, now: () => number = () => performance.now()): T {
-  const enclosing = active;
-  if (!enclosing) return run();
-  const deadline = now() + milliseconds;
-  active = { exhausted: () => enclosing.exhausted() || now() >= deadline };
-  try {
-    return run();
-  } finally {
-    active = enclosing;
-  }
 }

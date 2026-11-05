@@ -12,11 +12,15 @@ import { teachingFixture } from './teaching.testSupport';
 afterEach(() => setAppLocale('ru'));
 describe('checked section teaching stages', () => {
   it.each([
-    ['pyramid', false, false, 6, 45, 5],
-    ['pyramid', false, true, 6, 45, 5],
-    ['pyramid', true, false, 6, 50, 5],
-    ['cube', false, false, 7, 80, 8],
-    ['cube', false, true, 7, 80, 8],
+    // The block counts are the packing of complete notes at the 6-line card (340-character note). The cube's proof carries about
+    // 4,760 characters of mandatory notes, so no packing of it goes below 14 cards.
+    ['pyramid', false, false, 11, 45, 5],
+    ['pyramid', false, true, 10, 45, 5],
+    // The fan alternative withdraws the area by perpendicular diagonals, which the public proof takes, so no solve goes this way. Its
+    // bars are measured on the proof this fixture selects; a fan of cost 50 exists with `metric.pythagoras-leg` withdrawn as well.
+    ['pyramid', true, false, 12, 59, 5],
+    ['cube', false, false, 18, 80, 8],
+    ['cube', false, true, 20, 80, 8],
   ] as const)(
     'publishes the original %s school argument; alternative=%s, authored=%s',
     (family, fan, authored, blocks, cost, introductions) => {

@@ -263,18 +263,33 @@ function pointNames(term: string, known: readonly string[]): { readonly names: s
 const segmentKey = (claim: Extract<Claim, { kind: 'length-sq' }>) => [...claim.segment].sort().join();
 const stripPower = (term: string) => term.replace(/\^\{?2\}?$/, '').trim();
 
-/** Read one equality chain wrapped across aligned rows; every row keeps its mathematical content.
- * Other alignment layouts remain opaque: dropping their row/column boundaries could invent an equality.
+/** The chain an `aligned` block wraps over its rows: `L&=a\\&=b` (a further equality), `L&=a\\&\quad-b` or `L={}&a\\&+b` (the
+ * same expression continued after an operator), or null when the layout is anything else. A row that starts with an operator or
+ * an equality continues the one above it exactly as typeset; a row that starts with an operand has no such reading, and the
+ * layouts with several columns or nested environments stay opaque, since dropping their boundaries could invent an equality.
  */
-function arithmeticClauses(line: string): readonly string[] {
+function unwrapAligned(line: string): string | null {
   const aligned = /^\\begin\{aligned\}([\s\S]*)\\end\{aligned\}$/.exec(line.trim());
-  if (aligned && !/\\(?:begin|end)\b/.test(aligned[1])) {
-    const rows = aligned[1].split('\\\\');
-    const first = /^\s*([^&=]+)&\s*=\s*([^&]+)$/.exec(rows[0]);
-    const rest = rows.slice(1).map((row) => /^\s*&\s*=\s*([^&]+)$/.exec(row));
-    if (first && rest.every((row) => row !== null)) return [[first[1], first[2], ...rest.map((row) => row![1])].join('=')];
+  if (!aligned || /\\(?:begin|end)\b/.test(aligned[1])) return null;
+  const rows = aligned[1].split('\\\\');
+  const first = /^\s*([^&=]+?)(=\{\})?\s*&([^&]+)$/.exec(rows[0]);
+  if (!first) return null;
+  const head = first[2] ? '=' + first[3].trim() : first[3].trim();
+  if (!first[2] && !head.startsWith('=')) return null;
+  let chain = first[1].trim() + head;
+  for (const row of rows.slice(1)) {
+    const next = /^\s*&([^&]+)$/.exec(row);
+    const text = next?.[1].replace(/^\s*(?:\{\}|\\q?quad)?\s*/, '');
+    if (text === undefined || !/^(?:=|[+\-:]|\\cdot\b|\\times\b)/.test(text)) return null;
+    chain += text.trim();
   }
-  return line.split(/,?\\q?quad\s*/);
+  return chain;
+}
+
+/** The statements of one printed line: an aligned chain is one statement, other lines hold several separated by `\quad`. */
+export function printedClauses(line: string): readonly string[] {
+  const chain = unwrapAligned(line);
+  return chain === null ? line.split(/,?\\q?quad\s*/) : [chain];
 }
 
 export function auditDerivation(input: DerivationInput): DerivationAudit {
@@ -504,7 +519,7 @@ export function auditDerivation(input: DerivationInput): DerivationAudit {
               : terms.some((term) => !readTexQuantity(term));
           return text.some((line) =>
             // A line may carry several statements (`V\in AC,\quad AV=VC=2`); a label is a term of one equation.
-            line.split(/,?\\q?quad\s*/).some((clause) => {
+            printedClauses(line).some((clause) => {
               const terms = clause.split('=').map((term) => term.trim());
               return terms.length > 1 && labelled(terms.slice(0, -1)) && terms.slice(1).some(valued);
             }),
@@ -559,7 +574,7 @@ export function auditDerivation(input: DerivationInput): DerivationAudit {
     if (!allowed.length) continue;
     const allowedLengths = new Set(allowed.flatMap((claim) => (claim.kind === 'length-sq' ? [segmentKey(claim)] : [])));
     for (const line of stage.lines)
-      for (const clause of arithmeticClauses(line)) {
+      for (const clause of printedClauses(line)) {
         const terms = clause.split('=').map((term) => term.trim());
         if (terms.length < 2) continue;
         coverage.equations.chains++;

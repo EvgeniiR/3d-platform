@@ -27,7 +27,7 @@ function input(a = '6', h = '6', t = '1/3', u = '1/2', reverse = false, renamed 
     scene.points.forEach((p, i) => {
       p.id = ids[p.id];
       p.name = `Q${i + 1}`;
-      if (p.def.kind === 'on-line') p.def = { ...p.def, a: ids[p.def.a], b: ids[p.def.b] };
+      if (p.def.kind === 'on-line' && p.def.axis === undefined) p.def = { ...p.def, a: ids[p.def.a], b: ids[p.def.b] };
     });
     scene.points.reverse();
   }

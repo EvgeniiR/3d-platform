@@ -11,6 +11,7 @@ import { extendParallelogramDirectionTrace } from './sourceParallelogramDirectio
 import { extendKnownChordTrace, extendDualKnownChordTrace } from './sourceKnownChordClosure';
 /** Source-face trace closure from checked Menelaus and parallelogram share theorems. */
 import { vEq } from '../../math/vec3';
+import { stableKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
@@ -130,6 +131,10 @@ export function* sourceTraceSectionBoundaryCursor(
     const g = new TraceBoundaryBuilder(base, question),
       known = new Set(planeAnchors(base, question.plane));
     if ([...known].some((point) => !g.s.construct(point))) return null;
+    for (const point of [...known]) {
+      const end = g.identifyEndpoint(point);
+      if (end) known.add(end);
+    }
     for (const transition of path) {
       const point = advance(g, known, transition);
       if (!point) return null;
@@ -156,16 +161,26 @@ export function* sourceTraceSectionBoundaryCursor(
       const key = [...known].sort().join('|');
       if (seen.has(key)) continue;
       seen.add(key);
-      const cycle = inventory.slots.map((slot) =>
-        [...known].find((point) => {
-          const position = resolvePoint(g.s.snapshot, point);
-          return position && vEq(position, slot.position);
-        }),
-      );
+      // A vertex reached both as an authored alias and as the native vertex it is identified with may be named either way;
+      // the contour under the native names is proposed first, and the contour under the authored names stays a rival.
+      const native = new Set(g.native.flat());
+      const named = (prefer: 'native' | 'authored') =>
+        inventory.slots.map((slot) => {
+          const here = [...known].filter((point) => {
+            const position = resolvePoint(g.s.snapshot, point);
+            return position && vEq(position, slot.position);
+          });
+          return prefer === 'native' ? (here.find((point) => native.has(point)) ?? here[0]) : here[0];
+        });
+      const cycle = named('native'),
+        authored = named('authored');
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
-        const proposal = g.finish(cycle as string[]);
-        complete.push(proposal);
-        yield { kind: 'proposal', proposal };
+        const cycles = [cycle, ...(stableKey(authored) === stableKey(cycle) ? [] : [authored])];
+        for (const named of cycles) {
+          const proposal = g.finish(named as string[]);
+          complete.push(proposal);
+          yield { kind: 'proposal', proposal };
+        }
         continue;
       }
       if (path.length >= new Set(g.native.flat()).size + inventory.auxiliaries + inventory.goalCorners) continue;

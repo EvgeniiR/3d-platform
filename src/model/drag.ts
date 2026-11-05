@@ -13,9 +13,13 @@
  * The module deliberately depends on neither three.js nor React — only numbers.
  */
 
+import type { PointPlaneForm } from './planeRef';
+import { COORDINATE_AXES, type CoordinateAxis } from './coordinateFrame';
 import type { PointDef } from './types';
 import { cross, dot, sub } from '../geometry/vec';
 import { decimalString, faceParameters, insideFace, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
+
+const AXIS_UNIT: Record<CoordinateAxis, Vec> = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] };
 
 /** The surface along which the point travels. The scene builds a ray from it, the model a definition. */
 export type DragConstraint =
@@ -31,10 +35,18 @@ export interface DragOptions {
   refs: readonly Vec[];
   /** Snapping to the grid. The same switch as for a click on a face. */
   snap: boolean;
+  /** Whole units instead of halves: a scene without a figure, where the coordinates of a lesson are whole numbers (`LESSON_STEP`). */
+  whole?: boolean;
 }
 
 /** The grid step for free coordinates: halves read as school-style, quarters are already finer than needed. */
 export const COORD_STEP = 1 / 2;
+
+/** The grid step of free coordinates in a scene without a figure: the grid is drawn in whole cells, and a lesson's points are whole numbers. */
+export const LESSON_STEP = 1;
+
+/** The step snapping uses for free coordinates and for a point on an axis. */
+export const coordStep = (whole: boolean | undefined): number => (whole ? LESSON_STEP : COORD_STEP);
 
 /**
  * The nearest multiple of the step — so that −0 does not get into the record.
@@ -63,8 +75,16 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
       if (dot(normal, normal) < 1e-18) return null;
       return { kind: 'plane', origin: refs[0], normal };
     }
+    case 'on-plane': {
+      const normal = planeNormalOf(def.form, refs);
+      if (normal === null || dot(normal, normal) < 1e-18) return null;
+      // A coordinate plane has no points of its own: the plane passes through the point being moved.
+      return { kind: 'plane', origin: refs[0] ?? at, normal };
+    }
     case 'ratio':
+      return refs.length === 2 ? { kind: 'line', from: refs[0], to: refs[1] } : null;
     case 'on-line':
+      if (def.axis !== undefined) return { kind: 'line', from: [0, 0, 0], to: AXIS_UNIT[def.axis] };
       return refs.length === 2 ? { kind: 'line', from: refs[0], to: refs[1] } : null;
     // A surface point raycasts its solid; `bodyTargetToPointDef` uses body geometry
     // instead of point references to construct the replacement definition.
@@ -73,9 +93,13 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'sphere-angle':
     case 'side-angle':
       return { kind: 'space', origin: at };
+    case 'origin':
+    case 'translate':
     case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
+    case 'cone-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':
@@ -91,21 +115,55 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
   }
 }
 
+/** The normal of a plane read off the positions of its refs: a screen number for the drag (D-003). */
+function planeNormalOf(form: PointPlaneForm | undefined, refs: readonly Vec[]): Vec | null {
+  const leg = (from: number, to: number): Vec => sub(refs[to], refs[from]);
+  switch (form) {
+    case undefined:
+      return refs.length >= 3 ? cross(leg(0, 1), leg(0, 2)) : null;
+    case 'parallel-line':
+      return refs.length === 4 ? cross(leg(0, 1), leg(2, 3)) : null;
+    case 'parallel-lines':
+      return refs.length === 5 ? cross(leg(1, 2), leg(3, 4)) : null;
+    case 'parallel-plane':
+      return refs.length >= 4 ? cross(leg(1, 2), leg(1, 3)) : null;
+    case 'perpendicular-line':
+      return refs.length === 3 ? leg(1, 2) : null;
+    // A plane of the coordinate frame has the normal along its axis, whatever points it is written with.
+    case 'coordinate-yz':
+    case 'axis-perpendicular-x':
+      return [1, 0, 0];
+    case 'coordinate-zx':
+    case 'axis-perpendicular-y':
+      return [0, 1, 0];
+    case 'coordinate-xy':
+    case 'axis-perpendicular-z':
+      return [0, 0, 1];
+  }
+}
+
 export function isDraggable(def: PointDef): boolean {
   switch (def.kind) {
     case 'coords':
     case 'on-circle':
     case 'on-face':
+    case 'on-plane':
     case 'ratio':
-    case 'on-line':
     case 'on-body':
     case 'rim-angle':
     case 'sphere-angle':
     case 'side-angle':
       return true;
+    // A point on an axis moves along it: the position maps back to its coordinate.
+    case 'on-line':
+      return true;
+    case 'origin':
+    case 'translate':
     case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
+    case 'cone-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':
@@ -128,9 +186,10 @@ export function isDraggable(def: PointDef): boolean {
  */
 export function dragToDef(def: PointDef, target: Vec, options: DragOptions): PointDef | null {
   const { refs, snap } = options;
+  const step = coordStep(options.whole);
 
   if (def.kind === 'coords') {
-    const write = (value: number) => (snap ? quarterString(snapTo(value, COORD_STEP)) : decimalString(value));
+    const write = (value: number) => (snap ? quarterString(snapTo(value, step)) : decimalString(value));
     return { kind: 'coords', x: write(target[0]), y: write(target[1]), z: write(target[2]) };
   }
 
@@ -154,6 +213,19 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
       u: useSnapped ? quarterString(snappedU) : decimalString(params.u),
       v: useSnapped ? quarterString(snappedV) : decimalString(params.v),
     };
+  }
+
+  if (def.kind === 'on-plane') {
+    // The two written coordinates follow the press on the grid of a free point; the third follows the plane.
+    const [first, second] = COORDINATE_AXES.filter((axis) => axis !== def.solve).map((axis) => target[COORDINATE_AXES.indexOf(axis)]);
+    const write = (value: number) => (snap ? quarterString(snapTo(value, step)) : decimalString(value));
+    return { ...def, first: write(first), second: write(second) };
+  }
+
+  if (def.kind === 'on-line' && def.axis !== undefined) {
+    // The coordinate is the projection of the target on the axis, on the grid of a free point's (halves, or whole units in a lesson).
+    const coordinate = target[COORDINATE_AXES.indexOf(def.axis)];
+    return { ...def, t: snap ? quarterString(snapTo(coordinate, step)) : decimalString(coordinate) };
   }
 
   if (def.kind === 'on-line') {
@@ -182,10 +254,14 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
   }
 
   switch (def.kind) {
+    case 'origin':
+    case 'translate':
     case 'on-circle':
     case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
+    case 'cone-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':

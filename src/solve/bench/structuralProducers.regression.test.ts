@@ -28,7 +28,6 @@ const PRODUCED = [
   'school-prism3-point-face-diagonal',
   'school-pyramid3-base-dihedral',
   'supplement1-pyramid-sa-bc',
-  'school-prism3-diagonal-base-edge',
   'school-prism8-volume',
   'school-prism12-volume',
   'prism6-surface-area',
@@ -54,4 +53,9 @@ describe('structural producers', () => {
     },
     60_000,
   );
+  // The book files this entry under the law of cosines, and the objective agrees: 154, against 156 for the median of the isosceles
+  // triangle AB1C1 (a searched midpoint, the route the entry names) and 180 without any tool.
+  it('school-prism3-diagonal-base-edge keeps the law of cosines of its topic as its one extra tool', () => {
+    expect(measureTask(findLibraryTask('school-prism3-diagonal-base-edge')!).extraTools).toEqual(['law-of-cosines']);
+  }, 60_000);
 });

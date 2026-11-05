@@ -19,13 +19,16 @@ import {
   INITIAL_POINT_INPUTS,
   bodyAnglesStatus,
   bodyFitsKind,
+  coneSphereStatus,
   isFaceKind,
   pendingPointDefinition,
   pointFormReady,
   pointKindNeeds,
   pointKindPrerequisite,
   polyhedronCenterOf,
+  polyhedronSphereOf,
   ratioInputStatus,
+  sphereOfKind,
   type DerivedKind,
   type DerivedPointInputs,
 } from './derivedPoint';
@@ -36,6 +39,8 @@ const POINT_KIND_OPTIONS: { value: DerivedKind; label: string; group: string }[]
   { value: 'midpoint', label: tr('середина отрезка'), group: tr('На отрезке') },
   { value: 'ratio', label: tr('делит отрезок в отношении'), group: tr('На отрезке') },
   { value: 'polyhedron-center', label: tr('центр многогранника'), group: tr('Центры фигуры') },
+  { value: 'insphere-center', label: tr('центр вписанного шара'), group: tr('Центры фигуры') },
+  { value: 'circumsphere-center', label: tr('центр описанного шара'), group: tr('Центры фигуры') },
   { value: 'face-center', label: tr('центр грани'), group: tr('Центры грани') },
   { value: 'face-incenter', label: tr('центр вписанной окружности грани'), group: tr('Центры грани') },
   { value: 'face-circumcenter', label: tr('центр описанной окружности грани'), group: tr('Центры грани') },
@@ -46,6 +51,8 @@ const POINT_KIND_OPTIONS: { value: DerivedKind; label: string; group: string }[]
   { value: 'rim-angle', label: tr('точка окружности основания под углом'), group: tr('Круглые тела') },
   { value: 'side-angle', label: tr('точка боковой поверхности под углом'), group: tr('Круглые тела') },
   { value: 'sphere-angle', label: tr('точка шара по широте и долготе'), group: tr('Круглые тела') },
+  { value: 'cone-insphere-center', label: tr('центр шара, вписанного в конус'), group: tr('Круглые тела') },
+  { value: 'cone-circumsphere-center', label: tr('центр шара, описанного около конуса'), group: tr('Круглые тела') },
 ];
 
 /** The form's inputs in one record: a patch is merged into the current values, never over a stale copy. */
@@ -105,7 +112,10 @@ export function DerivedPointForm({
   const supportedFaces = faceChoices.filter((choice) => choice.support.supported);
   const planeFaces = needs.plane ? faces : supportedFaces.map((choice) => choice.face);
   const selectedFace = planeFaces.find((face) => face.ids.join('|') === faceKey);
-  const env = { scene, chosenBody, selectedFace, centerDef: center.def };
+  const sphereKind = sphereOfKind(kind);
+  const sphere = needs.polyhedronSphere && sphereKind ? polyhedronSphereOf(scene, resolved, sphereKind) : null;
+  const coneStatus = needs.coneSphere && sphereKind && chosenBody ? coneSphereStatus(scene, chosenBody.id, sphereKind) : null;
+  const env = { scene, chosenBody, selectedFace, centerDef: center.def, sphereDef: sphere?.def ?? null };
   const ratio = needs.ratio ? ratioInputStatus(inputs) : null;
   const bodyAngles = bodyAnglesStatus(needs, inputs);
   const ready = pointFormReady(inputs, needs, env);
@@ -212,6 +222,23 @@ export function DerivedPointForm({
 
       {needs.polyhedronCenter && !alreadyBuilt ? (
         <p className="hint hint--tight">{center.support.supported ? center.support.label : center.support.reason}</p>
+      ) : null}
+
+      {sphere && !alreadyBuilt && !sphere.support.supported ? <p className="hint hint--tight">{sphere.support.reason}</p> : null}
+
+      {needs.coneSphere ? (
+        <>
+          <Field label={tr('Тело')}>
+            <OperandSelect
+              operand="body"
+              value={bodyId}
+              onChange={(value) => update({ bodyId: value })}
+              options={[{ value: '', label: tr('— тело —') }, ...bodyOptions]}
+              ariaLabel={tr('Конус')}
+            />
+          </Field>
+          {coneStatus && !coneStatus.ok ? <p className="hint hint--tight">{coneStatus.reason}</p> : null}
+        </>
       ) : null}
 
       {needs.source ? (

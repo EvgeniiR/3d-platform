@@ -135,7 +135,7 @@ function projectedInputs(f: ReturnType<typeof clippedCube>, tail: readonly Claim
 }
 
 describe('checked section area theorems', () => {
-  it('preserves the five frozen area schemas and appends the perpendicular-diagonal theorem', () => {
+  it('preserves the five frozen area schemas and appends the perpendicular-diagonal theorem and the corner cuts of a triangle', () => {
     expect(SECTION_AREA_RULES.map((r) => r.id)).toEqual([
       'section.area-rectangle',
       'section.area-fan',
@@ -143,6 +143,7 @@ describe('checked section area theorems', () => {
       'section.area-projection',
       'section.area-goal',
       'section.area-perpendicular-diagonals',
+      'section.area-triangle-cuts',
     ]);
     expect(sectionAreaPerpendicularDiagonals).toMatchObject({
       revision: 1,

@@ -54,7 +54,13 @@ export interface StripInput {
   mode: InteractionMode;
   faceSnap: boolean;
   dragAxis: DragAxis;
+  /** How the points that can be moved travel, when it is known: the choice of horizontal or vertical is for the free ones only. */
+  moveFreedom?: { free: boolean; plane: boolean; line: boolean };
   facesShown: boolean;
+  /** The grid is a target of the tools that place a point: it is drawn and the scene holds no figure (`gridIsTarget`). */
+  gridTarget: boolean;
+  /** The scene holds a plane in space: it is a target of the tools that place a point and draw a line. */
+  hasPlanes?: boolean;
   pendingSegmentStart: string | null;
   sketch: {
     relationPick: 'occlusion' | 'perpendicular' | null;
@@ -177,12 +183,27 @@ function sketchStatus(input: StripInput): StripStatus {
     );
   }
   if (sketch.selectionCount === 1) {
-    return status(tr('Набросок'), tr('Быстрые пометки — под чертежом, все свойства — в колонке слева'), 'action');
+    return status(tr('Набросок'), tr('Быстрые пометки — под чертежом, все свойства — на панели справа'), 'action');
   }
-  return status(null, tr('Выберите инструмент на панели инструментов над чертежом'));
+  return status(null, tr('Выберите инструмент на панели инструментов слева от чертежа'));
 }
 
 /** The one line under the drawing. */
+/**
+ * What the transfer tool says about dragging. A point on a plane or a line travels along it and the choice of horizontal
+ * or vertical does not touch it, so the hint names that where such points are the ones that can be moved.
+ */
+function moveHint(input: StripInput): string {
+  const base = tr('Перетащите точку в кружке');
+  const freedom = input.moveFreedom;
+  const bound = freedom ? freedom.plane || freedom.line : false;
+  if (freedom && bound && !freedom.free) {
+    return `${base}${freedom.plane && freedom.line ? tr(' — она движется по своей плоскости или прямой') : freedom.plane ? tr(' — она движется по своей плоскости') : tr(' — она движется по своей прямой')}`;
+  }
+  const free = `${base}${input.dragAxis === 'vertical' ? tr(' вверх или вниз') : tr(' по горизонтали')}`;
+  return bound ? `${free}${tr('; точка на плоскости или прямой движется по ней')}` : free;
+}
+
 export function stripStatus(input: StripInput): StripStatus {
   if (input.resolveError) {
     return status(
@@ -217,21 +238,24 @@ export function stripStatus(input: StripInput): StripStatus {
   if (input.mode === 'points') {
     return status(
       tr('Точка'),
-      `${input.facesShown ? tr('Щёлкните по грани, линии, окружности или круглому телу') : tr('Каркас: ставьте точки на линиях, окружностях и очерках тел')}${
-        input.faceSnap ? '' : tr(' · привязка выключена')
-      }`,
+      `${
+        input.gridTarget
+          ? input.hasPlanes
+            ? tr('Нажмите на ось, сетку или плоскость: точка встанет на ось, в плоскость Oxy или на плоскость')
+            : tr('Нажмите на ось или сетку: точка встанет на ось или в плоскость Oxy')
+          : input.facesShown
+            ? input.hasPlanes
+              ? tr('Нажмите на грань, линию, окружность, круглое тело или плоскость')
+              : tr('Нажмите на грань, линию, окружность или круглое тело')
+            : tr('Каркас: ставьте точки на линиях, окружностях и очерках тел')
+      }${input.faceSnap ? '' : tr(' · привязка выключена')}`,
     );
   }
   if (input.mode === 'move' && !input.withFigure) {
     return status(tr('Перенос'), tr('Недоступно без фигуры рядом — включите «фигура рядом» или переключитесь на «Фигура»'), 'warning');
   }
   if (input.mode === 'move') {
-    return status(
-      tr('Перенос'),
-      `${tr('Перетащите точку в кружке')}${input.dragAxis === 'vertical' ? tr(' вверх или вниз') : tr(' по горизонтали')}${
-        input.faceSnap ? '' : tr(' · привязка выключена')
-      }`,
-    );
+    return status(tr('Перенос'), `${moveHint(input)}${input.faceSnap ? '' : tr(' · привязка выключена')}`);
   }
   if (input.mode === 'draw') {
     return input.pendingSegmentStart
@@ -242,9 +266,15 @@ export function stripStatus(input: StripInput): StripStatus {
         )
       : status(
           tr('Отрезок'),
-          input.facesShown
-            ? tr('Щёлкните по двум точкам, линиям или грани')
-            : tr('Каркас: выбирайте точки, линии и очерки тел; залитых поверхностей нет'),
+          input.gridTarget
+            ? input.hasPlanes
+              ? tr('Нажмите на две точки, оси, плоскость или сетку')
+              : tr('Нажмите на две точки, оси или сетку')
+            : input.facesShown
+              ? input.hasPlanes
+                ? tr('Нажмите на две точки, линии, грань или плоскость')
+                : tr('Нажмите на две точки, линии или грань')
+              : tr('Каркас: выбирайте точки, линии и очерки тел; залитых поверхностей нет'),
         );
   }
   if (input.waitingField) {
@@ -267,7 +297,7 @@ export function stripStatus(input: StripInput): StripStatus {
   return status(
     null,
     input.bothColumnsOpen
-      ? tr('Выберите, что хотите построить или найти — фигуру слева или задачу справа')
+      ? tr('Выберите, что хотите построить или найти — вкладку «Построение» или «Задача» справа')
       : tr('Выберите задачу или построение'),
   );
 }
@@ -304,7 +334,7 @@ export function captureRequestOf(input: CaptureInput): CaptureRequest | null {
   if (collecting) {
     return {
       title: collecting.title,
-      message: tr('{{0}} на фигуре, развёртке или проекции', [collecting.prompt]),
+      message: tr('{{0}} на любом видимом чертеже', [collecting.prompt]),
       progress:
         collecting.atLeast === undefined
           ? tr('{{0}} из {{1}}', [collecting.chosenCount, collecting.total])

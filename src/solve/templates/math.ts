@@ -132,6 +132,8 @@ export function formulaProfile(app: Application, needed: ReadonlyMap<string, Rea
       return app.outputs.filter((_, index) => needed.get(app.id)?.has(index)).length;
     case 'area.edge-scale':
       return app.outputs.filter((_, index) => needed.get(app.id)?.has(index)).length * 3;
+    case 'area.common-angle':
+      return 3;
     case 'volume.base-height':
     case 'distance.from-volume':
       return 4;
@@ -960,6 +962,28 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
             [plainLine(a, b), plainLine(b, c), plainLine(c, a)],
           ),
         );
+        break;
+      }
+      case 'area.common-angle': {
+        const divisions = premises.filter((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division');
+        const original = premises.find(
+          (claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq',
+        )!;
+        const output = neededOutputs(app).find((claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq')!;
+        const factors = [binding.first, binding.second].map((point) => {
+          const d = divisions.find((claim) => claim.point === point)!;
+          return radAbs(d.a === binding.at ? d.t : radSub(RAD_ONE, d.t));
+        });
+        title ||= tr('Площади треугольников с общим углом');
+        add(
+          `${areaName(output.triangle)}=${radToTex(factors[0])}\\cdot ${radToTex(factors[1])}\\cdot ${areaName(original.triangle)}`,
+          equalityChainTex([
+            areaName(output.triangle),
+            productSubstitutionTex([factors[0], factors[1], rootValue(original.value)]),
+            rootValue(output.value).tex,
+          ]),
+        );
+        notes.push(tr('Площади треугольников с равным углом относятся как произведения сторон этого угла.'));
         break;
       }
       case 'area.edge-scale': {

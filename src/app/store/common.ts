@@ -1,6 +1,6 @@
 /** Small checks and scene helpers shared by the handler modules: live references and finite numbers, the sketch swap, and what nothing else needs once a segment is gone. */
 import { bodyDefSurface, isBodySurfaceDef } from '../../model/bodySurface';
-import { bodyRefs } from '../../model/bodies';
+import { bodyBodyRefs, bodyRefs } from '../../model/bodies';
 import { computeFigure, topologyEdgeKeys } from '../../model/figure';
 import { definitionBodyId, definitionCircleId, definitionRefs } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
@@ -37,9 +37,9 @@ export function finiteVec3(value: unknown): value is [number, number, number] {
   );
 }
 
-/** The points a new body rests on must all still be in the scene. */
+/** The points a new body rests on, and the bodies whose radius it takes, must all still be in the scene. */
 export function liveNewBody(scene: Scene, body: NewBody): boolean {
-  return hasLivePointRefs(scene, bodyRefs(body));
+  return hasLivePointRefs(scene, bodyRefs(body)) && bodyBodyRefs(body).every((id) => scene.bodies.some((candidate) => candidate.id === id));
 }
 
 /** A new point's definition must be well-formed and every persisted dependency of it must already belong to this scene. */
@@ -52,6 +52,7 @@ export function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
   if (bodyId === null) return true;
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
   if (!body) return false;
+  if (def.kind === 'cone-sphere-center') return body.kind === 'cone';
   if (!isBodySurfaceDef(def)) return true;
   const surface = bodyDefSurface(def);
   if (body.kind === 'sphere') return surface === 'sphere';

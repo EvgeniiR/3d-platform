@@ -122,6 +122,33 @@ describe('school arithmetic operand DAG', () => {
     expect(JSON.stringify(original.shape)).toContain('multiply');
   });
 
+  it('writes a number before what it multiplies', () => {
+    const snapshot = freezeSnapshot({ ...world(), sources: {} });
+    const given = application(
+      snapshot,
+      { kind: 'source.admit', source: 'fixture' },
+      [],
+      [length('A', 'B', '9'), length('B', 'C', '16'), length('C', 'A', '25')],
+    );
+    const area = application(
+      snapshot,
+      { kind: 'area.heron', triangle: ['A', 'B', 'C'] },
+      given.outputs.map((_claim, at) => ref(given, at)),
+      [{ kind: 'triangle-area-sq', triangle: ['A', 'B', 'C'], value: q('36') }],
+    );
+    const { expressions, unsupported } = schoolArithmeticExplanation(snapshot, [given, area], ref(area));
+    expect(unsupported).toEqual([]);
+    const number = (id: number) => {
+      const entry = expressions.find((expression) => expression.id === id)!;
+      return entry.kind === 'quantity' && entry.quantity.startsWith('constant:');
+    };
+    const scaled = expressions.flatMap((entry) =>
+      entry.kind === 'operation' && entry.operation === 'multiply' && entry.operands.some(number) ? [entry.operands] : [],
+    );
+    expect(scaled).toHaveLength(3);
+    for (const [first] of scaled) expect(number(first)).toBe(true);
+  });
+
   it('shares a division evaluation across cooutputs without merging equal-valued unrelated lengths', () => {
     const snapshot = freezeSnapshot({ ...world(), sources: {} });
     const given = application(

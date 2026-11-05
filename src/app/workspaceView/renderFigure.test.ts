@@ -8,6 +8,7 @@ import { PLAIN_SCALE } from '../../math/dimension';
 import { radToNumber } from '../../math/rad';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
+import { containersOf, FIGURE_KEY, polyhedronKey } from '../../geometry/containment';
 
 describe('the render model of a cube', () => {
   const state = createInitialState();
@@ -34,6 +35,18 @@ describe('the render model of a cube', () => {
     const segments = modelOf(drawn).figure.segments;
     expect(segments.filter((segment) => segment.kind === 'drawn')).toHaveLength(1);
     expect(segments).toHaveLength(13);
+  });
+
+  it('passes the dash of a drawn segment on and gives no edge of the figure one', () => {
+    const a = pointId(state, 'A');
+    const c1 = pointId(state, 'C1');
+    const drawn = run(state, { type: 'add-segment', a, b: c1 });
+    const id = drawn.scene.segments[drawn.scene.segments.length - 1].id;
+    expect(modelOf(drawn).figure.segments.find((segment) => segment.id === id)?.dashed).toBeUndefined();
+    const dashed = run(drawn, { type: 'toggle-segment-dashed', id });
+    const segments = modelOf(dashed).figure.segments;
+    expect(segments.find((segment) => segment.id === id)?.dashed).toBe(true);
+    expect(segments.filter((segment) => segment.dashed)).toHaveLength(1);
   });
 
   it('leaves a hidden construction out of every list and keeps the vertices', () => {
@@ -146,7 +159,7 @@ describe('the render model of a polyhedron on points', () => {
     expect(polyhedra).toHaveLength(1);
     expect(polyhedra[0].id).toBe(id);
     expect(polyhedra[0].faces).toHaveLength(8);
-    expect(polyhedra[0].within).toEqual({ figure: true, bodies: [], shells: [] });
+    expect(containersOf(modelOf(state).figure.containment, polyhedronKey(id))).toContain(FIGURE_KEY);
     expect(polyhedra[0].fill).toBe(polyhedronFill());
     expect(polyhedra[0].color).toBe(polyhedronColor());
   });
@@ -162,7 +175,7 @@ describe('the render model of a polyhedron on points', () => {
     const built = { ...state, scene: withPolyhedron(state.scene, refs) };
     const { polyhedra } = modelOf(built).figure;
     expect(polyhedra).toHaveLength(1);
-    expect(polyhedra[0].within.figure).toBe(false);
+    expect(containersOf(modelOf(built).figure.containment, polyhedronKey(polyhedra[0].id))).not.toContain(FIGURE_KEY);
   });
 
   it('contributes nothing while hidden or while it cannot be built', () => {

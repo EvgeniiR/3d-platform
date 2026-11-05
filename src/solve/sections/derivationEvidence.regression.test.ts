@@ -93,7 +93,7 @@ describe('displayed derivation evidence over real replayed certificates', () => 
 
   it('rejects a perpendicular whose stage no longer draws its witness', () => {
     const c = certificate('school-box-diagonal-section');
-    const app = first(c, 'perpendicular.three');
+    const app = first(c, 'perpendicular.plane-direction');
     const owner = ownerOf(c, app);
     expect(
       check(

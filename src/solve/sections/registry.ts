@@ -5,6 +5,7 @@ import { QUALITATIVE_RELATION_RULES } from '../rules/qualitativeRelations';
 import { SECTION_PARALLELOGRAM_TRACE_RULES } from '../rules/sectionParallelogramTrace';
 import { POLYGON_PARTITION_RULES } from '../rules/polygonPartitions';
 import { TRAPEZOID_STRIP_RULES } from '../rules/trapezoidStrip';
+import { PARALLEL_PLANE_TRACE_RULES } from '../rules/parallelPlaneTraces';
 import { SECTION_REGULAR_TRANSVERSAL_RULES } from '../rules/regularTransversal';
 import { POLYGON_PROJECTION_RULES } from '../rules/polygonProjection';
 import { regularHexagonDirections, regularHexagonCentreDirections } from '../rules/regularHexagon';
@@ -67,6 +68,7 @@ export const SECTION_RULES = composeSectionRules(
   ANGLE_PROJECTION_RULES,
   DISTANCE_READING_RULES,
   DIVISION_PAIR_RULES,
+  PARALLEL_PLANE_TRACE_RULES,
   [
     regularHexagonArea,
     cubeMidpointChords,
@@ -83,6 +85,7 @@ export const SECTION_RULES = composeSectionRules(
   SECTION_SHAPE_RULES,
   SECTION_CONGRUENCE_RULES,
   PARALLEL_PROPERTY_RULES,
+  SECTION_AREA_RELATION_RULES,
   SECTION_AREA_RULES,
   POLYGON_PARTITION_RULES,
   TRAPEZOID_STRIP_RULES,
@@ -99,7 +102,6 @@ export const SECTION_RULES = composeSectionRules(
     areaRegularFan,
     areaTrianglePolygon,
   ],
-  SECTION_AREA_RELATION_RULES,
   [areaTriangleHomothety, sectionAreaInteriorFan],
   [perpendicularOffsetLength],
   SECTION_PARALLELOGRAM_AREA_RULES,

@@ -132,6 +132,11 @@ export function approximateLengthText(value: number, scale: MeasureScale): strin
   return `≈ ${dimensionalPlain(formatNumber(value), 1, scale)}`;
 }
 
+/** The coordinates of the vector from one point to another, in the units of the points' own. */
+export function vectorMeasures(from: V3, to: V3): Measurement[] {
+  return [{ label: tr('Координаты вектора'), value: vecToLabel(vSub(to, from)) }];
+}
+
 /** The length of a segment. For a segment degenerated into a point there is nothing to measure. */
 export function segmentMeasures(from: V3, to: V3, scale: MeasureScale): Measurement[] {
   // The inspector and the scene label one chosen object: the full form, approximation included.
@@ -164,9 +169,10 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
  * would gain nothing.
  */
 export function sectionMeasures(
-  geometry: { kind: 'polygon'; polygon: readonly V3[] } | { kind: 'circle'; radiusSq: Rad },
+  geometry: { kind: 'polygon'; polygon: readonly V3[] } | { kind: 'circle'; radiusSq: Rad } | { kind: 'window' },
   scale: MeasureScale,
 ): Measurement[] {
+  if (geometry.kind === 'window') return [];
   if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
   return [
     { label: tr('Площадь'), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },

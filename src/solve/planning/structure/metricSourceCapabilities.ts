@@ -21,6 +21,13 @@ export function sourceDeclarationBindings(snapshot: Pick<ProofSnapshot, 'figure'
     if (figure.kind === 'regular-octahedron')
       declarations.push({ kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
     if (figure.kind === 'general-prism') declarations.push({ kind: 'definition.general-extrusion', source: 'figure' });
+    if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.vertical.mode === 'height' && figure.vertical.foot.kind === 'base-vertex')
+      declarations.push({
+        kind: 'definition.general-height',
+        apex: figure.kind === 'general-prism' ? figure.top[0] : figure.apex,
+        foot: figure.vertical.foot.point,
+        base: figure.basePlane,
+      });
     if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
       declarations.push({ kind: 'definition.general-base', source: 'figure' });
     for (const ring of figureStructure(figure).rings)

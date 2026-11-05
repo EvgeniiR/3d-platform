@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { V3 } from '../math/vec3';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { LIBRARY as BOOK } from '../tasks/library';
-import { getMethodOptions } from './methods';
+import { getMethodOptions, type SolutionMethodOption } from './methods';
 import { canonicalFaces } from './solveInputFaces';
 import { solve } from './solvers';
 import type { SolveInput } from './types';
@@ -33,6 +33,12 @@ const printed = (input: SolveInput, kind: Parameters<typeof solve>[0]) => {
     ? { answer: result.solution.answerTex, steps: result.solution.steps.map((step) => [step.title, step.lines, step.note]) }
     : { refusal: result.error };
 };
+
+/** A search session's id numbers the sessions of the process, so each listing has its own; every counter of the search stays compared. */
+const apartFromSession = (options: SolutionMethodOption[]) =>
+  options.map((option) =>
+    option.search?.lifecycle ? { ...option, search: { ...option.search, lifecycle: { ...option.search.lifecycle, id: '' } } } : option,
+  );
 
 describe('the order of the faces does not change a solution', () => {
   it("every input of the book is already in the figure's own order", () => {
@@ -69,7 +75,7 @@ describe('the order of the faces does not change a solution', () => {
     const originals = options.map(({ method }) => [method, printed({ ...input, method, scale: null }, task.kind)] as const);
     for (const [label, permute] of permutations) {
       const altered = { ...input, faces: permute(input.faces!) };
-      expect(getMethodOptions(task.kind, altered), label).toEqual(options);
+      expect(apartFromSession(getMethodOptions(task.kind, altered)), label).toEqual(apartFromSession(options));
       for (const [method, same] of originals)
         expect(printed({ ...altered, method, scale: null }, task.kind), `${label}/${method}`).toEqual(same);
     }

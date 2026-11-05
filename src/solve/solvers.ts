@@ -2,6 +2,7 @@ import { PLAIN_SCALE } from '../math/dimension';
 import { presentPublicSolution } from './publicPresentation';
 import { retainedEvidence } from './claim/presentationFinalize';
 import { stableKey } from './claim/identity';
+import { SearchSuspended } from './claim/searchAllowance';
 import { proofContext } from './claim/policy';
 import { observePhase, observePrimarySolve } from './observation';
 import { positionOutcome } from './positions/publicAdapter';
@@ -54,7 +55,7 @@ import { perpendicularOutcome } from './perpendicularPublic';
 import { SKEW_ACTIVATION_ENABLED, SKEW_RULES } from './skew/registry';
 import { prepareSkew } from './skew/prepare';
 import { solvePreparedSkew } from './skew/solve';
-import { sectionOutcome, sectionConstructionOutcome } from './sections/publicAdapter';
+import { sectionOutcome } from './sections/publicAdapter';
 import { ordinaryPointPlaneInput } from './planning/pointPlaneInput';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
@@ -110,10 +111,20 @@ function answeringMethods(kind: TaskKind, input: SolveInput): Offered {
     () =>
       new Set(
         KIND_METHODS[kind].filter(
-          (method) => method !== (input.method ?? 'coordinate') && solveOnce(kind, { ...input, method, route: undefined, scale: null }).ok,
+          (method) => method !== (input.method ?? 'coordinate') && answers(kind, { ...input, method, route: undefined, scale: null }),
         ),
       ),
   );
+}
+
+/** A method whose search has not finished does not answer yet; the methods list, which follows, rewords the advice. */
+function answers(kind: TaskKind, input: SolveInput): boolean {
+  try {
+    return solveOnce(kind, input).ok;
+  } catch (error) {
+    if (error instanceof SearchSuspended) return false;
+    throw error;
+  }
 }
 
 function solveOnce(kind: TaskKind, input: SolveInput): Solved {
@@ -121,6 +132,7 @@ function solveOnce(kind: TaskKind, input: SolveInput): Solved {
     try {
       return solveFresh(kind, input);
     } catch (error) {
+      if (error instanceof SearchSuspended) throw error;
       // The one boundary every caller goes through: a defect in a solver never reaches the interface as an exception.
       return {
         ok: false,
@@ -254,7 +266,6 @@ const refused = (error: string): Solved => ({ ok: false, error, search: noSearch
 function dispatched(kind: TaskKind, input: SolveInput): MethodSolveOutcome {
   return memoized('method', kind, input, () => {
     const semantic =
-      sectionConstructionOutcome(kind, input) ??
       schoolTraceMeasurement(kind, input) ??
       sectionOutcome(kind, input) ??
       classificationOutcome(kind, input) ??

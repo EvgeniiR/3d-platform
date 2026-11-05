@@ -1,8 +1,9 @@
 import { incrementalMeasures } from './incrementalMeasures';
 /** Zero-cost readings retain their actual metric or directed-relation premises. */
-import { radDiv, radSign, radSquare } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radIsZero, radSign, radSquare, radSub } from '../../math/rad';
 import { stableKey } from '../claim/identity';
-import type { LineRef, RuleRegistry, RuleView } from '../claim/types';
+import type { Claim, ClaimPattern, LineRef, ProofSnapshot, RuleRegistry, RuleView } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
 import { direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 import { directedScaleValue } from './sectionRatios';
 
@@ -53,10 +54,35 @@ export const measureRatioLengths = makeRule({
   },
 });
 
+/** The scale of the segment between two authored shares of one apex and the chord of their ends: the converse of Thales reads it. */
+function equalSharesScale(snapshot: ProofSnapshot, inner: LineRef, outer: LineRef): Extract<ClaimPattern, { kind: 'directed-scale' }> | null {
+  const shares = (point: string) => {
+    const record = snapshot.points[point];
+    return record ? definitionWitnesses(point, record.definition).filter((claim) => claim.kind === 'division' && claim.point === point) : [];
+  };
+  for (const left of shares(inner[0]) as Extract<Claim, { kind: 'division' }>[])
+    for (const right of shares(inner[1]) as Extract<Claim, { kind: 'division' }>[]) {
+      const apex = [left.a, left.b].find((point) => [right.a, right.b].includes(point));
+      if (!apex) continue;
+      const [a, t] = left.a === apex ? [left.b, left.t] : [left.a, radSub(RAD_ONE, left.t)],
+        [b, u] = right.a === apex ? [right.b, right.t] : [right.a, radSub(RAD_ONE, right.t)];
+      if (a !== b && sameLine([a, b], outer) && radEq(t, u) && !radIsZero(t)) return { kind: 'directed-scale', first: inner, second: [a, b], scale: t };
+    }
+  return null;
+}
+
 export const measureRatioScale = makeRule({
   id: 'measure.ratio-scale',
+  backwardKinds: ['length-ratio-sq'],
+  // Two shares of one apex close a ratio at once; in the first scan this precedes the admissions that wake the forward rules.
+  *backward(view) {
+    if (!view.early || view.goal.kind !== 'length-ratio-sq') return;
+    const { numerator, denominator } = view.goal;
+    const scale = equalSharesScale(view.snapshot, numerator, denominator) ?? equalSharesScale(view.snapshot, denominator, numerator);
+    if (scale && view.spend()) yield { binding: { kind: 'measure.ratio-scale', numerator, denominator }, premises: [scale], conditions: [] };
+  },
   theorem: {
-    inverse: incrementalMeasures,
+    backwardEarly: true,
     outputKinds: ['length-ratio-sq'],
     reads: ['directed-scale', 'equal-directed-segments', 'division'],
     outputs: (binding) => [{ kind: 'length-ratio-sq', numerator: binding.numerator, denominator: binding.denominator }],

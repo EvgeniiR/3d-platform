@@ -20,6 +20,8 @@ import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { SECTION_AREA_RELATION_RULES } from '../rules/sectionAreaRelations';
 
 const RULES = composeSectionRules(SECTION_RULES, [positionPlaneDirections], PARALLEL_PROPERTY_RULES, SECTION_AREA_RELATION_RULES);
+/** The theorems that give the height of a trapezoid at the constructed foot from its exact lengths. */
+const TRAPEZOID_HEIGHT_RULES = new Set(['metric.foot-line-lengths', 'metric.isosceles-trapezoid-altitude']);
 type Orbit = 'pyramid-half' | 'pyramid-third' | 'box' | 'prism' | 'interior';
 function input(orbit: Orbit, scale = '1', reverse = false, u = '1/2', level?: string, frame: Readonly<Record<string, string>> = {}) {
   const pyramid = orbit.startsWith('pyramid');
@@ -108,14 +110,14 @@ describe('parallel-face recipes through actual SOURCE and original proposers', (
         expect(Object.keys(result.recipe.auxiliaries).length - goals).toBeLessThanOrEqual(ordinary);
         rejectDeletedPremises(result, [
           'section.area-parallel-bases',
-          'metric.foot-line-lengths',
+          ...TRAPEZOID_HEIGHT_RULES,
           'section.area-rectangle',
           'section.boundary',
         ]);
         if (orbit !== 'box') {
           const foot = Object.entries(result.recipe.auxiliaries).filter(([, p]) => p.definition.kind === 'foot-line');
           expect(foot).toHaveLength(1);
-          expect(result.proof.applications.some((a) => a.rule === 'metric.foot-line-lengths')).toBe(true);
+          expect(result.proof.applications.some((a) => TRAPEZOID_HEIGHT_RULES.has(a.rule))).toBe(true);
         }
       }
   });
@@ -152,21 +154,21 @@ describe('parallel-face recipes through actual SOURCE and original proposers', (
     ] as const)
       expect(radEq(run(original).claim.value, q(expected))).toBe(true);
   });
-  it('keeps the box proof under each native axis and all four boundary rotations', () => {
+  // One test per native axis: each solves the four boundary rotations (about 12 s each), and one test holding all twelve solves
+  // took 49 s of its 60 s limit alone.
+  it.each([
+    [['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], 3, 4, 5],
+    [['A', 'B', 'B1', 'A1'], ['D', 'C', 'C1', 'D1'], 3, 5, 4],
+    [['A', 'D', 'D1', 'A1'], ['B', 'C', 'C1', 'B1'], 4, 5, 3],
+  ] as const)('keeps the box proof under the native axis with base %j and all four boundary rotations', (bottom, top, width, depth, height) => {
     const labels = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
-
-    for (const [bottom, top, width, depth, height] of [
-      [['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], 3, 4, 5],
-      [['A', 'B', 'B1', 'A1'], ['D', 'C', 'C1', 'D1'], 3, 5, 4],
-      [['A', 'D', 'D1', 'A1'], ['B', 'C', 'C1', 'B1'], 4, 5, 3],
-    ] as const)
-      for (const turn of [0, 1, 2, 3]) {
-        const frame = Object.fromEntries(labels.map((p, i) => [p, (i < 4 ? bottom : top)[(i + turn) % 4]]));
-        const result = run(input('box', '1', turn % 2 === 1, '1/2', '3/4', frame));
-        const [along, across] = turn % 2 === 0 ? [width, depth] : [depth, width];
-        expect(radEq(result.claim.value, q(`${across}^2*(${along}^2+${height}^2/16)`))).toBe(true);
-        expect(Object.keys(result.recipe.auxiliaries)).toHaveLength(1);
-      }
+    for (const turn of [0, 1, 2, 3]) {
+      const frame = Object.fromEntries(labels.map((p, i) => [p, (i < 4 ? bottom : top)[(i + turn) % 4]]));
+      const result = run(input('box', '1', turn % 2 === 1, '1/2', '3/4', frame));
+      const [along, across] = turn % 2 === 0 ? [width, depth] : [depth, width];
+      expect(radEq(result.claim.value, q(`${across}^2*(${along}^2+${height}^2/16)`))).toBe(true);
+      expect(Object.keys(result.recipe.auxiliaries)).toHaveLength(1);
+    }
   });
   it('retains an independently varied interior anchor without adding it to the boundary', () => {
     for (const u of ['1/5', '2/3']) {

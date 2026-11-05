@@ -12,7 +12,6 @@ import {
   showAnswer,
   waitForSavedDraft,
   waitForScene,
-  walkthroughCard,
 } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
@@ -50,13 +49,14 @@ test('a proved box-plane intersection precedes its angle and survives method and
     await expect(active.locator('.step__note')).not.toHaveText('');
     await expect(active.locator('.katex-error')).toHaveCount(0);
     const formulas = await active.locator(texSelector).allTextContents();
-    if (formulas.some((formula) => /(?:DC|CD)\\parallel A_\{1\}B_\{1\}/.test(formula))) {
+    // The step states why the common line DC lies in the plane of the second face (C reaches it along DC ∥ A₁B₁) before the angle is read.
+    const note = (await active.locator('.step__note').textContent())!;
+    if (note.includes('C ∈ (A₁B₁D) по теореме о прямой, параллельной прямой плоскости и проходящей через её точку')) {
       incidence = index;
-      expect(formulas.some((formula) => /D\\in \(A_\{1\}B_\{1\}D\)/.test(formula))).toBe(true);
-      expect(formulas.some((formula) => /DC\\subset \(A_\{1\}B_\{1\}D\)/.test(formula))).toBe(true);
+      expect(formulas.some((formula) => /C\\in A_\{1\}B_\{1\}D/.test(formula))).toBe(true);
     }
-    if (formulas.some((formula) => formula.includes('\\theta=\\angle ')) && angle < 0) angle = index;
-    if (formulas.some((formula) => formula.includes('DA\\perp CD'))) {
+    if (formulas.some((formula) => formula.includes('\\varphi=\\angle(ABC,A_{1}B_{1}D)')) && angle < 0) angle = index;
+    if (formulas.some((formula) => formula.includes('\\cos\\angle ADA_{1}'))) {
       await nextFrames(page);
       await expect(page.locator('.scene-label--cue').filter({ hasText: /(?:∠ADA₁|∠A₁DA)$/ })).toBeVisible();
     }
@@ -79,8 +79,7 @@ test('a proved box-plane intersection precedes its angle and survives method and
   await waitForSavedDraft(page, 'Parallel intersection angle');
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await page.getByRole('button', { name: catalog['Разбор решения'], exact: true }).click();
-  const englishCard = walkthroughCard(page);
+  const englishCard = await openWalkthrough(page, { tap: test.info().project.name === 'board' });
   await expect(englishCard.locator('.answer__hidden')).toBeVisible();
   await englishCard.getByRole('button', { name: catalog['Показать все шаги'], exact: true }).click();
   await expect(englishCard.locator('.steps > li')).toHaveCount(count);

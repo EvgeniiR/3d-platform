@@ -182,3 +182,53 @@ describe('point on a segment', () => {
     expect(dragToDef(def, [1, 0, 0], { refs: [SQUARE[0], SQUARE[0]], snap: true })).toBeNull();
   });
 });
+
+/** A coordinate as the snap writes it: an integer or a fraction. */
+const asNumber = (text: string): number => {
+  const [numerator, denominator] = text.split('/');
+  return Number(numerator) / Number(denominator ?? 1);
+};
+
+describe('the coordinate frame in a drag (D-102)', () => {
+  const origin: PointDef = { kind: 'origin' };
+  const foot: PointDef = { kind: 'foot-line', point: 'p', axis: 'y' };
+  const onAxis: PointDef = { kind: 'on-line', axis: 'z', t: '2' };
+
+  it('keeps the origin and a projection in place', () => {
+    for (const def of [origin, foot, { kind: 'foot-plane', point: 'p', refs: [], form: 'coordinate-xy' } as PointDef]) {
+      expect(isDraggable(def)).toBe(false);
+      expect(dragConstraintFor(def, [1, 2, 3], [])).toBeNull();
+      expect(dragToDef(def, [1, 2, 3], { refs: [], snap: true })).toBeNull();
+    }
+  });
+
+  it('constrains a point on an axis to that axis, and drags it by its coordinate', () => {
+    expect(dragConstraintFor(onAxis, [0, 0, 2], [])).toEqual({ kind: 'line', from: [0, 0, 0], to: [0, 0, 1] });
+    expect(dragConstraintFor({ kind: 'on-line', axis: 'x', t: '1' }, [1, 0, 0], [])).toEqual({ kind: 'line', from: [0, 0, 0], to: [1, 0, 0] });
+    expect(isDraggable(onAxis)).toBe(true);
+    expect(dragToDef(onAxis, [0, 0, 3], { refs: [], snap: true })).toEqual({ kind: 'on-line', axis: 'z', t: '3' });
+  });
+
+  it('writes only the coordinate along the axis, on the grid of halves, for any target (a sweep)', () => {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const index = { x: 0, y: 1, z: 2 }[axis];
+      const def: PointDef = { kind: 'on-line', axis, t: '0' };
+      for (let step = -60; step <= 60; step += 1) {
+        const along = step * 0.13;
+        // The other two coordinates of the target are wherever the mouse ray left them.
+        const target: [number, number, number] = [4.7, -3.1, 2.9];
+        target[index] = along;
+        const moved = dragToDef(def, target, { refs: [], snap: true });
+        expect(moved?.kind, `${axis} ${along}`).toBe('on-line');
+        if (moved?.kind !== 'on-line') continue;
+        expect(moved.axis).toBe(axis);
+        const t = asNumber(moved.t);
+        expect(Math.abs(t - along), `${axis} ${along}`).toBeLessThanOrEqual(0.25 + 1e-9);
+        expect(Math.abs(t * 2 - Math.round(t * 2)), `${axis} ${along}`).toBeLessThan(1e-9);
+        expect(Object.is(t, -0)).toBe(false);
+      }
+      // Without the snap the coordinate is the plain decimal of the projection.
+      expect(asNumber((dragToDef(def, axis === 'x' ? [1.37, 9, 9] : axis === 'y' ? [9, 1.37, 9] : [9, 9, 1.37], { refs: [], snap: false }) as { t: string }).t)).toBeCloseTo(1.37, 9);
+    }
+  });
+});

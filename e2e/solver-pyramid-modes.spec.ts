@@ -8,8 +8,8 @@ const texSelector = 'annotation[encoding="application/x-tex"]';
 test.use({ viewport: { width: 1920, height: 1080 } });
 
 const sources = [
-  { mode: 'lateral-edge', params: { lateralEdge: 'sqrt(34)' }, source: /(?:S[A-D]|[A-D]S)=\\sqrt\{34\}/ },
-  { mode: 'apothem', params: { apothem: '5' }, source: /S[A-Z](?:_\{\d+\})?=5/ },
+  { mode: 'lateral-edge', params: { lateralEdge: 'sqrt(34)' }, source: /\\left\((?:S[A-D]|[A-D]S)\\right\)\^2.*=34-/ },
+  { mode: 'apothem', params: { apothem: '5' }, source: /^\\ell\^\{2\}=25$/ },
 ] as const;
 
 function pyramidLesson(source: (typeof sources)[number]) {
@@ -64,9 +64,10 @@ async function inspectProof(page: Page, source: RegExp, restored = false) {
   // Read the same height identity when its segment is parenthesized and its root follows inline.
   const heightIdentities = formulas.map((line) => line.replace(/^\\left\((OS|SO)\\right\)/, '$1').replace(/,\\quad(?:OS|SO)=4$/, ''));
   const derived = heightIdentities.findIndex((line) => /^(?:OS|SO)\^\{?2\}?=.*=16$/.test(line));
+  // The given enters the height identity as its squared value (the lateral edge in the subtraction itself, the apothem as ℓ² just before it).
   expect(stated).toBeGreaterThanOrEqual(0);
-  expect(derived).toBeGreaterThan(stated);
-  expect(heightIdentities.slice(stated + 1, derived + 1).join('\n')).toMatch(/(?:OS|SO)\^\{?2\}?=.*-/);
+  expect(derived).toBeGreaterThanOrEqual(stated);
+  expect(heightIdentities.slice(stated, derived + 1).join('\n')).toMatch(/(?:OS|SO)\^\{?2\}?=.*-/);
   expect(notes.join('\n')).toMatch(/Пифагор/);
   expect(formulas.findIndex((line) => line.includes('\\dfrac{12}{5}'))).toBeGreaterThan(derived);
   expect(notes.join('\n')).not.toContain('Длина высоты задана');

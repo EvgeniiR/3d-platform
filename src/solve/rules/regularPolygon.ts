@@ -1,3 +1,7 @@
+import { parseExact } from '../../math/parse';
+import { figureStructure } from '../planning/structure/figureStructure';
+import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
+import type { ClaimPattern, RuleBinding } from '../claim/types';
 import { theoremLength } from './theoremDeclaration';
 import { RAD_ONE, RAD_ZERO, radFromRat, radFromInt, radMul, radSqrt, radSub, radNeg, radSign, radSqrtRat, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
@@ -78,9 +82,38 @@ export const regularCentralAngle = makeRule({
 });
 
 /** Cosine rule in a central isosceles triangle, using an already measured radius. */
+/** An asked diagonal of a regular polygon with a diameter among its vertices is read from the centre, before any right triangle around it. */
+function* regularChordInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal,
+    figure = view.snapshot().figure;
+  if (goal.kind !== 'length-sq' || !figure || !view.requestedGoals?.().some((root) => root.kind === 'length-sq' && sameLine(root.segment, goal.segment))) return;
+  const [first, second] = goal.segment;
+  for (const { cycle, regular } of figureStructure(figure).rings) {
+    if (!view.spend()) return;
+    if (!regular || cycle.length < 6 || cycle.length % 2 || !cycle.includes(first) || !cycle.includes(second)) continue;
+    const apart = Math.abs(cycle.indexOf(first) - cycle.indexOf(second));
+    if (apart === 1 || apart === cycle.length - 1) continue;
+    const opposite = cycle[cycle.length / 2];
+    const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a: cycle[0], b: opposite, preferredName: 'O', structural: true } };
+    if (!centre) continue;
+    const polygon: ClaimPattern = { kind: 'regular-polygon', cycle };
+    const row = (binding: RuleBinding, premises: readonly ClaimPattern[]) => ({ kind: 'row' as const, obligation: { binding, premises, conditions: [] } });
+    yield row({ kind: 'regular.centre', cycle, centre }, [polygon, { kind: 'division', point: centre, a: cycle[0], b: opposite, t: parseExact('1/2') }]);
+    yield row({ kind: 'regular.chord', cycle, centre, first, second }, [
+      polygon,
+      { kind: 'polygon-centre', point: centre, cycle },
+      { kind: 'angle', target: { kind: 'rays', at: centre, first, second } },
+      { kind: 'length-sq', segment: [centre, first] },
+    ]);
+  }
+}
+
 export const regularChord = makeRule({
   id: 'regular.chord',
   theorem: {
+    inverse: regularChordInverse,
+    backwardEarly: true,
+    outputKinds: ['length-sq'],
     outputs: (binding) => {
       return [theoremLength(binding.first, binding.second)];
     },

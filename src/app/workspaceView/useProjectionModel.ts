@@ -9,11 +9,14 @@ import type { ResolvedSection } from '../../model/sections';
 import { buildStepFigure, frameStepFigure, stepFigureMeasurements } from './stepFigure';
 import type { Solution } from '../../solve/types';
 import {
+  axesOfCoordinatePlane,
   buildBaseOptions,
   buildProjection,
   buildProjectionText,
   chosenBaseKey,
   drawingBaseOf,
+  layoutBaseOf,
+  standingCoordinatePlane,
   standingProjectionBase,
   stepPlaneOf,
   type BaseBody,
@@ -37,6 +40,8 @@ export function useProjectionModel(input: {
   solution: Solution | null;
   stepPlaneId: string | null;
   walkthroughOpen: boolean;
+  /** Whether the axes are drawn (`ViewportFlags.axes`). */
+  axes: boolean;
   revealed: number;
   revealedStage: RevealStage;
   dragging: boolean;
@@ -52,6 +57,7 @@ export function useProjectionModel(input: {
     solution,
     stepPlaneId,
     walkthroughOpen,
+    axes,
     revealed,
     revealedStage,
     dragging,
@@ -79,7 +85,10 @@ export function useProjectionModel(input: {
   );
   const focused = !!subject && !whole;
   const projectionFigure = focused ? subject.figure : figure;
-  const drawingBase = useMemo(() => drawingBaseOf(stepPlane, projectionBase), [projectionBase, stepPlane]);
+  const drawingBase = useMemo(
+    () => drawingBaseOf(stepPlane, layoutBaseOf(projectionBase, input.sections)),
+    [projectionBase, stepPlane, input.sections],
+  );
   const projection = useMemo(
     () => {
       // The exact witness is already certified in its plane; it needs no polyhedron hull
@@ -94,14 +103,19 @@ export function useProjectionModel(input: {
   const projectionMeasurements = useMemo(() => (focused ? stepFigureMeasurements(subject, scale) : null), [focused, subject, scale]);
   const projectionText = useMemo(() => buildProjectionText(geometry, drawingBase, scale), [geometry, drawingBase, scale]);
   const baseOptions = useMemo(
-    () => buildBaseOptions({ figure, scene, resolved, bodies, stepPlane, stepPlaneId }),
-    [figure, resolved, bodies, scene, stepPlaneId, stepPlane],
+    () => buildBaseOptions({ figure, scene, resolved, bodies, stepPlane, stepPlaneId, projectionBase, axes }),
+    [figure, resolved, bodies, scene, stepPlaneId, stepPlane, projectionBase, axes],
   );
   /**
    * The saved base the drawing stands on right now — none while it stands on a step's plane.
    * «Смотреть на эту грань» asks it whether pressing would change anything.
    */
   const standingBase: ProjectionBase | null = stepPlane ? null : projectionBase;
+  /** The coordinate plane the drawing stands on, if it does: only then are there axes to draw. */
+  const planeAxes = useMemo(() => {
+    const plane = standingCoordinatePlane(standingBase, scene.sections);
+    return plane ? axesOfCoordinatePlane(plane) : null;
+  }, [standingBase, scene.sections]);
   const baseKey = useMemo(
     () => chosenBaseKey(baseOptions, projectionBase, stepPlane, stepPlaneId),
     [baseOptions, projectionBase, stepPlaneId, stepPlane],
@@ -114,6 +128,7 @@ export function useProjectionModel(input: {
     projectionText,
     baseOptions,
     standingBase,
+    planeAxes,
     baseKey,
     projectionFigure,
     // This is the validated focused rendering path, not merely an available subject while Whole is chosen.

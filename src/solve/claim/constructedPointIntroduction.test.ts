@@ -8,6 +8,8 @@ import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { schoolIntroduction } from './schoolProofNames';
+import { templateScene } from '../../test/scenes';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
 
 afterEach(() => setAppLocale('ru'));
 
@@ -93,13 +95,14 @@ it('states the share of a point that divides a segment as a ratio, an exterior s
 
 it('derives the foot of a perpendicular by the cosine rule before Pythagoras in the distance from a point to a line', () => {
   const expected = {
-    ru: 'Отношение BH/BC₁ = (AB² + BC₁² − AC₁²)/(2·BC₁²) по теореме косинусов; AH² = AB² − BH² по теореме Пифагора.',
-    en: 'The ratio BH/BC₁ = (AB² + BC₁² − AC₁²)/(2·BC₁²) by the law of cosines; AH² = AB² − BH² by the Pythagorean theorem.',
+    ru: 'Отношение B₁H/B₁D₁ = (AB₁² + B₁D₁² − AD₁²)/(2·B₁D₁²) по теореме косинусов; AH² = AB₁² − B₁H² по теореме Пифагора.',
+    en: 'The ratio B₁H/B₁D₁ = (AB₁² + B₁D₁² − AD₁²)/(2·B₁D₁²) by the law of cosines; AH² = AB₁² − B₁H² by the Pythagorean theorem.',
   };
   for (const locale of ['ru', 'en'] as const) {
     setAppLocale(locale);
-    const { task, input } = reviewedTraceInput('school-prism3-point-face-diagonal');
-    const out = solve(task.kind, { ...input, method: 'synthetic' });
+    // A scalene triangle: in an isosceles one the median of the base rates better than this tool.
+    const scene = templateScene('box', { a: '3', b: '4', c: '5' });
+    const out = solve('distance-point-line', { ...assembleSolveInput({ scene, slots: { point: ['A'], line: ['B1', 'D1'] } }), method: 'synthetic' });
     if (!out.ok) throw Error('Expected a checked argument');
     const notes = out.solution.steps.map((step) => step.note ?? '');
     expect(notes.some((note) => note.includes(expected[locale]))).toBe(true);

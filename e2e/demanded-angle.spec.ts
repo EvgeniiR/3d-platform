@@ -125,8 +125,9 @@ async function inspectProof(page: Page, locale: 'ru' | 'en', foot: ReturnType<ty
       await nextFrames(page);
       await expect(namedFoot).toHaveCount(1);
       await expect(namedFoot).toBeVisible();
+      // A segment the step measures carries its length in the same letter.
       for (const label of ['C' + foot.name, 'DK'])
-        await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${escaped(label)}$`) })).toBeVisible();
+        await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${escaped(label)}(?: = .+)?$`) })).toBeVisible();
       await page.screenshot({ path: test.info().outputPath(`demanded-foot-${locale}.png`), fullPage: true });
     }
     if (
@@ -143,7 +144,7 @@ async function inspectProof(page: Page, locale: 'ru' | 'en', foot: ReturnType<ty
     expect(overflow).toBe(0);
   }
   expect(introduced).toBe(true);
-  expect(proof.some((line) => /(?:MN\\parallel DC|\\overrightarrow\{MN\}\\parallel\s*\\overrightarrow\{CD\})/.test(line))).toBe(true);
+  expect(proof.some((line) => /(?:MN\\parallel DC|\\overrightarrow\{MN\}\\parallel\s*\\overrightarrow\{(?:CD|DC)\})/.test(line))).toBe(true);
   expect(proof.some((line) => line.replace(/\s|[()]/g, '').includes(`C${foot.tex}\\perpKDD_{1}`))).toBe(true);
   expect(proof.some((line) => line.includes(exactAnswer))).toBe(true);
 }

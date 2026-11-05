@@ -1,5 +1,3 @@
-import { addPoint } from '../src/model/sceneObjects';
-import { templateScene } from '../src/test/scenes';
 import { assembleSolveInput } from '../src/tasks/taskSolveInput';
 import { solve } from '../src/solve/solvers';
 import { expect, test } from './fixtures';
@@ -28,7 +26,7 @@ test('the pyramid linear-angle construction remains visible as a focused step fi
   const count = await card.locator('.steps > li').count();
   await focusStep(page, count);
   const active = card.getByTestId('walkthrough-step');
-  await expect(active.locator('.step__note')).toContainText('линейный угол');
+  await expect(active.locator('.step__note')).toContainText('линейного угла');
   await active.getByRole('button', { name: /^Вынести на плоскость/ }).click();
   await nextFrames(page);
   const projection = page.getByTestId('projection');
@@ -50,20 +48,13 @@ test('the pyramid linear-angle construction remains visible as a focused step fi
 
 test('a two-tap section step hides automatic numbers in both drawings and keeps an earlier held plane complete', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 120_000));
-  const added = addPoint(templateScene('cube', { a: '4' }), { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-  const scene = added.scene;
-  const midpoint = scene.points.find((point) => point.name === 'M')!.id;
-  const initial = createInitialState();
+  // A section whose measuring step holds its own plane before the last step does.
+  const loaded = reducer(createInitialState(), { type: 'load-library-task', task: findLibraryTask('supplement1-tetrahedron-parallel-ac-bk')! });
+  const scene = loaded.scene;
   const state = {
-    ...initial,
-    scene,
-    templateId: 'cube',
-    templateParams: { a: '4' },
-    taskKind: 'section' as const,
-    slots: { plane: [midpoint, 'D1', 'C'] },
+    ...loaded,
     solutionMethod: 'traces' as const,
-    statement: { mode: 'plain' as const, text: 'Find the area of the cube section through M, D1 and C.', edited: true },
-    presentation: { ...initial.presentation, stepReveal: 'question' as const, projectionLengths: false, projectionHeights: false },
+    presentation: { ...loaded.presentation, stepReveal: 'question' as const, projectionLengths: false, projectionHeights: false },
   };
   const result = solve('section', { ...assembleSolveInput(state), method: 'traces' });
   if (!result.ok) throw Error(result.error);

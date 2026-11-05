@@ -42,3 +42,15 @@ export function buildDragConstraints(scene: Scene, resolved: ResolvedScene): Rea
   }
   return map;
 }
+
+/** Which ways the points that can be moved travel: freely (the choice of horizontal or vertical is theirs), along a plane, along a line. */
+export interface MoveFreedom {
+  free: boolean;
+  plane: boolean;
+  line: boolean;
+}
+
+export function moveFreedom(draggable: ReadonlyMap<string, DragConstraint>): MoveFreedom {
+  const kinds = new Set([...draggable.values()].map((constraint) => constraint.kind));
+  return { free: kinds.has('space'), plane: kinds.has('plane'), line: kinds.has('line') };
+}

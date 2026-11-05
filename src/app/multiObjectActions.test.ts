@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { COORDINATE_AXES } from '../model/coordinateFrame';
 import { faceBoundaryEdges } from '../model/figure';
 import { canonicalEdgeKey } from '../model/sceneObjects';
 import { acceptsOperand, objectActions, type ObjectAction } from './objectActions';
@@ -41,6 +42,8 @@ function everyObject(state: AppState): SceneObjectSelection[] {
     ...state.scene.circles.map((circle): SceneObjectSelection => ({ kind: 'circle', id: circle.id })),
     ...state.scene.sections.map((section): SceneObjectSelection => ({ kind: 'section', id: section.id })),
     ...state.scene.polyhedra.map((polyhedron): SceneObjectSelection => ({ kind: 'polyhedron', id: polyhedron.id })),
+    // An axis is an object of the drawing only while the axes are shown (D-073).
+    ...(state.presentation.flags.axes ? COORDINATE_AXES.map((axis): SceneObjectSelection => ({ kind: 'axis', axis })) : []),
     ...state.scene.segments
       .filter((segment) => segment.kind === 'drawn')
       .map((segment): SceneObjectSelection => ({
@@ -75,8 +78,10 @@ function complete(state: AppState, anchor: SceneObjectSelection, action: ObjectA
 function richCube(): AppState {
   const start = run(cube(), { type: 'add-face-circle', kind: 'face-incircle', refs: facesOf(cube())[0].ids });
   const at = (name: string): string => named(start, name);
+  // The axes are drawn, so they are objects of the drawing and the property below ranges over them too.
+  const shown: AppState = { ...start, presentation: { ...start.presentation, flags: { ...start.presentation.flags, axes: true } } };
   return run(
-    start,
+    shown,
     { type: 'add-section', plane: { refs: [at('A'), at('C'), at('B1')] } },
     {
       type: 'add-section',
@@ -278,6 +283,7 @@ describe('the list the inspector and the menu both draw', () => {
       'reflect-point',
       'reflect-plane',
       'polyhedron-points',
+      'coordinate-box-diagonal',
       'task-distance-point-plane',
     ]);
     expect(actions.every((action) => action.several)).toBe(true);
@@ -716,5 +722,281 @@ describe('a polyhedron on chosen points', () => {
     const [a] = state.scene.points;
     const three: typeof state = { ...state, scene: { ...state.scene, points: state.scene.points.slice(0, 3) } };
     expect(ids(multiObjectActions(objectContext(three), [point(a.id)]))).not.toContain('polyhedron-points');
+  });
+});
+
+describe('the axes of the coordinate frame as operands', () => {
+  const withAxes = (state: AppState, axes: boolean): AppState => ({
+    ...state,
+    presentation: { ...state.presentation, flags: { ...state.presentation.flags, axes } },
+  });
+  /** A figureless scene with one point M(3; -2; 5). */
+  const lone = (axes: boolean): { state: AppState; point: SceneObjectSelection } => {
+    const state = withAxes(
+      run(
+        createInitialState(),
+        { type: 'set-template', id: 'empty' },
+        { type: 'add-derived-point', def: { kind: 'coords', x: '3', y: '-2', z: '5' }, name: 'M' },
+      ),
+      axes,
+    );
+    return { state, point: { kind: 'point', id: named(state, 'M') } };
+  };
+  const footLine = (state: AppState, selections: readonly SceneObjectSelection[]) =>
+    multiObjectActions(objectContext(state), selections).find((action) => action.id === 'foot-line');
+
+  it('start a projection of a point, which the axis names in its own words', () => {
+    const { state, point } = lone(true);
+    const started = footLine(state, [{ kind: 'axis', axis: 'x' }]);
+    if (started?.effect.kind !== 'collect') throw new Error('an axis must start a request');
+    expect(started.label).toBe('Построить проекцию точки на эту ось…');
+    expect(started.effect.request.accepts).toEqual(['point']);
+    expect(acceptsOperand(started.effect.request, point)).toBe(true);
+    expect(acceptsOperand(started.effect.request, { kind: 'axis', axis: 'y' })).toBe(false);
+  });
+
+  it('are taken by a point only while they are shown', () => {
+    const shown = lone(true);
+    const request = footLine(shown.state, [shown.point]);
+    if (request?.effect.kind !== 'collect') throw new Error('a point must start a request');
+    expect(request.effect.request.accepts).toEqual(['axis']);
+    expect(acceptsOperand(request.effect.request, { kind: 'axis', axis: 'z' })).toBe(true);
+
+    const hidden = lone(false);
+    expect(footLine(hidden.state, [hidden.point])).toBeUndefined();
+    expect(footLine(hidden.state, [{ kind: 'axis', axis: 'x' }])).toBeUndefined();
+  });
+
+  it('are asked for next to a line on a figure, and the line alone when hidden', () => {
+    const state = cube();
+    const vertex: SceneObjectSelection = { kind: 'point', id: named(state, 'A') };
+    const accepts = (shown: boolean) => {
+      const action = footLine(withAxes(state, shown), [vertex]);
+      return action?.effect.kind === 'collect' ? action.effect.request.accepts : null;
+    };
+    expect(accepts(true)).toEqual(['line', 'axis']);
+    expect(accepts(false)).toEqual(['line']);
+  });
+
+  it('finish as the frame projection: its label, its dispatch, and disabled once built', () => {
+    const { state, point } = lone(true);
+    const axis: SceneObjectSelection = { kind: 'axis', axis: 'y' };
+    for (const pair of [
+      [point, axis],
+      [axis, point],
+    ]) {
+      const ready = footLine(state, pair);
+      expect(ready?.label).toBe('Построить проекцию точки M на ось Oy');
+      expect(ready?.disabled).toBe(false);
+      expect(ready?.effect).toEqual({
+        kind: 'dispatch',
+        actions: [{ type: 'project-onto-frame', point: point.kind === 'point' ? point.id : '', onto: { kind: 'axis', axis: 'y' } }],
+      });
+    }
+    const built = run(state, { type: 'project-onto-frame', point: named(state, 'M'), onto: { kind: 'axis', axis: 'y' } });
+    const again = footLine(built, [point, axis]);
+    expect(again?.disabled).toBe(true);
+    expect(again?.hint).toBe('Эта точка уже построена: M₂');
+  });
+});
+
+describe('the rectangular box on a diagonal between two points', () => {
+  const lesson = (...points: [string, string, string, string][]): AppState =>
+    run(
+      createInitialState(),
+      { type: 'set-template', id: 'coordinate-system' },
+      ...points.map(([name, x, y, z]) => ({ type: 'add-derived-point' as const, def: { kind: 'coords' as const, x, y, z }, name })),
+    );
+  const box = (state: AppState, selections: SceneObjectSelection[]) =>
+    multiObjectActions(objectContext(state), selections).find((action) => action.id === 'coordinate-box-diagonal');
+
+  it('starts from a point and asks for the other end, only when there is another point', () => {
+    const alone = lesson(['A', '1', '2', '3']);
+    expect(box(alone, [{ kind: 'point', id: named(alone, 'A') }])).toBeUndefined();
+    const two = lesson(['A', '1', '2', '3'], ['B', '4', '6', '9']);
+    const started = box(two, [{ kind: 'point', id: named(two, 'A') }]);
+    expect(started?.effect).toMatchObject({ kind: 'collect', request: { accepts: ['point'], total: 2 } });
+    expect(started?.label).toBe('Достроить прямоугольный параллелепипед с диагональю до другой точки…');
+  });
+
+  it('finishes as the planner’s press for the set of two points, and is disabled once the box stands', () => {
+    const state = lesson(['A', '1', '2', '3'], ['B', '4', '6', '9']);
+    const a = named(state, 'A');
+    const b = named(state, 'B');
+    const pair: SceneObjectSelection[] = [
+      { kind: 'point', id: a },
+      { kind: 'point', id: b },
+    ];
+    const ready = box(state, pair);
+    expect(ready?.label).toBe('Достроить прямоугольный параллелепипед с диагональю AB');
+    expect(ready?.disabled).toBe(false);
+    expect(ready?.effect).toEqual({ kind: 'dispatch', actions: [{ type: 'complete-coordinate-box', box: { kind: 'pair', a, b } }] });
+    const built = run(state, { type: 'complete-coordinate-box', box: { kind: 'pair', a, b } });
+    const again = box(built, pair);
+    expect(again?.disabled).toBe(true);
+    expect(again?.hint).toBe('Параллелепипед уже достроен');
+  });
+
+  it('words the rectangle of two points that share a coordinate, and keeps a refusal for two that span no figure', () => {
+    const flat = lesson(['A', '1', '2', '3'], ['B', '4', '6', '3']);
+    const pair = (state: AppState): SceneObjectSelection[] => [
+      { kind: 'point', id: named(state, 'A') },
+      { kind: 'point', id: named(state, 'B') },
+    ];
+    expect(box(flat, pair(flat))?.label).toBe('Достроить прямоугольник с диагональю AB');
+    expect(box(flat, pair(flat))?.disabled).toBe(false);
+    // The two chosen points are parallel to an axis: the set carries the planner's refusal in its words.
+    const along = lesson(['A', '1', '2', '3'], ['B', '4', '2', '3']);
+    const refused = box(along, pair(along));
+    expect(refused?.disabled).toBe(true);
+    expect(refused?.hint).toBe('Отрезок AB параллелен оси Ox: параллелепипеда нет');
+    expect(refused?.refusesOperands).toBe(true);
+    expect(box(flat, pair(flat))?.refusesOperands).toBeUndefined();
+  });
+
+  it('is told apart from the box of the point itself: another entry, another id, and the point entry never starts the pair request', () => {
+    const state = lesson(['A', '1', '2', '3'], ['B', '4', '6', '9']);
+    const a = named(state, 'A');
+    const entries = objectActions(objectContext(state), { kind: 'point', id: a }).filter((action) => action.id.startsWith('coordinate-box'));
+    expect(entries.map((action) => action.id)).toEqual(['coordinate-box', 'coordinate-box-diagonal']);
+    const [own, pair] = entries;
+    expect(own.label).toBe('Достроить прямоугольный параллелепипед');
+    expect(pair.label).toBe('Достроить прямоугольный параллелепипед с диагональю до другой точки…');
+    expect(own.label).not.toBe(pair.label);
+    // The point's own entry is a press that builds with the origin; only the other one asks for a second point.
+    expect(own.effect).toEqual({ kind: 'dispatch', actions: [{ type: 'complete-coordinate-box', box: { kind: 'point', point: a } }] });
+    expect(pair.effect.kind).toBe('collect');
+  });
+
+  it('is offered by the edges and diagonals of a cube standing at the origin as its shape allows', () => {
+    const cube = createInitialState();
+    const byName = (name: string) => cube.scene.points.find((point) => point.name === name)!;
+    const count = (state: AppState, selection: SceneObjectSelection): number =>
+      objectActions(objectContext(state), selection).filter((action) => action.id.startsWith('coordinate-box')).length;
+    // An edge is parallel to an axis: neither a box nor a rectangle, no entry.
+    for (const [from, to] of [['A', 'B'], ['A', 'D'], ['A', 'A1'], ['C1', 'D1']]) {
+      const ids = [byName(from).id, byName(to).id] as [string, string];
+      expect(count(cube, { kind: 'edge', key: canonicalEdgeKey(ids[0], ids[1]), pointIds: ids }), `${from}${to}`).toBe(0);
+    }
+    // A diagonal is a drawn segment: a face diagonal gives a rectangle, a space diagonal the box.
+    const segmentOf = (from: string, to: string): [AppState, SceneObjectSelection] => {
+      const state = run(cube, { type: 'add-segment', a: byName(from).id, b: byName(to).id });
+      const segment = state.scene.segments[state.scene.segments.length - 1];
+      return [state, { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] }];
+    };
+    for (const [from, to, label] of [
+      ['A', 'C', 'Достроить прямоугольник с диагональю AC'],
+      ['B', 'D1', 'Достроить прямоугольный параллелепипед с диагональю BD₁'],
+    ]) {
+      const [state, selection] = segmentOf(from, to);
+      expect(count(state, selection), `${from}${to}`).toBe(1);
+      expect(objectActions(objectContext(state), selection).find((action) => action.id === 'coordinate-box-diagonal')?.label).toBe(label);
+    }
+    // A cube vertex: A is the origin (no box of it), C1 spans the box with the origin.
+    expect(count(cube, { kind: 'point', id: byName('A').id })).toBe(1);
+    expect(count(cube, { kind: 'point', id: byName('C1').id })).toBe(2);
+  });
+});
+
+/**
+ * A scene without a polyhedron holding every object the planes in space add: points, a plane through
+ * three of them, the coordinate plane Oxy, the plane through a point parallel to Oyz, a drawn line, the axes.
+ */
+function freeScene(): AppState {
+  const start = run(
+    createInitialState(),
+    { type: 'set-template', id: 'empty' },
+    ...(
+      [
+        ['A', 0, 0, 0],
+        ['B', 4, 0, 0],
+        ['C', 0, 3, 0],
+        ['D', 1, 1, 5],
+      ] as const
+    ).map(([name, x, y, z]) => ({ type: 'add-derived-point' as const, def: { kind: 'coords' as const, x: String(x), y: String(y), z: String(z) }, name })),
+  );
+  const at = (name: string): string => named(start, name);
+  const shown: AppState = { ...start, presentation: { ...start.presentation, flags: { ...start.presentation.flags, axes: true } } };
+  return run(
+    shown,
+    { type: 'add-section', plane: { refs: [at('A'), at('B'), at('D')] }, target: 'space' },
+    { type: 'add-section', plane: { refs: [], form: 'coordinate-xy' }, target: 'space' },
+    { type: 'add-section', plane: { refs: [at('D')], form: 'axis-perpendicular-x' }, target: 'space' },
+    { type: 'add-segment', a: at('A'), b: at('C') },
+  );
+}
+
+describe('planes in space take part in the same rule as every other object', () => {
+  const state = freeScene();
+  const objects = everyObject(state);
+
+  it('has every kind of operand to range over', () => {
+    expect(state.scene.sections.filter((section) => section.target === 'space')).toHaveLength(3);
+    expect(objects.filter((object) => object.kind === 'section')).toHaveLength(3);
+    expect(objects.filter((object) => object.kind === 'axis')).toHaveLength(3);
+  });
+
+  it('every action of a pair is also offered on the object it starts from', () => {
+    let checked = 0;
+    for (const first of objects) {
+      for (const second of objects) {
+        if (JSON.stringify(first) === JSON.stringify(second)) continue;
+        for (const action of multiObjectActions(objectContext(state), [first, second])) {
+          checked += 1;
+          expect(ids(multiObjectActions(objectContext(state), [first])), `${action.id} on ${first.kind}+${second.kind}`).toContain(action.id);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('every started request can be finished, and finishes as the same action', () => {
+    for (const anchor of objects) {
+      for (const action of multiObjectActions(objectContext(state), [anchor])) {
+        if (action.effect.kind !== 'collect') continue;
+        const chosen = complete(state, anchor, action);
+        const { atLeast, total } = action.effect.request;
+        if (atLeast === undefined) expect(chosen, `${action.id} from ${anchor.kind}`).toHaveLength(total);
+        const finished = multiObjectActions(objectContext(state), chosen).find((candidate) => candidate.id === action.id);
+        expect(finished, `${action.id} from ${anchor.kind}`).toBeDefined();
+        expect(['dispatch', 'select']).toContain(finished?.effect.kind);
+      }
+    }
+  });
+
+  it('a finished pair with a plane is a build or a refusal with a hint', () => {
+    for (const first of objects) {
+      for (const second of objects) {
+        if (JSON.stringify(first) === JSON.stringify(second)) continue;
+        for (const action of multiObjectActions(objectContext(state), [first, second])) {
+          if (action.effect.kind === 'dispatch' && action.disabled) expect(action.hint, `${action.id}: ${first.kind}+${second.kind}`).toBeTruthy();
+        }
+      }
+    }
+  });
+
+  it('keeps the entries that cut a polyhedron away from a plane in space', () => {
+    const plane = objects.find((object) => object.kind === 'section')!;
+    const offered = ids(multiObjectActions(objectContext(state), [plane]));
+    expect(offered.filter((id) => id.startsWith('section-') && id !== 'section-points')).toEqual([]);
+    expect(offered).toContain('plane-plane-line');
+  });
+
+  it('asks an axis for a second axis and builds the coordinate plane they lie in', () => {
+    const started = multiObjectActions(objectContext(state), [{ kind: 'axis', axis: 'x' }]).find((action) => action.id === 'plane-coordinate');
+    if (started?.effect.kind !== 'collect') throw new Error('an axis must start the coordinate plane');
+    const pair = multiObjectActions(objectContext(state), [
+      { kind: 'axis', axis: 'y' },
+      { kind: 'axis', axis: 'z' },
+    ]).find((action) => action.id === 'plane-coordinate');
+    expect(pair?.effect.kind).toBe('dispatch');
+    expect(pair?.label).toBe('Построить плоскость Oyz');
+    const same = multiObjectActions(objectContext(state), [
+      { kind: 'axis', axis: 'x' },
+      { kind: 'axis', axis: 'y' },
+    ]).find((action) => action.id === 'plane-coordinate');
+    // Oxy is drawn already: the same press twice is one plane, and the button says so.
+    expect(same?.disabled).toBe(true);
+    expect(same?.hint).toBe('Такая плоскость уже построена.');
   });
 });

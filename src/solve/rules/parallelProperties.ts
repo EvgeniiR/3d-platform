@@ -83,14 +83,16 @@ export const parallelTransitive = makeRule({
     const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
     type End = { line: LineRef; changed: boolean };
     const adjacency = new Map<string, { via: LineRef; ends: Map<string, End> }>();
+    // The adjacency covers every relation, but only a relation that is new can start a pair, so only those are charged.
     for (const { claim, key: fact } of view.facts) {
-      if (!view.spend()) return;
       if (!isParallelEvidence(claim)) continue;
+      const charged = !changed || changed.has(fact);
+      if (charged && !view.spend()) return;
       for (const [via, end] of [
         [claim.first, claim.second],
         [claim.second, claim.first],
       ] as const) {
-        if (!view.spend()) return;
+        if (charged && !view.spend()) return;
         const canonical = canonicalLine(via),
           key = stableKey(canonical);
         const group = adjacency.get(key) ?? { via: canonical, ends: new Map<string, End>() };

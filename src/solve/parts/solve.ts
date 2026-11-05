@@ -9,6 +9,8 @@ import { partConfiguration, partSourceAuthority } from './authority';
 import { preparePartSource } from './prepare';
 import { PART_RULES } from './registry';
 import { createPartRenderPolicy } from './renderPolicy';
+import { faceCentreTailProducer } from './faceCentreTail';
+import { nativeFaceAreaProducer } from './nativeFaceAreas';
 import { renderPartSolution } from './templates';
 import { requestedPartValue } from './value';
 import {
@@ -97,6 +99,7 @@ export function solvePreparedPartSource(task: PreparedPartSource, options: PartS
           registry.some((current) => current.id === rule.id && current.check === rule.check),
       ).map((rule) => rule.check),
     ],
+    discoveryProducers: [faceCentreTailProducer, nativeFaceAreaProducer],
     teaching: { domain: 'selected-volume' },
     limits: {
       ...options.limits,

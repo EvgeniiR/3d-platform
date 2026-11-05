@@ -13,7 +13,7 @@ import {
   framingSteps,
   revealedCuesOf,
 } from './cues';
-import { stepPlaneOf, standingProjectionBase } from './projectionView';
+import { layoutBaseOf, stepPlaneOf, standingProjectionBase } from './projectionView';
 
 const cue = (id: string): Cue => ({ kind: 'body', id, color: 'result' });
 const solution = {
@@ -119,7 +119,7 @@ describe('the touch of a plane that grazes the figure', () => {
 describe('the projection rays', () => {
   const state = createInitialState();
   const model = modelOf(state);
-  const base = standingProjectionBase(model.figure, null);
+  const base = layoutBaseOf(standingProjectionBase(model.figure, null), []);
 
   it('are computed only when a scene stands beside the drawing', () => {
     expect(buildProjectionRayCues({ geometry: model.geometry, drawingBase: base, baseFace: 0, shown: false })).toEqual([]);

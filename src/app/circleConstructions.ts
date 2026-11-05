@@ -49,7 +49,7 @@ export function pointBelongsToCircle(scene: Scene, circleId: string, pointId: st
   return radSign(vDot(radial, geometry.normal)) === 0 && radEq(vLenSq(radial), geometry.radiusSq);
 }
 
-export function findCircleCenter(scene: Scene, circle: SceneCircle): ScenePoint | undefined {
+export function findCircleCenter(scene: Scene, circle: Pick<SceneCircle, 'kind' | 'refs'>): ScenePoint | undefined {
   return scene.points.find((point) => faceCircleCenterDefSupports(point.def, circle));
 }
 
@@ -85,7 +85,9 @@ export function pointDefinedOnCircle(scene: Scene, circle: SceneCircle, pointId:
   if (!point) return false;
   if (definitionCircleId(point.def) === circle.id) return true;
   if (circle.kind === 'face-circumcircle' && circle.refs.includes(pointId)) return true;
-  if (point.def.kind === 'foot-line') return findCircleContact(scene, circle, point.def.a, point.def.b)?.id === point.id;
+  if (point.def.kind === 'foot-line' && point.def.axis === undefined) {
+    return findCircleContact(scene, circle, point.def.a, point.def.b)?.id === point.id;
+  }
   if (point.def.kind === 'reflect-point') {
     const def = point.def;
     const center = scene.points.find((item) => item.id === def.center);
@@ -100,6 +102,11 @@ export type CircleCenterResult = { ok: true; scene: Scene; center: string } | { 
 export function ensureCircleCenter(source: Scene, circleId: string): CircleCenterResult {
   const circle = source.circles.find((item) => item.id === circleId);
   if (!circle) return { ok: false, reason: tr('Окружность недоступна') };
+  return ensureFaceCircleCenter(source, circle);
+}
+
+/** `ensureCircleCenter` without a SceneCircle object: reuse, upgrade to the common centre, or refuse. */
+export function ensureFaceCircleCenter(source: Scene, circle: Pick<SceneCircle, 'kind' | 'refs'>): CircleCenterResult {
   const existing = findCircleCenter(source, circle);
   if (existing) {
     const resolved = resolveScene(source).byId.get(existing.id);
@@ -168,7 +175,7 @@ export function constructCircle(
   let failure: string | null = null;
   const ensurePoint = (def: PointDef): string | null => {
     const existing =
-      findPointByDefinition(scene, def) ?? (def.kind === 'foot-line' ? findCircleContact(scene, circle, def.a, def.b) : undefined);
+      findPointByDefinition(scene, def) ?? (def.kind === 'foot-line' && def.axis === undefined ? findCircleContact(scene, circle, def.a, def.b) : undefined);
     if (existing) {
       if (existing.hidden)
         scene = { ...scene, points: scene.points.map((point) => (point.id === existing.id ? { ...point, hidden: undefined } : point)) };

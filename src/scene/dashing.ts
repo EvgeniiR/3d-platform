@@ -39,6 +39,36 @@ export interface DashingHost {
   outlinesChanged(): void;
 }
 
+/** The pieces of one line that go to its solid copy and to its dashed copy. */
+export interface LinePieces {
+  solid: [Vec, Vec][];
+  dashed: [Vec, Vec][];
+}
+
+/**
+ * Which pieces of a line are drawn solid and which dashed.
+ *
+ * A line the teacher made dashed is dashed over its whole length, whether or not the body hides
+ * it and whether or not the "hidden lines dashed" flag is on: the dash is its own look, not the
+ * statement "hidden from here". Every other line is solid when the flag is off and is cut by the
+ * visibility spans when it is on; `spans` is asked only then, because working them out is the
+ * costly part.
+ */
+export function routeLinePieces(
+  line: { from: Vec; to: Vec; dashed: boolean },
+  hiddenLinesDashed: boolean,
+  spans: () => readonly Span[],
+): LinePieces {
+  const whole: [Vec, Vec][] = [[line.from, line.to]];
+  if (line.dashed) return { solid: [], dashed: whole };
+  if (!hiddenLinesDashed) return { solid: whole, dashed: [] };
+  const pairs = (hidden: boolean): [Vec, Vec][] =>
+    spans()
+      .filter((span) => span.hidden === hidden)
+      .map((span) => [span.from, span.to]);
+  return { solid: pairs(false), dashed: pairs(true) };
+}
+
 export class DashedLines {
   /** Solid and dashed copies of each line: visibility is toggled, not the material. */
   readonly lines: {
@@ -137,8 +167,9 @@ export class DashedLines {
 
     if (!this.host.dashed()) {
       for (const line of this.lines) {
-        this.host.kit.setLineSegments(line.solid, [[line.from, line.to]]);
-        line.dashed.visible = false;
+        const pieces = routeLinePieces({ from: line.from, to: line.to, dashed: line.segment.dashed === true }, false, () => []);
+        this.host.kit.setLineSegments(line.solid, pieces.solid);
+        this.host.kit.setLineSegments(line.dashed, pieces.dashed);
         if (line.arrow) line.arrow.material.opacity = 1;
       }
       for (const line of this.cueLines) {
@@ -172,14 +203,15 @@ export class DashedLines {
       const { segment } = line;
       // A polyhedron's own edge is decided by the facing of its faces, but a round body
       // nearby may hide it too — then the edge is cut by the general rule, like a construction.
-      const spans =
+      const pieces = routeLinePieces({ from: line.from, to: line.to, dashed: segment.dashed === true }, true, () =>
         segment.kind === 'edge'
           ? edgeSpans(visibility, segment.aId, segment.bId, line.from, line.to)
           : segment.polyhedron !== undefined
             ? shellSideSpans(visibility, segment.polyhedron, segment.aId, segment.bId, line.from, line.to)
-            : lineSpans(visibility, line.from, line.to);
-      this.host.kit.setLineSegments(line.solid, toPairs(spans, false));
-      this.host.kit.setLineSegments(line.dashed, toPairs(spans, true));
+            : lineSpans(visibility, line.from, line.to),
+      );
+      this.host.kit.setLineSegments(line.solid, pieces.solid);
+      this.host.kit.setLineSegments(line.dashed, pieces.dashed);
       if (line.arrow) line.arrow.material.opacity = pointHidden(visibility, segment.b) ? 0.45 : 1;
     }
 
@@ -194,7 +226,13 @@ export class DashedLines {
     // section lies on the surface of its own body, so that body hides half of it by itself.
     for (const side of this.sectionLines) {
       const spans = side.arc
-        ? [{ from: side.from, to: side.to, hidden: surfaceArcHidden(visibility, side.arc.solid, side.arc, side.from, side.to) }]
+        ? [
+            {
+              from: side.from,
+              to: side.to,
+              hidden: surfaceArcHidden(visibility, side.arc.solid, side.arc, side.from, side.to, side.arc.bodyId),
+            },
+          ]
         : lineSpans(visibility, side.from, side.to);
       this.host.kit.setLineSegments(side.solid, toPairs(spans, false));
       this.host.kit.setLineSegments(side.dashed, toPairs(spans, true));
@@ -222,6 +260,7 @@ export class DashedLines {
     return sceneVisibility({ faces, centre, solids: bodies.map((body) => body.solid) }, eye, {
       bodyIds: bodies.map((body) => body.id),
       shells: polyhedra,
+      containment: this.host.figure().containment,
     });
   }
 
@@ -240,22 +279,19 @@ export class DashedLines {
   /**
    * The outline of round bodies for the current camera.
    *
-   * The silhouette generators are the body's edge, and they are always visible. The base circles
-   * are half hidden by the body, and there is no way to split them analytically: the boundary
-   * passes where the circle touches the silhouette. So the circle goes as a polyline, and each of
-   * its pieces asks the general visibility rule — the same one that cuts an arbitrary segment.
+   * The silhouette generators are the body's edge: visible unless a body in front of this one, that
+   * does not contain it, covers them. The base circles are half hidden by the body itself, and there is
+   * no way to split them analytically: the boundary passes where the circle touches the silhouette. So
+   * the circle goes as a polyline, and each of its pieces asks the shared visibility rule.
    */
   private updateBodyOutlines(dashed: boolean): void {
     if (this.bodyOutlines.length === 0) return;
     const visibility = this.visibility(this.host.eye());
 
     for (const outline of this.bodyOutlines) {
-      const { segments, rings } = solidOutline(visibility, outline.body.solid);
-      const pieces = rings.flat();
-      const visible: [Vec, Vec][] = [
-        ...segments,
-        ...pieces.filter((piece) => !piece.hidden).map((piece): [Vec, Vec] => [piece.from, piece.to]),
-      ];
+      const { segments, rings } = solidOutline(visibility, outline.body.solid, outline.body.id);
+      const pieces = [...segments, ...rings.flat()];
+      const visible: [Vec, Vec][] = pieces.filter((piece) => !piece.hidden).map((piece): [Vec, Vec] => [piece.from, piece.to]);
       const covered: [Vec, Vec][] = pieces.filter((piece) => piece.hidden).map((piece): [Vec, Vec] => [piece.from, piece.to]);
 
       this.host.kit.setLineSegments(outline.solid, dashed ? visible : [...visible, ...covered]);

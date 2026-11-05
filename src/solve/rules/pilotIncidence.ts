@@ -34,6 +34,11 @@ type Binding<K extends RuleId> = Extract<RuleBinding, { kind: K }>;
 export const line = (a: string, b: string): LineRef => (a < b ? [a, b] : [b, a]);
 export const sameLine = (a: LineRef, b: LineRef): boolean => a[0] !== a[1] && line(...a).join('\0') === line(...b).join('\0');
 const sameClaim = (a: Claim, b: Claim): boolean => factKey(a) === factKey(b);
+/** Whether a claim is among the facts; the key of the asked claim is computed once, not once per fact. */
+const hasClaim = (facts: readonly Claim[], claim: Claim): boolean => {
+  const key = factKey(claim);
+  return facts.some((fact) => factKey(fact) === key);
+};
 export const findClaim = <K extends Claim['kind']>(
   facts: readonly Claim[],
   kind: K,
@@ -610,13 +615,14 @@ export const incidenceAffine = makeRule({
               carriers.set(JSON.stringify(line(...carrier)), line(...carrier));
             }
             for (const { claim: fact } of view.facts) {
+              if (fact.kind !== 'on-line') continue;
               if (!view.spend()) return;
-              if (fact.kind === 'on-line') carriers.set(JSON.stringify(line(...fact.line)), line(...fact.line));
+              carriers.set(JSON.stringify(line(...fact.line)), line(...fact.line));
             }
             endpointLines = [...carriers].sort(([a], [b]) => compare(a, b)).map(([, carrier]) => carrier);
           }
+          // The proposer charges a binding when one of its premises is new; the enumeration itself is free.
           for (const carrier of endpointLines) {
-            if (!view.spend()) return;
             if (!sameLine(carrier, [claim.a, claim.b]))
               yield { kind: 'incidence.affine', point: claim.point, carrier: { kind: 'line', line: carrier } };
           }
@@ -627,8 +633,8 @@ export const incidenceAffine = makeRule({
     if (!carrierValid(snapshot, binding.carrier)) return null;
     const division = findClaim(facts, 'division', (claim) => {
       if (claim.point !== binding.point) return false;
-      const first = facts.some((fact) => sameClaim(fact, membership(claim.a, binding.carrier))),
-        second = facts.some((fact) => sameClaim(fact, membership(claim.b, binding.carrier)));
+      const first = hasClaim(facts, membership(claim.a, binding.carrier)),
+        second = hasClaim(facts, membership(claim.b, binding.carrier));
       return (first && second) || (first && radIsZero(claim.t)) || (second && radEq(claim.t, RAD_ONE));
     });
     if (!division) return null;
@@ -636,7 +642,7 @@ export const incidenceAffine = makeRule({
       second = membership(division.b, binding.carrier);
     // Old three-premise endpoint applications remain replayable. A minimal endpoint
     // application substitutes only the applicable endpoint, without identifying the IDs.
-    if (!facts.some((claim) => sameClaim(claim, first)) || !facts.some((claim) => sameClaim(claim, second))) {
+    if (!hasClaim(facts, first) || !hasClaim(facts, second)) {
       if (radIsZero(division.t)) return [division, first];
       if (radEq(division.t, RAD_ONE)) return [division, second];
     }
@@ -903,6 +909,7 @@ export const perpendicularTwoDirections = makeRule({
     const planesByLine = new Map<string, Map<string, string>>(),
       pointsByLine = new Map<string, Map<string, string>>();
     for (const { claim, key } of view.facts) {
+      if (claim.kind !== 'orthogonal-directions' && claim.kind !== 'line-in-plane' && claim.kind !== 'on-line') continue;
       if (!view.spend()) return;
       if (claim.kind === 'orthogonal-directions') orthogonals.push({ claim, key });
       if (claim.kind === 'line-in-plane' || claim.kind === 'on-line') {

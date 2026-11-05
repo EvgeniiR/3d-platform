@@ -12,6 +12,7 @@ import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 
 import { pickRadiusPx } from '../input/gesture';
 import { refitDecision } from './dragGuard';
+import { leavesView } from './inView';
 import { FRAME_MARGIN, type SideCover } from './frame';
 import { continuationSpans, type ContinuationFrame } from '../geometry/continuation';
 import {
@@ -38,8 +39,20 @@ import { PreviewGhost } from './previewGhost';
 import { fanGeometry, solidMesh, solidPickerMesh, toTriple } from './meshes';
 import { LabelLayer } from './labelLayer';
 import { LineKit, makeLabel } from './lineKit';
-import { axisHeadHeight, axisSpan, type AxisFrame } from './axes';
-import { boxRadius, figureBox } from '../geometry/extent';
+import {
+  axisExtents,
+  axisHeadHeight,
+  axisPickSpans,
+  frameWithUnitVectors,
+  axisNumbersDrawn,
+  unitVectorsDrawn,
+  unitVectorArrows,
+  unitVectorLabelAnchor,
+  type AxisExtent,
+  type AxisFrame,
+} from './axes';
+import { boxRadius, figureBox, figureUnit, isFigureless } from '../geometry/extent';
+import { niceStep } from '../geometry/niceStep';
 import { frontViewOffset } from './frontView';
 import { CIRCLE_STEPS } from '../geometry/sceneVisibility';
 import { outwardNormal } from '../geometry/visible';
@@ -48,6 +61,7 @@ import type { Cue } from '../solve/types';
 import type { PracticeTarget, RenderFigure, RenderSegment } from './renderFigure';
 import type { SceneObjectSelection } from '../app/selection';
 import { PALETTE } from './palette';
+import { NO_CONTAINMENT } from '../geometry/containment';
 
 const practiceKey = (target: PracticeTarget | null): string =>
   !target ? '' : target.kind === 'point' ? `p:${target.id}` : `l:${target.a}:${target.b}`;
@@ -61,7 +75,16 @@ export interface ViewportCallbacks extends PointerCallbacks {
   fitCover?: () => SideCover;
 }
 
-const EMPTY_FIGURE: RenderFigure = { points: [], segments: [], faces: [], circles: [], sections: [], bodies: [], polyhedra: [] };
+const EMPTY_FIGURE: RenderFigure = {
+  points: [],
+  segments: [],
+  faces: [],
+  circles: [],
+  sections: [],
+  bodies: [],
+  polyhedra: [],
+  containment: NO_CONTAINMENT,
+};
 
 export class Viewport {
   private readonly renderer: THREE.WebGLRenderer;
@@ -125,6 +148,8 @@ export class Viewport {
     faces: true,
     coords: false,
     dashed: true,
+    unitVectors: false,
+    axisNumbers: false,
   };
   private selectedIds: string[] = [];
   /**
@@ -139,6 +164,8 @@ export class Viewport {
   /** Ends of the measured line: the label steps aside across it, never along it. */
   private measureSpan: [THREE.Vector3, THREE.Vector3] | null = null;
   private sceneRadius = 5;
+  /** The drawing's screen unit; it follows the scene's radius except in a scene without a figure (`figureUnit`). */
+  private sceneUnit = 5;
   private sceneCentre = new THREE.Vector3();
   private sceneBox = new THREE.Box3();
   /** The cell and the scale for which the grid with the axes was built. */
@@ -146,6 +173,8 @@ export class Viewport {
   private gridUnit = 1;
   /** The axis lengths the axes were built for, as a string: the rebuild decision is made on it. */
   private axesKey = '';
+  /** How far each axis is drawn now, kept to rebuild what a press can hit when the axes are shown or hidden. */
+  private axisExtent: AxisExtent[] = [];
   private frameHandle = 0;
   /**
    * Whether the coming frame has anything new to show.
@@ -228,6 +257,10 @@ export class Viewport {
       fillShown: () => this.flags.faces,
       lineSpan: (segment, from, to) => this.lineSpan(segment, from, to),
       pointSelected: (id) => this.selectedIds.includes(id),
+      axisSpan: (axis) => {
+        const span = this.picker.axisSpans.find((candidate) => candidate.id === axis);
+        return span ? [span.a, span.b] : null;
+      },
     });
 
     this.cueLayer = new CueLayer({
@@ -361,13 +394,16 @@ export class Viewport {
     // line, because every line asks it and the answer changes only with the figure.
     this.standingPoints = figure.points.map((point) => point.xyz);
     this.faceCorners = figure.faces.map((face) => face.corners);
-    this.sectionCorners = figure.sections.map((section) => section.corners);
+    // A plane in space never moves the view: its window is a drawing convention, not a section across a figure (scene.md).
+    const cuts = figure.sections.filter((section) => !section.window);
+    this.sectionCorners = cuts.map((section) => section.corners);
     const sectionsBefore = this.sectionsKey;
-    this.sectionsKey = figure.sections.map((section) => section.id).join('|');
+    this.sectionsKey = cuts.map((section) => section.id).join('|');
     this.updateBounds();
     const framing = this.rig.framingSphere();
     this.lineFrame = { centre: toTriple(framing.centre), radius: framing.radius * FRAME_MARGIN * 0.95 };
     this.rebuildGridAndAxes();
+    this.syncGridPicking();
     this.rebuildFigure();
     // The step colours change with the theme too, but the cues themselves do not: redraw
     // them here, where the theme switch already arrives, rather than waiting for the
@@ -388,6 +424,7 @@ export class Viewport {
       sceneRadius: this.sceneRadius,
       fittedRadius: this.rig.fitted,
       dragging: this.pointer.dragging,
+      followsSize: !this.figureless,
     });
     if (decision === 'no') return;
     if (decision === 'later') {
@@ -500,11 +537,20 @@ export class Viewport {
 
   setFlags(flags: Partial<ViewportFlags>): void {
     this.invalidate();
+    const showedUnitVectors = this.unitVectorsShown;
+    const showedNumbers = axisNumbersDrawn(this.flags);
     const showedCoords = this.flags.coords;
     const showedFaces = this.flags.faces;
+    const showedAxes = this.flags.axes;
     this.flags = { ...this.flags, ...flags };
     this.groups.grid.visible = this.flags.grid;
     this.groups.axes.visible = this.flags.axes;
+    this.syncGridPicking();
+    if (showedAxes !== this.flags.axes) {
+      this.syncAxisPicking();
+      this.highlights.rebuild();
+    }
+    if (showedUnitVectors !== this.unitVectorsShown || showedNumbers !== axisNumbersDrawn(this.flags)) this.rebuildGridAndAxes();
     this.groups.faces.visible = this.flags.faces;
     this.groups.bodyFill.visible = this.flags.faces;
     this.groups.labels.visible = this.flags.labels;
@@ -546,6 +592,19 @@ export class Viewport {
   setFramingCues(cues: readonly Cue[], steps: readonly (readonly Cue[])[] = []): void {
     this.invalidate();
     this.rig.setFramingCues(cues, steps);
+  }
+
+  /**
+   * The camera follows a construction: the figure is fitted (as «Вписать фигуру» does) when some
+   * of the points it created are off the canvas, and nothing moves when all are in view.
+   */
+  fitToShow(pointIds: readonly string[]): void {
+    this.invalidate();
+    const view = this.rig.view();
+    const spots = this.figure.points
+      .filter((point) => pointIds.includes(point.id))
+      .map((point) => new THREE.Vector3(...point.xyz).project(view));
+    if (leavesView(spots)) this.fitView();
   }
 
   /** Fit the current figure without changing document or presentation state. */
@@ -639,20 +698,43 @@ export class Viewport {
     const resolved = figureBox(
       this.figure.points.map((point) => point.xyz as Vec),
       this.figure.bodies.map((body) => body.solid),
+      this.figureless,
     );
     return new THREE.Box3(new THREE.Vector3(...resolved.min), new THREE.Vector3(...resolved.max));
   }
 
+  /** The scene holds no figure (`isFigureless`): its frame is the lesson's room, grown only by what leaves it. */
+  private get figureless(): boolean {
+    return isFigureless(this.figure.points, this.figure.bodies.length);
+  }
+
   private updateBounds(): void {
     const box = this.figureBox();
+    const bounds = { min: box.min.toArray(), max: box.max.toArray() };
     this.sceneBox = box;
     this.sceneCentre = box.getCenter(new THREE.Vector3());
-    this.sceneRadius = boxRadius({ min: box.min.toArray(), max: box.max.toArray() });
+    this.sceneRadius = boxRadius(bounds);
+    this.sceneUnit = figureUnit(bounds, this.figureless);
   }
 
   /** The scene's characteristic size — the thickness and the size of arrows and labels depend on it. */
   private get unit(): number {
-    return this.sceneRadius;
+    return this.sceneUnit;
+  }
+
+  /** The unit vectors i, j, k are on the drawing: their switch is on and the axes are shown (the scale rule is `drawnFlags`). */
+  private get unitVectorsShown(): boolean {
+    return unitVectorsDrawn(this.flags);
+  }
+
+  /** The axes as they are clicked: the drawn spans while the axes are shown, none while they are hidden (D-073). */
+  /** The grid as it is pressed: a target while it is drawn and the scene holds no figure; a hidden grid is no active area. */
+  private syncGridPicking(): void {
+    this.picker.gridHalf = this.flags.grid && this.figureless ? this.gridSpan : null;
+  }
+
+  private syncAxisPicking(): void {
+    this.picker.axisSpans = axisPickSpans(this.axisExtent, this.flags.axes);
   }
 
   private rebuildGridAndAxes(): void {
@@ -667,13 +749,19 @@ export class Viewport {
     // stands beyond the body, not inside it, and falls in the «fit to view» frame together with
     // its letter. The rule itself lives in `axes.ts` — in numbers, without a scene, and is
     // therefore checked by sweeping over figures.
-    const frame: AxisFrame = {
-      min: [box.min.x, box.min.y, box.min.z],
-      max: [box.max.x, box.max.y, box.max.z],
-      centre: [this.sceneCentre.x, this.sceneCentre.y, this.sceneCentre.z],
-      radius: this.sceneRadius,
-      unit: this.unit,
-    };
+    const unitVectors = this.unitVectorsShown;
+    const frame: AxisFrame = frameWithUnitVectors(
+      {
+        min: [box.min.x, box.min.y, box.min.z],
+        max: [box.max.x, box.max.y, box.max.z],
+        centre: [this.sceneCentre.x, this.sceneCentre.y, this.sceneCentre.z],
+        radius: this.sceneRadius,
+        unit: this.unit,
+      },
+      unitVectors,
+    );
+    this.axisExtent = axisExtents(frame);
+    this.syncAxisPicking();
     const labelGap = this.unit * 0.1;
     const axes: {
       dir: THREE.Vector3;
@@ -689,14 +777,20 @@ export class Viewport {
       { dir: new THREE.Vector3(0, 0, 1), color: PALETTE.axisZ, label: 'z', tick: new THREE.Vector3(1, 0, 0) },
     ].map((axis, index) => {
       const coordinate = index as 0 | 1 | 2;
-      const span = axisSpan(frame, coordinate);
-      return { ...axis, ...span, headHeight: axisHeadHeight(frame, coordinate, span.forward, this.drawScale) };
+      const span = this.axisExtent[coordinate];
+      return {
+        ...axis,
+        forward: span.forward,
+        backward: span.backward,
+        headHeight: axisHeadHeight(frame, coordinate, span.forward, this.drawScale),
+      };
     });
 
     // While a point is dragged the scene bounds breathe every frame, and a grid with ticks
     // and arrows costs more than everything else together. We rebuild it only when the cell
     // changed, the scale moved noticeably, or an axis grew by half a division.
-    const key = `${span}|${this.drawScale}|${axes.map((axis) => `${axis.forward}:${axis.backward}:${axis.headHeight < this.unit * 0.07 * this.drawScale ? axis.headHeight.toFixed(3) : 'full'}`).join(',')}`;
+    const numbers = axisNumbersDrawn(this.flags);
+    const key = `${span}|${this.drawScale}|${unitVectors}|${numbers}|${axes.map((axis) => `${axis.forward}:${axis.backward}:${axis.headHeight < this.unit * 0.07 * this.drawScale ? axis.headHeight.toFixed(3) : 'full'}`).join(',')}`;
     if (this.gridSpan === span && this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
     this.gridSpan = span;
     this.gridUnit = this.unit;
@@ -749,7 +843,10 @@ export class Viewport {
       const tickGeometry = new THREE.BufferGeometry();
       tickGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
       this.groups.axes.add(new THREE.LineSegments(tickGeometry, new THREE.LineBasicMaterial({ color: axis.color })));
+      if (numbers) this.addTickNumbers(axis);
     }
+
+    if (unitVectors) this.addUnitVectors(axes.map((axis) => axis.color));
 
     const originLabel = makeLabel('O', new THREE.Vector3(-this.unit * 0.075, -this.unit * 0.075, -this.unit * 0.04), 'axis');
     originLabel.element.dataset.axisLabel = 'O';
@@ -771,6 +868,48 @@ export class Viewport {
         if (!material) return;
         for (const single of Array.isArray(material) ? material : [material]) single.depthWrite = false;
       });
+    }
+  }
+
+  /**
+   * The integers on the ticks of one axis, as labels that stand beside their ticks: below a horizontal
+   * axis, left of the vertical one. A long axis gets a coarser row to begin with (the label layer thins
+   * what is left to the room on screen, `LabelLayer.layout`).
+   */
+  private addTickNumbers(axis: { dir: THREE.Vector3; label: string; forward: number; backward: number; headHeight: number }): void {
+    const last = Math.floor(axis.forward);
+    const first = -Math.floor(axis.backward);
+    const every = niceStep((last - first) / 60);
+    for (let k = Math.ceil(first / every) * every; k <= last; k += every) {
+      // The number of a tick under the arrowhead would be written over it.
+      if (k === 0 || axis.forward - k < axis.headHeight) continue;
+      const label = makeLabel(String(k), axis.dir.clone().multiplyScalar(k), 'tick');
+      if (axis.label === 'z') label.center.set(1.6, 0.5);
+      else label.center.set(0.5, 1.35);
+      label.element.dataset.tickAxis = axis.label;
+      label.element.dataset.tickValue = String(k);
+      this.groups.axes.add(label);
+    }
+  }
+
+  /**
+   * i, j, k: the frame's own unit vectors, bold arrows from O along the axes in the axes' colours,
+   * the letter with an arrow over it beside each tip. Drawn into the axes group, so they go
+   * with the axes and are not scene objects (D-102).
+   */
+  private addUnitVectors(colors: readonly number[]): void {
+    const head = Math.min(this.unit * 0.09 * this.drawScale, 0.4);
+    for (const [index, arrow] of unitVectorArrows().entries()) {
+      const from = new THREE.Vector3(...arrow.from);
+      const to = new THREE.Vector3(...arrow.to);
+      const direction = to.clone().sub(from);
+      this.groups.axes.add(this.kit.fatLine([from, to.clone().addScaledVector(direction, -head * 0.5)], colors[index], 3.4));
+      this.groups.axes.add(this.kit.arrowHead(to, direction, colors[index], head));
+      const label = makeLabel(arrow.name, new THREE.Vector3(...unitVectorLabelAnchor(arrow, head * 0.9, head * 0.6)), 'axis');
+      label.element.dataset.unitVector = arrow.name;
+      label.element.dataset.unitAxis = arrow.axis;
+      label.element.classList.add('scene-label--vector');
+      this.groups.axes.add(label);
     }
   }
 
@@ -928,7 +1067,7 @@ export class Viewport {
           dashed,
           ...(section.circle === undefined ? {} : { arc: section.circle }),
         });
-        this.groups.pick.add(this.sectionPicker(from, to, section.id));
+        this.groups.pick.add(this.sectionPicker(from, to, section.id, section.window === true));
       }
       if (corners.length >= 3) {
         this.groups.sectionFill.add(
@@ -937,14 +1076,15 @@ export class Viewport {
             new THREE.MeshBasicMaterial({
               color: section.color,
               transparent: true,
-              opacity: 0.22,
+              // Planes stand in numbers around one figure, so each of them is a lighter wash than a section.
+              opacity: section.window ? 0.1 : 0.22,
               side: THREE.DoubleSide,
               depthWrite: false,
             }),
           ),
         );
         const area = new THREE.Mesh(fanGeometry(corners), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
-        area.userData = { kind: 'section', id: section.id, area: true };
+        area.userData = { kind: 'section', id: section.id, area: true, ...(section.window ? { window: true } : {}) };
         this.groups.pick.add(area);
       }
     }
@@ -1139,7 +1279,7 @@ export class Viewport {
   }
 
   /** A thin target along a section side — the same as for a line, and with the same priority. */
-  private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string): THREE.Mesh {
+  private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string, window = false): THREE.Mesh {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
     const mesh = new THREE.Mesh(
@@ -1150,7 +1290,8 @@ export class Viewport {
     if (direction.lengthSq() > 1e-12) {
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
     }
-    mesh.userData = { kind: 'section', id };
+    // A window's side is also searched on the screen (`ScenePicker.pickWindowEdge`), where its drawn line is.
+    mesh.userData = { kind: 'section', id, ...(window ? { window: true, span: [toTriple(from), toTriple(to)] } : {}) };
     return mesh;
   }
 

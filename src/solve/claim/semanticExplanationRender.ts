@@ -138,6 +138,8 @@ function isBookkeepingAssertion(
   if (!inference) return false;
   if (root && stableKey([assertion.evidence.app, assertion.evidence.output]) === stableKey([root.app, root.output])) return false;
   if (statedRule(inference.rule)) return true;
+  // A point put on a plane by a parallel line is a theorem's conclusion, not a routine incidence: a linear angle rests on it.
+  if (inference.rule === 'incidence.parallel-carrier') return false;
   return assertion.reading === 'predicate' && (foundational.has(inference.rule) || schoolRuleWeight(inference.rule as RuleId) === 0);
 }
 
@@ -407,7 +409,7 @@ function renderNodeRows(
     const plainPlane = (id: string) => {
       const definition = readPlaneRef(context.planeRef(id));
       if (typeof definition === 'string') throw new UnsupportedDisplay('The plane has no supported mathematical name');
-      return formatPlane(definition, { point: (id) => plain([id]), line: (a, b) => plain([a, b]), plane: plain }, 'field');
+      return formatPlane(definition, { point: (id) => plain([id]), line: (a, b) => plain([a, b]), plane: plain }, 'bare');
     };
     const polygon = (ids: readonly string[]) => ids.map(tex).join('');
     const vector = (ids: LineRef) => `\\overrightarrow{${line(ids)}}`;
@@ -442,6 +444,37 @@ function renderNodeRows(
   const applicability = (inference: SemanticInference, names: ReturnType<typeof pointNames>): string | undefined => {
     const b = inference.binding;
     const line = (value: LineRef) => names.plain(value);
+    if (b.kind === 'position.endpoint-identification') {
+      const share = inference.premises.map(({ claim }) => claim).find((claim) => claim.kind === 'division');
+      if (share?.kind === 'division')
+        return tr('Точка {{0}} совпадает с {{1}}, так как {{2}} : {{3}} = {{4}}.', [
+          names.plain([b.point]), names.plain([b.endpoint]), line([share.a, share.point]), line([share.a, share.b]), radIsZero(share.t) ? '0' : '1',
+        ]);
+    }
+    if (b.kind === 'metric.congruent-right-triangles') {
+      // The legs the board does not print (a given edge) are what makes the triangles equal: the paragraph states that.
+      const [[o, a, c], [p, u, v]] = [b.first, b.second];
+      const hidden = (leg: LineRef): boolean => {
+        const premise = inference.premises.find(
+          ({ claim }) => claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(leg)),
+        );
+        const producer = premise && inferences.get(premise.evidence.app);
+        return !!producer && statedRule(producer.rule);
+      };
+      const equalLegs = (
+        [
+          [[o, a], [p, u]],
+          [[o, c], [p, v]],
+        ] as const
+      )
+        .filter(([x, y]) => stableKey(canonicalLine(x)) !== stableKey(canonicalLine(y)) && (hidden(x) || hidden(y)))
+        .map(([x, y]) => `${line(x)} = ${line(y)}`);
+      if (equalLegs.length)
+        return `${tr('Катеты {{0}} равны по условию.', [equalLegs.join(', ')])} ${tr(
+          'Прямоугольные треугольники равны по двум катетам, поэтому {{0}} = {{1}}.',
+          [line([a, c]), line([u, v])],
+        )}`;
+    }
     if (b.kind === 'section.parallelogram-bimedian')
       return tr('Диагонали параллелограмма {{0}} делятся пополам в точке {{1}}. Центральная симметрия с центром {{1}} переводит сторону {{2}} в {{3}}, а её середину {{4}} — в {{5}}. Поэтому точки {{4}}, {{1}}, {{5}} лежат на одной прямой и {{1}} — середина {{4}}{{5}}.', [
         names.plain(b.cycle), names.plain([b.centre]), line([b.cycle[0], b.cycle[1]]), line([b.cycle[2], b.cycle[3]]),
@@ -922,6 +955,8 @@ function renderNodeRows(
     readonly coefficient?: true;
     /** The letter whose square this is (a² for the squared length AB): its square is a⁴, not (a²)². */
     readonly letterSquare?: string;
+    /** Written with the colon: a product that follows it needs it bracketed, or a:b·c reads as a:(b·c). */
+    readonly colon?: true;
   }
   const termsOf = (view: ExpressionView) => view.terms ?? [{ tex: view.tex, summands: view.summands }];
   const atom = (tex: string): ExpressionView => ({ tex, precedence: 4, summands: 1 });
@@ -1065,6 +1100,12 @@ function renderNodeRows(
         const tex = radToTex(node.value);
         return tex === '0' || tex === '1' ? { ...atom(tex), neutral: tex } : valueView(tex);
       }
+      // A tabulated sine of an inscribed angle (the sine rule of a regular polygon's transversal) is written sin 60° (sin(−30°) when directed), its value √3/2.
+      const sine = /^\["sine",(-?)(\d+)\]$/.exec(node.quantity);
+      if (sine && node.value)
+        return mode === 'symbol'
+          ? atom(sine[1] ? `\\sin\\left(-${sine[2]}^\\circ\\right)` : `\\sin ${sine[2]}^\\circ`)
+          : valueView(radToTex(node.value));
       throw new UnsupportedDisplay('The scalar operand has no displayed semantic quantity');
     }
     // The positive root of a measured square is that measure itself, written as AB or S, not as the root of its square.
@@ -1157,7 +1198,7 @@ function renderNodeRows(
         };
       }
       case 'multiply':
-        return binary(`${group(a, 2)}\\cdot ${group(b, 2)}`, 2);
+        return binary(`${a.colon ? `\\left(${a.tex}\\right)` : group(a, 2)}\\cdot ${group(b, 2)}`, 2);
       case 'divide':
         // A sum over a product is a stacked fraction: it reads as one term, not as the sum it contains. A fraction never stands inside
         // another: a numerator or a divisor that has one is written with the colon.
@@ -1170,7 +1211,7 @@ function renderNodeRows(
           !b.tex.includes('\\dfrac')
         )
           return { tex: `\\dfrac{${a.tex}}{${b.tex}}`, precedence: 2, summands: 2 };
-        return binary(`${group(a, 2, true)}:${divisor(b)}`, 2);
+        return { ...binary(`${group(a, 2, true)}:${divisor(b)}`, 2), colon: true };
       case 'square':
         if (a.letterSquare) return { tex: `${a.letterSquare}^{4}`, precedence: 3, summands: 1 };
         return { tex: `${group(a, 3, true)}^2`, precedence: 3, summands: a.summands };
@@ -1205,7 +1246,7 @@ function renderNodeRows(
     if (!terms || terms.length < 2) return undefined;
     const rows: { text: string; summands: number }[] = [];
     for (const term of terms) {
-      if (term.summands > 2 || visibleLength(term.tex) > 72) return undefined;
+      if (term.summands > 3 || visibleLength(term.tex) > 72) return undefined;
       const row = rows.at(-1);
       if (row && row.summands + term.summands <= 2 && visibleLength(row.text + term.tex) <= 48) {
         row.text += term.tex;
@@ -1484,7 +1525,13 @@ function renderNodeRows(
       // The sign is written only where it decides the angle (an obtuse one); an acute angle follows from its cosine directly.
       if (assertion.claim.value.cosSign < 0) add(`\\cos${symbol}=${cosine.tex}`);
       // The answer is written with the function that is simplest for its value; an angle found by its cosine reaches it here.
-      else if (isRootAngle(assertion.evidence)) for (const line of conversionLines('arccos', cosine)) add(line);
+      else if (isRootAngle(assertion.evidence)) {
+        const conversions = conversionLines('arccos', cosine);
+        for (const line of conversions) add(line);
+        // An answer written with the cosine states it, also after a square that an obtuse linear angle left unsigned.
+        const squared = lines.findIndex((row) => row.startsWith(`\\cos^2${symbol}=`));
+        if (!conversions.length && squared >= 0) lines[squared] += `,\\ \\cos${symbol}=${cosine.tex}`;
+      }
       add(`${symbol}=${angleFromValue('arccos', cosine).tex}`);
     }
   };
@@ -1786,14 +1833,14 @@ function renderNodeRows(
               add(`${lhs}=${liftedViews[0].tex}`);
               const rows = wide(liftedViews[1], true) ? wrapRows(liftedViews[1]) : undefined;
               add(rows ? aligned(lhs, rows, `=${lift.total}`) : `${lhs}=${liftedViews[1].tex}=${lift.total}`);
-              add(`${formatted.symbol}=${lift.total}:${lift.divisor}=${formatted.value}`);
+              add(`${formatted.symbol}=${group(valueView(lift.total), 2, true)}:${lift.divisor}=${formatted.value}`);
               written = true;
             } else if (wide(symbolic) || wide(substituted, true)) {
               if (lift && wrappable(lift.numerator)) {
                 const lhs = `${lift.divisor}\\cdot ${formatted.symbol}`;
                 add(aligned(lhs, wrapRows(expressionView(lift.numerator, 'symbol'))!));
                 add(aligned(lhs, wrapRows(expressionView(lift.numerator, 'substitution'))!, `=${lift.total}`));
-                add(`${formatted.symbol}=${lift.total}:${lift.divisor}=${formatted.value}`);
+                add(`${formatted.symbol}=${group(valueView(lift.total), 2, true)}:${lift.divisor}=${formatted.value}`);
                 written = true;
               } else if (wrapRows(symbolic) && wrapRows(substituted)) {
                 add(aligned(formatted.symbol, wrapRows(symbolic)!));

@@ -250,10 +250,11 @@ describe('every letter of a definition is a name the figure gave out', () => {
   const LETTERS = /[A-Za-z][A-Za-z₀-₉]*/g;
 
   /**
-   * The only letters a definition may write that are not points: the task's coordinate
-   * frame, against which a longitude on a sphere is stated (D-083).
+   * The only letters a definition may write that are not points: the coordinate frame — against
+   * which a longitude on a sphere is stated (D-083) and a point on an axis is given (D-102) — and
+   * the name of a coordinate along an axis.
    */
-  const FRAME = new Set(['Ox', 'Oy', 'Oz', 'Oxy', 'Oxz', 'Oyz']);
+  const FRAME = new Set(['Ox', 'Oy', 'Oz', 'Oxy', 'Ozx', 'Oyz', 'x', 'y', 'z']);
 
   /** Can this run of letters be read as point names one after another — «ABCD», «CQ»? */
   const spellable = (names: readonly string[], token: string): boolean =>
@@ -287,15 +288,27 @@ describe('every letter of a definition is a name the figure gave out', () => {
     const sphere = scene.bodies.find((body) => body.kind === 'sphere')?.id ?? '';
     return {
       coords: [{ kind: 'coords', x: '1', y: '2', z: '3' }],
+      origin: [{ kind: 'origin' }],
       midpoint: [{ kind: 'midpoint', a, b }],
       ratio: [{ kind: 'ratio', a, b, m: '1', n: '3' }],
       'polyhedron-center': [{ kind: 'polyhedron-center', refs: vertices, definition: 'center-of-symmetry' }],
+      'polyhedron-sphere-center': [
+        { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: vertices },
+        { kind: 'polyhedron-sphere-center', sphere: 'circumscribed', refs: vertices },
+      ],
+      'cone-sphere-center': [
+        { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: cone },
+        { kind: 'cone-sphere-center', sphere: 'circumscribed', bodyId: cone },
+      ],
       'face-center': [{ kind: 'face-center', refs: face, definition: 'parallelogram-diagonals' }],
       'face-incenter': [{ kind: 'face-incenter', refs: face }],
       'face-circumcenter': [{ kind: 'face-circumcenter', refs: face }],
       'face-common-circle-center': [{ kind: 'face-common-circle-center', refs: face }],
       'on-face': [{ kind: 'on-face', refs: face, u: '1/3', v: '1/4' }],
-      'on-line': [{ kind: 'on-line', a, b, t: '5/4' }],
+      'on-line': [
+        { kind: 'on-line', a, b, t: '5/4' },
+        { kind: 'on-line', axis: 'y', t: '2' },
+      ],
       'cross-circle': [{ kind: 'cross-circle', circleId: '', a, b, branch: 'first' }],
       'on-circle': [{ kind: 'on-circle', circleId: '', chart: 'positive', u: '1/2' }],
       'on-body': [
@@ -306,6 +319,8 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'on-body', bodyId: sphere, surface: 'sphere', chart: 'negative', u: '1/2', v: '0' },
       ],
       'cross-lines': [{ kind: 'cross-lines', a, b, c, d }],
+      'on-plane': [{ kind: 'on-plane', refs: [a, b, c], solve: 'z', first: '1', second: '2' }],
+      translate: [{ kind: 'translate', point: a, a: b, b: c }],
       'cross-plane': [
         { kind: 'cross-plane', a, b, refs: face },
         { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line' },
@@ -314,8 +329,13 @@ describe('every letter of a definition is a name the figure gave out', () => {
       'foot-plane': [
         { kind: 'foot-plane', point: c, refs: face },
         { kind: 'foot-plane', point: c, refs: [d, a, b, face[0], face[1]], form: 'parallel-lines' },
+        { kind: 'foot-plane', point: c, refs: [], form: 'coordinate-zx' },
+        { kind: 'foot-plane', point: c, refs: [d], form: 'axis-perpendicular-z' },
       ],
-      'foot-line': [{ kind: 'foot-line', point: c, a, b }],
+      'foot-line': [
+        { kind: 'foot-line', point: c, a, b },
+        { kind: 'foot-line', point: c, axis: 'x' },
+      ],
       'normal-offset': [
         { kind: 'normal-offset', point: c, refs: face, length: { kind: 'expr', value: '2' }, toward: d },
         { kind: 'normal-offset', point: c, refs: face, length: { kind: 'to-point', from: a, to: b }, toward: d, opposite: true },
@@ -390,5 +410,21 @@ describe('a plane given by parallelism is spoken in its field style', () => {
         form: 'parallel-plane',
       }),
     ).toBe('симметрична S относительно плоскости (K ∥ ABC)');
+  });
+});
+
+describe('the sentences of the coordinate frame (D-102)', () => {
+  it('speak the origin, an axis and the frame planes in the textbook notation', () => {
+    const scene = figure();
+    const edges = edgesOf(scene);
+    const idOf = (name: string) => scene.points.find((point) => point.name === name)!.id;
+    const say = (def: PointDef) => describeDefinition(scene, edges, def);
+    expect(say({ kind: 'origin' })).toBe('начало координат');
+    expect(say({ kind: 'on-line', axis: 'y', t: '2' })).toBe('на оси Oy, y = 2');
+    expect(say({ kind: 'foot-line', point: idOf('M'), axis: 'z' })).toBe('проекция M на ось Oz');
+    expect(say({ kind: 'foot-plane', point: idOf('M'), refs: [], form: 'coordinate-zx' })).toBe('проекция M на плоскость Ozx');
+    expect(say({ kind: 'foot-plane', point: idOf('M'), refs: [idOf('K')], form: 'axis-perpendicular-x' })).toBe(
+      'проекция M на плоскость через K параллельно Oyz',
+    );
   });
 });

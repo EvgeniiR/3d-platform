@@ -13,10 +13,14 @@ import {
   liveSelections,
   MAX_SELECTED_OBJECTS,
   MAX_SELECTED_POINTS,
+  operandKind,
   pairTask,
+  sameSelection,
+  selectionKey,
   selectionLimit,
   selectionMeasure,
   updateSelections,
+  withoutHiddenAxes,
   type SceneObjectSelection,
 } from './selection';
 import { slotIds } from '../solve/types';
@@ -258,5 +262,26 @@ describe('a task set from the drawing round-trips through the document', () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe('an axis of the coordinate frame as a selection', () => {
+  const axis = { kind: 'axis', axis: 'x' } as const;
+
+  it('is an operand, keyed and compared by its axis', () => {
+    expect(operandKind(axis)).toBe('axis');
+    expect(selectionKey(axis)).toBe('axis:x');
+    expect(sameSelection(axis, { kind: 'axis', axis: 'x' })).toBe(true);
+    expect(sameSelection(axis, { kind: 'axis', axis: 'y' })).toBe(false);
+    expect(liveSelection(axis, createInitialState().scene, [])).toEqual(axis);
+  });
+
+  it('is dropped when the axes are hidden and kept, with the rest, while they are shown', () => {
+    const point = { kind: 'point', id: 'A' } as const;
+    expect(withoutHiddenAxes([point, axis], true)).toEqual([point, axis]);
+    expect(withoutHiddenAxes([point, axis], false)).toEqual([point]);
+    expect(withoutHiddenAxes([axis], false)).toEqual([]);
+    const list = [point];
+    expect(withoutHiddenAxes(list, false)).toBe(list);
   });
 });

@@ -62,6 +62,7 @@ export function coordinateTarget(ref: PlaneRef): CoordinateTarget | null {
     const sorted = [a, b, c].sort(compare);
     return { kind: 'section', through: [sorted[0], sorted[1], sorted[2]], displayOrder: [a, b, c] };
   }
+  if (def.form === 'perpendicular-line') return null;
   if (def.form === 'parallel-plane' && def.plane.length > 40) return null;
   // Semantic roles retain the first three reference points used to construct the normal.
   const definition: Exclude<CoordinatePlaneDefinition, { form: 'points' }> =

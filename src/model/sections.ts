@@ -41,11 +41,14 @@ import { vDot, vEq, vLenSq, vParallel, vSub, type V3 } from '../math/vec3';
 import { planeShare } from './definitions';
 import { faceRefsForDisplay, planeNames, pointName } from './sceneNames';
 import { sectionPlaneRef } from './sceneObjects';
-import { readPlaneRef, resolvePlaneDef, type PlaneForm } from './planeRef';
+import { readPlaneRef, resolvePlaneDef, type PointPlaneForm } from './planeRef';
 import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
 import { solidSection } from './solidSection';
 import { resolveBodies, type BodyGeometry, type ResolvedBody } from './bodies';
-import type { ResolvedScene, Scene, SceneSection } from './types';
+import { planeWindow } from '../geometry/planeWindow';
+import type { Vec } from '../geometry/vec';
+import { vApprox } from '../math/vec3';
+import { SPACE_TARGET, type ResolvedScene, type Scene, type SceneSection } from './types';
 
 /**
  * Where one corner of the section sits on the body being cut, in the scene's own names.
@@ -93,7 +96,17 @@ interface SectionCircleGeometry {
   note?: string;
 }
 
-export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry;
+/**
+ * A plane in space: nothing is cut, so the object is the plane itself (D-103). The exact plane is
+ * what constructions and readouts use; the window is its drawing convention and has no measures.
+ */
+export interface SectionWindowGeometry {
+  kind: 'window';
+  plane: Plane;
+  corners: Vec[];
+}
+
+export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry | SectionWindowGeometry;
 
 /**
  * A plane that only touches what it cuts: at a vertex or along an edge of the polyhedron,
@@ -114,7 +127,7 @@ export interface ResolvedSection {
   id: string;
   plane: string[];
   /** How `plane` fixes the plane, exactly as on the stored object; absent means three points. */
-  form?: PlaneForm;
+  form?: PointPlaneForm;
   /** What is cut; absent means the polyhedron, exactly as on the stored object. */
   target?: string;
   /** The stored share the plane is moved by (`SceneSection.shift`); absent means none. */
@@ -130,7 +143,10 @@ export interface ResolvedSection {
 }
 
 /** What a cutting plane is laid against: the polyhedron, or one round solid. */
-export type SectionTarget = { kind: 'polyhedron'; faces: readonly FigureFace[] } | { kind: 'body'; id: string; geometry: BodyGeometry };
+export type SectionTarget =
+  | { kind: 'polyhedron'; faces: readonly FigureFace[] }
+  | { kind: 'body'; id: string; geometry: BodyGeometry }
+  | { kind: 'space'; points: readonly Vec[] };
 
 /**
  * Outcome of one cutting plane against its target, before it is named. A contact is a
@@ -158,6 +174,7 @@ export function sectionTarget(
   bodies?: readonly ResolvedBody[],
 ): SectionTarget | string {
   if (target === undefined) return { kind: 'polyhedron', faces };
+  if (target === SPACE_TARGET) return { kind: 'space', points: resolved.valid.map((point) => vApprox(point.position)) };
   const body = (bodies ?? resolveBodies(scene, resolved)).find((candidate) => candidate.id === target);
   if (!body) return tr('Тело, которое рассекала эта плоскость, удалено');
   if (!body.geometry) return body.error ?? tr('Тело не построено');
@@ -383,8 +400,14 @@ export function sectionOutcome(scene: Scene, corners: readonly [V3, V3, V3], tar
   return planeOutcome(scene, plane, target);
 }
 
+/** The window of a plane in space: sized by the whole scene, the origin of the axes included. */
+function windowOf(plane: Plane, points: readonly Vec[]): SectionWindowGeometry {
+  return { kind: 'window', plane, corners: planeWindow(vApprox(plane.point), vApprox(plane.normal), [[0, 0, 0], ...points]) };
+}
+
 /** The section an already fixed plane cuts out of a target — moved or not. */
 export function planeOutcome(scene: Scene, plane: Plane, target: SectionTarget): SectionOutcome {
+  if (target.kind === 'space') return { ok: true, geometry: windowOf(plane, target.points) };
   return target.kind === 'polyhedron' ? polyhedronOutcome(scene, plane, target.faces) : solidOutcome(scene, plane, target);
 }
 
@@ -412,6 +435,7 @@ export function polyhedronVertices(resolved: ResolvedScene): V3[] {
  * plane is refused here in one sentence instead of producing a refusal at every stop.
  */
 export function targetSweep(normal: V3, target: SectionTarget, vertices: readonly V3[]): PlaneSweep | string {
+  if (target.kind === 'space') return tr('Плоскость в пространстве не переносится: задайте её через другую точку');
   if (target.kind === 'polyhedron') {
     return planeSweep(normal, vertices) ?? tr('В сцене нет многогранника, поперёк которого переносится плоскость');
   }
@@ -538,7 +562,7 @@ function cuttingPlane(plane: Plane, shift: string | undefined, target: SectionTa
  */
 export function resolveSections(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[]): ResolvedSection[] {
   // Resolved once for the whole list: see `sectionTarget`.
-  const bodies = scene.sections.some((section) => section.target !== undefined) ? resolveBodies(scene, resolved) : [];
+  const bodies = scene.sections.some((section) => section.target !== undefined && section.target !== SPACE_TARGET) ? resolveBodies(scene, resolved) : [];
   const vertices = scene.sections.some((section) => section.shift !== undefined) ? polyhedronVertices(resolved) : [];
   return scene.sections.map((section) => {
     const base = {

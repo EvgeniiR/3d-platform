@@ -271,8 +271,10 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    * section reads as a set of chords across them — exactly how it is drawn when a box is unfolded.
    */
   const sectionChords = useMemo(() => {
-    const style = new Map(figure.sections.map((section) => [section.id, section]));
-    const sides = figure.sections.flatMap((section) =>
+    // A plane in space is no section of the figure: the net does not carry its window.
+    const cuts = figure.sections.filter((section) => !section.window);
+    const style = new Map(cuts.map((section) => [section.id, section]));
+    const sides = cuts.flatMap((section) =>
       section.sides.map((side, index) => ({
         id: `${section.id}#${index}`,
         a: side.a as Vec,

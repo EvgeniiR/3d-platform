@@ -63,8 +63,8 @@ function* boundScales(view: BoundRuleView, first: LineRef, second: LineRef): Ite
       if (value) yield { claim, value };
     }
 }
-function* scales(view: RuleView): Iterable<Scale> {
-  for (const { claim } of view.facts) {
+function* scales(view: RuleView, onlyChanged = false): Iterable<Scale> {
+  for (const { claim } of (onlyChanged && view.changedFacts) || view.facts) {
     if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
     if (!view.spend()) return;
     yield claim;
@@ -217,7 +217,8 @@ function* thalesBindings(view: RuleView, includeOnLine = true): Iterable<{ apex:
   // Only the facts this join reads are examined; the others of the slice are not part of it.
   for (const { claim, key } of view.facts) {
     if (claim.kind !== 'division' && claim.kind !== 'noncollinear' && !(includeOnLine && claim.kind === 'on-line')) continue;
-    if (!view.spend()) return;
+    // The joins below look every fact up by its apex; only the facts added since the last run are charged for being read.
+    if ((!changed || changed.has(key)) && !view.spend()) return;
     if (claim.kind === 'division') divisions.push({ claim, key });
     else if (claim.kind === 'on-line') points.push({ claim, key });
     else {
@@ -462,8 +463,12 @@ export const sectionDivisionScale = makeRule({
   chapter: 'planimetry',
   cost: 0,
   *bindings(view) {
-    for (const c of sectionFacts(view, 'division'))
+    // A binding reads one division: those added since the last run are the only ones not offered before.
+    for (const { claim: c } of view.changedFacts ?? view.facts) {
+      if (c.kind !== 'division') continue;
+      if (!view.spend()) return;
       for (const d of orientations(c)) yield { kind: 'section.division-scale', division: divisionRef(d) };
+    }
   },
   bound: {
     domain: (_view, b) => b.division.a !== b.division.b,
@@ -498,15 +503,25 @@ export const sectionScaleAsDivision = makeRule({
   chapter: 'planimetry',
   cost: 0,
   *bindings(view) {
-    for (const c of scales(view))
+    // A point whose division on a line is already held gains nothing from the same share as a scale: the scales a division
+    // yields (section.division-scale) are not read back into it.
+    const lineOf = (point: string, ends: LineRef) => `${point}|${[...ends].sort().join('\0')}`;
+    const held = new Set<string>();
+    for (const { claim } of view.facts) if (claim.kind === 'division') held.add(lineOf(claim.point, [claim.a, claim.b]));
+    // A binding reads one scale: the scales added since the last run are the only ones with bindings not offered before.
+    for (const c of scales(view, true))
       for (const [first, second] of [
         [c.first, c.second],
         [c.second, c.first],
       ] as const)
         for (const a of first) {
+          // Only a shared end is a division; a pair of lines with none has no binding to pay for.
+          if (!second.includes(a)) continue;
+          const point = first.find((p) => p !== a)!,
+            b = second.find((p) => p !== a)!;
+          if (held.has(lineOf(point, [a, b]))) continue;
           if (!view.spend()) return;
-          if (second.includes(a))
-            yield { kind: 'section.scale-as-division', point: first.find((p) => p !== a)!, a, b: second.find((p) => p !== a)! };
+          yield { kind: 'section.scale-as-division', point, a, b };
         }
   },
   bound: {
@@ -533,7 +548,8 @@ export const sectionScaleCompose = makeRule({
       if (goal.kind !== 'directed-scale' || sameLine(goal.first, goal.second)) return;
       const facts = view.factsOfKinds?.('directed-scale', 'equal-directed-segments') ?? view.facts?.() ?? [];
       const seen = new Set<string>();
-      for (const claim of facts) {
+      // Each row rests on one checked relation, so a wake reads only the facts that are new.
+      for (const claim of view.delta ? view.changedFacts!() : facts) {
         if (!view.spend()) return;
         if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
         for (const via of [claim.first, claim.second]) {
@@ -584,31 +600,37 @@ export const sectionScaleCompose = makeRule({
   cost: 1,
   *bindings(view) {
     // Index the oriented pairs by their first line: a composition needs only the pairs that share the middle line, and a pair of
-    // lines that one fact already relates gains nothing from a second route.
+    // lines that one fact already relates gains nothing from a second route. A composition joins two facts: when the proposer
+    // resumes, only those with a scale added since its last run are new, and only the new scales are charged.
     const lineKey = (ends: LineRef) => [...ends].sort().join('\0');
-    const byMiddle = new Map<string, LineRef[][]>(),
+    const added = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    const byMiddle = new Map<string, { first: LineRef; second: LineRef; fresh: boolean }[]>(),
       related = new Set<string>();
-    const all: Scale[] = [];
-    for (const c of scales(view)) {
-      all.push(c);
+    const all: { c: Scale; fresh: boolean }[] = [];
+    for (const { claim: c, key } of view.facts) {
+      if (c.kind !== 'directed-scale' && c.kind !== 'equal-directed-segments') continue;
+      const fresh = !added || added.has(key);
+      if (fresh && !view.spend()) return;
+      all.push({ c, fresh });
       related.add(`${lineKey(c.first)}|${lineKey(c.second)}`);
       related.add(`${lineKey(c.second)}|${lineKey(c.first)}`);
     }
-    for (const c of all)
+    for (const { c, fresh } of all)
       for (const [first, second] of [
         [c.first, c.second],
         [c.second, c.first],
       ] as const) {
         const group = byMiddle.get(lineKey(first)) ?? [];
-        group.push([first, second]);
+        group.push({ first, second, fresh });
         byMiddle.set(lineKey(first), group);
       }
-    for (const c of all)
+    for (const { c, fresh } of all)
       for (const [first, via] of [
         [c.first, c.second],
         [c.second, c.first],
       ] as const)
-        for (const [, second] of byMiddle.get(lineKey(via)) ?? []) {
+        for (const { second, fresh: partner } of byMiddle.get(lineKey(via)) ?? []) {
+          if (!fresh && !partner) continue;
           if (sameLine(first, second) || related.has(`${lineKey(first)}|${lineKey(second)}`)) continue;
           if (!view.spend()) return;
           yield { kind: 'section.scale-compose', first, via, second };
@@ -744,31 +766,48 @@ export const sectionDivisionSolve = makeRule({
     backwardFacts: ['division'],
     reads: ['division'],
     outputKinds: ['division'],
+    // Every pair of equations solves for every target on its points: only the targets of an open division goal are offered.
+    demandScoped: true,
   },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
   print: 'step',
   *bindings(view) {
-    const equations = new Map<string, Division>();
-    for (const division of sectionFacts(view, 'division')) {
-      if (!view.spend()) return;
-      const key = divisionEquationKey(division);
-      if (!equations.has(key)) equations.set(key, division);
+    const demanded = view.demandedOutputs?.flatMap((goal) => (goal.kind === 'division' ? [goal] : []));
+    const wanted = (point: string, a: string, b: string) =>
+      !demanded || demanded.some((goal) => goal.point === point && sameLine([goal.a, goal.b], [a, b]));
+    // The equations are the divisions with one representative per affine equation, in the order of the facts. A representative
+    // is new when its fact was added since the last run; a pair of old representatives was offered before. Two equations on
+    // different carriers (fewer than two shared points) or on more than four points have no solution and no binding.
+    const added = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    const equations = new Map<string, { division: Division; fresh: boolean }>();
+    for (const { claim: division, key } of view.facts) {
+      if (division.kind !== 'division') continue;
+      const fresh = !added || added.has(key);
+      if (fresh && !view.spend()) return;
+      const equation = divisionEquationKey(division);
+      if (!equations.has(equation)) equations.set(equation, { division, fresh });
     }
     const divisions = [...equations.values()];
     for (let i = 0; i < divisions.length; i++)
       for (let j = i; j < divisions.length; j++) {
+        if (!divisions[i].fresh && !divisions[j].fresh) continue;
+        const pair = i === j ? [divisions[i].division] : [divisions[i].division, divisions[j].division];
+        const points = pair.map((d) => new Set([d.point, d.a, d.b]));
+        if (new Set(points.flatMap((p) => [...p])).size > 4) continue;
+        if (i !== j && [...points[0]].filter((p) => points[1].has(p)).length < 2) continue;
+        const ids = [...new Set(pair.flatMap((d) => [d.point, d.a, d.b]))].sort();
+        if (demanded && !demanded.some((goal) => [goal.point, goal.a, goal.b].every((id) => ids.includes(id)))) continue;
         if (!view.spend()) return;
         const equations: readonly [DivisionRef] | readonly [DivisionRef, DivisionRef] =
-          i === j ? [divisionRef(divisions[i])] : [divisionRef(divisions[i]), divisionRef(divisions[j])];
-        const ids = [...new Set(equations.flatMap((d) => [d.point, d.a, d.b]))].sort();
-        if (ids.length > 4) continue;
+          i === j ? [divisionRef(pair[0])] : [divisionRef(pair[0]), divisionRef(pair[1])];
         for (const point of ids)
           for (const a of ids)
             for (const b of ids) {
+              if (new Set([point, a, b]).size !== 3 || !wanted(point, a, b)) continue;
               if (!view.spend()) return;
-              if (new Set([point, a, b]).size === 3) yield { kind: 'section.division-solve', equations, target: { point, a, b } };
+              yield { kind: 'section.division-solve', equations, target: { point, a, b } };
             }
       }
   },

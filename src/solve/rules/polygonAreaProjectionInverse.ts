@@ -1,6 +1,6 @@
 /** An open polygon area may use one bounded orthogonal projection onto an already named plane. */
 import { radIsZero } from '../../math/rad';
-import { vDot } from '../../math/vec3';
+import { vCross, vDot, vIsZero } from '../../math/vec3';
 import { factKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { holds } from '../claim/truth';
@@ -9,12 +9,26 @@ import { planeNormal } from './pilotIncidence';
 import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 
 export function* polygonAreaProjectionInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  yield* projectionRoute(view, false);
+}
+
+/** The projection route of a quadrilateral with perpendicular diagonals, offered after the diagonal route has had its turn. */
+export function* deferredPolygonAreaProjection(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  yield* projectionRoute(view, true);
+}
+
+function* projectionRoute(view: IncrementalGeometryView, deferred: boolean): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'polygon-area-sq' || goal.cycle.length < 4 || goal.cycle.length > 40) return;
   const initial = view.snapshot();
   // These elementary shapes have direct area reductions; this screen supplies no classification premise.
   if (holds(initial, { kind: 'regular-polygon', cycle: goal.cycle }) ||
     holds(initial, { kind: 'shape', cycle: goal.cycle, property: 'rectangle' })) return;
+  // Perpendicular diagonals give the area of a quadrilateral from its diagonals alone, without any auxiliary projection:
+  // that route opens first, and the projection waits for the late scan of the goal.
+  const [a, b, c, d] = goal.cycle;
+  const diagonals = goal.cycle.length === 4 && holds(initial, { kind: 'orthogonal-directions', first: [a, c], second: [b, d] });
+  if (diagonals !== deferred) return;
   const facts = view.factsOfKinds?.('convex-polygon', 'in-plane', 'foot-plane') ?? view.facts?.() ?? [];
   if (!facts.some((claim) => claim.kind === 'convex-polygon' && factKey(claim) === factKey({ kind: 'convex-polygon', cycle: goal.cycle }))) return;
   const member = (point: string, plane: string): ClaimPattern => ({ kind: 'in-plane', point, plane });
@@ -42,7 +56,13 @@ export function* polygonAreaProjectionInverse(view: IncrementalGeometryView): In
   }
   // One geometric role choice belongs to this reduction; alternate polygon orders are never enumerated.
   candidates.sort((a, b) => a.missing - b.missing || a.plane.localeCompare(b.plane));
-  const candidate = candidates[0];
+  // The same geometric plane named by other points is one candidate, and the plane of the polygon itself is none.
+  const sameGeometricPlane = (one: string, other: string) => {
+    const [left, right, anchor] = [planeNormal(initial, one), planeNormal(initial, other), planeAnchors(initial, other)[0]];
+    return !!left && !!right && !!anchor && vIsZero(vCross(left, right)) && holds(initial, { kind: 'in-plane', point: anchor, plane: one });
+  };
+  const distinct = candidates.filter((c) => !sameGeometricPlane(first, c.plane));
+  const candidate = distinct.find((c, at) => !distinct.slice(0, at).some((earlier) => sameGeometricPlane(earlier.plane, c.plane)));
   if (!candidate) return;
   const { plane: second, images } = candidate;
   const carriers: LineRef[] = [];

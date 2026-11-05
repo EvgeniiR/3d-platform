@@ -47,6 +47,12 @@ export interface FigurePanelProps {
   selections: SceneObjectSelections;
   onSelect: (selection: SceneObjectSelection | null) => void;
   /**
+   * «Добавить к выбору»: the next object pressed on a drawing or chosen in the list joins the selection
+   * as it would with Ctrl/Cmd held, for a hand with no key to hold (an interactive board).
+   */
+  addingToSelection?: boolean;
+  onAddToSelection?: (adding: boolean) => void;
+  /**
    * The action over several objects that is collecting them right now, and how to start
    * one. The active request owns this column's operand list and name input; the drawing
    * bar owns its instruction, and either surface or Escape can cancel it.

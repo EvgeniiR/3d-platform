@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { planeId } from '../claim/identity';
+import { planeId, stableKey } from '../claim/identity';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
 import { proofContext } from '../claim/policy';
-import type { ClaimPattern, PlaneRecord, Triple } from '../claim/types';
+import type { BackwardObligation, BackwardView, ClaimPattern, PlaneRecord, RuleRegistry, Triple } from '../claim/types';
 import { ANGLE_RULES } from '../angles/registry';
 import { FIGURE_AUTHORITY, createFigureSnapshot } from '../rules/figureSources';
 import { incrementalGeometryFixtures } from './incrementalGeometryFixtures.testSupport';
@@ -55,9 +55,9 @@ it('evaluates each demand once per snapshot and screens nothing when the allowan
   expect(modelScreen(snapshot, () => false).refutes(orthogonal(['A', 'C'], ['B', 'D']))).toBe(false);
 });
 
-function search(roots: ClaimPattern[]) {
-  const workspace = createExtensibleInferenceWorkspace(snapshot, context, ANGLE_RULES, FIGURE_AUTHORITY, undefined, []);
-  return createIncrementalSearch({ workspace, authority: FIGURE_AUTHORITY, context, registry: ANGLE_RULES, roots });
+function search(roots: ClaimPattern[], registry: RuleRegistry = ANGLE_RULES) {
+  const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY, undefined, []);
+  return createIncrementalSearch({ workspace, authority: FIGURE_AUTHORITY, context, registry, roots });
 }
 
 it('does not open a root goal that the model refutes and counts it', () => {
@@ -67,12 +67,44 @@ it('does not open a root goal that the model refutes and counts it', () => {
   expect(kept.diagnostics()).toMatchObject({ goals: 1, prunedGoals: 0 });
 });
 
-it('drops an obligation row whose ground premise is false in the model', () => {
-  const run = search([{ kind: 'angle', target: { kind: 'planes', first: planeId(first), second: planeId(second) } }]);
+it('drops an offered obligation row whose ground premise is false in the model and keeps one that is true', () => {
+  const root: ClaimPattern = { kind: 'length-sq', segment: ['A', 'C1'] };
+  const falsePremise = orthogonal(['A', 'B'], ['A', 'C']),
+    truePremise = orthogonal(['A', 'B'], ['A', 'D']);
+  const screen = modelScreen(snapshot);
+  expect(screen.refutes(falsePremise)).toBe(true);
+  expect(screen.refutes(truePremise)).toBe(false);
+  // A rival proposer offers the two rows next to the genuine ones, with the binding of a row the rule itself offers.
+  const carrier = ANGLE_RULES.find((rule) => rule.id === 'metric.pythagoras' && rule.backward)!;
+  expect(carrier).toBeDefined();
+  const offered: BackwardObligation[] = [];
+  const registry: RuleRegistry = ANGLE_RULES.map((rule) =>
+    rule !== carrier
+      ? rule
+      : {
+          ...rule,
+          *backward(view: BackwardView) {
+            let sample: BackwardObligation | undefined;
+            for (const obligation of rule.backward!(view)) {
+              sample ??= obligation;
+              yield obligation;
+            }
+            if (!sample) return;
+            for (const premise of [falsePremise, truePremise]) {
+              const row = { ...sample, premises: [premise] };
+              offered.push(row);
+              yield row;
+            }
+          },
+        },
+  );
+  const run = search([root], registry);
   let diagnostic = run.diagnostics();
   while (diagnostic.state === 'running') diagnostic = run.resume(64);
-  expect(diagnostic.prunedRows + diagnostic.prunedGoals).toBeGreaterThan(0);
-  // Every remaining row has only premises the model does not refute.
-  const screen = modelScreen(snapshot);
+  expect(offered.length).toBeGreaterThan(0);
+  const premises = run.obligations().flatMap(({ obligation }) => obligation.premises.map((premise) => stableKey(premise)));
+  expect(premises).toContain(stableKey(truePremise));
+  expect(premises).not.toContain(stableKey(falsePremise));
+  expect(diagnostic.prunedRows).toBeGreaterThan(0);
   for (const { obligation } of run.obligations()) for (const premise of obligation.premises) expect(screen.refutes(premise)).toBe(false);
 });

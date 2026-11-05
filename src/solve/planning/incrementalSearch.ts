@@ -38,7 +38,6 @@ import { tetrahedronEdges } from '../claim/sectionTruth';
 import { tetrahedronRegularityPremises } from '../rules/figureCapabilities';
 import { congruentRepresentative, nativeCongruentFaceObligations } from '../rules/solidObligations';
 import { modelScreen } from './modelScreen';
-import { activeSearchAllowance } from '../claim/searchAllowance';
 import { DEFERRED_TOOL_RULES } from '../claim/toolClasses';
 
 export interface IncrementalSearchLimits {
@@ -115,6 +114,8 @@ interface Forward {
 }
 interface Goal {
   readonly id: number;
+  /** The newest root request whose expansion reached this goal; see `rootEpoch`. */
+  epoch: number;
   readonly pattern: ClaimPattern;
   readonly shape: string;
   depth: number;
@@ -156,6 +157,7 @@ interface FactSlice {
 }
 interface Row {
   readonly id: number;
+  epoch: number;
   readonly obligation: BackwardObligation;
   readonly targets: Set<Goal>;
   readonly premises: Goal[];
@@ -196,6 +198,14 @@ export interface IncrementalSearchRequest {
   readonly structureFirst?: number;
   /** A search without general-purpose tools lets a point the figure's structure proposes wait for no other independent branch. */
   readonly structuralBranches?: true;
+  /**
+   * A search that wants any proof soon, for a question the ordinary order did not reach: a goal that holds a fact waits while a root
+   * has none. The ordinary order keeps the alternatives of every goal in play, which is what makes its first proof a good one, so it
+   * stays the default.
+   */
+  readonly focused?: true;
+  /** A deep repair of a first proof: every goal opens with the `repairRoles` of its theorems. */
+  readonly repair?: true;
   /** Discovery hooks propose bindings only and hold no mathematical or source authority. */
   readonly discover?: (view: IncrementalGeometryView) => Cursor;
   /** A closed engineering package can replace proposer discovery, never original checkers. */
@@ -264,6 +274,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   for (const value of Object.values(limits)) if (!Number.isSafeInteger(value) || value < 0) throw Error('Invalid incremental search limit');
   const registry = request.registry.filter((rule) => ruleAllowed(rule, request.context));
   const allowed = new Set(registry.map((rule) => rule.id));
+  const deferredRules = new Set(registry.filter((rule) => rule.theorem?.deferred).map((rule) => rule.id));
   const goals = new Map<string, Goal>(),
     rows = new Map<string, Row>();
   const jobs = new Map<object, Job>();
@@ -272,12 +283,25 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   const acquisitionBacklog = new Map<Goal, Job>();
   const structureFirst = request.structureFirst ?? STRUCTURE_FIRST_WORK;
   const heldGoals = new Set<Goal>();
+  // Focused search: a goal that holds a fact derives it again only for a better proof, while a root waits for its first one, so it
+  // waits here until the rest of the queue has run. It is deferred, not dropped: the next one resumes whenever the queue drains.
+  const answeredGoals = new Set<Goal>();
   const passiveForwardGoals = new Set<Goal>();
   const deferredDefinitionGoals = new Map<Goal, Inverse>();
   const toolHolds = { held: 0, stalled: 0, drained: 0 };
   let independentAcquisitionIssued = false,
     releaseIndependentAcquisition = false;
-  let urgentTurns = 0;
+  let urgentTurns = 0,
+    rootTurns = 0;
+  // A root added to a resident agenda is served before the leftover work of the roots already answered: every goal and row
+  // carries the newest root request that reached it, and while some root is open, the work of strictly older requests waits.
+  // That work is deferred, not dropped: it runs whenever no work of a current request is queued.
+  // Every ROOT_SHARE-th turn serves an open root of a later request, whatever the queue holds, so that its own scan of rows
+  // does not wait for the whole queue of the goals that the answered requests left behind.
+  const ROOT_SHARE = 16;
+  let epoch = 0,
+    currentEpoch = 0;
+  const rootEpochs = new Map<Goal, number>();
   const factsByShape = new Map<string, number[]>();
   const factsByKind = new Map<FactKind, number[]>();
   const factSubscribers = new Map<FactKind, Set<Goal>>();
@@ -352,16 +376,13 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     state = 'bounded';
     return false;
   };
-  // The clock of an interactive command is read every CLOCK_PERIOD units. Running out lowers the work ceiling to the
-  // work already done, so a later wider request (Search further) continues from the same frontier.
-  const CLOCK_PERIOD = 256;
+  /** A construction past its limit is refused alone: the agenda keeps working over the objects it has and ends bounded, not closed. */
+  const refuse = (key: keyof IncrementalSearchLimits) => {
+    caps.add(key);
+    return false;
+  };
   const spend = () => {
     if (work >= limits.work) return cap('work');
-    // A resident agenda outlives the command that created it, so the allowance is read from the running command.
-    if (work % CLOCK_PERIOD === 0 && activeSearchAllowance()?.exhausted()) {
-      limits = Object.freeze({ ...limits, work });
-      return cap('work');
-    }
     return (++work, true);
   };
   // A fact the figure or the statement gives is the cheapest way to hold it: no other derivation of the goal is worth opening.
@@ -452,6 +473,24 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     item.work++;
     return true;
   };
+  /** A goal that the current request reaches joins it. An open goal brings its rows and their premises: its cursor may be spent, so nothing else would reach them. */
+  function promote(goal: Goal) {
+    goal.epoch = currentEpoch;
+    if (goal.facts.length) return;
+    for (const alternative of goal.alternatives)
+      if (alternative.epoch < currentEpoch) {
+        alternative.epoch = currentEpoch;
+        for (const premise of alternative.premises) if (premise.epoch < currentEpoch) promote(premise);
+      }
+  }
+  /** The oldest request with an open root; work of earlier requests is deferred while it is open. */
+  const liveEpoch = () => {
+    let oldest = Infinity;
+    for (const [goal, at] of rootEpochs) if (!goal.facts.length && at < oldest) oldest = at;
+    return oldest;
+  };
+  const rootOpen = () => rootGoals.some((goal) => goal && !goal.facts.length);
+  const jobEpoch = (job: Job) => (job.kind === 'goal' ? job.goal.epoch : job.kind === 'row' ? job.row.epoch : Infinity);
   const addGoal = (pattern: ClaimPattern, depth: number, general = false, passive = false): Goal | undefined => {
     const shape = factShape(pattern),
       known = goals.get(shape);
@@ -470,6 +509,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         demandForwardKind(known.pattern.kind);
         if (known.depth < limits.depth) enqueueGoal(known, true);
       }
+      // A tool's step takes its premises' other steps without waiting, also when another alternative met the goal first.
+      if (general && !known.general) {
+        known.general = true;
+        if (known.held) release(known, 'drained');
+      }
+      if (known.epoch < currentEpoch) promote(known);
       if (depth < known.depth) {
         const unopened = known.depth >= limits.depth;
         known.depth = depth;
@@ -490,6 +535,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     }
     const goal: Goal = {
       id: goals.size,
+      epoch: currentEpoch,
       pattern: immutable(pattern),
       shape,
       depth,
@@ -526,6 +572,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     return goal;
   };
   const rootGoals = request.roots.map((root) => addGoal(root, 0));
+  for (const goal of rootGoals) if (goal) rootEpochs.set(goal, 0);
   let publishedFacts = 0;
   const deliver = () => {
     while (publishedFacts < workspace.facts.length) {
@@ -625,12 +672,14 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       observeInverseFacts(goal, inverse);
       return changed ?? workspace.facts;
     },
+    ...(changed ? { delta: true as const } : {}),
   });
   const backwardView = (goal: Goal, rule: RuleSpec, early?: true): BackwardView => ({
     early,
     snapshot: workspace.snapshot,
     geometricScreening: true,
     goal: goal.pattern,
+    requestedGoals: () => rootGoals.flatMap((root) => root ? [root.pattern] : []),
     points: Object.keys(workspace.snapshot.points),
     spend,
     get facts() {
@@ -648,7 +697,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   }
   const row = (owner: Goal | undefined, obligation: BackwardObligation) => {
     if (!allowed.has(obligation.binding.kind)) return;
-    const tool = DEFERRED_TOOL_RULES.has(obligation.binding.kind);
+    const tool = DEFERRED_TOOL_RULES.has(obligation.binding.kind) || deferredRules.has(obligation.binding.kind);
     if (tool && owner && !owner.general) {
       // The goal tries its structural alternatives first; the tool waits for a stall (`release`).
       const key = stableKey(obligation);
@@ -671,6 +720,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     const key = stableKey(obligation);
     const existing = rows.get(key);
     if (existing) {
+      if (existing.epoch < currentEpoch) existing.epoch = currentEpoch;
       if (owner) {
         if (!tool) owner.structural++;
         existing.targets.add(owner);
@@ -689,6 +739,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     if (premises.some((goal) => !goal)) return;
     const item: Row = {
       id: rows.size,
+      epoch: currentEpoch,
       obligation: immutable(obligation),
       targets: new Set(owner ? [owner] : []),
       premises: premises as Goal[],
@@ -728,7 +779,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       if (!spend()) return;
       const premises: readonly ClaimPattern[] = binding.kind === 'recognition.regular-tetrahedron'
         ? tetrahedronEdges(binding.vertices).map((segment) => ({ kind: 'length-sq', segment }))
-        : binding.kind === 'definition.regular-base' ? tetrahedronRegularityPremises(snapshot) : [];
+        : binding.kind === 'definition.regular-base' ? tetrahedronRegularityPremises(snapshot)
+        : binding.kind === 'definition.general-height' ? [{ kind: 'in-plane', point: binding.foot, plane: binding.base }] : [];
       yield { binding, premises, conditions: [] };
     }
     for (const point of Object.keys(snapshot.points)) {
@@ -770,6 +822,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   };
   const release = (goal: Goal, how: 'stalled' | 'drained') => {
     heldGoals.delete(goal);
+    currentEpoch = goal.epoch;
     goal.general = true;
     const held = goal.held;
     goal.held = undefined;
@@ -827,6 +880,11 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       if (!rule.theorem?.backwardEarly || !rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
       for (const obligation of rule.backward(backwardView(goal, rule, true))) yield { kind: 'row', obligation };
     }
+    if (request.repair)
+      for (const rule of registry) {
+        const roles = rule.theorem?.repairRoles;
+        if (roles) yield* roles(inverseView(goal, undefined, roles));
+      }
     const earlyInverses = new Set<Inverse>();
     for (const rule of registry) {
       const theorem = rule.theorem;
@@ -836,11 +894,21 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       yield* theorem.inverse(inverseView(goal, undefined, theorem.inverse));
     }
   }
+  /**
+   * A relation opens through the shared source closure and its original theorem joins. When the question is a tetrahedron
+   * volume, the perpendicularity of a height that a volume row asks for opens like a quantity: the native height of the
+   * figure is stated only by the source metric program.
+   */
+  const relationalOpen = (goal: Goal) =>
+    !QUANTITY_GOALS.has(goal.pattern.kind) &&
+    !(goal.pattern.kind === 'line-perp-plane' &&
+      request.roots.some((root) => root.kind === 'tetra-volume-sq') &&
+      [...goal.consumers].some((consumer) => [...consumer.targets].some((target) => target.pattern.kind === 'tetra-volume-sq')));
   function* open(goal: Goal): Cursor {
     yield* requestedAuthored(goal);
     // Relational consumers share the source closure. They request geometric roles and original
     // theorem joins, never compile another source/metric prerequisite programme for this relation.
-    if (!QUANTITY_GOALS.has(goal.pattern.kind)) {
+    if (relationalOpen(goal)) {
       for (const obligation of constructorPrerequisites({
         snapshot: workspace.snapshot, goal: goal.pattern, points: Object.keys(workspace.snapshot.points), spend,
       })) yield { kind: 'row', obligation };
@@ -853,9 +921,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       yield* (request.discover ?? incrementalGeometry)(inverseView(goal));
       return;
     }
-    // The area of a face congruent to an earlier face of its orbit comes from that face; a derived root opens like any goal.
+    // The area of a face congruent to an earlier face of its orbit comes from that face; a derived root, and a family without that
+    // transfer, open like any goal.
     const first =
-      goal.depth > 0 && goal.pattern.kind === 'polygon-area-sq' ? congruentRepresentative(workspace.snapshot, goal.pattern.cycle) : null;
+      allowed.has('area.native-congruent-faces') && goal.depth > 0 && goal.pattern.kind === 'polygon-area-sq'
+        ? congruentRepresentative(workspace.snapshot, goal.pattern.cycle)
+        : null;
     if (first && goal.pattern.kind === 'polygon-area-sq') {
       for (const obligation of nativeCongruentFaceObligations(workspace.snapshot, goal.pattern.cycle, spend))
         if (obligation.binding.kind === 'area.native-congruent-faces' && obligation.binding.representative.join() === first.join())
@@ -953,7 +1024,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         }
       }
       if (request.inheritedDiscovery === false) return;
-      if (!QUANTITY_GOALS.has(goal.pattern.kind)) {
+      if (relationalOpen(goal)) {
         for (const rule of registry) {
           if (!rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
           for (const obligation of rule.backward(backwardView(goal, rule)))
@@ -1092,10 +1163,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     }
     for (const fact of [...premises[at].facts]) yield* tuples(premises, at + 1, [...selected, fact]);
   }
+  const structuralConstruction = (construction: ConstructionRequest | undefined) =>
+    (construction?.kind === 'midpoint' || construction?.kind === 'definition') && !!construction.structural;
   const acquisitionReady = (construction: ConstructionRequest, owner: Goal) => {
     if (construction.kind === 'plane' || construction.kind === 'definition-context') return true;
-    if (request.structuralBranches && (construction.kind === 'midpoint' || construction.kind === 'definition') && construction.structural)
-      return true;
+    if ((construction.kind === 'midpoint' || construction.kind === 'definition') && construction.continuation) return true;
+    if (request.structuralBranches && structuralConstruction(construction)) return true;
     if (owner.chainAcquired) return true;
     const definition =
       construction.kind === 'definition'
@@ -1111,7 +1184,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       } catch {
         /* An unsupported definition remains a provider refusal. */
       }
-      if (definitionParents(definition).some((point) => workspace.snapshot.points[point]?.origin === 'auxiliary')) return true;
+      const independent = construction.kind === 'definition' && construction.independent;
+      if (!independent && definitionParents(definition).some((point) => workspace.snapshot.points[point]?.origin === 'auxiliary')) return true;
     }
     return !independentAcquisitionIssued;
   };
@@ -1143,8 +1217,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         const admitted = admitConstructionContext(workspace.snapshot, construction, workspace.snapshot.constructors?.limits ?? {
           auxiliaries: limits.auxiliaries, depth: limits.constructionDepth, enumeration: limits.work,
         });
-        if (admitted.ok && Object.entries(admitted.snapshot.points).filter(([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(admitted.snapshot, id)).length > limits.auxiliaries) cap('auxiliaries');
-        else if (admitted.ok && admitted.depth > limits.constructionDepth) cap('constructionDepth');
+        if (admitted.ok && Object.entries(admitted.snapshot.points).filter(([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(admitted.snapshot, id)).length > limits.auxiliaries) refuse('auxiliaries');
+        else if (admitted.ok && admitted.depth > limits.constructionDepth) refuse('constructionDepth');
         else if (admitted.ok && request.authority.validate(admitted.snapshot)) {
           const extension = workspace.extend(admitted.snapshot);
           if (extension.ok) {
@@ -1185,7 +1259,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
               ([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
             ).length >= limits.auxiliaries
           ) {
-            cap('auxiliaries');
+            refuse('auxiliaries');
             break;
           }
           const admitted = admitConstructionWorld(
@@ -1198,12 +1272,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
             },
           );
           if (admitted.ok && admitted.depth > limits.constructionDepth) {
-            cap('constructionDepth');
+            refuse('constructionDepth');
             break;
           }
           if (!admitted.ok) {
-            if (admitted.reason === 'auxiliaries') cap('auxiliaries');
-            if (admitted.reason === 'depth') cap('constructionDepth');
+            if (admitted.reason === 'auxiliaries') refuse('auxiliaries');
+            if (admitted.reason === 'depth') refuse('constructionDepth');
             continue;
           }
           const extension = workspace.extend(admitted.snapshot);
@@ -1235,12 +1309,22 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       releaseIndependentAcquisition = false;
       // Each active finite theorem agenda gets its dependent objects before a new
       // independent constructor branch opens. Quiescence or an explicit later research
-      // tranche rotates branches; a resource stop never calls them exhausted.
-      const [goal, job] = acquisitionBacklog.entries().next().value!;
+      // tranche rotates branches; a resource stop never calls them exhausted. A point the figure's structure places goes before the
+      // blind candidates, which it may answer without them.
+      const waiting = [...acquisitionBacklog];
+      const [goal, job] = waiting.find(([candidate]) => structuralConstruction(candidate.pending)) ?? waiting[0];
       acquisitionBacklog.delete(goal);
       const pending = { goal };
       enqueue(pending, job);
       urgent.add(pending);
+    }
+    if (!jobs.size && answeredGoals.size) {
+      const open = rootOpen();
+      for (const goal of [...answeredGoals]) {
+        answeredGoals.delete(goal);
+        enqueueGoal(goal);
+        if (open) break;
+      }
     }
     // Nothing structural is left: the tools of the oldest holds run. A hold that outlives its head start runs beside the rest.
     while (heldGoals.size && !jobs.size) release(heldGoals.values().next().value!, 'drained');
@@ -1248,17 +1332,35 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       const oldest = heldGoals.values().next().value!;
       if (work - oldest.heldAt >= structureFirst) release(oldest, 'stalled');
     }
-    const priority = urgent.size && urgentTurns < 3;
-    const key = priority ? urgent.values().next().value : jobs.keys().next().value;
+    let priority = urgent.size > 0 && urgentTurns < 3;
+    const live = epoch ? liveEpoch() : 0;
+    const current = (pool: Iterable<object>) => {
+      for (const candidate of pool) if (live === 0 || live === Infinity || jobEpoch(jobs.get(candidate)!) >= live) return candidate;
+    };
+    let key: object | undefined;
+    if (priority) {
+      key = current(urgent);
+      if (key === undefined) priority = false;
+    }
+    if (!priority) key = current(jobs.keys()) ?? jobs.keys().next().value;
+    if (epoch && ++rootTurns % ROOT_SHARE === 0) {
+      for (const [root, at] of rootEpochs)
+        if (at > 0 && !root.facts.length && jobs.has(root) && (live === 0 || live === Infinity || root.epoch >= live)) { key = root; break; }
+    }
     if (priority) urgentTurns++;
     else urgentTurns = 0;
     if (key) urgent.delete(key);
     if (!key) {
-      state = providerCaps.size ? 'bounded' : 'closed';
+      state = providerCaps.size || caps.size ? 'bounded' : 'closed';
       return;
     }
     const job = jobs.get(key)!;
     jobs.delete(key);
+    if (request.focused && job.kind === 'goal' && job.goal.opened && job.goal.facts.length && !job.goal.pending && rootOpen()) {
+      answeredGoals.add(job.goal);
+      return;
+    }
+    currentEpoch = job.kind === 'goal' ? job.goal.epoch : job.kind === 'row' ? job.row.epoch : epoch;
     if (!spend()) return;
     if (job.kind === 'forward') job.forward.work++;
     if (job.kind === 'discovery') {
@@ -1326,9 +1428,11 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         enqueueGoal(goal);
       } else if (next.value.kind === 'row') {
         goal.chainAcquired = false;
+        const screened = prunedRows;
         row(goal, next.value.obligation);
         if (state === 'running') goal.pendingEvent = undefined;
-        enqueueGoal(goal);
+        // In the focused order a row the exact model refuted opened nothing, so it does not use up the goal's turn.
+        enqueueGoal(goal, !!request.focused && prunedRows !== screened);
       } else {
         goal.pendingEvent = undefined;
         const requestKey = stableKey(next.value.request);
@@ -1363,6 +1467,16 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       goal.receipt = point;
       wakeups++;
       enqueueGoal(goal, true);
+      // The goals waiting for the same object open no new branch: they read it now.
+      const admitted = stableKey(construction);
+      if (point)
+        for (const [waiting, waitingJob] of [...acquisitionBacklog])
+          if (stableKey(waiting.pending!) === admitted) {
+            acquisitionBacklog.delete(waiting);
+            const pending = { goal: waiting };
+            enqueue(pending, waitingJob);
+            urgent.add(pending);
+          }
     } else if (job.kind === 'forward-demand') {
       const [kind, at] = forwardDemands.entries().next().value!;
       const item = forwards[at];
@@ -1581,8 +1695,11 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     /** A checked specialized boundary can expose additional target roles without restarting its consumers. */
     addRoot(pattern: ClaimPattern) {
       if (!spend()) return false;
+      currentEpoch = epoch + 1;
       const goal = addGoal(pattern, 0);
       if (!goal) return false;
+      epoch = currentEpoch;
+      if (!rootEpochs.has(goal)) rootEpochs.set(goal, epoch);
       if (!rootGoals.includes(goal)) rootGoals.push(goal);
       if (state === 'closed' && jobs.size) state = 'running';
       return true;
@@ -1621,7 +1738,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         goalCorners: workspace.snapshot.section?.goalCorners.length ?? 0,
       };
       for (const key of caps) if (counts[key] < limits[key]) caps.delete(key);
-      if (!caps.size && !providerCaps.size) {
+      // A producer's own cap only says what the search will not reach: it ends bounded when it quiesces, not before the agenda has drained.
+      if (!caps.size) {
         state = 'running';
         for (const producer of discoveryProducers.values())
           if (!producer.done) enqueue(producer, { kind: 'discovery', producer });

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { radToNumber } from '../math/rad';
+import { createInitialState } from '../app/store';
+import { radEq, radToNumber } from '../math/rad';
+import { parseExact } from '../math/parse';
+import { v3, vEq } from '../math/vec3';
+import { run } from '../test/storeHarness';
 import { computeFigure, topologyEdgeKeys } from './figure';
 import { resolveScene } from './resolveScene';
 import { edgeName, faceName, faceRefsForDisplay, pointName, storedPointName } from './sceneNames';
@@ -247,7 +251,7 @@ describe('point on a face', () => {
     // No meridian is distinguished (D-083). Longitude is measured from Ox, with the four
     // cardinal longitudes named by the coordinate plane containing the point.
     expect(describe('45', '30')).toContain('долгота 30° от оси Ox');
-    expect(describe('45', '0')).toContain('в плоскости Oxz');
+    expect(describe('45', '0')).toContain('в плоскости Ozx');
     expect(describe('45', '270')).toContain('в плоскости Oyz');
   });
 
@@ -516,5 +520,71 @@ describe('isSceneEmpty', () => {
     const empty = templateScene('empty');
     const drawn = addSketchPoint(empty.sketch, 1, 2);
     expect(isSceneEmpty({ ...empty, sketch: drawn.sketch })).toBe(true);
+  });
+});
+
+describe('the centres of the spheres of a polyhedron and of a cone', () => {
+  const vertexIds = (scene: Scene) => scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+  const center = (x: string, y: string, z: string) => v3(parseExact(x), parseExact(y), parseExact(z));
+
+  it('stands at the centre of a cube and follows its resize', () => {
+    const cube = cubeScene('4');
+    const added = addPoint(cube, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: vertexIds(cube) },
+    });
+    const at = resolveScene(added.scene).byId.get(added.id)?.position;
+    expect(at && vEq(at, center('2', '2', '2'))).toBe(true);
+
+    const state = { ...createInitialState(), scene: added.scene };
+    const resized = run(state, { type: 'set-template-param', key: 'a', value: '6' });
+    const moved = resolveScene(resized.scene).byId.get(added.id)?.position;
+    expect(moved && vEq(moved, center('3', '3', '3'))).toBe(true);
+  });
+
+  it('carries the sentence "does not exist" when the polyhedron has no insphere', () => {
+    const box = templateScene('box', { a: '2', b: '3', c: '4' });
+    const added = addPoint(box, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: vertexIds(box) },
+    });
+    const point = resolveScene(added.scene).byId.get(added.id);
+    expect(point?.position).toBeNull();
+    expect(point?.error).toBe('В этот многогранник нельзя вписать шар: нет точки, равноудалённой от плоскостей всех граней.');
+  });
+
+  it('finds the centre of the sphere inscribed in a cone', () => {
+    const cone = templateScene('cone', { r: '3', h: '4' });
+    const body = cone.bodies[0];
+    const added = addPoint(cone, { name: 'M', role: 'aux', def: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: body.id } });
+    const at = resolveScene(added.scene).byId.get(added.id)?.position;
+    expect(at && vEq(at, center('0', '0', '3/2'))).toBe(true);
+    expect(at && radEq(at.z, parseExact('3/2'))).toBe(true);
+  });
+
+  it('refuses a body that is not a cone', () => {
+    const cylinder = templateScene('cylinder', { r: '2', h: '4' });
+    const added = addPoint(cylinder, {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: cylinder.bodies[0].id },
+    });
+    const point = resolveScene(added.scene).byId.get(added.id);
+    expect(point?.position).toBeNull();
+    expect(point?.error).toBe('Центр такого шара строится только для конуса');
+  });
+
+  it('names its host in the description', () => {
+    const cube = cubeScene('4');
+    const refs = vertexIds(cube);
+    const edges = new Set<string>();
+    expect(describeDefinition(cube, edges, { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs })).toBe(
+      'центр шара, вписанного в куб ABCDA₁B₁C₁D₁',
+    );
+    expect(describeDefinition(cube, edges, { kind: 'polyhedron-sphere-center', sphere: 'circumscribed', refs })).toBe(
+      'центр шара, описанного около куба ABCDA₁B₁C₁D₁',
+    );
   });
 });

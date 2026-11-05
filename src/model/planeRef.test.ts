@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { radIsZero } from '../math/rad';
-import { v3int, vAdd, vCross, vDot, vEq, vIsZero, vScaleRat, vSub, type V3 } from '../math/vec3';
+import { RAD_ZERO, radFromInt, radIsZero, radSqrt, type Rad } from '../math/rad';
+import { V3_ZERO, v3, v3int, vAdd, vCross, vDot, vEq, vIsZero, vScaleRat, vSub, type V3 } from '../math/vec3';
 import { rat } from '../math/rational';
 import { computeFigure } from './figure';
+import { COORDINATE_AXES, COORDINATE_PLANES, axisDirection } from './coordinateFrame';
 import {
+  COORDINATE_PLANE_FORMS,
   PLANE_FORMS,
   formatPlane,
   planeParallelThrough,
@@ -14,6 +16,7 @@ import {
   type PlaneDef,
   type PlaneNames,
   type PlaneRef,
+  type PointPlaneRef,
 } from './planeRef';
 import { resolveScene } from './resolveScene';
 import { sceneFromTemplate } from './sceneTemplate';
@@ -25,6 +28,7 @@ const SAMPLES: PlaneRef[] = [
   { refs: ['M', 'S', 'C', 'A', 'B'], form: 'parallel-lines' },
   { refs: ['M', 'A', 'B', 'S'], form: 'parallel-plane' },
   { refs: ['M', 'A', 'B', 'C', 'D'], form: 'parallel-plane' },
+  { refs: ['M', 'A', 'B'], form: 'perpendicular-line' },
 ];
 
 describe('readPlaneRef', () => {
@@ -437,6 +441,7 @@ describe('formatPlane', () => {
   ];
   it.each(forms)('%j', (ref, field, phrase, texField, texPhrase) => {
     expect(formatPlane(read(ref), names, 'field')).toBe(field);
+    expect(formatPlane(read(ref), names, 'bare')).toBe(field.replace(/^\((.*)\)$/, '$1'));
     expect(formatPlane(read(ref), names, 'phrase')).toBe(phrase);
     expect(formatPlane(read(ref), names, 'field', '\\parallel ')).toBe(texField);
     expect(formatPlane(read(ref), names, 'phrase', '\\parallel ')).toBe(texPhrase);
@@ -490,6 +495,123 @@ describe('planeParallelThrough', () => {
       const out = planeParallelThrough(ref, 'Z');
       expect(typeof out).not.toBe('string');
       expect(typeof readPlaneRef(out as PlaneRef)).not.toBe('string');
+    }
+  });
+
+  it('keeps a plane perpendicular to a line perpendicular to it, through the new point', () => {
+    expect(planeParallelThrough({ refs: ['N', 'A', 'B'], form: 'perpendicular-line' }, 'M')).toEqual({
+      refs: ['M', 'A', 'B'],
+      form: 'perpendicular-line',
+    });
+  });
+
+  it('turns a coordinate plane into the plane through the point perpendicular to its axis', () => {
+    expect(planeParallelThrough({ refs: [], form: 'coordinate-xy' }, 'M')).toEqual({ refs: ['M'], form: 'axis-perpendicular-z' });
+    expect(planeParallelThrough({ refs: [], form: 'coordinate-yz' }, 'M')).toEqual({ refs: ['M'], form: 'axis-perpendicular-x' });
+    expect(planeParallelThrough({ refs: [], form: 'coordinate-zx' }, 'M')).toEqual({ refs: ['M'], form: 'axis-perpendicular-y' });
+  });
+
+  it('keeps the axis of a plane perpendicular to it and takes the new point, without nesting', () => {
+    for (const axis of COORDINATE_AXES) {
+      const form = `axis-perpendicular-${axis}` as const;
+      expect(planeParallelThrough({ refs: ['N'], form }, 'M')).toEqual({ refs: ['M'], form });
+      expect(planeParallelThrough({ refs: ['N'], form }, 'N')).toBe('Точка уже участвует в задании этой плоскости');
+    }
+  });
+
+  it('gives a plane that reads back for every frame form', () => {
+    for (const form of COORDINATE_PLANE_FORMS) {
+      const ref: PointPlaneRef = { refs: form.startsWith('axis') ? ['N'] : [], form };
+      const out = planeParallelThrough(ref, 'Z');
+      expect(typeof out, form).not.toBe('string');
+      expect(typeof readPlaneRef(out as PointPlaneRef), form).not.toBe('string');
+    }
+  });
+});
+
+describe('the planes of the coordinate frame', () => {
+  const rad = (n: number) => radFromInt(n);
+  const sqrt2 = radSqrt(rad(2)) as Rad;
+  const A = v3(rad(1), sqrt2, rad(-3));
+  const at = (id: string) => (id === 'A' ? { position: A } : { error: `точка ${id} задана неверно` });
+  const resolve = (ref: PointPlaneRef) => {
+    const def = readPlaneRef(ref);
+    if (typeof def === 'string') throw new Error(def);
+    return resolvePlaneDef(def, at, nameOf);
+  };
+
+  it('reads a coordinate plane from no points and a perpendicular plane from one', () => {
+    expect(readPlaneRef({ refs: [], form: 'coordinate-xy' })).toEqual({ form: 'coordinate', plane: 'xy' });
+    expect(readPlaneRef({ refs: [], form: 'coordinate-zx' })).toEqual({ form: 'coordinate', plane: 'zx' });
+    expect(readPlaneRef({ refs: ['A'], form: 'axis-perpendicular-y' })).toEqual({ form: 'axis-perpendicular', axis: 'y', point: 'A' });
+    expect(COORDINATE_PLANE_FORMS).toHaveLength(6);
+    for (const form of COORDINATE_PLANE_FORMS) {
+      const refs = form.startsWith('coordinate') ? [] : ['A'];
+      expect(typeof readPlaneRef({ refs, form }), form).not.toBe('string');
+    }
+  });
+
+  it('refuses a wrong number of points in words', () => {
+    expect(readPlaneRef({ refs: ['A'], form: 'coordinate-yz' })).toBe('Координатная плоскость не задаётся точками');
+    expect(readPlaneRef({ refs: [], form: 'axis-perpendicular-z' })).toBe('Плоскость, перпендикулярная оси, задаётся одной точкой');
+    expect(readPlaneRef({ refs: ['A', 'B'], form: 'axis-perpendicular-z' })).toBe('Плоскость, перпендикулярная оси, задаётся одной точкой');
+  });
+
+  it('keeps different forms and different points apart', () => {
+    const keys = [
+      ...COORDINATE_PLANE_FORMS.map((form) => ({ refs: form.startsWith('coordinate') ? [] : ['A'], form })),
+      { refs: ['B'], form: 'axis-perpendicular-z' as const },
+      { refs: ['A', 'B', 'C'] },
+    ].map((ref) => planeRefKey(ref));
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(planeRefKey({ refs: [], form: 'coordinate-xy' })).toBe('Oxy');
+    expect(planeRefKey({ refs: ['A'], form: 'axis-perpendicular-z' })).toBe('A⊥z');
+    expect(samePlaneRef({ refs: ['A'], form: 'axis-perpendicular-z' }, { refs: ['A'], form: 'axis-perpendicular-z' })).toBe(true);
+    expect(samePlaneRef({ refs: ['A'], form: 'axis-perpendicular-z' }, { refs: ['A'], form: 'axis-perpendicular-x' })).toBe(false);
+    expect(samePlaneRef({ refs: [], form: 'coordinate-xy' }, { refs: [], form: 'coordinate-yz' })).toBe(false);
+  });
+
+  it('resolves a coordinate plane through the origin with the unit normal of its axis', () => {
+    const expected = { xy: 'z', yz: 'x', zx: 'y' } as const;
+    for (const plane of COORDINATE_PLANES) {
+      const got = resolve({ refs: [], form: `coordinate-${plane}` });
+      expect(got.ok).toBe(true);
+      if (!got.ok) continue;
+      expect(vEq(got.plane.point, V3_ZERO)).toBe(true);
+      expect(vEq(got.plane.normal, axisDirection(expected[plane]))).toBe(true);
+    }
+  });
+
+  it('resolves the plane through a point perpendicular to an axis exactly, radicals included', () => {
+    for (const axis of COORDINATE_AXES) {
+      const got = resolve({ refs: ['A'], form: `axis-perpendicular-${axis}` });
+      expect(got.ok).toBe(true);
+      if (!got.ok) continue;
+      expect(vEq(got.plane.point, A)).toBe(true);
+      expect(vEq(got.plane.normal, axisDirection(axis))).toBe(true);
+    }
+    expect(resolve({ refs: ['X'], form: 'axis-perpendicular-x' })).toEqual({ ok: false, reason: 'точка X задана неверно' });
+  });
+
+  it('never fails for a point lying in the coordinate plane', () => {
+    const inPlane = () => ({ position: v3(rad(2), rad(-1), RAD_ZERO) });
+    const def = readPlaneRef({ refs: ['P'], form: 'axis-perpendicular-z' }) as PlaneDef;
+    expect(resolvePlaneDef(def, inPlane, nameOf).ok).toBe(true);
+  });
+
+  it('spells the plane in both styles', () => {
+    const names: PlaneNames = { point: (id) => id, line: (a, b) => `${a}${b}`, plane: (refs) => refs.join('') };
+    const coordinate = readPlaneRef({ refs: [], form: 'coordinate-zx' }) as PlaneDef;
+    expect(formatPlane(coordinate, names, 'field')).toBe('Ozx');
+    expect(formatPlane(coordinate, names, 'phrase')).toBe('Ozx');
+    const perpendicular = readPlaneRef({ refs: ['A'], form: 'axis-perpendicular-z' }) as PlaneDef;
+    // The plane perpendicular to Oz is spoken as it was built: parallel to Oxy (the stored form is unchanged, D-102).
+    expect(formatPlane(perpendicular, names, 'field')).toBe('(A ∥ Oxy)');
+    expect(formatPlane(perpendicular, names, 'phrase')).toBe('через A параллельно Oxy');
+    expect(formatPlane(perpendicular, names, 'field', '\\parallel ')).toBe('(A \\parallel Oxy)');
+    for (const [axis, plane] of [['x', 'Oyz'], ['y', 'Ozx'], ['z', 'Oxy']] as const) {
+      const def = readPlaneRef({ refs: ['A'], form: `axis-perpendicular-${axis}` }) as PlaneDef;
+      expect(formatPlane(def, names, 'phrase')).toBe(`через A параллельно ${plane}`);
     }
   });
 });

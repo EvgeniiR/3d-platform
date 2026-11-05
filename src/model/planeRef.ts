@@ -1,7 +1,17 @@
 import { tr } from '../i18n/messages';
 import { planeFromPoints, type Plane } from '../geometry/section';
-import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
+import { V3_ZERO, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { radIsZero } from '../math/rad';
+import {
+  COORDINATE_AXES,
+  COORDINATE_PLANES,
+  axisDirection,
+  coordinatePlaneLabel,
+  planeNormalAxis,
+  planePerpendicularTo,
+  type CoordinateAxis,
+  type CoordinatePlane,
+} from './coordinateFrame';
 
 /**
  * The one module that reads a plane written by a record.
@@ -12,7 +22,7 @@ import { radIsZero } from '../math/rad';
  * Pure: no import of the scene, names come in by callback.
  */
 
-export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane';
+export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 'perpendicular-line';
 /**
  * Why a pair of parallel planes through two lines is refused for lines that lie in one plane:
  * through skew lines there is exactly one such pair, through coplanar ones there is none or
@@ -20,22 +30,76 @@ export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane';
  */
 export const NOT_SKEW_PAIR = tr('Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.');
 
-export const PLANE_FORMS: readonly PlaneForm[] = ['parallel-line', 'parallel-lines', 'parallel-plane'];
+/** Why a plane through a point perpendicular to a line fills no task field: the solver has not learned it (D-097). */
+export const PERPENDICULAR_PLANE_TASK = tr('Плоскость, перпендикулярная прямой, в задаче не поддерживается');
 
-/** How any record writes a plane: point ids, and the form code; absent form = through points. */
+/** Why a plane of the coordinate frame fills no task field: the solver has not learned it (D-102). */
+export const FRAME_PLANE_TASK = tr('Координатная плоскость в задаче не поддерживается');
+
+export const PLANE_FORMS: readonly PlaneForm[] = ['parallel-line', 'parallel-lines', 'parallel-plane', 'perpendicular-line'];
+
+/**
+ * The planes of the coordinate frame (D-102): a coordinate plane (no points), or the plane through
+ * a point perpendicular to an axis (one point; parallel to a coordinate plane, or that plane
+ * itself, so it never fails for a point lying in it). Only the plane of a point's projection may
+ * carry these codes: sections, task fields and the other point definitions keep `PlaneForm`.
+ */
+export type CoordinatePlaneForm =
+  | 'coordinate-xy'
+  | 'coordinate-yz'
+  | 'coordinate-zx'
+  | 'axis-perpendicular-x'
+  | 'axis-perpendicular-y'
+  | 'axis-perpendicular-z';
+
+export const COORDINATE_PLANE_FORMS: readonly CoordinatePlaneForm[] = [
+  ...COORDINATE_PLANES.map((plane) => `coordinate-${plane}` as const),
+  ...COORDINATE_AXES.map((axis) => `axis-perpendicular-${axis}` as const),
+];
+
+/** The forms a point definition's plane may carry. */
+export type PointPlaneForm = PlaneForm | CoordinatePlaneForm;
+
+export const isCoordinatePlaneForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm =>
+  form !== undefined && (COORDINATE_PLANE_FORMS as readonly string[]).includes(form);
+
+/** The coordinate plane a plane in space is, or null for any other plane (a plane parallel to one is not it). */
+export function coordinatePlaneOf(ref: PointPlaneRef): CoordinatePlane | null {
+  const def = readPlaneRef(ref);
+  return typeof def !== 'string' && def.form === 'coordinate' ? def.plane : null;
+}
+
+/** The form code of a coordinate plane, and of the plane perpendicular to an axis. */
+export const coordinatePlaneForm = (plane: CoordinatePlane): CoordinatePlaneForm => `coordinate-${plane}`;
+export const axisPerpendicularForm = (axis: CoordinateAxis): CoordinatePlaneForm => `axis-perpendicular-${axis}`;
+
+/** How a section or a task field writes a plane: point ids, and the form code; absent form = through points. */
 export interface PlaneRef {
   refs: readonly string[];
   form?: PlaneForm;
 }
 
+/** The same for the plane of a point definition, which may also be a frame plane. */
+export interface PointPlaneRef {
+  refs: readonly string[];
+  form?: PointPlaneForm;
+}
+
 type Pair = readonly [string, string];
 
-/** The same, read into its roles. Built by `readPlaneRef`, never stored. */
-export type PlaneDef =
+/** A plane fixed by points of the figure: what sections and task fields may hold. */
+export type FigurePlaneDef =
   | { form: 'points'; points: readonly string[] }
   | { form: 'parallel-line'; points: Pair; line: Pair }
   | { form: 'parallel-lines'; point: string; lines: readonly [Pair, Pair] }
-  | { form: 'parallel-plane'; point: string; plane: readonly string[] };
+  | { form: 'parallel-plane'; point: string; plane: readonly string[] }
+  | { form: 'perpendicular-line'; point: string; line: Pair };
+
+/** The same, read into its roles. Built by `readPlaneRef`, never stored. */
+export type PlaneDef =
+  | FigurePlaneDef
+  | { form: 'coordinate'; plane: CoordinatePlane }
+  | { form: 'axis-perpendicular'; axis: CoordinateAxis; point: string };
 
 export interface PlaneNames {
   point(id: string): string;
@@ -49,7 +113,9 @@ const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;
  * Structural check and reading, before any geometry. The error is Russian text meant to be
  * shown to the user under the path of the record that holds the plane.
  */
-export function readPlaneRef(ref: PlaneRef, options?: { exactlyThree?: boolean }): PlaneDef | string {
+export function readPlaneRef(ref: PlaneRef, options?: { exactlyThree?: boolean }): FigurePlaneDef | string;
+export function readPlaneRef(ref: PointPlaneRef, options?: { exactlyThree?: boolean }): PlaneDef | string;
+export function readPlaneRef(ref: PointPlaneRef, options?: { exactlyThree?: boolean }): PlaneDef | string {
   const { refs, form } = ref;
   if (form === undefined) {
     if (options?.exactlyThree ? refs.length !== 3 : refs.length < 3) {
@@ -86,6 +152,22 @@ export function readPlaneRef(ref: PlaneRef, options?: { exactlyThree?: boolean }
     if (plane.includes(m)) return tr('Точка не должна лежать среди точек заданной плоскости');
     return { form, point: m, plane };
   }
+  if (form === 'perpendicular-line') {
+    if (refs.length !== 3) return tr('Плоскость через точку перпендикулярно прямой задаётся точкой и двумя точками прямой');
+    const [m, a, b] = refs;
+    if (a === b) return tr('Две точки прямой должны быть разными');
+    return { form, point: m, line: [a, b] };
+  }
+  const plane = COORDINATE_PLANES.find((candidate) => coordinatePlaneForm(candidate) === form);
+  if (plane) {
+    if (refs.length !== 0) return tr('Координатная плоскость не задаётся точками');
+    return { form: 'coordinate', plane };
+  }
+  const axis = COORDINATE_AXES.find((candidate) => axisPerpendicularForm(candidate) === form);
+  if (axis) {
+    if (refs.length !== 1) return tr('Плоскость, перпендикулярная оси, задаётся одной точкой');
+    return { form: 'axis-perpendicular', axis, point: refs[0] };
+  }
   return tr('Неизвестный способ задания плоскости');
 }
 
@@ -95,7 +177,7 @@ const sortPair = (a: string, b: string) => [a, b].sort().join('|');
  * Identity of a plane: equal keys and equal forms are one plane. Through-points keeps the
  * sorted-ids key every existing section id was built from.
  */
-export function planeRefKey(ref: PlaneRef): string {
+export function planeRefKey(ref: PointPlaneRef): string {
   const r = ref.refs;
   switch (ref.form) {
     case undefined:
@@ -106,10 +188,20 @@ export function planeRefKey(ref: PlaneRef): string {
       return `${r[0]}//${[sortPair(r[1], r[2]), sortPair(r[3], r[4])].sort().join('&')}`;
     case 'parallel-plane':
       return `${r[0]}//${r.slice(1).sort().join('|')}`;
+    case 'perpendicular-line':
+      return `${r[0]}⊥${sortPair(r[1], r[2])}`;
+    case 'coordinate-xy':
+    case 'coordinate-yz':
+    case 'coordinate-zx':
+      return coordinatePlaneLabel(ref.form.slice('coordinate-'.length) as CoordinatePlane);
+    case 'axis-perpendicular-x':
+    case 'axis-perpendicular-y':
+    case 'axis-perpendicular-z':
+      return `${r[0]}⊥${ref.form.slice('axis-perpendicular-'.length)}`;
   }
 }
 
-export function samePlaneRef(a: PlaneRef, b: PlaneRef): boolean {
+export function samePlaneRef(a: PointPlaneRef, b: PointPlaneRef): boolean {
   return a.form === b.form && planeRefKey(a) === planeRefKey(b);
 }
 
@@ -239,6 +331,18 @@ export function resolvePlaneDef(
       }
       return ok(pos(m), base.normal);
     }
+    case 'perpendicular-line': {
+      const [a, b] = def.line;
+      if (!load([def.point, a, b])) return fail(dependencyError!);
+      if (vEq(pos(a), pos(b))) return fail(tr('Точки {{0}} и {{1}} совпадают: прямая {{2}} не задана', [name(a), name(b), line(a, b)]));
+      return ok(pos(def.point), vSub(pos(b), pos(a)));
+    }
+    case 'coordinate':
+      return ok(V3_ZERO, axisDirection(planeNormalAxis(def.plane)));
+    case 'axis-perpendicular': {
+      if (!load([def.point])) return fail(dependencyError!);
+      return ok(pos(def.point), axisDirection(def.axis));
+    }
   }
 }
 
@@ -247,26 +351,42 @@ export function resolvePlaneDef(
  * `'phrase'` the one a section name is made of. `parallel` is the sign: «∥», or a TeX
  * command for the formula path.
  */
-export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | 'phrase', parallel = '∥'): string {
+export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | 'bare' | 'phrase', parallel = '∥'): string {
   const sign = parallel.trim();
-  const field = style === 'field';
+  const field = style !== 'phrase';
+  // A `field` name of a constructed plane carries its own brackets; `bare` leaves them to a sentence that brackets every plane.
+  const bracket = (text: string) => (style === 'field' ? `(${text})` : text);
   switch (def.form) {
     case 'points':
       return names.plane(def.points);
     case 'parallel-line': {
       const [p, q] = def.points.map(names.point);
       const line = names.line(...def.line);
-      return field ? `(${p}, ${q} ${sign} ${line})` : tr('через {{0}} и {{1}} {{2}} {{3}}', [p, q, sign, line]);
+      return field ? bracket(`${p}, ${q} ${sign} ${line}`) : tr('через {{0}} и {{1}} {{2}} {{3}}', [p, q, sign, line]);
     }
     case 'parallel-lines': {
       const m = names.point(def.point);
       const [l1, l2] = def.lines.map(([a, b]) => names.line(a, b));
-      return field ? `(${m} ${sign} ${l1}, ${l2})` : tr('через {{0}} {{1}} {{2}} и {{3}}', [m, sign, l1, l2]);
+      return field ? bracket(`${m} ${sign} ${l1}, ${l2}`) : tr('через {{0}} {{1}} {{2}} и {{3}}', [m, sign, l1, l2]);
     }
     case 'parallel-plane': {
       const m = names.point(def.point);
       const plane = names.plane(def.plane);
-      return field ? `(${m} ${sign} ${plane})` : tr('через {{0}} {{1}} ({{2}})', [m, sign, plane]);
+      return field ? bracket(`${m} ${sign} ${plane}`) : tr('через {{0}} {{1}} ({{2}})', [m, sign, plane]);
+    }
+    case 'perpendicular-line': {
+      const m = names.point(def.point);
+      const line = names.line(...def.line);
+      const perpendicular = sign === '∥' ? '⊥' : '\\perp';
+      return field ? `(${m} ${perpendicular} ${line})` : tr('через {{0}} перпендикулярно {{1}}', [m, line]);
+    }
+    case 'coordinate':
+      return coordinatePlaneLabel(def.plane);
+    case 'axis-perpendicular': {
+      const m = names.point(def.point);
+      // Spoken as the teacher built it, parallel to a coordinate plane; the stored form is the perpendicular to the plane's axis (D-102).
+      const plane = coordinatePlaneLabel(planePerpendicularTo(def.axis));
+      return field ? `(${m} ${sign} ${plane})` : tr('через {{0}} параллельно {{1}}', [m, plane]);
     }
   }
 }
@@ -277,10 +397,13 @@ export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | '
  * plane given by two lines. A point that is already one of the refs of the result is refused
  * in one sentence, whatever the form.
  */
-export function planeParallelThrough(of: PlaneRef, point: string): PlaneRef | string {
+export function planeParallelThrough(of: PlaneRef, point: string): PlaneRef | string;
+/** The same for a plane in space, which may also be a frame plane: it becomes the plane through the point perpendicular to its axis. */
+export function planeParallelThrough(of: PointPlaneRef, point: string): PointPlaneRef | string;
+export function planeParallelThrough(of: PointPlaneRef, point: string): PointPlaneRef | string {
   const def = readPlaneRef(of);
   if (typeof def === 'string') return def;
-  let result: PlaneRef;
+  let result: PointPlaneRef;
   switch (def.form) {
     case 'points':
       result = { refs: [point, ...def.points], form: 'parallel-plane' };
@@ -293,6 +416,19 @@ export function planeParallelThrough(of: PlaneRef, point: string): PlaneRef | st
       break;
     case 'parallel-plane':
       result = { refs: [point, ...def.plane], form: 'parallel-plane' };
+      break;
+    case 'perpendicular-line':
+      // Planes perpendicular to one line are parallel to one another.
+      result = { refs: [point, ...def.line], form: 'perpendicular-line' };
+      break;
+    // A plane parallel to a coordinate plane is read as perpendicular to the axis (D-102): the second reading
+    // fails for a point lying in the plane.
+    case 'coordinate':
+      result = { refs: [point], form: axisPerpendicularForm(planeNormalAxis(def.plane)) };
+      break;
+    case 'axis-perpendicular':
+      if (def.point === point) return tr('Точка уже участвует в задании этой плоскости');
+      result = { refs: [point], form: axisPerpendicularForm(def.axis) };
       break;
   }
   // One sentence for every form: a point that already fixes the plane lies in it, whether

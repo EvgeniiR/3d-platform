@@ -16,7 +16,7 @@ import type { ResolvedSection } from '../model/sections';
 import { faceName, pointName } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
 import { bodyWord, describeBody, describeCircle, describeDefinition, describeSection } from '../model/sceneWording';
-import type { ResolvedScene, Scene } from '../model/types';
+import { SPACE_TARGET, type ResolvedScene, type Scene } from '../model/types';
 import { bodyColor, cssColor, PALETTE, polyhedronColor, segmentColor } from '../scene/palette';
 import { pointOffFace, unreachedLineWord } from './lineReach';
 import { selectionKey, type SceneObjectSelection } from './selection';
@@ -128,7 +128,19 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     ];
   });
 
-  const sectionRows: CatalogRow[] = sections.map((section) => ({
+  // A plane in space is listed as a plane, never as a section (D-103).
+  const spacePlane = (section: ResolvedSection): boolean => scene.sections.some((item) => item.id === section.id && item.target === SPACE_TARGET);
+  const planeRows: CatalogRow[] = sections.filter(spacePlane).map((section) => ({
+    key: `section:${section.id}`,
+    title: describeSection(scene, section),
+    detail: tr('плоскость в пространстве'),
+    error: section.error,
+    color: cssColor(segmentColor('drawn', section.color)),
+    selection: { kind: 'section', id: section.id },
+    testId: 'plane-row',
+    titleTestId: 'plane-def',
+  }));
+  const sectionRows: CatalogRow[] = sections.filter((section) => !spacePlane(section)).map((section) => ({
     key: `section:${section.id}`,
     title: describeSection(scene, section),
     // A plane that only touches the figure says so in place of the usual detail — «плоскость
@@ -221,6 +233,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     { id: 'circles', title: tr('Окружности'), origin: 'built', kind: 'circle', rows: circleRows },
     { id: 'polyhedra', title: tr('Многогранники'), origin: 'built', kind: 'polyhedron', rows: polyhedronRows },
     { id: 'sections', title: tr('Сечения'), origin: 'built', kind: 'section', rows: sectionRows },
+    { id: 'planes', title: tr('Плоскости'), origin: 'built', kind: 'section', rows: planeRows },
     { id: 'bodies', title: tr('Круглые тела'), origin: 'built', kind: 'body', rows: bodyRows },
     { id: 'aux', title: tr('Дополнительные точки'), origin: 'built', kind: 'point', rows: auxRows },
     { id: 'vertices', title: tr('Вершины'), origin: 'figure', kind: 'point', rows: vertexRows },
@@ -242,8 +255,11 @@ export function selectionKindLine(
 ): string | null {
   if (selection.kind === 'polyhedron-face') return tr('грань многогранника');
   if (selection.kind === 'point') return role === 'aux' ? tr('дополнительная точка') : tr('вершина многогранника');
-  if (selection.kind === 'section') return tr('сечение плоскостью');
   const key = selectionKey(selection);
+  if (selection.kind === 'section') {
+    const plane = groups.find((group) => group.id === 'planes')?.rows.some((row) => selectionKey(row.selection) === key);
+    return plane ? tr('плоскость в пространстве') : tr('сечение плоскостью');
+  }
   for (const group of groups) {
     const row = group.rows.find((candidate) => selectionKey(candidate.selection) === key);
     if (row) return row.detail;

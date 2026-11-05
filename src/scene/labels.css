@@ -5,9 +5,11 @@
   left: calc(50% + var(--label-leader-x));
   top: calc(50% + var(--label-leader-y));
   width: var(--label-leader-length);
-  height: 1px;
+  height: 2px;
   background: currentColor;
-  opacity: 0.5;
+  /* A thin line is lost on a dashed edge or a plane's outline: it carries a pale edge of its own. */
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--panel) 75%, transparent);
+  opacity: 0.9;
   transform: rotate(var(--label-leader-angle));
   transform-origin: left center;
   pointer-events: none;

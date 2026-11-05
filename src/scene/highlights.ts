@@ -15,6 +15,7 @@ import type { SceneObjectSelection } from '../app/selection';
 import { circlePath, pathSpans } from '../geometry/circle';
 import { solidExtent } from '../geometry/extent';
 import { faceKey } from '../geometry/sceneVisibility';
+import type { CoordinateAxis } from '../model/coordinateFrame';
 import { polyhedronOfEdgeId } from '../model/polyhedra';
 import type { DashedLines } from './dashing';
 import type { SceneGroups } from './groups';
@@ -31,6 +32,8 @@ export type HitKey =
   | { kind: 'point'; id: string }
   /** `id` is the id of the drawn segment (`RenderSegment.id`). */
   | { kind: 'segment'; id: string }
+  /** An axis of the coordinate frame, lit along the span it is drawn over. */
+  | { kind: 'axis'; axis: CoordinateAxis }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'face'; key: string }
   | { kind: 'polyhedron-face'; polyhedronId: string; key: string }
@@ -51,6 +54,8 @@ export function hitKeyText(key: HitKey): string {
       return `face:${key.key}`;
     case 'body':
       return `body:${key.id}:${key.surface ?? ''}`;
+    case 'axis':
+      return `axis:${key.axis}`;
     default:
       return `${key.kind}:${key.id}`;
   }
@@ -65,6 +70,8 @@ export function selectionKey(selection: SceneObjectSelection): HitKey {
       return { kind: 'polyhedron-face', polyhedronId: selection.polyhedronId, key: faceKey(selection.ids) };
     case 'face':
       return { kind: 'face', key: faceKey(selection.ids) };
+    case 'axis':
+      return { kind: 'axis', axis: selection.axis };
     default:
       return { kind: selection.kind, id: selection.id };
   }
@@ -81,6 +88,8 @@ export interface HighlightHost {
   fillShown(): boolean;
   /** The whole line as the drawing shows it, continuation included. */
   lineSpan(segment: RenderSegment, from: THREE.Vector3, to: THREE.Vector3): [THREE.Vector3, THREE.Vector3];
+  /** The span an axis is drawn over, or null while the axes are hidden: nothing is lit that is not drawn (D-073). */
+  axisSpan(axis: CoordinateAxis): readonly [readonly [number, number, number], readonly [number, number, number]] | null;
   /** Points marked in the points selection, which the markers already light. */
   pointSelected(id: string): boolean;
 }
@@ -105,6 +114,39 @@ function lineHalo(host: HighlightHost, points: THREE.Vector3[], bold: boolean | 
     line.material.transparent = true;
   }
   return line;
+}
+
+/** How far past its window a chosen plane is hinted at, as a share of the window's half-side. */
+const PLANE_BEYOND = 0.6;
+
+/**
+ * A plane has no edge, so the chosen one says so: its fill dissolves past the window and its sides
+ * run on in dashes. This is a hint on the drawing only, and it takes no press.
+ */
+function planeBeyond(host: HighlightHost, corners: readonly THREE.Vector3[], colorHex: number): THREE.Object3D[] {
+  const centre = corners.reduce((sum, corner) => sum.add(corner), new THREE.Vector3()).divideScalar(corners.length);
+  const outer = corners.map((corner) => corner.clone().sub(centre).multiplyScalar(1 + PLANE_BEYOND).add(centre));
+  const { r, g, b } = new THREE.Color(colorHex);
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const put = (at: THREE.Vector3, alpha: number): void => {
+    positions.push(at.x, at.y, at.z);
+    colors.push(r, g, b, alpha);
+  };
+  const spans: [THREE.Vector3, THREE.Vector3][] = [];
+  corners.forEach((corner, index) => {
+    const next = corners[(index + 1) % corners.length];
+    const nextOuter = outer[(index + 1) % corners.length];
+    put(corner, 0.1); put(next, 0.1); put(nextOuter, 0);
+    put(corner, 0.1); put(nextOuter, 0); put(outer[index], 0);
+    const run = next.clone().sub(corner).multiplyScalar(PLANE_BEYOND / 2);
+    spans.push([corner.clone().sub(run), corner], [next, next.clone().add(run)]);
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  const fade = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  return [fade, host.kit.fatSegments(spans, colorHex, 3, true, false, 1.65)];
 }
 
 /** The translucent fill: over everything for a selection, behind the depth for a hover. */
@@ -206,6 +248,19 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
     coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
   },
 
+  axis: {
+    halo(host, key, mode) {
+      const span = host.axisSpan(key.axis);
+      if (!span) return [];
+      return [lineHalo(host, [new THREE.Vector3(...span[0]), new THREE.Vector3(...span[1])], false, mode, mode === 'selection' ? 0.36 : 0.4)];
+    },
+    anchor(host, key) {
+      const span = host.axisSpan(key.axis);
+      return span ? new THREE.Vector3(...span[0]).add(new THREE.Vector3(...span[1])).multiplyScalar(0.5) : null;
+    },
+    coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
+  },
+
   polyhedron: {
     halo(host, key, mode) {
       // Every side is lit, exactly as a lit section lights its whole outline.
@@ -298,6 +353,7 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
       // line: what is lit is the section, and a gap in its outline would read as another shape.
       const corners = vectors(section.corners);
       parts.push(lineHalo(host, [...corners, corners[0]], section.bold, mode, mode === 'selection' ? null : 0.4));
+      if (section.window && mode === 'selection') parts.push(...planeBeyond(host, corners, section.color));
       return parts;
     },
     anchor(host, key) {

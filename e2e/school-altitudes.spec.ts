@@ -50,6 +50,7 @@ for (const profile of ['desktop', 'touch-board'] as const) {
       let geometricIndex = -1;
       let perpendicularFromC = -1;
       let lengthIndex = -1;
+      let halfDiagonalIndex = -1;
       let footName = '';
       let footTex = '';
       const records: { note: string; math: string; labels: string[] }[] = [];
@@ -66,10 +67,11 @@ for (const profile of ['desktop', 'touch-board'] as const) {
           introducedAt = index;
           footName = displayName(plainName(definition[1]));
           footTex = escapeName(plainName(definition[1]));
-          // The midpoint of AC is the centre of the square, hence the midpoint of its other diagonal BD (the row BH:BD = 1:2).
+          // The midpoint of AC is the centre of the square.
           expect(note).toContain(`точка ${footName} — центр квадрата ABCD`);
-          expect(math).toContain(`\\dfrac{\\overline{B${footTex}}}{\\overline{BD}}=\\dfrac{1}{2}`);
         }
+        // Hence it is the midpoint of the other diagonal BD: the row BH:BD = 1:2, at or after the point's definition.
+        if (footTex && math.includes(`\\dfrac{\\overline{B${footTex}}}{\\overline{BD}}=\\dfrac{1}{2}`)) halfDiagonalIndex = index;
         // The foot is joined to the vertex B on the edge BD, and both C and C₁ stand perpendicular to it.
         if (footTex && math.includes(`C${footTex}\\perp B${footTex}`)) perpendicularFromC = index;
         if (footTex && perpendicularFromC >= 0 && math.includes(`C_{1}${footTex}\\perp B${footTex}`)) geometricIndex = index;
@@ -77,6 +79,7 @@ for (const profile of ['desktop', 'touch-board'] as const) {
         if (footTex && math.includes(`\\cos\\angle C${footTex}C_{1}`)) altitudeIndex = index;
       }
       expect(introducedAt).toBeGreaterThanOrEqual(0);
+      expect(halfDiagonalIndex).toBeGreaterThanOrEqual(introducedAt);
       expect(geometricIndex).toBeGreaterThanOrEqual(introducedAt);
       expect(lengthIndex).toBeGreaterThanOrEqual(geometricIndex);
       expect(altitudeIndex).toBeGreaterThanOrEqual(lengthIndex);

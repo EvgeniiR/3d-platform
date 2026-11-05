@@ -13,10 +13,10 @@ import { prepareSkew } from '../skew/prepare';
 import { POINT_LINE_RULES } from '../pointLine/registry';
 import { POINT_PLANE_RULES } from './pointPlaneRegistry';
 import { SKEW_RULES } from '../skew/registry';
-import type { OrdinaryFamilyTask } from '../claim/ordinaryFamily';
+import { ORDINARY_WORK, type OrdinaryFamilyTask } from '../claim/ordinaryFamily';
 import type { RuleRegistry } from '../claim/types';
 
-function check(task: OrdinaryFamilyTask, rules: RuleRegistry, value?: string) {
+function check(task: OrdinaryFamilyTask, rules: RuleRegistry, value?: string, work = 12288) {
   const workspace = createExtensibleInferenceWorkspace(
     task.source,
     task.context,
@@ -32,7 +32,7 @@ function check(task: OrdinaryFamilyTask, rules: RuleRegistry, value?: string) {
     registry: rules,
     authority: FIGURE_AUTHORITY,
     discover: ordinaryDiscovery,
-    limits: { work: 12288, depth: 32, auxiliaries: 3 },
+    limits: { work, depth: 32, auxiliaries: 3 },
   });
   while (search.diagnostics().state === 'running') search.resume(64);
   expect(
@@ -72,7 +72,8 @@ it('derives an opposite-edge tetrahedron distance through the common perpendicul
     method: 'synthetic',
   });
   if (task.status !== 'ready') throw Error(task.status);
-  check(task.ordinary, SKEW_RULES, '18');
+  // This chain runs under the allowance of a solve: it does not fit the 12288 units that the shorter cases of this file keep.
+  check(task.ordinary, SKEW_RULES, '18', ORDINARY_WORK);
 });
 it('derives a crossed-face cube line distance under the original rule language', () => {
   const task = prepareSkew({
@@ -80,7 +81,7 @@ it('derives a crossed-face cube line distance under the original rule language',
     method: 'synthetic',
   });
   if (task.status !== 'ready') throw Error(task.status);
-  check(task.ordinary, SKEW_RULES, '16/3');
+  check(task.ordinary, SKEW_RULES, '16/3', ORDINARY_WORK);
 });
 it('derives a normal-carrier foot segment from the original checked division and metric rules', () => {
   const scene = templateScene('cube', { a: '6' });

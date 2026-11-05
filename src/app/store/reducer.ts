@@ -2,6 +2,7 @@
 import { questionScene } from '../questionScene';
 import type { Action } from './actions';
 import { baseReducer } from './base';
+import { followsConstruction, withFitRequest } from './framing';
 import { acknowledgeSavedDocument } from './document';
 import {
   COALESCE_MS,
@@ -43,6 +44,11 @@ import { returnToWalkthroughStart, travel, undoFigureEdits } from './undo';
 import { withSolutionProgress } from './progress';
 
 export function reducer(state: AppState, action: Action): AppState {
+  const next = settled(state, action);
+  return followsConstruction(action) ? withFitRequest(state, next) : next;
+}
+
+function settled(state: AppState, action: Action): AppState {
   return withReservedNames(state, () =>
     withPristineRevision(
       state,

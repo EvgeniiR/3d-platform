@@ -16,43 +16,52 @@ export const projectionDivision = makeRule({
   chapter: 'perpendicularity',
   cost: 1,
   *bindings(view) {
-    const divisions: Extract<Claim, { kind: 'division' }>[] = [],
-      feet = new Map<string, Map<string, string[]>>();
-    for (const { claim } of [...view.facts].sort((a, b) => compare(a.key, b.key))) {
-      if (!view.spend()) return;
-      if (claim.kind === 'division') divisions.push(claim);
+    // A binding joins a division with the feet of its three points on one plane. On a wake over changed facts only the
+    // bindings that read a fact added since the last run are new, and only the facts of the kinds read are charged.
+    const added = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+    const divisions: { claim: Extract<Claim, { kind: 'division' }>; fresh: boolean }[] = [],
+      feet = new Map<string, Map<string, { foot: string; fresh: boolean }[]>>();
+    for (const { claim, key } of [...view.facts].sort((a, b) => compare(a.key, b.key))) {
+      if (claim.kind !== 'division' && claim.kind !== 'foot-plane' && claim.kind !== 'in-plane') continue;
+      const fresh = !added || added.has(key);
+      if (fresh && !view.spend()) return;
+      if (claim.kind === 'division') divisions.push({ claim, fresh });
       if (claim.kind !== 'foot-plane' && claim.kind !== 'in-plane') continue;
       // Identity feet require the membership itself; a zero perpendicular is not a foot certificate.
       if (claim.kind === 'foot-plane' && claim.point === claim.foot) continue;
-      const planes = feet.get(claim.point) ?? new Map<string, string[]>(),
+      const planes = feet.get(claim.point) ?? new Map<string, { foot: string; fresh: boolean }[]>(),
         targets = planes.get(claim.plane) ?? [];
-      targets.push(claim.kind === 'foot-plane' ? claim.foot : claim.point);
+      targets.push({ foot: claim.kind === 'foot-plane' ? claim.foot : claim.point, fresh });
       planes.set(claim.plane, targets);
       feet.set(claim.point, planes);
     }
     const seen = new Set<string>();
-    for (const d of divisions)
+    for (const { claim: d, fresh: divisionFresh } of divisions)
       for (const [a, b] of [
         [d.a, d.b],
         [d.b, d.a],
       ] as const)
-        for (const [plane, firstFeet] of feet.get(a) ?? []) {
-          if (!view.spend()) return;
-          for (const firstFoot of firstFeet) {
-            if (!view.spend()) return;
-            for (const secondFoot of feet.get(b)?.get(plane) ?? []) {
-              if (!view.spend()) return;
-              for (const foot of feet.get(d.point)?.get(plane) ?? []) {
+        for (const [plane, firstFeet] of feet.get(a) ?? [])
+          for (const first of firstFeet)
+            for (const second of feet.get(b)?.get(plane) ?? [])
+              for (const { foot, fresh: footFresh } of feet.get(d.point)?.get(plane) ?? []) {
+                if (!divisionFresh && !first.fresh && !second.fresh && !footFresh) continue;
                 if (!view.spend()) return;
-                const binding = { kind: 'projection.division', point: d.point, a, b, foot, firstFoot, secondFoot, plane } as const,
+                const binding = {
+                  kind: 'projection.division',
+                  point: d.point,
+                  a,
+                  b,
+                  foot,
+                  firstFoot: first.foot,
+                  secondFoot: second.foot,
+                  plane,
+                } as const,
                   key = stableKey(binding);
                 if (seen.has(key)) continue;
                 seen.add(key);
                 yield binding;
               }
-            }
-          }
-        }
   },
   bound: {
     domain: (view, b) =>

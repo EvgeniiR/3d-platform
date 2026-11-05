@@ -13,7 +13,8 @@ import type { InteractionMode } from '../store';
 import type { HiddenObjects } from '../visibility';
 import { buildDragConstraints } from './dragConstraints';
 import { edgeLengthLabel, faceCorners, segmentBetween as findSegmentBetween } from './lookups';
-import { previewBody, previewCircle, previewFace, previewSegment } from './previews';
+import type { CoordinateAxis } from '../../model/coordinateFrame';
+import { previewAxis, previewBody, previewCircle, previewFace, previewGrid, previewSegment } from './previews';
 
 /**
  * What the drawings need to answer a pointer over the figure: the constraints of a drag, the
@@ -74,6 +75,14 @@ export function useSceneInteraction(input: {
     (id: string, at: Vec): FacePreview | null => previewCircle({ scene, faceSnap, hiddenPoints: hidden.points }, id, at),
     [scene, faceSnap, hidden.points],
   );
+  const onPreviewAxis = useCallback(
+    (axis: CoordinateAxis, at: [number, number, number]): FacePreview | null => previewAxis({ scene, faceSnap, topologyEdges }, axis, at),
+    [faceSnap, scene, topologyEdges],
+  );
+  const onPreviewGrid = useCallback(
+    (at: [number, number, number]): FacePreview | null => previewGrid({ scene, faceSnap, topologyEdges, scale }, at),
+    [faceSnap, scale, scene, topologyEdges],
+  );
   const onPreviewBody = useCallback(
     (id: string, hit: { at: [number, number, number] }): BodyPreview | null =>
       previewBody({ scene, faceSnap, hiddenPoints: hidden.points, bodies, scale }, id, hit),
@@ -89,6 +98,8 @@ export function useSceneInteraction(input: {
     previewFace: onPreviewFace,
     previewSegment: onPreviewSegment,
     previewCircle: onPreviewCircle,
+    previewAxis: onPreviewAxis,
+    previewGrid: onPreviewGrid,
     previewBody: onPreviewBody,
   };
 }

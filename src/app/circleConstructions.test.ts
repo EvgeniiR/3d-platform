@@ -27,7 +27,7 @@ describe('teacher circle constructions', () => {
       const contacts = next.scene.points.filter((point) => point.def.kind === 'foot-line');
       expect(contacts).toHaveLength(4);
       for (const contact of contacts) {
-        if (contact.def.kind !== 'foot-line') throw new Error('Expected tangency definition');
+        if (contact.def.kind !== 'foot-line' || contact.def.axis !== undefined) throw new Error('Expected tangency definition');
         const point = resolved.byId.get(contact.id)!.position!;
         const side = vSub(resolved.byId.get(contact.def.b)!.position!, resolved.byId.get(contact.def.a)!.position!);
         expect(radEq(vLenSq(vSub(point, circle.center)), circle.radiusSq)).toBe(true);

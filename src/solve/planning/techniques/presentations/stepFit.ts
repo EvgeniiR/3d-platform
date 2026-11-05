@@ -58,6 +58,8 @@ export const NOTE_LENGTH: Readonly<Record<string, number>> = {
   'angle.line-plane-projection': 150,
   'distance.perpendicular': 40,
   'incidence.translation-direction': 110,
+  'incidence.parallel-carrier': 110,
+  'position.endpoint-identification': 80,
   'projection.common-foot': 140,
 };
 /** Sentences of the arguments that end in a distance: they override or extend the shared table when the proof's root is a distance. */

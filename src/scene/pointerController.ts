@@ -19,6 +19,7 @@ import { selectionKey, type HitKey, type Highlights } from './highlights';
 import { ANY_PICK, hoverKey, type PickedHit, type ScenePicker } from './picker';
 import type { PreviewGhost } from './previewGhost';
 import type { BodyPickHit, BodyPreview, FacePickHit, FacePreview, RenderFigure, ScenePickHit } from './renderFigure';
+import type { CoordinateAxis } from '../model/coordinateFrame';
 import type { DragAxis, PickKind } from './view';
 
 /**
@@ -54,7 +55,11 @@ export interface PointerCallbacks {
    */
   onPickSegment(pointIds: [string, string], at: [number, number, number], additive: boolean, polyhedronId?: string): void;
   onPickCircle(id: string, at: [number, number, number], additive: boolean): void;
-  onPickSection(id: string, additive: boolean): void;
+  /** A press on an axis of the coordinate frame; it is a target only while the axes are shown. */
+  onPickAxis(axis: CoordinateAxis, at: [number, number, number], additive: boolean): void;
+  /** A press on the drawn grid, where it is a target: the plane Oxy at `at`. */
+  onPickGrid(at: [number, number, number]): void;
+  onPickSection(id: string, at: [number, number, number], additive: boolean): void;
   /** A body capture inside the fill of a polyhedron on points. */
   onPickPolyhedron(id: string, additive: boolean): void;
   onPickPolyhedronFace?(id: string, ids: string[], additive: boolean): void;
@@ -96,6 +101,8 @@ export interface PointerCallbacks {
    */
   previewFace(pointIds: string[], hit: FacePickHit): FacePreview | null;
   previewCircle(id: string, at: [number, number, number]): FacePreview | null;
+  previewAxis(axis: CoordinateAxis, at: [number, number, number]): FacePreview | null;
+  previewGrid(at: [number, number, number]): FacePreview | null;
   /** The same for a segment: what appears and where on a click at this place. */
   previewSegment(pointIds: string[], at: [number, number, number]): FacePreview | null;
   /** The exact snapped point and surface promised by a click on a round solid. */
@@ -387,11 +394,17 @@ export class PointerController {
     // A touch gives no hover, so a tap on a point itself shows its coordinates — for as long as
     // `releaseFingerReadout` allows after the finger has left the glass.
     const additive = event.ctrlKey || event.metaKey;
-    if (hit.kind === 'point') this.focusPoint(hit.id);
+    if (hit.kind === 'point') {
+      this.focusPoint(hit.id);
+      // The finger is already up: nothing else would end the readout of the point it tapped.
+      if (event.pointerType !== 'mouse') this.releaseFingerReadout();
+    }
     if (hit.kind === 'point') this.host.callbacks.onPickPoint(hit.id, additive);
     else if (hit.kind === 'body') this.host.callbacks.onPickBody(hit.id, { at: hit.at }, additive);
     else if (hit.kind === 'circle') this.host.callbacks.onPickCircle(hit.id, hit.at, additive);
-    else if (hit.kind === 'section') this.host.callbacks.onPickSection(hit.id, additive);
+    else if (hit.kind === 'axis') this.host.callbacks.onPickAxis(hit.axis, hit.at, additive);
+    else if (hit.kind === 'grid') this.host.callbacks.onPickGrid(hit.at);
+    else if (hit.kind === 'section') this.host.callbacks.onPickSection(hit.id, hit.at, additive);
     else if (hit.kind === 'polyhedron-face') this.host.callbacks.onPickPolyhedronFace?.(hit.polyhedronId, hit.pointIds, additive);
     else if (hit.kind === 'polyhedron') this.host.callbacks.onPickPolyhedron(hit.id, additive);
     else if (hit.kind === 'segment') {
@@ -434,10 +447,12 @@ export class PointerController {
     selection: SceneObjectSelection | null;
     hit: ScenePickHit | null;
   } {
-    const hit = this.host.picker.pick(
+    const picked = this.host.picker.pick(
       sample,
       this.pickOrder.includes('polyhedron-face') ? ANY_PICK : ANY_PICK.filter((kind) => kind !== 'polyhedron-face'),
     );
+    // `ANY_PICK` has no grid; the narrowing is for the type.
+    const hit = picked?.kind === 'grid' ? null : picked;
     const selection: SceneObjectSelection | null = !hit
       ? null
       : hit.kind === 'point'
@@ -452,17 +467,19 @@ export class PointerController {
                   pointIds: hit.pointIds as [string, string],
                 }
               : { kind: 'segment', id: hit.segmentId, pointIds: hit.pointIds as [string, string] }
-          : hit.kind === 'circle'
-            ? { kind: 'circle', id: hit.id }
-            : hit.kind === 'section'
-              ? { kind: 'section', id: hit.id }
-              : hit.kind === 'polyhedron-face'
-                ? { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, ids: [...hit.pointIds] }
-                : hit.kind === 'polyhedron'
-                  ? { kind: 'polyhedron', id: hit.id }
-                  : hit.kind === 'body'
-                    ? { kind: 'body', id: hit.id }
-                    : { kind: 'face', ids: hit.pointIds };
+          : hit.kind === 'axis'
+            ? { kind: 'axis', axis: hit.axis }
+            : hit.kind === 'circle'
+              ? { kind: 'circle', id: hit.id }
+              : hit.kind === 'section'
+                ? { kind: 'section', id: hit.id }
+                : hit.kind === 'polyhedron-face'
+                  ? { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, ids: [...hit.pointIds] }
+                  : hit.kind === 'polyhedron'
+                    ? { kind: 'polyhedron', id: hit.id }
+                    : hit.kind === 'body'
+                      ? { kind: 'body', id: hit.id }
+                      : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including
     // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit
@@ -475,7 +492,11 @@ export class PointerController {
             ? { kind: 'circle', id: hit.id, at: hit.at }
             : hit.kind === 'segment'
               ? { kind: 'line', pointIds: hit.pointIds as [string, string], at: hit.at }
-              : null;
+              : hit.kind === 'axis'
+                ? { kind: 'axis', axis: hit.axis, at: hit.at }
+                : hit.kind === 'section'
+                  ? { kind: 'plane', id: hit.id, at: hit.at }
+                  : null;
     return { selection, hit: place };
   }
 
@@ -552,6 +573,10 @@ export class PointerController {
       preview = this.host.callbacks.previewSegment(hit.pointIds, hit.at);
     } else if (hit?.kind === 'circle') {
       preview = this.host.callbacks.previewCircle(hit.id, hit.at);
+    } else if (hit?.kind === 'axis') {
+      preview = this.host.callbacks.previewAxis(hit.axis, hit.at);
+    } else if (hit?.kind === 'grid') {
+      preview = this.host.callbacks.previewGrid(hit.at);
     } else if (hit?.kind === 'point') {
       const position = this.host.positionOf(hit.id);
       const point = this.host.figure().points.find((p) => p.id === hit.id);

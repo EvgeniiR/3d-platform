@@ -52,6 +52,12 @@ export interface RefitInput {
   fittedRadius: number;
   /** Whether a point is being dragged right now. */
   dragging: boolean;
+  /**
+   * Whether the camera follows a noticeable change of the scene's size by itself. A scene without
+   * a figure holds constructions on the coordinate frame: they never move the view, only a
+   * requested fit does.
+   */
+  followsSize?: boolean;
 }
 
 /** How much the scene must grow or shrink for the frame to be worth refitting. */
@@ -67,9 +73,11 @@ export type RefitDecision = 'now' | 'later' | 'no';
  * began, and a camera that adjusts to the grown figure itself accelerates the very movement that
  * made the figure grow. A deferred frame is not lost — it happens on release.
  */
-export function refitDecision({ requested, sceneRadius, fittedRadius, dragging }: RefitInput): RefitDecision {
+export function refitDecision({ requested, sceneRadius, fittedRadius, dragging, followsSize = true }: RefitInput): RefitDecision {
   const ratio = fittedRadius > 0 ? sceneRadius / fittedRadius : Infinity;
-  if (!(requested || ratio > REFIT_GROWTH || ratio < REFIT_SHRINK)) return 'no';
+  // A camera never fitted has nothing to keep still: it is fitted once, whatever the scene holds.
+  const resized = !(fittedRadius > 0) || (followsSize && (ratio > REFIT_GROWTH || ratio < REFIT_SHRINK));
+  if (!(requested || resized)) return 'no';
   return dragging ? 'later' : 'now';
 }
 

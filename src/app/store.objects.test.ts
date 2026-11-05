@@ -396,6 +396,30 @@ describe('segment styling', () => {
     expect(liveSelection(selection, removed.scene, faces())).toBeNull();
   });
 
+  it('a drawn segment is made dashed and solid again, and the dash is one undo step', () => {
+    const { state, id } = withDiagonal();
+    const dashed = reducer(state, { type: 'toggle-segment-dashed', id });
+    expect(find(dashed, id).dashed).toBe(true);
+    // The dash accumulates with the other looks and is compatible with the arrow.
+    const vector = reducer(reducer(dashed, { type: 'set-segment-color', id, color: 'red' }), { type: 'toggle-segment-arrow', id });
+    expect(find(vector, id)).toMatchObject({ dashed: true, color: 'red', arrow: true });
+
+    const solid = reducer(dashed, { type: 'toggle-segment-dashed', id });
+    expect('dashed' in find(solid, id)).toBe(false);
+    expect(find(reducer(dashed, { type: 'undo' }), id).dashed).toBeUndefined();
+  });
+
+  it('the dash survives saving and reading, and a malformed one is refused with its path', () => {
+    const { state, id } = withDiagonal();
+    const dashed = reducer(state, { type: 'toggle-segment-dashed', id });
+    const document = JSON.parse(JSON.stringify(toDocumentState(dashed)));
+    expect(validateDocumentState(document)?.scene.segments.find((s) => s.id === id)?.dashed).toBe(true);
+
+    const parsed = parseDocument({ ...document, scene: { ...document.scene, segments: document.scene.segments.map((s: object) => ({ ...s, dashed: 'yes' })) } });
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.errors.map((issue) => issue.path)).toContain('scene.segments[0].dashed');
+  });
+
   it('styling is undone step by step', () => {
     const { state, id } = withDiagonal();
     const red = reducer(state, { type: 'set-segment-color', id, color: 'red' });

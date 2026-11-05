@@ -19,10 +19,10 @@ it.each(cases)('discharges an object-specific area obligation in a $shape sectio
   const admitted = prepareSectionSource(input, 'section');
   if (admitted.status !== 'ready') throw Error(admitted.reason);
   const { base: snapshot, context } = admitted, goal: ClaimPattern = { kind: 'triangle-area-sq', triangle: c.triangle };
-  // This intermediate goal retains the original numeric budget and never supplies derived metric premises.
+  // This intermediate goal runs under the default allowance and never supplies derived metric premises.
   const goalPolicy = { id: 'section-area-obligation-test', accept: () => true };
   const session = createOrdinaryFamilySession({ task: { owner: 'section-area-obligation-test', source: snapshot, context, goal },
-    rules: SECTION_RULES, authority: SECTION_AUTHORITY, limits: { proposals: 1024 } });
+    rules: SECTION_RULES, authority: SECTION_AUTHORITY });
   while (!session.supports.length) {
     session.advance(16);
     const diagnostics = session.diagnostics();

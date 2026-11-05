@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { radFromInt } from '../math/rad';
 import { v3int, vApprox } from '../math/vec3';
 import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
@@ -12,9 +13,10 @@ import {
   flatToSpace,
   hitAt,
   project,
+  sameProjectionBase,
   spaceToFlat,
   type DrawingBase,
-  type ProjectionBase,
+  type FigureBase,
   type ProjectionInput,
 } from './project';
 import type { Pt2, Vec } from './vec';
@@ -357,10 +359,10 @@ describe('a continued line on the orthographic drawing', () => {
   }
 
   /** Every base a cube offers: each of its faces and each of its vertices. */
-  function bases(input: ProjectionInput): ProjectionBase[] {
+  function bases(input: ProjectionInput): FigureBase[] {
     return [
-      ...input.faces.map((face): ProjectionBase => ({ kind: 'face', ids: [...face.ids] })),
-      ...input.points.map((point): ProjectionBase => ({ kind: 'vertex', id: point.id })),
+      ...input.faces.map((face): FigureBase => ({ kind: 'face', ids: [...face.ids] })),
+      ...input.points.map((point): FigureBase => ({ kind: 'vertex', id: point.id })),
     ];
   }
 
@@ -537,9 +539,9 @@ describe('the sides of a polyhedron on points in the projection', () => {
           id: 'oct',
           faces: octahedronFaces.map((ids) => ({ ids, corners: ids.map(at) })),
           centre: [3, 3, 3],
-          within: { figure: true, bodies: [], shells: [] },
         },
       ],
+      containment: { containers: { 'polyhedron:oct': ['figure'] }, tolerance: 1e-7 },
     };
   }
 
@@ -606,5 +608,44 @@ describe('the sides of a polyhedron on points in the projection', () => {
     }
     expect(hidden).toBeGreaterThan(0);
     expect(shown).toBeGreaterThan(0);
+  });
+});
+
+describe('the saved bases that name a plane of space', () => {
+  it('tells a coordinate plane from another one, and a plane of space by its section id', () => {
+    expect(sameProjectionBase({ kind: 'coordinate-plane', plane: 'xy' }, { kind: 'coordinate-plane', plane: 'xy' })).toBe(true);
+    expect(sameProjectionBase({ kind: 'coordinate-plane', plane: 'xy' }, { kind: 'coordinate-plane', plane: 'yz' })).toBe(false);
+    expect(sameProjectionBase({ kind: 'plane', id: 'p' }, { kind: 'plane', id: 'p' })).toBe(true);
+    expect(sameProjectionBase({ kind: 'plane', id: 'p' }, { kind: 'plane', id: 'q' })).toBe(false);
+    // Nothing else is equal to a plane, whatever its id.
+    expect(sameProjectionBase({ kind: 'plane', id: 'p' }, { kind: 'vertex', id: 'p' })).toBe(false);
+    expect(sameProjectionBase({ kind: 'coordinate-plane', plane: 'xy' }, { kind: 'face', ids: ['A', 'B', 'C'] })).toBe(false);
+    expect(sameProjectionBase({ kind: 'coordinate-plane', plane: 'zx' }, { kind: 'plane', id: 'zx' })).toBe(false);
+  });
+
+  it('draws the window of a plane inside the bounds even when it reaches past every point', () => {
+    const input: ProjectionInput = {
+      points: [{ id: 'a', name: 'A', role: 'aux', xyz: [0, 0, 0] }],
+      segments: [],
+      faces: [],
+      circles: [],
+      sections: [
+        {
+          id: 'plane',
+          label: 'α',
+          corners: [[-5, -5, 0], [5, -5, 0], [5, 5, 0], [-5, 5, 0]],
+          sides: [],
+        },
+      ],
+      bodies: [],
+    };
+    const projection = project(input, {
+      kind: 'direction',
+      direction: { x: radFromInt(0), y: radFromInt(0), z: radFromInt(-1) },
+      through: { x: radFromInt(0), y: radFromInt(0), z: radFromInt(0) },
+    });
+    expect(projection.bounds.min[0]).toBeCloseTo(-5, 9);
+    expect(projection.bounds.max[1]).toBeCloseTo(5, 9);
+    expect(projection.sections[0].label).toBe('α');
   });
 });

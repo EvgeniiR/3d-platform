@@ -1,4 +1,5 @@
 /** The shape of the board's state and the types every module of the store shares. */
+import type { FitRequest } from './framing';
 import type { SketchObjectRef } from '../../model/sketch';
 import type { Scene, SketchLine } from '../../model/types';
 import type { SlotValue, SolutionMethod, TaskKind } from '../../solve/types';
@@ -290,6 +291,8 @@ export interface AppState {
   scale: MeasureScale;
   /** A counter whose change makes the camera fit the figure afresh. */
   refitToken: number;
+  /** The points a coordinate construction created: the scene fits the figure when some are off the canvas. */
+  fitRequest: FitRequest;
   message: AppMessage | null;
   /** The vertices of a template figure were edited by hand — “Construct” restores the template. */
   figureEdited: boolean;

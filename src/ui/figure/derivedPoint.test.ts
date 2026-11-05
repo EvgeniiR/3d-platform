@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer } from '../../app/store';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
+import { templateScene } from '../../test/scenes';
 import {
   INITIAL_POINT_INPUTS,
   bodyAnglesStatus,
@@ -10,6 +11,7 @@ import {
   pointKindNeeds,
   pointKindPrerequisite,
   polyhedronCenterOf,
+  polyhedronSphereOf,
   ratioInputStatus,
   type DerivedKind,
   type DerivedPointInputs,
@@ -99,6 +101,56 @@ describe('point operation prerequisites', () => {
       expect(pointKindPrerequisite('sphere-angle', scene, resolved, []) === null).toBe(template === 'sphere');
       for (const kind of ['rim-angle', 'side-angle'] as const)
         expect(pointKindPrerequisite(kind, scene, resolved, []) === null).toBe(template !== 'sphere');
+    }
+  });
+});
+
+describe('the centres of the spheres of a figure and of a cone', () => {
+  const vertices = (figure: typeof scene) => figure.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+
+  it('stand for exactly the definitions the model resolves, once the figure has such a sphere', () => {
+    const cube = templateScene('cube', { a: '4' });
+    const cubeEnv = { scene: cube, chosenBody: undefined, selectedFace: undefined, centerDef: null };
+    for (const [kind, sphere] of [
+      ['insphere-center', 'inscribed'],
+      ['circumsphere-center', 'circumscribed'],
+    ] as const) {
+      const found = polyhedronSphereOf(cube, resolveScene(cube), sphere);
+      expect(found.def).toEqual({ kind: 'polyhedron-sphere-center', sphere, refs: vertices(cube) });
+      const env = { ...cubeEnv, sphereDef: found.def };
+      expect(pointFormReady(inputsOf({ kind }), pointKindNeeds(kind), env)).toBe(true);
+      expect(pendingPointDefinition(inputsOf({ kind }), env)).toEqual(found.def);
+      expect(pointKindPrerequisite(kind, cube, resolveScene(cube), computeFigure(cube, resolveScene(cube)).faces)).toBeNull();
+    }
+  });
+
+  it('give the reason when a box has no insphere, and still circumscribe', () => {
+    const box = templateScene('box', { a: '2', b: '3', c: '4' });
+    const resolved = resolveScene(box);
+    const faces = computeFigure(box, resolved).faces;
+    expect(pointKindPrerequisite('insphere-center', box, resolved, faces)).toBe(
+      'В этот многогранник нельзя вписать шар: нет точки, равноудалённой от плоскостей всех граней.',
+    );
+    expect(pointKindPrerequisite('circumsphere-center', box, resolved, faces)).toBeNull();
+  });
+
+  it('need a cone, and are ready once one is chosen', () => {
+    const cube = templateScene('cube', { a: '4' });
+    const resolved = resolveScene(cube);
+    expect(pointKindPrerequisite('cone-insphere-center', cube, resolved, [])).toBe('Сначала добавьте конус.');
+
+    const cone = templateScene('cone', { r: '3', h: '4' });
+    const body = cone.bodies[0];
+    const env = { scene: cone, chosenBody: body, selectedFace: undefined, centerDef: null };
+    for (const [kind, sphere] of [
+      ['cone-insphere-center', 'inscribed'],
+      ['cone-circumsphere-center', 'circumscribed'],
+    ] as const) {
+      const inputs = inputsOf({ kind, bodyId: body.id });
+      expect(pointKindPrerequisite(kind, cone, resolveScene(cone), [])).toBeNull();
+      expect(pointFormReady(inputs, pointKindNeeds(kind), env)).toBe(true);
+      expect(pendingPointDefinition(inputs, env)).toEqual({ kind: 'cone-sphere-center', sphere, bodyId: body.id });
+      expect(pointFormReady(inputs, pointKindNeeds(kind), { ...env, chosenBody: undefined })).toBe(false);
     }
   });
 });

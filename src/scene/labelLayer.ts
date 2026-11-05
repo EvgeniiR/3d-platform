@@ -11,8 +11,9 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { radIsZero } from '../math/rad';
 import type { Cue } from '../solve/types';
+import { tickLabelStep } from './axes';
 import type { SceneGroups } from './groups';
-import { measureOffsets, placeLabels, type Box, type LabelRequest, type Offset } from './labelPlacement';
+import { MARKER_HALF, measureOffsets, placeLabels, type Box, type LabelRequest, type Offset } from './labelPlacement';
 import { makeLabel } from './lineKit';
 import type { RenderFigure, RenderPoint } from './renderFigure';
 import type { ViewportFlags } from './view';
@@ -36,11 +37,18 @@ export interface LabelHost {
 
 const boxOf = (rect: DOMRect): Box => ({ left: rect.left, top: rect.top, width: rect.width, height: rect.height });
 
+/** The square a marker keeps clear, `half` pixels (at step 1) to each side. */
+function markerBox([x, y]: Offset, step: number, half: number): Box {
+  return { left: x - half * step, top: y - half * step, width: 2 * half * step, height: 2 * half * step };
+}
+
 export class LabelLayer {
   /** The DOM labels' layout is needed after camera or geometry movement, but not every frame. */
   dirty = true;
   /** Point labels live between rebuilds: there is no need to recreate the DOM every frame. */
   private readonly pointLabels = new Map<string, CSS2DObject>();
+  /** The letters of the planes in space, by section id: a hidden plane has none (it is not in the figure). */
+  private readonly planeLabels = new Map<string, CSS2DObject>();
   /** The axis letter at the origin; a named construction there replaces it. */
   private originLabel: CSS2DObject | null = null;
   /** The finished measurement of the selected object; its label steps aside across the line, never along it. */
@@ -89,6 +97,35 @@ export class LabelLayer {
   /** Forget every point label (the viewport is being disposed). */
   dispose(): void {
     this.pointLabels.clear();
+    this.planeLabels.clear();
+  }
+
+  /** The letter of a plane in space stands at the corner 3 of its window and follows the labels' own switch. */
+  private syncPlanes(): void {
+    const alive = new Set<string>();
+    for (const section of this.host.figure().sections) {
+      const corner = section.corners[2];
+      if (section.label === undefined || !corner) continue;
+      alive.add(section.id);
+      let label = this.planeLabels.get(section.id);
+      if (!label) {
+        const element = document.createElement('div');
+        element.dataset.planeLabel = section.id;
+        label = new CSS2DObject(element);
+        label.center.set(0.5, 0.5);
+        this.planeLabels.set(section.id, label);
+        this.groups.labels.add(label);
+      }
+      label.position.set(corner[0], corner[1], corner[2]);
+      label.element.className = 'scene-label scene-label--aux scene-label--plane';
+      if (label.element.textContent !== section.label) label.element.textContent = section.label;
+    }
+    for (const [id, label] of this.planeLabels) {
+      if (alive.has(id)) continue;
+      this.groups.labels.remove(label);
+      label.element.remove();
+      this.planeLabels.delete(id);
+    }
   }
 
   /**
@@ -118,6 +155,7 @@ export class LabelLayer {
     }
 
     this.syncOrigin();
+    this.syncPlanes();
 
     for (const [id, label] of this.pointLabels) {
       if (alive.has(id)) continue;
@@ -173,7 +211,11 @@ export class LabelLayer {
     // as unfinished and the loop never comes to rest. `setFlags` sets it again when the
     // labels are switched back on.
     this.dirty = false;
-    if (!this.host.flags().labels) return;
+    if (!this.host.flags().labels) {
+      // The numbers on the axes are labels as well: with the labels switched off they go, unthinned as they are.
+      for (const element of this.host.root().querySelectorAll<HTMLElement>('.scene-label--tick')) element.style.visibility = 'hidden';
+      return;
+    }
 
     const root = this.host.root();
     const canvas = root.getBoundingClientRect();
@@ -191,6 +233,7 @@ export class LabelLayer {
       elements.set(id, element);
     };
 
+    const markers: Box[] = [];
     const pointEntries = this.host
       .figure()
       .points.map((point) => ({ point, label: this.pointLabels.get(point.id) }))
@@ -202,6 +245,8 @@ export class LabelLayer {
       element.classList.remove('scene-label--compact');
       const coords = element.querySelector<HTMLElement>('.scene-label__coords');
       track(`point:${point.id}`, element);
+      const marker = this.markerOnScreen(point, canvas);
+      if (marker) markers.push(markerBox(marker, step, 8));
       requests.push({
         kind: 'point',
         id: `point:${point.id}`,
@@ -209,6 +254,8 @@ export class LabelLayer {
         previous: this.offsets.get(element),
         ...(coords && !coords.hidden
           ? {
+              beside: true as const,
+              ...(marker ? { marker } : {}),
               compactBase: () => {
                 element.classList.add('scene-label--compact');
                 return measure(element);
@@ -216,6 +263,14 @@ export class LabelLayer {
             }
           : {}),
       });
+    }
+
+    // The letter of a plane in space is placed after the points, so a vertex keeps its place, and it never vanishes.
+    for (const [id, label] of this.planeLabels) {
+      const element = label.element;
+      element.style.visibility = '';
+      track(`plane:${id}`, element);
+      requests.push({ kind: 'anchored', id: `plane:${id}`, base: measure(element), previous: this.offsets.get(element) });
     }
 
     // The size of the selected object goes before the solution cues: it is written because the
@@ -246,7 +301,9 @@ export class LabelLayer {
     let axisIndex = 0;
     for (const element of root.querySelectorAll<HTMLElement>('.scene-label--axis')) {
       element.style.translate = '';
-      if (element.dataset.suppressed === 'true' || headOn.has(element.dataset.axisLabel as 'x' | 'y' | 'z')) {
+      // The letter of a unit vector stands with its own axis: pointing at the viewer it is no better placed.
+      const axis = element.dataset.unitAxis ?? element.dataset.axisLabel;
+      if (element.dataset.suppressed === 'true' || headOn.has(axis as 'x' | 'y' | 'z')) {
         element.style.visibility = 'hidden';
         continue;
       }
@@ -257,7 +314,33 @@ export class LabelLayer {
       requests.push({ kind: 'axis', id, base: measure(element) });
     }
 
-    for (const result of placeLabels(boxOf(canvas), step, requests)) {
+    // The numbers on the ticks go last, after every letter and name: each stands at its tick or is not written.
+    // Of the integers of an axis only every n-th is written, the n at which neighbours do not touch on screen.
+    for (const [axis, ticks] of this.tickLabels(root)) {
+      const boxes = ticks.map((tick) => ({ ...tick, box: measure(tick.element) }));
+      const label = {
+        width: Math.max(...boxes.map(({ box }) => box.width)),
+        height: Math.max(...boxes.map(({ box }) => box.height)),
+      };
+      const every = headOn.has(axis) ? Infinity : tickLabelStep(this.closestTicks(boxes), label, 6 * step);
+      for (const { value, element, box } of boxes) {
+        if (value % every !== 0) {
+          element.style.visibility = 'hidden';
+          continue;
+        }
+        element.style.visibility = '';
+        const id = `tick:${axis}:${value}`;
+        track(id, element);
+        requests.push({ kind: 'tick', id, base: box });
+      }
+    }
+
+    // A chip with coordinates is wider than its point: the point itself, where it truly stands on screen, stays
+    // uncovered, and the chip stands beside it or is joined to it by a line.
+    const dots = requests.flatMap((request): Box[] =>
+      request.kind === 'point' && request.beside && request.marker ? [markerBox(request.marker, step, MARKER_HALF)] : [],
+    );
+    for (const result of placeLabels(boxOf(canvas), step, requests, dots, markers)) {
       const element = elements.get(result.id);
       if (!element) continue;
       if (result.hidden) {
@@ -276,6 +359,50 @@ export class LabelLayer {
         element.style.setProperty('--label-leader-angle', `${result.leader.angle}rad`);
       }
     }
+  }
+
+  /** The numbers on the axes, by axis, each axis' numbers in the order of their values. */
+  private tickLabels(root: HTMLElement): Map<'x' | 'y' | 'z', { value: number; element: HTMLElement }[]> {
+    const byAxis = new Map<'x' | 'y' | 'z', { value: number; element: HTMLElement }[]>();
+    if (!this.host.flags().axes) {
+      for (const element of root.querySelectorAll<HTMLElement>('.scene-label--tick')) element.style.visibility = 'hidden';
+      return byAxis;
+    }
+    for (const element of root.querySelectorAll<HTMLElement>('.scene-label--tick')) {
+      const axis = element.dataset.tickAxis as 'x' | 'y' | 'z';
+      const list = byAxis.get(axis) ?? [];
+      list.push({ value: Number(element.dataset.tickValue), element });
+      byAxis.set(axis, list);
+    }
+    for (const list of byAxis.values()) list.sort((a, b) => a.value - b.value);
+    return byAxis;
+  }
+
+  /**
+   * The vector from one tick to the next on screen, the shortest over the axis: where the numbers are
+   * closest. Taken from the numbers' own places, which stand at their ticks.
+   */
+  private closestTicks(ticks: readonly { value: number; box: Box }[]): [number, number] {
+    let closest: [number, number] = [Infinity, 0];
+    const centre = (box: Box): Offset => [box.left + box.width / 2, box.top + box.height / 2];
+    for (let i = 1; i < ticks.length; i += 1) {
+      const gap = ticks[i].value - ticks[i - 1].value;
+      if (gap <= 0) continue;
+      const [ax, ay] = centre(ticks[i - 1].box);
+      const [bx, by] = centre(ticks[i].box);
+      const unit: [number, number] = [(bx - ax) / gap, (by - ay) / gap];
+      if (Math.hypot(...unit) < Math.hypot(...closest)) closest = unit;
+    }
+    // A single number has nothing beside it: every one is written.
+    return Number.isFinite(closest[0]) ? closest : [1e6, 0];
+  }
+
+  /** Where the marker of a point stands on the page, or null behind the camera. */
+  private markerOnScreen(point: RenderPoint, canvas: DOMRect): Offset | null {
+    const view = this.host.view();
+    const ndc = new THREE.Vector3(...point.xyz).project(view);
+    if (ndc.z > 1) return null;
+    return [canvas.left + (ndc.x * 0.5 + 0.5) * canvas.width, canvas.top + (-ndc.y * 0.5 + 0.5) * canvas.height];
   }
 
   /** The offsets that put the measure across its line, from where the line points on screen now. */

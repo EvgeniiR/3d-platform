@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectionBase } from '../geometry/project';
+import type { FigureBase } from '../geometry/project';
 import { computeFigure } from './figure';
 import { projectionLabels, projectionPlaneOf } from './projection';
 import { resolveScene } from './resolveScene';
@@ -21,7 +21,7 @@ function idOf(geometry: FigureGeometry, name: string): string {
   return point.id;
 }
 
-function faceBase(geometry: FigureGeometry, names: string[]): ProjectionBase {
+function faceBase(geometry: FigureGeometry, names: string[]): FigureBase {
   const wanted = names
     .map((name) => idOf(geometry, name))
     .sort()

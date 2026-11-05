@@ -143,7 +143,7 @@ These experiments describe the revisions measured in section 2; current ownershi
    was their order. A role enumeration is one generator per goal, and a request for an object that waits in the
    independent-branch backlog blocked every later role of the goal: the foot of `M` on a base waited for the
    centre of the base, so the division-scale row that proves the distance was never created. The backlog now
-   releases its oldest branch only when the job queue drains or a research tranche asks (a work timer opens a branch that re-expands every goal and exhausts the fact store; a tuned interval solved `ctl-box-A-to-BDA1` and lost `p8-cube-skew-AC-BD1`), collinear carriers of a foot are one
+   releases a branch, a structural one before the oldest, only when the job queue drains or a research tranche asks (a work timer opens a branch that re-expands every goal and exhausts the fact store; a tuned interval solved `ctl-box-A-to-BDA1` and lost `p8-cube-skew-AC-BD1`), collinear carriers of a foot are one
    candidate, rows that need no new object come first, and the translated end of a linear dihedral angle is a
    figure point when its position is one, in either orientation of the two sides (the unsigned dihedral angle is
    symmetric). The technique enumeration limits at those measured revisions are not the constraint: raising
@@ -176,9 +176,11 @@ of them, and none is needed here.
    only the pairs an open goal reads, because eager saturation of a 16-vertex prism fills the 512-fact cap
    with irrelevant orthogonalities before the volume's own construction runs (the regression introduced by
    `c867f470`, when source closure became eager).
-3. **Budget by time, not by a constant.** Two to three seconds for the first proof in the interactive
-   path, then background continuation from the same frontier. A constant is spent mostly on dispatch, not
-   on search, until every rule runs only for the facts it reads (section 3, cause 1).
+3. **A clock for the page, a constant for the proof.** The page hears after two to three seconds, then
+   background continuation goes on from the same frontier; the search ends on its work limit, because a
+   proof chosen under a clock differs between machines and a saved lesson returns only to the same proof.
+   The constant is spent mostly on dispatch, not on search, until every rule runs only for the facts it
+   reads (section 3, cause 1).
 4. **Roles from constructions.** Feet on any plane or line, line–plane meets and parallels through a
    point as ordinary candidates, positioned by the exact model and proved through the closure.
 5. **Terminal cases.** Zero and right angles, parallel and perpendicular relations answered directly.
@@ -196,9 +198,9 @@ of them, and none is needed here.
 with the key lemma forbidden. Each run that proves is a different approach. Techniques remain useful
 as priority hints. The ordinary path retains one source job and bounded complete-proof alternatives;
 its tool-free, main-reduction and key-lemma restrictions use the same agenda and compete only after
-original-rule replay. Interactive search has one request clock and continues a bounded unsuccessful
-job in worker slices; proof depth, constructor domain, support diversity, residency and saved-proof
-replay keep separate limits. These mechanisms do not establish completeness or school quality:
+original-rule replay. Interactive search has one request clock that only hands the worker back, and one
+resume finishes the stopped job; proof depth, constructor domain, support diversity, residency and
+saved-proof replay keep separate limits. These mechanisms do not establish completeness or school quality:
 structural section discovery, composed theorem coverage and the printed argument remain acceptance
 conditions for the concrete affected problems.
 

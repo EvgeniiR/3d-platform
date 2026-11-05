@@ -18,6 +18,7 @@ function resting(): StripInput {
     faceSnap: true,
     dragAxis: 'plane',
     facesShown: true,
+    gridTarget: false,
     pendingSegmentStart: null,
     sketch: { relationPick: null, pendingLineStart: false, pendingAnglePoints: 0, selectionCount: 0 },
     waitingField: null,
@@ -132,11 +133,43 @@ describe('the precedence of the strip', () => {
     expect(stripStatus({ ...resting(), mode: 'move', faceSnap: false }).message).toContain('привязка выключена');
   });
 
+  it('does not offer horizontal or vertical travel to points that travel along a plane or a line', () => {
+    const move = (moveFreedom: { free: boolean; plane: boolean; line: boolean }, dragAxis: 'plane' | 'vertical' = 'plane') =>
+      stripStatus({ ...resting(), mode: 'move', dragAxis, moveFreedom }).message;
+    // Only points of a plane can be moved: no horizontal, no vertical, but where they go.
+    expect(move({ free: false, plane: true, line: false })).toContain('по своей плоскости');
+    expect(move({ free: false, plane: true, line: false })).not.toContain('горизонтали');
+    expect(move({ free: false, plane: true, line: false }, 'vertical')).not.toContain('вверх');
+    expect(move({ free: false, plane: false, line: true })).toContain('по своей прямой');
+    expect(move({ free: false, plane: true, line: true })).toContain('плоскости или прямой');
+    // A free point keeps its hint, and the points bound to something are named after it.
+    expect(move({ free: true, plane: false, line: false })).toContain('по горизонтали');
+    expect(move({ free: true, plane: true, line: false }, 'vertical')).toMatch(/вверх или вниз.*по ней/);
+  });
+
   it('names the first end of an unfinished segment, and the wireframe variant of the hint', () => {
     expect(stripStatus({ ...resting(), mode: 'draw', pendingSegmentStart: 'a' })).toMatchObject({ mode: null, kind: 'action' });
     expect(stripStatus({ ...resting(), mode: 'draw', pendingSegmentStart: 'a' }).message).toContain('A');
     expect(stripStatus({ ...resting(), mode: 'draw', facesShown: false }).message).toContain('Каркас');
     expect(stripStatus({ ...resting(), mode: 'points', facesShown: false }).message).toContain('Каркас');
+  });
+
+  it('says the grid is a target where the scene has no figure, for the Point tool and the segment tool', () => {
+    for (const mode of ['points', 'draw'] as const) {
+      expect(stripStatus({ ...resting(), mode, gridTarget: true }).message).toContain('сетк');
+      expect(stripStatus({ ...resting(), mode, gridTarget: false }).message).not.toContain('сетк');
+    }
+    expect(stripStatus({ ...resting(), mode: 'points', gridTarget: true }).message).toMatch(/ос[ьи]/);
+    // A plane of the scene is a target the hint names, and no hint asks for a mouse: a touch is a press as well.
+    for (const mode of ['points', 'draw'] as const) {
+      for (const gridTarget of [true, false]) {
+        const withPlane = stripStatus({ ...resting(), mode, gridTarget, hasPlanes: true, facesShown: true }).message;
+        const without = stripStatus({ ...resting(), mode, gridTarget, facesShown: true }).message;
+        expect(withPlane, `${mode} ${gridTarget}`).toContain('плоскост');
+        expect(without, `${mode} ${gridTarget}`).not.toBe(withPlane);
+        expect(`${withPlane}${without}`).not.toContain('Щёлкните');
+      }
+    }
   });
 
   it('asks for the next point of a waiting task field, before the selection and the task', () => {
@@ -182,7 +215,7 @@ describe('the precedence of the strip', () => {
     });
     expect(stripStatus({ ...resting(), task: { ...ready, solutionReadable: true } }).message).toBe(SOLVED_LINE);
     expect(stripStatus({ ...resting(), task: ready }).message).toBe('hint:«Разбор решения»');
-    expect(stripStatus(resting()).message).toContain('фигуру слева или задачу справа');
+    expect(stripStatus(resting()).message).toContain('вкладку «Построение» или «Задача» справа');
     expect(stripStatus({ ...resting(), bothColumnsOpen: false }).message).toBe('Выберите задачу или построение');
   });
 
@@ -250,6 +283,17 @@ describe('the capture bar', () => {
       title: 'Плоскость',
       progress: '1 из 3',
     });
+  });
+
+  it('words a request for the next object as the strip does, for the drawings that are visible, never naming a net the scene may not have', () => {
+    const request = captureRequestOf({
+      ...idle,
+      collecting: { title: 'T', prompt: 'Укажите вторую вершину диагонали', total: 2, atLeast: undefined, chosenCount: 1 },
+    });
+    expect(request?.message).toBe('Укажите вторую вершину диагонали на любом видимом чертеже');
+    expect(stripStatus({ ...resting(), collecting: { title: 'T', prompt: 'Укажите вторую вершину диагонали' } }).message).toBe(
+      request?.message,
+    );
   });
 
   it('counts an open-ended request by its own rule', () => {

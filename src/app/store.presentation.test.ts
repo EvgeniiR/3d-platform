@@ -154,6 +154,7 @@ describe('showing preparation', () => {
       { type: 'set-presentation', key: 'netLengths', value: false },
       { type: 'set-presentation', key: 'sceneMeasures', value: true },
       { type: 'set-presentation', key: 'projectionHeights', value: false },
+      { type: 'set-presentation', key: 'projectionAxes', value: false },
       { type: 'set-presentation', key: 'labelScale', value: 'huge' },
       { type: 'set-presentation', key: 'projection', value: 'parallel' },
     );
@@ -169,6 +170,7 @@ describe('showing preparation', () => {
     expect(restored.presentation.netLengths).toBe(false);
     expect(restored.presentation.sceneMeasures).toBe(true);
     expect(restored.presentation.projectionHeights).toBe(false);
+    expect(restored.presentation.projectionAxes).toBe(false);
     expect(restored.presentation.labelScale).toBe('huge');
     expect(restored.presentation.projection).toBe('parallel');
     expect(restored.hideAnswer).toBe(true);
@@ -222,6 +224,8 @@ describe('showing preparation', () => {
       faces: false,
       axes: false,
       grid: false,
+      unitVectors: false,
+      axisNumbers: false,
     };
     const prepared = reducer(start, { type: 'set-presentation', key: 'flags', value: flags });
 

@@ -5,7 +5,7 @@ import { prepareAngle } from '../angles/prepare';
 import { ANGLE_RULES } from '../angles/registry';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { auxiliaryId, stableKey } from '../claim/identity';
-import { createOrdinaryFamilySession } from '../claim/ordinaryFamily';
+import { createOrdinaryFamilySession, ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { factShape } from '../claim/factShape';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 
@@ -30,6 +30,7 @@ it('re-enters a retained midpoint for a subsequent point-line demand under the s
     rules: ANGLE_RULES,
     authority: FIGURE_AUTHORITY,
     stableChecks: ordinarySourceChecks(ANGLE_RULES),
+    limits: { proposals: ORDINARY_WORK, expansions: ORDINARY_WORK },
   });
   const centre = auxiliaryId({ kind: 'midpoint', a: 'A', b: 'C' });
   for (let slice = 0; slice < 2048 && !owner.workspace.snapshot.points[centre]; slice++) owner.advance(1);

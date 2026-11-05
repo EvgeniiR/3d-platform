@@ -33,6 +33,8 @@ export function coordinateAffineClosure(
     if (!record) throw new Error('Missing authored definition');
     const def = record.def;
     if (def.kind !== 'midpoint' && def.kind !== 'ratio' && def.kind !== 'on-line') throw new OutsideCoordinateSlice();
+    // Frame references never reach the solver: solverFrameView (D-069).
+    if (def.kind === 'on-line' && def.axis !== undefined) throw new OutsideCoordinateSlice();
     visiting.add(id);
     visit(def.a, depth + 1);
     visit(def.b, depth + 1);

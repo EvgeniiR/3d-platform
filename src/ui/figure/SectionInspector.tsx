@@ -8,13 +8,15 @@ import { sectionShifted, taskFieldOfSection } from '../../app/sectionConstructio
 import { planSectionShift } from '../../app/sectionShift';
 import { shareText } from '../../model/definitions';
 import { sectionPlaneRef } from '../../model/sceneObjects';
+import { coordinatePlaneOf } from '../../model/planeRef';
 import { bodyWordOf, describePlane, describeSection, sectionPlaneName } from '../../model/sceneWording';
 import type { FigureFace } from '../../model/figure';
 import { sectionMeasures } from '../../model/measures';
-import type { ResolvedScene, Scene, SceneBody, SceneSection } from '../../model/types';
+import { SPACE_TARGET, type ResolvedScene, type Scene, type SceneBody, type SceneSection } from '../../model/types';
 import type { Action } from '../../app/store';
 import type { MeasureScale } from '../../math/dimension';
-import { Button, Callout } from '../atoms';
+import { Button, Callout, Field, TextInput } from '../atoms';
+import { planeEquation } from '../../model/relations';
 import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
 import type { InspectorContext } from './inspectorContext';
@@ -28,7 +30,7 @@ import type { InspectorContext } from './inspectorContext';
  * not move while the plane does.
  */
 function sectionDefinitionText(scene: Scene, section: SceneSection, resolved: ResolvedSection | undefined): string {
-  const of = section.target ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : '';
+  const of = section.target && section.target !== SPACE_TARGET ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : '';
   const parallel = sectionShifted(section) ? '∥ ' : '';
   const letters = sectionPlaneName(scene, section);
   const shape = resolved?.geometry?.kind === 'circle' ? tr('Круг') : tr('Многоугольник');
@@ -229,6 +231,46 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
   const section = scene.sections.find((candidate) => candidate.id === selection.id);
   const resolved = props.sections.find((candidate) => candidate.id === selection.id);
   if (!section) return unavailable;
+  if (section.target === SPACE_TARGET) {
+    // A plane in space: its letter and its definition, no shift, no task and no area. The equation
+    // waits behind the reveal of the measures (D-059).
+    const window = resolved?.geometry?.kind === 'window' ? resolved.geometry : null;
+    return shell(
+      title,
+      <>
+        {coordinatePlaneOf(sectionPlaneRef(section)) === null ? (
+          <>
+            <p className="definition-card">
+              {tr('Плоскость {{0}}: {{1}}', [section.name ?? '', describePlane(scene, sectionPlaneRef(section), 'phrase')])}
+            </p>
+            <Field label={tr('Буква')}>
+              <TextInput
+                value={section.name ?? ''}
+                onChange={(name) => dispatch({ type: 'rename-plane', id: section.id, name })}
+                ariaLabel={tr('Буква плоскости {{0}}', [section.name ?? ''])}
+              />
+            </Field>
+          </>
+        ) : (
+          // A coordinate plane is Oxy, Oyz or Ozx: it has no letter to change.
+          <p className="definition-card">{tr('Плоскость {{0}}', [describePlane(scene, sectionPlaneRef(section), 'phrase')])}</p>
+        )}
+        {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
+        {main}
+        {furtherActions}
+        {appearance(
+          <ObjectStyleEditor
+            current={section.color ?? 'default'}
+            label={describeSection(scene, section)}
+            onColor={(color) => dispatch({ type: 'set-section-color', id: section.id, color })}
+          />,
+        )}
+        {removals}
+      </>,
+      window ? [planeEquation(window.plane, state.scale)] : [],
+      true,
+    );
+  }
   const taskField = taskFieldOfSection(scene, state.taskKind, state.slots, section.id);
   // The heading already says «Сечение MNK»; the line below it names the plane instead,
   // because that — and not the polygon — is what the document holds (D-092).
@@ -274,7 +316,7 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
             круг», «осевое сечение цилиндра — прямоугольник», «плоскость совпала с гранью». */}
       {resolved?.geometry?.kind === 'polygon' && resolved.geometry.coincidesWithFace ? (
         <Callout kind="info">{tr('Секущая плоскость совпадает с плоскостью грани: сечение — сама эта грань.')}</Callout>
-      ) : resolved?.geometry?.note ? (
+      ) : resolved?.geometry && resolved.geometry.kind !== 'window' && resolved.geometry.note ? (
         <Callout kind="info">{resolved.geometry.note}</Callout>
       ) : null}
       {main}

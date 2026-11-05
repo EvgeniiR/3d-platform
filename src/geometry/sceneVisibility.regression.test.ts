@@ -11,6 +11,8 @@ import {
   surfaceCirclePieces,
   type Span,
 } from './sceneVisibility';
+import { bodyKey, containmentOf, FIGURE_KEY } from './containment';
+import { occluded } from './visible';
 import type { Solid } from './quadric';
 import { add, centroid, dot, length, scale, sub, unit, type Eye, type Pt2, type Vec } from './vec';
 
@@ -57,6 +59,27 @@ const CYLINDER: Solid = { kind: 'cylinder', base: [3.6, 1, 0], top: [3.6, 1, 2],
 const OUTER_SPHERE: Solid = { kind: 'sphere', center: [1, -2.4, 1], radius: 0.8 };
 const INNER_SPHERE: Solid = { kind: 'sphere', center: [1, 1, 1], radius: 0.6 };
 
+/** Which of the cube and the solids lies in which, as the render model decides it. */
+function containmentFor(solids: readonly Solid[]) {
+  return containmentOf(
+    [
+      {
+        key: FIGURE_KEY,
+        kind: 'polyhedron',
+        shell: { faces: FACES.map((ids) => ({ ids, corners: ids.map((id) => CUBE[id]) })), centre: [1, 1, 1] },
+        vertices: Object.values(CUBE),
+      },
+      ...solids.map((solid, index) => ({ key: bodyKey(`body-${index}`), kind: 'round' as const, solid })),
+    ],
+    4e-7,
+  );
+}
+
+/** The bodies of a scene for `sceneVisibility`: their ids and who contains whom. */
+function bodiesOf(solids: readonly Solid[]) {
+  return { bodyIds: solids.map((_, index) => `body-${index}`), containment: containmentFor(solids) };
+}
+
 function figure(solids: readonly Solid[]): ProjectionInput {
   return {
     points: Object.entries(CUBE).map(([id, xyz]) => ({ id, name: id, role: 'vertex' as const, xyz })),
@@ -81,6 +104,7 @@ function figure(solids: readonly Solid[]): ProjectionInput {
       },
     ],
     bodies: solids.map((solid, index) => ({ id: `body-${index}`, solid })),
+    containment: containmentFor(solids),
   };
 }
 
@@ -134,6 +158,7 @@ describe('the projection says what the shared visibility says', () => {
       const visibility = sceneVisibility(
         { faces: input.faces, centre: projection.centre, solids },
         { kind: 'parallel', direction: projection.view },
+        bodiesOf(solids),
       );
 
       for (const circle of input.circles) {
@@ -152,6 +177,11 @@ describe('the projection says what the shared visibility says', () => {
         const expected = outline.rings.reduce((sum, ring) => sum + hiddenLength(ring, flat), 0);
         const got = projection.bodies[index].arcs.filter((arc) => arc.hidden).reduce((sum, arc) => sum + flatLength(arc.at), 0);
         expect(got, `${where} body ${body.id}`).toBeCloseTo(expected, 6);
+        const generators = hiddenLength(outline.segments, flat);
+        const drawnGenerators = projection.bodies[index].segments
+          .filter((piece) => piece.hidden)
+          .reduce((sum, piece) => sum + flatLength([piece.a, piece.b]), 0);
+        expect(drawnGenerators, `${where} generators of ${body.id}`).toBeCloseTo(generators, 6);
       });
 
       const cut = input.sections[0];
@@ -178,7 +208,7 @@ describe('the projection says what the shared visibility says', () => {
     const hit = directions().some(([x, y, z]) => {
       const eye: Eye = { kind: 'parallel', direction: [x, y, z] };
       const centre = centroid(Object.values(CUBE));
-      const withSolids = sceneVisibility({ faces: input.faces, centre, solids }, eye);
+      const withSolids = sceneVisibility({ faces: input.faces, centre, solids }, eye, bodiesOf(solids));
       const facingOnly = sceneVisibility({ faces: input.faces, centre, solids: [] }, eye);
       return input.segments
         .filter((segment) => segment.kind === 'edge')
@@ -203,7 +233,7 @@ describe('the sphere inside a polyhedron keeps its outline (the stated exception
   it('is not dashed by the faces around it, from any eye of the grid', () => {
     for (const eye of eyes) {
       const centre = centroid(Object.values(CUBE));
-      const visibility = sceneVisibility({ faces: figure(solids).faces, centre, solids }, eye);
+      const visibility = sceneVisibility({ faces: figure(solids).faces, centre, solids }, eye, bodiesOf(solids));
       // The last ring is the silhouette circle.
       const silhouette = solidOutline(visibility, INNER_SPHERE).rings.at(-1)!;
       expect(silhouette.length).toBeGreaterThan(0);
@@ -217,6 +247,7 @@ describe('the sphere inside a polyhedron keeps its outline (the stated exception
     const visibility = sceneVisibility(
       { faces: figure(solids).faces, centre, solids: [INNER_SPHERE, blocker] },
       { kind: 'parallel', direction: [0, 0, -1] },
+      bodiesOf([INNER_SPHERE, blocker]),
     );
     const silhouette = solidOutline(visibility, INNER_SPHERE).rings.at(-1)!;
     expect(silhouette.every((piece) => piece.hidden)).toBe(true);
@@ -272,7 +303,7 @@ describe('circles on a round solid nested in a polyhedron', () => {
           { kind: 'point', at: [1 - 7 * x, 1 - 7 * y, 1 - 7 * z] },
         ];
         for (const eye of eyes) {
-          const visibility = sceneVisibility({ faces: input.faces, centre, solids: [solid] }, eye);
+          const visibility = sceneVisibility({ faces: input.faces, centre, solids: [solid] }, eye, bodiesOf([solid]));
           const outline = solidOutline(visibility, solid);
           outline.circles.forEach((circle, index) => {
             for (const piece of outline.rings[index]) {
@@ -294,7 +325,7 @@ describe('circles on a round solid nested in a polyhedron', () => {
         const projection = project(input, { kind: 'direction', direction: v3int(x, y, z), through: v3int(1, 1, 1) });
         const flat = (at: Vec) => spaceToFlat(projection, at);
         const eye: Eye = { kind: 'parallel', direction: projection.view };
-        const visibility = sceneVisibility({ faces: input.faces, centre: projection.centre, solids: [solid] }, eye);
+        const visibility = sceneVisibility({ faces: input.faces, centre: projection.centre, solids: [solid] }, eye, bodiesOf([solid]));
         const outline = solidOutline(visibility, solid);
         let expected = 0;
         outline.circles.forEach((circle, index) => {
@@ -314,7 +345,7 @@ describe('circles on a round solid nested in a polyhedron', () => {
     const centre = centroid(Object.values(CUBE));
     for (const [x, y, z] of directions()) {
       const eye: Eye = { kind: 'parallel', direction: [x, y, z] };
-      const visibility = sceneVisibility({ faces: input.faces, centre, solids: [INNER_SPHERE] }, eye);
+      const visibility = sceneVisibility({ faces: input.faces, centre, solids: [INNER_SPHERE] }, eye, bodiesOf([INNER_SPHERE]));
       for (const piece of surfaceCirclePieces(visibility, INNER_SPHERE, cut)) {
         expect(piece.hidden, `from (${x}, ${y}, ${z})`).toBe(hiddenByItself(INNER_SPHERE, eye, middleOf(cut, piece)));
       }
@@ -334,7 +365,7 @@ describe('a circle on a face', () => {
       { eye: { kind: 'point', at: [1 - 6 * x, 1 - 6 * y, 1 - 6 * z] }, name: `point from (${-x}, ${-y}, ${-z})` },
     ]);
     for (const { eye, name } of eyes) {
-      const visibility = sceneVisibility({ faces: input.faces, centre, solids: [OUTER_SPHERE] }, eye);
+      const visibility = sceneVisibility({ faces: input.faces, centre, solids: [OUTER_SPHERE] }, eye, bodiesOf([OUTER_SPHERE]));
       for (const circle of input.circles) {
         const outward = unit(sub(circle.center, centre))!;
         // Which side of the face's plane the eye is on: the same number for a parallel and a point eye.
@@ -356,10 +387,220 @@ describe('a circle on a face', () => {
     const visibility = sceneVisibility(
       { faces: input.faces, centre, solids: [OUTER_SPHERE] },
       { kind: 'parallel', direction: [0, 0.2, 1] },
+      bodiesOf([OUTER_SPHERE]),
     );
     const pieces = faceCirclePieces(visibility, input.circles[2]);
     const runs = runsOf(pieces);
     expect(runs.reduce((sum, run) => sum + run.points.length - 1, 0)).toBe(pieces.length);
     expect(length(sub(runs[0].points[0], pieces[0].from))).toBe(0);
+  });
+});
+
+/**
+ * One containment rule for every pair of bodies: a body is drawn through the bodies that contain it,
+ * and is covered by the others in front of it. Written as differences: the answer for a pair must be
+ * the answer for each body alone, and for a body standing apart it must be covered where it is covered.
+ */
+describe('a body inside another body', () => {
+  // Every fourth direction: the grid is large, and the cases below differ in the bodies, not in the eye.
+  const eyes: Eye[] = directions()
+    .filter((_, index) => index % 4 === 0)
+    .flatMap(([x, y, z]) => [
+      { kind: 'parallel' as const, direction: [x, y, z] as Vec },
+      { kind: 'point' as const, at: [1 - 7 * x, 1 - 7 * y, 1 - 7 * z] as Vec },
+    ]);
+  const NO_FACES = { faces: [], centre: [0, 0, 1] as Vec };
+
+  const roundSet = (solids: readonly Solid[]) => ({
+    bodyIds: solids.map((_, index) => `body-${index}`),
+    containment: containmentOf(
+      solids.map((solid, index) => ({ key: bodyKey(`body-${index}`), kind: 'round' as const, solid })),
+      1e-7,
+    ),
+  });
+  const hiddenSpace = (pieces: readonly Span[]) =>
+    pieces.filter((piece) => piece.hidden).reduce((sum, piece) => sum + length(sub(piece.to, piece.from)), 0);
+  const outlineOf = (solids: readonly Solid[], eye: Eye, which: number) => {
+    const visibility = sceneVisibility({ ...NO_FACES, solids }, eye, roundSet(solids));
+    const outline = solidOutline(visibility, solids[which]);
+    return { generators: outline.segments, rings: outline.rings };
+  };
+
+  const OUTER_CYLINDER: Solid = { kind: 'cylinder', base: [0, 0, 0], top: [0, 0, 2], radius: 1 };
+  const PAIRS: Record<string, { outer: Solid; inner: Solid }> = {
+    'a cylinder strictly inside a cylinder': {
+      outer: OUTER_CYLINDER,
+      inner: { kind: 'cylinder', base: [0.1, 0, 0.4], top: [0.1, 0, 1.6], radius: 0.4 },
+    },
+    'coaxial cylinders sharing the centres of their bases': {
+      outer: OUTER_CYLINDER,
+      inner: { kind: 'cylinder', base: [0, 0, 0], top: [0, 0, 2], radius: 0.5 },
+    },
+    'a cone on the base of a cylinder': {
+      outer: OUTER_CYLINDER,
+      inner: { kind: 'cone', base: [0, 0, 0], apex: [0, 0, 2], radius: 1 },
+    },
+    'a sphere in a cylinder': { outer: OUTER_CYLINDER, inner: { kind: 'sphere', center: [0.1, 0, 1], radius: 0.8 } },
+    'a cylinder in a sphere': {
+      outer: { kind: 'sphere', center: [0, 0, 1], radius: Math.SQRT2 },
+      inner: { kind: 'cylinder', base: [0, 0, 0], top: [0, 0, 2], radius: 1 },
+    },
+    'a cone in a cone': {
+      outer: { kind: 'cone', base: [0, 0, 0], apex: [0, 0, 2], radius: 1 },
+      inner: { kind: 'cone', base: [0, 0, 0.2], apex: [0, 0, 1.5], radius: 0.4 },
+    },
+  };
+
+  for (const [name, { outer, inner }] of Object.entries(PAIRS)) {
+    it(`${name}: each body is drawn as it would be alone, from every eye of the grid`, () => {
+      let covered = 0;
+      for (const eye of eyes) {
+        for (const [which, solid] of [inner, outer].entries()) {
+          const together = outlineOf([inner, outer], eye, which);
+          const alone = outlineOf([solid], eye, 0);
+          expect(hiddenSpace(together.generators), `${JSON.stringify(eye)} generators of body ${which}`).toBeCloseTo(
+            hiddenSpace(alone.generators),
+            9,
+          );
+          expect(together.rings.length).toBe(alone.rings.length);
+          together.rings.forEach((ring, index) => {
+            expect(
+              ring.map((piece) => piece.hidden),
+              `${JSON.stringify(eye)} ring ${index} of body ${which}`,
+            ).toEqual(alone.rings[index].map((piece) => piece.hidden));
+          });
+          if (hiddenSpace(together.generators) > 0 || together.rings.some((ring) => ring.some((piece) => piece.hidden))) covered += 1;
+        }
+      }
+      // The far half of a base circle is dashed by the body itself: the check is not vacuous.
+      expect(covered).toBeGreaterThan(30);
+    });
+
+    it(`${name}: the projection draws the same pieces as the scene`, () => {
+      const solids = [inner, outer];
+      const input: ProjectionInput = {
+        points: [],
+        segments: [],
+        faces: [],
+        circles: [],
+        sections: [],
+        bodies: solids.map((solid, index) => ({ id: `body-${index}`, solid })),
+        containment: roundSet(solids).containment,
+      };
+      for (const [x, y, z] of directions().filter((_, index) => index % 4 === 0)) {
+        const projection = project(input, { kind: 'direction', direction: v3int(x, y, z), through: v3int(0, 0, 1) });
+        expect(projection.warning).toBeNull();
+        const flat = (at: Vec) => spaceToFlat(projection, at);
+        const visibility = sceneVisibility({ ...NO_FACES, solids }, { kind: 'parallel', direction: projection.view }, roundSet(solids));
+        solids.forEach((solid, index) => {
+          const outline = solidOutline(visibility, solid);
+          const generators = projection.bodies[index].segments
+            .filter((piece) => piece.hidden)
+            .reduce((sum, piece) => sum + flatLength([piece.a, piece.b]), 0);
+          const rings = projection.bodies[index].arcs.filter((arc) => arc.hidden).reduce((sum, arc) => sum + flatLength(arc.at), 0);
+          expect(generators, `(${x}, ${y}, ${z}) generators of body ${index}`).toBeCloseTo(hiddenLength(outline.segments, flat), 6);
+          expect(rings, `(${x}, ${y}, ${z}) circles of body ${index}`).toBeCloseTo(
+            outline.rings.reduce((sum, ring) => sum + hiddenLength(ring, flat), 0),
+            6,
+          );
+        });
+      }
+    });
+  }
+
+  it('a cube in its circumscribed sphere keeps the edges it has alone: facing front solid, back dashed', () => {
+    const sphere: Solid = { kind: 'sphere', center: [1, 1, 1], radius: Math.sqrt(3) };
+    const withSphere = figure([sphere]);
+    const centre = centroid(Object.values(CUBE));
+    let solid = 0;
+    let dashed = 0;
+    for (const eye of eyes) {
+      const around = sceneVisibility({ faces: withSphere.faces, centre, solids: [sphere] }, eye, bodiesOf([sphere]));
+      const alone = sceneVisibility({ faces: withSphere.faces, centre, solids: [] }, eye);
+      for (const segment of withSphere.segments.filter((candidate) => candidate.kind === 'edge')) {
+        const spans = edgeSpansOf(around, segment);
+        expect(spans, `${segment.id} from ${JSON.stringify(eye)}`).toEqual(edgeSpansOf(alone, segment));
+        const facing = alone.visibleEdges.has([segment.aId, segment.bId].sort().join('|'));
+        expect(spans.every((span) => span.hidden === !facing)).toBe(true);
+        if (facing) solid += 1;
+        else dashed += 1;
+      }
+    }
+    expect(solid).toBeGreaterThan(200);
+    expect(dashed).toBeGreaterThan(200);
+  });
+
+  it('a diagonal and a section side inside the cube are cut as without the circumscribed sphere', () => {
+    const sphere: Solid = { kind: 'sphere', center: [1, 1, 1], radius: Math.sqrt(3) };
+    const withSphere = figure([sphere]);
+    const centre = centroid(Object.values(CUBE));
+    const inside: [Vec, Vec][] = [
+      [CUBE.A, CUBE.G],
+      [CUBE.B, CUBE.H],
+      [
+        [0.3, 0, 0.5],
+        [1.7, 2, 1.5],
+      ],
+    ];
+    let dashed = 0;
+    for (const eye of eyes) {
+      const around = sceneVisibility({ faces: withSphere.faces, centre, solids: [sphere] }, eye, bodiesOf([sphere]));
+      const alone = sceneVisibility({ faces: withSphere.faces, centre, solids: [] }, eye);
+      for (const [from, to] of inside) {
+        const spans = lineSpans(around, from, to);
+        expect(spans, JSON.stringify(eye)).toEqual(lineSpans(alone, from, to));
+        if (spans.some((span) => span.hidden)) dashed += 1;
+      }
+    }
+    expect(dashed).toBeGreaterThan(30);
+  });
+
+  it('a line that is only partly inside keeps being hidden by every body, as before', () => {
+    const sphere: Solid = { kind: 'sphere', center: [1, 1, 1], radius: Math.sqrt(3) };
+    const withSphere = figure([sphere]);
+    const centre = centroid(Object.values(CUBE));
+    // From a cube vertex to a point beyond the sphere: no body contains it, so all of them count.
+    const from = CUBE.A;
+    const to: Vec = [-3, -3, -3];
+    for (const eye of eyes) {
+      const around = sceneVisibility({ faces: withSphere.faces, centre, solids: [sphere] }, eye, bodiesOf([sphere]));
+      const unaware = sceneVisibility({ faces: withSphere.faces, centre, solids: [sphere] }, eye);
+      expect(lineSpans(around, from, to), JSON.stringify(eye)).toEqual(lineSpans(unaware, from, to));
+    }
+  });
+
+  it('a body standing behind another is covered where the other is in front of it', () => {
+    const behind: Solid = { kind: 'cylinder', base: [5, 1, 0], top: [5, 1, 2], radius: 0.7 };
+    const wall: Solid = { kind: 'sphere', center: [1, 1, 1], radius: 1.2 };
+    const centre = centroid(Object.values(CUBE));
+    let covered = 0;
+    let free = 0;
+    for (const eye of eyes) {
+      const cube = figure([behind]);
+      const visibility = sceneVisibility({ faces: cube.faces, centre, solids: [behind] }, eye, bodiesOf([behind]));
+      const outline = solidOutline(visibility, behind);
+      for (const piece of [...outline.segments, ...outline.rings.flat()]) {
+        const middle: Vec = [0, 1, 2].map((i) => (piece.from[i] + piece.to[i]) / 2) as unknown as Vec;
+        // A generator lies on the silhouette of its own body: only the cube in front of it can cover it.
+        if (outline.segments.includes(piece)) {
+          expect(piece.hidden, `generator from ${JSON.stringify(eye)}`).toBe(
+            occluded({ faces: cube.faces, centre, solids: [] }, eye, middle),
+          );
+        }
+        if (piece.hidden) covered += 1;
+        else free += 1;
+      }
+      // A second round solid in front of it covers it the same way.
+      const pair = [behind, wall];
+      const both = sceneVisibility({ faces: [], centre, solids: pair }, eye, roundSet(pair));
+      for (const piece of solidOutline(both, behind).segments) {
+        const middle: Vec = [0, 1, 2].map((i) => (piece.from[i] + piece.to[i]) / 2) as unknown as Vec;
+        expect(piece.hidden, `generator behind the sphere from ${JSON.stringify(eye)}`).toBe(
+          occluded({ faces: [], centre, solids: [wall] }, eye, middle),
+        );
+      }
+    }
+    expect(covered).toBeGreaterThan(30);
+    expect(free).toBeGreaterThan(30);
   });
 });

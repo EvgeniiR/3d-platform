@@ -16,9 +16,9 @@ import { tr } from '../i18n/messages';
 
 import type { Solid } from '../geometry/quadric';
 import { displayName } from '../math/format';
-import { radMul, radSign, type Rad } from '../math/rad';
+import { radDiv, radMul, radSign, type Rad } from '../math/rad';
 import { ExprError, parseExact } from '../math/parse';
-import { vApprox, vEq, vLenSq, vSub, type V3 } from '../math/vec3';
+import { vApprox, vCross, vDot, vEq, vIsZero, vLenSq, vSub, type V3 } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import type { BodyRadius, NewBody, ResolvedScene, Scene, SceneBody } from './types';
 
@@ -37,9 +37,18 @@ export interface ResolvedBody {
   error: string | null;
 }
 
-/** Resolve one body against an arbitrary point provider (also used by dependent points). */
-export function resolveBodyGeometry(body: NewBody | SceneBody, at: (id: string) => V3 | string): BodyGeometry | string {
-  const radiusSq = resolveRadius(body.radius, at);
+/**
+ * Resolve one body against an arbitrary point provider (also used by dependent points).
+ *
+ * `bodyAt` answers for another body when the radius is taken from one (`body-radius`); a caller
+ * that has no scene of bodies leaves it out, and such a radius is then refused in words.
+ */
+export function resolveBodyGeometry(
+  body: NewBody | SceneBody,
+  at: (id: string) => V3 | string,
+  bodyAt?: (id: string) => BodyGeometry | string,
+): BodyGeometry | string {
+  const radiusSq = resolveRadius(body.radius, at, bodyAt);
   if (typeof radiusSq === 'string') return radiusSq;
   if (radSign(radiusSq) <= 0) return tr('Радиус должен быть положительным');
 
@@ -78,25 +87,51 @@ export function solidOfBody(shape: BodyGeometry, radiusSq: number): Solid {
       : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
 }
 
+/**
+ * Every body of a scene resolved once, by id. A body whose radius is another body's resolves
+ * through the same table, so a chain of bodies is computed once and a cycle is told apart from
+ * a long chain: the body that meets itself on the way gets the sentence, and so does every
+ * body that waits for it.
+ */
+export function sceneBodyLookup(bodies: readonly SceneBody[], at: (id: string) => V3 | string): (id: string) => BodyGeometry | string {
+  const done = new Map<string, BodyGeometry | string>();
+  const visiting = new Set<string>();
+  const lookup = (id: string): BodyGeometry | string => {
+    const known = done.get(id);
+    if (known !== undefined) return known;
+    const body = bodies.find((candidate) => candidate.id === id);
+    if (!body) return tr('Тело, радиус которого взят, удалено');
+    if (visiting.has(id)) return tr('Радиусы тел ссылаются друг на друга по кругу');
+    visiting.add(id);
+    const geometry = resolveBodyGeometry(body, at, lookup);
+    visiting.delete(id);
+    done.set(id, geometry);
+    return geometry;
+  };
+  return lookup;
+}
+
+/** The point of a resolved scene by id, or the reason in words — what a body's points are looked up through. */
+function resolvedPointAt(resolved: ResolvedScene): (id: string) => V3 | string {
+  return (id) => {
+    const point = resolved.byId.get(id);
+    if (!point) return tr('Точка {{0}} не найдена', [id]);
+    if (!point.position) return tr('Точка {{0}} не вычислена', [displayName(point.name)]);
+    return point.position;
+  };
+}
+
 export function resolveBodies(scene: Scene, resolved: ResolvedScene): ResolvedBody[] {
+  const lookup = sceneBodyLookup(scene.bodies, resolvedPointAt(resolved));
   return scene.bodies.map((body) => {
     const base = { id: body.id, kind: body.kind, color: body.color, bold: body.bold === true };
-    const failed = (error: string): ResolvedBody => ({ ...base, geometry: null, error });
-
-    const at = (id: string): V3 | string => {
-      const point = resolved.byId.get(id);
-      if (!point) return tr('Точка {{0}} не найдена', [id]);
-      if (!point.position) return tr('Точка {{0}} не вычислена', [displayName(point.name)]);
-      return point.position;
-    };
-
-    const geometry = resolveBodyGeometry(body, at);
-    return typeof geometry === 'string' ? failed(geometry) : { ...base, geometry, error: null };
+    const geometry = lookup(body.id);
+    return typeof geometry === 'string' ? { ...base, geometry: null, error: geometry } : { ...base, geometry, error: null };
   });
 }
 
 /** The squared radius from its definition, or the reason in words. */
-function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad | string {
+function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string, bodyAt?: (id: string) => BodyGeometry | string): Rad | string {
   switch (radius.kind) {
     case 'expr': {
       try {
@@ -114,17 +149,53 @@ function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string): Rad
       if (typeof to === 'string') return to;
       return vLenSq(vSub(to, from));
     }
-    default: {
-      const positions: V3[] = [];
-      for (const ref of radius.refs) {
-        const point = at(ref);
-        if (typeof point === 'string') return point;
-        positions.push(point);
-      }
+    case 'face-incircle':
+    case 'face-circumcircle': {
+      const positions = atAll(radius.refs, at);
+      if (typeof positions === 'string') return positions;
       const outcome = radius.kind === 'face-incircle' ? faceIncircle(positions) : faceCircumcircle(positions);
       return outcome.ok ? outcome.circle.radiusSq : tr('Радиус не определён: {{0}}', [outcome.reason]);
     }
+    case 'body-radius': {
+      if (!bodyAt) return tr('Радиус задан через другое тело');
+      const host = bodyAt(radius.bodyId);
+      if (typeof host === 'string') return host;
+      try {
+        const factor = parseExact(radius.factor ?? '1');
+        if (radSign(factor) <= 0) return tr('Множитель радиуса должен быть положительным');
+        return radMul(radMul(factor, factor), host.radiusSq);
+      } catch (error) {
+        return error instanceof ExprError ? tr('Множитель радиуса: {{0}}', [error.message]) : tr('Радиус не вычисляется');
+      }
+    }
+    case 'to-plane': {
+      const from = at(radius.from);
+      if (typeof from === 'string') return from;
+      const plane = atAll(radius.refs, at);
+      if (typeof plane === 'string') return plane;
+      if (plane.length < 3) return tr('Для плоскости нужны три точки');
+      // d² = (n·(X−P))² / |n|²: the root is never taken, so the radius stays exact wherever the division does.
+      const normal = vCross(vSub(plane[1], plane[0]), vSub(plane[2], plane[0]));
+      if (vIsZero(normal)) return tr('Точки плоскости радиуса лежат на одной прямой');
+      const offset = vDot(normal, vSub(from, plane[0]));
+      return radDiv(radMul(offset, offset), vLenSq(normal)) ?? tr('Радиус не вычисляется');
+    }
   }
+}
+
+function atAll(ids: readonly string[], at: (id: string) => V3 | string): V3[] | string {
+  const positions: V3[] = [];
+  for (const id of ids) {
+    const point = at(id);
+    if (typeof point === 'string') return point;
+    positions.push(point);
+  }
+  return positions;
+}
+
+/** The bodies whose radius this one takes: if any of them disappears, so does this body. */
+export function bodyBodyRefs(body: NewBody | SceneBody): string[] {
+  return body.radius.kind === 'body-radius' ? [body.radius.bodyId] : [];
 }
 
 /** The points the body rests on: if any of them disappears, so does the body. */
@@ -152,7 +223,13 @@ function mapRadiusRefs(radius: BodyRadius, map: (ref: string) => string): BodyRa
       return radius;
     case 'to-point':
       return { ...radius, from: map(radius.from), to: map(radius.to) };
-    default:
+    case 'to-plane':
+      return { ...radius, from: map(radius.from), refs: radius.refs.map(map) };
+    case 'body-radius':
+      // A body id is not a point reference and stays as written.
+      return radius;
+    case 'face-incircle':
+    case 'face-circumcircle':
       return { ...radius, refs: radius.refs.map(map) };
   }
 }
@@ -163,7 +240,12 @@ function radiusRefs(radius: BodyRadius): string[] {
       return [];
     case 'to-point':
       return [radius.from, radius.to];
-    default:
+    case 'to-plane':
+      return [radius.from, ...radius.refs];
+    case 'body-radius':
+      return [];
+    case 'face-incircle':
+    case 'face-circumcircle':
       return radius.refs;
   }
 }

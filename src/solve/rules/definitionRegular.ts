@@ -37,7 +37,10 @@ function* regularCentreAcquisition(view: IncrementalGeometryView): IncrementalGe
       goal.kind === 'length-sq' &&
       goal.segment.includes(figure.apex) &&
       goal.segment.some((point) => cycle.includes(point));
-    if (needsCentre || needsLateralMetric) yield* acquireIndexedDefinition(view, id, 'O');
+    // Every lateral length of a regular pyramid goes through the centre, so it does not wait for another branch of the search. A
+    // section's queue drains and brings the centre in its turn; asked at once, the centre's metric goals outrun the forward rules.
+    if (needsCentre || needsLateralMetric)
+      yield* acquireIndexedDefinition(view, id, 'O', undefined, true, needsLateralMetric && !view.snapshot().section);
   }
 }
 

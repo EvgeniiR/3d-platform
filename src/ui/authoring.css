@@ -513,6 +513,19 @@
   font-size: var(--fs-body);
 }
 
+/* The coordinate lesson's first step: the name on its own row, then x, y, z side by side. */
+.coordinate-card__fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.coordinate-card__name {
+  grid-column: 1 / -1;
+}
+.coordinate-card .field__error {
+  overflow-wrap: anywhere;
+}
+
 .figure-summary {
   gap: 0;
   padding-top: 12px;

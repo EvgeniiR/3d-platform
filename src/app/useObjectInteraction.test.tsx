@@ -9,6 +9,7 @@ import type { FigureRoute } from '../ui/figure/types';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 import { useObjectInteraction } from './useObjectInteraction';
 import { collectingAction, multiObjectActions } from './multiObjectActions';
+import { updateSelections, type SceneObjectSelection } from './selection';
 import { useSelectionState } from './useSelectionState';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,6 +42,8 @@ function Harness({ route = 'overview' }: { route?: FigureRoute }) {
     selectedObjects: selection.selectedObjects,
     setSelectedObjects: selection.setSelectedObjects,
     setCollectingActionId: selection.setCollectingActionId,
+    addingToSelection: selection.addingToSelection,
+    setAddingToSelection: selection.setAddingToSelection,
     setHoveredObject: selection.setHoveredObject,
     setSceneHoverPointId: selection.setSceneHoverPointId,
     collecting: selection.collectingActionId
@@ -127,6 +130,72 @@ describe('selection and the object menu', () => {
   });
 });
 
+describe('«Добавить к выбору» for a hand with no Ctrl', () => {
+  const pick = (id: string) => ({ kind: 'point', id }) as const;
+
+  it('makes the next press additive, once, and forms a pair with no key held', async () => {
+    const [a, b, c] = createInitialState().scene.points.map((point) => point.id);
+    await mount();
+    await act(async () => probe.interaction.selectObject(pick(a)));
+    await act(async () => probe.selection.setAddingToSelection(true));
+    await act(async () => probe.interaction.selectObject(pick(b)));
+    expect(probe.selection.selectedObjects).toEqual([pick(a), pick(b)]);
+    expect(probe.selection.addingToSelection).toBe(false);
+    // The bit fell with the press: the next ordinary press replaces the pair again.
+    await act(async () => probe.interaction.selectObject(pick(c)));
+    expect(probe.selection.selectedObjects).toEqual([pick(c)]);
+  });
+
+  it('goes through the very path Ctrl takes: the same result for every kind of first object and the same toggling', async () => {
+    const [a, b] = createInitialState().scene.points.map((point) => point.id);
+    const firsts: SceneObjectSelection[] = [
+      pick(a),
+      { kind: 'segment', id: 'no-such', pointIds: [a, b] },
+      { kind: 'axis', axis: 'x' },
+      { kind: 'face', ids: [a, b, 'C'] },
+    ];
+    for (const first of firsts) {
+      await mount();
+      const expected = updateSelections([first], pick(b), true);
+      await act(async () => probe.selection.setSelectedObjects([first]));
+      await act(async () => probe.selection.setAddingToSelection(true));
+      await act(async () => probe.interaction.selectObject(pick(b), false, false, false));
+      expect(probe.selection.selectedObjects, first.kind).toEqual(expected);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+    }
+    await mount();
+    // A member pressed again leaves the set, as with Ctrl.
+    await act(async () => probe.selection.setSelectedObjects([pick(a), pick(b)]));
+    await act(async () => probe.selection.setAddingToSelection(true));
+    await act(async () => probe.interaction.selectObject(pick(b)));
+    expect(probe.selection.selectedObjects).toEqual([pick(a)]);
+  });
+
+  it('a press on nothing ends the wait and keeps the chosen objects', async () => {
+    const [a] = createInitialState().scene.points.map((point) => point.id);
+    await mount();
+    await act(async () => probe.interaction.selectObject(pick(a)));
+    await act(async () => probe.selection.setAddingToSelection(true));
+    await act(async () => probe.interaction.clearSelectionOnMiss());
+    expect(probe.selection.addingToSelection).toBe(false);
+    expect(probe.selection.selectedObjects).toEqual([pick(a)]);
+  });
+
+  it('does not outlive the selection or a request over several objects', async () => {
+    const [a] = createInitialState().scene.points.map((point) => point.id);
+    await mount();
+    await act(async () => probe.interaction.selectObject(pick(a)));
+    await act(async () => probe.selection.setAddingToSelection(true));
+    await act(async () => probe.interaction.selectObject(null));
+    expect(probe.selection.addingToSelection).toBe(false);
+    await act(async () => probe.interaction.selectObject(pick(a)));
+    await act(async () => probe.selection.setAddingToSelection(true));
+    await act(async () => probe.selection.setCollectingActionId('section-points'));
+    expect(probe.selection.addingToSelection).toBe(false);
+  });
+});
+
 it('catalog inspection bypasses operand collection even when cancellation is batched with the pick', async () => {
   const first = await mount();
   await act(async () => probe.interaction.selectObject({ kind: 'point', id: first }));
@@ -191,5 +260,45 @@ describe.each(['add', 'editor'] as const)('created result with retained %s route
     await act(async () => probe.interaction.selectObject(null));
     expect(probe.selection.selectedObjects).toEqual([]);
     expect(probe.route).toBe(route);
+  });
+});
+
+describe('the diagonal of a box collected from one point', () => {
+  const idByName = (name: string): string => probe.state.scene.points.find((point) => point.name === name)!.id;
+  const start = async (second: [string, string, string]): Promise<void> => {
+    await mount();
+    await act(async () => {
+      probe.dispatch({ type: 'set-template', id: 'coordinate-system' });
+      probe.dispatch({ type: 'add-derived-point', def: { kind: 'coords', x: '1', y: '2', z: '3' }, name: 'A' });
+      probe.dispatch({ type: 'add-derived-point', def: { kind: 'coords', x: second[0], y: second[1], z: second[2] }, name: 'B' });
+      probe.dispatch({ type: 'add-derived-point', def: { kind: 'coords', x: '5', y: '7', z: '9' }, name: 'C' });
+    });
+    await act(async () => probe.interaction.selectObject({ kind: 'point', id: idByName('A') }));
+    const faces = computeFigure(probe.state.scene, resolveScene(probe.state.scene)).faces;
+    const box = multiObjectActions({ state: probe.state, faces, projectionBase: null }, probe.selection.selectedObjects).find(
+      (action) => action.id === 'coordinate-box-diagonal',
+    )!;
+    expect(box.effect.kind).toBe('collect');
+    await act(async () => probe.interaction.startCollecting(box));
+  };
+
+  it('refuses a second end that makes the segment parallel to an axis, says why, and keeps collecting', async () => {
+    await start(['4', '2', '3']);
+    await act(async () => probe.interaction.selectObject({ kind: 'point', id: idByName('B') }));
+    expect(probe.state.message?.text).toBe('Отрезок AB параллелен оси Ox: параллелепипеда нет');
+    expect(probe.selection.collectingActionId).toBe('coordinate-box-diagonal');
+    expect(probe.selection.selectedObjects).toEqual([{ kind: 'point', id: idByName('A') }]);
+    // Another end is still welcome and finishes the construction.
+    const before = probe.state.scene.points.length;
+    await act(async () => probe.interaction.selectObject({ kind: 'point', id: idByName('C') }));
+    expect(probe.selection.collectingActionId).toBeNull();
+    expect(probe.state.scene.points.length).toBeGreaterThan(before);
+  });
+
+  it('still finishes with a second end that spans a rectangle or a box', async () => {
+    await start(['4', '6', '3']);
+    await act(async () => probe.interaction.selectObject({ kind: 'point', id: idByName('B') }));
+    expect(probe.selection.collectingActionId).toBeNull();
+    expect(probe.state.message?.text).toContain('Построен прямоугольник с диагональю AB');
   });
 });

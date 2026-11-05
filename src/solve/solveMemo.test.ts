@@ -7,7 +7,7 @@ import { sceneFromTemplate } from '../model/sceneTemplate';
 import * as coordinate from './coordinates/publicAdapter';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
-import { invalidateSolveMemo, memoized } from './solveMemo';
+import { memoized } from './solveMemo';
 import { PLAIN_SCALE, SYMBOL_SCALE } from '../math/dimension';
 import type { Pt, SolutionMethod, SolveInput } from './types';
 
@@ -20,25 +20,6 @@ const task = LIBRARY.find((entry) => entry.kind === 'section')!;
 const answer = (outcome: ReturnType<typeof solve>): string => (outcome.ok ? outcome.solution.answerTex : outcome.error);
 
 describe('one solve of a method per input', () => {
-  it('refreshes only the selected public solve while retaining preparation and other methods', () => {
-    const input = { ...libraryInput(task).input, method: 'synthetic' as const };
-    const compute = () => ({});
-    try {
-      const selected = memoized('solve', task.kind, input, compute);
-      const method = memoized('method', task.kind, input, compute);
-      const preparation = memoized('preparation', task.kind, input, compute);
-      const coordinates = memoized('solve', task.kind, { ...input, method: 'coordinate' }, compute);
-      invalidateSolveMemo(task.kind, input);
-      expect(memoized('solve', task.kind, input, compute)).not.toBe(selected);
-      expect(memoized('method', task.kind, input, compute)).not.toBe(method);
-      expect(memoized('preparation', task.kind, input, compute)).toBe(preparation);
-      expect(memoized('solve', task.kind, { ...input, method: 'coordinate' }, compute)).toBe(coordinates);
-    } finally {
-      invalidateSolveMemo(task.kind, input);
-      invalidateSolveMemo(task.kind, { ...input, method: 'coordinate' });
-    }
-  });
-
   it('keys explicit curriculum independently of inferred topic and caller-owned arrays', () => {
     const input = libraryInput(task).input;
     const compute = vi.fn(() => ({}));

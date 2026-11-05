@@ -55,6 +55,8 @@ import { definitionOctahedron } from './definitionOctahedron';
 import { regularCentralAngle, regularChord } from './regularPolygon';
 import { metricDivisionLength, metricAffineLength, metricPythagorasConverse, metricFootLineLengths } from './elementaryMetric';
 import { TRANSLATION_RULES } from './translation';
+import { INCIDENCE_PARALLEL_RULES } from './incidenceParallelCarrier';
+import { ENDPOINT_IDENTIFICATION_RULES } from './endpointIdentification';
 import { ANGLE_METRIC_RULES } from './angleMetric';
 import { ANGLE_PROJECTION_RULES } from './angleProjection';
 import { DISTANCE_READING_RULES } from './distanceReadings';
@@ -145,6 +147,8 @@ const common: RuleRegistry = [
   metricPythagorasConverse,
   metricFootLineLengths,
   ...TRANSLATION_RULES,
+  ...INCIDENCE_PARALLEL_RULES,
+  ...ENDPOINT_IDENTIFICATION_RULES,
   ...ANGLE_METRIC_RULES,
   ...ANGLE_PROJECTION_RULES,
   ...DISTANCE_READING_RULES,

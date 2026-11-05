@@ -101,6 +101,8 @@ export function editKey(action: Action, state: AppState): string | null {
         : `template:${action.key}`;
     case 'rename-point':
       return `name:${action.id}`;
+    case 'rename-plane':
+      return `plane-name:${action.id}`;
     case 'set-scene-title':
       return 'title';
     case 'set-class-variants':

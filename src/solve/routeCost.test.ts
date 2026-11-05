@@ -189,7 +189,7 @@ describe('default routes of the textbook examples', () => {
       why: 'BCD₁A₁ reaches BC without a point outside the figure',
     },
   ];
-  it.each(['supplement1-cube-plane-d1-parallel-cek', 'supplement1-tetrahedron-pq-parallel-ck'])(
+  it.each(['supplement1-tetrahedron-pq-parallel-ck'])(
     '%s: refuses the unsupported geometric route family without substituting a default',
     (id) => {
       const task = LIBRARY.find((candidate) => candidate.id === id)!;

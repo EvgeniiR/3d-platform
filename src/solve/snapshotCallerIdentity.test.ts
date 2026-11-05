@@ -9,7 +9,7 @@ import { resolvePoint } from './claim/truth';
 import type { ProofSnapshot } from './claim/types';
 import { prepareHomotheticDiagonalDivision } from './homotheticDiagonalDivision';
 import { prepareParallelPlaneDivision } from './parallelPlaneDivision';
-import { MetricSpine } from './planning/metricDemands';
+import { ConstructionProgram } from './planning/constructionProgram';
 import { SECTION_AUTHORITY } from './rules/sectionSources';
 import { planeOfSlot } from './givenPlane';
 import { segmentMeetsPlane } from './segmentPlane';
@@ -104,9 +104,9 @@ it.each(fixtures)('keeps %s content-addressed across lossless decoding and owner
 
 it.each(fixtures)('derives %s identity from the final payload rather than the inherited planning ID', (_name, prepare) => {
   const baseline = prepare();
-  const original = Object.getOwnPropertyDescriptor(MetricSpine.prototype, 'snapshot')!.get!;
+  const original = Object.getOwnPropertyDescriptor(ConstructionProgram.prototype, 'snapshot')!.get!;
   let reads = 0;
-  const getter = vi.spyOn(MetricSpine.prototype, 'snapshot', 'get').mockImplementation(function (this: MetricSpine) {
+  const getter = vi.spyOn(ConstructionProgram.prototype, 'snapshot', 'get').mockImplementation(function (this: ConstructionProgram) {
     reads++;
     return { ...original.call(this), id: 'snapshot:unrelated-planning-view' } as ProofSnapshot;
   });

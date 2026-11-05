@@ -94,12 +94,25 @@ export function activateFigureDefinition(snapshot: ProofSnapshot, point: string)
 }
 import { freezeSnapshot as importSnapshot } from '../claim/identity';
 
+/**
+ * A definition the teacher adds after the search generated the same point is not an unused addition: a fresh
+ * search names that point by the authored one, so the retained proof, which holds the generated point, is not reused.
+ */
+function coincidesWithGenerated(previous: ProofSnapshot, source: ProofSnapshot, auxiliaries: Record<string, PointRecord>): boolean {
+  const generated = new Set(Object.values(auxiliaries).map((record) => definitionSemanticKey(record.definition)));
+  if (!generated.size) return false;
+  const known = figureDefinitionArena(previous).byDefinition;
+  return Object.entries(figureDefinitionArena(source).byDefinition).some(
+    ([key, ids]) => generated.has(key) && ids.some((id) => !known[key]?.includes(id)),
+  );
+}
 /** Rebind display/source inventory while keeping each already active definition authenticated. */
 export function refreshFigureDefinitions(previous: ProofSnapshot, source: ProofSnapshot): ProofSnapshot | null {
   if (!source.admission) return null;
   const native = new Set(previous.figure ? figureVertices(previous.figure) : []);
   const active = Object.keys(previous.points).filter((id) => previous.points[id].origin === 'given' && !native.has(id));
   const auxiliaries = Object.fromEntries(Object.entries(previous.points).filter(([, record]) => record.origin === 'auxiliary'));
+  if (coincidesWithGenerated(previous, source, auxiliaries)) return null;
   const admitted = createFigureSnapshot(
     source.admission.scene,
     [...new Set([...source.admission.selected, ...active])],

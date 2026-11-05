@@ -24,8 +24,8 @@ interface LabelHarness {
 function harness(labels: boolean): LabelHarness {
   const groups = new SceneGroups();
   const kit = new LineKit(() => ({ drawScale: 1, unit: 1, width: 100, height: 100 }));
-  const figure = { points: [] as RenderPoint[] };
-  const flags = { labels, coords: false, axes: true, grid: true, faces: true, dashed: true };
+  const figure = { points: [] as RenderPoint[], sections: [] };
+  const flags = { labels, coords: false, axes: true, grid: true, faces: true, dashed: true, unitVectors: false, axisNumbers: false };
   const dashing = { cueLines: [] };
   const cueLayer = new CueLayer({
     groups,

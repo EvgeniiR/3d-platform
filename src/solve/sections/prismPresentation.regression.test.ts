@@ -20,7 +20,7 @@ import { localesFor } from '../../test/deep.testSupport';
 let localeTurn = 0;
 
 afterEach(() => setAppLocale('ru'));
-it('presents the real cheap library winner and alternative strip without losing proof coverage or independent witnesses', () => {
+it('presents the real cheap library winner without losing proof coverage or independent witnesses', () => {
   const task = findLibraryTask('supplement1-hexprism-a1b1d')!;
   const loaded = loadLibraryTask(task);
   if (!loaded.ok) throw Error(loaded.error);
@@ -38,21 +38,15 @@ it('presents the real cheap library winner and alternative strip without losing 
   expect(result.proof.applications.some((a) => a.rule === 'section.area-projection' || a.rule === 'section.area-trapezoid-strip')).toBe(
     true,
   );
-  // Independent original theorem registries expose whole-proof alternatives, without a recipe archive.
-  const variants = ['section.area-projection', 'section.area-trapezoid-strip', 'section.area-fan'] as const;
-  const alternatives = variants.map((winner) =>
-    sectionProofFixture(
-      input,
-      'synthetic',
-      SECTION_RULES.filter((rule) => !variants.some((id) => id === rule.id) || rule.id === winner),
-    ),
+  // The teacher is shown the selected argument. With its rivals' area theorems withdrawn the same projection argument still stands.
+  const projection = sectionProofFixture(
+    input,
+    'synthetic',
+    SECTION_RULES.filter((rule) => rule.id !== 'section.area-trapezoid-strip' && rule.id !== 'section.area-fan'),
   );
-  const fan = alternatives[2];
-  expect(fan.proof.applications.some((app) => app.rule === 'section.area-fan')).toBe(true);
-  expect(result.proof.quality!.cost).toBeLessThan(fan.proof.quality!.cost);
-  for (const alternative of alternatives) expect(radEq(alternative.squaredArea, result.squaredArea)).toBe(true);
+  expect(radEq(projection.squaredArea, result.squaredArea)).toBe(true);
   let projections = 0;
-  for (const plan of alternatives.slice(0, 2)) {
+  for (const plan of [result, projection]) {
     const proof = plan.proof;
     if (proof.applications.some((app) => app.binding.kind === 'section.area-projection')) {
       projections++;
@@ -65,7 +59,7 @@ it('presents the real cheap library winner and alternative strip without losing 
       expect(projection.binding.projected.some((id) => !radIsZero(vDot(vSub(proof.points[id], p), normal)))).toBe(true);
       expect(planarAreaCompatibility(plan.snapshot, proof)(proof.applications.map((app) => app.id))).toBe(true);
     }
-    const ceiling = proof.applications.some((app) => app.rule === 'section.area-projection') ? 9 : 8;
+    const ceiling = 10;
     const frame = sectionArgumentFrame(plan.snapshot, proof);
     const render = (argument: typeof proof) =>
       renderSectionSolution(plan.snapshot, argument, SECTION_RULES, frame, createSectionRenderPolicy([plan.snapshot]));

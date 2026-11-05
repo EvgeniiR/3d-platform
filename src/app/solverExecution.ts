@@ -1,13 +1,18 @@
 import { parseArgumentIntent, argumentSelectionKey } from '../solve/argumentSelection/codec';
 import { createArgumentOperation, reconstructArgument, recheckArgument } from '../solve/argumentSelection';
 import { observePhase } from '../solve/observation';
-import { getMethodOptions } from '../solve/methods';
+import { getMethodOptions, type SolutionMethodOption } from '../solve/methods';
 import { solve, solveAmong } from '../solve/solvers';
 import { stableKey } from '../solve/claim/identity';
-import { invalidateSolveMemo } from '../solve/solveMemo';
-import { wallClockAllowance, withSearchAllowance } from '../solve/claim/searchAllowance';
-import type { SolveInput } from '../solve/types';
+import { SearchSuspended, wallClockAllowance, withSearchAllowance } from '../solve/claim/searchAllowance';
+import { tr } from '../i18n/messages';
+import type { SolveInput, SolveOutcome } from '../solve/types';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
+
+export interface SolverExecutionOptions {
+  /** Finish what an earlier command's clock handed back: the selected solve, availability or both. */
+  readonly resume?: boolean;
+}
 
 /**
  * postMessage clones every request, so the core's object-keyed memo cannot recognize
@@ -15,17 +20,12 @@ import type { SolverCommand, SolverResponse } from './solverProtocol';
  * method, route and scale still key the core memo independently. Full data keys
  * avoid hash collisions and include newly added input fields automatically.
  */
-export interface SolverExecutionSlice {
-  readonly resume?: boolean;
-  readonly milliseconds?: number;
-}
-
 export function createSolverExecutor() {
   const inputs = new Map<string, SolveInput>();
   const maxTasks = 4,
     maxKeyCharacters = 1_000_000;
   let characters = 0;
-  return (command: SolverCommand, publish: (response: SolverResponse) => void, slice: SolverExecutionSlice = {}): void => {
+  return (command: SolverCommand, publish: (response: SolverResponse) => void, options: SolverExecutionOptions = {}): void => {
     const { method, route, scale, ...source } = command.request.input;
     const key = stableKey([command.request.locale, command.request.kind, source]);
     let retained = inputs.get(key);
@@ -44,21 +44,25 @@ export function createSolverExecutor() {
       }
     }
     const input = { ...(retained ?? source), method, route, scale };
-    if (slice.resume) invalidateSolveMemo(command.request.kind, input);
-    executeSolverCommand({ ...command, request: { ...command.request, input } }, publish, slice.milliseconds);
+    executeSolverCommand({ ...command, request: { ...command.request, input } }, publish, options);
   };
 }
 
-/** The first proof uses a wall-clock allowance; the worker owns automatic continuation. */
-const FIRST_PROOF_MILLISECONDS = 2500;
+/** How long a command runs before the page hears of it. */
+const COMMAND_MILLISECONDS = 2500;
 
-/** One immutable input shares the core's memo between the explanation and availability. */
+/**
+ * One immutable input shares the core's memo between the explanation and availability. The clock only decides when the page
+ * first hears: what it stops, a selected solve or a method of the list, is finished by one resume with no clock, so neither
+ * the proof nor the list of methods depends on time.
+ */
 export function executeSolverCommand(
   command: SolverCommand,
   publish: (response: SolverResponse) => void,
-  milliseconds = FIRST_PROOF_MILLISECONDS,
+  { resume = false }: SolverExecutionOptions = {},
 ): void {
-  withSearchAllowance(wallClockAllowance(milliseconds), () => executeUnderAllowance(command, publish));
+  if (resume) executeUnderAllowance(command, publish);
+  else withSearchAllowance(wallClockAllowance(COMMAND_MILLISECONDS), () => executeUnderAllowance(command, publish));
 }
 
 /** Selected proof, availability and refusal advice consume the same command clock. */
@@ -106,11 +110,31 @@ function executeUnderAllowance(command: SolverCommand, publish: (response: Solve
     const methods = observePhase('alternative-methods', () =>
       getMethodOptions(kind, { ...input, route: undefined }, { method: decoded.intent.context.method, outcome }),
     );
-    publish({ id, key, type: 'methods', methods });
+    publish({ id, key, type: 'methods', methods, ...undecided(methods) });
     return;
   }
-  const outcome = observePhase('selected-method', () => solve(kind, input));
+  let outcome: SolveOutcome;
+  try {
+    outcome = observePhase('selected-method', () => solve(kind, input));
+  } catch (error) {
+    if (!(error instanceof SearchSuspended)) throw error;
+    // The page stays pending on this outcome and may meanwhile offer the methods that have answered.
+    publish({ id, key, type: 'selected', outcome: { ok: false, error: tr('Подготавливаем решение…') } });
+    const methods = observePhase('alternative-methods', () => getMethodOptions(kind, { ...input, route: undefined }));
+    publish({ id, key, type: 'methods', methods, continuing: true });
+    return;
+  }
   publish({ id, key, type: 'selected', outcome });
+  publishAvailability(command, outcome, publish);
+}
+
+const undecided = (methods: readonly SolutionMethodOption[]) => (methods.some((method) => method.undecided) ? { continuing: true } : {});
+
+function publishAvailability(command: SolverCommand, outcome: SolveOutcome, publish: (response: SolverResponse) => void): void {
+  const {
+    id,
+    request: { key, kind, input },
+  } = command;
   // Switching method clears the saved route, so discovery asks about each default
   // argument. Keep the selected route only in its own explanation and refusal.
   const methods = observePhase('alternative-methods', () =>
@@ -121,6 +145,7 @@ function executeUnderAllowance(command: SolverCommand, publish: (response: Solve
     key,
     type: 'methods',
     methods,
+    ...undecided(methods),
     ...(!outcome.ok
       ? {
           outcome: solveAmong(

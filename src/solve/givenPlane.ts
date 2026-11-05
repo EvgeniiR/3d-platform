@@ -5,13 +5,15 @@ import { vSub, vTriple } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import {
   NOT_SKEW_PAIR,
+  FRAME_PLANE_TASK,
+  PERPENDICULAR_PLANE_TASK,
   formatPlane,
   readPlaneRef,
   resolvePlaneDef,
-  type PlaneDef,
+  type FigurePlaneDef,
   type PlaneForm,
   type PlaneNames,
-  type PlaneRef,
+  type PointPlaneRef,
 } from '../model/planeRef';
 
 import type { GivenPlane, Pt, SolveInput } from './types';
@@ -26,7 +28,7 @@ function namesOf(byId: ReadonlyMap<string, Pt>, write: (name: string) => string)
   };
 }
 
-function rolesOf(def: PlaneDef, at: (id: string) => Pt): Pick<GivenPlane, 'through' | 'lines' | 'parallelTo'> {
+function rolesOf(def: Exclude<FigurePlaneDef, { form: 'perpendicular-line' }>, at: (id: string) => Pt): Pick<GivenPlane, 'through' | 'lines' | 'parallelTo'> {
   const pair = ([a, b]: readonly [string, string]): [Pt, Pt] => [at(a), at(b)];
   switch (def.form) {
     case 'points':
@@ -50,7 +52,7 @@ function rolesOf(def: PlaneDef, at: (id: string) => Pt): Pick<GivenPlane, 'throu
  * which plane the field names.
  */
 export function givenPlane(
-  ref: PlaneRef,
+  ref: PointPlaneRef,
   byId: ReadonlyMap<string, Pt>,
   missing?: (id: string) => string | undefined,
   /** The points are the corners of a face: more than three of them still name one plane. */
@@ -58,6 +60,9 @@ export function givenPlane(
 ): GivenPlane | string {
   const def = readPlaneRef(ref, { exactlyThree: ref.form === undefined && !face });
   if (typeof def === 'string') return def;
+  if (def.form === 'perpendicular-line') return PERPENDICULAR_PLANE_TASK;
+  // The solver's own planes are those of the figure; a plane of the coordinate frame is refused at this boundary.
+  if (def.form === 'coordinate' || def.form === 'axis-perpendicular') return FRAME_PLANE_TASK;
   const lost = ref.refs.find((id) => !byId.has(id));
   if (lost !== undefined) return missing?.(lost) ?? tr('Точка {{0}} не найдена', [lost]);
   const at = (id: string) => byId.get(id) as Pt;

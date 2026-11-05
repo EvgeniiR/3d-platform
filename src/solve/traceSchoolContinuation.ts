@@ -109,6 +109,17 @@ class RetainedTrace {
     if (plane === this.g.question.plane) return;
     const face = this.g.native.find((f) => this.g.facePlane(f) === plane);
     if (face?.includes(point)) return;
+    const def = this.g.s.snapshot.points[point]?.definition;
+    // A meeting of two lines lies in the plane of either line, whatever its share says about the other.
+    const meetingLine = def?.kind === 'line-intersection' ? [def.first, def.second].find((line) => line.every((end) => this.known(end, plane))) : null;
+    if (meetingLine) {
+      this.contain(meetingLine, plane);
+      this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: meetingLine, plane }, [
+        on(point, meetingLine),
+        contained(meetingLine, plane),
+      ]);
+      return;
+    }
     const d = this.g.shares.get(point);
     if (d) {
       this.inPlane(d.a, plane);
@@ -116,7 +127,6 @@ class RetainedTrace {
       this.g.s.add({ kind: 'incidence.affine', point, carrier: { kind: 'plane', plane } }, [d, member(d.a, plane), member(d.b, plane)]);
       return;
     }
-    const def = this.g.s.snapshot.points[point]?.definition;
     const carrier = def?.kind === 'line-intersection' ? def.second : def?.kind === 'parallel-intersection' ? def.carrier : null;
     if (!carrier) {
       if ('triple' in record) {
@@ -133,6 +143,7 @@ class RetainedTrace {
             return;
           }
       }
+      if (this.memberOfDivision(point, plane)) return;
       throw Error('carrier-incidence');
     }
     this.contain(carrier, plane);
@@ -140,6 +151,53 @@ class RetainedTrace {
       on(point, carrier),
       contained(carrier, plane),
     ]);
+  }
+  private known(point: string, plane: string): boolean {
+    const record = this.g.s.planes[plane];
+    return (
+      !!this.memberships.get(plane)?.has(point) ||
+      plane === this.g.question.plane ||
+      ('triple' in record && record.triple.includes(point)) ||
+      !!this.g.native.find((f) => this.g.facePlane(f) === plane)?.includes(point)
+    );
+  }
+  /**
+   * An end of a retained division lies in the plane when the point dividing it and the other end do: the line through
+   * those two is the line of the division, so it carries the end (replace-carrier) and lies in the plane.
+   */
+  private memberOfDivision(point: string, plane: string, active = new Set<string>()): boolean {
+    active.add(point);
+    for (const [q, d] of this.g.shares) {
+      if (!this.known(q, plane) || ![d.a, d.b].includes(point)) continue;
+      const other = d.a === point ? d.b : d.a;
+      if (!this.known(other, plane)) {
+        if (active.has(other) || !this.memberOfDivision(other, plane, active)) continue;
+        this.memberships.set(plane, (this.memberships.get(plane) ?? new Set<string>()).add(other));
+      }
+      const carrier: LineRef = [d.a, d.b],
+        line: LineRef = [q, other];
+      this.g.online(q, carrier);
+      this.g.s.add({ kind: 'incidence.replace-carrier', point, line, carrier }, [on(q, carrier)]);
+      this.contain(line, plane);
+      this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line, plane }, [on(point, line), contained(line, plane)]);
+      return true;
+    }
+    // Two known points retained on one line carry that line, and so its ends.
+    for (const [q, d] of this.g.shares) {
+      if (!this.known(q, plane) || ![d.a, d.b].includes(point)) continue;
+      for (const [r, e] of this.g.shares) {
+        if (r === q || !this.known(r, plane) || !same([e.a, e.b], [d.a, d.b])) continue;
+        const carrier: LineRef = [d.a, d.b],
+          line: LineRef = [q, r];
+        this.g.online(q, carrier);
+        this.g.online(r, carrier);
+        this.g.s.add({ kind: 'incidence.replace-carrier', point, line, carrier }, [on(q, carrier), on(r, carrier)]);
+        this.contain(line, plane);
+        this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line, plane }, [on(point, line), contained(line, plane)]);
+        return true;
+      }
+    }
+    return false;
   }
   private contain(line: LineRef, plane: string) {
     line.forEach((p) => this.inPlane(p, plane));
@@ -200,7 +258,7 @@ class RetainedTrace {
       const part = left.part ?? right.part;
       if (part && directedScaleValue(part, first, second)) return part;
     }
-    const equality = this.relations.find((r) => directedScaleValue(r, left.side, right.side));
+    const equality = this.relations.find((r) => directedScaleValue(r, left.side, right.side)) ?? this.translatedScale(left.side, right.side);
     if (!equality) return null;
     let composed = equality;
     if (left.part) composed = this.g.compose(first, left.side, right.side, left.part, composed);
@@ -222,11 +280,46 @@ class RetainedTrace {
       }
     return null;
   }
+  /**
+   * A line `along` that meets the native line [a, u] (parallel to `carrier`) in a retained point n, with its other end
+   * e off that line, is not parallel to [a, u]; the carrier is parallel to [a, u], so it is not parallel to `along`.
+   */
+  private inGeometricPlane(line: LineRef, plane: string): boolean {
+    const actual = resolvePlane(this.g.s.snapshot, plane);
+    return (
+      !!actual &&
+      line.every((id) => {
+        const point = resolvePoint(this.g.s.snapshot, id);
+        return !!point && radIsZero(vDot(actual.normal, vSub(point, actual.point)));
+      })
+    );
+  }
+  private slidingNonparallel(carrier: LineRef, along: LineRef): void {
+    for (const [n, e] of orientations(along)) {
+      const d = this.g.shares.get(n);
+      if (!d || [d.a, d.b].includes(e) || [d.a, d.b].includes(n)) continue;
+      const points = [d.a, d.b, e].map((id) => resolvePoint(this.g.s.snapshot, id));
+      if (points.some((point) => !point) || vIsZero(vCross(vSub(points[1]!, points[0]!), vSub(points[2]!, points[0]!)))) continue;
+      const line: LineRef = [d.a, d.b];
+      if (!sourceParallel(this.g, carrier, line, nativeParallelFacts(this.g), true, false)) continue;
+      sourceParallel(this.g, carrier, line, nativeParallelFacts(this.g), true);
+      this.g.subparallel([n, d.a], line);
+      this.g.transitive(carrier, line, [n, d.a]);
+      this.g.nonparallel([n, d.a], along, [n, d.a, e]);
+      this.g.subparallel(along, along);
+      this.g.transferNonparallel(carrier, along, [n, d.a], along);
+      return;
+    }
+    throw Error('parallel-side-condition');
+  }
   private parallelNonparallel(carrier: LineRef, along: LineRef, through: string) {
     const common = carrier.find((id) => along.includes(id));
     if (!common) {
       const offset = this.offsetParallelData(through, along, carrier);
-      if (!offset) throw Error('parallel-side-condition');
+      if (!offset) {
+        this.slidingNonparallel(carrier, along);
+        return;
+      }
       const { a, n, k, u } = offset;
       if (!sourceParallel(this.g, carrier, [a, u], nativeParallelFacts(this.g), true)) throw Error('parallel-carrier');
       this.g.subparallel([a, k], [a, u]);
@@ -256,16 +349,27 @@ class RetainedTrace {
     if (how.kind === 'parallel') {
       const through = this.id(how.through),
         along = this.line(how.named ?? how.along);
-      const plane = this.plane([through, ...carrier, ...along]);
+      const flat = this.inGeometricPlane(along, this.plane([through, ...carrier]));
+      const plane = flat ? this.plane([through, ...carrier, ...along]) : this.plane([through, ...carrier]);
       this.parallelNonparallel(carrier, along, through);
-      this.inDirection(along, plane);
+      if (flat) this.inDirection(along, plane);
+      else {
+        // The direction lies in a parallel plane of the figure (a face the line belongs to) and transfers to this one.
+        const parallelTo = this.plane(along);
+        this.inDirection(along, parallelTo);
+        this.g.planeDirection(along, parallelTo, plane);
+      }
       const alpha = this.g.question.plane;
       if (!sourcePlaneDirections(this.g).some((l) => same(l, along))) {
         // Earlier trace directions can also supply the retained parallel. A purely
         // numeric parallel never does: both endpoints must already lie in alpha.
         const declared = sourcePlaneDirections(this.g);
         const source = [...declared, this.line(how.along)].find((l) => sourceParallel(this.g, along, l, nativeParallelFacts(this.g), true));
-        if (source) {
+        const reference = this.referencePlaneOf(along);
+        if (reference) {
+          this.inDirection(along, reference);
+          this.g.planeDirection(along, reference, alpha);
+        } else if (source) {
           if (!declared.some((l) => same(l, source))) this.inDirection(source, alpha);
           this.g.transferDirection(along, source, alpha);
         } else this.inDirection(along, alpha);
@@ -286,17 +390,68 @@ class RetainedTrace {
         direction(along, alpha),
       ]);
       this.deriveParallel(point, through, along, carrier);
+      this.widenShare(point);
       return point;
     }
     return this.join(this.line(how.through), carrier, plainName(entry.point.name));
   }
+  /** The plane the question's plane is parallel to, when `line` lies in it: its direction is then a direction of the question's plane. */
+  private referencePlaneOf(line: LineRef): string | null {
+    const record = this.g.s.planes[this.g.question.plane];
+    if (!('definition' in record) || record.definition.form !== 'parallel-plane') return null;
+    const plane = this.g.carry(record.definition.reference);
+    const holds = (point: string): boolean => {
+      if (this.known(point, plane)) return true;
+      const definition = this.g.s.snapshot.points[point]?.definition;
+      return definition?.kind === 'line-intersection' && [definition.first, definition.second].some((l) => l.every((end) => this.known(end, plane)));
+    };
+    return line.every(holds) ? plane : null;
+  }
+  /** A point retained over a part of a line is read over the whole of it, by composing its share with the share of that part. */
+  private widenShare(point: string): void {
+    const d = this.g.shares.get(point);
+    if (!d) return;
+    for (const [apex, end] of orientations([d.a, d.b])) {
+      const e = this.g.shares.get(end);
+      if (!e || ![e.a, e.b].includes(apex)) continue;
+      const far = e.a === apex ? e.b : e.a;
+      const inner = this.g.divisionScale(point, apex, end),
+        outer = this.g.divisionScale(end, apex, far),
+        composed = this.g.compose([apex, point], [apex, end], [apex, far], inner, outer);
+      this.g.asDivision(point, apex, far, directedScaleValue(composed, [apex, point], [apex, far])!, composed);
+      return;
+    }
+  }
+  /** Equal translations of one segment: the sides [p, q] and [r, s] of the parallelogram whose other two sides are equal and parallel. */
+  private translatedScale(first: LineRef, second: LineRef): Scale | null {
+    for (const [p, q] of orientations(first))
+      for (const [r, s] of orientations(second)) {
+        const equality = this.relations.find(
+          (relation): relation is Extract<Scale, { kind: 'equal-directed-segments' }> =>
+            relation.kind === 'equal-directed-segments' && directedScaleValue(relation, [p, r], [q, s]) !== null && radEq(directedScaleValue(relation, [p, r], [q, s])!, RAD_ONE),
+        );
+        if (!equality) continue;
+        this.g.s.add({ kind: 'section.parallelogram', cycle: [p, r, s, q] }, [{ kind: 'equal-directed-segments', first: [p, r], second: [q, s] }]);
+        const relation: Scale = { kind: 'equal-directed-segments', first: [p, q], second: [r, s] };
+        this.relations.push(relation);
+        return relation;
+      }
+    return null;
+  }
   private join(through: LineRef, carrier: LineRef, name: string): string {
     const menelaus = this.menelausData(through, carrier);
+    let derived: readonly (readonly [string, Division])[] = [];
     const crossed = menelaus ? null : this.crossedData(through, carrier);
     const intercept = menelaus || crossed ? null : this.interceptData(through, carrier);
     const plane = this.plane(intercept ? [intercept.a, intercept.u, intercept.k, ...through, ...carrier] : [...through, ...carrier]);
     if (menelaus) {
-      const { apex, first, second } = menelaus;
+      const { apex, a, b } = menelaus;
+      // A share read over a shorter segment is the triangle's own; the point keeps its retained division elsewhere.
+      const retained = through.map((point) => [point, this.g.shares.get(point)] as const);
+      const first = this.shareOver(through[0], apex, a, true)!,
+        second = this.shareOver(through[1], apex, b, true)!;
+      derived = retained.map(([point]) => [point, this.g.shares.get(point)!] as const);
+      for (const [point, division] of retained) if (division) this.g.shares.set(point, division);
       this.g.noncollinearTriangle([apex, ...carrier]);
       this.g.s.add({ kind: 'section.thales-nonparallel', apex, first: [first.b, second.b], second: through }, [
         nc([apex, ...carrier]),
@@ -328,13 +483,20 @@ class RetainedTrace {
       { kind: 'not-parallel-directions', first: through, second: carrier },
     ]);
     this.inPlane(point, plane);
-    this.contain(through, this.g.question.plane);
-    this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: through, plane: this.g.question.plane }, [
-      on(point, through),
-      contained(through, this.g.question.plane),
-    ]);
-    if (menelaus) this.g.menelaus([menelaus.first.b, menelaus.apex, menelaus.second.b], through[0], through[1], point);
-    else if (intercept) {
+    // A trace of the reference plane is a line of that plane, not of the question's.
+    if (this.inGeometricPlane(through, this.g.question.plane)) {
+      this.contain(through, this.g.question.plane);
+      this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: through, plane: this.g.question.plane }, [
+        on(point, through),
+        contained(through, this.g.question.plane),
+      ]);
+    }
+    if (menelaus) {
+      const retained = derived.map(([p]) => [p, this.g.shares.get(p)] as const);
+      for (const [p, division] of derived) this.g.shares.set(p, division);
+      this.g.menelaus([menelaus.a, menelaus.apex, menelaus.b], through[0], through[1], point);
+      for (const [p, division] of retained) if (division) this.g.shares.set(p, division);
+    } else if (intercept) {
       const { a, b, n, u, k, scale } = intercept;
       const collinear = (first: LineRef, second: LineRef, carrier: LineRef) => {
         [...new Set([...first, ...second])].forEach((p) => this.g.online(p, carrier));
@@ -449,17 +611,47 @@ class RetainedTrace {
     }
     throw Error('auxiliary-transversal');
   }
-  private menelausData(through: LineRef, carrier: LineRef) {
-    for (const [a, b] of orientations(carrier)) {
-      const first = this.g.shares.get(through[0]),
-        second = this.g.shares.get(through[1]);
-      if (!first || !second) continue;
-      const apex = [first.a, first.b].find((id) => [second.a, second.b].includes(id));
-      if (!apex) continue;
-      const p = this.share(through[0], apex, a),
-        q = this.share(through[1], apex, b);
-      if (p && q && !radEq(p.t, q.t)) return { apex, first: p, second: q };
+  /**
+   * The division of `point` over [apex, end]. A point retained on another ray of the same apex is read over the
+   * shorter segment by composing its share with the share of `end`; `emit` records that composition (a dry
+   * run only reports the value, so a rejected candidate leaves no step behind).
+   */
+  private shareOver(point: string, apex: string, end: string, emit: boolean): Division | null {
+    const direct = this.share(point, apex, end);
+    if (direct) return direct;
+    const d = this.g.shares.get(point),
+      e = this.g.shares.get(end);
+    if (!d || !e) return null;
+    const other = d.a === apex ? d.b : d.b === apex ? d.a : null;
+    if (!other || other === end || !same([e.a, e.b], [apex, other])) return null;
+    const along = (x: Division) => (x.a === apex ? x.t : radSub(RAD_ONE, x.t));
+    const t = radDiv(along(d), along(e));
+    if (!t || radIsZero(t)) return null;
+    if (emit) {
+      const outer = this.g.divisionScale(point, apex, other),
+        inner = this.g.divisionScale(end, apex, other),
+        composed = this.g.compose([apex, point], [apex, other], [apex, end], outer, inner);
+      return this.g.asDivision(point, apex, end, directedScaleValue(composed, [apex, point], [apex, end])!, composed);
     }
+    return { kind: 'division', point, a: apex, b: end, t };
+  }
+  private menelausData(through: LineRef, carrier: LineRef) {
+    const first = this.g.shares.get(through[0]),
+      second = this.g.shares.get(through[1]);
+    if (!first || !second) return null;
+    // Shares already retained on the triangle's own sides come first; a share re-read over a shorter segment is the fallback.
+    for (const derive of [false, true])
+      for (const [a, b] of orientations(carrier)) {
+        const apexes = derive
+          ? [first.a, first.b].filter((id) => id !== a && id !== b)
+          : [[first.a, first.b].find((id) => [second.a, second.b].includes(id))].filter((id): id is string => !!id);
+        for (const apex of apexes) {
+          const p = this.shareOver(through[0], apex, a, false),
+            q = this.shareOver(through[1], apex, b, false);
+          if (p && q && !radEq(p.t, q.t) && (derive || (this.share(through[0], apex, a) && this.share(through[1], apex, b))))
+            return { apex, a, b };
+        }
+      }
     return null;
   }
   private crossedData(through: LineRef, carrier: LineRef) {

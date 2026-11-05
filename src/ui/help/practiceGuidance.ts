@@ -43,7 +43,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 1 && target !== 'endpoint')
     return {
       title: tr('Проведите диагональ грани'),
-      instruction: tr('Включите «Построить отрезок» над чертежом.'),
+      instruction: tr('Включите «Построить отрезок» на панели инструментов слева.'),
       purpose: tr('Затем укажем две вершины прямо на фигуре.'),
     };
   if (step === 1)
@@ -108,7 +108,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 5)
     return {
       title: tr('Два отрезка проведены'),
-      instruction: tr('Нажмите «Разложить» над чертежом.'),
+      instruction: tr('Нажмите «Разложить» на панели инструментов слева.'),
       purpose: tr('Оба отрезка лежат на гранях и поедут вместе с ними: развёртка — это движение граней.'),
     };
   if (step === 6)
@@ -121,7 +121,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     if (target === 'select-tool')
       return {
         title: tr('Вернитесь к выбору'),
-        instruction: tr('Нажмите «Выбрать» над чертежом.'),
+        instruction: tr('Нажмите «Выбрать» на панели инструментов слева.'),
         purpose: tr('Дальше объекты нужно выбирать, а не строить.'),
       };
     if (target === 'object')
@@ -175,13 +175,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
           title: tr('Отметьте начало следа'),
           instruction: tr('Нажмите вершину {{0}}.', [SECTION_VERTEX]),
           purpose: tr('След пойдёт из {{0}} в точку {{1}}.', [SECTION_VERTEX, names.trace]),
-          tip: tr('Координаты {{0}} площадка знает точно — они в свойствах слева.', [names.trace]),
+          tip: tr('Координаты {{0}} площадка знает точно — они в свойствах справа.', [names.trace]),
         };
   if (step === 9) {
     if (target === 'select-tool')
       return {
         title: tr('Вернитесь к выбору'),
-        instruction: tr('Нажмите «Выбрать» над чертежом.'),
+        instruction: tr('Нажмите «Выбрать» на панели инструментов слева.'),
         purpose: tr('Сечение строится над выбранным объектом.'),
       };
     if (target === 'object')

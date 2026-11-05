@@ -280,7 +280,7 @@ it('reads a stated segment proportion separately from calculations in the same p
 const bookSteps: { label: string; step: SolutionStep }[] = [];
 // The pinned entries below are always read. Beyond them the default tier reads the first entry of every
 // (kind, method, body) cell of the book and requires broad coverage; `DEEP=1` reads every pair.
-const PINNED = ['cube-section-triangle', 'school-box-triangular-section', 'supplement1-cube-kind-a1bc1'];
+const PINNED = ['cube-section-triangle', 'school-box-triangular-section', 'supplement1-cube-kind-bdm'];
 const SAMPLED = new Map<string, SolutionMethod[]>();
 for (const { task, method } of sampledLibraryPairs(PINNED)) SAMPLED.set(task.id, [...(SAMPLED.get(task.id) ?? []), method]);
 it.each(BOOK.filter((task) => SAMPLED.has(task.id)))('$id substitutes every school formula before printing its value', (task) => {
@@ -296,7 +296,7 @@ it.each(BOOK.filter((task) => SAMPLED.has(task.id)))('$id substitutes every scho
 afterAll(() => {
   const { checked } = judge(bookSteps);
   // Native corner traces contribute their side calculations and, for area questions, the area calculation.
-  for (const label of ['cube-section-triangle/traces', 'school-box-triangular-section/traces', 'supplement1-cube-kind-a1bc1/traces'])
+  for (const label of ['cube-section-triangle/traces', 'school-box-triangular-section/traces', 'supplement1-cube-kind-bdm/traces'])
     expect(judge(bookSteps.filter((entry) => entry.label === label)).checked, label).toBeGreaterThan(0);
   // The parsed substitution coverage of the supported corpus stays broad: the count moves with every valid change of the
   // printed calculations, so only a collapse of the check (a reading that stops matching) fails here.

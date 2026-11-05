@@ -58,7 +58,7 @@ function admitted(snapshot: ProofSnapshot): Box | null {
 }
 export const inverseBoxEdge = makeRule({
   id: 'inverse.box-edge',
-  theorem: { outputKinds: ['length-sq'], reads: ['orthogonal-directions', 'length-sq'] },
+  theorem: { outputKinds: ['length-sq'], reads: ['orthogonal-directions', 'length-sq'], backwardEarly: true },
   backwardKinds: ['length-sq'],
   *backward(view) {
     const box = view.snapshot.figure;

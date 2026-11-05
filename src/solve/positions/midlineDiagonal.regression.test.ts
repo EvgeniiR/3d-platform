@@ -14,6 +14,8 @@ import { solve } from '../solvers';
 import { at, combos, cross, len, spread, sub, world, type Extra, type Vec, type World } from '../worlds.testSupport';
 
 const CAP = 160;
+/** The grid of a figure and share runs as this many tests: 160 full solves in one test would own the whole time limit. */
+const PARTS = 4;
 type Template = readonly [template: string, params: Record<string, string>];
 const FIGURES: readonly Template[] = [
   ['cube', { a: '6' }],
@@ -45,12 +47,14 @@ describe('a midline of a triangle in one face whose third side is any segment of
       [x, p, y],
       [y, p, x],
     ]);
+    const grid = spread(triples, CAP);
     for (const [label, share] of SHARES) {
-      it(`${template} ${JSON.stringify(params)}, ${label}: every in-face triangle is proved, nothing is claimed falsely`, () => {
+      const parts = Array.from({ length: PARTS }, (_, part) => part + 1);
+      it.each(parts)(`${template} ${JSON.stringify(params)}, ${label}, part %i: every in-face triangle is proved, nothing is claimed falsely`, (part) => {
         const failures: string[] = [];
         let proved = 0,
           inFace = 0;
-        for (const [apex, x, y] of spread(triples, CAP)) {
+        for (const [apex, x, y] of grid.filter((_, at) => at % PARTS === part - 1)) {
           const w = world(template, params, [
             { name: 'M', a: apex, b: x, ...share },
             { name: 'N', a: apex, b: y, ...share },
@@ -78,42 +82,41 @@ describe('a midline of a triangle in one face whose third side is any segment of
     }
   }
 
-  it('does not call the lines parallel when one share differs or the target is another segment', () => {
+  // One test per figure, for the same reason as the parts above.
+  it.each(FIGURES)('does not call the lines parallel in a %s %o when one share differs or the target is another segment', (template, params) => {
     const failures: string[] = [];
-    for (const [template, params] of FIGURES) {
-      const base = world(template, params, []);
-      const names = base.points.map((point) => point.name);
-      for (const [apex, x, y] of spread(combos(names, 3), 40)) {
-        const worldOf = (extras: Extra[]) => world(template, params, extras);
-        const cases: [string, World, [string, string], [string, string]][] = [
-          [
-            'unequal shares',
-            worldOf([
-              { name: 'M', a: apex, b: x },
-              { name: 'N', a: apex, b: y, m: '1', n: '2' },
-            ]),
-            ['M', 'N'],
-            [x, y],
-          ],
-          [
-            'other target',
-            worldOf([
-              { name: 'M', a: apex, b: x },
-              { name: 'N', a: apex, b: y },
-            ]),
-            ['M', 'N'],
-            [apex, y],
-          ],
-        ];
-        for (const [label, w, first, second] of cases) {
-          const byName = new Map(w.points.map((point) => [point.name, point]));
-          const lines = { l1: first.map((n) => byName.get(n)!), l2: second.map((n) => byName.get(n)!) };
-          const truth = parallelLines(lines.l1.map(at), lines.l2.map(at));
-          const outcome = solve('lines-position', { ...w.input, method: 'synthetic', slots: lines });
-          if (!outcome.ok) continue;
-          if ((verdict(outcome.solution.answerText ?? '') === 'parallel') !== truth)
-            failures.push(`${template} ${label} ${apex}${x}${y}: said «${outcome.solution.answerText}», parallel is ${truth}`);
-        }
+    const base = world(template, params, []);
+    const names = base.points.map((point) => point.name);
+    for (const [apex, x, y] of spread(combos(names, 3), 40)) {
+      const worldOf = (extras: Extra[]) => world(template, params, extras);
+      const cases: [string, World, [string, string], [string, string]][] = [
+        [
+          'unequal shares',
+          worldOf([
+            { name: 'M', a: apex, b: x },
+            { name: 'N', a: apex, b: y, m: '1', n: '2' },
+          ]),
+          ['M', 'N'],
+          [x, y],
+        ],
+        [
+          'other target',
+          worldOf([
+            { name: 'M', a: apex, b: x },
+            { name: 'N', a: apex, b: y },
+          ]),
+          ['M', 'N'],
+          [apex, y],
+        ],
+      ];
+      for (const [label, w, first, second] of cases) {
+        const byName = new Map(w.points.map((point) => [point.name, point]));
+        const lines = { l1: first.map((n) => byName.get(n)!), l2: second.map((n) => byName.get(n)!) };
+        const truth = parallelLines(lines.l1.map(at), lines.l2.map(at));
+        const outcome = solve('lines-position', { ...w.input, method: 'synthetic', slots: lines });
+        if (!outcome.ok) continue;
+        if ((verdict(outcome.solution.answerText ?? '') === 'parallel') !== truth)
+          failures.push(`${template} ${label} ${apex}${x}${y}: said «${outcome.solution.answerText}», parallel is ${truth}`);
       }
     }
     expect(failures.slice(0, 8)).toEqual([]);

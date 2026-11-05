@@ -2,7 +2,7 @@ import { incrementalParallelProjection } from './incrementalParallelProjection';
 import { parallelProjectionHypotheses, uniqueProjectionPremises } from './parallelProjectionSchemas';
 import { definitionOutputs, definitionPrerequisites, definitionWitnesses } from '../definitions/declarations';
 /** Parallel projection is used only through explicit intersections and incidence/parallel premises. */
-import { auxiliaryDefinitionMatches, canonicalLine, stableKey } from '../claim/identity';
+import { auxiliaryDefinitionMatches, canonicalLine, factKey, stableKey } from '../claim/identity';
 import { holds } from '../claim/truth';
 import type { Claim, RuleBinding, RuleView, ProofSnapshot, LineRef } from '../claim/types';
 import { RAD_ONE, radSub } from '../../math/rad';
@@ -131,9 +131,12 @@ function replacementCollinearPremises(
 }
 function* replacementCollinearBindings(view: RuleView): Iterable<Extract<RuleBinding, { kind: 'incidence.replace-collinear' }>> {
   yield* requested(view, 'incidence.replace-collinear');
+  // Semi-naive: a binding rests on a triangle and a membership, so it is proposed again only when one of them is new.
+  const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
   const triangles: Extract<Claim, { kind: 'noncollinear' }>[] = [],
     members = new Map<string, Set<string>>();
   for (const { claim } of view.facts) {
+    if (claim.kind !== 'noncollinear' && claim.kind !== 'on-line') continue;
     if (!view.spend()) return;
     if (claim.kind === 'noncollinear') triangles.push(claim);
     if (claim.kind === 'on-line') {
@@ -146,16 +149,17 @@ function* replacementCollinearBindings(view: RuleView): Iterable<Extract<RuleBin
   for (const { triangle } of triangles)
     for (let first = 0; first < 3; first++)
       for (let second = 0; second < 3; second++) {
-        if (!view.spend()) return;
         if (first === second) continue;
         const third = 3 - first - second,
           edge: LineRef = [triangle[first], triangle[second]],
           key = stableKey(canonicalLine(edge));
         for (const point of members.get(key) ?? []) {
-          if (!view.spend()) return;
           if (point === edge[0] || point === triangle[third]) continue;
           const binding = { kind: 'incidence.replace-collinear' as const, triangle: [edge[0], edge[1], triangle[third]] as const, point };
-          if (replacementCollinearPremises(view.snapshot, binding)) yield binding;
+          const premises = replacementCollinearPremises(view.snapshot, binding);
+          if (!premises || (changed && !premises.some((claim) => changed.has(factKey(claim))))) continue;
+          if (!view.spend()) return;
+          yield binding;
         }
       }
 }
@@ -183,26 +187,31 @@ const replacementCarrierPremises = (b: Extract<RuleBinding, { kind: 'incidence.r
   );
 function* replacementCarrierBindings(view: RuleView): Iterable<Extract<RuleBinding, { kind: 'incidence.replace-carrier' }>> {
   yield* requested(view, 'incidence.replace-carrier');
-  const groups = new Map<string, { carrier: LineRef; points: Set<string> }>();
-  for (const { claim } of view.facts) {
-    if (!view.spend()) return;
+  // Semi-naive: a binding's premises are the memberships of its points on the carrier, so only a binding with a point whose
+  // membership is new is proposed again; the proposer charges each binding it examines.
+  const changed = view.changedFacts && new Set(view.changedFacts.map((entry) => entry.key));
+  const groups = new Map<string, { carrier: LineRef; points: Set<string>; fresh: Set<string> }>();
+  for (const { claim, key } of view.facts) {
     if (claim.kind !== 'on-line') continue;
+    if (!view.spend()) return;
     const carrier = canonicalLine(claim.line),
-      key = stableKey(carrier),
-      group = groups.get(key) ?? { carrier, points: new Set(carrier) };
+      groupKey = stableKey(carrier),
+      group = groups.get(groupKey) ?? { carrier, points: new Set(carrier), fresh: new Set<string>() };
     group.points.add(claim.point);
-    groups.set(key, group);
+    if (changed?.has(key)) group.fresh.add(claim.point);
+    groups.set(groupKey, group);
   }
-  for (const { carrier, points } of groups.values()) {
+  for (const { carrier, points, fresh } of groups.values()) {
+    if (changed && !fresh.size) continue;
     const domain = [...points];
     for (let first = 0; first < domain.length; first++)
       for (let second = first + 1; second < domain.length; second++) {
-        if (!view.spend()) return;
         const line: LineRef = [domain[first], domain[second]];
         if (!direction(view.snapshot, line) || stableKey(canonicalLine(line)) === stableKey(carrier)) continue;
         for (const point of domain) {
-          if (!view.spend()) return;
           if (line.includes(point)) continue;
+          if (changed && ![point, ...line].some((id) => !carrier.includes(id) && fresh.has(id))) continue;
+          if (!view.spend()) return;
           yield { kind: 'incidence.replace-carrier', point, line, carrier };
         }
       }

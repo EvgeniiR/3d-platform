@@ -68,6 +68,8 @@ export interface EscapeFacts {
   notesEditing: boolean;
   menuOpen: boolean;
   statementPicking: boolean;
+  /** «Добавить к выбору» waits for one more object. */
+  addingToSelection: boolean;
   collecting: boolean;
   sketchRelationPicking: boolean;
   pendingSegment: boolean;
@@ -85,6 +87,7 @@ export type EscapeRung =
   | 'none'
   | 'close-menu'
   | 'cancel-statement-pick'
+  | 'cancel-adding'
   | 'cancel-collecting'
   | 'cancel-sketch-relation-pick'
   | 'cancel-segment'
@@ -106,6 +109,7 @@ export function escapeRung(facts: EscapeFacts): EscapeRung {
   if (facts.notesEditing) return 'none';
   if (facts.menuOpen) return 'close-menu';
   if (facts.statementPicking) return 'cancel-statement-pick';
+  if (facts.addingToSelection) return 'cancel-adding';
   if (facts.collecting) return 'cancel-collecting';
   if (facts.sketchRelationPicking) return 'cancel-sketch-relation-pick';
   if (facts.pendingSegment) return 'cancel-segment';

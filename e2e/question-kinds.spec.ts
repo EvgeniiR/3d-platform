@@ -197,13 +197,23 @@ test('the trace method divides a segment by a trace in a diagonal section, then 
   // The trace is drawn in the diagonal section BCD₁A₁, which holds BD₁: the method line names it as the route.
   await expect(walkthroughCard(page).locator('.method-line')).toContainText('через диагональное сечение BCD₁A₁');
   await page.getByRole('button', { name: 'Показать все шаги' }).click();
+  // X and its share by similarity, then the trace's point K and its share by Thales, then the ratio asked for.
   await expect(page.locator('.step__title')).toHaveText([
-    'Точка пересечения: X',
-    'Доля точки X из подобия',
-    'Точка пересечения: K',
-    'Теорема Фалеса',
-    'Ответ',
+    'отношение отрезков CM и D₁C₁',
+    'отношение отрезков XC и XD₁',
+    'точка K на прямой CB, XK ∥ BD₁',
+    'положение точки K на отрезке CB',
+    'отношение длин BK и KC',
   ]);
+  for (const [step, reason] of [
+    [0, 'Пусть X — точка пересечения прямых C₁M и CD₁'],
+    [1, 'по свойству подобных треугольников'],
+    [3, 'по теореме Фалеса'],
+  ] as const) {
+    const row = page.locator('.steps > li').nth(step);
+    await row.locator('button.step').click();
+    await expect(row).toContainText(reason);
+  }
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.locator('.answer__value annotation')).toHaveText(/^BK:KC = 2:1/);
 });

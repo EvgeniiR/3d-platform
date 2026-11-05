@@ -7,6 +7,7 @@ import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { createOrdinaryFamilySession, ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { ANGLE_RULES } from '../angles/registry';
+import { DEFERRED_TOOL_RULES } from '../claim/toolClasses';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { holds } from '../claim/truth';
 import type { ClaimPattern, PointDefinition, RuleRegistry } from '../claim/types';
@@ -44,11 +45,15 @@ function kernel(snapshot: ReturnType<typeof fixture>['snapshot'], rules: RuleReg
     limits: { proposals: ORDINARY_WORK, expansions: ORDINARY_WORK },
   });
   const { workspace, agenda } = owner;
-  const prove = (root: ClaimPattern) => {
+  const prove = (root: ClaimPattern, wanted: (rule: string) => boolean = () => true) => {
     expect(agenda.addRoot(root)).toBe(true);
     for (let slice = 0; slice < 2048; slice++) {
       owner.advance(64);
-      const support = owner.supports.find((ref) => factShape(workspace.facts[ref.node.edge.outputs[ref.output]]) === factShape(root));
+      const support = owner.supports.find(
+        (ref) =>
+          factShape(workspace.facts[ref.node.edge.outputs[ref.output]]) === factShape(root) &&
+          Object.values(workspace.materialize(ref).store).some(({ rule }) => wanted(rule)),
+      );
       if (support) {
         const concrete = workspace.materialize(support);
         const checked = replay(workspace.snapshot, concrete.candidate, concrete.store, rules, undefined, FIGURE_AUTHORITY, {
@@ -72,10 +77,13 @@ function kernel(snapshot: ReturnType<typeof fixture>['snapshot'], rules: RuleReg
 }
 const area: ClaimPattern = { kind: 'triangle-area-sq', triangle: ['C', 'K', 'L'] };
 const slant: ClaimPattern = { kind: 'distance-to-line-sq', point: 'P', line: ['K', 'L'] };
+/** Heron holds the area of three known sides first, and the agenda goes on to the altitude that the slant distance shares. */
+const altitudeArea = (rule: string) => rule === 'area.base-altitude';
 
 describe('original-theorem-backed shared planar altitudes', () => {
   it.each([false, true])('shares one isosceles altitude between inclination and area, area first=%s', (areaFirst) => {
-    const job = kernel(fixture().snapshot);
+    // The area of three known sides falls to the general-purpose tools first; this is the structural rival of the product.
+    const job = kernel(fixture().snapshot, areaFirst ? ANGLE_RULES.filter(({ id }) => !DEFERRED_TOOL_RULES.has(id)) : ANGLE_RULES);
     const slantTarget: ClaimPattern = { kind: 'distance-to-line-sq', point: 'P', line: areaFirst ? ['K', 'L'] : ['L', 'K'] };
     const first = job.prove(areaFirst ? area : slantTarget),
       second = job.prove(areaFirst ? slantTarget : area);
@@ -115,7 +123,7 @@ describe('original-theorem-backed shared planar altitudes', () => {
       input = fixture(definition),
       job = kernel(input.snapshot);
     const projection = job.prove({ kind: 'foot-line', point: 'C', line: ['K', 'L'], foot: input.point! });
-    const found = job.prove(area);
+    const found = job.prove(area, altitudeArea);
     const slantProof = job.prove(slant);
     expect(slantProof.proof.applications.some((app) => app.binding.kind === 'distance.to-line' && app.binding.foot === input.point)).toBe(
       true,
@@ -133,7 +141,7 @@ describe('original-theorem-backed shared planar altitudes', () => {
     ).toBe(true);
     expect(
       [...projection.proof.applications, ...found.proof.applications, ...slantProof.proof.applications].some(
-        (app) => app.binding.kind === 'projection.foot-line' && app.binding.foot === input.point,
+        (app) => app.binding.kind === 'projection.foot-line' && app.binding.point === 'C' && app.binding.foot === input.point,
       ),
     ).toBe(false);
   });

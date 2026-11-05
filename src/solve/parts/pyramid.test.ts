@@ -177,7 +177,11 @@ describe('square pyramid selected-volume family', () => {
         const out = solvePartVolume('solid-volume', f.input(role));
         if (out.status !== 'proved')
           throw Error(`${a}/${h}/${t}/${role}: ${JSON.stringify({ status: out.status, error: 'error' in out ? out.error : undefined })}`);
-        expect(out.visibleSteps, `${a}/${h}/${t}/${role}`).toBeLessThanOrEqual(reverse ? 5 : 4);
+        // Notes are capped at 340 characters a card. The irrational base adds the rectangle step before the centre, and two
+        // volume notes (269 + 95 characters) or two ratio notes (261 + 86) no longer share a card, so the sum of the two parts
+        // takes six cards; the reversed pair takes five.
+        const bar = a === 'sqrt(2)' ? (role === 'remainder' ? 6 : 5) : reverse ? 5 : 4;
+        expect(out.visibleSteps, `${a}/${h}/${t}/${role}`).toBeLessThanOrEqual(bar);
         expect(new Set(out.solution.steps.map((step) => step.title)).size).toBe(out.visibleSteps);
         expect('squared' in out.value && radEq(out.value.squared, radSquare(volumes[role]))).toBe(true);
       }

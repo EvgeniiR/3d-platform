@@ -37,59 +37,87 @@ export interface PolyhedronKind {
   apex: number | null;
 }
 
+/**
+ * The case of a kind's name in a sentence: the nominative names it («правильная пирамида»), the
+ * accusative is the object of «вписать в» («в правильную пирамиду»), the genitive follows
+ * «около» («около правильной пирамиды»). The English text is the same in all three.
+ */
+export type GrammaticalCase = 'nominative' | 'accusative' | 'genitive';
+
 /** Evaluated at the call, so that the label follows the interface language. */
-function adjective(n: number): string {
-  switch (n) {
-    case 3:
-      return tr('треугольная');
-    case 4:
-      return tr('четырёхугольная');
-    case 5:
-      return tr('пятиугольная');
-    case 6:
-      return tr('шестиугольная');
-    case 7:
-      return tr('семиугольная');
-    case 8:
-      return tr('восьмиугольная');
-    default:
-      return tr('{{0}}-угольная', [n]);
-  }
+function adjective(n: number, grammaticalCase: GrammaticalCase): string {
+  // One entry per case and number of sides; a feminine adjective is declined, so each form is its own message.
+  const forms: Record<number, [string, string, string]> = {
+    3: [tr('треугольная'), tr('треугольную'), tr('треугольной', [], undefined, 'polyhedron.kind')],
+    4: [tr('четырёхугольная'), tr('четырёхугольную'), tr('четырёхугольной', [], undefined, 'polyhedron.kind')],
+    5: [tr('пятиугольная'), tr('пятиугольную'), tr('пятиугольной', [], undefined, 'polyhedron.kind')],
+    6: [tr('шестиугольная'), tr('шестиугольную'), tr('шестиугольной', [], undefined, 'polyhedron.kind')],
+    7: [tr('семиугольная'), tr('семиугольную'), tr('семиугольной', [], undefined, 'polyhedron.kind')],
+    8: [tr('восьмиугольная'), tr('восьмиугольную'), tr('восьмиугольной', [], undefined, 'polyhedron.kind')],
+  };
+  const index = grammaticalCase === 'nominative' ? 0 : grammaticalCase === 'accusative' ? 1 : 2;
+  return (
+    forms[n]?.[index] ??
+    [tr('{{0}}-угольная', [n]), tr('{{0}}-угольную', [n]), tr('{{0}}-угольной', [n], undefined, 'polyhedron.kind')][index]
+  );
 }
 
-/** Nominative Russian name of the kind, e.g. «правильная четырёхугольная пирамида». */
-export function polyhedronKindLabel(kind: PolyhedronKind): string {
+/**
+ * Russian name of the kind, e.g. «правильная четырёхугольная пирамида» (nominative, the default),
+ * «правильную четырёхугольную пирамиду» (accusative), «правильной четырёхугольной пирамиды» (genitive).
+ */
+export function polyhedronKindLabel(kind: PolyhedronKind, grammaticalCase: GrammaticalCase = 'nominative'): string {
+  const nominative = grammaticalCase === 'nominative';
+  const accusative = grammaticalCase === 'accusative';
+  const genitive = grammaticalCase === 'genitive';
+  const n = adjective(kind.n, grammaticalCase);
+  // A masculine inanimate noun has the accusative of the nominative.
+  const masculine = (nominativeText: string, genitiveText: string): string => (genitive ? genitiveText : nominativeText);
   switch (kind.code) {
     case 'regular-tetrahedron':
-      return tr('правильный тетраэдр');
+      return masculine(tr('правильный тетраэдр'), tr('правильного тетраэдра'));
     case 'regular-triangular-pyramid':
-      return tr('правильная треугольная пирамида');
+      return nominative
+        ? tr('правильная треугольная пирамида')
+        : accusative
+          ? tr('правильную треугольную пирамиду')
+          : tr('правильной треугольной пирамиды');
     case 'tetrahedron':
-      return tr('тетраэдр');
+      return masculine(tr('тетраэдр'), tr('тетраэдра'));
     case 'regular-pyramid':
-      return tr('правильная {{0}} пирамида', [adjective(kind.n)]);
+      return nominative
+        ? tr('правильная {{0}} пирамида', [n])
+        : accusative
+          ? tr('правильную {{0}} пирамиду', [n])
+          : tr('правильной {{0}} пирамиды', [n]);
     case 'pyramid':
-      return tr('{{0}} пирамида', [adjective(kind.n)]);
+      return nominative ? tr('{{0}} пирамида', [n]) : accusative ? tr('{{0}} пирамиду', [n]) : tr('{{0}} пирамиды', [n]);
     case 'cube':
-      return tr('куб');
+      return masculine(tr('куб'), tr('куба'));
     case 'regular-prism':
-      return tr('правильная {{0}} призма', [adjective(kind.n)]);
+      return nominative
+        ? tr('правильная {{0}} призма', [n])
+        : accusative
+          ? tr('правильную {{0}} призму', [n])
+          : tr('правильной {{0}} призмы', [n]);
     case 'rectangular-parallelepiped':
-      return tr('прямоугольный параллелепипед');
+      return masculine(tr('прямоугольный параллелепипед'), tr('прямоугольного параллелепипеда'));
     case 'right-parallelepiped':
-      return tr('прямой параллелепипед');
+      return masculine(tr('прямой параллелепипед'), tr('прямого параллелепипеда'));
     case 'parallelepiped':
-      return tr('параллелепипед');
+      return masculine(tr('параллелепипед'), tr('параллелепипеда', [], undefined, 'polyhedron.kind'));
     case 'right-prism':
-      return tr('прямая {{0}} призма', [adjective(kind.n)]);
+      return nominative ? tr('прямая {{0}} призма', [n]) : accusative ? tr('прямую {{0}} призму', [n]) : tr('прямой {{0}} призмы', [n]);
     case 'prism':
-      return tr('{{0}} призма', [adjective(kind.n)]);
+      return nominative ? tr('{{0}} призма', [n]) : accusative ? tr('{{0}} призму', [n]) : tr('{{0}} призмы', [n]);
     case 'regular-octahedron':
-      return tr('правильный октаэдр');
+      return masculine(tr('правильный октаэдр'), tr('правильного октаэдра'));
     case 'octahedron':
-      return tr('октаэдр');
+      return masculine(tr('октаэдр'), tr('октаэдра'));
     case 'polyhedron':
-      return tr('многогранник с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces]);
+      return genitive
+        ? tr('многогранника с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces])
+        : tr('многогранник с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces]);
   }
 }
 

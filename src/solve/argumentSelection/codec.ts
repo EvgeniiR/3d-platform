@@ -97,6 +97,8 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'regular.side-altitude': { cycle, vertex: id, side: line, foot: id },
   'area.right-triangle': { triangle: triple, rightVertex: id },
   'area.heron': { triangle: triple },
+  'area.common-angle': { at: id, a: id, b: id, first: id, second: id },
+  'section.area-triangle-cuts': { triangle: triple, outline: cycle, cuts: [{ corner: 'axis', incoming: id, outgoing: id }, 1, 3] },
   'regular.centre': { cycle, centre: id, 'medianMidpoint?': id },
   'pyramid.height-direction': { apex: id, centre: id, base: id },
   'pyramid.stated-height': { apex: id, centre: id, base: id },

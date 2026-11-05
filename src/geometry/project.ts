@@ -33,8 +33,9 @@ import { tr } from '../i18n/messages';
 
 import { vApprox, type V3 } from '../math/vec3';
 import { circlePath, projectedCircle, type Ellipse } from './circle';
+import { NO_CONTAINMENT, type Containment } from './containment';
 import { standingReach } from './continuation';
-import { boxRadius, figureBox } from './extent';
+import { figureBox, figureUnit, isFigureless } from './extent';
 import { solidSpan, type Solid } from './quadric';
 import { insideConvex } from './polygon2';
 import {
@@ -62,11 +63,24 @@ import { add, centroid, cross, dot, EPS, reject, scale, sub, unit, type Frame, t
  * drawn by are along the axis and across it: a cylinder across gives a rectangle, along —
  * a circle, a cone across — a triangle. For a sphere both views are the same, and one is offered.
  */
-export type ProjectionBase =
+export type FigureBase =
   | { kind: 'face'; ids: readonly string[] }
   | { kind: 'vertex'; id: string }
   | { kind: 'body-axis'; id: string }
   | { kind: 'body-side'; id: string };
+
+/**
+ * What a document saves: a base of the figure, or a plane of space the drawing stands on.
+ *
+ * A plane of space needs the scene to say where it is, so the layout here never sees these two:
+ * the workspace resolves each into a `DirectionBase` first (`projectionView.ts`), exactly as it
+ * does for a solution step's plane. A coordinate plane is named by its code, a plane of space by
+ * the id of its section; the plane is gone when that section is.
+ */
+export type ProjectionBase =
+  | FigureBase
+  | { kind: 'coordinate-plane'; plane: 'xy' | 'yz' | 'zx' }
+  | { kind: 'plane'; id: string };
 
 /**
  * A look along an arbitrary direction: the plane of a solution step (`StepView`).
@@ -87,8 +101,8 @@ export interface DirectionBase {
   through: V3;
 }
 
-/** Everything a drawing can be built relative to: a saved base or a step's own plane. */
-export type DrawingBase = ProjectionBase | DirectionBase;
+/** Everything the layout can be built relative to: a base of the figure or an exact plane and direction. */
+export type DrawingBase = FigureBase | DirectionBase;
 
 /** The figure as the drawing sees it. It has the same shape as `RenderFigure` — no extra assembly. */
 export interface ProjectionInput {
@@ -115,14 +129,18 @@ export interface ProjectionInput {
   }[];
   sections: readonly {
     id: string;
+    /** The letter of a plane of space (`RenderSection.label`). */
+    label?: string;
     corners: readonly Vec[];
     sides: readonly { a: Vec; b: Vec }[];
     /** A circular section: a circle on the surface of its solid (`RenderSection.circle`). */
-    circle?: { solid: Solid; center: Vec; normal: Vec; radius: number };
+    circle?: { bodyId?: string; solid: Solid; center: Vec; normal: Vec; radius: number };
   }[];
   bodies: readonly { id: string; solid: Solid }[];
   /** The polyhedra on points: bodies of their own, drawn through what contains them (D-070). */
   polyhedra?: readonly ProjectionPolyhedron[];
+  /** Which body lies in which (`RenderFigure.containment`); without it every body hides every other. */
+  containment?: Containment;
 }
 
 /** A polyhedron on points for the drawing: the visibility shell, and the colour of its fill. */
@@ -227,6 +245,8 @@ interface ProjectedCircle {
  */
 interface ProjectedSection {
   id: string;
+  /** The letter of a plane of space, set at its first corner. */
+  label?: string;
   /** The vertices in traversal order — the translucent fill is drawn from them. */
   at: Pt2[];
   /** Pieces of the sides: visible ones solid, hidden ones dashed. */
@@ -247,8 +267,8 @@ interface ProjectedSection {
  */
 interface ProjectedBody {
   id: string;
-  /** The silhouette generatrices — they are the edge of the solid, so they are always visible. */
-  segments: [Pt2, Pt2][];
+  /** The silhouette generatrices in pieces: visible, or hidden by a body in front that does not contain this one. */
+  segments: { a: Pt2; b: Pt2; hidden: boolean }[];
   /** Pieces of circles: of the bases and, for a sphere, of the silhouette itself. */
   arcs: { at: Pt2[]; hidden: boolean }[];
   /** Semantic dimensions that survive this view as visible construction lines. */
@@ -276,6 +296,7 @@ export interface Projection {
   /** The polyhedra on points and the ids of the round bodies, for the same occlusion questions. */
   shells: readonly PolyhedronShell[];
   bodyIds: readonly string[];
+  containment: Containment;
   /** The polyhedra on points as flat regions: every face, in the drawing's frame, with its fill. */
   polyhedra: { id: string; faces: { ids: string[]; at: Pt2[]; front: boolean; depth: number }[]; fill: number | undefined }[];
   /** The index of the base face in `faces`, if the drawing is built relative to a face. */
@@ -443,6 +464,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     solids: [],
     shells: [],
     bodyIds: [],
+    containment: NO_CONTAINMENT,
     polyhedra: [],
     baseFace: null,
     radius: 1,
@@ -477,12 +499,14 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
   // Facing the viewer is computed by the shared rule: the edges in the 3D scene are dashed
   // by it too, so the two drawings cannot diverge.
   const solids = input.bodies.map((body) => body.solid);
+  const figureless = isFigureless(input.points, solids.length);
   const bodyIds = input.bodies.map((body) => body.id);
   const shells: readonly ProjectionPolyhedron[] = input.polyhedra ?? [];
+  const containment = input.containment ?? NO_CONTAINMENT;
   const visibility = sceneVisibility(
     { faces: input.faces, centre: center, solids },
     { kind: 'parallel', direction: view },
-    { bodyIds, shells },
+    { bodyIds, shells, containment },
   );
   const faces: ProjectedFace[] = input.faces.map((face, index) => {
     const normal = outwardNormal(face.corners, center);
@@ -504,8 +528,13 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const bodyPoints = bodies.flatMap((body) => [...body.segments.flatMap((segment) => segment), ...body.arcs.flatMap((arc) => arc.at)]);
-  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at), ...bodyPoints]) {
+  const bodyPoints = bodies.flatMap((body) => [
+    ...body.segments.flatMap((segment) => [segment.a, segment.b]),
+    ...body.arcs.flatMap((arc) => arc.at),
+  ]);
+  // A plane of space is drawn as its window, which can reach past every point of the scene.
+  const sectionPoints = sections.flatMap((section) => section.at);
+  for (const at of [...points.map((point) => point.at), ...faces.flatMap((face) => face.at), ...bodyPoints, ...sectionPoints]) {
     minX = Math.min(minX, at[0]);
     minY = Math.min(minY, at[1]);
     maxX = Math.max(maxX, at[0]);
@@ -544,6 +573,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     solids,
     shells,
     bodyIds,
+    containment,
     polyhedra: shells.map((shell) => {
       const front = frontFaces(shell.faces, shell.centre, { kind: 'parallel', direction: view });
       return {
@@ -558,15 +588,31 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
       };
     }),
     baseFace: setup.baseFace,
-    radius: boxRadius(
+    radius: figureUnit(
       figureBox(
         input.points.map((point) => point.xyz),
         solids,
+        figureless,
       ),
+      figureless,
     ),
     bounds: { min: [minX, minY], max: [maxX, maxY] },
     warning: null,
   };
+}
+
+/**
+ * Whether a scene with no figure has something to draw: points, lines, circles or planes. A scene
+ * with a polyhedron or a round body is drawn from that body instead.
+ */
+export function drawsSpaceObjects(projection: Projection): boolean {
+  return (
+    isFigureless(projection.points, projection.bodies.length) &&
+    (projection.points.length > 0 ||
+      projection.edges.length > 0 ||
+      projection.sections.length > 0 ||
+      projection.circles.length > 0)
+  );
 }
 
 /** Frontmost point where a drawing-space ray meets a round solid. */
@@ -632,7 +678,7 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
         id: section.id,
         at: path.map(flat),
         sides: [],
-        arcs: flatRuns(surfaceCirclePieces(visibility, own.solid, own), flat),
+        arcs: flatRuns(surfaceCirclePieces(visibility, own.solid, own, own.bodyId), flat),
       };
     }
     const sides: { a: Pt2; b: Pt2; hidden: boolean }[] = [];
@@ -643,7 +689,7 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
         sides.push({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden });
       }
     }
-    return { id: section.id, at: section.corners.map(flat), sides, arcs: [] };
+    return { id: section.id, ...(section.label === undefined ? {} : { label: section.label }), at: section.corners.map(flat), sides, arcs: [] };
   });
 }
 
@@ -658,7 +704,7 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
  */
 function projectBodies(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedBody[] {
   return input.bodies.map((body) => {
-    const outline = solidOutline(visibility, body.solid);
+    const outline = solidOutline(visibility, body.solid, body.id);
     const arcs = outline.rings.flatMap((ring) => flatRuns(ring, flat));
 
     const measures: ProjectedBody['measures'] = [];
@@ -683,7 +729,7 @@ function projectBodies(input: ProjectionInput, visibility: SceneVisibility, flat
 
     return {
       id: body.id,
-      segments: outline.segments.map(([from, to]) => [flat(from), flat(to)] as [Pt2, Pt2]),
+      segments: outline.segments.map((piece) => ({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden })),
       arcs,
       measures,
     };
@@ -707,7 +753,7 @@ export function projectVisibilitySpans(projection: Projection, from: Vec, to: Ve
     sceneVisibility(
       { faces: projection.faces, centre: projection.centre, solids: projection.solids },
       { kind: 'parallel', direction: projection.view },
-      { bodyIds: projection.bodyIds, shells: projection.shells },
+      { bodyIds: projection.bodyIds, shells: projection.shells, containment: projection.containment },
     ),
     from,
     to,
@@ -930,7 +976,7 @@ export function polyhedronFaceHitAt(projection: Projection, at: Pt2): { id: stri
  * The default basis is the base of the figure: the lowest face. The analysis of almost any
  * problem starts from it, and it is also the one most often needed in true size.
  */
-export function defaultBase(input: ProjectionInput): ProjectionBase | null {
+export function defaultBase(input: ProjectionInput): FigureBase | null {
   // No faces but there is a solid — we draw it, in the view across the axis: so a cylinder stands
   // up as a rectangle and a cone as a triangle, that is, the way they are drawn.
   if (input.faces.length === 0) {
@@ -961,11 +1007,14 @@ export function sameProjectionBase(left: ProjectionBase, right: ProjectionBase):
     if (left.kind !== 'face' || right.kind !== 'face') return false;
     return [...left.ids].sort().join('|') === [...right.ids].sort().join('|');
   }
+  if (left.kind === 'coordinate-plane' || right.kind === 'coordinate-plane') {
+    return left.kind === 'coordinate-plane' && right.kind === 'coordinate-plane' && left.plane === right.plane;
+  }
   return left.kind === right.kind && left.id === right.id;
 }
 
 /** Whether the figure still has what the drawing is built relative to. */
-export function baseExists(input: ProjectionInput, base: ProjectionBase): boolean {
+export function baseExists(input: ProjectionInput, base: FigureBase): boolean {
   if (base.kind === 'vertex') return input.points.some((point) => point.id === base.id);
   if (base.kind === 'body-axis' || base.kind === 'body-side') {
     return input.bodies.some((body) => body.id === base.id);

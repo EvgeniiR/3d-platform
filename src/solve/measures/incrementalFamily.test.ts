@@ -82,7 +82,7 @@ it('retains the original tetrahedral similarity proof quality without a prepared
   expect(result.proof.applications.flatMap((app) => app.introduces)).toHaveLength(1);
 });
 
-it('joins retained exact division facts through the original algebraic proposer without a length-ratio route', () => {
+it('joins retained exact division facts through their composition without a length-ratio route', () => {
   const scene = templateScene('box', { a: '6', b: '4', c: '3' });
   scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
   scene.points.push({ id: 'Q', name: 'Q', role: 'aux', def: { kind: 'ratio', a: 'P', b: 'B', m: '1', n: '2' } });
@@ -97,14 +97,15 @@ it('joins retained exact division facts through the original algebraic proposer 
   expect(result.status, 'stats' in result ? JSON.stringify(result.stats) : result.status).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   expect(result.value.squared).toEqual(parseExact('4/9'));
-  expect(result.proof.applications.some((app) => app.rule === 'section.division-solve')).toBe(true);
+  const join = result.proof.applications.find((app) => app.rule === 'section.scale-compose' || app.rule === 'section.division-solve')!;
+  expect(join).toBeDefined();
   expect(
     replayOrdinaryAcyclicProgram(result.snapshot, result.candidate, result.store, rules, undefined, FIGURE_AUTHORITY, {
       context: task.context,
       goalPolicy: measureGoalPolicy(result.snapshot, task.question),
     }).ok,
   ).toBe(true);
-  const missing = rules.map((rule) => (rule.id === 'section.division-solve' ? { ...rule, check: () => null } : rule));
+  const missing = rules.map((rule) => (rule.id === join.rule ? { ...rule, check: () => null } : rule));
   expect(
     replayOrdinaryAcyclicProgram(result.snapshot, result.candidate, result.store, missing, undefined, FIGURE_AUTHORITY, {
       context: task.context,

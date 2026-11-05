@@ -17,6 +17,7 @@
  * The module knows about neither three.js nor React, only numbers.
  */
 
+import { circleFrame } from './circle';
 import { add, cross, dot, EPS, length, reject, scale, sub, unit, type Eye, type Vec } from './vec';
 
 /** A round solid as the drawing sees it: numbers, not the exact model. */
@@ -149,6 +150,92 @@ export function solidContains(solid: Solid, at: Vec, tolerance: number): boolean
   const across = length(reject(offset, axis.direction));
   const radius = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
   return across <= radius + tolerance;
+}
+
+/**
+ * How far a point lies outside the solid: at most zero inside, the larger the farther out. The
+ * distance across the axis past the slanted side of a cone is measured in the axial plane, as
+ * the rest of this module does, not along the normal.
+ */
+function outsideBy(solid: Solid, at: Vec, axis: ReturnType<typeof solidAxis>): number {
+  if (solid.kind === 'sphere') return length(sub(at, solid.center)) - solid.radius;
+  if (!axis) return Infinity;
+  const offset = sub(at, axis.origin);
+  const along = dot(offset, axis.direction);
+  const across = length(reject(offset, axis.direction));
+  const radius = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
+  return Math.max(-along, along - axis.height, across - radius);
+}
+
+/** Distance from a point to a segment in the plane. */
+function distanceToSegment2(p: readonly [number, number], a: readonly [number, number], b: readonly [number, number]): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const share = Math.min(1, Math.max(0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+  return Math.hypot(p[0] - a[0] - share * dx, p[1] - a[1] - share * dy);
+}
+
+/**
+ * The largest value of `value` on a circle: a coarse sweep finds each local peak and golden-section
+ * search sharpens it, so a circle that only touches the surface is not mistaken for one that crosses it.
+ */
+function maxOnCircle(circle: SolidCircle, value: (at: Vec) => number): number {
+  const frame = circleFrame(circle.normal);
+  if (!frame || circle.radius <= 0) return value(circle.center);
+  const at = (angle: number): number =>
+    value(add(circle.center, add(scale(frame.u, circle.radius * Math.cos(angle)), scale(frame.w, circle.radius * Math.sin(angle)))));
+  const steps = 360;
+  const step = (2 * Math.PI) / steps;
+  const samples = Array.from({ length: steps }, (_, index) => at(index * step));
+  let best = Math.max(...samples);
+  const golden = (Math.sqrt(5) - 1) / 2;
+  for (let index = 0; index < steps; index += 1) {
+    const here = samples[index];
+    if (here < samples[(index + steps - 1) % steps] || here < samples[(index + 1) % steps]) continue;
+    let lo = (index - 1) * step;
+    let hi = (index + 1) * step;
+    for (let round = 0; round < 40; round += 1) {
+      const left = hi - golden * (hi - lo);
+      const right = lo + golden * (hi - lo);
+      if (at(left) < at(right)) lo = left;
+      else hi = right;
+    }
+    best = Math.max(best, at((lo + hi) / 2));
+  }
+  return best;
+}
+
+/**
+ * Whether the round solid `inner` lies in the convex round solid `outer`, within `tolerance` (a surface
+ * resting on the other counts as inside). A drawing decision (D-003), never a mathematical statement.
+ *
+ * A sphere is tested from its centre and radius. A cylinder or a cone is the hull of its rim circles and
+ * its apex, and `outer` is convex, so it is inside when those are.
+ */
+export function solidWithinSolid(outer: Solid, inner: Solid, tolerance: number): boolean {
+  if (outer.radius <= EPS || inner.radius <= EPS) return false;
+  const axis = solidAxis(outer);
+  if (outer.kind !== 'sphere' && (!axis || axis.height < EPS)) return false;
+
+  if (inner.kind === 'sphere') {
+    if (outer.kind === 'sphere') return length(sub(inner.center, outer.center)) + inner.radius <= outer.radius + tolerance;
+    const offset = sub(inner.center, axis!.origin);
+    const along = dot(offset, axis!.direction);
+    const across = length(reject(offset, axis!.direction));
+    if (along < inner.radius - tolerance) return false;
+    if (outer.kind === 'cylinder')
+      return along <= axis!.height - inner.radius + tolerance && across + inner.radius <= outer.radius + tolerance;
+    // A cone: the centre is in it, and no nearer to the slanted side than the radius. The nearest point
+    // of that side lies on the generator segment of the half-plane through the axis and the centre.
+    if (outsideBy(outer, inner.center, axis) > tolerance) return false;
+    return distanceToSegment2([along, across], [0, outer.radius], [axis!.height, 0]) >= inner.radius - tolerance;
+  }
+
+  const innerAxis = solidAxis(inner);
+  if (!innerAxis || innerAxis.height < EPS) return false;
+  const apex = inner.kind === 'cone' ? inner.apex : null;
+  if (apex && outsideBy(outer, apex, axis) > tolerance) return false;
+  return solidCircles(inner).every((circle) => maxOnCircle(circle, (at) => outsideBy(outer, at, axis)) <= tolerance);
 }
 
 /** The piece of the line `from + t·direction` that lies inside the solid, or null. */

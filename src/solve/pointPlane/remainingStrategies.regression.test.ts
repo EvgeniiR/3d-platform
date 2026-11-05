@@ -8,6 +8,8 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { solvePreparedPointPlane } from './solve';
 import { preparePointPlane } from './prepare';
+import { radEq, radFromRat } from '../../math/rad';
+import { rat } from '../../math/rational';
 
 function input(scene: Scene, point: string, plane: readonly string[]): SolveInput {
   const resolved = resolveScene(scene);
@@ -44,7 +46,19 @@ describe('source-only direct point-plane roles', () => {
     const facts = volume.premises.map((ref) => result.applications[ref.app].outputs[ref.output]);
     expect(facts.filter((claim) => claim.kind === 'length-sq')).toHaveLength(3);
     expect(facts.filter((claim) => claim.kind === 'orthogonal-directions')).toHaveLength(3);
-    expect(Object.values(result.snapshot.points).filter((point) => point.origin === 'auxiliary')).toHaveLength(0);
+    // The proof builds no auxiliary object. The search may leave the blind foot of the plane in its workspace, unread by any step.
+    expect(result.checkedProof.applications.flatMap((app) => app.introduces)).toEqual([]);
+    expect(result.checkedProof.quality!.auxiliaryPoints).toBe(0);
+  });
+  it('proves the distance to a plane that holds a fourth box vertex, for a box given by its space diagonal', () => {
+    // The plane A, D, C1 also holds B1 (B1C1 is parallel to AD), and the foot of the perpendicular from B lies on AB1.
+    const scene = templateScene('box', { definition: 'space-diagonal', a: '3', b: '4', spaceDiagonal: '13' });
+    const result = solvePreparedPointPlane(ready(scene, 'B', ['A', 'D', 'C1']), { rules: POINT_PLANE_RULES });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(radEq(result.squared, radFromRat(rat(144n, 17n)))).toBe(true);
+    expect(result.checkedProof.applications.some((app) => app.rule === 'incidence.parallel-carrier')).toBe(true);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(9);
   });
   it('retains authored directed shares and rejects unproved coordinate aliases', () => {
     const scene = templateScene('box', { a: '2', b: '3', c: '5' });

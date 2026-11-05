@@ -40,7 +40,7 @@ per frame for inertia, and a loop that stops has to be woken by whoever changed 
 - **A drawing nobody can see is not drawn**: the loop runs only while the scene is active (the practice board
   is mounted beside the ordinary one) and on screen (`IntersectionObserver`); a resumed loop re-measures its
   container first.
-- Labels are laid out inside the frame, only after the camera or geometry moved, comparing candidate offsets
+- A plane's letter is an anchored label at its window's corner and never vanishes; the labels are laid out inside the frame, only after the camera or geometry moved, comparing candidate offsets
   arithmetically from one measurement rather than writing and re-measuring the element.
 
 ## The camera frame
@@ -55,7 +55,12 @@ stands lives in `src/scene/frame.ts`, apart from the scene, and is swept over co
 
 - **Fitting** puts the camera where a sphere around the figure, with a margin for labels and axis arrows, fits the
   tighter side; one distance serves standard views, reset-view and the fit of an unfolded net, so "fit" and
-  "isometric" cannot disagree.
+  "isometric" cannot disagree. A scene without a figure (no polyhedron vertex, no round body) frames the box of its
+  points together with a default room (`LESSON_EXTENT`, 5 forward and 3 backward on each axis), keeps its screen
+  unit fixed and refits only on request: a construction on the coordinate frame never moves the view by itself, and
+  the first-point card, the box and the radius vector request the fit only when a point they made is off the canvas
+  (`app/store/framing.ts`, `scene/inView.ts`). A plane in space (D-103) is not a section across a figure: its window never
+  reaches the sliver judgement (`reframeForSection`) or the isometric direction.
 - **A container that changes shape keeps the reach of the frame, not the default view**: on resize the distance
   scales by exactly the ratio the frame narrowed, preserving the radius covered around the look
   point. Only distance moves; a hand-turned or hand-zoomed scene keeps direction and share; a container that
@@ -122,24 +127,32 @@ object (edge, construction line, circle on a face, circle on a round solid, a so
 and visible spans in space, and `src/scene/` and `src/geometry/project.ts` only map those spans to Three.js
 lines and to the flat drawing; `sceneVisibility.regression.test.ts` sweeps both over a grid of eyes.
 
-- The polyhedron and the round solids occlude together. A convex body's edge is classified by the
-  orientation of its incident faces; with round solids present the edge is also cut by the shared
-  rule, since a sphere can occlude an edge.
-- An arbitrary segment is split at the exact points where occlusion may change and each interval
-  is classified separately; a point is checked by a ray against the half-spaces of the convex body.
+- The figure, the round solids and the polyhedra on points occlude together, and one containment rule
+  serves every pair (D-070). `src/geometry/containment.ts` decides which body lies in which (a surface
+  resting on another counts as inside, a numeric drawing decision, D-003); it is worked out once where
+  `RenderFigure` is assembled and carried on it, so the scene, the picker and the projection read one
+  answer. A thing is hidden by its own body by that body's rule (facing for a polyhedron's edges,
+  `hiddenOnOwnSurface` for a curve on a round surface) and by the other bodies in front of it, except the
+  bodies that contain its body: a body is drawn through its container, so a cube inscribed in a sphere
+  keeps its edges, a cylinder inside a cylinder keeps its generators and bases, a sphere inside a cube
+  keeps its outline. A body that stands behind another is dashed where the other covers it.
+- A convex body's edge is classified by the orientation of its incident faces and then cut by the
+  round solids and polyhedra on points in front of it. An arbitrary segment is split at the exact points
+  where occlusion may change and each interval is classified separately; a point is checked by a ray
+  against the half-spaces of the convex body. A segment or point that belongs to no body (a drawn
+  segment, a cue line, the side of a polygonal section) is hidden by the bodies that do not contain the
+  smallest body holding it; one that no body holds is hidden by all of them.
 - The scene asks with a point eye in perspective and a parallel eye in parallel projection, the same
   kind of eye the orthographic drawing uses. Dashing is a presentation choice, on by default.
-- A polyhedron on points is a convex shell: its sides are decided by its own faces and hidden by another body
-  in front only when that body does not contain it (`PolyhedronShell.within`, D-070). It hides other lines
-  only when the figure does not contain it: an inner one can only hide what the figure already hides.
-- Round solids answer the same questions with quadratics (`src/geometry/quadric.ts`): ray,
-  shadow boundary, silhouette. The visible generators of the outline are always visible; base
-  circles are split into pieces and sampled on the circle itself (a chord midpoint lies inside the body).
-  Every curve on a round solid (base, equator, silhouette circle, round section) is hidden by its own
-  surface and by other round solids, never by a polyhedron's faces: a solid inside a cube keeps its
-  equator solid in front and dashed behind.
-  A circle on a polyhedron's face is split the same way: a face turned away hides it, and a round solid in
-  front covers the pieces behind it.
+- A polyhedron on points is a convex shell: its sides are decided by its own faces. It hides lines other
+  than the sides of polyhedra on points only when the figure does not contain it: an inner one can only
+  hide what the figure already hides.
+- Round solids answer the same questions with quadratics (`src/geometry/quadric.ts`): ray, shadow
+  boundary, silhouette. The silhouette generators and the base circles are split into visible and hidden
+  pieces; a circle is sampled on the circle itself (a chord midpoint lies inside the body). Every curve on
+  a round solid (generator, base, equator, silhouette circle, round section) follows the rule above.
+  A circle on a polyhedron's face is split the same way: a face turned away hides it, and a body in front
+  covers the pieces behind it.
 - A round solid has no adjacency tree: `src/geometry/solidNet.ts` unfolds the lateral surface of a
   cylinder and a cone, and a sphere refuses (nonzero curvature, no piece of it is planar). Its
   orthographic drawing is built from the body: a view across the axis (rectangle, triangle) or along it.
@@ -164,11 +177,11 @@ vertex is rejected, since the figure is defined by its vertices (D-030).
 
 ## What is selected under the pointer
 
-What is selected is what is drawn (D-073). Thin targets (point, segment, circle, a section's
-outline, a round solid's silhouette) keep priority at any depth; area targets follow the displayed layers (sections, additional polyhedra, then figure surfaces), with the nearest face inside each body retaining its owner and explicit coplanar-owner choices in the inspector. A face turned away has
+What is selected is what is drawn (D-073). Thin targets (point, segment, the coordinate axes while they are drawn, circle, a section's
+outline, a round solid's silhouette) keep priority at any depth, a drawn segment before an axis; a plane in space's window takes the press of the tools that place a point (the `window` pick kind; a section of a body takes none), before the grid; the drawn grid is the last target of the tools that place a point, in a scene without a figure only (a press inside it gives a point of the plane Oxy); area targets follow the displayed layers (sections, additional polyhedra, then figure surfaces), with the nearest face inside each body retaining its owner and explicit coplanar-owner choices in the inspector. Among area hits a body that contains the body of another hit is out of the contest (the containment of the drawing, above): the inner body is drawn over it, so a sphere in a cube takes the press inside its outline and the cube face outside it, and a cube in a sphere the other way round. A face turned away has
 no screen area; its vertices and edges stay reachable through it, and the face is in the object
 list. A round solid's silhouette is searched on screen with the point radius (10 px mouse, 20 px
-touch) over the pieces drawn now, and the hover/selection halo follows that same silhouette.
+touch) over the pieces drawn now, solid and dashed, and the hover/selection halo follows that same silhouette.
 "Fill surfaces" off removes the fill and with it the click area.
 
 Round solids have their own closed picker because their visible material omits caps. A surface

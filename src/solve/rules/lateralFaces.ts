@@ -30,17 +30,22 @@ export const incidenceTranslationDirection = makeRule({
   chapter: 'parallelism',
   cost: 0,
   *bindings(view) {
+    // Only a point defined by a translation can be bound: a figure without one reads no fact and is not charged.
+    const translated = Object.entries(view.snapshot.points)
+      .sort(([a], [b]) => compare(a, b))
+      .filter(([, record]) => record.definition.kind === 'translation');
+    if (!translated.length) return;
     const planes = new Map<string, Set<string>>(),
       relations: Extract<Claim, { kind: 'parallel-directions' | 'equal-directed-segments' }>[] = [];
     for (const { claim } of view.facts) {
+      if (claim.kind !== 'in-plane' && claim.kind !== 'parallel-directions' && claim.kind !== 'equal-directed-segments') continue;
       if (!view.spend()) return;
       if (claim.kind === 'in-plane') planes.set(claim.point, (planes.get(claim.point) ?? new Set<string>()).add(claim.plane));
       if (claim.kind === 'parallel-directions' || claim.kind === 'equal-directed-segments') relations.push(claim);
     }
-    for (const [point, record] of Object.entries(view.snapshot.points).sort(([a], [b]) => compare(a, b))) {
+    for (const [point, record] of translated) {
       if (!view.spend()) return;
-      const d = record.definition;
-      if (d.kind !== 'translation') continue;
+      const d = record.definition as Translation;
       for (const plane of [...(planes.get(d.origin) ?? [])].sort(compare))
         for (const relation of relations)
           for (const along of [relation.first, relation.second]) {
@@ -110,20 +115,23 @@ export const projectionCommonFoot = makeRule({
   *bindings(view) {
     const feet: Extract<Claim, { kind: 'foot-line' }>[] = [],
       distances = new Map<string, Map<string, Length>>();
+    // Only feet and lengths are read: the other facts are not charged, and a foot is paired with a point only when it can match.
     for (const { claim } of view.facts) {
+      if (claim.kind !== 'foot-line' && claim.kind !== 'length-sq') continue;
       if (!view.spend()) return;
       if (claim.kind === 'foot-line') feet.push(claim);
       if (claim.kind === 'length-sq' && claim.segment[0] !== claim.segment[1] && radSign(claim.value) > 0)
         for (const [from, to] of [claim.segment, [claim.segment[1], claim.segment[0]]] as const)
           distances.set(from, (distances.get(from) ?? new Map<string, Length>()).set(to, claim));
     }
-    for (const fact of feet)
+    for (const fact of feet) {
+      if (!distances.get(fact.point)?.has(fact.foot)) continue;
       for (const [point, reach] of [...distances].sort(([a], [b]) => compare(a, b))) {
+        if (point === fact.point || fact.line.includes(point) || point === fact.foot || !fact.line.every((end) => reach.has(end))) continue;
         if (!view.spend()) return;
-        if (point === fact.point || fact.line.includes(point) || point === fact.foot) continue;
-        if (fact.line.every((end) => reach.has(end)) && distances.get(fact.point)?.has(fact.foot))
-          yield { kind: 'projection.common-foot', point, other: fact.point, line: line(...fact.line), foot: fact.foot };
+        yield { kind: 'projection.common-foot', point, other: fact.point, line: line(...fact.line), foot: fact.foot };
       }
+    }
   },
   hypotheses(snapshot, { point, other, line: carrier, foot }, facts) {
     if (point === other || carrier.includes(point) || carrier.includes(other) || point === foot) return null;

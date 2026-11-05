@@ -66,8 +66,8 @@ visible with a precise explanation of what remains missing.
 
 When a mathematically truthful school drawing differs from a literal projection, the
 platform chooses the familiar school convention. Hidden polyhedron edges default to
-dashes, coordinate axes remain reference decoration, and a sphere has an equator so it
-does not read as a flat disk.
+dashes, coordinate axes are drawn as reference lines beneath the figure and are also construction
+references (D-102), and a sphere has an equator so it does not read as a flat disk.
 
 The rejected alternative is photorealistic or mechanically literal projection. It makes
 the notation change with the camera and weakens the visual grammar used in textbooks.
@@ -296,7 +296,7 @@ and a revealed solution step draws the cut from its own cue rather than from the
 
 The scene records the cutting plane — its defining construction (D-097): three points in the
 order the teacher named them, or points with the lines or plane they are parallel to — and
-the body being cut, and the polygon is recomputed from the current figure every time, the
+the body being cut (a plane in space cuts nothing, D-103), and the polygon is recomputed from the current figure every time, the
 way a face circle is recomputed from its face.
 
 The rejected alternative is to materialise the section once, as ordinary points and
@@ -334,11 +334,55 @@ field forces it onto the drawing, the section's name spells it (“section KLX�
 premise «∥ SC» disappears, so the trace method would have to rediscover the parallel from
 coordinates — exactly the evidence D-091 refuses as a reason.
 
-The accepted cost is that every reader of a plane handles four forms through one module, and a
-method that has not learned a form refuses it rather than falling back to three points. A
+The accepted cost is that every reader of a plane handles each form through one module, and a
+method that has not learned a form refuses it rather than falling back to three points; the
+solver has not learned a plane through a point perpendicular to a line. A
 definition that fixes no plane — the line lies in it, the two lines are parallel, the point
 lies on the given plane — is refused in words (D-069). Three-point records keep their shape and
 their identities.
+
+## D-102. The coordinate frame belongs to every scene, not to a scene type
+
+The axes Ox, Oy, Oz and the coordinate planes Oxy, Oyz, Ozx are references that any point
+definition may name: a projection onto an axis or onto a coordinate plane, a point on an axis,
+the plane through a point perpendicular to an axis. The origin O is a definition of its own (D-039),
+not a free point that happens to stand at (0; 0; 0). The frame's own vectors i, j, k are drawn with
+the axes, not stored as objects. The lesson on the rectangular coordinate system is a scene
+without a polyhedron, and it is built from these same references as a cube is.
+
+The rejected alternatives are a coordinate scene type, and hidden helper points for the origin and
+the unit points. A scene type would make every capability branch on it, and the coordinate
+method in a cube, which the examination problems use, would not have the same constructions.
+A hidden point is a construction nobody made (D-097): a deletion, a drag or a name would meet
+it unexpectedly.
+
+The accepted cost is that no solver has learned these constructions yet: a task that names a point
+built from the frame is refused in words (D-069), and the origin reaches the solvers as the point
+(0; 0; 0). A plane through a point is stored as perpendicular to an axis rather than «parallel to
+a coordinate plane», because the second reading fails for a point lying in that plane, and it is
+spoken as parallel. A coordinate plane becomes a visible object only as a plane in space (D-103),
+built by the teacher and called Oxy, Oyz or Ozx, and the orthographic drawing may stand on it.
+
+## D-103. A plane in space is a section that cuts nothing
+
+In a scene without a polyhedron a plane is a section whose target is the space itself, with a
+Greek letter for a name (a coordinate plane has none: it is called Oxy, Oyz or Ozx). Its defining construction is stored as for any section (D-092, D-097);
+the window drawn on it is derived from the points of the scene, and it has no measures of its
+own. A line stays two scene points, and the line two planes share is two named points where the
+lines of one plane meet the other, with an extended segment drawn through them. A point built on
+a plane copies the plane's definition, and the letter is a display rule over it.
+
+The rejected alternatives are a separate collection of planes, a first-class line object, and a
+graph of references between objects. A collection would duplicate the section's picking, hiding,
+colour, removal and persistence. A line object would need its own picking, naming and identity
+rules beside the segment's, while the school construction only ever names two points of it. A
+reference graph makes every deletion a negotiation between objects, where the platform already
+records each construction as the definition that fixes it (D-039, D-097).
+
+The accepted cost is that deleting a plane leaves the points built on it, because they hold the
+definition and not the letter; that an intersection line carries two letters beyond the ones the
+teacher chose; and that nothing is dashed behind a translucent window, so D-005 does not apply to
+it and the piercing point of a line shows no gap.
 
 ## D-094. The scene draws on request, not on every frame
 

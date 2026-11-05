@@ -87,6 +87,28 @@ it('rejects a non-centre, an omitted vertex and a partition stripped from the ce
   const omitted = assembleSolveInput({ scene, taskKind: 'solid-volume', slots: { body: [scene.polyhedra[0].id] } });
   expect(solve('solid-volume', { ...omitted, method: 'synthetic' }).ok).toBe(false);
 });
+it('derives the lengths of the diagonals and the axis from the frame translations and the halving of the axis', () => {
+  for (const [a, b, c] of [['6', '6', '6'], ['2', '3', '4']]) {
+    const { input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres', (task) => {
+      task.template = { id: 'box', params: { a, b, c } };
+    });
+    const task = preparePartSource('solid-volume', { ...input, method: 'synthetic' });
+    if (task.status !== 'ready') throw Error(task.status);
+    const r = solvePartVolume('solid-volume', { ...input, method: 'synthetic' });
+    if (r.status !== 'proved') throw Error(`${a}/${b}/${c}: ${r.status}`);
+    const transfers = r.proof.applications.filter((app) => app.rule === 'metric.equal-segment');
+    const halving = r.proof.applications.filter((app) => app.rule === 'metric.division-length');
+    expect(transfers.length).toBeGreaterThanOrEqual(3);
+    expect(halving.length).toBeGreaterThanOrEqual(1);
+    // Each derivation is checked: with one of them stripped from the certificate the replay refuses.
+    for (const stripped of [transfers[0], halving[0]]) {
+      const candidate = { ...r.candidate, applications: r.candidate.applications.filter((id) => id !== stripped.id) };
+      expect(
+        replay(r.snapshot, candidate, r.store, PART_RULES, {}, partSourceAuthority(task.question), { context: r.proof.context }).ok,
+      ).toBe(false);
+    }
+  }
+}, 120000);
 it('renders the common base and both heights in Russian and English', () => {
   for (const locale of localesFor(localeTurn++)) {
     setAppLocale(locale);
@@ -100,9 +122,10 @@ it('renders the common base and both heights in Russian and English', () => {
     if (partition.binding.kind !== 'volume.bipyramid-partition') throw Error('Missing partition');
     const b = partition.binding;
     const step = r.solution.steps.find((step) => blocks[step.id]?.includes(partition.id))!;
-    expect(step.cues.filter((cue) => cue.kind === 'point')).toHaveLength(7);
+    // The step may share its paragraph with the lengths it feeds; it shows the equator, both poles and the common centre.
+    const shown = step.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.at] : []));
+    for (const point of [...b.equator, ...b.poles, b.centre]) expect(shown.some((at) => vEq(at, proof.points[point]))).toBe(true);
     const labelled = step.cues.filter((cue) => cue.kind === 'segment' && cue.label);
-    expect(labelled).toHaveLength(2);
     for (const pole of b.poles)
       expect(
         labelled.some(

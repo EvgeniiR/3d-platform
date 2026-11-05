@@ -8,7 +8,7 @@ import type { SolutionMethod } from '../src/solve/types';
 import { focusStep, nextFrames, openDocumentState, openWalkthrough, waitForScene, walkthroughCard } from './helpers';
 
 const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?][] = [
-  ...['school-box-triangular-section', 'school-pyramid4-trapezoid-section', 'supplement1-cube-hexagon'].flatMap((id) =>
+  ...['school-box-triangular-section', 'school-pyramid4-trapezoid-section'].flatMap((id) =>
     (['ru', 'en'] as const).map((locale): [string, SolutionMethod, string, string[], 'ru' | 'en'] => [
       id,
       'synthetic',
@@ -17,20 +17,28 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
       locale,
     ]),
   ),
+  ...(['ru', 'en'] as const).map((locale): [string, SolutionMethod, string, string[], 'ru' | 'en'] => [
+    'supplement1-cube-hexagon',
+    'traces',
+    'traces-close',
+    ['P₁', 'K', 'L', 'P₂', 'M', 'P₃'],
+    locale,
+  ]),
   ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'ru'],
   ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'en'],
   ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'ru'],
   ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'en'],
   ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'ru'],
   ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'en'],
-  ['cube-distance-skew', 'synthetic', /B_\{1\}M\\perp MN/, ['A', 'B₁', 'M', 'N'], 'ru'],
-  ['cube-distance-skew', 'synthetic', /B_\{1\}M\\perp MN/, ['A', 'B₁', 'M', 'N'], 'en'],
+  ['cube-distance-skew', 'synthetic', /^AM\\perp MN$/, ['A', 'B₁', 'M', 'N'], 'ru'],
+  ['cube-distance-skew', 'synthetic', /^AM\\perp MN$/, ['A', 'B₁', 'M', 'N'], 'en'],
   ['school-sphere-latitude-section', 'coordinate', 'body-section-circle', ['r', 'R', 'd']],
   ['school-cone-half-height-section', 'coordinate', 'body-section-circle', ['r', 'R', 'h', 'h₁']],
   ['school-prism6-triangle-altitude', 'synthetic', /\\left\(AH\\right\)\^2=\\left\(\\left\(AC\\right\)\^2/, ['AC', 'AF₁', 'CF₁']],
   ['cube-distance-skew', 'coordinate', 'common-perpendicular', ['AB₁', 'BC₁', 'u×v']],
-  ['cube-distance-skew', 'volume', /\\cos\\angle\(AB_\{1\},BC_\{1\}\)=/, ['AB₁', 'BC₁', 'DC₁', 'BD']],
-  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\\cos\\angle DAF/, ['AD', 'BE', 'AF', 'DF']],
+  ['cube-distance-skew', 'volume', /\\cos\\angle\(AB_\{1\},BC_\{1\}\)=/, ['AB₁', 'BC₁', 'C₁D']],
+  ['cube-distance-skew', 'volume', /^\\cos\\angle DC_\{1\}B=/, ['BD', 'BC₁', 'C₁D'], 'en'],
+  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\\cos\\angle AOB/, ['AD', 'BE', 'OA', 'OB']],
 ];
 
 for (const [id, method, selector, labels, locale = 'ru'] of cases) {
@@ -106,7 +114,8 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
         await nextFrames(page);
         if (step !== index + 1) continue;
         for (const label of focusedLabels) {
-          const cue = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: new RegExp(`^${label}$`) });
+          // A segment the step measures is lettered once, with its length.
+          const cue = page.locator('.scene-label:not(.scene-label--origin)').filter({ hasText: new RegExp(`^${label}(?: = .+)?$`) });
           await expect(cue).toHaveCount(1);
           await expect(cue).toBeVisible();
         }

@@ -13,6 +13,8 @@ import { localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import type * as competition from '../claim/competition';
 import { applicationShape,compare,factKey,stableKey } from '../claim/identity';
+import { compareProofRank } from '../claim/ranking';
+import { observeRankedPools } from '../observation';
 import { ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { regularRadiusIntroductionGroup } from '../claim/regularIntroductionGroup';
 import { buildRenderPlan } from '../claim/render';
@@ -57,6 +59,7 @@ function goals(task: PreparedSolidTask, outcome: competition.CompetitionResult<S
     if (attempt.found.status === 'proved' && attempt.found.completedGoals?.length)
       return attempt.found.completedGoals.map((completed) => ({
         planId: attempt.id,
+        snapshot: attempt.snapshot,
         candidate: completed.candidate,
         store: completed.store ?? attempt.found.store,
       }));
@@ -72,7 +75,8 @@ function goals(task: PreparedSolidTask, outcome: competition.CompetitionResult<S
         };
         visit(app.id);
         const candidate: Candidate = { root: { app: app.id, output, fact: factKey(claim) }, applications: [...reached].sort() };
-        return [{ planId: attempt.id, candidate, store }];
+        return [{ planId: attempt.id,
+          snapshot: attempt.snapshot, candidate, store }];
       }),
     );
   });
@@ -133,8 +137,9 @@ describe('native total measure proof partitions', () => {
           }),
         ).toBe(false);
       expect(outcome.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
+      // Each attempt has its own allowance; the first one is the owner's.
       for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(outcome.stats[quota]).toBeLessThanOrEqual(quota === 'proposals' ? ORDINARY_WORK : searchLimits()[quota]);
+        expect(outcome.attempts[0].found.stats[quota]).toBeLessThanOrEqual(quota === 'proposals' ? ORDINARY_WORK : searchLimits()[quota]);
       for (const attempt of outcome.attempts)
         for (const quota of ['facts', 'applications'] as const)
           expect(attempt.found.stats[quota]).toBeLessThanOrEqual(attempt.allocatedLimits[quota]);
@@ -166,8 +171,8 @@ describe('native total measure proof partitions', () => {
       const replayed =
         savedGoals.length > 24 ? savedGoals.concat(savedGoals.filter((goal) => stableKey(goal.candidate) === winner)) : savedGoals;
       const ranked = [...new Set(replayed)]
-        .map(({ planId, candidate, store }) => {
-          const snapshot = outcome.snapshot,
+        .map(({ planId, snapshot: found, candidate, store }) => {
+          const snapshot = found ?? outcome.snapshot,
             checked = replay(snapshot, candidate, store, SOLID_RULES, undefined, FIGURE_AUTHORITY, {
               context: task.context,
               goalPolicy: solidGoalPolicy(snapshot, task.question),
@@ -244,7 +249,16 @@ describe('native total measure proof partitions', () => {
         })
         .filter((entry) => entry.charged)
         .sort((a, b) => a.cost - b.cost || compare(a.signature, b.signature) || compare(a.planId, b.planId));
-      expect(outcome.proof.quality!.cost).toBe(ranked[0].cost);
+      // The ranked pool carries the declared objective's own order (D-100): the teaching score of an enrolled domain, otherwise the
+      // checked cost and signature. The winner may carry a higher base cost, so it is compared by that order, not by raw cost.
+      const pools: competition.CompetitionPool[] = [];
+      const again = observeRankedPools((pool) => void pools.push(pool), () => solvePreparedSolid(task));
+      expect(again.status === 'proved' && stableKey(again.proof)).toBe(stableKey(outcome.proof));
+      const pool = pools.at(-1)!.candidates.map((candidate) => ({ proof: candidate.proof, rank: candidate.rank! }));
+      const chosen = pool.find((candidate) => stableKey(candidate.proof) === stableKey(outcome.proof));
+      expect(chosen).toBeDefined();
+      for (const rival of pool)
+        expect(compareProofRank({ ...chosen!.rank, blocks: ranked[0].blocks }, { ...rival.rank, blocks: 0 })).toBeLessThanOrEqual(0);
       expect(ranked.some((entry) => stableKey(entry.candidate) === winner)).toBe(true);
       expect(serialize(cache!)).toEqual(unchanged);
       const report = process.env.SOLID_S1_REPORT;

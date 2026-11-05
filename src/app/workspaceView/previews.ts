@@ -6,15 +6,21 @@
  */
 
 import { tr } from '../../i18n/messages';
-import { vApprox } from '../../math/vec3';
+import { vApprox, vEq, type V3 } from '../../math/vec3';
 import type { MeasureScale } from '../../math/dimension';
 import type { ResolvedBody } from '../../model/bodies';
 import { bodyClickToPointDef } from '../../model/bodySurface';
+import { sameDefinition } from '../../model/definitions';
+import type { CoordinateAxis } from '../../model/coordinateFrame';
+import { axisClickToDef } from '../../model/onAxis';
+import { gridClickToDef } from '../../model/onGrid';
+import { isFigureless } from '../../geometry/extent';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../../model/onSegment';
 import { describeDefinition } from '../../model/sceneWording';
 import { faceEdges, faceRefsForDisplay, lineNameForDisplay, pointName } from '../../model/sceneNames';
-import type { ResolvedScene, Scene } from '../../model/types';
+import { resolveScene } from '../../model/resolveScene';
+import type { PointDef, ResolvedScene, Scene } from '../../model/types';
 import type { BodyPreview, FacePickHit, FacePreview } from '../../scene/renderFigure';
 import { bodySurfacePlacement } from '../bodySurfacePlacement';
 import { circlePlacement } from '../circlePlacement';
@@ -82,6 +88,52 @@ export function previewSegment(
   );
   if (!placement) return null;
   return { at: [...placement.at], label: previewLabel(context.scene, context.topologyEdges, placement.spot) };
+}
+
+/**
+ * The ghost of a point a press would create by its definition: where it would stand, and its
+ * description, or the name of the point that already stands there.
+ */
+function previewNewPoint(
+  context: { scene: Scene; topologyEdges: ReadonlySet<string> },
+  def: PointDef,
+  describe: (position: V3) => string = () => describeDefinition(context.scene, context.topologyEdges, def),
+): FacePreview | null {
+  const probe = '#preview';
+  const resolved = resolveScene({ ...context.scene, points: [...context.scene.points, { id: probe, name: '?', role: 'aux', def }] });
+  const place = resolved.byId.get(probe)?.position;
+  if (!place) return null;
+  const standing =
+    context.scene.points.find((point) => sameDefinition(point.def, def)) ??
+    context.scene.points.find((point) => {
+      const position = resolved.byId.get(point.id)?.position;
+      return !!position && vEq(position, place);
+    });
+  return {
+    at: vApprox(place),
+    label: standing ? pointName(context.scene, standing.id) : describe(place),
+  };
+}
+
+/**
+ * The ghost on a coordinate axis: the point the press would give, with its coordinate («на оси
+ * Ox, x = 5/2»), or the name of the point that already stands there.
+ */
+export function previewAxis(
+  context: { scene: Scene; faceSnap: boolean; topologyEdges: ReadonlySet<string> },
+  axis: CoordinateAxis,
+  at: Vec,
+): FacePreview | null {
+  const whole = isFigureless(context.scene.points, context.scene.bodies.length);
+  return previewNewPoint(context, axisClickToDef(axis, at, { snap: context.faceSnap, whole }));
+}
+
+/** The ghost on the grid: the snapped point of the plane Oxy with its coordinates, or the name of the point already there. */
+export function previewGrid(
+  context: { scene: Scene; faceSnap: boolean; topologyEdges: ReadonlySet<string>; scale: MeasureScale },
+  at: Vec,
+): FacePreview | null {
+  return previewNewPoint(context, gridClickToDef(at, { snap: context.faceSnap }), (position) => pointCoordinateLabel(position, context.scale));
 }
 
 export function previewCircle(

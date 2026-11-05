@@ -102,6 +102,23 @@ describe('PointerController', () => {
     controller.dispose();
   });
 
+  it('clears the coordinates a tap of a finger lit, after a moment, and keeps those of a mouse click until it leaves', () => {
+    vi.useFakeTimers();
+    const touch = setup({ kind: 'point', id: 'A' });
+    touch.press('pointerdown', { pointerType: 'touch' });
+    touch.press('pointerup', { pointerType: 'touch' });
+    expect(touch.hovered.value).toEqual({ kind: 'point', id: 'A' });
+    vi.advanceTimersByTime(5000);
+    expect(touch.hovered.value).toBeNull();
+    touch.controller.dispose();
+    const mouse = setup({ kind: 'point', id: 'A' });
+    mouse.press('pointerdown');
+    mouse.press('pointerup');
+    vi.advanceTimersByTime(5000);
+    expect(mouse.hovered.value).toEqual({ kind: 'point', id: 'A' });
+    mouse.controller.dispose();
+  });
+
   it('does not pick when the pointer has travelled: that is a rotation', () => {
     const { controller, calls, press } = setup({ kind: 'point', id: 'A' });
     press('pointerdown');

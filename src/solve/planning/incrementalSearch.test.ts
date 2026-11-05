@@ -11,8 +11,15 @@ import { declareMetricSourcePlanes } from './structure/metricSourceCapabilities'
 import { ordinaryConstructorFrame } from './ordinaryConstructorFrame';
 import type { IncrementalGeometryCursor, IncrementalGeometryView } from '../rules/incrementalGeometry';
 import { createIncrementalSearch, INCREMENTAL_SEARCH_LIMITS, type IncrementalSearchLimits } from './incrementalSearch';
-import { withSearchAllowance } from '../claim/searchAllowance';
 import { admitConstructionWorld } from './constructionRequests';
+
+/**
+ * The forward closure derives a rule's conclusion from its checked facts without a goal consumer. A test of the retained
+ * consumer's wake removes that second route, so the conclusion can arrive only through the consumer's own rows.
+ */
+function withoutForward<T extends { readonly theorem?: object }>(rule: T): T {
+  return (rule.theorem ? { ...rule, theorem: { ...rule.theorem, forwardFacts: undefined } } : rule) as T;
+}
 
 function session(fixture: (typeof incrementalGeometryFixtures)[number], limits: Partial<IncrementalSearchLimits> = {}, shared = false) {
   const input = fixture.input();
@@ -88,6 +95,10 @@ it('keeps the same suspended theorem consumer and checked prerequisite through s
   expect(second.consumer).not.toBe(first.consumer);
   expect(second.goal).toMatchObject({ kind: 'angle', target: { kind: 'dihedral' } });
   expect(second.request.kind).toBe('foot-line');
+  // The request for the foot names the midpoint before its construction is a checked application: the consumer asks
+  // for the point, and the midpoint edge is checked when the agenda reaches it.
+  while (!workspace.edges.some((edge) => edge.rule === 'construction.midpoint') && search.diagnostics().state === 'running')
+    search.resume(1);
   const midpoint = workspace.edges.find((edge) => edge.rule === 'construction.midpoint')!;
   expect(midpoint).toBeDefined();
   const before = search.diagnostics();
@@ -146,7 +157,7 @@ it('wakes an exhausted theorem row when a checked partial continuation supplies 
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const registry = ANGLE_RULES.filter((rule) =>
     ['definition.box', 'construction.midpoint', 'square.centre', 'square.diagonals'].includes(rule.id),
-  );
+  ).map(withoutForward);
   const workspace = createExtensibleInferenceWorkspace(
     admitted.snapshot,
     context,
@@ -294,33 +305,33 @@ it.each(['package', 'source-provider'] as const)(
     while (search.diagnostics().state === 'running') search.resume(1);
     expect(workspace.namespace).toBe(namespace);
     expect(search.diagnostics().reopenedConsumers).toBeGreaterThan(0);
-    expect(search.diagnostics().deltaRows).toBeGreaterThan(0);
+    // The package consumer receives the late helper as a counted row; the source-provider one, as the forward closure
+    // of the checked square-centre theorem that reads the same helper.
+    const diagnostics = search.diagnostics();
+    expect(kind === 'package' ? diagnostics.deltaRows : diagnostics.deltaRows + diagnostics.forwardDispatches).toBeGreaterThan(0);
     expect(search.roots().some((fact) => workspace.facts[fact].kind === root.kind)).toBe(true);
     if (kind === 'package') expect(exhaustedRootVisits).toBe(1);
     else expect(search.diagnostics().sourceIndexes).toBe(2);
   },
 );
 
-it('stops at the wall-clock allowance of a command and continues the same frontier when widened', () => {
-  const { search, workspace } = session(incrementalGeometryFixtures[0]);
-  let checks = 0;
-  const allowance = { exhausted: () => ++checks > 2 };
+it('resumes a frontier stopped at its work limit although a source producer ended at its own cap', () => {
+  const { search, workspace } = session(incrementalGeometryFixtures[0], { work: 512 });
+  search.addProducer(
+    'capped-walk',
+    function* (): IncrementalGeometryCursor {},
+    () => ({ state: 'resource', caps: ['states'] }),
+  );
   let diagnostic = search.diagnostics();
-  withSearchAllowance(allowance, () => {
-    while (diagnostic.state === 'running') diagnostic = search.resume(64);
-  });
-  expect(diagnostic.state).toBe('bounded');
+  while (diagnostic.state === 'running') diagnostic = search.resume(64);
   expect(diagnostic.caps).toContain('work');
-  expect(diagnostic.work).toBeLessThan(INCREMENTAL_SEARCH_LIMITS.work);
-  expect(search.roots()).toEqual([]);
+  expect(diagnostic.providerCaps).toEqual(['capped-walk:states']);
   const stopped = diagnostic.work;
-  // The next command carries no allowance: widening the work ceiling resumes the retained frontier.
   search.widenLimits({ work: INCREMENTAL_SEARCH_LIMITS.work });
-  while (diagnostic.state === 'running' || diagnostic.state === 'bounded') {
-    const next = search.resume(64);
-    if (next.work === diagnostic.work && next.state === diagnostic.state) break;
-    diagnostic = next;
-  }
+  expect(search.state()).toBe('running');
+  while (search.state() === 'running') diagnostic = search.resume(64);
+  // The producer's cap still stands: the drained agenda ends bounded, with what the frontier held proved.
+  expect(diagnostic.state).toBe('bounded');
   expect(diagnostic.work).toBeGreaterThan(stopped);
   expect(search.roots().length).toBeGreaterThan(0);
   for (const fact of search.roots()) expect(workspace.facts[fact]).toMatchObject({ kind: 'angle' });

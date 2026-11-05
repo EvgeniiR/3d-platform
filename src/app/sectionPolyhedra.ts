@@ -6,7 +6,7 @@ import type { FigureFace } from '../model/figure';
 import { polyhedronCornerIds, withPolyhedron } from '../model/polyhedra';
 import { resolveScene } from '../model/resolveScene';
 import { resolveSections, sectionBasePlane } from '../model/sections';
-import type { ResolvedScene, Scene } from '../model/types';
+import { SPACE_TARGET, type ResolvedScene, type Scene } from '../model/types';
 import { planPolyhedron } from './polyhedronConstructions';
 import { planSectionParts } from './sectionConstructions';
 
@@ -31,6 +31,7 @@ export function planSectionPolyhedra(
 ): SectionPolyhedraPlan {
   const section = scene.sections.find((candidate) => candidate.id === id);
   if (!section) return { ok: false, reason: tr('Сечение удалено') };
+  if (section.target === SPACE_TARGET) return { ok: false, reason: tr('Плоскость в пространстве ничего не рассекает: частей у неё нет') };
   if (section.target !== undefined)
     return {
       ok: false,

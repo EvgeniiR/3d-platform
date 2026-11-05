@@ -31,6 +31,10 @@ export interface ProjectionLabel {
   along?: readonly [Pt2, Pt2];
   /** The mathematical point a displaced name or cue belongs to. */
   target?: Pt2;
+  /** Boxes this label alone keeps clear of (the lines of the axes, for a plane's letter or a length), in SVG coordinates. */
+  avoid?: readonly Box[];
+  /** How far, in fonts, it may stand from its default place before a line ties it back to its target; a name or a length tolerates more than a height. */
+  tether?: number;
 }
 
 /** The box the text occupies at its default place, by the generous width estimate. */
@@ -57,6 +61,22 @@ export function boxAround(points: readonly Pt2[], margin = 0): Box {
   const left = Math.min(...xs) - margin;
   const top = Math.min(...ys) - margin;
   return { left, top, width: Math.max(...xs) + margin - left, height: Math.max(...ys) + margin - top };
+}
+
+/**
+ * The outline of a polygon as a row of small boxes along its sides: a name or a length set across the
+ * border of a plane's window reads as part of the border, so the layout keeps the labels off it. The
+ * boxes are `step` apart along a side and `margin` thick on each side of it.
+ */
+export function outlineObstacles(polygon: readonly Pt2[], step: number, margin: number): Box[] {
+  return polygon.flatMap((from, index) => {
+    const to = polygon[(index + 1) % polygon.length];
+    const parts = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / step));
+    return Array.from({ length: parts + 1 }, (_, part): Box => {
+      const at: Pt2 = [from[0] + ((to[0] - from[0]) * part) / parts, from[1] + ((to[1] - from[1]) * part) / parts];
+      return boxAround([at], margin);
+    });
+  });
 }
 
 /**
@@ -117,7 +137,7 @@ export function layoutProjectionLabels(
     }
     const fallback: Offset[] = [...overflow, [0, rowTop - base.top]];
     rowTop += rowHeights[index];
-    return { kind: 'anchored', id: label.id, base, preferred, fallback };
+    return { kind: 'anchored', id: label.id, base, preferred, fallback, avoid: label.avoid?.map(scaledBox) };
   });
   const placed = placeLabels(bounds, 1, requests, marks);
   return new Map(
@@ -130,7 +150,7 @@ export function layoutProjectionLabels(
 
 /** A displaced caption is tied back to its content, stopping at its painted box. */
 export function labelLeader(label: ProjectionLabel, at: Pt2, font: number, metrics?: FlatLabelMetrics): readonly [Pt2, Pt2] | null {
-  if (Math.hypot(at[0] - label.at[0], at[1] - label.at[1]) <= font * 1.75) return null;
+  if (Math.hypot(at[0] - label.at[0], at[1] - label.at[1]) <= font * (label.tether ?? 1.75)) return null;
   const target = label.target ?? label.at;
   const box = labelBox({ ...label, at }, metrics);
   const edge: Pt2 = [

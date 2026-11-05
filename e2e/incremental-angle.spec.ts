@@ -156,7 +156,8 @@ async function inspectProof(page: Page, fixture: (typeof fixtures)[number], loca
       await expect(label).toHaveCount(1);
       await expect(label).toBeVisible();
     }
-    if (foot < 0 && formulas.some((line) => line.includes('H'))) {
+    // The note introduces the foot, and a formula may read it only in a later step.
+    if (foot < 0 && (formulas.some((line) => line.includes('H')) || /(?:Пусть|Let) H /.test(await note.innerText()))) {
       foot = index;
       expect(centre, 'the midpoint is introduced before its dependent perpendicular foot').toBeGreaterThanOrEqual(0);
       expect(centre).toBeLessThan(foot);

@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest';
-import { withSearchAllowance } from './searchAllowance';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
 import { METRIC_RULES } from '../rules/metricRegistry';
@@ -160,9 +159,9 @@ it('keeps exact source truth unavailable without its original admission rule', (
   expect(owner.workspace.facts).toEqual([]);
   expect(owner.supports).toEqual([]);
 });
-it('lets the installed command clock resume extraction without widening its resident proof profile', () => {
+it('lets a wider extraction allowance resume a stopped extraction without changing its resident proof profile', () => {
   const owner = createOrdinaryFamilySession({
-    task: { ...task('clock-owned-extraction'), goal: { kind: 'length-sq', segment: ['A', 'B'] } },
+    task: { ...task('widened-extraction'), goal: { kind: 'length-sq', segment: ['A', 'B'] } },
     rules: METRIC_RULES,
     authority: FIGURE_AUTHORITY,
     limits: { proposals: 128, expansions: 1 },
@@ -170,14 +169,12 @@ it('lets the installed command clock resume extraction without widening its resi
   owner.advance(1024);
   expect(owner.diagnostics().extraction.status).toBe('resource');
   expect(owner.supports).toEqual([]);
-  const profile = owner.limits;
-  withSearchAllowance({ exhausted: () => false }, () => {
-    owner.widenLimits({ proposals: 128 });
-    for (let at = 0; at < 1024 && !owner.supports.length; at++) owner.advance(1);
-  });
+  const { alternatives, goals } = owner.limits;
+  owner.widenLimits({ proposals: 128, expansions: 4096 });
+  for (let at = 0; at < 1024 && !owner.supports.length; at++) owner.advance(1);
   expect(owner.supports).toHaveLength(1);
   expect(owner.diagnostics().extraction.stats.work).toBeGreaterThan(1);
-  expect(owner.limits).toEqual(profile);
+  expect(owner.limits).toMatchObject({ alternatives, goals });
 });
 
 it('continues original discovery when a matched fact has no permitted root producer', () => {

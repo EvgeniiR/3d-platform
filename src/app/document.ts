@@ -8,7 +8,7 @@ import type { SlotValue, SolutionMethod, TaskKind } from '../solve/types';
 import type { StoredSolutionProgress } from './solutionProgressTypes';
 
 export const DOCUMENT_FORMAT = 'stereometry-document' as const;
-export const DOCUMENT_VERSION = 36 as const;
+export const DOCUMENT_VERSION = 39 as const;
 
 /**
  * What the central column shows. How many panels is a separate question, `withFigure`.
@@ -153,6 +153,8 @@ export interface PresentationState {
   netLengths: boolean;
   projectionLengths: boolean;
   projectionHeights: boolean;
+  /** The axes of a drawing that stands on a coordinate plane, with their numbers. */
+  projectionAxes: boolean;
   /**
    * How large the readable parts of every drawing are — see `LabelScale`.
    *
@@ -179,11 +181,12 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   centerView: 'figure',
   withFigure: true,
   projectionBase: null,
-  flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true },
+  flags: { labels: true, axes: true, grid: true, faces: true, coords: false, dashed: true, unitVectors: false, axisNumbers: false },
   sceneMeasures: false,
   netLengths: true,
   projectionLengths: true,
   projectionHeights: true,
+  projectionAxes: true,
   labelScale: 'normal',
   projection: 'perspective',
   stepReveal: 'full',

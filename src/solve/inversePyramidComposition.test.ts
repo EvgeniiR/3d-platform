@@ -48,7 +48,8 @@ describe('original inverse pyramid dimensions compose across theorem families', 
       expect(outcome.proof.applications.some((app) => app.rule === 'pyramid.stated-height')).toBe(mode === 'height');
       if (mode !== 'height')
         expect(
-          outcome.proof.applications.some((app) => app.rule === (mode === 'apothem' ? 'pyramid.apothem-height' : 'metric.pythagoras-leg')),
+          // Two opposite lateral edges make an isosceles triangle whose median to the diagonal is the height.
+          outcome.proof.applications.some((app) => app.rule === (mode === 'apothem' ? 'pyramid.apothem-height' : 'metric.isosceles-altitude')),
         ).toBe(true);
       const prep = preparePartSource('solid-volume', input);
       if (prep.status !== 'ready') throw Error(prep.status);

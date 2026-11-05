@@ -69,7 +69,7 @@ function sitePages(): Plugin {
 
 /** The solver modules outside `solve/sections/` that the section engine imports (and that import nothing above it). */
 const SECTION_SUPPORT =
-  /\/src\/solve\/(?:measures\/recipes|restatedLines|routes|solveInputFaces|sectionKind|publicPresentation|dimensions|solutionLabels|cueLabels|question|solveMemo|methodSupport|searchDiagnostics)\.ts$/;
+  /\/src\/solve\/(?:measures\/recipes|restatedLines|routes|solveInputFaces|sectionKind|publicPresentation|dimensions|cueLabels|question|solveMemo|methodSupport|searchDiagnostics)\.ts$/;
 
 /** Main-thread and worker assets obey the same per-file hosting limit. */
 function runtimeChunk(id: string): string | undefined {
@@ -83,7 +83,7 @@ function runtimeChunk(id: string): string | undefined {
   // profile renders through the shared templates, so it sits with them and nothing below imports it.
   if (
     /\/src\/solve\/templates\//.test(id) ||
-    /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder)\.ts$/.test(id) ||
+    /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder|solutionLabels)\.ts$/.test(id) ||
     /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph)\.ts$/.test(
       id,
     )

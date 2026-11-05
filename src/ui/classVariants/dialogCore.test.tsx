@@ -49,6 +49,18 @@ describe('the task the class variants dialog holds', () => {
     expect(core.current!.adopted).toBe(true);
   });
 
+  it('keeps the checked variants through its own first write and forgets them with another task', () => {
+    render(null);
+    const searched = core.current!.cache;
+    act(() => {
+      core.current!.send({ type: 'store-expected', set: stored });
+    });
+    render(stored);
+    expect(core.current!.cache).toBe(searched);
+    render(null);
+    expect(core.current!.cache).not.toBe(searched);
+  });
+
   it('treats a set that arrives from elsewhere as another task', () => {
     render(null);
     render(stored);

@@ -47,6 +47,15 @@ import {
   transverseSectionOf,
 } from './sectionConstructions';
 import { multiObjectActions } from './multiObjectActions';
+import {
+  bodyBodyRequests,
+  faceBodyRequests,
+  figureBaseFaces,
+  figureBodyRequests,
+  planRelatedBody,
+  polyhedronBodyRequests,
+  type RelatedBodyRequest,
+} from './inscribedBodies';
 import { taskReplacementConfirmation } from './taskChange';
 import { vApprox, type V3 } from '../math/vec3';
 import { faceSpotParameters } from '../model/onFace';
@@ -54,12 +63,15 @@ import { isDraggable } from '../model/drag';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { findPointAt, resolveScene } from '../model/resolveScene';
 import { faceEdges, faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
-import { findPointByDefinition, withoutBody, withoutCircle, withoutPoint } from '../model/sceneObjects';
+import { coordinatePlaneOf } from '../model/planeRef';
+import { findPointByDefinition, sectionPlaneRef, withoutBody, withoutCircle, withoutPoint } from '../model/sceneObjects';
 import { bodyWord, bodyWordOf, describeCircle, describeRemoval, describeSection } from '../model/sceneWording';
+import { boxAction, frameActions } from './coordinateActions';
+import { axisLabel } from '../model/coordinateFrame';
 import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
 import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import type { FigureFace } from '../model/figure';
-import type { EdgeStyleOverride, PointDef, Scene, SceneBody } from '../model/types';
+import { SPACE_TARGET, type EdgeStyleOverride, type PointDef, type Scene, type SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/renderFigure';
 import { getTaskSpec, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
@@ -137,7 +149,8 @@ export interface OperandRequest {
  * The inspector's sections, in the order it draws them; the last two stand apart — what only
  * changes how the object looks, behind its own disclosure, and the removals after a divider.
  */
-export type ActionGroup = 'construct' | 'points' | 'lines' | 'sections' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
+export type ActionGroup =
+  'construct' | 'points' | 'coordinates' | 'lines' | 'sections' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
 
 /** Which section of the inspector an action belongs to. Pure presentation: no action changes by it. */
 export function actionGroup(action: ObjectAction): ActionGroup {
@@ -175,8 +188,20 @@ export interface ObjectAction {
   effect: ObjectActionEffect;
   /** The construction this action names already exists: the label offers to remove it. */
   active?: boolean;
+  /**
+   * The inspector draws this action as one short button in a labelled row of its siblings (the six
+   * projections of a point: three planes, three axes), instead of a full-width button; `label`
+   * stays its accessible name and the menu's text.
+   */
+  compact?: { row: 'plane' | 'axis' | 'parallel'; short: string };
   /** Cannot run right now; `hint` says why. */
   disabled?: boolean;
+  /**
+   * On a completed set: the objects named can never make this construction (two points that span
+   * no figure), so a request still collecting refuses the last object in the hint's words and
+   * stays open, instead of closing on a set it cannot use.
+   */
+  refusesOperands?: true;
   /**
    * Under the inspector button; a tooltip in the menu. On a disabled action it is the
    * reason. On an enabled one it describes the action, and the inspector keeps it behind
@@ -334,12 +359,14 @@ export function selectionDescription(
     case 'section': {
       const section = scene.sections.find((candidate) => candidate.id === selection.id);
       if (!section) return null;
-      return { label: describeSection(scene, section), gender: 'neuter' };
+      return { label: describeSection(scene, section), gender: section.target === SPACE_TARGET ? 'feminine' : 'neuter' };
     }
     case 'body': {
       const body = scene.bodies.find((candidate) => candidate.id === selection.id);
       return body ? { label: bodyWord(body.kind), gender: 'masculine' } : null;
     }
+    case 'axis':
+      return { label: tr('ось {{0}}', [axisLabel(selection.axis)]), gender: 'feminine' };
   }
 }
 
@@ -465,9 +492,13 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
       case 'polyhedron':
         return polyhedronActions(context, selection.id);
       case 'section':
-        return sectionActions(context, selection.id);
+        return sectionActions(context, selection.id, place);
       case 'body':
         return bodyActions(state, selection.id, place);
+      // An axis has nothing of its own to do but take a point where the press landed; what it
+      // starts is a projection (`multiObjectActions`).
+      case 'axis':
+        return place ? [placeHereAction(place)] : [];
     }
   })();
 
@@ -497,6 +528,13 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
     viewFromObjectAction(context, selection),
     turnToFaceAction(context, selection),
   ].filter((action): action is ObjectAction => action !== null);
+  // The coordinate frame is a reference of every scene: a point always has its projections.
+  if (selection.kind === 'point') extras.push(...frameActions(context, selection.id));
+  // A segment or an edge AB is a diagonal of a box with faces parallel to the coordinate planes.
+  if (selection.kind === 'segment' || selection.kind === 'edge') {
+    const box = boxAction(context, { kind: 'pair', a: selection.pointIds[0], b: selection.pointIds[1] });
+    if (box) extras.push(box);
+  }
   if (several.length === 0 && extras.length === 0) return own;
   const removals = own.findIndex((action) => action.danger);
   const ownBefore = removals < 0 ? own : own.slice(0, removals);
@@ -536,7 +574,7 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
     case 'polyhedron':
       return tr('многогранник');
     case 'section':
-      return tr('сечение');
+      return scene.sections.find((candidate) => candidate.id === ref.id)?.target === SPACE_TARGET ? tr('плоскость') : tr('сечение');
     case 'body': {
       const body = scene.bodies.find((candidate) => candidate.id === ref.id);
       // Inanimate masculine: «скрыть цилиндр» is the nominative word unchanged.
@@ -610,10 +648,16 @@ function viewFromObjectAction(context: ObjectActionContext, selection: SceneObje
   const current = context.projectionBase;
   const shown = context.state.presentation.centerView === 'projection';
   if (shown && current && sameProjectionBase(current, base)) return null;
+  const plane = base.kind === 'plane' || base.kind === 'coordinate-plane';
   return {
     id: 'view-from-here',
     group: 'view',
-    label: base.kind === 'face' ? tr('Смотреть на эту грань') : tr('Смотреть из этой вершины'),
+    label:
+      base.kind === 'face'
+        ? tr('Смотреть на эту грань')
+        : plane
+          ? tr('Смотреть на эту плоскость')
+          : tr('Смотреть из этой вершины'),
     effect: dispatch(
       { type: 'set-presentation', key: 'centerView', value: 'projection' },
       { type: 'set-presentation', key: 'projectionBase', value: base },
@@ -621,7 +665,9 @@ function viewFromObjectAction(context: ObjectActionContext, selection: SceneObje
     hint:
       base.kind === 'face'
         ? tr('Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.')
-        : tr('Выносной чертёж: взгляд из этой вершины в центр фигуры.'),
+        : plane
+          ? tr('Выносной чертёж: ортогональная проекция сцены на эту плоскость.')
+          : tr('Выносной чертёж: взгляд из этой вершины в центр фигуры.'),
     menu: true,
   };
 }
@@ -656,6 +702,13 @@ function projectionBaseOf(context: ObjectActionContext, selection: SceneObjectSe
     const point = context.state.scene.points.find((candidate) => candidate.id === selection.id);
     return point?.role === 'vertex' ? { kind: 'vertex', id: point.id } : null;
   }
+  // A plane of space is a base of the drawing; a section of a body is not: it has no plane of its own to look at.
+  if (selection.kind === 'section') {
+    const section = context.state.scene.sections.find((candidate) => candidate.id === selection.id);
+    if (section?.target !== SPACE_TARGET) return null;
+    const frame = coordinatePlaneOf(sectionPlaneRef(section));
+    return frame === null ? { kind: 'plane', id: section.id } : { kind: 'coordinate-plane', plane: frame };
+  }
   return null;
 }
 
@@ -678,6 +731,10 @@ function placeOn(hit: ScenePickHit | null, selection: SceneObjectSelection): Sce
       return selection.kind === 'body' && hit.id === selection.id ? hit : null;
     case 'line':
       return (selection.kind === 'segment' || selection.kind === 'edge') && sameIds(hit.pointIds, selection.pointIds) ? hit : null;
+    case 'axis':
+      return selection.kind === 'axis' && hit.axis === selection.axis ? hit : null;
+    case 'plane':
+      return selection.kind === 'section' && hit.id === selection.id ? hit : null;
   }
 }
 
@@ -690,6 +747,95 @@ function placeOn(hit: ScenePickHit | null, selection: SceneObjectSelection): Sce
  * the entry goes to a store action of its own instead of the picking actions, which
  * belong to the tools and in «Выбрать» fill the task statement instead of building.
  */
+/** The noun an existing related body is offered under: «Выбрать вписанный шар». */
+function relatedBodyNoun(request: RelatedBodyRequest): string {
+  const inscribed = request.relation === 'inscribed';
+  switch (request.guest) {
+    case 'sphere':
+      return inscribed ? tr('вписанный шар') : tr('описанный шар');
+    case 'cylinder':
+      return inscribed ? tr('вписанный цилиндр') : tr('описанный цилиндр');
+    case 'cone':
+      return inscribed ? tr('вписанный конус') : tr('описанный конус');
+  }
+}
+
+function relatedBodyLabel(request: RelatedBodyRequest): string {
+  const inscribed = request.relation === 'inscribed';
+  switch (request.guest) {
+    case 'sphere':
+      return inscribed ? tr('Вписать шар') : tr('Описать шар');
+    case 'cylinder':
+      return inscribed ? tr('Вписать цилиндр') : tr('Описать цилиндр');
+    case 'cone':
+      return inscribed ? tr('Вписать конус') : tr('Описать конус');
+  }
+}
+
+function relatedBodyFaceLabel(request: RelatedBodyRequest): string {
+  const inscribed = request.relation === 'inscribed';
+  return request.guest === 'cone'
+    ? inscribed
+      ? tr('Вписать конус с основанием в этой грани')
+      : tr('Описать конус с основанием в этой грани')
+    : inscribed
+      ? tr('Вписать цилиндр с основанием в этой грани')
+      : tr('Описать цилиндр с основанием в этой грани');
+}
+
+/**
+ * «Вписать шар», «Описать цилиндр»: one entry per request, for every surface that offers an
+ * inscribed or circumscribed body (the figure card, a base face, a round solid, a polyhedron on
+ * points). The label, the refusal and the effect come from `planRelatedBody`, the function the
+ * press itself runs (D-072). A body that already stands there is offered for selecting, not built
+ * twice; a request the geometry cannot satisfy is disabled with the reason.
+ */
+function relatedBodyAction(
+  scene: Scene,
+  request: RelatedBodyRequest,
+  options: { menu: boolean; faceLabel?: true; statusHint?: string },
+): ObjectAction {
+  const plan = planRelatedBody(scene, request);
+  const inscribed = request.relation === 'inscribed';
+  const id = `${inscribed ? 'inscribe' : 'circumscribe'}-${request.guest}`;
+  if (plan.ok && plan.existing) {
+    return {
+      id,
+      group: 'bodies',
+      label: tr('Выбрать {{0}}', [relatedBodyNoun(request)]),
+      effect: { kind: 'select', selection: { kind: 'body', id: plan.bodyId } },
+      menu: options.menu,
+    };
+  }
+  return {
+    id,
+    group: 'bodies',
+    label: options.faceLabel ? relatedBodyFaceLabel(request) : relatedBodyLabel(request),
+    effect: dispatch({ type: 'construct-related-body', request }),
+    disabled: !plan.ok,
+    hint: plan.ok ? options.statusHint : plan.reason,
+    ...(plan.ok && options.statusHint ? { hintIsStatus: true as const } : {}),
+    menu: options.menu,
+  };
+}
+
+/** What the figure card offers: a sphere, a cylinder or a cone about or in the figure. */
+export function figureBodyActions(context: ObjectActionContext): ObjectAction[] {
+  const scene = context.state.scene;
+  return figureBodyRequests(scene).map((request) => {
+    const bases = request.guest === 'sphere' ? null : figureBaseFaces(scene, request.guest);
+    const statusHint = !bases
+      ? undefined
+      : bases.top
+        ? tr('Основания — грани {{0}} и {{1}}; другую пару выберите в свойствах грани.', [
+            faceName(scene, bases.base),
+            faceName(scene, bases.top),
+          ])
+        : tr('Основание — грань {{0}}.', [faceName(scene, bases.base)]);
+    return relatedBodyAction(scene, request, { menu: false, ...(statusHint ? { statusHint } : {}) });
+  });
+}
+
 function placeHereAction(hit: ScenePickHit): ObjectAction {
   return {
     id: 'place-point-here',
@@ -1063,6 +1209,9 @@ function faceActions(context: ObjectActionContext, ids: readonly string[], place
     nextStep: spotPoint || spotDef === null ? undefined : tr('построить точку на грани'),
   });
 
+  // A cylinder on a base of a right prism, a cone on a base of a pyramid: the face names the base.
+  for (const request of faceBodyRequests(scene, displayIds))
+    actions.push(relatedBodyAction(scene, request, { menu: false, faceLabel: true }));
   if (place) actions.push(placeHereAction(place));
   return actions;
 }
@@ -1101,10 +1250,25 @@ function circleConstructionAction(
  * “Find the area of this section” is the bridge into the task, and it asks the very
  * question every other fast route into a task asks before replacing prepared work.
  */
-function sectionActions(context: ObjectActionContext, id: string): ObjectAction[] {
+function sectionActions(context: ObjectActionContext, id: string, place: ScenePickHit | null): ObjectAction[] {
   const scene = context.state.scene;
   const section = scene.sections.find((candidate) => candidate.id === id);
   if (!section) return [];
+  // A plane in space has no polygon, no parts, no centre and no area: it takes a point where
+  // the press landed, a thickness and its removal. What it starts is in `multiObjectActions`.
+  if (section.target === SPACE_TARGET) {
+    return [
+      ...(place ? [placeHereAction(place)] : []),
+      thicknessAction({ one: tr('плоскость'), of: tr('плоскости'), bold: tr('жирной') }, section.bold, { type: 'toggle-section-bold', id }),
+      {
+        id: 'remove-section',
+        label: tr('Удалить плоскость'),
+        effect: dispatch({ type: 'remove-section', id }),
+        danger: true,
+        menu: true,
+      },
+    ];
+  }
   const resolved = resolveScene(scene);
   const centre = planSectionCenter(scene, resolved, context.faces, id);
   const plan = planSectionParts(scene, resolved, context.faces, id);
@@ -1311,6 +1475,7 @@ function polyhedronActions(context: ObjectActionContext, id: string): ObjectActi
     ask('polyhedron-kind-task', tr('Определить вид этого многогранника'), 'polyhedron-kind'),
     ask('polyhedron-volume-task', tr('Найти объём этого многогранника'), 'solid-volume'),
     ask('polyhedron-surface-task', tr('Найти площадь поверхности этого многогранника'), 'solid-surface-area'),
+    ...polyhedronBodyRequests(id).map((request) => relatedBodyAction(context.state.scene, request, { menu: true })),
     thicknessAction({ one: tr('многогранник'), of: tr('многогранника'), bold: tr('жирным') }, polyhedron.bold, {
       type: 'toggle-polyhedron-bold',
       id,
@@ -1420,6 +1585,8 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
       nextStep: point ? undefined : tr('построить {{0}}', [label]),
     });
   }
+
+  for (const request of bodyBodyRequests(body)) actions.push(relatedBodyAction(scene, request, { menu: true }));
 
   actions.push(
     thicknessAction({ one: bodyWord(body.kind), of: bodyWordOf(body.kind), bold: tr('жирным') }, body.bold, {
@@ -1560,6 +1727,7 @@ function statementReferenceFor(selection: SceneObjectSelection): StatementRefere
     case 'circle':
     case 'section':
     case 'polyhedron-face':
+    case 'axis':
       return null;
   }
 }

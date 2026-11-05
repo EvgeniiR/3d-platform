@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { radDiv, radEq, radFromInt, radMul, radSquare } from '../../math/rad';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { replay } from '../claim/replay';
+import { replay, replayFragmentProgram } from '../claim/replay';
 import { application, ref } from '../claim/core.testSupport';
 import type { Application, EvidenceRef } from '../claim/types';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
@@ -104,14 +104,16 @@ describe.each(['4', '7'])('regular midpoint trace area at cube edge %s', (edge) 
       };
       const root = ref(sector);
       visit(root);
-      const fresh = replay(
+      // The sector is a fragment of the proof, not a section answer: it is replayed as a fragment, which needs no goal policy.
+      const fresh = replayFragmentProgram(
         result.snapshot,
-        { root, applications: [...used] },
+        [root],
+        [...used],
         store,
         fanRules,
         { auxiliaries: 8, goalCorners: 3 },
         SECTION_AUTHORITY,
-        { context: result.proof.context },
+        result.proof.context,
       );
       expect(fresh.ok, !fresh.ok ? fresh.error : '').toBe(true);
       expect(sector.outputs[0]).toMatchObject({ kind: 'angle', value: { cosSign: 1 } });
@@ -128,6 +130,7 @@ describe.each(['4', '7'])('regular midpoint trace area at cube edge %s', (edge) 
     const triangle = result.proof.applications.find((app) => app.rule === 'area.equilateral')!;
     const triangleStep = Object.entries(result.rendered.diagnostics).find(([, apps]) => apps.includes(triangle.id))![0];
     const calculation = result.rendered.steps.find((step) => step.id === triangleStep)!;
-    expect(calculation.lines.join(' ')).toMatch(/\\(?:d?frac)\{\\sqrt\{?3\}?\}\{4\}/);
+    // The school arithmetic states the equilateral area as (sqrt 3 * a^2) : 4, the number before what it multiplies.
+    expect(calculation.lines.join(' ')).toMatch(/\\left\(\\sqrt\{?3\}?\\cdot .+\\right\):4/);
   });
 });

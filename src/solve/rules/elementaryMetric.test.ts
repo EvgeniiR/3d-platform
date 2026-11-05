@@ -9,7 +9,7 @@ import { radAdd, radEq, radMul, radSquare, radSub, type Rad } from '../../math/r
 import { v3 } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
 import { metricPythagoras } from './pilotMetric';
-import { incrementalPerpendicular } from './perpendicularInverse';
+import { incrementalPerpendicular, isoscelesMedianRoles } from './perpendicularInverse';
 import { factShape } from '../claim/factShape';
 import {
   ELEMENTARY_METRIC_RULES,
@@ -157,6 +157,23 @@ describe('elementary metric rules', () => {
         oblique.base,
       ]),
     ).toBeNull();
+  });
+  it('asks the median theorem at a foot by its position, whichever definition the point has, and at no other point', () => {
+    const rows = (offset: string) => {
+      const f = fixture('2', offset, '1');
+      const cursor = isoscelesMedianRoles({
+        goal: { kind: 'orthogonal-directions', first: ['V', 'H'], second: ['A', 'B'] },
+        snapshot: () => f.snapshot,
+        points: () => Object.keys(f.snapshot.points),
+        spend: () => true,
+      });
+      const events = [];
+      for (let next = cursor.next(null); !next.done; next = cursor.next(null)) events.push(next.value);
+      return events;
+    };
+    const binding = { kind: 'metric.isosceles-altitude', vertex: 'V', a: 'A', b: 'B', midpoint: 'H' };
+    expect(rows('1/2')).toMatchObject([{ kind: 'row', obligation: { binding } }]);
+    expect(rows('1/3')).toEqual([]);
   });
   it('requires equal legs, the midpoint and the measured base for an isosceles altitude', () => {
     for (const scale of scales)

@@ -1,4 +1,6 @@
 /** A real boundary certificate obtained through the product's shared event agenda and original replay. */
+import { radDiv, radFromInt, type Rad } from '../../math/rad';
+import { V3_ZERO, vAdd, vCross, vLenSq, vSub } from '../../math/vec3';
 import { createOrdinaryFamilySession } from '../claim/ordinaryFamilySession';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
@@ -53,4 +55,11 @@ export function checkedSectionBoundary(input: SolveInput) {
     traceEvents: sectionTraceProofCertificate(snapshot, checked.proof)?.events.map(({ event }) => event) ?? [],
   };
   return { ...issued, snapshot, recipe, proof: checked.proof, source, rules: SECTION_RULES, context: source.context, limits };
+}
+
+/** The square of the area of a checked boundary, read from the exact corners alone: an independent reference for a published answer. */
+export function boundaryAreaSq({ proof, recipe }: ReturnType<typeof checkedSectionBoundary>): Rad {
+  const [first, ...rest] = recipe.cycle.map((id) => proof.points[id]);
+  const doubled = rest.slice(1).reduce((sum, corner, at) => vAdd(sum, vCross(vSub(rest[at], first), vSub(corner, first))), V3_ZERO);
+  return radDiv(vLenSq(doubled), radFromInt(4))!;
 }

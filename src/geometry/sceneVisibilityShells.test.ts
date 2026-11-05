@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { bodyKey, FIGURE_KEY, NO_CONTAINMENT, type Containment } from './containment';
 import type { Solid } from './quadric';
 import { solidContains } from './quadric';
 import { edgeSpans, sceneVisibility, shellSideSpans, type PolyhedronShell, type Span } from './sceneVisibility';
@@ -44,13 +45,13 @@ const CUBE_EDGES = [
   ['D', 'H'],
 ];
 const CUBE_CENTRE: Vec = [1, 1, 1];
+const containment = (containers: Record<string, string[]>): Containment => ({ containers, tolerance: 1e-7 });
 
-function shellOf(id: string, points: Record<string, Vec>, faces: string[][], within: PolyhedronShell['within']): PolyhedronShell {
+function shellOf(id: string, points: Record<string, Vec>, faces: string[][]): PolyhedronShell {
   return {
     id,
     faces: faces.map((ids) => ({ ids, corners: ids.map((name) => points[name]) })),
     centre: centroid(Object.values(points)),
-    within,
   };
 }
 
@@ -76,8 +77,9 @@ const OCTAHEDRON = shellOf(
   'octahedron',
   AXIS,
   OCTAHEDRON_FACES.map((face) => face.ids),
-  { figure: true, bodies: [], shells: [] },
 );
+/** The octahedron stands in the cube: it is drawn through the figure. */
+const IN_CUBE = containment({ 'polyhedron:octahedron': [FIGURE_KEY] });
 const OCTAHEDRON_SIDES: [string, string][] = [];
 for (const a of Object.keys(AXIS)) for (const b of Object.keys(AXIS)) if (a < b && a[1] !== b[1]) OCTAHEDRON_SIDES.push([a, b]);
 
@@ -104,7 +106,7 @@ describe('an inner polyhedron on points', () => {
     let sides = 0;
     for (const eye of parallelEyes()) {
       if (eye.kind !== 'parallel') continue;
-      const visibility = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON] });
+      const visibility = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON], containment: IN_CUBE });
       for (const [a, b] of OCTAHEDRON_SIDES) {
         const spans = shellSideSpans(visibility, 'octahedron', a, b, AXIS[a], AXIS[b]);
         // The oracle: one of the two faces that share the side turns toward the viewer.
@@ -125,7 +127,7 @@ describe('an inner polyhedron on points', () => {
 
   it('is dashed by its own faces from a point eye as well, although it stands inside the cube', () => {
     for (const eye of pointEyes()) {
-      const visibility = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON] });
+      const visibility = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON], containment: IN_CUBE });
       const solid = OCTAHEDRON_SIDES.some(([a, b]) =>
         shellSideSpans(visibility, 'octahedron', a, b, AXIS[a], AXIS[b]).some((span) => !span.hidden),
       );
@@ -136,7 +138,7 @@ describe('an inner polyhedron on points', () => {
   it('leaves the figure edges as they are without it', () => {
     for (const eye of [...parallelEyes(), ...pointEyes()]) {
       const bare = sceneVisibility(figureOccluders, eye);
-      const withShell = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON] });
+      const withShell = sceneVisibility(figureOccluders, eye, { shells: [OCTAHEDRON], containment: IN_CUBE });
       expect(withShell.occluders.shells ?? []).toHaveLength(0);
       for (const [a, b] of CUBE_EDGES) {
         expect(edgeSpans(withShell, a, b, CUBE[a], CUBE[b])).toEqual(edgeSpans(bare, a, b, CUBE[a], CUBE[b]));
@@ -148,18 +150,13 @@ describe('an inner polyhedron on points', () => {
 describe('a polyhedron on points standing outside the figure', () => {
   // A pyramid on the top face of the cube, apex above.
   const PYRAMID_POINTS: Record<string, Vec> = { E: CUBE.E, F: CUBE.F, G: CUBE.G, H: CUBE.H, S: [1, 1, 4] };
-  const PYRAMID = shellOf(
-    'pyramid',
-    PYRAMID_POINTS,
-    [
-      ['E', 'F', 'G', 'H'],
-      ['E', 'F', 'S'],
-      ['F', 'G', 'S'],
-      ['G', 'H', 'S'],
-      ['H', 'E', 'S'],
-    ],
-    { figure: false, bodies: [], shells: [] },
-  );
+  const PYRAMID = shellOf('pyramid', PYRAMID_POINTS, [
+    ['E', 'F', 'G', 'H'],
+    ['E', 'F', 'S'],
+    ['F', 'G', 'S'],
+    ['G', 'H', 'S'],
+    ['H', 'E', 'S'],
+  ]);
   const lateral: [string, string][] = [
     ['E', 'S'],
     ['F', 'S'],
@@ -169,18 +166,13 @@ describe('a polyhedron on points standing outside the figure', () => {
 
   // A pyramid beside the cube, clear of it: the cube stands in front of it from the other side.
   const BESIDE_POINTS: Record<string, Vec> = { W: [3, 0, 0], X: [5, 0, 0], Y: [5, 2, 0], Z: [3, 2, 0], S: [4, 1, 3] };
-  const BESIDE = shellOf(
-    'beside',
-    BESIDE_POINTS,
-    [
-      ['W', 'X', 'Y', 'Z'],
-      ['W', 'X', 'S'],
-      ['X', 'Y', 'S'],
-      ['Y', 'Z', 'S'],
-      ['Z', 'W', 'S'],
-    ],
-    { figure: false, bodies: [], shells: [] },
-  );
+  const BESIDE = shellOf('beside', BESIDE_POINTS, [
+    ['W', 'X', 'Y', 'Z'],
+    ['W', 'X', 'S'],
+    ['X', 'Y', 'S'],
+    ['Y', 'Z', 'S'],
+    ['Z', 'W', 'S'],
+  ]);
   const BESIDE_SIDES: [string, string][] = [
     ['W', 'X'],
     ['X', 'Y'],
@@ -218,21 +210,12 @@ describe('a polyhedron on points standing outside the figure', () => {
   it('hides the line behind it, and only where it covers it', () => {
     // A body clear of the cube, between a viewer on +x and the cube.
     const points: Record<string, Vec> = { P: [3, -1, -1], Q: [3, 3, -1], R: [3, 1, 3], T: [4, 1, 1] };
-    const wall = shellOf(
-      'wall',
-      points,
-      [
-        ['P', 'Q', 'R'],
-        ['P', 'Q', 'T'],
-        ['Q', 'R', 'T'],
-        ['R', 'P', 'T'],
-      ],
-      {
-        figure: false,
-        bodies: [],
-        shells: [],
-      },
-    );
+    const wall = shellOf('wall', points, [
+      ['P', 'Q', 'R'],
+      ['P', 'Q', 'T'],
+      ['Q', 'R', 'T'],
+      ['R', 'P', 'T'],
+    ]);
     let covered = 0;
     for (const eye of [...parallelEyes(), ...pointEyes()]) {
       const bare = sceneVisibility(figureOccluders, eye);
@@ -287,19 +270,15 @@ describe('a polyhedron inscribed in a round solid', () => {
     g: [-1, 0, 2],
     h: [0, -1, 2],
   };
-  const PRISM = shellOf(
-    'prism',
-    POINTS,
-    [
-      ['a', 'b', 'c', 'd'],
-      ['e', 'f', 'g', 'h'],
-      ['a', 'b', 'f', 'e'],
-      ['b', 'c', 'g', 'f'],
-      ['c', 'd', 'h', 'g'],
-      ['d', 'a', 'e', 'h'],
-    ],
-    { figure: false, bodies: ['cylinder'], shells: [] },
-  );
+  const PRISM = shellOf('prism', POINTS, [
+    ['a', 'b', 'c', 'd'],
+    ['e', 'f', 'g', 'h'],
+    ['a', 'b', 'f', 'e'],
+    ['b', 'c', 'g', 'f'],
+    ['c', 'd', 'h', 'g'],
+    ['d', 'a', 'e', 'h'],
+  ]);
+  const IN_CYLINDER = containment({ 'polyhedron:prism': [bodyKey('cylinder')] });
 
   it('is drawn through the cylinder: the cylinder never dashes its sides', () => {
     const sides: [string, string][] = [
@@ -321,6 +300,7 @@ describe('a polyhedron inscribed in a round solid', () => {
       const visibility = sceneVisibility({ faces: [], centre: [0, 0, 1], solids: [CYLINDER] }, eye, {
         bodyIds: ['cylinder'],
         shells: [PRISM],
+        containment: IN_CYLINDER,
       });
       for (const [a, b] of sides) {
         const front = visibility.shellEdges.get('prism')!.has(edgeKey(a, b));
@@ -336,12 +316,13 @@ describe('a polyhedron inscribed in a round solid', () => {
   });
 
   it('is dashed by the cylinder when the cylinder does not contain it', () => {
-    const stranger: PolyhedronShell = { ...PRISM, within: { figure: false, bodies: [], shells: [] } };
+    const stranger: PolyhedronShell = PRISM;
     let dashed = 0;
     for (const eye of parallelEyes()) {
       const visibility = sceneVisibility({ faces: [], centre: [0, 0, 1], solids: [CYLINDER] }, eye, {
         bodyIds: ['cylinder'],
         shells: [stranger],
+        containment: NO_CONTAINMENT,
       });
       for (const [a, b] of [
         ['a', 'e'],

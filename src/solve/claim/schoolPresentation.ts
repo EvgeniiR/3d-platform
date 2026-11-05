@@ -71,6 +71,7 @@ const PHASE_RULES: ReadonlySet<RuleId> = new Set([
   'area.right-triangle',
   'area.heron',
   'area.edge-scale',
+  'area.common-angle',
   'section.area-fan',
   'volume.base-height',
   'solid.tetrahedron-volume',

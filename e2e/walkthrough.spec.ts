@@ -35,6 +35,9 @@ const next = (page: Page): Locator => card(page).getByRole('button', { name: /^(
 const back = (page: Page): Locator => card(page).getByRole('button', { name: /Шаг назад/ });
 const counter = (page: Page): Locator => card(page).locator('.walkthrough__counter');
 
+/** The angle of two cube diagonals takes two steps; walking forward and back needs a longer proof. */
+const LONGER_TASK = 'Куб: M — середина CC₁, угол между AM и BB₁';
+
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
   await fillTaskField(page, 'Первая прямая', ['A', 'C']);
@@ -101,7 +104,7 @@ test('Construction retains its route while Solution is opened and closed', async
 });
 
 test('next and back walk the steps the card counts, and back is the exact inverse of next', async ({ page }) => {
-  await fillAngleLines(page);
+  await openLibraryTask(page, LONGER_TASK);
   await openWalkthrough(page);
 
   await expect(back(page)).toBeDisabled();
@@ -147,7 +150,7 @@ test('next and back walk the steps the card counts, and back is the exact invers
 });
 
 test('a row of the list puts its step in focus without moving the reveal', async ({ page }) => {
-  await fillAngleLines(page);
+  await openLibraryTask(page, LONGER_TASK);
   await openWalkthrough(page);
   for (let press = 0; press < 3; press += 1) await next(page).click();
   const rows = card(page).locator('.steps > li button.step');
@@ -199,11 +202,17 @@ test('every control of the card is at least 40 px, and the step is written large
     .locator('.step.is-current .step__title')
     .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
   expect(title).toBeGreaterThanOrEqual(24);
-  const formula = await card(page)
-    .locator('.walkthrough__lines .katex')
-    .first()
-    .evaluate((element) => parseFloat(getComputedStyle(element).fontSize));
-  expect(formula).toBeGreaterThanOrEqual(27);
+  // The card rewrites the markup of its formulas shortly after the answer is shown; a size read from the node that
+  // is replaced meanwhile is empty, so the read is retried until it lands on the node that stays.
+  await expect
+    .poll(() =>
+      card(page)
+        .locator('.walkthrough__lines .katex')
+        .first()
+        .evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
+        .catch(() => Number.NaN),
+    )
+    .toBeGreaterThanOrEqual(27);
 });
 
 test('the size follows “View → Size”', async ({ page }) => {

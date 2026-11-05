@@ -54,7 +54,7 @@ export function normalOfPlane(
   if (axis !== undefined && !operations) {
     if (vIsZero(vCross(vSub(q.position, p.position), vSub(r.position, p.position)))) return null;
     const normal = { x: RAD_ZERO, y: RAD_ZERO, z: RAD_ZERO, [axis]: RAD_ONE };
-    const coordinatePlane = { x: 'Oyz', y: 'Oxz', z: 'Oxy' }[axis];
+    const coordinatePlane = { x: 'Oyz', y: 'Ozx', z: 'Oxy' }[axis];
     return {
       normal,
       coordinatePlane: true,

@@ -25,8 +25,9 @@ it('derives the full B1D height of the two-trapezoid strip without two construct
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   const areaAlternatives = new Set(['section.area-fan', 'section.area-partition', 'section.area-projection',
     'section.area-parallel-bases', 'section.area-rectangle', 'area.regular-fan', 'area.regular-hexagon', 'section.area-perpendicular-diagonals']);
+  // Every other area theorem is withdrawn, which no solve does, so the search reaches the strip after its first 561 facts.
   const outcome = solvePreparedSection(prepared, { rules: SECTION_RULES.filter((rule) => !areaAlternatives.has(rule.id)),
-    limits: { proposals: 50_000, combinations: 32_000 } });
+    limits: { proposals: 50_000, combinations: 32_000, facts: 640 } });
   if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
   expect(radEq(outcome.squaredArea, parseExact('189'))).toBe(true);
   const strip = outcome.proof.applications.find((app) => app.rule === 'section.area-trapezoid-strip')!;
@@ -78,7 +79,8 @@ it('ranks and independently replays the complete chosen polygon argument by math
   if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
   expect(radEq(outcome.squaredArea, parseExact('189'))).toBe(true);
   expect(outcome.proof.quality).toBeDefined();
-  expect(outcome.visibleSteps).toBeLessThanOrEqual(8);
+  // Twelve cards is the minimum for complete notes at the 6-line card.
+  expect(outcome.visibleSteps).toBeLessThanOrEqual(12);
   expect(outcome.derivation.gaps).toEqual([]);
   expect(replay(outcome.snapshot, outcome.candidate, outcome.store, SECTION_RULES,
     outcome.attempts[0].allocatedLimits, SECTION_AUTHORITY, {
@@ -111,7 +113,8 @@ it.each(
       outcome.proof.applications.some((app) => app.rule === 'section.area-projection' || app.rule === 'section.area-trapezoid-strip'),
     ).toBe(true);
     expect(outcome.solution.steps.every((step) => step.lines.length > 0)).toBe(true);
-    expect(outcome.visibleSteps).toBeLessThanOrEqual(8);
+    // The minimum for complete notes at the 6-line card: twelve for a=2, eleven for a=sqrt(2).
+    expect(outcome.visibleSteps).toBeLessThanOrEqual(a === 'sqrt(2)' ? 11 : 12);
     expect(outcome.derivation.gaps).toEqual([]);
   },
   120_000,
@@ -150,8 +153,7 @@ it.each([
   (n, plane, expected) => {
     const prepared = prepareSection(task(n, '2', '3', plane), 'section-kind');
     if (prepared.status !== 'ready') throw Error(prepared.reason);
-    // The open search over the raw rules outgrows the ordinary budget on a rectangle; it finds the proof with a wider one.
-    const outcome = solvePreparedSection(prepared, { limits: { proposals: 200_000, combinations: 100_000 } });
+    const outcome = solvePreparedSection(prepared);
     if (outcome.status !== 'proved' || outcome.kind !== 'section-kind') throw Error(outcome.status);
     expect(outcome.sectionKind).toBe(expected);
     expect(outcome.proof.applications.some((app) => app.rule === 'section.kind-goal')).toBe(true);

@@ -453,10 +453,10 @@ export const distanceAffineScale = makeRule({
 
 /**
  * The height share: the asked point divides a segment from a point of the plane and the distance of the far
- * end is known. A rule that packages a school derivation costs no less than the derivation it abbreviates: the
- * projection point (2), the parallel by similarity (1) and the perpendicular transferred to it (1), plus the
- * projection lemma the curriculum does not state (1). Cheaper, it would beat the textbook proof it only
- * summarizes (D-091: the argument shown is the complete school one).
+ * end is known. The rule packages the projection point (2), the parallel by similarity (1) and the perpendicular
+ * transferred to it (1) with the projection lemma the curriculum does not state (1), and it is priced as that work.
+ * It is a candidate like any other: the objective decides, and the packaged proof wins when it is shorter or needs
+ * less arithmetic than the similarity derivation.
  */
 export const distanceShareScale = makeRule({
   id: 'distance.share-scale',

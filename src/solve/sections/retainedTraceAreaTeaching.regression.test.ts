@@ -10,6 +10,37 @@ import { SECTION_RULES } from './registry';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
+
+/**
+ * The divisors of a line that stay open: a colon must be followed by one operand (a number, a fraction, a symbol or a bracket) and then
+ * by the end of the line, an equality or a closing bracket. A product, a quotient or a sum right after the divisor leaves it ambiguous
+ * (a:b·c reads as a:(b·c)), so it has to be bracketed by the printer.
+ */
+function openDivisors(line: string): string[] {
+  const open: string[] = [];
+  const skipGroup = (at: number, opening: string, closing: string) => {
+    let depth = 0;
+    for (let i = at; i < line.length; i++) {
+      if (line.startsWith(opening, i)) depth++;
+      else if (line.startsWith(closing, i) && --depth === 0) return i + closing.length;
+    }
+    return line.length;
+  };
+  for (let colon = line.indexOf(':'); colon >= 0; colon = line.indexOf(':', colon + 1)) {
+    let at = colon + 1;
+    while (line[at] === ' ') at++;
+    if (line.startsWith('\\left(', at)) at = skipGroup(at, '\\left(', '\\right)');
+    else
+      while (at < line.length) {
+        if (line[at] === '{') at = skipGroup(at, '{', '}');
+        else if (/[ =+\-:,&)]/.test(line[at]) || line.startsWith('\\cdot', at) || line.startsWith('\\right', at) || line.startsWith('\\\\', at) || line.startsWith('\\quad', at) || line.startsWith('\\end', at)) break;
+        else at++;
+      }
+    const rest = line.slice(at).trimStart();
+    if (rest !== '' && !/^(=|,|&|\)|\\right|\\\\|\\quad|\\end)/.test(rest)) open.push(line.slice(colon, at + 12));
+  }
+  return open;
+}
 afterEach(() => setAppLocale('ru'));
 function solve(id: string) {
   const loaded = loadLibraryTask(findLibraryTask(id)!);
@@ -51,15 +82,7 @@ describe('complete retained trace area teaching', () => {
       for (const line of step.lines) {
         expect(() => renderToString(line, { throwOnError: true })).not.toThrow();
         expect(line).not.toContain('\\dfrac{\\dfrac');
-        for (const divisor of line.split(':').slice(1)) {
-          // A whole-number divisor or a single fraction needs no grouping; compound divisors do.
-          const text = divisor.trimStart();
-          expect(
-            text.startsWith('\\left(') ||
-              /^[1-9][0-9]*(?:\s*[=)]|\s*(?:\\end\{aligned\})?\s*$)/.test(text) ||
-              /^\\dfrac\{[^{}]*\}\{[^{}]*\}(?:\s*=|\s*$)/.test(text),
-          ).toBe(true);
-        }
+        expect(openDivisors(line), line).toEqual([]);
       }
     }
     if (locale === 'en') expect(result.solution.steps.flatMap((s) => [s.title, s.note]).join('\n')).not.toMatch(/[А-Яа-я]/);

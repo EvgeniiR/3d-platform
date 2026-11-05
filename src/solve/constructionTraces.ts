@@ -90,7 +90,8 @@ function facePremise(input: SolveInput, face: FigureFace, point: Pt, faceName: s
   const def: PointDef | undefined = input.scene?.points.find((candidate) => candidate.id === point.id)?.def;
   if (!def) return null;
   const nameOf = (id: string) => displayName(input.allPoints?.find((candidate) => candidate.id === id)?.name ?? id);
-  if ((def.kind === 'midpoint' || def.kind === 'ratio' || def.kind === 'on-line') && face.ids.includes(def.a) && face.ids.includes(def.b)) {
+  // Frame references never reach the solver: solverFrameView (D-069).
+  if ((def.kind === 'midpoint' || def.kind === 'ratio' || (def.kind === 'on-line' && def.axis === undefined)) && face.ids.includes(def.a) && face.ids.includes(def.b)) {
     return { reason: tr('{{0}} лежит на прямой {{1}}{{2}} грани {{3}}', [displayName(own), nameOf(def.a), nameOf(def.b), faceName]) };
   }
   if (def.kind === 'on-face' && def.refs.length === face.ids.length && def.refs.every((id) => face.ids.includes(id))) {

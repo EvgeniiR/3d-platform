@@ -176,6 +176,36 @@ describe('labels', () => {
     expect(polyhedronKindLabel(kind('prism', 9))).toBe('9-угольная призма');
     expect(polyhedronKindLabel({ ...kind('polyhedron', 0), vertices: 7, faces: 10 })).toBe('многогранник с 7 вершинами и 10 гранями');
   });
+
+  it('declines the name of a kind for «вписать в» and «около»', () => {
+    const kind = (code: PolyhedronKindCode, n: number): PolyhedronKind => ({
+      code,
+      vertices: 0,
+      faces: 0,
+      n,
+      base: [],
+      top: [],
+      apex: null,
+    });
+    const cases = (value: PolyhedronKind) =>
+      (['nominative', 'accusative', 'genitive'] as const).map((grammaticalCase) => polyhedronKindLabel(value, grammaticalCase));
+    expect(cases(kind('cube', 0))).toEqual(['куб', 'куб', 'куба']);
+    expect(cases(kind('regular-pyramid', 4))).toEqual([
+      'правильная четырёхугольная пирамида',
+      'правильную четырёхугольную пирамиду',
+      'правильной четырёхугольной пирамиды',
+    ]);
+    expect(cases(kind('regular-prism', 3))).toEqual([
+      'правильная треугольная призма',
+      'правильную треугольную призму',
+      'правильной треугольной призмы',
+    ]);
+    expect(cases(kind('prism', 9))).toEqual(['9-угольная призма', '9-угольную призму', '9-угольной призмы']);
+    expect(cases(kind('regular-tetrahedron', 0))).toEqual(['правильный тетраэдр', 'правильный тетраэдр', 'правильного тетраэдра']);
+    expect(cases(kind('rectangular-parallelepiped', 0))[2]).toBe('прямоугольного параллелепипеда');
+    expect(cases(kind('regular-triangular-pyramid', 3))[1]).toBe('правильную треугольную пирамиду');
+    expect(cases({ ...kind('polyhedron', 0), vertices: 7, faces: 10 })[2]).toBe('многогранника с 7 вершинами и 10 гранями');
+  });
 });
 
 describe('the template figures', () => {

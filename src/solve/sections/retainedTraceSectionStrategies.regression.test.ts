@@ -127,7 +127,9 @@ describe('retained trace source search and adversarial boundaries', () => {
       if (locale === 'en') expect(rendered.steps.flatMap((step) => [step.title, step.note]).join('\n')).not.toMatch(/[А-Яа-я]/);
       for (const step of rendered.steps)
         for (const formula of step.lines) expect(() => renderToString(formula, { throwOnError: true })).not.toThrow();
-      expect(rendered.steps.some((step) => step.title?.includes(locale === 'ru' ? 'Менелая' : 'Menelaus'))).toBe(true);
+      // The step that places the trace point is titled by the point it constructs; its note names the theorem that places it.
+      expect(proof.applications.some((app) => app.rule === 'section.menelaus')).toBe(true);
+      expect(rendered.steps.some((step) => `${step.title} ${step.note}`.includes(locale === 'ru' ? 'Менелая' : 'Menelaus'))).toBe(true);
     }
   });
 });

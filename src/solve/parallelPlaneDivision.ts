@@ -1,5 +1,5 @@
 /** Equal prism-edge shares determine a parallel section and its divisions on every native transversal. */
-import { RAD_ONE, radEq, radSub } from '../math/rad';
+import { RAD_ONE, radAdd, radEq, radSub } from '../math/rad';
 import { vEq } from '../math/vec3';
 import { freezeSnapshot } from './claim/identity';
 import { holds, resolvePoint } from './claim/truth';
@@ -52,6 +52,29 @@ export function prepareParallelPlaneDivision(kind: 'segment-plane-ratio' | 'segm
       }
     }
   if (!reference) return null;
+  // Equal shares of two equal parallel edges: the chord between them is equal and parallel to the segment between the edges' ends.
+  const ends = (point: string) => {
+    const share = shares.find((d) => d!.point === point)!;
+    return { point, from: bottom[share.at], to: f.top[share.at] };
+  };
+  const [h, n] = reference.map(ends);
+  if ([h.from, n.from].every((end) => [a, c].includes(end)))
+    g.s.add(
+      {
+        kind: radEq(radAdd(t, t), RAD_ONE) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer',
+        a: h.from,
+        b: h.to,
+        p: n.from,
+        q: n.to,
+        h: h.point,
+        m: n.point,
+      },
+      [
+        { kind: 'equal-directed-segments', first: [h.from, h.to], second: [n.from, n.to] },
+        { kind: 'division', point: h.point, a: h.from, b: h.to, t },
+        { kind: 'division', point: n.point, a: n.from, b: n.to, t },
+      ],
+    );
   g.contain(reference, base.section!.plane);
   g.s.add({ kind: 'section.direction-contained', line: reference, plane: base.section!.plane }, [
     { kind: 'line-in-plane', line: reference, plane: base.section!.plane },

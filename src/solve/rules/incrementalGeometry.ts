@@ -27,9 +27,11 @@ import type {
 import type { ConstructionRequest } from '../planning/constructionRequests';
 import { structuralIndex } from '../planning/structure';
 import { isoscelesApex, ratioRelations } from './incrementalMeasures';
+import { positionedDivision } from './positionedDivision';
 import { equilateralTriangle } from '../planning/structure/shapes';
 import { squareDiagonals } from './pilotSquarePyramid';
 import { direction } from './pilotIncidence';
+import { deferredPolygonAreaProjection } from './polygonAreaProjectionInverse';
 
 export interface IncrementalGeometryView {
   readonly context?: ProofContext;
@@ -50,6 +52,8 @@ export interface IncrementalGeometryView {
   readonly factsOfKinds?: (...kinds: readonly Claim['kind'][]) => readonly Claim[];
   /** Coalesced newly checked conclusions for a package's incremental join, not new source premises. */
   readonly changedFacts?: () => readonly Claim[];
+  /** The call is a wake over `changedFacts`: rows resting on earlier facts were proposed by the call that opened the goal. */
+  readonly delta?: true;
   spend(): boolean;
 }
 export type IncrementalGeometryEvent =
@@ -355,15 +359,22 @@ const cutShare = (cut: Cut, vertex: string) => {
   const t = cut.kind === 'midpoint' ? HALF : cut.t;
   return cut.a === vertex ? t : radSub(RAD_ONE, t);
 };
+/** How a point cuts its segment: by its definition, or for a foot by where it falls on its line. */
+function cutOf(snapshot: ProofSnapshot, point: string): Cut | null {
+  const definition = snapshot.points[point]?.definition;
+  if (definition?.kind === 'midpoint' || definition?.kind === 'division') return definition;
+  if (definition?.kind !== 'foot-line') return null;
+  const division = positionedDivision(snapshot, point, definition.line[0], definition.line[1]);
+  return division && { kind: 'division', a: division.a, b: division.b, t: division.t };
+}
 /**
  * The row of `similarity.parallel-division` for two points that cut two sides from a vertex in one share: the segment between
  * them is parallel to the third side and that share of it. `third` limits it to a given side.
  */
 function midlineRow(snapshot: ProofSnapshot, point: string, other: string, third?: LineRef): IncrementalGeometryEvent | null {
-  const definition = snapshot.points[point]?.definition,
-    image = snapshot.points[other]?.definition;
-  if ((definition?.kind !== 'midpoint' && definition?.kind !== 'division') || (image?.kind !== 'midpoint' && image?.kind !== 'division'))
-    return null;
+  const definition = cutOf(snapshot, point),
+    image = cutOf(snapshot, other);
+  if (!definition || !image) return null;
   const vertex = [definition.a, definition.b].find((end) => end === image.a || end === image.b);
   if (!vertex) return null;
   const first = vertex === definition.a ? definition.b : definition.a,
@@ -584,6 +595,7 @@ export function* incrementalGeometry(view: IncrementalGeometryView): Incremental
   else if (view.goal.kind === 'line-perp-plane') yield* normalDirections(view);
   else if (view.goal.kind === 'length-sq') yield* definitionLengths(view);
   else {
+    if (view.goal.kind === 'polygon-area-sq') yield* deferredPolygonAreaProjection(view);
     if (view.goal.kind === 'parallel-directions') yield* midlineParallels(view);
     yield* incidence(view);
   }

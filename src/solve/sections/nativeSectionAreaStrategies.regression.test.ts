@@ -15,9 +15,9 @@ import { sectionGoalPolicy } from './goalPolicy';
 
 import { SECTION_RULES } from './registry';
 
-function input(shape: string, params: Record<string, string>, anchors: readonly string[], midpoint = false) {
+function input(shape: string, params: Record<string, string>, anchors: readonly string[], edgeShare?: string) {
   let scene = templateScene(shape, params);
-  if (midpoint) scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'A1' } }).scene;
+  if (edgeShare) scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'A1', t: edgeShare } }).scene;
   return {
     ...assembleSolveInput({ scene, taskKind: 'section', slots: { target: ['figure'], plane: [...anchors] } }),
     chapter: 'polyhedra' as const,
@@ -60,30 +60,34 @@ describe('native section area recipes through original sources and independent r
     expect(unequal.proof.applications.some((a) => a.rule === 'area.heron')).toBe(true);
   });
 
-  it('offers the median of the base of the isosceles triangle on the authored midpoint beside its three derived lengths', () => {
-    const result = run(input('cube', { a: '4' }, ['B', 'D', 'M'], true));
-    expect(radEq(result.claim.value, q('96'))).toBe(true);
+  it('offers the median of the base of the isosceles triangle beside its three derived lengths', () => {
+    // At the midpoint of the edge Heron rates better (210 against 224); a third of the edge is where the median wins.
+    const result = run(input('cube', { a: '2' }, ['B', 'D', 'M'], '1/3'));
+    expect(radEq(result.claim.value, q('44/9'))).toBe(true);
     // The only auxiliary point is the midpoint of the base BD, whose median is the altitude.
     expect(Object.values(result.recipe.auxiliaries).map((record) => record.definition)).toEqual([{ kind: 'midpoint', a: 'B', b: 'D' }]);
     const kinds = result.recipe.demands.map((demand) => demand.binding.kind);
     expect(kinds).toEqual(expect.arrayContaining(['metric.isosceles-altitude', 'area.base-altitude']));
     expect(kinds).not.toContain('area.heron');
-    expect(result.proof.applications.some((a) => a.rule === 'position.division-outside')).toBe(true);
-    rejectDeletedPremises(result, ['metric.affine-length', 'position.division-outside', 'area.heron']);
+    rejectDeletedPremises(result, ['metric.isosceles-altitude', 'area.base-altitude']);
   });
 
-  it('proves the fourth rectangle vertex and derives each adjacent metric with no ordinary auxiliary', () => {
+  it('proves the fourth rectangle vertex and derives each adjacent metric with no auxiliary but the centre of a diameter', () => {
     const fixtures = [
       { original: input('box', { a: '3', b: '4', c: '5' }, ['A', 'C', 'A1']), square: '625' },
       { original: input('cube', { a: '3' }, ['A', 'B', 'C1']), square: '162' },
       { original: input('box', { a: '3', b: '4', c: '5' }, ['A', 'D', 'C1']), square: '544' },
-      { original: input('prism', { n: '6', a: '3', h: '4' }, ['A', 'D', 'A1']), square: '576' },
+      // The long diagonal AD of the hexagon is a diameter: its midpoint is the centre, the one auxiliary of the shortest argument
+      // (objective 106 against 126 for the argument with no auxiliary point, which reads AD from the inscribed right angle).
+      { original: input('prism', { n: '6', a: '3', h: '4' }, ['A', 'D', 'A1']), square: '576', centre: ['A', 'D'] },
       { original: input('prism', { n: '6', a: '3', h: '4' }, ['A', 'C', 'A1']), square: '432' },
     ];
-    for (const { original, square } of fixtures) {
+    for (const { original, square, centre } of fixtures) {
       const result = run(original);
       expect(radEq(result.claim.value, q(square))).toBe(true);
-      expect(result.recipe.auxiliaries).toEqual({});
+      expect(Object.values(result.recipe.auxiliaries).map((record) => record.definition)).toEqual(
+        centre ? [{ kind: 'midpoint', a: centre[0], b: centre[1] }] : [],
+      );
       expect(result.proof.applications.some((a) => a.rule === 'section.parallel-membership')).toBe(true);
       rejectDeletedPremises(result, ['section.parallel-membership', 'section.area-rectangle', 'section.boundary']);
     }

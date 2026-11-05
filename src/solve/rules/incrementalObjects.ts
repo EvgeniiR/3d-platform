@@ -3,7 +3,8 @@ import { planeId } from '../claim/identity';
 import { definitionParents } from '../definitions/declarations';
 import type { Triple } from '../claim/types';
 import { resolvePoint } from '../claim/truth';
-import { virtualCandidates } from '../planning/structure/virtualPoints';
+import { centreId, virtualCandidates } from '../planning/structure/virtualPoints';
+import { eligibleDefinition } from './figureDefinitionArena';
 import { structuralIndex } from '../planning/structure';
 import type { IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
@@ -13,6 +14,7 @@ export function* acquireIndexedDefinition(
   preferredName = 'M',
   active = new Set<string>(),
   structural = false,
+  continuation = false,
 ): Generator<IncrementalGeometryEvent, string | null, string | null> {
   if (view.snapshot().points[id]) return id;
   if (!view.spend() || active.has(id)) return null;
@@ -36,6 +38,16 @@ export function* acquireIndexedDefinition(
       }
     }
   if (!definition || (definition.kind !== 'midpoint' && definition.kind !== 'division')) return null;
+  // The centre of an even ring is the midpoint of each of its diameters: one the figure already bisects stands for it.
+  for (const { cycle } of index.structure.rings) {
+    if (cycle.length < 4 || cycle.length % 2 !== 0 || centreId(cycle) !== id) continue;
+    const half = cycle.length / 2;
+    for (let at = 0; at < half; at++) {
+      const authored = eligibleDefinition(snapshot, { kind: 'midpoint', a: cycle[at], b: cycle[at + half] }, view.spend);
+      const point = authored ? yield { kind: 'acquire', request: { kind: 'authored-point', point: authored } } : null;
+      if (point) return point;
+    }
+  }
   active.add(id);
   const parents: string[] = [];
   for (const parent of definitionParents(definition)) {
@@ -54,6 +66,7 @@ export function* acquireIndexedDefinition(
       definition: { ...definition, a: parents[0], b: parents[1] },
       preferredName,
       ...(structural ? { structural: true as const } : {}),
+      ...(continuation ? { continuation: true as const } : {}),
     },
   };
 }

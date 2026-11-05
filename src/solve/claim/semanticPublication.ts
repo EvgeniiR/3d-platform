@@ -16,6 +16,7 @@ import { vAdd, vEq, vScale, type V3 } from '../../math/vec3';
 import { schoolGoalTitle, schoolIntroducedClause, schoolIntroducedTitle } from './schoolProofNames';
 import { NOTE_BUDGET, type CueColor, type Cue } from '../types';
 import { inTaskPlaneOrder } from '../planeNameOrder';
+import { stepDefinedLabels } from '../solutionLabels';
 import { planeReference } from './planes';
 import { claimPoints } from './truth';
 import { factKey, semanticPlaneId, stableKey } from './identity';
@@ -127,6 +128,9 @@ const PACKING_ORDERS = 4;
 /** What one step of the board holds: its formula lines and the rows they wrap into. */
 const BOARD_ITEMS = 6;
 
+/** A paragraph with at most this many rows does not stand alone while another paragraph can take it. */
+const SHORT_PARAGRAPH_ROWS = 2;
+
 /** Omitting whole checked statements is a gap; changing or adding a statement is a contradiction. */
 function onlyOmittedStatements(actual: string, expected: readonly string[]): boolean {
   let remainder = actual;
@@ -159,6 +163,23 @@ function fixedNaming(snapshot: ProofSnapshot, proof: ReplayedProof, names: Rende
     },
   };
   return naming;
+}
+
+/**
+ * A segment is lettered once in a step, whichever cues reach it: the stage's own, a witness written from the other end, or a measurement.
+ * The measurement carries the length, so it stands over a bare name; between equals the later one carries the checked styling.
+ * A cue without a letter marks a comparison role only and is judged against its own kind.
+ */
+function supersededSegment(cue: Extract<Cue, { kind: 'segment' }>, at: number, cues: readonly Cue[]): boolean {
+  const ends = (segment: Extract<Cue, { kind: 'segment' }>) => [stableKey(segment.from), stableKey(segment.to)].sort().join('\0');
+  const rank = (segment: Extract<Cue, { kind: 'segment' }>) => (segment.labelKind === 'measurement' ? 2 : segment.label ? 1 : 0);
+  return cues.some(
+    (other, position) =>
+      position !== at &&
+      other.kind === 'segment' &&
+      ends(other) === ends(cue) &&
+      (rank(cue) === 0 ? rank(other) === 0 && position > at : rank(other) > rank(cue) || (rank(other) === rank(cue) && position > at)),
+  );
 }
 
 function retainedCues(cues: readonly Cue[], available: ReadonlySet<string>, names: RenderedProof['names'], proof: ReplayedProof): Cue[] {
@@ -274,12 +295,18 @@ export function renderSemanticProof(
     }
   for (const shape of graph.order.filter((id) => phase(id) === 'shape'))
     for (const metric of graph.order.filter((id) => phase(id) === 'metric')) addPresentationPrecedence(presentationParents, shape, metric);
-  const oneIdea = (owners: readonly string[]) => new Set(owners.map(phase).filter(Boolean)).size <= 1;
+  // The figure's kind and its lengths are one idea (the lengths prove the kind): a step may state both. A boundary or an area stands alone.
+  const oneIdea = (owners: readonly string[]) =>
+    new Set(owners.map(phase).map((role) => (role === 'shape' || role === 'metric' ? 'figure' : role)).filter(Boolean)).size <= 1;
   const drawParagraph = (applications: readonly Application[], active: GraphNamingContext) => {
     const named = new Map<string, ReturnType<GraphNamingContext['point']>>();
     const cues: Cue[] = [];
     const comparedPlanes = new Set(
-      applications.flatMap((app) => (app.binding.kind === 'section.area-projection' ? [app.binding.first, app.binding.second] : [])),
+      applications.flatMap((app) =>
+        app.binding.kind === 'section.area-projection' || app.binding.kind === 'angle.area-projection'
+          ? [app.binding.first, app.binding.second]
+          : [],
+      ),
     );
     const drawnSegments = new Set<string>(),
       drawnPlanes = new Set<string>();
@@ -316,6 +343,25 @@ export function renderSemanticProof(
       if (comparedPlanes.size && application.rule === 'source.admit') continue;
       const outputs = application.outputs.filter((_claim, index) => consumedOutputs.get(application.id)?.has(index));
       for (const id of [...application.introduces, ...outputs.flatMap((claim) => claimPoints(snapshot, claim))]) point(id);
+      // The opposite-edge volume theorem reads the tetrahedron of both lines: its six edges include the ones across them.
+      if (application.binding.kind === 'distance.lines-volume') {
+        const vertices = [...application.binding.first, ...application.binding.second];
+        for (let at = 0; at < vertices.length; at++) for (let next = at + 1; next < vertices.length; next++) segment([vertices[at], vertices[next]]);
+      }
+      // The inverse projection theorem compares a triangle with its projection; each stands for its plane.
+      if (application.binding.kind === 'angle.area-projection') {
+        const { triangle, projected } = application.binding;
+        for (const [contour, color] of [
+          [triangle, 'a'],
+          [projected, 'b'],
+        ] as const)
+          cues.push({
+            kind: 'polygon',
+            points: contour.map((id) => point(id).position),
+            color,
+            label: contour.map((id) => displayName(point(id).name)).join(''),
+          });
+      }
       for (const claim of outputs) {
         if (claim.kind === 'length-sq') segment(claim.segment);
         else if (claim.kind === 'angle') {
@@ -382,6 +428,16 @@ export function renderSemanticProof(
           cues.push({ kind: 'polygon', points: claim.triangle.map((id) => point(id).position), color: cueColors ? 'aux' : 'a' });
         else if ('cycle' in claim)
           cues.push({ kind: 'polygon', points: claim.cycle.map((id) => point(id).position), color: cueColors ? 'aux' : 'a' });
+      }
+      // The angle between lines is read on the rays of its definition, which may stand away from both lines.
+      if (application.binding.kind === 'angle.lines') {
+        segment([application.binding.at, application.binding.a]);
+        segment([application.binding.at, application.binding.b]);
+      }
+      // The three perpendiculars theorem reads the perpendicular and the projection of the inclined line.
+      if (application.binding.kind === 'perpendicular.three') {
+        segment([application.binding.point, application.binding.projection]);
+        segment([application.binding.projection, application.binding.foot]);
       }
     }
     const names = [...named.values()],
@@ -627,6 +683,56 @@ export function renderSemanticProof(
           }
       }
     }
+    // The figure's kind and its lengths read as one idea: paragraphs of one uninterrupted run of the proof that carry them share a
+    // step when they fit. The acyclic check keeps every dependency in order; a boundary or an area ends the run.
+    const figure = (group: readonly string[]) => group.some((id) => phase(id) === 'shape' || phase(id) === 'metric');
+    for (let merging = true; merging; ) {
+      merging = false;
+      const ordered = [...groups].sort((x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)));
+      search: for (let at = 0; at < ordered.length; at++) {
+        if (!figure(ordered[at])) continue;
+        for (let next = at + 1; next < ordered.length && figure(ordered[next]); next++) {
+          const [first, second] = [ordered[at], ordered[next]];
+          const merged = [...first, ...second];
+          if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+          const candidate = [...groups.filter((group) => group !== first && group !== second), merged];
+          if (!mergeFits(candidate, merged)) continue;
+          groups = candidate;
+          merging = true;
+          break search;
+        }
+      }
+    }
+    // A paragraph of one or two rows is no step of its own while a paragraph near it in the proof can hold it. A neighbour joins it
+    // only within the same limits as every other merge: one construction, one idea, an acyclic quotient and the board's budget.
+    const shortParagraph = (checked: ReturnType<typeof budgeted>, group: readonly string[]) => {
+      const node = checked.nodes.find((item) => item.owners.length === group.length && item.owners.every((owner) => group.includes(owner)))!;
+      const previousLocale = appLocale();
+      try {
+        setAppLocale('ru');
+        return physicalRows(budgetSemanticNode(checked, node.id, naming, false, proof.root, reserved).lines) <= SHORT_PARAGRAPH_ROWS;
+      } finally {
+        setAppLocale(previousLocale);
+      }
+    };
+    for (let merging = true; merging; ) {
+      merging = false;
+      const ordered = [...groups].sort((x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)));
+      const checked = budgeted(groups);
+      search: for (let at = 0; at < ordered.length; at++) {
+        if (!shortParagraph(checked, ordered[at])) continue;
+        const nearest = ordered.flatMap((_, other) => (other === at ? [] : [other])).sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || y - x);
+        for (const other of nearest) {
+          const merged = [...ordered[at], ...ordered[other]];
+          if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+          const candidate = [...groups.filter((group) => group !== ordered[at] && group !== ordered[other]), merged];
+          if (!mergeFits(candidate, merged)) continue;
+          groups = candidate;
+          merging = true;
+          break search;
+        }
+      }
+    }
     return groups;
   };
   let suggested = originalPlan.blocks.map((block) => block.applications.map((application) => application.id));
@@ -849,18 +955,13 @@ export function renderSemanticProof(
                   { at: other.at, first: other.toward1, second: other.toward2 },
                 ),
             );
-        if (cue.kind === 'point' || cue.kind === 'segment') {
-          // The same mark drawn twice (the stage's own cue and a witness or measurement of the same figure)
-          // would letter the drawing twice; the later one carries the checked styling.
+        if (cue.kind === 'point') {
+          // The same mark drawn twice (the stage's own cue and a witness of the same figure) would letter the drawing twice.
           const key = (other: Cue): string | undefined =>
-            other.kind === 'point'
-              ? `point\0${stableKey(other.at)}\0${other.label ?? ''}`
-              : other.kind === 'segment'
-                ? `segment\0${[stableKey(other.from), stableKey(other.to)].sort().join('\0')}\0${other.label ?? ''}\0${other.labelKind ?? ''}`
-                : undefined;
-          const mine = key(cue);
-          return !cues.slice(at + 1).some((other) => key(other) === mine);
+            other.kind === 'point' ? `${stableKey(other.at)}\0${other.label ?? ''}` : undefined;
+          return !cues.slice(at + 1).some((other) => key(other) === key(cue));
         }
+        if (cue.kind === 'segment') return !supersededSegment(cue, at, cues);
         if (cue.kind !== 'polygon') return true;
         const vertices = cue.points.map((point) => stableKey(point));
         const rotations = vertices.flatMap((_, at) => {
@@ -948,6 +1049,11 @@ export function auditSemanticPublication(
         });
       if (JSON.stringify(rendered.diagnostics[node.id]) !== JSON.stringify(node.owners))
         throw Error('Semantic publication stage ownership differs from its mathematical paragraph');
+      // The drawing and the point labels read a stage's declared constructions, not its prose.
+      const declared = new Set(suppliedStage ? stepDefinedLabels(suppliedStage) : []);
+      const introduced = node.owners.flatMap((owner) => proof.applications.find((app) => app.id === owner)?.introduces ?? []);
+      if (suppliedStage && introduced.some((id) => !declared.has(displayName(rendered.names[id]))))
+        throw Error('Semantic publication omits a construction its stage introduces');
     }
   } finally {
     setAppLocale(previousLocale);

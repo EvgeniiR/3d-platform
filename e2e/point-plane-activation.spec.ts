@@ -12,11 +12,8 @@ import {
   showAnswer,
   waitForSavedDraft,
   waitForScene,
-  walkthroughCard,
 } from './helpers';
-import english from '../src/i18n/en.json' with { type: 'json' };
 
-const catalog: Record<string, string> = english;
 
 // A full-size classroom frame, retaining each project's mouse or coarse touch pointer.
 test.use({ viewport: { width: 1920, height: 1080 } });
@@ -60,13 +57,8 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
     expect(titles.filter((title) => title === 'Нормировка масштаба')).toHaveLength(example.scaled ? 1 : 0);
     expect(titles.filter((title) => title === 'Возвращаем масштаб')).toHaveLength(example.scaled ? 1 : 0);
     expect(count - (example.scaled ? 2 : 0)).toBeLessThanOrEqual(example.maxProofSteps);
-    if (example.method === 'volume') {
-      await focusStep(page, example.scaled ? 2 : 1);
-      await expect(card.getByTestId('walkthrough-step').locator('.step__note')).toContainText(
-        'Найдём объём независимо от искомого расстояния',
-      );
-    }
     let volumeFormula = false;
+    let volumeNote = false;
     for (let index = 1; index <= count; index++) {
       await focusStep(page, index);
       const active = card.getByTestId('walkthrough-step');
@@ -74,8 +66,9 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
       const formulas = await active.locator('annotation[encoding="application/x-tex"]').allTextContents();
       volumeFormula ||= formulas.some((formula) => /V/.test(formula));
       const note = await active.locator('.step__note').innerText();
+      volumeNote ||= note.includes('Найдём объём');
       const constructed = note.match(
-        /Обозначим ([A-Z][₀-₉]*) середину|Построим ([A-Z][₀-₉]*) — середину|Построим ([A-Z][₀-₉]*) на направленной прямой|основанием ([A-Z][₀-₉]*) на|([A-Z][₀-₉]*) — его основание/,
+        /Пусть ([A-Z][₀-₉]*) — |Обозначим ([A-Z][₀-₉]*) середину|Построим ([A-Z][₀-₉]*) — середину|Построим ([A-Z][₀-₉]*) на направленной прямой|основанием ([A-Z][₀-₉]*) на|([A-Z][₀-₉]*) — его основание/,
       );
       if (constructed) {
         const name = constructed.slice(1).find(Boolean)!;
@@ -84,7 +77,10 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
       }
       await nextFrames(page);
     }
-    if (example.method === 'volume') expect(volumeFormula).toBe(true);
+    if (example.method === 'volume') {
+      expect(volumeFormula).toBe(true);
+      expect(volumeNote).toBe(true);
+    }
     await showAnswer(page);
     await expect(card.locator('.answer__value')).toBeVisible();
     const answer = await card.locator('.answer__value annotation[encoding="application/x-tex"]').textContent();
@@ -108,8 +104,8 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.viewport canvas')).toBeVisible();
-  await page.getByRole('button', { name: catalog['Разбор решения'], exact: true }).click();
-  const card = walkthroughCard(page);
+  // Open panels are not saved (D-016): the reloaded page stands on its first panel.
+  const card = await openWalkthrough(page);
   // The language switch reloads the saved lesson: the matching disclosure the teacher left (every
   // step and the answer shown) returns once the proof is validated afresh, now in English.
   await expect(card.locator('.answer__value')).toBeVisible();
@@ -117,10 +113,13 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
   const rows = card.locator('.steps > li');
   await expect(rows).not.toHaveCount(0);
   expect(await rows.count()).toBeLessThanOrEqual(4);
-  await focusStep(page, 1);
-  await expect(card.getByTestId('walkthrough-step').locator('.step__note')).toContainText(
-    'Find the volume independently of the required distance',
-  );
-  await expect(card.getByTestId('walkthrough-step').locator('.step__note')).not.toContainText(/[А-Яа-яЁё]/);
+  const notes: string[] = [];
+  for (let index = 1; index <= (await rows.count()); index++) {
+    await focusStep(page, index);
+    const note = card.getByTestId('walkthrough-step').locator('.step__note');
+    await expect(note).not.toContainText(/[А-Яа-яЁё]/);
+    notes.push(await note.innerText());
+  }
+  expect(notes.some((note) => /volume/.test(note))).toBe(true);
   await expect(card.getByTestId('answer-refusal')).toHaveCount(0);
 });

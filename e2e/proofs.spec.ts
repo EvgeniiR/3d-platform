@@ -135,13 +135,16 @@ test('the geometric method proves a line perpendicular to a plane by the criteri
   await openWalkthrough(page);
   await expect(page.getByTestId('answer-words')).toHaveCount(0);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Центр основания O');
-  await expect(page.locator('.step__title').last()).toHaveText('Прямая AC перпендикулярна плоскости SBD');
+  await expect(page.locator('.step__title').first()).toHaveText('прямая SM перпендикулярна плоскости (ACB), где M — середина отрезка AC');
+  await expect(page.locator('.step__title').last()).toHaveText('прямая AC перпендикулярна плоскости (SBD)');
   const lastStep = stepRows(page).last();
   await lastStep.locator('button.step').click();
-  // The criterion is applied to two intersecting lines of the plane, BD and the height SO.
-  await expect(lastStep).toContainText('Прямая, перпендикулярная двум пересекающимся прямым плоскости, перпендикулярна этой плоскости');
-  await expect(lastStep.locator('annotation').first()).toHaveText(/^SO\\perp \(ABC\)/);
+  // The criterion is applied to two intersecting lines of the plane, BD and the height SM, both perpendicular to AC.
+  await expect(lastStep).toContainText('AC ⟂ (SBD) по признаку перпендикулярности прямой и плоскости');
+  const lines = (await lastStep.locator('annotation').allTextContents()).join(' ');
+  expect(lines).toContain('AC\\perp BD');
+  expect(lines).toContain('SM\\perp AC');
+  expect(lines).toContain('M\\in BD');
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText('Прямая AC перпендикулярна плоскости SBD');
   await expect(page.locator('.answer__value annotation')).toHaveText(/^AC\\perp \(SBD\)/);

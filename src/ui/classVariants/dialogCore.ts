@@ -75,7 +75,7 @@ export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariants
   );
   const key = useMemo(() => taskKey(effective), [effective, locale]);
   const [state, dispatch] = useReducer(dialogReducer, stored, initialDialogState);
-  const held = useRef({ key, task: effective, adopted: false });
+  const held = useRef({ key, task: effective, adopted: false, cache: createVariantCache() });
   if (held.current.key !== key) {
     // The first write of a set found by the search stores its policy, so the effective task gains `preservation`.
     const own =
@@ -84,10 +84,11 @@ export function useDialogCore(liveTask: ClassVariantsTask, stored: ClassVariants
       held.current.task.preservation === undefined &&
       !held.current.task.legacyVariants &&
       taskKey({ ...effective, preservation: undefined, legacyVariants: undefined }) === held.current.key;
-    held.current = { key, task: effective, adopted: own };
+    // What was checked for the task it stored holds for the set: only another task forgets it.
+    held.current = { key, task: effective, adopted: own, cache: own ? held.current.cache : createVariantCache() };
   }
   const task = held.current.task;
-  const cache = useMemo(() => createVariantCache(), [task]);
+  const cache = held.current.cache;
   const basis = useMemo(() => classVariantsBasis(task), [task]);
 
   const settings = stored ? settingsOf(stored) : state.local;

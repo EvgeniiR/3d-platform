@@ -1,6 +1,7 @@
 import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
-import type { PlaneForm } from './planeRef';
+import type { CoordinateAxis } from './coordinateFrame';
+import type { PlaneForm, PointPlaneForm } from './planeRef';
 
 /** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
@@ -8,6 +9,18 @@ export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point';
 /** The way a point is specified. Everything except 'coords' is computed from other points. */
 export type PointDef =
   | { kind: 'coords'; x: string; y: string; z: string }
+  /**
+   * The origin O of the coordinate frame (D-102). A separate assertion, not an alias of
+   * `coords (0; 0; 0)` (D-039): «this is O» against «a free point that happens to be there».
+   */
+  | { kind: 'origin' }
+  /**
+   * A point of a plane, given by two of its coordinates: the coordinate named by `solve` follows
+   * from the plane. The two written ones are the ones a press on the plane reads, in the order x, y, z.
+   */
+  | { kind: 'on-plane'; refs: string[]; form?: PointPlaneForm; solve: CoordinateAxis; first: string; second: string }
+  /** The image of a point under the translation by the vector from `a` to `b`. */
+  | { kind: 'translate'; point: string; a: string; b: string }
   /** The midpoint of segment AB. */
   | { kind: 'midpoint'; a: string; b: string }
   /** The point dividing AB in the ratio m : n, counted from A. */
@@ -18,6 +31,10 @@ export type PointDef =
       refs: string[];
       definition: 'center-of-symmetry' | 'regular-tetrahedron-center';
     }
+  /** Centre of the sphere inscribed in / circumscribed about the convex polyhedron spanned by `refs` (its hull). */
+  | { kind: 'polyhedron-sphere-center'; sphere: InscriptionKind; refs: string[] }
+  /** Centre of the sphere inscribed in / circumscribed about the cone `bodyId` (must be a cone). */
+  | { kind: 'cone-sphere-center'; sphere: InscriptionKind; bodyId: string }
   /** The uniquely determined centre of a genuine face of the polyhedron. */
   | {
       kind: 'face-center';
@@ -48,7 +65,9 @@ export type PointDef =
    * A point on the line AB: P = A + t·(B−A). Unlike 'ratio', the coefficient is arbitrary,
    * including greater than one and negative — this is how a point on a continuation is given.
    */
-  | { kind: 'on-line'; a: string; b: string; t: string }
+  | { kind: 'on-line'; a: string; b: string; axis?: undefined; t: string }
+  /** The point t·e on a coordinate axis: `t` is its coordinate along the axis (D-102). */
+  | { kind: 'on-line'; a?: undefined; b?: undefined; axis: CoordinateAxis; t: string }
   /** Exact rational chart coordinates on a round solid's surface. */
   | {
       kind: 'on-body';
@@ -71,11 +90,15 @@ export type PointDef =
    * The same definition gives the point where an inscribed sphere touches a face.
    *
    * The plane is `refs` read with `form`, as every plane of a record is (D-097,
-   * `PlaneRef`); without a form it is the plane through the first three refs.
+   * `PlaneRef`); without a form it is the plane through the first three refs. A projection may
+   * also fall on a coordinate plane, or on the plane through a point perpendicular to an axis
+   * (`PointPlaneForm`, D-102).
    */
-  | { kind: 'foot-plane'; point: string; refs: string[]; form?: PlaneForm }
+  | { kind: 'foot-plane'; point: string; refs: string[]; form?: PointPlaneForm }
   /** The foot of the perpendicular from a point to the line AB — its projection onto the line. */
-  | { kind: 'foot-line'; point: string; a: string; b: string }
+  | { kind: 'foot-line'; point: string; a: string; b: string; axis?: undefined }
+  /** The same onto a coordinate axis: the other two coordinates become zero (D-102). */
+  | { kind: 'foot-line'; point: string; a?: undefined; b?: undefined; axis: CoordinateAxis }
   /** The point symmetric to the given one about a point: the diametrically opposite one. */
   | { kind: 'reflect-point'; point: string; center: string }
   /** The point symmetric to the given one about the plane of a face; the plane is as in `foot-plane`. */
@@ -123,9 +146,9 @@ export type PointDef =
    * across the plane, so a corner built on a moved section is written against the very
    * plane the section draws. Absent means the plane through the three points itself.
    */
-  | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PlaneForm; shift?: string }
+  | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PointPlaneForm; shift?: string }
   /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
-  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PlaneForm; shift?: string };
+  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PointPlaneForm; shift?: string };
 
 export interface ScenePoint {
   id: string;
@@ -165,6 +188,11 @@ export interface Segment {
   bold?: boolean;
   /** Removed from the drawings but kept in the document (D-055). Only for `kind: 'drawn'`. */
   hidden?: true;
+  /**
+   * Drawn dashed over its whole length in every drawing, whether or not the body hides it: the
+   * school auxiliary line, as the perpendicular of a projection. Only for `kind: 'drawn'`.
+   */
+  dashed?: true;
 }
 
 /** The closed list of circle kinds a face carries; the document parser and the types read it. */
@@ -216,6 +244,8 @@ export interface ScenePolyhedron {
  * snapshot of an answer: move a vertex, and the plane lands on a different set of edges
  * while the drawing goes on showing the old closed chain (D-092).
  */
+export const SPACE_TARGET = 'space';
+
 export interface SceneSection {
   /**
    * Derived from the definition, like `segmentId` and `circleId`: the same plane asked for
@@ -229,16 +259,22 @@ export interface SceneSection {
    * name “section MNK” is read from.
    */
   plane: string[];
-  /** How `plane` fixes the plane; absent means through its three points. */
-  form?: PlaneForm;
+  /**
+   * How `plane` fixes the plane; absent means through its three points. A frame plane (a coordinate plane,
+   * or the plane through a point perpendicular to an axis) is held only by a plane in space (D-102, D-103).
+   */
+  form?: PointPlaneForm;
   /**
    * What is cut. Absent means the polyhedron, exactly as an empty task field does.
    *
    * A round solid is named here by its id, and the parser checks that the scene holds it.
+   * `SPACE_TARGET` means nothing is cut: the object is the plane itself, drawn as a window (D-103).
    * The polyhedron keeps the absent field it always had, so a document written before
    * round cuts existed keeps the section ids it was written with (`sectionId`).
    */
   target?: string;
+  /** The letter a plane is called by on the drawing (α, β…); only a plane in space has one. */
+  name?: string;
   /**
    * The plane moved parallel to itself: a rational share `s` of the cut body's extent
    * across the plane, written in the platform's exact notation (`"-1/8"`, `"5/24"`).
@@ -258,6 +294,9 @@ export interface SceneSection {
   hidden?: true;
 }
 
+/** Which of the two spheres (or bodies) a definition speaks of. */
+export type InscriptionKind = 'inscribed' | 'circumscribed';
+
 /**
  * The radius of a round body. Like everything in the scene, it is given by meaning, not by
  * a number: “radius of the inscribed circle of the base” (the radius of the base's inscribed
@@ -270,7 +309,11 @@ export type BodyRadius =
   | { kind: 'to-point'; from: string; to: string }
   /** The radius of the inscribed or circumscribed circle of a face — this is how a cone and a cylinder are inscribed. */
   | { kind: 'face-incircle'; refs: string[] }
-  | { kind: 'face-circumcircle'; refs: string[] };
+  | { kind: 'face-circumcircle'; refs: string[] }
+  /** Distance from point `from` to the plane of `refs` (a face cycle; the plane through the first three) — the radius of an inscribed sphere. */
+  | { kind: 'to-plane'; from: string; refs: string[] }
+  /** The radius of round body `bodyId` times an exact positive factor; an absent factor means 1 (never written as '1'). */
+  | { kind: 'body-radius'; bodyId: string; factor?: string };
 
 /**
  * A round body: a cylinder, a cone or a sphere.

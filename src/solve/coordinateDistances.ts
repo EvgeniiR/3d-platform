@@ -83,7 +83,7 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
      * Oxy is the z-coordinate". The solution says that and reads the number off.
      */
     const symbol = coordinateSymbols(input.scale)[coordinateAxis];
-    const planeName = ['Oyz', 'Oxz', 'Oxy'][coordinateAxis];
+    const planeName = ['Oyz', 'Ozx', 'Oxy'][coordinateAxis];
     const coordinate = m.position[['x', 'y', 'z'][coordinateAxis] as 'x' | 'y' | 'z'];
     steps.push({
       id: 'distance-coordinate-plane',

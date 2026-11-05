@@ -39,10 +39,16 @@ data loss, a number format.
 
 **Construction** retains its overview, figure editor and add-form routes while an inspector is open; one inspector header owns its selected title and searchable navigator, which reads the same object catalogue and semantic selection as the drawing; compact subroute figure identity leaves full dimensions in the overview and editor. The figure editor owns the figure, while the catalogue and inspector own its constructions; a secondary polyhedron's face inspector offers guarded measurements and owner navigation, with alternative coplanar owners and the body's face list behind disclosures; result-first Add forms keep their own operands and submit, sharing explicit drawing and name-based operand collection with contextual operations; active collection owns the instruction and suppresses unrelated inspector commands, while figure dimensions precede their alternative givens; invalid drafts keep the last valid drawing, and rebuilding remains one undoable edit.
 
+**The coordinate frame is offered on every point** (D-102): the inspector's "Coordinate system" group (open by default
+only where the axes are drawn and the scene has no polyhedron or round body) holds the box, the radius vector and the
+projections (two labelled rows of short buttons), and the figureless "Coordinate system" entry shows a first-point card on the overview.
+
 **Selection** is one transient ordered `SceneObjectSelections` of at most three (`MAX_SELECTED_OBJECTS`) (a
 cutting plane is named by three points and nothing takes four), the only selection state there is (D-082),
 never in the document, history or autosave. A plain click replaces the set; Ctrl/Cmd-click toggles, appends
-while there is room and then replaces the member added last (the first is the object an action started from).
+while there is room and then replaces the member added last (the first is the object an action started from);
+"Add to selection" arms one bit (`useSelectionState`) that makes the next press or row choice take the same additive path,
+so a board forms a pair with taps.
 `src/app/selection.ts` keeps the set live after deletion, rebuild or undo, and one function gives the string that stands for an object's identity. Every drawing maps its hit to the same semantic selection and highlight;
 hovering a catalogue row or focusing a statement reference lights the same object in `focus` colour on every
 drawing. A topology edge edits `scene.edgeStyles`, never a fabricated segment.
@@ -54,10 +60,12 @@ asked about in one voice from the inspector button, the menu and the Delete key;
 behind a separator. `ObjectAction.group` (mathematical categories) changes presentation only. Measurements,
 names, definition cards and the colour palette are not actions; thickness is (one press, one result), and a current-style summary opens appearance and visibility controls after the mathematical commands.
 The hide/show action is shared by the list and the catalogue eye. "View this face / from this vertex" are ordinary
-store actions on the projection base; "Make this the front face" is a `turn` effect (camera only, no undo step,
+store actions on the projection base (also "Look at this plane" for a plane in space); "Make this the front face" is a `turn` effect (camera only, no undo step,
 only where the 3D scene is on screen). A transient "Repeat: …" accelerator copies only a semantic kind
 (`AppState.lastConstruction`, workspace state, never target ids or closures), so geometry and undo stay
 single-sourced. Click-location placement ("Place a point here") exists only in the menu and goes through the one function every way of clicking uses.
+Inscribed and circumscribed bodies are one planner (`src/app/inscribedBodies.ts`) offered by the figure card, a base
+face, a round solid and a polyhedron on points; a press builds the missing centres and the body as one history step (D-072).
 
 **An action that needs more than one object is offered on the object it starts from** (D-093).
 `src/app/multiObjectActions.ts` is the one table: asked with one object it returns every action that can
@@ -109,7 +117,7 @@ refusal when every entry is refused, and ranks errors, tools, unfinished segment
 neutral hint. A contextual "Start segment here" records transient single-action ownership; a persistent Draw
 tool keeps owning clicks.
 
-**Measurements are exact and closed until asked for.** `src/model/measures.ts` returns exact measurements for a
+**Measurements are exact and closed until asked for.** The same reveal holds how two chosen objects of a scene without a polyhedron (point, line, plane in space) stand to each other (`src/model/relations.ts`). `src/model/measures.ts` returns exact measurements for a
 selected segment, face, circle, section or solid from the same core as the solvers (π stays symbolic, the
 document scale applies), because a volume formula cannot live in markup. The numbers sit behind "Show
 dimensions" (they are usually the task's answer and a click happens in front of the class; `ObjectInspector`
@@ -137,8 +145,9 @@ portaled inside the app (above drawers, below modal confirmations) so guided tar
 
 Text colour is assigned by role, not by a shade: `--text` primary, `--text-secondary` a meaningful secondary
 role (hints, counters, statuses, values), `--text-decorative` a label that explains nothing (capitalized
-section headers, chevrons), `--text-disabled`. Contrast is at least 4.5:1 (the decorative role on the panels
-where it is used, the others on every background), checked by `src/ui/contrast.test.ts` against the application's stylesheets.
+section headers, chevrons), `--text-disabled`, which only has to differ from a working control. Contrast is at least
+4.5:1 (the decorative role on the panels where it is used, the other two on every background), checked by
+`src/ui/contrast.test.ts` against the application's stylesheets.
 Font size follows the `--fs-body / --fs-secondary / --fs-caption / --fs-micro` scale; instructional text is
 never below `--fs-secondary` (it is read from a classroom distance), `--fs-caption` is for dense tables,
 `--fs-micro` only for capitalized headers, and the whole scale grows with a coarse pointer. A disabled state
@@ -182,7 +191,7 @@ the walkthrough card reads the same step through `--walkthrough-scale`.
 
 ## Layout
 
-`useShellLayout` owns one permanent right-hand work panel with Construction, Problem and an explanation's Solution tab; ordinary selection never changes its reading tab, explicit navigation preserves compatible captures, and editing another intent cancels them. The panel stands beside the drawing from 900 px and below it on narrower screens; inactive bodies are inert, and the Construction frame keeps the current explanation step visible above its scrolling inspector. A Library corner joins the left tool rail and the representation tabs above the scene, each occupying its own layout area; the fixed status strip owns selection actions, and paired representations follow their drawing container's width.
+`useShellLayout` owns one permanent right-hand work panel with Construction, Problem and an explanation's Solution tab; ordinary selection never changes its reading tab, explicit navigation preserves compatible captures, and editing another intent cancels them. The panel stands beside the drawing from 900 px and below it on narrower screens; inactive bodies are inert, and the Construction frame keeps the current explanation step visible above its scrolling inspector. A Library corner joins the left tool rail and the representation tabs above the scene, each occupying its own layout area; the fixed status strip owns selection actions, and paired representations follow their drawing container's width: the header's commands on the figure leave with a figure that width hides.
 
 **Layers.** What sits above the drawing obeys one scale of `--z-*` variables; the scene writes a `z-index` on
 every vertex label by camera distance, so the label layer needs its own stacking context to keep those numbers
@@ -209,11 +218,12 @@ re-measuring would give a slightly different frame on every "fit".
 **Drawing continuity.** Tabs and inspectors stay mounted; navigation never remounts the canvas or resets a manual camera. Captures and undo notices use the fixed status strip, while the hidden explanation keeps its focused step and cues and offers its existing remote when the teacher visits Construction.
 
 **Labels.** DOM labels in the 3D scene are laid out after projection in screen coordinates, in priority order:
-vertices, the selected object's size, solution-cue labels, axis letters; when room is tight a coordinate row
-disappears before a point name. Crowded labels search rings around their anchor and keep a still-valid offset
+vertices, the selected object's size, solution-cue labels, axis letters, and last the integers on the axes' ticks (each stands at its tick or is not written, and only every 1st, 2nd, 5th, … is kept, by the room between ticks on screen); when room is tight a coordinate row
+disappears before a point name, and a label never covers its own point (plane letters yield to points; a label standing away from its point shows a leader). Crowded labels search rings around their anchor and keep a still-valid offset
 through small camera moves; an off-camera anchor does not take its cue label off-canvas. Visible control wording
 is also the accessible name (an `aria-label` may clarify a symbol but must contain the visible label).
 The net and projection place names, measurements and solution cues through `projectionLabels.ts`, which normalizes drawing units for the shared screen-space solver, includes painted halos in label bounds, avoids point and right-angle marks, and ties displaced labels to their content with leaders.
+A projection standing on a coordinate plane also draws that plane's two axes under the figure (`geometry/drawnAxes.ts`, a switch of the presentation); their numbers (`axisLabels.ts`) keep one side of their axis and take the room every other label leaves beside their ticks, except the numbers at the coordinates of the drawing's points, which are written first and which the other words yield to; a plane's letter and a length also keep off the axes' lines and arrowheads.
 
 ## Density and touch targets
 

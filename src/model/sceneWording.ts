@@ -10,12 +10,15 @@ import { radDiv, radMul, radSub } from '../math/rad';
 import { bigGcd, rat, ratAdd, ratEq, ratMul, ratSign, ratToNumber, type Rat } from '../math/rational';
 import { type V3, vAdd, vDot, vScale, vSub } from '../math/vec3';
 import { polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
+import { bodyRelation, figureKind, type BodyHost } from './bodyRelations';
 import { getTemplate } from './templates';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { plural } from '../i18n/plural';
-import { formatPlane, readPlaneRef, type PlaneForm, type PlaneRef } from './planeRef';
+import { axisLabel, coordinatePlaneLabel } from './coordinateFrame';
+import { COORDINATE_PLANE_FORMS, coordinatePlaneOf, formatPlane, readPlaneRef, samePlaneRef, type PointPlaneForm, type PointPlaneRef } from './planeRef';
 import {
   type BodyRadius,
+  type InscriptionKind,
   type PointDef,
   type Scene,
   type SceneBody,
@@ -23,7 +26,8 @@ import {
   type ScenePolyhedron,
   type SceneSection,
 } from './types';
-import { definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs } from './definitions';
+import { SPACE_TARGET } from './types';
+import { definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs, sameSet } from './definitions';
 import { resolveScene } from './resolveScene';
 import { edgeName, faceEdges, faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { canonicalEdgeKey, findPoint, sectionPlaneRef } from './sceneObjects';
@@ -64,7 +68,7 @@ export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' |
  * adapter from the scene to `formatPlane`; a record the parser would refuse is spelled by
  * its letters rather than hidden.
  */
-export function describePlane(scene: Scene, ref: PlaneRef, style: 'field' | 'phrase'): string {
+export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase'): string {
   const def = readPlaneRef(ref);
   if (typeof def === 'string') return ref.refs.map((id) => pointName(scene, id)).join('');
   return formatPlane(def, planeNames(scene), style);
@@ -75,7 +79,32 @@ export function describePlane(scene: Scene, ref: PlaneRef, style: 'field' | 'phr
  * teacher named them, or the parallel construction in its field style — «плоскостью MNK»,
  * «плоскостью (K, L ∥ SC)».
  */
+/**
+ * What a plane in space is called on the drawing and in the lists: a coordinate plane by its textbook name
+ * (Oxy, Oyz, Ozx) and any other plane by its letter. A display rule, the records hold codes (D-103); a
+ * coordinate plane takes no letter, so the next free one is still α.
+ */
+export function spacePlaneLabel(section: Pick<SceneSection, 'plane' | 'form' | 'name'>): string | undefined {
+  const frame = coordinatePlaneOf(sectionPlaneRef(section));
+  return frame === null ? section.name : coordinatePlaneLabel(frame);
+}
+
+/** The name of the plane in space standing on this definition: a display rule, the records hold points (D-103). */
+function spacePlaneLetter(scene: Scene, ref: PointPlaneRef): string | null {
+  const found = scene.sections.find(
+    (section) => section.target === SPACE_TARGET && spacePlaneLabel(section) !== undefined && samePlaneRef(sectionPlaneRef(section), ref),
+  );
+  return found ? (spacePlaneLabel(found) ?? null) : null;
+}
+
+/** A plane by its letter when it has one, else by its construction. */
+export function spacePlaneName(scene: Scene, ref: PointPlaneRef): string {
+  return spacePlaneLetter(scene, ref) ?? describePlane(scene, ref, 'field');
+}
+
 export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plane' | 'form'>): string {
+  const letter = spacePlaneLetter(scene, sectionPlaneRef(section));
+  if (letter !== null) return letter;
   return section.form === undefined
     ? section.plane.map((id) => pointName(scene, id)).join('')
     : describePlane(scene, sectionPlaneRef(section), 'field');
@@ -93,7 +122,7 @@ export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plan
  */
 export function describeSection(
   scene: Scene,
-  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift' | 'form'>>,
+  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift' | 'form' | 'name'>>,
   /**
    * The case the sentence around it needs. The head noun is the only word that declines —
    * the body stands in the genitive either way, and the letters do not decline at all — so
@@ -102,6 +131,10 @@ export function describeSection(
    */
   grammaticalCase: 'nominative' | 'dative' = 'nominative',
 ): string {
+  if (section.target === SPACE_TARGET) {
+    const head = grammaticalCase === 'dative' ? tr('плоскости') : tr('плоскость');
+    return `${head} ${spacePlaneLabel({ plane: section.plane, form: section.form, name: section.name }) ?? sectionPlaneName(scene, { plane: section.plane, form: section.form })}`;
+  }
   const body = section.target === undefined ? null : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${bodyWordOf(body.kind)} ` : '';
   const head = grammaticalCase === 'dative' ? tr('сечению') : tr('сечение');
@@ -125,8 +158,16 @@ const BODY_WORD: Record<SceneBody['kind'], string> = {
   sphere: tr('шар'),
 };
 
+function sphereCenterText(scene: Scene, sphere: InscriptionKind, host: BodyHost): string {
+  return sphere === 'inscribed'
+    ? tr('центр шара, вписанного в {{0}}', [relationHostName(scene, host, 'accusative')])
+    : tr('центр шара, описанного около {{0}}', [relationHostName(scene, host, 'genitive')]);
+}
+
 /** A readable description of a body — «конус с вершиной S и основанием в O, радиус r ABCD». */
 export function describeBody(scene: Scene, body: SceneBody): string {
+  const related = describeRelatedBody(scene, body);
+  if (related !== null) return related;
   const name = (id: string) => pointName(scene, id);
   const radius = describeRadius(scene, body.radius);
   if (body.kind === 'sphere') return tr('шар с центром {{0}}, радиус {{1}}', [name(body.center), radius]);
@@ -134,6 +175,24 @@ export function describeBody(scene: Scene, body: SceneBody): string {
     return tr('цилиндр с основаниями {{0}} и {{1}}, радиус {{2}}', [name(body.base), name(body.top), radius]);
   }
   return tr('конус с вершиной {{0}} и основанием {{1}}, радиус {{2}}', [name(body.apex), name(body.base), radius]);
+}
+
+/**
+ * «шар с центром M, вписанный в куб ABCDA₁B₁C₁D₁»: the body named by its relation to its host, or
+ * null when the geometry gives it none. The relation is read from the geometry each time
+ * (`bodyRelation`), so the words are dropped the moment an edit makes them false.
+ */
+export function describeRelatedBody(scene: Scene, body: SceneBody): string | null {
+  const found = bodyRelation(scene, body.id);
+  if (found === null) return null;
+  const name = (id: string) => pointName(scene, id);
+  const relation =
+    found.relation === 'inscribed'
+      ? tr('вписанный в {{0}}', [relationHostName(scene, found.host, 'accusative')])
+      : tr('описанный около {{0}}', [relationHostName(scene, found.host, 'genitive')]);
+  if (body.kind === 'sphere') return tr('шар с центром {{0}}, {{1}}', [name(body.center), relation]);
+  if (body.kind === 'cylinder') return tr('цилиндр {{0}}{{1}}, {{2}}', [name(body.base), name(body.top), relation]);
+  return tr('конус с вершиной {{0}}, {{1}}', [name(body.apex), relation]);
 }
 
 /**
@@ -151,6 +210,39 @@ function bodyNameGenitive(scene: Scene, body: SceneBody): string {
   return tr('конуса {{0}}{{1}}', [name(body.apex), name(body.base)]);
 }
 
+type HostCase = 'accusative' | 'genitive';
+
+/**
+ * How a host of an inscribed or circumscribed body is named in a sentence: «куб ABCDA₁B₁C₁D₁»
+ * after «вписанный в», «правильной пирамиды ABCDS» after «описанный около». The figure is named by
+ * its school kind and the letters of its vertices in scene order; a polyhedron on points by the
+ * neutral word, never by its kind (a task of a kind may ask for it, D-012); a round body as the
+ * list of bodies names it.
+ */
+function relationHostName(scene: Scene, host: BodyHost, hostCase: HostCase): string {
+  const genitive = hostCase === 'genitive';
+  const letters = (ids: readonly string[]) => ids.map((id) => pointName(scene, id)).join('');
+  const polyhedron = (ids: readonly string[]) =>
+    genitive ? tr('многогранника {{0}}', [letters(ids)]) : tr('многогранник {{0}}', [letters(ids)]);
+
+  if (host.kind === 'polyhedron') {
+    const found = scene.polyhedra.find((item) => item.id === host.id);
+    return polyhedron(found?.refs ?? []);
+  }
+  if (host.kind === 'figure') {
+    const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+    const kind = figureKind(scene);
+    return kind && kind.code !== 'polyhedron' ? `${polyhedronKindLabel(kind, hostCase)} ${letters(vertices)}` : polyhedron(vertices);
+  }
+  const body = scene.bodies.find((item) => item.id === host.id);
+  if (!body) return genitive ? tr('удалённого тела') : tr('удалённое тело');
+  if (genitive) return bodyNameGenitive(scene, body);
+  const name = (id: string) => pointName(scene, id);
+  if (body.kind === 'sphere') return tr('шар с центром {{0}}', [name(body.center)]);
+  if (body.kind === 'cylinder') return tr('цилиндр {{0}}{{1}}', [name(body.base), name(body.top)]);
+  return tr('конус {{0}}{{1}}', [name(body.apex), name(body.base)]);
+}
+
 /** The same list in the genitive case: «толщина цилиндра», «поверхность шара». */
 const BODY_WORD_OF: Record<SceneBody['kind'], string> = {
   cylinder: tr('цилиндра'),
@@ -166,16 +258,25 @@ export function bodyWordOf(kind: SceneBody['kind']): string {
   return BODY_WORD_OF[kind];
 }
 
-function describeRadius(scene: Scene, radius: BodyRadius): string {
+export function describeRadius(scene: Scene, radius: BodyRadius): string {
   const face = (refs: readonly string[]) => faceName(scene, refs);
   switch (radius.kind) {
     case 'expr':
       return radius.value;
     case 'to-point':
       return `${pointName(scene, radius.from)}${pointName(scene, radius.to)}`;
+    case 'to-plane':
+      return tr('равен расстоянию от {{0}} до плоскости {{1}}', [pointName(scene, radius.from), face(radius.refs)]);
+    case 'body-radius': {
+      const host = scene.bodies.find((candidate) => candidate.id === radius.bodyId);
+      if (!host) return tr('равен радиусу удалённого тела');
+      return radius.factor === undefined
+        ? tr('равен радиусу {{0}}', [bodyNameGenitive(scene, host)])
+        : tr('равен {{0}} радиуса {{1}}', [radius.factor, bodyNameGenitive(scene, host)]);
+    }
     case 'face-incircle':
       return tr('вписанной окружности грани {{0}}', [face(radius.refs)]);
-    default:
+    case 'face-circumcircle':
       return tr('описанной окружности грани {{0}}', [face(radius.refs)]);
   }
 }
@@ -279,8 +380,13 @@ function onFaceForDisplay(
  * face traversal — «ABCD», as a statement and a solution name it — and a plane given by
  * parallelism in its bracketed field style, «(K, L ∥ CS)».
  */
-function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?: PlaneForm }): string {
-  return def.form === undefined ? faceName(scene, def.refs) : describePlane(scene, definitionPlaneRef(def), 'field');
+function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?: PointPlaneForm }): string {
+  const letter = spacePlaneLetter(scene, definitionPlaneRef(def));
+  if (letter !== null) return letter;
+  if (def.form === undefined) return faceName(scene, def.refs);
+  // A frame plane is spoken as a phrase: «Oxy», «через A параллельно Oxy» (D-102).
+  const frame = COORDINATE_PLANE_FORMS.includes(def.form as (typeof COORDINATE_PLANE_FORMS)[number]);
+  return describePlane(scene, definitionPlaneRef(def), frame ? 'phrase' : 'field');
 }
 
 /**
@@ -299,7 +405,7 @@ function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?
  */
 export function onLineEquationParts(
   scene: Scene,
-  def: Extract<PointDef, { kind: 'on-line' }>,
+  def: Extract<PointDef, { kind: 'on-line'; axis?: undefined }>,
   subjectId: string | null,
 ): { from: string; subject: string | null; vector: string } {
   const subject = subjectId === null ? null : findPoint(scene, subjectId);
@@ -332,6 +438,12 @@ export function describeDefinition(
   switch (def.kind) {
     case 'coords':
       return tr('координаты');
+    case 'origin':
+      return tr('начало координат');
+    case 'on-plane':
+      return tr('на плоскости {{0}}', [spacePlaneName(scene, definitionPlaneRef(def))]);
+    case 'translate':
+      return tr('образ {{0}} при переносе на вектор {{1}}{{2}}', [pointName(scene, def.point), pointName(scene, def.a), pointName(scene, def.b)]);
     case 'midpoint':
       // A midpoint has no direction: the middle of CA is the middle of AC, so the line is
       // written the one way the figure names it.
@@ -349,6 +461,16 @@ export function describeDefinition(
       ]);
     case 'polyhedron-center':
       return def.definition === 'center-of-symmetry' ? tr('центр симметрии многогранника') : tr('общий центр правильного тетраэдра');
+    case 'polyhedron-sphere-center': {
+      // The whole figure when the points are exactly its vertices, otherwise a polyhedron on those points.
+      const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+      const host: BodyHost = sameSet(def.refs, vertices)
+        ? { kind: 'figure' }
+        : { kind: 'polyhedron', id: scene.polyhedra.find((item) => sameSet(item.refs, def.refs))?.id ?? '' };
+      return sphereCenterText(scene, def.sphere, host);
+    }
+    case 'cone-sphere-center':
+      return sphereCenterText(scene, def.sphere, { kind: 'body', id: def.bodyId });
     case 'face-center':
       return tr('центр грани {{0}}', [faceName(scene, def.refs)]);
     case 'face-incenter':
@@ -364,6 +486,8 @@ export function describeDefinition(
       return tr('на грани {{0}}: {{1}} по {{2}}, {{3}} по {{4}}', [faceName(scene, shown.refs), shown.u, along, shown.v, across]);
     }
     case 'on-line': {
+      // A coordinate axis is named by its code; the coefficient is the coordinate itself.
+      if (def.axis !== undefined) return tr('на оси {{0}}, {{1}} = {{2}}', [axisLabel(def.axis), def.axis, def.t]);
       // Which line the point is on is a name and takes the figure's; the equation after it
       // is a directed one — the point is measured from `def.a` along `def.a → def.b`, and t
       // may be negative — so the vector it multiplies keeps the ends in that order. «на
@@ -474,6 +598,7 @@ export function describeDefinition(
     case 'reflect-plane':
       return tr('симметрична {{0}} относительно плоскости {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'foot-line':
+      if (def.axis !== undefined) return tr('проекция {{0}} на ось {{1}}', [pointName(scene, def.point), axisLabel(def.axis)]);
       // The foot of a perpendicular is not tied to either end, so the line takes the
       // figure's name. It is «прямая» and not «ребро»: the foot is the one on the whole
       // line and can land outside the edge that was picked to fix it.
@@ -518,7 +643,7 @@ function longitudeWords(longitude: string): string {
   const parsed = parseRationalPart(longitude);
   if (!parsed.ok) return tr('долгота {{0}}° от оси Ox', [longitude]);
   const degrees = ((ratToNumber(parsed.value) % 360) + 360) % 360;
-  if (degrees === 0 || degrees === 180) return tr('в плоскости Oxz');
+  if (degrees === 0 || degrees === 180) return tr('в плоскости Ozx');
   if (degrees === 90 || degrees === 270) return tr('в плоскости Oyz');
   return tr('долгота {{0}}° от оси Ox', [longitude]);
 }

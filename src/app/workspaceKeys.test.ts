@@ -19,6 +19,7 @@ const IDLE: EscapeFacts = {
   notesEditing: false,
   menuOpen: false,
   statementPicking: false,
+  addingToSelection: false,
   collecting: false,
   sketchRelationPicking: false,
   pendingSegment: false,
@@ -36,6 +37,7 @@ describe('the Escape ladder', () => {
   const LADDER: [keyof EscapeFacts, EscapeRung][] = [
     ['menuOpen', 'close-menu'],
     ['statementPicking', 'cancel-statement-pick'],
+    ['addingToSelection', 'cancel-adding'],
     ['collecting', 'cancel-collecting'],
     ['sketchRelationPicking', 'cancel-sketch-relation-pick'],
     ['pendingSegment', 'cancel-segment'],

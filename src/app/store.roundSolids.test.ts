@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { radToNumber } from '../math/rad';
 import { vApprox } from '../math/vec3';
+import { resolveBodies } from '../model/bodies';
 import { resolveScene } from '../model/resolveScene';
 import { validateDocumentState } from './persist';
 import { createInitialState, reducer, toDocumentState, type AppState } from './store';
@@ -323,5 +325,63 @@ describe('round solids', () => {
     const removed = reducer(withBody, { type: 'remove-segment', id: segmentId });
     expect(removed.scene.points.some((point) => point.id === base)).toBe(true);
     expect(removed.scene.bodies).toHaveLength(1);
+  });
+});
+
+describe('a body that takes its radius from another body', () => {
+  function withCylinderAndCone(): { state: AppState; base: string; top: string; cylinder: string; cone: string } {
+    const first = reducer(createInitialState(), { type: 'add-derived-point', name: 'O', def: { kind: 'coords', x: '2', y: '2', z: '0' } });
+    const second = reducer(first, { type: 'add-derived-point', name: 'S', def: { kind: 'coords', x: '2', y: '2', z: '4' } });
+    const cylinder = reducer(second, {
+      type: 'add-body',
+      body: { kind: 'cylinder', base: 'O', top: 'S', radius: { kind: 'expr', value: '2' } },
+    });
+    const cylinderId = cylinder.scene.bodies[0].id;
+    const cone = reducer(cylinder, {
+      type: 'add-body',
+      body: { kind: 'cone', base: 'O', apex: 'S', radius: { kind: 'body-radius', bodyId: cylinderId } },
+    });
+    return { state: cone, base: 'O', top: 'S', cylinder: cylinderId, cone: cone.scene.bodies[1].id };
+  }
+
+  it('is removed with the body it follows, and the removal says so', () => {
+    const { state, cylinder } = withCylinderAndCone();
+    const removed = reducer(state, { type: 'remove-body', id: cylinder });
+    expect(removed.scene.bodies).toHaveLength(0);
+    expect(removed.message?.text).toContain('вместе с ним');
+    expect(removed.message?.text).toContain('конус');
+  });
+
+  it('is removed together with an axis point of the body it follows', () => {
+    const { state, base } = withCylinderAndCone();
+    expect(reducer(state, { type: 'remove-point', id: base }).scene.bodies).toHaveLength(0);
+  });
+
+  it('refuses a body that follows a body no longer in the scene', () => {
+    const { state } = withCylinderAndCone();
+    const added = reducer(state, {
+      type: 'add-body',
+      body: { kind: 'sphere', center: 'O', radius: { kind: 'body-radius', bodyId: 'body-9' } },
+    });
+    expect(added.scene.bodies).toHaveLength(2);
+  });
+
+  it('keeps its radius when the cylinder template is resized', () => {
+    const cylinder = reducer(createInitialState(), { type: 'set-template', id: 'cylinder' });
+    const [axisBase, axisTop] = cylinder.scene.points.map((point) => point.id);
+    const host = cylinder.scene.bodies[0].id;
+    const state = reducer(cylinder, {
+      type: 'add-body',
+      body: { kind: 'cone', base: axisBase, apex: axisTop, radius: { kind: 'body-radius', bodyId: host } },
+    });
+    expect(state.scene.bodies).toHaveLength(2);
+    const resized = run(reducer(state, { type: 'set-template-param', key: 'r', value: '2' }), {
+      type: 'set-template-param',
+      key: 'r',
+      value: '3',
+    });
+    const resolved = resolveBodies(resized.scene, resolveScene(resized.scene));
+    expect(resolved).toHaveLength(2);
+    expect(resolved.map((body) => radToNumber(body.geometry?.radiusSq ?? { terms: [] }))).toEqual([9, 9]);
   });
 });

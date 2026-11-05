@@ -16,14 +16,14 @@ import type { ResolvedCircle } from '../../model/circles';
 import { faceBoundaryEdges, type FigureGeometry } from '../../model/figure';
 import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
+import { spacePlaneLabel } from '../../model/sceneWording';
 import type { ResolvedSection } from '../../model/sections';
 import type { ResolvedScene, Scene } from '../../model/types';
 import { bodyColor, polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
-import type { RenderFigure, RenderPolyhedron } from '../../scene/renderFigure';
+import type { RenderFigure, RenderPolyhedron, RenderSection } from '../../scene/renderFigure';
 import { centroid, type Vec } from '../../geometry/vec';
-import { shellContains, type ConvexShell } from '../../geometry/visible';
-import { solidContains } from '../../geometry/quadric';
+import { bodyKey, containmentOf, FIGURE_KEY, polyhedronKey, type ContainmentBody } from '../../geometry/containment';
 import { circleFaceAttachments } from '../circleAttachments';
 import { sectionOwnSides } from '../sectionConstructions';
 import type { HiddenObjects } from '../visibility';
@@ -72,6 +72,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
       color: segmentColor(s.kind, s.color),
       bold: s.bold,
       arrow: s.arrow,
+      ...(s.kind === 'drawn' && s.dashed ? { dashed: true as const } : {}),
     }));
 
   // Topological edges are always produced from the single verified set of faces.
@@ -165,7 +166,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
      * touched vertex or edge marked instead (`contactCues`); one that misses it draws
      * nothing, and the reason stands in the catalogue and the inspector.
      */
-    sections: sections.flatMap((section) => {
+    sections: sections.flatMap((section): RenderSection[] => {
       if (!section.geometry || hidden.sections.has(section.id)) return [];
       const color = segmentColor('drawn', section.color);
       /*
@@ -194,6 +195,23 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
               radius,
               solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)),
             },
+          },
+        ];
+      }
+      // A plane in space is its window: an outline, a fill and its letter, and no parts of its own (D-103).
+      if (section.geometry.kind === 'window') {
+        const corners = section.geometry.corners.map((corner): [number, number, number] => [corner[0], corner[1], corner[2]]);
+        const stored = scene.sections.find((candidate) => candidate.id === section.id);
+        const named = stored && spacePlaneLabel(stored);
+        return [
+          {
+            id: section.id,
+            corners,
+            sides: corners.map((corner, index) => ({ a: corner, b: corners[(index + 1) % corners.length] })),
+            color,
+            bold: section.bold,
+            window: true,
+            ...(named === undefined ? {} : { label: displayName(named) }),
           },
         ];
       }
@@ -236,57 +254,71 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
           ];
     }),
     bodies: drawnBodies,
-    polyhedra: renderPolyhedra(input, at, drawnBodies),
+    polyhedra: renderPolyhedra(input, at),
+    containment: renderContainment(input, at, drawnBodies),
   };
 }
 
 /**
- * The polyhedra on points the drawings share. `within` is a numeric drawing decision (D-003)
- * taken once here: which bodies contain every vertex, so a side is drawn through them and not
- * dashed by them (D-070). Points on the surface count as inside.
+ * The polyhedra on points the drawings share.
  */
-function renderPolyhedra(
-  input: RenderFigureInput,
-  at: (id: string) => [number, number, number],
-  drawnBodies: RenderFigure['bodies'],
-): RenderPolyhedron[] {
-  const { scene, geometry, hidden, polyhedra } = input;
-  const built = polyhedra.flatMap((found) => {
+function renderPolyhedra(input: RenderFigureInput, at: (id: string) => [number, number, number]): RenderPolyhedron[] {
+  return builtPolyhedra(input, at).map((one) => ({
+    id: one.stored.id,
+    faces: one.faces,
+    centre: one.centre,
+    color: polyhedronColor(one.stored.color),
+    fill: polyhedronFill(one.stored.color),
+    bold: one.stored.bold,
+  }));
+}
+
+function builtPolyhedra(input: RenderFigureInput, at: (id: string) => [number, number, number]) {
+  const { scene, hidden, polyhedra } = input;
+  return polyhedra.flatMap((found) => {
     const stored = scene.polyhedra.find((candidate) => candidate.id === found.id);
     if (!stored || found.error !== null || hidden.polyhedra.has(found.id)) return [];
     const faces = found.faces.map((face) => ({ ids: [...face.ids], corners: face.ids.map(at) }));
     const vertices = [...new Set(faces.flatMap((face) => face.ids))].map(at);
     return [{ stored, faces, vertices, centre: centroid(vertices) as Vec }];
   });
-  if (built.length === 0) return [];
+}
 
-  const figurePoints = geometry.points.filter((point) => point.role === 'vertex').map((point) => at(point.id));
-  const figureShell: ConvexShell | null = geometry.analysis.capabilities.faces
-    ? {
-        faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.ids.map(at) })),
-        centre: centroid(figurePoints),
-      }
-    : null;
+/**
+ * Which drawn body lies in which: a numeric drawing decision (D-003) taken once here, so a body is
+ * drawn through the bodies that contain it and not dashed by them (D-070), and a click inside it goes
+ * to it (D-073). A surface resting on another counts as inside. The bodies are the figure, the round
+ * bodies drawn, the polyhedra on points drawn, and the round body under a section that stays drawn
+ * after the body itself is hidden (its circle is still hidden by the bodies in front of that body).
+ */
+function renderContainment(input: RenderFigureInput, at: (id: string) => [number, number, number], drawn: RenderFigure['bodies']) {
+  const { geometry, bodies, sections } = input;
+  const figureVertices = geometry.points.filter((point) => point.role === 'vertex').map((point) => at(point.id));
   const largest = Math.max(1, ...geometry.points.flatMap((point) => at(point.id).map(Math.abs)));
-  const tolerance = 1e-7 * largest;
-
-  return built.map((one) => {
-    return {
-      id: one.stored.id,
-      faces: one.faces,
-      centre: one.centre,
-      within: {
-        figure: figureShell !== null && shellContains(figureShell, one.vertices, tolerance),
-        bodies: drawnBodies
-          .filter((body) => one.vertices.every((vertex) => solidContains(body.solid, vertex, tolerance)))
-          .map((body) => body.id),
-        shells: built
-          .filter((other) => other !== one && shellContains({ faces: other.faces, centre: other.centre }, one.vertices, tolerance))
-          .map((other) => other.stored.id),
-      },
-      color: polyhedronColor(one.stored.color),
-      fill: polyhedronFill(one.stored.color),
-      bold: one.stored.bold,
-    };
-  });
+  const members: ContainmentBody[] = [];
+  if (geometry.analysis.capabilities.faces) {
+    members.push({
+      key: FIGURE_KEY,
+      kind: 'polyhedron',
+      shell: { faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.ids.map(at) })), centre: centroid(figureVertices) },
+      vertices: figureVertices,
+    });
+  }
+  for (const body of drawn) members.push({ key: bodyKey(body.id), kind: 'round', solid: body.solid });
+  for (const one of builtPolyhedra(input, at)) {
+    members.push({
+      key: polyhedronKey(one.stored.id),
+      kind: 'polyhedron',
+      shell: { faces: one.faces, centre: one.centre },
+      vertices: one.vertices,
+    });
+  }
+  // The body under a round section that is left on the drawing while the body is hidden.
+  for (const section of sections) {
+    const body = bodies.find((candidate) => candidate.id === section.target);
+    if (!section.geometry || section.geometry.kind !== 'circle' || !body?.geometry || drawn.some((one) => one.id === body.id)) continue;
+    if (members.some((member) => member.key === bodyKey(body.id))) continue;
+    members.push({ key: bodyKey(body.id), kind: 'round', solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) });
+  }
+  return containmentOf(members, 1e-7 * largest);
 }

@@ -24,9 +24,10 @@ import { radSign, radSub, radToNumber } from '../math/rad';
 import { tryParseExact } from '../math/parse';
 import { vApprox, vDot, vSub } from '../math/vec3';
 import { faceParameters, insideFace, type Vec } from '../model/onFace';
-import { canonicalEdgeKey } from '../model/sceneObjects';
+import { canonicalEdgeKey, segmentId } from '../model/sceneObjects';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from '../model/types';
 import { edgeLine, lineName, lineNoun, type LineFacts } from './segmentNames';
+import type { Action } from './store';
 
 /** A line named by a point's definition that stops short of the point itself. */
 export interface UnreachedLine {
@@ -39,7 +40,8 @@ export interface UnreachedLine {
 /** Which lines a point's definition names. Every other kind keeps it between the ends. */
 function linesOf(def: PointDef): [string, string][] {
   // A line «through A, parallel to SC» is not a drawn line: it names no pair of ends.
-  if (def.kind === 'on-line') return [[def.a, def.b]];
+  // A coordinate axis is a reference, not a line the figure names by its ends.
+  if (def.kind === 'on-line') return def.axis === undefined ? [[def.a, def.b]] : [];
   if (def.kind === 'cross-plane') return def.b === undefined ? [] : [[def.a, def.b]];
   if (def.kind === 'cross-lines') {
     return def.b === undefined
@@ -99,6 +101,22 @@ export function unreachedLines(scene: Scene, edges: ReadonlySet<string>, resolve
     result.push({ a, b, facts });
   }
   return result;
+}
+
+/**
+ * What continues the line past its ends, as the commands the inspector's own button sends: the dashes of a drawn
+ * segment, of an edge of the hull, or — where the pair is named by a definition and no line stands on it — the
+ * segment and its dashes together, so the press always leaves the point reached.
+ */
+export function continueLineActions(scene: Scene, edges: ReadonlySet<string>, line: UnreachedLine): Action[] {
+  const segment = scene.segments.find((candidate) => (candidate.a === line.a && candidate.b === line.b) || (candidate.a === line.b && candidate.b === line.a));
+  if (segment) return [{ type: 'toggle-segment-extend', id: segment.id }];
+  const key = canonicalEdgeKey(line.a, line.b);
+  if (edges.has(key)) return [{ type: 'toggle-edge-extend', key }];
+  return [
+    { type: 'add-segment', a: line.a, b: line.b },
+    { type: 'toggle-segment-extend', id: segmentId(line.a, line.b) },
+  ];
 }
 
 /** “of segment AC” — the phrase a notice about such a line is built from, in its own noun. */

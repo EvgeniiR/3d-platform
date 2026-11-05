@@ -325,7 +325,10 @@ describe('coverage closure and remaining task-level gaps', () => {
   it('declares remaining templates with current book cases', () => {
     const gaps = referenceCoverageGaps(TEACHER_REFERENCES);
     expect(gaps.templatesWithoutReference).toEqual(['empty']);
-    expect(TEMPLATES.map(({ id }) => id).filter((id) => !LIBRARY.some((task) => task.template.id === id))).toEqual([]);
+    // An entry with a first step of its own (the coordinate-system lesson) is a scene to teach in, not a figure a task is about.
+    expect(
+      TEMPLATES.filter(({ id, firstStep }) => !firstStep && !LIBRARY.some((task) => task.template.id === id)).map(({ id }) => id),
+    ).toEqual([]);
   });
   it('reports a deleted group by identity instead of silently preserving a total', () => {
     const references = TEACHER_REFERENCES.filter(({ task }) => sourceOf(task).kind !== 'plane-equation');

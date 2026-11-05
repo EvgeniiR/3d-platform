@@ -56,7 +56,14 @@ describe('ordinary original-source angle metrics', () => {
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '1', n: '2' } });
     const base = createFigureSnapshot(scene, ['A', 'M'], {}, {}, 'definition-arena-v1')!,
       found = solveMetric(base, 'A', 'M');
-    expect(found.proof.applications.some((app) => app.binding.kind === 'source.admit' && app.binding.source === 'definition.M')).toBe(true);
+    // The authored definition of M is retained either as the admitted source itself or as the division of BC it states (a tie in cost).
+    expect(
+      found.proof.applications.some(
+        (app) =>
+          (app.binding.kind === 'source.admit' && app.binding.source === 'definition.M') ||
+          (app.binding.kind === 'construction.division' && app.binding.point === 'M' && app.binding.a === 'B' && app.binding.b === 'C'),
+      ),
+    ).toBe(true);
     const alien = {
       ...base,
       points: {

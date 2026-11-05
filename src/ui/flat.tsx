@@ -16,6 +16,8 @@ export interface FlatStyle {
   color: string;
   bold?: boolean;
   arrow?: boolean;
+  /** Dashed over its whole length, whatever hides it (`Segment.dashed`). */
+  dashed?: boolean;
   /**
    * A polyhedron edge, not a construction drawn over it.
    *
@@ -50,7 +52,7 @@ export function screenSegmentDistance(point: Pt2, from: Pt2, to: Pt2): number {
  * way, and a red bold line stays a red bold line everywhere.
  */
 export function flatStyles(
-  segments: readonly { id: string; kind?: 'edge' | 'drawn'; color: number; bold?: boolean; arrow?: boolean }[],
+  segments: readonly { id: string; kind?: 'edge' | 'drawn'; color: number; bold?: boolean; arrow?: boolean; dashed?: boolean }[],
   circles: readonly { id: string; color: number; bold?: boolean }[] = [],
 ): Map<string, FlatStyle> {
   return new Map([
@@ -60,6 +62,7 @@ export function flatStyles(
         color: cssColor(segment.color),
         bold: segment.bold,
         arrow: segment.arrow,
+        dashed: segment.dashed,
         edge: segment.kind === 'edge',
       },
     ]),
@@ -105,6 +108,20 @@ export function flatBoldClass(bold: boolean | undefined): string {
 }
 
 /**
+ * A dashed line of a flat drawing — a class, for the reason `flatBoldClass` is one. The dash is
+ * the line's own look, so a drawing that also dashes hidden lines leaves this one at full
+ * strength (`dashedOverHidden`): "hidden from here" is not what it says.
+ */
+export function flatDashedClass(dashed: boolean | undefined): string {
+  return dashed ? ' flat-dashed' : '';
+}
+
+/** The hidden-line class of a flat drawing's edge, unless the line is dashed by its own style. */
+export function dashedOverHidden(style: FlatStyle | undefined, hiddenDashed: boolean): string {
+  return hiddenDashed && !style?.dashed ? ' proj-hidden' : '';
+}
+
+/**
  * A drawing segment with its own styling. A vector's line stops short of its end:
  * otherwise it would stick out of the arrowhead's tip.
  */
@@ -123,7 +140,7 @@ export function FlatSegment({
   head: number;
 }): ReactNode {
   const color = style?.color;
-  const classes = `${className}${flatBoldClass(style?.bold)}`;
+  const classes = `${className}${flatBoldClass(style?.bold)}${flatDashedClass(style?.dashed)}`;
   if (!style?.arrow) {
     return <line className={classes} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} stroke={color} vectorEffect="non-scaling-stroke" />;
   }

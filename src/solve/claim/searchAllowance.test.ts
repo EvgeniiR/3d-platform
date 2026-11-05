@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { activeSearchAllowance, wallClockAllowance, withNarrowedAllowance, withSearchAllowance } from './searchAllowance';
+import { SearchSuspended, activeSearchAllowance, wallClockAllowance, withSearchAllowance, yieldToAllowance } from './searchAllowance';
 
 it('measures a wall-clock allowance from its creation', () => {
   let now = 100;
@@ -28,33 +28,8 @@ it('scopes an allowance to its command and never extends an enclosing one', () =
   expect(activeSearchAllowance()).toBeNull();
 });
 
-it('narrows an enclosing allowance for a rival search and leaves a deterministic call alone', () => {
-  let now = 0;
-  const clock = () => now;
-  expect(withNarrowedAllowance(300, () => activeSearchAllowance(), clock)).toBeNull();
-  const outer = wallClockAllowance(1000, clock);
-  withSearchAllowance(outer, () => {
-    withNarrowedAllowance(
-      300,
-      () => {
-        expect(activeSearchAllowance()!.exhausted()).toBe(false);
-        now = 300;
-        expect(activeSearchAllowance()!.exhausted()).toBe(true);
-      },
-      clock,
-    );
-    expect(activeSearchAllowance()).toBe(outer);
-    expect(outer.exhausted()).toBe(false);
-  });
-  now = 0;
-  withSearchAllowance(wallClockAllowance(200, clock), () =>
-    withNarrowedAllowance(
-      300,
-      () => {
-        now = 200;
-        expect(activeSearchAllowance()!.exhausted()).toBe(true);
-      },
-      clock,
-    ),
-  );
+it('hands a search back only under an exhausted allowance', () => {
+  expect(() => yieldToAllowance()).not.toThrow();
+  withSearchAllowance({ exhausted: () => false }, () => expect(() => yieldToAllowance()).not.toThrow());
+  withSearchAllowance({ exhausted: () => true }, () => expect(() => yieldToAllowance()).toThrow(SearchSuspended));
 });

@@ -76,6 +76,18 @@ describe('serializable checked-DAG provenance', () => {
     expect(diagnostics.proof.context.chapter).toBe('perpendicularity');
   });
 
+  it('accepts the retained application of a later rule revision and rejects a missing or non-positive one', () => {
+    const { steps, data } = checkedGraph();
+    const revised = clone(data);
+    revised.applications[1] = { ...revised.applications[1], revision: 2 };
+    expect(assess(revised, steps).structuralIssues).toEqual([]);
+    for (const revision of [0, -1, 1.5]) {
+      const broken = clone(data);
+      broken.applications[1] = { ...broken.applications[1], revision };
+      expect(assess(broken, steps).structuralIssues).toEqual([{ code: 'invalid-schema', at: 'semanticProof' }]);
+    }
+  });
+
   it('round-trips an actual replayed trace context while retaining strict method and partition checks', () => {
     const { diagnostics, steps, data } = checkedGraph('traces');
     const saved = clone(data);

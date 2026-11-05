@@ -99,7 +99,9 @@ describe('private concurrency adapter with retained original certificates', () =
     }
     expect(execute).not.toHaveBeenCalled();
     // The public ceiling applies to the bilingual semantic partition, not the temporary per-application plan.
-    for (const { plan } of locales) expect(plan.blocks).toHaveLength(4);
+    // Five is the minimum with complete notes: every merge of two paragraphs needs more theorem sentences than NOTE_BUDGET
+    // allows, and d2232220 removed the theorem-name list that used to stand in for them.
+    for (const { plan } of locales) expect(plan.blocks).toHaveLength(5);
     const grouped = renderPlan.blocks.flatMap((block) => block.applications.map((app) => app.id));
     expect(new Set(grouped).size).toBe(c.proof.applications.length);
     expect(grouped.length).toBe(c.proof.applications.length);

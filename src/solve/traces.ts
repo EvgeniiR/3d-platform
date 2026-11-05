@@ -1,4 +1,6 @@
 import { sectionConstructionOutcome } from './sections/publicAdapter';
+import { referencePlaneTraces } from './traceReferencePlane';
+import { constructedSection } from './sectionKind';
 import { homotheticDiagonalDivision } from './homotheticDiagonalDivision';
 import { parallelPlaneDivision } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
@@ -533,6 +535,13 @@ function auxiliaryPlaneDivision(
     if (continued.ok) return continued;
     refused ??= continued;
   }
+  if (input.route) return refused;
+  for (const face of candidates)
+    for (const trace of referencePlaneTraces(prepared.ctx, face, [a, b], { id: `trace-${name}`, name, position: at })) {
+      const continued = schoolSegmentPlaneContinuation(kind, input, trace, trace.points.at(-1)!.point);
+      if (continued.ok) return continued;
+      refused ??= continued;
+    }
   return refused;
 }
 
@@ -605,10 +614,28 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
   if (input.surfaceError) return { ok: false, error: input.surfaceError };
   if (kind === 'segment-plane-ratio' || kind === 'segment-plane-length') return solveSegmentPlaneByTraces(kind, input);
   if (kind === 'construct-parallel-sections') return solveParallelSections(input, proveVertices);
-  if (kind === 'construct-section') return sectionConstructionOutcome(kind, { ...input, method: 'traces' })!;
+  const school = kind === 'construct-section' ? sectionConstructionOutcome(kind, { ...input, method: 'traces' })! : null;
+  if (school?.ok) return school;
   const construction = traceConstruction(input);
-  if (!construction.ok) return construction;
+  if (!construction.ok) return school ?? construction;
   const finish = (outcome: SolveOutcome): SolveOutcome => ({ ...outcome, ...(construction.search ? { search: construction.search } : {}) });
+  if (kind === 'construct-section') {
+    // A walk the source boundary search has no proof for still answers with its own construction, every corner displayed and checked.
+    const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
+    const solution = routed(construction, input, (route) => {
+      const proved = proveVertices(input, route);
+      return proved
+        ? {
+            question: getTaskSpec(kind).title,
+            steps: finishConstructionContour(proved, step),
+            ...constructedSection(construction.polygon, construction.labels),
+            cues: [polygonCue, ...corners],
+            warnings: [],
+          }
+        : null;
+    });
+    return solution ? finish({ ok: true, solution }) : school!;
+  }
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
   // The construction is the method's own. What it measures (the area, or what the polygon is called)

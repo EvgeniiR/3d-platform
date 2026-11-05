@@ -143,7 +143,18 @@ along the edge of a dihedral angle, face on to a triangle.
   circle and its properties list what can be built with another object (the intersection point with another
   line, a section through a line and a point, a projection onto a face). Press it and point at what is missing on
   the figure, the net or the orthographic drawing; the result is one undoable step and becomes the chosen
-  object. Nothing needs a keyboard at the board, though Ctrl/Cmd + click still gathers objects directly;
+  object. Nothing needs a keyboard at the board: “Add to selection” beside “Choose another” gathers objects by taps, as Ctrl/Cmd + click does;
+- **the coordinate lesson** (“Coordinate system” in the figure picker, a scene without a polyhedron, and the
+  axes and coordinate planes in every other scene): a point typed by its coordinates, its projections onto the
+  axes and the coordinate planes with dashed perpendiculars, the rectangular box of a point or of a diagonal
+  completed in one step, the radius vector decomposed along the box, and the unit vectors i, j, k on the axes;
+- **planes, lines and points in space** (a scene without a polyhedron): a plane through three points, a line and a
+  point, or two lines, parallel to a plane or perpendicular to a line through a point, drawn as a translucent window
+  with a Greek letter; the line two planes share, the point where a line meets a plane, the foot of a perpendicular,
+  a line through a point parallel to a line; a coordinate plane (or all three at once, “Show the coordinate planes”) and the plane through a point parallel to it can be
+  drawn the same way; a point is placed by a press on a plane. Two chosen objects show, on
+  request, how they stand (parallel, perpendicular, the angle, the distance) and a plane shows its equation. The
+  orthographic drawing of such a scene stands on Oxy, Oyz, Ozx or on a plane in space;
 - any line, including a polyhedron's own edge, can be continued past both ends as a dashed line carrying points
   (the first move of the trace method), and an edge can carry an arrow to be read as a vector;
 - **plane sections as objects of the scene**: through three points, a line and a point, two parallel lines, or by
@@ -206,6 +217,8 @@ system.
 - A document can use ordinary lengths, a conventional unit, or one positive symbolic
   scale `a`. Several independent symbolic parameters are not supported.
 - Some oblique sections of round solids lie outside the current exact domain.
+- A task that names a point built from the axes, a coordinate plane or a plane in space is refused in words
+  until the solvers learn those constructions.
 - Unsupported operations stop with an explanation instead of returning a plausible but
   mathematically false picture or answer.
 - The **Sketch** page is illustration, not mathematics. Its points sit at plain screen

@@ -73,8 +73,9 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
       .filter((app) => app.rule === 'source.admit')
       .every((app) => app.outputs.every((claim) => claim.kind === 'in-plane' || claim.kind === 'division')),
   ).toBe(true);
-  // The retained ordinary owner receives one unchanged search envelope.
-  for (const cap of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+  // The retained ordinary owner receives one unchanged search envelope; the work of all attempts stays inside the stated allowances.
+  expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats.proposals, 0)).toBeLessThanOrEqual(ordinaryFamily.ORDINARY_WORK + ordinaryFamily.RIVAL_WORK + ordinaryFamily.REPAIR_WORK);
+  for (const cap of ['combinations', 'expansions', 'goals'] as const)
     expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats[cap], 0)).toBeLessThanOrEqual(searchLimits()[cap]);
   for (const attempt of outcome.attempts)
     for (const cap of ['facts', 'applications'] as const) expect(attempt.allocatedLimits[cap]).toBe(searchLimits()[cap]);
@@ -246,7 +247,7 @@ afterEach(() => {
 describe('native strict-position certificates', () => {
   it.each([
     ['supplement1-tetrahedron-proof-skew-an-dm', 0, 3],
-    ['supplement1-cube-diagonals-meet', 1, 2],
+    ['supplement1-cube-diagonals-meet', 1, 3],
     ['supplement1-pyramid-proof-mn-cd', 0, 4],
   ] as const)('proves the finite P1 pattern %s', (id, auxiliaryCount, blocks) => {
     const { kind, input } = book(id);

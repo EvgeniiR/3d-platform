@@ -190,6 +190,8 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
       const cues: Cue[] = [{ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }];
       const name = pointTex(point);
       if (def.kind === 'midpoint' || def.kind === 'ratio' || def.kind === 'on-line') {
+        // Frame references never reach the solver: solverFrameView (D-069).
+        if (def.kind === 'on-line' && def.axis !== undefined) throw new OutsideAffineDemand();
         const a = at(def.a),
           b = at(def.b),
           start = position(a),

@@ -17,7 +17,14 @@ export interface CenterLayoutInput {
   scene: Scene;
   /** What the net can draw. */
   net: { hasFaces: boolean; hasBodies: boolean; warning: string | null; bodyWarning: string | undefined };
-  projection: { hasFaces: boolean; hasBodies: boolean; hasStepFigure: boolean; warning: string | null | undefined };
+  projection: {
+    hasFaces: boolean;
+    hasBodies: boolean;
+    /** A scene with no figure that holds points, lines or planes: it is drawn from them. */
+    hasSpaceObjects: boolean;
+    hasStepFigure: boolean;
+    warning: string | null | undefined;
+  };
   /** What the moving fold has to move. */
   fold: { hasFaces: boolean; hasCones: boolean };
 }
@@ -59,7 +66,10 @@ export function centerLayout(input: CenterLayoutInput): CenterLayout {
     flatPanel === 'net'
       ? input.net.hasFaces || input.net.hasBodies
       : flatPanel === 'projection'
-        ? input.projection.hasFaces || input.projection.hasBodies || input.projection.hasStepFigure
+        ? input.projection.hasFaces ||
+          input.projection.hasBodies ||
+          input.projection.hasSpaceObjects ||
+          input.projection.hasStepFigure
         : flatPanel === 'sketch';
   const flatUnavailableMessage =
     flatPanel === 'net'

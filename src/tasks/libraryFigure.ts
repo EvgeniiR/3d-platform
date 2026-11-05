@@ -9,8 +9,9 @@
  * kind of input for the solver sweep and is test-only; this one is the production sibling.
  */
 
+import { bodyKey, containmentOf, FIGURE_KEY, type ContainmentBody } from '../geometry/containment';
 import { type ProjectionInput } from '../geometry/project';
-import type { Vec } from '../geometry/vec';
+import { centroid, type Vec } from '../geometry/vec';
 import { displayName } from '../math/format';
 import { radToNumber } from '../math/rad';
 import { vApprox } from '../math/vec3';
@@ -71,6 +72,26 @@ export function libraryProjectionInput(scene: Scene): ProjectionInput {
     body.geometry ? [{ id: body.id, solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) }] : [],
   );
 
+  // Which body lies in which, decided as the workspace's render model decides it.
+  const vertices = geometry.points.filter((point) => point.role === 'vertex').map((point) => at.get(point.id)!);
+  const largest = Math.max(1, ...[...at.values()].flatMap((point) => point.map(Math.abs)));
+  const members: ContainmentBody[] = [
+    ...(geometry.analysis.capabilities.faces
+      ? [
+          {
+            key: FIGURE_KEY,
+            kind: 'polyhedron' as const,
+            shell: {
+              faces: geometry.faces.map((face) => ({ ids: face.ids, corners: face.ids.map((id) => at.get(id)!) })),
+              centre: centroid(vertices),
+            },
+            vertices,
+          },
+        ]
+      : []),
+    ...bodies.map((body) => ({ key: bodyKey(body.id), kind: 'round' as const, solid: body.solid })),
+  ];
+
   return {
     // The one place a name reaches this drawing: every label it carries — vertices, an
     // extra point like M or a subscripted A₁ alike — goes through the same conversion the
@@ -83,5 +104,6 @@ export function libraryProjectionInput(scene: Scene): ProjectionInput {
     // section is something a solution computes, not something the taskbook stores.
     sections: [],
     bodies,
+    containment: containmentOf(members, 1e-7 * largest),
   };
 }

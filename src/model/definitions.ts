@@ -6,7 +6,7 @@
 import { tr } from '../i18n/messages';
 import { cosDeg, tryParseExact } from '../math/parse';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
-import { samePlaneRef, type PlaneForm, type PlaneRef } from './planeRef';
+import { samePlaneRef, type PointPlaneForm } from './planeRef';
 import { type BodyRadius, type NewBody, type PointDef, type SceneCircle } from './types';
 
 /**
@@ -46,9 +46,13 @@ function radiusKey(radius: BodyRadius): string {
       return `expr(${radius.value})`;
     case 'to-point':
       return `to(${radius.from}|${radius.to})`;
+    case 'body-radius':
+      return `as(${radius.bodyId}×${radius.factor ?? '1'})`;
+    case 'to-plane':
+      return `pl(${radius.from}:${[...radius.refs].sort().join('|')})`;
     case 'face-incircle':
       return `in(${[...radius.refs].sort().join('|')})`;
-    default:
+    case 'face-circumcircle':
       return `out(${[...radius.refs].sort().join('|')})`;
   }
 }
@@ -137,29 +141,36 @@ export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: f
 }
 
 /** The plane a point definition writes, in the one shape every plane reader takes (D-097). */
-export function definitionPlaneRef(def: { refs: readonly string[]; form?: PlaneForm }): PlaneRef {
+export function definitionPlaneRef<F extends PointPlaneForm>(def: { refs: readonly string[]; form?: F }): { refs: readonly string[]; form?: F } {
   return def.form === undefined ? { refs: def.refs } : { refs: def.refs, form: def.form };
 }
 
 export function definitionRefs(def: PointDef): string[] {
   switch (def.kind) {
     case 'coords':
+    case 'origin':
       return [];
     case 'midpoint':
       return [def.a, def.b];
     case 'ratio':
       return [def.a, def.b];
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
       return def.refs;
+    case 'cone-sphere-center':
+      return [];
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':
     case 'face-circumcenter':
       return def.refs;
     case 'on-face':
+    case 'on-plane':
       return def.refs;
+    case 'translate':
+      return [def.point, def.a, def.b];
     case 'on-line':
-      return [def.a, def.b];
+      return def.axis === undefined ? [def.a, def.b] : [];
     case 'on-circle':
     case 'on-body':
       return [];
@@ -173,7 +184,7 @@ export function definitionRefs(def: PointDef): string[] {
     case 'reflect-plane':
       return [def.point, ...def.refs];
     case 'foot-line':
-      return [def.point, def.a, def.b];
+      return def.axis === undefined ? [def.point, def.a, def.b] : [def.point];
     case 'normal-offset':
       return [def.point, ...def.refs, def.toward, ...(def.length.kind === 'to-point' ? [def.length.from, def.length.to] : [])];
     case 'reflect-point':
@@ -195,23 +206,30 @@ export function definitionRefs(def: PointDef): string[] {
 export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): PointDef {
   switch (def.kind) {
     case 'coords':
+    case 'origin':
     case 'on-circle':
     case 'on-body':
     case 'rim-angle':
     case 'sphere-angle':
     case 'side-angle':
+    case 'cone-sphere-center':
       return def;
     case 'midpoint':
     case 'ratio':
-    case 'on-line':
       return { ...def, a: map(def.a), b: map(def.b) };
+    case 'on-line':
+      return def.axis === undefined ? { ...def, a: map(def.a), b: map(def.b) } : def;
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'on-face':
+    case 'on-plane':
       return { ...def, refs: def.refs.map(map) };
+    case 'translate':
+      return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
     case 'cross-circle':
       return { ...def, a: map(def.a), b: map(def.b) };
     case 'cross-lines':
@@ -226,7 +244,9 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
     case 'reflect-plane':
       return { ...def, point: map(def.point), refs: def.refs.map(map) };
     case 'foot-line':
-      return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
+      return def.axis === undefined
+        ? { ...def, point: map(def.point), a: map(def.a), b: map(def.b) }
+        : { ...def, point: map(def.point) };
     case 'normal-offset':
       return {
         ...def,
@@ -263,18 +283,23 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'rim-angle':
     case 'sphere-angle':
     case 'side-angle':
+    case 'cone-sphere-center':
       return def.bodyId;
     case 'cross-circle':
     case 'on-circle':
     case 'coords':
+    case 'origin':
     case 'midpoint':
     case 'ratio':
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-common-circle-center':
     case 'face-circumcenter':
     case 'on-face':
+    case 'on-plane':
+    case 'translate':
     case 'on-line':
     case 'cross-lines':
     case 'cross-plane':
@@ -314,6 +339,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
   switch (a.kind) {
     case 'coords':
       return b.kind === 'coords' && a.x === b.x && a.y === b.y && a.z === b.z;
+    case 'origin':
+      // There is one origin: a second one is the first, whatever name it was given.
+      return b.kind === 'origin';
     case 'midpoint':
       return b.kind === 'midpoint' && samePair(a.a, a.b, b.a, b.b);
     case 'ratio':
@@ -327,6 +355,11 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       // Its refs are the vertices of the whole body, not a traversal of anything: the centre
       // is read off their positions, so the same vertices in any order name the same centre.
       return b.kind === 'polyhedron-center' && a.definition === b.definition && sameSet(a.refs, b.refs);
+    case 'polyhedron-sphere-center':
+      // Same reading as the centre of symmetry: the vertices are a set, not a traversal.
+      return b.kind === 'polyhedron-sphere-center' && a.sphere === b.sphere && sameSet(a.refs, b.refs);
+    case 'cone-sphere-center':
+      return b.kind === 'cone-sphere-center' && a.sphere === b.sphere && a.bodyId === b.bodyId;
     case 'face-center':
       return b.kind === 'face-center' && a.definition === b.definition && sameCycle(a.refs, b.refs);
     case 'face-incenter':
@@ -338,8 +371,20 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       // first corner to the second and v to the last, so a rotated face is a different pair
       // of edges and the same u and v then mean another place.
       return b.kind === 'on-face' && a.u === b.u && a.v === b.v && sameRefs(a.refs, b.refs);
+    case 'on-plane':
+      return (
+        b.kind === 'on-plane' &&
+        a.solve === b.solve &&
+        a.first === b.first &&
+        a.second === b.second &&
+        samePlaneRef(definitionPlaneRef(a), definitionPlaneRef(b))
+      );
+    case 'translate':
+      return b.kind === 'translate' && a.point === b.point && a.a === b.a && a.b === b.b;
     case 'on-line':
-      return b.kind === 'on-line' && a.a === b.a && a.b === b.b && a.t === b.t;
+      // An axis is named by its code and never equals a line through two points, even through O and E.
+      if (b.kind !== 'on-line' || a.t !== b.t) return false;
+      return a.axis === undefined ? b.axis === undefined && a.a === b.a && a.b === b.b : a.axis === b.axis;
     case 'cross-circle':
       return b.kind === 'cross-circle' && a.circleId === b.circleId && a.a === b.a && a.b === b.b && a.branch === b.branch;
     case 'on-circle':
@@ -383,7 +428,8 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'reflect-plane':
       return b.kind === a.kind && a.point === b.point && samePlaneOf(a, b);
     case 'foot-line':
-      return b.kind === 'foot-line' && a.point === b.point && samePair(a.a, a.b, b.a, b.b);
+      if (b.kind !== 'foot-line' || a.point !== b.point) return false;
+      return a.axis === undefined ? b.axis === undefined && samePair(a.a, a.b, b.a, b.b) : a.axis === b.axis;
     case 'normal-offset':
       // The same point raised by the same length to the same side of the same plane; the length is
       // compared as it is written (a typed value as text, two points as the pair of ends).
@@ -416,13 +462,13 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
  * never a plane given by points against one given by parallelism — those are two assertions
  * even where they happen to fix one plane (D-097).
  */
-function samePlaneOf(a: { refs: readonly string[]; form?: PlaneForm }, b: { refs: readonly string[]; form?: PlaneForm }): boolean {
+function samePlaneOf(a: { refs: readonly string[]; form?: PointPlaneForm }, b: { refs: readonly string[]; form?: PointPlaneForm }): boolean {
   if (a.form !== b.form) return false;
   return a.form === undefined ? sameCycle(a.refs, b.refs) : samePlaneRef(definitionPlaneRef(a), definitionPlaneRef(b));
 }
 
 /** A stored centre assertion that guarantees this circle's centre whenever it resolves. */
-export function faceCircleCenterDefSupports(def: PointDef, circle: SceneCircle): boolean {
+export function faceCircleCenterDefSupports(def: PointDef, circle: Pick<SceneCircle, 'kind' | 'refs'>): boolean {
   if (def.kind !== 'face-incenter' && def.kind !== 'face-circumcenter' && def.kind !== 'face-common-circle-center') return false;
   return (
     sameCycle(def.refs, circle.refs) &&
@@ -441,7 +487,7 @@ function samePair(a: string, b: string, c: string, d: string): boolean {
 }
 
 /** The same vertices, in whatever order they were collected. */
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
+export function sameSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
   const seen = new Set(b);
   return a.every((ref) => seen.has(ref));

@@ -130,7 +130,7 @@ test('a lateral face is turned to the textbook view from the inspector', async (
 });
 
 test("a base turned from the context menu keeps the teacher's side", async ({ page }) => {
-  await setParallelProjection(page, true);
+  // In perspective: a parallel drawing gives the two bases the same area, so only this view tells which of them faces the viewer.
   const before = await settledAnchors(page);
   // The nearest corner of the opening view: the one the camera stands over.
   const nearest = 'B1';

@@ -36,6 +36,9 @@ function radiusLines(body: SceneBody, radius: Rad, at: (id: string) => Pt | unde
       `${radiusSymbol}^2=|${vectorTex(a, b)}|^2=${radToTex(vLenSq(direction))},\\qquad ${radiusSymbol}=${radToTex(radius)}`,
     ];
   }
+  // A distance to a plane (or another body's radius) has no coordinate derivation here: the
+  // face-circle formulas below would describe a different quantity.
+  if (definition.kind === 'to-plane' || definition.kind === 'body-radius') return null;
   const corners = definition.refs.map(at);
   if (corners.some((point) => !point) || corners.length < 3) return null;
   const points = corners as Pt[];

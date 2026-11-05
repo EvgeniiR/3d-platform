@@ -22,7 +22,7 @@ import { capitalize } from '../math/format';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { topologyEdgeKeys, type FigureFace } from './figure';
 import { lineThroughBody, type ChordEnd } from './parallelLine';
-import { readPlaneRef, resolvePlaneDef, type PlaneForm } from './planeRef';
+import { readPlaneRef, resolvePlaneDef, type PointPlaneForm } from './planeRef';
 import { resolveScene } from './resolveScene';
 import { faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { addPoint, canonicalEdgeKey, findPointByDefinition, suggestAuxName } from './sceneObjects';
@@ -63,7 +63,13 @@ export interface Placed {
  * definition that resolves elsewhere — a division the two formulas do not share the radicals
  * of — is refused rather than trusted.
  */
-export function placePoint(scene: Scene, def: PointDef, expected: V3 | null, origin?: ScenePoint['origin']): Placed | string {
+export function placePoint(
+  scene: Scene,
+  def: PointDef,
+  expected: V3 | null,
+  origin?: ScenePoint['origin'],
+  name?: string,
+): Placed | string {
   const probeId = '#probe';
   const probed = resolveScene({
     ...scene,
@@ -87,7 +93,7 @@ export function placePoint(scene: Scene, def: PointDef, expected: V3 | null, ori
     return { scene: shown, id: existing.id, at, fresh: false, byDefinition: built !== null };
   }
   const added = addPoint(scene, {
-    name: suggestAuxName(scene),
+    name: name ?? suggestAuxName(scene),
     role: 'aux',
     def,
     ...(origin === undefined ? {} : { origin }),
@@ -264,7 +270,7 @@ export type ImagePlan =
 /** A plane as a record writes it. */
 export interface PlaneOfRecord {
   refs: readonly string[];
-  form?: PlaneForm;
+  form?: PointPlaneForm;
   shift?: string;
 }
 

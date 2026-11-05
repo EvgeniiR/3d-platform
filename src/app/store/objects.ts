@@ -1,6 +1,11 @@
 /** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
 import { tr } from '../../i18n/messages';
 import { planSegment } from '../segmentConstruction';
+import { unitVectorsAvailable } from '../../scene/axes';
+import { planParallelLineInSpace, planPerpendicularToPlane, planPlaneIntersection } from '../planeConstructions';
+import { planCoordinateBox, planFrameProjection, planRadiusVector, type CoordinateBoxRequest } from '../coordinateConstructions';
+import type { FrameTarget } from '../../model/coordinateFrame';
+import { planRelatedBody, type RelatedBodyRequest } from '../inscribedBodies';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize, displayName } from '../../math/format';
@@ -22,8 +27,8 @@ import {
   withoutBody,
   withoutCircle,
 } from '../../model/sceneObjects';
-import { bodyWord, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
-import type { EdgeStyleOverride, NewBody, Scene, SceneCircle, Segment } from '../../model/types';
+import { bodyWord, describeBody, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
+import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type Segment } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { sameSlotValue } from '../../solve/types';
 import { hasHiddenObjects, withEverythingShown, withHidden, type HideableRef } from '../visibility';
@@ -58,7 +63,27 @@ export type ObjectAction =
    * ordinary segment between two points on the surface (`planParallelLine`). The ends of the
    * line SC come in the order it is named on the drawing.
    */
+  /**
+   * The foot of the perpendicular from a point to an axis or a coordinate plane, with the dashed
+   * perpendicular itself: one history step (D-102).
+   */
+  | { type: 'project-onto-frame'; point: string; onto: FrameTarget }
+  /**
+   * The rectangular box of a point and the origin, or of two points as a diagonal, with its edges
+   * dashed: the missing vertices and edges, one history step (D-102).
+   */
+  | { type: 'complete-coordinate-box'; box: CoordinateBoxRequest }
+  /**
+   * OM = OMx + MxMxy + MxyM as vectors along the box. `unitVectors` asks for the coordinate vectors
+   * i, j, k to be shown with it where the axes are drawn and the scale gives them a length: a view
+   * switch, so it stays after Undo like any other preparation.
+   */
+  | { type: 'decompose-radius-vector'; point: string; unitVectors?: true }
   | { type: 'add-parallel-line'; point: string; line: readonly [string, string] }
+  /** The line two planes share, through two named common points (D-103). */
+  | { type: 'add-plane-intersection'; first: string; second: string }
+  /** The foot of the perpendicular from a point to a plane, and the segment. */
+  | { type: 'add-plane-perpendicular'; point: string; plane: string }
   /**
    * The projection of a point, segment or section onto a face or onto a section's plane along
    * a line. The section is named by its identifier, not by a copy of the plane: a moved plane
@@ -87,6 +112,8 @@ export type ObjectAction =
   | { type: 'ensure-circle-center'; id: string }
   | { type: 'construct-circle'; id: string; construction: CircleConstruction; pointId?: string }
   | { type: 'add-body'; body: NewBody; reveal?: true }
+  /** A sphere, cylinder or cone inscribed in or circumscribed about its host, with the centres it needs: one history step. */
+  | { type: 'construct-related-body'; request: RelatedBodyRequest }
   | { type: 'remove-body'; id: string }
   | { type: 'set-body-color'; id: string; color: SegmentColor }
   | { type: 'toggle-body-bold'; id: string }
@@ -103,6 +130,7 @@ export type ObjectAction =
   | { type: 'set-segment-color'; id: string; color: SegmentColor }
   | { type: 'toggle-segment-arrow'; id: string }
   | { type: 'toggle-segment-bold'; id: string }
+  | { type: 'toggle-segment-dashed'; id: string }
   | { type: 'set-edge-color'; key: string; color: SegmentColor }
   /**
    * A face's colour is its styling, like an edge's, not a construction on top of it (D-030).
@@ -161,6 +189,8 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
  */
 const feminine = (scene: Scene, ref: HideableRef): boolean => {
   if (ref.kind === 'point' || ref.kind === 'circle') return true;
+  // A plane in space is «плоскость»; a section of a body is «сечение».
+  if (ref.kind === 'section') return scene.sections.some((section) => section.id === ref.id && section.target === SPACE_TARGET);
   if (ref.kind !== 'segment') return false;
   const segment = scene.segments.find((item) => item.id === ref.id);
   return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).gender === 'feminine';
@@ -237,15 +267,42 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
  */
 const planConstruction = (
   state: AppState,
-  action: Extract<ObjectAction, { type: 'add-parallel-line' | 'project-along' | 'add-segment-along' }>,
+  action: Extract<
+    ObjectAction,
+    {
+      type:
+        | 'add-parallel-line'
+        | 'project-along'
+        | 'add-segment-along'
+        | 'project-onto-frame'
+        | 'complete-coordinate-box'
+        | 'add-plane-intersection'
+        | 'add-plane-perpendicular';
+    }
+  >,
 ): AppState => {
   const resolved = resolveScene(state.scene);
   const faces = computeFigure(state.scene, resolved).faces;
   const known = (ids: readonly string[]) => ids.every((id) => state.scene.points.some((point) => point.id === id));
   let plan: ConstructionPlan;
-  if (action.type === 'add-parallel-line') {
+  if (action.type === 'project-onto-frame') {
+    if (!known([action.point])) return state;
+    plan = planFrameProjection(state.scene, resolved, faces, action.point, action.onto);
+  } else if (action.type === 'complete-coordinate-box') {
+    const { box } = action;
+    if (!known(box.kind === 'point' ? [box.point] : [box.a, box.b])) return state;
+    plan = planCoordinateBox(state.scene, resolved, faces, box);
+  } else if (action.type === 'add-plane-intersection') {
+    plan = planPlaneIntersection(state.scene, resolved, faces, action.first, action.second);
+  } else if (action.type === 'add-plane-perpendicular') {
+    if (!known([action.point])) return state;
+    plan = planPerpendicularToPlane(state.scene, resolved, faces, action.point, action.plane);
+  } else if (action.type === 'add-parallel-line') {
     if (!known([action.point, ...action.line])) return state;
-    plan = planParallelLine(state.scene, resolved, faces, action.point, action.line);
+    plan =
+      faces.length === 0
+        ? planParallelLineInSpace(state.scene, resolved, faces, action.point, action.line)
+        : planParallelLine(state.scene, resolved, faces, action.point, action.line);
   } else if (action.type === 'add-segment-along') {
     if (!known([...action.first, ...action.second, ...action.along])) return state;
     plan = planSegmentAlong(state.scene, resolved, faces, action.first, action.second, action.along);
@@ -367,7 +424,28 @@ export const objectHandlers: Handlers<ObjectAction> = {
     return builtConstruction(state, plan);
   },
 
+  'project-onto-frame': planConstruction,
+
+  'complete-coordinate-box': planConstruction,
+
+  'decompose-radius-vector': (state, action) => {
+    if (!state.scene.points.some((point) => point.id === action.point)) return state;
+    const resolved = resolveScene(state.scene);
+    const plan = planRadiusVector(state.scene, resolved, computeFigure(state.scene, resolved).faces, action.point);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const built = builtConstruction(state, plan);
+    const { flags } = state.presentation;
+    if (plan.done || !action.unitVectors || flags.unitVectors || !flags.axes || !unitVectorsAvailable(state.scale)) return built;
+    return {
+      ...built,
+      presentation: { ...state.presentation, flags: { ...flags, unitVectors: true } },
+      message: built.message && { ...built.message, text: `${built.message.text}. ${tr('Показаны координатные векторы i, j, k')}` },
+    };
+  },
+
   'add-parallel-line': planConstruction,
+  'add-plane-intersection': planConstruction,
+  'add-plane-perpendicular': planConstruction,
 
   'project-along': planConstruction,
 
@@ -379,6 +457,26 @@ export const objectHandlers: Handlers<ObjectAction> = {
     if (scene === state.scene) return { ...state, message: note(tr('Такое тело уже построено')) };
     const body = scene.bodies.find((candidate) => !state.scene.bodies.some((previous) => previous.id === candidate.id))!;
     return { ...state, scene, message: null, created: action.reveal ? { kind: 'body', id: body.id } : state.created };
+  },
+
+  /*
+   * The press of «Вписать шар» and its kin. The planner is the one that worded the button (D-072),
+   * so a dispatch that arrives any other way meets the same refusal. A body that already stands
+   * there is handed over again, not built twice.
+   */
+  'construct-related-body': (state, action) => {
+    const plan = planRelatedBody(state.scene, action.request);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const selection = { kind: 'body', id: plan.bodyId } as const;
+    const bodyOf = (scene: Scene) => scene.bodies.find((candidate) => candidate.id === plan.bodyId)!;
+    if (plan.existing) {
+      return {
+        ...state,
+        created: selection,
+        message: note(tr('{{0}} уже построен', [capitalize(describeBody(state.scene, bodyOf(state.scene)))])),
+      };
+    }
+    return builtObject(state, plan.scene, selection, capitalize(describeBody(plan.scene, bodyOf(plan.scene))));
   },
 
   'remove-body': (state, action) => {
@@ -576,6 +674,15 @@ export const objectHandlers: Handlers<ObjectAction> = {
 
   'toggle-segment-bold': (state, action) => {
     return styleSegment(state, action.id, (s) => ({ ...s, bold: !s.bold }));
+  },
+
+  'toggle-segment-dashed': (state, action) => {
+    // A polyhedron's side is never dashed by its own style: its dash means "hidden from here" (D-070).
+    return styleSegment(state, action.id, (s) => {
+      if (s.kind !== 'drawn') return s;
+      const { dashed: _dashed, ...rest } = s;
+      return s.dashed ? rest : { ...rest, dashed: true };
+    });
   },
 
   'set-edge-color': (state, action) => {

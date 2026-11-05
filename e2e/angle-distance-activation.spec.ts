@@ -12,7 +12,6 @@ import {
   showAnswer,
   waitForSavedDraft,
   waitForScene,
-  walkthroughCard,
 } from './helpers';
 import english from '../src/i18n/en.json' with { type: 'json' };
 
@@ -71,21 +70,22 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
       await nextFrames(page);
       const cueLabels = page.locator('.viewport-labels .scene-label--cue');
       for (const formula of formulas) {
-        const ray = formula.match(/\\theta=\\angle (.+)$/)?.[1];
+        // The row that reads a named angle: its cosine, of the rays themselves and not of two lines.
+        const ray = formula.match(/^\\cos(?:\^2)?\\angle ([A-Z][^=(]*)=/)?.[1];
         if (!ray) continue;
         const label = `∠${displayedRay(ray)}`;
         // An obtuse intermediate ray may have an explicit prefix, but keeps these actual endpoints.
         await expect(cueLabels.filter({ hasText: new RegExp(`${escaped(label)}$`) })).toBeVisible();
         namedRays++;
       }
-      if (example.family === 'line-plane' && formulas.some((formula) => formula.includes('\\sin\\varphi=\\dfrac{B_{1}H}'))) {
+      if (example.family === 'line-plane' && formulas.some((formula) => formula.startsWith('\\cos\\varphi=') && formula.includes('d(C,BDC_{1})'))) {
         await expect(cueLabels.filter({ hasText: /^BDC₁$/ })).toBeVisible();
         await expect(cueLabels.filter({ hasText: /^AA₁$/ })).toBeVisible();
         linePlaneReading = true;
       }
       const note = await active.locator('.step__note').innerText();
       const construction = note.match(
-        /Обозначим ([A-Z][₀-₉]*) середину|Построим ([A-Z][₀-₉]*) (?:на направленной прямой|параллельным переносом)|([A-Z][₀-₉]*) — его основание/,
+        /Пусть ([A-Z][₀-₉]*) — |Обозначим ([A-Z][₀-₉]*) середину|Построим ([A-Z][₀-₉]*) (?:на направленной прямой|параллельным переносом)|([A-Z][₀-₉]*) — его основание/,
       );
       if (construction) {
         const name = construction.slice(1).find(Boolean)!;
@@ -133,8 +133,8 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
   await (await languageSelect(page)).selectOption('en');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.viewport canvas')).toBeVisible();
-  await page.getByRole('button', { name: catalog['Разбор решения'], exact: true }).click();
-  const card = walkthroughCard(page);
+  // Open panels are not saved (D-016): the reloaded page stands on its first panel.
+  const card = await openWalkthrough(page, { tap: test.info().project.name === 'board' });
   // The language switch reloads the saved lesson: the matching disclosure the teacher left (every
   // step and the answer shown) returns once the proof is validated afresh, now in English.
   await expect(card.locator('.answer__value')).toBeVisible();

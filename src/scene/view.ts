@@ -16,6 +16,16 @@ export interface ViewportFlags {
   coords: boolean;
   /** Whether to draw lines hidden by the body dashed, as on a drawing. */
   dashed: boolean;
+  /**
+   * Whether the axes carry the frame's own unit vectors i, j, k (D-102). Part of the frame
+   * drawing, not a scene object: drawn only while the axes are, never stored as a construction.
+   */
+  unitVectors: boolean;
+  /**
+   * Whether the ticks of the axes carry their integers. Part of the frame drawing like the unit
+   * vectors: drawn only with the axes, thinned to the room on screen, never a scene object.
+   */
+  axisNumbers: boolean;
 }
 
 export type StandardView = 'iso' | 'top' | 'bottom' | 'front' | 'side';
@@ -43,8 +53,18 @@ export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
  * The fill of a polyhedron on points is an area target of the same kind as a section's fill:
  * it takes the press ahead of the figure's surfaces while "Fill surfaces" is on (D-073). Its
  * sides are ordinary `'segment'` targets.
+ *
+ * An axis of the coordinate frame is a thin target searched on screen right after the lines, so a
+ * drawn segment along it wins; it exists only while the axes are shown (D-073, D-102).
+ *
+ * The grid is the last target and only the tools that place a point ask for it: in a scene without a
+ * figure, while it is drawn, a press on the plane Oxy inside it gives a point (D-102). It is never
+ * among the kinds a selection or a menu asks for.
+ *
+ * `window` is `section` restricted to the windows of planes in space: the tools that place a point ask
+ * for it, and a section of a body stays out of their way (D-103).
  */
-export type PickKind = 'point' | 'segment' | 'circle' | 'section' | 'polyhedron' | 'polyhedron-face' | 'face' | 'body';
+export type PickKind = 'point' | 'segment' | 'axis' | 'grid' | 'circle' | 'section' | 'window' | 'polyhedron' | 'polyhedron-face' | 'face' | 'body';
 
 /**
  * How large the readable parts of a drawing are: the letters, the point markers, the

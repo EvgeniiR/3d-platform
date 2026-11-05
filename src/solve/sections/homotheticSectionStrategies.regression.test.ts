@@ -7,6 +7,8 @@ import { sectionCapability } from '../rules/sectionSources';
 import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { sectionBase } from './prepare.testSupport';
 import { checkedSectionBoundary } from './boundary.testSupport';
+import { holds } from '../claim/truth';
+import { solve } from '../solvers';
 
 function level(n: '4' | '6', share: string, reverse = false, cyclic = 0) {
   let scene = templateScene('pyramid', { n, a: '4', h: '3' });
@@ -41,10 +43,15 @@ describe('finite homothetic section corner declarations', () => {
         if (prepared.status !== 'ready') throw new Error(prepared.reason);
         const { recipe } = checkedSectionBoundary(original);
         expect(recipe.goalCorners).toHaveLength(Number(n) - 3);
-        expect(Object.keys(recipe.auxiliaries)).toHaveLength(Number(n) - 3);
-        expect(recipe.traceEvents).toHaveLength(Number(n));
-        expect(recipe.ruleIds).toContain('position.plane-directions');
-        expect(recipe.ruleIds).toContain('section.thales-converse');
+        // The corners on the boundary are the n-3 constructed ones; the proof may add midpoint helpers within the original allowance of three.
+        expect(Object.keys(recipe.auxiliaries).filter((point) => recipe.cycle.includes(point))).toHaveLength(Number(n) - 3);
+        expect(Object.keys(recipe.auxiliaries).length).toBeLessThanOrEqual(3);
+        // Every side of the boundary is one join, and each constructed corner is one parallel.
+        expect(recipe.traceEvents.filter((event) => event.kind === 'join')).toHaveLength(Number(n));
+        expect(recipe.traceEvents).toHaveLength(Number(n) + Number(n) - 3);
+        // The plane is fixed by its definition over three noncollinear points; the levels are shown by the theorems on divisions.
+        expect(recipe.ruleIds).toContain('section.plane-definition');
+        expect(recipe.ruleIds).toContain('section.thales');
         expect(recipe.ruleIds).toContain('incidence.noncollinear');
         expect(recipe.ruleIds.some((r) => r.includes('area'))).toBe(false);
         expect(recipe.demands.length).toBeLessThanOrEqual(240);
@@ -56,28 +63,27 @@ describe('finite homothetic section corner declarations', () => {
       }
   });
 
-  it('does not admit endpoints, exterior levels, unequal levels or nonconsecutive anchors', () => {
-    for (const t of ['0', '1', '-1/3', '4/3']) expect(prepareSection(level('4', t), 'section').status).not.toBe('ready');
+  it('does not admit the apex level, exterior levels, unequal levels or nonconsecutive anchors', () => {
+    // The level of share 1 is the base itself: authoredEndpoint.regression.test.ts proves it through three identifications.
+    for (const t of ['0', '-1/3', '4/3']) expect(prepareSection(level('4', t), 'section').status).not.toBe('ready');
     const base = sectionBase(level('6', '1/3'));
     expect(sectionCapability(base)?.family).toBe('homothetic-section');
     expect(prepareSection({ ...level('6', '1/3'), method: 'volume' }, 'section').status).toBe('outside-framework');
+    // Unequal levels and nonconsecutive anchors are ordinary planes of the shared source: the homothetic family does not
+    // claim them, and a proof of such a plane, if the search finds one, states the exact section.
     const unequal = structuredClone(level('4', '1/3').scene!);
     unequal.points = unequal.points.map((p) => (p.id === 'M2' ? { ...p, def: { kind: 'on-line', a: 'S', b: 'C', t: '1/2' } } : p));
-    expect(
-      prepareSection(
-        { ...assembleSolveInput({ scene: unequal, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' },
-        'section',
-      ).status,
-    ).not.toBe('ready');
     const original = level('6', '1/3');
     const wrong = structuredClone(original.scene!);
     wrong.points = wrong.points.map((p) => (p.id === 'M2' ? { ...p, def: { kind: 'on-line', a: 'S', b: 'D', t: '1/3' } } : p));
-    expect(
-      prepareSection(
-        { ...assembleSolveInput({ scene: wrong, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' },
-        'section',
-      ).status,
-    ).not.toBe('ready');
+    for (const scene of [unequal, wrong]) {
+      const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' as const };
+      expect(sectionCapability(sectionBase(input))?.family).not.toBe('homothetic-section');
+      const school = solve('section', { ...input, method: 'synthetic' }),
+        exact = solve('section', { ...input, method: 'coordinate' });
+      expect(exact.ok).toBe(true);
+      if (school.ok && exact.ok) expect(school.solution.answerTex).toBe(exact.solution.answerTex);
+    }
   });
 
   it('keeps the authored reference midpoint outside the boundary inventory', () => {
@@ -97,16 +103,19 @@ describe('finite homothetic section corner declarations', () => {
     if (prepared.status !== 'ready') throw new Error(prepared.reason);
     const { recipe, snapshot } = checkedSectionBoundary(original);
     expect(recipe.cycle).not.toContain('K');
-    expect(recipe.ruleIds).toContain('section.triangle-scale');
-    expect(recipe.ruleIds).toContain('section.division-solve');
-    expect(recipe.ruleIds).toContain('incidence.convex-triangle');
+    // The share of the constructed corner is composed from the authored shares by the theorems on divisions and scales.
+    expect(recipe.ruleIds).toContain('section.division-scale');
+    expect(recipe.ruleIds).toContain('section.scale-compose');
+    expect(recipe.ruleIds).toContain('section.thales');
     const sourceFacts = new Set(Object.values(snapshot.sources).map((s) => factKey(s.claim)));
     for (const d of recipe.demands.filter((d) => d.binding.kind === 'section.boundary').flatMap((d) => d.facts))
       if (d.kind === 'division' && recipe.goalCorners.some((p) => p.point === d.point)) expect(sourceFacts.has(factKey(d))).toBe(false);
     for (const goal of recipe.goalCorners) {
       const d = recipe.auxiliaries[goal.point].definition;
       expect(d.kind).toBe('parallel-intersection');
-      if (d.kind === 'parallel-intersection') expect([...d.carrier].sort()).toEqual([...goal.edge].sort());
+      // The carrier is the line of the goal edge, possibly named through the authored point K of that edge.
+      if (d.kind === 'parallel-intersection')
+        for (const end of d.carrier) expect(holds(snapshot, { kind: 'on-line', point: end, line: goal.edge })).toBe(true);
     }
   });
 });

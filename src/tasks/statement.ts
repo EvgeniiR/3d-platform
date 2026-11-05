@@ -13,7 +13,7 @@ import { displayName, radToPlain, valueInContextPlain } from '../math/format';
 import { dimensionalPlain } from '../math/dimension';
 import { tryParseExact } from '../math/parse';
 import { radEq, radFromInt } from '../math/rad';
-import { bodyRefs } from '../model/bodies';
+import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { computeFigure } from '../model/figure';
 import { definitionBodyId, definitionCircleId, definitionRefs, planeShare } from '../model/definitions';
@@ -220,7 +220,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     }
     if (!faces.some((face) => sameFace(face, def.refs))) return null;
   }
-  if (def.kind === 'on-line') {
+  if (def.kind === 'on-line' && def.axis === undefined) {
     const { from, subject, vector } = onLineEquationParts(scene, def, point.id);
     return tr('на прямой {{0}}, вектор {{1}}{{2}} = {{3}}·вектор {{4}}', [
       lineEndsForDisplay(scene, def.a, def.b).map(name).join(''),
@@ -833,6 +833,7 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
     const body = scene.bodies.find((candidate) => candidate.id === id);
     if (body) {
       bodyRefs(body).forEach(visit);
+      bodyBodyRefs(body).forEach(visit);
       if (id !== target && id !== shownBody) references.push({ kind: 'body', bodyId: id });
       return;
     }

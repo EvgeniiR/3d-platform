@@ -2,9 +2,10 @@ import { tr } from '../../i18n/messages';
 import { trRich } from '../trRich';
 /** The inspector of a point and the editor of its numeric parameters. */
 
-import { displayName } from '../../math/format';
+import { capitalize, displayName } from '../../math/format';
 import { type ReactNode, useId } from 'react';
 import { tryParseExact } from '../../math/parse';
+import { coordinateNoun } from '../../model/coordinateFrame';
 import { heightShareInRange, latitudeInRange } from '../../model/bodySurface';
 import { parseAnglePart, parseRatioPart } from '../../model/definitions';
 import { faceEdges, lineNameForDisplay, pointName } from '../../model/sceneNames';
@@ -16,7 +17,7 @@ import type { Action } from '../../app/store';
 import { measuredLabel, type MeasureScale } from '../../math/dimension';
 import { Button, Callout, Field, TextInput } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
-import { pointOffFace, unreachedLinePhrase, unreachedLines } from '../../app/lineReach';
+import { continueLineActions, pointOffFace, unreachedLinePhrase, unreachedLines } from '../../app/lineReach';
 import { MeasurementList } from './panelParts';
 import { ratioFieldsStatus } from './ratioFields';
 import type { InspectorContext } from './inspectorContext';
@@ -65,6 +66,12 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
       {beyondEnds.map((line) => (
         <Callout key={`${line.a}|${line.b}`} kind="warning">
           {trRich('Точка вышла за пределы {{0}}. Продолжите прямую, чтобы она дошла до точки.', [unreachedLinePhrase(scene, line)])}
+          {/* The control that does what the sentence says: the dashes live in «Оформление», folded away. */}
+          <div className="overview-actions">
+            <Button size="sm" onClick={() => continueLineActions(scene, props.edges, line).forEach((action) => dispatch(action))}>
+              {tr('Продолжить прямую')}
+            </Button>
+          </div>
         </Callout>
       ))}
       {main}
@@ -184,6 +191,28 @@ function PointEditor({
             />
           </label>
         ))}
+      </div>
+    );
+  }
+
+  // A point on a coordinate axis has one number: its coordinate (the abscissa on Ox, ...).
+  if (point.def.kind === 'on-line' && point.def.axis !== undefined) {
+    const def = point.def;
+    const label = measuredLabel(capitalize(coordinateNoun(def.axis)), scale);
+    const parsed = tryParseExact(def.t);
+    return (
+      <div className="point-list__edit">
+        <Field label={label} error={parsed.ok ? null : parsed.error}>
+          <TextInput
+            mono
+            width="4.6em"
+            value={def.t}
+            invalid={!parsed.ok}
+            onChange={(value) => dispatch({ type: 'set-point-param', id: point.id, key: 't', value })}
+            placeholder={label}
+            ariaLabel={tr('{{0}} точки {{1}}', [label, displayName(point.name)])}
+          />
+        </Field>
       </div>
     );
   }

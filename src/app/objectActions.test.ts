@@ -8,6 +8,7 @@ import type { ProjectionBase } from '../geometry/project';
 import { sectionPartSegments } from './sectionConstructions';
 import {
   describeSelection,
+  figureBodyActions,
   objectActions,
   objectMenuActions,
   runObjectAction,
@@ -16,7 +17,7 @@ import {
   type ObjectActionContext,
 } from './objectActions';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
-import { facesOf } from '../test/scenes';
+import { facesOf, templateScene } from '../test/scenes';
 import { run, objectContext } from '../test/storeHarness';
 
 /** The face vertices in world coordinates — carried along by a ray hit. */
@@ -129,6 +130,14 @@ describe('actions over a point', () => {
       'start-segment',
       'move-point',
       'view-from-here',
+      // A stands at the origin: the box of the origin and itself is nothing, and is not offered.
+      'radius-vector',
+      'project-xy',
+      'project-yz',
+      'project-zx',
+      'project-x',
+      'project-y',
+      'project-z',
       'section-points',
       'section-pair',
       'section-parallel-line',
@@ -140,6 +149,7 @@ describe('actions over a point', () => {
       'reflect-point',
       'reflect-plane',
       'polyhedron-points',
+      'coordinate-box-diagonal',
       'task-distance-point-plane',
       'remove-point',
     ]);
@@ -159,6 +169,14 @@ describe('actions over a point', () => {
       'start-segment',
       'move-point',
       'hidden',
+      'coordinate-box',
+      'radius-vector',
+      'project-xy',
+      'project-yz',
+      'project-zx',
+      'project-x',
+      'project-y',
+      'project-z',
       'section-points',
       'section-pair',
       'section-parallel-line',
@@ -170,6 +188,7 @@ describe('actions over a point', () => {
       'reflect-point',
       'reflect-plane',
       'polyhedron-points',
+      'coordinate-box-diagonal',
       'task-distance-point-plane',
       'remove-point',
     ]);
@@ -226,6 +245,7 @@ describe('actions over lines', () => {
       'midpoint',
       'extend',
       'bold',
+      // An edge of the cube is parallel to an axis: no box, no rectangle, no entry.
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -276,10 +296,15 @@ describe('actions over lines', () => {
     };
     const line = edge(state);
     // Hiding and deleting belong to a construction alone (D-055); everything else is the
-    // line's own presentation and belongs to both.
+    // line's own presentation and belongs to both. The rectangle on a diagonal is offered by the
+    // diagonal alone: the edge is parallel to an axis and spans no figure.
     const own = (selection: SceneObjectSelection): string[] =>
-      ids(objectActions(objectContext(state), selection)).filter((id) => id !== 'hidden' && id !== 'remove-segment');
+      ids(objectActions(objectContext(state), selection)).filter(
+        (id) => id !== 'hidden' && id !== 'remove-segment' && id !== 'coordinate-box-diagonal',
+      );
     expect(own(line)).toEqual(own(drawn));
+    expect(ids(objectActions(objectContext(state), line))).not.toContain('coordinate-box-diagonal');
+    expect(actionOf(objectActions(objectContext(state), drawn), 'coordinate-box-diagonal').label).toBe('Достроить прямоугольник с диагональю AC');
 
     expect(actionOf(objectActions(objectContext(state), line), 'bold').label).toBe('Сделать ребро жирным');
     expect(actionOf(objectActions(objectContext(state), drawn), 'bold').label).toBe('Сделать отрезок жирным');
@@ -403,6 +428,7 @@ describe('actions over lines', () => {
       'extend',
       'bold',
       'hidden',
+      'coordinate-box-diagonal',
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -424,6 +450,7 @@ describe('actions over lines', () => {
       'extend',
       'bold',
       'hidden',
+      'coordinate-box-diagonal',
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -449,6 +476,8 @@ describe('actions over a face', () => {
       'face-incircle',
       'face-circumcircle',
       'face-spot',
+      'inscribe-cylinder',
+      'circumscribe-cylinder',
       'view-from-here',
       'section-parallel-plane',
       'foot-plane',
@@ -543,6 +572,9 @@ describe('actions over a round solid', () => {
       'transverse-section',
       'rim',
       'rim-opposite',
+      'inscribe-sphere',
+      'circumscribe-sphere',
+      'inscribe-cone',
       'bold',
       'hidden',
       'remove-body',
@@ -604,6 +636,9 @@ describe('actions over a round solid', () => {
       'body-axis',
       'axial-section',
       'transverse-section',
+      'inscribe-sphere',
+      'circumscribe-sphere',
+      'inscribe-cone',
       'bold',
       'hidden',
       'properties',
@@ -1320,5 +1355,99 @@ describe('a side of a section leads back to it', () => {
     expect(ids(objectActions(objectContext(drawn), { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] }))).not.toContain(
       'section-of-side',
     );
+  });
+});
+
+describe('inscribed and circumscribed bodies', () => {
+  const template = (id: string, params: Record<string, string>): AppState => ({
+    ...createInitialState(),
+    scene: templateScene(id, params),
+  });
+  const faceOfNames = (state: AppState, names: string[]): SceneObjectSelection => {
+    const wanted = names.map((name) => state.scene.points.find((point) => point.name === name)!.id);
+    const face = facesOf(state).find((item) => item.ids.length === wanted.length && wanted.every((id) => item.ids.includes(id)))!;
+    return { kind: 'face', ids: face.ids };
+  };
+  const related = (actions: readonly ObjectAction[]) => ids(actions).filter((id) => /^(inscribe|circumscribe)-/.test(id));
+
+  it('shows the cylinder pair on a cube face and builds it on that base', () => {
+    const state = cube();
+    const actions = objectActions(objectContext(state), faceOfNames(state, ['A', 'B', 'C', 'D']));
+    expect(related(actions)).toEqual(['inscribe-cylinder', 'circumscribe-cylinder']);
+    expect(actionOf(actions, 'inscribe-cylinder').label).toBe('Вписать цилиндр с основанием в этой грани');
+    expect(apply(state, actionOf(actions, 'inscribe-cylinder')).scene.bodies).toHaveLength(1);
+  });
+
+  it('shows nothing on the lateral face of a hexagonal prism, and the cone pair on a pyramid base only', () => {
+    const prism = template('prism', { n: '6', a: '2', h: '3' });
+    expect(related(objectActions(objectContext(prism), faceOfNames(prism, ['A', 'B', 'B1', 'A1'])))).toEqual([]);
+    expect(related(objectActions(objectContext(prism), faceOfNames(prism, ['A', 'B', 'C', 'D', 'E', 'F'])))).toEqual([
+      'inscribe-cylinder',
+      'circumscribe-cylinder',
+    ]);
+
+    const pyramid = template('pyramid', { n: '4', a: '6', h: '4' });
+    expect(related(objectActions(objectContext(pyramid), faceOfNames(pyramid, ['A', 'B', 'C', 'D'])))).toEqual([
+      'inscribe-cone',
+      'circumscribe-cone',
+    ]);
+    expect(related(objectActions(objectContext(pyramid), faceOfNames(pyramid, ['A', 'B', 'S'])))).toEqual([]);
+  });
+
+  it('lists the sphere of a cylinder that is not as tall as it is wide as disabled, with the reason', () => {
+    const state = solid('cylinder');
+    const sphere = actionOf(objectActions(objectContext(state), bodySelection(state)), 'inscribe-sphere');
+    expect(sphere.label).toBe('Вписать шар');
+    expect(sphere.disabled).toBe(true);
+    expect(sphere.hint).toBe('В этот цилиндр нельзя вписать шар: высота цилиндра не равна диаметру основания.');
+    expect(sphere.group).toBe('bodies');
+  });
+
+  it('turns a built body into a selection of it', () => {
+    const state = cube();
+    const first = figureBodyActions(objectContext(state));
+    const built = apply(state, actionOf(first, 'inscribe-sphere'));
+    const again = actionOf(figureBodyActions(objectContext(built)), 'inscribe-sphere');
+    expect(again.label).toBe('Выбрать вписанный шар');
+    expect(again.effect).toEqual({ kind: 'select', selection: { kind: 'body', id: built.scene.bodies[0].id } });
+  });
+
+  it('states the bases on the figure card and offers no cone for a cube', () => {
+    const state = cube();
+    const actions = figureBodyActions(objectContext(state));
+    expect(ids(actions)).toEqual(['inscribe-sphere', 'circumscribe-sphere', 'inscribe-cylinder', 'circumscribe-cylinder']);
+    const cylinder = actionOf(actions, 'inscribe-cylinder');
+    expect(cylinder.hint).toBe('Основания — грани ABCD и A₁B₁C₁D₁; другую пару выберите в свойствах грани.');
+    expect(cylinder.hintIsStatus).toBe(true);
+    expect(actions.every((action) => action.menu === false)).toBe(true);
+
+    const pyramid = template('pyramid', { n: '4', a: '6', h: '4' });
+    expect(actionOf(figureBodyActions(objectContext(pyramid)), 'inscribe-cone').hint).toBe('Основание — грань ABCD.');
+  });
+});
+
+describe('an axis of the coordinate frame', () => {
+  it('is named, hides and deletes nothing, and offers the projection it starts', () => {
+    const initial = cube();
+    const state: AppState = { ...initial, presentation: { ...initial.presentation, flags: { ...initial.presentation.flags, axes: true } } };
+    const selection: SceneObjectSelection = { kind: 'axis', axis: 'z' };
+    expect(describeSelection(state.scene, [], selection)).toBe('Ось Oz');
+    const actions = objectActions(objectContext(state), selection);
+    expect(ids(actions)).toEqual(['foot-line']);
+    expect(actions.some((action) => action.danger)).toBe(false);
+    // It names nothing a statement could take: the menu has only the door to its inspector.
+    expect(ids(objectMenuActions(objectContext(state), selection))).toEqual(['properties']);
+  });
+
+  it('offers a point where the press landed, on that very axis only', () => {
+    const initial = cube();
+    const state: AppState = { ...initial, presentation: { ...initial.presentation, flags: { ...initial.presentation.flags, axes: true } } };
+    const hit: ScenePickHit = { kind: 'axis', axis: 'z', at: [0, 0, 1.5] };
+    expect(ids(objectActions(objectContext(state, hit), { kind: 'axis', axis: 'z' }))).toContain('place-point-here');
+    expect(ids(objectActions(objectContext(state, hit), { kind: 'axis', axis: 'x' }))).not.toContain('place-point-here');
+    const menu = objectMenuActions(objectContext(state, hit), { kind: 'axis', axis: 'z' });
+    expect(ids(menu)).toEqual(['place-point-here', 'properties']);
+    const placed = run(state, ...(menu[0].effect.kind === 'dispatch' ? menu[0].effect.actions : []));
+    expect(placed.scene.points.at(-1)?.def).toEqual({ kind: 'on-line', axis: 'z', t: '3/2' });
   });
 });

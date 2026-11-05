@@ -39,7 +39,7 @@ export function FigureSummary({
       : tr('Круглые тела')
     : // A template that builds no vertices (“Empty scene”) is not a figure the teacher chose:
       // once vertices were typed in, the polyhedron is a hand-made one.
-      template && (template.id !== 'empty' || vertices === 0)
+      template && (!template.figureless || vertices === 0)
       ? template.title
       : tr('Ручной многогранник');
   // The sizes of the figure that is on the drawing: the parameters the scene was built with,

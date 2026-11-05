@@ -11,10 +11,13 @@ import { polyhedronFaceKey, selectedPolyhedronFace, type PolyhedronFaceSelection
 
 import type { MeasureScale } from '../math/dimension';
 import type { V3 } from '../math/vec3';
+import type { CoordinateAxis } from '../model/coordinateFrame';
 import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { faceRefsForDisplay } from '../model/sceneNames';
-import type { Scene } from '../model/types';
+import { SPACE_TARGET, type ResolvedScene, type Scene } from '../model/types';
+import type { RelationObject } from '../model/relations';
+import { sectionBasePlane } from '../model/sections';
 import { getTaskSpec, type SlotValue, type TaskKind } from '../solve/types';
 
 export type SceneObjectSelection =
@@ -26,7 +29,9 @@ export type SceneObjectSelection =
   | { kind: 'circle'; id: string }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
-  | { kind: 'body'; id: string };
+  | { kind: 'body'; id: string }
+  /** An axis of the coordinate frame: an object of the drawing only while the axes are shown (D-073, D-102). */
+  | { kind: 'axis'; axis: CoordinateAxis };
 
 /**
  * The one transient selection shared by every drawing and the object inspector.
@@ -71,7 +76,7 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * A section of the polyhedron is an operand because its plane is one: a parallel plane
  * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'body';
+export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'body' | 'axis';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
@@ -89,6 +94,8 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'section';
     case 'body':
       return 'body';
+    case 'axis':
+      return 'axis';
     default:
       return null;
   }
@@ -109,7 +116,38 @@ export function selectionKey(selection: SceneObjectSelection): string {
     ? `face:${selection.ids.join('|')}`
     : selection.kind === 'edge'
       ? `edge:${selection.key}`
-      : `${selection.kind}:${selection.id}`;
+      : selection.kind === 'axis'
+        ? `axis:${selection.axis}`
+        : `${selection.kind}:${selection.id}`;
+}
+
+/**
+ * A chosen object as a relation is asked about it: a point, a line (by its two ends) or a plane in
+ * space, in exact positions. Anything else — a face, a section of a body, a circle — is no operand
+ * of a relation, and a set holding it has none.
+ */
+export function relationObject(scene: Scene, resolved: ResolvedScene, selection: SceneObjectSelection): RelationObject | null {
+  const at = (id: string): V3 | null => resolved.byId.get(id)?.position ?? null;
+  switch (selection.kind) {
+    case 'point': {
+      const position = at(selection.id);
+      return position ? { kind: 'point', at: position } : null;
+    }
+    case 'segment':
+    case 'edge': {
+      const a = at(selection.pointIds[0]);
+      const b = at(selection.pointIds[1]);
+      return a && b ? { kind: 'line', a, b } : null;
+    }
+    case 'section': {
+      const section = scene.sections.find((candidate) => candidate.id === selection.id);
+      if (section?.target !== SPACE_TARGET) return null;
+      const plane = sectionBasePlane(scene, resolved, section);
+      return typeof plane === 'string' ? null : { kind: 'plane', plane };
+    }
+    default:
+      return null;
+  }
 }
 
 export interface PairTask {
@@ -138,6 +176,8 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
       return one.id === (two as typeof one).id;
     case 'edge':
       return one.key === (two as typeof one).key;
+    case 'axis':
+      return one.axis === (two as typeof one).axis;
     case 'polyhedron-face':
       return polyhedronFaceKey(one.polyhedronId, one.ids) === polyhedronFaceKey((two as typeof one).polyhedronId, (two as typeof one).ids);
     case 'face':
@@ -197,6 +237,9 @@ export function liveSelection(
       return scene.sections.some((section) => section.id === selection.id) ? selection : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? selection : null;
+    // The frame is part of every scene; whether it is drawn is a view matter (`withoutHiddenAxes`).
+    case 'axis':
+      return selection;
     case 'polyhedron-face': {
       const face = selectedPolyhedronFace(scene, selection);
       if (!face) return null;
@@ -221,6 +264,17 @@ export function liveSelections(selections: SceneObjectSelections, scene: Scene, 
     if (current && !live.some((candidate) => sameSelection(candidate, current))) live.push(current);
   }
   return live.slice(0, selectionLimit(live));
+}
+
+/**
+ * The selections that can still be pointed at: an axis is an object of the drawing only while
+ * the axes are shown, so hiding them drops it (D-073). The construction that names an axis stays
+ * valid — the reference is mathematical, the drawing is view state.
+ */
+export function withoutHiddenAxes(selections: SceneObjectSelections, axesShown: boolean): SceneObjectSelections {
+  return axesShown || selections.every((selection) => selection.kind !== 'axis')
+    ? selections
+    : selections.filter((selection) => selection.kind !== 'axis');
 }
 
 /**

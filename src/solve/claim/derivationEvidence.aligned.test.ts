@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { renderMeasureSolution } from '../measures/templates';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { printedClauses } from './derivationEvidence';
 import { PILOT_PROOF_CONTEXT } from './policy';
 import { auditPublishedSolution, finalizePresentation, retainedEvidence } from './presentationFinalize';
 import { PRIMITIVE_SCHOOL_RULES, primitiveSchoolProofFixture } from './primitiveSchoolProof.testSupport';
@@ -98,5 +99,37 @@ describe('independent arithmetic audit of aligned equality chains', () => {
         const audit = result.changed(index, replacement);
         if (audit) expect(audit.coverage.equations.verified).toBeLessThanOrEqual(baseline.verified);
       }
+  });
+});
+
+describe('the statements of a printed line', () => {
+  const wrap = (rows: string) => String.raw`\begin{aligned}${rows}\end{aligned}`;
+  const BR = String.raw`\\`;
+
+  it.each([
+    ['a further equality', wrap(String.raw`S&=36${BR}&=26`), ['S=36=26']],
+    [
+      'a difference continued after its operator',
+      wrap(String.raw`S&=36${BR}&\quad-\left(8+2\right)=26`),
+      [String.raw`S=36-\left(8+2\right)=26`],
+    ],
+    ['a sum whose first row follows `={}`', wrap(String.raw`N={}&a^2+b^2${BR}&{}+c^2`), ['N=a^2+b^2+c^2']],
+    ['a sum whose rows start with a sign', wrap(String.raw`N={}&a+b${BR}&-c${BR}&+d`), ['N=a+b-c+d']],
+    ['a product continued after its operator', wrap(String.raw`S&=a${BR}&\quad\cdot b=6`), [String.raw`S=a\cdot b=6`]],
+  ])('reads %s as one statement', (_name, line, clauses) => {
+    expect(printedClauses(line)).toEqual(clauses);
+  });
+
+  it('splits an ordinary line at its separators', () => {
+    expect(printedClauses(String.raw`AV=VC=2,\quad KP=4`)).toEqual(['AV=VC=2', 'KP=4']);
+  });
+
+  it.each([
+    ['a row that starts with an operand', wrap(String.raw`S&=36${BR}&\quad8+2`)],
+    ['a second column', wrap(String.raw`S&=36&\text{and}${BR}&=26`)],
+    ['a row that does not continue the equality', wrap(String.raw`S&=36${BR}T&=26`)],
+    ['a nested environment', wrap(String.raw`S&=\begin{cases}1\end{cases}`)],
+  ])('keeps %s opaque instead of inventing a relation', (_name, line) => {
+    expect(printedClauses(line)).toEqual(line.split(/,?\\q?quad\s*/));
   });
 });

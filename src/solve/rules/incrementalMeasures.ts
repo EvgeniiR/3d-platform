@@ -11,7 +11,9 @@ import { affineScaleRoles, baseHeightRoles } from './tetraVolumeRoles';
 import { structuralIndex } from '../planning/structure';
 import { equilateralTriangle } from '../planning/structure/shapes';
 import { acquireIndexedDefinition as acquireMeasureVirtualPoint, acquireSemanticPlane } from './incrementalObjects';
-import type { Claim, ClaimPattern, LineRef, RuleBinding, Triple } from '../claim/types';
+import type { Claim, ClaimPattern, LineRef, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
+import { figureVertices } from '../claim/sectionTruth';
+import { positionedDivision } from './positionedDivision';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const length = (segment: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(segment) });
@@ -48,6 +50,46 @@ function divisionsAt(view: IncrementalGeometryView, point: string): readonly Ext
 export function isoscelesApex(index: ReturnType<typeof structuralIndex>, vertex: string, [a, b]: readonly [string, string]): boolean {
   const [p, q, r] = [vertex, a, b].map((point) => index.position(point));
   return !!p && !!q && !!r && radEq(vLenSq(vSub(p, q)), vLenSq(vSub(p, r)));
+}
+
+/**
+ * A triangle cut from a corner of a triangle of the figure: the exact positions choose the corner, every share stays a premise. A
+ * section offers it for the corners of a projection; a volume scales its base as a whole, in fewer steps.
+ */
+export function* commonAngleAreas(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  if (view.goal.kind !== 'triangle-area-sq' || !snapshot.figure || !snapshot.section) return;
+  const triangle = view.goal.triangle;
+  const vertices = figureVertices(snapshot.figure);
+  for (const at of triangle) {
+    if (!vertices.includes(at)) continue;
+    const [first, second] = triangle.filter((point) => point !== at);
+    for (const a of vertices)
+      for (const b of vertices) {
+        if (!view.spend()) return;
+        if (new Set([at, a, b, first, second]).size !== 5) continue;
+        const near = positionedDivision(snapshot, first, at, a),
+          far = positionedDivision(snapshot, second, at, b);
+        if (near && far) yield row({ kind: 'area.common-angle', at, a, b, first, second }, [near, far, { kind: 'triangle-area-sq', triangle: [at, a, b] }]);
+      }
+  }
+}
+
+const altitudeRow = (triangle: Triple, vertex: string, foot: string, line: LineRef) =>
+  row({ kind: 'area.base-altitude', triangle, vertex, foot }, [on(foot, line), perpendicular([vertex, foot], line), length(line), length([vertex, foot])]);
+/** The altitude of an isosceles triangle on the midpoint of its base, even where the figure already has a point there: the median theorem reads that midpoint. */
+export function* isoscelesAreaAltitudes(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  if (view.goal.kind !== 'triangle-area-sq') return;
+  const triangle = view.goal.triangle,
+    index = structuralIndex(view.snapshot());
+  if (equilateralTriangle(index, triangle as unknown as Triple)) return;
+  for (const vertex of triangle) {
+    if (!view.spend()) return;
+    const base = triangle.filter((point) => point !== vertex) as unknown as [string, string];
+    if (!isoscelesApex(index, vertex, base)) continue;
+    const foot = yield { kind: 'acquire', request: { kind: 'midpoint', a: base[0], b: base[1], preferredName: 'M', structural: true } };
+    if (foot && foot !== vertex) yield altitudeRow(triangle, vertex, foot, canonicalLine(base));
+  }
 }
 
 function* triangleAreas(view: IncrementalGeometryView): IncrementalGeometryCursor {
@@ -94,12 +136,7 @@ function* triangleAreas(view: IncrementalGeometryView): IncrementalGeometryCurso
         ? yield* acquireMeasureVirtualPoint(view, proposed, 'H', undefined, true)
         : yield { kind: 'acquire', request: { kind: 'foot-line', point: vertex, line, preferredName: 'H' } };
     if (!foot || foot === vertex) continue;
-    yield row({ kind: 'area.base-altitude', triangle, vertex, foot }, [
-      on(foot, line),
-      perpendicular([vertex, foot], line),
-      length(line),
-      length([vertex, foot]),
-    ]);
+    yield altitudeRow(triangle, vertex, foot, line);
   }
 }
 
@@ -140,22 +177,49 @@ function* ratios(view: IncrementalGeometryView): IncrementalGeometryCursor {
   }
 }
 
+const checkedScaleMemo = new WeakMap<ProofSnapshot, Map<string, readonly Extract<Claim, { kind: 'directed-scale' }>[]>>();
+/**
+ * The directed scales one original check admits. A check reads only its binding, its premises and the snapshot, so every
+ * length goal that pairs the same division with another segment reads one result instead of running the check again.
+ */
+function checkedScales(
+  view: IncrementalGeometryView,
+  snapshot: ProofSnapshot,
+  binding: RuleBinding,
+  premises: readonly Claim[],
+): readonly Extract<Claim, { kind: 'directed-scale' }>[] {
+  const memo = checkedScaleMemo.get(snapshot) ?? new Map<string, readonly Extract<Claim, { kind: 'directed-scale' }>[]>();
+  checkedScaleMemo.set(snapshot, memo);
+  const key = stableKey([binding, premises]);
+  let scales = memo.get(key);
+  if (!scales) {
+    const checked = view.rules?.find((rule) => rule.id === binding.kind)?.check(snapshot, binding, premises);
+    scales = (checked?.outputs ?? []).filter((claim): claim is Extract<Claim, { kind: 'directed-scale' }> => claim.kind === 'directed-scale');
+    memo.set(key, scales);
+  }
+  return scales;
+}
+
 /** Numerical shares come only from original definition/theorem checks, never coordinate ratios. */
 export function* ratioRelations(
   view: IncrementalGeometryView,
   first: LineRef,
   second: LineRef,
+  /** Original checks one enumeration has already paid for; a caller pairing one segment with many others shares it. */
+  paid: Set<string> = new Set(),
 ): Iterable<{ claim: Extract<Claim, { kind: 'directed-scale' }>; binding: RuleBinding; premises: readonly Claim[] }> {
   const snapshot = view.snapshot(),
     lines = [first, second] as const;
   const same = (a: LineRef, b: LineRef) => stableKey(canonicalLine(a)) === stableKey(canonicalLine(b));
   const divisions = (point: string) => divisionsAt(view, point);
   const attempt = function* (binding: RuleBinding, premises: readonly Claim[]) {
-    if (!view.spend()) return;
-    const checked = view.rules?.find((rule) => rule.id === binding.kind)?.check(snapshot, binding, premises);
-    for (const claim of checked?.outputs ?? []) {
+    const key = stableKey([binding, premises]),
+      scales = checkedScales(view, snapshot, binding, premises);
+    if (!paid.has(key)) {
       if (!view.spend()) return;
-      if (claim.kind !== 'directed-scale') continue;
+      paid.add(key);
+    }
+    for (const claim of scales) {
       if ((same(claim.first, first) && same(claim.second, second)) || (same(claim.first, second) && same(claim.second, first)))
         yield { claim, binding, premises };
     }
@@ -212,8 +276,9 @@ function* scaledLengths(view: IncrementalGeometryView): IncrementalGeometryCurso
     if (same(claim.first)) yield* emit(claim, claim.second);
     else if (same(claim.second)) yield* emit(claim, claim.first);
   }
+  const paid = new Set<string>();
   for (const second of candidates.values())
-    for (const relation of ratioRelations(view, first, second)) {
+    for (const relation of ratioRelations(view, first, second, paid)) {
       yield row(relation.binding, relation.premises);
       yield* emit(relation.claim, second);
     }
@@ -271,8 +336,17 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
     }
   }
   // Scaling toward the body a tetrahedron was cut from removes divided vertices. Scaling the other way adds one, and a
-  // tetrahedron of three divided vertices has a goal for every cut, so that direction stops at two.
+  // tetrahedron of three divided vertices has a goal for every cut, so that direction stops at two. When the question is
+  // itself the volume of a cut tetrahedron, a tetrahedron of no divided vertex met on the way is measured from its own base
+  // and height before it is measured from a more divided one, whose measure is what the question asks for. The tetrahedron
+  // the question names, and any with a divided vertex, keep the order: a volume offered there comes from its neighbours.
   let scaled = 0;
+  const outward: IncrementalGeometryEvent[] = [];
+  const asked = (view.requestedGoals?.() ?? []).filter((goal) => goal.kind === 'tetra-volume-sq');
+  const deferOutward =
+    asked.length > 0 &&
+    !asked.some((goal) => stableKey(goal.tetra) === stableKey(tetra)) &&
+    tetra.every((id) => divisionsAt(view, id).length === 0);
   const divided = (ids: readonly string[]) => ids.filter((id) => divisionsAt(view, id).length > 0).length;
   for (const point of Object.keys(snapshot.points))
     for (const division of divisionsAt(view, point)) {
@@ -297,7 +371,9 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
           seen.add(key);
           const parent = vertex === point ? b : point;
           scaled++;
-          yield row(binding, affineScaleRoles(binding, plane, division, { kind: 'tetra-volume-sq', tetra: [parent, ...fixed] }));
+          const scale = row(binding, affineScaleRoles(binding, plane, division, { kind: 'tetra-volume-sq', tetra: [parent, ...fixed] }));
+          if (vertex === point || !deferOutward) yield scale;
+          else outward.push(scale);
         }
     }
   // A foot that needs no generic projection is offered for every apex first: a projection onto an arbitrary plane waits
@@ -306,6 +382,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
   // A tetrahedron cut from a known body is measured by scaling that body; it needs no projection onto an arbitrary plane.
   for (const generic of [false, true])
     for (const apex of apices) {
+    if (generic) yield* outward.splice(0);
     if (generic && scaled) return;
     if (!view.spend()) return;
     const base = tetra.filter((point) => point !== apex) as unknown as Triple;
@@ -382,6 +459,7 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
       }
     }
   }
+  yield* outward.splice(0);
 }
 
 export function* incrementalMeasures(view: IncrementalGeometryView): IncrementalGeometryCursor {

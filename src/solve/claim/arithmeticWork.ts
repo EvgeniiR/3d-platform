@@ -243,6 +243,14 @@ function auditArithmetic(
     displayComparisons.set(second, reverse);
     return order;
   };
+  /** A number stands before what it multiplies: 2·a²·b², never a²·b²·2. */
+  const compareDisplayFactors = (first: number, second: number): number => {
+    const number = (id: number) => {
+      const entry = capture!.expressions.get(id)!;
+      return entry.kind === 'quantity' && entry.quantity.startsWith('constant:');
+    };
+    return Number(number(second)) - Number(number(first)) || compareDisplayOperands(first, second);
+  };
   const operation = (kind: Operation, ...operands: Expression[]): Expression => {
     const ordered = kind === 'add' || kind === 'multiply' ? [...operands].sort((a, b) => a.key - b.key) : operands;
     const key = identity(stableKey([kind, ordered.map((operand) => operand.key)]));
@@ -281,9 +289,12 @@ function auditArithmetic(
         id: key,
         kind: 'operation',
         operation: kind,
-        operands: (kind === 'add' || kind === 'multiply'
+        operands: (kind === 'add'
           ? [...operands].sort((a, b) => compareDisplayOperands(a.key, b.key))
-          : operands).map((operand) => operand.key),
+          : kind === 'multiply'
+            ? [...operands].sort((a, b) => compareDisplayFactors(a.key, b.key))
+            : operands
+        ).map((operand) => operand.key),
         ...(value ? { value } : {}),
       });
     return use({ key, value });
@@ -641,6 +652,17 @@ function auditArithmetic(
             }
             continue;
           }
+          case 'area.common-angle': {
+            const value = operation(
+              'multiply',
+              operation('multiply', operation('square', share(b.first, b.at, b.a)), operation('square', share(b.second, b.at, b.b))),
+              byKind('triangle-area-sq'),
+            );
+            const output = outputs[0];
+            if (output?.kind !== 'triangle-area-sq' || !value.value || stableKey(value.value) !== stableKey(output.value)) unknown.add(app.rule);
+            else known.set(scalarKey(output), value);
+            continue;
+          }
           case 'section.area-rectangle':
           case 'section.area-perpendicular-diagonals':
           case 'section.area-parallel-bases':
@@ -653,6 +675,7 @@ function auditArithmetic(
           case 'area.triangle-homothety':
           case 'section.area-projection':
           case 'section.area-corner-cuts':
+          case 'section.area-triangle-cuts':
           case 'section.area-trapezoid-strip': {
             if (!expanded) {
               unknown.add(app.rule);
@@ -703,6 +726,14 @@ function auditArithmetic(
               raw = operation(
                 'subtract',
                 ordinaryByKind('polygon-area-sq'),
+                removed.reduce((sum, area) => operation('add', sum, area)),
+              );
+            } else if (b.kind === 'section.area-triangle-cuts') {
+              const [whole, ...removed] = premises.filter((claim) => claim.kind === 'triangle-area-sq').map(ordinaryValue);
+              if (!whole || !removed.length) throw Error('Missing checked corner areas');
+              raw = operation(
+                'subtract',
+                whole,
                 removed.reduce((sum, area) => operation('add', sum, area)),
               );
             } else if (b.kind === 'section.area-trapezoid-strip')
@@ -1175,6 +1206,14 @@ function auditArithmetic(
           case 'regular.diameter': {
             const radius = premises.at(-1);
             if (radius?.kind !== 'length-sq') throw Error('Missing checked diameter radius');
+            if (outputs.length === 1 && radSqrt(radius.value) === null) {
+              // The radius of an octagon is a nested radical: the square of the diameter, four times the square of the radius, is
+              // written and the root is not an exact number to write.
+              const squared = operation('multiply', constant(4), read(radius));
+              if (squared.value && stableKey(squared.value) === stableKey(scalarValue(outputs[0]))) known.set(scalarKey(outputs[0]), squared);
+              else unknown.add(app.rule);
+              continue;
+            }
             const value = operation('multiply', constant(2), ordinaryValue(radius));
             if (outputs.length !== 1 || !value.value || stableKey(radSquare(value.value)) !== stableKey(scalarValue(outputs[0])))
               unknown.add(app.rule);
@@ -1573,8 +1612,12 @@ function auditArithmetic(
             ['metric.affine-length', 'metric.isosceles-altitude', 'regular.side-altitude'].includes(app.rule) ||
             (['metric.pythagoras', 'metric.pythagoras-leg', 'metric.right-triangle-altitude'].includes(app.rule) &&
               needsLengthEvaluation(app, { applications, root }))
-          )
-            ordinaryValue(outputs[0]);
+          ) {
+            // A length whose square has no exact root in the number type (a nested radical) is written as that root of the checked
+            // square and owes no calculation; the consumers read the square.
+            const squared = scalarValue(outputs[0]);
+            if (squared && radSqrt(squared) !== null) ordinaryValue(outputs[0]);
+          }
         } else if (result) {
           // An application whose scalar output nothing consumes (only its constructed foot is used) owes no arithmetic.
           if (outputs.length) unknown.add(app.rule);

@@ -439,6 +439,15 @@ interface BindingFields {
     readonly through: LineRef;
     readonly apart: PointId;
   };
+  /** A point whose division ratio is 0 or 1 is that end of the segment: the end lies wherever the point does. */
+  'position.parallel-plane-traces': {
+    readonly first: LineRef;
+    readonly second: LineRef;
+    readonly firstPlane: PlaneId;
+    readonly secondPlane: PlaneId;
+    readonly cutting: PlaneId;
+  };
+  'position.endpoint-identification': { readonly point: PointId; readonly endpoint: PointId; readonly plane: PlaneId };
   'position.division-outside': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly plane: PlaneId };
   'position.parallel-lines': { readonly first: LineRef; readonly second: LineRef; readonly witness: ParallelLinesWitness };
   'position.parallel-carrier-outside': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
@@ -600,6 +609,8 @@ interface BindingFields {
     readonly b: PointId;
     readonly right: PointId;
     readonly foot: PointId;
+    /** The line that names the foot, when it is not the line through the two ends. */
+    readonly carrier?: LineRef;
   };
   'section.rhombus-diagonals': { readonly cycle: Square };
   'section.area-parallelogram': { readonly cycle: Square };
@@ -635,6 +646,11 @@ interface BindingFields {
     readonly outline: Cycle;
     readonly cuts: readonly { readonly corner: 0 | 1 | 2 | 3; readonly incoming: PointId; readonly outgoing: PointId }[];
   };
+  'section.area-triangle-cuts': {
+    readonly triangle: Triple;
+    readonly outline: Cycle;
+    readonly cuts: readonly { readonly corner: 0 | 1 | 2; readonly incoming: PointId; readonly outgoing: PointId }[];
+  };
   'polygon.projection-convex': { readonly cycle: Cycle; readonly projected: Cycle; readonly first: PlaneId; readonly second: PlaneId };
   'section.area-projection': { readonly cycle: Cycle; readonly projected: Cycle; readonly first: PlaneId; readonly second: PlaneId };
   'section.area-goal': { readonly plane: PlaneId; readonly cycle: Cycle };
@@ -653,6 +669,12 @@ interface BindingFields {
     readonly origin: PointId;
     readonly from: PointId;
     readonly to: PointId;
+    readonly along: LineRef;
+    readonly plane: PlaneId;
+  };
+  'incidence.parallel-carrier': {
+    readonly point: PointId;
+    readonly through: PointId;
     readonly along: LineRef;
     readonly plane: PlaneId;
   };
@@ -833,6 +855,13 @@ interface BindingFields {
   'area.right-triangle': { readonly triangle: Triple; readonly rightVertex: PointId };
   'area.equilateral': { readonly triangle: Triple };
   'area.heron': { readonly triangle: Triple };
+  'area.common-angle': {
+    readonly at: PointId;
+    readonly a: PointId;
+    readonly b: PointId;
+    readonly first: PointId;
+    readonly second: PointId;
+  };
   'area.edge-scale': { readonly fixed: PointId; readonly a: PointId; readonly b: PointId; readonly point: PointId };
   'area.triangle-polygon': { readonly cycle: Triple };
   'area.regular-fan': { readonly cycle: Cycle; readonly centre: PointId };
@@ -1152,6 +1181,8 @@ export interface BackwardView {
   readonly factsOfKind?: (kind: Claim['kind']) => readonly Claim[];
   readonly snapshot: ProofSnapshot;
   readonly goal: ClaimPattern;
+  /** The patterns of the roots the whole search is asked to prove. */
+  readonly requestedGoals?: () => readonly ClaimPattern[];
   /** Frozen finite object domain; metadata cannot invent a point or a numeric parameter. */
   readonly points: readonly PointId[];
   readonly spend: () => boolean;
@@ -1196,6 +1227,11 @@ export interface TheoremDeclaration {
   readonly inverse?: (
     view: import('../rules/incrementalGeometry').IncrementalGeometryView,
   ) => import('../rules/incrementalGeometry').IncrementalGeometryCursor;
+  /**
+   * Roles of a theorem that a first proof tends to route around: a deep repair of a proof opens every goal with them. Other searches do
+   * not, because the row changes which support comes first, and a first support is what those searches are good for.
+   */
+  readonly repairRoles?: NonNullable<TheoremDeclaration['inverse']>;
   /** Absent kinds keep a finite adapter's theorem outside independent fact discovery. */
   readonly outputKinds?: readonly Claim['kind'][];
   readonly reads?: readonly Claim['kind'][];
@@ -1203,6 +1239,8 @@ export interface TheoremDeclaration {
   readonly backwardFacts?: true | readonly Claim['kind'][];
   /** The rule proposes part of its backward roles before the broad source scans, and the remainder in the ordinary scan. */
   readonly backwardEarly?: true;
+  /** The search holds the rule's backward rows back until the structural alternatives of their goal have stalled; a search-order hold, not a teaching price. */
+  readonly deferred?: true;
   /** One retained original proposer joins checked facts for this rule, independently of the number of consumers. */
   readonly forwardFacts?: true | readonly Claim['kind'][];
   /**

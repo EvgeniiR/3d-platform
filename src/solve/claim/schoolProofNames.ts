@@ -462,6 +462,10 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству площади треугольника');
     case 'section.noncollinear':
       return tr('по свойству выпуклого многоугольника');
+    case 'position.endpoint-identification':
+      return tr('по определению точки, делящей отрезок в данном отношении');
+    case 'position.parallel-plane-traces':
+      return tr('по теореме о пересечении двух параллельных плоскостей третьей');
     case 'position.division-outside':
     case 'incidence.noncollinear-plane':
       return tr('по аксиоме о прямой, имеющей с плоскостью две общие точки, от противного');
@@ -492,6 +496,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'incidence.translation':
     case 'incidence.translation-direction':
       return tr('по свойству параллельного переноса');
+    case 'incidence.parallel-carrier':
+      return tr('по теореме о прямой, параллельной прямой плоскости и проходящей через её точку');
     case 'metric.translation-length':
       return tr('через свойство диагоналей параллелограмма и формулу медианы');
     case 'construction.foot-line':
@@ -579,6 +585,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'section.polygon-partition':
       return tr('по определению разбиения многоугольника');
     case 'section.area-corner-cuts':
+    case 'section.area-triangle-cuts':
       return tr('через вычитание площадей отсечённых углов');
     case 'section.area-projection':
     case 'angle.area-projection':
@@ -685,6 +692,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'volume.affine-scale':
     case 'area.edge-scale':
       return tr('через отношение величин при общей высоте');
+    case 'area.common-angle':
+      return tr('по теореме о площадях треугольников с общим углом');
     case 'volume.part-scale':
       return tr('через умножение объёма целого на отношение объёмов');
     case 'volume.bipyramid-partition':

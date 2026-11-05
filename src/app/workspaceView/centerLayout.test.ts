@@ -11,7 +11,7 @@ function input(over: Partial<CenterLayoutInput> = {}): CenterLayoutInput {
     sketchFocus: 'figure',
     scene: createInitialState().scene,
     net: { hasFaces: true, hasBodies: false, warning: null, bodyWarning: undefined },
-    projection: { hasFaces: true, hasBodies: false, hasStepFigure: false, warning: null },
+    projection: { hasFaces: true, hasBodies: false, hasSpaceObjects: false, hasStepFigure: false, warning: null },
     fold: { hasFaces: true, hasCones: false },
     ...over,
   };
@@ -62,7 +62,7 @@ describe('the centre of the workspace', () => {
       input({
         centerView: 'projection',
         withFigurePreference: true,
-        projection: { hasFaces: false, hasBodies: false, hasStepFigure: false, warning: undefined },
+        projection: { hasFaces: false, hasBodies: false, hasSpaceObjects: false, hasStepFigure: false, warning: undefined },
       }),
     );
     expect(projection.flatAvailable).toBe(false);
@@ -74,7 +74,7 @@ describe('the centre of the workspace', () => {
       input({
         centerView: 'projection',
         withFigurePreference,
-        projection: { hasFaces: false, hasBodies: false, hasStepFigure: true, warning: null },
+        projection: { hasFaces: false, hasBodies: false, hasSpaceObjects: false, hasStepFigure: true, warning: null },
       }),
     );
     expect(view.flatAvailable).toBe(true);
@@ -88,7 +88,7 @@ describe('the centre of the workspace', () => {
     ).toBe(true);
     expect(
       centerLayout(
-        input({ centerView: 'projection', projection: { hasFaces: false, hasBodies: true, hasStepFigure: false, warning: null } }),
+        input({ centerView: 'projection', projection: { hasFaces: false, hasBodies: true, hasSpaceObjects: false, hasStepFigure: false, warning: null } }),
       ).flatAvailable,
     ).toBe(true);
   });

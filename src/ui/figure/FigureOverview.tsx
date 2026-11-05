@@ -8,10 +8,15 @@ import { bodyWord, describeCircle, describePolyhedron, describeSection } from '.
 import { figureMeasures } from '../../model/measures';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from '../atoms';
 import { catalogGroups } from '../../app/catalogGroups';
+import { getTemplate } from '../../model/templates';
 import type { FigurePanelProps } from './types';
-import { MeasureReveal } from './panelParts';
+import { MeasureReveal, PanelDisclosure } from './panelParts';
+import { ObjectActionButtons } from './ActionButtons';
+import { figureBodyActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
 import { FigureEditedCallout, FigureIssueList } from './figureNotices';
 import { FigureSummary } from './FigureSummary';
+import { CoordinatePointCard } from './CoordinatePointCard';
+import { ShowCoordinatePlanes } from './ShowCoordinatePlanes';
 import { CatalogGroupView, FigureElements } from './ObjectCatalog';
 
 export function FigureOverview({
@@ -67,6 +72,12 @@ export function FigureOverview({
   const objectsHelp = useExplanation();
   const objectsExplanation = constructed ? tr('Выберите объект на чертеже или в списке, чтобы посмотреть его размеры и оформление.') : null;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
+  // A sphere, a cylinder or a cone in or about the figure: one press builds the centres and the body.
+  const bodyActions = useMemo(() => (vertices >= 4 ? figureBodyActions({ state, faces }) : []), [vertices, state, faces]);
+  const runBodyAction = (action: ObjectAction): void => {
+    if (action.effect.kind === 'select') onSelect(action.effect.selection);
+    else runObjectAction(action.effect, dispatch, action.repeatable);
+  };
   /*
    * The volume and the total surface of the figure itself — in the same place as its vertices
    * and faces, and under the same «Показать размеры» (Show dimensions) button as for a face, an
@@ -110,7 +121,14 @@ export function FigureOverview({
         {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
+        {bodyActions.length > 0 ? (
+          <PanelDisclosure title={tr('Вписать или описать тело')}>
+            <ObjectActionButtons actions={bodyActions} onRun={runBodyAction} />
+          </PanelDisclosure>
+        ) : null}
       </FigureSummary>
+
+      {getTemplate(state.templateId)?.firstStep === 'coordinate-point' ? <CoordinatePointCard state={state} dispatch={dispatch} /> : null}
 
       <section className="overview-card" aria-labelledby="objects-overview-heading">
         <div className="overview-card__head">
@@ -124,6 +142,10 @@ export function FigureOverview({
         <Button className="overview-add" onClick={() => onRoute('add')}>
           {tr('Добавить построение')}
         </Button>
+        {/* Without a polyhedron the frame is the scene: its planes are one press away wherever its axes are drawn. */}
+        {faces.length === 0 && state.presentation.flags.axes ? (
+          <ShowCoordinatePlanes scene={scene} resolved={resolved} faces={faces} dispatch={dispatch} className="overview-add" />
+        ) : null}
         {objectsExplanation ? (
           <Explanation explanation={objectsHelp}>
             <p className="hint">{objectsExplanation}</p>

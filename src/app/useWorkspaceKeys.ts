@@ -42,6 +42,8 @@ export interface WorkspaceKeysInput {
   setSelectedObjects: Dispatch<SetStateAction<SceneObjectSelections>>;
   collectingActionId: string | null;
   setCollectingActionId: (id: string | null) => void;
+  addingToSelection: boolean;
+  setAddingToSelection: (adding: boolean) => void;
   setHoveredObject: (selection: SceneObjectSelection | null) => void;
   setFigureRoute: (route: FigureRoute) => void;
   sketchRelationPicking: boolean;
@@ -126,6 +128,7 @@ export function useWorkspaceKeys(input: WorkspaceKeysInput): void {
         notesEditing: now.notesEditing,
         menuOpen: now.contextMenuSource !== null,
         statementPicking: now.statementPicking,
+        addingToSelection: now.addingToSelection,
         collecting: now.collectingActionId !== null,
         sketchRelationPicking: now.sketchRelationPicking,
         pendingSegment: state.pendingSegmentStart !== null,
@@ -149,6 +152,9 @@ export function useWorkspaceKeys(input: WorkspaceKeysInput): void {
         case 'cancel-statement-pick':
           event.preventDefault();
           now.cancelStatementPick();
+          return;
+        case 'cancel-adding':
+          now.setAddingToSelection(false);
           return;
         case 'cancel-collecting':
           now.setCollectingActionId(null);
@@ -175,6 +181,7 @@ export function useWorkspaceKeys(input: WorkspaceKeysInput): void {
           if (state.mode !== 'select') now.dispatch({ type: 'set-mode', mode: 'select' });
           now.setSelectedObjects([]);
           now.setCollectingActionId(null);
+          now.setAddingToSelection(false);
           now.setHoveredObject(null);
           now.setFigureRoute('overview');
           return;

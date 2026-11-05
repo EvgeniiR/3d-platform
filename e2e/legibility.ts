@@ -101,7 +101,7 @@ export async function illegibleText(page: Page, scope = 'body'): Promise<Illegib
       if (!text || !element || seen.has(element)) continue;
       seen.add(element);
       if (element.closest('title, desc, script, style, option, [aria-hidden="true"], .katex-mathml')) continue;
-      if (element.closest(':disabled, [aria-disabled="true"], [data-suppressed="true"]')) continue;
+      if (element.closest(':disabled, label:has(:disabled), [aria-disabled="true"], [data-suppressed="true"]')) continue;
       if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const box = element.getBoundingClientRect();
       if (box.width < 1 || box.height < 1 || box.bottom < 0 || box.right < 0 || box.top > innerHeight || box.left > innerWidth) continue;

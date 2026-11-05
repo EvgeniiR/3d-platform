@@ -7,28 +7,33 @@
  * flattens them. The rules that decide a span live here and nowhere else; `visible.ts` holds the
  * primitives (facing, the ray against the convex body) and `quadric.ts` the round solids.
  *
- * - A straight line is cut where occlusion may change and each piece is classified. A polyhedron's
- *   own edge is decided by the facing of its faces, unless a round solid may hide it too.
+ * One containment rule serves every pair of bodies (the figure, the round solids, the polyhedra on
+ * points; `containment.ts`). A thing is hidden by its own body by that body's own rule and by the
+ * other bodies standing in front of it, except those that contain the body it belongs to: a body is
+ * drawn through its container. A body it contains cannot cover it either.
+ *
+ * - A polyhedron's own edge and a side of a polyhedron on points are decided by the facing of their
+ *   faces, then cut by the bodies that may hide them.
  * - A circle on a face is a circle in the face's plane: a piece is hidden when the face is turned
- *   away or a round solid stands in front of it.
+ *   away or a body in front covers it.
  * - A circle lying on a round solid's own surface (a base, the equator, a silhouette circle, a round
- *   section) is split into pieces, and a piece is probed on the circle itself: its own surface
- *   first, then the other solids. The faces of a polyhedron around a round solid never dash a
- *   curve on it, as they never dash its outline: the solid is a mathematical object drawn through
- *   its container, the front half of its equator is solid and only its own far half is dashed.
- * - A side of a polyhedron on points is an edge of its own body: visible where its own faces show
- *   it, and hidden by a body in front only when that body does not contain it (D-070). A polyhedron
- *   on points hides other lines only when the figure does not contain it; an inner one can only
- *   hide what the figure already hides.
+ *   section) and the silhouette generators are split into pieces; a piece of a circle is probed on the
+ *   circle itself: its own surface first, then the other bodies.
+ * - A line with no body of its own (a drawn segment, a cue line, a side of a polygonal section) belongs
+ *   to the smallest body containing both its ends, and the bodies containing that one do not hide it.
+ *   A polyhedron on points inside the figure hides only the sides of other polyhedra on points: an
+ *   inner one can only hide what the figure already hides.
  */
 
 import { arcMidpoint, circlePath } from './circle';
-import { hiddenOnOwnSurface, occludedBySolid, solidCircles, solidSilhouette, sphereEquator, type Solid, type SolidCircle } from './quadric';
+import { bodyKey, containersOf, FIGURE_KEY, NO_CONTAINMENT, polyhedronKey, type Containment } from './containment';
+import { hiddenOnOwnSurface, solidCircles, solidContains, solidSilhouette, sphereEquator, type Solid, type SolidCircle } from './quadric';
 import type { Eye, Vec } from './vec';
 import {
   edgeKey,
   frontFaces,
   occluded,
+  shellContains,
   splitByVisibility,
   visibleEdgeKeys,
   type ConvexShell,
@@ -46,11 +51,9 @@ export function faceKey(ids: readonly string[]): string {
   return [...ids].sort().join('|');
 }
 
-/** A polyhedron on points as the visibility rule sees it: its faces and the bodies it is drawn through. */
+/** A polyhedron on points as the visibility rule sees it: its faces; what contains it is in the containment record. */
 export interface PolyhedronShell extends ConvexShell {
   id: string;
-  /** The bodies it lies in: it is drawn through them (D-070), as a round solid is drawn through its container. */
-  within: { figure: boolean; bodies: readonly string[]; shells: readonly string[] };
 }
 
 /** The scene seen from one eye: the occluders, the eye and the facing of the faces, worked out once. */
@@ -64,20 +67,31 @@ export interface SceneVisibility {
   readonly visibleEdges: ReadonlySet<string>;
   /** The polyhedra on points, all of them (`occluders.shells` keeps the ones that hide other lines). */
   readonly shells: readonly PolyhedronShell[];
-  /** Ids of the round bodies, parallel to `occluders.solids`: a shell is drawn through the ones that contain it. */
+  /** Ids of the round bodies, parallel to `occluders.solids`. */
   readonly bodyIds: readonly string[];
   /** Per shell, the sides with at least one of its own faces turned toward the viewer. */
   readonly shellEdges: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Which body lies in which: a thing is drawn through the bodies that contain its body. */
+  readonly containment: Containment;
+  /** Per body key, the keys of the bodies it contains (the reverse of `containment`). */
+  readonly inside: ReadonlyMap<string, readonly string[]>;
+  /** The occluders worked out for an owner already, by key. */
+  readonly cache: Map<string, Occluders>;
 }
 
 export function sceneVisibility(
   occluders: Occluders,
   eye: Eye,
-  extra: { bodyIds?: readonly string[]; shells?: readonly PolyhedronShell[] } = {},
+  extra: { bodyIds?: readonly string[]; shells?: readonly PolyhedronShell[]; containment?: Containment } = {},
 ): SceneVisibility {
   const front = frontFaces(occluders.faces, occluders.centre, eye);
   const shells = extra.shells ?? [];
-  const hiding = shells.filter((shell) => !shell.within.figure);
+  const containment = extra.containment ?? NO_CONTAINMENT;
+  const inside = new Map<string, string[]>();
+  for (const [inner, outers] of Object.entries(containment.containers)) {
+    for (const outer of outers) inside.set(outer, [...(inside.get(outer) ?? []), inner]);
+  }
+  const hiding = shells.filter((shell) => !withinFigure(containment, shell.id));
   return {
     occluders: hiding.length > 0 ? { ...occluders, shells: [...(occluders.shells ?? []), ...hiding] } : occluders,
     eye,
@@ -87,68 +101,145 @@ export function sceneVisibility(
     shells,
     bodyIds: extra.bodyIds ?? [],
     shellEdges: new Map(shells.map((shell) => [shell.id, visibleEdgeKeys(shell.faces, frontFaces(shell.faces, shell.centre, eye))])),
+    containment,
+    inside,
+    cache: new Map(),
   };
 }
 
-/** Whether a point is hidden by the polyhedron or a round solid. */
+function withinFigure(containment: Containment, shellId: string): boolean {
+  return containersOf(containment, polyhedronKey(shellId)).includes(FIGURE_KEY);
+}
+
+/**
+ * The occluders for something that belongs to the body `key`: every body except itself, the ones that
+ * contain it (it is drawn through them) and the ones it contains (they cannot cover a point of its
+ * surface, the body being convex). A polyhedron on points inside the figure hides only the sides of
+ * other polyhedra on points. `own` is a copy of the body's solid when the thing carries one.
+ */
+function ownerOccluders(visibility: SceneVisibility, key: string, own?: Solid): Occluders {
+  const cached = visibility.cache.get(key);
+  if (cached) return cached;
+  const { containment, inside } = visibility;
+  const drop = new Set([key, ...containersOf(containment, key), ...(inside.get(key) ?? [])]);
+  const found = occludersWithout(visibility, drop, key.startsWith(polyhedronKey('')), own);
+  visibility.cache.set(key, found);
+  return found;
+}
+
+function occludersWithout(visibility: SceneVisibility, drop: ReadonlySet<string>, innerShells: boolean, own?: Solid): Occluders {
+  const { occluders, bodyIds, containment } = visibility;
+  return {
+    faces: drop.has(FIGURE_KEY) ? [] : occluders.faces,
+    centre: occluders.centre,
+    solids: occluders.solids.filter((solid, index) => !drop.has(bodyKey(bodyIds[index])) && !(own && sameSolid(solid, own))),
+    shells: visibility.shells.filter(
+      (shell) => !drop.has(polyhedronKey(shell.id)) && (innerShells || !withinFigure(containment, shell.id)),
+    ),
+  };
+}
+
+/** The key of the round body that `solid` is, by the id given or else by its numbers. */
+function roundKey(visibility: SceneVisibility, solid: Solid, bodyId?: string): string {
+  if (bodyId !== undefined) return bodyKey(bodyId);
+  const index = visibility.occluders.solids.findIndex((candidate) => sameSolid(candidate, solid));
+  return index >= 0 ? bodyKey(visibility.bodyIds[index]) : `solid:${JSON.stringify(solid)}`;
+}
+
+/** Whether the point lies in the body `key` (a point on its surface counts as inside). */
+function containsPoint(visibility: SceneVisibility, key: string, at: Vec): boolean {
+  const { occluders, bodyIds, containment } = visibility;
+  if (key === FIGURE_KEY) return occluders.faces.length > 0 && shellContains(occluders, [at], containment.tolerance);
+  const index = bodyIds.findIndex((id) => bodyKey(id) === key);
+  if (index >= 0) return solidContains(occluders.solids[index], at, containment.tolerance);
+  const shell = visibility.shells.find((candidate) => polyhedronKey(candidate.id) === key);
+  return shell !== undefined && shellContains(shell, [at], containment.tolerance);
+}
+
+/**
+ * The occluders for a line or a point that belongs to no body: the bodies containing the smallest body
+ * that holds all of `points` do not hide it. With no such body, or none inside another, everything hides it.
+ */
+function freeOccluders(visibility: SceneVisibility, points: readonly Vec[]): Occluders {
+  const { containment, occluders, bodyIds } = visibility;
+  if (Object.keys(containment.containers).length === 0) return occluders;
+  const keys = [
+    ...(occluders.faces.length > 0 ? [FIGURE_KEY] : []),
+    ...bodyIds.map(bodyKey),
+    ...visibility.shells.map((shell) => polyhedronKey(shell.id)),
+  ];
+  const holding = keys.filter((key) => points.every((at) => containsPoint(visibility, key, at)));
+  const smallest = holding.find((key) => holding.every((other) => other === key || containersOf(containment, key).includes(other)));
+  if (smallest === undefined) return occluders;
+  const cacheKey = `line:${smallest}`;
+  const cached = visibility.cache.get(cacheKey);
+  if (cached) return cached;
+  const found = occludersWithout(visibility, new Set(containersOf(containment, smallest)), false);
+  visibility.cache.set(cacheKey, found);
+  return found;
+}
+
+function hasOccluders(occluders: Occluders): boolean {
+  return occluders.faces.length > 0 || occluders.solids.length > 0 || (occluders.shells?.length ?? 0) > 0;
+}
+
+/** A line on a body's surface: hidden whole when its own surface turns it away, else cut by the other bodies. */
+function ownedSpans(visibility: SceneVisibility, key: string, shown: boolean, from: Vec, to: Vec, own?: Solid): Span[] {
+  if (!shown) return [{ from, to, hidden: true }];
+  const occluders = ownerOccluders(visibility, key, own);
+  if (!hasOccluders(occluders)) return [{ from, to, hidden: false }];
+  return splitByVisibility(occluders, visibility.eye, from, to);
+}
+
+/** Whether a point that belongs to no body is hidden by the bodies in front of it. */
 export function pointHidden(visibility: SceneVisibility, at: Vec): boolean {
-  return occluded(visibility.occluders, visibility.eye, at);
+  return occluded(freeOccluders(visibility, [at]), visibility.eye, at);
 }
 
 /** An arbitrary segment, cut at the places where occlusion may change. */
 export function lineSpans(visibility: SceneVisibility, from: Vec, to: Vec): Span[] {
-  return splitByVisibility(visibility.occluders, visibility.eye, from, to);
+  return splitByVisibility(freeOccluders(visibility, [from, to]), visibility.eye, from, to);
 }
 
 /**
- * A polyhedron's edge. The facing of its faces decides it; with round solids present the edge is
- * cut by the general rule as well, since a sphere can stand in front of an edge.
+ * A polyhedron's edge. The facing of its faces decides it; the round solids and the polyhedra on
+ * points in front of it cut it as well, except the ones that contain the figure.
  */
 export function edgeSpans(visibility: SceneVisibility, aId: string, bId: string, from: Vec, to: Vec): Span[] {
-  const { faces, solids, shells } = visibility.occluders;
-  if (solids.length > 0 || (shells?.length ?? 0) > 0) return lineSpans(visibility, from, to);
-  const shown = faces.length === 0 || visibility.visibleEdges.has(edgeKey(aId, bId));
-  return [{ from, to, hidden: !shown }];
+  const shown = visibility.occluders.faces.length === 0 || visibility.visibleEdges.has(edgeKey(aId, bId));
+  return ownedSpans(visibility, FIGURE_KEY, shown, from, to);
 }
 
 /**
  * A side of a polyhedron on points. Not facing the viewer by its own faces it is hidden; facing,
- * it is hidden only by the bodies in front of it that do not contain it: the figure, round solids
- * and other polyhedra on points, except the ones it lies in (D-070).
+ * it is hidden only by the bodies in front of it that do not contain it (D-070).
  */
 export function shellSideSpans(visibility: SceneVisibility, shellId: string, aId: string, bId: string, from: Vec, to: Vec): Span[] {
-  const shell = visibility.shells.find((candidate) => candidate.id === shellId);
-  if (!shell) return lineSpans(visibility, from, to);
-  if (!visibility.shellEdges.get(shellId)?.has(edgeKey(aId, bId))) return [{ from, to, hidden: true }];
-  const { occluders, bodyIds } = visibility;
-  const faces = shell.within.figure ? [] : occluders.faces;
-  const solids = occluders.solids.filter((_, index) => !shell.within.bodies.includes(bodyIds[index]));
-  const shells = visibility.shells.filter((other) => other.id !== shellId && !shell.within.shells.includes(other.id));
-  if (faces.length === 0 && solids.length === 0 && shells.length === 0) return [{ from, to, hidden: false }];
-  return splitByVisibility({ faces, centre: occluders.centre, solids, shells }, visibility.eye, from, to);
+  if (!visibility.shells.some((candidate) => candidate.id === shellId)) return lineSpans(visibility, from, to);
+  const shown = visibility.shellEdges.get(shellId)?.has(edgeKey(aId, bId)) === true;
+  return ownedSpans(visibility, polyhedronKey(shellId), shown, from, to);
 }
 
 /**
  * A circle on a face, in pieces. A face turned toward the viewer shows its circle, a face turned
- * away hides it, and a round solid in front of a piece hides that piece. A face the figure does
- * not know does not hide anything.
+ * away hides it, and a body in front of a piece hides that piece, unless it contains the figure.
+ * A face the figure does not know does not hide anything.
  */
 export function faceCirclePieces(
   visibility: SceneVisibility,
   circle: { center: Vec; normal: Vec; radius: number; faceIds: readonly string[] },
 ): Span[] {
   const turnedAway = visibility.frontByKey.get(faceKey(circle.faceIds)) === false;
-  const { solids } = visibility.occluders;
+  const others = ownerOccluders(visibility, FIGURE_KEY);
   return piecesOf(circle, (from, to) => {
     if (turnedAway) return true;
-    const middle = arcMidpoint(circle.center, circle.radius, from, to);
-    return solids.some((solid) => occludedBySolid(solid, visibility.eye, middle));
+    return occluded(others, visibility.eye, arcMidpoint(circle.center, circle.radius, from, to));
   });
 }
 
 /**
  * Whether a piece of a circle lying on the surface of `own` is hidden: by that surface itself
- * first, then by the other round solids. The polyhedron's faces do not hide it.
+ * first, then by the other bodies in front of it, except the ones that contain `own`.
  */
 export function surfaceArcHidden(
   visibility: SceneVisibility,
@@ -156,33 +247,35 @@ export function surfaceArcHidden(
   circle: { center: Vec; radius: number },
   from: Vec,
   to: Vec,
+  bodyId?: string,
 ): boolean {
-  const { eye, occluders } = visibility;
   const middle = arcMidpoint(circle.center, circle.radius, from, to);
-  if (hiddenOnOwnSurface(own, eye, middle)) return true;
-  return occluders.solids.some((solid) => !sameSolid(solid, own) && occludedBySolid(solid, eye, middle));
+  if (hiddenOnOwnSurface(own, visibility.eye, middle)) return true;
+  return occluded(ownerOccluders(visibility, roundKey(visibility, own, bodyId), own), visibility.eye, middle);
 }
 
 /** A circle lying on the surface of `own` (a round section), in pieces. */
-export function surfaceCirclePieces(visibility: SceneVisibility, own: Solid, circle: SolidCircle): Span[] {
-  return piecesOf(circle, (from, to) => surfaceArcHidden(visibility, own, circle, from, to));
+export function surfaceCirclePieces(visibility: SceneVisibility, own: Solid, circle: SolidCircle, bodyId?: string): Span[] {
+  return piecesOf(circle, (from, to) => surfaceArcHidden(visibility, own, circle, from, to, bodyId));
 }
 
 /**
- * A round solid's drawn outline: the silhouette generators (always visible) and its circles in
- * rings of pieces — the bases, the equator, the silhouette circle of a sphere.
+ * A round solid's drawn outline: the silhouette generators in pieces, visible or hidden by the other
+ * bodies, and its circles in rings of pieces — the bases, the equator, the silhouette circle of a sphere.
  */
 export function solidOutline(
   visibility: SceneVisibility,
   solid: Solid,
-): { segments: [Vec, Vec][]; circles: SolidCircle[]; rings: Span[][] } {
+  bodyId?: string,
+): { segments: Span[]; circles: SolidCircle[]; rings: Span[][] } {
   const silhouette = solidSilhouette(solid, visibility.eye);
   const equator = sphereEquator(solid, visibility.eye);
   const circles = [...solidCircles(solid), ...(equator ? [equator] : []), ...silhouette.circles];
+  const key = roundKey(visibility, solid, bodyId);
   return {
-    segments: silhouette.segments,
+    segments: silhouette.segments.flatMap(([from, to]) => ownedSpans(visibility, key, true, from, to, solid)),
     circles,
-    rings: circles.map((circle) => surfaceCirclePieces(visibility, solid, circle)),
+    rings: circles.map((circle) => surfaceCirclePieces(visibility, solid, circle, bodyId)),
   };
 }
 

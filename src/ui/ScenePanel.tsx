@@ -13,8 +13,11 @@ import type { Vec } from '../geometry/vec';
 import { sceneCover } from './drawerCover';
 import type { MeasureScale } from '../math/dimension';
 import type { BodyPickHit, BodyPreview, FacePickHit, FacePreview, PracticeTarget, RenderFigure, ScenePickHit } from '../scene/renderFigure';
+import type { CoordinateAxis } from '../model/coordinateFrame';
+import type { FitRequest } from '../app/store/framing';
 import type { DragAxis, LabelScale, PickKind, Projection, StandardView, ViewportFlags } from '../scene/view';
 import type { DragFreezeReason } from '../scene/pointerController';
+import { drawnFlags } from '../scene/axes';
 import { Viewport } from '../scene/viewport';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
@@ -117,6 +120,8 @@ export interface ScenePanelProps {
   /** How the scene is drawn: perspective or parallel projection; see `PresentationState.projection`. */
   projection: Projection;
   refitToken: number;
+  /** The points a coordinate construction created: the figure is fitted when some are off the canvas. */
+  fitRequest: FitRequest;
   mode: InteractionMode;
   /** A temporary choice of a reference for the statement does not change the main construction mode. */
   referencePickActive?: boolean;
@@ -145,7 +150,9 @@ export interface ScenePanelProps {
   onPickPolyhedron: (id: string, additive: boolean) => void;
   onPickPolyhedronFace?: (id: string, ids: string[], additive: boolean) => void;
   onPickCircle: (id: string, at: [number, number, number], additive: boolean) => void;
-  onPickSection: (id: string, additive: boolean) => void;
+  onPickAxis: (axis: CoordinateAxis, at: [number, number, number], additive: boolean) => void;
+  onPickGrid: (at: [number, number, number]) => void;
+  onPickSection: (id: string, at: [number, number, number], additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
   onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
   /** A click that missed everything: no object of the drawing was under the pointer. */
@@ -164,6 +171,9 @@ export interface ScenePanelProps {
   onDragCancel: () => void;
   /** Exact placement promised by a circle contour click. */
   onPreviewCircle: (id: string, at: [number, number, number]) => FacePreview | null;
+  /** The same for a coordinate axis: the coordinate the press would give. */
+  onPreviewAxis: (axis: CoordinateAxis, at: [number, number, number]) => FacePreview | null;
+  onPreviewGrid: (at: [number, number, number]) => FacePreview | null;
   /** Exact placement promised by a face click. */
   onPreviewFace: (ids: string[], hit: FacePickHit) => FacePreview | null;
   /** The same for a segment: where and what will appear on a click on it. */
@@ -192,11 +202,13 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   pan: [],
   // A section is selected, not built upon: it appears here and nowhere else. Its outline
   // takes a click like a line; its fill competes with the faces below by depth.
-  select: ['point', 'segment', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
+  select: ['point', 'segment', 'axis', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
-  points: ['point', 'segment', 'circle', 'face', 'body'],
-  draw: ['point', 'segment', 'circle', 'face', 'body'],
+  // The grid is the last target of the tools that place a point, and only where the scene has no figure.
+  // A plane in space takes a point as a face does; the cut of a body takes none (D-103).
+  points: ['point', 'segment', 'axis', 'circle', 'window', 'face', 'body', 'grid'],
+  draw: ['point', 'segment', 'axis', 'circle', 'window', 'face', 'body', 'grid'],
   move: ['point'],
   // Only the sketch page's own flat SVG (`SketchPanel.tsx`) ever sees these modes — the
   // 3D scene is never shown while it is open (see `withFigure` in `App.tsx`) — so there is
@@ -221,6 +233,7 @@ const OPERAND_PICK: Record<OperandKind, PickKind> = {
   face: 'face',
   circle: 'circle',
   section: 'section',
+  axis: 'axis',
 };
 
 /**
@@ -265,7 +278,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickPoint: (id, additive) => latest.current.onPickPoint(id, additive),
       onPickSegment: (ids, at, additive, polyhedronId) => latest.current.onPickSegment(ids, at, additive, polyhedronId),
       onPickCircle: (id, at, additive) => latest.current.onPickCircle(id, at, additive),
-      onPickSection: (id, additive) => latest.current.onPickSection(id, additive),
+      onPickAxis: (axis, at, additive) => latest.current.onPickAxis(axis, at, additive),
+      onPickGrid: (at) => latest.current.onPickGrid(at),
+      onPickSection: (id, at, additive) => latest.current.onPickSection(id, at, additive),
       onPickPolyhedron: (id, additive) => latest.current.onPickPolyhedron(id, additive),
       onPickPolyhedronFace: (id, ids, additive) => latest.current.onPickPolyhedronFace?.(id, ids, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
@@ -283,6 +298,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragStatus: (status) => setDragFreeze(status),
       onDragActive: (active) => setDragging(active),
       previewCircle: (id, at) => latest.current.onPreviewCircle(id, at),
+      previewAxis: (axis, at) => latest.current.onPreviewAxis(axis, at),
+      previewGrid: (at) => latest.current.onPreviewGrid(at),
       previewFace: (ids, hit) => latest.current.onPreviewFace(ids, hit),
       previewSegment: (ids, at) => latest.current.onPreviewSegment(ids, at),
       previewBody: (id, hit) => latest.current.onPreviewBody(id, hit),
@@ -340,6 +357,13 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setFigure(props.figure, { refit });
   }, [props.figure, props.refitToken]);
 
+  const lastFit = useRef(props.fitRequest.token);
+  useEffect(() => {
+    if (lastFit.current === props.fitRequest.token) return;
+    lastFit.current = props.fitRequest.token;
+    viewportRef.current?.fitToShow(props.fitRequest.pointIds);
+  }, [props.fitRequest]);
+
   useEffect(() => {
     viewportRef.current?.setFramingCues(props.framingCues, props.framingSteps);
   }, [props.framingCues, props.framingSteps, props.refitToken]);
@@ -388,8 +412,8 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   }, [props.measure, selectedObjectsKey]);
 
   useEffect(() => {
-    viewportRef.current?.setFlags(props.flags);
-  }, [props.flags]);
+    viewportRef.current?.setFlags(drawnFlags(props.flags, props.scale));
+  }, [props.flags, props.scale]);
 
   useEffect(() => {
     viewportRef.current?.setLabelScale(props.labelScale);
@@ -650,7 +674,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                     )}
                   />
                 )}
-                {props.mode === 'move' ? (
+                {/* The choice is for a free point: one on a plane or a line travels along it. */}
+                {props.mode === 'move' &&
+                (props.draggable.size === 0 || [...props.draggable.values()].some((constraint) => constraint.kind === 'space')) ? (
                   <Segmented
                     value={props.dragAxis}
                     onChange={props.onDragAxisChange}

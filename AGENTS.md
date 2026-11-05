@@ -30,7 +30,9 @@ verbatim; the audience remains secondary-school mathematics teachers.
 ## Product scope
 
 - The platform is designed for grade 10-11 solid geometry and Unified State Exam (EGE)
-  problems on closed convex polyhedra.
+  problems on closed convex polyhedra. It also covers the introductory lesson on the rectangular
+  coordinate system in space, in a scene without a polyhedron, where planes, lines and points in space
+  are in scope too.
 - Support for non-convex bodies and figures with more than 40 vertices is out of the
   current scope.
 - Dimensions are written as numbers, in one shared positive scale `a`, or in an ordinary

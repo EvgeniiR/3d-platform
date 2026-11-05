@@ -4,7 +4,7 @@ import { trRich } from '../trRich';
 
 import type { ReactNode } from 'react';
 import { faceRefsForDisplay } from '../../model/sceneNames';
-import { segmentMeasures } from '../../model/measures';
+import { segmentMeasures, vectorMeasures } from '../../model/measures';
 import type { Scene, Segment } from '../../model/types';
 import type { Action } from '../../app/store';
 import { segmentColor } from '../../scene/palette';
@@ -76,6 +76,29 @@ function VectorChoice({
   );
 }
 
+/**
+ * Solid or dashed over the whole length. A choice of two looks, not a press: the dash says
+ * "auxiliary line" on a school drawing, and neither half of the control is the default.
+ */
+function LineStyleChoice({ dashed, onChange }: { dashed: boolean; onChange: () => void }): ReactNode {
+  return (
+    <PanelDisclosure title={tr('Линия')}>
+      <div className="segment-inspector__field">
+        <Segmented
+          value={dashed ? 'dashed' : 'solid'}
+          onChange={(value) => {
+            if ((value === 'dashed') !== dashed) onChange();
+          }}
+          options={[
+            { value: 'solid', label: tr('Сплошная') },
+            { value: 'dashed', label: tr('Пунктирная') },
+          ]}
+        />
+      </div>
+    </PanelDisclosure>
+  );
+}
+
 /** All the properties of the selected segment are found in one stable full-size block. */
 function SegmentInspector({
   segment,
@@ -94,7 +117,7 @@ function SegmentInspector({
   /** The segment's ordinary actions; `objectActions` decides what they are. */
   actions: ReactNode;
   /** The visible appearance section with the palette and the arrow. */
-  appearance: (style: ReactNode, secondary?: ReactNode) => ReactNode;
+  appearance: (style: ReactNode, secondary?: ReactNode, lineStyle?: string | null) => ReactNode;
   /** Destructive actions: here too they stand last. */
   dangerActions: ReactNode;
   furtherActions: ReactNode;
@@ -119,14 +142,20 @@ function SegmentInspector({
           colorOf={(color) => segmentColor(segment.kind, color)}
           onColor={(color) => dispatch({ type: 'set-segment-color', id: segment.id, color })}
         />,
-        <VectorChoice
-          straight={lineHeading(scene, { ...segment, arrow: false })}
-          from={nameOf(segment.a)}
-          to={nameOf(segment.b)}
-          arrow={Boolean(segment.arrow)}
-          extended={Boolean(segment.extend)}
-          onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
-        />,
+        <>
+          <VectorChoice
+            straight={lineHeading(scene, { ...segment, arrow: false })}
+            from={nameOf(segment.a)}
+            to={nameOf(segment.b)}
+            arrow={Boolean(segment.arrow)}
+            extended={Boolean(segment.extend)}
+            onChange={() => dispatch({ type: 'toggle-segment-arrow', id: segment.id })}
+          />
+          {segment.kind === 'drawn' ? (
+            <LineStyleChoice dashed={segment.dashed === true} onChange={() => dispatch({ type: 'toggle-segment-dashed', id: segment.id })} />
+          ) : null}
+        </>,
+        segment.kind === 'drawn' && segment.dashed === true ? tr('Пунктирная') : null,
       )}
 
       <div className="segment-inspector__actions">
@@ -186,7 +215,7 @@ export function inspectEdge(ctx: InspectorContext, selection: Extract<SceneObjec
         />,
       )}
     </>,
-    from && to ? segmentMeasures(from, to, state.scale) : [],
+    from && to ? [...segmentMeasures(from, to, state.scale), ...(line.arrow ? vectorMeasures(positionOf(line.a) ?? from, positionOf(line.b) ?? to) : [])] : [],
   );
 }
 
@@ -210,6 +239,24 @@ export function inspectSegment(ctx: InspectorContext, selection: Extract<SceneOb
       dangerActions={removals}
       dispatch={dispatch}
     />,
-    from && to ? segmentMeasures(from, to, state.scale) : [],
+    // A vector (an arrow at its end) also gives its coordinates, from the tail to the head.
+    from && to ? [...segmentMeasures(from, to, state.scale), ...(segment.arrow ? vectorMeasures(from, to) : [])] : [],
+  );
+}
+
+/**
+ * An axis of the coordinate frame. It is part of the frame and not a construction of the lesson:
+ * there is nothing to hide or delete, and its drawing is switched in the View menu. What it
+ * starts is a projection of a point onto it.
+ */
+export function inspectAxis(ctx: InspectorContext): ReactNode {
+  const { main, furtherActions, title, shell } = ctx;
+  return shell(
+    title,
+    <>
+      {main}
+      {furtherActions}
+      <Callout kind="info">{tr('Ось — часть системы координат: её показ включается в меню «Вид».')}</Callout>
+    </>,
   );
 }

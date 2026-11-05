@@ -6,6 +6,7 @@ import {
   exitWalkthrough,
   openDocumentState,
   openWalkthrough,
+  waitForSavedDraft,
   waitForScene,
   waitForStoredWork,
   walkthroughCard,
@@ -40,6 +41,8 @@ for (const retainedRoute of [false, true]) {
 
     for (const reload of [false, true]) {
       if (reload) {
+        // The status still reads saved until the write: the open walkthrough itself has to reach the draft.
+        await waitForSavedDraft(page, '"surface":"walkthrough"');
         await waitForStoredWork(page);
         await page.reload();
         await expect(page.locator('.viewport canvas')).toBeVisible();

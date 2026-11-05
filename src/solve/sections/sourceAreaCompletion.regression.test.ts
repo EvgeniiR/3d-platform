@@ -57,22 +57,22 @@ function checked(result: ReturnType<typeof solve>) {
 const stepCeiling = (teacherSteps: number) => 2 * Math.floor(Math.max(teacherSteps + 1, teacherSteps * 1.25));
 describe('complete retained source area composition', () => {
   // The default tier writes the first source in both languages and the others in English; `DEEP=1` writes all in both.
-  it.each(ids.map((id, at) => [id, at] as const))(
-    'retains the frozen whole argument for %s in both source modes and languages',
-    (id, at) => {
+  // Each source mode is its own search of about half a minute, so each is its own test.
+  it.each(ids.flatMap((id, at) => (['synthetic', 'traces'] as const).map((method) => [id, method, at] as const)))(
+    'retains the frozen whole argument for %s by the %s source mode in its languages',
+    (id, method, at) => {
       const reference =
         SECTION_MIGRATION_REFERENCES.find((r) => r.task === id) ??
         GENERAL_SOURCE_REFERENCES.find((r) => r.task === id && r.context === 'synthetic-migration-probe')!;
       if (!('squared' in reference.expected)) throw Error('An independently frozen area reference is required');
       const ceiling = stepCeiling(reference.teacherSteps.length);
-      for (const method of ['synthetic', 'traces'] as const)
-        for (const locale of DEEP || at === 0 ? (['ru', 'en'] as const) : (['en'] as const)) {
-          setAppLocale(locale);
-          const result = checked(solve(task(id), method));
-          expect(radEq(result.squaredArea, reference.expected.squared)).toBe(true);
-          expect(result.visibleSteps).toBeLessThanOrEqual(ceiling);
-          if (locale === 'en') expect(result.solution.steps.flatMap((s) => [s.title, s.note]).join('\n')).not.toMatch(/[А-Яа-я]/);
-        }
+      for (const locale of DEEP || at === 0 ? (['ru', 'en'] as const) : (['en'] as const)) {
+        setAppLocale(locale);
+        const result = checked(solve(task(id), method));
+        expect(radEq(result.squaredArea, reference.expected.squared)).toBe(true);
+        expect(result.visibleSteps).toBeLessThanOrEqual(ceiling);
+        if (locale === 'en') expect(result.solution.steps.flatMap((s) => [s.title, s.note]).join('\n')).not.toMatch(/[А-Яа-я]/);
+      }
     },
     60000,
   );

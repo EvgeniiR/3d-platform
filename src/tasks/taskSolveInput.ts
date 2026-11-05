@@ -5,6 +5,7 @@
 import type { StatementState } from '../app/document';
 import { PLAIN_SCALE, type MeasureScale } from '../math/dimension';
 import { resolveBodies, type ResolvedBody } from '../model/bodies';
+import { solverFrameView } from '../model/frameView';
 import { capabilityError, computeFigure, slotsToPoints, toSolvePoints, type FigureGeometry } from '../model/figure';
 import { resolvePolyhedra, type ResolvedPolyhedron } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
@@ -110,11 +111,15 @@ export function solveBodiesOf(
  * absent, D-024); the points, bodies and polyhedra are pruned to it and the plane names are
  * given from it, because a solver reads everything it receives (reserved names, the letters a
  * coincident point lends a constructed one) and an addition it still saw would leave a stale
- * solution on screen. The scene the solver holds is then the view.
+ * solution on screen. The scene the solver holds is then the view,
+ * without the points built from the coordinate frame (`solverFrameView`).
  */
 export function assembleSolveInput(source: SolveSource, options: { parts?: SolveParts; view?: Scene } = {}): SolveInput {
   const parts = options.parts ?? solveParts(source.scene);
-  const scene = options.view ?? source.scene;
+  // The solvers read every definition they receive and have not learned the coordinate frame:
+  // a point built from an axis or a frame plane is left out, with what hangs on it (D-102).
+  const framed = solverFrameView(options.view ?? source.scene);
+  const scene = framed.scene;
   const pruned = scene !== source.scene;
   const pointIds = pruned ? new Set(scene.points.map((point) => point.id)) : null;
   const points = pointIds ? parts.points.filter((point) => pointIds.has(point.id)) : parts.points;
@@ -128,7 +133,7 @@ export function assembleSolveInput(source: SolveSource, options: { parts?: Solve
   // A point of the task that failed to resolve is refused by its own reason, not by the
   // count of the points left — which is what a followed answer shows when a ratio is
   // being typed (D-024).
-  const { slots, planes, unresolved } = slotsToPoints(source.slots, points, parts.resolved);
+  const { slots, planes, unresolved } = slotsToPoints(source.slots, points, parts.resolved, (id) => framed.excluded.get(id));
   const targets: Record<string, string> = {};
   const { taskKind } = source;
   const selectedTargets = taskKind ? taskTargets(taskKind, source.slots) : [];

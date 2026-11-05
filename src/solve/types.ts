@@ -298,7 +298,7 @@ export type MethodSolveOutcome = { readonly search?: SolveSearchDiagnostics } & 
  * rather than falling back to three points.
  */
 export interface GivenPlane {
-  form: PlaneForm | 'points';
+  form: Exclude<PlaneForm, 'perpendicular-line'> | 'points';
   /** The points the plane passes through: three, two (parallel to a line) or one. */
   through: Pt[];
   /** The lines it is parallel to, by two points each: one for `parallel-line`, two for `parallel-lines`. */

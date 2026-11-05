@@ -97,21 +97,32 @@ describe('ordinary structural metric facts', () => {
     expect(scene).toEqual(original);
   });
   it('derives the plane normal and both a proper and an in-plane projection foot', () => {
-    const scene = templateScene('pyramid', { n: '4', a: '4', h: '3' }),
-      triple = ['A', 'B', 'C'] as const,
+    const triple = ['A', 'B', 'C'] as const,
       plane = planeId(triple);
-    const snapshot = source(scene, ['S', ...triple], { [plane]: { triple } });
-    const result = prove(snapshot, { kind: 'distance-sq', point: 'S', plane });
-    expect(result.value).toMatchObject({ kind: 'distance-sq', value: parseExact('9') });
+    // The apex distance is the stated height, read through the normal of the base; a foot claim is not needed for it.
+    const plain = prove(source(templateScene('pyramid', { n: '4', a: '4', h: '3' }), ['S', ...triple], { [plane]: { triple } }), {
+      kind: 'distance-sq',
+      point: 'S',
+      plane,
+    });
+    expect(plain.value).toMatchObject({ kind: 'distance-sq', value: parseExact('9') });
+    // The proper foot of the apex is the centre of the base: the plane normal and the foot claim are demanded of the named centre.
+    const scene = addPoint(templateScene('pyramid', { n: '4', a: '4', h: '3' }), {
+      name: 'O',
+      role: 'aux',
+      def: { kind: 'midpoint', a: 'A', b: 'C' },
+    }).scene;
+    const snapshot = source(scene, ['S', 'O', ...triple], { [plane]: { triple } });
+    const result = prove(snapshot, { kind: 'foot-plane', point: 'S', plane, foot: 'O' });
     const foot = result.proof.applications
       .flatMap(({ outputs }) => outputs)
       .find((claim) => claim.kind === 'foot-plane' && claim.point === 'S' && claim.plane === plane);
-    expect(foot?.kind).toBe('foot-plane');
     if (!foot || foot.kind !== 'foot-plane') throw Error('Expected the proved pyramid altitude foot');
-    expect(foot.foot).not.toBe('S');
-    prove(result.snapshot, { kind: 'line-perp-plane', line: ['S', foot.foot], plane });
+    expect(foot.foot).toBe('O');
+    prove(result.snapshot, { kind: 'line-perp-plane', line: ['S', 'O'], plane });
     expect(attempt(snapshot, { kind: 'line-perp-plane', line: ['A', 'B'], plane }).status).not.toBe('proved');
-    prove(snapshot, { kind: 'foot-plane', point: 'A', plane, foot: 'A' });
+    // A point of the plane is its own foot; the claim language states it as membership, never as a degenerate foot.
+    prove(snapshot, { kind: 'in-plane', point: 'A', plane });
   });
   it('reads the isosceles median as an altitude with the right angle at the base', () => {
     let scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });

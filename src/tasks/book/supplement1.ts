@@ -772,8 +772,8 @@ const ENTRIES: BookEntry[] = [
     drawn: [['B', 'M']],
     kind: 'segment-plane-ratio',
     slots: { plane: ['A', 'B1', 'C'], from: ['B'], to: ['M'] },
-    method: 'coordinate',
-    methods: ['coordinate'],
+    method: 'synthetic',
+    methods: ['synthetic', 'traces', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'Отрезок BM лежит в диагональном сечении BDD₁B₁: след плоскости в нём идёт через B₁ и центр основания, а отношение даёт подобие треугольников.',
@@ -799,7 +799,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['D1', 'C', 'E', 'K'], form: 'parallel-plane' }, from: ['D'], to: ['B1'] },
     method: 'coordinate',
-    methods: ['coordinate'],
+    methods: ['synthetic', 'coordinate'],
     level: 'exam',
     topic: 'similarity',
     focus: tr(
@@ -849,7 +849,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'segment-plane-ratio',
     slots: { plane: { refs: ['A1', 'B', 'C', 'M'], form: 'parallel-plane' }, from: ['A'], to: ['C1'] },
     method: 'coordinate',
-    methods: ['coordinate'],
+    methods: ['synthetic', 'coordinate'],
     topic: 'similarity',
     focus: tr(
       'Плоскость параллельна BCM, поэтому грань AA₁C₁C пересекает по прямой через A₁, параллельной CM; отношение на диагонали AC₁ даёт подобие треугольников.',

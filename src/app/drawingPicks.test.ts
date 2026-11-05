@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { drawingPicks } from './drawingPicks';
 import { createInitialState, reducer } from './store';
 import { getTaskSpec } from '../solve/types';
+import { NO_CONTAINMENT } from '../geometry/containment';
 
 function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
   const calls = { dispatch: vi.fn(), selectObject: vi.fn(), pickStatementReference: vi.fn(() => true), clear: vi.fn(), menu: vi.fn() };
@@ -9,7 +10,7 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
     state: createInitialState(),
     dispatch: calls.dispatch,
     practice: false,
-    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], polyhedra: [] },
+    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], polyhedra: [], containment: NO_CONTAINMENT },
     bodies: [],
     topologyEdges: new Set(['A|B']),
     lookups: {
@@ -74,6 +75,19 @@ describe('drawingPicks', () => {
     scenePicks.onPickPoint?.('A', false);
     expect(calls.selectObject).toHaveBeenCalledWith({ kind: 'point', id: 'A' }, true, false);
     expect(calls.dispatch).toHaveBeenCalledWith({ type: 'pick-point', id: 'A' });
+  });
+
+  it('selects an axis in the select tool, and lets a statement or a task field wait for something else', () => {
+    const { scenePicks, calls } = setup();
+    scenePicks.onPickAxis?.('y', [0, 1, 0], false);
+    expect(calls.selectObject).toHaveBeenCalledWith({ kind: 'axis', axis: 'y' }, true, false);
+    expect(calls.dispatch).not.toHaveBeenCalled();
+
+    for (const waiting of [{ statementPickActive: true }, { taskPickActive: true }, { bodyTargetPickActive: true }]) {
+      const other = setup(waiting);
+      other.scenePicks.onPickAxis?.('y', [0, 1, 0], false);
+      expect(other.calls.selectObject).not.toHaveBeenCalled();
+    }
   });
 
   it('gives a point to the statement and does nothing else while a reference is being chosen', () => {

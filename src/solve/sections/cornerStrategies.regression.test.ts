@@ -5,7 +5,7 @@ import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact as q } from '../../math/parse';
-import { RAD_ONE, radSub } from '../../math/rad';
+import { RAD_ONE, radEq, radSub } from '../../math/rad';
 import { applicationCost } from '../claim/policy';
 import { factKey, stableKey } from '../claim/identity';
 import { replay } from '../claim/replay';
@@ -13,7 +13,10 @@ import { sectionNativeFaces } from '../rules/sectionIncidence';
 import { SECTION_AUTHORITY, sectionCapability } from '../rules/sectionSources';
 import { checkedSectionBoundary } from './boundary.testSupport';
 import { sectionConstructionGoalPolicy, sectionGoalPolicy } from './goalPolicy';
+import { prepareOrdinarySection } from './ordinary';
 import { prepareSectionSource } from './prepare';
+import { SECTION_RULES } from './registry';
+import { solveSection } from './solve';
 import { sectionBase, sectionInput } from './prepare.testSupport';
 import { sectionTraceProofCertificate } from './traceCertificate';
 
@@ -107,9 +110,21 @@ describe('shared headline section boundary construction', () => {
         slots: { plane: { form: 'parallel-plane', refs: ['K', 'A1', 'B', 'C1'] } } }));
       expect(checked.snapshot.section!.goalCorners).toHaveLength(5);
     });
-  it('refuses contacts and an unselected retained route', () => {
-    for (const t of ['-1', '0', '1', '2']) expect(prepareSectionSource(sectionInput('cube', t), 'section').status).not.toBe('ready');
-    expect(prepareSectionSource({ ...sectionInput(), route: { kind: 'traces', sections: [] } }, 'section').status).not.toBe('ready');
+  it('admits a contact at the end of the edge, refuses the others and an unselected retained route', () => {
+    // K = A is identified with the vertex A: the plane through A parallel to A1BC1 cuts the triangle ACD1 of side 6*sqrt(2).
+    const contact = solveSection(sectionInput('cube', '0'), 'section');
+    expect(contact.status).toBe('proved');
+    if (contact.status !== 'proved' || contact.kind !== 'section') throw Error('Expected the triangle ACD1');
+    expect(radEq(contact.squaredArea, q('972'))).toBe(true);
+    expect(contact.derivation.gaps).toEqual([]);
+    expect(replay(contact.snapshot, contact.candidate, contact.store, SECTION_RULES, { auxiliaries: 8, goalCorners: 3 }, SECTION_AUTHORITY, {
+      context: contact.proof.context,
+      goalPolicy: sectionGoalPolicy(contact.snapshot, contact.proof.context),
+    }).ok).toBe(true);
+    // K = A1 repeats a reference point of the plane; the exterior shares lie off the edge.
+    for (const t of ['-1', '1', '2']) expect(prepareSectionSource(sectionInput('cube', t), 'section').status).not.toBe('ready');
+    // The shared source ignores a retained route; the ordinary preparation, which carries the proof, refuses it.
+    expect(prepareOrdinarySection({ ...sectionInput(), route: { kind: 'traces', sections: [] } }, 'section').status).not.toBe('ready');
   });
   it('replays the pyramid midpoint-diagonal boundary within the original auxiliary and corner allowances', () => {
     const checked = checkedSectionBoundary({ ...sectionInput('pyramid'), chapter: 'polyhedra' });

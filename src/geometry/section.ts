@@ -8,7 +8,7 @@ import { tr } from '../i18n/messages';
  * "tear" because of an error.
  */
 
-import { type Rad, radCmp, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
+import { type Rad, radAdd, radCmp, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { radToPlain, rootValue, type RootValue } from '../math/format';
 import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
@@ -101,6 +101,19 @@ export function shareAt(plane: Plane, value: Rad, sweep: PlaneSweep): Rad | null
  * The foot of the perpendicular dropped from a point onto a plane — its projection.
  * null if the quotient is not expressible through our radicals.
  */
+/**
+ * The point of a plane with two coordinates given, in the order x, y, z; the coordinate `solve`
+ * follows from the plane. `null` when the plane is parallel to that axis.
+ */
+export function pointOfPlane(plane: Plane, solve: 'x' | 'y' | 'z', first: Rad, second: Rad): V3 | null {
+  if (radIsZero(plane.normal[solve])) return null;
+  const [p, q] = (['x', 'y', 'z'] as const).filter((axis) => axis !== solve);
+  const rest = radAdd(radMul(plane.normal[p], radSub(first, plane.point[p])), radMul(plane.normal[q], radSub(second, plane.point[q])));
+  const offset = radDiv(rest, plane.normal[solve]);
+  if (offset === null) return null;
+  return { ...V3_ZERO, [p]: first, [q]: second, [solve]: radSub(plane.point[solve], offset) };
+}
+
 export function footOnPlane(point: V3, plane: Plane): V3 | null {
   const t = radDiv(vDot(plane.normal, vSub(point, plane.point)), vDot(plane.normal, plane.normal));
   return t === null ? null : vSub(point, vScale(plane.normal, t));

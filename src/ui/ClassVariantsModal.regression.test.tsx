@@ -49,9 +49,11 @@ vi.mock('../app/classVariantsService', async () => {
         variants: import('../app/document').PinnedClassVariant[],
         options: { signal?: AbortSignal; onChecked: (index: number, checked: ReturnType<typeof engine.classVariantFromParams>) => void },
       ) => {
+        // One command for the whole set, as the worker runs it: the original is prepared once, not for every variant.
+        const command = engine.createClassVariantCommand(task, options.signal);
         for (const [index, value] of variants.entries()) {
           if (options.signal?.aborted) break;
-          const checked = engine.classVariantFromParams(task, value.params, { argument: value.argument });
+          const checked = engine.classVariantFromParams(task, value.params, { argument: value.argument, command });
           if (checked.ok) present([checked.variant]);
           options.onChecked(index, checked);
           if (!checked.ok) break;

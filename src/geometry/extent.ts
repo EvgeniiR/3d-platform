@@ -35,6 +35,21 @@ export function resolveFigureBox(gathered: Box3Like | null): Box3Like {
   };
 }
 
+/**
+ * The room a scene without a figure gives its coordinate axes, grid and camera: positive halves
+ * reach 5 and negative ones 3 (a textbook task puts a point at x = 5 or at (−3; 4; −4)), so the
+ * teacher can place points on the axes without the view growing under their hand.
+ */
+export const LESSON_EXTENT: Box3Like = { min: [-3, -3, -3], max: [5, 5, 5] };
+
+/**
+ * A scene without a figure: no polyhedron vertex and no round body. A rule over what the scene
+ * holds, never over the template that made it (D-102).
+ */
+export function isFigureless(points: readonly { role: string }[], bodyCount: number): boolean {
+  return bodyCount === 0 && !points.some((point) => point.role === 'vertex');
+}
+
 /** The points sufficient for a body to fit the frame entirely: two corners of the box around a sphere, around each end of an axis. */
 export function solidExtent(solid: Solid): Vec[] {
   const r = solid.radius;
@@ -49,8 +64,12 @@ export function solidExtent(solid: Solid): Vec[] {
   return ends.flatMap(([x, y, z]) => [[x - r, y - r, z - r] as Vec, [x + r, y + r, z + r] as Vec]);
 }
 
-/** The box of the points together with the round bodies, resolved (never empty, includes the origin). */
-export function figureBox(points: readonly Vec[], solids: readonly Solid[]): Box3Like {
+/**
+ * The box of the points together with the round bodies, resolved (never empty, includes the
+ * origin). A scene without a figure (`figureless`) also holds `LESSON_EXTENT`: its points and its
+ * axes then move the frame only when a point leaves that room.
+ */
+export function figureBox(points: readonly Vec[], solids: readonly Solid[], figureless = false): Box3Like {
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   const take = (at: Vec) => {
@@ -63,7 +82,22 @@ export function figureBox(points: readonly Vec[], solids: readonly Solid[]): Box
   // A round body enters the frame whole, not by its one axis: a scene with a single sphere
   // would otherwise have no size at all, and the camera would stand right at its centre.
   for (const solid of solids) for (const at of solidExtent(solid)) take(at);
+  if (figureless) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      min[axis] = Math.min(min[axis], LESSON_EXTENT.min[axis]);
+      max[axis] = Math.max(max[axis], LESSON_EXTENT.max[axis]);
+    }
+  }
   return resolveFigureBox(min[0] === Infinity ? null : { min, max });
+}
+
+/**
+ * The drawing's screen unit: tick spacing, label offsets and arrow sizes are measured from it.
+ * It is the radius of the box, except in a scene without a figure, where it is the radius of the
+ * lesson's room and so does not change when a point is added.
+ */
+export function figureUnit(box: Box3Like, figureless: boolean): number {
+  return boxRadius(figureless ? LESSON_EXTENT : box);
 }
 
 /** The radius of the sphere around a box: half its diagonal, never less than one. */

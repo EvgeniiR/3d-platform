@@ -3,6 +3,8 @@ import { tr } from '../i18n/messages';
 import type { Action } from '../app/store';
 import type { StepReveal } from '../app/document';
 import { LABEL_SCALES, type LabelScale, type Projection, type StandardView, type ViewportFlags } from '../scene/view';
+import type { MeasureScale } from '../math/dimension';
+import { unitVectorsAvailable } from '../scene/axes';
 import { Button, ExplainedTitle, Popover, Segmented, Switch } from './atoms';
 
 /**
@@ -31,25 +33,25 @@ const DISPLAY_PRESETS: {
     id: 'default',
     label: tr('По умолчанию'),
     title: tr('Исходный вид: подписи, грани, невидимые линии, оси и сетка'),
-    flags: { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true },
+    flags: { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true, unitVectors: false, axisNumbers: false },
   },
   {
     id: 'clean',
     label: tr('Чистый чертёж'),
     title: tr('Фигура с подписями и невидимыми линиями, без координатной сетки'),
-    flags: { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false },
+    flags: { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false, unitVectors: false, axisNumbers: false },
   },
   {
     id: 'coordinates',
     label: tr('Координатный'),
     title: tr('Показать координаты точек, оси и сетку'),
-    flags: { labels: true, coords: true, dashed: true, faces: true, axes: true, grid: true },
+    flags: { labels: true, coords: true, dashed: true, faces: true, axes: true, grid: true, unitVectors: false, axisNumbers: true },
   },
   {
     id: 'wireframe',
     label: tr('Каркас'),
     title: tr('Снять заливку поверхностей и координатную сетку; останутся линии, точки и очерки тел'),
-    flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false },
+    flags: { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false, unitVectors: false, axisNumbers: false },
   },
 ];
 
@@ -70,6 +72,8 @@ export interface ViewMenuProps {
   /** The volumetric scene is on screen: only then there is a camera and a look to set. */
   withFigure: boolean;
   flags: ViewportFlags;
+  /** The document's scale: the unit vectors i, j, k have a length only where a tick is a number of units. */
+  scale: MeasureScale;
   sceneMeasures: boolean;
   labelScale: LabelScale;
   projection: Projection;
@@ -95,6 +99,18 @@ export interface ViewMenuProps {
  */
 export function ViewMenu(props: ViewMenuProps): ReactNode {
   const { withFigure, flags, dispatch } = props;
+  // Why the switch of the unit vectors cannot be pressed, in words: they ride on the axes and need a unit length.
+  const unitVectorsReason = !unitVectorsAvailable(props.scale)
+    ? tr('В масштабе a длина единичного вектора не задана')
+    : !flags.axes
+      ? tr('Векторы показываются вместе с осями: включите «Оси»')
+      : null;
+  // The numbers on the ticks are counted in units like the unit vectors, and ride on the axes the same way.
+  const axisNumbersReason = !unitVectorsAvailable(props.scale)
+    ? tr('В масштабе a засечки не подписываются числами')
+    : !flags.axes
+      ? tr('Числа стоят у осей: включите «Оси»')
+      : null;
   const [more, setMore] = useState(false);
   const moreId = useId();
   return (
@@ -258,6 +274,22 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
               <span className="display-settings__title">{tr('Координатная система')}</span>
               <Switch checked={flags.axes} onChange={(value) => dispatch({ type: 'set-flag', key: 'axes', value })} label={tr('Оси')} />
               <Switch checked={flags.grid} onChange={(value) => dispatch({ type: 'set-flag', key: 'grid', value })} label={tr('Сетка')} />
+              <Switch
+                checked={flags.axisNumbers}
+                disabled={axisNumbersReason !== null}
+                onChange={(value) => dispatch({ type: 'set-flag', key: 'axisNumbers', value })}
+                label={tr('Числа на осях')}
+                title={axisNumbersReason ?? tr('Целые числа у засечек осей; чем теснее на экране, тем реже')}
+              />
+              {axisNumbersReason ? <p className="hint hint--tight">{axisNumbersReason}</p> : null}
+              <Switch
+                checked={flags.unitVectors}
+                disabled={unitVectorsReason !== null}
+                onChange={(value) => dispatch({ type: 'set-flag', key: 'unitVectors', value })}
+                label={tr('Координатные векторы i, j, k')}
+                title={unitVectorsReason ?? tr('Единичные векторы вдоль осей из начала координат')}
+              />
+              {unitVectorsReason ? <p className="hint hint--tight">{unitVectorsReason}</p> : null}
             </div>
           ) : null}
           <div className="display-settings__group">

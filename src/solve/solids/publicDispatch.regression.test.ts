@@ -114,12 +114,17 @@ describe('whole-solid actual public dispatch under local activation', () => {
           expect(solution.answerTex).toContain('8+8\\sqrt{2}');
         }
         const introduced = new Set(solution.steps.flatMap(stepDefinedLabels).map(plainName));
-        expect(introduced.size).toBe(id === 'prism6-volume' ? 1 : 2);
-        expect(
-          solution.steps[0].cues.every(
-            (cue) => cue.kind === 'body' || (cue.kind === 'point' && !!cue.label && !introduced.has(plainName(cue.label))),
-          ),
-        ).toBe(true);
+        // The hexagonal prism volume is the base area times the height, with no constructed point.
+        expect(introduced.size).toBe(id === 'prism6-volume' ? 0 : 2);
+        // Without a constructed point the normalization carries the figure of the first proof paragraph; otherwise only the
+        // source bodies and points, none of them announcing a point before its defining paragraph.
+        if (!introduced.size) expect(solution.steps[0].cues).toEqual(solution.steps[1].cues);
+        else
+          expect(
+            solution.steps[0].cues.every(
+              (cue) => cue.kind === 'body' || (cue.kind === 'point' && !!cue.label && !introduced.has(plainName(cue.label))),
+            ),
+          ).toBe(true);
         for (const step of solution.steps) {
           expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
           expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);

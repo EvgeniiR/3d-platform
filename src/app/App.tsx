@@ -22,6 +22,7 @@ import { guidanceMiss } from '../ui/help/practiceGuidance';
 import { PracticeWindowNote } from '../ui/help/ContextualGuidance';
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { displayName } from '../math/format';
+import { SPACE_TARGET } from '../model/types';
 import { capabilityError, computeFigure, toSolvePoints, topologyEdgeKeys } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { bodyClickToPointDef, bodyNetToPointDef } from '../model/bodySurface';
@@ -31,6 +32,7 @@ import { resolvePolyhedra } from '../model/polyhedra';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/resolveScene';
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
+import { drawsSpaceObjects } from '../geometry/project';
 import { type ViewportFlags } from '../scene/view';
 import { FIGURE_TARGET, isSectionTask, slotIds } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
@@ -53,6 +55,7 @@ import { StepCaption, WalkthroughCard } from '../ui/Walkthrough';
 import { ToolRail } from '../ui/ToolRail';
 import { Button, Segmented, Switch } from '../ui/atoms';
 import { canRedo, canUndo, createInitialState, reducer, toDocumentState } from './store';
+import { gridIsTarget } from './store/tools';
 import { mayShowWelcome } from './welcomeEntry';
 import { departScope } from './sessionHandoff';
 import { useCatalogBackend } from './useCatalog';
@@ -104,6 +107,7 @@ import { useProjectionModel } from './workspaceView/useProjectionModel';
 import { useCues } from './workspaceView/useCues';
 import { centerLayout } from './workspaceView/centerLayout';
 import { taskFieldWaiting } from './workspaceView/taskField';
+import { moveFreedom } from './workspaceView/dragConstraints';
 import { captureRequestOf, stripStatus } from './workspaceView/statusStrip';
 import { useExactDrag } from './useExactDrag';
 import { parseBaseKey, STEP_PLANE_KEY } from './workspaceView/projectionView';
@@ -484,6 +488,8 @@ function ScopedApp({
     selectedObject,
     collectingActionId,
     setCollectingActionId,
+    addingToSelection,
+    setAddingToSelection,
     hoveredObject,
     setHoveredObject,
   } = useSelectionState(state.solved);
@@ -499,6 +505,7 @@ function ScopedApp({
   useEffect(() => {
     if (state.mode === 'select') return;
     setCollectingActionId(null);
+    setAddingToSelection(false);
     cancelStatementScenePick();
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
   }, [state.mode]);
@@ -623,18 +630,29 @@ function ScopedApp({
     theme,
   });
 
-  const { cornersOf, lengthOf, draggable, crossingsOn, segmentBetween, previewFace, previewSegment, previewCircle, previewBody } =
-    useSceneInteraction({
-      scene: state.scene,
-      scale: state.scale,
-      mode: state.mode,
-      faceSnap: state.faceSnap,
-      resolved,
-      geometry,
-      hidden,
-      bodies,
-      topologyEdges,
-    });
+  const {
+    cornersOf,
+    lengthOf,
+    draggable,
+    crossingsOn,
+    segmentBetween,
+    previewFace,
+    previewSegment,
+    previewCircle,
+    previewAxis,
+    previewGrid,
+    previewBody,
+  } = useSceneInteraction({
+    scene: state.scene,
+    scale: state.scale,
+    mode: state.mode,
+    faceSnap: state.faceSnap,
+    resolved,
+    geometry,
+    hidden,
+    bodies,
+    topologyEdges,
+  });
 
   const {
     onDragStart: handleDragStart,
@@ -729,6 +747,7 @@ function ScopedApp({
     projectionText,
     baseOptions,
     standingBase,
+    planeAxes,
     baseKey,
     projectionFigure,
     hasStepFigure,
@@ -748,6 +767,7 @@ function ScopedApp({
     solution,
     stepPlaneId: state.stepPlaneId,
     walkthroughOpen: state.walkthrough !== null,
+    axes: state.presentation.flags.axes,
     revealed: state.revealed,
     revealedStage: state.revealedStage,
     dragging: state.dragging,
@@ -797,6 +817,7 @@ function ScopedApp({
     projection: {
       hasFaces: projection.faces.length > 0,
       hasBodies: projection.bodies.length > 0,
+      hasSpaceObjects: drawsSpaceObjects(projection),
       hasStepFigure,
       warning: projection.warning,
     },
@@ -907,7 +928,10 @@ function ScopedApp({
     mode: state.mode,
     faceSnap: state.faceSnap,
     dragAxis: state.dragAxis,
+    moveFreedom: moveFreedom(draggable),
     facesShown: state.presentation.flags.faces,
+    gridTarget: gridIsTarget(state),
+    hasPlanes: state.scene.sections.some((section) => section.target === SPACE_TARGET),
     pendingSegmentStart: state.pendingSegmentStart,
     sketch: {
       relationPick: sketchRelationPick?.kind ?? null,
@@ -930,25 +954,31 @@ function ScopedApp({
 
   const captureRequest = formOperand.request
     ? { title: formOperand.request.title, message: tr('Укажите объект на чертеже или выберите его по имени в форме.') }
-    : captureRequestOf({
-        statementPickActive,
-        bodyTargetPickActive,
-        activeFieldLabel: activeSlotSpec?.label ?? null,
-        collecting: collecting
-          ? {
-              title: collecting.request.title,
-              prompt: collecting.request.prompt,
-              total: collecting.request.total,
-              atLeast: collecting.request.atLeast,
-              chosenCount: selectedObjects.length,
-            }
-          : null,
-        waitingField,
-        sceneHasPoints: state.scene.points.length,
-        bodies: state.scene.bodies,
-        taskKind: state.taskKind,
-        nameOf,
-      });
+    : addingToSelection
+      ? {
+          title: tr('Добавить к выбору'),
+          message: tr('Укажите ещё один объект на чертеже или выберите его в списке «Другой объект»'),
+          progress: tr('Выбрано: {{0}}', [selectedObjects.length]),
+        }
+      : captureRequestOf({
+          statementPickActive,
+          bodyTargetPickActive,
+          activeFieldLabel: activeSlotSpec?.label ?? null,
+          collecting: collecting
+            ? {
+                title: collecting.request.title,
+                prompt: collecting.request.prompt,
+                total: collecting.request.total,
+                atLeast: collecting.request.atLeast,
+                chosenCount: selectedObjects.length,
+              }
+            : null,
+          waitingField,
+          sceneHasPoints: state.scene.points.length,
+          bodies: state.scene.bodies,
+          taskKind: state.taskKind,
+          nameOf,
+        });
 
   /**
    * Show the column that holds the sketch inspector.
@@ -991,6 +1021,8 @@ function ScopedApp({
     selectedObjects,
     setSelectedObjects,
     setCollectingActionId,
+    addingToSelection,
+    setAddingToSelection,
     setHoveredObject,
     setSceneHoverPointId,
     collecting,
@@ -1024,6 +1056,8 @@ function ScopedApp({
     setSelectedObjects,
     collectingActionId,
     setCollectingActionId,
+    addingToSelection,
+    setAddingToSelection,
     setHoveredObject,
     setFigureRoute,
     sketchRelationPicking: sketchRelationPick !== null,
@@ -1040,6 +1074,7 @@ function ScopedApp({
   const cancelIncompatibleCapture = (): void => {
     formOperand.cancel();
     setCollectingActionId(null);
+    setAddingToSelection(false);
     cancelStatementScenePick();
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
   };
@@ -1483,6 +1518,15 @@ function ScopedApp({
                     onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
                     edges={topologyEdges}
                     selections={selectedObjects}
+                    addingToSelection={addingToSelection}
+                    onAddToSelection={(adding) => {
+                      if (adding) {
+                        cancelIncompatibleCapture();
+                        if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
+                        dispatch({ type: 'set-message', message: null });
+                      }
+                      setAddingToSelection(adding);
+                    }}
                     onSelect={(selection) => {
                       formOperand.cancel();
                       setCollectingActionId(null);
@@ -1758,6 +1802,7 @@ function ScopedApp({
                       labelScale={state.presentation.labelScale}
                       projection={state.presentation.projection}
                       refitToken={state.refitToken}
+                      fitRequest={state.fitRequest}
                       mode={state.mode}
                       referencePickActive={statementPickActive}
                       bodyPickActive={bodyTargetPickActive}
@@ -1776,6 +1821,8 @@ function ScopedApp({
                       segmentStart={state.mode === 'draw' ? state.pendingSegmentStart : null}
                       onPreviewFace={previewFace}
                       onPreviewCircle={previewCircle}
+                      onPreviewAxis={previewAxis}
+                      onPreviewGrid={previewGrid}
                       onPreviewSegment={previewSegment}
                       onPreviewBody={previewBody}
                       onDragStart={handleDragStart}
@@ -1837,10 +1884,13 @@ function ScopedApp({
                       overlay={projectionOverlay}
                       showLengths={state.presentation.projectionLengths}
                       showHeights={state.presentation.projectionHeights}
+                      axes={planeAxes}
+                      showAxes={state.presentation.projectionAxes}
                       dashed={state.presentation.flags.dashed}
                       filled={state.presentation.flags.faces}
                       onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionLengths', value: value })}
                       onHeightsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionHeights', value: value })}
+                      onAxesChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionAxes', value: value })}
                       onPickBody={(id, at) => {
                         if (state.mode !== 'points' && state.mode !== 'draw') return;
                         const geometry = bodies.find((body) => body.id === id)?.geometry;
@@ -1924,7 +1974,9 @@ function ScopedApp({
               collecting={Boolean(collectingActionId)}
               onFinishCollecting={finishCollecting}
               onStopCapture={() => {
-                if (formOperand.request) {
+                if (addingToSelection) {
+                  setAddingToSelection(false);
+                } else if (formOperand.request) {
                   formOperand.cancel();
                 } else if (statementPickActive) {
                   cancelStatementScenePick();

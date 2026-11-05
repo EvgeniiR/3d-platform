@@ -124,6 +124,7 @@ function internalComputations(app: Application): number {
         : 0;
     }
     case 'section.area-corner-cuts':
+    case 'section.area-triangle-cuts':
       return Math.max(0, b.cuts.length - 1);
     default:
       return 0;

@@ -131,7 +131,7 @@ export function FigureDrawing({
     <svg ref={svgRef} className={className} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
       {drawing.bodies.map((body) => (
         <g key={body.id}>
-          {body.segments.map(([a, b], index) => line(a, b, `s${index}`, false))}
+          {body.segments.map((segment, index) => line(segment.a, segment.b, `s${index}`, segment.hidden))}
           {body.arcs.map((arc, index) => (
             <polyline
               key={`a${index}`}

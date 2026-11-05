@@ -5,9 +5,10 @@
 
 import { getTemplate } from './templates';
 import { templateNativeSlots } from './templateNativeSlots';
-import { bodyRefs } from './bodies';
+import { bodyBodyRefs, bodyRefs } from './bodies';
 import { emptySketch } from './sketch';
-import { planeRefKey, readPlaneRef, type PlaneRef } from './planeRef';
+import { coordinatePlaneOf, planeRefKey, readPlaneRef, type PointPlaneRef } from './planeRef';
+import { SEGMENT_COLORS, type SegmentColor } from '../scene/palette';
 import {
   type EdgeStyleOverride,
   type NewBody,
@@ -16,6 +17,7 @@ import {
   type SceneBody,
   type SceneCircle,
   type ScenePoint,
+  SPACE_TARGET,
   type SceneSection,
   type Segment,
 } from './types';
@@ -111,14 +113,14 @@ export function sectionId(plane: SectionPlaneInput, target?: string): string {
  * three point ids — the one spelling a plane through three points has everywhere it is
  * written as a list (a stored section, a task field), so it is not a second notation.
  */
-export type SectionPlaneInput = PlaneRef | readonly string[];
+export type SectionPlaneInput = PointPlaneRef | readonly string[];
 
-function asPlaneRef(plane: SectionPlaneInput): PlaneRef {
-  return Array.isArray(plane) ? { refs: plane } : (plane as PlaneRef);
+function asPlaneRef(plane: SectionPlaneInput): PointPlaneRef {
+  return Array.isArray(plane) ? { refs: plane } : (plane as PointPlaneRef);
 }
 
 /** The plane a stored section stands on, in the one shape every plane reader takes. */
-export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form'>): PlaneRef {
+export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form'>): PointPlaneRef {
   return section.form === undefined ? { refs: section.plane } : { refs: section.plane, form: section.form };
 }
 
@@ -130,7 +132,7 @@ export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form'>): 
  * Whether the plane exists for these coordinates, and what it cuts, is `resolveSections`'
  * question.
  */
-function sectionPlaneReadable(ref: PlaneRef): boolean {
+function sectionPlaneReadable(ref: PointPlaneRef): boolean {
   return typeof readPlaneRef(ref, { exactlyThree: ref.form === undefined }) !== 'string';
 }
 
@@ -164,6 +166,37 @@ export function validSectionPlaneRef(scene: Scene, plane: SectionPlaneInput): bo
   return ref.refs.every((id) => scene.points.some((point) => point.id === id));
 }
 
+// γ is left to the teacher: next to the axis letter y it reads as the same sign.
+const PLANE_LETTERS = ['α', 'β', 'δ', 'ε', 'ζ', 'η', 'θ', 'κ', 'λ', 'μ', 'ν', 'π', 'ρ', 'σ', 'τ', 'φ', 'ψ', 'ω'];
+
+/** The first Greek letter, γ aside, that no plane of the scene is called by; past the alphabet, numbered. */
+function nextPlaneLetter(scene: Scene): string {
+  const taken = new Set(scene.sections.map((section) => section.name));
+  const free = PLANE_LETTERS.find((letter) => !taken.has(letter));
+  if (free !== undefined) return free;
+  for (let index = 1; ; index += 1) if (!taken.has(`α${index}`)) return `α${index}`;
+}
+
+/**
+ * The colour a new plane in space is born with: the first of the palette that no plane in space uses,
+ * and once every colour is used, the first of the least used. Planes of one scene — Oxy, Oyz, Ozx —
+ * so differ on the drawing without the teacher choosing; the choice stays the teacher's afterwards.
+ */
+function nextPlaneColor(scene: Scene): SegmentColor {
+  const used = new Map<SegmentColor, number>(SEGMENT_COLORS.map((color) => [color.key, 0]));
+  for (const section of scene.sections) {
+    if (section.target === SPACE_TARGET) used.set(section.color ?? 'default', (used.get(section.color ?? 'default') ?? 0) + 1);
+  }
+  const least = Math.min(...used.values());
+  return SEGMENT_COLORS.find((color) => used.get(color.key) === least)?.key ?? 'default';
+}
+
+/** The colour field of a new plane in space: absent for the palette's own default, which is what an absent field means. */
+const planeColor = (scene: Scene): { color?: SegmentColor } => {
+  const color = nextPlaneColor(scene);
+  return color === 'default' ? {} : { color };
+};
+
 export function withSection(scene: Scene, plane: SectionPlaneInput, target?: string): Scene {
   const ref = asPlaneRef(plane);
   const id = sectionId(ref, target);
@@ -173,6 +206,10 @@ export function withSection(scene: Scene, plane: SectionPlaneInput, target?: str
     plane: [...ref.refs],
     ...(ref.form === undefined ? {} : { form: ref.form }),
     ...(target === undefined ? {} : { target }),
+    // A coordinate plane is named Oxy, Oyz, Ozx and takes no letter (D-103).
+    ...(target === SPACE_TARGET
+      ? { ...(coordinatePlaneOf(ref) === null ? { name: nextPlaneLetter(scene) } : {}), ...planeColor(scene) }
+      : {}),
   };
   return { ...scene, sections: [...scene.sections, section] };
 }
@@ -205,17 +242,29 @@ export function withBody(scene: Scene, body: NewBody): Scene {
 }
 
 export function withoutBody(scene: Scene, id: string): Scene {
+  // A body whose radius is taken from this one goes with it, and so does every body that follows that one.
+  const doomed = new Set([id]);
+  for (let grown = true; grown;) {
+    grown = false;
+    for (const body of scene.bodies) {
+      if (!doomed.has(body.id) && bodyBodyRefs(body).some((ref) => doomed.has(ref))) {
+        doomed.add(body.id);
+        grown = true;
+      }
+    }
+  }
   let after = {
     ...scene,
-    bodies: scene.bodies.filter((body) => body.id !== id),
+    bodies: scene.bodies.filter((body) => !doomed.has(body.id)),
     // A section names what it cuts, so a cut of this solid is not a cut of anything once
     // the solid is gone. Its plane points often outlive it — the axis ends are ordinary
     // points — so without this the object would stay in the catalogue explaining that the
     // body it cut had been deleted. The loss is named before the press (`describeRemoval`).
-    sections: scene.sections.filter((section) => section.target !== id),
+    sections: scene.sections.filter((section) => section.target === undefined || !doomed.has(section.target)),
   };
   for (const point of scene.points) {
-    if (definitionBodyId(point.def) === id) after = withoutPoint(after, point.id);
+    const standsOn = definitionBodyId(point.def);
+    if (standsOn !== null && doomed.has(standsOn)) after = withoutPoint(after, point.id);
   }
   return after;
 }
@@ -308,6 +357,30 @@ export function nextAuxName(used: ReadonlySet<string>): string {
   return `X${used.size + 1}`;
 }
 
+/**
+ * A name made of a base and the least free index: M → M1, M2, … The projections of one point
+ * read as M₁, M₂ (`displayName` subscripts the digits). Reserved letters are honoured as in
+ * `nextAuxName`.
+ */
+export function nextIndexedName(scene: Scene, base: string): string {
+  const used = new Set(scene.points.map((p) => p.name));
+  for (let i = 1; ; i += 1) {
+    const candidate = `${base}${i}`;
+    if (!used.has(candidate) && !reservedPointNames.has(candidate)) return candidate;
+  }
+}
+
+/**
+ * The same, with an index the caller would like: the name `base` + `preferred` when it is free,
+ * else the least free index. The projections of a point onto the axes and the planes use it so
+ * that a name tells the target (M₁, M₂, M₃ on Ox, Oy, Oz) whatever was built first.
+ */
+export function preferredIndexedName(scene: Scene, base: string, preferred: number): string {
+  const candidate = `${base}${preferred}`;
+  const taken = scene.points.some((p) => p.name === candidate) || reservedPointNames.has(candidate);
+  return taken ? nextIndexedName(scene, base) : candidate;
+}
+
 export function suggestVertexName(scene: Scene): string {
   const used = new Set(scene.points.map((p) => p.name));
   const letters = 'ABCDEFGHKLMNPQRSTUVWXYZ'.split('');
@@ -395,7 +468,7 @@ export function withSegment(
    * of a section are born in the section's own colour, so that one object is one colour
    * on the drawing (D-092).
    */
-  style?: Pick<Segment, 'color' | 'bold'>,
+  style?: Pick<Segment, 'color' | 'bold' | 'dashed' | 'arrow' | 'extend'>,
 ): Scene {
   if (a === b) return scene;
   if (edges.has(canonicalEdgeKey(a, b))) return scene;
@@ -410,6 +483,9 @@ export function withSegment(
     kind,
     ...(style?.color === undefined ? {} : { color: style.color }),
     ...(style?.bold === true ? { bold: true } : {}),
+    ...(style?.dashed === true && kind === 'drawn' ? { dashed: true as const } : {}),
+    ...(style?.arrow === true && style.extend !== true ? { arrow: true } : {}),
+    ...(style?.extend === true && kind === 'drawn' ? { extend: true } : {}),
   };
   return { ...scene, segments: [...scene.segments, segment] };
 }
@@ -442,7 +518,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     grown = false;
     for (const body of scene.bodies) {
       if (removedBodies.has(body.id)) continue;
-      if (bodyRefs(body).some((ref) => dependants.has(ref))) {
+      if (bodyRefs(body).some((ref) => dependants.has(ref)) || bodyBodyRefs(body).some((ref) => removedBodies.has(ref))) {
         removedBodies.add(body.id);
         grown = true;
       }

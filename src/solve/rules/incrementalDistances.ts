@@ -39,8 +39,9 @@ function* pointLine(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const index = structuralIndex(snapshot),
     proposed = index.footOnLine(goal.point, goal.line);
   const feet = new Set<string>();
-  // A midpoint on the target carrier exposes the median theorem; a coincident midpoint of another diagonal does not.
-  if (isoscelesApex(index, goal.point, goal.line)) {
+  // A midpoint on the target carrier exposes the median theorem; a coincident midpoint of another diagonal does not, and a point
+  // the figure already holds at the foot needs no new one.
+  if (!(proposed && snapshot.points[proposed]) && isoscelesApex(index, goal.point, goal.line)) {
     const midpoint = yield {
       kind: 'acquire',
       request: { kind: 'midpoint', a: goal.line[0], b: goal.line[1], preferredName: 'H', structural: true },
@@ -118,7 +119,7 @@ function* perpendicularFeet(
   view: IncrementalGeometryView,
   point: string,
   plane: string,
-): Generator<IncrementalGeometryEvent, void, string | null> {
+): Generator<IncrementalGeometryEvent, FootFallback | undefined, string | null> {
   const initial = view.snapshot(),
     index = structuralIndex(initial),
     target = resolvePlane(initial, plane),
@@ -137,15 +138,18 @@ function* perpendicularFeet(
     ]);
     yield row({ kind: 'distance.from-foot', point, foot, plane }, [{ kind: 'foot-plane', point, foot, plane }, length([point, foot])]);
   };
+  // A point that divides a segment projects onto the same division of the projections of its ends: the foot is placed by its
+  // share, and the parallels through the ends give the height and the foot's position as similar triangles. These rows come
+  // first: an index point at the same place proves its perpendicular by the longer route of a foot with no share.
+  const division = yield* divisionFoot(view, point, plane);
+  if (division) yield* emit(division);
   const indexed = index.foot(point, plane);
   if (indexed) {
     const foot = yield* acquireIndexedDefinition(view, indexed, 'H');
     if (foot && foot !== point) yield* emit(foot);
   }
-  // A point that divides a segment projects onto the same division of the projections of its ends: the foot is placed by its
-  // share, and the parallels through the ends give the height and the foot's position as similar triangles.
-  const division = yield* divisionFoot(view, point, plane);
-  if (division) yield* emit(division);
+  // A foot that the figure names itself stands at the exact foot: a foot-line object constructed there adds a point and no argument.
+  if ([...seen].some((foot) => initial.points[foot]?.origin === 'given')) return;
   const members = index.pointsIn(plane);
   // Points of one carrier line give one foot; a second pair on the same line would only wait for another object.
   const carried: { readonly a: V3; readonly direction: V3 }[] = [];
@@ -188,15 +192,19 @@ function* perpendicularFeet(
       yield* emit(foot);
     }
   if (seen.size) return;
-  const triple = planeTriple(view.snapshot(), plane);
-  if (triple) {
-    const foot = yield {
-      kind: 'acquire',
-      request: { kind: 'definition', definition: { kind: 'foot-plane', point, plane: triple }, preferredName: 'H' },
-    };
-    if (foot) yield* emit(foot);
-  }
+  // The foot of the plane is a blind object (no structural point stands for it): the figure's own proposals of the goal go first.
+  return function* () {
+    const triple = planeTriple(view.snapshot(), plane);
+    if (triple) {
+      const foot = yield {
+        kind: 'acquire',
+        request: { kind: 'definition', definition: { kind: 'foot-plane', point, plane: triple }, preferredName: 'H' },
+      };
+      if (foot) yield* emit(foot);
+    }
+  };
 }
+type FootFallback = () => Generator<IncrementalGeometryEvent, void, string | null>;
 
 /** Authored and acquired affine relationships retain their original directed shares; they need no new object. */
 function* divisionScales(
@@ -250,7 +258,7 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
     if (volume) yield volume;
     return;
   }
-  yield* perpendicularFeet(view, goal.point, goal.plane);
+  const footFallback = yield* perpendicularFeet(view, goal.point, goal.plane);
   // A point of the plane can project onto a candidate normal through the target. The incidence and normal stay open.
   const targetPlane = resolvePlane(snapshot, goal.plane),
     position = resolvePoint(snapshot, goal.point);
@@ -304,6 +312,7 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
       ]);
   }
   if (volume) yield volume;
+  if (footFallback) yield* footFallback();
 }
 
 function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {

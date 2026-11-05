@@ -68,6 +68,9 @@ describe('school catalogue filters', () => {
     }
     expect(() => libraryFigure({ ...LIBRARY[0], template: { id: 'no-such-template', params: {} } })).toThrow();
   });
+  it('files the coordinate-system entry with the figures given by coordinates', () => {
+    expect(libraryFigure({ ...LIBRARY[0], template: { id: 'coordinate-system', params: {} } })).toBe('coordinates');
+  });
   it('separates body formula exercises from coordinate and vector arguments', () => {
     // The three kinds that accept either object are sorted by the object they actually
     // hold, not by their kind: a round-solid scene has no polyhedron to measure or cut,

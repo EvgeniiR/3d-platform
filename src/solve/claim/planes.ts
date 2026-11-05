@@ -102,5 +102,7 @@ export function authoredPlaneRecord(ref: Readonly<PlaneRef>): PlaneRecord | null
       return { definition: def };
     case 'parallel-plane':
       return def.plane.length === 3 ? { definition: { form: def.form, point: def.point, reference: def.plane as Triple } } : null;
+    case 'perpendicular-line':
+      return null;
   }
 }

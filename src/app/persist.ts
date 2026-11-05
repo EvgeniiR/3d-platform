@@ -45,7 +45,8 @@ import { allocateId, canonicalEdgeKey, canonicalFaceKey, idFromName, sectionId, 
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
-import { PLANE_FORMS, readPlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
+import { COORDINATE_AXES, type CoordinateAxis } from '../model/coordinateFrame';
+import { COORDINATE_PLANE_FORMS, PERPENDICULAR_PLANE_TASK, PLANE_FORMS, readPlaneRef, type PlaneForm, type PointPlaneForm, type PointPlaneRef } from '../model/planeRef';
 import { activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type {
@@ -63,7 +64,7 @@ import type {
   SceneSection,
   Segment,
 } from '../model/types';
-import { SCENE_CIRCLE_KINDS } from '../model/types';
+import { SCENE_CIRCLE_KINDS, SPACE_TARGET } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import { LABEL_SCALES, PROJECTIONS, type ViewportFlags } from '../scene/view';
 import {
@@ -190,11 +191,27 @@ function refsOf(raw: unknown, path: string, least: number, issues: Issues): stri
  */
 function planeFormPart(value: unknown, path: string, issues: Issues): { ok: true; form: PlaneForm | undefined } | { ok: false } {
   if (value === undefined) return { ok: true, form: undefined };
+  if (isOneOf(COORDINATE_PLANE_FORMS, value)) {
+    // The frame's planes are held by a plane in space and by the points that stand on a plane (D-102, D-103).
+    issues.error(path, tr('плоскость системы координат задаётся только плоскостью в пространстве и построенными на ней точками'));
+    return { ok: false };
+  }
   if (!isOneOf(PLANE_FORMS, value)) {
     issues.error(path, tr('неизвестный способ задать плоскость'));
     return { ok: false };
   }
   return { ok: true, form: value };
+}
+
+/** The same for the plane a point is projected onto, which may also be a frame plane (D-102). */
+function pointPlaneFormPart(value: unknown, path: string, issues: Issues): { ok: true; form: PointPlaneForm | undefined } | { ok: false } {
+  if (isOneOf(COORDINATE_PLANE_FORMS, value)) return { ok: true, form: value };
+  return planeFormPart(value, path, issues);
+}
+
+/** The coordinate axis a definition stands on: one of the codes, never a free text. */
+function axisPart(value: unknown, path: string, issues: Issues): CoordinateAxis | null {
+  return isOneOf(COORDINATE_AXES, value) ? value : issues.error(path, tr('неизвестная координатная ось'));
 }
 
 /**
@@ -216,6 +233,7 @@ function parsePlaneSlot(
   if (value.form === undefined) return issues.error(`${path}.form`, tr('плоскость по трём точкам записывается списком'));
   const form = planeFormPart(value.form, `${path}.form`, issues);
   if (!form.ok || form.form === undefined) return null;
+  if (form.form === 'perpendicular-line') return issues.error(`${path}.form`, planeStructureMessage(PERPENDICULAR_PLANE_TASK));
   if (!Array.isArray(value.refs) || !value.refs.every(isString)) {
     return issues.error(`${path}.refs`, tr('нужен список имён точек'));
   }
@@ -263,9 +281,22 @@ function lineEndsPart(
  * face or three points — at least three, as always; with one, `readPlaneRef` checks the
  * layout of its roles. Whether the ids exist is checked with every other reference.
  */
-function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues): { refs: string[]; form?: PlaneForm } | null {
-  const form = planeFormPart(value.form, `${path}.form`, issues);
-  const list = refsOf(value.refs, `${path}.refs`, 3, issues);
+function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues): { refs: string[]; form?: PlaneForm } | null;
+function definitionPlanePart(
+  value: Record<string, unknown>,
+  path: string,
+  issues: Issues,
+  options: { frame: true },
+): { refs: string[]; form?: PointPlaneForm } | null;
+function definitionPlanePart(
+  value: Record<string, unknown>,
+  path: string,
+  issues: Issues,
+  options?: { frame: true },
+): { refs: string[]; form?: PointPlaneForm } | null {
+  const form = options?.frame ? pointPlaneFormPart(value.form, `${path}.form`, issues) : planeFormPart(value.form, `${path}.form`, issues);
+  // A frame plane is given by no point or by one, so the three-point minimum does not apply to it.
+  const list = refsOf(value.refs, `${path}.refs`, form.ok && isOneOf(COORDINATE_PLANE_FORMS, form.form) ? 0 : 3, issues);
   if (!form.ok || !list) return null;
   if (form.form === undefined) return { refs: list };
   const read = readPlaneRef({ refs: list, form: form.form });
@@ -295,6 +326,25 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
   const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
 
   switch (value.kind) {
+    case 'origin':
+      return { kind: 'origin' };
+    case 'on-plane': {
+      const list = refs(value.refs, `${path}.refs`, 0);
+      const form = pointPlaneFormPart(value.form, `${path}.form`, issues);
+      if (list === null || !form.ok) return null;
+      const structure = readPlaneRef(form.form === undefined ? { refs: list } : { refs: list, form: form.form });
+      if (typeof structure === 'string') return issues.error(`${path}.refs`, planeStructureMessage(structure));
+      const solve = axisPart(value.solve, `${path}.solve`, issues);
+      const first = expression(value.first, `${path}.first`, issues);
+      const second = expression(value.second, `${path}.second`, issues);
+      if (solve === null || first === null || second === null) return null;
+      return { kind: 'on-plane', refs: list, ...(form.form === undefined ? {} : { form: form.form }), solve, first, second };
+    }
+    case 'translate': {
+      if (!isString(value.point) || !isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны точка и две точки вектора'));
+      if (value.a === value.b) return issues.error(path, tr('для вектора нужны две различные точки'));
+      return { kind: 'translate', point: value.point, a: value.a, b: value.b };
+    }
     case 'coords': {
       const x = expression(value.x, `${path}.x`, issues);
       const y = expression(value.y, `${path}.y`, issues);
@@ -316,6 +366,17 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
         return issues.error(`${path}.definition`, tr('неизвестный способ построения центра многогранника'));
       return list ? { kind: 'polyhedron-center', refs: list, definition: value.definition } : null;
     }
+    case 'polyhedron-sphere-center': {
+      const list = refs(value.refs, `${path}.refs`, 4);
+      if (value.sphere !== 'inscribed' && value.sphere !== 'circumscribed')
+        return issues.error(`${path}.sphere`, tr('неизвестный вид шара'));
+      return list ? { kind: 'polyhedron-sphere-center', sphere: value.sphere, refs: list } : null;
+    }
+    case 'cone-sphere-center':
+      if (value.sphere !== 'inscribed' && value.sphere !== 'circumscribed')
+        return issues.error(`${path}.sphere`, tr('неизвестный вид шара'));
+      if (!isString(value.bodyId)) return issues.error(`${path}.bodyId`, tr('нужен идентификатор конуса'));
+      return { kind: 'cone-sphere-center', sphere: value.sphere, bodyId: value.bodyId };
     case 'face-center': {
       const list = refs(value.refs, `${path}.refs`, 3);
       if (
@@ -340,6 +401,13 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       return list && u !== null && v !== null ? { kind: 'on-face', refs: list, u, v } : null;
     }
     case 'on-line': {
+      // A line through two points, or a coordinate axis: exactly one of the two (D-102).
+      if (value.axis !== undefined) {
+        if (value.a !== undefined || value.b !== undefined) return issues.error(path, tr('нужны концы прямой a и b или ось, но не вместе'));
+        const axis = axisPart(value.axis, `${path}.axis`, issues);
+        const t = expression(value.t, `${path}.t`, issues);
+        return axis !== null && t !== null ? { kind: 'on-line', axis, t } : null;
+      }
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы прямой a и b'));
       const t = expression(value.t, `${path}.t`, issues);
       return t !== null ? { kind: 'on-line', a: value.a, b: value.b, t } : null;
@@ -393,7 +461,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (!isString(value.a)) return issues.error(path, tr('нужны концы прямой a и b'));
       const first = lineEndsPart(value, path, issues);
       if (!first) return null;
-      const plane = definitionPlanePart(value, path, issues);
+      const plane = definitionPlanePart(value, path, issues, { frame: true });
       const shift = sharePart(value.shift, `${path}.shift`, issues);
       if (!plane || !shift.ok) return null;
       return {
@@ -404,11 +472,15 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
         ...(shift.value === undefined ? {} : { shift: shift.value }),
       };
     }
-    case 'foot-plane':
+    case 'foot-plane': {
+      if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
+      const plane = definitionPlanePart(value, path, issues, { frame: true });
+      return plane ? { kind: 'foot-plane', point: value.point, ...plane } : null;
+    }
     case 'reflect-plane': {
       if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
       const plane = definitionPlanePart(value, path, issues);
-      return plane ? { kind: value.kind, point: value.point, ...plane } : null;
+      return plane ? { kind: 'reflect-plane', point: value.point, ...plane } : null;
     }
     case 'normal-offset': {
       if (!isString(value.point) || !isString(value.toward)) {
@@ -429,6 +501,11 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     }
     case 'foot-line': {
       if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
+      if (value.axis !== undefined) {
+        if (value.a !== undefined || value.b !== undefined) return issues.error(path, tr('нужны концы прямой a и b или ось, но не вместе'));
+        const axis = axisPart(value.axis, `${path}.axis`, issues);
+        return axis !== null ? { kind: 'foot-line', point: value.point, axis } : null;
+      }
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы прямой a и b'));
       return { kind: 'foot-line', point: value.point, a: value.a, b: value.b };
     }
@@ -480,6 +557,13 @@ function parseHidden(value: unknown, path: string, issues: Issues): boolean {
   if (value === undefined) return false;
   if (value === true) return true;
   issues.error(path, tr('скрытость записывается значением true либо не записывается вовсе'));
+  return false;
+}
+
+function parseDashed(value: unknown, path: string, issues: Issues): boolean {
+  if (value === undefined) return false;
+  if (value === true) return true;
+  issues.error(path, tr('пунктир записывается значением true либо не записывается вовсе'));
   return false;
 }
 
@@ -682,6 +766,7 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
       ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
+      ...(parseDashed(item.dashed, `${at}.dashed`, issues) ? { dashed: true as const } : {}),
     });
   }
   return segments;
@@ -864,7 +949,8 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
       issues.error(at, tr('нужен объект сечения'));
       continue;
     }
-    const form = planeFormPart(item.form, `${at}.form`, issues);
+    // A plane of the coordinate frame is held only by a plane in space (D-103).
+    const form = item.target === SPACE_TARGET ? pointPlaneFormPart(item.form, `${at}.form`, issues) : planeFormPart(item.form, `${at}.form`, issues);
     if (!form.ok) continue;
     if (!Array.isArray(item.plane) || !item.plane.every(isString) || (form.form === undefined && item.plane.length !== 3)) {
       issues.error(
@@ -874,7 +960,7 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
       continue;
     }
     const plane = [...item.plane] as string[];
-    const ref: PlaneRef = form.form === undefined ? { refs: plane } : { refs: plane, form: form.form };
+    const ref: PointPlaneRef = form.form === undefined ? { refs: plane } : { refs: plane, form: form.form };
     let broken = false;
     for (const id of plane) {
       if (!ids.has(id)) {
@@ -899,7 +985,7 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
         issues.error(`${at}.target`, tr('нужно имя того, что рассекается'));
         continue;
       }
-      if (!bodyIds.has(item.target)) {
+      if (item.target !== SPACE_TARGET && !bodyIds.has(item.target)) {
         issues.error(`${at}.target`, tr('неизвестный объект сечения «{{0}}»', [item.target]));
         continue;
       }
@@ -925,6 +1011,7 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
       plane,
       ...(form.form === undefined ? {} : { form: form.form }),
       ...(target === undefined ? {} : { target }),
+      ...(target === SPACE_TARGET && isString(item.name) && item.name !== '' ? { name: item.name } : {}),
       ...(shift.value === undefined ? {} : { shift: shift.value }),
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
@@ -952,6 +1039,25 @@ function parseBodyRadius(raw: unknown, path: string, ids: ReadonlySet<string>, i
       }
       return { kind: 'to-point', from: raw.from, to: raw.to };
     }
+    case 'to-plane': {
+      if (!isString(raw.from)) return issues.error(`${path}.from`, tr('нужна точка from'));
+      if (!ids.has(raw.from)) issues.error(`${path}.from`, tr('точка «{{0}}» в сцене не найдена', [raw.from]));
+      const refs = refsOf(raw.refs, `${path}.refs`, 3, issues);
+      if (!refs) return null;
+      for (const ref of refs) {
+        if (!ids.has(ref)) issues.error(`${path}.refs`, tr('точка «{{0}}» в сцене не найдена', [ref]));
+      }
+      return { kind: 'to-plane', from: raw.from, refs };
+    }
+    case 'body-radius': {
+      if (!isString(raw.bodyId)) return issues.error(`${path}.bodyId`, tr('нужен идентификатор тела'));
+      if (raw.factor === undefined) return { kind: 'body-radius', bodyId: raw.bodyId };
+      const factor = expression(raw.factor, `${path}.factor`, issues);
+      if (factor === null) return null;
+      const parsed = tryParseExact(factor);
+      if (parsed.ok && radSign(parsed.value) <= 0) return issues.error(`${path}.factor`, tr('множитель радиуса должен быть положительным'));
+      return { kind: 'body-radius', bodyId: raw.bodyId, factor };
+    }
     case 'face-incircle':
     case 'face-circumcircle': {
       const refs = refsOf(raw.refs, `${path}.refs`, 3, issues);
@@ -966,6 +1072,36 @@ function parseBodyRadius(raw: unknown, path: string, ids: ReadonlySet<string>, i
   }
 }
 
+/**
+ * A radius taken from another body needs that body to exist, to be another one, and not to lead
+ * back. Each body names at most one other, so a chain is walked from every body and a cycle is
+ * a walk that returns.
+ */
+function checkBodyRadii(bodies: readonly SceneBody[], rawIndex: ReadonlyMap<string, number>, path: string, issues: Issues): void {
+  const byId = new Map(bodies.map((body) => [body.id, body]));
+  const target = (body: SceneBody): string | null => (body.radius.kind === 'body-radius' ? body.radius.bodyId : null);
+  for (const body of bodies) {
+    const next = target(body);
+    if (next === null) continue;
+    const at = `${path}[${rawIndex.get(body.id)}].radius.bodyId`;
+    if (next === body.id) {
+      issues.error(at, tr('тело не может брать радиус у самого себя'));
+    } else if (!byId.has(next)) {
+      issues.error(at, tr('тело «{{0}}», радиус которого взят, в сцене не найдено', [next]));
+    } else {
+      const seen = new Set([body.id]);
+      for (let follow: string | null = next; follow !== null && byId.has(follow); follow = target(byId.get(follow) as SceneBody)) {
+        if (follow === body.id) {
+          issues.error(at, tr('радиусы тел ссылаются друг на друга по кругу'));
+          break;
+        }
+        if (seen.has(follow)) break;
+        seen.add(follow);
+      }
+    }
+  }
+}
+
 function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): SceneBody[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
@@ -975,6 +1111,7 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
   const bodies: SceneBody[] = [];
   const seenIds = new Set<string>();
   const seenDefinitions = new Set<string>();
+  const rawIndex = new Map<string, number>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
@@ -1033,7 +1170,9 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
     seenIds.add(id);
     seenDefinitions.add(definition);
     bodies.push({ ...body, id } as SceneBody);
+    rawIndex.set(id, index);
   }
+  checkBodyRadii(bodies, rawIndex, path, issues);
   return bodies;
 }
 
@@ -1194,6 +1333,9 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     if (!body) {
       issues.error(`${path} → ${point.name}`, tr('определение ссылается на несуществующее тело «{{0}}»', [supportingBodyId]));
       continue;
+    }
+    if (point.def.kind === 'cone-sphere-center' && body.kind !== 'cone') {
+      issues.error(`${path} → ${point.name}`, tr('центр шара конуса ссылается не на конус'));
     }
     // `definitionBodyId` and this guard are both exhaustive; the latter narrows the union
     // for surface compatibility without duplicating the list of body-dependent kinds.
@@ -1553,11 +1695,14 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
       faces: flag('faces'),
       coords: flag('coords'),
       dashed: flag('dashed'),
+      unitVectors: flag('unitVectors'),
+      axisNumbers: flag('axisNumbers'),
     },
     sceneMeasures: boolean('sceneMeasures', DEFAULT_PRESENTATION.sceneMeasures),
     netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
+    projectionAxes: boolean('projectionAxes', DEFAULT_PRESENTATION.projectionAxes),
     labelScale: choice('labelScale', LABEL_SCALES, tr('неизвестный размер чертежа — взят обычный')),
     projection: choice('projection', PROJECTIONS, tr('неизвестное изображение фигуры — взята перспектива')),
     stepReveal: choice('stepReveal', STEP_REVEALS, tr('неизвестный способ открывать шаги — шаги открываются целиком')),
@@ -1574,6 +1719,10 @@ function parseProjectionBase(value: unknown, path: string, issues: Issues): Proj
   if ((value.kind === 'body-axis' || value.kind === 'body-side') && isString(value.id) && value.id !== '') {
     return { kind: value.kind, id: value.id };
   }
+  if (value.kind === 'coordinate-plane' && (value.plane === 'xy' || value.plane === 'yz' || value.plane === 'zx')) {
+    return { kind: 'coordinate-plane', plane: value.plane };
+  }
+  if (value.kind === 'plane' && isString(value.id) && value.id !== '') return { kind: 'plane', id: value.id };
   if (value.kind === 'face') {
     const ids = Array.isArray(value.ids) ? value.ids.filter(isString) : [];
     if (ids.length >= 3 && new Set(ids).size === ids.length) return { kind: 'face', ids };
@@ -1755,6 +1904,17 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
     const migrated = migrateRetiredResearchProgress(raw.solutionProgress);
     return { ...raw, version: 36, solutionProgress: migrated.progress, retiredResearchProgress: migrated.discarded };
   },
+  // v37: sphere centres of a polyhedron and a cone, radii by distance to a plane and by another
+  // body's radius; older readers refuse (D-076).
+  36: (raw) => ({ ...raw, version: 37 }),
+  // v38: the coordinate frame as a reference — the origin, projections onto an axis or a
+  // coordinate plane, a point on an axis, dashed drawn segments, the coordinate-system template, the
+  // coordinate vectors switch; older readers refuse (D-076).
+  // A field added to this release joins that list.
+  37: (raw) => ({ ...raw, version: 38 }),
+  // v39 is an identity rewrite: an older client refuses a lesson holding a plane in space (`target: 'space'`,
+  // `name`), the plane form `perpendicular-line`, or the point definitions `on-plane` and `translate` (D-076).
+  38: (raw) => ({ ...raw, version: 39 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -1981,6 +2141,8 @@ export function canonicalScene(scene: Scene): Scene {
         return { ...item, def: { ...def, m: canonicalExpression(def.m), n: canonicalExpression(def.n) } };
       case 'on-face':
         return { ...item, def: { ...def, u: canonicalExpression(def.u), v: canonicalExpression(def.v) } };
+      case 'on-plane':
+        return { ...item, def: { ...def, first: canonicalExpression(def.first), second: canonicalExpression(def.second) } };
       case 'on-line':
         return { ...item, def: { ...def, t: canonicalExpression(def.t) } };
       case 'on-circle':
@@ -2012,9 +2174,13 @@ export function canonicalScene(scene: Scene): Scene {
         };
       case 'side-angle':
         return { ...item, def: { ...def, angle: canonicalExpression(def.angle), t: canonicalExpression(def.t) } };
+      case 'origin':
+      case 'translate':
       case 'cross-circle':
       case 'midpoint':
       case 'polyhedron-center':
+      case 'polyhedron-sphere-center':
+      case 'cone-sphere-center':
       case 'face-center':
       case 'face-incenter':
       case 'face-common-circle-center':

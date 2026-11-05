@@ -250,6 +250,11 @@ describe('selected body certificates and face lists', () => {
       scene: cube,
       targetSlots: { body: polyhedronId(['A', 'C', 'B1', 'D1']) },
     };
-    for (const kind of ['solid-volume', 'solid-surface-area'] as const) expect(partsOutcome(kind, input)?.ok ?? false).toBe(false);
+    // The volume needs a base with a named foot below the apex and stays declined. The surface needs no foot: its four faces are
+    // equilateral triangles of side 3*sqrt(2), and it is proved exactly, 4 * (sqrt(3)/4) * 18 = 18*sqrt(3).
+    expect(partsOutcome('solid-volume', input)?.ok ?? false).toBe(false);
+    const surface = partsOutcome('solid-surface-area', input);
+    if (!surface?.ok) throw Error('The surface of the regular tetrahedron on alternate cube vertices is proved from its faces');
+    expect(surface.solution.answerTex).toContain('18\\sqrt{3}');
   });
 });

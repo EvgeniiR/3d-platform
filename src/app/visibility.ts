@@ -94,6 +94,8 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
     case 'edge':
     case 'face':
     case 'polyhedron-face':
+    // Whether the axes are drawn is the View menu's switch, not a per-object flag.
+    case 'axis':
       return null;
   }
 }

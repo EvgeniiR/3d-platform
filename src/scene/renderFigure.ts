@@ -6,7 +6,9 @@
  * actions can name these types without pulling WebGL in (as `view.ts` does for the saved view).
  */
 
+import type { Containment } from '../geometry/containment';
 import type { Vec } from '../geometry/vec';
+import type { CoordinateAxis } from '../model/coordinateFrame';
 
 export interface RenderPoint {
   /** Circle attachment: its supporting face also carries points beyond the polygon. */
@@ -36,6 +38,11 @@ export interface RenderSegment {
   bold?: boolean;
   /** An arrowhead at end b — the segment is drawn as a vector. */
   arrow?: boolean;
+  /**
+   * Dashed over its whole length, whatever hides it: a drawn segment the teacher made dashed.
+   * Edges and sides of a polyhedron never carry it — their dash means "hidden from here".
+   */
+  dashed?: true;
   /**
    * A side of this polyhedron on points: drawn as an edge of the figure and dashed by its own
    * faces. `kind` stays `'drawn'`: `'edge'` means a side of the figure itself.
@@ -85,6 +92,10 @@ export interface RenderCircle {
  */
 export interface RenderSection {
   id: string;
+  /** The letter of a plane in space, drawn at the corner of its window. */
+  label?: string;
+  /** A plane in space drawn as its window: it takes a press that places a point. */
+  window?: true;
   /**
    * The vertices in section traversal order: the fill is built from them.
    *
@@ -138,16 +149,14 @@ export interface RenderBody {
 }
 
 /**
- * A polyhedron on points as every drawing sees it: its faces, its fill and what it is drawn
- * through (D-070). Structurally a `PolyhedronShell`, so the visibility rule takes it as it is.
+ * A polyhedron on points as every drawing sees it: its faces and its fill. What contains it, so that it
+ * is drawn through that body (D-070), is in `RenderFigure.containment`. Structurally a `PolyhedronShell`.
  */
 export interface RenderPolyhedron {
   id: string;
   faces: { ids: string[]; corners: [number, number, number][] }[];
   /** An interior point of the body: the faces are oriented away from it. */
   centre: Vec;
-  /** The bodies that contain every vertex, as numbers: it is drawn through them, not hidden by them. */
-  within: { figure: boolean; bodies: string[]; shells: string[] };
   /** The ink of its sides. */
   color: number;
   /** The translucent fill of its faces. */
@@ -164,6 +173,12 @@ export interface RenderFigure {
   circles: RenderCircle[];
   sections: RenderSection[];
   bodies: RenderBody[];
+  /**
+   * Which body lies in which — the figure, the round bodies, the polyhedra on points (`geometry/containment.ts`).
+   * A body is drawn through its containers and a click inside it goes to it, not to them (D-070, D-073);
+   * decided once where the figure is assembled so the scene and both flat drawings read the same answer.
+   */
+  containment: Containment;
 }
 
 /** What appears on a click: a place and a verbal description — «midpoint of AB», «centre of ABCD». */
@@ -200,9 +215,10 @@ export type ScenePickHit =
   | ({ kind: 'face'; ids: string[] } & FacePickHit)
   | ({ kind: 'body'; id: string } & BodyPickHit)
   | { kind: 'circle'; id: string; at: [number, number, number] }
-  // The section is not included here: `ScenePickHit` is a «place where something can be
-  // put», and nothing is built on a section in this part. Part 2 introduces named vertices and
-  // sides on it — then it will get a place as well.
+  /** An axis of the coordinate frame; the point takes its coordinate from `at`. */
+  | { kind: 'axis'; axis: CoordinateAxis; at: [number, number, number] }
+  /** A plane in space: the point is written by two of its coordinates (`on-plane`). A section of a body takes no point. */
+  | { kind: 'plane'; id: string; at: [number, number, number] }
   | { kind: 'line'; pointIds: [string, string]; at: [number, number, number] };
 
 /**

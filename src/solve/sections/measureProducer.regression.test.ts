@@ -11,7 +11,6 @@ const CERTIFIED = [
   'supplement1-prism-kind-parallel-bcc1',
   'supplement1-cube-parallel-aa1c1c',
   'school-pyramid4-parallel-midsection',
-  'supplement1-box-a1d1k',
   'supplement1-prism-kb1c1',
 ];
 
@@ -27,4 +26,12 @@ describe('section measure producer', () => {
     },
     60_000,
   );
+
+  // The chosen proof reads lengths by the affine tool in 44 applications; the tool-free one takes 54, and the section weights price tools at nothing.
+  it('supplement1-box-a1d1k is proved with the affine length as its only extra tool', () => {
+    const row = measureTask(findLibraryTask('supplement1-box-a1d1k')!);
+    expect(row.runs.some((run) => run.solved)).toBe(true);
+    expect(['optimal', 'too-long', 'extra-tool']).toContain(row.verdict);
+    expect(row.extraTools.filter((tool) => tool !== 'affine-length')).toEqual([]);
+  }, 60_000);
 });

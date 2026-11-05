@@ -10,6 +10,7 @@ import { templateCoordinateSteps } from './templateCoordinates';
 import { roundPointCoordinates } from './roundPointCoordinates';
 import { isBodySurfaceDef } from '../model/bodySurface';
 import { faceRefsForDisplay } from '../model/sceneNames';
+import { isCoordinatePlaneForm } from '../model/planeRef';
 import { namedPlane } from './planeNames';
 import type { PointDef, ScenePoint } from '../model/types';
 import { givenPlane } from './givenPlane';
@@ -222,6 +223,8 @@ function simpleDerivation(
   let extraCues: Cue[] = [];
   let before: SolutionStep[] = [];
   if (def.kind === 'midpoint' || def.kind === 'ratio' || def.kind === 'on-line') {
+    // Frame references never reach the solver: solverFrameView (D-069).
+    if (def.kind === 'on-line' && def.axis !== undefined) return null;
     const a = at(def.a),
       b = at(def.b);
     if (!a || !b) return null;
@@ -429,6 +432,8 @@ function simpleDerivation(
     lines = [`${name}=2${text(center)}-${text(p)}=2${coord(center)}-${coord(p)}=${coord(point)}`];
     note = tr('Центр симметрии — середина отрезка между исходной точкой и её образом.');
   } else if (def.kind === 'foot-line') {
+    // Frame references never reach the solver: solverFrameView (D-069).
+    if (def.axis !== undefined) return null;
     const p = at(def.point),
       a = at(def.a),
       b = at(def.b);
@@ -452,6 +457,8 @@ function simpleDerivation(
   } else if (def.kind === 'foot-plane' || def.kind === 'reflect-plane') {
     const p = at(def.point);
     if (!p) return null;
+    // Frame references never reach the solver: solverFrameView (D-069).
+    if (isCoordinatePlaneForm(def.form)) return null;
     const given = givenPlane({ refs: def.refs, form: def.form }, byId);
     if (typeof given === 'string') return null;
     const cutting = cuttingPlaneStep(given, input.scale, undefined, {

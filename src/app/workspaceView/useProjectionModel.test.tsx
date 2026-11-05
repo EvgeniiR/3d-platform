@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
+import { drawsSpaceObjects } from '../../geometry/project';
 import { v3int } from '../../math/vec3';
 import { createInitialState } from '../store';
 import type { Solution, StepView } from '../../solve/types';
@@ -40,6 +41,7 @@ it('retains an explicit whole projection across steps and temporary plane releas
     solution,
     stepPlaneId: 'first',
     walkthroughOpen: true,
+    axes: true,
     revealed: 2,
     revealedStage: 'full',
     dragging: false,
@@ -68,6 +70,7 @@ it('retains an explicit whole projection across steps and temporary plane releas
         projection: {
           hasFaces: current.projection.faces.length > 0,
           hasBodies: current.projection.bodies.length > 0,
+          hasSpaceObjects: drawsSpaceObjects(current.projection),
           hasStepFigure: current.hasStepFigure,
           warning: current.projection.warning,
         },

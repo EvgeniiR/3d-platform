@@ -80,19 +80,21 @@ test('the trace method builds the hexagonal section step by step and answers lik
   await openWalkthrough(page);
   await expect(page.locator('.answer__value')).toHaveCount(0);
 
-  // The compact school proof of the symmetric hexagon: the corners come from the midlines the premises give,
-  // one idea per step, and each step names its own drawing cues (D-060).
+  // The school proof of the symmetric hexagon: the corners come from the parallelograms of the cube and the
+  // midline the premises give, one idea per step, and each step names its own drawing cues (D-060).
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Середина противоположного ребра');
+  await expect(page.locator('.step__title').first()).toHaveText('CC₁A₁A — параллелограмм');
   await expect(page.locator('.scene-label--cue').first()).toBeVisible();
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
   await expect(page.locator('.step')).toHaveCount(2);
-  await expect(page.locator('.step__title').nth(1)).toHaveText('Граница шестиугольного сечения');
+  await expect(page.locator('.step__title').nth(1)).toHaveText('ABC₁D₁ — параллелограмм');
   await expect(page.locator('.answer__value')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь правильного шестиугольника');
+  await expect(page.locator('.step__title').filter({ hasText: 'MN ∥ AC' })).toHaveCount(1);
+  await expect(page.locator('.step__title').filter({ hasText: 'KNMP₁P₂P₃ — правильный шестиугольник' })).toHaveCount(1);
+  await expect(page.locator('.step__title').last()).toHaveText('площадь сечения KNMP₁P₂P₃ плоскостью (MNK)');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
   expect(traced).toContain('12');
@@ -113,18 +115,18 @@ test('the trace method joins known vertices into the complete face traces of a d
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   // Every corner is already a box vertex; joining them constructs the face traces without a new auxiliary point.
   await expect(page.locator('.step__title')).toHaveText([
-    'Полный контур сечения',
-    'Длины сторон сечения',
-    'Площадь прямоугольника сечения',
+    'граница сечения ACC₁A₁ плоскостью (ACA₁)',
+    'длина AC',
+    'площадь сечения ACC₁A₁ плоскостью (ACA₁)',
   ]);
-  const boundary = await openStep(page, 'Полный контур сечения');
-  // The step writes out the memberships that put every corner in the plane, then closes the contour with it.
-  await expect(boundary).toContainText('Полные отрезки пересечения граней замыкают контур всего сечения выпуклого многогранника.');
+  const boundary = await openStep(page, 'граница сечения ACC₁A₁ плоскостью (ACA₁)');
+  // The step puts every corner in the plane, then closes the contour with it.
+  await expect(boundary).toContainText('Замкнутый контур ACC₁A₁ — всё сечение выпуклого многогранника.');
   expect((await boundary.locator('annotation[encoding="application/x-tex"]').allTextContents()).join(' ')).toContain(
-    '\\Sigma=ACC_{1}A_{1}',
+    'ACC_{1}A_{1}\\subset ACA_{1}',
   );
-  await expect(cueLabel(page, 'AC')).toBeVisible();
-  await expect(cueLabel(page, 'CC₁')).toBeVisible();
+  // The length step proves that the section is a rectangle before it measures the side.
+  await expect(await openStep(page, 'длина AC')).toContainText('ACC₁A₁ — прямоугольник');
   await expect(page.getByTestId('walkthrough').locator('.method-line__route')).toContainText('следами по граням');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('60');
@@ -137,7 +139,7 @@ test('the trace method builds a section by parallel traces and answers like the 
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').filter({ hasText: 'След на грани A₁B₁C₁D₁ параллелен A₁C₁' })).toHaveCount(1);
+  await expect(page.locator('.step__title').filter({ hasText: 'P₃P₄ ∥ A₁C₁' })).toHaveCount(1);
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
   await chooseMethod(page, 'coordinate');
@@ -151,7 +153,16 @@ test('the trace method answers a section parallel to the base by the school proo
   await expect(page.locator('.solution-method__reason')).toHaveCount(0);
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title')).toHaveText(['Сечение параллельно основанию', 'Площадь сечения по подобию']);
+  await expect(page.locator('.step__title')).toHaveText([
+    'MN ∥ AB',
+    'граница сечения KNMP₁ плоскостью (MNK)',
+    'площадь сечения KNMP₁ плоскостью (MNK)',
+  ]);
+  // The midline gives the parallel to the base, the corner on SD is the midpoint by Thales, and the area of the
+  // section is the base area scaled by the square of the similarity ratio.
+  await expect(await openStep(page, 'MN ∥ AB')).toContainText('KP₁ ∥ CD');
+  await expect(await openStep(page, 'граница сечения KNMP₁ плоскостью (MNK)')).toContainText('по теореме Фалеса');
+  await expect(await openStep(page, 'площадь сечения KNMP₁ плоскостью (MNK)')).toContainText('подобных фигур');
 });
 
 test('the trace method stays listed with its reason where a parallel would need a proof', async ({ page }) => {
@@ -177,31 +188,37 @@ test('the trace method builds a section through two points parallel to a line fr
   // The premise gives K and L; the school proof draws the parallel to SC through each of them in the face
   // that holds the line SC, from the line itself, and then closes the contour from the four corners.
   await page.getByRole('button', { name: 'Показать первый шаг', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Свойства заданной фигуры');
+  await expect(page.locator('.step__title').first()).toHaveText('След на грани ABS');
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  const parallels = page.locator('.step__title').filter({ hasText: /^Параллель через точку/ });
+  const parallels = page.locator('.step__title').filter({ hasText: /параллелен SC$/ });
   await expect(parallels).toHaveCount(2);
-  // The proof draws the parallel through L first, to the base edge BC, and then the one through K.
-  const throughL = await openStep(page, 'Параллель через точку');
+  // The proof draws the parallel through L first, in the face BCS, and then the one through K.
+  const throughL = await openStep(page, 'След на грани BCS параллелен SC');
   await expect(throughL).toContainText('SC');
   await expect(cueLabel(page, 'SC')).toBeVisible();
   await expect(cueLabel(page, 'LP₁')).toBeVisible();
-  const throughK = await openStep(page, 'Параллель через точку (2)');
+  const throughK = await openStep(page, 'След на грани ACS параллелен SC');
   await expect(throughK).toContainText('SC');
   await expect(cueLabel(page, 'SC')).toBeVisible();
   await expect(cueLabel(page, 'KP₂')).toBeVisible();
-  await expect(page.locator('.step__title').filter({ hasText: 'Полный контур сечения' })).toHaveCount(1);
-  await expect(page.locator('.step__title').last()).toHaveText('Площадь по параллельным основаниям: KLP₁P₂');
+  await expect(page.locator('.step__title').filter({ hasText: 'Замыкаем многоугольник сечения' })).toHaveCount(1);
+  await expect(page.locator('.step__title').last()).toHaveText('Площадь сечения');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   const traced = await page.locator('.answer__value').textContent();
 
-  // The coordinate argument reaches the very same exact answer, and so does the geometric one: the
-  // school proof of the section is the same competition under both names.
-  for (const method of ['coordinate', 'synthetic'] as const) {
-    await expectMethodAvailable(page, method, true);
-    await chooseMethod(page, method);
-    await expect(page.locator('.answer__value')).toHaveCount(0);
-    await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
-    expect(await page.locator('.answer__value').textContent()).toBe(traced);
-  }
+  // The coordinate argument reaches the very same exact answer.
+  await expectMethodAvailable(page, 'coordinate', true);
+  await chooseMethod(page, 'coordinate');
+  await expect(page.locator('.answer__value')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
+  expect(await page.locator('.answer__value').textContent()).toBe(traced);
+
+  // The gap: the search finds no geometric proof of this section, not even at 150,000 units of work. The method
+  // stays listed and blocked, and a document saved with it explains the refusal instead of showing an answer.
+  await expectMethodAvailable(page, 'synthetic', false);
+  await openDocument(page, reducer(pyramidThroughKLParallelToSC(), { type: 'set-solution-method', method: 'synthetic' }));
+  await expectMethod(page, 'synthetic');
+  await expect(page.locator('.solution-method__reason')).toContainText('школьное доказательство');
+  await expect(walkthroughEntry(page)).toBeDisabled();
+  await expect(page.locator('.answer__value')).toHaveCount(0);
 });

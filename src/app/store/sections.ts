@@ -3,13 +3,21 @@ import { tr } from '../../i18n/messages';
 import { dropMissingFromSlots } from '../removal';
 
 import { capitalize } from '../../math/format';
-import type { PlaneForm } from '../../model/planeRef';
+import {
+  FRAME_PLANE_TASK,
+  PERPENDICULAR_PLANE_TASK,
+  coordinatePlaneOf,
+  isCoordinatePlaneForm,
+  type PointPlaneRef,
+} from '../../model/planeRef';
 import { computeFigure } from '../../model/figure';
+import { coordinatePlaneLabel } from '../../model/coordinateFrame';
+import { coordinatePlaneForm } from '../../model/planeRef';
 import { planeShare, sameShare, shareText } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { sectionId, sectionPlaneRef, updateSection, validSectionPlaneRef, withSection, withoutSection } from '../../model/sceneObjects';
 import { describeSection } from '../../model/sceneWording';
-import type { Scene } from '../../model/types';
+import { SPACE_TARGET, type Scene } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { getTaskSpec, sameSlotValue, isSectionTask, slotPlaneRef, slotTakes, threePointPlaneOnly } from '../../solve/types';
 import { createSceneStatement } from '../../tasks/statement';
@@ -29,6 +37,7 @@ import {
   staleSectionParts,
   withSectionStyle,
 } from '../sectionConstructions';
+import { ALL_COORDINATE_PLANES_STAND, planCoordinatePlanes } from '../planeConstructions';
 import { shiftAllowed } from '../sectionShift';
 import { planSectionPolyhedra } from '../sectionPolyhedra';
 import { builtRoundSection, builtSection, builtSectionPair } from './built';
@@ -45,7 +54,7 @@ export type SectionAction =
    * A section by a plane given the way the teacher gave it (D-092, D-097): three scene points,
    * or points together with the lines or the plane it is parallel to (`PlaneRef`).
    */
-  | { type: 'add-section'; plane: { refs: readonly string[]; form?: PlaneForm }; target?: string }
+  | { type: 'add-section'; plane: PointPlaneRef; target?: string }
   /**
    * Two parallel sections through a pair of skew lines: the plane through `a` parallel to `b`
    * and the plane through `b` parallel to `a`. The ends of the lines come in the order they
@@ -56,6 +65,8 @@ export type SectionAction =
   | { type: 'add-section-center'; id: string }
   /** A section by two named objects: a line and a point off it, or two non-intersecting lines. */
   | { type: 'add-section-from-pair'; selections: SceneObjectSelections }
+  /** Every coordinate plane the scene does not hold yet, in one history step. */
+  | { type: 'add-coordinate-planes' }
   /** A section by the plane already filled in the task field. */
   | { type: 'add-section-from-task' }
   /** Ask for the area of this section: the task type and its fields come from the object itself. */
@@ -73,6 +84,8 @@ export type SectionAction =
   | { type: 'rebuild-section-parts'; id: string }
   | { type: 'remove-section'; id: string }
   | { type: 'set-section-color'; id: string; color: SegmentColor }
+  /** The letter a plane in space is called by: refused when empty or already taken by another plane. */
+  | { type: 'rename-plane'; id: string; name: string }
   | { type: 'toggle-section-bold'; id: string }
   /**
    * “Translation”: move the section's plane to this exact share of the body's
@@ -189,7 +202,11 @@ export const sectionHandlers: Handlers<SectionAction> = {
     // dispatch that arrives any other way cannot slip past that answer (D-072).
     const plan = planSectionByDefinition(state.scene, resolved, faces, action.plane, action.target);
     if (!plan.ok) return { ...state, message: note(plan.reason) };
-    if (plan.existing) return { ...state, message: note(tr('Такое сечение уже построено')) };
+    if (plan.existing)
+      return {
+        ...state,
+        message: note(plan.target === SPACE_TARGET ? tr('Такая плоскость уже построена.') : tr('Такое сечение уже построено')),
+      };
     const plane = sectionPlaneRef(plan);
     return builtSection(state, withSection(state.scene, plane, plan.target), sectionId(plane, plan.target));
   },
@@ -223,13 +240,35 @@ export const sectionHandlers: Handlers<SectionAction> = {
     const faces = computeFigure(state.scene, resolved).faces;
     const selections = liveSelections(action.selections, state.scene, faces);
     if (selections.length !== 2) return state;
-    const plan = planSectionPlane(state.scene, resolved, faces, [selections[0], selections[1]]);
+    // Without a polyhedron there is nothing to cut, and the pair fixes a plane in space (D-103).
+    const target = faces.length === 0 ? SPACE_TARGET : undefined;
+    const plan = planSectionPlane(state.scene, resolved, faces, [selections[0], selections[1]], target);
     if (!plan.ok) return { ...state, message: note(plan.reason) };
-    // A pair of named lines always cuts the polyhedron, so the object keeps no target.
     const plane = sectionPlaneRef(plan);
-    const scene = withSection(state.scene, plane);
+    const scene = withSection(state.scene, plane, target);
     if (scene === state.scene) return { ...state, message: note(tr('Такое сечение уже построено')) };
-    return builtSection(state, scene, sectionId(plane));
+    return builtSection(state, scene, sectionId(plane, target));
+  },
+
+  /**
+   * «Показать координатные плоскости»: the coordinate planes still missing, each its own plane with its own colour
+   * (`withSection` takes the least used one), all in one history step. What is missing is decided by
+   * `planCoordinatePlanes`, the module the buttons ask for their state.
+   */
+  'add-coordinate-planes': (state) => {
+    const resolved = resolveScene(state.scene);
+    const faces = computeFigure(state.scene, resolved).faces;
+    const plan = planCoordinatePlanes(state.scene, resolved, faces);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    if (plan.missing.length === 0) return { ...state, message: note(ALL_COORDINATE_PLANES_STAND) };
+    let scene = state.scene;
+    for (const plane of plan.missing) scene = withSection(scene, { refs: [], form: coordinatePlaneForm(plane) }, SPACE_TARGET);
+    const names = plan.missing.map(coordinatePlaneLabel).join(', ');
+    const sentence =
+      plan.missing.length === 1
+        ? tr('Координатная плоскость {{0}} построена', [names])
+        : tr('Координатные плоскости {{0}} построены', [names]);
+    return { ...state, scene, message: undoableAs(tr('Построено'), sentence) };
   },
 
   /**
@@ -264,7 +303,8 @@ export const sectionHandlers: Handlers<SectionAction> = {
    */
   'set-task-from-section': (state, action) => {
     const section = state.scene.sections.find((candidate) => candidate.id === action.id);
-    if (!section) return state;
+    const plane = section ? sectionSlotValue(section) : null;
+    if (!section || section.target === SPACE_TARGET || plane === null) return state;
     // The task holds the plane's construction, and a moved plane does not pass through its
     // points: filling the fields from it would ask about a different section from the one
     // on the drawing.
@@ -276,7 +316,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
       // exactly the same as the absence of `target` on the section itself.
       slots: {
         target: section.target === undefined ? [] : [section.target],
-        plane: sectionSlotValue(section),
+        plane,
       },
       activeSlot: null,
       solved: false,
@@ -374,6 +414,13 @@ export const sectionHandlers: Handlers<SectionAction> = {
   'remove-section': (state, action) => {
     const section = state.scene.sections.find((candidate) => candidate.id === action.id);
     if (!section) return state;
+    if (section.target === SPACE_TARGET) {
+      return {
+        ...state,
+        scene: withoutSection(state.scene, action.id),
+        message: undoable(tr('{{0}} удалена', [capitalize(describeSection(state.scene, section))])),
+      };
+    }
     const resolved = resolveScene(state.scene);
     const faces = computeFigure(state.scene, resolved).faces;
     const own = sectionOwnConstructions(state.scene, resolved, faces, action.id);
@@ -404,6 +451,17 @@ export const sectionHandlers: Handlers<SectionAction> = {
     return { ...state, scene: sectionStyled(updateSection(state.scene, action.id, { color: action.color }), action.id) };
   },
 
+  'rename-plane': (state, action) => {
+    const section = state.scene.sections.find((item) => item.id === action.id);
+    if (!section || section.target !== SPACE_TARGET || coordinatePlaneOf(sectionPlaneRef(section)) !== null) return state;
+    const name = action.name.trim();
+    if (name === '' || section.name === name) return state;
+    if (state.scene.sections.some((other) => other.id !== section.id && other.target === SPACE_TARGET && other.name === name)) {
+      return { ...state, message: note(tr('Буква «{{0}}» уже занята другой плоскостью', [name])) };
+    }
+    return { ...state, scene: updateSection(state.scene, action.id, { name }), message: null };
+  },
+
   'toggle-section-bold': (state, action) => {
     const section = state.scene.sections.find((item) => item.id === action.id);
     if (!section) return state;
@@ -421,7 +479,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
   'set-section-shift': (state, action) => {
     const section = state.scene.sections.find((item) => item.id === action.id);
     const share = planeShare(action.shift);
-    if (!section || share === null) return state;
+    if (!section || section.target === SPACE_TARGET || share === null) return state;
     const shift = shareText(share);
     if (sameShare(section.shift, shift)) return state;
     if (shift !== undefined) {
@@ -458,8 +516,11 @@ export const sectionHandlers: Handlers<SectionAction> = {
       return { ...state, message: captureRefusal(key, tr('Здесь нужно указывать точки: {{0}}', [spec.label.toLowerCase()])) };
     }
     if (sectionShifted(section)) return { ...state, message: captureRefusal(key, SHIFTED_SECTION_TASK) };
+    if (section.form === 'perpendicular-line') return { ...state, message: captureRefusal(key, PERPENDICULAR_PLANE_TASK) };
+    if (isCoordinatePlaneForm(section.form)) return { ...state, message: captureRefusal(key, FRAME_PLANE_TASK) };
     if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: captureRefusal(key, threePointPlaneOnly(spec)) };
     const value = sectionSlotValue(section);
+    if (value === null) return { ...state, message: captureRefusal(key, FRAME_PLANE_TASK) };
     const slots = { ...state.slots, [key]: value };
     const activeSlot = nextIncompleteQuestionField({ ...state, slots }, key);
     if (sameSlotValue(value, state.slots[key])) return armSlot(state, activeSlot);

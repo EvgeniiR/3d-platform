@@ -65,7 +65,8 @@ for (const profile of ['desktop', 'touch-board'] as const) {
           .toBe(true);
         await expect(angleStep.locator('.katex-error')).toHaveCount(0);
         await expect(page.locator('.answer__value')).toHaveCount(0);
-        await expect(page.locator('.scene-label--cue').filter({ hasText: 'φ' })).toBeVisible();
+        // The angle the row reads is marked on the drawing by its own rays.
+        await expect(page.locator('.scene-label--cue').filter({ hasText: /^∠/ })).toBeVisible();
         await page.waitForSelector('.viewport canvas');
         await nextFrames(page);
         mkdirSync(evidence, { recursive: true });

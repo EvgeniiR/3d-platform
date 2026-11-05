@@ -74,7 +74,7 @@ describe('standalone skew assembly through the common retained runtime', () => {
       for (const cap of checked.stats.caps) expect(checked.attempts.some((attempt) => attempt.found.stats.caps.includes(cap))).toBe(true);
       expect(checked.stats.pruned).toEqual([]);
       for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(checked.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
+        expect(checked.stats[key]).toBeLessThanOrEqual(key === 'proposals' ? ordinary.ORDINARY_WORK : searchLimits()[key]);
       const context = checked.proof.context;
       const policy = skewMethodPolicy(checked.snapshot, task.originalSkewQuestion);
       expect(auditSkewMethod(checked.snapshot, checked.proof, task.originalSkewQuestion).ok).toBe(true);

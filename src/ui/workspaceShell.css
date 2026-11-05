@@ -274,6 +274,8 @@
   border-bottom: 1px solid var(--border);
   background: var(--panel);
   min-width: 0;
+  container-type: inline-size;
+  container-name: center-tabs;
 }
 .center-tabs__views {
   flex: 0 1 auto;
@@ -351,6 +353,13 @@
 }
 .center-tabs__notes--editing {
   font-weight: 650;
+}
+/* The strip is as wide as the centre: at the width where the figure beside a flat drawing gives way
+   (`@container center` in styles.css), the commands that act on that figure go with it. */
+@container center-tabs (max-width: 359px) {
+  .center-stage:has(.center-views--both) .center-tabs__scene-action {
+    display: none;
+  }
 }
 .drawing-tools {
   grid-column: 1;

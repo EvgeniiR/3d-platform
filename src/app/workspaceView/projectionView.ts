@@ -8,11 +8,35 @@ import type { RevealStage } from '../../solve/steps';
 
 import { dimensionalPlain, hasLabel, type MeasureScale } from '../../math/dimension';
 import { displayName } from '../../math/format';
-import { baseExists, defaultBase, project, sameProjectionBase, type DrawingBase, type ProjectionBase } from '../../geometry/project';
+import { isFigureless } from '../../geometry/extent';
+import {
+  baseExists,
+  defaultBase,
+  project,
+  sameProjectionBase,
+  type DirectionBase,
+  type DrawingBase,
+  type ProjectionBase,
+} from '../../geometry/project';
+import type { Plane } from '../../geometry/section';
+import {
+  axisDirection,
+  COORDINATE_PLANES,
+  coordinatePlaneLabel,
+  planeAxes,
+  planeNormalAxis,
+  type CoordinatePlane,
+} from '../../model/coordinateFrame';
+import { coordinatePlaneOf } from '../../model/planeRef';
+import { sectionPlaneRef } from '../../model/sceneObjects';
 import { capabilityError, type FigureGeometry } from '../../model/figure';
+import type { ResolvedSection } from '../../model/sections';
+import { radSign } from '../../math/rad';
+import { v3int, vApprox, vNeg, type V3 } from '../../math/vec3';
+import type { AxisOfSpace } from '../../geometry/drawnAxes';
 import { projectionLabels } from '../../model/projection';
 import { faceRefsForDisplay } from '../../model/sceneNames';
-import type { ResolvedScene, Scene } from '../../model/types';
+import type { ResolvedScene, Scene, SceneSection } from '../../model/types';
 import { stepPlaneLabel } from '../../solve/stepViews';
 import { tr } from '../../i18n/messages';
 import type { Cue, Solution, StepView } from '../../solve/types';
@@ -52,16 +76,79 @@ export function parseBaseKey(value: string): ProjectionBase | null {
   if (value.startsWith('f:')) return { kind: 'face', ids: value.slice(2).split(',') };
   if (value.startsWith('ba:')) return { kind: 'body-axis', id: value.slice(3) };
   if (value.startsWith('bs:')) return { kind: 'body-side', id: value.slice(3) };
+  if (value.startsWith('c:')) {
+    const plane = COORDINATE_PLANES.find((candidate) => candidate === value.slice(2));
+    return plane ? { kind: 'coordinate-plane', plane } : null;
+  }
+  if (value.startsWith('p:')) return { kind: 'plane', id: value.slice(2) };
   return null;
 }
 
 /**
  * The base survives an edit of the figure while it still has what the drawing was built
  * relative to; if it is gone — the first face is taken, so that the panel does not go empty.
+ * A coordinate plane is always there (the frame belongs to every scene, D-102); a plane of space
+ * is there while it is drawn. A scene with no figure opens on Oxy.
  */
 export function standingProjectionBase(figure: RenderFigure, chosen: ProjectionBase | null): ProjectionBase | null {
-  if (chosen && baseExists(figure, chosen)) return chosen;
-  return defaultBase(figure);
+  if (chosen?.kind === 'coordinate-plane') return chosen;
+  if (chosen?.kind === 'plane') {
+    const id = chosen.id;
+    if (figure.sections.some((section) => section.window && section.id === id)) return chosen;
+  } else if (chosen && baseExists(figure, chosen)) {
+    return chosen;
+  }
+  return defaultBase(figure) ?? (isFigureless(figure.points, figure.bodies.length) ? { kind: 'coordinate-plane', plane: 'xy' } : null);
+}
+
+/**
+ * The exact look onto a plane: across it, from above when the plane is not vertical, otherwise
+ * from the side of positive x, and from negative y for a plane x = const. So Oxy shows x to the
+ * right and y up, Oyz shows y to the right and z up, Ozx shows x to the right and z up, and a plane
+ * that contains Oz keeps z up (D-083).
+ */
+function lookAcross(normal: V3): V3 {
+  if (radSign(normal.z) !== 0) return radSign(normal.z) > 0 ? vNeg(normal) : normal;
+  if (radSign(normal.x) !== 0) return radSign(normal.x) > 0 ? vNeg(normal) : normal;
+  return radSign(normal.y) < 0 ? vNeg(normal) : normal;
+}
+
+function lookOnto(plane: Plane): DirectionBase {
+  return { kind: 'direction', direction: lookAcross(plane.normal), through: plane.point };
+}
+
+/**
+ * What the layout is built relative to for a saved base: a base of the figure as it is, a plane
+ * of space as the exact look onto it (the same kind a solution step's plane has). Null when the
+ * plane no longer has a window.
+ */
+export function layoutBaseOf(base: ProjectionBase | null, sections: readonly ResolvedSection[]): DrawingBase | null {
+  if (!base) return null;
+  if (base.kind === 'coordinate-plane') {
+    return lookOnto({ point: v3int(0, 0, 0), normal: axisDirection(planeNormalAxis(base.plane)) });
+  }
+  if (base.kind === 'plane') {
+    const geometry = sections.find((section) => section.id === base.id)?.geometry;
+    return geometry?.kind === 'window' ? lookOnto(geometry.plane) : null;
+  }
+  return base;
+}
+
+/**
+ * The coordinate plane the saved base stands on: a coordinate plane itself, or the window of a plane
+ * of space that is one. Null for a face, a vertex, a round body or any other plane: only a coordinate
+ * plane has axes to draw.
+ */
+export function standingCoordinatePlane(base: ProjectionBase | null, sections: readonly SceneSection[]): CoordinatePlane | null {
+  if (base?.kind === 'coordinate-plane') return base.plane;
+  if (base?.kind !== 'plane') return null;
+  const section = sections.find((candidate) => candidate.id === base.id);
+  return section ? coordinatePlaneOf(sectionPlaneRef(section)) : null;
+}
+
+/** The two axes lying in a coordinate plane, to be drawn on the drawing that stands on it. */
+export function axesOfCoordinatePlane(plane: CoordinatePlane): AxisOfSpace[] {
+  return planeAxes(plane).map((axis) => ({ name: axis, direction: vApprox(axisDirection(axis)) }));
 }
 
 /**
@@ -76,7 +163,7 @@ export function stepPlaneOf(solution: Solution, stepPlaneId: string, revealed: n
 }
 
 /** What the drawing is built relative to: the step's plane, or the base the lesson keeps. */
-export function drawingBaseOf(stepPlane: StepPlane | null, projectionBase: ProjectionBase | null): DrawingBase | null {
+export function drawingBaseOf(stepPlane: StepPlane | null, projectionBase: DrawingBase | null): DrawingBase | null {
   return stepPlane
     ? {
         kind: 'direction',
@@ -91,7 +178,8 @@ export function buildProjection(figure: RenderFigure, geometry: FigureGeometry, 
   const built = project(figure, drawingBase ?? { kind: 'face', ids: [] });
   // Same as for the net: for a scene with a single round body the reason is different, and
   // `project` names it itself.
-  if (geometry.faces.length === 0 && figure.bodies.length > 0) return built;
+  // A scene with no polyhedron is drawn from what it holds: a round body, or points, lines and planes.
+  if (geometry.faces.length === 0 && (figure.bodies.length > 0 || isFigureless(figure.points, 0))) return built;
   const blocked = capabilityError(geometry.analysis, 'projection');
   return blocked ? { ...built, warning: blocked } : built;
 }
@@ -120,9 +208,20 @@ export function buildBaseOptions(input: {
   bodies: readonly BaseBody[];
   stepPlane: StepPlane | null;
   stepPlaneId: string | null;
+  /** The saved base the drawing stands on: a coordinate plane in use stays in the list. */
+  projectionBase: ProjectionBase | null;
+  /** Whether the axes are drawn: the coordinate planes are rows only where the frame is there to see. */
+  axes: boolean;
 }): BaseOption[] {
   const { figure, scene, resolved, bodies, stepPlane, stepPlaneId } = input;
+  // The frame is there to see where the axes are drawn, and in a scene without a figure, which opens on Oxy.
+  const frameShown = input.axes || isFigureless(figure.points, figure.bodies.length) || input.projectionBase?.kind === 'coordinate-plane';
   const nameOf = (id: string) => displayName(resolved.byId.get(id)?.name ?? '?');
+  const frameRow = (sectionId: string): CoordinatePlane | null => {
+    const section = scene.sections.find((candidate) => candidate.id === sectionId);
+    return section ? coordinatePlaneOf(sectionPlaneRef(section)) : null;
+  };
+  const built = new Set(figure.sections.flatMap((section) => (section.window ? [frameRow(section.id)] : [])));
   return [
     // A step's plane stands in the list as the current entry while the drawing is on it;
     // choosing any other entry — the saved one included — returns to the lesson's bases.
@@ -146,6 +245,15 @@ export function buildBaseOptions(input: {
     ...figure.points
       .filter((point) => point.role === 'vertex')
       .map((point) => ({ value: `v:${point.id}`, label: displayName(point.name), group: tr('Вершины') })),
+    ...COORDINATE_PLANES.filter((plane) => frameShown || built.has(plane)).map((plane) => ({
+      value: `c:${plane}`,
+      label: coordinatePlaneLabel(plane),
+      group: tr('Координатные плоскости'),
+    })),
+    // A coordinate plane built in the scene is the row above, not a plane of its own.
+    ...figure.sections
+      .filter((section) => section.window && !frameRow(section.id))
+      .map((section) => ({ value: `p:${section.id}`, label: section.label ?? '?', group: tr('Плоскости') })),
     ...bodies.flatMap((body) =>
       body.kind === 'sphere'
         ? [{ value: `bs:${body.id}`, label: tr('{{0}}: вид шара', [body.label]), group: tr('Круглые тела') }]

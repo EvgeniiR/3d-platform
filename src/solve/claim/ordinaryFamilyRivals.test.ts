@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { LIBRARY } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { solve } from '../solvers';
-import { DEFERRED_TOOL_RULES } from './toolClasses';
 import type { ProofSnapshot, ReplayedProof, RuleId, RuleRegistry } from './types';
-import { RIVAL_WORK, dependentsByRule, rivalPlan, rivalShare } from './ordinaryFamily';
+import { RIVAL_WORK, dependentsByRule, repairPlan, rivalPlan, rivalShare } from './ordinaryFamily';
 
 const rule = (id: string, kind: string) => ({ id, family: 'metric', cost: 1, theorem: { outputKinds: [kind] } });
 // Rules that share output kinds replace one another; `lonely` replaces nothing.
@@ -13,10 +12,14 @@ const plan = (reduced: string[], main?: string, ownerWork = 0) =>
   rivalPlan(RULES, {} as ProofSnapshot, { applications: [] } as unknown as ReplayedProof, reduced as RuleId[], main as RuleId | undefined, ownerWork);
 
 describe('allocation of the rival allowance', () => {
-  it('gives all of the allowance to the structural rival alone when the first proof applies a tool', () => {
-    const entries = plan(['a', 'b', [...DEFERRED_TOOL_RULES][0]], 'a');
-    expect(entries.map((entry) => entry.restriction.id)).toEqual(['structural']);
+  it('gives the structural rival the allowance first and then one rival per tool class that the first proof applies', () => {
+    const entries = plan(['a', 'b', 'metric.affine-length', 'metric.foot-line-lengths', 'angle.cosine'], 'a');
+    expect(entries.map((entry) => entry.restriction.id)).toEqual(['structural', 'without:affine-length', 'without:law-of-cosines']);
     expect(rivalShare(entries, 0, RIVAL_WORK)).toBe(RIVAL_WORK);
+    // A class rival admits the tools it leaves at once, so the cheaper tool of another class meets the omitted one's structure.
+    for (const entry of entries.slice(1)) expect(entry.structureFirst).toBe(0);
+    expect(entries[1].restriction.forbidden).toEqual(new Set(['metric.affine-length', 'metric.foot-line-lengths']));
+    expect(rivalShare(entries, 1, RIVAL_WORK / 2)).toBe(RIVAL_WORK / 4);
   });
   it('runs the root omission and one replaceable omission otherwise, never more than three rivals', () => {
     const entries = plan(['a', 'b', 'c', 'd', 'e', 'lonely'], 'a');
@@ -24,6 +27,12 @@ describe('allocation of the rival allowance', () => {
     expect(entries.map((entry) => entry.restriction.id)).toContain('without:a');
     expect(entries.map((entry) => entry.restriction.id)).not.toContain('without:lonely');
     expect(new Set(entries.map((entry) => entry.restriction.id)).size).toBe(entries.length);
+  });
+  it('lets the omission of the most replaceable rule search first, with the tools admitted, and take the whole allowance', () => {
+    const entries = plan(['a', 'b', 'c', 'd', 'e'], 'a');
+    expect(entries.map((entry) => entry.restriction.id)).toEqual(['without:b', 'without:a']);
+    expect(entries.map((entry) => entry.structureFirst)).toEqual([0, undefined]);
+    expect(rivalShare(entries, 0, RIVAL_WORK)).toBe(RIVAL_WORK);
   });
   it('counts, per rule, the later applications that transitively read its results', () => {
     const app = (id: string, rule: string, reads: string[]) => ({ id, rule, premises: reads.map((read) => ({ app: read })) });
@@ -46,6 +55,27 @@ describe('allocation of the rival allowance', () => {
       expect(remaining).toBeGreaterThanOrEqual(0);
     }
     expect(rivalShare(entries, 0, RIVAL_WORK)).toBeLessThanOrEqual(4096);
+  });
+});
+
+describe('order of the repairs of a first proof', () => {
+  const app = (id: string, rule: string, reads: string[]) => ({ id, rule, premises: reads.map((read) => ({ app: read })) });
+  const proof = {
+    applications: [app('1', 'a', []), app('2', 'a', ['1']), app('3', 'b', ['2']), app('4', 'c', ['3']), app('5', 'd', ['4'])],
+  } as unknown as ReplayedProof;
+  it('tries the rules applied fewest times first and, among them, those the fewest later steps read', () => {
+    const plan = repairPlan(proof, ['a', 'a', 'b', 'c', 'd'] as unknown as RuleId[]);
+    expect(plan.map((entry) => entry.id)).toEqual(['without:d', 'without:c', 'without:b', 'without:a']);
+    expect(plan[0].forbidden).toEqual(new Set(['d']));
+  });
+  it('puts the omission of a rule that left the figure first, and it and the tool-free repair go deep', () => {
+    const plan = repairPlan(proof, ['a', 'metric.affine-length'] as unknown as RuleId[], ['builder'] as unknown as RuleId[]);
+    expect(plan.map((entry) => entry.id)).toEqual(['without:builder', 'structural', 'without:metric.affine-length', 'without:a']);
+    expect(plan.map((entry) => entry.deep)).toEqual([true, true, undefined, undefined]);
+  });
+  it('puts the tool-free repair first when the proof applies a tool, and still omits that tool alone', () => {
+    const plan = repairPlan(proof, ['a', 'metric.affine-length'] as unknown as RuleId[]);
+    expect(plan.map((entry) => entry.id)).toEqual(['structural', 'without:metric.affine-length', 'without:a']);
   });
 });
 

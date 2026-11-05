@@ -47,6 +47,10 @@ export const RULE_TOOL_CLASS: Readonly<Partial<Record<RuleId, GeneralToolClass>>
 /** The class of a general-purpose rule, or undefined for a structural one. */
 export const toolClassOf = (rule: RuleId): GeneralToolClass | undefined => RULE_TOOL_CLASS[rule];
 
+/** The rules of one tool class. */
+export const rulesOfToolClass = (tool: GeneralToolClass): ReadonlySet<RuleId> =>
+  new Set((Object.entries(RULE_TOOL_CLASS) as [RuleId, GeneralToolClass][]).filter(([, owner]) => owner === tool).map(([rule]) => rule));
+
 const rulesOf = (keep: (spec: GeneralToolClassSpec) => boolean): ReadonlySet<RuleId> =>
   new Set(
     (Object.entries(RULE_TOOL_CLASS) as [RuleId, GeneralToolClass][])

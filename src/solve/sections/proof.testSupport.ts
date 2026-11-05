@@ -11,7 +11,11 @@ export interface CheckedSectionProofView extends SectionBoundaryProposal { reado
 
 export function sectionProofFixture(input: SolveInput, method: 'synthetic' | 'traces' = 'synthetic', rules: RuleRegistry = SECTION_RULES) {
   const result = solveSection({ ...input, method }, 'section', { rules });
-  if (result.status !== 'proved' || result.kind !== 'section') throw Error(`Section argument: ${result.status}`);
+  if (result.status !== 'proved' || result.kind !== 'section') {
+    // A refusal for budget may hide a proof that replay rejected.
+    const rejected = 'ordinary' in result ? (result.ordinary as { readonly replayRejected?: readonly string[] } | undefined)?.replayRejected?.[0] : undefined;
+    throw Error(`Section argument: ${result.status}${rejected ? `; replay rejected a proof: ${rejected}` : ''}`);
+  }
   const frame = sectionArgumentFrame(result.snapshot, result.proof);
   const introduced = new Set(result.proof.applications.flatMap((app) => app.introduces));
   const claim = result.store[result.proof.root.app].outputs[result.proof.root.output];

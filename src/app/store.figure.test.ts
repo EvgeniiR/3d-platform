@@ -417,3 +417,38 @@ describe('the figure-edited warning', () => {
     expect(reducer(start, { type: 'add-vertex' }).figureEdited).toBe(true);
   });
 });
+
+describe('choosing the coordinate-system entry', () => {
+  it('turns on the axes, the grid, the coordinates and the labels, and leaves the other switches as they were', () => {
+    const start = run(
+      createInitialState(),
+      { type: 'set-flag', key: 'axes', value: false },
+      { type: 'set-flag', key: 'faces', value: false },
+    );
+    expect(start.presentation.flags).toMatchObject({ axes: false, grid: false });
+    const next = run(start, { type: 'set-template', id: 'coordinate-system' });
+    expect(next.templateId).toBe('coordinate-system');
+    expect(next.presentation.flags).toMatchObject({ axes: true, grid: true, coords: true, labels: true, faces: false });
+    expect(next.scene.points).toEqual([]);
+  });
+
+  it('is preparation: Undo brings the figure back and leaves the view switches', () => {
+    const cube = createInitialState();
+    const next = run(cube, { type: 'set-template', id: 'coordinate-system' });
+    const undone = run(next, { type: 'undo' });
+    expect(undone.templateId).toBe(cube.templateId);
+    expect(undone.scene.points).toHaveLength(cube.scene.points.length);
+    expect(undone.presentation.flags).toMatchObject({ axes: true, grid: true, coords: true });
+  });
+
+  it('does not touch the view for an entry that has no opening switches', () => {
+    const start = run(createInitialState(), { type: 'set-flag', key: 'axes', value: false });
+    const next = run(start, { type: 'set-template', id: 'tetrahedron' });
+    expect(next.presentation).toBe(start.presentation);
+  });
+
+  it('turns the axes and the grid on for the empty scene and leaves the coordinate labels alone', () => {
+    const next = run(createInitialState(), { type: 'set-template', id: 'empty' });
+    expect(next.presentation.flags).toMatchObject({ axes: true, grid: true, coords: false });
+  });
+});

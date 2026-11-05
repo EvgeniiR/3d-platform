@@ -11,14 +11,17 @@ import { InspectorMeasurementContext, MeasureReveal, PanelDisclosure } from './p
 const ACTION_GROUP_HEADINGS = {
   construct: tr('Построить'),
   points: tr('Точки и проекции'),
+  coordinates: tr('Система координат', [], undefined, 'lesson.frame'),
   lines: tr('Прямые и отрезки'),
   sections: tr('Сечения'),
-  bodies: tr('Многогранники'),
+  bodies: tr('Тела'),
   find: tr('Задать задачу'),
   view: tr('Показать', [], undefined, 'actions.view'),
 };
-export const ACTION_GROUP_ORDER = ['construct', 'points', 'lines', 'sections', 'bodies', 'find', 'view'] as const;
-const FOLDED_ACTION_GROUPS = new Set(['points', 'lines', 'sections', 'bodies']);
+/** In a scene with neither a polyhedron nor a body the group holds only planes of space: it is titled by what it builds. */
+const PLANES_HEADING = tr('Плоскости');
+export const ACTION_GROUP_ORDER = ['construct', 'points', 'coordinates', 'lines', 'sections', 'bodies', 'find', 'view'] as const;
+const FOLDED_ACTION_GROUPS = new Set(['points', 'coordinates', 'lines', 'sections', 'bodies']);
 
 /** Presentation only: the catalogue still owns every command and its guards. */
 export function inspectorActionGroup(action: ObjectAction): ActionGroupName {
@@ -102,10 +105,74 @@ function ActionGroupSection({
           ))}
         </ul>
       </Explanation>
-      {items.map((action) => (
-        <ActionEntry key={action.id} action={action} armedActionId={armedActionId} showHint={isActionNote(action)} onRun={onRun} />
+      {items
+        .filter((action) => !action.compact)
+        .map((action) => (
+          <ActionEntry key={action.id} action={action} armedActionId={armedActionId} showHint={isActionNote(action)} onRun={onRun} />
+        ))}
+      {(['plane', 'axis', 'parallel'] as const).map((row) => (
+        <CompactRow key={row} row={row} items={items.filter((action) => action.compact?.row === row)} armedActionId={armedActionId} onRun={onRun} />
       ))}
     </section>
+  );
+}
+
+/** What a row of compact buttons is called: the words before the buttons and the name of the group for a screen reader. */
+const COMPACT_ROW_LABELS = {
+  plane: tr('Проекция на плоскость'),
+  axis: tr('Проекция на ось'),
+  parallel: tr('Плоскость через точку параллельно'),
+};
+
+/**
+ * Sibling actions that differ in one letter (a projection onto Oxy, Oyz, Ozx; onto Ox, Oy, Oz),
+ * drawn as one labelled row of short buttons. Each keeps the full phrase as its accessible name.
+ * The reason a button is unavailable stands under the row, short and without hover, beside the
+ * button's own short name.
+ */
+function CompactRow({
+  row,
+  items,
+  armedActionId,
+  onRun,
+}: {
+  row: 'plane' | 'axis' | 'parallel';
+  items: readonly ObjectAction[];
+  armedActionId?: string | null;
+  onRun: (action: ObjectAction) => void;
+}): ReactNode {
+  if (items.length === 0) return null;
+  const reasons = items.filter((action) => action.disabled && action.hint);
+  return (
+    <div className="action-row" role="group" aria-label={COMPACT_ROW_LABELS[row]}>
+      <span className="action-row__label">{COMPACT_ROW_LABELS[row]}:</span>
+      <div className="action-row__buttons">
+        {items.map((action) => (
+          <span key={action.id} className="object-action-entry">
+            <Button
+              variant="ghost"
+              active={action.active || action.id === armedActionId}
+              disabled={action.disabled}
+              practiceTarget={action.id}
+              ariaLabel={action.label}
+              title={action.label}
+              onClick={() => onRun(action)}
+            >
+              {action.compact?.short}
+            </Button>
+          </span>
+        ))}
+      </div>
+      {reasons.length > 0 ? (
+        <ul className="action-row__reasons hint hint--tight">
+          {reasons.map((action) => (
+            <li key={action.id}>
+              <strong>{action.compact?.short}</strong> — {action.hint}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -124,7 +191,9 @@ export function ObjectActionButtons({
   actions,
   armedActionId,
   grouped = false,
+  planesOnly = false,
   taughtAction,
+  openGroups,
   help,
   onRun,
 }: {
@@ -134,7 +203,11 @@ export function ObjectActionButtons({
   /** The action whose request is running: its button stays lit while it waits. */
   armedActionId?: string | null;
   grouped?: boolean;
+  /** The scene has no figure to cut: the sections group holds planes in space and is titled so. */
+  planesOnly?: boolean;
   taughtAction?: string | null;
+  /** Folded groups that stand open when the list appears (presentation only; the group is listed either way). */
+  openGroups?: ReadonlySet<string>;
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
   if (!grouped) {
@@ -158,10 +231,11 @@ export function ObjectActionButtons({
         const items = actions.filter((action) => inspectorActionGroup(action) === group);
         if (items.length === 0) return null;
         const folded = FOLDED_ACTION_GROUPS.has(group);
+        const title = group === 'sections' && planesOnly ? PLANES_HEADING : ACTION_GROUP_HEADINGS[group];
         const section = (
           <ActionGroupSection
             group={group}
-            heading={folded || group === 'construct' ? null : ACTION_GROUP_HEADINGS[group]}
+            heading={folded || group === 'construct' ? null : title}
             items={items}
             armedActionId={armedActionId}
             onRun={onRun}
@@ -170,8 +244,8 @@ export function ObjectActionButtons({
         return folded ? (
           <PanelDisclosure
             key={group}
-            title={ACTION_GROUP_HEADINGS[group]}
-            reveal={items.some((action) => action.id === armedActionId || action.id === taughtAction)}
+            title={title}
+            reveal={openGroups?.has(group) === true || items.some((action) => action.id === armedActionId || action.id === taughtAction)}
           >
             {section}
           </PanelDisclosure>
@@ -191,8 +265,11 @@ export function AppearanceBlock({
   children,
   secondary,
   forcedVisible = false,
+  lineStyle = null,
 }: {
   forcedVisible?: boolean;
+  /** How the line is drawn when that is not the default ("Пунктирная"): the folded summary says it. */
+  lineStyle?: string | null;
   actions: readonly ObjectAction[];
   armedActionId?: string | null;
   onRun: (action: ObjectAction) => void;
@@ -210,6 +287,7 @@ export function AppearanceBlock({
   const summary = [
     colorName,
     bold ? (bold.active ? tr('Толстая линия') : tr('Обычная линия')) : null,
+    lineStyle,
     shownState ? (shownState.active && !forcedVisible ? tr('Не на чертеже') : tr('На чертеже')) : null,
   ]
     .filter(Boolean)

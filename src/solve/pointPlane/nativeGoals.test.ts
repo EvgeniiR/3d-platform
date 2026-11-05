@@ -7,7 +7,7 @@ import { templateScene } from '../../test/scenes';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { planeId } from '../claim/identity';
-import { replay, searchLimits } from '../claim/replay';
+import { replay } from '../claim/replay';
 import { resolvePoint, holds } from '../claim/truth';
 import type { SearchLimits } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -92,8 +92,10 @@ function prove(prepared: SourceQuestion, limits?: Partial<SearchLimits>) {
   const plan = buildRenderPlan(selected.snapshot, checked.proof, POINT_PLANE_RULES, { policy: pointPlaneSemanticRenderPolicy });
   const published = publishPointPlaneSemanticArgument(selected.snapshot, checked.proof, POINT_PLANE_RULES, prepared.question, plan);
   expect(published.derivation.gaps).toEqual([]);
-  for (const key of ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const)
-    expect(selected.stats[key]).toBeLessThanOrEqual(searchLimits(limits, selected.snapshot)[key]);
+  // Each searched argument (the first proof and every bounded rival) stays within the allowance it was allocated.
+  for (const attempt of selected.attempts)
+    for (const key of ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const)
+      expect(attempt.found.stats[key], `${attempt.id} ${key}`).toBeLessThanOrEqual(attempt.allocatedLimits[key]);
   return { ...selected, ...published, value: root.value, squared: root.value, renderPlan: published.plan };
 }
 

@@ -745,7 +745,8 @@ describe('the metric tail of a trace construction', () => {
     const traced = solve('section-kind', { ...data, method: 'traces' });
     expect(traced.ok).toBe(true);
     if (!traced.ok) return;
-    expect(traced.solution.steps[0].id).toBe('traces-face');
+    // The face is named by its corners, which are vertices of the body; the proof is searched, so its step ids are not fixed.
+    expect(traced.solution.steps.some((step) => step.title.includes('BCC₁B₁'))).toBe(true);
     expect(traced.solution.steps.some((step) => /cutting-plane|plane-equation|section-corners/.test(step.id))).toBe(false);
     // The coordinate argument of a face keeps its plane and signs, which are its proof, but lists no edges lying in the plane.
     const coordinate = solve('section-kind', { ...data, method: 'coordinate' });

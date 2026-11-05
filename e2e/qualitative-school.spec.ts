@@ -52,10 +52,11 @@ for (const board of [false, true]) {
       await expect(card).toBeVisible();
       await activate(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
       const rows = card.locator('.steps > li');
-      await expect(rows).toHaveCount(30);
-      const comparison = rows.filter({ has: page.locator('.step__title').filter({ hasText: 'Сравнение сторон' }) }).first();
+      // Its last step reads the kind: two parallel sides, and their comparison excludes a parallelogram.
+      const comparison = rows.filter({ has: page.locator('.step__title').filter({ hasText: 'вид сечения' }) }).first();
       await activate(comparison.locator('button.step'));
-      await expect(comparison.locator('.katex')).not.toHaveCount(0);
+      await expect(comparison).toContainText('через сравнение коэффициентов пропорциональности');
+      await expect(comparison.locator('annotation').filter({ hasText: 'ne LP_{1}' })).toHaveCount(1);
       await nextFrames(page);
       await page.screenshot({ path: info.outputPath('qualitative-comparison.png') });
       await activate(rows.last().locator('button.step'));

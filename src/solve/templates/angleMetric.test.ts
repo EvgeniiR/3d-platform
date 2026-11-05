@@ -124,6 +124,20 @@ describe('checked elementary angle fragments', () => {
         { kind: 'metric.translation-length', point, origin: 'A', from: 'C', to: 'D', vertex: 'B', midpoint },
       ],
       goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes(point) && claim.segment.includes('B'),
+      // The contract is the median derivation of this argument, so a shorter parallelogram argument is not an answer here.
+      goalPolicy: {
+        id: 'translation-length-argument',
+        accept: (_snapshot, proof) => {
+          const root = proof.applications.find((application) => application.id === proof.root.app)?.outputs[proof.root.output];
+          return (
+            !!root &&
+            root.kind === 'length-sq' &&
+            root.segment.includes(point) &&
+            root.segment.includes('B') &&
+            proof.applications.some((application) => application.rule === 'metric.translation-length')
+          );
+        },
+      },
     });
     expect(found.status).toBe('proved');
     if (found.status !== 'proved') throw Error(found.reason);

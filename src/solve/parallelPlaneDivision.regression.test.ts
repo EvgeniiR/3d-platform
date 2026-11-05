@@ -103,7 +103,7 @@ it('preserves renamed source definitions before the off-edge construction and su
   scene.points.forEach((p, i) => {
     p.id = ids[p.id];
     p.name = `Teacher${i}`;
-    if (p.def.kind === 'on-line') p.def = { ...p.def, a: ids[p.def.a], b: ids[p.def.b] };
+    if (p.def.kind === 'on-line' && p.def.axis === undefined) p.def = { ...p.def, a: ids[p.def.a], b: ids[p.def.b] };
   });
   scene.points.reverse();
   const input = {

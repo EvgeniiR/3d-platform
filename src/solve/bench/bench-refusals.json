@@ -80,24 +80,6 @@
       "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-box-plane-ab1c",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-plane-d1-parallel-cek",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-prism-plane-a1-parallel-bcm",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked segment-plane-ratio proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-prism-plane-nk-parallel-bm",
       "method": "synthetic",
       "tag": "engine-retired",
@@ -381,12 +363,6 @@
     },
     {
       "task": "supplement1-pyramid-parallel-ak-bk",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-tetrahedron-mnk",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."

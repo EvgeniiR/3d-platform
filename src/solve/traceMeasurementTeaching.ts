@@ -54,11 +54,14 @@ function traceMeasureAssembly(proof: ReplayedProof) {
     return null;
   if (meetX && meetX.binding.kind !== 'construction.line-intersection' && meetX.binding.kind !== 'construction.parallel-intersection')
     return null;
+  // The earlier point's share is the one read before the next meeting: a later theorem may restate it over that meeting.
+  const precedesMeeting = (app: Application, seen = new Set<string>()): boolean =>
+    seen.has(app.id) || (app.id !== meetX?.id && !!seen.add(app.id) && app.premises.every((r) => precedesMeeting(archive.get(r.app)!, seen)));
   const prefixMeet = prefix ? apps.find((a) => a.introduces.includes(prefix)) : undefined,
-    prefixShare = prefix ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === prefix)) : undefined,
+    prefixShare = prefix ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === prefix) && precedesMeeting(a)) : undefined,
     prefixDivision = division(prefixShare ? [prefixShare] : [], prefix ?? ''),
     prefixSimilar = similarityForShare(prefix, prefixShare);
-  if (prefix && (!prefixMeet || !prefixShare || !prefixDivision || !prefixSimilar)) return null;
+  if (prefix && (!prefixMeet || !prefixShare || !prefixDivision)) return null;
   const owners = new Map<string, number>();
   const visit = (a: Application, stage: number) => {
     if (owners.has(a.id)) return;

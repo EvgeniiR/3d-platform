@@ -19,7 +19,7 @@
  * A chain of equalities that is longer on one side, from the same left side, is compared by the value it arrives at.
  * A line that cannot be aligned (another number of lines or of facts, another left side with another number of equals signs) or a piece that one of the
  * two sides does not read is not a reason to reject; it is counted, so that a test can show how much of the
- * solutions the gate really looks at.
+ * solutions the gate really looks at. A row that states no value is not a gap, aligned or not.
  */
 import { readValue } from '../solve/answerShape';
 
@@ -42,7 +42,7 @@ export interface StepComparison {
   first?: { fact: string; original: string };
   /** Values read on both sides and compared. */
   compared: number;
-  /** Pieces read by one side only, lines of several rows, and lines that could not be aligned: not looked at. */
+  /** Pieces read by one side only, lines of several rows, and lines with a value that could not be aligned: not looked at. */
   skipped: number;
 }
 
@@ -92,6 +92,11 @@ function isMultiRow(line: string): boolean {
 function rowIdentity(line: string): string | null {
   const facts = factsOf(line);
   return facts.length && facts.every((fact) => fact.length > 1) ? facts.map((fact) => fact[0].trim()).join('\u0000') : null;
+}
+
+/** A relation («AM ⊥ BM») has nothing to read, wherever it stands; only a row with a value or an unread layout is a gap of the gate. */
+function statesValue(line: string): boolean {
+  return isMultiRow(line) || factsOf(line).some((fact) => fact.length > 1);
 }
 
 /**
@@ -168,8 +173,8 @@ export function compareSolutionSteps(original: readonly StepLines[], candidate: 
     for (const line of step.lines) {
       const identity = isMultiRow(line) ? null : rowIdentity(line);
       const counterpart = identity === null ? undefined : unpaired.get(identity)?.shift();
-      if (counterpart === undefined) result.skipped += 1;
-      else compareRows(line, counterpart, true);
+      if (counterpart !== undefined) compareRows(line, counterpart, true);
+      else if (statesValue(line)) result.skipped += 1;
     }
   }
   return result;

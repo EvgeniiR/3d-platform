@@ -77,7 +77,8 @@ it.each(['ru', 'en'] as const)('explains the short-diagonal prism section by cau
     metric = stageFor('regular.side-altitude'),
     area = stageFor('section.area-rectangle');
   expect(contour).toBeLessThan(shape);
-  expect(shape).toBeLessThan(metric);
+  // The figure's kind and its lengths may share a step; the boundary and the area stand alone.
+  expect(shape).toBeLessThanOrEqual(metric);
   expect(metric).toBeLessThan(area);
   expect(result.solution.steps[contour].note).toContain('CC₁');
   expect(result.solution.steps[shape].note).toContain('AA₁ ⟂ AC');
@@ -146,3 +147,14 @@ it.each(['ru', 'en'] as const)(
   },
   30_000,
 );
+
+it.each(['ru', 'en'] as const)('writes the three Pythagorean sides of a box triangle section in one step in %s', (locale) => {
+  setAppLocale(locale);
+  const task = findLibraryTask('school-box-triangular-section')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked box section');
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+  // The boundary, the sides and the area of the section: the sides share one step.
+  expect(result.solution.steps).toHaveLength(3);
+  for (const step of result.solution.steps) expect(step.note!.length).toBeLessThanOrEqual(340);
+});

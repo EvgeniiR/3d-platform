@@ -64,7 +64,7 @@ const captureBar = (page: Page): Locator => page.locator('.capture-bar');
  */
 async function requestPrompt(page: Page): Promise<string> {
   const message = await captureBar(page).locator('.capture-bar__copy span').innerText();
-  const drawings = ' на фигуре, развёртке или проекции';
+  const drawings = ' на любом видимом чертеже';
   expect(message.endsWith(drawings), `the request bar names the drawings: «${message}»`).toBe(true);
   return message.slice(0, -drawings.length);
 }
@@ -357,7 +357,7 @@ test('Ctrl-clicking the two lines offers the very same construction', async ({ p
   const several = severalInspector(page);
   await expect(several.locator('.context-panel__head strong')).toHaveText('Два объекта');
   await expect(chosenObjects(page)).toHaveCount(2);
-  await expect(several).toContainText('Ctrl или Cmd + щелчок снимает объект или добавляет ещё один.');
+  await expect(several).toContainText('«Добавить к выбору» (или Ctrl или Cmd + щелчок) снимает объект или добавляет ещё один.');
 
   // Every object is named, so the entry takes the planner's own wording.
   const build = several.getByRole('button', { name: 'Продолжить прямые и построить точку пересечения', exact: true });

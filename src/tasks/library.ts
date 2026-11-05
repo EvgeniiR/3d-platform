@@ -28,7 +28,7 @@ import {
   type SolutionMethod,
   type TaskKind,
 } from '../solve/types';
-import { formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
+import { PERPENDICULAR_PLANE_TASK, formatPlane, readPlaneRef, type PlaneForm, type PlaneNames } from '../model/planeRef';
 import type { StatementNode } from '../app/document';
 import { compileStatementTemplate } from '../app/statementSource';
 import type { RouteCode } from '../solve/routes';
@@ -370,6 +370,7 @@ export function loadLibraryTask(task: LibraryTask): LoadOutcome {
     // that no saved lesson could hold never reaches the board.
     const spec = specs.find((candidate) => candidate.key === key);
     if (!spec?.planeDefinitions) return { ok: false, error: spec ? threePointPlaneOnly(spec) : tr('В задаче нет поля {{0}}', [key]) };
+    if (value.form === 'perpendicular-line') return { ok: false, error: tr('Поле {{0}}: {{1}}', [key, PERPENDICULAR_PLANE_TASK]) };
     const read = readPlaneRef({ refs: ids, form: value.form });
     if (typeof read === 'string') return { ok: false, error: tr('Поле {{0}}: {{1}}', [key, read]) };
     slots[key] = { refs: ids, form: value.form };

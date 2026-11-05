@@ -121,4 +121,15 @@ describe('reconcileProgress carries the question stage of the last revealed step
       }
     }
   });
+
+  it('keeps a reveal that already names the new list and none of the old one', () => {
+    const before = ['proof-1', 'proof-2', 'proof-3'];
+    const after = ['proof-a', 'proof-b'];
+    expect(reconcileProgress(before, after, { revealed: 2, activeStepId: 'proof-b', stage: 'full' })).toEqual({
+      revealed: 2,
+      activeStepId: 'proof-b',
+      stage: 'full',
+      dropped: false,
+    });
+  });
 });

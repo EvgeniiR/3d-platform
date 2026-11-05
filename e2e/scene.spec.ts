@@ -825,11 +825,11 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   const inspector = page.locator('.column--left .several-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'several');
   await expect(inspector.locator('.several-inspector__objects li')).toHaveCount(2);
-  // The strip names the set and quotes the button the left column now offers, rather
+  // The strip names the set and quotes the button the Construction panel now offers, rather
   // than retelling it in words of its own.
   const offered = inspector.locator('.object-action-entry .btn:not([disabled])').first();
   await expect(page.locator('.center-status')).toContainText(
-    `Выбраны: ребро AB и ребро BB₁ — в левой колонке «${await offered.innerText()}»`,
+    `Выбраны: ребро AB и ребро BB₁ — в панели «Построение» — «${await offered.innerText()}»`,
   );
 
   // Cmd follows the same toggle rule as Ctrl, including compaction after removing one.
@@ -898,9 +898,9 @@ test('the neutral status names the selection and advances to its exact next acti
   await clickScene(page, b);
   await page.keyboard.up('Control');
   // The strip follows the same rule for a set of objects: it names them all and quotes
-  // the very button the left column offers instead of retelling it in words of its own.
+  // the very button the Construction panel offers instead of retelling it in words of its own.
   const offered = page.locator('.column--left [data-inspects="several"] .object-action-entry .btn:not([disabled])').first();
-  await expect(status).toContainText(`Выбраны: вершина A и вершина B — в левой колонке «${await offered.innerText()}»`);
+  await expect(status).toContainText(`Выбраны: вершина A и вершина B — в панели «Построение» — «${await offered.innerText()}»`);
 });
 
 /**

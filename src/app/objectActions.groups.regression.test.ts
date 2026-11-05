@@ -7,7 +7,18 @@ import { actionGroup, objectActions, type ActionGroup, type ObjectAction } from 
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, type Action, type AppState } from './store';
 
-const GROUPS: readonly ActionGroup[] = ['construct', 'points', 'lines', 'sections', 'bodies', 'view', 'find', 'appearance', 'remove'];
+const GROUPS: readonly ActionGroup[] = [
+  'construct',
+  'points',
+  'coordinates',
+  'lines',
+  'sections',
+  'bodies',
+  'view',
+  'find',
+  'appearance',
+  'remove',
+];
 
 /** Every object of the state the inspector can be opened on. */
 function selectionsOf(state: AppState): { selection: SceneObjectSelection; faces: ReturnType<typeof computeFigure>['faces'] }[] {
@@ -66,7 +77,7 @@ describe('the inspector groups every action of every object', () => {
           expect(GROUPS, where).toContain(group);
           // Removals remain separate; multi-object requests have a mathematical category.
           expect(group === 'remove', `${where}: remove ⇔ danger`).toBe(Boolean(action.danger));
-          if (action.several) expect(['points', 'lines', 'sections', 'bodies', 'find'], where).toContain(group);
+          if (action.several) expect(['points', 'coordinates', 'lines', 'sections', 'bodies', 'find'], where).toContain(group);
           // «Find» is every action that replaces the task with a question about this object.
           const asksTask =
             dispatchedKinds(action).some((type) => type.startsWith('set-task-')) ||

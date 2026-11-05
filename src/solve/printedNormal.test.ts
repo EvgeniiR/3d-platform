@@ -56,9 +56,9 @@ function checkNormalReadout(solution: Solution, planes: Pt[][]) {
     const [p, q, r] = plane.map(components),
       raw = cross(subtract(q, p), subtract(r, p));
     const normalStep = solution.steps.find((step) => step.lines.some((line) => new RegExp(`^\\\\vec\\{${name}\\}\\s*=`).test(line)));
-    const coordinatePlane = normalStep?.lines.find((line) => /\)=O(?:xy|xz|yz)$/.test(line));
+    const coordinatePlane = normalStep?.lines.find((line) => /\)=O(?:xy|zx|yz)$/.test(line));
     if (coordinatePlane) {
-      const axis = coordinatePlane.endsWith('Oxy') ? 2 : coordinatePlane.endsWith('Oxz') ? 1 : 0;
+      const axis = coordinatePlane.endsWith('Oxy') ? 2 : coordinatePlane.endsWith('Ozx') ? 1 : 0;
       expect(plane.every((point) => components(point)[axis] === 0)).toBe(true);
       equal(normal, [0, 1, 2].map((i) => Number(i === axis)) as Triple, 'Coordinate-plane normal is its positive axis unit vector');
     } else {

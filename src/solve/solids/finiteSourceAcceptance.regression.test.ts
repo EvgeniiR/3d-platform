@@ -15,7 +15,7 @@ import { inspectProofDiagnostics,serializeProofDiagnostics } from '../bench/proo
 import type * as competition from '../claim/competition';
 import { stableKey } from '../claim/identity';
 import * as ordinaryFamily from '../claim/ordinaryFamily';
-import { ORDINARY_WORK } from '../claim/ordinaryFamily';
+import { ORDINARY_WORK,REPAIR_WORK,RIVAL_WORK } from '../claim/ordinaryFamily';
 import { replay,searchLimits } from '../claim/replay';
 import { STEP_ROW_LIMIT,physicalRows } from '../claim/stepRows';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -258,11 +258,13 @@ describe('finite retained whole-solid source acceptance', () => {
         expect(found.search).toBe(
           found.stats.caps.length || found.stats.pruned.length || found.candidates?.capHit ? 'bounded' : 'exhausted',
         );
+        // Each attempt has its own allowance; the work of all of them stays inside the stated total.
+        expect(found.stats.proposals).toBeLessThanOrEqual(ORDINARY_WORK + RIVAL_WORK + REPAIR_WORK);
         const limits = searchLimits();
         for (const quota of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-          expect(found.stats[quota]).toBeLessThanOrEqual(quota === 'proposals' ? ORDINARY_WORK : limits[quota]);
+          expect(found.attempts[0].found.stats[quota]).toBeLessThanOrEqual(quota === 'proposals' ? ORDINARY_WORK : limits[quota]);
         for (const attempt of found.attempts)
-          for (const quota of ['facts', 'applications'] as const)
+          for (const quota of ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const)
             expect(attempt.found.stats[quota]).toBeLessThanOrEqual(attempt.allocatedLimits[quota]);
         expect(found.attempts.every((attempt) => attempt.allocatedLimits.auxiliaries === 3)).toBe(true);
         const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!.outputs[found.proof.root.output],

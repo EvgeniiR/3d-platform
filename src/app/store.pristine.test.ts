@@ -36,13 +36,18 @@ const LOOKS: readonly Action[] = [
   { type: 'set-presentation', key: 'centerView', value: 'figure' },
   { type: 'set-flag', key: 'grid', value: true },
   { type: 'set-flag', key: 'axes', value: true },
-  { type: 'set-presentation', key: 'flags', value: { labels: true, axes: true, grid: true, faces: false, coords: true, dashed: true } },
+  {
+    type: 'set-presentation',
+    key: 'flags',
+    value: { labels: true, axes: true, grid: true, faces: false, coords: true, dashed: true, unitVectors: false, axisNumbers: true },
+  },
   { type: 'set-presentation', key: 'withFigure', value: false },
   { type: 'set-presentation', key: 'sceneMeasures', value: true },
   { type: 'set-presentation', key: 'netLengths', value: true },
   { type: 'set-presentation', key: 'projectionBase', value: { kind: 'vertex', id: 'A' } },
   { type: 'set-presentation', key: 'projectionLengths', value: true },
   { type: 'set-presentation', key: 'projectionHeights', value: true },
+  { type: 'set-presentation', key: 'projectionAxes', value: false },
   { type: 'set-presentation', key: 'labelScale', value: 'large' },
   { type: 'set-solution-method', method: 'synthetic' },
 ];
@@ -72,7 +77,16 @@ function applyEdit(state: AppState, action: Action): AppState {
 describe('meaningful work on a fresh board', () => {
   it('starts with textbook drawing flags and preserves the prepared flags when reopening a lesson', () => {
     const fresh = createInitialState();
-    expect(fresh.presentation.flags).toEqual({ labels: true, axes: false, grid: false, faces: true, coords: false, dashed: true });
+    expect(fresh.presentation.flags).toEqual({
+      labels: true,
+      axes: false,
+      grid: false,
+      faces: true,
+      coords: false,
+      dashed: true,
+      unitVectors: false,
+      axisNumbers: false,
+    });
     const prepared = run(fresh, { type: 'set-flag', key: 'axes', value: true }, { type: 'set-flag', key: 'grid', value: true });
     const reopened = reducer(createInitialState(), { type: 'apply-document', document: toDocumentState(prepared) });
     expect(reopened.presentation.flags).toEqual(prepared.presentation.flags);

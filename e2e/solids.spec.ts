@@ -188,11 +188,11 @@ test('a sphere is built from a scene point and stays inscribed when the size cha
   await page.getByRole('button', { name: 'Построить тело' }).click();
 
   await openObjectCatalog(page);
-  await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, радиус MA']);
+  await expect(page.getByTestId('body-def')).toHaveText(['шар с центром M, описанный около куба ABCDA₁B₁C₁D₁']);
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 
-  // The radius is a definition, not a number: for a cube twice as large it too becomes twice as large,
-  // and the circumscribed sphere stays circumscribed.
+  // The radius is a definition, not a number, so it follows the cube. The centre M is a typed point and stays
+  // where it was: the sphere is no longer circumscribed, and the name stops saying so instead of keeping a false relation.
   await openFigureEditor(page);
   await page.getByLabel('Длина ребра', { exact: true }).fill('8');
   await openObjectCatalog(page);

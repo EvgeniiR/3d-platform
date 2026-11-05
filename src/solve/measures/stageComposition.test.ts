@@ -133,21 +133,20 @@ const cases: readonly CompositionCase[] = [
 ];
 
 describe('checked measure consumer stages', () => {
-  it('announces the dependent centroid and median constructions separately for inverse apothem data', () => {
+  it('announces the dependent midpoint constructions separately for inverse apothem data', () => {
     const { result, task, input } = prepare(
       'area.triangle.three-perpendiculars',
       'triangle-area',
       { id: 'pyramid', params: { n: '3', a: '6', heightMode: 'apothem', apothem: 'sqrt(19)', origin: 'center' } },
       { tri: ['A', 'B', 'S'] },
       undefined,
-      // The stated apothem is the altitude of the lateral face, so the search prefers its direct area (or Heron) to the
-      // centroid and median constructions; this fixture withholds both to exercise the dependent constructions.
+      // The stated apothem is the altitude of the lateral face, so the search prefers its direct area (or Heron) to
+      // constructions; this fixture withholds both, and the proof halves the face at the foot of the apothem after the base midpoint.
       ['area.base-altitude', 'area.heron'],
     );
     const limits = result.attempts.find((attempt) => attempt.id === result.planId)!.allocatedLimits;
     expect(limits.auxiliaries).toBe(3);
-    expect(result.proof.applications.flatMap((app) => app.introduces)).toHaveLength(3);
-    expect(result.proof.applications.some((app) => app.rule === 'perpendicular.three')).toBe(true);
+    expect(result.proof.applications.flatMap((app) => app.introduces)).toHaveLength(2);
     const checked = replay(result.snapshot, result.candidate, result.store, MEASURE_RULES, limits, FIGURE_AUTHORITY, {
       context: task.context,
       goalPolicy: measureGoalPolicy(result.snapshot, task.question),

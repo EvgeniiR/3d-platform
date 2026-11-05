@@ -13,7 +13,7 @@
  * convex; unsupported topology never reaches the visibility computation.
  */
 
-import { occludedBySolid, silhouetteCuts, type Solid } from './quadric';
+import { occludedBySolid, silhouetteCuts, solidCircles, type Solid } from './quadric';
 import { centroid, cross, dot, EPS, length, scale, sub, unit, type Eye, type Vec } from './vec';
 
 export type { Eye };
@@ -138,6 +138,36 @@ export function shellContains(shell: ConvexShell, points: readonly Vec[], tolera
     if (!normal) continue;
     for (const point of points) {
       if (dot(normal, sub(point, face.corners[0])) > tolerance) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether the round solid lies in the convex shell, within `tolerance` (a surface resting on a face
+ * counts as inside). A drawing decision (D-003), the counterpart of `shellContains` for a round body.
+ *
+ * Against one face the solid is on the inner side when its farthest point is: for a sphere that is the
+ * centre pushed out by the radius, for a rim circle with unit normal `m` it is `n·c + r·√(1 − (n·m)²)`,
+ * and a cylinder or a cone is the hull of its rim circles and its apex, so those are all it takes.
+ */
+export function solidWithinShell(shell: ConvexShell, solid: Solid, tolerance: number): boolean {
+  if (solid.radius <= EPS) return false;
+  const rims = solid.kind === 'sphere' ? [] : solidCircles(solid);
+  if (solid.kind !== 'sphere' && rims.length === 0) return false;
+  for (const face of shell.faces) {
+    const normal = outwardNormal(face.corners, shell.centre);
+    if (!normal) continue;
+    const level = dot(normal, face.corners[0]);
+    if (solid.kind === 'sphere') {
+      if (dot(normal, solid.center) + solid.radius - level > tolerance) return false;
+      continue;
+    }
+    if (solid.kind === 'cone' && dot(normal, solid.apex) - level > tolerance) return false;
+    for (const rim of rims) {
+      const tilt = dot(normal, rim.normal);
+      const reach = dot(normal, rim.center) + rim.radius * Math.sqrt(Math.max(0, 1 - tilt * tilt));
+      if (reach - level > tolerance) return false;
     }
   }
   return true;

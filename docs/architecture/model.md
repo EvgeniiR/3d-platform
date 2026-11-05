@@ -128,6 +128,10 @@ have two colours and two answers to "is it visible"), and an edge can be neither
 exclusive, enforced by the store and the parser. One naming rule (`src/app/segmentNames.ts`) covers
 edge, extended line and vector everywhere, so no panel calls a line by a second noun.
 
+**The coordinate frame** (`src/model/coordinateFrame.ts`, D-102) is a reference of every scene: a line in a
+definition may be an axis, the origin is a definition of its own, and the vectors i, j, k are a view switch
+drawn with the axes, not scene objects.
+
 **Continuation.** "Extend the line" is one `ObjectAction` for an edge and a segment (D-072); the
 arrow direction stays an inspector choice. The 3D scene and the orthographic drawing both draw the
 dashed continuation by one rule — far enough to leave the figure, at least half the line's own
@@ -162,7 +166,8 @@ pulled to a crossing past its vertex.
 cannot disagree; wording and selection are added by `src/app/parallelConstructions.ts`). A line through
 a point parallel to another is drawn as the chord it cuts from the body; its ends are existing vertices
 or `cross-lines` / `cross-plane` points with an `along` direction. The result is an ordinary drawn
-segment with no dashed style of its own (a dash means "hidden from here", D-070). Projection along a
+segment; its dash means "hidden from here" (D-070) unless the teacher sets that drawn segment dashed over its
+whole length (`Segment.dashed`, in the scene, the projection and the net alike). Projection along a
 direction is the same intersection turned round (`cross-plane` with `along`); a moved polyhedron section
 is read from the section so images follow it, a moved round-solid section is refused. A segment between
 two lines parallel to a third is two such intersections. All store only points and segments.
@@ -188,9 +193,13 @@ identities share the dependency graph: removing a circle removes dependants with
 independently defined centres and feet survive.
 
 **Round solids** (`Scene.bodies`) are a second kind of body (D-001): the scene holds reference points and
-a radius definition (expression, distance between two points, or a face circle's radius);
-`src/model/bodies.ts` resolves axis, centre and radius squared and refuses in words. Surface points and
-bodies are one dependency graph with stable `body-N` ids; rebuild and deletion propagate through both, so
+a radius definition (expression, distance between two points, distance to a face plane, a face circle's radius,
+or another body's radius times an exact factor, so bodies form one graph and a cycle is refused);
+`src/model/bodies.ts` resolves axis, centre and radius squared and refuses in words. The sphere centres of a
+polyhedron (linear for the circumscribed one, face areas in the field for the inscribed one) and of a cone are
+point definitions (`src/model/sphereCenters.ts`); "inscribed in / circumscribed about" is recognized exactly from
+the current geometry (`src/model/bodyRelations.ts`) and drops from the name when an edit breaks it (D-013).
+Surface points and bodies are one dependency graph with stable `body-N` ids; rebuild and deletion propagate through both, so
 no surface point survives the body it names, and
 the same chart maps every such point to the cylinder or cone net. The sphere's silhouette is a conceptual
 outline that polyhedron faces do not dash; the equator (D-083) is omitted when the view runs nearly along
@@ -212,11 +221,21 @@ A section (`Scene.sections`) is a construction of the same rank as a face circle
 
 **A plane is a `PlaneRef`** (D-097, `src/model/planeRef.ts`): flat point ids plus a form code. No form
 means through three points, in the order the teacher named them; `parallel-line`, `parallel-lines` and
-`parallel-plane` name a plane by what it is parallel to. A point definition writes its plane the same
+`parallel-plane` name a plane by what it is parallel to, `perpendicular-line` by the line it is perpendicular to. A point definition writes its plane the same
 way (`cross-plane`, `foot-plane`, `reflect-plane`). Flat ids keep every generic dependency mechanism
 (deletion cascade, renaming, parser reference checks, forced visibility of task-field points) correct
 unchanged; only the readers that interpret a plane go through `planeRef.ts`, which also refuses in words
-a construction that fixes no plane (D-069).
+a construction that fixes no plane (D-069). A plane in space (and the points built on it) may also name a
+coordinate plane (no points, `coordinate-xy|yz|zx`) or the plane through one point perpendicular to an axis
+(`axis-perpendicular-x|y|z`); a section of a body, a task field and `reflect-plane`/`normal-offset` cannot hold these
+forms, and the solvers refuse them in words (D-102).
+
+**A plane in space** (D-103) is a section whose `target` is `'space'`, offered only where the scene has no polyhedron,
+with a Greek `name` (a coordinate plane has none and is called Oxy, Oyz or Ozx on every surface). Its geometry is a `window`: the exact plane plus corners derived from the points of the
+scene, one size for every plane, and a chosen plane hints past it (`src/geometry/planeWindow.ts`), so it has no measures and never moves the view. `on-plane` (a point by two of its
+coordinates) and `translate` (a point moved by a vector) are the point definitions that build on it;
+`src/model/relations.ts` answers how two points, lines and planes stand to each other, and `src/app/planeConstructions.ts`
+builds the lines and feet and plans «Show the coordinate planes», the one action (`add-coordinate-planes`, one history step, each plane its own palette colour) that every button for it asks. The solver learns none of it: `solverFrameView` strips these objects.
 
 **The geometry is a tagged union**: a polygon, or a circle with `radiusSq` (a cut of a round solid
 perpendicular to the axis, or any plane of a sphere; an axial plane gives a rectangle or triangle).

@@ -132,17 +132,17 @@ for (const parallel of [false, true]) {
       await expect(drawing.getByTestId('projection-cue-label').filter({ hasText: new RegExp(`^${word}$`) })).toHaveCount(1);
     }
 
-    // The flight and the step's plane are the running lesson's: a reload stands the drawing
-    // on the saved base again, and nothing is revealed.
+    // A reload shows no saved step until its proof is validated (D-016), then the steps and the
+    // step's plane come back; the flight is the running lesson's and does not.
     await waitForStoredWork(page);
     await page.reload();
     await expect(page.getByLabel('Название задачи', { exact: true })).toHaveAttribute('placeholder', CUBE);
     const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
     if (await welcome.isVisible()) await welcome.getByRole('button', { name: 'Пропустить', exact: true }).click();
     await expect(page.getByTestId('projection')).toBeVisible();
-    await expect.poll(() => chosenBase(page)).not.toMatch(STEP_PLANE);
-    await expect(basePicker(page).locator('option').filter({ hasText: STEP_PLANE })).toHaveCount(0);
-    await expect(taskColumn(page).locator('.steps .step')).toHaveCount(0);
+    await expect(taskColumn(page).locator('.steps .step')).not.toHaveCount(0);
+    await expect.poll(() => chosenBase(page)).toMatch(STEP_PLANE);
+    expect(await edgeOnScreen(page), 'the camera is not saved').toBeGreaterThan(40);
   });
 }
 

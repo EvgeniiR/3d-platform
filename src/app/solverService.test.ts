@@ -333,7 +333,7 @@ it('terminates background continuation immediately on an edit and rejects its la
   queued(new MessageEvent<SolverResponse>('message', { data: {
     id: binding.id, key: binding.request.key, type: 'continued', outcome: {
       ok: true, solution: { question: 'Old source', answerTex: '1', steps: [], cues: [], warnings: [] },
-    }, methods: [], continuing: false,
+    },
   } }));
   expect(service.getSnapshot()).toMatchObject({ key: 'Edited', outcome: null, status: 'pending' });
 });
@@ -346,11 +346,24 @@ it('adopts continued ordinary proof once and never replaces it with a later resu
   worker.respond({ type: 'selected', outcome: { ok: false, error: 'First allowance' } });
   worker.respond({ type: 'methods', methods: [], continuing: true });
   const proof = { ok: true as const, solution: { question: 'Current source', answerTex: '1', steps: [], cues: [], warnings: [] } };
-  worker.respond({ type: 'continued', outcome: proof, methods: [], continuing: false });
+  worker.respond({ type: 'continued', outcome: proof });
+  expect(service.getSnapshot()).toMatchObject({ continuing: false, methods: null });
   expect(service.getSnapshot().outcome).toBe(proof);
-  expect(service.getSnapshot().continuing).toBe(false);
-  worker.respond({ type: 'continued', outcome: { ...proof, solution: { ...proof.solution, answerTex: '2' } }, methods: [], continuing: false });
+  worker.respond({ type: 'continued', outcome: { ...proof, solution: { ...proof.solution, answerTex: '2' } } });
   expect(service.getSnapshot().outcome).toBe(proof);
+});
+
+it('keeps a published proof, not pending, while its list of methods is decided, and replaces the worker on an edit', () => {
+  const { service, workers } = harness();
+  service.request(request());
+  const worker = workers[0];
+  const proof = { ok: true as const, solution: { question: 'Current source', answerTex: '1', steps: [], cues: [], warnings: [] } };
+  worker.respond({ type: 'selected', outcome: proof });
+  worker.respond({ type: 'methods', methods: [], continuing: true });
+  expect(service.getSnapshot()).toMatchObject({ continuing: false, methods: [] });
+  expect(service.getSnapshot().outcome).toBe(proof);
+  service.request(request('Edited'));
+  expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
 it('clears continuation activity on a transport fault before retrying its detached source', () => {

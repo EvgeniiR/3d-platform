@@ -89,13 +89,31 @@ function* pythagorasSteps(
           .map((claim) => [canonicalLine(claim.segment).join('\0'), claim]),
       )
     : null;
+  const reads = (a: string, b: string) => held?.has(canonicalLine([a, b]).join('\0'));
+  // A choice that cannot match is not inspected: a held-only search reads the two legs from the facts it holds, and the exact
+  // geometry screens the theorem role (the perpendicular itself remains an independently checked open hypothesis).
+  const roleHolds = (binding: { readonly at: string; readonly a: string; readonly b: string }) =>
+    !view.geometricScreening || holds(view.snapshot, right(binding.at, binding.a, binding.b) as Claim);
+  // A point's distance to its own foot on a line is not a leg of a right angle at the point: that triangle leaves the line for a figure point.
+  const footOf = (foot: string, point: string) => {
+    const definition = view.snapshot.points[foot]?.definition;
+    return definition?.kind === 'foot-line' && definition.point === point ? definition.line : null;
+  };
+  const carrier = footOf(u, v) ?? footOf(v, u),
+    point = footOf(u, v) ? v : footOf(v, u) ? u : null;
   for (const third of view.points) {
-    yield INSPECTED;
-    if (third === u || third === v) continue;
-    const bindings =
+    if (third === u || third === v) {
+      yield INSPECTED;
+      continue;
+    }
+    if (held && (!reads(third, u) || !reads(third, v))) continue;
+    const bindings = (
       kind === 'metric.pythagoras'
         ? [{ kind, at: third, a: u, b: v } as const]
-        : [{ kind, at: u, a: third, b: v } as const, { kind, at: v, a: third, b: u } as const];
+        : [{ kind, at: u, a: third, b: v } as const, { kind, at: v, a: third, b: u } as const]
+    ).filter((binding) => (binding.at !== point || carrier?.includes(third)) && roleHolds(binding));
+    if (!bindings.length) continue;
+    yield INSPECTED;
     for (const binding of bindings) {
       yield INSPECTED;
       const first = length(binding.at, binding.a),
@@ -103,8 +121,6 @@ function* pythagorasSteps(
       const firstHeld = held?.get(canonicalLine([binding.at, binding.a]).join('\0')),
         secondHeld = held?.get(canonicalLine(kind === 'metric.pythagoras' ? [binding.at, binding.b] : [binding.a, binding.b]).join('\0'));
       if (view.early && (!firstHeld || !secondHeld)) continue;
-      // Exact geometry screens theorem roles only; the perpendicular remains an independently checked open hypothesis.
-      if (view.geometricScreening && !holds(view.snapshot, right(binding.at, binding.a, binding.b) as Claim)) continue;
       yield {
         kind: 'value',
         value: {

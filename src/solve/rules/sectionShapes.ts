@@ -480,6 +480,9 @@ function* shapeObligations(
     proposed,
     proposed.filter((claim) => claim.kind !== 'square' && claim.kind !== 'regular-polygon'),
     proposed.filter((claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind)),
+    // A trapezoid is also shown by unequal bases, compared or measured, when the non-parallel legs have no proof of their own.
+    proposed.filter((claim) => claim.kind !== 'not-parallel-directions'),
+    proposed.filter((claim) => claim.kind !== 'not-parallel-directions' && claim.kind !== 'unequal-length'),
   ];
   for (const facts of variants) {
     if (!spend()) return;

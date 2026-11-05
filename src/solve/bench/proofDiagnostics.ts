@@ -109,7 +109,8 @@ function hasShape(value: unknown): value is SerializedProofDiagnostics {
         isId(app.id) &&
         isId(app.snapshot) &&
         isId(app.rule) &&
-        app.revision === 1 &&
+        isCount(app.revision) &&
+        app.revision >= 1 &&
         Array.isArray(app.premises) &&
         app.premises.every(isEvidence) &&
         isIds(app.outputs) &&

@@ -23,6 +23,10 @@ export type ConstructionRequest =
       readonly preferredName?: string;
       /** The point is one the structural index already places in the figure; see the midpoint request. */
       readonly structural?: true;
+      /** A candidate proposed for any frame of the goal: it opens a branch of its own even when a parent is an auxiliary. */
+      readonly independent?: true;
+      /** The point continues the branch that asked for it and waits for no other; see the midpoint request. */
+      readonly continuation?: true;
     }
   | { readonly kind: 'foot-line'; readonly point: string; readonly line: LineRef; readonly preferredName?: string }
   | {
@@ -30,6 +34,8 @@ export type ConstructionRequest =
       readonly a: string;
       readonly b: string;
       readonly preferredName?: string;
+      /** The midpoint continues a branch already in flight, so it does not wait for that branch to end. */
+      readonly continuation?: true;
       /** The exact positions of the figure justify this midpoint (it is the foot of an isosceles apex), so it waits for no other branch. */
       readonly structural?: true;
     }

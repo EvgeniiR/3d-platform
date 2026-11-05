@@ -1,6 +1,6 @@
 import { congruentMetricInverse } from './congruentMetricInverse';
 import { footLineMetricPrerequisites } from './footLineMetricPrerequisites';
-import { incrementalPerpendicular } from './perpendicularInverse';
+import { incrementalPerpendicular, isoscelesMedianRoles } from './perpendicularInverse';
 import { theoremLength } from './theoremDeclaration';
 import { compare, factKey } from '../claim/identity';
 import type { BoundRuleView, Claim, LineRef, RuleBinding, RuleView } from '../claim/types';
@@ -260,6 +260,7 @@ export const metricIsoscelesAltitude = makeRule({
   id: 'metric.isosceles-altitude',
   theorem: {
     inverse: incrementalPerpendicular,
+    repairRoles: isoscelesMedianRoles,
     outputKinds: ['length-sq', 'orthogonal-directions'],
     reads: ['division', 'length-sq'],
     outputs: (binding) => {

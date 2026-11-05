@@ -49,7 +49,7 @@ export function graphRule(
       forwardFacts: true,
       reads: [...new Set(premises.map((claim) => claim.kind))],
       outputKinds: [...new Set(outputs.map((claim) => claim.kind))],
-      outputs: (actual) => stableKey(actual) === stableKey(binding) ? outputs : undefined,
+      outputs: (actual) => (stableKey(actual) === stableKey(binding) ? outputs : undefined),
     },
     family: 'definition',
     chapter: 'foundations',
@@ -73,8 +73,10 @@ export function application(
   premises: readonly EvidenceRef[],
   outputs: readonly Claim[],
   introduces: readonly string[] = [],
+  /** The rule's registered revision; a rule revised since its first version replays only under it. */
+  revision = 1,
 ): Application {
-  const payload = { snapshot: snapshot.id, rule: binding.kind, revision: 1 as const, binding, premises, outputs, introduces };
+  const payload = { snapshot: snapshot.id, rule: binding.kind, revision, binding, premises, outputs, introduces };
   return { ...payload, id: applicationId(payload) };
 }
 export function ref(app: Application, output = 0): EvidenceRef {

@@ -75,9 +75,10 @@ describe('authored box edge-point triangular sections', () => {
       if (result.kind === 'section') expect(radEq(result.squaredArea, expectedAreaSquare(params.a, params.b, params.c, '1/3'))).toBe(true);
       else expect(result.sectionKind).toBe('isosceles-triangle');
       expect(sectionCapability(result.snapshot)).toMatchObject({ family: 'native-section', orbit: 'box-edge-point-triangle' });
-      expect(result.proof.applications.some((app) => app.rule === 'metric.division-length')).toBe(true);
+      // The triangle's sides come from the authored shares by Pythagoras, and the triangle is shown nondegenerate.
+      expect(result.proof.applications.some((app) => ['metric.division-length', 'metric.affine-length'].includes(app.rule))).toBe(true);
       expect(result.proof.applications.some((app) => app.rule === 'metric.pythagoras')).toBe(true);
-      expect(result.proof.applications.some((app) => app.rule === 'position.division-outside')).toBe(true);
+      expect(result.proof.applications.some((app) => app.rule === 'incidence.noncollinear')).toBe(true);
       expect(
         replay(result.snapshot, result.candidate, result.store, SECTION_RULES, { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length }, SECTION_AUTHORITY, {
           context: prepared.context,

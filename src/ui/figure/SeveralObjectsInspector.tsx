@@ -4,11 +4,13 @@ import { tr } from '../../i18n/messages';
 import { type ReactNode, useState } from 'react';
 import { Button, Callout, useExplanation } from '../atoms';
 import { ConfirmModal } from '../Modals';
-import { selectionKey, type SceneObjectSelections } from '../../app/selection';
+import { relationObject, selectionKey, type SceneObjectSelections } from '../../app/selection';
+import { objectRelation } from '../../model/relations';
+import { resolveScene } from '../../model/resolveScene';
 import { multiObjectActions, NO_SEVERAL_ACTION_HINT } from '../../app/multiObjectActions';
 import { describeSelection, runObjectAction, type ObjectAction } from '../../app/objectActions';
 import type { FigurePanelProps } from './types';
-import { ContextPanelHeader } from './panelParts';
+import { ContextPanelHeader, MeasureReveal } from './panelParts';
 import { ObjectActionButtons, hasActionExplanation } from './ActionButtons';
 
 /**
@@ -33,6 +35,16 @@ export function SeveralObjectsInspector(
   const help = useExplanation();
   const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
   const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection, state) ?? tr('Недоступный объект'));
+  // How the two stand to each other, in a scene without a polyhedron: a reveal, closed until asked for (D-059).
+  // It is mounted anew with every pair, so a changed selection finds it closed.
+  const relation = (): ReactNode => {
+    if (selections.length !== 2 || props.faces.length > 0) return null;
+    const resolved = resolveScene(state.scene);
+    const first = relationObject(state.scene, resolved, selections[0]);
+    const second = relationObject(state.scene, resolved, selections[1]);
+    if (!first || !second) return null;
+    return <MeasureReveal key={selections.map(selectionKey).join(' ')} measurements={objectRelation(first, second, state.scale)} />;
+  };
   const run = (action: ObjectAction): void => {
     if (action.confirm) {
       setConfirm(action);
@@ -82,6 +94,7 @@ export function SeveralObjectsInspector(
             <li key={selectionKey(selections[index])}>{name}</li>
           ))}
         </ol>
+        {relation()}
         <Button variant="ghost" onClick={() => props.onSelect(null)}>
           {tr('Снять выбор')}
         </Button>
@@ -97,7 +110,7 @@ export function SeveralObjectsInspector(
         ) : (
           <Callout kind="info">{NO_SEVERAL_ACTION_HINT}</Callout>
         )}
-        <p className="hint hint--tight">{tr('Ctrl или Cmd + щелчок снимает объект или добавляет ещё один.')}</p>
+        <p className="hint hint--tight">{tr('«Добавить к выбору» (или Ctrl или Cmd + щелчок) снимает объект или добавляет ещё один.')}</p>
       </div>
     </div>
   );

@@ -100,13 +100,18 @@ export function CenterTabs({
       </div>
       <div className="center-tabs__actions">
         {withFigure ? (
-          <Button size="sm" onClick={() => controller.current?.fitView()} title={tr('Показать фигуру целиком')}>
+          <Button
+            size="sm"
+            className="center-tabs__scene-action"
+            onClick={() => controller.current?.fitView()}
+            title={tr('Показать фигуру целиком')}
+          >
             {tr('Вписать фигуру')}
           </Button>
         ) : null}
         {withFigure ? (
           <NotesButton
-            className={`btn hit-target btn--sm center-tabs__notes${sceneNotesEditing ? ' btn--primary center-tabs__notes--editing' : ' btn--default'}`}
+            className={`btn hit-target btn--sm center-tabs__notes center-tabs__scene-action${sceneNotesEditing ? ' btn--primary center-tabs__notes--editing' : ' btn--default'}`}
             aria-pressed={sceneNotesEditing}
             disabled={practice}
             title={practice ? tr('Пометки недоступны во время знакомства') : undefined}
@@ -132,6 +137,7 @@ export function CenterTabs({
           key={String(state.walkthrough)}
           withFigure={withFigure}
           flags={state.presentation.flags}
+          scale={state.scale}
           sceneMeasures={state.presentation.sceneMeasures}
           labelScale={state.presentation.labelScale}
           projection={state.presentation.projection}

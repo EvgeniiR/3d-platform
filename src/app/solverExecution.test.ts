@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import * as methods from '../solve/methods';
 import * as coordinate from '../solve/coordinates/publicAdapter';
 import * as pointPlane from '../solve/pointPlane/solve';
 import { solve, solveAmong } from '../solve/solvers';
-import type { SolutionMethod } from '../solve/types';
+import type { SolutionMethod, SolveOutcome } from '../solve/types';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { createSolverExecutor, executeSolverCommand } from './solverExecution';
@@ -18,6 +18,10 @@ function fixture(id: string) {
   return { kind: task.kind, input: assembleSolveInput({ scene: loaded.loaded.scene, slots: loaded.loaded.slots, taskKind: task.kind }) };
 }
 
+// These contracts are about what a command settles on. Its clock has its own controlled tests, so a slow machine must not stop one here.
+beforeEach(() => void vi.spyOn(performance, 'now').mockReturnValue(0));
+afterEach(() => vi.mocked(performance.now).mockRestore());
+
 describe('worker solver execution', () => {
   it('reuses discovered proofs across cloned messages and method switches without trusting the caller key', () => {
     const { kind, input } = fixture('cube-section-triangle');
@@ -29,7 +33,10 @@ describe('worker solver execution', () => {
       execute(command, (response) => responses.push(structuredClone(response)));
       const selectedResponse = responses[0];
       if (selectedResponse.type !== 'selected') throw Error('Expected selected response');
-      expect(selectedResponse.outcome).toEqual(solve(kind, command.request.input));
+      // A search session's id numbers the sessions of the process: the independent comparison opens its own.
+      const sameSession = (outcome: SolveOutcome) =>
+        outcome.search?.lifecycle ? { ...outcome, search: { ...outcome.search, lifecycle: { ...outcome.search.lifecycle, id: '' } } } : outcome;
+      expect(sameSession(selectedResponse.outcome)).toEqual(sameSession(solve(kind, command.request.input)));
       return responses;
     };
     try {

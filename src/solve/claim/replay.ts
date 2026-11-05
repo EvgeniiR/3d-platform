@@ -216,7 +216,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'projection.division':
       return [binding.point, binding.a, binding.b, binding.foot, binding.firstFoot, binding.secondFoot, ...plane(binding.plane)];
     case 'metric.right-triangle-offset-altitude':
-      return [binding.point, binding.a, binding.b, binding.right, binding.foot];
+      return [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? [])];
     case 'section.rhombus-diagonals':
     case 'section.area-parallelogram':
     case 'section.area-perpendicular-diagonals':
@@ -231,6 +231,10 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, ...plane(binding.plane), ...binding.face];
     case 'position.outside-spanned':
       return [binding.point, ...plane(binding.plane), ...plane(binding.support), ...binding.through, binding.apart];
+    case 'position.endpoint-identification':
+      return [binding.point, binding.endpoint, ...plane(binding.plane)];
+    case 'position.parallel-plane-traces':
+      return [...binding.first, ...binding.second, ...plane(binding.firstPlane), ...plane(binding.secondPlane), ...plane(binding.cutting)];
     case 'position.division-outside':
       return [binding.point, binding.a, binding.b, ...plane(binding.plane)];
     case 'position.parallel-lines':
@@ -355,6 +359,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, ...binding.triangles.flat()];
     case 'section.area-corner-cuts':
       return [...binding.rectangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
+    case 'section.area-triangle-cuts':
+      return [...binding.triangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
     case 'polygon.projection-convex':
     case 'section.area-projection':
       return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
@@ -369,6 +375,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.origin, binding.from, binding.to, ...plane(binding.plane)];
     case 'incidence.translation-direction':
       return [binding.point, binding.origin, binding.from, binding.to, ...binding.along, ...plane(binding.plane)];
+    case 'incidence.parallel-carrier':
+      return [binding.point, binding.through, ...binding.along, ...plane(binding.plane)];
     case 'metric.division-pair':
       return [binding.first, binding.second, binding.a, binding.b];
     case 'metric.division-length':
@@ -582,6 +590,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return binding.triangle;
     case 'area.edge-scale':
       return [binding.fixed, binding.a, binding.b, binding.point];
+    case 'area.common-angle':
+      return [binding.at, binding.a, binding.b, binding.first, binding.second];
     case 'area.triangle-polygon':
       return binding.cycle;
     case 'area.regular-hexagon':

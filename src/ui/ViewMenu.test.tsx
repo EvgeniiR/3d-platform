@@ -19,6 +19,7 @@ it('keeps two-tap disclosure under more settings and changes only its presentati
         <ViewMenu
           withFigure
           flags={state.presentation.flags}
+          scale={state.scale}
           sceneMeasures={false}
           labelScale="normal"
           projection="parallel"
@@ -43,6 +44,58 @@ it('keeps two-tap disclosure under more settings and changes only its presentati
     const group = option.closest('.display-settings__group')!;
     await act(async () => group.querySelector<HTMLButtonElement>('.explain-toggle')!.click());
     expect(group.textContent).toContain('Сначала заголовок шага');
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it('offers the coordinate vectors i, j, k as a switch that waits for the axes and for a numeric scale, and says why', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  host.className = 'app';
+  document.body.append(host);
+  const root = createRoot(host);
+  const state = createInitialState();
+  const flags = { ...state.presentation.flags, axes: true };
+  const dispatch = vi.fn();
+  const render = async (flags: typeof state.presentation.flags, scale: typeof state.scale) =>
+    act(async () =>
+      root.render(
+        <ViewMenu
+          withFigure
+          flags={flags}
+          scale={scale}
+          sceneMeasures={false}
+          labelScale="normal"
+          projection="parallel"
+          stepReveal="full"
+          dashedAvailable
+          closeRequested={false}
+          onStandardView={() => undefined}
+          onPreset={() => undefined}
+          dispatch={dispatch}
+        />,
+      ),
+    );
+  const vectors = () => {
+    const label = [...host.querySelectorAll('label')].find((node) => node.textContent?.includes('Координатные векторы i, j, k'))!;
+    return { input: label.querySelector<HTMLInputElement>('input')!, group: label.closest('.display-settings__group')! };
+  };
+  try {
+    await render(flags, state.scale);
+    await act(async () => host.querySelector<HTMLButtonElement>('.popover__button')!.click());
+    expect(vectors().input.disabled).toBe(false);
+    await act(async () => vectors().input.click());
+    expect(dispatch).toHaveBeenCalledWith({ type: 'set-flag', key: 'unitVectors', value: true });
+
+    await render({ ...flags, axes: false }, state.scale);
+    expect(vectors().input.disabled).toBe(true);
+    expect(vectors().group.textContent).toContain('включите «Оси»');
+
+    await render(flags, { kind: 'symbol', symbol: 'a' });
+    expect(vectors().input.disabled).toBe(true);
+    expect(vectors().group.textContent).toContain('В масштабе a длина единичного вектора не задана');
   } finally {
     await act(async () => root.unmount());
     host.remove();

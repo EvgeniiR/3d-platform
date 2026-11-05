@@ -1067,7 +1067,8 @@ kbd {
 
 .context-panel__head strong {
   flex: 1;
-  min-width: 60px;
+  /* A name keeps room to read whole: the buttons beside it wrap to the next row before it breaks mid-word. */
+  min-width: 104px;
   overflow-wrap: anywhere;
   font-size: var(--fs-heading);
   font-weight: 600;
@@ -1171,6 +1172,36 @@ kbd {
   width: 100%;
   min-height: var(--target);
   white-space: normal;
+}
+
+/* A row of short sibling buttons (the projections onto Oxy, Oyz, Ozx; onto Ox, Oy, Oz): the label on its own line, then three equal buttons.
+   Each button stands in an `object-action-entry` like every other inspector action, so it takes the same border, fill, hover and
+   disabled look from the rules of `.action-list`; only the width and the alignment are the row's own. */
+.action-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.action-row__label {
+  font-size: var(--fs-secondary);
+  color: var(--text-secondary);
+}
+.action-row__buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.action-list .action-row__buttons .btn {
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  padding-inline: 6px;
+}
+.action-row__reasons {
+  margin: 0;
+  padding: 0 0 0 18px;
+  display: grid;
+  gap: 2px;
 }
 
 /* Mathematical action groups are separated by headings and quiet dividers. */
@@ -4283,6 +4314,33 @@ body:has(.modal-backdrop) .storage-warning--actions {
   padding: 0;
 }
 
+/* The integers on the ticks of the axes: smaller than a letter, in the axes' ink, with a halo to read over the grid. */
+.scene-label--tick {
+  background: none;
+  border: none;
+  padding: 0;
+  font-weight: 600;
+  font-size: calc(var(--scene-label-size, 12.5px) * 0.86);
+  color: var(--label-axis);
+  text-shadow:
+    0 0 3px rgb(var(--label-veil)),
+    0 0 3px rgb(var(--label-veil));
+}
+
+/* The letter of a unit vector i, j, k carries an arrow over it, drawn by the class and not by a combining character. */
+.scene-label--vector {
+  position: relative;
+}
+
+.scene-label--vector::before {
+  content: '→' / '';
+  position: absolute;
+  left: 50%;
+  top: -0.62em;
+  transform: translateX(-50%) scale(0.72);
+  line-height: 1;
+}
+
 /*
  * The origin is labelled on a par with the vertices: it is read from the back rows and all the coordinates
  * are counted from it. A pale axis letter will not do for that.
@@ -4299,6 +4357,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .scene-label--aux {
   color: var(--label-aux);
   border-color: var(--label-aux-border);
+}
+
+/* The letter of a plane in space: italic, as the Greek letters of planes are written. */
+.scene-label--plane {
+  font-style: italic;
 }
 
 /*
@@ -4903,6 +4966,8 @@ body:has(.modal-backdrop) .storage-warning--actions {
 
 .formula--block .katex-display {
   margin: 0;
+  /* The right overhang of a radical or an italic letter at the end of a line stays inside the display, not in a scroll. */
+  padding-right: 4px;
   text-align: left;
 }
 

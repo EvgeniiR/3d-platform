@@ -1,3 +1,4 @@
+import type { ExtensibleInferenceWorkspace } from './inferenceWorkspace';
 /** Source, theorem language and publication policies have independent ownership; no prepared plan grants any of them. */
 import type { IncrementalGeometryCursor, IncrementalGeometryView, IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { CompetitionRequest } from './competition';
@@ -43,8 +44,12 @@ export interface OrdinarySessionRequest {
   readonly structureFirst?: number;
   /** Names a search that differs from the ordinary one of the same question (a rival without a tool), so that it has its own session. */
   readonly variant?: string;
+  /** The session is a deep repair of a first proof: see `repair` of `createIncrementalSearch`. */
+  readonly repair?: true;
   /** The allowance a restricted rival was created with: a session is reused only for the same one, so a larger allowance never leaks into a smaller one. */
   readonly allowance?: number;
+  /** A workspace whose checked applications the search starts from; see `seedWorkspace`. */
+  readonly seed?: ExtensibleInferenceWorkspace;
   readonly discovery?: (view: IncrementalGeometryView) => IncrementalGeometryCursor;
   readonly stableChecks?: readonly RuleSpec['check'][];
   readonly discoveryProducers?: readonly OrdinaryDiscoveryProducer[];

@@ -31,6 +31,13 @@ export type LabelRequest =
       previous?: Offset;
       /** The same label with its coordinate row dropped, measured only if the full one does not fit. */
       compactBase?: () => Box;
+      /** A chip wide with coordinates would cover its own marker at the short offsets: it stands beside it first. */
+      beside?: true;
+      /**
+       * Where the marker itself is on screen (the box's own centre is pushed off it, and the chip is wide).
+       * Given, the chip is placed around the marker and a line back to it is drawn whenever it stands apart.
+       */
+      marker?: Offset;
     }
   | {
       /** A label anchored to mathematical content: it never silently vanishes. */
@@ -42,8 +49,15 @@ export type LabelRequest =
       preferred?: readonly Offset[];
       /** Adapter-owned overflow positions, tried only after the ordinary local search. */
       fallback?: readonly Offset[];
+      /** Boxes this label alone keeps clear of, like the line of an axis that a plane's letter must not stand on. */
+      avoid?: readonly Box[];
     }
-  | { kind: 'axis'; id: string; base: Box };
+  | { kind: 'axis'; id: string; base: Box }
+  /**
+   * The number on a tick of an axis: it stands exactly where its tick puts it or it is not written. Moved
+   * along, it would name another tick, so it never steps aside, only yields to everything placed before it.
+   */
+  | { kind: 'tick'; id: string; base: Box };
 
 /** The line from a displaced label back to its marker, in the label's own CSS terms. */
 interface Leader {
@@ -58,11 +72,14 @@ export interface LabelResult {
   offset: Offset;
   /** The coordinate row was dropped; the point's name remains. */
   compact: boolean;
-  /** Only an axis letter can be left unplaced. */
+  /** Only an axis letter or the number on an axis can be left unplaced. */
   hidden: boolean;
   /** Set when the label stands far enough from its marker to need a line back to it. */
   leader: Leader | null;
 }
+
+/** Half the side, in pixels at step 1, of the square a marker keeps clear: its dot and the halo of a chosen one. */
+export const MARKER_HALF = 11;
 
 /** The inset from the edge of the canvas, in pixels: a margin is a margin at any size. */
 const INSET = 4;
@@ -78,6 +95,8 @@ export function placeLabels(
   requests: readonly LabelRequest[],
   /** Marks a label must not cover: exact boxes, with no reading gap, taken before the first label. */
   obstacles: readonly Box[] = [],
+  /** The markers of the points, which the letters of planes and the other anchored labels yield to as well. */
+  markers: readonly Box[] = [],
 ): LabelResult[] {
   const hostRight = host.left + host.width;
   const hostBottom = host.top + host.height;
@@ -85,16 +104,19 @@ export function placeLabels(
 
   // Leave a six-pixel reading gap, including around point names under step cues.
   const gap = 6 * step;
-  const covers = (box: Box): boolean =>
-    obstacles.some(
-      (other) =>
-        box.left < other.left + other.width &&
-        box.left + box.width > other.left &&
-        box.top < other.top + other.height &&
-        box.top + box.height > other.top,
-    );
+  const meets = (box: Box, other: Box): boolean =>
+    box.left < other.left + other.width &&
+    box.left + box.width > other.left &&
+    box.top < other.top + other.height &&
+    box.top + box.height > other.top;
+  const covers = (box: Box): boolean => obstacles.some((other) => meets(box, other));
+  let yieldToMarkers = false;
+  /** What only the label being placed keeps clear of. */
+  let avoided: readonly Box[] = [];
   const overlaps = (box: Box): boolean =>
     covers(box) ||
+    avoided.some((other) => meets(box, other)) ||
+    (yieldToMarkers && markers.some((other) => meets(box, other))) ||
     occupied.some(
       (other) =>
         box.left < other.left + other.width + gap &&
@@ -121,6 +143,71 @@ export function placeLabels(
         [dx * 24, dy * 18],
       ] as Offset[]
     ).map(([x, y]): Offset => [x * step, y * step]);
+  };
+  /** Touching the marker from each side, outwards from the drawing first. */
+  const besideOffsets = (box: Box): Offset[] => {
+    const dx = Math.sign(box.left + box.width / 2 - (host.left + host.width / 2)) || 1;
+    const dy = Math.sign(box.top + box.height / 2 - (host.top + host.height / 2)) || -1;
+    const x = box.width / 2 + 10 * step;
+    const y = box.height / 2 + 10 * step;
+    return [
+      [0, dy * y],
+      [0, -dy * y],
+      [dx * x, 0],
+      [-dx * x, 0],
+      [dx * x, dy * y],
+      [-dx * x, dy * y],
+      [dx * x, -dy * y],
+      [-dx * x, -dy * y],
+    ];
+  };
+  /** Around the marker, touching its square: outwards from the drawing first, the corners last. */
+  const aroundMarker = (box: Box, [mx, my]: Offset): Offset[] => {
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    const dx = Math.sign(cx - (host.left + host.width / 2)) || 1;
+    const dy = Math.sign(cy - (host.top + host.height / 2)) || -1;
+    const reach = (MARKER_HALF + 3) * step;
+    const x = box.width / 2 + reach;
+    const y = box.height / 2 + reach;
+    const corner = (box.width / 2 + reach / 2) * 1;
+    const cornerY = box.height / 2 + reach / 2;
+    return (
+      [
+        [0, dy * y],
+        [0, -dy * y],
+        [dx * x, 0],
+        [-dx * x, 0],
+        [dx * corner, dy * cornerY],
+        [-dx * corner, dy * cornerY],
+        [dx * corner, -dy * cornerY],
+        [-dx * corner, -dy * cornerY],
+      ] as Offset[]
+    ).map(([ox, oy]): Offset => [mx + ox - cx, my + oy - cy]);
+  };
+  /** How far the marker's square is from the box: 0 when they touch. */
+  const apart = (box: Box, [mx, my]: Offset): number => {
+    const half = MARKER_HALF * step;
+    const gx = Math.max(box.left - (mx + half), mx - half - (box.left + box.width), 0);
+    const gy = Math.max(box.top - (my + half), my - half - (box.top + box.height), 0);
+    return Math.hypot(gx, gy);
+  };
+  // Beyond this the chip is no longer beside its marker, and a line shows whose it is.
+  const joined = 7 * step;
+  const leaderToMarker = (box: Box, [mx, my]: Offset): Leader | null => {
+    if (apart(box, [mx, my]) <= joined) return null;
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    const distance = Math.hypot(mx - cx, my - cy);
+    const ux = (mx - cx) / distance;
+    const uy = (my - cy) / distance;
+    const edge =
+      Math.min(
+        Math.abs(ux) > 1e-6 ? box.width / 2 / Math.abs(ux) : Infinity,
+        Math.abs(uy) > 1e-6 ? box.height / 2 / Math.abs(uy) : Infinity,
+      ) +
+      1 * step;
+    return { x: ux * edge, y: uy * edge, length: Math.max(0, distance - edge - 6 * step), angle: Math.atan2(uy, ux) };
   };
   // Complete concentric rings: looking nearly along a height can project its midpoint and both
   // endpoints into the same small screen region.
@@ -170,14 +257,36 @@ export function placeLabels(
 
   const results: LabelResult[] = [];
   for (const request of requests) {
-    const previous: Offset[] = request.kind === 'axis' || !request.previous ? [] : [request.previous];
+    const previous: Offset[] = !('previous' in request) || !request.previous ? [] : [request.previous];
     let base = request.base;
     let compact = false;
     let placed: { offset: Offset; box: Box } | null = null;
     let hidden = false;
 
+    if (request.kind === 'point' && request.marker) {
+      // A chip with its coordinates: beside its own marker, or without the coordinate row; far away only when
+      // neither fits, and then with a line back to the marker. It never stands on its own marker.
+      const marker = request.marker;
+      const near = (offset: Offset, box: Box): boolean => apart(shifted(box, offset), marker) <= joined;
+      placed = tryPlace(base, [...previous.filter((offset) => near(offset, base)), ...aroundMarker(base, marker)]);
+      if (!placed && request.compactBase) {
+        compact = true;
+        base = request.compactBase();
+        placed = tryPlace(base, [...previous.filter((offset) => near(offset, base)), ...aroundMarker(base, marker), ...candidates(base)]);
+      }
+      placed ??= tryPlace(base, extended);
+      if (!placed) {
+        // Crowded past any free place: clear of the marker at least.
+        const offset = aroundMarker(base, marker).find((candidate) => !covers(shifted(base, candidate))) ?? aroundMarker(base, marker)[0];
+        placed = { offset, box: shifted(base, offset) };
+      }
+      yieldToMarkers = false;
+      occupied.push(placed.box);
+      results.push({ id: request.id, offset: placed.offset, compact, hidden: false, leader: leaderToMarker(placed.box, marker) });
+      continue;
+    }
     if (request.kind === 'point') {
-      placed = tryPlace(base, [...previous, ...candidates(base)]);
+      placed = tryPlace(base, [...previous, ...(request.beside ? besideOffsets(base) : []), ...candidates(base)]);
       if (!placed && request.compactBase) {
         compact = true;
         base = request.compactBase();
@@ -189,6 +298,8 @@ export function placeLabels(
         placed = { offset, box: shifted(base, offset) };
       }
     } else if (request.kind === 'anchored') {
+      yieldToMarkers = true;
+      avoided = request.avoid ?? [];
       const clamped = clampedOffset(base);
       placed = tryPlace(base, [
         ...previous,
@@ -205,6 +316,13 @@ export function placeLabels(
       // Clamping into the canvas is the deterministic last resort — a plane corner may be outside
       // the camera even though the labelled plane crosses the visible drawing.
       placed ??= { offset: clamped, box: shifted(base, clamped) };
+      yieldToMarkers = false;
+      avoided = [];
+    } else if (request.kind === 'tick') {
+      yieldToMarkers = true;
+      placed = tryPlace(base, [[0, 0]]);
+      yieldToMarkers = false;
+      hidden = placed === null;
     } else {
       // The axis letter is offset by the same shifts as a point's label: an axis end may hold a
       // vertex or a base centre, and it must not sit right on them.

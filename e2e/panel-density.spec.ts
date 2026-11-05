@@ -49,12 +49,18 @@ for (const locale of ['ru', 'en'] as const) {
       const panel = page.locator('.column--right');
       const workPanel = page.locator('.work-panel');
       const outerWidth = (await workPanel.boundingBox())!.width;
-      const borderWidth = await workPanel.evaluate((element) => {
+      // The splitter's strip is the panel's own padding (`panel-resize.spec.ts`); the problem takes all the rest.
+      const frameWidth = await workPanel.evaluate((element) => {
         const style = getComputedStyle(element);
-        return parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+        return (
+          parseFloat(style.borderLeftWidth) +
+          parseFloat(style.borderRightWidth) +
+          parseFloat(style.paddingLeft) +
+          parseFloat(style.paddingRight)
+        );
       });
       expect(outerWidth).toBe(width);
-      expect((await panel.boundingBox())!.width).toBeCloseTo(outerWidth - borderWidth, 3);
+      expect((await panel.boundingBox())!.width).toBeCloseTo(outerWidth - frameWidth, 3);
       const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
       const minimum = coarse ? 48 : 40;
       const heading = panel.getByRole('heading', { name: locale === 'ru' ? 'Условие' : 'Statement', exact: true });
@@ -119,6 +125,9 @@ for (const locale of ['ru', 'en'] as const) {
       await methods.scrollIntoViewIfNeeded();
       await expect(methods).toBeVisible();
       await expect(methods.locator('input[type="radio"]:checked')).toHaveCount(1);
+      // The splitter's strip leaves the floor width under the chooser's own 260 px threshold: there a method's details stand below it.
+      const stacked = (await panel.locator('.solution-method').boundingBox())!.width <= 260;
+      expect(stacked).toBe(width === 360);
       for (const method of await methods.locator('.method-option').all()) {
         expect((await method.boundingBox())!.height).toBeGreaterThanOrEqual(minimum);
         const selection = method.locator('.method-option__selection');
@@ -129,8 +138,11 @@ for (const locale of ['ru', 'en'] as const) {
         const selectionBox = (await selection.boundingBox())!;
         const summaryBox = (await summary.boundingBox())!;
         expect((await method.locator('.method-option__copy').boundingBox())!.width).toBeGreaterThanOrEqual(100);
-        expect(summaryBox.x).toBeGreaterThanOrEqual(selectionBox.x + selectionBox.width);
-        expect(Math.abs(summaryBox.y - selectionBox.y)).toBeLessThanOrEqual(1);
+        if (stacked) expect(summaryBox.y).toBeGreaterThanOrEqual(selectionBox.y + selectionBox.height);
+        else {
+          expect(summaryBox.x).toBeGreaterThanOrEqual(selectionBox.x + selectionBox.width);
+          expect(Math.abs(summaryBox.y - selectionBox.y)).toBeLessThanOrEqual(1);
+        }
         expect(await method.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
         await expect(detail).not.toHaveAttribute('open');
         await summary.click();

@@ -86,7 +86,7 @@ for (const profile of [
         ['midpoint', 'Куб: M — середина CC₁, угол между AM и BB₁', 'coordinate', 'Точка M'],
         ['section-coordinates', 'Куб: сечение через середины рёбер', 'coordinate', 'Пересечения с рёбрами'],
         ['prism-section', 'Шестиугольная призма: сечение через A₁B₁ и ED', 'traces', 'Площадь сечения'],
-        ['octahedron', 'Октаэдр: объём двух пирамид', 'synthetic', 'Высоты двух пирамид'],
+        ['octahedron', 'Октаэдр: объём двух пирамид', 'synthetic', 'объём многогранника ABCDSS₁'],
       ]) {
         await openTask(page, title, profile.touch);
         // A task answered by body formulas alone has no choice to open; every other one has the line.
@@ -129,7 +129,7 @@ for (const profile of [
       // The walkthrough returns with every step shown, as the lesson left it, once the proof is checked again.
       await expect(page.getByTestId('walkthrough')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('button', { name: 'Все шаги показаны', exact: true })).toBeVisible();
-      await press(page.locator('.step').filter({ hasText: 'Высоты двух пирамид' }), profile.touch);
+      await press(page.locator('.step').filter({ hasText: 'объём многогранника ABCDSS₁' }), profile.touch);
 
       await expect(page.getByTestId('walkthrough')).toBeVisible();
       await expect(page.locator('.scene-label--origin')).toBeHidden();
@@ -155,7 +155,7 @@ for (const profile of [
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
       if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
-        ['trace-definition', 'Куб: площадь сечения через D₁ параллельно плоскости CEK', 'synthetic', 'Внешний след второго направления'],
+        ['trace-definition', 'Куб: площадь сечения через D₁ параллельно плоскости CEK', 'traces', 'След на плоскости грани A₁B₁C₁D₁ параллелен CE'],
         ['section-side-pairs', 'Куб: вид сечения через середины трёх рёбер', 'coordinate', 'Стороны '],
         ['prism-coordinates', 'Двенадцатиугольная призма: полная поверхность', 'coordinate', 'Координаты вершин основания'],
         ['cone-coordinates', 'Конус: сечение через середины образующих', 'coordinate', 'Радиус сечения из подобия'],
@@ -178,10 +178,11 @@ for (const profile of [
           .first();
         await press(chosen, profile.touch);
         if (id === 'trace-definition') {
-          // The trace that defines the second direction stands before the vertices it produces.
+          // The trace that defines the second direction stands before the side whose vertices it produces.
           const headings = await page.locator('.step__title').allTextContents();
+          expect(headings.findIndex((text) => text.includes(checkpoint))).toBeGreaterThanOrEqual(0);
           expect(headings.findIndex((text) => text.includes(checkpoint))).toBeLessThan(
-            headings.findIndex((text) => text.includes('Две вершины и диагональ сечения')),
+            headings.findIndex((text) => text.includes('След на грани BB₁C₁C')),
           );
         }
         if (id === 'section-side-pairs') await expect(page.locator('.walkthrough__lines .formula--block')).toHaveCount(4);

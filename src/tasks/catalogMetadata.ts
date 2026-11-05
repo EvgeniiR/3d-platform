@@ -83,6 +83,7 @@ export function libraryFigure(task: LibraryTask): LibraryFigure {
     case 'pyramid':
       return task.template.params.n === '3' ? 'triangular-pyramid' : 'polygonal-pyramid';
     case 'empty':
+    case 'coordinate-system':
       return 'coordinates';
     case 'cylinder':
     case 'cone':

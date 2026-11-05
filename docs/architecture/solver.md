@@ -99,15 +99,15 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   (`sectionVertexRatios.ts`, `traceSimilarity.ts`, `planarRatio.ts`); every claimed vertex incidence
   requires a displayed derivation, and unsupported claims refuse the route. Certified section and
   segment–plane measurements replay the retained construction definitions, incidences and directed shares
-  from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes and bounded auxiliary-plane intercepts for spatial transversals (`traceSchoolMeasurement.ts`,
-  `traceSchoolContinuation.ts`); failed school attempts remain separate from a selected coordinate
+  from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes, bounded auxiliary-plane intercepts for spatial transversals and the reference plane's trace for a plane given by a parallel plane (`traceSchoolMeasurement.ts`,
+  `traceSchoolContinuation.ts`, `traceReferencePlane.ts`); failed school attempts remain separate from a selected coordinate
   continuation, and explicitly saved legacy routes and other retained boundaries continue
   with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
 - **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
   through a point parallel to a line, a projection. The answer is the constructed object's sentence and
   certificate; nothing is built on reveal, the object appears on the drawing only through the explicit press
   in "Problem data" (one history step). Refusals shared with the drawing press come from the pure cores of
-  `model/parallelPlans.ts`; geometric section construction uses the same checked boundary root as section measurement, without demanding an area.
+  `model/parallelPlans.ts`; geometric section construction uses the same checked boundary root as section measurement, without demanding an area, and the trace method keeps its own walk with checked corners where that search has no proof.
 - **Classification** (`geometry/polygonKind.ts`, `geometry/polyhedronKind.ts`) is exact (squared lengths,
   exact parallelism, zero scalar products, never a tolerance), the most specific name wins, and it selects
   and certifies a candidate but does not supply the displayed proof; `classification/` independently proves the selected six cube face centres using a square, opposite polar arrangement, complete supporting triangular fans and midpoint edge lengths; it shares the source-bound midpoint frame with selected face-centre volumes, whose complete bipyramid partition precedes the two pyramid formulas; a selected right prism or pyramid is measured through its proved shape certificate (`rules/selectedBodies.ts`), which also lists the exterior faces once for its surface sum and names the body (a regular tetrahedron by six equal edges), while the exact hull only proposes the base. A plane that only touches the polyhedron
@@ -194,9 +194,12 @@ undo that touched none of them does not either.
 keys reject late replies, and replacing the active request or changing locale terminates busy work.
 The selected result precedes method availability, which refines refusal advice without replacing a
 published successful proof; pending computation hides old answers and cues while retaining progress
-for reconciliation. Selected search, availability and refusal advice share each execution's allowance;
-only an unsuccessful ordinary synthetic solve may receive further bounded worker slices on the same
-retained source, while explicit saved-proof replay keeps a separate cumulative work bound.
+for reconciliation. Every search limit is counted in work, so the page publishes what an unhurried solve
+publishes and a reload finds the proof it saved, on any machine. The command clock only decides when
+the page first hears: a selected solve it stops unwinds with no result, the page stays pending with the
+availability known so far, and one resume finishes the solve on the retained source. A method of the list
+that the clock stops stays undecided, never remembered as a refusal, and the same resume decides it, so
+the list does not depend on time either; explicit saved-proof replay keeps a separate cumulative work bound.
 A bounded worker-local inventory reuses exact inputs across cloned requests, and worker faults offer retry.
 
 - **"Update answer as you edit"** (D-024) keeps the answer attached to deliberate changes through transient
@@ -235,7 +238,8 @@ solution has a dozen steps), and both keep that step active.
   now, so a followed answer carries the drawing along). It is dropped when a base is chosen in the drawing's own
   list or another step's plane is asked for, and with the revealed steps when they are reset. The drawing is
   built on a `DirectionBase` (`src/geometry/project.ts`): an exact direction plus a point of the plane, beside
-  the four saved `ProjectionBase` kinds; only `ProjectionBase` is in `PresentationState`; saved disclosure instead identifies a step whose plane is reconstructed from the validated current proof. Plane names follow one rule (`StepPlane.short`: the spanning points, else the angle in
+  the saved `ProjectionBase` kinds (the four of the figure, which the layout reads as they are, and a coordinate plane or a plane in
+  space, which the workspace resolves into a `DirectionBase` first); only `ProjectionBase` is in `PresentationState`; saved disclosure instead identifies a step whose plane is reconstructed from the validated current proof. Plane names follow one rule (`StepPlane.short`: the spanning points, else the angle in
   school notation; longer than twelve characters becomes a phrase carried in the accessible name).
 - The step plane offers its exact cue figure or the whole projection; the focused figure uses only the owning step’s planar witnesses and their matching scene identities for both drawing and picking, while the whole projection draws the active step's cues (`src/ui/projectionCues.ts`), and every mark
   is the parallel projection of the scene's own mark (the angle mark's geometry is `src/scene/cueShapes.ts`, which

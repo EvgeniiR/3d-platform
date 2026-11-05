@@ -84,12 +84,6 @@ function answerKey(stage: string, kind: TaskKind, input: SolveInput, byMethod: b
   });
   return [stage, appLocale(), kind, ...values].join('\u0001');
 }
-/** Refresh only the selected solve's public answers; the source-owned mathematical frontier remains resident. */
-export function invalidateSolveMemo(kind: TaskKind, input: SolveInput): void {
-  const answers = answersFor(input);
-  answers.delete(answerKey('solve', kind, input, true));
-  answers.delete(answerKey('method', kind, input, true));
-}
 function keyed<T>(stage: string, kind: TaskKind, input: SolveInput, compute: () => T, byMethod: boolean): T {
   const key = answerKey(stage, kind, input, byMethod);
   const answers = answersFor(input);

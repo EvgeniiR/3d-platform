@@ -519,8 +519,8 @@ it('keeps metric-dependent geometry ordered and preserves original dependencies'
   expect(ordering.has('unintroduced-point')).toBe(false);
 });
 
-it('draws a point or a segment of a published step once, not once per origin', () => {
-  // The stage's own cue, a witness and a measurement can name the same mark; a doubled label overprints itself.
+it('letters a point or a segment of a published step once, not once per origin', () => {
+  // The stage's own cue, a witness written from the other end and a measurement can name the same mark; each extra label is drawn beside it.
   for (const [id, method] of [
     ['prism6-diagonals', 'synthetic'],
     ['cube-distance-skew', 'volume'],
@@ -534,11 +534,16 @@ it('draws a point or a segment of a published step once, not once per origin', (
       const marks = step.cues.flatMap((cue) =>
         cue.kind === 'point'
           ? [`point ${key(cue.at)} ${cue.label ?? ''}`]
-          : cue.kind === 'segment'
-            ? [`segment ${[key(cue.from), key(cue.to)].sort().join(' ')} ${cue.label ?? ''} ${cue.labelKind ?? ''}`]
+          : cue.kind === 'segment' && cue.label
+            ? [`segment ${[key(cue.from), key(cue.to)].sort().join(' ')}`]
             : [],
       );
       expect(new Set(marks).size, `${id}: ${step.title}`).toBe(marks.length);
     }
+    if (id !== 'school-prism6-triangle-altitude') continue;
+    // The letter that stays is the one carrying the length: AF₁ arrives as the stage's F₁A and as the measurement.
+    const labels = result.solution.steps.at(-1)!.cues.flatMap((cue) => (cue.kind === 'segment' && cue.label ? [cue.label] : []));
+    expect(labels).toEqual(expect.arrayContaining(['AC = 4√3', 'AF₁ = 5', 'CF₁ = √73']));
+    expect(labels).not.toContain('F₁A');
   }
 }, 60_000);

@@ -248,3 +248,36 @@ describe('typed dimensions', () => {
     expect(isRoundTemplate('missing')).toBe(false);
   });
 });
+
+describe('the figureless entries', () => {
+  it('lists the coordinate system right after the empty scene, in a group of its own', () => {
+    const ids = TEMPLATES.map((template) => template.id);
+    expect(ids.indexOf('coordinate-system')).toBe(ids.indexOf('empty') + 1);
+    expect(getTemplate('coordinate-system')?.group).not.toBe(getTemplate('empty')?.group);
+  });
+
+  it.each(['empty', 'coordinate-system'])('builds no point and no body for %s and says it has no figure', (id) => {
+    const template = getTemplate(id)!;
+    expect(template.figureless).toBe(true);
+    const built = sceneFromTemplate(id, {});
+    if (!built.ok) throw new Error(built.error);
+    expect(built.scene.points).toEqual([]);
+    expect(built.scene.bodies).toEqual([]);
+    expect(built.scene.template?.id).toBe(id);
+  });
+
+  it('opens the coordinate system with the axes, the grid, the coordinates and the labels, and with the first step of the lesson', () => {
+    const template = getTemplate('coordinate-system')!;
+    expect(template.openingFlags).toEqual({ axes: true, grid: true, coords: true, labels: true, axisNumbers: true });
+    expect(template.firstStep).toBe('coordinate-point');
+    expect(getTemplate('empty')?.firstStep).toBeUndefined();
+  });
+
+  it('opens the empty scene with the axes and the grid, without the lesson coordinates', () => {
+    expect(getTemplate('empty')?.openingFlags).toEqual({ axes: true, grid: true, axisNumbers: true });
+  });
+
+  it('is the only figureless entry, so no polyhedron template claims to be one', () => {
+    expect(TEMPLATES.filter((template) => template.figureless).map((template) => template.id)).toEqual(['empty', 'coordinate-system']);
+  });
+});

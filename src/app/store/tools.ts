@@ -3,6 +3,10 @@ import { tr } from '../../i18n/messages';
 
 import { displayName } from '../../math/format';
 import { circlePlacement } from '../circlePlacement';
+import type { CoordinateAxis } from '../../model/coordinateFrame';
+import { axisClickToDef } from '../../model/onAxis';
+import { gridClickToDef } from '../../model/onGrid';
+import { isFigureless } from '../../geometry/extent';
 import { vApprox } from '../../math/vec3';
 import { bodyClickToPointDef, type BodySurfaceDef } from '../../model/bodySurface';
 import { resolveBodies } from '../../model/bodies';
@@ -12,8 +16,10 @@ import { computeFigure } from '../../model/figure';
 import { sameDefinition } from '../../model/definitions';
 import { findPointAt, resolveScene } from '../../model/resolveScene';
 import { faceRefsForDisplay, lineEndsForDisplay, pointName } from '../../model/sceneNames';
-import { addPoint, canonicalEdgeKey, suggestAuxName, withSegment } from '../../model/sceneObjects';
-import type { PointDef, Scene, SketchLine } from '../../model/types';
+import { addPoint, canonicalEdgeKey, sectionPlaneRef, suggestAuxName, withSegment } from '../../model/sceneObjects';
+import { SPACE_TARGET, type PointDef, type Scene, type SketchLine } from '../../model/types';
+import { planeClickToDef } from '../../model/onPlane';
+import { sectionBasePlane } from '../../model/sections';
 import { getTaskSpec, slotTakes } from '../../solve/types';
 import { collectCrossings } from '../../model/crossings';
 import type { FacePickHit, ScenePickHit } from '../../scene/renderFigure';
@@ -29,6 +35,12 @@ import type { AppState, Handlers, InteractionMode } from './types';
 
 export type ToolAction =
   | { type: 'pick-circle'; id: string; at: [number, number, number] }
+  /** A click on an axis of the coordinate frame: the Point tool places a point on it by its coordinate. */
+  | { type: 'pick-axis'; axis: CoordinateAxis; at: [number, number, number] }
+  /** A press on the grid of a scene without a figure: a point of the plane Oxy at the snapped coordinates. */
+  | { type: 'pick-grid'; at: [number, number, number] }
+  /** A press of the Point or Segment tool on a plane in space: the point is written by two of its coordinates. */
+  | { type: 'pick-plane'; id: string; at: [number, number, number] }
   | { type: 'set-mode'; mode: InteractionMode }
   | { type: 'set-face-snap'; value: boolean }
   | { type: 'set-sketch-anchor-snap'; value: boolean }
@@ -50,6 +62,11 @@ export type ToolAction =
   | { type: 'finish-segment-at'; x: string; y: string; z: string }
   | { type: 'cancel-segment' }
   | { type: 'begin-segment-from-point'; id: string };
+
+/** The grid is a target: it is drawn and the scene holds no figure (D-102). A hidden grid is no active area. */
+export function gridIsTarget(state: AppState): boolean {
+  return state.presentation.flags.grid && isFigureless(state.scene.points, state.scene.bodies.length);
+}
 
 /**
  * The point matching a click on a face: a vertex is taken as is, anything else is added to
@@ -116,6 +133,18 @@ function pointAtHit(
     const spot = faceClickToSpot({ ids: face.ids, corners: face.corners, at: hit.at }, snap);
     return spot ? pointForSpot(scene, spot, options.origin) : null;
   }
+  if (hit.kind === 'plane') {
+    const section = scene.sections.find((candidate) => candidate.id === hit.id);
+    if (section?.target !== SPACE_TARGET || hiddenObjects(state).sections.has(section.id)) return null;
+    const plane = sectionBasePlane(scene, resolveScene(scene), section);
+    if (typeof plane === 'string') return null;
+    return pointForSpot(scene, { kind: 'new', def: planeClickToDef(sectionPlaneRef(section), vApprox(plane.normal), hit.at, snap) }, options.origin);
+  }
+  if (hit.kind === 'axis') {
+    // An axis has no construction to snap to: the press gives `on-line` with an exact coordinate.
+    const whole = isFigureless(scene.points, scene.bodies.length);
+    return pointForSpot(scene, { kind: 'new', def: axisClickToDef(hit.axis, hit.at, { ...snap, whole }) }, options.origin);
+  }
   if (hit.kind === 'line') {
     const resolved = resolveScene(scene);
     const from = resolved.byId.get(hit.pointIds[0])?.position;
@@ -173,6 +202,8 @@ function placedPointState(state: AppState, placed: { scene: Scene; id: string; c
 function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
   if (hit.kind === 'circle') return finiteVec3(hit.at) && scene.circles.some((circle) => circle.id === hit.id);
   if (!finiteVec3(hit.at)) return false;
+  if (hit.kind === 'axis') return true;
+  if (hit.kind === 'plane') return scene.sections.some((section) => section.id === hit.id);
   if (hit.kind === 'line') {
     return hit.pointIds[0] !== hit.pointIds[1] && hasLivePointRefs(scene, hit.pointIds);
   }
@@ -249,6 +280,44 @@ export const toolHandlers: Handlers<ToolAction> = {
     if (state.mode !== 'select') return state;
     if (!state.activeSlot) return state;
     return pushIntoSlot(state, state.activeSlot, [action.id]);
+  },
+
+  'pick-axis': (state, action) => {
+    if (state.mode !== 'points' && state.mode !== 'draw') return state;
+    if (!finiteVec3(action.at)) return state;
+    const placed = pointAtHit(
+      state,
+      { kind: 'axis', axis: action.axis, at: action.at },
+      { origin: state.mode === 'draw' ? 'segment' : undefined },
+    );
+    if (!placed) return state;
+    if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
+    return placedPointState(state, placed);
+  },
+
+  'pick-plane': (state, action) => {
+    if (state.mode !== 'points' && state.mode !== 'draw') return state;
+    if (!finiteVec3(action.at)) return state;
+    const placed = pointAtHit(
+      state,
+      { kind: 'plane', id: action.id, at: action.at },
+      { origin: state.mode === 'draw' ? 'segment' : undefined },
+    );
+    if (!placed) return state;
+    if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
+    return placedPointState(state, placed);
+  },
+
+  'pick-grid': (state, action) => {
+    if (state.mode !== 'points' && state.mode !== 'draw') return state;
+    if (!gridIsTarget(state) || !finiteVec3(action.at)) return state;
+    const placed = pointForSpot(
+      state.scene,
+      { kind: 'new', def: gridClickToDef(action.at, { snap: state.faceSnap }) },
+      state.mode === 'draw' ? 'segment' : undefined,
+    );
+    if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);
+    return placedPointState(state, placed);
   },
 
   'pick-segment': (state, action) => {

@@ -14,6 +14,7 @@ import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import type { MethodSolveOutcome, Solution, SolveInput, TaskKind } from './types';
 
 export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): MethodSolveOutcome | null {
+  if (kind === 'construct-section' && input.method === 'traces') return solveTraces(kind, input, measureTraceSection, proveTraceVertices);
   if (input.method === 'synthetic' && (kind === 'segment-plane-ratio' || kind === 'segment-plane-length')) {
     if (input.route && input.route.kind !== 'traces') return null;
     return solveSegmentPlaneByTraces(kind, input);

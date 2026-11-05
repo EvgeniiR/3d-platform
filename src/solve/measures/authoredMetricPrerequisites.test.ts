@@ -154,7 +154,7 @@ describe('authored transfer alternatives and bounded ancestry', () => {
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'C', b: 'D', m: '1', n: '3' } });
     const task = prepare('triangle-area', scene, ['C', 'M', 'B']);
     const scaledRules = MEASURE_RULES.map((rule) =>
-      ['metric.division-length', 'metric.division-pair', 'metric.affine-length'].includes(rule.id) ? { ...rule, check: () => null } : rule,
+      ['metric.division-length', 'metric.division-pair', 'metric.affine-length', 'area.edge-scale'].includes(rule.id) ? { ...rule, check: () => null } : rule,
     );
     const scaled = expectProof(task, '9/16', scaledRules);
     expect(scaled.proof.applications.some((app) => app.rule === 'section.division-scale')).toBe(true);
@@ -187,7 +187,9 @@ describe('authored transfer alternatives and bounded ancestry', () => {
     const alternative = expectProof(task, '9/16', alternativeRules);
     expect(
       alternative.proof.applications.some(
-        (app) => app.binding.kind === 'metric.equal-segment' && !sameLine(app.binding.first, unavailable),
+        (app) =>
+          app.binding.kind === 'section.scale-length' ||
+          (app.binding.kind === 'metric.equal-segment' && !sameLine(app.binding.first, unavailable)),
       ),
     ).toBe(true);
     const unsupported = solvePreparedMeasure(task, {

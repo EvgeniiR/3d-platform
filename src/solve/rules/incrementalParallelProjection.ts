@@ -117,6 +117,7 @@ function* image(
       kind: 'definition',
       definition: { kind: 'parallel-plane-intersection', through: point, direction: frame.axis, plane: frame.triple },
       preferredName: 'E',
+      independent: true,
     },
   };
 }
@@ -181,6 +182,7 @@ function* projectionIntersections(view: IncrementalGeometryView, references: rea
         images.add(point);
     }
   }
+  if (!images.size) return;
   const nonparallel = new Set<string>(),
     carriers = new Map<string, LineRef>();
   const pairKey = (first: LineRef, second: LineRef) => factKey({ kind: 'not-parallel-directions', first, second });
@@ -204,6 +206,16 @@ function* projectionIntersections(view: IncrementalGeometryView, references: rea
   }
 }
 
+/** Whether a checked fact can feed a row or an intersection need of these references. */
+function projectionReads(snapshot: ProofSnapshot, references: readonly LineRef[], scope: ReadonlySet<string>, claim: Claim): boolean {
+  const within = (points: readonly string[]) => points.every((point) => scope.has(point));
+  if (claim.kind === 'not-parallel-directions') return true;
+  if (claim.kind === 'division') return within([claim.point, claim.a, claim.b]);
+  if (claim.kind === 'parallel-directions') return within([...claim.first, ...claim.second]);
+  if (claim.kind !== 'on-line') return false;
+  return within([claim.point, ...claim.line]) || references.flat().some((end) => projectionsThrough(snapshot).get(end)?.some(([point]) => point === claim.point));
+}
+
 export function* incrementalParallelProjection(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   const references: readonly LineRef[] =
@@ -213,14 +225,20 @@ export function* incrementalParallelProjection(view: IncrementalGeometryView): I
         ? [goal.first, goal.second]
         : [];
   if (!references.length) return;
-  const scope = ancestry(view.snapshot(), references.flat(), view.spend),
-    facts = proposals(view);
+  const scope = ancestry(view.snapshot(), references.flat(), view.spend);
+  // Each row rests on one fact, a frame and the scope, so a wake over changed facts proposes rows of those facts only, and a wake
+  // whose facts lie outside the scope and meet no projected endpoint has nothing to scan the frames for.
+  if (view.delta && !view.changedFacts!().some((claim) => view.spend() && projectionReads(view.snapshot(), references, scope, claim))) return;
+  const facts = proposals(view);
+  const fresh = view.delta && new Set(view.changedFacts!().map(factKey));
+  const claims = fresh ? facts.filter((claim) => fresh.has(factKey(claim))) : facts;
   for (const frame of frames(view, references, facts, scope)) {
     yield* projectionIntersections(view, references, frame);
     // An original division is transported as one local statement, with every image and connector left as checked ports.
-    for (const claim of facts) {
+    for (const claim of claims) {
+      if (claim.kind !== 'division') continue;
       if (!view.spend()) return;
-      if (claim.kind !== 'division' || ![claim.point, claim.a, claim.b].every((point) => scope.has(point))) continue;
+      if (![claim.point, claim.a, claim.b].every((point) => scope.has(point))) continue;
       const firstFoot = yield* image(view, claim.a, frame),
         secondFoot = yield* image(view, claim.b, frame),
         foot = yield* image(view, claim.point, frame);
@@ -249,9 +267,10 @@ export function* incrementalParallelProjection(view: IncrementalGeometryView): I
       );
       if (row) yield row;
     }
-    for (const claim of facts) {
+    for (const claim of claims) {
+      if (claim.kind !== 'on-line') continue;
       if (!view.spend()) return;
-      if (claim.kind !== 'on-line' || ![claim.point, ...claim.line].every((point) => scope.has(point))) continue;
+      if (![claim.point, ...claim.line].every((point) => scope.has(point))) continue;
       const firstFoot = yield* image(view, claim.line[0], frame),
         secondFoot = yield* image(view, claim.line[1], frame),
         foot = yield* image(view, claim.point, frame);
@@ -280,9 +299,9 @@ export function* incrementalParallelProjection(view: IncrementalGeometryView): I
       );
       if (row) yield row;
     }
-    for (const claim of facts) {
-      if (!view.spend()) return;
+    for (const claim of claims) {
       if (claim.kind !== 'parallel-directions') continue;
+      if (!view.spend()) return;
       for (const [first, reference] of [
         [claim.first, claim.second],
         [claim.second, claim.first],

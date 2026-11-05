@@ -8,7 +8,7 @@ import type { Claim, ClaimPattern, Cycle, LineRef, RuleBinding, Square, Triple }
 import { figureStructure } from '../planning/structure/figureStructure';
 import { centreId } from '../planning/structure/virtualPoints';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
-import { nativeCongruentFaceObligations, solidSurfaceObligations, solidVolumeObligations } from './solidObligations';
+import { congruentRepresentative, nativeCongruentFaceObligations, solidSurfaceObligations, solidVolumeObligations } from './solidObligations';
 import { acquireMeasureVirtualPoint } from './incrementalMeasures';
 
 const HALF = parseExact('1/2');
@@ -57,7 +57,9 @@ function* polygonAreas(view: IncrementalGeometryView): IncrementalGeometryCursor
   if (goal.kind !== 'polygon-area-sq') return;
   const cycle = goal.cycle;
   if (cycle.length < 3 || cycle.length > 40 || new Set(cycle).size !== cycle.length) return;
-  for (const obligation of nativeCongruentFaceObligations(view.snapshot(), cycle, view.spend)) yield { kind: 'row', obligation };
+  // The faces of an orbit take their area from its representative, so a rectangular representative goes straight to its own sides.
+  if (congruentRepresentative(view.snapshot(), cycle) || !holds(view.snapshot(), { kind: 'shape', cycle, property: 'rectangle' }))
+    for (const obligation of nativeCongruentFaceObligations(view.snapshot(), cycle, view.spend)) yield { kind: 'row', obligation };
   // A checked regular section has its own constructible centre, even when it is not a native figure ring.
   const regular = (view.factsOfKinds?.('regular-polygon') ?? view.facts?.() ?? []).find(
     (claim) => claim.kind === 'regular-polygon' && sameCycle(claim.cycle, cycle),

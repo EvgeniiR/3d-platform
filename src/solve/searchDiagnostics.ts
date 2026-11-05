@@ -84,6 +84,7 @@ interface IncrementalLifecycleObservation {
   readonly checked: number;
   readonly extractionWork: number;
   readonly sourceWork: number;
+  readonly focusedWork?: number;
 }
 export type SolveSearchDiagnostics = {
   /** Observational job identity and cumulative work, never source or replay authority. */
@@ -132,10 +133,11 @@ export type SolveSearchDiagnostics = {
 );
 
 interface DiagnosticOutcome {
-  readonly incremental?: {
+  readonly ordinary?: {
     readonly session: { readonly id: string; readonly turns: number; readonly revision: number; readonly cancelled: boolean };
     readonly agenda: { readonly checkedTuples: number; readonly sourceWork: number };
     readonly extraction: { readonly stats: { readonly work: number } };
+    readonly focusedWork?: number;
   };
   readonly status: string;
   readonly reason?: string;
@@ -265,13 +267,14 @@ export function searchDiagnostics(
   }
   return immutable({
     status: 'searched',
-    ...(outcome.incremental
+    ...(outcome.ordinary
       ? {
           lifecycle: {
-            ...outcome.incremental.session,
-            checked: outcome.incremental.agenda.checkedTuples,
-            sourceWork: outcome.incremental.agenda.sourceWork,
-            extractionWork: outcome.incremental.extraction.stats.work,
+            ...outcome.ordinary.session,
+            checked: outcome.ordinary.agenda.checkedTuples,
+            sourceWork: outcome.ordinary.agenda.sourceWork,
+            extractionWork: outcome.ordinary.extraction.stats.work,
+            ...(outcome.ordinary.focusedWork ? { focusedWork: outcome.ordinary.focusedWork } : {}),
           },
         }
       : {}),

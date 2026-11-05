@@ -8,6 +8,7 @@ import { canonicalLine } from '../claim/identity';
 const line = (a: string, b: string): LineRef => canonicalLine([a, b]);
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionNativeFaces } from '../rules/sectionIncidence';
+import { divisionEnd } from '../rules/endpointIdentification';
 import type { SectionBoundaryProposal, SectionTraceEvent } from './types';
 
 export type Division = Extract<ClaimDemand, { kind: 'division' }>;
@@ -52,6 +53,17 @@ export class TraceBoundaryBuilder {
     }
     for (const face of this.native) this.facePlane(face);
     this.s.add({ kind: 'section.plane-definition', plane: question.plane });
+  }
+  /**
+   * An anchor of the question plane that divides a native edge in the ratio 0 or 1 is that vertex: the plane through it is a plane
+   * through the vertex, by a checked identification of the authored point with the end of its segment.
+   */
+  identifyEndpoint(point: string): string | null {
+    const share = this.shares.get(point),
+      end = share && divisionEnd(share);
+    if (!share || !end || !this.native.some((face) => face.includes(end)) || !this.s.construct(end)) return null;
+    this.s.add({ kind: 'position.endpoint-identification', point, endpoint: end, plane: this.question.plane }, [share, member(point, this.question.plane)]);
+    return end;
   }
   register(d: Division) {
     this.shares.set(d.point, d);

@@ -61,15 +61,16 @@ methods remain available within the curriculum. Their teaching price and a bound
 start are preferences, not mathematical prohibitions.
 
 Feet, meets, parallels and other admitted relative definitions enter through the common constructor
-catalogue with their dependencies. Requests suspend without blocking later independent roles. Source
+catalogue with their dependencies. Requests suspend without blocking later independent roles. A root added to a resident agenda is served before the leftover goals of the roots already answered, which are deferred, not dropped. Source
 inventory, construction enumeration and ancestry, resident facts and checked applications have
-separate limits. A section face walk supplies construction requests and original theorem obligations
+separate limits. A construction past the auxiliary or depth limit is refused alone: the agenda goes on with the objects it has and ends bounded. A section face walk supplies construction requests and original theorem obligations
 to this same agenda; a finished polygon does not authorize its own incidence or area proof. The walk reads the
 given directions of the section plane and every chord of two reached points as plane directions.
 
-The interactive worker has a request-owned clock; deterministic callers retain cumulative work
-accounting across discovery, extraction and continuation. Work already performed is not refunded on
-resume. Time/work limits remain distinct from memory ceilings and the selected proof's depth,
+The interactive worker's clock hands the worker back between blocks of the search for a first proof and
+decides nothing else; cumulative work accounting spans discovery, extraction and continuation, a stopped
+search resumes where it stopped, and work already performed is not refunded. What follows a first proof
+runs to its work limits. Work limits remain distinct from memory ceilings and the selected proof's depth,
 auxiliary and section-corner bounds. A bounded stop describes retained search coverage, not geometric
 impossibility or underdetermination.
 
@@ -109,9 +110,11 @@ ideas, transitions and reviewed preferences for structural arguments over genera
 Unpriced work follows the domain's declared pool policy rather than becoming a free calculation.
 The objective and its version remain separate from discovery order and layout.
 
+An owner refused for budget runs no rivals, so their allowance goes to one focused search of the same source: a goal that holds a fact waits while a root has none, and a point the figure's structure proposes waits for no other branch. It reaches proofs the ordinary order starves, and it is not the default because the alternatives it defers are what make a first proof short. A focused proof that uses a tool meets one tool-free rival in what is left of the allowance; a fresh search would not fit there, so that rival starts from the checked applications of the focused search that avoid the tools.
+
 After a first proof, bounded rivals omit the original rule used by its main reduction or a key lemma;
-a proof that uses a general-purpose tool may also meet a tool-free rival. They use the same solver
-and original checks. A failed rival does not invalidate the first proof, and the winner is the best
+a proof that uses a general-purpose tool also meets a tool-free rival and one rival per tool class it used,
+which admits the other tools at once. Before them run repairs of the first proof: each omits one rule it applied, all the tools, or a rule that built a point outside the figure, and starts in the focused order from the checked applications that do not depend on the omission, so its work goes to the place it cut out. The repairs that omit the tools or a point outside the figure go deeper: they open a goal with the roles a first proof tends to route around (the median of an isosceles triangle), and one that proves goes on without what it put in the omission's place, because that may be a detour of its own. A repair costs a fraction of a rival and reaches proofs a rival's share does not, but it keeps the first proof's skeleton, so the rivals stay for the arguments that start elsewhere. They use the same solver and original checks. A failed rival does not invalidate the first proof, and the winner is the best
 printable retained candidate under the explicit objective, not a certified global pedagogical minimum.
 
 `semanticExplanation` and `arithmeticWork` describe the displayed claims, original ordered operands,
@@ -121,8 +124,8 @@ wording, and checked theorem witnesses for drawings; it does not evaluate an old
 printer to borrow layout hints.
 
 A shared structural presentation policy offers teaching partitions. Actual Russian and English rows
-and notes decide whether a paragraph fits; every refinement preserves the dependency quotient and
-introduces a point before its first use. A verbal mathematical conclusion may have no formula row.
+and notes decide whether a paragraph fits, and a paragraph of one or two rows joins a neighbour that can
+hold it; every refinement preserves the dependency quotient and introduces a point before its first use. A verbal mathematical conclusion may have no formula row.
 It still has a title, a non-empty mathematical note and cues. Field colours follow semantic carriers,
 not coordinate coincidence. The family supplies its question and answer wording; the common public
 boundary applies names, task-plane order, views and scale once.

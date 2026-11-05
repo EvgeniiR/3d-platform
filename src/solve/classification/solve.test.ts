@@ -48,7 +48,8 @@ describe('checked school classification of the cube face centres', () => {
     for (const a of ['1/3', '1', '2', 'sqrt(2)', '17']) {
       const changed = rebuildFromTemplate(original.scene!, 'cube', { a }, { keepWork: true });
       if (!changed.ok) throw Error(changed.error);
-      const scene = changed.rebuilt.scene;
+      // The rebuilt scene keeps the objects of the library's shared input: this test changes its own copy.
+      const scene = structuredClone(changed.rebuilt.scene);
       scene.points.forEach((p, i) => {
         p.name = `X${i + 1}`;
         if (p.def.kind === 'face-center') p.def.refs.reverse();

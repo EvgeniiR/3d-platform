@@ -1,7 +1,7 @@
 /** Public source -> real search -> native-worker payload evidence for the frozen acceptance domains. */
 import { describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
-import { executeSolverCommand } from '../app/solverExecution';
+import { executeSolverCommand, type SolverExecutionOptions } from '../app/solverExecution';
 import type { SolverResponse } from '../app/solverProtocol';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
 import { taskSolveInput } from '../tasks/taskSolveInput';
@@ -58,11 +58,16 @@ describe('public worker execution search evidence', () => {
       statement: { mode: 'scene', edited: false, nodes: statement, generator: { kind: 'library', taskId: source.id } },
     });
     if (!built) throw Error('Incomplete frozen source');
-    const messages: SolverResponse[] = [];
-    executeSolverCommand(
-      { id: 1, request: { key: `${id}/${method}`, kind: source.kind, locale: 'ru', input: { ...built, method } } },
-      (message) => messages.push(structuredClone(message)),
-    );
+    const command = { id: 1, request: { key: `${id}/${method}`, kind: source.kind, locale: 'ru' as const, input: { ...built, method } } };
+    const run = (options?: SolverExecutionOptions) => {
+      const responses: SolverResponse[] = [];
+      executeSolverCommand(command, (message) => responses.push(structuredClone(message)), options);
+      return responses;
+    };
+    // The page clock may stop the first pass on a slow machine, and the worker then resumes it: evidence is read from what settles.
+    const first = run();
+    const last = first.at(-1);
+    const messages = last?.type === 'methods' && last.continuing ? run({ resume: true }) : first;
     expect(messages.map((message) => message.type)).toEqual(['selected', 'methods']);
     const selected = messages[0],
       completed = messages[1];

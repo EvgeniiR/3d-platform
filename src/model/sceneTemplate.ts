@@ -10,10 +10,10 @@ import { getTemplate, storedTemplateParams, templateBuildContext } from './templ
 import { type NativeName } from './templateParams';
 import { templateNativeName } from './templatePresentation';
 import { templateNativeSlots } from './templateNativeSlots';
-import { bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
+import { bodyBodyRefs, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
 import { emptySketch } from './sketch';
 import { sceneRemoval, type SceneRemoval } from './removal';
-import { type Scene, type SceneBody, type ScenePoint } from './types';
+import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
 import { definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
 import { resolveScene } from './resolveScene';
 import { allocateId } from './sceneObjects';
@@ -259,7 +259,7 @@ export function rebuildFromTemplate(
     grown = false;
     for (const body of bodyCandidates) {
       if (aliveBodies.has(body.id)) continue;
-      if (bodyRefs(body).every((ref) => alive.has(ref))) {
+      if (bodyRefs(body).every((ref) => alive.has(ref)) && bodyBodyRefs(body).every((ref) => aliveBodies.has(ref))) {
         aliveBodies.add(body.id);
         grown = true;
       }
@@ -303,7 +303,7 @@ export function rebuildFromTemplate(
     // teacher's cut missing after a change of an edge from 4 to 5.
     sections: scene.sections.filter(
       (section) =>
-        section.plane.every((ref) => alive.has(ref)) && (section.target === undefined || bodies.some((body) => body.id === section.target)),
+        section.plane.every((ref) => alive.has(ref)) && (section.target === undefined || section.target === SPACE_TARGET || bodies.some((body) => body.id === section.target)),
     ),
     bodies,
     edgeStyles: scene.edgeStyles.filter((style) => {

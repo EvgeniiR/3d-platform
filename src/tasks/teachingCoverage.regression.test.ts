@@ -16,7 +16,8 @@ describe('the teaching corpus covers supported questions and figures', () => {
     // A kind whose family is not activated yet is not offered to teachers; its example arrives with the activation.
     const awaiting = kindsAwaitingActivation();
     expect(TASK_SPECS.filter((spec) => !kinds.has(spec.kind) && !awaiting.includes(spec.kind)).map((spec) => spec.kind)).toEqual([]);
-    expect(TEMPLATES.filter((template) => !figures.has(template.id)).map((template) => template.id)).toEqual([]);
+    // An entry with a first step of its own (the coordinate-system lesson) is not a figure a task is about.
+    expect(TEMPLATES.filter((template) => !template.firstStep && !figures.has(template.id)).map((template) => template.id)).toEqual([]);
   });
 
   it('keeps the exact scaled trapezoid-prism volume in every method', () => {

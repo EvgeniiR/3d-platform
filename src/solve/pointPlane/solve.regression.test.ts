@@ -11,7 +11,8 @@ import * as ordinary from '../claim/ordinaryFamily';
 import { compatibleSourceExtension } from '../claim/sourceLifecycle';
 import type { ReplayedProof, SearchStats } from '../claim/types';
 import { compareProofRank } from '../claim/ranking';
-import { proofSemanticSignature } from '../claim/proofQuality';
+import type { CompetitionPool } from '../claim/competition';
+import { observeRankedPools } from '../observation';
 import { planeId, stableKey } from '../claim/identity';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
@@ -108,7 +109,8 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   expect(result.finish).toBe('semantic-proof');
   expect(result.solution.method).toBe(input.method);
   expect(result.solution.steps.every((step) => !step.view)).toBe(true);
-  const selectedDiagnostic = result.planDiagnostics.find((plan) => plan.proof && stableKey(plan.proof) === stableKey(result.proof))!;
+  // A plan retains several complete proofs, and the winner may be any of them, so the plan is found by its identity.
+  const selectedDiagnostic = result.planDiagnostics.find((plan) => plan.selected)!;
   const viaRecipe = result.solution.steps[0]?.title === 'Идея метода объёмов';
   // The ordinary owner or one of its bounded rivals (`.structural`, `.without:<rule>`) may supply the selected proof.
   expect(selectedDiagnostic.planId).toMatch(/^ordinary\.point-plane\.v1(\.|$)/);
@@ -145,7 +147,10 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   const additive = new Set(['proposals', 'combinations', 'expansions', 'goals']);
   for (const key of ['facts', 'applications', 'proposals', 'combinations', 'expansions', 'goals'] as const) {
     expect(result.stats[key]).toBe(result.planDiagnostics.reduce((sum, plan) => sum + plan.stats[key], 0));
-    if (additive.has(key)) expect(result.stats[key]).toBeLessThanOrEqual(limits[key]);
+    // The owner and each rival spend a bounded session of their own: the owner's whole allowance and the rivals' half of it
+    // in proposals, the session limit of every other counter once per plan.
+    if (additive.has(key))
+      expect(result.stats[key]).toBeLessThanOrEqual(key === 'proposals' ? ORDINARY_WORK + ordinary.RIVAL_WORK : limits[key] * result.planDiagnostics.length);
     for (const diagnostic of result.planDiagnostics) {
       // The ordinary session spends its own allowance, not the per-plan allocation that the diagnostic reports.
       expect(diagnostic.stats[key]).toBeLessThanOrEqual(limits[key]);
@@ -180,13 +185,17 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   }
   expect(result.checkedProof.quality).toBeDefined();
   expect(independent).toHaveLength(eligible.length);
-  for (const rival of independent)
-    expect(
-      compareProofRank(
-        { cost: result.checkedProof.quality!.cost, blocks: result.proofBlocks, signature: proofSemanticSignature(result.checkedProof) },
-        { cost: rival.quality!.cost, blocks: 0, signature: proofSemanticSignature(rival) },
-      ),
-    ).toBeLessThanOrEqual(0);
+  // The ranked pool carries the declared objective's own order (D-100): the teaching score of an enrolled domain, otherwise the
+  // checked cost and signature. A proof of equal or higher base cost can win by that order, so the winner is compared by it.
+  const pools: CompetitionPool[] = [];
+  const again = observeRankedPools((pool) => void pools.push(pool), () => solvePointPlane(input, { rules: POINT_PLANE_RULES }));
+  expect(again.status === 'proved' && stableKey(again.proof)).toBe(stableKey(result.proof));
+  const ranked = pools.at(-1)!.candidates.map((candidate) => ({ proof: candidate.proof, rank: candidate.rank! }));
+  const winner = ranked.find((candidate) => stableKey(candidate.proof) === stableKey(result.checkedProof));
+  expect(winner).toBeDefined();
+  expect(ranked.length).toBeGreaterThanOrEqual(eligible.length);
+  for (const rival of ranked)
+    expect(compareProofRank({ ...winner!.rank, blocks: result.proofBlocks }, { ...rival.rank, blocks: 0 })).toBeLessThanOrEqual(0);
   verifyReadable(result.solution);
   setAppLocale('en');
   const english = (

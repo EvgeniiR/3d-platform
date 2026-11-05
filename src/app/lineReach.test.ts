@@ -3,7 +3,7 @@ import { computeFigure, faceBoundaryEdges } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { canonicalEdgeKey } from '../model/sceneObjects';
 import type { ScenePoint } from '../model/types';
-import { pointOffFace, unreachedLinePhrase, unreachedLines } from './lineReach';
+import { continueLineActions, pointOffFace, unreachedLinePhrase, unreachedLines } from './lineReach';
 import { createInitialState, reducer, type AppState } from './store';
 import { run } from '../test/storeHarness';
 
@@ -164,5 +164,33 @@ describe('a point that has gone past the edge of its face', () => {
     const resolved = resolveScene(state.scene);
     expect(pointOffFace({ kind: 'coords', x: '0', y: '0', z: '0' }, resolved)).toBe(false);
     expect(pointOffFace({ ...point.def, u: 'not a number' } as typeof point.def, resolved)).toBe(false);
+  });
+});
+
+describe('the button that continues the line a warning speaks of', () => {
+  const cube = createInitialState();
+
+  it('leaves the point reached whether the line is a drawn segment, an edge or no line at all', () => {
+    const a = idOf(cube, 'A');
+    const c = idOf(cube, 'C');
+    const b = idOf(cube, 'B');
+    const withPoint = (state: AppState, from: string, to: string) =>
+      run(state, { type: 'add-derived-point', def: { kind: 'on-line', a: from, b: to, t: '5/4' } });
+    const press = (state: AppState) => {
+      const [line] = ask(state);
+      expect(line).toBeDefined();
+      return run(state, ...continueLineActions(state.scene, edgesOf(state), line));
+    };
+    // No line stands on AC: pressing draws it, continued.
+    const bare = withPoint(cube, a, c);
+    expect(ask(press(bare))).toEqual([]);
+    // A drawn segment that is not continued.
+    const drawn = withPoint(run(cube, { type: 'add-segment', a, b: c }), a, c);
+    expect(ask(drawn)).toHaveLength(1);
+    expect(ask(press(drawn))).toEqual([]);
+    // An edge of the cube whose dashes were never turned on.
+    const edge = withPoint(cube, a, b);
+    expect(ask(edge)).toHaveLength(1);
+    expect(ask(press(edge))).toEqual([]);
   });
 });

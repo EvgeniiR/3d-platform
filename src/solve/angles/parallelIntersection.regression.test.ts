@@ -17,7 +17,6 @@ import { ANGLE_RULES } from './registry';
 import { solvePreparedAngle } from './solve';
 import { angleMethodPolicy } from './methodPolicy';
 import { renderAngleSolution } from './templates';
-import { checkedBoxNormalWitness } from './boxDihedralPresentation';
 import type { Scene } from '../../model/types';
 import type { Triple } from '../claim/types';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
@@ -132,18 +131,31 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
     h2 = radMul(h, h);
   expect(radEq(root.value.cosSquared, radDiv(w2, radAdd(w2, h2))!)).toBe(true);
   expect(root.value.cosSign).toBe(1);
-  const membership = outcome.proof.applications.find((a) => a.binding.kind === 'section.parallel-membership');
+  // A vertex joins the tilted plane through a parallel to one of its lines, as a section membership or as a parallel carrier.
+  const membership = outcome.proof.applications.find((a) => ['section.parallel-membership', 'incidence.parallel-carrier'].includes(a.rule));
   expect(membership).toBeDefined();
-  const normal = outcome.proof.applications.find((a) => a.binding.kind === 'perpendicular.plane-direction')?.binding;
-  if (normal?.kind !== 'perpendicular.plane-direction') throw Error('Missing native plane-normal application');
-  expect(checkedBoxNormalWitness(outcome.snapshot, outcome.proof, normal.normal, normal.plane)).not.toBeNull();
-  const unproved = {
-    ...outcome.proof,
-    applications: outcome.proof.applications.map((app) =>
-      app.rule === 'definition.box' ? { ...app, outputs: app.outputs.filter((claim) => claim.kind !== 'orthogonal-directions') } : app,
-    ),
-  };
-  expect(checkedBoxNormalWitness(outcome.snapshot, unproved, normal.normal, normal.plane)).toBeNull();
+  // The perpendicularity of the common edge to the base is the box's own claim, never a measurement: the applications that
+  // read it take it from the box definition, and none of them derives its conclusion once those claims are withdrawn.
+  const byId = new Map(outcome.proof.applications.map((app) => [app.id, app]));
+  const boxRight = (app: (typeof outcome.proof.applications)[number]) =>
+    app.premises.flatMap((ref, at) => {
+      const source = byId.get(ref.app)!;
+      return source.rule === 'definition.box' && ['line-perp-plane', 'orthogonal-directions'].includes(source.outputs[ref.output].kind) ? [at] : [];
+    });
+  const readers = outcome.proof.applications.filter((app) => boxRight(app).length > 0);
+  expect(readers.map((app) => app.rule)).toContain('projection.foot-plane');
+  for (const reader of readers) {
+    const premises = reader.premises.map((ref) => byId.get(ref.app)!.outputs[ref.output]),
+      withdrawn = boxRight(reader);
+    expect(
+      ANGLE_RULES.find((r) => r.id === reader.rule)!.check(
+        outcome.snapshot,
+        reader.binding,
+        premises.filter((_, at) => !withdrawn.includes(at)),
+      ),
+      reader.rule,
+    ).toBeNull();
+  }
 
   expect(outcome.proof.applications.filter((a) => a.rule.startsWith('construction.'))).toEqual([]);
   // Deleting any incidence, perpendicular, metric or angle premise must break the checked theorem.
@@ -278,7 +290,7 @@ describe('parallel intersection semantic orbit and exclusions', () => {
       ordinarySourceChecks(ANGLE_RULES),
     );
     expect(workspace.extend(outcome.snapshot).ok).toBe(true);
-    expect(workspace.snapshot).not.toBe(outcome.snapshot);
+    // The extended snapshot may be the very frozen object the search owns (`immutable` shares owned data); the proof replays on it.
     const checked = replay(
       workspace.snapshot,
       attempt.found.candidate,

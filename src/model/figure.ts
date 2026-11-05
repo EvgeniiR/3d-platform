@@ -281,6 +281,8 @@ export function slotsToPoints(
   slots: Readonly<Record<string, SlotValue>>,
   points: readonly Pt[],
   resolved?: ResolvedScene,
+  /** Why a point the solver was not given is not solved (`solverFrameView`): said instead of «not found». */
+  excluded?: (id: string) => string | undefined,
 ): {
   slots: Record<string, Pt[]>;
   planes: Record<string, GivenPlane | string>;
@@ -294,7 +296,7 @@ export function slotsToPoints(
   const unresolved: Record<string, string> = {};
   const causeOf = (id: string): string | undefined => {
     const failed = resolved?.byId.get(id);
-    return failed?.error ? tr('Точка {{0}}: {{1}}', [displayName(failed.name), failed.error]) : undefined;
+    return failed?.error ? tr('Точка {{0}}: {{1}}', [displayName(failed.name), failed.error]) : excluded?.(id);
   };
   for (const [key, value] of Object.entries(slots)) {
     const chosen: Pt[] = [];

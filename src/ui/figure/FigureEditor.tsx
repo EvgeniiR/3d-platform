@@ -24,7 +24,15 @@ import { LengthUnitRow } from './LengthUnitRow';
  * top of the figure lives in the catalogue and in the inspector — it is deliberately absent
  * here, otherwise one and the same object would be edited from two places in different ways.
  */
-export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispatch, taughtTemplate }: FigurePanelProps): ReactNode {
+export function FigureEditor({
+  state,
+  resolved,
+  figureAnalysis,
+  onSelect,
+  onRoute,
+  dispatch,
+  taughtTemplate,
+}: FigurePanelProps): ReactNode {
   const { scene } = state;
   const definition = getTemplate(state.templateId);
   const template = definition ? presentTemplate(definition, scene) : null;
@@ -42,10 +50,19 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
    */
   const ask = (action: Action, templateId: string, params: Record<string, string>): void => {
     const loss = rebuildLoss(state, templateId, params);
-    if (isLossless(loss)) dispatch(action);
+    if (isLossless(loss)) run(action);
     else if (loss) setConfirm({ action, lost: describeLoss(loss) });
     // The values are not read — there is nothing to collect, but the choice must be remembered: the panel will show the error.
-    else dispatch(action);
+    else run(action);
+  };
+
+  /**
+   * A template with a first step has nothing to edit: the first step is on the overview, so the
+   * choice leads there (an entry that waits for its point is not a figure to be sized).
+   */
+  const run = (action: Action): void => {
+    dispatch(action);
+    if (action.type === 'set-template' && getTemplate(action.id)?.firstStep) onRoute('overview');
   };
 
   const paramsWith = (key: string, value: string): Record<string, string> =>
@@ -111,7 +128,7 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
           title={tr('Это другая фигура')}
           lost={confirm.lost}
           confirmLabel={tr('Собрать заново')}
-          onConfirm={() => dispatch(confirm.action)}
+          onConfirm={() => run(confirm.action)}
           onClose={() => setConfirm(null)}
         />
       ) : null}
@@ -178,7 +195,7 @@ export function FigureEditor({ state, resolved, figureAnalysis, onSelect, dispat
         title={tr('Координаты вершин')}
         reveal={
           !scene.template ||
-          state.templateId === 'empty' ||
+          definition?.figureless ||
           state.figureEdited ||
           figureAnalysis.issues.length > 0 ||
           vertices.some((point) => Boolean(resolved.byId.get(point.id)?.error))

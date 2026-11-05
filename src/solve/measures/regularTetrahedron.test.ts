@@ -28,7 +28,10 @@ describe('regular tetrahedron source volume', () => {
     if (found.status !== 'proved') throw Error(found.status);
     expect(found.value).toMatchObject({ kind: 'tetra-volume-sq', value: parseExact('648') });
     expect(found.proof.applications.some((app) => app.rule === 'volume.base-height')).toBe(true);
-    expect(found.proof.quality!.auxiliaryPoints).toBeLessThanOrEqual(1);
+    // The foot of the height is the centroid of the base: a midpoint of CD and the point two thirds along the median from B.
+    // The proof with no construction at all costs 27 (30 operations, 6 computations); this one costs 19 (11 operations, 4).
+    expect(found.proof.quality!.auxiliaryPoints).toBeLessThanOrEqual(2);
+    expect(found.proof.quality!.cost).toBeLessThanOrEqual(19);
     expect(found.snapshot.points.M).toEqual(base.points.M);
     expect(
       found.proof.applications.filter(

@@ -1,39 +1,62 @@
 /** One source-bound tabled agenda and extraction cursor outlive quick publication and bounded search slices. */
-import { stableKey, immutable } from './identity';
-import { createExtensibleInferenceWorkspace } from './inferenceWorkspace';
+import { factKey, stableKey, immutable } from './identity';
+import { createExtensibleInferenceWorkspace, type ExtensibleInferenceWorkspace } from './inferenceWorkspace';
 import { createLiveInferenceExtraction, LIVE_EXTRACTION_LIMITS } from './liveInferenceExtraction';
 import type { InferenceSupportRef } from './inferenceExtraction';
 import { searchLimits } from './replay';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ORDINARY_CONSTRUCTOR_FRAME } from '../planning/ordinaryConstructorFrame';
 import { mathematicalSourceIdentity } from './sourceLifecycle';
+import { onRetainedStateReset } from './retainedState';
 import { refreshFigureDefinitions } from '../rules/figureDefinitionArena';
 
 import type { OrdinarySessionRequest } from './ordinaryFamilyTypes';
 import { factShape } from './factShape';
 import { ordinarySourceChecks } from '../rules/ordinarySourceChecks';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
-import { ALLOWANCE_WORK_CEILING, activeSearchAllowance } from './searchAllowance';
 
+/** The session variant that runs the focused order of `createIncrementalSearch`. */
+export const FOCUSED_VARIANT = 'focused';
+/**
+ * A rival that follows a search starts from what that search has checked: every application of a rule the rival keeps, in order, whose
+ * premises it holds. A fact reachable only through a forbidden rule is not carried over, and each application is checked again by its rule.
+ */
+function seedWorkspace(workspace: ExtensibleInferenceWorkspace, from: ExtensibleInferenceWorkspace, kept: ReadonlySet<string>, limits: { readonly facts: number; readonly applications: number }) {
+  if (workspace.snapshot.id !== from.snapshot.id && !workspace.extend(from.snapshot).ok) return false;
+  const held = new Map<number, number>();
+  for (const edge of from.edges) {
+    const premises = edge.premises.map((fact) => held.get(fact));
+    if (!kept.has(edge.rule) || premises.some((fact) => fact === undefined)) continue;
+    try {
+      if (!workspace.intern(edge.binding, premises as number[], undefined, { facts: limits.facts, applications: limits.applications })) continue;
+    } catch {
+      return true; // The store is full: the rival starts from what fits.
+    }
+    for (const output of edge.outputs) {
+      const fact = workspace.fact(factKey(from.facts[output]));
+      if (fact !== undefined) held.set(output, fact);
+    }
+  }
+  return true;
+}
 let nextSession = 0;
 export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   const task = options.task;
   let source = task.source;
   let limits = searchLimits(options.limits);
-  const workspace = createExtensibleInferenceWorkspace(
-    source,
-    task.context,
-    options.rules,
-    options.authority,
-    undefined,
-    options.stableChecks ?? ordinarySourceChecks(options.rules),
-  );
+  const newWorkspace = () =>
+    createExtensibleInferenceWorkspace(source, task.context, options.rules, options.authority, undefined, options.stableChecks ?? ordinarySourceChecks(options.rules));
+  let workspace = newWorkspace();
+  // A refused extension invalidates its workspace: the search then starts fresh.
+  if (options.seed && !seedWorkspace(workspace, options.seed, new Set(options.rules.map((rule) => rule.id)), limits)) workspace = newWorkspace();
   const agenda = createIncrementalSearch({
     workspace,
     roots: task.goals ?? (task.goal ? [task.goal] : []),
     discover: options.discovery ?? ordinaryDiscovery,
     ...(options.structureFirst === undefined ? {} : { structureFirst: options.structureFirst }),
-    ...(options.variant === 'structural' ? { structuralBranches: true as const } : {}),
+    ...(options.variant === 'structural' || options.variant?.startsWith(FOCUSED_VARIANT) ? { structuralBranches: true as const } : {}),
+    ...(options.variant?.startsWith(FOCUSED_VARIANT) ? { focused: true as const } : {}),
+    ...(options.repair ? { repair: true as const } : {}),
     registry: options.rules,
     context: task.context,
     authority: options.authority,
@@ -44,8 +67,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       depth: limits.depth,
       facts: limits.facts,
       applications: limits.applications,
-      // An interactive command is bounded by its clock (see searchAllowance.ts); the reported limits stay unchanged.
-      work: activeSearchAllowance() ? Math.max(limits.proposals, ALLOWANCE_WORK_CEILING) : limits.proposals,
+      work: limits.proposals,
     },
   });
   for (const producer of options.discoveryProducers ?? [])
@@ -69,7 +91,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     alternatives: { footprints: Math.max(1, limits.alternatives), supports: Math.max(2, limits.alternatives) },
     // Retention is a fixed profile of this owner; widening work does not restore discarded alternatives or enlarge memory.
     limits: {
-      work: activeSearchAllowance() ? Math.max(limits.expansions, ALLOWANCE_WORK_CEILING) : limits.expansions,
+      work: limits.expansions,
       bytes: LIVE_EXTRACTION_LIMITS.bytes * Math.min(8, Math.max(1, Math.ceil(limits.expansions / 4096))),
     },
   });
@@ -139,11 +161,11 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   };
   /** The counters a slice loop compares and stops on; `diagnostics` copies every goal, row and acquisition. */
   const progress = () => {
-    const search = agenda.progress(), extracted = extraction.diagnostics();
+    const search = agenda.progress(), extracted = extraction.progress();
     return {
-      work: search.work + extracted.stats.work,
+      work: search.work + extracted.work,
       agendaWork: search.work,
-      extractionWork: extracted.stats.work,
+      extractionWork: extracted.work,
       revision,
       toolHolds: search.held,
       extraction: extracted.status,
@@ -168,6 +190,8 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     progress,
     /** Current labels and offered definitions rebind without replacing compatible checked mathematical work. */
     refreshSource(incoming: typeof workspace.snapshot) {
+      // The same source has nothing to rebind, and an admission reschedules the agenda: a search continued on it would take another path.
+      if (incoming.id === source.id) return true;
       const refreshed = options.refreshSource
         ? options.refreshSource(workspace.snapshot, incoming)
         : refreshFigureDefinitions(workspace.snapshot, incoming);
@@ -189,9 +213,9 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
       for (const key of Object.keys(requested ?? wider) as (keyof typeof limits)[]) retained[key] = Math.max(retained[key], wider[key]);
       limits = Object.freeze(retained);
       retentionReached = supports.length >= limits.goals;
-      extraction.widenWork(activeSearchAllowance() ? Math.max(limits.expansions, ALLOWANCE_WORK_CEILING) : limits.expansions);
+      extraction.widenWork(limits.expansions);
       agenda.widenLimits({
-        work: activeSearchAllowance() ? Math.max(limits.proposals, ALLOWANCE_WORK_CEILING) : limits.proposals,
+        work: limits.proposals,
         depth: limits.depth,
         facts: limits.facts,
         applications: limits.applications,
@@ -254,7 +278,7 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
           extractionClosed = true;
           extraction.close();
         }
-        const extractionState = extraction.diagnostics().status;
+        const extractionState = extraction.progress().status;
         if ((current.state !== 'running' && extractionState === 'exhausted') || extractionState === 'resource') break;
         if (supports.length >= limits.goals) {
           retentionReached = true;
@@ -288,6 +312,12 @@ const sourceGroups = new Map<string, Set<string>>();
 const MAX_OWNERS = 4,
   MAX_SOURCE_BYTES = 1_000_000;
 let retainedBytes = 0;
+onRetainedStateReset(() => {
+  for (const { session } of sessions.values()) session.cancel();
+  sessions.clear();
+  sourceGroups.clear();
+  retainedBytes = 0;
+});
 const sameChecks = (first: readonly import('./types').RuleSpec['check'][], second: readonly import('./types').RuleSpec['check'][]) =>
   first.length === second.length && first.every((check, index) => check === second[index]);
 export function ordinaryFamilySession(options: OrdinarySessionRequest): OrdinaryFamilySession {

@@ -172,6 +172,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
         let centreTex = '';
         let centreName = '';
         let centreIntroducedAt = -1;
+        let heightAt = -1;
         const cueLabelsByStep: string[][] = [];
         for (let index = 0; index < (await rows.count()); index++) {
           await rows.nth(index).locator('button.step').click();
@@ -199,9 +200,10 @@ for (const profile of ['desktop', 'touch-board'] as const)
                 .first(),
             ).toBeVisible();
           }
-          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp ABC`)) {
+          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp ABC`)) heightAt = index;
+          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp A${centreTex}`)) {
             selected = index;
-            expect(math).toContain(`D${centreTex}\\perp A${centreTex}`);
+            expect(heightAt, 'the height stands on the base before it is measured').toBeGreaterThanOrEqual(0);
             expect(math).toContain('36-12=24');
             expect(math).toContain('2\\sqrt{6}');
             for (const label of [centreName, `D${centreName}`])

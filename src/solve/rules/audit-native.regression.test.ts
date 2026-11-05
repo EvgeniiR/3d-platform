@@ -292,7 +292,7 @@ describe('native finite-demand discovery certification', () => {
 function nativeReplay(rule: RuleSpec, binding: RuleBinding, snapshot: ProofSnapshot) {
   const checked = rule.check(snapshot, binding, []);
   expect(checked).not.toBeNull();
-  const root = application(snapshot, binding, [], checked!.outputs, checked!.introduces);
+  const root = application(snapshot, binding, [], checked!.outputs, checked!.introduces, rule.revision);
   const proof = candidate([root]);
   const replayed = replay(snapshot, proof.candidate, proof.store, [rule], undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT });
   expect(replayed, replayed.ok ? rule.id : replayed.error).toMatchObject({ ok: true });

@@ -18,7 +18,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { sameDefinition } from './definitions';
+import { definitionRefs, mapDefinitionRefs, sameDefinition } from './definitions';
 import { addPoint, withBody } from './sceneObjects';
 import { sceneFromTemplate } from './sceneTemplate';
 import type { BodyRadius, PointDef, Scene } from './types';
@@ -79,6 +79,12 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'coords', x: '1/1', y: '2', z: '3' },
       ],
     },
+    origin: {
+      // There is one origin, and a free point standing at (0; 0; 0) is not it (D-039).
+      base: { kind: 'origin' },
+      same: [{ kind: 'origin' }],
+      other: [{ kind: 'coords', x: '0', y: '0', z: '0' }],
+    },
     midpoint: {
       base: { kind: 'midpoint', a, b },
       same: [{ kind: 'midpoint', a: b, b: a }],
@@ -102,6 +108,23 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       other: [
         { kind: 'polyhedron-center', refs: vertices, definition: 'regular-tetrahedron-center' },
         { kind: 'polyhedron-center', refs: vertices.slice(1), definition: 'center-of-symmetry' },
+      ],
+    },
+    'polyhedron-sphere-center': {
+      // The hull is read off the points, so their order says nothing here either.
+      base: { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: vertices },
+      same: [{ kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: [...vertices].reverse() }],
+      other: [
+        { kind: 'polyhedron-sphere-center', sphere: 'circumscribed', refs: vertices },
+        { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: vertices.slice(1) },
+      ],
+    },
+    'cone-sphere-center': {
+      base: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: cone },
+      same: [{ kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: cone }],
+      other: [
+        { kind: 'cone-sphere-center', sphere: 'circumscribed', bodyId: cone },
+        { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: cylinder },
       ],
     },
     'face-center': {
@@ -159,6 +182,8 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       other: [
         { kind: 'on-line', a: b, b: a, t: '5/4' },
         { kind: 'on-line', a, b, t: '-1/4' },
+        // An axis is a code, not a line through two points, even through the origin and (1; 0; 0).
+        { kind: 'on-line', axis: 'x', t: '5/4' },
       ],
     },
     'cross-circle': {
@@ -202,6 +227,24 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'cross-lines', a, b, c, d: e },
       ],
     },
+    'on-plane': {
+      base: { kind: 'on-plane', refs: [a, b, c], solve: 'z', first: '1', second: '2' },
+      // The same plane is the same plane whichever way round its three points are written.
+      same: [{ kind: 'on-plane', refs: [c, a, b], solve: 'z', first: '1', second: '2' }],
+      other: [
+        { kind: 'on-plane', refs: [a, b, c], solve: 'z', first: '1', second: '3' },
+        { kind: 'on-plane', refs: [a, b, c], solve: 'y', first: '1', second: '2' },
+        { kind: 'on-plane', refs: [a, b, d], solve: 'z', first: '1', second: '2' },
+      ],
+    },
+    translate: {
+      base: { kind: 'translate', point: a, a: b, b: c },
+      same: [],
+      other: [
+        { kind: 'translate', point: b, a: b, b: c },
+        { kind: 'translate', point: a, a: c, b },
+      ],
+    },
     'cross-plane': {
       base: { kind: 'cross-plane', a, b, refs: face },
       same: [
@@ -223,6 +266,7 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       other: [
         { kind: 'foot-plane', point: d, refs: face },
         { kind: 'foot-plane', point: c, refs: otherFace },
+        { kind: 'foot-plane', point: c, refs: [], form: 'coordinate-xy' },
       ],
     },
     'foot-line': {
@@ -232,6 +276,8 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       other: [
         { kind: 'foot-line', point: d, a, b },
         { kind: 'foot-line', point: c, a, b: d },
+        // The projection onto a coordinate axis is another assertion than onto a line through two points.
+        { kind: 'foot-line', point: c, axis: 'x' },
       ],
     },
     'normal-offset': {
@@ -478,5 +524,46 @@ describe('a plane given by parallelism is one plane, however its construction wa
     const corner: PointDef = { kind: 'cross-plane', a: 'P', b: 'Q', refs: [k, l, s, c], form: 'parallel-line' };
     expect(sameDefinition(corner, { ...corner, shift: '1/4' })).toBe(false);
     expect(sameDefinition({ ...corner, shift: '1/4' }, { ...corner, refs: [l, k, c, s], shift: '2/8' })).toBe(true);
+  });
+});
+
+describe('the coordinate frame in a definition', () => {
+  it('tells an axis from the line through two points even where they coincide in position', () => {
+    const line: PointDef = { kind: 'foot-line', point: 'P', a: 'O', b: 'E' };
+    const axis: PointDef = { kind: 'foot-line', point: 'P', axis: 'x' };
+    expect(sameDefinition(line, axis)).toBe(false);
+    expect(sameDefinition(axis, line)).toBe(false);
+    expect(sameDefinition(axis, { kind: 'foot-line', point: 'P', axis: 'x' })).toBe(true);
+    expect(sameDefinition(axis, { kind: 'foot-line', point: 'P', axis: 'y' })).toBe(false);
+    expect(sameDefinition(axis, { kind: 'foot-line', point: 'Q', axis: 'x' })).toBe(false);
+    const placed: PointDef = { kind: 'on-line', axis: 'z', t: '2' };
+    expect(sameDefinition(placed, { kind: 'on-line', a: 'O', b: 'E', t: '2' })).toBe(false);
+    expect(sameDefinition(placed, { kind: 'on-line', axis: 'z', t: '2' })).toBe(true);
+    expect(sameDefinition(placed, { kind: 'on-line', axis: 'z', t: '3' })).toBe(false);
+  });
+
+  it('compares the coordinate planes and the planes through a point by their own identity', () => {
+    const on = (form: 'coordinate-xy' | 'coordinate-yz' | 'axis-perpendicular-z' | 'axis-perpendicular-x', refs: string[]): PointDef => ({
+      kind: 'foot-plane',
+      point: 'P',
+      refs,
+      form,
+    });
+    expect(sameDefinition(on('coordinate-xy', []), on('coordinate-xy', []))).toBe(true);
+    expect(sameDefinition(on('coordinate-xy', []), on('coordinate-yz', []))).toBe(false);
+    expect(sameDefinition(on('axis-perpendicular-z', ['A']), on('axis-perpendicular-z', ['A']))).toBe(true);
+    expect(sameDefinition(on('axis-perpendicular-z', ['A']), on('axis-perpendicular-z', ['B']))).toBe(false);
+    expect(sameDefinition(on('axis-perpendicular-z', ['A']), on('axis-perpendicular-x', ['A']))).toBe(false);
+  });
+
+  it('leaves the axis alone when a reference is renamed, and renames the point it is taken from', () => {
+    const rename = (id: string) => `${id}'`;
+    expect(mapDefinitionRefs({ kind: 'on-line', axis: 'y', t: '1' }, rename)).toEqual({ kind: 'on-line', axis: 'y', t: '1' });
+    expect(mapDefinitionRefs({ kind: 'foot-line', point: 'P', axis: 'y' }, rename)).toEqual({ kind: 'foot-line', point: "P'", axis: 'y' });
+    expect(mapDefinitionRefs({ kind: 'origin' }, rename)).toEqual({ kind: 'origin' });
+    expect(definitionRefs({ kind: 'foot-line', point: 'P', axis: 'y' })).toEqual(['P']);
+    expect(definitionRefs({ kind: 'on-line', axis: 'y', t: '1' })).toEqual([]);
+    expect(definitionRefs({ kind: 'origin' })).toEqual([]);
+    expect(definitionRefs({ kind: 'foot-plane', point: 'P', refs: ['A'], form: 'axis-perpendicular-z' })).toEqual(['P', 'A']);
   });
 });

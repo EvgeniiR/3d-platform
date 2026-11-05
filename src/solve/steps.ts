@@ -35,6 +35,17 @@ export interface Reconciled extends StepProgress {
 }
 
 export function reconcileProgress(previousIds: readonly string[], nextIds: readonly string[], progress: StepProgress): Reconciled {
+  // A reveal brought back for the new list itself (the take-back of a drawing, over a list the question had since changed)
+  // names a step of that list and none of the old one: it is already expressed in the new list.
+  if (
+    progress.revealed > 0 &&
+    progress.revealed <= nextIds.length &&
+    progress.activeStepId !== null &&
+    nextIds.indexOf(progress.activeStepId) < progress.revealed &&
+    nextIds.includes(progress.activeStepId) &&
+    !previousIds.includes(progress.activeStepId)
+  )
+    return { ...progress, dropped: false };
   const shown = previousIds.slice(0, Math.max(0, progress.revealed));
   const positions = shown.map((id) => nextIds.indexOf(id)).filter((index) => index >= 0);
 

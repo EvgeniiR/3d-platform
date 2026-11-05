@@ -5,7 +5,7 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radDiv, radEq, radSquare } from '../../math/rad';
 import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import { mathematicalSourceIdentity } from '../claim/sourceLifecycle';
-import { replay, searchLimits } from '../claim/replay';
+import { replay } from '../claim/replay';
 import { resolvePoint } from '../claim/truth';
 import type { LineRef } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -60,8 +60,10 @@ function certify(scene: Scene, target: SkewQuestion, argument: 'geometry' | 'vol
       ),
     ).toBeNull();
   }
-  for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-    expect(result.stats[key]).toBeLessThanOrEqual(searchLimits()[key]);
+  // Each searched argument keeps within the allowance it was given; the result sums the owner and its rival.
+  for (const attempt of result.attempts)
+    for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
+      expect(attempt.found.stats[key], `${attempt.id} ${key}`).toBeLessThanOrEqual(attempt.allocatedLimits[key]);
   expect(result.attempts.every((a) => a.allocatedLimits.auxiliaries === 3)).toBe(true);
   return result;
 }
@@ -109,6 +111,13 @@ describe('open skew family schemes', () => {
   for (const a of ['2', '6'])
     it(`proves the two-midpoint tetrahedron argument at edge ${a}`, () => {
       const result = certify(templateScene('tetrahedron', { a }), question(['D', 'C'], ['B', 'A']));
-      expect(Object.values(result.snapshot.points).filter((p) => p.origin === 'auxiliary')).toHaveLength(2);
+      // The workspace may hold constructions the search proposed and no step reads; the argument itself introduces two points.
+      const introduced = result.proof.applications.flatMap((app) => app.introduces);
+      expect(introduced).toHaveLength(2);
+      expect(result.proof.quality!.auxiliaryPoints).toBe(2);
+      expect(result.proof.applications.filter((app) => app.introduces.length).map((app) => app.rule)).toEqual([
+        'construction.midpoint',
+        'construction.midpoint',
+      ]);
     });
 });

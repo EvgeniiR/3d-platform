@@ -23,11 +23,15 @@ export function* congruentMetricInverse(view: IncrementalGeometryView): Incremen
     goal = view.goal;
   if (goal.kind === 'length-sq') {
     const candidates = new Map<string, LineRef>();
-    const facts =
-      view.factsOfKinds?.('equal-directed-segments', 'equal-length', 'length-sq', 'orthogonal-directions') ?? view.facts?.() ?? [];
+    // Each row rests on one checked fact and the goal, so a wake over newly checked facts reads only those; each loop is
+    // charged for the facts of the kinds it reads.
+    const kinds: readonly Claim['kind'][] = ['equal-directed-segments', 'equal-length', 'length-sq', 'orthogonal-directions'];
+    const facts = view.changedFacts
+      ? view.changedFacts().filter((claim) => kinds.includes(claim.kind))
+      : (view.factsOfKinds?.(...kinds) ?? view.facts?.() ?? []);
     for (const claim of facts) {
-      if (!view.spend()) return;
       if (claim.kind !== 'equal-directed-segments' && claim.kind !== 'equal-length') continue;
+      if (!view.spend()) return;
       for (const [first, second] of [
         [claim.first, claim.second],
         [claim.second, claim.first],
@@ -40,6 +44,7 @@ export function* congruentMetricInverse(view: IncrementalGeometryView): Incremen
       }
     }
     for (const claim of facts) {
+      if (claim.kind !== 'length-sq' && claim.kind !== 'orthogonal-directions') continue;
       if (!view.spend()) return;
       let proposed: LineRef | undefined;
       if (claim.kind === 'length-sq') proposed = claim.segment;

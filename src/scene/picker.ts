@@ -9,12 +9,16 @@
 import * as THREE from 'three';
 
 import { pickRadiusPx } from '../input/gesture';
+import type { CoordinateAxis } from '../model/coordinateFrame';
+import { bodyKey, FIGURE_KEY, polyhedronKey, strictlyContains, type Containment } from '../geometry/containment';
 import type { Vec } from '../geometry/vec';
 import { pickCircleOnScreen } from './circlePicking';
 import type { HitKey } from './highlights';
 import type { RenderBody, RenderFigure, RenderSegment } from './renderFigure';
 import { choosePoint, type ScreenCandidate } from './screenPick';
 import { chooseSegment, type PickSpan } from './segmentPick';
+import { gridHit } from './gridPick';
+import type { AxisPickSpan } from './axes';
 import { faceKey } from '../geometry/sceneVisibility';
 import type { BodyPreview } from './renderFigure';
 import type { PickKind, Projection } from './view';
@@ -23,6 +27,8 @@ import type { PickKind, Projection } from './view';
 export type PickedHit =
   | { kind: 'point'; id: string }
   | { kind: 'segment'; pointIds: string[]; segmentId: string; segmentKind: RenderSegment['kind']; at: [number, number, number] }
+  | { kind: 'axis'; axis: CoordinateAxis; at: [number, number, number] }
+  | { kind: 'grid'; at: [number, number, number] }
   | { kind: 'circle'; id: string; at: [number, number, number] }
   | { kind: 'section'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron'; id: string; at: [number, number, number] }
@@ -31,7 +37,17 @@ export type PickedHit =
   | { kind: 'body'; id: string; at: [number, number, number] };
 
 /** Everything a press can hit at all: this order answers whether the pointer is over emptiness. */
-export const ANY_PICK: readonly PickKind[] = ['point', 'segment', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'];
+export const ANY_PICK: readonly PickKind[] = [
+  'point',
+  'segment',
+  'axis',
+  'circle',
+  'section',
+  'polyhedron-face',
+  'polyhedron',
+  'body',
+  'face',
+];
 
 /** The object a hit lights while the pointer rests on it; a body only where a press would take a part of its surface. */
 export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKey | null {
@@ -45,6 +61,10 @@ export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKe
       return { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, key: faceKey(hit.pointIds) };
     case 'segment':
       return { kind: 'segment', id: hit.segmentId };
+    case 'axis':
+      return { kind: 'axis', axis: hit.axis };
+    case 'grid':
+      return null;
     case 'face':
       return { kind: 'face', key: faceKey(hit.pointIds) };
     case 'body':
@@ -63,6 +83,36 @@ function filledArea(kind: PickKind): boolean {
   return kind === 'face' || kind === 'body';
 }
 
+/** The body an area hit belongs to, as `Containment` names it; a section's fill belongs to none. */
+function areaBodyKey(userData: { kind?: unknown; id?: unknown }): string | null {
+  switch (userData.kind) {
+    case 'face':
+      return FIGURE_KEY;
+    case 'body':
+      return bodyKey(userData.id as string);
+    case 'polyhedron':
+      return polyhedronKey(userData.id as string);
+    default:
+      return null;
+  }
+}
+
+/**
+ * The area hits that remain once a body that contains the body of another hit is dropped: what is
+ * drawn inside a body is drawn over it, so a press there goes to the inner one (D-073). Identical
+ * bodies do not contain each other here, and the order of the hits is kept.
+ */
+function withoutContainers<T extends { object: { userData: { kind?: unknown; id?: unknown } } }>(
+  hits: readonly T[],
+  containment: Containment,
+): T[] {
+  const keys = hits.map((hit) => areaBodyKey(hit.object.userData));
+  return hits.filter((_, index) => {
+    const own = keys[index];
+    return own === null || !keys.some((other) => other !== null && strictlyContains(containment, own, other));
+  });
+}
+
 /** What fraction of the segment on screen is closest to the pointer: it is also the place on the line itself. */
 function shareAlong(a: readonly [number, number], b: readonly [number, number], at: readonly [number, number]): number {
   const dx = b[0] - a[0];
@@ -71,6 +121,12 @@ function shareAlong(a: readonly [number, number], b: readonly [number, number], 
   if (length < 1e-12) return 0;
   return Math.min(1, Math.max(0, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / length));
 }
+
+/**
+ * How near, in pixels, a press is to the drawn side of a plane's window for the side to take it ahead of the
+ * window's own area and of every other window's: the line as drawn (it is 3.6 px thick) and a few pixels of aim.
+ */
+const WINDOW_EDGE_PX = 6;
 
 export interface PickerHost {
   readonly element: HTMLElement;
@@ -96,6 +152,10 @@ export class ScenePicker {
    * drawn over. Lines have no extent for a ray, so they are searched on screen (`segmentPick`).
    */
   readonly segmentSpans: PickSpan[] = [];
+  /** The axes as they are clicked: empty while the axes are hidden, so a hidden axis is no active area (D-073). */
+  axisSpans: readonly AxisPickSpan[] = [];
+  /** The half-side of the grid while it is a target (a figureless scene with the grid drawn), else null: a hidden grid is no active area. */
+  gridHalf: number | null = null;
 
   constructor(private readonly host: PickerHost) {}
 
@@ -122,7 +182,8 @@ export class ScenePicker {
     // lines and points become reachable behind it, and it no longer accepts a point itself.
     const hits = rays.filter((hit) => {
       const kind = hit.object.userData.kind as PickKind;
-      if (!kinds.includes(kind) && !(kind === 'polyhedron' && kinds.includes('polyhedron-face'))) return false;
+      const window = kind === 'section' && hit.object.userData.window === true && kinds.includes('window');
+      if (!kinds.includes(kind) && !window && !(kind === 'polyhedron' && kinds.includes('polyhedron-face'))) return false;
       // «Surface fill» removes the body's surface from the drawing, not the section: it is
       // drawn in both cases and therefore remains a target in both (D-073).
       if (kind === 'section') return true;
@@ -144,8 +205,15 @@ export class ScenePicker {
       const projected = new THREE.Vector3(...point).project(view);
       return projected.z > 1 ? null : [rect.left + ((projected.x + 1) * rect.width) / 2, rect.top + ((1 - projected.y) * rect.height) / 2];
     };
+    // A finger's wider reach finds a line that a mouse would miss, but not across the area of a plane's window: a press
+    // on that area takes the plane, and a line takes it only within the mouse's reach, as drawn.
+    const overWindow = hits.some(
+      (hit) => hit.object.userData.kind === 'section' && hit.object.userData.area === true && hit.object.userData.window === true,
+    );
+    // (Read field by field: a real PointerEvent keeps its coordinates on the prototype, and a spread would drop them.)
+    const lineEvent = overWindow ? { clientX: event.clientX, clientY: event.clientY, pointerType: 'mouse' } : event;
     const circleHit = kinds.includes('circle')
-      ? pickCircleOnScreen(this.host.figure().circles, [event.clientX, event.clientY], onScreen, pickRadiusPx(event.pointerType))
+      ? pickCircleOnScreen(this.host.figure().circles, [event.clientX, event.clientY], onScreen, pickRadiusPx(lineEvent.pointerType))
       : null;
 
     // First the thin targets, in kind order and at any depth: their place on the screen
@@ -153,17 +221,19 @@ export class ScenePicker {
     // inside the body or behind a face.
     for (const kind of kinds) {
       if (kind === 'body') {
-        const outline = this.pickBodyOutline(event);
+        const outline = this.pickBodyOutline(lineEvent);
         if (outline) return outline;
       }
       if (kind === 'circle') {
         if (circleHit) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
         continue;
       }
-      if (kind === 'section') {
+      if (kind === 'section' || kind === 'window') {
         // The section outline is a thin target with line priority; its fill competes
         // by depth below, together with the faces and the bodies.
-        const outline = hits.find((h) => h.object.userData.kind === 'section' && h.object.userData.area !== true);
+        const outline = hits.find(
+          (h) => h.object.userData.kind === 'section' && h.object.userData.area !== true && h.object.userData.window !== true,
+        );
         if (outline) {
           return {
             kind: 'section',
@@ -171,16 +241,24 @@ export class ScenePicker {
             at: [outline.point.x, outline.point.y, outline.point.z],
           };
         }
+        // The side of a plane's window takes a press only on its drawn line; anywhere else the area under the press decides.
+        const edge = this.pickWindowEdge(event, kinds, WINDOW_EDGE_PX);
+        if (edge) return edge;
         continue;
       }
       if (filledArea(kind)) continue;
+      if (kind === 'axis') {
+        const axis = this.pickAxisOnScreen(lineEvent);
+        if (axis) return { kind: 'axis', axis: axis.id, at: axis.at };
+        continue;
+      }
       if (kind === 'point') {
         const hit = hits.find((h) => h.object.userData.kind === kind);
         if (hit) return { kind: 'point', id: hit.object.userData.id as string };
         continue;
       }
       if (kind !== 'segment') continue;
-      const chosen = this.pickSegmentOnScreen(event);
+      const chosen = this.pickSegmentOnScreen(lineEvent);
       if (!chosen) continue;
       // A round body's circle that is nearer to the pointer than this line takes the press.
       if (circleHit && circleHit.distance + 0.01 < chosen.distance) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
@@ -210,11 +288,19 @@ export class ScenePicker {
      * The fill of a polyhedron on points comes right after the section's: an inner body is
      * always behind a near face of the figure, so by depth it could never win, yet it is
      * drawn over that face. Ordinary selection names its nearest face; body captures retain the whole object.
+     *
+     * One rule for every nesting: a body that contains the body of another hit is out of the contest
+     * (`withoutContainers`), since the inner one is drawn over it — a sphere in a cube takes the press
+     * inside its outline, the cube face outside it; a cube in a sphere, the other way round.
      */
-    const sectionArea = hits.find((hit) => hit.object.userData.area === true);
-    const shellArea = hits.find((hit) => hit.object.userData.kind === 'polyhedron');
-    const surface = sectionArea ?? shellArea ?? hits.find((hit) => filledArea(hit.object.userData.kind as PickKind));
-    if (!surface) return null;
+    const areas = withoutContainers(hits, this.host.figure().containment);
+    const sectionArea = areas.find((hit) => hit.object.userData.area === true);
+    const shellArea = areas.find((hit) => hit.object.userData.kind === 'polyhedron');
+    const surface = sectionArea ?? shellArea ?? areas.find((hit) => filledArea(hit.object.userData.kind as PickKind));
+    if (!surface) {
+      // Under no area: the side of a window nearest to the press, within the reach of the pointer.
+      return this.pickWindowEdge(event, kinds, pickRadiusPx(event.pointerType)) ?? this.pickGrid(kinds);
+    }
     const at: [number, number, number] = [surface.point.x, surface.point.y, surface.point.z];
     if (surface.object.userData.kind === 'body') {
       return { kind: 'body', id: surface.object.userData.id as string, at };
@@ -238,6 +324,78 @@ export class ScenePicker {
       corners: surface.object.userData.corners as [number, number, number][],
       at,
     };
+  }
+
+  /**
+   * The nearest side of a plane's window within `radius` pixels of the press, searched on the screen like a line:
+   * a side is a drawn line, and its strip must not reach over the area of another window (two windows crossing at
+   * a shallow angle lie within a few pixels of each other's sides all along).
+   */
+  private pickWindowEdge(event: Pick<PointerEvent, 'clientX' | 'clientY'>, kinds: readonly PickKind[], radius: number): PickedHit | null {
+    if (!kinds.includes('section') && !kinds.includes('window')) return null;
+    const rect = this.host.element.getBoundingClientRect();
+    const view = this.host.view();
+    const onScreen = (point: Vec): [number, number] | null => {
+      const projected = new THREE.Vector3(...point).project(view);
+      return projected.z > 1 ? null : [rect.left + ((projected.x + 1) * rect.width) / 2, rect.top + ((1 - projected.y) * rect.height) / 2];
+    };
+    const press: [number, number] = [event.clientX, event.clientY];
+    let best: { id: string; at: [number, number, number]; distance: number } | null = null;
+    for (const object of this.host.pickGroup.children) {
+      const data = object.userData as { kind?: unknown; id?: unknown; window?: unknown; area?: unknown; span?: readonly [Vec, Vec] };
+      if (data.kind !== 'section' || data.window !== true || data.area === true || !data.span) continue;
+      const a = onScreen(data.span[0]);
+      const b = onScreen(data.span[1]);
+      if (!a || !b) continue;
+      const share = shareAlong(a, b, press);
+      const distance = Math.hypot(a[0] + (b[0] - a[0]) * share - press[0], a[1] + (b[1] - a[1]) * share - press[1]);
+      if (distance > radius || (best && distance >= best.distance)) continue;
+      const [from, to] = data.span;
+      best = {
+        id: data.id as string,
+        at: [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share, from[2] + (to[2] - from[2]) * share],
+        distance,
+      };
+    }
+    return best ? { kind: 'section', id: best.id, at: best.at } : null;
+  }
+
+  /** The grid under the pointer: the last target, asked only by the tools that place a point. */
+  private pickGrid(kinds: readonly PickKind[]): PickedHit | null {
+    if (this.gridHalf === null || !kinds.includes('grid')) return null;
+    const { origin, direction } = this.raycaster.ray;
+    const at = gridHit({ origin: [origin.x, origin.y, origin.z], direction: [direction.x, direction.y, direction.z] }, this.gridHalf);
+    return at ? { kind: 'grid', at } : null;
+  }
+
+  /** The axis under the pointer by screen distance, like a drawn line; only the axes shown now are candidates. */
+  private pickAxisOnScreen(
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): { id: CoordinateAxis; at: [number, number, number] } | null {
+    if (this.axisSpans.length === 0) return null;
+    const rect = this.host.element.getBoundingClientRect();
+    const view = this.host.view();
+    const world = new THREE.Vector3();
+    const chosen = chooseSegment(
+      this.axisSpans,
+      (point) => {
+        world.set(...point);
+        const projected = world.clone().project(view);
+        if (projected.z > 1) return null;
+        return {
+          x: ((projected.x + 1) / 2) * rect.width,
+          y: ((1 - projected.y) / 2) * rect.height,
+          depth: this.depthOf(world),
+        };
+      },
+      [event.clientX - rect.left, event.clientY - rect.top],
+      pickRadiusPx(event.pointerType),
+    );
+    const span = chosen ? this.axisSpans.find((item) => item.id === chosen.id) : undefined;
+    if (!chosen || !span) return null;
+    const onLine = new THREE.Vector3();
+    this.raycaster.ray.distanceSqToSegment(new THREE.Vector3(...span.a), new THREE.Vector3(...span.b), undefined, onLine);
+    return { id: span.id, at: [onLine.x, onLine.y, onLine.z] };
   }
 
   /**

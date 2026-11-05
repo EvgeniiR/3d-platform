@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { ANGLE_RENDER_POLICY } from '../../../angles/renderPolicy';
 import { techniquePartition } from '../presentation';
 import { pyramidFootProof, stageRules } from './proofs.testSupport';
 
@@ -14,18 +13,19 @@ describe('dihedral.foot-perpendicular: the angle read at the foot of the height'
     expect(techniquePartition(proof, { rows })).not.toBeNull();
   });
 
-  it('tells a pyramid face and its base in the order of the board: the height, the foot on the edge, three perpendiculars, the triangle, the angle', () => {
+  it('tells a pyramid face and its base in the order of the board: the height, the foot on the edge with three perpendiculars, the triangle, the angle', () => {
     const proof = pyramidFootProof(4, ['A', 'B']);
-    const stages = ANGLE_RENDER_POLICY.partition!(proof)!;
+    const stages = techniquePartition(proof, { rows })!;
     const rules = stageRules(proof, stages);
     const at = (...names: string[]) => rules.findIndex((stage) => names.some((name) => stage.includes(name)));
-    expect(rules).toHaveLength(5);
+    // The foot of the perpendicular on the edge and the theorem of three perpendiculars fit one step of the board.
+    expect(rules).toHaveLength(4);
     expect(at('projection.foot-plane')).toBe(0);
     expect(rules[0]).toContain('pyramid.height-direction');
-    expect(at('metric.isosceles-altitude', 'parallel.perpendicular-transfer', 'regular.radius')).toBe(1);
-    expect(at('perpendicular.three')).toBe(2);
-    expect(at('angle.right-ratio', 'angle.right-tangent')).toBe(3);
-    expect(at('angle.planes')).toBe(4);
+    expect(at('projection.foot-line')).toBe(1);
+    expect(at('perpendicular.three')).toBe(1);
+    expect(at('angle.right-ratio', 'angle.right-tangent')).toBe(2);
+    expect(at('angle.planes')).toBe(3);
     // A step introduces at most one point.
     expect(
       stages.every((stage) => proof.applications.filter((app) => stage.includes(app.id)).flatMap((app) => app.introduces).length <= 1),

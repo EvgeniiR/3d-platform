@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { FlatLabelMetric } from './flatLabelMetrics';
 import type { Pt2 } from '../geometry/vec';
 import type { Box } from '../scene/labelPlacement';
-import { boxAround, labelBox, layoutProjectionLabels, uniqueFlatMarks, type ProjectionLabel } from './projectionLabels';
+import { boxAround, labelBox, layoutProjectionLabels, outlineObstacles, uniqueFlatMarks, type ProjectionLabel } from './projectionLabels';
 
 /**
  * The words of the detached drawing, laid out as the panel lays them: a name up and to the right
@@ -309,5 +309,59 @@ describe('the words of the projection', () => {
       }
     }
     expect(crowded).toBeGreaterThan(10);
+  });
+});
+
+describe('the border of a plane window', () => {
+  it('keeps a height off the border wherever the border crosses its default place', () => {
+    // A slanted window side swept through the place under a point where a height stands by default.
+    for (let degrees = 0; degrees < 180; degrees += 7.5) {
+      for (const font of [0.2, 0.37]) {
+        const angle = (degrees * Math.PI) / 180;
+        const a: Pt2 = [-3 * Math.cos(angle), -3 * Math.sin(angle)];
+        const b: Pt2 = [3 * Math.cos(angle), 3 * Math.sin(angle)];
+        // A window whose side passes through the origin, where the point and its height are.
+        const window: Pt2[] = [a, b, [b[0] + 4, b[1] + 4], [a[0] + 4, a[1] + 4]];
+        const label: ProjectionLabel = {
+          id: 'height',
+          text: '10√22/11',
+          at: [font * 0.34, font * 0.95],
+          size: font * 0.66,
+          anchor: 'start',
+        };
+        const border = outlineObstacles(window, font * 0.5, font * 0.12);
+        const placed = layoutProjectionLabels([label], [boxAround([[0, 0]], font * 0.3), ...border], font).get('height') as Pt2;
+        const box = labelBox(moved(label, placed));
+        expect(
+          border.some((part) => overlap(box, part)),
+          `window side at ${degrees}°, font ${font}`,
+        ).toBe(false);
+      }
+    }
+  });
+});
+
+describe('a label that keeps clear of a line of its own', () => {
+  it('stands beside an axis, never across it, for a plane letter and a length at any slant', () => {
+    for (let degrees = 0; degrees < 180; degrees += 7.5) {
+      for (const font of [0.2, 0.37]) {
+        const angle = (degrees * Math.PI) / 180;
+        const a: Pt2 = [-3 * Math.cos(angle), -3 * Math.sin(angle)];
+        const b: Pt2 = [3 * Math.cos(angle), 3 * Math.sin(angle)];
+        const line = outlineObstacles([a, b], font * 0.25, font * 0.125);
+        const labels: ProjectionLabel[] = [
+          { id: 'plane', text: 'Oyz', at: [0, 0], size: font * 0.9, anchor: 'start', avoid: line },
+          { id: 'len', text: '3√2', at: [0, 0], size: font * 0.72, anchor: 'middle', along: [a, b], avoid: line },
+        ];
+        const placed = layoutProjectionLabels(labels, [], font);
+        for (const label of labels) {
+          const box = labelBox(moved(label, placed.get(label.id) as Pt2));
+          expect(
+            line.some((part) => overlap(box, part)),
+            `${label.id} at ${degrees}°, font ${font}`,
+          ).toBe(false);
+        }
+      }
+    }
   });
 });

@@ -122,6 +122,33 @@ describe('the figure summary', () => {
   });
 });
 
+describe('the figure card offers inscribed and circumscribed bodies', () => {
+  it('lists the sphere and the cylinder on a cube, no cone, and runs a press as one dispatch', async () => {
+    const dispatched: Action[] = [];
+    const overview = await renderOverview(createInitialState(), { dispatched });
+    const disclosure = [...overview.querySelectorAll<HTMLElement>('.panel-disclosure')].find((node) =>
+      (node.textContent ?? '').includes('Вписать или описать тело'),
+    );
+    expect(disclosure, 'a disclosure on the figure card').toBeDefined();
+    const names = buttonNames(disclosure!);
+    expect(names).toEqual(expect.arrayContaining(['Вписать шар', 'Описать шар', 'Вписать цилиндр', 'Описать цилиндр']));
+    expect(names.some((name) => name.includes('конус'))).toBe(false);
+
+    const press = [...disclosure!.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.trim() === 'Вписать шар',
+    )!;
+    await act(async () => press.click());
+    expect(dispatched).toEqual([
+      { type: 'construct-related-body', request: { relation: 'inscribed', guest: 'sphere', host: { kind: 'figure' } } },
+    ]);
+  });
+
+  it('offers the cone on a pyramid', async () => {
+    const overview = await renderOverview(reducer(createInitialState(), { type: 'set-template', id: 'pyramid' }));
+    expect(buttonNames(overview)).toEqual(expect.arrayContaining(['Вписать конус', 'Описать конус']));
+  });
+});
+
 describe('“Construction” overview on a clean board', () => {
   it('lists no counters when nothing is constructed, and explains how to reach object actions', async () => {
     const overview = await renderOverview(createInitialState());

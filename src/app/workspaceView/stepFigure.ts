@@ -10,6 +10,7 @@ import type { RenderFigure } from '../../scene/renderFigure';
 import type { Cue } from '../../solve/types';
 import type { StepPlane } from './projectionView';
 import { spaceToFlat, type Projection } from '../../geometry/project';
+import { NO_CONTAINMENT } from '../../geometry/containment';
 
 export interface StepFigure {
   figure: RenderFigure;
@@ -154,6 +155,7 @@ export function buildStepFigure(
       circles: [],
       bodies: [],
       polyhedra: [],
+      containment: NO_CONTAINMENT,
     },
   };
 }

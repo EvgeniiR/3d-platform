@@ -30,7 +30,7 @@ import type { FigureFace } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { transverseSectionPoints } from '../model/transverseSection';
 import { planeOutcome, resolveSections, sectionBasePlane, sectionTarget, type SectionPolygonGeometry } from '../model/sections';
-import { NOT_SKEW_PAIR, planeParallelThrough, readPlaneRef, samePlaneRef, type PlaneForm, type PlaneRef } from '../model/planeRef';
+import { NOT_SKEW_PAIR, planeParallelThrough, readPlaneRef, samePlaneRef, isCoordinatePlaneForm, type PointPlaneForm, type PointPlaneRef } from '../model/planeRef';
 import { planeShare, sameShare, definitionPlaneRef } from '../model/definitions';
 import { findPointAt } from '../model/resolveScene';
 import { faceRefsForDisplay, pointName, edgeName } from '../model/sceneNames';
@@ -45,8 +45,8 @@ import {
   suggestAuxName,
   withSegment,
 } from '../model/sceneObjects';
-import { describeSection, sectionPlaneName } from '../model/sceneWording';
-import type { PointDef, ResolvedScene, Scene, SceneSection } from '../model/types';
+import { describePlane, describeSection, sectionPlaneName, spacePlaneName } from '../model/sceneWording';
+import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type SceneSection } from '../model/types';
 import {
   FIGURE_TARGET,
   getTaskSpec,
@@ -277,6 +277,7 @@ function resolvedSection(
   if (!found) return tr('Сечение удалено');
   if (!found.geometry) return found.error ?? found.contact?.text ?? tr('Сечение не построено');
   if (found.geometry.kind === 'circle') return tr('Сечение — круг: у него нет вершин и сторон');
+  if (found.geometry.kind === 'window') return tr('У плоскости нет вершин и сторон');
   if (found.geometry.polygon.length < 3) return tr('У этого сечения нет многоугольника');
   return { section, geometry: found.geometry };
 }
@@ -857,7 +858,7 @@ export type SectionPlanePlan =
        * parallel construction with its `form`.
        */
       plane: string[];
-      form?: PlaneForm;
+      form?: PointPlaneForm;
       /** What is cut; absent means the polyhedron, as on the object itself. */
       target?: string;
       /** The button's own words, naming the plane it will build. */
@@ -894,12 +895,16 @@ export function planSectionByDefinition(
   scene: Scene,
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
-  ref: PlaneRef,
+  ref: PointPlaneRef,
   target?: string,
 ): SectionPlanePlan {
   const structure = readPlaneRef(ref, { exactlyThree: ref.form === undefined });
   if (typeof structure === 'string') {
     return { ok: false, reason: ref.form === undefined ? tr('Выберите три разные точки.') : `${structure}.` };
+  }
+  // A plane of the coordinate frame is a plane in space; a polyhedron or a solid is not cut by it (D-102, D-103).
+  if (isCoordinatePlaneForm(ref.form) && target !== SPACE_TARGET) {
+    return { ok: false, reason: tr('Плоскость системы координат — плоскость в пространстве, а не секущая плоскость тела.') };
   }
   const missing = ref.refs.find((id) => !resolved.byId.get(id)?.position);
   if (missing !== undefined) {
@@ -916,7 +921,10 @@ export function planSectionByDefinition(
     ok: true,
     ...stored,
     ...(target === undefined ? {} : { target }),
-    label: tr('Построить сечение плоскостью {{0}}', [sectionPlaneName(scene, stored)]),
+    label:
+      target === SPACE_TARGET
+        ? tr('Построить плоскость {{0}}', [describePlane(scene, ref, 'phrase')])
+        : tr('Построить сечение плоскостью {{0}}', [sectionPlaneName(scene, stored)]),
     existing: scene.sections.some((section) => section.id === sectionId(sectionPlaneRef(stored), target)),
   };
 }
@@ -966,6 +974,7 @@ export function planSectionPlane(
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
   selections: readonly [SceneObjectSelection, SceneObjectSelection],
+  target?: string,
 ): SectionPlanePlan {
   const at = (id: string): V3 | null => resolved.byId.get(id)?.position ?? null;
   const lines = selections.filter(isLineSelection);
@@ -1022,8 +1031,9 @@ export function planSectionPlane(
   // The same question the «Сечение» form asks before its own press, asked by the same
   // function: a plane that touches the figure at one vertex is refused here too, and in
   // the same words (D-069). A pair of named lines always cuts the polyhedron — a round
-  // solid carries no lines to name — so the target here is never anything else.
-  return planSectionByDefinition(scene, resolved, faces, { refs: plane });
+  // solid carries no lines to name — so the target here is the polyhedron or, in a scene
+  // without one, the plane in space.
+  return planSectionByDefinition(scene, resolved, faces, { refs: plane }, target);
 }
 
 /** The sentence a parallel plane through a moved section is refused with. */
@@ -1031,7 +1041,7 @@ const MOVED_SECTION_PARALLEL = tr('Сечение перенесено: снач
 
 /** One section of the polyhedron the actions of this module would build, and the plane it stands on. */
 interface PlannedSection {
-  ref: PlaneRef;
+  ref: PointPlaneRef;
   plan: Extract<SectionPlanePlan, { ok: true }>;
 }
 
@@ -1058,9 +1068,10 @@ export function planSectionThrough(
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
   selections: readonly SceneObjectSelection[],
-): { ref: PlaneRef | null; plan: SectionPlanePlan } {
+  target?: string,
+): { ref: PointPlaneRef | null; plan: SectionPlanePlan } {
   const refuse = (reason: string) => ({ ref: null, plan: { ok: false, reason } as SectionPlanePlan });
-  const through = (ref: PlaneRef) => ({ ref, plan: planSectionByDefinition(scene, resolved, faces, ref) });
+  const through = (ref: PointPlaneRef) => ({ ref, plan: planSectionByDefinition(scene, resolved, faces, ref, target) });
   const endsOf = (selection: LineSelection): [string, string] => {
     const [first, second] = faceRefsForDisplay(scene, selection.pointIds);
     return [first, second];
@@ -1089,7 +1100,11 @@ export function planSectionThrough(
       // «параллельно» would be a false word for it (D-013). Parallel lines are refused by
       // the plane's own resolution, in its own sentence.
       if (!parallel && coplanar(one, two, three, four)) {
-        return refuse(tr('Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…».'));
+        return refuse(
+          target === SPACE_TARGET
+            ? tr('Прямые пересекаются: плоскость через них строится кнопкой «Построить плоскость через эту прямую и точку…».')
+            : tr('Прямые пересекаются: сечение через них строится кнопкой «Построить сечение через эту прямую и точку…».'),
+        );
       }
     }
     return through({ refs: [a, b, c, d], form: 'parallel-line' });
@@ -1103,7 +1118,22 @@ export function planSectionThrough(
     if (!cut) return refuse(tr('Такого сечения нет.'));
     if (sectionShifted(cut)) return refuse(`${MOVED_SECTION_PARALLEL}.`);
     const ref = planeParallelThrough(sectionPlaneRef(cut), points[0]);
-    return typeof ref === 'string' ? refuse(`${ref}.`) : through(ref);
+    if (typeof ref === 'string') return refuse(`${ref}.`);
+    // A plane read as perpendicular to an axis fixes a plane for any point, so a point already in the plane is refused here:
+    // the parallel plane through it would be the plane itself.
+    if (isCoordinatePlaneForm(cut.form)) {
+      const base = sectionBasePlane(scene, resolved, cut);
+      const at = resolved.byId.get(points[0])?.position;
+      if (typeof base !== 'string' && at && radIsZero(vDot(base.normal, vSub(at, base.point)))) {
+        return refuse(
+          tr('Точка {{0}} лежит в плоскости {{1}}: параллельная ей плоскость через эту точку — сама эта плоскость.', [
+            pointName(scene, points[0]),
+            spacePlaneName(scene, sectionPlaneRef(cut)),
+          ]),
+        );
+      }
+    }
+    return through(ref);
   }
 
   return refuse(tr('Выберите точки, прямые, грань или сечение, которыми задаётся плоскость.'));
@@ -1151,7 +1181,7 @@ export function planParallelSectionPair(
     [[a, b, c, d], first, second],
     [[c, d, a, b], second, first],
   ] as const) {
-    const ref: PlaneRef = { refs: [...refs], form: 'parallel-line' };
+    const ref: PointPlaneRef = { refs: [...refs], form: 'parallel-line' };
     const plan = planSectionByDefinition(scene, resolved, faces, ref);
     if (!plan.ok) return { ok: false, reason: tr('Сечение через {{0}} ∥ {{1}} не строится. {{2}}', [of, to, plan.reason]) };
     planned.push({ ref, plan });

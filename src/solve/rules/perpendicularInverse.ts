@@ -1,10 +1,13 @@
 /** Inverse school criteria propose individual open obligations, independently of any proof recipe. */
+import { structuralIndex } from '../planning/structure';
+import { isoscelesAreaAltitudes } from './incrementalMeasures';
 import { parseExact } from '../../math/parse';
 import { radEq, radIsZero } from '../../math/rad';
 import { vCross, vDot, vIsZero, vMid, vSub } from '../../math/vec3';
 import { planeFromPoints, type Plane } from '../../geometry/section';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { definitionParents, definitionWitnesses } from '../definitions/declarations';
+import { eligibleDefinition } from './figureDefinitionArena';
 import { holds, resolvePoint } from '../claim/truth';
 import type { ClaimPattern, LineRef, RuleBinding } from '../claim/types';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
@@ -18,26 +21,57 @@ const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): Increment
   obligation: { binding, premises, conditions: [] },
 });
 
+/** The median theorem on the median from `vertex` to the midpoint of the base a-b; it gives the median's direction and length at once. */
+const medianRow = (vertex: string, midpoint: string, a: string, b: string) =>
+  row({ kind: 'metric.isosceles-altitude', vertex, a, b, midpoint }, [
+    { kind: 'division', point: midpoint, a, b, t: HALF },
+    length([vertex, a]),
+    length([vertex, b]),
+    length([a, b]),
+  ]);
+const definedMidpoint = (view: IncrementalGeometryView, point: string) => {
+  const definition = view.snapshot().points[point]?.definition;
+  return definition?.kind === 'midpoint' || (definition?.kind === 'division' && radEq(definition.t, HALF)) ? definition : undefined;
+};
+/**
+ * The median theorem as a repair asks it first (`repairRoles`). A first proof reaches the altitude and the length of a median by
+ * separate routes, and the rows of the ordinary scan come after theirs, so a search that stops at its first support never meets the
+ * theorem. A foot is taken at its position: the centre of a square is the midpoint of either diagonal, whichever one defines it.
+ */
+export function* isoscelesMedianRoles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  yield* isoscelesAreaAltitudes(view);
+  if (goal.kind === 'length-sq') {
+    for (const midpoint of goal.segment) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      const definition = definedMidpoint(view, midpoint),
+        vertex = goal.segment.find((point) => point !== midpoint)!;
+      if (definition && vertex !== definition.a && vertex !== definition.b) yield medianRow(vertex, midpoint, definition.a, definition.b);
+    }
+  } else if (goal.kind === 'orthogonal-directions')
+    for (const [median, base] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const)
+      for (const midpoint of median) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        if (holds(view.snapshot(), { kind: 'division', point: midpoint, a: base[0], b: base[1], t: HALF }))
+          yield medianRow(median.find((point) => point !== midpoint)!, midpoint, base[0], base[1]);
+      }
+}
+
 export function* incrementalPerpendicular(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind === 'length-sq') {
     // The same median theorem supplies the altitude's length and perpendicularity; keep both outputs available to consumers.
     for (const midpoint of goal.segment) {
       while (!view.spend()) yield { kind: 'checkpoint' };
-      const definition = view.snapshot().points[midpoint]?.definition;
-      if (
-        !definition ||
-        (definition.kind !== 'midpoint' && definition.kind !== 'division') ||
-        (definition.kind === 'division' && !radEq(definition.t, HALF))
-      )
-        continue;
+      const definition = definedMidpoint(view, midpoint);
+      if (!definition) continue;
       const vertex = goal.segment.find((point) => point !== midpoint)!;
-      yield row({ kind: 'metric.isosceles-altitude', vertex, a: definition.a, b: definition.b, midpoint }, [
-        { kind: 'division', point: midpoint, a: definition.a, b: definition.b, t: HALF },
-        length([vertex, definition.a]),
-        length([vertex, definition.b]),
-        length([definition.a, definition.b]),
-      ]);
+      // The theorem needs a triangle: a vertex at an end of the base would put the degenerate segment (a, a) among the premises.
+      if (vertex === definition.a || vertex === definition.b) continue;
+      yield medianRow(vertex, midpoint, definition.a, definition.b);
     }
   } else if (goal.kind === 'planes-perpendicular') {
     const normals = view.factsOfKinds?.('line-perp-plane') ?? view.facts?.() ?? [];
@@ -164,21 +198,9 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     ] as const)
       for (const midpoint of median) {
         while (!view.spend()) yield { kind: 'checkpoint' };
-        const definition = view.snapshot().points[midpoint]?.definition;
-        if (
-          !definition ||
-          (definition.kind !== 'midpoint' && definition.kind !== 'division') ||
-          (definition.kind === 'division' && !radEq(definition.t, HALF)) ||
-          !sameLine([definition.a, definition.b], base)
-        )
-          continue;
-        const vertex = median.find((point) => point !== midpoint)!;
-        yield row({ kind: 'metric.isosceles-altitude', vertex, a: definition.a, b: definition.b, midpoint }, [
-          { kind: 'division', point: midpoint, a: definition.a, b: definition.b, t: HALF },
-          length([vertex, definition.a]),
-          length([vertex, definition.b]),
-          length([definition.a, definition.b]),
-        ]);
+        const definition = definedMidpoint(view, midpoint);
+        if (!definition || !sameLine([definition.a, definition.b], base)) continue;
+        yield medianRow(median.find((point) => point !== midpoint)!, midpoint, definition.a, definition.b);
       }
     // Direction transfer works for disjoint carriers as well as carriers sharing a named intersection.
     for (const [normal, second] of [
@@ -274,7 +296,10 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     }
     if (operandCarrier) return;
     // An existing third point can expose a carrier plane; its normal remains a separate checked obligation.
-    if (!goal.first.some((point) => goal.second.includes(point)))
+    // Two lines through one point (an edge and a diagonal of the face it leaves) take only a native face as their carrier plane.
+    {
+      const shared = goal.first.some((point) => goal.second.includes(point)),
+        faces = shared ? structuralIndex(view.snapshot()).structure.faces : [];
       for (const [normal, line] of [
         [goal.first, goal.second],
         [goal.second, goal.first],
@@ -287,6 +312,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         for (const third of view.points()) {
           while (!view.spend()) yield { kind: 'checkpoint' };
           if (line.includes(third)) continue;
+          if (shared && !faces.some((face) => [line[0], line[1], third].every((point) => face.includes(point)))) continue;
           const position = resolvePoint(view.snapshot(), third);
           const proposed = position && planeFromPoints(c, d, position);
           if (!proposed || !vIsZero(vCross(vSub(b, a), proposed.normal)) || !newCarrier(normal, line, proposed)) continue;
@@ -298,12 +324,18 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
           ]);
         }
       }
+    }
     // A perpendicular to a plane is perpendicular to every contained direction. The midpoint and carrier plane remain requests.
-    if (!goal.first.some((point) => goal.second.includes(point)))
-      for (const [normal, line] of [
+    // A line whose midpoint the figure already carries is the one to bisect: the authored point is reused instead of a copy.
+    if (!goal.first.some((point) => goal.second.includes(point))) {
+      const bisected = (segment: LineRef) =>
+        eligibleDefinition(view.snapshot(), { kind: 'midpoint', a: segment[0], b: segment[1] }, view.spend) !== undefined;
+      const pairs: (readonly [LineRef, LineRef])[] = [
         [goal.first, goal.second],
         [goal.second, goal.first],
-      ] as const) {
+      ];
+      if (!bisected(goal.first) && bisected(goal.second)) pairs.reverse();
+      for (const [normal, line] of pairs) {
         while (!view.spend()) yield { kind: 'checkpoint' };
         const a = resolvePoint(view.snapshot(), normal[0]),
           b = resolvePoint(view.snapshot(), normal[1]),
@@ -321,5 +353,6 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
           { kind: 'line-in-plane', line, plane },
         ]);
       }
+    }
   }
 }

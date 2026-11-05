@@ -1,8 +1,8 @@
-import { incrementalMeasures } from './incrementalMeasures';
+import { commonAngleAreas, incrementalMeasures } from './incrementalMeasures';
 import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
-import type { BoundRuleView, Claim, RuleView, Triple } from '../claim/types';
+import type { BoundRuleView, Claim, RuleBinding, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, radAdd, radEq, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
@@ -282,6 +282,47 @@ export const areaHeron = makeRule({
     return radSign(value) > 0 ? result(area(binding.triangle, value)) : null;
   },
 });
+type CommonAngle = Extract<RuleBinding, { kind: 'area.common-angle' }>;
+const commonAngleDivision = (facts: readonly Claim[], point: string, at: string, end: string) =>
+  findClaim(facts, 'division', (claim) => claim.point === point && ((claim.a === at && claim.b === end) || (claim.a === end && claim.b === at)));
+const shareFrom = (claim: Extract<Claim, { kind: 'division' }>, at: string) => (claim.a === at ? claim.t : radSub(RAD_ONE, claim.t));
+/** Triangles with a common angle have areas in the ratio of the products of the sides of that angle. */
+export const areaCommonAngle = makeRule({
+  id: 'area.common-angle',
+  theorem: {
+    inverse: commonAngleAreas,
+    backwardEarly: true,
+    outputKinds: ['triangle-area-sq'],
+    reads: ['division', 'triangle-area-sq'],
+    outputs: (binding) => [{ kind: 'triangle-area-sq', triangle: [binding.at, binding.first, binding.second] as Triple }],
+    dependencies: (binding) => ({ points: [binding.at, binding.a, binding.b, binding.first, binding.second], planes: [] }),
+  },
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'area.common-angle') yield binding;
+    }
+  },
+  hypotheses(_snapshot, binding: CommonAngle, facts) {
+    const { at, a, b, first, second } = binding;
+    const triangle: Triple = [at, a, b];
+    if (!validTriangle(triangle) || new Set([at, a, b, first, second]).size !== 5) return null;
+    const near = commonAngleDivision(facts, first, at, a),
+      far = commonAngleDivision(facts, second, at, b);
+    const metric = findClaim(facts, 'triangle-area-sq', (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey(area(triangle, claim.value)));
+    if (!near || !far || !metric || radSign(shareFrom(near, at)) <= 0 || radSign(shareFrom(far, at)) <= 0) return null;
+    return [near, far, metric];
+  },
+  conclude(_snapshot, { at, first, second }, premises) {
+    const [near, far, metric] = premises;
+    if (near.kind !== 'division' || far.kind !== 'division' || metric.kind !== 'triangle-area-sq') return null;
+    return result(area([at, first, second], radMul(radSquare(radMul(shareFrom(near, at), shareFrom(far, at))), metric.value)));
+  },
+});
 export const areaEdgeScale = makeRule({
   id: 'area.edge-scale',
   theorem: {
@@ -349,4 +390,4 @@ export const areaEdgeScale = makeRule({
   },
 });
 
-export const TRIANGLE_AREA_RULES = [areaRightTriangle, areaBaseAltitude, areaEquilateral, areaHeron, areaEdgeScale] as const;
+export const TRIANGLE_AREA_RULES = [areaRightTriangle, areaBaseAltitude, areaEquilateral, areaHeron, areaEdgeScale, areaCommonAngle] as const;

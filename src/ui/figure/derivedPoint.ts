@@ -11,9 +11,12 @@ import { parseAnglePart, parseRatioPart } from '../../model/definitions';
 import { recognizeFaceCenter } from '../../model/faceCenter';
 import { faceSupport, FACE_KINDS, type FaceKind } from '../../model/faceCircles';
 import type { FigureFace } from '../../model/figure';
+import { resolveBodies } from '../../model/bodies';
 import { recognizePolyhedronCenter } from '../../model/polyhedronCenter';
+import { resolveScene } from '../../model/resolveScene';
+import { coneSphere, polyhedronSphere } from '../../model/sphereCenters';
 import { faceRefsForDisplay } from '../../model/sceneNames';
-import type { PointDef, ResolvedScene, Scene, SceneBody } from '../../model/types';
+import type { InscriptionKind, PointDef, ResolvedScene, Scene, SceneBody } from '../../model/types';
 import { ratioFieldsStatus } from './ratioFields';
 
 export type DerivedKind =
@@ -21,6 +24,10 @@ export type DerivedKind =
   | 'midpoint'
   | 'ratio'
   | 'polyhedron-center'
+  | 'insphere-center'
+  | 'circumsphere-center'
+  | 'cone-insphere-center'
+  | 'cone-circumsphere-center'
   | FaceKind
   | 'foot-plane'
   | 'foot-line'
@@ -77,6 +84,9 @@ export function pointKindNeeds(kind: DerivedKind) {
   return {
     coords: kind === 'coords',
     polyhedronCenter: kind === 'polyhedron-center',
+    polyhedronSphere: kind === 'insphere-center' || kind === 'circumsphere-center',
+    // The centre of a sphere about a cone: a body to choose and nothing else to type.
+    coneSphere: kind === 'cone-insphere-center' || kind === 'cone-circumsphere-center',
     ends: kind === 'midpoint' || kind === 'ratio' || kind === 'foot-line',
     ratio: kind === 'ratio',
     source: kind === 'foot-plane' || kind === 'reflect-plane' || kind === 'foot-line' || kind === 'reflect-point',
@@ -93,7 +103,41 @@ export type PointKindNeeds = ReturnType<typeof pointKindNeeds>;
 
 /** Whether the body belongs to the surface the kind speaks of: only a sphere has latitude, only the others a base or a side. */
 export function bodyFitsKind(kind: DerivedKind, body: SceneBody): boolean {
+  if (kind === 'cone-insphere-center' || kind === 'cone-circumsphere-center') return body.kind === 'cone';
   return kind === 'sphere-angle' ? body.kind === 'sphere' : body.kind !== 'sphere';
+}
+
+/** Which sphere of a polyhedron or a cone a kind of point is the centre of. */
+export function sphereOfKind(kind: DerivedKind): InscriptionKind | null {
+  if (kind === 'insphere-center' || kind === 'cone-insphere-center') return 'inscribed';
+  if (kind === 'circumsphere-center' || kind === 'cone-circumsphere-center') return 'circumscribed';
+  return null;
+}
+
+/** The centre of the sphere inscribed in or circumscribed about the figure: the definition, or why there is none. */
+export function polyhedronSphereOf(
+  scene: Scene,
+  resolved: ResolvedScene,
+  sphere: InscriptionKind,
+): { support: { supported: true } | { supported: false; reason: string }; def: PointDef | null } {
+  const refs = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+  const hull = refs.flatMap((id) => {
+    const position = resolved.byId.get(id)?.position;
+    return position ? [{ id, position }] : [];
+  });
+  if (hull.length !== refs.length) return { support: { supported: false, reason: tr('Сначала исправьте координаты вершин.') }, def: null };
+  const outcome = polyhedronSphere(hull, sphere);
+  return outcome.ok
+    ? { support: { supported: true }, def: { kind: 'polyhedron-sphere-center', sphere, refs } }
+    : { support: { supported: false, reason: outcome.reason }, def: null };
+}
+
+/** The centre of the sphere inscribed in or circumscribed about a cone, or why it cannot be built. */
+export function coneSphereStatus(scene: Scene, bodyId: string, sphere: InscriptionKind): { ok: true } | { ok: false; reason: string } {
+  const body = resolveBodies(scene, resolveScene(scene)).find((item) => item.id === bodyId);
+  if (!body?.geometry || body.geometry.kind !== 'cone') return { ok: false, reason: body?.error ?? tr('Сначала добавьте конус.') };
+  const outcome = coneSphere(body.geometry, sphere);
+  return outcome.ok ? { ok: true } : { ok: false, reason: outcome.reason };
 }
 
 /** The centre of the whole figure, as far as its vertices say it: the definition, or why there is none. */
@@ -145,6 +189,8 @@ export interface DerivedPointEnvironment {
   selectedFace: FigureFace | undefined;
   /** The definition of the figure's centre, or null when there is none. */
   centerDef: PointDef | null;
+  /** The definition of the centre of the figure's sphere that the chosen kind speaks of, or null when there is none. */
+  sphereDef?: PointDef | null;
 }
 
 /** The ratio terms of a ratio point: their parses and the first thing wrong with them. */
@@ -159,6 +205,11 @@ export function pointFormReady(inputs: DerivedPointInputs, needs: PointKindNeeds
   const { kind, first, second, source, coords } = inputs;
   const endpointsValid = first !== '' && second !== '' && first !== second;
   if (needs.polyhedronCenter) return env.centerDef !== null;
+  if (needs.polyhedronSphere) return (env.sphereDef ?? null) !== null;
+  if (needs.coneSphere) {
+    const sphere = sphereOfKind(kind);
+    return env.chosenBody !== undefined && sphere !== null && coneSphereStatus(env.scene, env.chosenBody.id, sphere).ok;
+  }
   if (needs.coords) return (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
   if (isFaceKind(kind)) return env.selectedFace !== undefined;
   if (needs.body) return env.chosenBody !== undefined && bodyAnglesStatus(needs, inputs).valid;
@@ -181,6 +232,11 @@ export function pendingPointDefinition(inputs: DerivedPointInputs, env: DerivedP
   const { kind, first, second, source, bodyId, cap, angle, latitude, share, m, n, coords } = inputs;
   const { scene, chosenBody, selectedFace, centerDef } = env;
   if (kind === 'polyhedron-center') return centerDef;
+  if (kind === 'insphere-center' || kind === 'circumsphere-center') return env.sphereDef ?? null;
+  if (kind === 'cone-insphere-center' || kind === 'cone-circumsphere-center') {
+    const sphere = sphereOfKind(kind);
+    return chosenBody && sphere ? { kind: 'cone-sphere-center', sphere, bodyId } : null;
+  }
   if (kind === 'coords') return { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
   if (kind === 'midpoint') return { kind: 'midpoint', a: first, b: second };
   if (kind === 'ratio') return { kind: 'ratio', a: first, b: second, m, n };
@@ -218,6 +274,11 @@ export function pointKindPrerequisite(
     const center = polyhedronCenterOf(scene, resolved);
     return center.support.supported ? null : center.support.reason;
   }
+  if (needs.polyhedronSphere) {
+    const found = polyhedronSphereOf(scene, resolved, sphereOfKind(kind) as InscriptionKind);
+    return found.support.supported ? null : found.support.reason;
+  }
+  if (needs.coneSphere && !scene.bodies.some((body) => bodyFitsKind(kind, body))) return tr('Сначала добавьте конус.');
   if (needs.body && !scene.bodies.some((body) => bodyFitsKind(kind, body)))
     return needs.sphereAngle ? tr('Сначала добавьте шар.') : tr('Сначала добавьте цилиндр или конус.');
   if ((needs.ends || needs.center) && points.length < 2) return tr('Нужны хотя бы две точки.');

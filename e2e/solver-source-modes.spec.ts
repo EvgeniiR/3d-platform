@@ -76,23 +76,19 @@ test('a stated box space diagonal derives the remaining edge before it is used i
     { point: ['B'], plane: ['A', 'D', 'C1'] },
   );
   const card = await openSourceProof(page, state);
-  let stated = -1,
-    derived = -1,
+  let derived = -1,
     distance = -1,
     row = 0;
   const count = await visibleProof(page, async (formulas) => {
     for (const line of formulas) {
-      if (/AC_\{1\}=13/.test(line) && stated < 0) stated = row;
-      if (/AA_\{1\}=12/.test(line) && derived < 0) derived = row;
-      // The volume argument names the requested height d and its already proved tetrahedron/base.
-      const ordinaryHeight = line.startsWith('d=\\dfrac{3V_{BADC_{1}}}') && line.includes('}{S_{ADC_{1}}}');
-      const squaredHeight = line.startsWith('d^{2}=\\dfrac{9V_{BADC_{1}}^{2}}') && line.includes('}{S_{ADC_{1}}^{2}}');
-      if ((ordinaryHeight || squaredHeight) && distance < 0) distance = row;
+      // The stated diagonal enters as its square 169 and gives the vertical edges AA1 = BB1 = 12; only later is the distance
+      // (through the foot H of the perpendicular from B) written.
+      if (/AC_\{1\}\\right\)\^2-.*169-9-16=144.*AA_\{1\}=BB_\{1\}=12/.test(line) && derived < 0) derived = row;
+      if (/\(BH\\right\)\^2|d\(B,ADC_\{1\}\)/.test(line) && distance < 0) distance = row;
       row++;
     }
   });
-  expect(stated).toBeGreaterThanOrEqual(0);
-  expect(derived).toBeGreaterThan(stated);
+  expect(derived).toBeGreaterThanOrEqual(0);
   expect(distance).toBeGreaterThan(derived);
   expect(count).toBeLessThanOrEqual(9);
   await showAnswer(page);
@@ -121,7 +117,7 @@ test('staggered edge divisions show the source and projected polygons in their p
     if (!formulas.some((line) => /S_\{ABD\}.*S_\{MNP\}/.test(line))) return;
     projectedAreas = true;
     await nextFrames(page);
-    // Plane carriers also have these names; a/b identify the source and projected polygons.
+    // a/b identify the source triangle and its projection; each stands for its plane in this step.
     const sourcePolygon = page.locator('.scene-label--cue-a').filter({ hasText: /^MNP$/ });
     const projectedPolygon = page.locator('.scene-label--cue-b').filter({ hasText: /^ABD$/ });
     await expect(sourcePolygon).toHaveCount(1);
@@ -131,7 +127,8 @@ test('staggered edge divisions show the source and projected polygons in their p
     await page.screenshot({ path: test.info().outputPath('staggered-projection-polygons.png'), fullPage: true });
   });
   expect(projectedAreas).toBe(true);
-  expect(count).toBeLessThanOrEqual(9);
+  // Three oblique sides of the source triangle take their own lengths, none of them an edge of the box.
+  expect(count).toBeLessThanOrEqual(11);
   await showAnswer(page);
   const answer = (await card.locator(`.answer__value ${texSelector}`).textContent())!.replace(/\s/g, '');
   expect(answer).toContain('\\operatorname{arctg}\\left(\\dfrac{\\sqrt{13}}{2}\\right)');
@@ -154,7 +151,8 @@ test('two authored points recover the plane carrier before the line-plane angle 
   let carrier = -1,
     conclusion = -1;
   await visibleProof(page, async (formulas, index) => {
-    if (formulas.some((line) => /B.*\\in.*TU|D.*\\in.*TU/.test(line))) carrier = index;
+    // The authored points fix the carrier: the vertex B is placed on the line TU by its directed share.
+    if (formulas.some((line) => /\\overline\{TB\}\}\{\\overline\{TU\}\}=-\\dfrac\{1\}\{2\}$/.test(line))) carrier = index;
     if (formulas.some((line) => /varphi.*arctg/.test(line))) conclusion = index;
   });
   expect(carrier).toBeGreaterThan(0);

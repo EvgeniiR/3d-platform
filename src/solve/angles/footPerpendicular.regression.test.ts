@@ -117,7 +117,8 @@ describe('the plane through the foot of a perpendicular and the plane it stands 
         template: 'pyramid',
         params: pyramid(n, { heightMode: 'apothem', apothem: apothem[n as 3 | 4 | 6], a }),
         slots: { plane1: ['S', 'A', 'B'], plane2: ['A', 'B', 'C'] },
-        bar: 6,
+        // The triangular pyramid takes 7 cards at least: two midpoints are introduced one to a card, and larger merges overflow a complete note.
+        bar: n === 3 ? 7 : 6,
       });
     }
     check(cases);
@@ -195,7 +196,8 @@ describe('the plane through the foot of a perpendicular and the plane it stands 
       bar,
     });
     check([
-      cube('ABC1', 'angle-planes', { plane1: ['A', 'B', 'C1'], plane2: ['A', 'B', 'C'] }, 2),
+      // Three cards is the minimum for complete notes: merging the last two would need a 371-character (ru) note against NOTE_BUDGET.
+      cube('ABC1', 'angle-planes', { plane1: ['A', 'B', 'C1'], plane2: ['A', 'B', 'C'] }, 3),
       cube('BDC1', 'angle-planes', { plane1: ['B', 'D', 'C1'], plane2: ['A', 'B', 'C'] }, 4),
       cube('AB1D1', 'angle-planes', { plane1: ['A', 'B1', 'D1'], plane2: ['A', 'B', 'C'] }, 5),
       cube('AB1-BC1', 'angle-lines', { l1: ['A', 'B1'], l2: ['B', 'C1'] }, 5),
@@ -205,24 +207,23 @@ describe('the plane through the foot of a perpendicular and the plane it stands 
 
 describe('a lateral edge of a regular pyramid and a line of its base', () => {
   const bars: Record<number, number> = { 3: 8, 4: 8, 6: 7 };
-  it('reads every lateral edge against every base side that does not pass through its foot', () => {
+  it.each([3, 4, 6])('reads every lateral edge against every base side that does not pass through its foot, %i-gon base', (n) => {
     const cases: Case[] = [];
-    for (const n of [3, 4, 6])
-      for (const [index, d] of DIMENSIONS[n].entries())
-        for (let i = 0; i < n; i++)
-          for (let j = 0; j < n; j++) {
-            if (j === i || (j + 1) % n === i) continue;
-            // The second dimension set of the hexagon checks one lateral edge only: its sides are the same cases up to symmetry.
-            if (n === 6 && index > 0 && i > 0) continue;
-            cases.push({
-              label: `pyramid${n}-${d.a}-${d.h}-S${LETTERS[i]}-${LETTERS[j]}${LETTERS[(j + 1) % n]}`,
-              kind: 'angle-lines',
-              template: 'pyramid',
-              params: pyramid(n, { heightMode: 'height', ...d }),
-              slots: { l1: ['S', LETTERS[i]], l2: [LETTERS[j], LETTERS[(j + 1) % n]] },
-              bar: bars[n],
-            });
-          }
+    for (const [index, d] of DIMENSIONS[n].entries())
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < n; j++) {
+          if (j === i || (j + 1) % n === i) continue;
+          // The second dimension set of the hexagon checks one lateral edge only: its sides are the same cases up to symmetry.
+          if (n === 6 && index > 0 && i > 0) continue;
+          cases.push({
+            label: `pyramid${n}-${d.a}-${d.h}-S${LETTERS[i]}-${LETTERS[j]}${LETTERS[(j + 1) % n]}`,
+            kind: 'angle-lines',
+            template: 'pyramid',
+            params: pyramid(n, { heightMode: 'height', ...d }),
+            slots: { l1: ['S', LETTERS[i]], l2: [LETTERS[j], LETTERS[(j + 1) % n]] },
+            bar: bars[n],
+          });
+        }
     check(cases);
   });
 

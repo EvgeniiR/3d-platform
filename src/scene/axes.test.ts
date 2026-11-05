@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { resolveFigureBox, type Box3Like } from '../geometry/extent';
-import { axisHeadHeight, axisSpan, quantizeAxis, type AxisFrame } from './axes';
+import { LESSON_EXTENT, boxRadius, figureBox, figureUnit, isFigureless, resolveFigureBox, type Box3Like } from '../geometry/extent';
+import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
+import {
+  axisExtents,
+  axisHeadHeight,
+  axisPickSpans,
+  axisSpan,
+  drawnFlags,
+  frameWithUnitVectors,
+  quantizeAxis,
+  tickLabelStep,
+  axisNumbersDrawn,
+  unitVectorArrows,
+  unitVectorLabelAnchor,
+  unitVectorsAvailable,
+  unitVectorsDrawn,
+  type AxisFrame,
+} from './axes';
 import { LABEL_SCALE_STEPS } from './view';
 
 /**
@@ -196,5 +212,223 @@ describe('the figure box for the camera and the axes', () => {
         expect(box.max[axis], `${name}, axis ${axis}: maximum`).toBe(Math.max(gathered.max[axis], 0));
       }
     }
+  });
+});
+
+describe('the axes as pick targets', () => {
+  it('are the drawn lines of the three axes while the axes are shown, and nothing while they are hidden', () => {
+    for (const { name, frame } of figures) {
+      const extents = axisExtents(frame);
+      expect(axisPickSpans(extents, false), name).toEqual([]);
+      const spans = axisPickSpans(extents, true);
+      expect(
+        spans.map((span) => span.id),
+        name,
+      ).toEqual(['x', 'y', 'z']);
+      spans.forEach((span, index) => {
+        // The span is the very line the axis is drawn over: from -backward to +forward on its own axis.
+        const { forward, backward } = axisSpan(frame, index as 0 | 1 | 2);
+        expect(span.a[index], name).toBe(-backward);
+        expect(span.b[index], name).toBe(forward);
+        for (const other of [0, 1, 2].filter((k) => k !== index)) {
+          expect(span.a[other], name).toBe(0);
+          expect(span.b[other], name).toBe(0);
+        }
+      });
+    }
+  });
+});
+
+describe('the unit vectors i, j, k', () => {
+  it('are three arrows of length 1 from the origin along Ox, Oy, Oz', () => {
+    const arrows = unitVectorArrows();
+    expect(arrows.map((arrow) => [arrow.name, arrow.axis])).toEqual([
+      ['i', 'x'],
+      ['j', 'y'],
+      ['k', 'z'],
+    ]);
+    arrows.forEach((arrow, index) => {
+      expect(arrow.from).toEqual([0, 0, 0]);
+      expect(arrow.to[index]).toBe(1);
+      expect(Math.hypot(...arrow.to)).toBe(1);
+    });
+  });
+
+  it('are drawn with the axes and only where a tick is a number of units', () => {
+    expect(unitVectorsDrawn({ axes: true, unitVectors: true })).toBe(true);
+    expect(unitVectorsDrawn({ axes: false, unitVectors: true })).toBe(false);
+    expect(unitVectorsDrawn({ axes: true, unitVectors: false })).toBe(false);
+    expect(unitVectorsAvailable(PLAIN_SCALE)).toBe(true);
+    expect(unitVectorsAvailable(unitScale('cm'))).toBe(true);
+    expect(unitVectorsAvailable(SYMBOL_SCALE)).toBe(false);
+    const flags = { axes: true, unitVectors: true, axisNumbers: true };
+    expect(drawnFlags(flags, PLAIN_SCALE)).toBe(flags);
+    expect(drawnFlags(flags, SYMBOL_SCALE)).toEqual({ axes: true, unitVectors: false, axisNumbers: false });
+  });
+
+  it('put each letter beyond its own arrow tip, nearer to it than to any other tip, off the axis line', () => {
+    const arrows = unitVectorArrows();
+    const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(...a.map((value, index) => value - b[index]));
+    for (const head of [0.02, 0.05, 0.1, 0.2, 0.3, 0.4]) {
+      for (const [gapShare, sideShare] of [
+        [0.9, 0.6],
+        [0.5, 0.3],
+        [1.2, 0.9],
+        [1, 0],
+      ]) {
+        for (const arrow of arrows) {
+          const anchor = unitVectorLabelAnchor(arrow, head * gapShare, head * sideShare);
+          const own = distance(anchor, arrow.to);
+          for (const other of arrows.filter((candidate) => candidate !== arrow)) {
+            expect(own, `${arrow.name} at head ${head}`).toBeLessThan(distance(anchor, other.to));
+          }
+          // Beyond the tip along its own vector.
+          const along = arrow.axis === 'x' ? 0 : arrow.axis === 'y' ? 1 : 2;
+          expect(anchor[along], arrow.name).toBeGreaterThan(1);
+          // Off the axis line when it is given a side.
+          if (sideShare > 0) expect(Math.hypot(...anchor.filter((_, index) => index !== along)), arrow.name).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('keep every axis beyond the tip of its arrow, for every figure including a tiny one', () => {
+    for (const { name, frame } of figures) {
+      const wide = frameWithUnitVectors(frame, true);
+      expect(frameWithUnitVectors(frame, false), name).toBe(frame);
+      for (const axis of [0, 1, 2] as const) {
+        expect(wide.max[axis], name).toBeGreaterThanOrEqual(1);
+        expect(wide.min[axis], name).toBeLessThanOrEqual(0);
+        const { forward } = axisSpan(wide, axis);
+        const limit = Math.max(wide.radius, 1) * 1.25;
+        expect(forward >= 1 || forward >= limit - wide.unit, `${name}, axis ${axis} reaches the arrow's tip`).toBe(true);
+      }
+    }
+  });
+});
+
+/**
+ * A scene without a figure holds the lesson's room, so a teacher can place a point at x = 5 on an
+ * axis, and placing points inside that room changes neither the axes nor the frame.
+ */
+describe('the frame of a scene without a figure', () => {
+  const frameFor = (points: [number, number, number][], figureless = true): AxisFrame => {
+    const box = figureBox(points, [], figureless);
+    const centre: [number, number, number] = [0, 1, 2].map((axis) => (box.min[axis] + box.max[axis]) / 2) as [number, number, number];
+    return { min: box.min, max: box.max, centre, radius: boxRadius(box), unit: figureUnit(box, figureless) };
+  };
+
+  it('is a scene with neither vertices nor round bodies, whatever else it holds', () => {
+    expect(isFigureless([], 0)).toBe(true);
+    expect(isFigureless([{ role: 'aux' }, { role: 'aux' }], 0)).toBe(true);
+    expect(isFigureless([{ role: 'vertex' }], 0)).toBe(false);
+    expect(isFigureless([{ role: 'aux' }], 1)).toBe(false);
+  });
+
+  it('gives each axis at least 5 forward and 3 backward, inside the fit frame', () => {
+    for (const points of [
+      [],
+      [[0, 0, 3]],
+      [[3, 4, 5]],
+      [[-3, 4, -4]],
+      [
+        [1, 1, 1],
+        [5, 5, 5],
+      ],
+    ] as [number, number, number][][]) {
+      const frame = frameFor(points);
+      for (const axis of [0, 1, 2] as const) {
+        const { forward, backward } = axisSpan(frame, axis);
+        expect(forward, `${JSON.stringify(points)}, axis ${axis}`).toBeGreaterThanOrEqual(5);
+        expect(backward, `${JSON.stringify(points)}, axis ${axis}`).toBeGreaterThanOrEqual(3);
+        const limit = frame.radius * 1.25;
+        expect(Math.abs(frame.centre[axis] + forward), `${JSON.stringify(points)}, axis ${axis}: forward end`).toBeLessThanOrEqual(limit);
+        expect(Math.abs(frame.centre[axis] - backward), `${JSON.stringify(points)}, axis ${axis}: backward end`).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it('is unchanged by any point inside the room: the box, the axes and the screen unit stay', () => {
+    const bare = frameFor([]);
+    const bareAxes = axisExtents(bare);
+    for (let x = -3; x <= 5; x += 2) {
+      for (let y = -3; y <= 5; y += 2) {
+        for (let z = -3; z <= 5; z += 2) {
+          const frame = frameFor([[x, y, z]]);
+          expect(frame, `(${x}; ${y}; ${z})`).toEqual(bare);
+          expect(axisExtents(frame), `(${x}; ${y}; ${z})`).toEqual(bareAxes);
+        }
+      }
+    }
+  });
+
+  it('grows the axes with a point that leaves the room, and keeps the screen unit', () => {
+    const bare = frameFor([]);
+    const far = frameFor([[9, 0, -6]]);
+    expect(far.max[0]).toBe(9);
+    expect(far.min[2]).toBe(-6);
+    expect(axisSpan(far, 0).forward).toBeGreaterThanOrEqual(9);
+    expect(axisSpan(far, 2).backward).toBeGreaterThanOrEqual(6);
+    expect(far.unit).toBe(bare.unit);
+    expect(far.unit).toBe(boxRadius(LESSON_EXTENT));
+  });
+
+  it('leaves a scene with a figure as its own box', () => {
+    const cube: [number, number, number][] = [
+      [0, 0, 0],
+      [4, 4, 4],
+    ];
+    expect(figureBox(cube, [], false)).toEqual(resolveFigureBox({ min: [0, 0, 0], max: [4, 4, 4] }));
+    const box = figureBox(cube, [], false);
+    expect(figureUnit(box, false)).toBe(boxRadius(box));
+  });
+});
+
+describe('the numbers on the ticks of the axes', () => {
+  it('are drawn with the axes, and only where a tick is a number of units', () => {
+    expect(axisNumbersDrawn({ axes: true, axisNumbers: true })).toBe(true);
+    expect(axisNumbersDrawn({ axes: false, axisNumbers: true })).toBe(false);
+    expect(axisNumbersDrawn({ axes: true, axisNumbers: false })).toBe(false);
+    const flags = { axes: true, unitVectors: false, axisNumbers: true };
+    expect(drawnFlags(flags, unitScale('cm'))).toBe(flags);
+    expect(drawnFlags(flags, SYMBOL_SCALE).axisNumbers).toBe(false);
+  });
+
+  it('are thinned to 1, 2, 5, 10 so that no two touch, and not thinner than they must be, from every side', () => {
+    const label = { width: 18, height: 16 };
+    const gap = 6;
+    // A look from every direction of a sphere of cameras, the axes of the frame drawn at several zooms.
+    for (let azimuth = 0; azimuth < 360; azimuth += 10) {
+      for (let elevation = -80; elevation <= 80; elevation += 10) {
+        const a = (azimuth * Math.PI) / 180;
+        const e = (elevation * Math.PI) / 180;
+        // The page's right and up for a camera looking at the origin from (azimuth, elevation), z up.
+        const right = [-Math.sin(a), Math.cos(a), 0];
+        const up = [-Math.sin(e) * Math.cos(a), -Math.sin(e) * Math.sin(a), Math.cos(e)];
+        for (const pixelsPerUnit of [4, 12, 30, 80, 200]) {
+          for (const axis of [0, 1, 2]) {
+            const unit: [number, number] = [right[axis] * pixelsPerUnit, -up[axis] * pixelsPerUnit];
+            const step = tickLabelStep(unit, label, gap);
+            if (Math.hypot(...unit) < 1e-3) {
+              expect(step).toBe(Infinity);
+              continue;
+            }
+            const clear = (n: number): boolean =>
+              n * Math.abs(unit[0]) >= label.width + gap - 1e-9 || n * Math.abs(unit[1]) >= label.height + gap - 1e-9;
+            expect(clear(step), `${azimuth}/${elevation}/${pixelsPerUnit}/${axis}`).toBe(true);
+            expect([1, 2, 5]).toContain(step / 10 ** Math.floor(Math.log10(step)));
+            // Every smaller step of the row would have touched: nothing is thinned that did not have to be.
+            for (const smaller of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((candidate) => candidate < step))
+              expect(clear(smaller), `${azimuth}/${elevation}/${pixelsPerUnit}/${axis} at ${smaller}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it('writes every integer while there is room, and none along an axis the camera looks along', () => {
+    expect(tickLabelStep([60, 0], { width: 18, height: 16 }, 6)).toBe(1);
+    expect(tickLabelStep([0, 40], { width: 18, height: 16 }, 6)).toBe(1);
+    expect(tickLabelStep([0, 0], { width: 18, height: 16 }, 6)).toBe(Infinity);
   });
 });

@@ -7,17 +7,19 @@ import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
 import { radDiv, radFromRat, radMul, radNeg, radSign, radSqrt } from '../math/rad';
-import { type V3, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vLenSq, vMid, vScale, vSub, vDot } from '../math/vec3';
+import { type V3, V3_ZERO, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vLenSq, vMid, vScale, vSub, vDot } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
-import { footOnLine, footOnPlane, planeSweep, shiftPlane, type Plane } from '../geometry/section';
+import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
-import { type BodyGeometry, resolveBodyGeometry } from './bodies';
+import { type BodyGeometry, sceneBodyLookup } from './bodies';
 import { circleGeometry } from './circles';
 import { intersectLineCircle } from './circleIntersection';
 import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
-import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from './planeRef';
+import { coneSphere, polyhedronSphere } from './sphereCenters';
+import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
+import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneForm } from './planeRef';
 import { type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint } from './types';
 import { definitionPlaneRef, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
@@ -29,7 +31,7 @@ import { planeNames } from './sceneNames';
  * plane — read as they always were, so a record written before the forms resolves to the
  * very plane it did. A form is read by `readPlaneRef`, structure first.
  */
-function definitionPlane(def: { refs: readonly string[]; form?: PlaneForm }): PlaneDef | string {
+function definitionPlane(def: { refs: readonly string[]; form?: PointPlaneForm }): PlaneDef | string {
   if (def.form === undefined) {
     return def.refs.length < 3 ? tr('Для плоскости нужны три точки') : { form: 'points', points: def.refs };
   }
@@ -95,14 +97,15 @@ export function resolveScene(scene: Scene): ResolvedScene {
     return shiftPlane(plane, radFromRat(share), sweep) ?? tr('Перенесённая плоскость не выражается точно');
   }
 
-  /** Resolve the supporting solid once for every surface-point definition. */
+  /** Every body resolved once for all surface-point definitions; a body may take its radius from another one. */
+  const bodyLookup = sceneBodyLookup(scene.bodies, (id) => {
+    const result = dependency(id);
+    return 'error' in result ? result.error : result.position;
+  });
+
   function bodyGeometryOf(bodyId: string): BodyGeometry | string {
-    const body = scene.bodies.find((item) => item.id === bodyId);
-    if (!body) return tr('Тело, на котором стояла точка, удалено');
-    return resolveBodyGeometry(body, (id) => {
-      const result = dependency(id);
-      return 'error' in result ? result.error : result.position;
-    });
+    if (!scene.bodies.some((item) => item.id === bodyId)) return tr('Тело, на котором стояла точка, удалено');
+    return bodyLookup(bodyId);
   }
 
   function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
@@ -113,6 +116,27 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const y = parseExact(def.y);
           const z = parseExact(def.z);
           return { position: { x, y, z }, error: null };
+        }
+        case 'origin':
+          return { position: V3_ZERO, error: null };
+        case 'on-plane': {
+          const read = definitionPlane(def);
+          if (typeof read === 'string') return { position: null, error: read };
+          const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
+          const at = pointOfPlane(resolvedPlane.plane, def.solve, parseExact(def.first), parseExact(def.second));
+          return at === null
+            ? { position: null, error: tr('Плоскость параллельна оси {{0}}: точка на ней так не задаётся', [axisLabel(def.solve)]) }
+            : { position: at, error: null };
+        }
+        case 'translate': {
+          const from = dependency(def.point);
+          if ('error' in from) return { position: null, error: from.error };
+          const a = dependency(def.a);
+          if ('error' in a) return { position: null, error: a.error };
+          const b = dependency(def.b);
+          if ('error' in b) return { position: null, error: b.error };
+          return { position: vAdd(from.position, vSub(b.position, a.position)), error: null };
         }
         case 'midpoint': {
           const a = dependency(def.a);
@@ -147,6 +171,26 @@ export function resolveScene(scene: Scene): ResolvedScene {
             };
           }
           return { position: support.position, error: null };
+        }
+        case 'polyhedron-sphere-center': {
+          const hull = [];
+          for (const id of def.refs) {
+            const point = dependency(id);
+            if ('error' in point) return { position: null, error: point.error };
+            hull.push({ id, position: point.position });
+          }
+          const outcome = polyhedronSphere(hull, def.sphere);
+          return outcome.ok ? { position: outcome.center, error: null } : { position: null, error: outcome.reason };
+        }
+        case 'cone-sphere-center': {
+          const body = scene.bodies.find((item) => item.id === def.bodyId);
+          if (!body) return { position: null, error: tr('Конус, по которому построен центр шара, удалён') };
+          if (body.kind !== 'cone') return { position: null, error: tr('Центр такого шара строится только для конуса') };
+          const geometry = bodyGeometryOf(def.bodyId);
+          if (typeof geometry === 'string') return { position: null, error: geometry };
+          if (geometry.kind !== 'cone') return { position: null, error: tr('Центр такого шара строится только для конуса') };
+          const outcome = coneSphere(geometry, def.sphere);
+          return outcome.ok ? { position: outcome.center, error: null } : { position: null, error: outcome.reason };
         }
         case 'face-center': {
           const positions: V3[] = [];
@@ -246,6 +290,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           return { position: vAdd(p0, vAdd(vScale(legA, u), vScale(legB, v))), error: null };
         }
         case 'on-line': {
+          if (def.axis !== undefined) return { position: vScale(axisDirection(def.axis), parseExact(def.t)), error: null };
           const a = dependency(def.a);
           const b = dependency(def.b);
           if ('error' in a) return { position: null, error: a.error };
@@ -356,6 +401,9 @@ export function resolveScene(scene: Scene): ResolvedScene {
         }
         case 'foot-line': {
           const from = dependency(def.point);
+          if (def.axis !== undefined) {
+            return 'error' in from ? { position: null, error: from.error } : { position: axisFoot(from.position, def.axis), error: null };
+          }
           const a = dependency(def.a);
           const b = dependency(def.b);
           if ('error' in from) return { position: null, error: from.error };

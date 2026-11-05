@@ -57,11 +57,13 @@ export type ConstructionPlan =
 /* ─────────────────────────────── shared helpers ─────────────────────────────── */
 
 /** A segment between two points: new, brought back from hidden, or already drawn. */
-function withDrawnSegment(
+export function withDrawnSegment(
   scene: Scene,
   edges: ReadonlySet<string>,
   a: string,
   b: string,
+  /** The look a new segment is born with; a segment that stands keeps the teacher's. */
+  style?: Parameters<typeof withSegment>[5],
 ): { scene: Scene; state: 'drawn' | 'restored' | 'standing' | 'edge' } {
   if (a === b) return { scene, state: 'standing' };
   if (edges.has(canonicalEdgeKey(a, b))) return { scene, state: 'edge' };
@@ -76,7 +78,7 @@ function withDrawnSegment(
       state: 'restored',
     };
   }
-  return { scene: withSegment(scene, edges, a, b, 'drawn'), state: 'drawn' };
+  return { scene: withSegment(scene, edges, a, b, 'drawn', style), state: 'drawn' };
 }
 
 const segmentSelection = (a: string, b: string): SceneObjectSelection => ({ kind: 'segment', id: segmentId(a, b), pointIds: [a, b] });

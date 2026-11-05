@@ -40,6 +40,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'section.parallelogram-trace-direction',
       'section.parallelogram-trace-division',
       'section.plane-direction-transfer',
+      'position.parallel-plane-traces',
       'section.nonparallel-transfer',
       'parallel.on-line',
       'parallel.transitive',
@@ -51,6 +52,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'angle.scaled-rays',
       'angle.parallelogram-supplement',
       'section.parallel-intercept',
+      'section.parallel-chord-intercept',
       'regular.transversal-direction',
       'regular.transversal-division',
     ],
@@ -102,6 +104,8 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'regular.central-angle',
       'regular.side-altitude',
       'regular.centre',
+      'regular.diameter',
+      'section.cube-midpoint-chords',
       'centre.triangle-median',
       'centre.parallelogram-diagonals',
       'centre.medians-cross',
@@ -169,13 +173,17 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'area.equilateral',
       'area.heron',
       'area.edge-scale',
+      'area.common-angle',
       'area.triangle-homothety',
       'area.regular-fan',
+      'area.regular-hexagon',
+      'metric.altitude-area',
       'section.area-rectangle',
       'section.area-fan',
       'section.area-interior-fan',
       'section.area-partition',
       'section.area-corner-cuts',
+      'section.area-triangle-cuts',
       'section.area-perpendicular-diagonals',
       'section.area-parallelogram',
       'section.area-trapezoid',
@@ -434,7 +442,7 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
     arithmetic: arithmetic.work,
     construction: proof.quality.drawingComplexity,
     general: events.some((event) => GENERAL_TOOLS.has(event.technique)) ? 1 : 0,
-    exterior: exteriorPoints(snapshot, proof) > 0 ? 1 : 0,
+    exterior: exteriorPoints(snapshot, proof).length ? 1 : 0,
   };
   return immutable({
     manifest: 'teaching-work-v6',
@@ -449,12 +457,12 @@ export function checkedTeachingQuality(snapshot: ProofSnapshot, proof: ReplayedP
   });
 }
 /** Auxiliary points introduced by the proof that lie strictly outside the closed hull of the figure (exact). */
-function exteriorPoints(snapshot: ProofSnapshot, proof: ReplayedProof): number {
+export function exteriorPoints(snapshot: ProofSnapshot, proof: ReplayedProof): readonly string[] {
   const introduced = new Set(proof.applications.flatMap((app) => app.introduces));
   const outside = [...introduced].filter((id) => snapshot.points[id]?.origin === 'auxiliary');
-  if (!outside.length) return 0;
+  if (!outside.length) return [];
   const index = structuralIndex(snapshot);
-  return outside.filter((id) => index.outside(id)).length;
+  return outside.filter((id) => index.outside(id));
 }
 export type TeachingWeights = Readonly<Record<keyof TeachingQuality['features'], number>>;
 /**

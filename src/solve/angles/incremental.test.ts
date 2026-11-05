@@ -60,7 +60,9 @@ it.each(incrementalGeometryFixtures.flatMap((fixture) => (['ru', 'en'] as const)
     if (locale === 'ru') {
       const ordinary = solve('angle-planes', fixture.input());
       expect(ordinary.ok).toBe(true);
-      expect(ordinary.search?.status === 'searched' && ordinary.search.winner).toBe(INCREMENTAL_ANGLE_PLAN);
+      // A rival of the ordinary plan (its structural variant) may publish a proof the objective rates better; the plan family is the same.
+      const winner = (ordinary.search?.status === 'searched' ? ordinary.search.winner : '') ?? '';
+      expect(winner === INCREMENTAL_ANGLE_PLAN || winner.startsWith(`${INCREMENTAL_ANGLE_PLAN}.`)).toBe(true);
       if (ordinary.ok) expect(ordinary.solution.answerTex).toBe(outcome.solution.answerTex);
     }
     if (fixture.id === 'pyramid-lateral-symmetry' && locale === 'ru') {

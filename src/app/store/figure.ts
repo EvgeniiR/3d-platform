@@ -1,4 +1,5 @@
 /** Handlers for the figure itself: its template and sizes, its points and their coordinates, and a point dragged on the exact drawing. */
+import { isFigureless } from '../../geometry/extent';
 import { tr } from '../../i18n/messages';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
@@ -71,7 +72,12 @@ export const figureHandlers: Handlers<FigureAction> = {
   'set-template': (state, action) => {
     const template = getTemplate(action.id);
     if (!template) return state;
-    return rebuild({ ...state, templateId: action.id, templateParams: defaultParams(template) }, { keepWork: true, refit: true });
+    const rebuilt = rebuild({ ...state, templateId: action.id, templateParams: defaultParams(template) }, { keepWork: true, refit: true });
+    // The entry's opening view is document preparation, not part of the scene: Undo takes the scene
+    // back and leaves the switches, like any other `set-flag`.
+    return template.openingFlags
+      ? { ...rebuilt, presentation: { ...rebuilt.presentation, flags: { ...rebuilt.presentation.flags, ...template.openingFlags } } }
+      : rebuilt;
   },
 
   'set-template-param': (state, action) => {
@@ -230,7 +236,11 @@ export const figureHandlers: Handlers<FigureAction> = {
       const body = resolveBodies(state.scene, resolved).find((item) => item.id === surfaceDef.bodyId);
       def = body?.geometry ? bodyTargetToPointDef(surfaceDef, body.geometry, action.at, { snap: state.faceSnap }) : null;
     } else {
-      def = dragToDef(point.def, action.at, { refs, snap: state.faceSnap });
+      def = dragToDef(point.def, action.at, {
+        refs,
+        snap: state.faceSnap,
+        whole: isFigureless(state.scene.points, state.scene.bodies.length),
+      });
     }
     // Snapping makes most frames empty — then the state is not touched at all,
     // and React does not redraw the scene for nothing.

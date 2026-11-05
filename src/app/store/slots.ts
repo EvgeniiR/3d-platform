@@ -5,6 +5,7 @@ import { nextIncompleteQuestionField } from '../taskReadiness';
 import { hasMeaningfulTaskWork } from '../taskChange';
 
 import type { Scene, SceneSection } from '../../model/types';
+import { isCoordinatePlaneForm } from '../../model/planeRef';
 import {
   getTaskSpec,
   isPlaneSlotValue,
@@ -61,7 +62,9 @@ export function pushIntoSlot(state: AppState, key: string, ids: string[], role: 
 }
 
 /** A section's plane as a task field holds it: three points as a list, a construction whole. */
-export function sectionSlotValue(section: SceneSection): SlotValue {
+export function sectionSlotValue(section: SceneSection): SlotValue | null {
+  // A plane of the coordinate frame fills no field: only a plane in space holds one, and no task has a plane in space.
+  if (isCoordinatePlaneForm(section.form)) return null;
   return section.form === undefined ? [...section.plane] : { refs: [...section.plane], form: section.form };
 }
 

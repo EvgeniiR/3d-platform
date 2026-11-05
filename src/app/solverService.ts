@@ -118,22 +118,22 @@ export function createSolverService(createWorker: () => SolverWorker = () => new
               promote();
               return;
             }
-            busy = data.continuing === true && request.input.method === 'synthetic' && request.selection?.kind !== 'argument' &&
-              snapshot.outcome !== null && !snapshot.outcome.ok;
+            // A published proof stays on the page while its list of methods is decided; a refusal is not final until then.
+            busy = data.continuing === true;
             // Availability can refine a refusal's advice, but never publish a
             // different proof after a walkthrough has received its first result.
             publish({
               ...snapshot,
               methods: data.methods,
-              continuing: busy,
+              continuing: busy && snapshot.outcome?.ok === false,
               outcome: snapshot.outcome && !snapshot.outcome.ok && data.outcome && !data.outcome.ok ? data.outcome : snapshot.outcome,
             });
             break;
           case 'continued':
             if (!selectedReady || request.selection?.kind === 'argument' || !snapshot.outcome || snapshot.outcome.ok) return;
             if (pending) { promote(); return; }
-            busy = data.continuing && !data.outcome.ok;
-            publish({ ...snapshot, status: 'ready', outcome: data.outcome, methods: data.methods, error: null, continuing: busy });
+            // Availability follows: what the methods list said while the selected solve ran does not describe its result.
+            publish({ ...snapshot, status: 'ready', outcome: data.outcome, methods: null, error: null, continuing: false });
             break;
           case 'error':
             fail(data.error);

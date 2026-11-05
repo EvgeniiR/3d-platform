@@ -1,5 +1,6 @@
 import type { Rad } from '../math/rad';
 import type { V3 } from '../math/vec3';
+import type { ViewportFlags } from '../scene/view';
 import type { NewBody } from './types';
 
 /** A canonical native vertex name resolved to the teacher's current displayed name. */
@@ -152,6 +153,16 @@ export interface TemplateDef {
   /** A description assembled from semantic native vertex references at display time. */
   noteFor?: (name: NativeName) => string;
   params: ParamDef[];
+  /**
+   * The template builds no polyhedron and no round body: the scene starts as a bare frame and the
+   * teacher's points are all there is. Data for the editor and the summary; no capability branches
+   * on it (D-102 — the coordinate frame is not a scene type).
+   */
+  figureless?: true;
+  /** View switches merged into the presentation when the template is chosen (preparation, never history). */
+  openingFlags?: Partial<ViewportFlags>;
+  /** What the overview offers before anything else; the card is drawn for the step, never stored. */
+  firstStep?: 'coordinate-point';
   /** Canonical length keys that may be recovered from one positive volume. */
   volumeUnknowns?: readonly string[];
   /** Canonical lengths derived from the selected givens, for exact reasoning. */

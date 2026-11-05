@@ -1,4 +1,5 @@
 import { polygonCornerCutsInverse } from './polygonCornerCutsInverse';
+import { triangleCornerCutsInverse, triangleCutsOutline } from './triangleCornerCutsInverse';
 import { polygonAreaProjectionInverse } from './polygonAreaProjectionInverse';
 /** Area theorems consume proved metric and partition evidence, never coordinate areas. */
 import { polygonFans } from '../claim/polygonFans';
@@ -150,6 +151,7 @@ export const sectionAreaRectangle = makeRule({
     }
   },
   theorem: {
+    backwardEarly: true,
     outputs: (binding) => {
       return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
     },
@@ -405,6 +407,66 @@ export const sectionAreaCornerCuts = makeRule({
     return radSign(area) > 0 ? result(convex(outline), polygonArea(outline, radSquare(area))) : null;
   },
 });
+type TriangleCuts = Extract<RuleBinding, { kind: 'section.area-triangle-cuts' }>;
+function triangleCutsHypotheses({ triangle, outline, cuts }: TriangleCuts, facts: readonly Claim[]): readonly Claim[] | null {
+  if (new Set(triangle).size !== 3 || !cuts.length || cuts.length > 3 || new Set(cuts.map((cut) => cut.corner)).size !== cuts.length) return null;
+  if (cuts.some((cut) => ![0, 1, 2].includes(cut.corner) || triangle.includes(cut.incoming) || triangle.includes(cut.outgoing))) return null;
+  if (!validCycle(outline) || !sameCycle(outline, triangleCutsOutline(triangle, cuts))) return null;
+  const key = triangleKey(triangle);
+  const whole = findClaim(facts, 'triangle-area-sq', (claim) => triangleKey(claim.triangle) === key && radSign(claim.value) > 0);
+  if (!whole) return null;
+  const placements: Claim[] = [],
+    areas: Claim[] = [],
+    intervals = new Map<number, { incoming: Rad; outgoing: Rad }>();
+  for (const cut of cuts) {
+    const at = triangle[cut.corner],
+      previous = triangle[(cut.corner + 2) % 3],
+      next = triangle[(cut.corner + 1) % 3];
+    const incoming = division(facts, cut.incoming, previous, at),
+      outgoing = division(facts, cut.outgoing, at, next);
+    if (!incoming || !outgoing) return null;
+    const t = share(incoming, previous),
+      u = share(outgoing, at);
+    if (radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0 || radSign(u) <= 0 || radCmp(u, RAD_ONE) >= 0) return null;
+    const area = findClaim(facts, 'triangle-area-sq', (claim) => triangleKey(claim.triangle) === triangleKey([at, cut.incoming, cut.outgoing]) && radSign(claim.value) > 0);
+    if (!area) return null;
+    placements.push(incoming, outgoing);
+    areas.push(area);
+    intervals.set(cut.corner, { incoming: t, outgoing: u });
+  }
+  // Two cuts of one side leave no overlap: they may meet in a point of it.
+  for (const [corner, interval] of intervals) {
+    const next = intervals.get((corner + 1) % 3);
+    if (next && radCmp(interval.outgoing, next.incoming) > 0) return null;
+  }
+  return areaSum(areas) !== null && radSqrt(whole.value) ? [whole, ...placements, ...areas] : null;
+}
+/** A polygon left of a triangle by cutting off its corners: the area of the triangle less the areas of the corners. */
+export const sectionAreaTriangleCuts = makeRule({
+  id: 'section.area-triangle-cuts',
+  theorem: { inverse: triangleCornerCutsInverse, backwardEarly: true, outputKinds: ['polygon-area-sq'], reads: ['division', 'triangle-area-sq'],
+    outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.outline }] },
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'section.area-triangle-cuts') yield binding;
+    }
+  },
+  hypotheses: (_snapshot, binding, facts) => triangleCutsHypotheses(binding, facts),
+  conclude(_snapshot, { outline, cuts }, premises) {
+    const whole = premises[0],
+      removed = areaSum(premises.slice(1 + 2 * cuts.length));
+    if (whole.kind !== 'triangle-area-sq' || !removed) return null;
+    const root = radSqrt(whole.value);
+    if (!root) return null;
+    const area = radSub(root, removed);
+    return radSign(area) > 0 ? result(polygonArea(outline, radSquare(area))) : null;
+  },
+});
 export const sectionAreaProjection = makeRule({
   id: 'section.area-projection',
   theorem: { inverse: polygonAreaProjectionInverse, backwardEarly: true, backwardFacts: ['convex-polygon', 'in-plane', 'foot-plane'],
@@ -561,13 +623,20 @@ export const sectionAreaPerpendicularDiagonals = makeRule({
     if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || !validCycle(goal.cycle)) return;
     const cycle = goal.cycle as Square;
     const support: Claim[] = [];
-    for (const claim of view.facts ?? []) {
+    for (const claim of [...(view.factsOfKind?.('convex-polygon') ?? []), ...(view.factsOfKind?.('orthogonal-directions') ?? [])]) {
       if (!view.spend()) return;
       if (claim.kind === 'convex-polygon' && sameCycle(claim.cycle, cycle)) support.push(claim);
       if (claim.kind === 'orthogonal-directions' && factKey(claim) === factKey(orthogonal([cycle[0], cycle[2]], [cycle[1], cycle[3]])))
         support.push(claim);
     }
-    if (!support.some((claim) => claim.kind === 'convex-polygon') || !support.some((claim) => claim.kind === 'orthogonal-directions'))
+    // The perpendicularity of the diagonals is the premise to prove where the figure shows it, not a condition to find established.
+    const diagonals = orthogonal([cycle[0], cycle[2]], [cycle[1], cycle[3]]);
+    if (!support.some((claim) => claim.kind === 'convex-polygon')) return;
+    // A rhombus (a square among them) has the perpendicularity from its own sides; that route is already open.
+    if (
+      !support.some((claim) => claim.kind === 'orthogonal-directions') &&
+      (!holds(view.snapshot, diagonals) || holds(view.snapshot, { kind: 'shape', cycle, property: 'rhombus' }))
+    )
       return;
     const binding = { kind: 'section.area-perpendicular-diagonals', cycle } as const;
     const premises = diagonalHypotheses(binding, polygonMetricProposals(view.snapshot, cycle, [], view.spend));
@@ -629,4 +698,5 @@ export const SECTION_AREA_RULES: RuleRegistry = [
   sectionAreaProjection,
   sectionAreaGoal,
   sectionAreaPerpendicularDiagonals,
+  sectionAreaTriangleCuts,
 ];

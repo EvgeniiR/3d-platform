@@ -24,8 +24,9 @@ const caption = (page: Page): Locator => page.getByTestId('step-caption');
 
 async function fillAngleLines(page: Page): Promise<void> {
   await openTaskFields(page);
-  await fillTaskField(page, 'Первая прямая', ['A', 'B']);
-  await fillTaskField(page, 'Вторая прямая', ['A', 'C']);
+  // Two lines of a face have a one-step angle; the remote needs a next step to go to.
+  await fillTaskField(page, 'Первая прямая', ['A', 'C']);
+  await fillTaskField(page, 'Вторая прямая', ['B', 'C1']);
 }
 
 /** The walkthrough opened over the solved task and the card folded: the remote is in the strip. */

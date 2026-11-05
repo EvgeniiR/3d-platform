@@ -104,6 +104,11 @@
   stroke: none;
 }
 
+/* A plane parallel to the drawing covers all of it: a wash, so that its fill says nothing false. */
+.proj-section-fill--plane {
+  fill-opacity: 0.06;
+}
+
 .net-cut {
   stroke-width: calc(2px * var(--flat-line, 1));
 }
@@ -237,11 +242,15 @@
 }
 
 .net-length,
-.proj-length,
-.proj-height {
+.proj-length {
   font-family: var(--mono);
   font-weight: 500;
   fill: var(--text-secondary);
+}
+
+/* A height is the point's own: its colour, italic, tied to the point by a line where it cannot stand beside it. */
+.proj-height {
+  font-style: italic;
 }
 
 .net-empty,
@@ -288,6 +297,13 @@
   stroke-opacity: 0.55;
 }
 
+/* A line the teacher made dashed: the pattern of a hidden line at full strength, whatever hides it
+   (the 3D scene's dashed copy is the same pattern). It lives in the line's own class so that a
+   bold line is bold all the way. */
+.flat-dashed {
+  stroke-dasharray: calc(6px * var(--flat-line, 1)) calc(5px * var(--flat-line, 1));
+}
+
 /* The continuation of a line past its ends. Its dash is finer and denser than a hidden
    line's: one dash pattern may not mean both «closed by the body» and «the line goes on».
    The width comes from the line itself — a bold line is bold all the way. */
@@ -305,6 +321,38 @@
   fill-opacity: 0.2;
   stroke: none;
   pointer-events: none;
+}
+
+/* The axes of a coordinate plane: quiet lines under the figure, with a quiet scale on them. */
+.proj-axis {
+  stroke: var(--text-secondary);
+  stroke-width: calc(1.6px * var(--flat-line, 1));
+  stroke-linecap: round;
+}
+
+.proj-axis-head {
+  fill: var(--text-secondary);
+}
+
+.proj-axis-number,
+.proj-axis-letter {
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
+  fill: var(--text-secondary);
+}
+
+.proj-axis-number {
+  /* A scale, not a measurement: smaller and quieter than a length (mono) or a height (italic, coloured). */
+  font-family: var(--sans);
+  font-weight: 400;
+  fill: var(--text-decorative);
+}
+
+.proj-axis-letter {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 650;
 }
 
 /* The face for the sake of which the drawing is detached: it alone is seen in true size. */
@@ -347,6 +395,16 @@
 
 .proj-cue-sector {
   fill-opacity: 0.2;
+}
+
+/* The letter of a plane of space on the drawing: italic, like the letter in the scene. */
+.proj-plane-letter {
+  font-family: var(--sans);
+  font-style: italic;
+  font-weight: 650;
+  paint-order: stroke;
+  stroke: var(--panel);
+  stroke-linejoin: round;
 }
 
 /* The words of a step's cues read over its lines through the same halo as every caption. */

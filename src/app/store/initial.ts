@@ -8,6 +8,7 @@ import { DEFAULT_PRESENTATION, createDocumentId } from '../document';
 import { PLAIN_SCALE } from '../../math/dimension';
 import { createSceneStatement } from '../../tasks/statement';
 import { EMPTY_HISTORY } from '../history';
+import { NO_FIT_REQUEST } from './framing';
 import { defaultModeFor } from './modes';
 import { emptySlots } from './slots';
 import type { AppState } from './types';
@@ -66,6 +67,7 @@ export function createInitialState(): AppState {
     sketchFocus: 'sketch',
     scale: PLAIN_SCALE,
     refitToken: 0,
+    fitRequest: NO_FIT_REQUEST,
     message: null,
     figureEdited: false,
     dragging: false,

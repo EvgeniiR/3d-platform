@@ -12,14 +12,23 @@ import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
 import '../authoring.css';
 
-const CONSTRUCTION_KINDS = [
-  { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
-  { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
-  { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
-  { value: 'section', label: tr('Сечение'), purpose: tr('Задать секущую плоскость и тело') },
-  { value: 'body', label: tr('Тело'), purpose: tr('Круглое тело или многогранник на точках') },
-] as const;
-type ConstructionKind = (typeof CONSTRUCTION_KINDS)[number]['value'];
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'body';
+
+/**
+ * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
+ * and the route that otherwise builds a section builds a plane in space.
+ */
+function constructionKinds(planesOnly: boolean): { value: ConstructionKind; label: string; purpose: string }[] {
+  return [
+    { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
+    { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
+    { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
+    planesOnly
+      ? { value: 'section', label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }
+      : { value: 'section', label: tr('Сечение'), purpose: tr('Задать секущую плоскость и тело') },
+    { value: 'body', label: tr('Тело'), purpose: tr('Круглое тело или многогранник на точках') },
+  ];
+}
 
 export function AddObjectPanel(props: FigurePanelProps): ReactNode {
   const [attempt, setAttempt] = useState(0);
@@ -63,13 +72,14 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
     props.dispatch({ type: 'set-mode', mode });
     props.onRoute('overview');
   };
-  const chosen = CONSTRUCTION_KINDS.find((option) => option.value === kind);
+  const kinds = constructionKinds(props.faces.length === 0 && props.state.scene.bodies.length === 0);
+  const chosen = kinds.find((option) => option.value === kind);
   return (
     <div className="add-object-panel" ref={panel}>
       {!chosen ? (
         <div className="construction-chooser" aria-label={tr('Тип нового объекта')}>
           <p className="hint hint--tight">{tr('Что нужно построить?')}</p>
-          {CONSTRUCTION_KINDS.map((option) => (
+          {kinds.map((option) => (
             <button
               key={option.value}
               type="button"

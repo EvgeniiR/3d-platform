@@ -69,6 +69,17 @@ describe('camera frame fitting', () => {
 
   it('the first frame is always fitted', () => {
     expect(refitDecision({ ...steady, fittedRadius: 0 })).toBe('now');
+    expect(refitDecision({ ...steady, fittedRadius: 0, followsSize: false })).toBe('now');
+  });
+
+  it('a scene without a figure keeps its view whatever a construction does to its size, until a fit is requested', () => {
+    const still = { ...steady, followsSize: false };
+    for (const sceneRadius of [0.5, 3, 5, 5.5, 8, 40]) {
+      expect(refitDecision({ ...still, sceneRadius }), `radius ${sceneRadius}`).toBe('no');
+      expect(refitDecision({ ...still, sceneRadius, dragging: true }), `radius ${sceneRadius}, dragging`).toBe('no');
+    }
+    expect(refitDecision({ ...still, requested: true })).toBe('now');
+    expect(refitDecision({ ...still, requested: true, dragging: true })).toBe('later');
   });
 });
 

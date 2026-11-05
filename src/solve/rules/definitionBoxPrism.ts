@@ -115,10 +115,14 @@ export const definitionBox = makeRule({
       ...b.map((point, at) => ({ cycle: [point, b[(at + 1) % 4], t[(at + 1) % 4], t[at]], axis: at % 2 === 0 ? 1 : 0 })),
     ];
     for (const { cycle, axis } of faces) {
-      // Equal declared adjacent edges make a native rectangle a square; no
-      // diagonal length or centre construction is needed for this structural given.
+      // Equal declared adjacent edges, or a cube named by its diagonal, make a native rectangle a square;
+      // no diagonal length or centre construction is needed for this structural given.
       const adjacent = [0, 1, 2].filter((index) => index !== axis);
-      if (figure.mode === 'edges' && radEq(figure.edges[adjacent[0]], figure.edges[adjacent[1]]))
+      if (
+        figure.mode === 'cube-face-diagonal' ||
+        figure.mode === 'cube-space-diagonal' ||
+        (figure.mode === 'edges' && radEq(figure.edges[adjacent[0]], figure.edges[adjacent[1]]))
+      )
         claims.push({ kind: 'square', cycle: cycle as Square });
       claims.push(...nativeFaceIncidence(snapshot, cycle, binding.planes));
       for (const [plane, record] of carriers)
@@ -130,6 +134,7 @@ export const definitionBox = makeRule({
 });
 export const definitionPrism = makeRule({
   id: 'definition.prism',
+  revision: 2,
   theorem: {
     outputKinds: ['parallel-directions', 'equal-directed-segments', 'line-perp-plane', 'in-plane'],
     reads: [],
@@ -166,7 +171,11 @@ export const definitionPrism = makeRule({
       const next = (i + 1) % n;
       claims.push(...equalParallel([b[i], b[next]], [t[i], t[next]]));
       claims.push(...nativeFaceIncidence(snapshot, [b[i], b[next], t[next], t[i]], binding.planes));
-      for (let j = i + 1; j < n; j++) claims.push(...equalParallel(lateral[i], lateral[j]));
+      // The edges a section joins: neighbours, one apart, and across a diameter. Every pair of a 12-gon would take a quarter of the fact capacity.
+      for (let j = i + 1; j < n; j++) {
+        const apart = Math.min(j - i, n - (j - i));
+        if (apart <= 2 || 2 * apart === n) claims.push(...equalParallel(lateral[i], lateral[j]));
+      }
     }
     for (const cycle of [b, t])
       for (const [plane, record] of carriers)

@@ -688,12 +688,13 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
   // A plane through a complete native face meets the convex body in that face.
   // Its coplanar face contributes a polygon, while adjacent faces contribute the
   // complete edges; it is not a transverse collection of two-point chords.
-  if (native.some((face) => cycleKey(face) === cycleKey(b.cycle))) {
-    if (!b.cycle.every((point) => vertices.has(point)) || !b.faces.every((face, i) => edgeOf([b.cycle[i], b.cycle[(i + 1) % n]], face)))
+  const nativeCycle = b.cycle.map(nativePoint);
+  if (native.some((face) => cycleKey(face) === cycleKey(nativeCycle))) {
+    if (!nativeCycle.every((point) => vertices.has(point)) || !b.faces.every((face, i) => edgeOf([nativeCycle[i], nativeCycle[(i + 1) % n]], face)))
       return null;
     return [
       ...claims,
-      { kind: 'convex-polygon', cycle: b.cycle },
+      { kind: 'convex-polygon', cycle: nativeCycle },
       { kind: 'noncollinear', triangle: [b.cycle[0], b.cycle[1], b.cycle[2]] },
     ];
   }

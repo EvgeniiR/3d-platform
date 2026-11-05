@@ -34,12 +34,20 @@ it.each(profiles)(
     expect(current.outputs.length).toBeGreaterThan(original.outputs.length);
     // Stored old bindings keep their historical snapshot-wide meaning; current proposers always bind roles explicitly.
     expect(rule.check(expanded, legacy as never, [])!.outputs).toEqual(current.outputs);
-    const rebound = application(expanded, binding, [], original.outputs),
+    const rebound = application(expanded, binding, [], original.outputs, [], rule.revision),
       graph = candidate([rebound]);
     expect(
       replay(expanded, graph.candidate, graph.store, [rule as RuleSpec], undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
     ).toBe(true);
-    const missing = application(expanded, binding, [], original.outputs.slice(1)),
+    if (rule.revision > 1) {
+      // An argument saved under an earlier revision of a revised rule does not replay under the current one.
+      const saved = candidate([application(expanded, binding, [], original.outputs, [], 1)]);
+      expect(
+        replay(expanded, saved.candidate, saved.store, [rule as RuleSpec], undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT })
+          .ok,
+      ).toBe(false);
+    }
+    const missing = application(expanded, binding, [], original.outputs.slice(1), [], rule.revision),
       incomplete = candidate([missing]);
     expect(
       replay(expanded, incomplete.candidate, incomplete.store, [rule as RuleSpec], undefined, FIGURE_AUTHORITY, {

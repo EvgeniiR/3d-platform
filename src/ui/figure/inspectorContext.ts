@@ -15,7 +15,7 @@ export interface InspectorContext {
   /** The less frequent construction, task and view groups precede appearance. */
   furtherActions: ReactNode;
   /** The visible appearance block with the palette and optional line direction. */
-  appearance: (style?: ReactNode, secondary?: ReactNode) => ReactNode;
+  appearance: (style?: ReactNode, secondary?: ReactNode, lineStyle?: string | null) => ReactNode;
   /** The destructive actions, or nothing. */
   removals: ReactNode;
   title: string;

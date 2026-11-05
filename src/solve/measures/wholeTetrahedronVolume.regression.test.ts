@@ -27,7 +27,9 @@ describe('the volume of the whole figure as a tetrahedron', () => {
         const tetra = [...order];
         const solution = answer(scene, tetra, 'synthetic');
         expect(solution.answerTex, `${a} ${tetra.join('')}`).toBe(reference);
-        expect(solution.steps.length, `${a} ${tetra.join('')}`).toBeLessThanOrEqual(4);
+        // Five cards: the midpoint of an edge of the base and the centroid on its median each take a card. The proof without a
+        // construction takes four cards but costs 27 (30 operations, 6 computations) against 19 (11 operations, 4).
+        expect(solution.steps.length, `${a} ${tetra.join('')}`).toBeLessThanOrEqual(5);
       }
     }
   }, 240_000);

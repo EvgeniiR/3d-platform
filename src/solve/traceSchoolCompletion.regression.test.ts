@@ -18,12 +18,13 @@ import { localesFor } from '../test/deep.testSupport';
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
 
+// The ceiling of the prism source is the minimum for complete notes at the 6-line card (10).
 // Full construction and measurement ceilings inherited from the independently drafted references.
 // The arithmetic follows max(referenceSteps+1, referenceSteps*1.25), rounded down for whole steps; the traces method
 // also prints the face-by-face walk of its section (one step per face trace, one to close), which the references fold into
 // one paragraph, so a section source adds that walk to its ceiling.
 // Only the sources the trace method proves with a school argument; the others are coverage gaps listed in the producer inventory.
-const sources = [{ task: 'supplement1-prism-parallel-a1n-mb', paragraphs: 4, ceiling: 9, general: false }] as const;
+const sources = [{ task: 'supplement1-prism-parallel-a1n-mb', paragraphs: 4, ceiling: 10, general: false }] as const;
 
 afterEach(() => {
   setAppLocale('ru');

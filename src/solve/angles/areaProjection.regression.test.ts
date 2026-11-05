@@ -36,4 +36,38 @@ describe('triangle area projection angle source acceptance', () => {
       expect(new Set(outcome.solution.steps.map((step) => step.title)).size).toBe(outcome.solution.steps.length);
     }
   });
+
+  it('reads a triangle on staggered edge points through its own feet and draws both compared triangles', () => {
+    const box = templateScene('box', { a: '3', b: '4', c: '12' });
+    const scene = {
+      ...box,
+      points: [
+        ...box.points,
+        ...(
+          [
+            ['M', 'A', 'A1', '1/4'],
+            ['N', 'B', 'B1', '1/2'],
+            ['P', 'D', 'D1', '3/4'],
+          ] as const
+        ).map(([id, a, b, t]) => ({ id, name: id, role: 'aux' as const, def: { kind: 'on-line' as const, a, b, t } })),
+      ],
+    };
+    const input = {
+      ...assembleSolveInput({ scene, taskKind: 'angle-planes', slots: { plane1: ['M', 'N', 'P'], plane2: ['A', 'B', 'D'] } }),
+      method: 'synthetic' as const,
+    };
+    const prepared = prepareAngle('angle-planes', input);
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const outcome = solvePreparedAngle(prepared, { rules: ANGLE_RULES });
+    if (outcome.status !== 'proved') throw Error(outcome.status);
+    expect(outcome.proof.applications.some((application) => application.rule === 'angle.area-projection')).toBe(true);
+    expect(radEq(outcome.value.cosSquared, parseExact('4/17'))).toBe(true);
+    const polygons = outcome.solution.steps.at(-1)!.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.label ? [[cue.label, cue.color]] : []));
+    expect(polygons).toEqual(
+      expect.arrayContaining([
+        ['MNP', 'a'],
+        ['ABD', 'b'],
+      ]),
+    );
+  });
 });

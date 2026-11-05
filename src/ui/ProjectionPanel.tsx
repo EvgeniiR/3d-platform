@@ -14,13 +14,23 @@ import { tr } from '../i18n/messages';
  */
 
 import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react';
-import { bodyHitAt, hitAt, polyhedronFaceHitAt, spaceToFlat, type Projection, type ProjectedPoint } from '../geometry/project';
+import { axesBox, drawnAxes, type AxisOfSpace } from '../geometry/drawnAxes';
+import { isFigureless } from '../geometry/extent';
+import {
+  bodyHitAt,
+  drawsSpaceObjects,
+  hitAt,
+  polyhedronFaceHitAt,
+  spaceToFlat,
+  type Projection,
+  type ProjectedPoint,
+} from '../geometry/project';
 import type { Pt2, Vec } from '../geometry/vec';
 import type { ProjectionLabels } from '../model/projection';
 import { cssColor, PALETTE } from '../scene/palette';
 import { labelScaleFactor } from '../scene/view';
 import { Button, Segmented, Select, Switch } from './atoms';
-import { FlatSegment, flatBoldClass, type FlatStyle } from './flat';
+import { FlatSegment, dashedOverHidden, flatBoldClass, type FlatStyle } from './flat';
 import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
 import { canonicalEdgeKey } from '../model/sceneObjects';
 import { polyhedronOfEdgeId } from '../model/polyhedra';
@@ -28,7 +38,17 @@ import { findSegmentBetween, lineSelectionOf, toSvg } from './flatHitTest';
 import { useFlatDrawingInteraction, type FlatDrawingProps } from './useFlatDrawingInteraction';
 
 import { CUE_LABEL_SHARE, cueLabelCentre, type ProjectionOverlay } from './projectionCues';
-import { boxAround, labelLeader, layoutProjectionLabels, type ProjectionLabel } from './projectionLabels';
+import {
+  ARROW_LENGTH,
+  ARROW_WING,
+  axisLineBoxes,
+  axisNumbers,
+  axisNumberBand,
+  placeAxisNumbers,
+  placeImportantNumbers,
+  TICK_LENGTH,
+} from './axisLabels';
+import { boxAround, labelBox, labelLeader, layoutProjectionLabels, outlineObstacles, type ProjectionLabel } from './projectionLabels';
 
 export type { ProjectionOverlay };
 
@@ -57,6 +77,9 @@ export interface ProjectionPanelProps extends FlatDrawingProps {
   overlay: readonly ProjectionOverlay[];
   showLengths: boolean;
   showHeights: boolean;
+  /** The axes of the coordinate plane the drawing stands on; null for any other base, which has no axes. */
+  axes: readonly AxisOfSpace[] | null;
+  showAxes: boolean;
   /** Show the lines hidden by the body dashed. */
   dashed: boolean;
   /**
@@ -67,6 +90,7 @@ export interface ProjectionPanelProps extends FlatDrawingProps {
   filled: boolean;
   onLengthsChange: (value: boolean) => void;
   onHeightsChange: (value: boolean) => void;
+  onAxesChange: (value: boolean) => void;
   onPickBody: (id: string, at: Vec) => void;
 }
 
@@ -121,15 +145,34 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const selectedObjects = props.selectedObjects ?? [];
   const { projection, labels } = props;
   const svgRef = useRef<SVGSVGElement>(null);
+  // A scene with no figure is drawn from what it holds: points, lines and planes.
+  const figureless = isFigureless(projection.points, projection.bodies.length);
   const hasContent =
     projection.faces.length > 0 ||
     projection.bodies.length > 0 ||
+    drawsSpaceObjects(projection) ||
     (props.stepFigureChoice?.value === 'step' &&
       (projection.points.length > 0 ||
         projection.edges.length > 0 ||
         projection.sections.length > 0 ||
         projection.circles.length > 0 ||
         props.overlay.length > 0));
+  /** The axes the drawing writes, reaching past its content; none unless the base is a coordinate plane. */
+  const axes = useMemo(
+    () => (props.axes && props.showAxes && hasContent ? drawnAxes(projection, props.axes) : []),
+    [projection, props.axes, props.showAxes, hasContent],
+  );
+  /** What the frame holds: the drawing, and the axes that run past it. */
+  const extent = useMemo(() => {
+    const reach = axesBox(axes);
+    const { min, max } = projection.bounds;
+    return reach
+      ? {
+          min: [Math.min(min[0], reach.min[0]), Math.min(min[1], reach.min[1])] as Pt2,
+          max: [Math.max(max[0], reach.max[0]), Math.max(max[1], reach.max[1])] as Pt2,
+        }
+      : projection.bounds;
+  }, [axes, projection.bounds]);
   const focusedBodies = useMemo(
     () => new Set(props.overlay.flatMap((shape) => (shape.kind === 'body' ? [shape.bodyId] : []))),
     [props.overlay],
@@ -142,13 +185,13 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
    */
   const content = useMemo<ViewBox | null>(() => {
     if (!hasContent) return null;
-    const { min, max } = projection.bounds;
+    const { min, max } = extent;
     const w = Math.max(max[0] - min[0], 1e-6);
     const h = Math.max(max[1] - min[1], 1e-6);
     const pad = Math.max(w, h) * 0.14;
     // The top of the frame is the drawing's maximal y, because the axis is flipped.
     return { x: min[0] - pad, y: -max[1] - pad, w: w + pad * 2, h: h + pad * 2 };
-  }, [projection, hasContent]);
+  }, [extent, hasContent]);
 
   // The base or the figure changed — show the whole drawing: the frame of the previous one does
   // not apply to it.
@@ -161,9 +204,9 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
    * one, and labels tied to an edge would grow to fill the screen on a small figure.
    */
   const unit = useMemo(() => {
-    const { min, max } = projection.bounds;
+    const { min, max } = extent;
     return Math.max(max[0] - min[0], max[1] - min[1], 1e-6);
-  }, [projection]);
+  }, [extent]);
 
   // The size step goes into the quantities from which everything readable is derived: the label,
   // the halo, the point, the arrow and the mark. The smallest text — at 0.66 of the font — never draws under a
@@ -375,6 +418,14 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             label={tr('высоты')}
             title={tr('Подписывать расстояния от точек до плоскости чертежа')}
           />
+          {props.axes ? (
+            <Switch
+              checked={props.showAxes}
+              onChange={props.onAxesChange}
+              label={tr('оси')}
+              title={tr('Проводить оси координат плоскости чертежа с числами на них')}
+            />
+          ) : null}
         </div>
       </div>
     </>
@@ -385,7 +436,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   if (!hasContent) {
     return (
       <div className="proj-panel">
-        <p className="proj-empty">{projection.warning ?? tr('Чертёж появится, когда у фигуры будут грани')}</p>
+        <p className="proj-empty">
+          {projection.warning ??
+            (figureless
+              ? tr('Чертёж появится, когда в сцене будут точки или плоскости')
+              : tr('Чертёж появится, когда у фигуры будут грани'))}
+        </p>
         {/* The base stays available on an empty drawing too: after changing it, one leaves this
             state. */}
         <div className="flat-stage">{overlays}</div>
@@ -421,6 +477,51 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
         }),
       )
     : [];
+  // The axes' own words: the letter beyond each arrow, and the origin's O unless the scene has a point there
+  // or a point named O (that point keeps its name; a second O would name another place).
+  const originFree =
+    axes.length > 0 &&
+    !projection.points.some(
+      (point) => point.name === 'O' || Math.hypot(point.at[0] - axes[0].origin[0], point.at[1] - axes[0].origin[1]) < unit * 1e-6,
+    );
+  const axisWords: ProjectionLabel[] = [
+    ...axes.map((axis): ProjectionLabel => {
+      const tip = toSvg(axis.tip);
+      return {
+        id: `axis-letter-${axis.name}`,
+        text: axis.name,
+        at: [tip[0] + axis.direction[0] * font * 0.8, tip[1] - axis.direction[1] * font * 0.8],
+        size: font * 0.95,
+        anchor: 'middle',
+        target: tip,
+      };
+    }),
+    ...(originFree
+      ? [
+          {
+            id: 'axis-origin',
+            text: 'O',
+            at: [axes[0].origin[0] - font * 0.55, -axes[0].origin[1] + font * 0.8] as Pt2,
+            size: font * 0.95,
+            anchor: 'middle' as const,
+            target: toSvg(axes[0].origin),
+          },
+        ]
+      : []),
+  ];
+  // The axes' lines and arrowheads: a plane's letter and a length are written beside them, not across them. The numbers
+  // at the coordinates of the drawing's points are written first (the axes exist to read them off), and every other word
+  // yields to them.
+  const lineBoxes = axes.map((axis) => axisLineBoxes(axis, font));
+  const ticked = axisNumbers(
+    axes,
+    font,
+    lineBoxes,
+    marks.map((mark) => mark.at),
+  );
+  const importantNumbers = placeImportantNumbers(ticked, font, labelMetrics);
+  // Where a plane's letter and a length keep off: the lines, and the row of numbers along them, which a length would join.
+  const axisBoxes = [...lineBoxes.flat(), ...axes.flatMap((axis) => axisNumberBand(axis, font))];
   const words: ProjectionLabel[] = [
     ...(props.showLabels
       ? marks.map((mark): ProjectionLabel => {
@@ -449,7 +550,24 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       size: font * 0.72,
       anchor: 'middle',
       along: [length.a, length.b],
+      avoid: axisBoxes,
     })),
+    // The letter of a plane of space stands at its first corner, placed with the other names.
+    ...projection.sections.flatMap((section): ProjectionLabel[] => {
+      if (section.label === undefined || section.at.length === 0) return [];
+      const spot = toSvg(section.at[0]);
+      return [
+        {
+          id: `plane-${section.id}`,
+          text: section.label,
+          at: [spot[0] + font * 0.4, spot[1] - font * 0.4],
+          size: font * 0.9,
+          anchor: 'start',
+          target: spot,
+          avoid: axisBoxes,
+        },
+      ];
+    }),
     ...bodyMeasures.map((measure): ProjectionLabel => ({
       id: `measure-${measure.key}`,
       text: measure.text,
@@ -457,6 +575,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
       size: font * 0.72,
       anchor: 'middle',
       along: [measure.a, measure.b],
+      avoid: axisBoxes,
     })),
     ...(props.showHeights
       ? marks.flatMap((mark): ProjectionLabel[] => {
@@ -469,14 +588,27 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
               at: [spot[0] + font * 0.34, spot[1] + font * 0.95],
               size: font * 0.66,
               anchor: 'start',
+              // A height stands under its own point; where it cannot, a line says whose it is.
+              target: spot,
+              tether: 0.5,
             },
           ];
         })
       : []),
+    ...axisWords,
   ];
-  const obstacles = [
+  const marking = [
     ...marks.map((point) => boxAround([toSvg(point.at)], font * (point.role === 'vertex' ? 0.26 : 0.3))),
     ...corners.filter((corner) => corner.right).map((corner) => boxAround(rightAnglePoints(corner, mark), font * 0.25)),
+  ];
+  const obstacles = [
+    ...marking,
+    // The border of a plane's window: a label across it would read as part of it. The numbers of the axes do not
+    // mind it: a trace is a line like any other, and a tick's number stands beside its tick.
+    ...projection.sections.flatMap((section) =>
+      section.at.length >= 3 ? outlineObstacles(section.at.map(toSvg), font * 0.5, font * 0.12) : [],
+    ),
+    ...[...importantNumbers.values()].map((number) => number.box),
   ];
   const cueWords: ProjectionLabel[] = props.overlay.flatMap((shape) =>
     shape.kind === 'label'
@@ -494,6 +626,14 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   );
   const placed = layoutProjectionLabels([...words, ...cueWords], obstacles, font, labelMetrics);
   const wordAt = (id: string, fallback: Pt2): Pt2 => placed.get(id) ?? fallback;
+  // The numbers on the axes yield to everything else: they take the room that is left, beside their ticks.
+  const numberAt = placeAxisNumbers(
+    ticked,
+    [...marking, ...[...words, ...cueWords].map((word) => labelBox({ ...word, at: wordAt(word.id, word.at) }, labelMetrics))],
+    font,
+    labelMetrics,
+    importantNumbers,
+  );
 
   return (
     <div className="proj-panel">
@@ -529,6 +669,66 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           onWheel={interaction.onWheel}
           onContextMenu={interaction.onContextMenu}
         >
+          {/* The axes of the coordinate plane, under everything else: the figure's lines are drawn over them. */}
+          {axes.length > 0 ? (
+            <g className="proj-axes" data-testid="projection-axes" pointerEvents="none">
+              {axes.map((axis) => {
+                const tail = toSvg(axis.tail);
+                const tip = toSvg(axis.tip);
+                const along: Pt2 = [axis.direction[0], -axis.direction[1]];
+                const across: Pt2 = [-along[1], along[0]];
+                const head = font * ARROW_LENGTH;
+                const back: Pt2 = [tip[0] - along[0] * head, tip[1] - along[1] * head];
+                const wing = font * ARROW_WING;
+                return (
+                  <g key={axis.name} data-axis={axis.name}>
+                    <line className="proj-axis" x1={tail[0]} y1={tail[1]} x2={back[0]} y2={back[1]} vectorEffect="non-scaling-stroke" />
+                    <polygon
+                      className="proj-axis-head"
+                      points={`${tip[0]},${tip[1]} ${back[0] + across[0] * wing},${back[1] + across[1] * wing} ${back[0] - across[0] * wing},${back[1] - across[1] * wing}`}
+                    />
+                    {ticked
+                      .filter((number) => number.id.startsWith(`axis-${axis.name}-`))
+                      .map((number) => {
+                        const half = font * TICK_LENGTH * 0.5;
+                        return (
+                          <line
+                            key={number.id}
+                            className="proj-axis"
+                            data-testid="projection-axis-tick"
+                            x1={number.tick[0] - number.normal[0] * half}
+                            y1={number.tick[1] - number.normal[1] * half}
+                            x2={number.tick[0] + number.normal[0] * half}
+                            y2={number.tick[1] + number.normal[1] * half}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        );
+                      })}
+                  </g>
+                );
+              })}
+              {axisWords.map((word) => {
+                const at = wordAt(word.id, word.at);
+                return (
+                  <text
+                    key={word.id}
+                    className="proj-axis-letter"
+                    data-testid="projection-axis-letter"
+                    data-flat-label={word.id}
+                    x={at[0]}
+                    y={at[1]}
+                    fontSize={word.size}
+                    strokeWidth={halo}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                  >
+                    {word.text}
+                  </text>
+                );
+              })}
+            </g>
+          ) : null}
+
           {/* The faces turned towards us give the body: without the fill the drawing reads as a
             wireframe, and this is the same switch that removes the fill in the scene. */}
           <g>
@@ -587,10 +787,10 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   {body.segments.map((segment, index) => (
                     <line
                       key={`${body.id}-hit-segment-${index}`}
-                      x1={toSvg(segment[0])[0]}
-                      y1={toSvg(segment[0])[1]}
-                      x2={toSvg(segment[1])[0]}
-                      y2={toSvg(segment[1])[1]}
+                      x1={toSvg(segment.a)[0]}
+                      y1={toSvg(segment.a)[1]}
+                      x2={toSvg(segment.b)[0]}
+                      y2={toSvg(segment.b)[1]}
                       stroke="transparent"
                       strokeWidth={20}
                       vectorEffect="non-scaling-stroke"
@@ -609,11 +809,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   {body.segments.map((segment, index) => (
                     <line
                       key={`${body.id}-${index}`}
-                      className={`proj-drawn${flatBoldClass(style?.bold)}`}
-                      x1={toSvg(segment[0])[0]}
-                      y1={toSvg(segment[0])[1]}
-                      x2={toSvg(segment[1])[0]}
-                      y2={toSvg(segment[1])[1]}
+                      className={`${segment.hidden && props.dashed ? 'proj-hidden' : 'proj-drawn'}${flatBoldClass(style?.bold)}`}
+                      x1={toSvg(segment.a)[0]}
+                      y1={toSvg(segment.a)[1]}
+                      x2={toSvg(segment.b)[0]}
+                      y2={toSvg(segment.b)[1]}
                       stroke={style?.color}
                       vectorEffect="non-scaling-stroke"
                     />
@@ -643,6 +843,8 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           <g>
             {projection.sections.map((section) => {
               const style = props.styles.get(section.id);
+              const corner = section.at.length > 0 ? toSvg(section.at[0]) : null;
+              const letterAt = corner ? wordAt(`plane-${section.id}`, [corner[0] + font * 0.4, corner[1] - font * 0.4]) : null;
               return (
                 <g
                   key={section.id}
@@ -652,7 +854,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 >
                   {section.at.length >= 3 ? (
                     <polygon
-                      className="proj-section-fill"
+                      className={section.label === undefined ? 'proj-section-fill' : 'proj-section-fill proj-section-fill--plane'}
                       points={section.at.map((p) => toSvg(p).join(',')).join(' ')}
                       fill={style?.color ?? cssColor(PALETTE.drawn)}
                       pointerEvents="none"
@@ -686,6 +888,21 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                       />
                     );
                   })}
+                  {section.label !== undefined && letterAt ? (
+                    <text
+                      className="proj-plane-letter"
+                      data-testid="projection-plane-letter"
+                      data-flat-label={`plane-${section.id}`}
+                      x={letterAt[0]}
+                      y={letterAt[1]}
+                      fontSize={font * 0.9}
+                      strokeWidth={halo}
+                      fill={style?.color ?? cssColor(PALETTE.drawn)}
+                      pointerEvents="none"
+                    >
+                      {section.label}
+                    </text>
+                  ) : null}
                   {/* A round section: its far half is hidden by the body, hence in pieces,
                     exactly like the base circle of the body's outline. */}
                   {section.arcs.map((arc, index) => {
@@ -818,7 +1035,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   )}
                 >
                   <FlatSegment
-                    className={`${edge.kind === 'drawn' && edge.polyhedron === undefined ? 'proj-drawn' : 'proj-edge'}${props.dashed && edge.hidden ? ' proj-hidden' : ''}`}
+                    className={`${edge.kind === 'drawn' && edge.polyhedron === undefined ? 'proj-drawn' : 'proj-edge'}${dashedOverHidden(style, props.dashed && edge.hidden)}`}
                     a={toSvg(edge.a)}
                     b={toSvg(edge.b)}
                     style={style}
@@ -1030,6 +1247,32 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             </g>
           ) : null}
 
+          {/* The numbers of the axes stand over the figure's lines, their halo clearing a line that crosses a number:
+              the numbers at the coordinates of points are exactly where the planes through the points are drawn. */}
+          {axes.length > 0 ? (
+            <g className="proj-axis-numbers" pointerEvents="none">
+              {ticked.map((number) => {
+                const at = numberAt.get(number.id);
+                return at ? (
+                  <text
+                    key={number.id}
+                    className="proj-axis-number"
+                    data-testid="projection-axis-number"
+                    data-flat-label={number.id}
+                    x={at[0]}
+                    y={at[1]}
+                    fontSize={number.size}
+                    strokeWidth={halo}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                  >
+                    {number.text}
+                  </text>
+                ) : null;
+              })}
+            </g>
+          ) : null}
+
           <g>
             {marks.map((mark) => {
               const spot = toSvg(mark.at);
@@ -1075,6 +1318,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                       y={heightAt[1]}
                       fontSize={font * 0.66}
                       strokeWidth={halo}
+                      fill={colour}
                     >
                       {mark.height}
                     </text>

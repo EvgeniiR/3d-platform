@@ -4,17 +4,19 @@ import { tr } from '../../i18n/messages';
 import { type ReactNode, useMemo, useState } from 'react';
 import { axialSectionOf, transverseSectionOf } from '../../app/sectionConstructions';
 import { hideableRef, namedByStatement } from '../../app/visibility';
+import { axisNoun } from '../../model/coordinateFrame';
 import { pointName } from '../../model/sceneNames';
 import type { Measurement } from '../../model/measures';
 import { Callout, Explanation, useExplanation } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import type { SceneObjectSelection } from '../../app/selection';
 import { actionGroup, describeSelection, objectActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
+import { coordinateGroupOpen } from '../../app/coordinateActions';
 import { catalogGroups, selectionKindLine } from '../../app/catalogGroups';
 import type { FigurePanelProps } from './types';
 import { ContextPanelHeader, InspectorMeasurementContext } from './panelParts';
 import { ObjectActionButtons, AppearanceBlock, ACTION_GROUP_ORDER, inspectorActionGroup } from './ActionButtons';
-import { inspectEdge, inspectSegment } from './LineInspectors';
+import { inspectAxis, inspectEdge, inspectSegment } from './LineInspectors';
 import { inspectSection } from './SectionInspector';
 import type { InspectorContext } from './inspectorContext';
 import { inspectPoint } from './PointInspector';
@@ -70,8 +72,17 @@ export function ObjectInspector(
   };
   // Frequent constructions precede appearance; the remaining groups follow it.
   const mainAction = (action: ObjectAction): boolean => inspectorActionGroup(action) === 'construct';
+  const openGroups: ReadonlySet<string> = coordinateGroupOpen(state) ? new Set(['coordinates']) : new Set();
   const actionButtons = (items: readonly ObjectAction[]): ReactNode => (
-    <ObjectActionButtons grouped taughtAction={props.taughtAction} actions={items} armedActionId={props.collectingActionId} onRun={run} />
+    <ObjectActionButtons
+      grouped
+      planesOnly={props.faces.length === 0 && scene.bodies.length === 0}
+      taughtAction={props.taughtAction}
+      openGroups={openGroups}
+      actions={items}
+      armedActionId={props.collectingActionId}
+      onRun={run}
+    />
   );
   const main = actionButtons(actions.filter(mainAction));
   const furtherActions = actionButtons(
@@ -80,9 +91,10 @@ export function ObjectInspector(
   const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
   const hideable = hideableRef(scene, selection);
   const forcedVisible = Boolean(hideable && selection.kind !== 'section' && namedByStatement(state, hideable));
-  const appearance = (style?: ReactNode, secondary?: ReactNode): ReactNode => (
+  const appearance = (style?: ReactNode, secondary?: ReactNode, lineStyle?: string | null): ReactNode => (
     <AppearanceBlock
       forcedVisible={forcedVisible}
+      lineStyle={lineStyle}
       secondary={secondary}
       actions={appearanceActions}
       armedActionId={props.collectingActionId}
@@ -168,7 +180,7 @@ export function ObjectInspector(
         focusTitle
         navigation={props.navigation}
         help={helpShown ? help : undefined}
-        subtitle={selection.kind === 'section' ? undefined : kindLine}
+        subtitle={selection.kind === 'section' ? undefined : selection.kind === 'axis' ? axisNoun(selection.axis) : kindLine}
       />
       <InspectorMeasurementContext value={{ measurements: measure, reserveWhenEmpty: reserveMeasureSlot }}>
         <div className="object-inspector__body">
@@ -211,6 +223,8 @@ export function ObjectInspector(
       return inspectSection(ctx, selection);
     case 'body':
       return inspectBody(ctx, selection);
+    case 'axis':
+      return inspectAxis(ctx);
   }
 }
 

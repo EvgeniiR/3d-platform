@@ -177,6 +177,8 @@ export function authoredRelativeDefinition(definition: PointDef): PointDefinitio
       case 'midpoint':
         return { kind: 'division', a: definition.a, b: definition.b, t: HALF };
       case 'on-line':
+        // Frame references never reach the solver: solverFrameView (D-069).
+        if (definition.axis !== undefined) return null;
         return { kind: 'division', a: definition.a, b: definition.b, t: parseExact(definition.t) };
       case 'ratio': {
         const { m, n, bothZero } = parseRatioParts(definition.m, definition.n);
@@ -186,8 +188,11 @@ export function authoredRelativeDefinition(definition: PointDef): PointDefinitio
         return t ? { kind: 'division', a: definition.a, b: definition.b, t } : null;
       }
       case 'foot-line':
+        // Frame references never reach the solver: solverFrameView (D-069).
+        if (definition.axis !== undefined) return null;
         return { kind: 'foot-line', point: definition.point, line: [definition.a, definition.b] };
       case 'foot-plane':
+        // A coordinate form is a frame reference (solverFrameView, D-069): it has a form, so it is refused here.
         return !definition.form && definition.refs.length === 3 && new Set(definition.refs).size === 3
           ? { kind: 'foot-plane', point: definition.point, plane: definition.refs as unknown as Triple }
           : null;

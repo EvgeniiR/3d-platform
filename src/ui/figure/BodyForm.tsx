@@ -4,7 +4,10 @@ import { tr } from '../../i18n/messages';
 
 import { displayName } from '../../math/format';
 import { type ReactNode, useId, useMemo, useState } from 'react';
-import { faceName } from '../../model/sceneNames';
+import { faceName, faceRefsForDisplay } from '../../model/sceneNames';
+import { describeBody } from '../../model/sceneWording';
+import { tryParseExact } from '../../math/parse';
+import { RAD_ONE, radEq, radSign } from '../../math/rad';
 import type { FigureFace } from '../../model/figure';
 import type { BodyRadius, NewBody, ResolvedScene, Scene, SceneBody } from '../../model/types';
 import { faceCircleSupport } from '../../app/circleConstructions';
@@ -55,6 +58,9 @@ export function BodyForm({
   const [radiusExpr, setRadiusExpr] = useState('2');
   const [radiusPoint, setRadiusPoint] = useState('');
   const [radiusFace, setRadiusFace] = useState('');
+  const [radiusBody, setRadiusBody] = useState('');
+  const [radiusFactor, setRadiusFactor] = useState('1');
+  const factorErrorId = useId();
   const radiusErrorId = useId();
 
   const pointOptions = useMemo(
@@ -68,6 +74,10 @@ export function BodyForm({
       .filter((choice) => choice.support.supported);
   }, [faces, radiusKind]);
 
+  const bodyChoices = useMemo(() => scene.bodies.map((body) => ({ value: body.id, label: describeBody(scene, body) })), [scene]);
+  const factor = tryParseExact(radiusFactor);
+  const factorError = factor.ok && radSign(factor.value) > 0 ? null : tr('Множитель должен быть положительным числом');
+
   const needed = BODY_ANCHORS[kind];
   const filled = needed.every((anchor) => (anchors[anchor.key] ?? '') !== '');
   const distinct = new Set(needed.map((anchor) => anchors[anchor.key])).size === needed.length;
@@ -77,7 +87,9 @@ export function BodyForm({
       ? radiusError === null
       : radiusKind === 'to-point'
         ? radiusPoint !== '' && radiusPoint !== anchors[needed[0].key]
-        : radiusFace !== '';
+        : radiusKind === 'body-radius'
+          ? radiusBody !== '' && factorError === null
+          : radiusFace !== '';
 
   const radiusOf = (): BodyRadius | null => {
     if (radiusKind === 'expr') return { kind: 'expr', value: radiusExpr };
@@ -85,6 +97,16 @@ export function BodyForm({
       // The measurement always starts from the body's own reference point: «радиус шара равен OA».
       const from = anchors[needed[0].key];
       return from && radiusPoint ? { kind: 'to-point', from, to: radiusPoint } : null;
+    }
+    if (radiusKind === 'body-radius') {
+      // A factor of one is the absence of a factor: the document never holds `factor: '1'`.
+      const unit = factor.ok && radEq(factor.value, RAD_ONE);
+      return radiusBody ? { kind: 'body-radius', bodyId: radiusBody, ...(unit ? {} : { factor: radiusFactor.trim() }) } : null;
+    }
+    if (radiusKind === 'to-plane') {
+      const from = anchors[needed[0].key];
+      const plane = faces.find((face) => face.ids.join('|') === radiusFace);
+      return from && plane ? { kind: 'to-plane', from, refs: faceRefsForDisplay(scene, plane.ids) } : null;
     }
     const face = faceChoices.find((choice) => choice.face.ids.join('|') === radiusFace);
     return face ? { kind: radiusKind, refs: [...face.face.ids] } : null;
@@ -147,6 +169,15 @@ export function BodyForm({
                 { value: 'to-point', label: tr('расстоянием до точки') },
                 { value: 'face-incircle', label: tr('вписанной окружностью грани') },
                 { value: 'face-circumcircle', label: tr('описанной окружностью грани') },
+                { value: 'to-plane', label: tr('расстоянием до плоскости грани') },
+                {
+                  value: 'body-radius',
+                  label:
+                    scene.bodies.length === 0
+                      ? `${tr('радиусом другого тела')} — ${tr('Сначала постройте круглое тело.')}`
+                      : tr('радиусом другого тела'),
+                  disabled: scene.bodies.length === 0,
+                },
               ]}
               ariaLabel={tr('Способ задания радиуса')}
             />
@@ -171,6 +202,39 @@ export function BodyForm({
               onChange={setRadiusPoint}
               options={pointOptions}
               ariaLabel={tr('Точка на поверхности')}
+            />
+          ) : radiusKind === 'body-radius' ? (
+            <>
+              <OperandSelect
+                operand="body"
+                value={radiusBody}
+                onChange={setRadiusBody}
+                options={[{ value: '', label: tr('— тело —') }, ...bodyChoices]}
+                ariaLabel={tr('Тело, радиус которого берётся')}
+              />
+              <Field label={tr('Множитель')} error={factorError} errorId={factorErrorId}>
+                <TextInput
+                  mono
+                  width="5em"
+                  value={radiusFactor}
+                  invalid={factorError !== null}
+                  onChange={setRadiusFactor}
+                  onEnter={add}
+                  ariaLabel={tr('Множитель радиуса')}
+                  ariaDescribedBy={factorErrorId}
+                />
+              </Field>
+            </>
+          ) : radiusKind === 'to-plane' ? (
+            <OperandSelect
+              operand="face"
+              value={radiusFace}
+              onChange={setRadiusFace}
+              options={[
+                { value: '', label: tr('— выберите грань —') },
+                ...faces.map((face) => ({ value: face.ids.join('|'), label: faceName(scene, face.ids) })),
+              ]}
+              ariaLabel={tr('Грань плоскости радиуса')}
             />
           ) : (
             <OperandSelect
@@ -204,7 +268,11 @@ export function BodyForm({
                     ? tr('Задайте радиус положительным числом или выражением.')
                     : radiusKind === 'to-point'
                       ? tr('Выберите точку, до которой считается радиус.')
-                      : tr('Выберите грань, окружность которой задаёт радиус.')}
+                      : radiusKind === 'body-radius'
+                        ? tr('Выберите тело и положительный множитель.')
+                        : radiusKind === 'to-plane'
+                          ? tr('Выберите грань, до плоскости которой считается радиус.')
+                          : tr('Выберите грань, окружность которой задаёт радиус.')}
             </p>
           ) : null}
           <AddSubmit>

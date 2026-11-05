@@ -1,5 +1,5 @@
 /** Area relations consume complete incidence and metric certificates. */
-import { RAD_ONE, radEq, radSub, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare } from '../../math/rad';
+import { RAD_ONE, radEq, radSub, radAdd, radDiv, radFromInt, radMul, radSign, radSqrt, radSquare, radIsZero } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { figureVertices } from '../claim/sectionTruth';
 import { definitionWitnesses } from '../definitions/declarations';
@@ -30,6 +30,27 @@ function* demanded<K extends AreaBinding['kind']>(view: RuleView, kind: K): Iter
     yield binding as Extract<AreaBinding, { kind: K }>;
   }
 }
+/** The division of `point` on the segment from the apex to a figure vertex, read off the exact coordinates (a screen: the premise is proved). */
+function screenedDivision(snapshot: ProofSnapshot, point: string, apex: string, excluded: readonly string[]): Extract<Claim, { kind: 'division' }> | null {
+  const at = resolvePoint(snapshot, point),
+    from = resolvePoint(snapshot, apex);
+  if (!at || !from || !snapshot.figure) return null;
+  const offset = vSub(at, from);
+  for (const vertex of figureVertices(snapshot.figure)) {
+    if (vertex === apex || excluded.includes(vertex)) continue;
+    const to = resolvePoint(snapshot, vertex);
+    if (!to) continue;
+    const span = vSub(to, from);
+    const axis = ([span.x, span.y, span.z] as const).findIndex((value) => !radIsZero(value));
+    if (axis < 0) continue;
+    const pick = (v: typeof span) => [v.x, v.y, v.z][axis];
+    const t = radDiv(pick(offset), pick(span));
+    if (!t || radIsZero(t) || radEq(t, RAD_ONE)) continue;
+    const claim: Claim = { kind: 'division', point, a: apex, b: vertex, t };
+    if (holds(snapshot, claim)) return claim;
+  }
+  return null;
+}
 function homothety(
   snapshot: Parameters<typeof direction>[0],
   b: Extract<AreaBinding, { kind: 'section.area-homothety' }>,
@@ -55,6 +76,7 @@ function homothety(
 }
 export const sectionAreaHomothety = makeRule({
   id: 'section.area-homothety',
+  theorem: { backwardEarly: true },
   backwardKinds: ['polygon-area-sq'],
   *backward(view) {
     if (view.goal.kind !== 'polygon-area-sq' || !validCycle(view.goal.cycle) || !view.snapshot.figure) return;
@@ -67,10 +89,11 @@ export const sectionAreaHomothety = makeRule({
         if (!view.spend()) return;
         const record = view.snapshot.points[point];
         const division =
-          record &&
-          definitionWitnesses(point, record.definition).find(
-            (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && (claim.a === apex || claim.b === apex),
-          );
+          (record &&
+            definitionWitnesses(point, record.definition).find(
+              (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && (claim.a === apex || claim.b === apex),
+            )) ||
+          screenedDivision(view.snapshot, point, apex, first);
         if (!division) break;
         divisions.push(division);
         second.push(division.a === apex ? division.b : division.a);
@@ -140,7 +163,35 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
   const goal = view.goal;
   if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || !validCycle(goal.cycle)) return;
   const cycle = goal.cycle as Square;
-  for (let at = 0; at < 4; at++) {
+  const snapshot = view.snapshot();
+  const squared = (segment: LineRef) => {
+    const a = resolvePoint(snapshot, segment[0]),
+      b = resolvePoint(snapshot, segment[1]);
+    return a && b ? vLenSq(vSub(b, a)) : null;
+  };
+  // The longer base is taken first: the altitude from the shorter base to it is the school route for equal legs.
+  const longerFirst = (at: number) => {
+    const a = squared([cycle[at], cycle[(at + 1) % 4]]),
+      b = squared([cycle[(at + 2) % 4], cycle[(at + 3) % 4]]);
+    return a && b && radSign(radSub(a, b)) > 0 ? 0 : 1;
+  };
+  // The early scan offers the altitude of an isosceles trapezoid only; the exact model recognizes it, it is no premise.
+  const isosceles = (at: number) => {
+    const [a, b, c, d] = ([
+      [cycle[at], cycle[(at + 1) % 4]],
+      [cycle[(at + 2) % 4], cycle[(at + 3) % 4]],
+      [cycle[(at + 1) % 4], cycle[(at + 2) % 4]],
+      [cycle[(at + 3) % 4], cycle[at]],
+    ] as LineRef[]).map(squared);
+    return !!a && !!b && !!c && !!d && radSign(radSub(a, b)) > 0 && radEq(c, d);
+  };
+  if (![0, 1, 2, 3].some(isosceles)) return;
+  // Only the polygon the task asks for: its pieces keep the later scan.
+  const asked = (view.requestedGoals?.() ?? []).some(
+    (root) => (root.kind === 'section-area-sq' || root.kind === 'polygon-area-sq') && sameCycle(root.cycle, cycle),
+  );
+  if (!asked) return;
+  for (const at of [0, 1, 2, 3].sort((x, y) => longerFirst(x) - longerFirst(y) || x - y)) {
     if (!view.spend()) return;
     const first: LineRef = [cycle[at], cycle[(at + 1) % 4]],
       second: LineRef = [cycle[(at + 2) % 4], cycle[(at + 3) % 4]];
@@ -153,14 +204,11 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
         [cycle[(at + 1) % 4], cycle[(at + 2) % 4]],
         [cycle[(at + 3) % 4], cycle[at]],
       ] as const;
-      const squared = (segment: LineRef) => {
-        const a = resolvePoint(view.snapshot(), segment[0]),
-          b = resolvePoint(view.snapshot(), segment[1]);
-        return a && b ? vLenSq(vSub(b, a)) : null;
-      };
       const [a, b, c, d] = [...bases, ...legs].map(squared);
+      let offered = false;
       // The model selects the equal-leg roles, while the shared agenda proves all four lengths and the parallelism.
-      if (a && b && c && d && radSign(radSub(a, b)) > 0 && radEq(c, d))
+      if (a && b && c && d && radSign(radSub(a, b)) > 0 && radEq(c, d)) {
+        offered = true;
         yield {
           kind: 'row',
           obligation: {
@@ -174,12 +222,18 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
             ],
           },
         };
+      }
       const binding = { kind: 'section.area-parallel-bases', cycle, bases, vertex, foot } as const;
       const facts = polygonMetricProposals(view.snapshot(), [...cycle, foot], [], view.spend);
       const premises = parallelBasesHypotheses(view.snapshot(), binding, (segment) =>
         findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, segment) && radSign(claim.value) > 0),
       );
-      if (premises) yield { kind: 'row', obligation: { binding, premises: premises.map(openPolygonMetric), conditions: [] } };
+      if (premises) {
+        offered = true;
+        yield { kind: 'row', obligation: { binding, premises: premises.map(openPolygonMetric), conditions: [] } };
+      }
+      // One altitude gives the area: a second foot would only spend the auxiliaries the lengths still need.
+      if (offered) return;
     }
   }
 }
@@ -188,6 +242,7 @@ export const sectionAreaParallelBases = makeRule({
   id: 'section.area-parallel-bases',
   theorem: {
     inverse: parallelBasesInverse,
+    backwardEarly: true,
     outputs: (binding) => {
       return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
     },

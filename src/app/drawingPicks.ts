@@ -30,6 +30,8 @@ export type ScenePicks = Pick<
   | 'onPickPolyhedron'
   | 'onPickPolyhedronFace'
   | 'onPickCircle'
+  | 'onPickAxis'
+  | 'onPickGrid'
   | 'onPickSection'
   | 'onPickFace'
   | 'onPickBody'
@@ -150,10 +152,26 @@ export function drawingPicks({
       if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-circle', id, at });
       else if (!taskPickActive) selectObject({ kind: 'circle', id }, true, additive);
     },
-    onPickSection: (id, additive) => {
-      // A section names a plane, so a plane field takes it; it takes no point and
-      // no other field, and outside a task pick it is selected.
-      if (planeFieldWaiting) dispatch({ type: 'pick-section', id });
+    onPickAxis: (axis, at, additive) => {
+      // An axis names nothing a statement, a task field or a body field is waiting for; it is
+      // selected, or taken as the operand of the request that asked for one (`selectObject`).
+      // The Point tool and the segment tool put a point on it by its coordinate.
+      if (statementPickActive || taskPickActive || bodyTargetPickActive) return;
+      if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-axis', axis, at });
+      if (state.mode === 'select' && state.activeSlot === null) selectObject({ kind: 'axis', axis }, true, additive);
+    },
+    onPickGrid: (at) => {
+      // The grid is a target of the tools that place a point, in a scene without a figure (D-102).
+      if (statementPickActive || taskPickActive || bodyTargetPickActive) return;
+      if (state.mode === 'points' || state.mode === 'draw') dispatch({ type: 'pick-grid', at });
+    },
+    onPickSection: (id, at, additive) => {
+      // A section names a plane, so a plane field takes it; the tools that place a point put one
+      // on a plane in space (the press only reaches here for such a plane), and outside a task
+      // pick it is selected.
+      if (state.mode === 'points' || state.mode === 'draw') {
+        if (!statementPickActive && !taskPickActive && !bodyTargetPickActive) dispatch({ type: 'pick-plane', id, at });
+      } else if (planeFieldWaiting) dispatch({ type: 'pick-section', id });
       else if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
     },
     onPickFace: (ids, hit, additive) => {

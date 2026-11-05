@@ -192,8 +192,9 @@ export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: Reado
       [division.b, division.a],
     ]) {
       if (!known.has(anchor) || known.has(point) || !native.has(point)) continue;
-      const share = g.share(division.point, anchor, point),
-        t = radDiv(RAD_ONE, share.t);
+      const share = g.share(division.point, anchor, point);
+      // An endpoint share has no inverse ratio: the point is the anchor itself.
+      const t = radIsZero(share.t) ? null : radDiv(RAD_ONE, share.t);
       if (!t) continue;
       if (skip-- > 0) continue;
       const inverse = g.solveDivision({ point, a: anchor, b: division.point }, t, [division]);

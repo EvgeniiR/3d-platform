@@ -4,7 +4,7 @@ import type { Claim, Square, RuleBinding } from '../claim/types';
 import { holds } from '../claim/truth';
 import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
-const shape = (cycle: Square, property: 'parallelogram' | 'rhombus'): Claim => ({ kind: 'shape', cycle, property });
+const shape = (cycle: Square, property: 'parallelogram' | 'rhombus' | 'rectangle'): Claim => ({ kind: 'shape', cycle, property });
 const convex = (cycle: Square): Claim => ({ kind: 'convex-polygon', cycle });
 export const sectionRhombusDiagonals = makeRule({
   id: 'section.rhombus-diagonals',
@@ -48,11 +48,14 @@ export const sectionAreaParallelogram = makeRule({
     if (goal.kind !== 'polygon-area-sq' || goal.cycle.length !== 4 || new Set(goal.cycle).size !== 4) return;
     const cycle = goal.cycle as Square;
     if (!view.spend() || !holds(view.snapshot, shape(cycle, 'parallelogram'))) return;
+    // A rectangle has its own shorter area row, so the sides and a diagonal come early only for an oblique parallelogram.
+    if (view.early && holds(view.snapshot, shape(cycle, 'rectangle'))) return;
     const binding = { kind: 'section.area-parallelogram', cycle } as const;
     const premises = parallelogramHypotheses(binding, polygonMetricProposals(view.snapshot, cycle, [], view.spend));
     if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };
   },
   theorem: {
+    backwardEarly: true,
     outputs: (binding) => {
       return [{ kind: 'polygon-area-sq', cycle: binding.cycle }];
     },

@@ -1,6 +1,6 @@
 /** Demand-tabled concrete extraction from an append-only packed inference graph. */
 import { isOwnedInferenceWorkspace } from './inferenceWorkspace';
-import { immutable, isImmutableData } from './identity';
+import { isImmutableData } from './identity';
 import type { InferenceEdge, InferenceGraph, InferenceSupport, InferenceSupportRef } from './inferenceExtraction';
 import { createSupportInterner, supportInterningStats, type SupportInterningLimits } from './inferenceSupportInterner';
 
@@ -556,7 +556,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
             : 'exhausted'
           : 'waiting';
   const diagnostics = (): LiveExtractionStats =>
-    immutable({
+    Object.freeze({
       work,
       growthEdges,
       prefixChecks,
@@ -577,9 +577,9 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       emissions,
       retainedBytes,
       pending: jobs.size + deferredQueries.size + pendingRoots.length + (synchronization ? 1 : 0) + (activeQuery ? 1 : 0),
-      caps: [...caps, ...(closed && alternativesExcluded ? ['alternative-retention' as const] : [])],
+      caps: Object.freeze([...caps, ...(closed && alternativesExcluded ? ['alternative-retention' as const] : [])]),
       alternativesExcluded,
-      supportInterning: { ...interning },
+      supportInterning: Object.freeze({ ...interning }),
     });
   synchronize();
   return Object.freeze({
@@ -673,5 +673,7 @@ export function createLiveInferenceExtraction(graph: InferenceGraph, roots: () =
       return { status: status(), stats: diagnostics() };
     },
     diagnostics: () => ({ status: status(), stats: diagnostics() }),
+    /** The status and the cumulative work alone: a session reads them after every turn, where the full counters would be copied each time. */
+    progress: () => ({ status: status(), work }),
   });
 }

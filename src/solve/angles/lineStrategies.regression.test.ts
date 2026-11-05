@@ -8,6 +8,14 @@ import { stableKey } from '../claim/identity';
 import { prepareAngle } from './prepare';
 import { assertRetainedAngleEvidence, lineAngleInput, proveOrdinaryLines } from './ordinaryAngleProof.testSupport';
 
+// The authored definition of a point is retained either as the admitted source itself or as the division of its segment that the
+// checker reads from the same definition: the two forms tie in cost and both replay from the original source.
+const retainsDefinition = (result: ReturnType<typeof proveOrdinaryLines>, id: string, a: string, b: string) =>
+  result.proof.applications.some(
+    (app) =>
+      (app.binding.kind === 'source.admit' && app.binding.source === `definition.${id}`) ||
+      (app.binding.kind === 'construction.division' && app.binding.point === id && app.binding.a === a && app.binding.b === b),
+  );
 const noTranslation = (result: ReturnType<typeof proveOrdinaryLines>) =>
   expect(result.proof.applications.some((app) => app.rule === 'construction.translation' || app.rule === 'metric.translation-length')).toBe(
     false,
@@ -51,9 +59,7 @@ describe('ordinary source-owned line angle matrix', () => {
       const scene = templateScene('cube', { a: 'sqrt(2)' });
       scene.points.push({ id: 'TeacherPoint', name: 'Teacher point', role: 'aux', def: { kind: 'on-line', a: 'C', b: 'C1', t: share } });
       const result = proveOrdinaryLines(scene, ['A', 'TeacherPoint'], ['B1', 'B']);
-      expect(
-        result.proof.applications.some((app) => app.binding.kind === 'source.admit' && app.binding.source === 'definition.TeacherPoint'),
-      ).toBe(true);
+      expect(retainsDefinition(result, 'TeacherPoint', 'C', 'C1')).toBe(true);
     }
   });
   it('keeps method, route and authored-definition admission separate from geometry', () => {
@@ -115,7 +121,9 @@ describe('structural line-angle arguments over native role orbits', () => {
       const scene = templateScene('prism', { n: String(n), a, h: '5/3', origin }),
         cycle = scene.points.slice(offset * n, (offset + 1) * n).map((point) => point.id);
       const result = proveOrdinaryLines(scene, [cycle[n / 2], cycle[0]], [cycle[1], cycle[1 + n / 2]]);
-      expect(result.proof.applications.some((app) => app.rule === 'regular.diameter-incidence')).toBe(true);
+      // The diagonals of a square are read directly; the other even bases meet their diameters at the centre.
+      const reading = n === 4 ? 'square.diagonal-directions' : 'regular.diameter-incidence';
+      expect(result.proof.applications.some((app) => app.rule === reading)).toBe(true);
       expect(
         result.proof.applications.some(
           (app) => app.rule.startsWith('metric.') || app.rule === 'regular.radius' || app.rule === 'regular.chord',
@@ -123,16 +131,28 @@ describe('structural line-angle arguments over native role orbits', () => {
       ).toBe(false);
     }
   });
-  it('uses a given antipodal midpoint and reserves an unrelated coordinate alias', () => {
-    const scene = templateScene('prism', { n: '6', a: '2', h: '3', origin: 'center' });
-    scene.points.push({ id: 'chosen-centre', name: 'Teacher O', role: 'aux', def: { kind: 'on-line', a: 'E', b: 'B', t: '1/2' } });
-    scene.points.push({ id: 'coincident', name: 'Unrelated', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } });
-    const result = proveOrdinaryLines(scene, ['A', 'D'], ['B', 'E']);
-    expect(result.proof.applications.find((app) => app.binding.kind === 'regular.centre')?.binding).toMatchObject({
-      centre: 'chosen-centre',
+  describe('a given antipodal midpoint and an unrelated coordinate alias', () => {
+    const hexagon = () => {
+      const scene = templateScene('prism', { n: '6', a: '2', h: '3', origin: 'center' });
+      scene.points.push({ id: 'chosen-centre', name: 'Teacher O', role: 'aux', def: { kind: 'on-line', a: 'E', b: 'B', t: '1/2' } });
+      scene.points.push({ id: 'coincident', name: 'Unrelated', role: 'aux', def: { kind: 'coords', x: '0', y: '0', z: '0' } });
+      return scene;
+    };
+    const centres = (result: ReturnType<typeof proveOrdinaryLines>) =>
+      result.proof.applications.flatMap((app) => (app.binding.kind === 'regular.centre' ? [app.binding.centre] : []));
+    // The perpendicular diameters need no centre: the side altitude of the regular base proves the right angle by itself.
+    it('introduces nothing and never names the alias', () => {
+      const result = proveOrdinaryLines(hexagon(), ['A', 'D'], ['B', 'E']);
+      expect(centres(result).every((centre) => centre === 'chosen-centre')).toBe(true);
+      expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+      expect(stableKey(result.proof.applications)).not.toContain('coincident');
     });
-    expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
-    expect(stableKey(result.proof.applications)).not.toContain('coincident');
+    it('names the given point as the centre when the proof goes through the radius', () => {
+      const result = proveOrdinaryLines(hexagon(), ['A', 'D'], ['B', 'E'], ['regular.side-altitude']);
+      expect(centres(result)).toEqual(['chosen-centre']);
+      expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+      expect(stableKey(result.proof.applications)).not.toContain('coincident');
+    });
   });
   it('uses structural perpendicularity for square-base boxes under scale, height, reversal and native renaming', () => {
     for (const [a, c, rename, reverse] of [

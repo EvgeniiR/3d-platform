@@ -7,6 +7,7 @@ import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { radDiv, radEq, radFromInt, radMul, radSquare } from '../../math/rad';
 import { replay } from '../claim/replay';
+import type { Claim, GoalProofPolicy } from '../claim/types';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { SECTION_RULES } from './registry';
 
@@ -39,17 +40,26 @@ describe('cube midpoint section boundary and metric obligations', () => {
       if (division?.kind === 'division') expect(radEq(division.t, radDiv(radFromInt(1), radFromInt(2))!)).toBe(true);
     }
     const edgeSquare = radSquare(snapshot.figure.edges[0]);
+    // A proof that introduces a corner of the section spends the allowance of the section's own corners, which the default limits hold at none.
+    const limits = { goalCorners: checked.limits.goalCorners };
     for (let i = 0; i < recipe.cycle.length; i++)
       for (const offset of [1, 2]) {
         const a = recipe.cycle[i],
           b = recipe.cycle[(i + offset) % recipe.cycle.length];
+        const goal = (claim: Claim) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b);
+        const goalPolicy: GoalProofPolicy = {
+          id: 'section-side-length',
+          accept: (_snapshot, proof) => goal(proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output]),
+        };
         const metric = solveOrdinaryFixture({
           snapshot,
           rules: SECTION_RULES,
           authority: SECTION_AUTHORITY,
           context: checked.context,
           root: { kind: 'length-sq', segment: [a, b] },
-          goal: (claim) => claim.kind === 'length-sq' && claim.segment.includes(a) && claim.segment.includes(b),
+          goal,
+          goalPolicy,
+          limits,
         });
         expect(
           metric.status,
@@ -65,8 +75,9 @@ describe('cube midpoint section boundary and metric obligations', () => {
         if (metric.status !== 'proved') throw Error(metric.reason);
         const claim = metric.proof.applications.find((app) => app.id === metric.proof.root.app)!.outputs[metric.proof.root.output];
         expect(
-          replay(metric.snapshot, metric.candidate, metric.store, SECTION_RULES, undefined, SECTION_AUTHORITY, {
+          replay(metric.snapshot, metric.candidate, metric.store, SECTION_RULES, limits, SECTION_AUTHORITY, {
             context: checked.context,
+            goalPolicy,
           }).ok,
         ).toBe(true);
         expect(claim.kind).toBe('length-sq');

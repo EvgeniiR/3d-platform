@@ -46,10 +46,12 @@ export function rootAngleWitness(
     if (b.kind === 'angle.dihedral-realization') return { kind: 'rays', at: b.at, first: b.firstRay, second: b.secondRay, color: 'result' };
     if (b.kind === 'angle.line-plane-section') return { kind: 'rays', at: b.at, first: b.far, second: b.along, color: 'result' };
     if (b.kind === 'angle.line-plane-distance') {
-      const parent = app.premises.map((ref) => ({ app: archive.get(ref.app)!, output: ref.output })).find(({ app: producer, output }) => {
-        const distance = producer.outputs[output];
-        return distance.kind === 'distance-sq' && distance.point === b.far && distance.plane === b.plane;
-      });
+      const parent = app.premises
+        .map((ref) => ({ app: archive.get(ref.app)!, output: ref.output }))
+        .find(({ app: producer, output }) => {
+          const distance = producer.outputs[output];
+          return distance.kind === 'distance-sq' && distance.point === b.far && distance.plane === b.plane;
+        });
       const witness = parent?.app.binding;
       if (witness?.kind === 'distance.perpendicular' && witness.point === b.far && witness.plane === b.plane && witness.foot !== b.at)
         return { kind: 'rays', at: b.at, first: b.far, second: witness.foot, color: 'result' };
@@ -59,12 +61,19 @@ export function rootAngleWitness(
       if (measured?.kind === 'angle' && measured.value.cosSign < 0) return { kind: 'supplement' };
       return { kind: 'rays', at: b.at, first: b.far, second: b.foot, color: 'result' };
     }
-    if (b.kind !== 'angle.dihedral-half-plane' && b.kind !== 'angle.planes' && b.kind !== 'angle.line-plane-parallel-plane') return null;
+    if (
+      b.kind !== 'angle.dihedral-half-plane' &&
+      b.kind !== 'angle.planes' &&
+      b.kind !== 'angle.lines' &&
+      b.kind !== 'angle.line-plane-parallel-plane'
+    )
+      return null;
     const parent = app.premises.find((ref) => archive.get(ref.app)!.outputs[ref.output].kind === 'angle');
     if (!parent) return null;
     const angle = archive.get(parent.app)!.outputs[parent.output];
-    // The plane-angle theorem folds an obtuse dihedral to its supplement; it does not identify its old rays with the answer.
-    if (b.kind === 'angle.planes' && angle.kind === 'angle' && angle.value.cosSign < 0) return { kind: 'supplement' };
+    // The plane-angle theorem and the angle between lines fold an obtuse angle to its supplement; they do not identify its old rays with the answer.
+    if ((b.kind === 'angle.planes' || b.kind === 'angle.lines') && angle.kind === 'angle' && angle.value.cosSign < 0)
+      return { kind: 'supplement' };
     evidence = parent;
   }
   return null;
@@ -173,6 +182,16 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         angles.push({ at: b.at, first: b.a, second: b.b, color: 'result' });
         break;
       }
+      case 'classification.cube-poles':
+        contour(b.equator);
+        segment(b.poles, 'b');
+        break;
+      case 'classification.bipyramid-boundary':
+      case 'classification.cube-centre-edges':
+      case 'classification.regular-octahedron':
+        pyramid(b.equator, b.poles[0]);
+        pyramid(b.equator, b.poles[1], 'b');
+        break;
       case 'metric.pythagoras':
       case 'metric.pythagoras-leg':
       case 'metric.pythagoras-converse':
@@ -295,6 +314,16 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         polygons.push({ cycle: b.cycle, color: 'a' }, { cycle: b.projected, color: 'b' });
         [...b.cycle, ...b.projected].forEach((point) => points.add(point));
         break;
+      case 'area.regular-fan':
+        // The centre splits the polygon into equal central triangles; the radii are the fan's own construction.
+        b.cycle.forEach((point) => segment([b.centre, point]));
+        polygons.push({ cycle: [b.centre, b.cycle[0], b.cycle[1]], color: 'a', filled: true });
+        break;
+      case 'volume.trirectangular':
+        // The three mutually perpendicular edges are the factors of the volume; the opposite face closes the tetrahedron.
+        b.ends.forEach((end) => segment([b.vertex, end]));
+        contour(b.ends, 'b');
+        break;
       case 'solid.pyramid-volume':
       case 'volume.base-height':
         pyramid(b.base, b.apex);
@@ -360,6 +389,12 @@ export function checkedTeachingApplications(
       'metric.isosceles-trapezoid-altitude',
       'section.area-parallel-bases',
       'section.area-projection',
+      'area.regular-fan',
+      'volume.trirectangular',
+      'classification.cube-poles',
+      'classification.bipyramid-boundary',
+      'classification.cube-centre-edges',
+      'classification.regular-octahedron',
     ].includes(app.binding.kind),
   );
 }

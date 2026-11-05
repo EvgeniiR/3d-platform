@@ -27,6 +27,7 @@ export function sectionCue(geometry: SectionGeometry | null | undefined): Cue[] 
   if (geometry.kind === 'circle') {
     return [{ kind: 'circle', center: geometry.center, normal: geometry.normal, radiusSq: geometry.radiusSq, color: 'focus' }];
   }
+  if (geometry.kind === 'window') return [];
   return geometry.polygon.length >= 3 ? [{ kind: 'polygon', points: geometry.polygon, color: 'focus', filled: true }] : [];
 }
 

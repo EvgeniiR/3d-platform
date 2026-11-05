@@ -35,9 +35,36 @@ import { edgeLine, lineNaming } from './segmentNames';
 import { isLineSelection, type SceneObjectSelection } from './selection';
 import type { Action, AppState } from './store';
 
-export const PRACTICE_CLEAN: ViewportFlags = { labels: true, coords: false, dashed: true, faces: true, axes: false, grid: false };
-export const PRACTICE_DEFAULT: ViewportFlags = { labels: true, coords: false, dashed: true, faces: true, axes: true, grid: true };
-export const PRACTICE_WIREFRAME: ViewportFlags = { labels: true, coords: false, dashed: true, faces: false, axes: false, grid: false };
+export const PRACTICE_CLEAN: ViewportFlags = {
+  labels: true,
+  coords: false,
+  dashed: true,
+  faces: true,
+  axes: false,
+  grid: false,
+  unitVectors: false,
+  axisNumbers: false,
+};
+export const PRACTICE_DEFAULT: ViewportFlags = {
+  labels: true,
+  coords: false,
+  dashed: true,
+  faces: true,
+  axes: true,
+  grid: true,
+  unitVectors: false,
+  axisNumbers: false,
+};
+export const PRACTICE_WIREFRAME: ViewportFlags = {
+  labels: true,
+  coords: false,
+  dashed: true,
+  faces: false,
+  axes: false,
+  grid: false,
+  unitVectors: false,
+  axisNumbers: false,
+};
 /** How many milestones the fixed lesson has; reaching the last one finishes it. */
 export const PRACTICE_STEPS = 22;
 /** First step of the chapter where the taskbook window rather than the board answers. */

@@ -4,6 +4,7 @@ import { ScenePicker, type PickerHost } from './picker';
 import type { RenderFigure } from './renderFigure';
 import { findPracticeSpot, type PracticeScreenPoint } from './practiceSpot';
 import type { Vec } from '../geometry/vec';
+import { NO_CONTAINMENT } from '../geometry/containment';
 
 const project = (world: Vec, camera: THREE.Camera, width: number, height: number): PracticeScreenPoint => {
   const p = new THREE.Vector3(...world).project(camera);
@@ -27,6 +28,7 @@ function pickerFor(
     circles: [],
     bodies: [],
     polyhedra: [],
+    containment: NO_CONTAINMENT,
   };
   // Match the practice viewport's six face pickers and 10×8 point-sphere meshes.
   // Empty raycast groups hide the cost of searching on every moving-camera frame.

@@ -79,8 +79,8 @@ function compare<T extends { id: string }>(
 
 /** The fields of an object that are looks and nothing else. */
 function styleOf(item: object): string {
-  const { color, bold, hidden, arrow, extend } = item as Record<string, unknown>;
-  return JSON.stringify([color, bold, hidden, arrow, extend]);
+  const { color, bold, hidden, arrow, extend, dashed } = item as Record<string, unknown>;
+  return JSON.stringify([color, bold, hidden, arrow, extend, dashed]);
 }
 
 /**

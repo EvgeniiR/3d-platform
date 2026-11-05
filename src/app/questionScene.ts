@@ -26,7 +26,7 @@ function questionBody(body: SceneBody): object {
  * not added to a growing exception list. Conversely, every structural definition is
  * copied here visibly: points drive resolution and the hull, while exact constructions
  * and bodies remain part of the mathematical document. School proofs also require template
- * provenance. Title, hidden flags, sketch ink, edge styling, colours, weight, arrowheads and line extension
+ * provenance. Title, hidden flags, sketch ink, edge styling, colours, weight, dashes, arrowheads and line extension
  * never reach `solve`, so they are absent by construction.
  */
 export function questionScene(scene: Scene): string {
@@ -70,18 +70,27 @@ export function questionScene(scene: Scene): string {
 export function definitionShape(def: PointDef): object {
   switch (def.kind) {
     case 'coords':
+    case 'origin':
       return { kind: def.kind };
     case 'ratio':
-    case 'on-line':
       return { kind: def.kind, a: def.a, b: def.b };
+    case 'on-line':
+      // A point on an axis moves along that axis, which the question keeps (D-102).
+      return def.axis === undefined ? { kind: def.kind, a: def.a, b: def.b } : { kind: def.kind, axis: def.axis };
     case 'on-face':
       return { kind: def.kind, refs: def.refs };
+    case 'on-plane':
+      return { kind: def.kind, refs: def.refs, form: def.form, solve: def.solve };
+    case 'translate':
+      return { kind: def.kind, point: def.point, a: def.a, b: def.b };
     case 'on-circle':
       // The chart only says which half of the circle the parameter is read on; a drag
       // around the circle crosses from one to the other.
       return { kind: def.kind, circleId: def.circleId };
     case 'midpoint':
     case 'polyhedron-center':
+    case 'polyhedron-sphere-center':
+    case 'cone-sphere-center':
     case 'face-center':
     case 'face-incenter':
     case 'face-circumcenter':
@@ -108,7 +117,14 @@ export function definitionShape(def: PointDef): object {
 
 function bodyShape(body: SceneBody): object {
   const question = questionBody(body) as { radius: SceneBody['radius'] };
-  return { ...question, radius: body.radius.kind === 'expr' ? { kind: 'expr' } : body.radius };
+  // The radius typed is a value; the factor of another body's radius is one too, the body it follows is not.
+  const radius =
+    body.radius.kind === 'expr'
+      ? { kind: 'expr' }
+      : body.radius.kind === 'body-radius'
+        ? { kind: 'body-radius', bodyId: body.radius.bodyId }
+        : body.radius;
+  return { ...question, radius };
 }
 
 /**

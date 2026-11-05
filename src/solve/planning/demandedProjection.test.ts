@@ -73,7 +73,8 @@ it.each(['ru', 'en'] as const)('publishes the authored angle through source-owne
   expect(applications.some(({ rule }) => rule === 'parallel.midpoint-transfer' || rule === 'section.parallel-division-transfer')).toBe(
     true,
   );
-  expect(applications.some(({ rule }) => rule === 'perpendicular.two-directions')).toBe(true);
+  // The foot's line stands on the plane by the two-directions criterion or as a line of one of two perpendicular planes: equal proofs.
+  expect(applications.some(({ rule }) => rule === 'perpendicular.two-directions' || rule === 'perpendicular.plane-section')).toBe(true);
   expect(applications.some(({ rule }) => rule === 'angle.line-plane-projection' || rule === 'angle.line-plane-distance')).toBe(true);
   expect(
     replay(outcome.snapshot, outcome.candidate, outcome.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
@@ -148,7 +149,7 @@ it('keeps renamed source identities and carrier reversal independent of point sp
   for (const [at, point] of scene.points.entries()) {
     point.id = renamed.get(point.id)!;
     point.name = `X${at}`;
-    if (point.def.kind === 'on-line') {
+    if (point.def.kind === 'on-line' && point.def.axis === undefined) {
       point.def.a = renamed.get(point.def.a)!;
       point.def.b = renamed.get(point.def.b)!;
     }

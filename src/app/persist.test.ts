@@ -536,6 +536,119 @@ describe('new kinds of points survive writing the document', () => {
   });
 });
 
+describe('sphere centres of a polyhedron and a cone', () => {
+  const cube = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
+  const withCone = (extraPoints: unknown[], body: Record<string, unknown> = { id: 'body-1', kind: 'cone', base: 'A', apex: 'A1' }) =>
+    authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [{ ...body, radius: { kind: 'expr', value: '2' } }],
+        extraPoints,
+      },
+    });
+
+  it('round-trips both kinds', () => {
+    const parsed = parseDocument(
+      withCone([
+        { name: 'M', def: { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: cube } },
+        { name: 'N', def: { kind: 'polyhedron-sphere-center', sphere: 'circumscribed', refs: cube } },
+        { name: 'P', def: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: 'body-1' } },
+      ]),
+    );
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+    const defs = parsed.document.scene.points.filter((point) => point.role === 'aux').map((point) => point.def);
+    expect(defs).toEqual([
+      { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: cube },
+      { kind: 'polyhedron-sphere-center', sphere: 'circumscribed', refs: cube },
+      { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: 'body-1' },
+    ]);
+    const again = validateDocumentState(canonicalDocument(parsed.document));
+    expect(again?.scene.points.filter((point) => point.role === 'aux').map((point) => point.def)).toEqual(defs);
+  });
+
+  it('refuses an unknown sphere, too few points and a body that is not a cone, each at its own path', () => {
+    expect(errorPaths(withCone([{ name: 'M', def: { kind: 'polyhedron-sphere-center', sphere: 'around', refs: cube } }]))).toContain(
+      'scene.extraPoints[0].def.sphere',
+    );
+    expect(
+      errorPaths(withCone([{ name: 'M', def: { kind: 'polyhedron-sphere-center', sphere: 'inscribed', refs: ['A', 'B'] } }])),
+    ).toContain('scene.extraPoints[0].def.refs');
+    const cylinder = { id: 'body-1', kind: 'cylinder', base: 'A', top: 'A1' };
+    expect(
+      errorPaths(withCone([{ name: 'M', def: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: 'body-1' } }], cylinder)),
+    ).toHaveLength(1);
+    expect(errorPaths(withCone([{ name: 'M', def: { kind: 'cone-sphere-center', sphere: 'inscribed', bodyId: 'body-9' } }]))).toHaveLength(
+      1,
+    );
+  });
+
+  it('opens a version 36 document unchanged and refuses the version after the current one', () => {
+    const older = parseDocument(authored({ version: 36 }));
+    expect(older.ok).toBe(true);
+    if (older.ok) expect(older.document.version).toBe(DOCUMENT_VERSION);
+    expect(parseDocument(authored({ version: DOCUMENT_VERSION + 1 })).ok).toBe(false);
+  });
+});
+
+describe('a radius by the distance to a plane', () => {
+  const sphere = (radius: Record<string, unknown>) =>
+    authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        extraPoints: [{ name: 'M', def: { kind: 'coords', x: '2', y: '2', z: '2' } }],
+        bodies: [{ id: 'body-1', kind: 'sphere', center: 'M', radius }],
+      },
+    });
+
+  it('round-trips and is refused with a path when a point is missing', () => {
+    const radius = { kind: 'to-plane', from: 'M', refs: ['A', 'B', 'C', 'D'] };
+    const parsed = parseDocument(sphere(radius));
+    if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+    expect(parsed.document.scene.bodies[0].radius).toEqual(radius);
+    expect(validateDocumentState(canonicalDocument(parsed.document))?.scene.bodies[0].radius).toEqual(radius);
+
+    expect(errorPaths(sphere({ kind: 'to-plane', from: 'Z', refs: ['A', 'B', 'C'] }))).toContain('scene.bodies[0].radius.from');
+    expect(errorPaths(sphere({ kind: 'to-plane', from: 'M', refs: ['A', 'B'] }))).toContain('scene.bodies[0].radius.refs');
+    expect(errorPaths(sphere({ kind: 'to-plane', from: 'M', refs: ['A', 'B', 'Z'] }))).toContain('scene.bodies[0].radius.refs');
+  });
+});
+
+describe('a radius taken from another body', () => {
+  const scene = (second: Record<string, unknown>, firstRadius: Record<string, unknown> = { kind: 'expr', value: '2' }) =>
+    authored({
+      scene: {
+        template: { id: 'cube', params: { a: '4' } },
+        bodies: [
+          { id: 'body-1', kind: 'cylinder', base: 'A', top: 'A1', radius: firstRadius },
+          { id: 'body-2', kind: 'cone', base: 'B', apex: 'B1', radius: second },
+        ],
+      },
+    });
+
+  it('round-trips with and without a factor', () => {
+    for (const radius of [
+      { kind: 'body-radius', bodyId: 'body-1' },
+      { kind: 'body-radius', bodyId: 'body-1', factor: '1/2' },
+    ]) {
+      const parsed = parseDocument(scene(radius));
+      if (!parsed.ok) throw new Error(parsed.errors.map((issue) => `${issue.path}: ${issue.message}`).join('; '));
+      expect(parsed.document.scene.bodies[1].radius).toEqual(radius);
+      expect(validateDocumentState(canonicalDocument(parsed.document))?.scene.bodies[1].radius).toEqual(radius);
+    }
+  });
+
+  it('refuses a missing target, itself, a cycle and a factor that is not positive, each with a path', () => {
+    expect(errorPaths(scene({ kind: 'body-radius', bodyId: 'body-9' }))).toEqual(['scene.bodies[1].radius.bodyId']);
+    expect(errorPaths(scene({ kind: 'body-radius', bodyId: 'body-2' }))).toEqual(['scene.bodies[1].radius.bodyId']);
+    expect(errorPaths(scene({ kind: 'body-radius', bodyId: 'body-1' }, { kind: 'body-radius', bodyId: 'body-2' }))).toEqual([
+      'scene.bodies[0].radius.bodyId',
+      'scene.bodies[1].radius.bodyId',
+    ]);
+    expect(errorPaths(scene({ kind: 'body-radius', bodyId: 'body-1', factor: '-1' }))).toEqual(['scene.bodies[1].radius.factor']);
+    expect(errorPaths(scene({ kind: 'body-radius', bodyId: 'body-1', factor: 3 }))).toContain('scene.bodies[1].radius.factor');
+  });
+});
+
 describe('sketch in the document', () => {
   it('migrates a version 13 document through the v14 boundary into v15', () => {
     const older = authored({

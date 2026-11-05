@@ -4,7 +4,7 @@ import { tr } from '../../i18n/messages';
 import { capitalize } from '../../math/format';
 import { sectionId, withSection } from '../../model/sceneObjects';
 import { describeSection } from '../../model/sceneWording';
-import type { Scene } from '../../model/types';
+import { SPACE_TARGET, type Scene } from '../../model/types';
 import type { SceneObjectSelection } from '../selection';
 import type { AxialSectionPlan, ParallelSectionPairPlan } from '../sectionConstructions';
 import type { ConstructionPlan } from '../parallelConstructions';
@@ -59,7 +59,8 @@ export function builtSectionPair(state: AppState, plan: Extract<ParallelSectionP
 export function builtSection(state: AppState, scene: Scene, id: string): AppState {
   const section = scene.sections.find((candidate) => candidate.id === id);
   const name = section ? describeSection(scene, section) : tr('сечение');
-  return builtObject(state, scene, { kind: 'section', id }, tr('{{0}} построено', [capitalize(name)]));
+  const sentence = section?.target === SPACE_TARGET ? tr('{{0}} построена', [capitalize(name)]) : tr('{{0}} построено', [capitalize(name)]);
+  return builtObject(state, scene, { kind: 'section', id }, sentence);
 }
 
 /**

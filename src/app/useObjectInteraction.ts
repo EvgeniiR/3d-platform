@@ -13,7 +13,14 @@ import type { ScenePickHit } from '../scene/renderFigure';
 import type { Action, AppState } from './store';
 import { acceptsOperand, runObjectAction, type ObjectAction, type ObjectActionContext } from './objectActions';
 import { multiObjectActions, type collectingAction } from './multiObjectActions';
-import { liveSelections, sameSelection, updateSelections, type SceneObjectSelection, type SceneObjectSelections } from './selection';
+import {
+  liveSelections,
+  sameSelection,
+  updateSelections,
+  withoutHiddenAxes,
+  type SceneObjectSelection,
+  type SceneObjectSelections,
+} from './selection';
 import type { SegmentCrossing } from '../model/onSegment';
 import type { FigureRoute } from '../ui/figure/FigurePanel';
 
@@ -37,6 +44,9 @@ export interface ObjectInteractionInput {
   selectedObjects: SceneObjectSelections;
   setSelectedObjects: Dispatch<SetStateAction<SceneObjectSelections>>;
   setCollectingActionId: (id: string | null) => void;
+  /** «Добавить к выбору» is armed: the next object chosen joins the selection (`useSelectionState`). */
+  addingToSelection: boolean;
+  setAddingToSelection: (adding: boolean) => void;
   setHoveredObject: Dispatch<SetStateAction<SceneObjectSelection | null>>;
   setSceneHoverPointId: (id: string | null) => void;
   /** The request that is collecting objects, with its prompt and operand rule (`collectingAction`). */
@@ -62,6 +72,8 @@ export function useObjectInteraction({
   selectedObjects,
   setSelectedObjects,
   setCollectingActionId,
+  addingToSelection,
+  setAddingToSelection,
   setHoveredObject,
   setSceneHoverPointId,
   collecting,
@@ -123,9 +135,10 @@ export function useObjectInteraction({
   // A selected object is workspace state, but it must not outlive the model object it
   // points to after deletion, a template rebuild, or undo.
   useEffect(() => {
-    setSelectedObjects((current) => liveSelections(current, state.scene, faces));
-    setHoveredObject((current) => liveSelections(current ? [current] : [], state.scene, faces)[0] ?? null);
-  }, [faces, state.scene]);
+    const axes = state.presentation.flags.axes;
+    setSelectedObjects((current) => withoutHiddenAxes(liveSelections(current, state.scene, faces), axes));
+    setHoveredObject((current) => withoutHiddenAxes(liveSelections(current ? [current] : [], state.scene, faces), axes)[0] ?? null);
+  }, [faces, state.scene, state.presentation.flags.axes]);
 
   useEffect(() => {
     if (selectedObjects.length === 0) setCollectingActionId(null);
@@ -175,7 +188,9 @@ export function useObjectInteraction({
     } else if (collecting && collectOperand) {
       if (!nameCollectedObject(selection)) return;
     } else {
-      setSelectedObjects((current) => updateSelections(current, selection, additive));
+      // An armed «Добавить к выбору» makes this one press additive, whatever the pointer or the list was.
+      setSelectedObjects((current) => updateSelections(current, selection, additive || addingToSelection));
+      if (addingToSelection) setAddingToSelection(false);
     }
     if (!selection || !revealInspector) return;
     showLeftColumn(true);
@@ -237,10 +252,18 @@ export function useObjectInteraction({
       return false;
     }
     const named = [...selectedObjects, selection];
+    const ready =
+      named.length < collecting.request.total
+        ? undefined
+        : multiObjectActions(actionContext, named).find((candidate) => candidate.id === collecting.action.id);
+    // The last object can never make this construction: say why and keep waiting for another (D-042).
+    if (ready?.refusesOperands) {
+      dispatch({ type: 'set-message', message: ready.hint ?? tr('Это построение здесь невозможно') });
+      return false;
+    }
     setSelectedObjects(named);
     if (named.length < collecting.request.total) return true;
     setCollectingActionId(null);
-    const ready = multiObjectActions(actionContext, named).find((candidate) => candidate.id === collecting.action.id);
     if (!ready) return true;
     runReadyAction(ready);
     return true;
@@ -288,6 +311,11 @@ export function useObjectInteraction({
     }
     if (collecting) {
       dispatch({ type: 'set-message', message: tr('Объект не выбран. {{0}}', [collecting.request.prompt]) });
+      return;
+    }
+    // A press that names nothing ends the wait for one more object and leaves the chosen ones as they are.
+    if (addingToSelection) {
+      setAddingToSelection(false);
       return;
     }
     selectObject(null);

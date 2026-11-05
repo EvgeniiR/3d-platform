@@ -6,7 +6,7 @@ import type { IncrementalGeometryView, IncrementalGeometryCursor } from './incre
 import { openPolygonMetric } from './polygonMetricProposals';
 import { factKey } from '../claim/identity';
 import { certifiesPolygonPartition, polygonChordPartitions, polygonChordPartitionsCursor } from '../claim/polygonPartitions';
-import type { Claim, Cycle, LineRef, RuleBinding, RuleRegistry, Square } from '../claim/types';
+import type { Claim, Cycle, LineRef, ProofSnapshot, RuleBinding, RuleRegistry, Square } from '../claim/types';
 import { boundPremises, direction, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
 type Binding = Extract<RuleBinding, { kind: 'section.area-trapezoid-strip' }>;
@@ -36,6 +36,15 @@ function support(b: Binding): Claim[] {
 }
 function valid(b: Binding) {
   return trapezoidStripLayouts(b.cycle, b.parts).some((layout) => layout.bases.every((base, i) => sameLine(base, b.bases[i])));
+}
+
+/** The exact model compares the outer bases; the theorem's check still reads their proved lengths. */
+function equalOuterBases(snapshot: ProofSnapshot, { bases }: Binding) {
+  const [outer, , opposite] = bases.map((segment) => {
+    const [a, b] = segment.map((point) => resolvePoint(snapshot, point));
+    return a && b ? vLenSq(vSub(b, a)) : null;
+  });
+  return !!outer && !!opposite && radEq(outer, opposite);
 }
 
 /** Invert the original strip theorem over polygon chords, retaining every premise as an open obligation. */
@@ -91,6 +100,7 @@ export const sectionAreaTrapezoidStrip = makeRule({
     outputKinds: ['polygon-area-sq'],
     reads: [],
     backwardEarly: true,
+    deferred: true,
     inverse: stripInverse,
     outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }],
     dependencies: (binding) => ({ points: [...new Set([...binding.cycle, ...binding.transversal])], planes: [] }),
@@ -104,7 +114,13 @@ export const sectionAreaTrapezoidStrip = makeRule({
           for (const second of layout.bases[2]) {
             if (!view.spend()) return;
             const binding: Binding = { kind: 'section.area-trapezoid-strip', ...layout, transversal: [first, second] };
-            if (valid(binding) && [...binding.bases, binding.transversal].every((line) => !!direction(view.snapshot, line)))
+            // The exact model rejects a layout whose bases are not parallel or whose transversal is not perpendicular.
+            if (
+              valid(binding) &&
+              [...binding.bases, binding.transversal].every((line) => !!direction(view.snapshot, line)) &&
+              support(binding).every((claim) => holds(view.snapshot, claim)) &&
+              equalOuterBases(view.snapshot, binding)
+            )
               yield {
                 binding,
                 premises: [

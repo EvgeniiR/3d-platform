@@ -5,7 +5,7 @@ import { holds } from '../claim/truth';
 import { centreId } from '../planning/structure/virtualPoints';
 import { theoremLength } from './theoremDeclaration';
 import { compare, factKey } from '../claim/identity';
-import type { Claim, Cycle, LineRef, RuleView, RuleBinding } from '../claim/types';
+import type { BackwardView, Claim, Cycle, LineRef, RuleView, RuleBinding } from '../claim/types';
 import {
   RAD_ONE,
   RAD_ZERO,
@@ -84,26 +84,93 @@ export const constructionDivision = makeRule({
   },
 });
 
+/** The divisions of a point that its definition states or the checked facts already hold. */
+function divisionsOf(view: BackwardView, point: string): Extract<Claim, { kind: 'division' }>[] {
+  const record = view.snapshot.points[point];
+  const found = new Map<string, Extract<Claim, { kind: 'division' }>>();
+  for (const claim of [...(record ? definitionWitnesses(point, record.definition) : []), ...(view.factsOfKind?.('division') ?? view.facts ?? [])])
+    if (claim.kind === 'division' && claim.point === point) found.set(factKey(claim), claim);
+  return [...found.values()];
+}
+
 export const regularCentre = makeRule({
   id: 'regular.centre',
-  theorem: { forwardFacts: true, outputKinds: ['polygon-centre'], reads: ['regular-polygon', 'division'] },
+  theorem: {
+    forwardFacts: true,
+    outputKinds: ['polygon-centre'],
+    reads: ['regular-polygon', 'division'],
+    backwardEarly: true,
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
+  backwardKinds: ['polygon-centre'],
+  /** A centre that the figure defines as a division asks for exactly the divisions its hypotheses read. */
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'polygon-centre' || goal.cycle.length !== 3 || !validCycle(goal.cycle)) return;
+    if (!(view.requestedGoals?.() ?? []).some((root) => root.kind === 'tetra-volume-sq')) return;
+    const { cycle } = goal;
+    const polygon = { kind: 'regular-polygon' as const, cycle };
+    for (const d of divisionsOf(view, goal.point)) {
+      if (!view.spend()) return;
+      if (cycle.length !== 3) {
+        for (let at = 0; at < cycle.length / 2; at++)
+          if (division([d], goal.point, cycle[at], cycle[at + cycle.length / 2], HALF))
+            yield {
+              binding: { kind: 'regular.centre', cycle, centre: goal.point },
+              premises: [polygon, { kind: 'division', point: goal.point, a: d.a, b: d.b, t: d.t }],
+              conditions: [],
+            };
+        continue;
+      }
+      for (const midpoint of [d.a, d.b])
+        for (let at = 0; at < 3; at++) {
+          if (!view.spend()) return;
+          if (!division([d], goal.point, cycle[at], midpoint, TWO_THIRDS)) continue;
+          const median = divisionsOf(view, midpoint).find((m) => division([m], midpoint, cycle[(at + 1) % 3], cycle[(at + 2) % 3], HALF));
+          if (!median) continue;
+          yield {
+            binding: { kind: 'regular.centre', cycle, centre: goal.point, medianMidpoint: midpoint },
+            premises: [
+              polygon,
+              { kind: 'division', point: median.point, a: median.a, b: median.b, t: median.t },
+              { kind: 'division', point: goal.point, a: d.a, b: d.b, t: d.t },
+            ],
+            conditions: [],
+          };
+        }
+    }
+  },
   *bindings(view) {
     const candidates = divisions(view);
     if (!candidates) return;
-    const byPoint = new Map(candidates.map((claim) => [claim.point, claim]));
+    const byPoint = new Map<string, Extract<Claim, { kind: 'division' }>[]>();
+    for (const claim of candidates) byPoint.set(claim.point, [...(byPoint.get(claim.point) ?? []), claim]);
     for (const { claim } of [...view.facts].sort((a, b) => compare(a.key, b.key))) {
       if (!view.spend()) return;
       if (claim.kind !== 'regular-polygon' || !validCycle(claim.cycle)) continue;
+      const { cycle } = claim;
       for (const d of candidates) {
         if (!view.spend()) return;
-        if (claim.cycle.length !== 3) yield { kind: 'regular.centre', cycle: claim.cycle, centre: d.point };
-        else
+        // Only a division that the theorem's own hypotheses can read is proposed: the centre halves a diagonal of an even
+        // polygon, or cuts a median of a triangle at two thirds from the vertex.
+        if (cycle.length !== 3) {
+          const diagonal = cycle.some(
+            (_, at) => at < cycle.length / 2 && !!division([d], d.point, cycle[at], cycle[at + cycle.length / 2], HALF),
+          );
+          if (diagonal) yield { kind: 'regular.centre', cycle, centre: d.point };
+        } else
           for (const endpoint of [d.a, d.b]) {
             if (!view.spend()) return;
-            if (byPoint.has(endpoint)) yield { kind: 'regular.centre', cycle: claim.cycle, centre: d.point, medianMidpoint: endpoint };
+            const halves = byPoint.get(endpoint);
+            if (!halves) continue;
+            const median = cycle.some(
+              (vertex, at) =>
+                !!division([d], d.point, vertex, endpoint, TWO_THIRDS) &&
+                !!division(halves, endpoint, cycle[(at + 1) % 3], cycle[(at + 2) % 3], HALF),
+            );
+            if (median) yield { kind: 'regular.centre', cycle, centre: d.point, medianMidpoint: endpoint };
           }
       }
     }

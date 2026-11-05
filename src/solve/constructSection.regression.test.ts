@@ -8,8 +8,10 @@ import { NOT_SKEW_PAIR } from '../model/planeRef';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
+import type { Scene } from '../model/types';
 import { NOTE_BUDGET, answerKey, type Pt } from './types';
 import { KIND_METHODS } from './methodSupport';
+import { sweepSize } from '../test/deep.testSupport';
 import { solve } from './solvers';
 
 const bodies: [string, string, Record<string, string>][] = [
@@ -34,6 +36,25 @@ function candidatePoints(faces: readonly (readonly V3[])[]): V3[] {
   }
   return out;
 }
+
+/** The scene with every edge midpoint of the faces added as an authored midpoint of the edge's two vertices. */
+function withEdgeMidpoints(scene: Scene, vertices: readonly Pt[], faces: readonly (readonly V3[])[]): Scene {
+  const next = structuredClone(scene);
+  const vertexAt = (position: V3): Pt => vertices.find((point) => vEq(point.position, position))!;
+  const seen = new Set<string>();
+  for (const face of faces)
+    face.forEach((p, i) => {
+      const [a, b] = [vertexAt(p), vertexAt(face[(i + 1) % face.length])];
+      const key = [a.id, b.id].sort().join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      const id = `E${seen.size}`;
+      next.points.push({ id, name: id, role: 'aux', def: { kind: 'midpoint', a: a.id, b: b.id } });
+    });
+  return next;
+}
+
+const TRACE_EVERY = sweepSize(12, 1);
 
 function spread<T>(list: readonly T[], cap: number): T[] {
   if (list.length <= cap) return [...list];
@@ -65,6 +86,7 @@ describe('“Construct section”: the answer is the section itself', () => {
       slots: { plane: [at('B'), at('D'), at('A1')] },
       faces: figure.faces.map((face) => [...face.positions]),
       allPoints: points,
+      scene: built.scene,
       method: 'synthetic',
     });
     expect(outcome.ok).toBe(false);
@@ -79,7 +101,9 @@ describe('“Construct section”: the answer is the section itself', () => {
     const figure = computeFigure(built.scene, resolveScene(built.scene));
     const faces = figure.faces.map((face) => [...face.positions]);
     const points = candidatePoints(faces);
-    const named = toSolvePoints(figure);
+    // The section methods read the plane's points as scene points: a midpoint is authored as one.
+    const scene = withEdgeMidpoints(built.scene, toSolvePoints(figure), faces);
+    const named = toSolvePoints(computeFigure(scene, resolveScene(scene)));
     const triples: [V3, V3, V3][] = [];
     for (let i = 0; i < points.length; i += 1)
       for (let j = i + 1; j < points.length; j += 1)
@@ -91,14 +115,8 @@ describe('“Construct section”: the answer is the section itself', () => {
       if (!plane) continue;
       const cut = crossSection(faces, plane);
       if (!cut.ok) continue;
-      const slots = {
-        plane: [
-          { id: 'X', name: 'X', position: a },
-          { id: 'Y', name: 'Y', position: b },
-          { id: 'Z', name: 'Z', position: c },
-        ] as Pt[],
-      };
-      const base = { slots, faces, scene: built.scene, allPoints: [...named, ...slots.plane] };
+      const slots = { plane: [a, b, c].map((position) => named.find((point) => vEq(point.position, position))!) };
+      const base = { slots, faces, scene, allPoints: named };
       const outcome = solve('construct-section', base);
       if (cut.section.kind !== 'polygon') {
         expect(outcome.ok).toBe(false);
@@ -125,16 +143,16 @@ describe('“Construct section”: the answer is the section itself', () => {
         expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
         for (const line of step.lines) expect(line).not.toMatch(/[А-Яа-яЁё]/);
       }
+      // A trace proof is a search of its own, 0.5 to 4 s: the default tier traces every TRACE_EVERY-th polygon once enough traces
+      // have been checked, the deep tier all.
+      if (traced > 5 && polygons % TRACE_EVERY !== 0) continue;
       const byTraces = solve('construct-section', { ...base, method: 'traces' });
       if (byTraces.ok) {
         traced += 1;
         expect(answerKey(byTraces.solution)).toBe(answerKey(outcome.solution));
-        // The constructed contour and its vertices end the argument in one stage: merged into the closing step, or, when proved
-        // vertex lemmas follow the closing, the vertex list that follows them. It carries the section drawn.
+        // The constructed contour ends the argument in its last step: it carries the section drawn.
         const last = byTraces.solution.steps.at(-1)!;
-        expect(['traces-close', 'traces-vertices']).toContain(last.id);
         expect(last.cues.some((cue) => cue.kind === 'polygon')).toBe(true);
-        if (last.id === 'traces-close') expect(last.lines.length).toBeGreaterThanOrEqual(2);
       }
     }
     expect(polygons).toBeGreaterThan(30);
