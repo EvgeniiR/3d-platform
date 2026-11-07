@@ -434,8 +434,3 @@ export function AppearanceBlock({
 function isActionNote(action: ObjectAction): boolean {
   return Boolean(action.disabled || action.hintIsStatus);
 }
-
-/** Whether any action of the list has a description for the inspector's "?" to reveal. */
-export function hasActionExplanation(actions: readonly ObjectAction[]): boolean {
-  return actions.some((action) => action.hint && !isActionNote(action));
-}

@@ -19,7 +19,6 @@ import type {
   EvidenceRef,
   ProofContext,
   ReplayedProof,
-  RuleRegistry,
   RenderPlan,
   SearchResult,
   SearchStats,
@@ -47,7 +46,7 @@ export function createCompetitionObjective<Value, Plan extends RenderPlan = Rend
   );
 }
 
-export function aggregate<Plan extends RenderPlan>(attempts: readonly CompetitionAttempt<Plan>[]): SearchStats {
+function aggregate<Plan extends RenderPlan>(attempts: readonly CompetitionAttempt<Plan>[]): SearchStats {
   const sum = (key: keyof Omit<SearchStats, 'caps' | 'pruned'>) => attempts.reduce((total, attempt) => total + attempt.found.stats[key], 0);
   return {
     proposals: sum('proposals'),
@@ -63,29 +62,6 @@ export function aggregate<Plan extends RenderPlan>(attempts: readonly Competitio
 }
 function rootClaim(proof: ReplayedProof): Claim | undefined {
   return proof.applications.find((app) => app.id === proof.root.app)?.outputs[proof.root.output];
-}
-/** Only proposal enumeration may differ from the independent replay registry. */
-export function compatibleRules(plans: readonly CompetitionPlan[], registry: RuleRegistry): boolean {
-  const full = new Map(registry.map((rule) => [rule.id, rule]));
-  return (
-    full.size === registry.length &&
-    plans.every(
-      ({ rules }) =>
-        new Set(rules.map((rule) => rule.id)).size === rules.length &&
-        rules.every((rule) => {
-          const original = full.get(rule.id);
-          return (
-            original &&
-            rule.check === original.check &&
-            rule.revision === original.revision &&
-            rule.cost === original.cost &&
-            rule.family === original.family &&
-            rule.chapter === original.chapter &&
-            rule.print === original.print
-          );
-        }),
-    )
-  );
 }
 
 export interface CompetitionFinalState<Plan extends RenderPlan = RenderPlan> {

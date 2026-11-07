@@ -9,9 +9,9 @@ import { claimPoints } from './truth';
 import type { Claim, EvidenceRef, LineRef, ProofSnapshot, ReplayedProof } from './types';
 import type { SchoolExplanationObligation, SchoolExplanationProfileId, SchoolExplanationRule } from './schoolPresentationTypes';
 
-export const EXPLANATION_PROFILE = 'perpendicular-distance-pythagoras-v1' as const;
+const EXPLANATION_PROFILE = 'perpendicular-distance-pythagoras-v1' as const;
 /** These are admission bounds, not evidence of exhaustive proof search or teacher approval. */
-export const EXPLANATION_PROFILE_SPEC = immutable({
+const EXPLANATION_PROFILE_SPEC = immutable({
   id: EXPLANATION_PROFILE,
   compositions: ['box-pythagoras', 'six-edge-tetrahedron-perpendicular-distance'],
   grouping: 'one-whole-application-per-stage',

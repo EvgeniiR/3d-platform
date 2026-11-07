@@ -42,7 +42,7 @@ export function sourceDeclarationBindings(snapshot: Pick<ProofSnapshot, 'figure'
 }
 
 /** Finite metadata inventory for the already selected source closure, not the whole scene. */
-export const METRIC_SOURCE_DOMAIN_LIMITS = Object.freeze({ points: 40, work: 4096, depth: 32, bytes: 65536 });
+const METRIC_SOURCE_DOMAIN_LIMITS = Object.freeze({ points: 40, work: 4096, depth: 32, bytes: 65536 });
 export type MetricSourceDomainLimits = { readonly points: number; readonly work: number; readonly depth: number; readonly bytes: number };
 export function metricSourceCapabilities(
   snapshot: Pick<ProofSnapshot, 'figure' | 'points'> & Partial<Pick<ProofSnapshot, 'planes'>>,

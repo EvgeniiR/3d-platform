@@ -49,7 +49,7 @@ export function sectionBase(input = sectionInput()): ProofSnapshot {
     section: { kind: 'section', plane, goalCorners: [] },
   });
 }
-export const inventoryFixture: SectionInventoryFixture = ({ base, question }) => {
+const inventoryFixture: SectionInventoryFixture = ({ base, question }) => {
   const cap = sectionCapability(base);
   if (!cap || (cap.family !== 'cube-parallel-triangle' && cap.family !== 'pyramid-midpoint-diagonal')) return [];
   const auxiliaries: Record<string, PointRecord & { origin: 'auxiliary' }> = {};

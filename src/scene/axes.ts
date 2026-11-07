@@ -135,8 +135,8 @@ export function axisPickSpans(extents: readonly AxisExtent[], shown: boolean): A
 /* ─────────────────────── the unit vectors i, j, k (D-102) ─────────────────────── */
 
 /** The names of the frame's unit vectors, along Ox, Oy, Oz. */
-export const UNIT_VECTOR_NAMES = ['i', 'j', 'k'] as const;
-export type UnitVectorName = (typeof UNIT_VECTOR_NAMES)[number];
+const UNIT_VECTOR_NAMES = ['i', 'j', 'k'] as const;
+type UnitVectorName = (typeof UNIT_VECTOR_NAMES)[number];
 
 /**
  * A unit of the drawing is one length unit of the document only when the scale is a number of
@@ -146,9 +146,9 @@ export type UnitVectorName = (typeof UNIT_VECTOR_NAMES)[number];
 export const unitVectorsAvailable = (scale: MeasureScale): boolean => scale.kind !== 'symbol';
 
 /** A unit shorter than this on the screen draws no unit vector: a vector is never drawn longer than its unit (D-069). */
-export const UNIT_VECTOR_LEAST_PX = 24;
+const UNIT_VECTOR_LEAST_PX = 24;
 /** Back in at this length: the arrows do not flicker while the camera hovers at the edge. */
-export const UNIT_VECTOR_BACK_PX = 28;
+const UNIT_VECTOR_BACK_PX = 28;
 
 /** Whether the unit vectors may be drawn when a unit takes `pixels` on the screen, given whether they were. */
 export const unitVectorsLongEnough = (was: boolean, pixels: number): boolean =>

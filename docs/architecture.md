@@ -38,6 +38,7 @@ stored data holds codes, never language (D-021).
 | `src/i18n/` | Message catalog (Russian source, reviewed English), locale selection, plural and number rules, the pre-application page text (`sitePage.ts`) |
 | `src/cloud/`, `src/auth/` | Client side of the account and cloud: HTTP backend, sign-in service, remembered auth outcome |
 | `src/admin/` | The operator's analytics page |
+| `src/present/` | Authored presentations, outside the exact model and the document: engine, shell, stage, effects, topics and their catalog ([presentations.md](architecture/presentations.md)) |
 | `src/testing/` | Test doubles of the contract: in-memory cloud and catalog backends, the cloud-e2e seam |
 | `server/` | Fastify API: `routes/`, `auth/`, `documents/`, `shares/`, `catalog/`, `db/` (SQL migrations), `maintenance/`, `mail/`, `testing/` (PGlite harness); see [backend.md](backend.md) |
 | `e2e/`, `playwright*.ts` | Browser suites (PC and board projects, cloud UI) |
@@ -46,7 +47,8 @@ stored data holds codes, never language (D-021).
 
 Layering rules that hold throughout: `math` and `geometry` know nothing of React or the document;
 `model` may not reach up into `tasks`, `app` or `ui`; `solve` never touches Three.js; the renderer never
-re-solves a task; `model/sketch.ts` imports nothing from the exact model.
+re-solves a task; `model/sketch.ts` imports nothing from the exact model; `present` reaches only `three`, React,
+`i18n`, `math`, `geometry` and `vendor`, and only the dynamic import of its route in `src/main.tsx` reaches it.
 
 ## Shared invariants
 
@@ -78,6 +80,7 @@ the constraints that are not obvious from the code.
 | [tasks.md](architecture/tasks.md) | Scene links, the task statement, the library window and the task book, favourites, metrics, problem variants | `src/tasks/`, `src/app/share.ts`, `catalog.ts`, `favorites.ts` |
 | [solver.md](architecture/solver.md) | The solvers and the step contract, how the arguments relate, method choice, solution freshness, the walkthrough | `src/solve/`, `src/ui/Walkthrough.tsx` |
 | [ui.md](architecture/ui.md) | The composition root, panels and actions, text and theme, layout, density, gestures, built-in help and the guided lesson | `src/app/App.tsx`, `src/ui/`, `src/input/` |
+| [presentations.md](architecture/presentations.md) | The presentation route, the timeline and the player, the frame contract, what a topic supplies | `src/present/` |
 | [i18n.md](architecture/i18n.md) | Interface language and the page served before the application starts | `src/i18n/` |
 
 Server structure is in [backend.md](backend.md) and the contract in [backend-api.md](backend-api.md); the

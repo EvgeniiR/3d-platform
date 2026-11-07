@@ -1,0 +1,72 @@
+# Presentations
+
+Authored lessons that explain an idea, played by the teacher to a class, on their own stage and frame loop, outside the exact model and the document (D-105). Code: `src/present/`. The module map, data flow and shared invariants are in [the architecture](../architecture.md).
+
+## Responsibilities
+
+| Path | Owns |
+|---|---|
+| `engine/timeline.ts` | Compiling actions into a timeline, `stateAt`, the words of a moment |
+| `engine/player.ts` | The position in the show and every way it changes; what the shell shows at a position |
+| `engine/clock.ts` | The frame loop and the decision to draw |
+| `engine/hand.ts` | How a held thing follows the hand |
+| `engine/tier.ts` | The two tiers of a picture: measuring the first frames and what a machine has settled on |
+| `engine/topic.ts` | The contracts: `Topic` and `Stage` |
+| `ui/` | The shell: parts, question and answer, the table rail, Back, Next, branch buttons, the room and tier switches, the way out at the end, the error boundary, the module's stylesheet and fonts |
+| `fonts/` | Subsets of Noto Serif and Noto Sans, Cyrillic and Latin, with their license, `OFL.txt`; the signs `≈ → −` are not in these faces and come from the system |
+| `stage/` | The sheet stage: renderer, camera, the sheet with its traced shadow, ribbons and plates; the shape of a frame and the colours of the two rooms |
+| `fx/` | The effects a frame is drawn with: the sun, the light front, the copper body, the marks, the flight into the table, and the plain numbers they read |
+| `topics/<id>/` | One presentation: its story, its model and claims, the frame as a pure function, the stage that wires them |
+| `catalog.ts` | Id to lazily loaded topic. What the library prints for a show is in `src/tasks/presentations.ts`, since the application may not reach this module |
+| `PresentationPage.tsx` | The page: loads the topic, joins the position, the clock, the stage and the hand to the shell, answers an unknown id |
+
+`engine`, `ui`, `stage` and `fx` know no topic.
+
+## The route
+
+`#presentation=<id>` is a hash address of the ordinary page, so hosting, the three documents and offline opening need nothing of their own: the chunk and the fonts are in `precache.json` like every asset (D-089), a few percent of that list, fetched behind the page. The fonts are declared by the chunk (`ui/fonts.ts`), not in the stylesheet every page loads. The inline script of the page head paints the room of the address before the first frame. `src/main.tsx` reads the hash before anything else. On the route it waits for the language and loads the page alone; it starts no account check, counts no page start and does not import `app/App`. No state is shared with the workspace, so a `hashchange` that changes the presentation or crosses the route reloads the page. An unknown id gets a sentence and a link to the workspace.
+
+The way in is the Presentations section of the library, a link to a new tab, so the board and its history stay where they are. The way out is `Topic.workspace`, an `#s=` address offered at the rest of the last step: leaving the route reloads the page in that tab, and the workspace treats it as any incoming link, asking before it replaces work and keeping the replaced work in recent replacements (`docs/architecture/tasks.md`). `src/app/presentationExit.test.ts` reads the address with the application's own parser.
+
+A failure of the page ends in `ui/ErrorBoundary.tsx`, not in the workspace's `ui/CrashScreen.tsx`: there is no work to rescue here, and that screen reaches `app/persist`, which would bring the proof chunks to this route. Of the exact layers the route loads only what `geometry/` sits in, for the rule of hidden edges and the vector helpers.
+
+## Data flow
+
+```text
+Topic (steps as lists of actions)
+  → compileShow: one timeline per step, each starting from the end of the one before
+  → position (step, time, rate, branch, what the hand holds), changed only by the player's functions
+  → the clock advances time
+  → stateOf: named numbers → Stage.draw → the topic's frame → sheet, effects, table
+  → shellOf: words, parts, buttons → the React shell
+```
+
+## The frame contract
+
+A state is a pure function of the step and the time, and a picture is a pure function of the state. Going back, finishing a step and returning from a branch are therefore only other times on the same timeline, with no second path and no record of what was played.
+
+- Next starts the following step; in the middle of a step it finishes it; during Back it turns the same frame forward again. It says which, and while the show moves it fills, as a function of the position, towards where a press would take it, since a frame between two actions looks finished. A press in the first moments of a step, or right after the press that finished one, is the second tap of a double and does nothing.
+- A hold stops forward play after a question, until the teacher presses: a guess has to come before what it is about. The world stands still, nothing is drawn, and the position is not a rest, so the hand and the branches stay out; the tier and the room change as at a rest. A press on the way to a hold takes the show to it, the press at it, which says what it does, plays the demonstration, and a press never skips one; for a second after that press Next takes no other, so that a second tap does not skip what the class waited for. The words of a hold are a function of the time, like any others.
+- Back runs the same timeline three times faster and lands on the rest of the previous step, past any hold.
+- A branch compiles over the resting state of its step and returns along itself, so the return is exact.
+- At the rest of a step marked `drag` the hand may hold values over the timeline, which it never changes. What the hand holds follows it over a few frames on a short leash (`engine/hand.ts`), because the sun is a short lever on a long shadow; the answer is asked again only once the hand stops, by letting go or by standing still, so the words never react to a sun that is passing. Leaving the step, the held values fade into the timeline instead of jumping.
+- A question or an answer does not exist before its moment. An answer that only adds to the one on screen keeps that answer's moment and does not fade again.
+- Rest draws nothing, as in D-094: `advance` returns the same position, and the clock draws only when it changed or `invalidate` was called (a press, the hand, a resize, the fonts arriving). A frame is not a React render: the shell renders only when what it shows changes.
+- The tier changes only at a rest or a hold. The first frames of a playing step are measured once, a slow machine takes the cheap tier for good, and a choice by hand ends the measuring; `?low=1` and `?low=0` pin it for a run. The stage is rebuilt on a new canvas, as for a change of room.
+- The first frame stands finished. A reload returns to it: the position is not saved, and the room and the tier are the only things kept, as device preferences.
+
+## What a topic supplies
+
+`Topic` in `engine/topic.ts`: title, parts, the base state, the steps with their actions, holds among them, the branches, the table, where the last step leads and `createStage`. The base state holds every value any action sets, and compiling refuses any other. A stage is an interface, so a topic may bring another implementation than the Three.js one. It draws into elements the shell owns: the canvas, the layer of labels, the layer above the rail, and the rail, whose rows React renders once and the stage then fills. The effects compile their shaders for one room, so the room switch rebuilds the stage on a new canvas and keeps the position.
+
+A topic that claims something keeps its claims beside its frame. In `topics/projection/` a caption names the claims it makes and `frame.regression.test.ts` tests each on the geometry over every rest the hand can reach, and walks every step for the world standing still outside the moves its timeline declares; the browser spec is left with behaviour, which is why the product needs no test seam. `tools/present/film.mjs` films the main path through the real page, for comparing by eye.
+
+All words in a topic are Russian message sources, whole sentences with their English in `src/i18n/en.json`; `ui` translates them at display time.
+
+## Invariants
+
+- **The module stands apart.** `src/test/presentLayers.test.ts` holds the layering and the stylesheet rule below. A named chunk takes the dependencies nothing else claims, so `vite.config.ts` names a chunk for React and the preload helper; inside `present` they would make the whole application import it, and the `isolated-present-chunk` build gate fails on any static import of that chunk.
+- **One stylesheet for every page.** `cssCodeSplit: false` merges all CSS, so every rule of `ui/present.css` starts with `.present`, in plain selectors: native nesting would reach the browser unlowered under the `es2022` target. The colours of the two rooms are in `ui/theme.ts`, set on the root as variables: a colour in CSS must be a token of the workspace (`src/ui/themeTokens.test.ts`).
+- **Fixed places.** Every block of the interface keeps its place for the whole show; a hidden button keeps its room and takes no press.
+- **One rule of hidden edges.** The dashes of a drawing come from `geometry/visible.ts`, with the sun as a parallel viewer.
+- **A rounded number says so (D-069).** What the marks and the table print is computed in `fx/read.ts`, with `≈` on every value that rounding changed and words where there is no number.

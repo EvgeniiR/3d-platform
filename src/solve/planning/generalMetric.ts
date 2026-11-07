@@ -9,18 +9,6 @@ const orthogonal = (a: LineRef, b: LineRef) => ({ kind: 'orthogonal-directions' 
 const same = (a: LineRef, b: LineRef) =>
   factKey({ kind: 'length-sq', segment: a, value: { terms: [] } }) === factKey({ kind: 'length-sq', segment: b, value: { terms: [] } });
 
-/** Source dimensions become available only through their original stated facts. */
-export function appendGeneralGivens(plan: MetricSpine): void {
-  for (const [source, record] of Object.entries(plan.base.sources))
-    if (record.origin.kind === 'template') plan.add({ kind: 'source.admit', source });
-  if (
-    (plan.base.figure?.kind === 'general-prism' || plan.base.figure?.kind === 'general-pyramid') &&
-    plan.base.figure.base.kind === 'parallelogram'
-  )
-    plan.add({ kind: 'definition.general-base', source: 'figure' });
-  if (plan.base.figure?.kind === 'general-prism') plan.add({ kind: 'definition.general-extrusion', source: 'figure' });
-}
-
 export function appendGeneralHeight(plan: MetricSpine): { apex: string; foot: string; plane: string } | null {
   const f = plan.base.figure;
   if (f?.kind !== 'general-prism' && f?.kind !== 'general-pyramid') return null;

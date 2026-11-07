@@ -1338,7 +1338,7 @@ export async function openAppearance(inspector: Locator): Promise<void> {
 }
 
 /** Opens the group of lines, where the direction of a vector stands beside the constructions on a line. */
-export async function openLines(inspector: Locator): Promise<void> {
+async function openLines(inspector: Locator): Promise<void> {
   const lines = inspector.locator('.panel-disclosure > button').filter({ hasText: /^Прямые и отрезки$/ });
   if ((await lines.count()) > 0 && (await lines.getAttribute('aria-expanded')) !== 'true') await lines.click();
 }

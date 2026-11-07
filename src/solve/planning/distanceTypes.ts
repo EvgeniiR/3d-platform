@@ -3,8 +3,6 @@ import type { LineRef, PlaneRecord, PointId, PointRecord, RuleId } from '../clai
 import type { RuleDemand } from './demandTypes';
 import type { RouteCode } from '../routes';
 
-export type { ClaimDemand } from './demandTypes';
-
 export type DistanceQuestion =
   | { readonly kind: 'distance-point-line'; readonly point: PointId; readonly line: LineRef }
   | { readonly kind: 'distance-point-plane'; readonly point: PointId; readonly plane: string };
@@ -25,4 +23,3 @@ export interface DistanceRecipe {
   /** The proposal budget a larger recipe asks for; the competition raises that plan's share to it and no other plan's. */
   readonly proposalAllowance?: number;
 }
-

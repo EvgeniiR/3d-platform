@@ -19,7 +19,7 @@ function* fanSteps(cycle: Cycle): InspectionSequence<readonly Triple[]> {
     yield { kind: 'value', value: triangles };
   }
 }
-export function polygonFansCursor(cycle: Cycle): InspectionCursor<readonly Triple[]> {
+function polygonFansCursor(cycle: Cycle): InspectionCursor<readonly Triple[]> {
   return inspectionCursor(fanSteps(cycle));
 }
 /** All vertex-rooted cyclic fans, with the original paid eager enumeration. */

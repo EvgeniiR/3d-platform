@@ -64,7 +64,7 @@ export function repeatedFactApplications(proof: ReplayedProof): number {
   return repeated;
 }
 /** Offset that orders unpriced candidates after every priced one under the `measured-first` policy. */
-export const UNMEASURED_TIER = 1e9;
+const UNMEASURED_TIER = 1e9;
 
 export function teachingObjective(setup: TeachingObjectiveSetup): CompleteProofObjective {
   const weights = setup.weights ?? TEACHING_WEIGHTS;

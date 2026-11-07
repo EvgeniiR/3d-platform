@@ -26,7 +26,7 @@ type NativeSectionOrbit =
   | 'prism6-short-rectangle'
   | 'octahedron-central-square'
   | 'pyramid12-axial-triangle';
-export interface HomotheticSectionCapability {
+interface HomotheticSectionCapability {
   readonly family: 'homothetic-section';
   readonly orbit: 'pyramid-base-level' | 'pyramid-face-parallel-line' | 'pyramid-reference-directions' | 'pyramid-face-parallel-plane';
   readonly apex: string;
@@ -71,7 +71,7 @@ export type ParallelFaceSectionCapability = {
       readonly goalCorners: 0;
     }
 );
-export type MidpointSectionCapability = {
+type MidpointSectionCapability = {
   readonly family: 'midpoint-section';
   readonly anchors: Triple;
   /** Inventory only: every proposed edge midpoint and reached vertex still needs a theorem proof. */
@@ -269,20 +269,6 @@ function midpointCapability(snapshot: ProofSnapshot, anchors: Triple): MidpointS
   if (!candidates.length || candidates.some((cap) => stableKey(inventory(cap)) !== stableKey(inventory(candidates[0])))) return null;
   return immutable(candidates.sort((a, b) => compare(stableKey(a), stableKey(b)))[0]);
 }
-/** Resolve only the declared M inventory; this helper supplies no midpoint or regularity premise. */
-export function midpointSectionCycle(capability: MidpointSectionCapability, goals: readonly Placement[]): Cycle | null {
-  if (goals.length !== capability.goalCorners || new Set(goals.map((goal) => goal.point)).size !== goals.length) return null;
-  const cycle: string[] = [];
-  for (const slot of capability.boundary) {
-    if ('point' in slot) cycle.push(slot.point);
-    else {
-      const matches = goals.filter((goal) => sameLine(goal.edge, slot.edge));
-      if (matches.length !== 1) return null;
-      cycle.push(matches[0].point);
-    }
-  }
-  return new Set(cycle).size === cycle.length ? cycle : null;
-}
 
 function parallelFaceCapability(snapshot: ProofSnapshot, anchors: Triple): ParallelFaceSectionCapability | null {
   const figure = figureCapabilities(snapshot.figure);
@@ -414,17 +400,6 @@ export function parallelFaceSectionCycle(capability: ParallelFaceSectionCapabili
   return new Set(cycle).size === cycle.length ? cycle : null;
 }
 
-/** Resolve the declared finite trace inventory; no computed section polygon supplies a slot. */
-export function traceSectionCycle(capability: TraceSectionCapability, goals: readonly Placement[]): Cycle | null {
-  if (goals.length !== capability.goalCorners || new Set(goals.map((goal) => goal.point)).size !== goals.length) return null;
-  const cycle = capability.boundary.map((slot) => {
-    if ('point' in slot) return slot.point;
-    const matching = goals.filter((goal) => sameLine(goal.edge, slot.edge));
-    return matching.length === 1 ? matching[0].point : null;
-  });
-  return cycle.every((point): point is string => point !== null) && new Set(cycle).size === cycle.length ? cycle : null;
-}
-
 function homotheticCapability(snapshot: ProofSnapshot, record: PlaneRecord): HomotheticSectionCapability | null {
   const figure = figureCapabilities(snapshot.figure);
   if (snapshot.section?.kind !== 'section' || figure?.kind !== 'regular-pyramid') return null;
@@ -510,20 +485,6 @@ function homotheticCapability(snapshot: ProofSnapshot, record: PlaneRecord): Hom
       }
     }
   return null;
-}
-/** Resolve a complete proposed H inventory by native edge, without selecting coordinates or shares. */
-export function homotheticSectionCycle(capability: HomotheticSectionCapability, goals: readonly Placement[]): Cycle | null {
-  if (goals.length !== capability.goalCorners || new Set(goals.map((g) => g.point)).size !== goals.length) return null;
-  const cycle: string[] = [];
-  for (const ray of capability.rays) {
-    if (ray.given) cycle.push(ray.given);
-    else {
-      const matching = goals.filter((p) => sameLine(p.edge, ray.edge));
-      if (matching.length !== 1) return null;
-      cycle.push(matching[0].point);
-    }
-  }
-  return new Set(cycle).size === cycle.length ? cycle : null;
 }
 
 /** Finite native role orbits; neither positions nor successful proof searches select a family. */

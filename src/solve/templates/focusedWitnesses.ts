@@ -6,23 +6,7 @@ import type { NamedWitnesses } from './witnesses';
 const cycleKey = (cycle: Cycle) => factKey({ kind: 'convex-polygon', cycle });
 const contour = (cycle: Cycle, color: 'a' | 'b' | 'aux') =>
   cycle.map((point, i) => ({ line: [point, cycle[(i + 1) % cycle.length]] as LineRef, color }));
-/** The area identity uses the complete right triangle and its altitude, independently. */
-export function rightTriangleAltitudeWitnesses(applications: readonly Application[]): NamedWitnesses | null {
-  const altitudes = applications.flatMap((app) => (app.binding.kind === 'metric.right-triangle-altitude' ? [app.binding] : []));
-  if (!altitudes.length) return null;
-  return {
-    segments: altitudes.flatMap(({ at, a, b, foot }) => [
-      { line: [at, a] as LineRef, color: 'a' as const },
-      { line: [at, b] as LineRef, color: 'a' as const },
-      { line: [a, b] as LineRef, color: 'a' as const },
-      { line: [at, foot] as LineRef, color: 'result' as const },
-    ]),
-    angles: altitudes.flatMap(({ at, a, b, foot }) => [
-      { at, first: a, second: b, color: 'a' as const },
-      { at: foot, first: at, second: a, color: 'result' as const },
-    ]),
-  };
-}
+
 export function regularSurfaceWitnesses(applications: readonly Application[], proof: ReplayedProof): NamedWitnesses | null {
   const altitudes = applications.flatMap((app) =>
     app.binding.kind === 'area.base-altitude'
@@ -105,34 +89,4 @@ export function volumeComparisonWitnesses(applications: readonly Application[], 
     return hull.faces.flatMap((face) => contour(face, color));
   };
   return { segments: [...edges(ratio.numerator, 'a'), ...edges(ratio.denominator, 'b')] };
-}
-
-/** Parallel-face similarity uses two finite triangles and the reached contour. */
-export function traceConstructionWitnesses(applications: readonly Application[]): NamedWitnesses | null {
-  if (applications.some((app) => /^(metric|area|angle)\./.test(app.rule))) return null;
-  const scale = applications.find((a) => a.binding.kind === 'section.triangle-scale');
-  const boundary = applications.find((a) => a.binding.kind === 'section.boundary');
-  if (scale?.binding.kind !== 'section.triangle-scale' || boundary?.binding.kind !== 'section.boundary') return null;
-  const first = scale.binding.first,
-    second = scale.binding.second;
-  if (applications.flatMap((a) => a.introduces).some((id) => ![...first, ...second].includes(id))) return null;
-  return { polygons: [{ cycle: boundary.binding.cycle, color: 'aux' }], segments: [...contour(first, 'a'), ...contour(second, 'b')] };
-}
-
-/** The common base and the two perpendicular heights explain the volume split. */
-export function bipyramidWitnesses(applications: readonly Application[]): NamedWitnesses | null {
-  const app = applications.find((app) => app.binding.kind === 'volume.bipyramid-partition' || app.binding.kind === 'volume.bipyramid-sum');
-  const b = app?.binding;
-  if (!b || (b.kind !== 'volume.bipyramid-partition' && b.kind !== 'volume.bipyramid-sum')) return null;
-  return {
-    points: [...b.equator, ...b.poles, b.centre],
-    polygons: [{ cycle: b.equator, color: 'aux', filled: true }],
-    segments: [
-      ...b.poles.flatMap((pole, i) =>
-        b.equator.map((vertex) => ({ line: [pole, vertex] as LineRef, color: i === 0 ? ('a' as const) : ('b' as const), label: false })),
-      ),
-      ...b.poles.map((pole) => ({ line: [pole, b.centre] as LineRef, color: 'result' as const })),
-    ],
-    angles: b.poles.map((pole) => ({ at: b.centre, first: pole, second: b.equator[0], color: 'result' as const })),
-  };
 }

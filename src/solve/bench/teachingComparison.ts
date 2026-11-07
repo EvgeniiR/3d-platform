@@ -1,9 +1,8 @@
 /** Offline same-pool comparison. Production neither captures nor double-formats these candidates. */
 import type { CompetitionPool } from '../claim/competition';
-import { compare, immutable, stableKey } from '../claim/identity';
-import { replay } from '../claim/replay';
-import { checkedTeachingQuality, scoreTeachingQuality, type TeachingQuality, type TeachingWeights } from '../claim/teachingQuality';
-import { NOTE_BUDGET, type Solution } from '../types';
+import { compare, immutable } from '../claim/identity';
+import { scoreTeachingQuality, type TeachingQuality } from '../claim/teachingQuality';
+import { type Solution } from '../types';
 export interface TeachingPoolRecord {
   readonly plan: string;
   readonly snapshot: string;
@@ -16,56 +15,7 @@ export interface TeachingPoolRecord {
   readonly solution?: Solution;
   readonly presentationSignature?: string;
 }
-export function compareTeachingPool(pool: CompetitionPool, weights: TeachingWeights): readonly TeachingPoolRecord[] {
-  return immutable(
-    pool.candidates.map((candidate) => {
-      const base = { plan: candidate.plan.id, snapshot: candidate.plan.snapshot.id, root: candidate.candidate.root };
-      const checked = replay(
-        candidate.plan.snapshot,
-        candidate.candidate,
-        candidate.store,
-        pool.registry,
-        candidate.limits,
-        pool.authority,
-        { context: pool.context, goalPolicy: candidate.plan.goalPolicy },
-      );
-      if (!checked.ok) return { ...base, status: 'replay-rejected' as const, reason: checked.error };
-      let solution: Solution;
-      try {
-        if (!candidate.finalize) throw Error('Missing real final formatter');
-        const result = candidate.finalize() as { solution?: Solution; publish?: () => Solution };
-        const formatted = result?.publish?.() ?? result?.solution;
-        if (!formatted) throw Error('Missing final solution');
-        solution = formatted;
-        if (!solution?.steps.length || solution.steps.some((step) => !step.note || step.note.length > NOTE_BUDGET || !step.cues.length))
-          throw Error('Incomplete or unreadable final solution');
-      } catch (error) {
-        return { ...base, status: 'format-rejected' as const, reason: String(error) };
-      }
-      try {
-        const teaching = checkedTeachingQuality(candidate.plan.snapshot, checked.proof, pool.registry);
-        return {
-          ...base,
-          status: 'publishable' as const,
-          control: checked.proof.quality!.cost,
-          teaching,
-          score: scoreTeachingQuality(teaching, weights),
-          solution,
-          presentationSignature: stableKey(solution),
-        };
-      } catch (error) {
-        return {
-          ...base,
-          status: 'publishable' as const,
-          control: checked.proof.quality!.cost,
-          solution,
-          score: null,
-          reason: 'Feature audit failed: ' + String(error),
-        };
-      }
-    }),
-  );
-}
+
 /** An incomplete model never becomes a zero-cost contender. This only orders the measured subpool. */
 export function teachingPoolOrder(records: readonly TeachingPoolRecord[]): readonly TeachingPoolRecord[] {
   return records

@@ -33,11 +33,7 @@ const plainCoefficient = (value: Rad) => {
   return /[+-]/.test(text.replace(/^\(.*\)\/\d+$/, '')) ? `(${text})` : text;
 };
 /** The consumed hypotenuse producer supplies the right angle for an exact algebraic reduction. */
-export function rightTriangleFootReduction(
-  app: Application,
-  proof: ReplayedProof,
-  needed: ReadonlyMap<string, ReadonlySet<number>>,
-): boolean {
+function rightTriangleFootReduction(app: Application, proof: ReplayedProof, needed: ReadonlyMap<string, ReadonlySet<number>>): boolean {
   if (app.binding.kind !== 'metric.foot-line-lengths') return false;
   const outputs = app.outputs.filter((_, at) => needed.get(app.id)?.has(at));
   if (!outputs.some((claim) => claim.kind === 'length-sq') || outputs.some((claim) => claim.kind === 'division')) return false;

@@ -125,6 +125,11 @@ along the edge of a dihedral angle, face on to a triangle.
 - **The library separates personal work and ready-made problems.** A clean start opens the
   problem book; existing work opens the personal collection. Publication management stays
   alongside those collections in the library window.
+- **A presentation explains an idea before the problems start.** The library's Presentations
+  section opens a ready-made lesson on parallel projection in a tab of its own: the teacher
+  plays it step by step, takes the sun by hand, and ends in the workspace with the figure of
+  the last step. It works offline once the site has been opened, and the lesson in progress
+  stays in its tab.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)
 

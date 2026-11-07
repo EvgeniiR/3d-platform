@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PALETTE, setPaletteTheme } from '../scene/palette';
 import { applyTheme, readStoredTheme, storeTheme } from './theme';
+import { storeTheme as storePresentationRoom } from '../present/ui/theme';
 import { THEME_BOOT_SCRIPT, THEME_STORAGE_KEY, renderThemeBoot } from './themeStorage';
 
 describe('theme', () => {
@@ -107,6 +108,21 @@ describe('theme', () => {
       new Function(THEME_BOOT_SCRIPT)();
       expect(document.documentElement.dataset.theme).toBe('dark');
       expect(THEME_BOOT_SCRIPT).toContain(`"${THEME_STORAGE_KEY}"`);
+    });
+
+    it('paints the room of a presentation on its address, so that the page behind it does not flash the other', () => {
+      const room = (hash: string) => {
+        location.hash = hash;
+        delete document.documentElement.dataset.theme;
+        new Function(THEME_BOOT_SCRIPT)();
+        location.hash = '';
+        return document.documentElement.dataset.theme;
+      };
+      expect(room('#presentation=projection')).toBe('dark');
+      storeTheme('dark');
+      storePresentationRoom('light');
+      expect(room('#presentation=projection')).toBe('light');
+      expect(room('')).toBe('dark');
     });
 
     it('is one classic script element, so that it runs before the first paint', () => {

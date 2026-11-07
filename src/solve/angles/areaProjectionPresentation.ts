@@ -1,12 +1,9 @@
 /** Complete semantic partition: each equal-height construction stays beside its right triangle. */
-import type { Application, ReplayedProof } from '../claim/types';
+import type { Application } from '../claim/types';
 import { noteEstimate } from '../planning/techniques/presentations/stepFit';
 import { NOTE_BUDGET } from '../types';
 import { STEP_ROW_LIMIT } from '../claim/stepRows';
 
-export function areaProjectionArgument(proof: ReplayedProof): boolean {
-  return proof.applications.find((app) => app.id === proof.root.app)?.rule === 'angle.area-projection';
-}
 export function areaProjectionGroups(
   applications: readonly Application[],
   rowCount: (applications: readonly Application[]) => number,

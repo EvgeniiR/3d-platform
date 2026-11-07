@@ -403,6 +403,12 @@
 .tasks-scene-card strong {
   font-size: var(--fs-body);
 }
+.tasks-presentations-note {
+  margin: 12px 0;
+}
+.tasks-scene-card a.btn {
+  text-decoration: none;
+}
 .tasks-card-secondary {
   margin: 0;
   grid-column: 1 / -1;

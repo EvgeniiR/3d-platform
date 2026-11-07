@@ -13,7 +13,7 @@ export default defineConfig({
   ...config,
   // The cloud UI is checked by a separate build, `playwright.cloud.config.ts`; the ordinary
   // offline build deliberately has no cloud.
-  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts', 'solver-runtime.spec.ts'],
+  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts', 'solver-runtime.spec.ts', 'presentation-performance.spec.ts'],
   projects: [
     {
       name: 'chromium',
@@ -28,7 +28,7 @@ export default defineConfig({
       name: 'board',
       // Anchored at the file name: `parallel-projection.spec.ts` is not `projection.spec.ts`.
       testMatch:
-        /(^|[\\/])(construction-operands|dihedral-teaching|step-views|methods|class-variants|class-variants-worker|board|workspace-design|authoring|library-destination|panel-density|exploration-replacement|class-variants-argument|targets|layout|net|projection|front-face|section-picking|section-alternatives|section-delivery|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses|demanded-angle|incremental-angle|flat-caption|flat-label-layout|section-mode-labels|section-progress|proof-premises|inscribed-bodies|free-plane|teacher-solution|point-playback)\.spec\.ts$/,
+        /(^|[\\/])(construction-operands|dihedral-teaching|step-views|methods|class-variants|class-variants-worker|board|workspace-design|authoring|library-destination|panel-density|exploration-replacement|class-variants-argument|targets|layout|net|projection|front-face|section-picking|section-alternatives|section-delivery|sketch|drag|scene-ink|point-plane-activation|angle-distance-activation|angle-intersection|solver-source-modes|solver-pyramid-modes|solver-witnesses|demanded-angle|incremental-angle|flat-caption|flat-label-layout|section-mode-labels|section-progress|proof-premises|inscribed-bodies|free-plane|teacher-solution|point-playback|presentation)\.spec\.ts$/,
       // A whiteboard has no hover; mouse preview/drag checks stay in desktop.
       grepInvert: /@mouse/,
       use: desktopChromium({ hasTouch: true }),

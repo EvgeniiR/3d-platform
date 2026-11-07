@@ -18,8 +18,6 @@ export type NewMark =
   | Omit<Extract<SceneMark, { kind: 'equal' }>, 'id'>
   | Omit<Extract<SceneMark, { kind: 'parallel' }>, 'id'>;
 
-export const MARK_COUNTS: readonly MarkCount[] = [1, 2, 3];
-
 export const lineKey = (line: readonly [string, string]): string => (line[0] < line[1] ? `${line[0]}|${line[1]}` : `${line[1]}|${line[0]}`);
 
 /**

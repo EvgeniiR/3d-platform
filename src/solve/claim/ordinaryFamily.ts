@@ -244,7 +244,7 @@ export interface RivalEntry {
   /** The head start of structural alternatives the rival's search gives general-purpose tools; zero admits the tools the restriction leaves at once. */
   readonly structureFirst?: number;
 }
-export interface RivalRestriction {
+interface RivalRestriction {
   readonly id: string;
   readonly forbidden: ReadonlySet<RuleId>;
 }

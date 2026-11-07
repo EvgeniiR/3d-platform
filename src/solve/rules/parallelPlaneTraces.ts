@@ -53,7 +53,7 @@ const valid = (snapshot: ProofSnapshot, b: Binding) =>
   !!direction(snapshot, b.second) &&
   [b.firstPlane, b.secondPlane, b.cutting].every((plane) => !!planeNormal(snapshot, plane));
 
-export const positionParallelPlaneTraces = makeRule({
+const positionParallelPlaneTraces = makeRule({
   id: 'position.parallel-plane-traces',
   theorem: {
     backwardEarly: true,

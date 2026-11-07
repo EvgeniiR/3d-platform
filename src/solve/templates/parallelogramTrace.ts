@@ -1,17 +1,11 @@
 /** Signed similarity equations for the independently checked parallelogram trace theorem. */
 import { tr } from '../../i18n/messages';
 import { RAD_ONE, RAD_ZERO, radSub } from '../../math/rad';
-import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
+import type { ProofSnapshot, ReplayedProof } from '../claim/types';
 import { parallelogramTraceCarriers } from '../rules/sectionParallelogramTrace';
 import { createSectionGeometry } from './sectionIncidence';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 
-export function parallelogramTraceProfile(app: Application): number | null {
-  return app.rule === 'section.parallelogram-trace-direction' || app.rule === 'section.parallelogram-trace-division' ? 9 : null;
-}
-export function parallelogramTraceNoteProfile(app: Application): number | null {
-  return parallelogramTraceProfile(app) === null ? null : 220;
-}
 export function createParallelogramTraceTemplate(snapshot: ProofSnapshot, proof: ReplayedProof, _math: MathRuntime): AngleFragmentRenderer {
   const apps = new Map(proof.applications.map((app) => [app.id, app]));
   return (app, context) => {

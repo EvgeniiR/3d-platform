@@ -47,7 +47,7 @@ import { solidGoalPolicy } from '../solids/solve';
 import { SOLID_RULES } from '../solids/registry';
 import { createSolidRenderPolicy } from '../solids/renderPolicy';
 import { publishSolidArgument } from '../solids/publish';
-import { preparePositionSource } from '../positions/prepare';
+import { preparePosition } from '../positions/prepare';
 import { positionGoalPolicy } from '../positions/solve';
 import { POSITION_ADAPTER_RULES } from '../positions/registry';
 import { positionRenderPolicy } from '../positions/renderPolicy';
@@ -434,7 +434,7 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
       }),
     };
   }
-  const task = ready(preparePositionSource(kind, input));
+  const task = ready(preparePosition(kind, input));
   return {
     base: task.source!,
     context: task.context,

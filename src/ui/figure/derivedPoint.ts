@@ -40,14 +40,14 @@ export type DerivedKind =
   | TriangleKind;
 
 /** A centre of the triangle on three points of the scene, as the form names the way of defining it. */
-export type TriangleKind = `triangle-${TriangleCentre}`;
+type TriangleKind = `triangle-${TriangleCentre}`;
 
-export function isTriangleKind(kind: DerivedKind): kind is TriangleKind {
+function isTriangleKind(kind: DerivedKind): kind is TriangleKind {
   return kind.startsWith('triangle-');
 }
 
 /** The centre a triangle kind stands for, or null for any other kind. */
-export function triangleCentreOf(kind: DerivedKind): TriangleCentre | null {
+function triangleCentreOf(kind: DerivedKind): TriangleCentre | null {
   return isTriangleKind(kind) ? (kind.slice('triangle-'.length) as TriangleCentre) : null;
 }
 

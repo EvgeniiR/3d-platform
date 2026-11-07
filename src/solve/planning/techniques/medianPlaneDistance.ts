@@ -58,15 +58,3 @@ export function medianPlaneDistance(proof: ReplayedProof) {
   if (proof.applications.flatMap((app) => app.introduces).length !== 1 || !midpoint.introduces.includes(a.midpoint)) return null;
   return { reading, altitude, criterion, normal, midpoint, foot, point: b.point, footPoint: b.foot, plane: b.plane };
 }
-
-/** The metric states its midpoint; the foot states its criterion once, with both defining conditions on one row. */
-export function medianPlaneDistanceSavings(proof: ReplayedProof, applications: readonly Application[]): number {
-  const motif = medianPlaneDistance(proof);
-  if (!motif || !proof.applications.every((app) => applications.includes(app))) return 0;
-  // Omitting the repeated side-squares equality reserves the possible extra physical row of the numeric equality chain.
-  // It grants no additional saving here: the full substituted Pythagoras calculation remains visible.
-  return (
-    (applications.includes(motif.midpoint) && applications.includes(motif.altitude) ? 1 : 0) +
-    (motif.foot && applications.includes(motif.foot) && applications.includes(motif.criterion) ? 2 : 0)
-  );
-}

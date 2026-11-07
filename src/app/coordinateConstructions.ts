@@ -33,7 +33,7 @@ import { withDrawnSegment, type ConstructionPlan } from './parallelConstructions
  * Ox, Oy, Oz are M₁, M₂, M₃ and those on Oxy, Oyz, Ozx are M₄, M₅, M₆. A taken name falls back
  * to the least free index.
  */
-export function frameTargetIndex(target: FrameTarget): number {
+function frameTargetIndex(target: FrameTarget): number {
   return target.kind === 'axis'
     ? { x: 1, y: 2, z: 3 }[target.axis]
     : { xy: 4, yz: 5, zx: 6 }[target.plane];
@@ -163,7 +163,7 @@ export interface WalkedVertices {
 const isOrigin = (scene: Scene, id: string): boolean => scene.points.some((point) => point.id === id && point.def.kind === 'origin');
 
 /** The name of the origin point: the letter O while it is free, then O1, O2, … */
-export const originName = (scene: Scene): string => (isFreePointName(scene, 'O') ? 'O' : nextIndexedName(scene, 'O'));
+const originName = (scene: Scene): string => (isFreePointName(scene, 'O') ? 'O' : nextIndexedName(scene, 'O'));
 
 /**
  * The one walk the box and the radius vector share. A vertex is found by its definition first;
@@ -336,7 +336,7 @@ export type CoordinateBoxShape =
 const AXIS_NAMES: readonly string[] = ['Ox', 'Oy', 'Oz'];
 
 /** The diagonal's name as the messages and the labels say it: «OM» for a point, «AB» for a pair. */
-export function diagonalName(scene: Scene, request: CoordinateBoxRequest, origin?: string): string {
+function diagonalName(scene: Scene, request: CoordinateBoxRequest, origin?: string): string {
   const name = (id: string) => displayName(pointName(scene, id));
   if (request.kind === 'pair') return `${name(request.a)}${name(request.b)}`;
   return origin ? `${name(origin)}${name(request.point)}` : radiusVectorName(scene, request.point);

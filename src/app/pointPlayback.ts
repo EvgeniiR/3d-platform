@@ -23,7 +23,7 @@ export const PLAYBACK_INTERVALS_MS = [480, 240, 120] as const;
 export type PlaybackSpeed = 0 | 1 | 2;
 
 /** The most points offered for a trace: a buttons row, not a list. */
-export const TRACE_CHOICES = 8;
+const TRACE_CHOICES = 8;
 
 interface Visit {
   share: Rat;
@@ -101,7 +101,7 @@ export function nextStop(session: PlaybackSession, direction: 1 | -1): Rat | nul
 }
 
 /** What a step skipped: the shares and the reason of the first of them. */
-export interface SkippedStops {
+interface SkippedStops {
   shares: Rat[];
   reason: string;
 }

@@ -18,7 +18,7 @@ import type { TriangleCentre } from './types';
 export type PositionOutcome = { ok: true; at: V3 } | { ok: false; reason: string };
 
 /** The three points do not span a triangle. */
-export const DEGENERATE_TRIANGLE = tr('Три точки лежат на одной прямой: треугольника нет');
+const DEGENERATE_TRIANGLE = tr('Три точки лежат на одной прямой: треугольника нет');
 
 /** The point a triangle's `centre` names, or the reason it does not exist in the exact numbers. */
 export function triangleCentre(centre: TriangleCentre, corners: readonly [V3, V3, V3]): PositionOutcome {

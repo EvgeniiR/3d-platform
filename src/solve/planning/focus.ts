@@ -29,14 +29,7 @@ import type { GoalDecomposition } from './goalObligations';
 const bindingKeys = new WeakMap<object, string>();
 /** Recompilation remembers the same declared recipe/profile; the registry itself conveys no checked evidence. */
 const continuationProfiles = new WeakMap<RuleRegistry, (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry>();
-/** Composite finite programs keep the same request-owned recompilation seam after checked fragment transfer. */
-export function registerFocusedContinuation(
-  rules: RuleRegistry,
-  compile: (snapshot: ProofSnapshot, known: readonly ClaimPattern[]) => RuleRegistry,
-): RuleRegistry {
-  continuationProfiles.set(rules, compile);
-  return rules;
-}
+
 export function continueFocusedRules(snapshot: ProofSnapshot, rules: RuleRegistry, known: readonly ClaimPattern[]): RuleRegistry {
   return continuationProfiles.get(rules)?.(snapshot, known) ?? rules;
 }

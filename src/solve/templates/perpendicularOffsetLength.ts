@@ -4,12 +4,7 @@ import { radEq } from '../../math/rad';
 import { radToTex, rootValue } from '../../math/format';
 import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { createMathNames, type createMathTemplate, type MathApplicationContext, type MathFragment } from './math';
-export function perpendicularOffsetLengthProfile(app: Application): number | null {
-  return app.binding.kind === 'metric.perpendicular-offset-length' ? 3 : null;
-}
-export function perpendicularOffsetLengthNoteProfile(app: Application): number | null {
-  return app.binding.kind === 'metric.perpendicular-offset-length' ? 280 : null;
-}
+
 export function createPerpendicularOffsetLengthTemplate(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,

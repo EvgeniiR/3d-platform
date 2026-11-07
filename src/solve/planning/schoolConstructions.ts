@@ -1,9 +1,8 @@
 /** Reusable school constructions selected by exact geometry and proved by typed requests. */
-import { RAD_ONE, RAD_ZERO, radEq, radIsZero, radSub } from '../../math/rad';
+import { RAD_ONE, radEq, radIsZero, radSub } from '../../math/rad';
 import { vCross, vDot, vEq, vLenSq, vParallel, vSub } from '../../math/vec3';
 import { holds, resolvePoint } from '../claim/truth';
-import { planeAnchors, planeDependencies, planeTriple } from '../claim/planes';
-import { incidenceReplaceCarrier } from '../rules/parallelProjection';
+import { planeTriple } from '../claim/planes';
 import { sectionParallelMembership } from '../rules/sectionIncidence';
 import { compare, factKey, stableKey } from '../claim/identity';
 import type { Claim, Cycle, LineRef, RuleBinding, Square, Triple } from '../claim/types';
@@ -13,48 +12,15 @@ import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/gene
 import { directedScaleValue } from '../rules/sectionRatios';
 import { sectionParallelogram } from '../rules/sectionShapes';
 import { regularParallelChords } from '../rules/parallelProperties';
-import { MetricSpine, lengthDemand as length, metricLine as line, orthogonalDemand as orthogonal } from './metricDemands';
+import { MetricSpine, metricLine as line, orthogonalDemand as orthogonal } from './metricDemands';
 import { appendIsoscelesAltitude, regularBases, verticalSides } from './nativeMetric';
-import { figureStructure } from './structure/figureStructure';
 
-export const parallelDemand = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
+const parallelDemand = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
 const onLine = (point: string, line: LineRef): Extract<Claim, { kind: 'on-line' }> => ({ kind: 'on-line', point, line });
 const key = (carrier: LineRef) => stableKey(line(...carrier));
 
-/** Equal directed edge divisions transport a chord and its length without another point. */
-export function appendPrismDivisionTransfers(s: MetricSpine, points: Cycle): void {
-  const { laterals } = figureStructure(s.base.figure);
-  if (laterals.length === 0) return;
-  const divisions = points.flatMap((point) => {
-    const d = s.division(point);
-    if (!d) return [];
-    const lateral = laterals.find((ends) => ends.every((id) => [d.a, d.b].includes(id)));
-    if (!lateral) return [];
-    return [{ ...d, a: lateral[0], b: lateral[1], t: d.a === lateral[0] ? d.t : radSub(RAD_ONE, d.t) }];
-  });
-  for (let i = 0; i < divisions.length; i++)
-    for (let j = i + 1; j < divisions.length; j++) {
-      const a = divisions[i],
-        b = divisions[j];
-      if (!radEq(a.t, b.t)) continue;
-      s.construct(a.point);
-      s.construct(b.point);
-      const facts: ClaimDemand[] = [{ kind: 'equal-directed-segments', first: [a.a, a.b], second: [b.a, b.b] }, a, b];
-      const fields = { a: a.a, b: a.b, p: b.a, q: b.b, h: a.point, m: b.point };
-      s.add({ kind: 'parallel.midpoint-transfer', ...fields }, facts);
-      s.add({ kind: 'section.parallel-division-transfer', ...fields }, facts);
-      if (s.ensureLength(a.a, b.a)) {
-        s.add({ kind: 'metric.equal-segment', first: line(a.a, b.a), second: line(a.point, b.point) }, [
-          { kind: 'equal-directed-segments', first: [a.point, b.point], second: [a.a, b.a] },
-          length(a.a, b.a),
-        ]);
-        s.registerLength(a.point, b.point);
-      }
-    }
-}
-
 /** Build a finite graph of theorem-supported native directions and demanded trace relations. */
-export function appendParallelDirections(s: MetricSpine, first: LineRef, second: LineRef): boolean {
+function appendParallelDirections(s: MetricSpine, first: LineRef, second: LineRef): boolean {
   if (key(first) === key(second)) return true;
   const relations: (readonly [LineRef, LineRef])[] = [];
   for (const { facts } of s.demands)
@@ -208,175 +174,6 @@ export function appendNativeDirectedEquality(s: MetricSpine, first: LineRef, sec
   return null;
 }
 
-/** Native verticals and their proved subcarriers give feet on a prism base. */
-export function appendNativeProjection(s: MetricSpine, point: string, plane: string, cycle: Cycle): string | null {
-  const sides = verticalSides(s.base);
-  if (!sides) return null;
-  if (
-    cycle.includes(point) ||
-    (s.division(point) &&
-      s.division(point)!.a !== s.division(point)!.b &&
-      [s.division(point)!.a, s.division(point)!.b].every((p) => cycle.includes(p)))
-  )
-    return s.membership(point, { kind: 'plane', plane }) ? point : null;
-  const { bottom, top } = sides;
-  const bottomTarget = cycle.every((p) => bottom.includes(p));
-  const from = bottomTarget ? top : bottom,
-    target = bottomTarget ? bottom : top;
-  let at = from.indexOf(point);
-  const d = s.division(point);
-  if (at < 0 && d) at = bottom.findIndex((a, i) => [d.a, d.b].every((p) => [a, top[i]].includes(p)));
-  if (at < 0) return null;
-  const foot = target[at],
-    normal = line(bottom[at], top[at]),
-    carrier = line(point, foot);
-  if (!s.membership(foot, { kind: 'plane', plane }) || !s.construct(point)) return null;
-  if (key(normal) !== key(carrier)) {
-    if (!s.parallelOnLine(carrier, normal)) return null;
-    s.add({ kind: 'perpendicular.parallel-normal', normal, line: carrier, plane }, [
-      parallelDemand(normal, carrier),
-      { kind: 'line-perp-plane', line: normal, plane },
-    ]);
-  }
-  s.add({ kind: 'projection.foot-plane', point, plane, foot }, [
-    { kind: 'in-plane', point: foot, plane },
-    { kind: 'line-perp-plane', line: carrier, plane },
-  ]);
-  return foot;
-}
-
-/** The theorem of three perpendiculars transfers a proved projected right angle to the full spatial segment. */
-export function appendPerpendicularFromNativeProjection(s: MetricSpine, normal: LineRef, carrier: LineRef): boolean {
-  if (s.orthogonal(normal, carrier)) return true;
-  const sides = verticalSides(s.base);
-  if (!sides) return false;
-  for (const cycle of [sides.bottom, sides.top]) {
-    const plane = s.carrier([cycle[0], cycle[1], cycle[2]]);
-    s.add({ kind: 'section.native-face', cycle, plane });
-    for (const [at, far] of [normal, [normal[1], normal[0]]] as const) {
-      if (!s.membership(at, { kind: 'plane', plane })) continue;
-      const foot = appendNativeProjection(s, far, plane, cycle);
-      if (
-        !foot ||
-        foot === far ||
-        foot === at ||
-        !s.orthogonal([at, foot], carrier) ||
-        !s.membership(at, { kind: 'line', line: carrier }) ||
-        !s.contained(carrier, plane)
-      )
-        continue;
-      s.add({ kind: 'projection.foot-line', point: foot, line: carrier, foot: at }, [
-        { kind: 'on-line', point: at, line: carrier },
-        orthogonal([foot, at], carrier),
-      ]);
-      s.add({ kind: 'perpendicular.three', point: far, projection: foot, foot: at, plane, line: carrier }, [
-        { kind: 'foot-plane', point: far, plane, foot },
-        { kind: 'in-plane', point: foot, plane },
-        { kind: 'line-in-plane', line: carrier, plane },
-        { kind: 'foot-line', point: foot, line: carrier, foot: at },
-      ]);
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Derive native plane members from the original parallelism definition, without replacing it. */
-export function appendNativePlaneMembership(s: MetricSpine, point: string, plane: string): boolean {
-  if (s.membership(point, { kind: 'plane', plane })) return true;
-  const record = s.planes[plane];
-  if (!record) return false;
-  if ('triple' in record) {
-    for (const anchor of record.triple) {
-      const division = s.division(anchor);
-      if (!division || ![division.a, division.b].includes(point)) continue;
-      if ((point === division.a && radEq(division.t, RAD_ONE)) || (point === division.b && radEq(division.t, RAD_ZERO))) continue;
-      const other = point === division.a ? division.b : division.a;
-      if (!s.membership(other, { kind: 'plane', plane })) continue;
-      const carrier = line(division.a, division.b),
-        replacement = line(other, anchor);
-      // Two distinct authored points determine the whole line. Endpoint aliases
-      // cannot recover its missing endpoint; realization only rejects degeneracy.
-      if (!s.membership(anchor, { kind: 'line', line: carrier })) continue;
-      if (!s.contained(replacement, plane)) continue;
-      s.add({ kind: 'incidence.replace-carrier', point, line: replacement, carrier }, [onLine(anchor, carrier)]);
-      s.add({ kind: 'incidence.point-on-contained-line', point, line: replacement, plane }, [
-        onLine(point, replacement),
-        { kind: 'line-in-plane', line: replacement, plane },
-      ]);
-      s.registerMembership(point, { kind: 'plane', plane });
-      return true;
-    }
-    // Two distinct authored divisions can determine the whole carrier even
-    // when neither native endpoint is one of the plane's defining points.
-    for (const anchor of record.triple) {
-      const division = s.division(anchor);
-      if (!division || ![division.a, division.b].includes(point)) continue;
-      const carrier = line(division.a, division.b);
-      if (!s.membership(anchor, { kind: 'line', line: carrier })) continue;
-      for (const other of record.triple) {
-        if (other === anchor || !s.membership(other, { kind: 'line', line: carrier })) continue;
-        const replacement = line(anchor, other);
-        const binding = { kind: 'incidence.replace-carrier' as const, point, line: replacement, carrier };
-        const premises = [onLine(anchor, carrier), onLine(other, carrier)];
-        // Realization rejects coincident anchors; the two retained incidences
-        // supply the theorem grounds, never a coordinate plane comparison.
-        if (!incidenceReplaceCarrier.check(s.snapshot, binding, premises) || !s.contained(replacement, plane)) continue;
-        s.add(binding, premises);
-        s.add({ kind: 'incidence.point-on-contained-line', point, line: replacement, plane }, [
-          onLine(point, replacement),
-          { kind: 'line-in-plane', line: replacement, plane },
-        ]);
-        s.registerMembership(point, { kind: 'plane', plane });
-        return true;
-      }
-    }
-    return false;
-  }
-  const dependencies = planeDependencies(s, plane);
-  if (!dependencies.every((id) => s.construct(id))) return false;
-  s.add({ kind: 'section.plane-definition', plane }, s.evidence(dependencies));
-  const anchors = planeAnchors(s, plane);
-  for (const anchor of anchors) s.registerMembership(anchor, { kind: 'plane', plane });
-  if (anchors.includes(point)) return true;
-  const d = record.definition;
-  const directions =
-    d.form === 'parallel-line'
-      ? [d.line]
-      : d.form === 'parallel-lines'
-        ? d.lines
-        : ([
-            [d.reference[0], d.reference[1]],
-            [d.reference[0], d.reference[2]],
-            [d.reference[1], d.reference[2]],
-          ] as readonly LineRef[]);
-  for (const through of anchors)
-    for (const direction of directions) {
-      const carrier: LineRef = [through, point];
-      let parallel = appendParallelDirections(s, carrier, direction);
-      if (!parallel) {
-        const equality =
-          appendNativeDirectedEquality(s, carrier, direction) ?? appendNativeDirectedEquality(s, carrier, [direction[1], direction[0]]);
-        // Re-read the native/parallelogram direction graph: a directed-scale transfer
-        // alone does not promise a separately produced parallel-directions output.
-        parallel = !!equality && appendParallelDirections(s, carrier, direction);
-      }
-      if (!parallel) continue;
-      const binding = { kind: 'section.parallel-membership' as const, point, through, direction, plane };
-      const premises: Claim[] = [
-        { kind: 'in-plane', point: through, plane },
-        { kind: 'parallel-directions', first: carrier, second: direction },
-        { kind: 'direction-in-plane', line: direction, plane },
-      ];
-      if (!sectionParallelMembership.check(s.snapshot, binding, premises)) continue;
-      s.add(binding, premises);
-      s.registerMembership(point, { kind: 'plane', plane });
-      return true;
-    }
-  return false;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // Structural fact techniques. Each is tried only where the figure-specific derivations of `MetricSpine` found nothing;
 // exact positions and the structural index propose a role, a forked attempt proves it with typed demands.
 // ---------------------------------------------------------------------------------------------------------------
@@ -578,7 +375,7 @@ function appendCentreInPlane(s: MetricSpine, point: string, plane: string): bool
 }
 
 /** The point is on the line: proved directly, or as the centre of a regular ring on one of its diameters. */
-export function ensureOnLine(s: MetricSpine, point: string, carrier: LineRef): boolean {
+function ensureOnLine(s: MetricSpine, point: string, carrier: LineRef): boolean {
   return s.membership(point, { kind: 'line', line: carrier }) || appendCentreOnDiameter(s, point, carrier);
 }
 
@@ -593,7 +390,7 @@ function ensureMember(s: MetricSpine, point: string, plane: string): boolean {
 }
 
 /** The line lies in the plane, using coplanar points of the plane beyond its triple. */
-export function containedIn(s: MetricSpine, carrier: LineRef, plane: string): boolean {
+function containedIn(s: MetricSpine, carrier: LineRef, plane: string): boolean {
   return carrier.every((point) => ensureMember(s, point, plane)) && s.contained(carrier, plane);
 }
 
@@ -786,7 +583,7 @@ function orthogonalViaPlane(s: MetricSpine, first: LineRef, second: LineRef): bo
 }
 
 /** The theorem of three perpendiculars: an inclined line through a point of a line of the plane, with a perpendicular projection. */
-export function threePerpendiculars(s: MetricSpine, first: LineRef, second: LineRef): boolean {
+function threePerpendiculars(s: MetricSpine, first: LineRef, second: LineRef): boolean {
   const meeting = first.find((point) => second.includes(point));
   if (!meeting || sameCarrier(first, second)) return false;
   const index = s.index;

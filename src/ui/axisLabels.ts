@@ -20,7 +20,7 @@ import { boxAround, labelBox, type ProjectionLabel } from './projectionLabels';
 import { CHARACTER_WIDTH } from './projectionCues';
 
 /** The size of a number, as a share of the drawing's font: smaller than a name and than a length, so it reads as a scale. */
-export const AXIS_NUMBER_SHARE = 0.6;
+const AXIS_NUMBER_SHARE = 0.6;
 /** The head of an axis's arrow, in fonts: its length and its half-width. */
 export const ARROW_LENGTH = 0.7;
 export const ARROW_WING = 0.22;

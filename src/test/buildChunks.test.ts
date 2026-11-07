@@ -23,7 +23,7 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(select(resolve('src/i18n/messages.ts'), api)).toBe(locale);
   expect(select(resolve('src/i18n/en.json'), api)).toBe(locale);
   expect(select(resolve('src/solve/claim/resourceClosureEncoding.ts'), api)).toBe('solve-proof');
-  expect(select(resolve('src/solve/planning/registeredTriangle.ts'), api)).toBe('solve-proof');
+  expect(select(resolve('src/solve/planning/constructionRequests.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/claim/schoolProofNames.ts'), api)).toBe('solve-proof');
   for (const file of [
@@ -36,6 +36,11 @@ test('the main thread and worker share the same chunk boundaries and keep locale
     expect(select(resolve(`src/solve/${file}.ts`), api)).toBe('solve-presentation');
   expect(select(resolve('src/solve/sections/solve.ts'), api)).toBe('solve-sections');
   expect(select(resolve('src/solve/solvers.ts'), api)).toBe('solve');
+  for (const file of ['PresentationPage.tsx', 'engine/timeline.ts', 'stage/threeStage.ts', 'topics/projection/story.ts'])
+    expect(select(resolve(`src/present/${file}`), api)).toBe('present');
+  // Shared with the application: inside `present` they would make the application import that chunk.
+  expect(select(resolve('node_modules/react/jsx-runtime.js'), api)).toBe('react');
+  expect(select('\0vite/preload-helper.js', api)).toBe('react');
 });
 
 function bundleHook(name: string) {
@@ -73,6 +78,26 @@ test('the hosting gate counts bytes for every emitted file, including WASM and w
     }
   }
   expect(() => gate.call(context, {}, { 'assets/worker.js': { type: 'asset', source: 'Я'.repeat(950001) } }, false)).toThrow('1.9 MB');
+});
+
+test('the build refuses a presentation chunk that anything but a dynamic import reaches', () => {
+  const gate = bundleHook('isolated-present-chunk');
+  const context = {
+    error(message: string): never {
+      throw Error(message);
+    },
+    emitFile() {
+      return '';
+    },
+  };
+  const chunk = (fileName: string, name: string, imports: string[] = []) => ({ type: 'chunk', fileName, name, imports });
+  const bundle = (entryImports: string[]) => ({
+    'index.js': chunk('index.js', 'index', entryImports),
+    'present.js': chunk('present.js', 'present', ['three.js']),
+    'three.js': chunk('three.js', 'three'),
+  });
+  expect(() => gate.call(context, {}, bundle(['three.js']), false)).not.toThrow();
+  expect(() => gate.call(context, {}, bundle(['present.js']), false)).toThrow('index.js statically imports present.js');
 });
 
 test('the runtime source graph has no circular dependencies between named chunks', () => {

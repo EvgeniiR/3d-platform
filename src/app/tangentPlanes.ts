@@ -20,10 +20,10 @@ import type { ObjectAction, ObjectActionContext } from './objectActions';
 import { planSectionByDefinition } from './sectionConstructions';
 
 /** Where a point stands on a round solid, as far as a tangent plane is concerned. */
-export type SurfaceSpot = 'lateral' | 'sphere' | 'centre' | 'base' | 'apex' | 'axis';
+type SurfaceSpot = 'lateral' | 'sphere' | 'centre' | 'base' | 'apex' | 'axis';
 
 /** The spot of the point on the solid, or null when it is on neither the surface nor the axis. */
-export function surfaceSpot(geometry: BodyGeometry, at: V3): SurfaceSpot | null {
+function surfaceSpot(geometry: BodyGeometry, at: V3): SurfaceSpot | null {
   if (geometry.kind === 'sphere') {
     const offset = vSub(at, geometry.center);
     const distance = vDot(offset, offset);

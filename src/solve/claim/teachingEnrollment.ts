@@ -92,8 +92,7 @@ export function withTeachingActivation<T>(activation: (domain: TeachingDomain) =
     scoped = outer;
   }
 }
-export const teachingActivation = (domain: TeachingDomain): TeachingActivation =>
-  (scoped ?? ((d) => TEACHING_ENROLLMENT[d].activation))(domain);
+const teachingActivation = (domain: TeachingDomain): TeachingActivation => (scoped ?? ((d) => TEACHING_ENROLLMENT[d].activation))(domain);
 
 /** The weights a domain ranks by when its caller names none: sections keep their family profile (D-100). */
 export function domainWeights(domain: TeachingDomain): TeachingWeights | undefined {

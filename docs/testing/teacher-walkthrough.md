@@ -368,6 +368,22 @@ window swallowing a press meant for the body; the card's teacher label; the refu
 Core screenshots: a cube with marks; a plane beside a body; the playback bar with a trace; the
 teacher's solution card.
 
+### 11. Show a presentation to the class
+
+Goal: judge whether a teacher can find a presentation, play it at the board by touch and leave it
+for the workspace without losing the lesson in progress.
+
+1. With a named lesson open, find the presentation through the library and open it. Confirm that
+   it stands in a new tab and that the lesson is untouched in the first one.
+2. Play three steps with Next alone, then go back one. Each press must have an evident result, and
+   nothing must need a hover or a keyboard. At the three steps that wait for the class, the question
+   stands with the world still and no answer in the frame; the button reads Check, and its press plays the demonstration.
+3. At the step of the angle take the sun by hand, by mouse and then by touch: the disc stays under
+   the hand, a small movement moves the shadow gently, and the words change only where it stops.
+4. Switch the room and the graphics; the place in the show is kept.
+5. Reach the last step and open the workspace. Read the question about the lesson in progress as a
+   teacher would, keep it once and accept once, and find it under recent replacements.
+
 ## Optional wide-desktop check
 
 Use the Wide desktop profile only after a broad layout change or when a finding appears to

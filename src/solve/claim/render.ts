@@ -50,10 +50,6 @@ const issuedRenderPlans = new WeakMap<
   }
 >();
 
-/** Metadata only; all supplied plans still pass the original graph and naming validation. */
-export function renderPlanIssuance(plan: RenderPlan) {
-  return issuedRenderPlans.get(plan);
-}
 function requireRender(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Proof renderer: ${message}`);
 }
@@ -289,22 +285,6 @@ function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph:
   };
 }
 
-const semanticOrders = new WeakMap<ReplayedProof, (a: Application, b: Application) => number>();
-/**
- * A total order of a proof's applications that does not depend on their ids. An id is bound to its snapshot, so the same
- * argument rebuilt on a re-authenticated snapshot would otherwise print its independent steps in another order.
- */
-export function semanticApplicationOrder(snapshot: ProofSnapshot, proof: ReplayedProof): (a: Application, b: Application) => number {
-  let order = semanticOrders.get(proof);
-  if (!order) {
-    const { signatures } = proofGraph(snapshot, proof);
-    order = (a, b) => compare(signatures.get(a.id)!, signatures.get(b.id)!) || compare(a.id, b.id);
-    semanticOrders.set(proof, order);
-  }
-  return order;
-}
-
-/** Presentation structure and naming data only; an arbitrary proof record grants no mathematical authority. */
 export function proofRenderSource(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,
@@ -338,7 +318,7 @@ export function withRenderNamePins<T>(pins: RenderNamePins | undefined, run: () 
   }
 }
 
-export function currentRenderNamePins(): RenderNamePins | undefined {
+function currentRenderNamePins(): RenderNamePins | undefined {
   return activeRenderNames;
 }
 

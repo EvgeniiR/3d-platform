@@ -21,7 +21,7 @@ export type ConicSolid =
   | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
   | { kind: 'cone'; base: Vec; apex: Vec; radius: number };
 
-export interface CurveSpan {
+interface CurveSpan {
   from: Vec;
   to: Vec;
   /** A point of the curve between the ends. */

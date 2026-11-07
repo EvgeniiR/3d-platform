@@ -4,7 +4,7 @@ import { factKey } from '../claim/identity';
 import type { Claim, SectionKindValue } from '../claim/types';
 import type { SectionBoundaryProposal } from './types';
 
-export const cycleKey = (recipe: Pick<SectionBoundaryProposal, 'question' | 'cycle'>) =>
+const cycleKey = (recipe: Pick<SectionBoundaryProposal, 'question' | 'cycle'>) =>
   factKey({ kind: 'section-boundary', plane: recipe.question.plane, cycle: recipe.cycle });
 
 export function sectionAreaValue(recipe: Pick<SectionBoundaryProposal, 'question' | 'cycle'>, claim: Claim): Rad | null {

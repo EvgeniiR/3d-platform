@@ -9,6 +9,7 @@ import type { FavoritesController } from '../app/useFavorites';
 import { downloadJson, downloadRawJson, parseDocument } from '../app/persist';
 import { documentDisplayTitle } from '../app/displayTitle';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
+import { PRESENTATIONS } from '../tasks/presentations';
 import { offeredTaskSpecs } from '../solve/kindActivation';
 import { getTaskSpec, type TaskKind } from '../solve/types';
 import {
@@ -41,7 +42,7 @@ import { TaskFigurePreview } from './TaskFigurePreview';
 const PAGE = 24;
 
 export interface TasksViewState {
-  section: 'mine' | 'library' | 'publications';
+  section: 'mine' | 'library' | 'publications' | 'presentations';
   mine: 'saved' | 'recovery' | 'unreadable' | 'device';
   source: 'builtin' | 'community';
   /** A filter beside the others: it narrows the current list instead of replacing it. */
@@ -1164,6 +1165,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
             { value: 'library', label: tr('Задачник') },
             { value: 'mine', label: tr('Мои задачи') },
             { value: 'publications', label: tr('Мои публикации') },
+            { value: 'presentations', label: tr('Презентации') },
           ]}
           onChange={(section) => change({ section, selectedTask: null })}
         />
@@ -1314,6 +1316,24 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 {browser(view.source === 'builtin' ? builtinSection : publicSection)}
               </div>
             </div>
+          ) : view.section === 'presentations' ? (
+            <>
+              <p className="tasks-presentations-note">{tr('Презентация откроется в новой вкладке, а ваша работа останется здесь.')}</p>
+              <ul className="scene-cards">
+                {PRESENTATIONS.map((item) => (
+                  <li key={item.id} className="scene-card tasks-scene-card">
+                    <div className="scene-card__body">
+                      <strong>{tr(item.title)}</strong>
+                      <span>{tr(item.summary)}</span>
+                    </div>
+                    {/* A link, so that the new tab is the browser's own and the board here stays as it is. */}
+                    <a className="btn hit-target btn--primary btn--md" href={`#presentation=${item.id}`} target="_blank" rel="noopener">
+                      {tr('Открыть в новой вкладке')}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
           ) : view.section === 'publications' ? (
             <>
               <div className="tasks-publications-heading">

@@ -16,8 +16,7 @@ import {
   radSub,
   type Rad,
 } from '../../math/rad';
-import { vLenSq, vSub } from '../../math/vec3';
-import { boundPremises, direction, findClaim, line, makeRule, orthogonal, position, result, sameLine } from './pilotIncidence';
+import { boundPremises, direction, findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
 import { directedScaleValue } from './sectionRatios';
 import { parallelRelation } from './parallelTransport';
 
@@ -247,17 +246,6 @@ const legsGiveTangent = (adjacent: Rad, opposite: Rad): boolean => {
   const cosSquared = legCosSquared(adjacent, opposite);
   return !!cosSquared && tangentAnswer(cosSquared);
 };
-/**
- * Whether the angle at `at` of the triangle (`at`, `a`, `b`) with the right angle at `right` is read by `angle.right-tangent`
- * rather than `angle.right-ratio`: its legs give an angle the answer writes with `arctg`. Decided from the exact positions.
- */
-export function readsByTangent(snapshot: ProofSnapshot, at: string, a: string, b: string, right: string): boolean {
-  if (at === right || snapshot.section) return false;
-  const far = [at, a, b].find((point) => point !== at && point !== right);
-  const p = [at, right, far].map((id) => (id ? position(snapshot, id) : null));
-  if (!p[0] || !p[1] || !p[2]) return false;
-  return legsGiveTangent(vLenSq(vSub(p[0], p[1])), vLenSq(vSub(p[1], p[2])));
-}
 
 const rightRatioSchema = makeRule({
   id: 'angle.right-ratio',

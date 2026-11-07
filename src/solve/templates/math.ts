@@ -240,7 +240,7 @@ export function createMathNames(naming: NamingContext, onUse?: (point: PointId) 
  * A substituted formula ends with its value: the class reads `OD^{2}=36-12=24` and checks the
  * subtraction on the board instead of trusting the root that follows.
  */
-export function closedOn(substituted: string, value: string): string {
+function closedOn(substituted: string, value: string): string {
   return substituted.endsWith(`=${value}`) ? substituted : `${substituted}=${value}`;
 }
 

@@ -28,10 +28,7 @@ function operands(app: Application, proof: ReplayedProof) {
     return null;
   return { b, first, second, opposite, result, equal: radEq(first.value, second.value) };
 }
-export function conciseCosineProfile(app: Application, proof: ReplayedProof): number | null {
-  const data = operands(app, proof);
-  return data ? (data.equal ? 4 : 8) : null;
-}
+
 /** A measured acute ray angle and the exact requested line angle consuming it form one terminal paragraph. */
 export function cosineLineReading(proof: ReplayedProof, applications: readonly Application[]) {
   if (applications.length !== 2) return null;
@@ -63,15 +60,6 @@ export function cosineLineReading(proof: ReplayedProof, applications: readonly A
   const cosineRows = data.equal ? 4 : 7;
   const readingRows = conversionLines('arccos', rootValue(output.value.cosSquared)).length + 1;
   return { producer, reading, rows: cosineRows + readingRows };
-}
-
-/** The already computed ray cosine serves its conversions; the final equality identifies the requested acute angle. */
-export function cosineLineReadingLines(lines: readonly string[]): readonly string[] {
-  return lines
-    .slice(1)
-    .map((line, at, kept) =>
-      at === kept.length - 1 ? line.replace(/^\\varphi=/, '\\varphi=\\theta=') : line.replaceAll('\\varphi', '\\theta'),
-    );
 }
 
 export function createConciseCosineTemplate(proof: ReplayedProof): AngleFragmentRenderer {

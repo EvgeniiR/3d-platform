@@ -101,7 +101,7 @@ interface SectionCircleGeometry {
  * A plane in space: nothing is cut, so the object is the plane itself (D-103). The exact plane is
  * what constructions and readouts use; the window is its drawing convention and has no measures.
  */
-export interface SectionWindowGeometry {
+interface SectionWindowGeometry {
   kind: 'window';
   plane: Plane;
   corners: Vec[];
@@ -112,7 +112,7 @@ export interface SectionWindowGeometry {
  * base. The exact plane and the exact body are kept and the curve is not (D-003, D-069): the
  * drawing samples it numerically (`geometry/conicOutline.ts`), and no measure is read off the samples.
  */
-export interface SectionConicGeometry {
+interface SectionConicGeometry {
   kind: 'conic';
   curve: 'ellipse' | 'parabola' | 'hyperbola';
   plane: Plane;

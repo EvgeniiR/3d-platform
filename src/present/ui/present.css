@@ -1,0 +1,609 @@
+/* The stylesheet of the module. The build merges all CSS into one file for every page, so every rule
+   here hangs under `.present`, and the module's variables and colours reach nothing else.
+   Every block of the interface has one fixed place for the whole show: nothing slides in, and the words
+   and the table stand on solid bands, so text and picture never overlap. */
+.present {
+  --u: calc(100vh / 1080);
+  /* What has to fit across the screen: the nav and the line of the question. */
+  --t: min(100vh / 1080, 100vw / 1920);
+  /* The table. On a narrow screen it gives the stage its width, but not all of it: it is still read from the back of a class.
+     `stageRect` in the topic holds the same numbers. */
+  --r: calc(var(--t) + (var(--u) - var(--t)) * 0.3);
+  --rail: calc(420 * var(--r));
+  /* The stage: the width it is left with sets the size of the picture, and what stands in the picture goes with it. */
+  --s: min(var(--u), (100vw - var(--rail)) / 1500);
+  /* The answer has the height of the band to itself, so it keeps more of its size than the question. */
+  --a: calc(var(--t) + (var(--u) - var(--t)) * 0.6);
+  --nav: calc(96 * var(--u));
+  /* What the words have between the padding of their band: on a narrow screen it, not the height, sets the question. */
+  --words: calc(100vw - var(--rail) - 88 * var(--t));
+  --display: 'Noto Serif', Georgia, 'Times New Roman', serif;
+  --face: 'Noto Sans', var(--sans);
+  --letter: KaTeX_Math, Georgia, 'Times New Roman', serif;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--band);
+  color: var(--ink);
+  font-family: var(--face);
+}
+
+.present .present__scene,
+.present .present__labels,
+.present .present__top {
+  position: absolute;
+  inset: 0;
+}
+
+.present .present__labels,
+.present .present__top {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.present .present__view {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.present .present__view--grab {
+  cursor: grab;
+}
+
+.present .present__title {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* To the end of the window, under the rail: while the table is not there the band has to reach the frame's edge itself, and once the
+     table has come it stands over this end. The words keep the width they have beside the table. */
+  width: 100%;
+  height: calc(208 * var(--u));
+  padding: calc(8 * var(--u)) calc(var(--rail) + 44 * var(--t)) 0 calc(44 * var(--t));
+  background: var(--band);
+  /* A band stands in front of the stage and must look it, in both rooms: without a line of its own and a shadow on the paper, a
+     sheet that runs under it reads as a sheet of another shape. */
+  box-shadow: 0 calc(1 * var(--u)) 0 var(--line), 0 calc(3 * var(--u)) calc(16 * var(--u)) var(--band-edge);
+  overflow: hidden;
+}
+
+.present .present__parts {
+  display: flex;
+  gap: calc(34 * var(--t));
+  margin: 0 0 calc(5 * var(--u));
+  padding: 0;
+  list-style: none;
+  font-size: max(calc(24 * var(--t)), 15px);
+  line-height: 1.2;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.present .present__part {
+  position: relative;
+  padding-bottom: calc(6 * var(--u));
+}
+
+.present .present__part--now {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.present .present__part--done {
+  color: var(--ink-soft);
+}
+
+.present .present__part-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: calc(3 * var(--u));
+  background: var(--amber);
+}
+
+.present .present__question {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: min(calc(50 * var(--t)), calc(var(--words) / 27.6));
+  line-height: 1.1;
+  /* Empty, it still holds its line: an answer before the question stands where every answer stands. */
+  min-height: 1.1em;
+  white-space: nowrap;
+}
+
+.present .present__answer {
+  margin: calc(4 * var(--u)) 0 0;
+  /* Two lines of the longest answer at any screen down to 16:10: where the band is narrower than that, the size follows its
+     width, down to the size at which three lines stand in it, which is what 4:3 gets. */
+  font-size: min(calc(38 * var(--a)), max(calc(var(--words) / 37.15), calc(33 * var(--u))));
+  line-height: 1.14;
+  text-wrap: balance;
+  font-weight: 700;
+  color: var(--amber);
+}
+
+/* Not an answer, so not in the colour of one: the show saying that it waits. */
+.present .present__answer--waiting {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.present .present__rail {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: var(--nav);
+  width: var(--rail);
+  padding: calc(18 * var(--r)) calc(24 * var(--r));
+  background: var(--band);
+  border-left: calc(1 * var(--r)) solid var(--line);
+  overflow: hidden;
+  /* Until the first row comes the table has nothing to say, and the picture has the whole window: the band, the rule and the titles are
+     all gone and only their places stay, so the stage does not move when the table condenses. The number is a state of the story. */
+  opacity: var(--table, 1);
+}
+
+.present .present__condition {
+  margin: 0 0 calc(4 * var(--r));
+  font-size: calc(22 * var(--r));
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.present .present__column-title {
+  margin: calc(10 * var(--r)) 0 calc(4 * var(--r));
+  font-family: var(--display);
+  font-size: calc(34 * var(--r));
+  line-height: 1.1;
+  font-weight: 700;
+}
+
+.present .present__column--change .present__column-title {
+  color: var(--red);
+}
+
+.present .present__column--keep .present__column-title {
+  margin-top: calc(22 * var(--r));
+  color: var(--teal);
+}
+
+.present .present__row {
+  position: relative;
+  min-height: calc(50 * var(--r));
+  padding: calc(7 * var(--r)) calc(10 * var(--r));
+  border-top: calc(1 * var(--r)) solid var(--line);
+}
+
+.present .present__row--marked {
+  height: calc(104 * var(--r));
+}
+
+/* The flash of a row taking what has flown into it. */
+.present .present__row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--pulse, 0);
+  pointer-events: none;
+  background: var(--pulse-red);
+}
+
+/* The flash speaks the language of its column: red here would say "may change" of a row that says the opposite. */
+.present .present__column--keep .present__row::before {
+  background: var(--pulse-teal);
+}
+
+/* The row the current step leans on. */
+.present .present__row::after {
+  content: '';
+  position: absolute;
+  inset: calc(2 * var(--r)) 0;
+  border-radius: calc(8 * var(--r));
+  background: var(--red);
+  opacity: calc(var(--lit, 0) * 0.3);
+  pointer-events: none;
+}
+
+.present .present__column--keep .present__row::after {
+  background: var(--teal);
+}
+
+.present .present__row-name {
+  position: relative;
+  font-size: calc(29 * var(--r));
+  line-height: 1.2;
+  font-weight: 700;
+  opacity: var(--on, 0);
+}
+
+.present .present__drawing {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: calc(102 * var(--r));
+  height: calc(36 * var(--r));
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.present .present__drawing-arrow {
+  stroke: var(--ink-soft);
+  stroke-width: 2.6;
+}
+
+.present .present__row-values {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: calc(54 * var(--r));
+}
+
+.present .present__slot {
+  flex: none;
+  width: calc(50 * var(--r));
+  height: calc(50 * var(--r));
+  overflow: visible;
+  visibility: hidden;
+}
+
+/* Block, one line tall: the flying copy lands on this box, and any other height shows as a jump at the landing. */
+.present .present__value {
+  display: block;
+  width: calc(82 * var(--r));
+  height: 1.3em;
+  /* Clear of the round end of the stroke before it: a rod that touches its number reads as a minus sign. The flying copy has the same. */
+  padding-left: calc(14 * var(--r));
+  font-size: calc(36 * var(--r));
+  line-height: 1.3;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.present .present__value--second {
+  width: calc(120 * var(--r));
+}
+
+.present .present__arrow {
+  flex: none;
+  width: calc(34 * var(--r));
+  font-size: calc(40 * var(--r));
+  font-style: normal;
+  text-align: center;
+  color: var(--ink-soft);
+  opacity: 0;
+  /* The glyph of the arrow sits low in its box: this puts it on the line of the numbers. */
+  position: relative;
+  top: -0.14em;
+}
+
+.present .present__row[data-row='len'] .present__slot {
+  width: calc(70 * var(--r));
+}
+
+.present .present__row[data-row='len'] .present__value {
+  width: calc(64 * var(--r));
+}
+
+.present .present__row[data-row='len'] .present__value--second {
+  width: calc(112 * var(--r));
+}
+
+/* A ratio is shown as a ratio: two cases side by side, no arrow. Nothing here changes, so nothing may read as a change. */
+.present .present__row--ratio .present__slot {
+  width: calc(70 * var(--r));
+}
+
+.present .present__row--ratio .present__value,
+.present .present__row--ratio .present__value--second {
+  width: calc(92 * var(--r));
+}
+
+.present .present__row--ratio .present__arrow {
+  width: calc(10 * var(--r));
+  visibility: hidden;
+}
+
+.present .present__row--ratio .present__slot--second,
+.present .present__row--ratio .present__value--second {
+  opacity: var(--two, 0);
+}
+
+/* Beside the row it limits, in its own slot, so that the rows below never move when it comes. */
+.present .present__note {
+  height: calc(34 * var(--r));
+  margin: 0;
+  padding-left: calc(10 * var(--r));
+  font-size: calc(24 * var(--r));
+  line-height: 1.3;
+  color: var(--teal);
+  white-space: nowrap;
+  opacity: 0;
+}
+
+.present .present__flight {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+
+.present .present__fly {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  height: 1.3em;
+  padding-left: calc(14 * var(--r));
+  font-size: calc(36 * var(--r));
+  line-height: 1.3;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  visibility: hidden;
+  -webkit-text-stroke-width: calc(9 * var(--r));
+  paint-order: stroke fill;
+}
+
+/* A name in flight has the type of its row, so that it lands as itself, with the same line breaks. */
+.present .present__fly--name {
+  height: auto;
+  padding-left: 0;
+  font-size: calc(29 * var(--r));
+  line-height: 1.2;
+  white-space: normal;
+  color: var(--ink);
+}
+
+/* The numbers of the marks: on the air they keep a dark halo, on the sheet a paper one. */
+.present .present__tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  paint-order: stroke fill;
+}
+
+.present .present__tag--big {
+  font-size: calc(40 * var(--s));
+}
+
+.present .present__tag--mid {
+  font-size: calc(32 * var(--s));
+}
+
+.present .present__tag--room {
+  -webkit-text-stroke: calc(9 * var(--s)) var(--halo-room);
+}
+
+.present .present__tag--page {
+  -webkit-text-stroke: calc(9 * var(--s)) var(--halo-page);
+}
+
+.present .present__tag--red {
+  color: var(--tag-red);
+}
+
+.present .present__tag--blue {
+  color: var(--tag-blue);
+}
+
+.present .present__tag--amber {
+  color: var(--tag-amber);
+}
+
+.present .present__tag--red.present__tag--page {
+  color: var(--paper-red);
+}
+
+.present .present__tag--blue.present__tag--page {
+  color: var(--paper-blue);
+}
+
+.present .present__tag--amber.present__tag--page {
+  color: var(--paper-amber);
+}
+
+.present .present__letter {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--letter);
+  font-style: italic;
+  font-size: calc(36 * var(--s));
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--paper-ink);
+  transform: translate(-50%, -50%);
+}
+
+.present .present__chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: calc(5 * var(--s)) calc(14 * var(--s));
+  border-radius: calc(10 * var(--s));
+  font-size: calc(32 * var(--s));
+  line-height: 1.1;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--halo-page);
+  color: var(--paper-blue);
+  transform: translate(-50%, -50%);
+}
+
+.present .present__chip[data-tone='red'] {
+  color: var(--paper-red);
+}
+
+.present .present__sun-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: max(calc(28 * var(--s)), 15px);
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--amber);
+  /* The halo of the numbers: rays run through here, and it is when the class first reads this that they are brightest. */
+  -webkit-text-stroke: calc(9 * var(--s)) var(--halo-room);
+  paint-order: stroke fill;
+  transform: translate(-50%, -50%);
+  /* The name moves from under the disc to over it by fading, in a moment of its own: the stage sets 0 or 1 here and draws nothing more. */
+  transition: opacity 0.25s ease;
+}
+
+.present .present__nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(20 * var(--t));
+  height: var(--nav);
+  padding: 0 calc(44 * var(--t));
+  background: var(--band);
+  border-top: calc(2 * var(--u)) solid var(--line);
+  box-shadow: 0 calc(-3 * var(--u)) calc(16 * var(--u)) var(--band-edge);
+}
+
+.present .present__branches {
+  flex: 1;
+  display: flex;
+  gap: calc(16 * var(--t));
+  justify-content: center;
+}
+
+.present .present__button {
+  /* Across the screen by --t, so that the longest set of buttons fits a narrow board; the hand still gets the height of the band. */
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: calc(68 * var(--u));
+  min-height: 44px;
+  padding: 0 calc(30 * var(--t));
+  border: 0;
+  border-radius: calc(34 * var(--u));
+  font-size: max(calc(28 * var(--t)), 16px);
+  line-height: 1;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  background: transparent;
+  color: var(--ink);
+  outline: calc(2 * var(--u)) solid var(--line);
+  text-decoration: none;
+}
+
+.present .present__button:focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 2px;
+}
+
+/* A hidden button keeps its place: the others do not move between steps, and it takes no press. */
+.present .present__button[hidden] {
+  visibility: hidden;
+}
+
+/* The teacher's own controls stay in the view of the class all show: still plainly buttons, but out of the picture. */
+.present .present__button--quiet {
+  font-weight: 500;
+  color: var(--ink-faint);
+  outline-width: calc(1 * var(--u));
+}
+
+.present .present__button--next {
+  /*
+   * As wide as its longest word, «Пропустить», with a hair to spare: the buttons beside it stay in their places when the word
+   * changes. In ems of its own face, which stops shrinking at 16 px on a small screen while the padding goes on.
+   */
+  min-width: calc(6.6em + 60 * var(--t));
+  position: relative;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--band);
+  outline: none;
+}
+
+/*
+ * While the step plays the bright fill goes: a press now skips, it does not ask for more. The pill fills instead as the show
+ * goes to its next stop, through the moments when the picture stands still, so that a frame between two actions does not read
+ * as finished. No transition: the fill moves only on the frames the show draws.
+ */
+.present .present__button--playing {
+  background: transparent;
+  color: var(--ink);
+  outline: calc(2 * var(--u)) solid var(--ink-faint);
+  outline-offset: calc(-2 * var(--u));
+}
+
+.present .present__next-fill {
+  position: absolute;
+  inset: 0;
+  display: none;
+  background: var(--ink);
+  opacity: 0.24;
+  transform-origin: left center;
+}
+
+.present .present__button--playing .present__next-fill {
+  display: block;
+}
+
+.present .present__next-word {
+  position: relative;
+}
+
+/* In the moments a press is not taken, the word says so by fading: the second tap of a double is spent on nothing. */
+.present .present__button--playing[aria-disabled='true'] {
+  color: var(--ink-faint);
+  cursor: default;
+}
+
+.present .present__notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(24 * var(--u));
+  padding: calc(44 * var(--u));
+  text-align: center;
+}
+
+.present .present__notice-title {
+  margin: 0;
+  font-family: var(--display);
+  font-size: calc(50 * var(--t));
+}
+
+.present .present__notice-text {
+  margin: 0;
+  max-width: 40em;
+  font-size: max(calc(29 * var(--t)), 16px);
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+
+.present .present__notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(20 * var(--u));
+}

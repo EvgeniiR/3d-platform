@@ -26,7 +26,7 @@ export interface InferenceMaterializationLimits {
   readonly nodes: number;
   readonly encodedBytes: number;
 }
-export const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
+const INFERENCE_MATERIALIZATION_LIMITS: InferenceMaterializationLimits = Object.freeze({
   nodes: 4096,
   encodedBytes: 1_048_576,
 });
@@ -135,11 +135,6 @@ const ownedWorkspaces = new WeakMap<
     readonly guardWork: number;
   }
 >();
-
-/** Logical descriptor visits charged by consumers that repeatedly authenticate a borrowed capability. */
-export function inferenceWorkspaceGuardWork(value: object): number {
-  return ownedWorkspaces.get(value)?.guardWork ?? 1;
-}
 
 /** Bounded issuance observation only; an oversized frame disables opt-in ownership, never ordinary search. */
 function producerMetadataFrame(registry: RuleRegistry) {

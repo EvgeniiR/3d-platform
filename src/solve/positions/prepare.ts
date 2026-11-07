@@ -13,7 +13,7 @@ import { checkedFigureSource, createFigureSnapshot, selectedDefinitionClosure } 
 import type { Pt, SolveInput } from '../types';
 import type { PositionKind, PositionPreparation, PositionQuestion } from './types';
 
-export function preparePositionSource(kind: PositionKind, input: SolveInput): PositionPreparation {
+export function preparePosition(kind: PositionKind, input: SolveInput): PositionPreparation {
   if (input.method && input.method !== 'synthetic') return { status: 'outside-framework', reason: 'method' };
   if (input.route) return { status: 'outside-framework', reason: 'route' };
   const fields =
@@ -133,8 +133,6 @@ export function preparePositionSource(kind: PositionKind, input: SolveInput): Po
     goals,
   });
 }
-
-export const preparePosition = preparePositionSource;
 
 function positionGoals(snapshot: ProofSnapshot, question: PositionQuestion): ClaimPattern[] {
   if (question.kind === 'prove-segments-concurrent') {

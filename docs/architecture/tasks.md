@@ -132,7 +132,7 @@ ordinary pages dropping what it shows.
 
 ## The library window and built-in tasks
 
-**Library window** (`src/ui/TasksModal.tsx`): task book, saved problems, publications. My problems
+**Library window** (`src/ui/TasksModal.tsx`): task book, saved problems, publications, and [presentations](presentations.md). My problems
 separates saved problems, recent replacements, unreadable files and device originals; recovery opens an independent document with
 `source: recovery`, never marking it a named problem. The library reads one scoped snapshot at a time
 (only the current namespace's key range), refreshes are guarded by an epoch, and collections page by a

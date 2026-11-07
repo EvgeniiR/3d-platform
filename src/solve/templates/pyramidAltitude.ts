@@ -15,7 +15,7 @@ const RADIUS_NOTES = {
   4: 'В квадрате радиус вписанной окружности равен половине стороны.',
   6: 'Шесть центральных треугольников равносторонние; радиус вписанной окружности — их высота.',
 } as const;
-export function pyramidAltitudeProfile(app: Application, snapshot: ProofSnapshot): number | null {
+function pyramidAltitudeProfile(app: Application, snapshot: ProofSnapshot): number | null {
   if (app.binding.kind !== 'pyramid.apothem-height') return null;
   const f = snapshot.figure;
   if (f?.kind !== 'regular-pyramid' || f.mode !== 'side-apothem') throw Error('Missing checked apothem source');
@@ -29,13 +29,7 @@ export function pyramidAltitudeProfile(app: Application, snapshot: ProofSnapshot
     heightSum = radiusSum || radMul(f.apothem, f.apothem).terms.length > 1;
   return 5 + Number(f.base.length !== 4) + 2 * Number(radiusSum) + Number(heightSum);
 }
-export function pyramidAltitudeNoteProfile(app: Application, snapshot: ProofSnapshot): number | null {
-  if (app.binding.kind !== 'pyramid.apothem-height') return null;
-  const f = snapshot.figure;
-  if (f?.kind !== 'regular-pyramid' || !(f.base.length in RADIUS_NOTES)) throw Error('Missing supported regular base');
-  const reason = RADIUS_NOTES[f.base.length as keyof typeof RADIUS_NOTES];
-  return Math.max(...(['ru', 'en'] as const).map((locale) => `${tr(reason, [], locale)} ${tr(TRIANGLE_NOTE, [], locale)}`.length));
-}
+
 export function createPyramidAltitudeTemplate(
   snapshot: ProofSnapshot,
   proof: ReplayedProof,

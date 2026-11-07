@@ -4,7 +4,7 @@ import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import type { AngleFragmentRenderer, MathRuntime } from './angleTypes';
 import { parallelRelationTex } from './parallelRelation';
 import { createSectionGeometry } from './sectionIncidence';
-export const sectionMetricDirectionProfile = (app: Application): number | null =>
+const sectionMetricDirectionProfile = (app: Application): number | null =>
   app.binding.kind === 'perpendicular.plane-direction' ? 1 : app.binding.kind === 'perpendicular.parallel-normal' ? 3 : null;
 export function createSectionMetricDirectionTemplate(
   snapshot: ProofSnapshot,

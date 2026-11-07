@@ -49,6 +49,27 @@ privacy model, workflow, and interface. Shared copies (D-023), deliberate answer
 (D-024), hidden measurements (D-059), and minimal account data (D-064) follow from this
 boundary.
 
+## D-105. Presentations are authored lessons with their own engine
+
+A presentation explains an idea rather than a problem: why a school drawing can be trusted, not how
+this figure is solved. It is written by the project, played by the teacher step by step, and built on
+its own stage, frame loop and interface. It reads nothing from the exact model and holds no document:
+nothing is saved but a device preference, and there is no account, assignment or pupil answer (D-067).
+A frame is a pure function of the step and its parameters, so going back and dragging need no second
+path. It never presents a problem from the document, which stays in the workspace (D-099); it can only
+hand the teacher over to the workspace. Motion follows D-084 and numbers follow D-003: a picture shows
+what is true of the figure, and a rounded value says so.
+
+The rejected alternatives are growing the walkthrough, a teacher's editor, and video. The walkthrough
+answers one problem over an editable drawing; a general claim has no such drawing, and the exact model
+would refuse what an explanation needs, such as a limit or a body taken apart. An editor is a second
+product that would still lose to a slide deck, and the value lies in hand-staged content rather than
+in authoring. Video cannot wait for a question or answer "and if the sun is lower?".
+
+The accepted cost is a second renderer beside the scene, content that takes hand work and methodical
+review for every topic, and pictures that no solver stands behind, so each claim on the screen needs
+its own check.
+
 ## D-069. Refuse rather than approximate
 
 When the exact model cannot support an operation, the platform refuses it and explains

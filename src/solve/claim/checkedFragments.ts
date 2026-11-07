@@ -29,7 +29,7 @@ export interface CheckedFragmentData {
   readonly applications: readonly Application[];
 }
 declare const fragmentBrand: unique symbol;
-export interface CheckedFragment {
+interface CheckedFragment {
   readonly [fragmentBrand]: true;
 }
 interface FragmentPort {

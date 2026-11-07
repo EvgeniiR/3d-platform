@@ -13,7 +13,7 @@ import type { RenderFigure } from './renderFigure';
 type Drawn = Pick<RenderFigure, 'points' | 'bodies'>;
 
 /** The scene holds no figure: no polyhedron vertex and no round body (`isFigureless`). */
-export const drawnFigureless = (figure: Drawn): boolean => isFigureless(figure.points, figure.bodies.length);
+const drawnFigureless = (figure: Drawn): boolean => isFigureless(figure.points, figure.bodies.length);
 
 /** The box of the points and round bodies drawn, always holding the origin (and the lesson's room when there is no figure). */
 export function renderedBox(figure: Drawn): Box3Like {

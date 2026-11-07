@@ -19,10 +19,6 @@ export function inverseBoxRows(app: Application): number {
 /** A cube states one length: an edge derived from it is a cube edge, and several of them in a step are the cube's edges. */
 export const isCubeEdge = (app: Application): boolean => app.rule === 'inverse.box-edge' && app.premises.length === 4;
 
-/** The title of a step that derives several edges of a cube from its stated diagonal. */
-export function cubeEdgesTitle(applications: readonly Application[]): string | null {
-  return applications.filter(isCubeEdge).length > 1 ? tr('Рёбра куба') : null;
-}
 export function inverseBoxFragment(
   snapshot: ProofSnapshot,
   app: Application,

@@ -8,6 +8,7 @@
     "playwright*.ts",
     "vitest.isolated.config.ts",
     "tools/solve/*.mjs",
+    "tools/present/*.mjs",
     "src/solve/bench/corpus.ts",
     "src/solve/bench/coverage.ts",
     "src/solve/bench/gridCli.ts",
@@ -20,7 +21,8 @@
     "e2e/**/*.ts",
     "scripts/*.mjs",
     "*.ts",
-    "tools/solve/*.mjs"
+    "tools/solve/*.mjs",
+    "tools/present/*.mjs"
   ],
   "ignoreBinaries": [
     "ffmpeg"

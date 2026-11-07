@@ -30,7 +30,7 @@ function* requested<K extends RuleId>(view: RuleView, kind: K): Iterable<Extract
     yield binding as Extract<RuleBinding, { kind: K }>;
   }
 }
-export function pyramidCutDivisions(apex: string, base: Square, cut: Square, facts: readonly Claim[]) {
+function pyramidCutDivisions(apex: string, base: Square, cut: Square, facts: readonly Claim[]) {
   if (base.length !== 4 || cut.length !== 4 || new Set([apex, ...base, ...cut]).size !== 9) return null;
   const divisions: Extract<Claim, { kind: 'division' }>[] = [];
   const shares = [];

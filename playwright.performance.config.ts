@@ -5,7 +5,7 @@ import { desktopChromium, previewServer, suiteBase } from './playwright.base';
 const { config, port, buildDir, baseURL } = suiteBase('-performance', '4177', 1);
 export default defineConfig({
   ...config,
-  testMatch: 'solver-runtime.spec.ts',
+  testMatch: ['solver-runtime.spec.ts', 'presentation-performance.spec.ts'],
   projects: [{ name: 'performance-chromium', use: desktopChromium() }],
   webServer: previewServer(`VITE_CLOUD_ENABLED= E2E_BUILD_DIR=${buildDir} npm run build:assets`, buildDir, port, baseURL),
 });

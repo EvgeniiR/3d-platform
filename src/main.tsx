@@ -12,6 +12,17 @@ if (!container) throw new Error('Application root element is missing');
 
 const ANALYTICS_HASH = '#analytics';
 
+/** The presentation of an address, or `null` outside the route; an empty or unknown id is the page's to answer. */
+function presentationOf(hash: string): string | null {
+  return /^#presentation=(.*)$/.exec(hash)?.[1] ?? null;
+}
+
+// A presentation shares no state with the workspace, so nothing here switches between them in place.
+const presentation = presentationOf(location.hash);
+window.addEventListener('hashchange', () => {
+  if (presentationOf(location.hash) !== presentation) location.reload();
+});
+
 function Root({
   App,
   AnalyticsPage,
@@ -27,14 +38,6 @@ function Root({
   }, []);
   return analytics ? <AnalyticsPage /> : <App />;
 }
-
-// Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
-notePageStart(sessionStore(), Date.now());
-
-// The question of who is signed in goes out now, beside the language lookup that
-// `localeReady` has just started, instead of after the interface has mounted: the two round
-// trips overlap, and `useAuth` finds the answer waiting (`authRequest.ts`).
-startAuthCheck();
 
 async function start() {
   await localeReady;
@@ -53,7 +56,30 @@ async function start() {
     </StrictMode>,
   );
 }
-void start();
+
+/** No account, no document, no crash count: the application's modules stay unloaded here (`docs/architecture/presentations.md`). */
+async function startPresentation(id: string) {
+  await localeReady;
+  const { PresentationPage } = await import('./present/PresentationPage');
+  createRoot(container!).render(
+    <StrictMode>
+      <PresentationPage id={id} />
+    </StrictMode>,
+  );
+}
+
+if (presentation !== null) void startPresentation(presentation);
+else {
+  // Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
+  notePageStart(sessionStore(), Date.now());
+
+  // The question of who is signed in goes out now, beside the language lookup that
+  // `localeReady` has just started, instead of after the interface has mounted: the two round
+  // trips overlap, and `useAuth` finds the answer waiting (`authRequest.ts`).
+  startAuthCheck();
+
+  void start();
+}
 
 /*
  * Keeping the page openable without the network (`public/sw.js`).

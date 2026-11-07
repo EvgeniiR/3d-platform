@@ -37,7 +37,7 @@ const at = (triple: Triple): V3 => ({ x: exact(triple[0]), y: exact(triple[1]), 
 const zero = exact('0');
 
 /** The eight corners of the box, indexed by the bits (x, y, z): a set bit takes the second corner's coordinate. */
-export function boxCorners(first: V3 | null, second: V3): V3[] {
+function boxCorners(first: V3 | null, second: V3): V3[] {
   const from = first ?? { x: zero, y: zero, z: zero };
   return [0, 1, 2, 3, 4, 5, 6, 7].map((index) => ({
     x: (index & 1 ? second : from).x,
@@ -57,7 +57,7 @@ const positionsOf = (scene: Scene): { id: string; at: V3 | null }[] => {
 };
 
 /** The edges of a box of corners, as pairs of different positions, each once. */
-export function boxEdgePairs(corners: readonly V3[]): [V3, V3][] {
+function boxEdgePairs(corners: readonly V3[]): [V3, V3][] {
   const pairs: [V3, V3][] = [];
   for (let from = 0; from < 8; from += 1)
     for (const bit of [1, 2, 4]) {

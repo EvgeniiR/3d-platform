@@ -286,15 +286,6 @@ function givenCarriers(snapshot: ProofSnapshot, root: Claim | undefined): Carrie
   return given;
 }
 
-/** Diagnostic only: callers must independently prove that this claim is a consumed proof obligation. */
-export function additionalClaimDrawingLines(snapshot: ProofSnapshot, root: Claim, claim: Claim): number {
-  snapshot = immutable(snapshot);
-  const given = givenCarriers(snapshot, root),
-    used = emptyCarriers();
-  carriers(snapshot, used, claim);
-  return [...used.lines].filter((id) => !given.lines.has(id)).length;
-}
-
 const projectionPointKey = (point: string, plane: string) => stableKey([point, plane]);
 
 /** Retained incidences identify a perpendicular foot without borrowing a coordinate coincidence. */

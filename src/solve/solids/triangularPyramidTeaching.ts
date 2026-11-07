@@ -1,14 +1,9 @@
 /** The direct base-inradius → lateral-altitude argument uses its actual checked consumers. */
 import { tr } from '../../i18n/messages';
-import { exactValue, radToTex, rootValue } from '../../math/format';
-import { radFromInt } from '../../math/rad';
 import { canonicalLine, factKey, stableKey } from '../claim/identity';
-import type { Application, Claim, ProofSnapshot, ReplayedProof } from '../claim/types';
-import { ratioSubstitutionTex } from '../helpers';
+import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
 import { sectionPointLabelBound } from '../templates/sectionIncidence';
-import { createMathNames, type MathApplicationContext, type MathFragment } from '../templates/math';
 
-type Length = Extract<Claim, { kind: 'length-sq' }>;
 const sameLine = (a: readonly [string, string], b: readonly [string, string]) =>
   stableKey(canonicalLine(a)) === stableKey(canonicalLine(b));
 const sameCycle = (a: readonly string[], b: readonly string[]) =>
@@ -183,55 +178,4 @@ export function triangularPyramidProfile(
   if ((app === c.footPlane || app === c.footLine) && apps.includes(c.perpendicular)) return { rows: 0, notes: 0 };
   if (noteSubsumed(app, c, apps)) return { notes: 0 };
   return null;
-}
-export function triangularPyramidPresentation(
-  app: Application,
-  snapshot: ProofSnapshot,
-  proof: ReplayedProof,
-): MathApplicationContext['presentation'] {
-  return chain(snapshot, proof)?.area === app ? { establishedAltitude: true } : undefined;
-}
-export function compactTriangularPyramid(
-  snapshot: ProofSnapshot,
-  proof: ReplayedProof,
-  app: Application,
-  context: MathApplicationContext,
-  fragment: MathFragment,
-): MathFragment {
-  const c = chain(snapshot, proof);
-  if (!c) return fragment;
-  const names = createMathNames(context.naming, context.onUse),
-    args = () => noteArgs(snapshot, c, names.plain, (a, b) => names.plainLine(a, b));
-  let lines = fragment.lines,
-    notes = fragment.notes,
-    title = fragment.title;
-  if (app === c.radius && app.binding.kind === 'regular.radius' && app.binding.sideMidpoint) {
-    const b = app.binding,
-      archive = new Map(proof.applications.map((member) => [member.id, member])),
-      side = app.premises
-        .map((ref) => archive.get(ref.app)!.outputs[ref.output])
-        .find((claim): claim is Length => claim.kind === 'length-sq')!,
-      output = app.outputs.find((claim): claim is Length => claim.kind === 'length-sq' && claim.segment.includes(b.sideMidpoint!))!,
-      r = names.line([b.centre, b.sideMidpoint!]),
-      a = names.line(side.segment);
-    lines = [
-      `${r}\\perp ${a}`,
-      `${r}^{2}=\\dfrac19\\cdot\\left(${a}^{2}-\\dfrac{${a}^{2}}4\\right)`,
-      `${r}^{2}=\\dfrac19\\cdot\\left(${radToTex(side.value)}-${ratioSubstitutionTex([exactValue(side.value)], exactValue(radFromInt(4)))}\\right)=${radToTex(output.value)}`,
-      `${r}=${rootValue(output.value).tex}`,
-    ];
-    notes = [tr(CONSTRUCTION_NOTE, args().construction)];
-    title = tr('Радиус вписанной окружности основания');
-  }
-  if (app === c.perpendicular && app.binding.kind === 'perpendicular.three') {
-    const b = app.binding;
-    lines = [`${names.line([b.point, b.foot])}\\perp ${names.line(b.line)}`];
-    notes = [tr(ALTITUDE_NOTE, args().altitude)];
-  }
-  if ((app === c.footPlane || app === c.footLine) && context.block.applications.includes(c.perpendicular)) {
-    lines = [];
-    notes = [];
-  }
-  if (noteSubsumed(app, c, context.block.applications)) notes = [];
-  return { ...fragment, title, lines, notes, uses: [...fragment.uses, ...names.uses()] };
 }

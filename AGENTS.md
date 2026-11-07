@@ -33,6 +33,9 @@ verbatim; the audience remains secondary-school mathematics teachers.
   problems on closed convex polyhedra. It also covers the introductory lesson on the rectangular
   coordinate system in space, in a scene without a polyhedron, where planes, lines and points in space
   are in scope too.
+- Presentations are in scope as authored explanations of an idea, played by the teacher,
+  outside the exact model and the lesson document (D-105). They begin with solid geometry; a
+  topic beyond it needs a product decision.
 - Support for non-convex bodies and figures with more than 40 vertices is out of the
   current scope.
 - Dimensions are written as numbers, in one shared positive scale `a`, or in an ordinary

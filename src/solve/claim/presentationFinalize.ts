@@ -10,7 +10,7 @@ import { auditSemanticPublication } from './semanticPublication';
 import type { ProofSnapshot, RenderedProof, ReplayedProof } from './types';
 import type { Solution, SolveProofDiagnostics } from '../types';
 
-export const DISPLAYED_DERIVATION_CONTRACT = 'displayed-derivation-v1';
+const DISPLAYED_DERIVATION_CONTRACT = 'displayed-derivation-v1';
 
 /** Supplementary string-reader observations confer no mathematical publication authority. */
 export interface PresentationObservation {

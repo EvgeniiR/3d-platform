@@ -2,13 +2,9 @@
  * An authored crossing of two lines is a theorem-backed point only when its structure says so: the diagonals of a native
  * quadrilateral face, or two medians of a native triangle. The classification reads definitions, never coordinates.
  */
-import { radEq, radDiv, radFromInt, RAD_ONE } from '../../math/rad';
-import type { FigureSource, PointId, ProofSnapshot, Square, Triple } from '../claim/types';
-import { figureCapabilities } from './figureCapabilities';
+import type { FigureSource, PointId, Square, Triple } from '../claim/types';
 import { figureFaces, figureVertices } from '../claim/sectionTruth';
 import { sameLine } from './pilotIncidence';
-
-const HALF = radDiv(RAD_ONE, radFromInt(2))!;
 
 export type CrossingShape =
   | {
@@ -76,17 +72,4 @@ export function classifyCrossing(
   const triangle: Triple = [first.vertex, second.vertex, far];
   if (!faces.some((face) => triangle.every((id) => face.includes(id)))) return null;
   return { kind: 'medians', triangle, midpoints: [first.midpoint, second.midpoint] };
-}
-
-/** The structure of an authored crossing in an admitted snapshot, read from its definitions. */
-export function snapshotCrossing(base: ProofSnapshot, point: string): CrossingShape | null {
-  const figure = figureCapabilities(base.figure),
-    d = base.points[point]?.definition;
-  if (!figure || d?.kind !== 'authored-intersection' || d.definition.kind !== 'cross-lines' || !d.definition.b) return null;
-  const half = (id: string): readonly [string, string] | null => {
-    const e = base.points[id]?.definition;
-    if (e?.kind === 'midpoint') return [e.a, e.b];
-    return e?.kind === 'division' && radEq(e.t, HALF) ? [e.a, e.b] : null;
-  };
-  return classifyCrossing(figure, { a: d.definition.a, b: d.definition.b, c: d.definition.c, d: d.definition.d }, half);
 }

@@ -73,7 +73,7 @@ export function nextTeacherStepId(steps: readonly { id: string }[]): string {
 }
 
 /** Whether a solution says nothing at all; such a solution is not stored. */
-export const isEmptyTeacherSolution = (solution: TeacherSolution): boolean =>
+const isEmptyTeacherSolution = (solution: TeacherSolution): boolean =>
   solution.steps.length === 0 && solution.answer === '' && solution.answerText === '';
 
 /** The stored solution, or none: the field is absent while there is nothing in it. */

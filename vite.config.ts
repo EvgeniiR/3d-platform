@@ -75,6 +75,11 @@ const SECTION_SUPPORT =
 function runtimeChunk(id: string): string | undefined {
   if (id.includes('/node_modules/three/')) return 'three';
   if (id.includes('/node_modules/katex/')) return 'katex';
+  // Reached only by the dynamic import of the presentation route (`src/main.tsx`), so the application never loads it.
+  // A chunk assigned by name takes the dependencies nothing else claims: React and the preload helper need a name of
+  // their own, or they fall into this one and the whole application imports it, the 3D library behind it included.
+  if (id.includes('/src/present/')) return 'present';
+  if (id.includes('/node_modules/react/') || id.includes('vite/preload-helper')) return 'react';
   // Keep the exact model below both solver chunks. Its plane adapter and runtime task
   // contract live in solve/, but the model imports them too; splitting those off would
   // make exact and solve import each other during translated metadata initialization.
@@ -121,6 +126,26 @@ function boundedRuntimeAssets(): Plugin {
   };
 }
 
+/** The application must not load a presentation: nothing but a dynamic import may reach that chunk. */
+function isolatedPresentChunk(): Plugin {
+  return {
+    name: 'isolated-present-chunk',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const chunks = Object.values(bundle).filter((file) => file.type === 'chunk');
+        const present = new Set(chunks.filter((chunk) => chunk.name === 'present').map((chunk) => chunk.fileName));
+        for (const chunk of chunks) {
+          const reached = chunk.imports.find((name) => present.has(name));
+          if (reached && !present.has(chunk.fileName)) this.error(`${chunk.fileName} statically imports ${reached}, the presentation chunk`);
+        }
+      },
+    },
+  };
+}
+
 /**
  * An ordinary asset build: the three documents plus hashed scripts, the stylesheet and the
  * help pictures under `assets/`, with `base: './'` so that the same files work at
@@ -159,6 +184,7 @@ export default defineConfig({
     },
     sitePages(),
     boundedRuntimeAssets(),
+    isolatedPresentChunk(),
   ],
   // The license comments of three.js and KaTeX are not needed in the finished page:
   // they are extra bytes and extra hints about what is inside.

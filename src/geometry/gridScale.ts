@@ -15,7 +15,7 @@ import type { Box3Like } from './extent';
 /** How many cells span the diameter of a figure at most (the cell is the least stop that gives so few). */
 export const CELLS_ACROSS = 13;
 /** The same in a scene without a figure, where every whole number is a point a lesson may name. */
-export const LESSON_CELLS_ACROSS = 20;
+const LESSON_CELLS_ACROSS = 20;
 /** From this radius on a cell is never finer than one unit: an ordinary figure keeps the whole-unit grid. */
 const WHOLE_UNIT_RADIUS = 2;
 
