@@ -877,6 +877,46 @@ test('an unfinished polyline survives the trip into “Pan” and continues on t
   await expect(page.getByTestId('sketch-point')).toHaveCount(2);
 });
 
+test('with a mouse, a drag under a building tool moves the sheet and the polyline goes on after it', async ({ page }) => {
+  await openEmptySketch(page);
+  const sketch = page.getByTestId('sketch');
+  const box = await sketch.boundingBox();
+  if (!box) throw new Error('The sketch is not drawn');
+
+  await chooseDrawingTool(page, 'Линия / ломаная');
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.6);
+  await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.4);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+
+  // Looking around the sheet, as in the 3D construction, adds nothing to the polyline.
+  const before = await viewBoxOf(sketch);
+  await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.45, { steps: 6 });
+  await page.mouse.up();
+  const after = await viewBoxOf(sketch);
+  expect(after[0]).not.toBeCloseTo(before[0], 5);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(2);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(1);
+  await expectDrawingToolState(page, 'Линия / ломаная', true);
+
+  // The chain is still open, and the next click continues it.
+  await expect(page.getByRole('button', { name: 'Завершить ломаную' })).toBeVisible();
+  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.6);
+  await expect(page.getByTestId('sketch-line')).toHaveCount(2);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(3);
+
+  // The same for single points: a drag places none, a click places one.
+  await chooseDrawingTool(page, 'Поставить точку');
+  await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.3);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.36, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId('sketch-point')).toHaveCount(3);
+  await page.mouse.click(box.x + box.width * 0.7, box.y + box.height * 0.3);
+  await expect(page.getByTestId('sketch-point')).toHaveCount(4);
+});
+
 test('handles change the size and rotation of a circle and a plane right on the canvas', async ({ page }) => {
   await openEmptySketch(page);
   const sketch = page.getByTestId('sketch');

@@ -8,14 +8,20 @@
  * `sketchPlacement.ts`, both through the screen ↔ sketch mapping, so the machine itself only
  * sequences them.
  *
- * A points/draw/label press claims its whole gesture (`place`), exactly like a cloud drag
- * claims its own: an interactive board has no hover, so the only place left to show a
- * placement preview at all is the moves between the press and its release, and the pan/tap
+ * A points/draw/label press by finger or pen claims its whole gesture (`place`), exactly like a
+ * cloud drag claims its own: an interactive board has no hover, so the only place left to show
+ * a placement preview at all is the moves between the press and its release, and the pan/tap
  * slop arbitration every other press uses would swallow any real finger travel into a pan
  * before a preview ever appeared (the click/pan slop is only 14 px on a coarse pointer, far
- * short of a natural drag toward "straight up"). The trade-off is accepted: that gesture stays
- * with placement, while wheel, middle-drag, two fingers, the +/− buttons and “fit” remain free
- * to navigate, and “Pan” hands the left drag to the page for as long as it is the chosen tool.
+ * short of a natural drag toward "straight up"). The trade-off is accepted there: that gesture
+ * stays with placement, while two fingers, the +/− buttons and “fit” remain free to navigate,
+ * and “Pan” hands the left drag to the page for as long as it is the chosen tool.
+ *
+ * A mouse needs no such trade: its preview is already shown on hover, before the press. So a
+ * mouse press under these tools takes the ordinary arbitration — a click places, a drag moves
+ * the sheet — the same rule as the 3D construction, where a drag on empty space looks around
+ * under any tool. Without it, a teacher dragging to look at the rest of a polyline in progress
+ * extends it by one segment per drag.
  */
 
 import { type Dispatch, type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react';
@@ -265,6 +271,9 @@ export function useSketchGestures(input: SketchGestureInput): SketchGesturePrevi
       case 'pan': {
         const move = advanceGesture(held.session, event, 'click');
         if (move.kind === 'below-slop') return;
+        // The press became a pan, so no placement is coming: a hover preview left on screen
+        // would ride along with the sheet and promise a point where none will land.
+        if (move.kind === 'started') setPreview(null);
         const rect = svgRef.current?.getBoundingClientRect();
         if (rect) setBox(panSketchFrame(held.session.payload, { x: move.dx, y: move.dy }, rect));
         return;
@@ -351,7 +360,12 @@ export function useSketchGestures(input: SketchGestureInput): SketchGesturePrevi
         return;
       }
       case 'pan':
-        if (!held.only && isTap(held.session, event)) handleTap(event);
+        if (!held.only && isTap(held.session, event)) {
+          handleTap(event);
+          // As after `place`: the next hover move resolves a fresh preview against the
+          // drawing the tap has just changed.
+          setPreview(null);
+        }
         return;
     }
   };
@@ -458,7 +472,8 @@ export function useSketchGestures(input: SketchGestureInput): SketchGesturePrevi
         setPreview(placement);
         return;
       }
-    } else if (placing) {
+    } else if (placing && event.pointerType !== 'mouse') {
+      // A mouse press falls through to `pan(false)` below: see the file's opening comment.
       gesture.current = { kind: 'place' };
       setPreview(place(event));
       return;

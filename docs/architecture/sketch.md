@@ -56,7 +56,8 @@ and any rule that resolves exactly onto an existing point reuses it. "Snap to di
 algebra to protect, so the grid is only a look. The grid is real geometry whose cell is a ladder
 of powers of two around the scene's coordinate step, chosen from the frame, and it takes no part
 in the fit measurement. A preview is shown wherever a press would act, and on a board, where
-there is no hover, the preview lives inside one press-to-release. The frame is fixed and refits
+there is no hover, the preview lives inside one press-to-release; a mouse, previewing on hover,
+keeps the 3D scene's rule instead — a click places, a drag moves the sheet. The frame is fixed and refits
 only on an explicit "fit" (reframing on every edit would make the drawing jitter under the
 finger); zoom is bounded by one factor function shared by wheel, pinch and buttons. Picking in `sketchHits.ts` keeps a point easy to grab (its dot within the pick radius, the letter the pointer is on), but the padded area around a name yields to a nearer line, stroke or circle by real distance, so the middle of a short line selects the line.
 
