@@ -282,4 +282,26 @@ export const MEASURE_REFERENCES: readonly ExpandedReferenceDraft[] = [
     },
     'src/tasks/book/solidPractice.ts',
   ),
+  draft(
+    'school-frustum-pyramid-volume',
+    'coordinate',
+    [
+      'Place the centre of the bases on the vertical axis: the lower square has vertices (±2,±2,0) and the upper one (±1,±1,3). The lateral edges meet at S=(0,0,6), because the half-sides 2 and 1 halve between the levels 0 and 3.',
+      'The pyramid on the lower base has volume 16·6/3=32, and the pyramid cut off at the top has volume 4·3/3=4. The truncated pyramid is their difference: V=32−4=28.',
+    ],
+    ['axis-frame', 'similar-triangles', 'pyramid-volume', 'volume-difference'],
+    answer('volume', 784, 1, 'V = 28'),
+    {
+      kind: 'solid-volume',
+      assumptions: ['The regular truncated pyramid has square bases of sides 4 and 2 and height 3.'],
+      assertions: [
+        length('A', 'B', 16),
+        length('A1', 'B1', 4),
+        length('A', 'A1', 11),
+        parallel('A', 'B', 'A1', 'B1'),
+        perpendicular('A', 'B', 'B', 'C'),
+      ],
+    },
+    'src/tasks/book/solidPractice.ts',
+  ),
 ];

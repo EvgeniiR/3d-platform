@@ -20,6 +20,7 @@ import {
   type SolveOutcome,
 } from './types';
 import { coordinateSteps } from './constructedPoints';
+import { solveFrustumMeasure } from './frustumMeasure';
 import { solvePolyhedronMeasure } from './polyhedronMeasureSteps';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
 
@@ -47,6 +48,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
   }
   const body = input.bodies?.find((candidate) => candidate.id === target);
   if (!body) return { ok: false, error: tr('Выбранное тело больше не существует или не вычисляется') };
+  if (body.geometry.kind === 'frustum') return solveFrustumMeasure(input, { ...body, geometry: body.geometry }, requested);
   const measures = measuresOfSolid(body.geometry);
   const radius = rootValue(measures.radiusSq);
   const definition = input.scene?.bodies.find((candidate) => candidate.id === body.id);
@@ -64,7 +66,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
   const evidence =
     input.scene && definition ? roundDimensionEvidence(input.scene, definition, body.geometry, { height: needsHeight }) : null;
   if (evidence?.error) return { ok: false, error: evidence.error };
-  const far = body.geometry.kind === 'sphere' ? null : body.geometry.kind === 'cylinder' ? body.geometry.top : body.geometry.apex;
+  const far = body.geometry.kind === 'sphere' ? null : body.geometry.kind === 'cone' ? body.geometry.apex : body.geometry.top;
   const base = body.geometry.kind === 'sphere' ? null : body.geometry.base;
   const radiusKnown = !!(evidence?.radiusGiven || evidence?.radiusDerived);
   const heightKnown = !!(evidence?.heightGiven || evidence?.heightDerived);

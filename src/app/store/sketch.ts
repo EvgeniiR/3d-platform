@@ -420,7 +420,7 @@ export const sketchHandlers: Handlers<SketchAction> = {
     return {
       ...state,
       scene: { ...state.scene, sketch: deleteSketchBlob(state.scene.sketch, action.id) },
-      message: undoable(tr('Плоскость-облако удалена')),
+      message: undoable(tr('Облако плоскости удалено')),
     };
   },
 

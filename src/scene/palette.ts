@@ -86,6 +86,8 @@ const LIGHT = {
     green: 0x059669,
     /** The neutral ink: near-black on the light canvas. */
     neutral: 0x57534e,
+    /** Water: sky blue, apart from the step cue blue and the green; 4.1:1 against the light canvas. */
+    water: 0x0284c7,
   },
 };
 
@@ -129,6 +131,7 @@ const DARK: typeof LIGHT = {
     green: 0x22c55e,
     /** The neutral ink stays the colour that stands out least from the page: light grey here. */
     neutral: 0xd6d3d1,
+    water: 0x38bdf8,
   },
 };
 
@@ -174,6 +177,8 @@ export const SEGMENT_COLORS = [
   // Stored as `dark`, the code it has always had; the label names what it is on both
   // themes — near-black ink on the light canvas, light grey on the dark one.
   { key: 'dark', label: tr('серый') },
+  // The colour «Налить до уровня» gives the liquid: one fixed hue, so the part below the level reads as water.
+  { key: 'water', label: tr('вода') },
 ] as const;
 
 export type SegmentColor = (typeof SEGMENT_COLORS)[number]['key'];
@@ -203,7 +208,18 @@ export function segmentColor(kind: 'edge' | 'drawn', color?: SegmentColor): numb
       return PALETTE.segment.green;
     case 'dark':
       return PALETTE.segment.neutral;
+    case 'water':
+      return PALETTE.segment.water;
   }
+}
+
+/**
+ * A teacher's mark on the drawing. With no colour chosen it is the accent violet, not the ink of the
+ * edges it stands beside: an equal-sides tick or a right-angle corner in the colour of the line it
+ * annotates cannot be told from the line from the back row.
+ */
+export function markColor(color?: SegmentColor): number {
+  return color === undefined || color === 'default' ? PALETTE.cue.b : segmentColor('edge', color);
 }
 
 /**
@@ -223,6 +239,13 @@ export function polyhedronFill(color?: SegmentColor): number {
 export function bodyColor(color?: SegmentColor): number {
   if (!color || color === 'default') return PALETTE.solid;
   return segmentColor('drawn', color);
+}
+
+/** Whether the canvas is the dark theme's: the palette's background is nearer black than white. */
+export function canvasIsDark(): boolean {
+  const { background } = PALETTE;
+  const luminance = (0.2126 * ((background >> 16) & 255) + 0.7152 * ((background >> 8) & 255) + 0.0722 * (background & 255)) / 255;
+  return luminance < 0.5;
 }
 
 /** A CSS string of the same colour — for labels and the legend in the panels. */

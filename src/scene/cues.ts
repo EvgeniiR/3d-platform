@@ -71,7 +71,7 @@ export class CueLayer {
    */
   private alreadyNamed(text: string, at: THREE.Vector3): boolean {
     if (!this.host.labelsShown()) return false;
-    const near = Math.max(this.host.unit() * 0.02, 0.02) ** 2;
+    const near = (this.host.unit() * 0.02) ** 2;
     return this.host.figure().points.some((point) => point.name === text && at.distanceToSquared(new THREE.Vector3(...point.xyz)) <= near);
   }
 
@@ -99,7 +99,7 @@ export class CueLayer {
       case 'point': {
         const at = toVector(cue.at);
         const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(this.host.unit() * 0.024, 0.028) * this.host.drawScale(), 20, 14),
+          new THREE.SphereGeometry(this.host.unit() * 0.024 * this.host.drawScale(), 20, 14),
           new THREE.MeshStandardMaterial({ color, roughness: 0.4, depthTest: false }),
         );
         mesh.position.copy(at);

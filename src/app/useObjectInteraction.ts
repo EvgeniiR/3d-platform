@@ -61,6 +61,8 @@ export interface ObjectInteractionInput {
   showLeftColumn: (byPress: boolean) => void;
   /** A request over several objects replaces a running statement reference capture (D-042). */
   cancelStatementPick: () => void;
+  /** «Пройти по прямой»: play the point along its line (`usePointPlayback`). */
+  playPoint?: (pointId: string) => void;
 }
 
 export function useObjectInteraction({
@@ -85,6 +87,7 @@ export function useObjectInteraction({
   sceneController,
   showLeftColumn,
   cancelStatementPick,
+  playPoint,
 }: ObjectInteractionInput) {
   const selectedObject = selectedObjects[0] ?? null;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -269,6 +272,16 @@ export function useObjectInteraction({
     return true;
   };
   /**
+   * A press on a body's surface while a request waits for a point on it (a tangent plane starts from the
+   * body): the point is placed and the action built in one step. A refusal leaves the request open (D-042).
+   */
+  const captureSurfacePoint = (bodyId: string, at: [number, number, number]): boolean => {
+    const first = selectedObjects[0];
+    if (!collecting?.request.placesPoint || selectedObjects.length !== 1 || first.kind !== 'body' || first.id !== bodyId) return false;
+    dispatch({ type: 'add-tangent-plane-at', bodyId, hit: { kind: 'body', id: bodyId, at } });
+    return true;
+  };
+  /**
    * Carry out the action a request has collected everything for: a document action goes to
    * the store, a refusal is said out loud, a deletion asks first, and an object that already
    * stands on these very objects is chosen instead of being built twice.
@@ -310,7 +323,7 @@ export function useObjectInteraction({
       return;
     }
     if (collecting) {
-      dispatch({ type: 'set-message', message: tr('Объект не выбран. {{0}}', [collecting.request.prompt]) });
+      dispatch({ type: 'set-message', message: tr('Объект не выбран. Нажмите на объект на чертеже или остановите выбор.') });
       return;
     }
     // A press that names nothing ends the wait for one more object and leaves the chosen ones as they are.
@@ -400,6 +413,9 @@ export function useObjectInteraction({
       case 'toggle-fold':
         sceneController.current?.toggleFold();
         return;
+      case 'play-point':
+        if (contextMenu?.selection?.kind === 'point') playPoint?.(contextMenu.selection.id);
+        return;
       case 'fit-flat':
         contextMenu?.fitView?.();
         return;
@@ -418,6 +434,7 @@ export function useObjectInteraction({
     startCollecting,
     finishCollecting,
     nameCollectedObject,
+    captureSurfacePoint,
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,

@@ -28,6 +28,10 @@ const BODY_ANCHORS: Record<SceneBody['kind'], { key: string; label: string }[]> 
     { key: 'base', label: tr('Центр основания') },
     { key: 'apex', label: tr('Вершина') },
   ],
+  frustum: [
+    { key: 'base', label: tr('Центр нижнего основания') },
+    { key: 'top', label: tr('Центр верхнего основания') },
+  ],
   sphere: [{ key: 'center', label: tr('Центр') }],
 };
 
@@ -56,12 +60,15 @@ export function BodyForm({
   const [anchors, setAnchors] = useState<Record<string, string>>({});
   const [radiusKind, setRadiusKind] = useState<RadiusKind>('expr');
   const [radiusExpr, setRadiusExpr] = useState('2');
+  // The upper base of a frustum is given by a number or an expression; the lower one by any definition above.
+  const [topRadiusExpr, setTopRadiusExpr] = useState('1');
   const [radiusPoint, setRadiusPoint] = useState('');
   const [radiusFace, setRadiusFace] = useState('');
   const [radiusBody, setRadiusBody] = useState('');
   const [radiusFactor, setRadiusFactor] = useState('1');
   const factorErrorId = useId();
   const radiusErrorId = useId();
+  const topRadiusErrorId = useId();
 
   const pointOptions = useMemo(
     () => [{ value: '', label: tr('— точка —') }, ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }))],
@@ -82,6 +89,7 @@ export function BodyForm({
   const filled = needed.every((anchor) => (anchors[anchor.key] ?? '') !== '');
   const distinct = new Set(needed.map((anchor) => anchors[anchor.key])).size === needed.length;
   const radiusError = radiusKind === 'expr' ? positiveLengthError(radiusExpr, tr('Радиус')) : null;
+  const topRadiusError = kind === 'frustum' ? positiveLengthError(topRadiusExpr, tr('Радиус верхнего основания')) : null;
   const radiusReady =
     radiusKind === 'expr'
       ? radiusError === null
@@ -114,13 +122,15 @@ export function BodyForm({
 
   const add = () => {
     const radius = radiusOf();
-    if (!radius || !filled || !distinct || !radiusReady) return;
+    if (!radius || !filled || !distinct || !radiusReady || topRadiusError !== null) return;
     const body: NewBody | null =
       kind === 'sphere'
         ? { kind: 'sphere', center: anchors.center, radius }
         : kind === 'cylinder'
           ? { kind: 'cylinder', base: anchors.base, top: anchors.top, radius }
-          : { kind: 'cone', base: anchors.base, apex: anchors.apex, radius };
+          : kind === 'frustum'
+            ? { kind: 'frustum', base: anchors.base, top: anchors.top, radius, topRadius: { kind: 'expr', value: topRadiusExpr } }
+            : { kind: 'cone', base: anchors.base, apex: anchors.apex, radius };
     if (body) dispatch({ type: 'add-body', body });
   };
 
@@ -136,6 +146,7 @@ export function BodyForm({
           options={[
             { value: 'cylinder', label: tr('цилиндр') },
             { value: 'cone', label: tr('конус') },
+            { value: 'frustum', label: tr('усечённый конус') },
             { value: 'sphere', label: tr('шар') },
             { value: 'cube', label: tr('куб') },
             { value: 'box', label: tr('прямоугольный параллелепипед') },
@@ -160,7 +171,7 @@ export function BodyForm({
             </Field>
           ))}
 
-          <Field label={tr('Радиус')}>
+          <Field label={kind === 'frustum' ? tr('Радиус нижнего основания') : tr('Радиус')}>
             <Select
               value={radiusKind}
               onChange={(value) => setRadiusKind(value as RadiusKind)}
@@ -252,31 +263,47 @@ export function BodyForm({
             />
           )}
 
+          {kind === 'frustum' ? (
+            <Field label={tr('Радиус верхнего основания')} error={topRadiusError} errorId={topRadiusErrorId}>
+              <TextInput
+                mono
+                value={topRadiusExpr}
+                invalid={topRadiusError !== null}
+                onChange={setTopRadiusExpr}
+                onEnter={add}
+                ariaLabel={tr('Радиус верхнего основания')}
+                ariaDescribedBy={topRadiusErrorId}
+              />
+            </Field>
+          ) : null}
+
           {filled && !distinct ? <p className="hint hint--tight">{tr('Опорные точки тела должны быть разными.')}</p> : null}
           {radiusKind === 'to-point' && radiusPoint !== '' && radiusPoint === anchors[needed[0].key] ? (
             <p className="hint hint--tight">{tr('Точка радиуса не должна совпадать с его началом.')}</p>
           ) : null}
 
           {/* A disabled button stayed silent about what is missing: most often it is the radius face. */}
-          {!filled || !distinct || !radiusReady ? (
+          {!filled || !distinct || !radiusReady || topRadiusError !== null ? (
             <p className="hint hint--tight">
               {!filled
                 ? tr('Выберите опорные точки тела.')
                 : !distinct
                   ? tr('Опорные точки должны быть разными.')
-                  : radiusKind === 'expr'
-                    ? tr('Задайте радиус положительным числом или выражением.')
-                    : radiusKind === 'to-point'
-                      ? tr('Выберите точку, до которой считается радиус.')
-                      : radiusKind === 'body-radius'
-                        ? tr('Выберите тело и положительный множитель.')
-                        : radiusKind === 'to-plane'
-                          ? tr('Выберите грань, до плоскости которой считается радиус.')
-                          : tr('Выберите грань, окружность которой задаёт радиус.')}
+                  : radiusReady
+                    ? tr('Задайте радиус верхнего основания положительным числом или выражением.')
+                    : radiusKind === 'expr'
+                      ? tr('Задайте радиус положительным числом или выражением.')
+                      : radiusKind === 'to-point'
+                        ? tr('Выберите точку, до которой считается радиус.')
+                        : radiusKind === 'body-radius'
+                          ? tr('Выберите тело и положительный множитель.')
+                          : radiusKind === 'to-plane'
+                            ? tr('Выберите грань, до плоскости которой считается радиус.')
+                            : tr('Выберите грань, окружность которой задаёт радиус.')}
             </p>
           ) : null}
           <AddSubmit>
-            <Button size="sm" variant="primary" disabled={!filled || !distinct || !radiusReady} onClick={add}>
+            <Button size="sm" variant="primary" disabled={!filled || !distinct || !radiusReady || topRadiusError !== null} onClick={add}>
               {tr('Построить тело')}
             </Button>
           </AddSubmit>

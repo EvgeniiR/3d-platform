@@ -10,6 +10,8 @@ export interface FormOperandRequest {
   accepts: readonly OperandKind[];
   /** Returns false for an object outside this field's currently offered choices. */
   pick: (selection: SceneObjectSelection) => boolean;
+  /** The capture stays open after an accepted pick, until the teacher ends it: a list that takes several objects. */
+  keep?: true;
 }
 export const formOperandKinds = (kind: FormOperandKind): readonly OperandKind[] => (kind === 'plane' ? ['face', 'section'] : [kind]);
 

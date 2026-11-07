@@ -24,6 +24,8 @@ import { add, cross, dot, EPS, length, reject, scale, sub, unit, type Eye, type 
 export type Solid =
   | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
   | { kind: 'cone'; base: Vec; apex: Vec; radius: number }
+  /** A cone cut by a plane parallel to its base: `radius` is the lower base's, `topRadius` the smaller upper one's. */
+  | { kind: 'frustum'; base: Vec; top: Vec; radius: number; topRadius: number }
   | { kind: 'sphere'; center: Vec; radius: number };
 
 /** A circle in space: a base of a solid, or the silhouette of a sphere. */
@@ -122,14 +124,32 @@ function boundedPiece(pieces: readonly Range[], slab: Range): [number, number] |
   return [enter, leave];
 }
 
-/** The axis of a cylinder or a cone: unit direction from the base, and the height. */
-function solidAxis(solid: Solid): { origin: Vec; direction: Vec; height: number } | null {
+/**
+ * The axis of a cylinder, a cone or a frustum: unit direction from the base, and the height.
+ *
+ * `reach` is how far from the base the lateral surface closes: the height of a cone, the height of the
+ * whole cone a frustum is cut from, and infinite for a cylinder. Every cone-like formula below reads the
+ * radius at a distance `along` as `radius · (1 − along / reach)`, so a frustum needs no formulas of its own.
+ */
+function solidAxis(solid: Solid): { origin: Vec; direction: Vec; height: number; reach: number } | null {
   if (solid.kind === 'sphere') return null;
-  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+  const far = solid.kind === 'cone' ? solid.apex : solid.top;
   const span = sub(far, solid.base);
   const direction = unit(span);
   if (!direction) return null;
-  return { origin: solid.base, direction, height: length(span) };
+  const height = length(span);
+  const reach =
+    solid.kind === 'cylinder'
+      ? Infinity
+      : solid.kind === 'frustum'
+        ? (height * solid.radius) / Math.max(solid.radius - solid.topRadius, EPS * solid.radius)
+        : height;
+  return { origin: solid.base, direction, height, reach };
+}
+
+/** The radius of the lateral surface at distance `along` from the base, clamped to the solid. */
+function radiusAt(solid: Exclude<Solid, { kind: 'sphere' }>, axis: NonNullable<ReturnType<typeof solidAxis>>, along: number): number {
+  return solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.reach);
 }
 
 /**
@@ -148,8 +168,7 @@ export function solidContains(solid: Solid, at: Vec, tolerance: number): boolean
   const along = dot(offset, axis.direction);
   if (along < -tolerance || along > axis.height + tolerance) return false;
   const across = length(reject(offset, axis.direction));
-  const radius = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
-  return across <= radius + tolerance;
+  return across <= radiusAt(solid, axis, along) + tolerance;
 }
 
 /**
@@ -163,8 +182,7 @@ function outsideBy(solid: Solid, at: Vec, axis: ReturnType<typeof solidAxis>): n
   const offset = sub(at, axis.origin);
   const along = dot(offset, axis.direction);
   const across = length(reject(offset, axis.direction));
-  const radius = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - Math.min(Math.max(along, 0), axis.height) / axis.height);
-  return Math.max(-along, along - axis.height, across - radius);
+  return Math.max(-along, along - axis.height, across - radiusAt(solid, axis, along));
 }
 
 /** Distance from a point to a segment in the plane. */
@@ -225,10 +243,15 @@ export function solidWithinSolid(outer: Solid, inner: Solid, tolerance: number):
     if (along < inner.radius - tolerance) return false;
     if (outer.kind === 'cylinder')
       return along <= axis!.height - inner.radius + tolerance && across + inner.radius <= outer.radius + tolerance;
-    // A cone: the centre is in it, and no nearer to the slanted side than the radius. The nearest point
-    // of that side lies on the generator segment of the half-plane through the axis and the centre.
+    // A cone or a frustum: the centre is in it, and no nearer to the slanted side than the radius. The nearest
+    // point of that side lies on the generator segment of the half-plane through the axis and the centre; a
+    // frustum also keeps clear of its upper cap.
     if (outsideBy(outer, inner.center, axis) > tolerance) return false;
-    return distanceToSegment2([along, across], [0, outer.radius], [axis!.height, 0]) >= inner.radius - tolerance;
+    if (outer.kind === 'frustum' && along > axis!.height - inner.radius + tolerance) return false;
+    return (
+      distanceToSegment2([along, across], [0, outer.radius], [axis!.height, radiusAt(outer, axis!, axis!.height)]) >=
+      inner.radius - tolerance
+    );
   }
 
   const innerAxis = solidAxis(inner);
@@ -266,16 +289,18 @@ export function solidSpan(solid: Solid, from: Vec, direction: Vec): [number, num
   }
 
   // The apex is the natural origin for a cone: the surface is the set of points whose
-  // angle to the axis is fixed, and the equation of that angle is centred there.
+  // angle to the axis is fixed, and the equation of that angle is centred there. A frustum is
+  // the part of its whole cone between two planes, so it uses the whole cone's apex and the
+  // slab between its two caps.
   const toBase = scale(axis.direction, -1);
-  const offset = sub(from, solid.apex);
-  const taper = solid.radius / axis.height;
+  const offset = sub(from, add(solid.base, scale(axis.direction, axis.reach)));
+  const taper = solid.radius / axis.reach;
   const widen = 1 + taper * taper;
   const depth = dot(offset, toBase);
   const step = dot(direction, toBase);
   // Only the nappe that carries the base is the solid: `depth ≥ 0` throws away the mirror
   // nappe beyond the apex, which the equation of the angle cannot tell from this one.
-  const slab = slabRange(depth, step, 0, axis.height, slopeTol);
+  const slab = slabRange(depth, step, axis.reach - axis.height, axis.reach, slopeTol);
   if (!slab) return null;
   const inside = nonNegativeRange(
     widen * step * step - dot(direction, direction),
@@ -365,8 +390,9 @@ function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
   const outward = unit(radial);
   // Only base circles are checked: the drawing does not cover the lateral surface of the solid
   // with lines, so the question of its visibility does not arise.
-  if (!outward || Math.abs(length(radial) - solid.radius) > 1e-6 * Math.max(1, solid.radius)) return [];
-  const lateral = solid.kind === 'cylinder' ? outward : add(scale(outward, axis.height), scale(axis.direction, solid.radius));
+  if (!outward || Math.abs(length(radial) - radiusAt(solid, axis, along)) > 1e-6 * Math.max(1, solid.radius)) return [];
+  // The same tilt for a cone and a frustum: it depends on the whole cone's height and the lower radius alone.
+  const lateral = solid.kind === 'cylinder' ? outward : add(scale(outward, axis.reach), scale(axis.direction, solid.radius));
   if (Math.abs(along) < 1e-6 * Math.max(1, axis.height)) {
     return [scale(axis.direction, -1), lateral];
   }
@@ -376,7 +402,7 @@ function ownSurfaceNormals(solid: Solid, at: Vec): Vec[] {
   return [];
 }
 
-/** Circles that belong to the solid itself: two for a cylinder, one for a cone, none for a sphere. */
+/** Circles that belong to the solid itself: two for a cylinder or a frustum, one for a cone, none for a sphere. */
 export function solidCircles(solid: Solid): SolidCircle[] {
   if (solid.radius <= EPS || solid.kind === 'sphere') return [];
   const axis = solidAxis(solid);
@@ -384,6 +410,8 @@ export function solidCircles(solid: Solid): SolidCircle[] {
   const circles: SolidCircle[] = [{ center: solid.base, normal: axis.direction, radius: solid.radius }];
   if (solid.kind === 'cylinder') {
     circles.push({ center: solid.top, normal: axis.direction, radius: solid.radius });
+  } else if (solid.kind === 'frustum') {
+    circles.push({ center: solid.top, normal: axis.direction, radius: solid.topRadius });
   }
   return circles;
 }
@@ -424,7 +452,7 @@ export function sphereEquator(solid: Solid, eye: Eye): SolidCircle | null {
 /**
  * The outline that depends on where you look from.
  *
- * For a cylinder and a cone the outline is two straight generatrices. The normal along a
+ * For a cylinder, a cone and a frustum the outline is two straight generatrices. The normal along a
  * ruling never turns, so the whole ruling faces the eye edge-on at once, and the touching
  * rulings are found in the base plane: the two tangents drawn to the base circle from the
  * eye, projected into that plane through the apex. Writing that condition as `u·q = level`
@@ -464,21 +492,20 @@ export function solidSilhouette(solid: Solid, eye: Eye): { segments: [Vec, Vec][
 
   const axis = solidAxis(solid);
   if (!axis || axis.height < EPS) return empty;
-  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
 
   let across: Vec;
   let level: number;
   if (eye.kind === 'point') {
     const toEye = sub(eye.at, solid.base);
     across = reject(toEye, axis.direction);
-    level = solid.kind === 'cylinder' ? solid.radius : (solid.radius * (axis.height - dot(axis.direction, toEye))) / axis.height;
+    level = solid.kind === 'cylinder' ? solid.radius : (solid.radius * (axis.reach - dot(axis.direction, toEye))) / axis.reach;
   } else {
     const view = unit(eye.direction);
     if (!view) return empty;
     // The eye lies against the view, so its in-plane offset points the other way; the
     // level is the same expression with the height of a receding eye divided out.
     across = scale(reject(view, axis.direction), -1);
-    level = solid.kind === 'cylinder' ? 0 : (solid.radius * dot(axis.direction, view)) / axis.height;
+    level = solid.kind === 'cylinder' ? 0 : (solid.radius * dot(axis.direction, view)) / axis.reach;
   }
 
   const reach = length(across);
@@ -494,7 +521,14 @@ export function solidSilhouette(solid: Solid, eye: Eye): { segments: [Vec, Vec][
   for (const side of [1, -1]) {
     const touch = add(scale(alongEye, cosine), scale(aside, side * sine));
     const foot = add(solid.base, scale(touch, solid.radius));
-    segments.push(solid.kind === 'cylinder' ? [foot, add(foot, scale(axis.direction, axis.height))] : [foot, far]);
+    // The ruling ends where the surface does: at the apex of a cone, above the foot of a cylinder, on the upper rim of a frustum.
+    const end =
+      solid.kind === 'cone'
+        ? solid.apex
+        : solid.kind === 'frustum'
+          ? add(solid.top, scale(touch, solid.topRadius))
+          : add(foot, scale(axis.direction, axis.height));
+    segments.push([foot, end]);
   }
   return { segments, circles: [] };
 }

@@ -55,7 +55,7 @@ export function createParallelPropertiesTemplate(snapshot: ProofSnapshot, proof:
       case 'parallel.transitive':
         math.premises(app).forEach(direction);
         title = tr('Параллельность через общее направление');
-        g.notes.push(tr('Если два ненулевых направления параллельны одному и тому же направлению, то они параллельны между собой.'));
+        g.notes.push(tr('Если два направления параллельны одному и тому же направлению, то они параллельны между собой.'));
         break;
       default:
         return null;

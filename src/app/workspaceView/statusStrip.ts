@@ -218,14 +218,14 @@ export function stripStatus(input: StripInput): StripStatus {
   // above still take precedence because they describe what is on the drawing now.
   if (input.templateError) return status(tr('Ошибка'), input.templateError, 'error');
   if (input.notesEditing) {
-    return status(tr('Пометки'), tr('Пишите поверх фигуры; нажмите «К фигуре», чтобы вернуться к инструментам сцены'), 'action');
+    return status(tr('Рисовать поверх'), tr('Пишите поверх фигуры; нажмите «К фигуре», чтобы вернуться к инструментам сцены'), 'action');
   }
   if (input.statementPickActive) {
     return status(tr('Условие'), tr('Выберите на чертеже точку, линию, грань или круглое тело для вставки'), 'action');
   }
   if (input.bodyTargetPickActive) return status(tr('Тело'), tr('Выберите круглое тело на любом видимом чертеже'), 'action');
   if (input.collecting) {
-    return status(input.collecting.title, tr('{{0}} на любом видимом чертеже', [input.collecting.prompt]), 'action');
+    return status(input.collecting.title, tr('{{0}}. Подойдёт любой видимый чертёж', [input.collecting.prompt]), 'action');
   }
   if (input.figureWarning) {
     return status(tr('Фигура'), input.figureWarning.message, input.figureWarning.incomplete ? 'action' : 'warning');
@@ -334,7 +334,7 @@ export function captureRequestOf(input: CaptureInput): CaptureRequest | null {
   if (collecting) {
     return {
       title: collecting.title,
-      message: tr('{{0}} на любом видимом чертеже', [collecting.prompt]),
+      message: tr('{{0}}. Подойдёт любой видимый чертёж', [collecting.prompt]),
       progress:
         collecting.atLeast === undefined
           ? tr('{{0}} из {{1}}', [collecting.chosenCount, collecting.total])
@@ -353,10 +353,10 @@ export function captureRequestOf(input: CaptureInput): CaptureRequest | null {
   const onlyBody = input.bodies.length === 1 ? input.bodies[0] : null;
   const bodyPointHint =
     onlyBody?.kind === 'sphere'
-      ? tr('Добавьте верхнюю и нижнюю точки в инспекторе шара, затем поставьте ещё одну точку на поверхности.')
+      ? tr('Добавьте верхнюю и нижнюю точки в свойствах шара, затем поставьте ещё одну точку на поверхности.')
       : input.taskKind === 'section' && onlyBody
         ? tr(
-            'Откройте инспектор тела и нажмите «Построить поперечное сечение» либо «Построить осевое сечение», а затем «Найти площадь этого сечения».',
+            'Откройте свойства тела и нажмите «Построить поперечное сечение» либо «Построить осевое сечение», а затем «Найти площадь этого сечения».',
           )
         : tr('Поставьте недостающие точки на поверхности круглого тела.');
   return {

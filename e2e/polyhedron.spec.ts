@@ -101,16 +101,13 @@ test('the polyhedron on the six face centres of a cube is named on the drawing a
   await expect(bar).toHaveCount(0);
   await expect(inspector(page)).toHaveAttribute('data-inspects', 'polyhedron');
   await expect(inspector(page).locator('.context-panel__head')).toContainText(/Правильный октаэдр /);
-  await expect(inspector(page)).toContainText('вершин 6, граней 8');
+  await expect(inspector(page)).toContainText('вершин: 6, граней: 8');
   await nextFrames(page);
   const after = await canvasPicture(page);
   expect(after.equals(before), 'the sides of the polyhedron are drawn').toBe(false);
 
   // It stands in the catalogue among the constructions.
-  await inspector(page)
-    .getByRole('button', { name: /^К обзору$|^Назад/ })
-    .first()
-    .click();
+  await inspector(page).getByRole('button', { name: 'Обзор фигуры', exact: true }).click();
   await openObjectCatalog(page);
   const row = page.locator('[data-testid="polyhedron-row"]');
   await expect(row).toHaveCount(1);

@@ -39,6 +39,7 @@ export type HitKey =
   | { kind: 'polyhedron-face'; polyhedronId: string; key: string }
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
+  | { kind: 'mark'; id: string }
   /** Without a surface the whole body; with one, the part of its surface a press would take. */
   | { kind: 'body'; id: string; surface?: BodySurface };
 
@@ -125,7 +126,13 @@ const PLANE_BEYOND = 0.6;
  */
 function planeBeyond(host: HighlightHost, corners: readonly THREE.Vector3[], colorHex: number): THREE.Object3D[] {
   const centre = corners.reduce((sum, corner) => sum.add(corner), new THREE.Vector3()).divideScalar(corners.length);
-  const outer = corners.map((corner) => corner.clone().sub(centre).multiplyScalar(1 + PLANE_BEYOND).add(centre));
+  const outer = corners.map((corner) =>
+    corner
+      .clone()
+      .sub(centre)
+      .multiplyScalar(1 + PLANE_BEYOND)
+      .add(centre),
+  );
   const { r, g, b } = new THREE.Color(colorHex);
   const positions: number[] = [];
   const colors: number[] = [];
@@ -137,15 +144,25 @@ function planeBeyond(host: HighlightHost, corners: readonly THREE.Vector3[], col
   corners.forEach((corner, index) => {
     const next = corners[(index + 1) % corners.length];
     const nextOuter = outer[(index + 1) % corners.length];
-    put(corner, 0.1); put(next, 0.1); put(nextOuter, 0);
-    put(corner, 0.1); put(nextOuter, 0); put(outer[index], 0);
-    const run = next.clone().sub(corner).multiplyScalar(PLANE_BEYOND / 2);
+    put(corner, 0.1);
+    put(next, 0.1);
+    put(nextOuter, 0);
+    put(corner, 0.1);
+    put(nextOuter, 0);
+    put(outer[index], 0);
+    const run = next
+      .clone()
+      .sub(corner)
+      .multiplyScalar(PLANE_BEYOND / 2);
     spans.push([corner.clone().sub(run), corner], [next, next.clone().add(run)]);
   });
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
-  const fade = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+  const fade = new THREE.Mesh(
+    geometry,
+    new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false }),
+  );
   return [fade, host.kit.fatSegments(spans, colorHex, 3, true, false, 1.65)];
 }
 
@@ -206,7 +223,7 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
       if (!point) return [];
       if (mode === 'hover') {
         const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(host.unit() * 0.032, 0.035) * host.drawScale(), 20, 14),
+          new THREE.SphereGeometry(host.unit() * 0.032 * host.drawScale(), 20, 14),
           new THREE.MeshBasicMaterial({ color: PALETTE.hover, transparent: true, opacity: 0.45, depthWrite: false }),
         );
         mesh.position.set(...point.xyz);
@@ -215,7 +232,7 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
         return [mesh];
       }
       const halo = new THREE.Mesh(
-        new THREE.SphereGeometry(Math.max(host.unit() * 0.045, 0.055) * host.drawScale(), 20, 14),
+        new THREE.SphereGeometry(host.unit() * 0.045 * host.drawScale(), 20, 14),
         new THREE.MeshBasicMaterial({ color: PALETTE.selection, wireframe: true, depthTest: false }),
       );
       halo.position.set(...point.xyz);
@@ -252,7 +269,9 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
     halo(host, key, mode) {
       const span = host.axisSpan(key.axis);
       if (!span) return [];
-      return [lineHalo(host, [new THREE.Vector3(...span[0]), new THREE.Vector3(...span[1])], false, mode, mode === 'selection' ? 0.36 : 0.4)];
+      return [
+        lineHalo(host, [new THREE.Vector3(...span[0]), new THREE.Vector3(...span[1])], false, mode, mode === 'selection' ? 0.36 : 0.4),
+      ];
     },
     anchor(host, key) {
       const span = host.axisSpan(key.axis);
@@ -359,6 +378,22 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
     anchor(host, key) {
       const section = host.figure().sections.find((candidate) => candidate.id === key.id);
       return section ? centreOf(section.corners) : null;
+    },
+    coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
+  },
+
+  mark: {
+    halo(host, key, mode) {
+      // Every stroke of the mark is lit, and nothing else: the lines it speaks of keep their own look.
+      const mark = host.figure().marks.find((candidate) => candidate.id === key.id);
+      if (!mark) return [];
+      return mark.strokes
+        .filter((stroke) => stroke.length >= 2)
+        .map((stroke) => lineHalo(host, vectors(stroke), false, mode, mode === 'selection' ? 0.4 : 0.45));
+    },
+    anchor(host, key) {
+      const mark = host.figure().marks.find((candidate) => candidate.id === key.id);
+      return mark ? new THREE.Vector3(...mark.anchor) : null;
     },
     coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
   },

@@ -6,10 +6,11 @@ import type { Rat } from '../../math/rational';
 import type { ResolvedSection } from '../../model/sections';
 import { sectionShifted, taskFieldOfSection } from '../../app/sectionConstructions';
 import { planSectionShift } from '../../app/sectionShift';
+import { isLevelSection } from '../../app/liquidLevel';
 import { shareText } from '../../model/definitions';
 import { sectionPlaneRef } from '../../model/sceneObjects';
 import { coordinatePlaneOf } from '../../model/planeRef';
-import { bodyWordOf, describePlane, describeSection, sectionPlaneName } from '../../model/sceneWording';
+import { describePlane, describeSection, sectionBodyOf, sectionPlaneName } from '../../model/sceneWording';
 import type { FigureFace } from '../../model/figure';
 import { sectionMeasures } from '../../model/measures';
 import { SPACE_TARGET, type ResolvedScene, type Scene, type SceneBody, type SceneSection } from '../../model/types';
@@ -30,15 +31,38 @@ import type { InspectorContext } from './inspectorContext';
  * not move while the plane does.
  */
 function sectionDefinitionText(scene: Scene, section: SceneSection, resolved: ResolvedSection | undefined): string {
-  const of = section.target && section.target !== SPACE_TARGET ? `${bodyWordOf(bodyKindOf(scene, section.target))} ` : '';
+  const of = section.target && section.target !== SPACE_TARGET ? `${sectionBodyOf(bodyKindOf(scene, section.target))} ` : '';
   const parallel = sectionShifted(section) ? '∥ ' : '';
   const letters = sectionPlaneName(scene, section);
-  const shape = resolved?.geometry?.kind === 'circle' ? tr('Круг') : tr('Многоугольник');
+  const geometry = resolved?.geometry;
+  const shape =
+    geometry?.kind === 'circle'
+      ? tr('Круг')
+      : geometry?.kind === 'conic'
+        ? geometry.curve === 'ellipse'
+          ? // The platform knows whether the ellipse lies whole inside a cylinder (its area is then exact) or is cut by a base.
+            geometry.area
+            ? tr('Эллипс')
+            : tr('Эллипс или его часть')
+          : geometry.curve === 'parabola'
+            ? tr('Парабола')
+            : tr('Гипербола')
+        : tr('Многоугольник');
+  // The plane of a liquid level is set by a height; the base it is parallel to only names the direction.
+  if (sectionShifted(section) && isLevelSection(scene, section)) {
+    return tr('Уровень жидкости: сечение {{0}}плоскостью, параллельной {{1}}. {{2}} строится заново при каждом изменении фигуры.', [
+      of,
+      letters,
+      shape,
+    ]);
+  }
   // A plane given by parallelism is read the way the teacher said it: «через K и L ∥ SC».
   if (section.form !== undefined && !section.target && !sectionShifted(section)) {
     const phrase = describePlane(scene, sectionPlaneRef(section), 'phrase');
     return tr('Секущая плоскость: {{0}}. {{1}} строится заново при каждом изменении фигуры.', [phrase, shape]);
   }
+  // A curve is not rebuilt in pieces: it is the true curve of the plane and the body, and the note below says which part of it is cut.
+  if (geometry?.kind === 'conic') return tr('Сечение {{0}}плоскостью {{1}}{{2}}. {{3}}.', [of, parallel, letters, shape]);
   return tr('Сечение {{0}}плоскостью {{1}}{{2}}. {{3}} строится заново при каждом изменении фигуры.', [of, parallel, letters, shape]);
 }
 
@@ -65,7 +89,7 @@ function nextShiftGesture(): string {
  * control that would only refuse. «Вернуть» stays whenever the plane stands moved, so a
  * figure that changed under a moved plane can always bring it back.
  */
-function SectionShiftControl({
+export function SectionShiftControl({
   scene,
   resolved,
   faces,
@@ -73,6 +97,7 @@ function SectionShiftControl({
   drawn,
   scale,
   dispatch,
+  openAtStart = false,
 }: {
   scene: Scene;
   resolved: ResolvedScene;
@@ -82,10 +107,12 @@ function SectionShiftControl({
   drawn: boolean;
   scale: MeasureScale;
   dispatch: (action: Action) => void;
+  /** The water of a liquid level shows the control at once: it is the way to move the level. */
+  openAtStart?: boolean;
 }): ReactNode {
   const legendId = useId();
   const controlsId = useId();
-  const [expanded, setExpanded] = useState(() => sectionShifted(section));
+  const [expanded, setExpanded] = useState(() => openAtStart || sectionShifted(section));
   const plan = useMemo(() => planSectionShift(scene, resolved, faces, section, scale), [scene, resolved, faces, section, scale]);
   // One gesture, one key. A new key starts on arrival (focus) and whenever a pointer goes
   // down; the pointer's release starts another, so arrow keys pressed after a drag are an
@@ -300,8 +327,7 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         */}
       {taskField ? (
         <p className="hint hint--tight" data-testid="section-task-field">
-          {tr('Задача спрашивает про эту плоскость: поле «')}
-          {taskField.label}».
+          {tr('Задача спрашивает про эту плоскость: поле «{{0}}».', [taskField.label])}
         </p>
       ) : null}
       {resolved?.error ? <Callout kind="error">{resolved.error}</Callout> : null}
@@ -318,6 +344,16 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         <Callout kind="info">{tr('Секущая плоскость совпадает с плоскостью грани: сечение — сама эта грань.')}</Callout>
       ) : resolved?.geometry && resolved.geometry.kind !== 'window' && resolved.geometry.note ? (
         <Callout kind="info">{resolved.geometry.note}</Callout>
+      ) : null}
+      {/* An oblique conic is drawn as its true curve and measured only where the field can carry it; the net shows nothing of it. */}
+      {resolved?.geometry?.kind === 'conic' ? (
+        <Callout kind="info">
+          {resolved.geometry.area
+            ? tr('На развёртке это сечение не показано.')
+            : tr(
+                'Площадь этого сечения площадка не вычисляет: точную площадь она находит только у эллипса, целиком лежащего в цилиндре. На развёртке это сечение не показано.',
+              )}
+        </Callout>
       ) : null}
       {main}
       {furtherActions}

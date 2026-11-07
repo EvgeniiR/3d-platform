@@ -125,7 +125,7 @@ for (const theme of ['light', 'dark'] as const) {
     await legible(page, 'sketch');
 
     await page.locator('.center-tabs').getByRole('button', { name: 'Фигура' }).first().click();
-    await page.getByRole('button', { name: 'Пометки', exact: true }).click();
+    await page.getByRole('button', { name: 'Рисовать поверх', exact: true }).click();
     await expect(page.getByRole('button', { name: 'К фигуре', exact: true })).toBeVisible();
     await legible(page, 'notes');
     await page.getByRole('button', { name: 'К фигуре', exact: true }).click();

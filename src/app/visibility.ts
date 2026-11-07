@@ -22,10 +22,16 @@
  * after it was hidden — a task kind that takes the only solid of the scene by itself, for
  * instance — it comes back for the same, stated reason. A plane section is the one
  * deliberate exception, and `hiddenObjects` says why where it is made.
+ *
+ * **The teacher's staging outranks the task** (D-104). Inside the walkthrough of the teacher's own
+ * solution the objects its steps bring in are absent until the step is revealed, whatever the task
+ * names: the teacher staged the drawing, and a statement token still names the object.
  */
 
 import { segmentId } from '../model/sceneObjects';
-import type { Scene, SceneBody } from '../model/types';
+import { sceneMarks } from '../model/markDefinition';
+import { mayAppear, type TeacherStepObject } from '../model/teacherSolution';
+import type { Scene, SceneBody, SceneMark } from '../model/types';
 import type { StatementState } from './document';
 import type { SceneObjectSelection } from './selection';
 import { slotIds, type SlotValue } from '../solve/types';
@@ -37,7 +43,8 @@ export type HideableRef =
   | { kind: 'circle'; id: string }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
-  | { kind: 'body'; id: string };
+  | { kind: 'body'; id: string }
+  | { kind: 'mark'; id: string };
 
 /** Everything the drawings must leave out right now, by kind. */
 export interface HiddenObjects {
@@ -47,6 +54,7 @@ export interface HiddenObjects {
   polyhedra: ReadonlySet<string>;
   sections: ReadonlySet<string>;
   bodies: ReadonlySet<string>;
+  marks: ReadonlySet<string>;
 }
 
 /** The part of the document visibility depends on. `AppState` and a saved document both fit. */
@@ -54,6 +62,10 @@ export interface VisibilityInput {
   scene: Scene;
   slots: Record<string, SlotValue>;
   statement: StatementState;
+  /** Present on a workspace state; a saved document has no walkthrough and so no staging. */
+  walkthrough?: 'card' | 'collapsed' | null;
+  walkthroughSource?: 'solver' | 'teacher';
+  revealed?: number;
 }
 
 const NOTHING_HIDDEN: HiddenObjects = {
@@ -63,6 +75,7 @@ const NOTHING_HIDDEN: HiddenObjects = {
   polyhedra: new Set(),
   sections: new Set(),
   bodies: new Set(),
+  marks: new Set(),
 };
 
 /**
@@ -91,6 +104,8 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return scene.sections.some((section) => section.id === selection.id) ? { kind: 'section', id: selection.id } : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? { kind: 'body', id: selection.id } : null;
+    case 'mark':
+      return sceneMarks(scene).some((mark) => mark.id === selection.id) ? { kind: 'mark', id: selection.id } : null;
     case 'edge':
     case 'face':
     case 'polyhedron-face':
@@ -115,6 +130,8 @@ export function flaggedHidden(scene: Scene, ref: HideableRef): boolean {
       return scene.sections.some((section) => section.id === ref.id && section.hidden === true);
     case 'body':
       return scene.bodies.some((body) => body.id === ref.id && body.hidden === true);
+    case 'mark':
+      return sceneMarks(scene).some((mark) => mark.id === ref.id && mark.hidden === true);
   }
 }
 
@@ -173,6 +190,74 @@ export function namedByStatement(input: VisibilityInput, ref: HideableRef): bool
 }
 
 /**
+ * The constructions the teacher's steps have not brought in yet: the `appears` of every step beyond the
+ * revealed ones, while the teacher's walkthrough is open. Nothing of the figure itself can be held back (D-055).
+ */
+function notYetAppeared(input: VisibilityInput): HiddenObjects | null {
+  const steps = input.scene.teacherSolution?.steps;
+  if (input.walkthroughSource !== 'teacher' || !input.walkthrough || !steps) return null;
+  const objects = steps.slice(Math.max(0, input.revealed ?? 0)).flatMap((step) => step.appears);
+  if (objects.length === 0) return null;
+  const held = {
+    points: new Set<string>(),
+    segments: new Set<string>(),
+    circles: new Set<string>(),
+    polyhedra: new Set<string>(),
+    sections: new Set<string>(),
+    bodies: new Set<string>(),
+    marks: new Set<string>(),
+  };
+  const hold = (object: TeacherStepObject): void => {
+    if (!mayAppear(input.scene, object)) return;
+    switch (object.kind) {
+      case 'point':
+        held.points.add(object.id);
+        break;
+      case 'segment':
+        held.segments.add(object.id);
+        break;
+      case 'circle':
+        held.circles.add(object.id);
+        break;
+      case 'polyhedron':
+        held.polyhedra.add(object.id);
+        break;
+      case 'section':
+        held.sections.add(object.id);
+        break;
+      case 'body':
+        held.bodies.add(object.id);
+        break;
+      case 'mark':
+        held.marks.add(object.id);
+        break;
+      case 'edge':
+      case 'face':
+        break;
+    }
+  };
+  objects.forEach(hold);
+  return held;
+}
+
+/**
+ * The number (from 1) of the teacher's step that brings the object in, while that step is not revealed yet; `null` for an
+ * object that is not held back. The list and the inspector say so, so an object that is not on the drawing yet is not
+ * mistaken for one that is.
+ */
+export function appearsAtStep(input: VisibilityInput, ref: HideableRef): number | null {
+  const steps = input.scene.teacherSolution?.steps;
+  if (input.walkthroughSource !== 'teacher' || !input.walkthrough || !steps) return null;
+  const from = Math.max(0, input.revealed ?? 0);
+  const at = steps.findIndex(
+    (step, index) =>
+      index >= from &&
+      step.appears.some((object) => 'id' in object && object.kind === ref.kind && object.id === ref.id && mayAppear(input.scene, object)),
+  );
+  return at < 0 ? null : at + 1;
+}
+
+/**
  * The single answer to «what is not drawn now». Every drawing filters by this set, and
  * so does every hit test: a hidden object is gone from the drawing entirely, and an
  * invisible object must never stay an unexpected active area (AGENTS, UX).
@@ -185,16 +270,18 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
     scene.circles.some((circle) => circle.hidden) ||
     scene.polyhedra.some((polyhedron) => polyhedron.hidden) ||
     scene.sections.some((section) => section.hidden) ||
-    scene.bodies.some((body) => body.hidden);
-  if (!anyFlag) return NOTHING_HIDDEN;
+    scene.bodies.some((body) => body.hidden) ||
+    sceneMarks(scene).some((mark) => mark.hidden);
+  const staged = notYetAppeared(input);
+  if (!anyFlag && staged === null) return NOTHING_HIDDEN;
   const named = namedByTask(input);
-  const take = (ids: readonly { id: string; hidden?: true }[]): Set<string> =>
-    new Set(ids.filter((item) => item.hidden === true && !named.has(item.id)).map((item) => item.id));
+  const take = (ids: readonly { id: string; hidden?: true }[], held?: ReadonlySet<string>): Set<string> =>
+    new Set(ids.filter((item) => (item.hidden === true && !named.has(item.id)) || held?.has(item.id) === true).map((item) => item.id));
   return {
-    points: take(scene.points),
-    segments: take(scene.segments),
-    circles: take(scene.circles),
-    polyhedra: take(scene.polyhedra),
+    points: take(scene.points, staged?.points),
+    segments: take(scene.segments, staged?.segments),
+    circles: take(scene.circles, staged?.circles),
+    polyhedra: take(scene.polyhedra, staged?.polyhedra),
     /*
      * A section stays hidden even while the task speaks about its plane — on purpose.
      *
@@ -212,21 +299,25 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
      * the plane — those are task-field values, so the ordinary rule above already keeps
      * every letter the statement says on the drawing.
      */
-    sections: take(scene.sections),
-    bodies: take(scene.bodies),
+    sections: take(scene.sections, staged?.sections),
+    bodies: take(scene.bodies, staged?.bodies),
+    // A mark is never named by a task: it is a claim on the drawing, and the task outranks nothing here.
+    marks: take(sceneMarks(scene), staged?.marks),
   };
 }
 
 /** Is there anything to bring back — the condition “Show all hidden objects” appears under. */
 export function hasHiddenObjects(input: VisibilityInput): boolean {
-  const hidden = hiddenObjects(input);
+  // Only the flags: what a step has not brought in yet is not one the teacher can "show all" of.
+  const hidden = hiddenObjects({ scene: input.scene, slots: input.slots, statement: input.statement });
   return (
     hidden.points.size > 0 ||
     hidden.segments.size > 0 ||
     hidden.circles.size > 0 ||
     hidden.polyhedra.size > 0 ||
     hidden.sections.size > 0 ||
-    hidden.bodies.size > 0
+    hidden.bodies.size > 0 ||
+    hidden.marks.size > 0
   );
 }
 
@@ -248,6 +339,7 @@ export function withEverythingShown(scene: Scene): Scene {
     // The cast is the one `updateBody` already uses: spreading a discriminated union
     // loses the tag for the compiler, though not for the value.
     bodies: scene.bodies.map((body) => show(body) as SceneBody),
+    ...(scene.marks === undefined ? {} : { marks: scene.marks.map(show) }),
   };
 }
 
@@ -294,6 +386,10 @@ export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Sce
     case 'body': {
       const bodies = replace(scene.bodies, (body) => change(body, true) as SceneBody);
       return bodies ? { ...scene, bodies } : scene;
+    }
+    case 'mark': {
+      const marks = replace(sceneMarks(scene), (mark) => change(mark, true) as SceneMark);
+      return marks ? { ...scene, marks } : scene;
     }
   }
 }

@@ -73,7 +73,7 @@ export interface ProjectionPanelProps extends FlatDrawingProps {
   labels: ProjectionLabels | null;
   /** The styling of segments — the same as in the scene and on the net. */
   styles: ReadonlyMap<string, FlatStyle>;
-  bodyLabels: ReadonlyMap<string, { radius: string; height?: string }>;
+  bodyLabels: ReadonlyMap<string, { radius: string; topRadius?: string; height?: string }>;
   overlay: readonly ProjectionOverlay[];
   showLengths: boolean;
   showHeights: boolean;
@@ -307,6 +307,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     [projection],
   );
 
+  // The pieces of a mark are thin targets like the sides of a section: only what is drawn takes a press (D-073).
+  const markStrokes = useMemo(
+    () => projection.marks.flatMap((mark) => mark.pieces.map((piece) => ({ id: mark.id, a: piece.a, b: piece.b }))),
+    [projection],
+  );
+
   const sectionAreas = useMemo(() => projection.sections.map((section) => ({ id: section.id, corners: section.at })), [projection]);
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'projection',
@@ -317,6 +323,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     circleSpaceToFlat: (_id, space) => spaceToFlat(projection, space),
     sectionStrokes,
     sectionAreas,
+    markStrokes,
     polyhedronTargetAt: (spot) => (props.filled ? polyhedronFaceHitAt(projection, spot) : null),
     segmentCandidates: (source) => {
       // A continued line's ends are the ends of its dashes: a point is placed along the whole
@@ -663,7 +670,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           role="graphics-document"
           aria-roledescription={tr('интерактивный чертёж')}
           aria-label={tr(
-            'Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.',
+            'Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через разделы «Дополнительные точки» и «Линии» справа.',
           )}
           data-testid="projection"
           onWheel={interaction.onWheel}
@@ -922,6 +929,34 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                 </g>
               );
             })}
+          </g>
+
+          {/* The teacher's marks: strokes beside the lines they speak of, cut by the same visibility rule (D-005). */}
+          <g>
+            {projection.marks.map((mark) => (
+              <g
+                key={mark.id}
+                data-testid="projection-mark"
+                data-mark-id={mark.id}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'mark' && selection.id === mark.id)}
+              >
+                {/* Solid even where it stands on a hidden line: a tick between dashes cannot be read. */}
+                {mark.pieces.map((piece, index) => (
+                  <line
+                    key={index}
+                    className="proj-drawn proj-mark"
+                    data-testid="projection-mark-stroke"
+                    x1={toSvg(piece.a)[0]}
+                    y1={toSvg(piece.a)[1]}
+                    x2={toSvg(piece.b)[0]}
+                    y2={toSvg(piece.b)[1]}
+                    stroke={mark.color === undefined ? undefined : cssColor(mark.color)}
+                    vectorEffect="non-scaling-stroke"
+                    pointerEvents="none"
+                  />
+                ))}
+              </g>
+            ))}
           </g>
 
           {/* The projection of a circle is an ellipse; its axes have already been found by the drawing layout. */}

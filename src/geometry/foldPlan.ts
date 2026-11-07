@@ -40,11 +40,18 @@ export function mergeConeFoldMarks(anchors: readonly ConeFoldMark[], surfaceMark
   return merged;
 }
 
+/**
+ * A developable cone, or a frustum of one. A frustum folds as the part of its whole cone between two arcs: `apex`
+ * is then the apex of the whole cone, the net's sector has an `innerRadius`, and the upper base is a second rigid
+ * disk of `topRadius` hinged at the middle of the inner arc.
+ */
 export interface ConeFoldComponent {
   id: string;
   apex: Vec;
   base: Vec;
   radius: number;
+  /** The upper base's radius, for a frustum only. */
+  topRadius?: number;
   net: SolidNet;
   color: number;
   marks: readonly ConeFoldMark[];
@@ -117,7 +124,8 @@ export function coneFoldSidePoint(
   const openedSine = Math.sin(opened);
   const theta = Math.max(0, Math.min(2 * Math.PI, around));
   const phi = sector.from + (theta * sine) / openedSine;
-  const distance = sector.radius * (1 - Math.max(0, Math.min(1, along)));
+  // The distance from the apex is linear along a ruling: the whole slant at the base, the inner arc at the top of a frustum.
+  const distance = sector.radius - (sector.radius - (sector.innerRadius ?? 0)) * Math.max(0, Math.min(1, along));
   return [
     sector.center[0] + distance * openedSine * Math.cos(phi),
     sector.center[1] + distance * openedSine * Math.sin(phi),
@@ -126,7 +134,7 @@ export function coneFoldSidePoint(
 }
 
 /**
- * A persisted surface point in the same canonical moving surface. The base disk is
+ * A persisted surface point in the same canonical moving surface. Each base disk is
  * rigid: only its centre and in-plane orientation change before the global rigid frame
  * is applied by the renderer.
  */
@@ -140,27 +148,34 @@ export function coneFoldSurfacePoint(
     if (position.t === undefined) return null;
     return coneFoldSidePoint(component, solidNetAngle(position), position.t, amount);
   }
-  if (position.surface !== 'base') return null;
+  const top = position.surface === 'top';
+  if (position.surface !== 'base' && !top) return null;
 
   const sector = component.net.sectors[0];
-  const circle = component.net.circles[0];
+  const circle = component.net.circles[top ? 1 : 0];
   if (!sector || !circle) return null;
+  const diskRadius = top ? circle.radius : component.radius;
   const middle = (sector.from + sector.to) / 2;
   // The material point opposite the net circle's centre is the hinge point. Its cone
   // chart angle moves from the same resolved source point to the sector's middle while
   // the disk frame turns into the net chart. Thus the very same disk point, rather than
   // merely some point of its outline, remains on the moving sector rim.
-  const contactAround = (3 * Math.PI) / 2 - (amount * Math.PI) / 2;
-  const contact = coneFoldSidePoint(component, contactAround, 0, amount);
+  // The lower disk's hinge point is the one at the chart angle 3π/2 (opposite the net circle's centre); the upper
+  // disk's, facing away from the apex, is the one at π/2. Both end on the sector's middle ray, the chart angle π.
+  const contactAround = top ? Math.PI / 2 + (amount * Math.PI) / 2 : (3 * Math.PI) / 2 - (amount * Math.PI) / 2;
+  // The lower disk lies beyond the outer arc, so its hinge is the point of its rim facing the apex; the upper disk
+  // lies inside the inner arc, so its hinge is the point of its rim facing away from the apex.
+  const contact = coneFoldSidePoint(component, contactAround, top ? 1 : 0, amount);
   if (!contact) return null;
   const angle = sector.from * (1 - amount);
-  const contactU = Math.cos(middle + Math.PI);
-  const contactV = Math.sin(middle + Math.PI);
-  const contactX = component.radius * (contactU * Math.cos(angle) - contactV * Math.sin(angle));
-  const contactY = component.radius * (contactU * Math.sin(angle) + contactV * Math.cos(angle));
+  const hinge = top ? middle : middle + Math.PI;
+  const contactU = Math.cos(hinge);
+  const contactV = Math.sin(hinge);
+  const contactX = diskRadius * (contactU * Math.cos(angle) - contactV * Math.sin(angle));
+  const contactY = diskRadius * (contactU * Math.sin(angle) + contactV * Math.cos(angle));
   const centre: Vec = [contact[0] - contactX, contact[1] - contactY, contact[2]];
-  const x = component.radius * (position.u * Math.cos(angle) - position.v * Math.sin(angle));
-  const y = component.radius * (position.u * Math.sin(angle) + position.v * Math.cos(angle));
+  const x = diskRadius * (position.u * Math.cos(angle) - position.v * Math.sin(angle));
+  const y = diskRadius * (position.u * Math.sin(angle) + position.v * Math.cos(angle));
   return [centre[0] + x, centre[1] + y, centre[2]];
 }
 

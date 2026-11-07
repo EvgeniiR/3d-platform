@@ -8,6 +8,7 @@ import {
   openConstructionForm,
   openFigureRoute,
   openObjectCatalog,
+  openUnavailableEntries,
   pointCentres,
   waitForScene,
 } from './helpers';
@@ -92,7 +93,7 @@ test('a plane through three points takes a point by a press, reads a pair, and a
   await page.keyboard.up('ControlOrMeta');
   await expect(column(page).locator('.several-inspector')).toBeVisible();
   await column(page)
-    .getByRole('button', { name: /^Показать размеры/ })
+    .getByRole('button', { name: /^Показать (положение и )?размеры/ })
     .click();
   await expect(column(page).locator('.several-inspector')).toContainText('точка лежит в плоскости');
 
@@ -360,11 +361,16 @@ test('the Plane route of the construction form builds the plane in space in plan
   await openConstructionForm(page, 'section');
   const panel = page.locator('.add-object-panel');
   await expect(panel.locator('.construction-form__head h3')).toHaveText('Плоскость');
-  await expect(panel.getByText('Что сечём')).toHaveCount(0);
+  await expect(panel.getByText('Рассекаемое тело')).toHaveCount(0);
   await expect(panel.getByText(/секущ/)).toHaveCount(0);
   const way = panel.locator('select[aria-label="Как задана плоскость"]');
   // A plane parallel to a plane waits for a plane to be built; every other way works without a body.
-  await expect(way.locator('option')).toHaveText(['Через три точки', 'Через 2 точки ∥ прямой', 'Через точку ∥ двум прямым']);
+  await expect(way.locator('option')).toHaveText([
+    'Через три точки',
+    'Через 2 точки ∥ прямой',
+    'Через точку ∥ двум прямым',
+    'Через точку ⟂ прямой',
+  ]);
   const build = panel.getByRole('button', { name: 'Построить плоскость', exact: true });
   await expect(build).toBeDisabled();
   for (const [index, name] of names.slice(0, 3).entries())
@@ -388,6 +394,7 @@ test('the Plane route of the construction form builds the plane in space in plan
     'Через 2 точки ∥ прямой',
     'Через точку ∥ двум прямым',
     'Через точку ∥ плоскости',
+    'Через точку ⟂ прямой',
   ]);
   await way.selectOption('parallel-plane');
   await panel.getByLabel('Точка плоскости').selectOption({ label: names[3] });
@@ -443,6 +450,7 @@ test('a figure added to a scene that holds a plane in space leaves the plane val
   await page.keyboard.up('ControlOrMeta');
   const pair = column(page).locator('.several-inspector');
   await expect(pair).toBeVisible();
+  await openUnavailableEntries(pair);
   const entry = pair.getByRole('button', { name: 'Построить сечение параллельно плоскости', exact: true });
   await expect(entry).toBeDisabled();
   await expect(pair).toContainText('Нужно сечение многогранника: плоскость в пространстве здесь не подходит.');
@@ -553,7 +561,7 @@ test('"Добавить к выбору" forms a pair with taps alone, and the p
   await expect(pair).toBeVisible();
   await expect(bar).toHaveCount(0);
   await column(page)
-    .getByRole('button', { name: /^Показать размеры/ })
+    .getByRole('button', { name: /^Показать (положение и )?размеры/ })
     .click();
   await expect(pair).toContainText('точка не лежит в плоскости');
   await expect(pair).toContainText(/Расстояние\s*5/);

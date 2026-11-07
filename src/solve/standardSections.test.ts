@@ -75,7 +75,7 @@ describe('the catalogue of diagonal sections', () => {
     const cube = catalogue('cube', { a: '4' }).sections;
     expect(cube.map((section) => section.name.display).sort()).toEqual(['ABC₁D₁', 'ACC₁A₁', 'ADC₁B₁', 'BCD₁A₁', 'BDD₁B₁', 'CDA₁B₁'].sort());
     const bdd = cube.find((section) => section.name.display === 'BDD₁B₁');
-    expect(bdd?.reason).toBe('Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм — диагональное сечение.');
+    expect(bdd?.reason).toBe('Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение.');
     const pyramid = catalogue('pyramid', { n: '4', a: '2', h: '4' }).sections;
     expect(pyramid.map((section) => section.name.display).sort()).toEqual(['SAC', 'SBD']);
     expect(pyramid.find((section) => section.name.display === 'SBD')?.reason).toBe(

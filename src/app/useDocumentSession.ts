@@ -915,7 +915,7 @@ export function useDocumentSession({
         ok: false,
         kind: 'error',
         message:
-          error instanceof Error ? tr('Не удалось опубликовать снимок: {{0}}', [error.message]) : tr('Не удалось опубликовать снимок'),
+          error instanceof Error ? tr('Не удалось опубликовать задачу: {{0}}', [error.message]) : tr('Не удалось опубликовать задачу'),
       };
     }
   };

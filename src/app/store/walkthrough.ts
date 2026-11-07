@@ -6,7 +6,7 @@ import type { RevealStage } from '../../solve/steps';
 import { taskHandlers } from './task';
 import { toolHandlers } from './tools';
 import { draftSnapshot } from '../history';
-import type { AppState, Handlers, RevealCheckpoint, WalkthroughView } from './types';
+import type { AppState, Handlers, RevealCheckpoint, WalkthroughSource, WalkthroughView } from './types';
 
 export type WalkthroughAction =
   | { type: 'reveal-next'; stepIds: readonly string[] }
@@ -29,9 +29,15 @@ export type WalkthroughAction =
   /**
    * Open the walkthrough (D-099). `solve` computes the solution first, with the answer hidden
    * (D-024) — the workspace asks for it when nothing is solved yet; a solved task enters at the step it stands on.
-   * The tool becomes Select and any task field waiting for a pick stops waiting.
+   * The tool becomes Select and any task field waiting for a pick stops waiting. With `source: 'teacher'` nothing
+   * is solved: the card presents the teacher's own steps (D-104) from the first one.
    */
-  | { type: 'enter-walkthrough'; solve: boolean }
+  | { type: 'enter-walkthrough'; solve: boolean; source?: WalkthroughSource }
+  /**
+   * Whose steps the open card presents (D-104). Another source starts its reveal from the first step with the
+   * answer hidden, as another method does (D-091); the teacher's is offered only once it has a step.
+   */
+  | { type: 'set-walkthrough-source'; source: WalkthroughSource }
   /** Leave the walkthrough keeping the solution and its progress; the checkpoint stays when the drawing differs from it. */
   | { type: 'exit-walkthrough' }
   | { type: 'set-walkthrough-view'; view: WalkthroughView }
@@ -63,6 +69,25 @@ export function sameReveal(one: RevealCheckpoint, two: RevealCheckpoint): boolea
     one.activeStepId === two.activeStepId &&
     one.hideAnswer === two.hideAnswer
   );
+}
+
+/** The reveal of a walkthrough just begun or whose source has just changed: nothing opened, the answer hidden. */
+const FRESH_REVEAL = {
+  solved: false,
+  solutionStale: false,
+  revealed: 0,
+  revealedStage: 'full',
+  activeStepId: null,
+  stepPlaneId: null,
+  hideAnswer: true,
+  followAnswer: false,
+} as const;
+
+/** The teacher's steps are the source only once there is one; the solver's is always allowed to be asked for. */
+function withSource(state: AppState, source: WalkthroughSource): AppState {
+  if (state.walkthroughSource === source) return state;
+  if (source === 'teacher' && (state.scene.teacherSolution?.steps.length ?? 0) === 0) return state;
+  return { ...state, ...FRESH_REVEAL, walkthroughSource: source };
 }
 
 export const walkthroughHandlers: Handlers<WalkthroughAction> = {
@@ -151,13 +176,16 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
   // step; the progress layer separately records the continuation surface.
   'enter-walkthrough': (state, action) => {
     if (state.walkthrough !== null) {
-      return state.walkthrough === 'card' ? state : { ...state, walkthrough: 'card' };
+      const switched = action.source === undefined ? state : withSource(state, action.source);
+      return switched.walkthrough === 'card' ? switched : { ...switched, walkthrough: 'card' };
     }
     // The whole rail is available inside, but the walkthrough begins with nothing half done:
     // Select as the tool, and no task field waiting for a click.
     let next = toolHandlers['set-mode'](state, { type: 'set-mode', mode: 'select' });
     next = next.activeSlot === null ? next : { ...next, activeSlot: null };
-    if (action.solve) next = taskHandlers.solve(next, { type: 'solve' });
+    const teaching = action.source === 'teacher' && (state.scene.teacherSolution?.steps.length ?? 0) > 0;
+    if (teaching) next = { ...next, ...FRESH_REVEAL, walkthroughSource: 'teacher' };
+    else if (action.solve) next = taskHandlers.solve(next, { type: 'solve' });
     return {
       ...next,
       walkthrough: 'card',
@@ -190,6 +218,10 @@ export const walkthroughHandlers: Handlers<WalkthroughAction> = {
       activeStepId: null,
       hideAnswer: true,
     };
+  },
+
+  'set-walkthrough-source': (state, action) => {
+    return state.walkthrough === null ? state : withSource(state, action.source);
   },
 
   'set-walkthrough-view': (state, action) => {

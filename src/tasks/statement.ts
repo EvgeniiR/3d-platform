@@ -358,7 +358,7 @@ export function resolveStatementReference(
         };
       }
       const text = statementBodyText(state.scene, body, state.scale);
-      const anchors = body.kind === 'sphere' ? [body.center] : body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
+      const anchors = body.kind === 'sphere' ? [body.center] : body.kind === 'cone' ? [body.base, body.apex] : [body.base, body.top];
       return {
         text,
         label: text.charAt(0).toUpperCase() + text.slice(1),
@@ -743,7 +743,7 @@ const TASK_CLAUSES: Record<TaskKind, TemplateChunk[]> = {
    */
   'solid-volume': [tr(' найдите объём тела.')],
   'volume-ratio': [
-    tr(' найдите отношение объёмов '),
+    tr(' найдите отношение объёмов двух тел: '),
     { kind: 'taskField', key: 'numerator' },
     tr(' и '),
     { kind: 'taskField', key: 'denominator' },
@@ -904,7 +904,7 @@ function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKi
   if (solid && (kind === 'solid-volume' || kind === 'solid-surface-area')) {
     if (definitions.length > 0)
       return nodesFromChunks([
-        tr('Дан '),
+        tr('Дан ', [], undefined, 'sentence'),
         { kind: 'taskField', key: 'body' },
         '. ',
         ...definitions,
@@ -918,7 +918,7 @@ function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKi
   }
   if (solid && kind === 'section') {
     return nodesFromChunks([
-      tr('Дан '),
+      tr('Дан ', [], undefined, 'sentence'),
       { kind: 'taskField', key: 'target' },
       '. ',
       ...definitions,
@@ -935,7 +935,7 @@ function createTaskStatementNodes(state: AppState, kind: TaskKind = state.taskKi
   const chunks: TemplateChunk[] = figureless
     ? []
     : solid
-      ? [tr('Дан '), { kind: 'body', bodyId: solid.id }]
+      ? [tr('Дан ', [], undefined, 'sentence'), { kind: 'body', bodyId: solid.id }]
       : [tr('Дана фигура: '), { kind: 'figure', definition: true }];
   // For a body the dimensions are already named in it — «шар с центром O и радиусом 5»; repeating them
   // as a separate list would write the radius twice and break the phrase into «, Радиус = 5 найдите».
@@ -1050,9 +1050,9 @@ export function generatedStatementWarning(state: AppState): string | null {
   const at = (id: string) => displayName(state.scene.points.find((point) => point.id === id)?.name ?? '?');
   const descriptions = missing.map((kind) => {
     if (kind === 'axis' && body.kind !== 'sphere')
-      return body.kind === 'cylinder'
-        ? tr('положение центров оснований {{0}} и {{1}}', [at(body.base), at(body.top)])
-        : tr('положение вершины {{0}} относительно центра основания {{1}}', [at(body.apex), at(body.base)]);
+      return body.kind === 'cone'
+        ? tr('положение вершины {{0}} относительно центра основания {{1}}', [at(body.apex), at(body.base)])
+        : tr('положение центров оснований {{0}} и {{1}}', [at(body.base), at(body.top)]);
     return body.radius.kind === 'to-point'
       ? tr('длину радиуса {{0}}{{1}}', [at(body.radius.from), at(body.radius.to)])
       : body.radius.kind === 'face-incircle' || body.radius.kind === 'face-circumcircle'

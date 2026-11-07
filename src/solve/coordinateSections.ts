@@ -463,6 +463,9 @@ export function otherSections(input: SolveInput, plane: Plane, exceptId: string 
 
 /** Explain exact round-body sections, preferring available geometric premises. */
 function solveBodySection(input: SolveInput, body: { id: string; label: string; geometry: BodyGeometry }): SolveOutcome {
+  // The school arguments below are written for a cylinder, a cone and a sphere; the section of a frustum is drawn exactly, not argued.
+  if (body.geometry.kind === 'frustum')
+    return { ok: false, error: tr('Площадь сечения усечённого конуса площадка пока не считает: само сечение строится на чертеже точно.') };
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
   const plane = given.plane;
@@ -470,7 +473,19 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
   const planeName = given.name.display;
 
   const cut = solidSection(body.geometry, plane);
+  // An oblique cut is drawn as a true curve on the scene, but no exact measure and no school argument stands behind it.
+  if (!cut.ok && cut.kind === 'unsupported')
+    return { ok: false, error: tr('Площадь этого сечения площадка не вычисляет: {{0}}', [cut.reason]) };
   if (!cut.ok) return { ok: false, error: tr('Сечение не построено: {{0}}', [cut.reason]) };
+  // A rectangle off the axis and a triangle through the apex are drawn exactly, but the school argument below is the axial one.
+  if (cut.section.kind === 'polygon' && cut.section.shape !== 'axial')
+    return {
+      ok: false,
+      error:
+        cut.section.shape === 'parallel-to-axis'
+          ? tr('Площадь сечения цилиндра плоскостью, параллельной оси, площадка пока не считает: само сечение строится на чертеже точно.')
+          : tr('Площадь сечения конуса плоскостью через вершину площадка пока не считает: само сечение строится на чертеже точно.'),
+    };
 
   const definition = input.scene?.bodies.find((candidate) => candidate.id === body.id);
   // A plane given by parallelism has no three points to read a level or a cross product from:
@@ -559,7 +574,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
   const polygon: V3[] = cut.section.polygon;
   const area = polygonArea(polygon);
   if (body.geometry.kind === 'sphere') return { ok: false, error: tr('Сечение шара должно быть кругом.') };
-  const far = body.geometry.kind === 'cylinder' ? body.geometry.top : body.geometry.apex;
+  const far = body.geometry.kind === 'cone' ? body.geometry.apex : body.geometry.top;
   if (!route)
     steps.push({
       id: 'body-section-polygon',

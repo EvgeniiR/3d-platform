@@ -211,7 +211,7 @@ test('the first visit and a reload both give a neutral workspace', { tag: '@smok
     await waitForScene(page);
     // The tool is “Select”: a click on the drawing inspects an object, and does not build.
     await expectDrawingToolState(page, 'Выбрать — выбор объектов', true, { exact: true });
-    await expect(page.getByRole('button', { name: 'Пометки', exact: true }), stage).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Рисовать поверх', exact: true }), stage).toBeVisible();
     await expect(page.locator('.scene-ink'), stage).toHaveCount(0);
     // Nobody awaits anything from the teacher: neither a pick of task data nor a repair of the figure.
     await expect(page.locator('.capture-bar'), stage).toHaveCount(0);
@@ -296,7 +296,8 @@ test('an action over several objects is started and finished by finger alone', a
 
   // A miss keeps the first line and the explicit capture alive.
   await tap({ x: box.x + 12, y: box.y + box.height - 12 });
-  await expect(page.locator('.toast')).toContainText('Объект не выбран. Укажите вторую прямую');
+  await expect(page.locator('.toast')).toContainText('Объект не выбран. Нажмите на объект на чертеже или остановите выбор.');
+  await expect(page.locator('.capture-bar')).toContainText('Укажите вторую прямую');
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
   await expect(page.locator('.column--left .object-inspector')).toHaveAttribute('data-inspects', 'edge');
 

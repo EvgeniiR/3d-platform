@@ -1,0 +1,155 @@
+/* The editor of the teacher's own solution: a route of the problem column (D-104). */
+
+.teacher-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.teacher-editor .btn {
+  min-height: var(--target);
+}
+
+.teacher-editor__head {
+  /* The way back and the way forward stay in reach however far down the steps the teacher has scrolled. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.teacher-editor__present {
+  margin-inline-start: auto;
+}
+
+.teacher-editor__note {
+  flex: 1 1 100%;
+}
+
+.teacher-editor .text-input:not(.text-input--mono) {
+  font-family: inherit;
+}
+
+.teacher-line__unfinished {
+  color: var(--danger);
+  font-size: var(--fs-secondary);
+}
+
+.teacher-step__title {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.teacher-editor__head h2 {
+  margin: 0;
+  font-size: var(--fs-heading);
+}
+
+.teacher-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.teacher-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.teacher-step__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-step__bar h3 {
+  margin: 0;
+  font-size: var(--fs-body);
+}
+
+.teacher-step__moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-formulas,
+.teacher-objects {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.teacher-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.teacher-line__edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.teacher-line__edit .text-input {
+  flex: 1 1 12em;
+  min-width: 0;
+  min-height: var(--target);
+}
+
+.teacher-line__preview {
+  min-height: 1.5em;
+}
+
+.teacher-keypad {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-keypad__key {
+  min-width: var(--target);
+}
+
+.teacher-objects__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.teacher-objects__list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.teacher-objects__list li.is-gone .teacher-objects__name {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.teacher-objects__add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

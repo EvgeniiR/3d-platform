@@ -209,7 +209,7 @@ export const createRegularExtensionTemplate: AngleTemplateFactory = (snapshot, p
             `${h}^{2}=${radToTex(radius.value)}-${quotientSubstitutionTex([substitutedTerm(side.value)], ['4'])}`,
             `${h}=${rootValue(inradius.value).tex}`,
           );
-          notes.push(tr('Высота центрального равнобедренного треугольника делит сторону пополам; её длину находим по Пифагору.'));
+          notes.push(tr('Высота центрального равнобедренного треугольника делит сторону пополам; её длину находим по теореме Пифагора.'));
         } else notes.push(tr('Отрезок от центра правильного многоугольника к середине стороны перпендикулярен этой стороне.'));
       }
     }

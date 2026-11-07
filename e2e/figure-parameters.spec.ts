@@ -326,7 +326,7 @@ test.describe('touch parameter choices', () => {
     await expect(diagonal).toBeVisible();
     await expect(page.getByLabel('Длина ребра', { exact: true })).toHaveCount(0);
     expect((await diagonal.boundingBox())?.height).toBeGreaterThanOrEqual(48);
-    await page.locator('.column--left .context-panel__head').getByRole('button', { name: 'К обзору', exact: true }).tap();
+    await page.locator('.column--left .context-panel__head').getByRole('button', { name: 'Обзор фигуры', exact: true }).tap();
     await expect(page.locator('.figure-summary__facts').first()).toContainText('диагональ куба');
   });
 });

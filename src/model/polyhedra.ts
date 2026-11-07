@@ -153,9 +153,9 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     }
     if (hull.warning) {
       return failure(
-        hull.warning.includes(tr('одной плоскости'))
+        hull.warning === tr('Вершины лежат в одной плоскости — объёмной фигуры нет')
           ? tr('Точки лежат в одной плоскости: многогранника нет')
-          : hull.warning.includes(tr('одной прямой'))
+          : hull.warning === tr('Вершины лежат на одной прямой — объёмной фигуры нет')
             ? tr('Точки лежат на одной прямой: многогранника нет')
             : hull.warning,
       );

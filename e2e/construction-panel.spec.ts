@@ -69,7 +69,7 @@ for (const width of [1366, 1920])
         await inPanelViewport(page, submit, touch ? 48 : 40);
         await press(submit);
         await expect(submit).toBeDisabled();
-        await press(page.locator('.column--left').getByRole('button', { name: 'К обзору', exact: true }));
+        await press(page.locator('.column--left').getByRole('button', { name: 'Обзор фигуры', exact: true }));
         await expect(page.locator('[data-catalog-group="aux"] .object-row')).toHaveCount(1);
         await waitForSavedDraft(page, 'midpoint');
         await page.reload();
@@ -129,6 +129,8 @@ test('an edge offers a compact set of mathematical groups, and a request remains
     'Точки и проекции',
     'Прямые и отрезки',
     'Сечения',
+    'Плоскости',
+    'Отметки на чертеже',
   ]);
   await expect(inspector.getByRole('button', { name: 'Добавить середину', exact: true })).toBeVisible();
   await expect(inspector.locator('[data-action-group="find"]')).toContainText('Найти угол с другой прямой…');

@@ -94,7 +94,7 @@ export function useSavedSolutionProgress(options: Options) {
 
     } else if (compatibility !== 'absent') {
       rejectedInitial.current = true;
-      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор или исследование.'));
+      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор.'));
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: null });
     }
     // A document application or Save As starts a new ownership epoch. Later automatic
@@ -142,7 +142,7 @@ export function useSavedSolutionProgress(options: Options) {
     // Keep the fresh publication pending until the same ordinary interaction ends.
     if (state.dragging || hasPendingConstruction(state)) return;
     if (!argumentIntent && solutionProgressCompatibility(currentPending.progress, state, source) !== 'ready') {
-      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор или исследование.'));
+      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор.'));
       onSelected(null);
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: null });
       setPending(null);
@@ -262,6 +262,8 @@ export function useSavedSolutionProgress(options: Options) {
 
   useEffect(() => {
     if (!hydrated || initialized.current !== token || restoreLock.current === token || currentPending || state.dragging) return;
+    // The teacher's own walkthrough (D-104) has no checked proof to bind a disclosure to: what was saved for the solver stays as it is.
+    if (state.walkthroughSource === 'teacher') return;
     const previous = state.solutionProgress;
     if (previous?.walkthrough?.selection.kind === 'argument' && (selected?.kind !== 'argument' || selected.key !== request?.key)) return;
     if (rejectedInitial.current && previous) return;

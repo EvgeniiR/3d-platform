@@ -318,7 +318,7 @@ export function frameLineVertices(scene: Scene, resolved: ResolvedScene, one: Fr
   const second = vertices[start | bit(third)];
   const at = (vertex: FrameVertex): V3 => vertex.at;
   if (vEq(at(first), at(second))) {
-    return tr('Вершины коробки на этой прямой совпадают: второй её точки среди вершин нет');
+    return tr('Вершины параллелепипеда на этой прямой совпадают: второй её точки среди вершин нет');
   }
   return [first, second];
 }
@@ -485,7 +485,7 @@ export function planCoordinateBox(
  * is turned the right way round, loses its dash and its extension and is brought back if it was
  * hidden; a missing segment is drawn. Any other look the teacher gave it stays.
  */
-function withVector(scene: Scene, edges: ReadonlySet<string>, from: string, to: string): { scene: Scene; changed: boolean } {
+export function withVector(scene: Scene, edges: ReadonlySet<string>, from: string, to: string): { scene: Scene; changed: boolean } {
   const key = canonicalEdgeKey(from, to);
   if (edges.has(key)) {
     const current = scene.edgeStyles.find((style) => style.key === key) ?? { key };

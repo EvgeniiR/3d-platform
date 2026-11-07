@@ -458,20 +458,6 @@
   border-color: var(--accent-border);
 }
 
-.construction-figure-summary {
-  border-bottom: 1px solid var(--border);
-}
-.figure-identity {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 12px;
-}
-.figure-identity > strong {
-  font-size: var(--fs-secondary);
-  overflow-wrap: anywhere;
-}
 /* Reading links are compact shortcuts to the primary canonical question controls. */
 .question-operand-picker__refusal {
   display: block;

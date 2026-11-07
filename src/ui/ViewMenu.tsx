@@ -10,7 +10,7 @@ import { Button, ExplainedTitle, Popover, Segmented, Switch } from './atoms';
 /**
  * Camera views for the “View” list: the word on the button and what it does.
  *
- * Views along one axis stand together: “top” and “downward” are the same `Oz` seen from its
+ * Views along one axis stand together: “top” and “bottom” are the same `Oz` seen from its
  * two sides, and on a round body the view from below answers what the view from above
  * cannot — what happens on the lower base.
  */
@@ -80,6 +80,8 @@ export interface ViewMenuProps {
   stepReveal: StepReveal;
   /** Dashed hidden lines exist only for a figure that has been checked to be convex. */
   dashedAvailable: boolean;
+  /** One unit is shorter than a readable arrow on the screen now: the unit vectors are not drawn though their switch is on. */
+  unitVectorsShort?: boolean;
   closeRequested: boolean;
   onStandardView: (view: StandardView) => void;
   onPreset: (flags: ViewportFlags) => void;
@@ -290,6 +292,11 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
                 title={unitVectorsReason ?? tr('Единичные векторы вдоль осей из начала координат')}
               />
               {unitVectorsReason ? <p className="hint hint--tight">{unitVectorsReason}</p> : null}
+              {!unitVectorsReason && flags.unitVectors && props.unitVectorsShort ? (
+                <p className="hint hint--tight" data-testid="unit-vectors-short">
+                  {tr('Единица на экране слишком короткая, векторы i, j, k не показаны: приблизьте чертёж')}
+                </p>
+              ) : null}
             </div>
           ) : null}
           <div className="display-settings__group">

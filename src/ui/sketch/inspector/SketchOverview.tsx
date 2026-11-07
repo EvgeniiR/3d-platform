@@ -74,7 +74,7 @@ export function SketchOverview(props: SketchInspectorProps & { onOpenPresets: ()
         {/* The line that must survive every cut: a sketch looks like geometry and is not. */}
         <p className="overview-card__summary">
           {tr(
-            'По образцу учебника: иллюстрация к условию, а не точная геометрия — набросок не участвует ни в решателях, ни в «Выбрать на чертеже».',
+            'По образцу учебника: иллюстрация к условию, а не точная геометрия — набросок не участвует ни в вычислениях, ни в «Выбрать на чертеже».',
           )}
         </p>
         {empty ? null : (
@@ -96,7 +96,7 @@ export function SketchOverview(props: SketchInspectorProps & { onOpenPresets: ()
         */}
         <p className="hint">
           {empty
-            ? tr('Начните с готовой схемы — или рисуйте сами инструментами в рельсе слева.')
+            ? tr('Начните с готовой схемы — или рисуйте сами инструментами на панели слева.')
             : tr('Щелчок по объекту в режиме «Выбрать» открывает его свойства здесь.')}
         </p>
         <div className="overview-actions">

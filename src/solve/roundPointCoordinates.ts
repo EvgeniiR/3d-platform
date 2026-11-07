@@ -112,6 +112,8 @@ function deriveRoundPoint(
   const premises = [...new Map((refs as Pt[]).map((ref) => [ref.id, ref])).values()];
   const geometry = resolveBodyGeometry(body, (id) => at(id)?.position ?? 'missing point');
   if (typeof geometry === 'string') return null;
+  // The derivations are written for the cylinder, the cone and the sphere; a frustum's circle radius changes along the axis.
+  if (geometry.kind === 'frustum') return null;
   const radius = radSqrt(geometry.radiusSq);
   if (!radius) return null;
   const certified = bodySurfacePoint(geometry, def);

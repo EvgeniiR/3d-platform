@@ -203,7 +203,10 @@ test('the form builds the plane through a point parallel to a face', async ({ pa
   await openLesson(page, document);
   await openFigureRoute(page, 'add');
   await openConstructionForm(page, 'section');
-  await page.getByLabel('Как задана плоскость', { exact: true }).selectOption({ label: 'Через точку ∥ плоскости' });
+  await page
+    .getByLabel('Как задана плоскость', { exact: true })
+    .filter({ visible: true })
+    .selectOption({ label: 'Через точку ∥ плоскости' });
   await page.getByLabel('Точка секущей плоскости').selectOption({ label: 'A' });
   await page.getByLabel('Параллельна плоскости').selectOption({ label: 'грань ABCD' });
   // A plane through A parallel to the base is the base itself: a contact, refused in words.

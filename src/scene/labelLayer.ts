@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { isMultipleOf } from '../geometry/gridScale';
 import { radIsZero } from '../math/rad';
 import type { Cue } from '../solve/types';
 import { tickLabelStep } from './axes';
@@ -324,7 +325,7 @@ export class LabelLayer {
       };
       const every = headOn.has(axis) ? Infinity : tickLabelStep(this.closestTicks(boxes), label, 6 * step);
       for (const { value, element, box } of boxes) {
-        if (value % every !== 0) {
+        if (!isMultipleOf(value, every)) {
           element.style.visibility = 'hidden';
           continue;
         }

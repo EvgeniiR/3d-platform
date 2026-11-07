@@ -62,7 +62,7 @@ export class PreviewGhost {
     const unit = this.host.unit();
     const target = new THREE.Vector3(...at);
     const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(Math.max(unit * 0.03, 0.035), 18, 12),
+      new THREE.SphereGeometry(unit * 0.03, 18, 12),
       new THREE.MeshBasicMaterial({
         color: PALETTE.aux,
         transparent: true,

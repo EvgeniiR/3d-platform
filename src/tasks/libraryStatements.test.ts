@@ -35,6 +35,8 @@ describe('complete authored task statements', () => {
     )) {
       if (explicit.includes(parameter.key)) continue;
       if (parameter.key === 'r' && task.statement.includes('{body:')) continue;
+      // The body of a frustum states both radii, the upper one as `r2`.
+      if (parameter.key === 'r2' && task.template.id === 'frustum-cone' && task.statement.includes('{body:')) continue;
       if (
         parameter.key === 'h' &&
         task.statement.includes('{body:') &&

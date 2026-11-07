@@ -61,7 +61,7 @@ test('notes have a prominent exit and optional text background without stealing 
     if (info.project.name === 'board') await button.tap();
     else await button.click();
   };
-  await press('Пометки');
+  await press('Рисовать поверх');
   const exit = page.getByRole('button', { name: 'К фигуре', exact: true });
   await expect(exit).toHaveClass(/btn--primary/);
   await press('Текст');
@@ -91,7 +91,7 @@ test('notes have a prominent exit and optional text background without stealing 
   await press('К фигуре');
   await expect(page.locator('.scene-ink--editing')).toHaveCount(0);
   await expect(note).toBeVisible();
-  await press('Пометки');
+  await press('Рисовать поверх');
   await expect(background).toHaveAttribute('aria-pressed', 'false');
   await expect(note).toHaveText('∠ABC = 30°');
 });

@@ -43,6 +43,7 @@ import { Button, Switch } from './atoms';
 import { baseSegmentId, FlatSegment, flatBoldClass, flatStyles } from './flat';
 import { useFlatView, useReadableFont, type ViewBox } from './flatFrame';
 import { canonicalFaceKey } from '../model/sceneObjects';
+import { surfaceMarkStrokes } from '../geometry/markNet';
 import { arcStrokes, findSegmentBetween, lineSelectionOf, toSvg } from './flatHitTest';
 import { useFlatDrawingInteraction, type FlatDrawingProps } from './useFlatDrawingInteraction';
 
@@ -102,6 +103,7 @@ function boundsWithSolids(unfolding: Unfolding, solids: readonly { net: SolidNet
 /** Conventional symbols remain the fallback for a net without exact model labels. */
 const MEASURE_LABEL: Record<NetMeasure['key'], string> = {
   circumference: '2πr',
+  topCircumference: '2πr₂',
   height: 'h',
   slant: 'l',
   angle: 'α',
@@ -130,6 +132,17 @@ function sectorPath(sector: SolidNet['sectors'][number]): string {
   const [cx, cy] = toSvg(sector.center);
   const large = sector.to - sector.from > Math.PI ? 1 : 0;
   // The Y axis is flipped, so a counter-clockwise traversal in mathematics goes clockwise here.
+  if (sector.innerRadius) {
+    // The annular sector of a frustum: out along one edge, the outer arc, back along the other edge, the inner arc.
+    const inner = sector.innerRadius;
+    const innerAt = (angle: number): Pt2 => toSvg([sector.center[0] + inner * Math.cos(angle), sector.center[1] + inner * Math.sin(angle)]);
+    const [isx, isy] = innerAt(sector.from);
+    const [iex, iey] = innerAt(sector.to);
+    return (
+      `M ${isx} ${isy} L ${sx} ${sy} A ${sector.radius} ${sector.radius} 0 ${large} 0 ${ex} ${ey} ` +
+      `L ${iex} ${iey} A ${inner} ${inner} 0 ${large} 1 ${isx} ${isy} Z`
+    );
+  }
   return `M ${cx} ${cy} L ${sx} ${sy} A ${sector.radius} ${sector.radius} 0 ${large} 0 ${ex} ${ey} Z`;
 }
 
@@ -306,7 +319,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         const sheet = props.solidNets.find((candidate) => candidate.id === circle.bodyId);
         if (!sheet) return [];
         const solid = circle.solid;
-        const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+        const far = solid.kind === 'cone' ? solid.apex : solid.top;
         const axis = [far[0] - solid.base[0], far[1] - solid.base[1], far[2] - solid.base[2]];
         const along = axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2];
         if (along <= 0) return [];
@@ -450,6 +463,19 @@ export function NetPanel(props: NetPanelProps): ReactNode {
     [sectionChords, sectionLevels],
   );
 
+  /**
+   * The teacher's marks on the sheet: every piece that stands on points of one face, carried over by that face.
+   * What is drawn here is also what takes a press (D-073), so the same strokes are the mark's thin targets.
+   */
+  const teacherMarks = useMemo(() => {
+    const colors = new Map(figure.marks.map((mark) => [mark.id, mark.color]));
+    return surfaceMarkStrokes(unfolding, figure.marks).map((piece) => ({ ...piece, color: colors.get(piece.markId) }));
+  }, [figure.marks, unfolding]);
+  const markTargets = useMemo(
+    () => teacherMarks.flatMap((piece) => piece.stroke.slice(1).map((to, index) => ({ id: piece.markId, a: piece.stroke[index], b: to }))),
+    [teacherMarks],
+  );
+
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'net',
     active: unfolding.faces.length > 0 || props.solidNets.length > 0,
@@ -464,6 +490,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       return surface ? spaceToFlat(unfolding.faces[surface.face], space) : null;
     },
     sectionStrokes,
+    markStrokes: markTargets,
     segmentCandidates: (source) =>
       unfolding.faces.flatMap((face, faceIndex) => {
         const a = spaceToFlat(face, source.a);
@@ -580,6 +607,12 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           {warning}
         </p>
       ))}
+      {/* The sheet carries a round section only as a line or an arc across the lateral surface; an oblique conic stays off it. */}
+      {figure.sections.some((section) => section.curve) ? (
+        <p className="net-warning" data-testid="net-conic-note">
+          {tr('Косые сечения круглых тел — эллипс, парабола, гипербола — на развёртке не показаны: их кривая на развёртке не строится.')}
+        </p>
+      ) : null}
 
       {/* We do not repeat the drawing's name: the tab above the column names it. The scale
           and the labels stand over the canvas in the same groups as in the 3D scene. */}
@@ -593,7 +626,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           role="graphics-document"
           aria-roledescription={tr('интерактивный чертёж')}
           aria-label={tr(
-            'Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через панели «Дополнительные точки» и «Линии» слева.',
+            'Развёртка многогранника. Управляется мышью или пальцем; точки и построения доступны также через разделы «Дополнительные точки» и «Линии» справа.',
           )}
           data-testid="net"
           onWheel={interaction.onWheel}
@@ -781,6 +814,24 @@ export function NetPanel(props: NetPanelProps): ReactNode {
                 y2={toSvg(chord.b)[1]}
                 stroke={chord.style ? cssColor(chord.style.color) : undefined}
                 vectorEffect="non-scaling-stroke"
+              />
+            ))}
+          </g>
+
+          {/* A teacher's mark: its pieces on the faces that hold their points. */}
+          <g>
+            {teacherMarks.map((piece, index) => (
+              <polyline
+                key={`${piece.markId}-${index}`}
+                className="net-drawn net-mark"
+                data-testid="net-mark"
+                data-mark-id={piece.markId}
+                data-selected={selectedObjects.some((selection) => selection.kind === 'mark' && selection.id === piece.markId)}
+                points={piece.stroke.map((at) => toSvg(at).join(',')).join(' ')}
+                fill="none"
+                stroke={piece.color === undefined ? undefined : cssColor(piece.color)}
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
               />
             ))}
           </g>

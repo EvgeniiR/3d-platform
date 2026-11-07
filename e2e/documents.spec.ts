@@ -278,7 +278,7 @@ test('the archive is exported and an incompatible JSON is explained', async ({ p
   await libraryButton(page).click();
   await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Все пользовательские задачи' }).click();
+  await page.getByRole('button', { name: 'Все мои задачи' }).click();
   expect((await download).suggestedFilename()).toContain('задачи');
 
   await libraryButton(page).click();
@@ -310,7 +310,7 @@ test('the archive protects the latest displayed work when its draft write is una
   await libraryButton(page).click();
   await page.getByRole('button', { name: 'Скачать архив', exact: true }).click();
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('dialog', { name: 'Экспорт файлом' }).getByRole('button', { name: 'Все пользовательские задачи' }).click();
+  await page.getByRole('dialog', { name: 'Экспорт файлом' }).getByRole('button', { name: 'Все мои задачи' }).click();
   const download = await downloaded;
   const path = await download.path();
   if (!path) throw new Error('The archive has no local file path');
@@ -362,7 +362,7 @@ test('an address that is too long is not offered for copying and suggests a file
   await dialog.getByRole('button', { name: 'Создать ссылку' }).click();
 
   await expect(dialog).toContainText('Адрес получился слишком длинным');
-  await expect(dialog).toContainText('при пределе 8000');
+  await expect(dialog).toContainText('предел — 8000');
   await expect(dialog.locator('input[readonly]')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Копировать' })).toHaveCount(0);
 

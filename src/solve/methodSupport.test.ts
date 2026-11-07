@@ -17,14 +17,14 @@ describe('the method table', () => {
       setAppLocale(locale);
       expect(otherMethodsSentence('section', 'synthetic')).toBe(
         locale === 'ru'
-          ? 'Выберите метод следов или координатно-векторный.'
+          ? 'Выберите метод следов или координатно-векторный метод.'
           : 'Choose the trace method or the coordinate and vector method.',
       );
       expect(otherMethodsSentence('plane-equation', 'synthetic')).toBe(
         locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate and vector method.',
       );
       expect(otherMethodsSentence('angle-lines', 'traces')).toBe(
-        locale === 'ru' ? 'Выберите геометрический или координатно-векторный метод.' : 'Choose geometric or coordinate and vector method.',
+        locale === 'ru' ? 'Выберите геометрический или координатно-векторный метод.' : 'Choose the geometric or coordinate and vector method.',
       );
       expect(wordRefusal(tail, new Set(['traces']))).toBe(locale === 'ru' ? 'Выберите метод следов.' : 'Choose the trace method.');
       expect(wordRefusal(tail, new Set(['coordinate']))).toBe(
@@ -65,13 +65,13 @@ describe('the method table', () => {
     expect(otherMethodsSentence('angle-lines', 'traces')).toBe('Выберите геометрический или координатно-векторный метод.');
     expect(otherMethodsSentence('angle-lines', 'volume')).toBe('Выберите геометрический или координатно-векторный метод.');
     expect(otherMethodsSentence('distance-skew-lines', 'synthetic')).toBe('Выберите координатно-векторный метод.');
-    expect(otherMethodsSentence('section', 'synthetic')).toBe('Выберите метод следов или координатно-векторный.');
+    expect(otherMethodsSentence('section', 'synthetic')).toBe('Выберите метод следов или координатно-векторный метод.');
   });
 
   it('offers all three methods for the plane-and-segment questions, and says so in a refusal', () => {
     for (const kind of ['segment-plane-ratio', 'segment-plane-length'] as const) {
       expect(KIND_METHODS[kind]).toEqual(['coordinate', 'synthetic', 'traces']);
-      expect(otherMethodsSentence(kind, 'synthetic')).toBe('Выберите метод следов или координатно-векторный.');
+      expect(otherMethodsSentence(kind, 'synthetic')).toBe('Выберите метод следов или координатно-векторный метод.');
       expect(otherMethodsSentence(kind, 'traces')).toBe('Выберите геометрический или координатно-векторный метод.');
     }
   });
@@ -83,15 +83,15 @@ describe('the sentence that names the other methods', () => {
       setAppLocale(locale);
       expect(otherMethodsSentence('section', 'volume')).toBe(
         locale === 'ru'
-          ? 'Выберите геометрический, метод следов или координатно-векторный.'
+          ? 'Выберите геометрический метод, метод следов или координатно-векторный метод.'
           : 'Choose the geometric method, the trace method or the coordinate and vector method.',
       );
       expect(otherMethodsSentence('section', 'coordinate')).toBe(
-        locale === 'ru' ? 'Выберите геометрический или метод следов.' : 'Choose the geometric method or the trace method.',
+        locale === 'ru' ? 'Выберите геометрический метод или метод следов.' : 'Choose the geometric method or the trace method.',
       );
       expect(otherMethodsSentence('section', 'synthetic', new Set(['traces', 'coordinate']))).toBe(
         locale === 'ru'
-          ? 'Выберите метод следов или координатно-векторный.'
+          ? 'Выберите метод следов или координатно-векторный метод.'
           : 'Choose the trace method or the coordinate and vector method.',
       );
     }

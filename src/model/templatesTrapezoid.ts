@@ -68,9 +68,9 @@ export const TRAPEZOID_PRISM: TemplateDef = {
       role: 'givens',
       default: 'height',
       options: [
-        { value: 'height', label: tr('Основания и высота трапеции') },
-        { value: 'leg', label: tr('Основания и боковая сторона') },
-        { value: 'angle', label: tr('Основания и угол при большем основании') },
+        { value: 'height', label: tr('Основаниями и высотой трапеции') },
+        { value: 'leg', label: tr('Основаниями и боковой стороной') },
+        { value: 'angle', label: tr('Основаниями и углом при большем основании') },
       ],
     },
     { key: 'a', label: 'AB', labelKind: 'notation' as const, labelFor: (name) => name('A') + name('B'), kind: 'expr', default: '6' },

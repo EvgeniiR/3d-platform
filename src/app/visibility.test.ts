@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { SceneObjectSelection } from './selection';
 import { visibilityAction, objectActions } from './objectActions';
 import { createInitialState, type Action, type AppState } from './store';
-import { hasHiddenObjects, hiddenObjects, hideableRef, withHidden } from './visibility';
+import { appearsAtStep, hasHiddenObjects, hiddenObjects, hideableRef, withHidden } from './visibility';
 import { facesOf } from '../test/scenes';
 import { run, objectContext } from '../test/storeHarness';
 
@@ -123,7 +123,7 @@ describe('hiding does not propagate anywhere', () => {
   it('the hint names what will remain when something rests on the object', () => {
     const { state, point } = drawing();
     const entry = visibilityAction(state, { kind: 'point', id: point });
-    expect(entry?.hint).toContain('остаётся на чертеже');
+    expect(entry?.hint).toContain('на чертеже остаётся');
     expect(entry?.hint).toContain('отрезок');
     // There is nothing to explain for a lone point: nothing rests on it.
     const alone = run(createInitialState(), {
@@ -332,5 +332,28 @@ describe('the wording of hiding is the same for the inspector, the menu and the 
     const state = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const body = state.scene.bodies[0];
     expect(visibilityAction(state, { kind: 'body', id: body.id })?.label).toBe('Скрыть цилиндр');
+  });
+});
+
+describe('what the teacher’s steps have not brought in yet', () => {
+  it('names the step that does, until it is revealed, and only while the teacher’s walkthrough is open', () => {
+    const { state, point } = drawing();
+    const written = run(
+      state,
+      { type: 'teacher-step-add' },
+      { type: 'teacher-step-add' },
+      { type: 'teacher-step-object-add', id: 's2', list: 'appears', object: { kind: 'point', id: point } },
+    );
+    const ref = { kind: 'point' as const, id: point };
+    expect(appearsAtStep(written, ref)).toBeNull();
+    const open = run(written, { type: 'enter-walkthrough', solve: false, source: 'teacher' });
+    expect(appearsAtStep(open, ref)).toBe(2);
+    expect(hiddenObjects(open).points.has(point)).toBe(true);
+    const first = run(open, { type: 'reveal-next', stepIds: ['s1', 's2'] });
+    expect(appearsAtStep(first, ref)).toBe(2);
+    const second = run(first, { type: 'reveal-next', stepIds: ['s1', 's2'] });
+    expect(appearsAtStep(second, ref)).toBeNull();
+    expect(hiddenObjects(second).points.has(point)).toBe(false);
+    expect(appearsAtStep(open, { kind: 'segment', id: point })).toBeNull();
   });
 });

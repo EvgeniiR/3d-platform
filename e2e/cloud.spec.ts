@@ -103,7 +103,7 @@ test('signed-out and signed-in states go through the real Account UI', async ({ 
   await signIn(page, 'teacher@example.test');
   await (await accountRow(page)).click();
   const account = page.getByRole('dialog', { name: 'Аккаунт' });
-  await expect(account).toContainText('Все очереди отправлены');
+  await expect(account).toContainText('Всё отправлено');
   await account.getByRole('button', { name: 'Закрыть' }).click();
   await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
 });
@@ -127,7 +127,7 @@ test('the top durable status is not mixed with the global Account queue', async 
   await (await accountRow(page)).click();
   const syncedAccount = page.getByRole('dialog', { name: 'Аккаунт' });
   await syncedAccount.getByRole('button', { name: 'Синхронизировать сейчас' }).click();
-  await expect(syncedAccount.locator('.account__status')).toContainText('Все очереди отправлены');
+  await expect(syncedAccount.locator('.account__status')).toContainText('Всё отправлено');
   await syncedAccount.getByRole('button', { name: 'Закрыть' }).click();
 
   await context.setOffline(true);

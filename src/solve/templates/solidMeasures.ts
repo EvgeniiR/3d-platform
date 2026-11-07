@@ -281,7 +281,7 @@ export function createSolidMeasuresTemplate(snapshot: ProofSnapshot, proof: Repl
         title ||= tr('Площадь треугольника {{0}}', [abbreviatedLabel(binding.cycle.map(plain))]);
         if (!solidIdentityFold(app, proof, context.block.applications)) {
           lines.push(`${areaName(binding.cycle)}=${rootValue(outputArea().value).tex}`);
-          notes.push(tr('Контур является этим треугольником; его площадь найдена.'));
+          notes.push(tr('Многоугольник — этот треугольник; его площадь найдена.'));
         }
         cue(binding.cycle);
         break;

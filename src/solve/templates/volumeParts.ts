@@ -12,7 +12,7 @@ import { createSectionGeometry } from './sectionIncidence';
 const NOTES = {
   'volume.selected-tetrahedron': 'Выбранное тело — этот тетраэдр; его объём найден.',
   'volume.tetrahedron-cut':
-    'Плоскость через три внутренние точки рёбер отделяет общую вершину. Две выпуклые части имеют общую грань и непересекающиеся внутренности. Три последовательные замены вершины умножают объём на произведение долей.',
+    'Плоскость через три внутренние точки рёбер отделяет общую вершину. Две выпуклые части имеют общую грань и не имеют общих внутренних точек. Три последовательные замены вершины умножают объём на произведение долей.',
   'volume.partition-ratio':
     'Разбиение даёт объём остатка как разность объёмов целого и малой части. Делим положительные объёмы в указанном порядке.',
   'volume.part-scale': 'Умножаем объём целого на отношение объёма выбранной части к нему.',
@@ -73,7 +73,7 @@ export function createVolumePartsTemplate(snapshot: ProofSnapshot, proof: Replay
         cue(binding.tetra);
         break;
       case 'volume.tetrahedron-cut': {
-        title ||= tr('Три доли объёма тетраэдра');
+        title ||= tr('Объём тетраэдра по трём долям рёбер');
         const evidence = volumeCutDivisions(binding.tetra, binding.cut, inputs);
         if (!evidence) throw Error('Missing checked strict cut divisions');
         const parts = volumePartVertices(binding.tetra, binding.cut),

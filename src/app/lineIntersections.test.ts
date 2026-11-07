@@ -212,7 +212,7 @@ describe('building the intersection of two selected lines', () => {
   it('refuses skew lines in the words the platform already has', () => {
     const base = cubeScene('4');
     const outcome = plan(base, edge(base, 'A', 'B'), edge(base, 'C', 'C1'));
-    expect(outcome).toEqual({ ok: false, reason: 'Пересечения нет: прямые скрещиваются и не пересекаются' });
+    expect(outcome).toEqual({ ok: false, reason: 'Пересечения нет: прямые скрещиваются: они не параллельны и не лежат в одной плоскости' });
   });
 
   it('refuses parallel lines in the words the platform already has', () => {

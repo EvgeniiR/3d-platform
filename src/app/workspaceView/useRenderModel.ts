@@ -27,24 +27,26 @@ export function useRenderModel(input: {
   circles: readonly ResolvedCircle[];
   bodies: readonly ResolvedBody[];
   theme: Theme;
+  /** The step of the drawing's size scale: marks grow with it. */
+  markScale?: number;
 }) {
-  const { visibility, scene, scale, resolved, geometry, polyhedra, sections, circles, bodies, theme } = input;
+  const { visibility, scene, scale, resolved, geometry, polyhedra, sections, circles, bodies, theme, markScale } = input;
   // What is not drawn now: one answer for all three drawings and for the ray hit. A hidden
   // object leaves the drawing entirely and so stops being an active area (`visibility.ts`).
   const hidden = useMemo(
     () => hiddenObjects(visibility),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the fields of the input that visibility reads
-    [visibility.scene, visibility.slots, visibility.statement],
+    [visibility.scene, visibility.slots, visibility.statement, visibility.walkthrough, visibility.walkthroughSource, visibility.revealed],
   );
 
   const figure = useMemo(
-    () => buildRenderFigure({ scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies }),
+    () => buildRenderFigure({ scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies, markScale }),
     // `theme` changes nothing here by itself; it only forces this one place, where a colour
     // name already turns into a number, to run again once `setPaletteTheme` has repainted
     // `PALETTE` — so the scene and both flat drawings pick up the new theme through the same
     // figure every other recolouring already goes through.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bodies, circles, polyhedra, sections, geometry, hidden, scene, scale, theme],
+    [bodies, circles, polyhedra, sections, geometry, hidden, scene, scale, theme, markScale],
   );
   const unfolding = useMemo(() => buildUnfolding(geometry, scene.bodies.length), [geometry.faces, geometry.analysis, scene.bodies]);
   const solidNetSheet = useMemo(

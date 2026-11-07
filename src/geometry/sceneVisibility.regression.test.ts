@@ -277,7 +277,7 @@ describe('circles on a round solid nested in a polyhedron', () => {
       return normals;
     }
     // A cone's base rim: the lateral normal is h·u + r·a, perpendicular to the generatrix.
-    const height = solid.apex[2] - solid.base[2];
+    const height = (solid.kind === 'cone' ? solid.apex : solid.top)[2] - solid.base[2];
     return [add(scale(radial, height), [0, 0, solid.radius]), [0, 0, -1]];
   }
 

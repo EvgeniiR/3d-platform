@@ -35,6 +35,7 @@ import type { LineKit } from './lineKit';
 import { syncParallelCamera } from './parallelCamera';
 import { PALETTE } from './palette';
 import type { Projection, ViewportFlags } from './view';
+import { MIN_RADIUS } from '../geometry/extent';
 
 /** What the fold needs of the viewport that owns it. */
 export interface FoldHost {
@@ -95,6 +96,15 @@ interface FoldBuffers {
   cones: ConeFoldBuffers[];
 }
 
+interface FoldDisk {
+  surface: 'base' | 'top';
+  samples: { u: number; v: number }[];
+  positions: Float32Array;
+  mesh: THREE.Mesh;
+  outlinePositions: Float32Array;
+  outline: THREE.LineSegments;
+}
+
 interface ConeFoldBuffers {
   component: ConeFoldComponent;
   /** Fixed source frame: the cone develops in place around its material apex. */
@@ -105,11 +115,8 @@ interface ConeFoldBuffers {
   outlineSamples: [number, number][];
   outlinePositions: Float32Array;
   outline: THREE.LineSegments;
-  diskSamples: { u: number; v: number }[];
-  diskPositions: Float32Array;
-  disk: THREE.Mesh;
-  diskOutlinePositions: Float32Array;
-  diskOutline: THREE.LineSegments;
+  /** The lower base, and for a frustum the upper one: each a rigid disk hinged to the sheet. */
+  disks: FoldDisk[];
   segmentPositions: Float32Array;
   segments: THREE.LineSegments;
   labels: CSS2DObject[];
@@ -337,7 +344,44 @@ export class FoldLayer {
     this.groups.fold.visible = true;
   }
 
-  /** Allocate one deformable side and one rigid base disk for a cone. */
+  /** One rigid base disk with its outline. */
+  private buildFoldDisk(surface: 'base' | 'top', color: number): FoldDisk {
+    const steps = 72;
+    const samples = [{ u: 0, v: 0 }];
+    for (let index = 0; index < steps; index += 1) {
+      const angle = (2 * Math.PI * index) / steps;
+      samples.push({ u: Math.cos(angle), v: Math.sin(angle) });
+    }
+    const indices: number[] = [];
+    for (let index = 0; index < steps; index += 1) {
+      indices.push(0, index + 1, ((index + 1) % steps) + 1);
+    }
+    const positions = new Float32Array(samples.length * 3);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    const mesh = new THREE.Mesh(
+      geometry,
+      new THREE.MeshStandardMaterial({
+        color: PALETTE.face,
+        transparent: true,
+        opacity: 0.35,
+        side: THREE.DoubleSide,
+        roughness: 0.9,
+        metalness: 0,
+      }),
+    );
+    mesh.frustumCulled = false;
+
+    const outlinePositions = new Float32Array(steps * 6);
+    const outlineGeometry = new THREE.BufferGeometry();
+    outlineGeometry.setAttribute('position', new THREE.BufferAttribute(outlinePositions, 3));
+    const outline = new THREE.LineSegments(outlineGeometry, new THREE.LineBasicMaterial({ color }));
+    outline.frustumCulled = false;
+    return { surface, samples, positions, mesh, outlinePositions, outline };
+  }
+
+  /** Allocate one deformable side and the rigid base disks of a cone or a frustum. */
   private buildConeFold(component: ConeFoldComponent): ConeFoldBuffers {
     const sector = component.net.sectors[0];
     if (!sector) throw new Error('A cone fold component requires its sector');
@@ -392,6 +436,11 @@ export class FoldLayer {
     for (let around = 0; around < aroundSteps; around += 1) {
       outlineSamples.push([(2 * Math.PI * around) / aroundSteps, 0], [(2 * Math.PI * (around + 1)) / aroundSteps, 0]);
     }
+    // A frustum's sheet has a second boundary arc: the upper rim.
+    if (component.topRadius !== undefined)
+      for (let around = 0; around < aroundSteps; around += 1) {
+        outlineSamples.push([(2 * Math.PI * around) / aroundSteps, 1], [(2 * Math.PI * (around + 1)) / aroundSteps, 1]);
+      }
     outlineSamples.push([0, 0], [0, 1], [2 * Math.PI, 0], [2 * Math.PI, 1]);
     const outlinePositions = new Float32Array(outlineSamples.length * 3);
     const outlineGeometry = new THREE.BufferGeometry();
@@ -399,38 +448,9 @@ export class FoldLayer {
     const outline = new THREE.LineSegments(outlineGeometry, new THREE.LineBasicMaterial({ color: component.color }));
     outline.frustumCulled = false;
 
-    const diskSteps = 72;
-    const diskSamples = [{ u: 0, v: 0 }];
-    for (let index = 0; index < diskSteps; index += 1) {
-      const angle = (2 * Math.PI * index) / diskSteps;
-      diskSamples.push({ u: Math.cos(angle), v: Math.sin(angle) });
-    }
-    const diskIndices: number[] = [];
-    for (let index = 0; index < diskSteps; index += 1) {
-      diskIndices.push(0, index + 1, ((index + 1) % diskSteps) + 1);
-    }
-    const diskPositions = new Float32Array(diskSamples.length * 3);
-    const diskGeometry = new THREE.BufferGeometry();
-    diskGeometry.setAttribute('position', new THREE.BufferAttribute(diskPositions, 3));
-    diskGeometry.setIndex(diskIndices);
-    const disk = new THREE.Mesh(
-      diskGeometry,
-      new THREE.MeshStandardMaterial({
-        color: PALETTE.face,
-        transparent: true,
-        opacity: 0.35,
-        side: THREE.DoubleSide,
-        roughness: 0.9,
-        metalness: 0,
-      }),
+    const disks = (component.topRadius === undefined ? (['base'] as const) : (['base', 'top'] as const)).map((surface) =>
+      this.buildFoldDisk(surface, component.color),
     );
-    disk.frustumCulled = false;
-
-    const diskOutlinePositions = new Float32Array(diskSteps * 6);
-    const diskOutlineGeometry = new THREE.BufferGeometry();
-    diskOutlineGeometry.setAttribute('position', new THREE.BufferAttribute(diskOutlinePositions, 3));
-    const diskOutline = new THREE.LineSegments(diskOutlineGeometry, new THREE.LineBasicMaterial({ color: component.color }));
-    diskOutline.frustumCulled = false;
 
     const segmentPositions = new Float32Array(component.segments.length * 6);
     const segmentGeometry = new THREE.BufferGeometry();
@@ -452,7 +472,8 @@ export class FoldLayer {
       return label;
     });
 
-    this.groups.fold.add(side, outline, disk, diskOutline, segments);
+    this.groups.fold.add(side, outline, segments);
+    for (const disk of disks) this.groups.fold.add(disk.mesh, disk.outline);
     return {
       component,
       matrix,
@@ -462,11 +483,7 @@ export class FoldLayer {
       outlineSamples,
       outlinePositions,
       outline,
-      diskSamples,
-      diskPositions,
-      disk,
-      diskOutlinePositions,
-      diskOutline,
+      disks,
       segmentPositions,
       segments,
       labels,
@@ -495,10 +512,11 @@ export class FoldLayer {
         const at = coneFoldSidePoint(cone.component, sample.around, sample.along, 1);
         if (at) box.expandByPoint(new THREE.Vector3(...at).applyMatrix4(cone.matrix));
       }
-      for (const sample of cone.diskSamples) {
-        const at = coneFoldSurfacePoint(cone.component, { surface: 'base', ...sample }, 1);
-        if (at) box.expandByPoint(new THREE.Vector3(...at).applyMatrix4(cone.matrix));
-      }
+      for (const disk of cone.disks)
+        for (const sample of disk.samples) {
+          const at = coneFoldSurfacePoint(cone.component, { surface: disk.surface, ...sample }, 1);
+          if (at) box.expandByPoint(new THREE.Vector3(...at).applyMatrix4(cone.matrix));
+        }
     }
     return box;
   }
@@ -590,11 +608,11 @@ export class FoldLayer {
       return;
     }
 
-    const radius = Math.max(sphere.radius, 1);
+    const radius = Math.max(sphere.radius, MIN_RADIUS);
     this.foldCameraTarget = {
       position: sphere.center.clone().addScaledVector(adjusted, this.host.fitDistance(radius)),
       target: sphere.center.clone(),
-      near: Math.max(0.02, radius / 200),
+      near: radius / 200,
       far: radius * 60,
     };
     this.foldCameraPrepared = true;
@@ -715,19 +733,31 @@ export class FoldLayer {
       }
       cone.outline.geometry.attributes.position.needsUpdate = true;
 
-      for (const [index, sample] of cone.diskSamples.entries()) {
-        write(cone.diskPositions, index * 3, coneFoldSurfacePoint(cone.component, { surface: 'base', ...sample }, t), cone.matrix);
-      }
-      cone.disk.geometry.attributes.position.needsUpdate = true;
-      cone.disk.geometry.computeVertexNormals();
+      for (const disk of cone.disks) {
+        for (const [index, sample] of disk.samples.entries()) {
+          write(disk.positions, index * 3, coneFoldSurfacePoint(cone.component, { surface: disk.surface, ...sample }, t), cone.matrix);
+        }
+        disk.mesh.geometry.attributes.position.needsUpdate = true;
+        disk.mesh.geometry.computeVertexNormals();
 
-      for (let index = 0; index < cone.diskSamples.length - 1; index += 1) {
-        const current = cone.diskSamples[index + 1];
-        const next = cone.diskSamples[((index + 1) % (cone.diskSamples.length - 1)) + 1];
-        write(cone.diskOutlinePositions, index * 6, coneFoldSurfacePoint(cone.component, { surface: 'base', ...current }, t), cone.matrix);
-        write(cone.diskOutlinePositions, index * 6 + 3, coneFoldSurfacePoint(cone.component, { surface: 'base', ...next }, t), cone.matrix);
+        for (let index = 0; index < disk.samples.length - 1; index += 1) {
+          const current = disk.samples[index + 1];
+          const next = disk.samples[((index + 1) % (disk.samples.length - 1)) + 1];
+          write(
+            disk.outlinePositions,
+            index * 6,
+            coneFoldSurfacePoint(cone.component, { surface: disk.surface, ...current }, t),
+            cone.matrix,
+          );
+          write(
+            disk.outlinePositions,
+            index * 6 + 3,
+            coneFoldSurfacePoint(cone.component, { surface: disk.surface, ...next }, t),
+            cone.matrix,
+          );
+        }
+        disk.outline.geometry.attributes.position.needsUpdate = true;
       }
-      cone.diskOutline.geometry.attributes.position.needsUpdate = true;
 
       for (const [index, segment] of cone.component.segments.entries()) {
         write(cone.segmentPositions, index * 6, coneFoldSurfacePoint(cone.component, segment.first, t), cone.matrix);

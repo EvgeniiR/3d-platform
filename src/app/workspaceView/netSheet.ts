@@ -66,8 +66,9 @@ export interface NetBodyPoint {
 function netSolidOf(body: BodyGeometry): NetSolid {
   const radius = Math.sqrt(Math.max(0, radToNumber(body.radiusSq)));
   if (body.kind === 'sphere') return { kind: 'sphere', radius };
-  const far = body.kind === 'cylinder' ? body.top : body.apex;
+  const far = body.kind === 'cone' ? body.apex : body.top;
   const height = Math.sqrt(radToNumber(vLenSq(vSub(far, body.base))));
+  if (body.kind === 'frustum') return { kind: 'frustum', radius, topRadius: Math.sqrt(Math.max(0, radToNumber(body.topRadiusSq))), height };
   return { kind: body.kind, radius, height };
 }
 
@@ -86,9 +87,14 @@ function solidNetMeasureLabels(body: BodyGeometry, scale: MeasureScale): Partial
   if (measures.heightSq) {
     labels.height = `h = ${dimensionalPlain(rootValue(measures.heightSq).plain, 1, scale)}`;
   }
+  if (measures.topRadiusSq) {
+    const topFactor = rootSumValue([{ coefficient: rat(2n), radicand: measures.topRadiusSq }]);
+    labels.topCircumference = `2πr₂ = ${dimensionalPlain(piPlain(topFactor.plain), 1, scale)}`;
+  }
   if (measures.slantSq) {
     labels.slant = `l = ${dimensionalPlain(rootValue(measures.slantSq).plain, 1, scale)}`;
-    const ratio = radDiv(measures.radiusSq, measures.slantSq);
+    // The sector of a frustum has the angle 2π(r − r₂)/l, that of a cone 2πr/l.
+    const ratio = radDiv(measures.radiusGapSq ?? measures.radiusSq, measures.slantSq);
     if (ratio) {
       const angleFactor = rootSumValue([{ coefficient: rat(2n), radicand: ratio }]);
       labels.angle = `α = ${piPlain(angleFactor.plain)}`;
@@ -97,12 +103,13 @@ function solidNetMeasureLabels(body: BodyGeometry, scale: MeasureScale): Partial
   return labels;
 }
 
-/** The radius and the height written beside a round body on the orthographic drawing. */
-function solidProjectionLabels(body: BodyGeometry, scale: MeasureScale): { radius: string; height?: string } {
+/** The radius (both of a frustum) and the height written beside a round body on the orthographic drawing. */
+function solidProjectionLabels(body: BodyGeometry, scale: MeasureScale): { radius: string; topRadius?: string; height?: string } {
   const measures = measuresOfSolid(body);
   const radius = dimensionalPlain(rootValue(measures.radiusSq).plain, 1, scale);
   return {
     radius: `r = ${radius}`,
+    ...(body.kind === 'frustum' ? { topRadius: `r₂ = ${dimensionalPlain(rootValue(body.topRadiusSq).plain, 1, scale)}` } : {}),
     ...(measures.heightSq ? { height: `h = ${dimensionalPlain(rootValue(measures.heightSq).plain, 1, scale)}` } : {}),
   };
 }
@@ -110,7 +117,7 @@ function solidProjectionLabels(body: BodyGeometry, scale: MeasureScale): { radiu
 export function projectionBodyLabelsOf(
   bodies: readonly ResolvedBody[],
   scale: MeasureScale,
-): Map<string, { radius: string; height?: string }> {
+): Map<string, { radius: string; topRadius?: string; height?: string }> {
   return new Map(bodies.flatMap((body) => (body.geometry ? [[body.id, solidProjectionLabels(body.geometry, scale)] as const] : [])));
 }
 
@@ -224,9 +231,9 @@ export function buildFoldPlan(input: {
   const { scene, figure, unfolding, sheet, netBodyPoints } = input;
   const pointsById = new Map(netBodyPoints.map((point) => [point.id, point]));
   const cones = sheet.nets.flatMap((entry) => {
-    if (entry.solid.kind !== 'cone') return [];
+    if (entry.solid.kind !== 'cone' && entry.solid.kind !== 'frustum') return [];
     const body = figure.bodies.find((candidate) => candidate.id === entry.id);
-    if (!body || body.solid.kind !== 'cone') return [];
+    if (!body || (body.solid.kind !== 'cone' && body.solid.kind !== 'frustum')) return [];
     const source = scene.bodies.find((candidate) => candidate.id === entry.id);
     const anchorPositions: { id: string; position: NetSurfacePosition }[] =
       source?.kind === 'cone'
@@ -234,7 +241,12 @@ export function buildFoldPlan(input: {
             { id: source.apex, position: { surface: 'side', chart: 'positive', u: 0, v: 0, t: 1 } },
             { id: source.base, position: { surface: 'base', u: 0, v: 0 } },
           ]
-        : [];
+        : source?.kind === 'frustum'
+          ? [
+              { id: source.base, position: { surface: 'base', u: 0, v: 0 } },
+              { id: source.top, position: { surface: 'top', u: 0, v: 0 } },
+            ]
+          : [];
     const anchorMarks = anchorPositions.flatMap(({ id, position }) => {
       const point = figure.points.find((candidate) => candidate.id === id);
       return point ? [{ id, name: point.name, role: point.role, position }] : [];
@@ -252,12 +264,21 @@ export function buildFoldPlan(input: {
         ? [{ id: segment.id, first: first.position, second: second.position }]
         : [];
     });
+    // A frustum folds as part of its whole cone, whose apex lies above the upper base on the same axis.
+    const solid = body.solid;
+    const apex: Vec =
+      solid.kind === 'cone'
+        ? solid.apex
+        : (solid.base.map(
+            (value, index) => value + ((solid.top[index] - value) * solid.radius) / (solid.radius - solid.topRadius),
+          ) as unknown as Vec);
     return [
       {
         id: entry.id,
-        apex: body.solid.apex,
-        base: body.solid.base,
-        radius: body.solid.radius,
+        apex,
+        base: solid.base,
+        radius: solid.radius,
+        ...(solid.kind === 'frustum' ? { topRadius: solid.topRadius } : {}),
         net: entry.net,
         color: body.color,
         marks,
@@ -300,8 +321,9 @@ export function buildFoldPlan(input: {
       apex: cone.apex,
       base: cone.base,
       radius: cone.radius,
+      topRadius: cone.topRadius,
       sector: cone.net.sectors[0],
-      circle: cone.net.circles[0],
+      circles: cone.net.circles,
     })),
   });
   return { key, unfolding, polyhedron, cones };

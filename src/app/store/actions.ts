@@ -3,6 +3,8 @@ import type { FigureAction } from './figure';
 import type { ObjectAction } from './objects';
 import type { ToolAction } from './tools';
 import type { SectionAction } from './sections';
+import type { MarkAction } from './marks';
+import type { TeacherSolutionAction } from './teacherSolution';
 import type { SketchAction } from './sketch';
 import type { TaskAction } from './task';
 import type { WalkthroughAction } from './walkthrough';
@@ -17,6 +19,8 @@ export type Action =
   | ObjectAction
   | ToolAction
   | SectionAction
+  | MarkAction
+  | TeacherSolutionAction
   | SketchAction
   | TaskAction
   | WalkthroughAction

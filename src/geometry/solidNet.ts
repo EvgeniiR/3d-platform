@@ -1,14 +1,15 @@
 import { tr } from '../i18n/messages';
 /**
- * Nets of round solids: a cylinder and a cone laid flat, a sphere refused.
+ * Nets of round solids: a cylinder, a cone and a frustum laid flat, a sphere refused.
  *
  * This is the counterpart of `unfold.ts` for smooth surfaces. A polyhedron is unfolded
  * face by face, each hinged around an edge it shares with its parent; a round solid has
  * no faces to hinge, so its net follows from a single fact instead — the lateral surface
- * of a cylinder and of a cone is developable, and rolling it out keeps lengths. That one
+ * of a cylinder, of a cone and of a frustum is developable, and rolling it out keeps lengths. That one
  * fact fixes every number here: the rectangle is as wide as the base circumference, and
  * the sector has the slant for its radius and exactly as much angle as it takes for its
- * arc to come out the base circumference again.
+ * arc to come out the base circumference again. A frustum is the part of its whole cone's
+ * sector between two arcs, so the sheet is an annular sector.
  *
  * A sphere is refused rather than approximated. Its Gaussian curvature is not zero, and
  * by Gauss's theorema egregium curvature survives any isometry — so no piece of a sphere
@@ -29,6 +30,7 @@ export type { Pt2 };
 export type NetSolid =
   | { kind: 'cylinder'; radius: number; height: number }
   | { kind: 'cone'; radius: number; height: number }
+  | { kind: 'frustum'; radius: number; topRadius: number; height: number }
   | { kind: 'sphere'; radius: number };
 
 export interface NetCircle {
@@ -41,17 +43,21 @@ export interface NetRect {
   width: number;
   height: number;
 }
-/** Angles in radians, counter-clockwise, `from` < `to`. */
+/**
+ * Angles in radians, counter-clockwise, `from` < `to`. A sector with an `innerRadius` is the annular
+ * sector of a frustum: the part of the disk sector between the two arcs.
+ */
 export interface NetSector {
   center: Pt2;
   radius: number;
+  innerRadius?: number;
   from: number;
   to: number;
 }
 
 /** A measurement the drawing labels; the words are chosen by the panel, not here. */
 export interface NetMeasure {
-  key: 'circumference' | 'height' | 'slant' | 'angle';
+  key: 'circumference' | 'topCircumference' | 'height' | 'slant' | 'angle';
   /** Length in the units of the drawing; for `angle`, radians. */
   value: number;
   at: Pt2;
@@ -125,6 +131,7 @@ function boundsOf(rects: readonly NetRect[], sectors: readonly NetSector[], circ
     // The apex belongs to the sector too, and for a narrow one it is the far end of it.
     addPoint(box, sector.center);
     addArc(box, sector.center, sector.radius, sector.from, sector.to);
+    if (sector.innerRadius) addArc(box, sector.center, sector.innerRadius, sector.from, sector.to);
   }
   for (const circle of circles) {
     addPoint(box, [circle.center[0] - circle.radius, circle.center[1] - circle.radius]);
@@ -214,6 +221,48 @@ function coneNet(radius: number, height: number): SolidNet {
   return { rects: [], sectors, circles, measures, bounds: boundsOf([], sectors, circles) };
 }
 
+function frustumNet(radius: number, topRadius: number, height: number): SolidNet {
+  // The whole cone's slant L and the cut-off cone's slant L·r₂/r: the frustum's sheet is the sector of
+  // angle α = 2πr/L between the two arcs, and its straight edge is the frustum's own slant L − L₂.
+  const wholeSlant = Math.hypot(radius, (height * radius) / (radius - topRadius));
+  const innerSlant = (wholeSlant * topRadius) / radius;
+  const slant = wholeSlant - innerSlant;
+  const angle = (TAU * radius) / wholeSlant;
+
+  const apex: Pt2 = [0, 0];
+  const middle = Math.PI / 2;
+  const sector: NetSector = {
+    center: apex,
+    radius: wholeSlant,
+    innerRadius: innerSlant,
+    from: middle - angle / 2,
+    to: middle + angle / 2,
+  };
+  const along = (distance: number): Pt2 => [apex[0] + distance * Math.cos(middle), apex[1] + distance * Math.sin(middle)];
+  // The lower base is hinged at the middle of the outer arc and lies beyond it; the upper base at the middle
+  // of the inner arc and lies inside it, in the room the removed tip leaves. Each touches its arc at one point.
+  const base: NetCircle = { center: along(wholeSlant + radius), radius };
+  const top: NetCircle = { center: along(innerSlant - topRadius), radius: topRadius };
+
+  const outerLabel = sector.from + angle / 4;
+  const innerLabel = sector.from + angle / 4;
+  const measures: NetMeasure[] = [
+    { key: 'circumference', value: TAU * radius, at: [wholeSlant * Math.cos(outerLabel), wholeSlant * Math.sin(outerLabel)] },
+    { key: 'topCircumference', value: TAU * topRadius, at: [innerSlant * Math.cos(innerLabel), innerSlant * Math.sin(innerLabel)] },
+    // Halfway along the straight edge between the arcs.
+    {
+      key: 'slant',
+      value: slant,
+      at: [((wholeSlant + innerSlant) / 2) * Math.cos(sector.from), ((wholeSlant + innerSlant) / 2) * Math.sin(sector.from)],
+    },
+    { key: 'angle', value: angle, at: [(innerSlant / 2) * Math.cos(middle), (innerSlant / 2) * Math.sin(middle)] },
+  ];
+
+  const sectors = [sector];
+  const circles = [base, top];
+  return { rects: [], sectors, circles, measures, bounds: boundsOf([], sectors, circles) };
+}
+
 /** Every size has to be a positive number: a net of nothing is not a net. */
 function usable(...values: readonly number[]): boolean {
   return values.every((value) => Number.isFinite(value) && value > 0);
@@ -225,6 +274,10 @@ export function unfoldSolid(solid: NetSolid): SolidNetOutcome {
   // and blaming the radius would promise a fix that does not exist.
   if (solid.kind === 'sphere') return { ok: false, reason: SPHERE_REASON };
   if (!usable(solid.radius, solid.height)) return { ok: false, reason: DEGENERATE_REASON };
+  if (solid.kind === 'frustum') {
+    if (!usable(solid.topRadius) || solid.topRadius >= solid.radius) return { ok: false, reason: DEGENERATE_REASON };
+    return { ok: true, net: frustumNet(solid.radius, solid.topRadius, solid.height) };
+  }
   return {
     ok: true,
     net: solid.kind === 'cylinder' ? cylinderNet(solid.radius, solid.height) : coneNet(solid.radius, solid.height),
@@ -258,7 +311,7 @@ export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurface
     const x = (at[0] - circle.center[0]) / circle.radius;
     const y = (at[1] - circle.center[1]) / circle.radius;
     if (x * x + y * y <= 1 + 1e-9) {
-      return { surface: solid.kind === 'cylinder' && index === 1 ? 'top' : 'base', u: x, v: y };
+      return { surface: (solid.kind === 'cylinder' || solid.kind === 'frustum') && index === 1 ? 'top' : 'base', u: x, v: y };
     }
   }
   if (solid.kind === 'cylinder') {
@@ -268,28 +321,30 @@ export function solidNetHit(net: SolidNet, solid: NetSolid, at: Pt2): NetSurface
     const angle = ((at[0] - rect.at[0]) / rect.width) * TAU;
     return { surface: 'side', ...circleChart(angle), t: (at[1] - rect.at[1]) / rect.height };
   }
-  if (solid.kind === 'cone') {
+  if (solid.kind === 'cone' || solid.kind === 'frustum') {
     const sector = net.sectors[0];
     if (!sector) return null;
     const offset: Pt2 = [at[0] - sector.center[0], at[1] - sector.center[1]];
     const distance = Math.hypot(...offset);
     // The apex has no unique angular coordinate, but it is a perfectly valid surface
     // point. Use the canonical first generatrix instead of asking atan2(0, 0) to choose.
-    if (distance <= 1e-9) {
+    if (distance <= 1e-9 && solid.kind === 'cone') {
       return { surface: 'side', chart: 'positive', u: 0, v: 0, t: 1 };
     }
+    const inner = sector.innerRadius ?? 0;
     let angle = Math.atan2(offset[1], offset[0]);
     while (angle < sector.from) angle += TAU;
-    if (distance > sector.radius + 1e-9 || angle > sector.to + 1e-9) return null;
+    if (distance > sector.radius + 1e-9 || distance < inner - 1e-9 || angle > sector.to + 1e-9) return null;
     const around = ((angle - sector.from) / (sector.to - sector.from)) * TAU;
-    return { surface: 'side', ...circleChart(around), t: 1 - distance / sector.radius };
+    // The share of the height measured from the base: along a ruling it is linear in the distance from the apex.
+    return { surface: 'side', ...circleChart(around), t: (sector.radius - distance) / (sector.radius - inner) };
   }
   return null;
 }
 
 /**
  * Map a straight surface segment to a net only when unfolding keeps it straight.
- * A cap is convex, a cylinder needs one generatrix, and a cone needs one ray from
+ * A cap is convex, a cylinder needs one generatrix, and a cone or a frustum needs one ray from
  * the apex. The rule belongs here rather than in the UI that happens to draw it.
  */
 export function solidNetSegment(net: SolidNet, solid: NetSolid, first: NetSurfacePosition, second: NetSurfacePosition): [Pt2, Pt2] | null {
@@ -304,7 +359,7 @@ export function solidNetSegment(net: SolidNet, solid: NetSolid, first: NetSurfac
     const apart = Math.abs(a[0] - b[0]);
     return Math.min(apart, Math.abs(width - apart)) <= 1e-6 ? [a, b] : null;
   }
-  if (solid.kind === 'cone') {
+  if (solid.kind === 'cone' || solid.kind === 'frustum') {
     const center = net.sectors[0]?.center;
     if (!center) return null;
     const da: Pt2 = [a[0] - center[0], a[1] - center[1]];
@@ -340,13 +395,13 @@ export function solidNetLevel(
     const y = rect.at[1] + rect.height * t;
     return { kind: 'line', from: [rect.at[0], y], to: [rect.at[0] + rect.width, y] };
   }
-  if (solid.kind === 'cone') {
+  if (solid.kind === 'cone' || solid.kind === 'frustum') {
     const sector = net.sectors[0];
     if (!sector) return null;
     return {
       kind: 'arc',
       center: sector.center,
-      radius: sector.radius * (1 - t),
+      radius: sector.radius - (sector.radius - (sector.innerRadius ?? 0)) * t,
       from: sector.from,
       to: sector.to,
     };
@@ -365,11 +420,11 @@ export function solidNetPoint(net: SolidNet, solid: NetSolid, point: NetSurfaceP
     const rect = net.rects[0];
     return rect && point.t !== undefined ? [rect.at[0] + (rect.width * angle) / TAU, rect.at[1] + rect.height * point.t] : null;
   }
-  if (solid.kind === 'cone') {
+  if (solid.kind === 'cone' || solid.kind === 'frustum') {
     const sector = net.sectors[0];
     if (!sector || point.t === undefined) return null;
     const direction = sector.from + ((sector.to - sector.from) * angle) / TAU;
-    const distance = sector.radius * (1 - point.t);
+    const distance = sector.radius - (sector.radius - (sector.innerRadius ?? 0)) * point.t;
     return [sector.center[0] + distance * Math.cos(direction), sector.center[1] + distance * Math.sin(direction)];
   }
   return null;

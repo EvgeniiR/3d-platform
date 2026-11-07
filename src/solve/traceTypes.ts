@@ -36,7 +36,7 @@ export const chooseOtherMethods = (): string => otherMethodsTail(null, 'traces')
 export const CHOOSE_COORDINATE = tr('Выберите координатно-векторный метод.');
 
 /** The polygon agrees exactly, but a required vertex-incidence derivation is outside the supported trace lemmas. */
-export const TRACE_VERTEX_UNSUPPORTED = tr('Для этого построения платформа пока не доказывает, почему след проходит через вершину фигуры.');
+export const TRACE_VERTEX_UNSUPPORTED = tr('Для этого построения площадка пока не доказывает, почему след проходит через вершину фигуры.');
 
 /** A defect of the construction, never shown as a step: the drawing would claim what the model denies (D-069). */
 export const MISMATCH_TEXT = tr('Построение методом следов не совпало с точным сечением.');

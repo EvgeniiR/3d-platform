@@ -577,7 +577,7 @@ export function PublishCatalogModal({
     }
   };
   return (
-    <Modal title={tr('Опубликовать в задачник')} onClose={onClose} wide>
+    <Modal title={tr('Опубликовать в задачнике')} onClose={onClose} wide>
       {result ? (
         <div className="catalog-publish-success">
           <div className="tasks-eyebrow">{tr('Готово')}</div>

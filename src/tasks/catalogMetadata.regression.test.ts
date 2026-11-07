@@ -76,7 +76,9 @@ describe('school catalogue filters', () => {
     // hold, not by their kind: a round-solid scene has no polyhedron to measure or cut,
     // so every such exercise there is answered by the body's own formula.
     const measuring = ['solid-volume', 'solid-surface-area', 'section'];
-    const formulas = LIBRARY.filter((task) => measuring.includes(task.kind) && ['cylinder', 'cone', 'sphere'].includes(task.template.id));
+    const formulas = LIBRARY.filter(
+      (task) => measuring.includes(task.kind) && ['cylinder', 'cone', 'frustum-cone', 'sphere'].includes(task.template.id),
+    );
     expect(formulas.length).toBeGreaterThan(0);
     for (const task of formulas) {
       expect(matchesLibraryFilters(task, { method: 'formula' })).toBe(true);

@@ -686,7 +686,7 @@ function checkParallelCell(fig: Fixture, label: string, cell: { refs: Pt[]; form
     expect(
       construction.steps.map((step) => step.title),
       where,
-    ).toEqual([expect.stringMatching(/^Плоскость совпадает с гранью /)]);
+    ).toEqual([expect.stringMatching(/^Плоскость совпадает с плоскостью грани /)]);
     expect(construction.polygon.length, where).toBe(cut.section.polygon.length);
     for (const corner of cut.section.polygon)
       expect(

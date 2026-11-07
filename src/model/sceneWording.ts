@@ -15,7 +15,16 @@ import { getTemplate } from './templates';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { plural } from '../i18n/plural';
 import { axisLabel, coordinatePlaneLabel } from './coordinateFrame';
-import { COORDINATE_PLANE_FORMS, coordinatePlaneOf, formatPlane, readPlaneRef, samePlaneRef, type PointPlaneForm, type PointPlaneRef } from './planeRef';
+import {
+  COORDINATE_PLANE_FORMS,
+  coordinatePlaneOf,
+  formatPlane,
+  readPlaneRef,
+  type PlaneDef,
+  samePlaneRef,
+  type PointPlaneForm,
+  type PointPlaneRef,
+} from './planeRef';
 import {
   type BodyRadius,
   type InscriptionKind,
@@ -23,10 +32,11 @@ import {
   type Scene,
   type SceneBody,
   type SceneCircle,
+  type SceneMark,
   type ScenePolyhedron,
   type SceneSection,
 } from './types';
-import { SPACE_TARGET } from './types';
+import { SPACE_TARGET, type TriangleCentre } from './types';
 import { definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs, sameSet } from './definitions';
 import { resolveScene } from './resolveScene';
 import { edgeName, faceEdges, faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
@@ -71,7 +81,34 @@ export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' |
 export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase'): string {
   const def = readPlaneRef(ref);
   if (typeof def === 'string') return ref.refs.map((id) => pointName(scene, id)).join('');
+  const tangent = style === 'phrase' ? tangentContact(scene, def) : null;
+  if (tangent !== null) {
+    const noun = tangent.body.kind === 'sphere' ? tr('шару') : tangent.body.kind === 'cylinder' ? tr('цилиндру') : tr('конусу');
+    return tr('через {{0}} касательно к {{1}}', [pointName(scene, tangent.point), noun]);
+  }
   return formatPlane(def, planeNames(scene), style);
+}
+
+/**
+ * The solid a plane touches and the point where it does, when it is the tangent plane the point inspector builds: a
+ * sphere's is stored as the perpendicular to its radius, a cylinder's and a cone's as `tangent-generator`, and the
+ * words for the three are the same.
+ */
+export function tangentContact(scene: Scene, def: PlaneDef): { body: SceneBody; point: string } | null {
+  if (def.form === 'perpendicular-line') {
+    const [from, to] = def.line;
+    const sphere = scene.bodies.find((body) => body.kind === 'sphere' && body.center === from);
+    return sphere && to === def.point ? { body: sphere, point: def.point } : null;
+  }
+  if (def.form !== 'tangent-generator') return null;
+  // A cylinder's plane names its axis; a cone's names a generator from the apex and the centre of the base.
+  const ends = new Set(def.along);
+  const body = scene.bodies.find((candidate) =>
+    candidate.kind === 'cylinder'
+      ? ends.has(candidate.base) && ends.has(candidate.top)
+      : candidate.kind === 'cone' && ends.has(candidate.apex) && def.toward === candidate.base,
+  );
+  return body ? { body, point: def.point } : null;
 }
 
 /**
@@ -136,7 +173,7 @@ export function describeSection(
     return `${head} ${spacePlaneLabel({ plane: section.plane, form: section.form, name: section.name }) ?? sectionPlaneName(scene, { plane: section.plane, form: section.form })}`;
   }
   const body = section.target === undefined ? null : scene.bodies.find((candidate) => candidate.id === section.target);
-  const of = body ? `${bodyWordOf(body.kind)} ` : '';
+  const of = body ? `${sectionBodyOf(body.kind)} ` : '';
   const head = grammaticalCase === 'dative' ? tr('сечению') : tr('сечение');
   // A moved plane no longer passes through the points it was given by, and «сечение MNK» or
   // «сечение через K и L ∥ SC» would assert that it does (D-013). The definition still says
@@ -155,6 +192,7 @@ export function describeSection(
 const BODY_WORD: Record<SceneBody['kind'], string> = {
   cylinder: tr('цилиндр'),
   cone: tr('конус'),
+  frustum: tr('усечённый конус'),
   sphere: tr('шар'),
 };
 
@@ -166,15 +204,24 @@ function sphereCenterText(scene: Scene, sphere: InscriptionKind, host: BodyHost)
 
 /** A readable description of a body — «конус с вершиной S и основанием в O, радиус r ABCD». */
 export function describeBody(scene: Scene, body: SceneBody): string {
+  if (body.color === 'water') return tr('жидкость');
   const related = describeRelatedBody(scene, body);
   if (related !== null) return related;
   const name = (id: string) => pointName(scene, id);
   const radius = describeRadius(scene, body.radius);
   if (body.kind === 'sphere') return tr('шар с центром {{0}}, радиус {{1}}', [name(body.center), radius]);
   if (body.kind === 'cylinder') {
-    return tr('цилиндр с основаниями {{0}} и {{1}}, радиус {{2}}', [name(body.base), name(body.top), radius]);
+    return tr('цилиндр с центрами оснований {{0}} и {{1}}, радиус {{2}}', [name(body.base), name(body.top), radius]);
   }
-  return tr('конус с вершиной {{0}} и основанием {{1}}, радиус {{2}}', [name(body.apex), name(body.base), radius]);
+  if (body.kind === 'frustum') {
+    return tr('усечённый конус с центрами оснований {{0}} и {{1}}, радиусы {{2}} и {{3}}', [
+      name(body.base),
+      name(body.top),
+      radius,
+      describeRadius(scene, body.topRadius),
+    ]);
+  }
+  return tr('конус с вершиной {{0}} и центром основания {{1}}, радиус {{2}}', [name(body.apex), name(body.base), radius]);
 }
 
 /**
@@ -192,6 +239,7 @@ export function describeRelatedBody(scene: Scene, body: SceneBody): string | nul
       : tr('описанный около {{0}}', [relationHostName(scene, found.host, 'genitive')]);
   if (body.kind === 'sphere') return tr('шар с центром {{0}}, {{1}}', [name(body.center), relation]);
   if (body.kind === 'cylinder') return tr('цилиндр {{0}}{{1}}, {{2}}', [name(body.base), name(body.top), relation]);
+  if (body.kind === 'frustum') return tr('усечённый конус {{0}}{{1}}, {{2}}', [name(body.base), name(body.top), relation]);
   return tr('конус с вершиной {{0}}, {{1}}', [name(body.apex), relation]);
 }
 
@@ -207,6 +255,7 @@ function bodyNameGenitive(scene: Scene, body: SceneBody): string {
   const name = (id: string) => pointName(scene, id);
   if (body.kind === 'sphere') return tr('шара с центром {{0}}', [name(body.center)]);
   if (body.kind === 'cylinder') return tr('цилиндра {{0}}{{1}}', [name(body.base), name(body.top)]);
+  if (body.kind === 'frustum') return tr('усечённого конуса {{0}}{{1}}', [name(body.base), name(body.top)]);
   return tr('конуса {{0}}{{1}}', [name(body.apex), name(body.base)]);
 }
 
@@ -240,6 +289,7 @@ function relationHostName(scene: Scene, host: BodyHost, hostCase: HostCase): str
   const name = (id: string) => pointName(scene, id);
   if (body.kind === 'sphere') return tr('шар с центром {{0}}', [name(body.center)]);
   if (body.kind === 'cylinder') return tr('цилиндр {{0}}{{1}}', [name(body.base), name(body.top)]);
+  if (body.kind === 'frustum') return tr('усечённый конус {{0}}{{1}}', [name(body.base), name(body.top)]);
   return tr('конус {{0}}{{1}}', [name(body.apex), name(body.base)]);
 }
 
@@ -247,11 +297,17 @@ function relationHostName(scene: Scene, host: BodyHost, hostCase: HostCase): str
 const BODY_WORD_OF: Record<SceneBody['kind'], string> = {
   cylinder: tr('цилиндра'),
   cone: tr('конуса'),
+  frustum: tr('усечённого конуса'),
   sphere: tr('шара'),
 };
 
 export function bodyWord(kind: SceneBody['kind']): string {
   return BODY_WORD[kind];
+}
+
+/** The solid a section belongs to, as a section's name carries it: «сечение цилиндра MNK», “section of the cylinder MNK”. */
+export function sectionBodyOf(kind: SceneBody['kind']): string {
+  return tr('{{0}}', [bodyWordOf(kind)], undefined, 'section.of');
 }
 
 export function bodyWordOf(kind: SceneBody['kind']): string {
@@ -272,7 +328,7 @@ export function describeRadius(scene: Scene, radius: BodyRadius): string {
       if (!host) return tr('равен радиусу удалённого тела');
       return radius.factor === undefined
         ? tr('равен радиусу {{0}}', [bodyNameGenitive(scene, host)])
-        : tr('равен {{0}} радиуса {{1}}', [radius.factor, bodyNameGenitive(scene, host)]);
+        : tr('равен радиусу {{1}}, умноженному на {{0}}', [radius.factor, bodyNameGenitive(scene, host)]);
     }
     case 'face-incircle':
       return tr('вписанной окружности грани {{0}}', [face(radius.refs)]);
@@ -310,7 +366,38 @@ export function describeSceneRemoval(before: Scene, removal: SceneRemoval): stri
   for (const section of removal.sections) parts.push(describeSection(before, section));
   for (const polyhedron of removal.polyhedra) parts.push(describePolyhedron(before, polyhedron));
   for (const body of removal.bodies) parts.push(bodyWord(body.kind));
+  for (const mark of removal.marks) parts.push(describeMark(before, mark));
   return parts.length > 0 ? parts.join(', ') : null;
+}
+
+/** What kind of mark it is, with its count of arcs, ticks or arrows: the second line of its row. */
+export function markKindWord(mark: SceneMark): string {
+  switch (mark.kind) {
+    case 'angle':
+      return tr('угол, дуг: {{0}}', [mark.arcs]);
+    case 'right-angle':
+      return tr('прямой угол');
+    case 'equal':
+      return tr('равные отрезки, штрихов: {{0}}', [mark.ticks]);
+    case 'parallel':
+      return tr('параллельные прямые, стрелок: {{0}}', [mark.arrows]);
+  }
+}
+
+/** A mark in words: what it claims and about which points. */
+export function describeMark(scene: Scene, mark: SceneMark): string {
+  const name = (id: string) => pointName(scene, id);
+  const lines = (mark as { lines: [string, string][] }).lines?.map(([a, b]) => `${name(a)}${name(b)}`).join(', ') ?? '';
+  switch (mark.kind) {
+    case 'angle':
+      return tr('отметка угла {{0}}', [`${name(mark.a)}${name(mark.at)}${name(mark.b)}`]);
+    case 'right-angle':
+      return tr('отметка прямого угла {{0}}', [`${name(mark.a)}${name(mark.at)}${name(mark.b)}`]);
+    case 'equal':
+      return tr('отметка равных отрезков {{0}}', [lines]);
+    case 'parallel':
+      return tr('отметка параллельных прямых {{0}}', [lines]);
+  }
 }
 
 /**
@@ -385,7 +472,7 @@ function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?
   if (letter !== null) return letter;
   if (def.form === undefined) return faceName(scene, def.refs);
   // A frame plane is spoken as a phrase: «Oxy», «через A параллельно Oxy» (D-102).
-  const frame = COORDINATE_PLANE_FORMS.includes(def.form as (typeof COORDINATE_PLANE_FORMS)[number]);
+  const frame = COORDINATE_PLANE_FORMS.includes(def.form as (typeof COORDINATE_PLANE_FORMS)[number]) || def.form === 'tangent-generator';
   return describePlane(scene, definitionPlaneRef(def), frame ? 'phrase' : 'field');
 }
 
@@ -443,7 +530,13 @@ export function describeDefinition(
     case 'on-plane':
       return tr('на плоскости {{0}}', [spacePlaneName(scene, definitionPlaneRef(def))]);
     case 'translate':
-      return tr('образ {{0}} при переносе на вектор {{1}}{{2}}', [pointName(scene, def.point), pointName(scene, def.a), pointName(scene, def.b)]);
+      return tr('образ {{0}} при переносе на вектор {{1}}{{2}}', [
+        pointName(scene, def.point),
+        pointName(scene, def.a),
+        pointName(scene, def.b),
+      ]);
+    case 'tetrahedron-box':
+      return tr('вершина параллелепипеда, до которого достроен тетраэдр, напротив {{0}}', [pointName(scene, def.minus)]);
     case 'midpoint':
       // A midpoint has no direction: the middle of CA is the middle of AC, so the line is
       // written the one way the figure names it.
@@ -581,6 +674,15 @@ export function describeDefinition(
           ]);
     case 'foot-plane':
       return tr('проекция {{0}} на плоскость {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
+    case 'triangle-point':
+      return triangleCentreWords(def.centre, faceName(scene, def.refs));
+    case 'bisector-foot':
+      return tr('основание биссектрисы угла {{0}}', [`${pointName(scene, def.a)}${pointName(scene, def.at)}${pointName(scene, def.b)}`]);
+    case 'common-perpendicular':
+      return tr('основание на прямой {{0}} общего перпендикуляра прямых {{0}} и {{1}}', [
+        lineNameForDisplay(scene, def.on[0], def.on[1]),
+        lineNameForDisplay(scene, def.other[0], def.other[1]),
+      ]);
     case 'normal-offset': {
       const length =
         def.length.kind === 'expr' ? (lengthText ?? def.length.value) : lineNameForDisplay(scene, def.length.from, def.length.to);
@@ -629,6 +731,20 @@ export function describeDefinition(
       const along = share.ok ? tr(', {{0}} по образующей от основания', [ratioWords(share.value)]) : '';
       return tr('на боковой поверхности {{0}}, угол {{1}}°{{2}}', [which, def.angle, along]);
     }
+  }
+}
+
+/** What each centre of a triangle is called, with the triangle's letters. */
+function triangleCentreWords(centre: TriangleCentre, letters: string): string {
+  switch (centre) {
+    case 'centroid':
+      return tr('центр тяжести треугольника {{0}} (точка пересечения медиан)', [letters]);
+    case 'incentre':
+      return tr('центр вписанной окружности треугольника {{0}}', [letters]);
+    case 'circumcentre':
+      return tr('центр описанной окружности треугольника {{0}}', [letters]);
+    case 'orthocentre':
+      return tr('ортоцентр треугольника {{0}} (точка пересечения высот)', [letters]);
   }
 }
 

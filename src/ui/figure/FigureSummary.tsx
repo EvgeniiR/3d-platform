@@ -3,7 +3,7 @@ import { tr } from '../../i18n/messages';
 import { useId, type ReactNode } from 'react';
 import type { AppState } from '../../app/store';
 import type { FigureFace } from '../../model/figure';
-import { activeParams, choiceLabel, getTemplate, parameterSentenceLabel, statedClause } from '../../model/templates';
+import { activeParams, choiceLabel, getTemplate, isRoundTemplate, parameterSentenceLabel, statedClause } from '../../model/templates';
 import { presentTemplate } from '../../model/templatePresentation';
 import { bodyWord } from '../../model/sceneWording';
 import { statementBodyText } from '../../tasks/bodyStatement';
@@ -15,15 +15,11 @@ export function FigureSummary({
   state,
   faces,
   onEdit,
-  compact = false,
-  editing = false,
   children,
 }: {
   state: AppState;
   faces: readonly FigureFace[];
   onEdit: () => void;
-  compact?: boolean;
-  editing?: boolean;
   children?: ReactNode;
 }) {
   const headingId = useId();
@@ -32,7 +28,11 @@ export function FigureSummary({
   const template = definition ? presentTemplate(definition, scene) : null;
   const vertices = scene.points.filter((point) => point.role === 'vertex').length;
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
-  const onlyBody = roundOverview && scene.bodies.length === 1 ? scene.bodies[0] : null;
+  // The figure of a round template stays the title when parts (water, a cut-off cone) stand beside it: its body is the first.
+  const onlyBody =
+    roundOverview && (scene.bodies.length === 1 || (scene.template !== null && isRoundTemplate(scene.template.id)))
+      ? scene.bodies[0]
+      : null;
   const overviewTitle = roundOverview
     ? onlyBody
       ? `${bodyWord(onlyBody.kind).charAt(0).toUpperCase()}${bodyWord(onlyBody.kind).slice(1)}`
@@ -66,19 +66,6 @@ export function FigureSummary({
       };
     });
 
-  if (compact) {
-    return (
-      <section className="figure-identity" aria-labelledby={headingId}>
-        <strong id={headingId}>{overviewTitle}</strong>
-        {editing ? null : (
-          <Button practiceTarget="figure-editor" variant="ghost" onClick={onEdit}>
-            {tr('Изменить фигуру')}
-          </Button>
-        )}
-      </section>
-    );
-  }
-
   return (
     <section className="overview-card figure-summary" aria-labelledby={headingId}>
       <div className="overview-card__head">
@@ -94,6 +81,7 @@ export function FigureSummary({
         {roundOverview ? (
           <p className="figure-summary__description">
             {onlyBody ? statementBodyText(scene, onlyBody, state.scale) : tr('Круглые тела: {{0}}', [scene.bodies.length])}
+            {onlyBody && scene.bodies.length > 1 ? tr(' Тел на чертеже: {{0}}.', [scene.bodies.length]) : null}
           </p>
         ) : (
           <dl className="figure-summary__parameters">

@@ -84,7 +84,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       : {
           title: tr('Отметьте середину ребра'),
           instruction: tr('Выберите BB₁ на чертеже или по имени.'),
-          purpose: tr('Через эту точку пройдёт секущая плоскость. Слева откроются свойства выбранного объекта.'),
+          purpose: tr('Через эту точку пройдёт секущая плоскость. Справа откроются свойства выбранного объекта.'),
         };
   if (step === 4 && target !== 'endpoint')
     return {
@@ -182,7 +182,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       return {
         title: tr('Вернитесь к выбору'),
         instruction: tr('Нажмите «Выбрать» на панели инструментов слева.'),
-        purpose: tr('Сечение строится над выбранным объектом.'),
+        purpose: tr('Сечение строится из свойств выбранного объекта.'),
       };
     if (target === 'object')
       return {

@@ -122,7 +122,7 @@ export function standardSections(
         const cycle = same ? [a, b, d, c] : [a, b, c, d];
         const [first, second] = [pool[i], pool[j]].sort((p, q) => p[0] - q[0]);
         add(cycle, (name) =>
-          tr('Рёбра {{0}} и {{1}} параллельны и равны, поэтому {{2}} — параллелограмм — диагональное сечение.', [
+          tr('Рёбра {{0}} и {{1}} параллельны и равны, поэтому {{2}} — параллелограмм: это диагональное сечение.', [
             edgeName(first),
             edgeName(second),
             name.display,

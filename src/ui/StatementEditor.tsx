@@ -924,7 +924,7 @@ function SceneStatementEditor({
           )}
           {scenePickActive ? (
             <div className="statement-picker__scene">
-              <span>{tr('Щёлкните точку, линию или грань в любом видимом чертеже.')}</span>
+              <span>{tr('Щёлкните точку, линию или грань на любом видимом чертеже.')}</span>
               <Button size="sm" variant="ghost" onClick={closePicker}>
                 {tr('Отмена')}
               </Button>

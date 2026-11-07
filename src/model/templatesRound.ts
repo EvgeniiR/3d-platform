@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
 import { v3 } from '../math/vec3';
 import { radToPlain } from '../math/format';
 import { cosDeg, sinDeg } from '../math/parse';
-import { RAD_ONE, type Rad, radAdd, radEq, radFromInt, radMul, radMulRat, radSqrt, radSub } from '../math/rad';
+import { RAD_ONE, type Rad, radAdd, radEq, radFromInt, radMul, radMulRat, radSign, radSqrt, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import type { BuildContext, ParamDef, TemplateDef } from './templateParams';
 import { divideOrRefuse, requirePositive, sqrtPositive, zero, roundFigure } from './templateGeometry';
@@ -72,6 +72,15 @@ function roundInput(key: string, ctx: BuildContext, cone: boolean): Rad | null {
     return normalized === null ? null : radMul(r, normalized);
   }
   return null;
+}
+
+/** The radii and the height of a frustum of a cone; the upper radius is the smaller one. */
+function frustumDimensions(ctx: BuildContext): Record<string, Rad> {
+  const r = requirePositive(ctx.value('r'), tr('Радиус нижнего основания'));
+  const r2 = requirePositive(ctx.value('r2'), tr('Радиус верхнего основания'));
+  if (radSign(radSub(r, r2)) <= 0)
+    throw new Error(tr('Радиус верхнего основания должен быть меньше радиуса нижнего: иначе фигура не является усечённым конусом.'));
+  return { r, r2, h: requirePositive(ctx.value('h'), tr('Высота')) };
 }
 
 export const ROUND_TEMPLATES: TemplateDef[] = [
@@ -166,6 +175,33 @@ export const ROUND_TEMPLATES: TemplateDef[] = [
         base: 'O',
         apex: 'S',
         radius: { kind: 'expr', value: radToPlain(r) },
+      });
+    },
+  },
+  {
+    id: 'frustum-cone',
+    title: tr('Усечённый конус'),
+    group: tr('Круглые тела'),
+    note: tr('Основания с центрами O и O₁, радиусы r и r₂'),
+    noteFor: (name) => tr('Основания с центрами {{0}} и {{1}}, радиусы r и r₂', [name('O'), name('O1')]),
+    params: [
+      { key: 'r', label: tr('Радиус нижнего основания'), kind: 'expr', default: '4' },
+      { key: 'r2', label: tr('Радиус верхнего основания'), kind: 'expr', default: '2' },
+      { key: 'h', label: tr('Высота'), kind: 'expr', default: '4' },
+    ],
+    resolveDimensions: frustumDimensions,
+    deriveInput: (key, ctx) => {
+      const dimensions = frustumDimensions(ctx);
+      return key in dimensions ? dimensions[key] : null;
+    },
+    build: (ctx) => {
+      const { r, r2, h } = frustumDimensions(ctx);
+      return roundFigure(['O', 'O1'], [v3(zero(), zero(), zero()), v3(zero(), zero(), h)], {
+        kind: 'frustum',
+        base: 'O',
+        top: 'O1',
+        radius: { kind: 'expr', value: radToPlain(r) },
+        topRadius: { kind: 'expr', value: radToPlain(r2) },
       });
     },
   },

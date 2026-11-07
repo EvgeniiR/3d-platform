@@ -51,10 +51,6 @@ function findings(raw: unknown) {
 }
 
 describe('the coordinate frame in a document of the current version', () => {
-  it('is version 39', () => {
-    expect(DOCUMENT_VERSION).toBe(39);
-  });
-
   it.each(FRAME_DEFS)('round-trips %s', (_, points) => {
     const document = reopen(authored(points));
     expect(resolveScene(document.scene).errors).toEqual([]);

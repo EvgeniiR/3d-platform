@@ -243,6 +243,7 @@ describe('typed dimensions', () => {
     expect(TEMPLATES.filter((template) => isRoundTemplate(template.id)).map((template) => template.id)).toEqual([
       'cylinder',
       'cone',
+      'frustum-cone',
       'sphere',
     ]);
     expect(isRoundTemplate('missing')).toBe(false);

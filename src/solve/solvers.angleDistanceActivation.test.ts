@@ -118,7 +118,7 @@ describe('angle and point-line admission boundary', () => {
     const result = solve(kind, input);
     expect(result.ok).toBe(false);
     if (result.ok) throw Error('An admitted bounded failure must refuse');
-    expect(result.error).toContain(kind === 'distance-point-line' ? 'доказательство расстояния' : 'доказательство угла');
+    expect(result.error).toContain(kind === 'distance-point-line' ? 'доказательство для расстояния' : 'доказательство для угла');
     expect(result.error).not.toMatch(/Поиск|бюджет|budget|prun/i);
     const prepare = kind === 'distance-point-line' ? spies.linePrepare : spies.anglePrepare;
     const search = kind === 'distance-point-line' ? spies.lineSearch : spies.angleSearch;
@@ -195,7 +195,7 @@ describe('angle and point-line admission boundary', () => {
       expect(result.ok).toBe(false);
       if (result.ok) throw Error('A missing proof must refuse');
       const sentence = result.error.split('. ')[0];
-      expect(sentence).toContain(kind === 'distance-point-line' ? 'proof of the distance' : 'proof of the angle');
+      expect(sentence).toContain(kind === 'distance-point-line' ? 'proof for the distance' : 'proof for the angle');
       expect(sentence).not.toMatch(/[А-Яа-яЁё]|search|budget|prun/);
     }
   });

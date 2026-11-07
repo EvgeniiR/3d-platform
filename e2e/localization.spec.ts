@@ -213,7 +213,7 @@ for (const locale of ['ru', 'en'] as const) {
           range.setStart(node, 0);
           range.setEnd(node, (node.textContent ?? '').indexOf('.') + 1);
           const box = range.getBoundingClientRect();
-          const footer = document.querySelector('.task-panel .solve-row')!.getBoundingClientRect();
+          const footer = document.querySelector('.task-panel .solution-setup .solve-row')!.getBoundingClientRect();
           return box.top >= 0 && box.bottom <= footer.top + 1;
         }),
       )
@@ -349,7 +349,7 @@ test('remembered language falls back to the URL when preference storage is block
 
 test('a manual switch explains loss of existing annotations and cancellation keeps them', async ({ page }) => {
   await openEnglish(page);
-  await page.getByRole('button', { name: t('Пометки'), exact: true }).click();
+  await page.getByRole('button', { name: t('Рисовать поверх'), exact: true }).click();
   const stage = await page.locator('.scene-ink__stage').boundingBox();
   expect(stage).not.toBeNull();
   await page.mouse.move(stage!.x + stage!.width * 0.3, stage!.y + stage!.height * 0.4);

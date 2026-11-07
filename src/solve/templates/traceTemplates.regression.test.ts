@@ -22,9 +22,10 @@ afterEach(() => {
 // target-plane traces and downstream planar-ratio arguments share one digest per locale.
 // Refrozen when equal-cost walks began to prefer the one that leaves fewer corners underived: two of the 80 samples
 // changed (supplement1-parallelepiped-a1d1-midpoint and supplement1-box-construct-section-hexagon, first route).
+// Refrozen after the proofreading of the product text: of the 80 samples only the `note`, `error` and `title` strings differ.
 const BEFORE = {
-  ru: '970e7600d3582ab5e18daad48fa6dc79aa6169cfa6279a246b181affd4080113',
-  en: '6cd0cf11a037a4b9ef0ec641c6fbd077b9db420c8f6be00d6a2a75c1e4b8d637',
+  ru: '452e3cdba7581ab1bf2c131b299492336073c75d0d867c17fd3234ba75b6edd9',
+  en: '2fefe0038faaf904a70276d987aaf3435510cab0f271ec488ad3e3816ca681f4',
 };
 describe('trace teaching events preserve the construction contract', () => {
   it.each(['ru', 'en'] as const)('keeps complete %s source arguments byte-identical', (locale) => {

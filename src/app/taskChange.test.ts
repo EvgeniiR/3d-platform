@@ -15,7 +15,7 @@ describe('task replacement confirmation', () => {
     const expected = {
       title: 'Изменить тип задачи?',
       consequence:
-        'Условие и заполненные данные будут заменены шаблоном «Расстояние от точки до плоскости». Фигура и построения останутся без изменений.',
+        'Условие и заполненные данные будут заменены заготовкой «Расстояние от точки до плоскости». Фигура и построения останутся без изменений.',
       confirmLabel: 'Заменить условие и данные',
     };
     expect(taskReplacementConfirmation(filled, 'distance-point-plane')).toEqual(expected);

@@ -157,7 +157,9 @@ export function roundCircleRadiusSteps(
       sphereSectionRadiusStep(body, radiusSq, distanceSq, planeCue, centerCue, center, centerName, witness ?? null, bodyCenterName),
     ];
   }
-  const far = body.kind === 'cylinder' ? body.top : body.apex;
+  // The derivations are written for a cylinder, a cone and a sphere; a frustum has none (`solveBodySection` refuses it).
+  if (body.kind === 'frustum') return null;
+  const far = body.kind === 'cone' ? body.apex : body.top;
   const axis = vSub(far, body.base);
   const numerator = vDot(normal, vSub(plane.point, body.base));
   const denominator = vDot(normal, axis);
@@ -184,9 +186,9 @@ export function roundCircleRadiusSteps(
         ],
     note: coordinate
       ? tr(
-          'b и f обозначают нижний центр и {{0}}. Ось параллельна {{1}} и перпендикулярна α. У центра {{2}} две координаты постоянны, а {{3}} задана уравнением α. Доля t — отношение направленных разностей координат от b до сечения и от b до f. Неравенство 0 ≤ t ≤ 1 подтверждает положение внутри тела.',
+          'b и f обозначают центр нижнего основания и {{0}}. Ось параллельна {{1}} и перпендикулярна α. У центра {{2}} две координаты постоянны, а {{3}} задана уравнением α. Доля t — отношение направленных разностей координат от b до сечения и от b до f. Неравенство 0 ≤ t ≤ 1 подтверждает положение внутри тела.',
           [
-            body.kind === 'cone' ? tr('вершину') : tr('центр верхнего основания'),
+            body.kind === 'cone' ? tr('вершину конуса') : tr('центр верхнего основания'),
             coordinateLabel,
             displayName(centerName),
             coordinateLabel,
@@ -262,8 +264,8 @@ export function roundSectionAreaTex(): string {
   return 'S_{\\alpha}';
 }
 
-export function roundAxialAreaLines(body: Exclude<BodyGeometry, { kind: 'sphere' }>, answer: string): string[] {
-  const far = body.kind === 'cylinder' ? body.top : body.apex;
+export function roundAxialAreaLines(body: Exclude<BodyGeometry, { kind: 'sphere' | 'frustum' }>, answer: string): string[] {
+  const far = body.kind === 'cone' ? body.apex : body.top;
   const r = valueInContextTex(rootValue(body.radiusSq), 'factor');
   const h = valueInContextTex(rootValue(vLenSq(vSub(far, body.base))), 'factor');
   const area = roundSectionAreaTex();

@@ -81,7 +81,7 @@ export const SITE_PAGE: Record<AppLocale, SitePageTexts> = {
       'Exact answers: fractions, radicals and π without rounding.',
       'Step-by-step solutions by school geometry, the trace method, volumes, or coordinates and vectors.',
       'Solution walkthrough at the board: the answer and each step open one at a time, and the drawing stays editable.',
-      'A built-in problem library and links that open a task for students.',
+      'A built-in problem library and links that open a problem for students.',
       'Runs in the browser with nothing to install; Russian and English interface.',
     ],
     loading: 'Loading the workspace…',

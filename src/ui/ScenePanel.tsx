@@ -11,7 +11,9 @@ import { type ReactNode, useLayoutEffect, useEffect, useImperativeHandle, useRef
 import type { FoldPlan } from '../geometry/foldPlan';
 import type { Vec } from '../geometry/vec';
 import { sceneCover } from './drawerCover';
-import type { MeasureScale } from '../math/dimension';
+import { dimensionalPlain, scaleLabelPlain, type MeasureScale } from '../math/dimension';
+import { decimalLabel } from '../i18n/numbers';
+import { renderedGridCell, renderedSnapStep } from '../scene/gridCell';
 import type { BodyPickHit, BodyPreview, FacePickHit, FacePreview, PracticeTarget, RenderFigure, ScenePickHit } from '../scene/renderFigure';
 import type { CoordinateAxis } from '../model/coordinateFrame';
 import type { FitRequest } from '../app/store/framing';
@@ -37,6 +39,8 @@ export interface SceneReport {
   freeze: DragFreezeReason | null;
   /** A point is being moved: Escape belongs to the gesture meanwhile. */
   dragging: boolean;
+  /** One unit is too short on the screen to draw the unit vectors: the view menu says so beside their switch. */
+  unitVectorsShort?: boolean;
 }
 
 /**
@@ -153,6 +157,7 @@ export interface ScenePanelProps {
   onPickAxis: (axis: CoordinateAxis, at: [number, number, number], additive: boolean) => void;
   onPickGrid: (at: [number, number, number]) => void;
   onPickSection: (id: string, at: [number, number, number], additive: boolean) => void;
+  onPickMark: (id: string, additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
   onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
   /** A click that missed everything: no object of the drawing was under the pointer. */
@@ -202,7 +207,7 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   pan: [],
   // A section is selected, not built upon: it appears here and nowhere else. Its outline
   // takes a click like a line; its fill competes with the faces below by depth.
-  select: ['point', 'segment', 'axis', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
+  select: ['mark', 'point', 'segment', 'axis', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
   // The grid is the last target of the tools that place a point, and only where the scene has no figure.
@@ -267,6 +272,9 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   // A frozen move is also a state of the view, not of the work: it arrives frame by frame.
   const [dragFreeze, setDragFreeze] = useState<DragFreezeReason | null>(null);
   const [dragging, setDragging] = useState(false);
+  // The moved point is free (a coordinate triple): only then the step of the grid is what it snaps to.
+  const [dragFree, setDragFree] = useState(false);
+  const [unitVectorsShort, setUnitVectorsShort] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -281,6 +289,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickAxis: (axis, at, additive) => latest.current.onPickAxis(axis, at, additive),
       onPickGrid: (at) => latest.current.onPickGrid(at),
       onPickSection: (id, at, additive) => latest.current.onPickSection(id, at, additive),
+      onPickMark: (id, additive) => latest.current.onPickMark(id, additive),
       onPickPolyhedron: (id, additive) => latest.current.onPickPolyhedron(id, additive),
       onPickPolyhedronFace: (id, ids, additive) => latest.current.onPickPolyhedronFace?.(id, ids, additive),
       onPickFace: (ids, hit, additive) => latest.current.onPickFace(ids, hit, additive),
@@ -296,7 +305,11 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onDragEnd: () => latest.current.onDragEnd(),
       onDragCancel: () => latest.current.onDragCancel(),
       onDragStatus: (status) => setDragFreeze(status),
-      onDragActive: (active) => setDragging(active),
+      onDragActive: (active, free) => {
+        setDragging(active);
+        setDragFree(active && free === true);
+      },
+      onUnitVectorsLength: (long) => setUnitVectorsShort(!long),
       previewCircle: (id, at) => latest.current.onPreviewCircle(id, at),
       previewAxis: (axis, at) => latest.current.onPreviewAxis(axis, at),
       previewGrid: (at) => latest.current.onPreviewGrid(at),
@@ -413,6 +426,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
 
   useEffect(() => {
     viewportRef.current?.setFlags(drawnFlags(props.flags, props.scale));
+    viewportRef.current?.setAxisUnit(props.scale.kind === 'unit' ? scaleLabelPlain(props.scale, 1) : '');
   }, [props.flags, props.scale]);
 
   useEffect(() => {
@@ -575,14 +589,20 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
   const folded = activeFoldT > 0.5;
   const { onReport } = props;
   useEffect(() => {
-    onReport({ unfolded, folded, freeze: dragFreeze, dragging });
-  }, [onReport, unfolded, folded, dragFreeze, dragging]);
+    onReport({ unfolded, folded, freeze: dragFreeze, dragging, unitVectorsShort });
+  }, [onReport, unfolded, folded, dragFreeze, dragging, unitVectorsShort]);
 
   // The scene was taken off the screen — there is nothing more to tell about it. As a separate
   // effect, so that the reset happens exactly on unmount, not on every change.
   useEffect(() => () => onReport({ unfolded: false, folded: false, freeze: null, dragging: false }), [onReport]);
 
   const focusedPoint = focused === null ? null : props.figure.points.find((point) => point.id === focused);
+  // What a cell of the grid is and what a moved point snaps to, in the document's own unit: read off the same
+  // figure the grid is drawn from, so the number is the grid the class sees.
+  const showsCell = props.flags.grid || props.flags.axes;
+  const cellLabel = (length: number): string => dimensionalPlain(decimalLabel(String(length)), 1, props.scale);
+  const cell = showsCell ? renderedGridCell(props.figure) : null;
+  const snapLength = dragging && dragFree && props.faceSnap ? renderedSnapStep(props.figure) : null;
 
   return (
     <div className="scene-panel">
@@ -598,9 +618,21 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               <div className="scene-readout" data-testid="point-readout">
                 <span className="scene-readout__name">{focusedPoint.name}</span>
                 <span className="scene-readout__coords">{focusedPoint.coords}</span>
+                {snapLength !== null ? (
+                  <span className="scene-readout__step" data-testid="snap-step">
+                    {tr('шаг {{0}}', [cellLabel(snapLength)])}
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </div>
+          {cell !== null ? (
+            <div className="overlay-group overlay-group--plain scene-cell-group">
+              <span className="scene-cell" data-testid="grid-cell" data-cell={cell}>
+                {tr('клетка {{0}}', [cellLabel(cell)])}
+              </span>
+            </div>
+          ) : null}
           {!props.allowPracticePick && !props.notes.editing && props.notes.history.present.length > 0 ? (
             <div className="overlay-group overlay-group--plain scene-ink-launch">
               {props.notes.visible ? (
@@ -670,7 +702,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                     onChange={props.onFaceSnapChange}
                     label={tr('К характерным точкам')}
                     title={tr(
-                      'Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. Поэтому с ней можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда щёлкнули, и остаётся безымянной.',
+                      'Щелчок притягивается к именуемой точке: вершина, середина ребра, центр грани, узел сетки. Поэтому с привязкой можно ставить точки и на то, чего не видно, — на отрезок за фигурой, внутри шара: результат назван и виден в списке. Без привязки точка встаёт ровно туда, куда щёлкнули, и остаётся безымянной.',
                     )}
                   />
                 )}

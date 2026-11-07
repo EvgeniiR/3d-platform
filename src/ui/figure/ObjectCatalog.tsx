@@ -5,7 +5,7 @@ import { type ReactNode, useId, useState } from 'react';
 import type { Action, AppState } from '../../app/store';
 import { Button } from '../atoms';
 import { sameSelection, type SceneObjectSelections, type SceneObjectSelection } from '../../app/selection';
-import { hideableRef, namedByStatement } from '../../app/visibility';
+import { appearsAtStep, hideableRef, namedByStatement } from '../../app/visibility';
 import { runObjectAction, visibilityAction } from '../../app/objectActions';
 import type { CatalogGroup } from '../../app/catalogGroups';
 import type { FigurePanelProps } from './types';
@@ -95,8 +95,10 @@ export function CatalogGroupView({
             const ref = hideableRef(state.scene, row.selection);
             const forced = Boolean(ref && ref.kind !== 'section' && namedByStatement(state, ref));
             const off = visibility?.active === true && !forced;
+            // A construction the teacher's next step brings in is listed, but is not on the drawing yet.
+            const later = ref ? appearsAtStep(state, ref) : null;
             return (
-              <div className="object-row-line" key={row.key} data-hidden={off ? 'true' : undefined}>
+              <div className="object-row-line" key={row.key} data-hidden={off || later !== null ? 'true' : undefined}>
                 <button
                   type="button"
                   className="object-row"
@@ -111,7 +113,7 @@ export function CatalogGroupView({
                   onBlur={() => onHover(null)}
                 >
                   <span
-                    className={`object-row__icon object-row__icon--${group.kind}`}
+                    className={`object-row__icon object-row__icon--${group.kind}${row.variant ? ` object-row__icon--${row.variant}` : ''}`}
                     style={row.color ? { borderColor: row.color, color: row.color } : undefined}
                     aria-hidden="true"
                   />
@@ -121,10 +123,16 @@ export function CatalogGroupView({
                     {/* A hidden object stays in the list and says so about itself: otherwise
                         there would be nothing to answer «where did point M go» with. */}
                     {off ? <small className="object-row__hidden">{tr('не на чертеже')}</small> : null}
+                    {!off && later !== null ? <small className="object-row__hidden">{tr('появится на шаге {{0}}', [later])}</small> : null}
                     {forced && visibility?.active && visibility.hint ? (
                       <small className="object-row__visibility-reason">{visibility.hint}</small>
                     ) : null}
-                    {row.error ? <small className="object-row__error">{row.error}</small> : null}
+                    {row.error ? (
+                      <small className={`object-row__error${row.warning ? ' object-row__error--warning' : ''}`}>
+                        {row.warning ? '⚠ ' : ''}
+                        {row.error}
+                      </small>
+                    ) : null}
                   </span>
                   <span aria-hidden="true">›</span>
                 </button>

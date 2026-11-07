@@ -41,12 +41,22 @@ import {
   shareText,
 } from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
+import { newMarkId, type NewMark } from '../model/markDefinition';
 import { allocateId, canonicalEdgeKey, canonicalFaceKey, idFromName, sectionId, segmentId } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
+import { bodyBodyRefs } from '../model/bodies';
 import { COORDINATE_AXES, type CoordinateAxis } from '../model/coordinateFrame';
-import { COORDINATE_PLANE_FORMS, PERPENDICULAR_PLANE_TASK, PLANE_FORMS, readPlaneRef, type PlaneForm, type PointPlaneForm, type PointPlaneRef } from '../model/planeRef';
+import {
+  COORDINATE_PLANE_FORMS,
+  PERPENDICULAR_PLANE_TASK,
+  PLANE_FORMS,
+  readPlaneRef,
+  type PlaneForm,
+  type PointPlaneForm,
+  type PointPlaneRef,
+} from '../model/planeRef';
 import { activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type {
@@ -61,10 +71,13 @@ import type {
   SceneCircle,
   ScenePoint,
   ScenePolyhedron,
+  SceneMark,
+  MarkCount,
+  MarkLine,
   SceneSection,
   Segment,
 } from '../model/types';
-import { SCENE_CIRCLE_KINDS, SPACE_TARGET } from '../model/types';
+import { SCENE_CIRCLE_KINDS, SPACE_TARGET, TRIANGLE_CENTRES } from '../model/types';
 import { isSegmentColor } from '../scene/palette';
 import { LABEL_SCALES, PROJECTIONS, type ViewportFlags } from '../scene/view';
 import {
@@ -100,6 +113,8 @@ import {
 import { compileStatementTemplate } from './statementSource';
 import { findLibraryTask } from '../tasks/library';
 import { parseSketch } from './sketchParser';
+import { parseTeacherSolution } from './teacherSolutionParser';
+import { withTeacherSolution } from '../model/teacherSolution';
 import { parseSolutionProgress } from './solutionProgressCodec';
 import { isOneOf, isRecord, isString, Issues, optionalString, type DocumentIssue } from './persistValidation';
 
@@ -205,7 +220,7 @@ function planeFormPart(value: unknown, path: string, issues: Issues): { ok: true
 
 /** The same for the plane a point is projected onto, which may also be a frame plane (D-102). */
 function pointPlaneFormPart(value: unknown, path: string, issues: Issues): { ok: true; form: PointPlaneForm | undefined } | { ok: false } {
-  if (isOneOf(COORDINATE_PLANE_FORMS, value)) return { ok: true, form: value };
+  if (isOneOf(COORDINATE_PLANE_FORMS, value) || value === 'tangent-generator') return { ok: true, form: value };
   return planeFormPart(value, path, issues);
 }
 
@@ -341,9 +356,17 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       return { kind: 'on-plane', refs: list, ...(form.form === undefined ? {} : { form: form.form }), solve, first, second };
     }
     case 'translate': {
-      if (!isString(value.point) || !isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны точка и две точки вектора'));
+      if (!isString(value.point) || !isString(value.a) || !isString(value.b))
+        return issues.error(path, tr('нужны точка и две точки вектора'));
       if (value.a === value.b) return issues.error(path, tr('для вектора нужны две различные точки'));
       return { kind: 'translate', point: value.point, a: value.a, b: value.b };
+    }
+    case 'tetrahedron-box': {
+      const plus = refs(value.plus, `${path}.plus`, 3);
+      if (plus === null || plus.length !== 3 || !isString(value.minus))
+        return issues.error(path, tr('нужны три вершины тетраэдра со знаком плюс и одна со знаком минус'));
+      if (new Set([...plus, value.minus]).size !== 4) return issues.error(path, tr('вершины тетраэдра должны быть различными'));
+      return { kind: 'tetrahedron-box', plus: [plus[0], plus[1], plus[2]], minus: value.minus };
     }
     case 'coords': {
       const x = expression(value.x, `${path}.x`, issues);
@@ -393,6 +416,25 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'face-circumcenter': {
       const list = refs(value.refs, `${path}.refs`, 3);
       return list ? { kind: value.kind, refs: list } : null;
+    }
+    case 'triangle-point': {
+      const list = refs(value.refs, `${path}.refs`, 3);
+      if (!isOneOf(TRIANGLE_CENTRES, value.centre))
+        return issues.error(`${path}.centre`, tr('неизвестная замечательная точка треугольника'));
+      if (list === null) return null;
+      if (list.length !== 3) return issues.error(`${path}.refs`, tr('для треугольника нужны ровно три точки'));
+      return { kind: 'triangle-point', centre: value.centre, refs: [list[0], list[1], list[2]] };
+    }
+    case 'bisector-foot':
+      if (!isString(value.at) || !isString(value.a) || !isString(value.b))
+        return issues.error(path, tr('нужны вершина угла и две точки его сторон'));
+      return { kind: 'bisector-foot', at: value.at, a: value.a, b: value.b };
+    case 'common-perpendicular': {
+      const on = refs(value.on, `${path}.on`, 2);
+      const other = refs(value.other, `${path}.other`, 2);
+      if (on === null || other === null) return null;
+      if (on.length !== 2 || other.length !== 2) return issues.error(path, tr('каждая прямая задаётся двумя точками'));
+      return { kind: 'common-perpendicular', on: [on[0], on[1]], other: [other[0], other[1]] };
     }
     case 'on-face': {
       const list = refs(value.refs, `${path}.refs`, 3);
@@ -901,7 +943,7 @@ function parseFaceStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
     }
     const corners = item.key.split('|');
     if (corners.length < 3 || corners.some((corner) => !ids.has(corner))) {
-      issues.error(`${at}.key`, tr('ключ грани «{{0}}» не соответствует вершинам сцены', [item.key]));
+      issues.error(`${at}.key`, tr('грань «{{0}}» не соответствует вершинам сцены', [item.key]));
       continue;
     }
     if (canonicalFaceKey(corners) !== item.key) {
@@ -950,7 +992,8 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
       continue;
     }
     // A plane of the coordinate frame is held only by a plane in space (D-103).
-    const form = item.target === SPACE_TARGET ? pointPlaneFormPart(item.form, `${at}.form`, issues) : planeFormPart(item.form, `${at}.form`, issues);
+    const form =
+      item.target === SPACE_TARGET ? pointPlaneFormPart(item.form, `${at}.form`, issues) : planeFormPart(item.form, `${at}.form`, issues);
     if (!form.ok) continue;
     if (!Array.isArray(item.plane) || !item.plane.every(isString) || (form.form === undefined && item.plane.length !== 3)) {
       issues.error(
@@ -1022,6 +1065,96 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
 }
 
 /**
+ * The marks of a scene. Structure is checked here (known kind, point ids that exist, a count of 1..3,
+ * at least two lines); whether a claim is true is not: a document whose mark an edit made false must still
+ * open, with the reason, so truth is decided from the coordinates (`marksTruth`).
+ */
+function parseMarks(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): SceneMark[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, tr('нужен список отметок'));
+    return [];
+  }
+  const marks: SceneMark[] = [];
+  const seen = new Set<string>();
+  const pointIdAt = (value: unknown, at: string): string | null => {
+    if (!isString(value)) {
+      issues.error(at, tr('нужен идентификатор точки'));
+      return null;
+    }
+    if (!ids.has(value)) {
+      issues.error(at, tr('точка «{{0}}» в сцене не найдена', [value]));
+      return null;
+    }
+    return value;
+  };
+  const countAt = (value: unknown, at: string): MarkCount | null => {
+    if (value === 1 || value === 2 || value === 3) return value;
+    issues.error(at, tr('число штрихов — 1, 2 или 3'));
+    return null;
+  };
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, tr('нужен объект отметки'));
+      continue;
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, tr('неизвестный цвет «{{0}}»', [String(item.color)]));
+      continue;
+    }
+    const common = {
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
+    };
+    let mark: NewMark | null = null;
+    if (item.kind === 'angle' || item.kind === 'right-angle') {
+      const apex = pointIdAt(item.at, `${at}.at`);
+      const first = pointIdAt(item.a, `${at}.a`);
+      const second = pointIdAt(item.b, `${at}.b`);
+      const arcs = item.kind === 'angle' ? countAt(item.arcs, `${at}.arcs`) : 1;
+      if (apex && first && second && arcs) {
+        mark =
+          item.kind === 'angle'
+            ? { kind: 'angle', at: apex, a: first, b: second, arcs, ...common }
+            : { kind: 'right-angle', at: apex, a: first, b: second, ...common };
+      }
+    } else if (item.kind === 'equal' || item.kind === 'parallel') {
+      const lines: MarkLine[] = [];
+      let sound = Array.isArray(item.lines) && item.lines.length >= 2;
+      if (!sound) issues.error(`${at}.lines`, tr('нужно не меньше двух прямых'));
+      else {
+        for (const [lineIndex, line] of (item.lines as unknown[]).entries()) {
+          const ends =
+            Array.isArray(line) && line.length === 2
+              ? line.map((end, endIndex) => pointIdAt(end, `${at}.lines[${lineIndex}][${endIndex}]`))
+              : null;
+          if (!ends) issues.error(`${at}.lines[${lineIndex}]`, tr('прямая задаётся двумя точками'));
+          if (!ends || !ends[0] || !ends[1]) sound = false;
+          else lines.push([ends[0], ends[1]]);
+        }
+      }
+      const count = sound
+        ? countAt(item.kind === 'equal' ? item.ticks : item.arrows, `${at}.${item.kind === 'equal' ? 'ticks' : 'arrows'}`)
+        : null;
+      if (sound && count) {
+        mark =
+          item.kind === 'equal' ? { kind: 'equal', lines, ticks: count, ...common } : { kind: 'parallel', lines, arrows: count, ...common };
+      }
+    } else issues.error(`${at}.kind`, tr('неизвестный вид отметки «{{0}}»', [String(item.kind)]));
+    if (!mark) continue;
+    const id = newMarkId(mark);
+    if (seen.has(id)) {
+      issues.error(at, tr('такая отметка уже есть'));
+      continue;
+    }
+    seen.add(id);
+    marks.push({ ...mark, id } as SceneMark);
+  }
+  return marks;
+}
+
+/**
  * A body's radius: an expression, the distance between two points, or the radius of a face's
  * circle.
  */
@@ -1079,24 +1212,28 @@ function parseBodyRadius(raw: unknown, path: string, ids: ReadonlySet<string>, i
  */
 function checkBodyRadii(bodies: readonly SceneBody[], rawIndex: ReadonlyMap<string, number>, path: string, issues: Issues): void {
   const byId = new Map(bodies.map((body) => [body.id, body]));
-  const target = (body: SceneBody): string | null => (body.radius.kind === 'body-radius' ? body.radius.bodyId : null);
+  const reaches = (from: string, goal: string): boolean => {
+    const seen = new Set<string>();
+    const stack = [from];
+    while (stack.length > 0) {
+      const id = stack.pop() as string;
+      if (id === goal) return true;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const body = byId.get(id);
+      if (body) stack.push(...bodyBodyRefs(body));
+    }
+    return false;
+  };
   for (const body of bodies) {
-    const next = target(body);
-    if (next === null) continue;
     const at = `${path}[${rawIndex.get(body.id)}].radius.bodyId`;
-    if (next === body.id) {
-      issues.error(at, tr('тело не может брать радиус у самого себя'));
-    } else if (!byId.has(next)) {
-      issues.error(at, tr('тело «{{0}}», радиус которого взят, в сцене не найдено', [next]));
-    } else {
-      const seen = new Set([body.id]);
-      for (let follow: string | null = next; follow !== null && byId.has(follow); follow = target(byId.get(follow) as SceneBody)) {
-        if (follow === body.id) {
-          issues.error(at, tr('радиусы тел ссылаются друг на друга по кругу'));
-          break;
-        }
-        if (seen.has(follow)) break;
-        seen.add(follow);
+    for (const next of bodyBodyRefs(body)) {
+      if (next === body.id) {
+        issues.error(at, tr('тело не может брать радиус у самого себя'));
+      } else if (!byId.has(next)) {
+        issues.error(at, tr('тело «{{0}}», радиус которого взят, в сцене не найдено', [next]));
+      } else if (reaches(next, body.id)) {
+        issues.error(at, tr('радиусы тел ссылаются друг на друга по кругу'));
       }
     }
   }
@@ -1118,7 +1255,7 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
       issues.error(at, tr('нужен объект тела'));
       continue;
     }
-    if (item.kind !== 'cylinder' && item.kind !== 'cone' && item.kind !== 'sphere') {
+    if (item.kind !== 'cylinder' && item.kind !== 'cone' && item.kind !== 'frustum' && item.kind !== 'sphere') {
       issues.error(`${at}.kind`, tr('неизвестное круглое тело «{{0}}»', [String(item.kind)]));
       continue;
     }
@@ -1150,6 +1287,11 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
       const base = anchor('base');
       const top = anchor('top');
       if (base && top) body = { kind: 'cylinder', base, top, radius, ...style };
+    } else if (item.kind === 'frustum') {
+      const base = anchor('base');
+      const top = anchor('top');
+      const topRadius = parseBodyRadius(item.topRadius, `${at}.topRadius`, ids, issues);
+      if (base && top && topRadius) body = { kind: 'frustum', base, top, radius, topRadius, ...style };
     } else {
       const base = anchor('base');
       const apex = anchor('apex');
@@ -1223,7 +1365,7 @@ function parseEdgeStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
     }
     const ends = item.key.split('|');
     if (ends.length !== 2 || ends.some((end) => !ids.has(end))) {
-      issues.error(`${at}.key`, tr('ключ ребра «{{0}}» не соответствует двум точкам сцены', [item.key]));
+      issues.error(`${at}.key`, tr('ребро «{{0}}» не соответствует двум точкам сцены', [item.key]));
       continue;
     }
     if (canonicalEdgeKey(ends[0], ends[1]) !== item.key) {
@@ -1351,24 +1493,30 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
   const faceStyles = parseFaceStyles(raw.faceStyles, `${path}.faceStyles`, ids, issues);
   const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
+  const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
+  const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
 
   if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, tr('название должно быть строкой'));
 
   if (issues.failed) return null;
-  return {
-    title: (optionalString(raw.title) ?? '').trim(),
-    template,
-    points,
-    segments,
-    circles,
-    polyhedra,
-    sections,
-    bodies,
-    edgeStyles,
-    faceStyles,
-    sketch,
-  };
+  return withTeacherSolution<Scene>(
+    {
+      title: (optionalString(raw.title) ?? '').trim(),
+      template,
+      points,
+      segments,
+      circles,
+      polyhedra,
+      sections,
+      bodies,
+      ...(marks.length > 0 ? { marks } : {}),
+      edgeStyles,
+      faceStyles,
+      sketch,
+    },
+    teacherSolution ?? null,
+  );
 }
 
 // ───────────────────────────── statement ─────────────────────────────
@@ -1441,10 +1589,10 @@ function parseStatementReference(
       }
       return { kind: 'polyhedron', polyhedronId: value.polyhedronId };
     case 'parameter':
-      if (!isString(value.key) || value.key === '') return issues.error(path, tr('нужен ключ параметра'));
+      if (!isString(value.key) || value.key === '') return issues.error(path, tr('не указан параметр'));
       return value.clause === true ? { kind: 'parameter', key: value.key, clause: true } : { kind: 'parameter', key: value.key };
     case 'taskField':
-      if (!isString(value.key) || value.key === '') return issues.error(path, tr('нужен ключ поля задачи'));
+      if (!isString(value.key) || value.key === '') return issues.error(path, tr('не указано поле задачи'));
       return { kind: 'taskField', key: value.key };
     default:
       return issues.error(`${path}.kind`, tr('неизвестный вид ссылки «{{0}}»', [String(value.kind)]));
@@ -1915,6 +2063,16 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // v39 is an identity rewrite: an older client refuses a lesson holding a plane in space (`target: 'space'`,
   // `name`), the plane form `perpendicular-line`, or the point definitions `on-plane` and `translate` (D-076).
   38: (raw) => ({ ...raw, version: 39 }),
+  // v40 adds `scene.marks`, the teacher's claims drawn on the figure. A v39 scene has none, which is exactly
+  // the v40 default; the identity step makes a v39 client refuse a lesson holding marks instead of dropping them (D-076).
+  39: (raw) => ({ ...raw, version: 40 }),
+  // v41 adds the point definitions `triangle-point`, `bisector-foot` and `common-perpendicular`, `scene.teacherSolution`, the
+  // teacher's own steps, and the frustum of a cone (`kind: 'frustum'` with `topRadius`). The identity step makes a v40 client
+  // refuse such a lesson instead of reading a broken point or dropping them on the next save (D-076).
+  40: (raw) => ({ ...raw, version: 41 }),
+  // v42 is an identity rewrite: an older client refuses a lesson holding the point definition `tetrahedron-box`
+  // (a vertex of the parallelepiped completed from a tetrahedron) instead of dropping the point (D-076).
+  41: (raw) => ({ ...raw, version: 42 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
@@ -2176,6 +2334,7 @@ export function canonicalScene(scene: Scene): Scene {
         return { ...item, def: { ...def, angle: canonicalExpression(def.angle), t: canonicalExpression(def.t) } };
       case 'origin':
       case 'translate':
+      case 'tetrahedron-box':
       case 'cross-circle':
       case 'midpoint':
       case 'polyhedron-center':
@@ -2191,6 +2350,9 @@ export function canonicalScene(scene: Scene): Scene {
       case 'foot-line':
       case 'reflect-point':
       case 'reflect-plane':
+      case 'triangle-point':
+      case 'bisector-foot':
+      case 'common-perpendicular':
         return item;
     }
   };

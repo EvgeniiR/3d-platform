@@ -9,11 +9,12 @@
 
 import { convexHullFaces, type HullInput } from '../geometry/hull';
 import { classifyPolyhedron, type PolyhedronKind } from '../geometry/polyhedronKind';
-import { radEq, radIsZero, type Rad } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
+import { RAD_ONE, radDiv, radEq, radIsZero, radMul, radSign, radSub, type Rad } from '../math/rad';
+import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
 import { type BodyGeometry, resolveBodies } from './bodies';
 import { sameSet } from './definitions';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
+import { resolvedPolyhedraOf } from './polyhedra';
 import { resolveScene } from './resolveScene';
 import { coneSphere, cylinderSphere, polyhedronSphere, type SphereOutcome } from './sphereCenters';
 import type { InscriptionKind, Scene } from './types';
@@ -202,6 +203,8 @@ function recognize(scene: Scene, facts: SceneFacts, bodyId: string, geometry: Bo
     }
     return null;
   }
+  // A frustum is neither inscribed in nor circumscribed about a host: no relation names it.
+  if (geometry.kind === 'frustum') return null;
   if (geometry.kind === 'cylinder') {
     if (!hull) return null;
     for (const face of hull.faces) {
@@ -242,4 +245,133 @@ function recognize(scene: Scene, facts: SceneFacts, bodyId: string, geometry: Bo
     if (ends) return { relation: 'inscribed', host: { kind: 'body', id } };
   }
   return null;
+}
+
+/* ───────────────────────────── similar bodies with one centre ───────────────────────────── */
+
+/**
+ * Two bodies that are one homothety of each other about a common point: the part cut off a cone or a
+ * pyramid by a plane parallel to its base, and the whole. `k` is the ratio of the part to the whole
+ * (below 1), the exact ratio of their heights.
+ */
+export interface Similarity {
+  part: BodyHost;
+  whole: BodyHost;
+  k: Rad;
+  centre: V3;
+}
+
+interface Shape {
+  host: BodyHost;
+  /** A cone: its apex, the centre of its base and the squared radius. */
+  cone?: { apex: V3; base: V3; radiusSq: Rad };
+  /** A polyhedron: its corners (the vertices that are not in the middle of an edge or of a face). */
+  corners?: V3[];
+}
+
+const similarityCache = new WeakMap<Scene, Similarity[]>();
+
+function cornersOf(faces: readonly { positions: readonly V3[] }[]): V3[] {
+  const corners: V3[] = [];
+  for (const face of faces) {
+    const n = face.positions.length;
+    for (let i = 0; i < n; i += 1) {
+      const before = face.positions[(i + n - 1) % n];
+      const here = face.positions[i];
+      const after = face.positions[(i + 1) % n];
+      if (!vIsZero(vCross(vSub(here, before), vSub(after, here))) && !corners.some((known) => vEq(known, here))) corners.push(here);
+    }
+  }
+  return corners;
+}
+
+/** Image of the corners of `whole` under the homothety about `centre` with ratio `t`, as a set equal to `part`. */
+function isHomothety(whole: readonly V3[], part: readonly V3[], centre: V3, t: Rad): boolean {
+  if (whole.length !== part.length) return false;
+  return whole.every((corner) => {
+    const image = vAdd(centre, vScale(vSub(corner, centre), t));
+    return part.some((other) => vEq(other, image));
+  });
+}
+
+/** The ratio `t` of the homothety about `centre` taking `whole` to `part`, if there is one. */
+function polyhedronRatio(whole: readonly V3[], part: readonly V3[], centre: V3): Rad | null {
+  const origin = whole.find((corner) => !vEq(corner, centre));
+  if (!origin) return null;
+  const arm = vSub(origin, centre);
+  for (const candidate of part) {
+    if (vEq(candidate, centre)) continue;
+    const image = vSub(candidate, centre);
+    if (!vIsZero(vCross(arm, image)) || radSign(vDot(arm, image)) <= 0) continue;
+    const t = radDiv(vDot(arm, image), vLenSq(arm));
+    if (t !== null && !radEq(t, RAD_ONE) && isHomothety(whole, part, centre, t)) return t;
+  }
+  return null;
+}
+
+function coneRatio(whole: NonNullable<Shape['cone']>, part: NonNullable<Shape['cone']>): Rad | null {
+  if (!vEq(whole.apex, part.apex)) return null;
+  const a = vSub(whole.base, whole.apex);
+  const b = vSub(part.base, part.apex);
+  if (!vIsZero(vCross(a, b)) || radSign(vDot(a, b)) <= 0) return null;
+  const t = radDiv(vDot(a, b), vLenSq(a));
+  if (t === null || radEq(t, RAD_ONE)) return null;
+  return radEq(part.radiusSq, radMul(radMul(t, t), whole.radiusSq)) ? t : null;
+}
+
+/**
+ * Every pair of cones, or of polyhedra (the figure and the polyhedra on points), that are similar with
+ * one centre — read from the current geometry, so an edit that breaks the similarity drops the claim (D-013).
+ * Two cones share the apex and the axis; two polyhedra share a corner and are images of each other under
+ * the homothety about it.
+ */
+export function similarities(scene: Scene): Similarity[] {
+  const known = similarityCache.get(scene);
+  if (known) return known;
+  const facts = factsOf(scene);
+  const shapes: Shape[] = [];
+  if (facts.hull) shapes.push({ host: { kind: 'figure' }, corners: cornersOf(facts.hull.faces) });
+  for (const found of resolvedPolyhedraOf(scene)) {
+    if (found.error === null && found.faces.length > 0) shapes.push({ host: { kind: 'polyhedron', id: found.id }, corners: cornersOf(found.faces) });
+  }
+  for (const [id, geometry] of facts.geometries) {
+    if (geometry.kind === 'cone') shapes.push({ host: { kind: 'body', id }, cone: { apex: geometry.apex, base: geometry.base, radiusSq: geometry.radiusSq } });
+  }
+  const found: Similarity[] = [];
+  for (let i = 0; i < shapes.length; i += 1) {
+    for (let j = i + 1; j < shapes.length; j += 1) {
+      const [x, y] = [shapes[i], shapes[j]];
+      let centre: V3 | null = null;
+      let t: Rad | null = null;
+      if (x.cone && y.cone) {
+        t = coneRatio(x.cone, y.cone);
+        centre = x.cone.apex;
+      } else if (x.corners && y.corners) {
+        centre = x.corners.find((corner) => (y.corners as V3[]).some((other) => vEq(other, corner))) ?? null;
+        // A common corner other than the first may be the centre: try each.
+        for (const common of x.corners.filter((corner) => (y.corners as V3[]).some((other) => vEq(other, corner)))) {
+          t = polyhedronRatio(x.corners, y.corners, common);
+          if (t !== null) {
+            centre = common;
+            break;
+          }
+        }
+      }
+      if (t === null || centre === null) continue;
+      // t takes x to y; the part is the smaller one.
+      if (radSign(radSub(t, RAD_ONE)) < 0) found.push({ part: y.host, whole: x.host, k: t, centre });
+      else {
+        const k = radDiv(RAD_ONE, t);
+        if (k !== null) found.push({ part: x.host, whole: y.host, k, centre });
+      }
+    }
+  }
+  similarityCache.set(scene, found);
+  return found;
+}
+
+/** The similarities a body, a polyhedron or the figure takes part in. */
+export function similaritiesOf(scene: Scene, host: BodyHost): Similarity[] {
+  const same = (a: BodyHost, b: BodyHost): boolean => a.kind === b.kind && (a.kind === 'figure' || (b.kind !== 'figure' && a.id === b.id));
+  return similarities(scene).filter((item) => same(item.part, host) || same(item.whole, host));
 }

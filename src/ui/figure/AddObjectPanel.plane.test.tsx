@@ -74,7 +74,11 @@ function emptyWithPoints(): AppState {
   return state;
 }
 
-const select = (label: string): HTMLSelectElement => host!.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+// Beside a body the section and the plane have a form each, one of them hidden: the shown one answers.
+const select = (label: string): HTMLSelectElement => {
+  const found = [...host!.querySelectorAll<HTMLSelectElement>(`select[aria-label="${label}"]`)];
+  return found.find((field) => !field.closest('[hidden]')) ?? found[0];
+};
 const optionTexts = (label: string): string[] => [...select(label).options].map((option) => option.textContent ?? '');
 const button = (text: string): HTMLButtonElement | undefined => [...host!.querySelectorAll('button')].find((item) => item.textContent === text);
 
@@ -103,10 +107,16 @@ describe('the plane route of «Добавить построение» in a scen
     const state = emptyWithPoints();
     await render(state);
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="section"]')!.click());
-    expect(host!.textContent).not.toContain('Что сечём');
+    expect(host!.textContent).not.toContain('Рассекаемое тело');
     expect(host!.textContent).not.toContain('секущ');
     // A plane parallel to a plane waits for a plane to be built.
-    expect(optionTexts('Как задана плоскость')).toEqual(['Через три точки', 'Через 2 точки ∥ прямой', 'Через точку ∥ двум прямым']);
+    // A tangent plane needs a body; the perpendicular to a line needs only points.
+    expect(optionTexts('Как задана плоскость')).toEqual([
+      'Через три точки',
+      'Через 2 точки ∥ прямой',
+      'Через точку ∥ двум прямым',
+      'Через точку ⟂ прямой',
+    ]);
     expect(button('Построить плоскость')?.disabled).toBe(true);
     const ids = state.scene.points.map((point) => point.id);
     await choose('1-я точка плоскости', ids[0]);
@@ -126,6 +136,34 @@ describe('the plane route of «Добавить построение» in a scen
     expect(optionTexts('Как задана плоскость')).toContain('Через точку ∥ плоскости');
   });
 
+  it('builds the plane through a point perpendicular to a line, and the tangent plane of a sphere, from the same form', async () => {
+    let state = reducer(emptyWithPoints(), { type: 'add-derived-point', def: { kind: 'coords', x: '1', y: '1', z: '1' }, name: 'Q' });
+    const [k, l, m, q] = state.scene.points.map((point) => point.id);
+    state = reducer(state, { type: 'add-body', body: { kind: 'sphere', center: k, radius: { kind: 'expr', value: '4' } } });
+    await render(state);
+    await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="plane"]')!.click());
+    expect(optionTexts('Как задана плоскость')).toContain('Касательная к телу');
+    await choose('Как задана плоскость', 'perpendicular-line');
+    await choose('Точка плоскости', m);
+    await choose('Перпендикулярна прямой: 1-я точка', k);
+    await choose('Перпендикулярна прямой: 2-я точка', l);
+    expect(host!.querySelector('[data-testid="section-refusal"]')).toBeNull();
+    await act(async () => button('Построить плоскость')!.click());
+    expect(current.scene.sections[0]).toMatchObject({ form: 'perpendicular-line', target: SPACE_TARGET });
+
+    await choose('Как задана плоскость', 'tangent');
+    await choose('Точка касания', l);
+    await choose('Касается тела', current.scene.bodies[0].id);
+    expect(host!.querySelector('[data-testid="section-refusal"]')).toBeNull();
+    await act(async () => button('Построить плоскость')!.click());
+    expect(current.scene.sections).toHaveLength(2);
+    expect(current.scene.sections[1]).toMatchObject({ form: 'perpendicular-line', target: SPACE_TARGET });
+    // A point off the surface is refused in words.
+    await choose('Точка касания', q);
+    await choose('Касается тела', current.scene.bodies[0].id);
+    expect(host!.querySelector('[data-testid="section-refusal"]')?.textContent).toMatch(/Точка не лежит на поверхности/);
+  });
+
   it('builds the missing coordinate planes from the same form, and then says there is nothing left to build', async () => {
     await render(reducer(createInitialState(), { type: 'set-template', id: 'empty' }));
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="section"]')!.click());
@@ -140,6 +178,14 @@ describe('the plane route of «Добавить построение» in a scen
   it('is not offered where a polyhedron is the thing cut', async () => {
     await render(createInitialState());
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="section"]')!.click());
-    expect(button('Показать координатные плоскости')).toBeUndefined();
+    // Only the plane route, hidden while the section route is open, carries it.
+    expect(button('Показать координатные плоскости')?.closest('[hidden]')).not.toBeNull();
+  });
+
+  it('offers the plane beside the section where a polyhedron stands, and builds one that cuts nothing', async () => {
+    await render(createInitialState());
+    expect(host!.querySelector('[data-add-choice="plane"]')!.textContent).toContain('Плоскость');
+    await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="plane"]')!.click());
+    expect(button('Показать координатные плоскости')?.closest('[hidden]')).toBeNull();
   });
 });

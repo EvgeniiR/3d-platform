@@ -14,7 +14,7 @@ export { createInitialState } from './store/initial';
 export { describeLoss, isLossless, rebuildLoss } from './store/rebuild';
 export { reducer } from './store/reducer';
 export { settledTransientState } from './store/transactions';
-export { SHIFTED_SECTION_TASK } from './store/sections';
+export { SHIFTED_SECTION_TASK, shiftedSectionReason } from './store/sections';
 export { applyDocumentState, toDocumentState } from './store/document';
 export {
   canRedo,

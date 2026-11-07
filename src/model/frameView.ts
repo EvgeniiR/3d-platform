@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
-import { isCoordinatePlaneForm } from './planeRef';
+import { isSolverBlindForm } from './planeRef';
 import { withoutPoint } from './sceneObjects';
 import { SPACE_TARGET, type PointDef, type Scene } from './types';
 
@@ -14,6 +14,9 @@ import { SPACE_TARGET, type PointDef, type Scene } from './types';
  * it), and each point left out maps to the sentence a task that names it is refused with. The
  * origin is rewritten to the point (0; 0; 0) it is by definition, which loses nothing: the solver
  * has no use for the assertion «this is O», only for the position.
+ *
+ * The constructions of `usesUnreadConstruction` are left out the same way: exact points the solvers have no
+ * reading for, each refused with a sentence that says what it is.
  */
 export interface SolverFrameView {
   scene: Scene;
@@ -21,14 +24,17 @@ export interface SolverFrameView {
   excluded: ReadonlyMap<string, string>;
 }
 
-/** The definition names the frame itself: an axis, or a coordinate plane or a plane perpendicular to an axis. */
+/** The definition names what no solver has learned: an axis, a coordinate plane, a plane perpendicular to an axis or a line, a tangent plane. */
 export function usesFrame(def: PointDef): boolean {
   switch (def.kind) {
     case 'on-plane':
     case 'translate':
       return true;
+    case 'tetrahedron-box':
+      // A completed parallelepiped is an exact construction the solvers have not learned: it stays out of their sight.
+      return true;
     case 'cross-plane':
-      return def.form === 'perpendicular-line' || isCoordinatePlaneForm(def.form);
+      return def.form === 'perpendicular-line' || isSolverBlindForm(def.form);
     case 'reflect-plane':
     case 'normal-offset':
       return def.form === 'perpendicular-line';
@@ -36,31 +42,56 @@ export function usesFrame(def: PointDef): boolean {
     case 'foot-line':
       return def.axis !== undefined;
     case 'foot-plane':
-      return isCoordinatePlaneForm(def.form) || def.form === 'perpendicular-line';
+      return isSolverBlindForm(def.form) || def.form === 'perpendicular-line';
     default:
       return false;
   }
 }
 
-export function solverFrameView(scene: Scene): SolverFrameView {
-  const seeds = scene.points.filter((point) => usesFrame(point.def));
+/** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular. */
+export function usesUnreadConstruction(def: PointDef): boolean {
+  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular';
+}
+
+/**
+ * The scene without what no solver reads: a teacher's marks and own solution (D-104), and the scene itself when it
+ * holds neither. The proof identities serialize the scene with sorted keys, and one more key reorders ties in the
+ * search, so a scene with such a field could solve differently. The solvers never see these fields.
+ */
+function withoutAnnotations(scene: Scene): Scene {
+  if (scene.marks === undefined && scene.teacherSolution === undefined) return scene;
+  const { marks: _marks, teacherSolution: _teacherSolution, ...rest } = scene;
+  return rest;
+}
+
+const BOX_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} построена от вершины параллелепипеда, до которого достроен тетраэдр; решения задач с такими построениями пока нет', [name]);
+
+export function solverFrameView(source: Scene): SolverFrameView {
+  const scene = withoutAnnotations(source);
+  const seeds = scene.points.filter((point) => usesFrame(point.def) || usesUnreadConstruction(point.def));
   const origins = scene.points.some((point) => point.def.kind === 'origin');
   const planes = scene.sections.some((section) => section.target === SPACE_TARGET);
   if (seeds.length === 0 && !origins && !planes) return { scene, excluded: new Map() };
 
   // A plane in space cuts nothing, so no solver has a use for it; a task names planes by their points (D-103).
   let view = planes ? { ...scene, sections: scene.sections.filter((section) => section.target !== SPACE_TARGET) } : scene;
-  for (const seed of seeds) view = withoutPoint(view, seed.id);
-  const kept = new Set(view.points.map((point) => point.id));
   const excluded = new Map<string, string>();
-  for (const point of scene.points) {
-    if (!kept.has(point.id)) {
-      excluded.set(
-        point.id,
-        tr('Точка {{0}} построена от координатных осей или плоскостей; решения задач с такими построениями пока нет', [
-          displayName(point.name),
-        ]),
-      );
+  for (const seed of seeds) {
+    const before = new Set(view.points.map((point) => point.id));
+    view = withoutPoint(view, seed.id);
+    const kept = new Set(view.points.map((point) => point.id));
+    // The first seed to take a point out says why; its dependants share the sentence.
+    for (const id of before) {
+      if (kept.has(id) || excluded.has(id)) continue;
+      const name = displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
+      const reason =
+        seed.def.kind === 'tetrahedron-box'
+          ? BOX_CONSTRUCTION(name)
+          : usesUnreadConstruction(seed.def)
+            ? UNREAD_CONSTRUCTION(name)
+            : FRAME_CONSTRUCTION(name);
+      excluded.set(id, reason);
     }
   }
   if (origins) {
@@ -73,3 +104,12 @@ export function solverFrameView(scene: Scene): SolverFrameView {
   }
   return { scene: view, excluded };
 }
+
+const FRAME_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} построена от координатных осей или плоскостей; решения задач с такими построениями пока нет', [name]);
+
+const UNREAD_CONSTRUCTION = (name: string): string =>
+  tr(
+    'Точка {{0}} зависит от центра треугольника, основания биссектрисы или общего перпендикуляра; решения задач с такими построениями пока нет',
+    [name],
+  );

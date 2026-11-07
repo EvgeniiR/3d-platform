@@ -81,7 +81,7 @@ export function renderParallelProjection(snapshot: ProofSnapshot, proof: Replaye
         app.outputs.forEach((c) => g.claim(c));
         title = tr('Параллелограмм {{0}}', [[...b.first, ...[...b.second].reverse()].map((p) => g.names.plain(p)).join('')]);
         g.notes.push(
-          tr('Отрезок параллелен плоскости проектирования, поэтому он и его проекция — противоположные стороны параллелограмма.'),
+          tr('Отрезок параллелен плоскости проекции, поэтому он и его проекция — противоположные стороны параллелограмма.'),
         );
         break;
       case 'incidence.replace-carrier':

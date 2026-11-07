@@ -89,7 +89,7 @@ describe('round solids of the scene', () => {
     const [a, b] = [centre.scene.points[0].id, centre.scene.points[1].id];
     const line = only(centre.scene, { kind: 'sphere', center: centre.id, radius: { kind: 'to-plane', from: centre.id, refs: [a, b, a] } });
     expect(line.geometry).toBeNull();
-    expect(line.error).toBe('Точки плоскости радиуса лежат на одной прямой');
+    expect(line.error).toBe('Точки плоскости, до которой отсчитан радиус, лежат на одной прямой');
 
     const face = facesOf(centre.scene)[0];
     const inside = addPoint(centre.scene, { name: 'N', role: 'aux', def: { kind: 'coords', x: '1', y: '1', z: '0' } });
@@ -191,8 +191,8 @@ describe('a radius taken from another body', () => {
     const first = withBody(scene, { kind: 'cone', base, apex: top, radius: { kind: 'body-radius', bodyId: 'body-3' } });
     const second = withBody(first, { kind: 'cone', base: top, apex: base, radius: { kind: 'body-radius', bodyId: 'body-2' } });
     const resolved = resolveBodies(second, resolveScene(second));
-    expect(resolved[1].error).toBe('Радиусы тел ссылаются друг на друга по кругу');
-    expect(resolved[2].error).toBe('Радиусы тел ссылаются друг на друга по кругу');
+    expect(resolved[1].error).toBe('Радиусы тел заданы друг через друга по кругу');
+    expect(resolved[2].error).toBe('Радиусы тел заданы друг через друга по кругу');
     expect(resolved[0].error).toBeNull();
   });
 

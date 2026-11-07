@@ -242,6 +242,8 @@ export const taskHandlers: Handlers<TaskAction> = {
   },
 
   solve: (state) => {
+    // The teacher's own walkthrough solves nothing and the solver's solution waits outside it (D-104).
+    if (state.walkthroughSource === 'teacher' && state.walkthrough !== null) return state;
     // Every new computation starts safely: the answer is opened only by a separate button in
     // an already finished solution and does not inherit the state of the previous showing.
     return {

@@ -33,6 +33,7 @@ export type ScenePicks = Pick<
   | 'onPickAxis'
   | 'onPickGrid'
   | 'onPickSection'
+  | 'onPickMark'
   | 'onPickFace'
   | 'onPickBody'
   | 'onPickNothing'
@@ -51,6 +52,7 @@ export function drawingPicks({
   wantedOperands,
   selectObject,
   selectFlatObject,
+  captureSurfacePoint,
   clearSelectionOnMiss,
   openContextMenu,
   statementPickActive,
@@ -71,6 +73,8 @@ export function drawingPicks({
   wantedOperands: readonly OperandKind[] | null;
   selectObject: (selection: SceneObjectSelection | null, revealInspector?: boolean, additive?: boolean) => void;
   selectFlatObject: (selection: SceneObjectSelection, additive?: boolean) => void;
+  /** A press on a body's surface answers a request that waits for a point on it; false when none does. */
+  captureSurfacePoint: (bodyId: string, at: [number, number, number]) => boolean;
   clearSelectionOnMiss: () => void;
   openContextMenu: ReturnType<typeof useObjectInteraction>['openContextMenu'];
   statementPickActive: boolean;
@@ -174,6 +178,11 @@ export function drawingPicks({
       } else if (planeFieldWaiting) dispatch({ type: 'pick-section', id });
       else if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
     },
+    onPickMark: (id, additive) => {
+      // A mark names nothing a statement, a task field or a body field is waiting for: it is selected.
+      if (state.mode === 'select' && state.activeSlot === null && !statementPickActive && !taskPickActive && !bodyTargetPickActive)
+        selectObject({ kind: 'mark', id }, true, additive);
+    },
     onPickFace: (ids, hit, additive) => {
       if (statementPickActive) {
         pickStatementReference({ kind: 'face', refs: [...ids] });
@@ -194,6 +203,7 @@ export function drawingPicks({
         return;
       }
       if (state.mode === 'select') {
+        if (captureSurfacePoint(id, hit.at)) return;
         selectObject({ kind: 'body', id }, true, additive);
         return;
       }

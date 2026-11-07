@@ -92,7 +92,7 @@ describe('“Construct section”: the answer is the section itself', () => {
     expect(outcome.ok).toBe(false);
     if (outcome.ok) return;
     expect(outcome.error).toContain('Эту задачу на построение решает метод следов: он проводит след плоскости на каждой грани по шагам.');
-    expect(outcome.error).toMatch(/Выберите метод следов или координатно-векторный\.$/);
+    expect(outcome.error).toMatch(/Выберите метод следов или координатно-векторный метод\.$/);
   });
 
   it.each(bodies)('%s: the polygon of crossSection, by both methods, or the refusal iff there is none', (_name, template, params) => {

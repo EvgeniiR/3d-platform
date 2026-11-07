@@ -13,13 +13,14 @@ import { tr } from '../i18n/messages';
  */
 
 import type { MeasureScale } from '../math/dimension';
-import { radAsRat, radCmp, radFromRat, radMul, radToNumber, type Rad } from '../math/rad';
+import { radAsRat, radCmp, radFromRat, radMul, radSign, radToNumber, RAD_ONE, RAD_ZERO, type Rad } from '../math/rad';
+import { vCross, vIsZero } from '../math/vec3';
 import { rat, ratAbs, ratCmp, ratEq, ratIsZero, ratMul, ratToNumber, type Rat } from '../math/rational';
 import type { FigureFace } from '../model/figure';
 import { approximateLengthText, lengthText } from '../model/measures';
 import { planeShare } from '../model/definitions';
 import { sectionPlaneName } from '../model/sceneWording';
-import { sectionShiftRange, type SectionShiftRange } from '../model/sections';
+import { sectionBasePlane, sectionShiftRange, type SectionShiftRange } from '../model/sections';
 import type { ResolvedScene, Scene, SceneSection } from '../model/types';
 
 /**
@@ -129,6 +130,14 @@ export type SectionShiftPlan =
       planeName: string;
     };
 
+/** A horizontal plane whose normal, and so whose shares, point down. */
+function pointsDown(scene: Scene, resolved: ResolvedScene, section: SceneSection): boolean {
+  const plane = sectionBasePlane(scene, resolved, section);
+  if (typeof plane === 'string') return false;
+  const up = { x: RAD_ZERO, y: RAD_ZERO, z: RAD_ONE };
+  return vIsZero(vCross(plane.normal, up)) && radSign(plane.normal.z) < 0;
+}
+
 export function planSectionShift(
   scene: Scene,
   resolved: ResolvedScene,
@@ -141,16 +150,20 @@ export function planSectionShift(
   if (share === null) return { offered: false, reason: tr('Перенос плоскости записан неверно'), shifted };
   const range = sectionShiftRange(scene, resolved, faces, section);
   if (typeof range === 'string') return { offered: false, reason: range, shifted };
-  const stops = shiftStops(range);
-  if (stops.length === 0) return { offered: false, reason: tr('Плоскость не удаётся перенести по шагам'), shifted };
+  const increasing = shiftStops(range);
+  if (increasing.length === 0) return { offered: false, reason: tr('Плоскость не удаётся перенести по шагам'), shifted };
+  // A horizontal plane named so that its normal points down has its shares running downward: the slider is drawn
+  // the other way round, so that to the right is always higher.
+  const flipped = pointsDown(scene, resolved, section);
+  const stops = flipped ? [...increasing].reverse() : increasing;
   return {
     offered: true,
     shifted,
     share,
     stops,
     index: nearestStop(stops, share),
-    lower: stepShift(stops, share, -1),
-    higher: stepShift(stops, share, 1),
+    lower: stepShift(increasing, share, flipped ? 1 : -1),
+    higher: stepShift(increasing, share, flipped ? -1 : 1),
     distance: shiftDistance(range, share, scale),
     planeName: sectionPlaneName(scene, section),
   };

@@ -108,7 +108,7 @@ export function solveSegmentRatio(input: SolveInput): SolveOutcome {
           `\\dfrac{${first}}{${second}} = \\left|k\\right| = ${value.tex}`,
         ],
         note: tr(
-          'Векторы сонаправлены или противоположны, поэтому один получается из другого умножением на число k; отношение длин равно его модулю.',
+          'Векторы сонаправлены или противоположно направлены, поэтому один получается из другого умножением на число k; отношение длин равно его модулю.',
         ),
         cues,
       });
@@ -197,7 +197,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
   if (relation.kind !== 'skew')
     steps.push({
       id: 'directions-cross',
-      title: tr('Коллинеарны ли направления'),
+      title: tr('Коллинеарны ли направления?'),
       lines: [`\\vec{a}\\times\\vec{b}=${crossDeterminantTex(u, v)}`, `\\vec{a}\\times\\vec{b}=${vecToTex(directions)}`],
       note: collinear
         ? tr('Векторное произведение равно нулю: направляющие векторы коллинеарны, прямые параллельны или совпадают.')

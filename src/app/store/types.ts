@@ -91,6 +91,12 @@ export interface AppMessage {
 /** Where the solution walkthrough (D-099) stands: the large card beside the drawing, or only the step remote. */
 export type WalkthroughView = 'card' | 'collapsed';
 
+/**
+ * Whose steps the walkthrough presents: the solver's checked argument, or the teacher's own text
+ * (`Scene.teacherSolution`, D-104). The solver's is the default; the teacher's lasts as long as its walkthrough does.
+ */
+export type WalkthroughSource = 'solver' | 'teacher';
+
 /** How far the reveal had got: what `reveal-next` and the answer button write, and a return restores. */
 export interface RevealCheckpoint {
   solved: boolean;
@@ -224,6 +230,11 @@ export interface AppState {
    * and reopens only after the current argument is freshly validated (D-016).
    */
   walkthrough: WalkthroughView | null;
+  /**
+   * Whose steps the card presents while `walkthrough` is open (`WalkthroughSource`). Workspace state like the walkthrough
+   * itself: never saved, so a reload reopens nothing of the teacher's reveal, and `'solver'` whenever no walkthrough is open.
+   */
+  walkthroughSource: WalkthroughSource;
   /**
    * What the drawing and the reveal were when the walkthrough began (D-099), kept while the
    * walkthrough lasts and, if the drawing then differs, after it until the teacher removes or

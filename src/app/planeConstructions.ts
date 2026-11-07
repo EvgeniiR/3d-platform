@@ -10,7 +10,17 @@ import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import type { FigureFace } from '../model/figure';
 import { edgeKeys, NO_COORDINATES, placePoint, positionOf } from '../model/parallelPlans';
-import { axisLabel, COORDINATE_AXES, COORDINATE_PLANES, coordinatePlaneLabel, planeAxes, planeNormalAxis, planePerpendicularTo, type CoordinateAxis, type CoordinatePlane } from '../model/coordinateFrame';
+import {
+  axisLabel,
+  COORDINATE_AXES,
+  COORDINATE_PLANES,
+  coordinatePlaneLabel,
+  planeAxes,
+  planeNormalAxis,
+  planePerpendicularTo,
+  type CoordinateAxis,
+  type CoordinatePlane,
+} from '../model/coordinateFrame';
 import { axisPerpendicularForm, coordinatePlaneForm, readPlaneRef, type PointPlaneRef } from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
 import { pointName } from '../model/sceneNames';
@@ -22,8 +32,18 @@ import { frameLineVertices, walkVertices, type FrameLevel } from './coordinateCo
 import { withDrawnSegment, type ConstructionPlan } from './parallelConstructions';
 import { planSectionByDefinition, sectionShifted, type SectionPlanePlan } from './sectionConstructions';
 
-/** The plane an operand stands on, or the sentence why a moved section does not offer one. */
+const FACE_OPERAND = 'face:';
+
+/** A face of the polyhedron as the id a plane construction reads: the three vertices that fix its plane. */
+export const facePlaneOperand = (refs: readonly string[]): string => `${FACE_OPERAND}${refs.slice(0, 3).join(',')}`;
+
+/** The plane an operand stands on (a section's id or a face, `facePlaneOperand`), or the sentence why a moved section does not offer one. */
 export function operandPlane(scene: Scene, id: string): { section: SceneSection; ref: PointPlaneRef } | string {
+  if (id.startsWith(FACE_OPERAND)) {
+    const refs = id.slice(FACE_OPERAND.length).split(',');
+    if (refs.length !== 3 || refs.some((ref) => !scene.points.some((point) => point.id === ref))) return tr('Такой грани нет');
+    return { section: { id, plane: refs }, ref: { refs } };
+  }
   const section = scene.sections.find((candidate) => candidate.id === id);
   if (!section) return tr('Такой плоскости нет');
   if (sectionShifted(section)) return tr('Плоскость сечения перенесена и не проходит через точки, которыми задана');
@@ -32,7 +52,11 @@ export function operandPlane(scene: Scene, id: string): { section: SceneSection;
 
 /** The plane after «и», «к» or «через»: the genitive and the dative of «плоскость» are one form, so one parameter serves both. */
 const planeWord = (scene: Scene, section: SceneSection): string =>
-  section.target === SPACE_TARGET ? describeSection(scene, section, 'dative') : tr('плоскости сечения');
+  section.id.startsWith(FACE_OPERAND)
+    ? tr('плоскости грани')
+    : section.target === SPACE_TARGET
+      ? describeSection(scene, section, 'dative')
+      : tr('плоскости сечения');
 
 /** Where a line meets a plane, or why it does not. */
 export function planLinePlanePoint(
@@ -52,7 +76,13 @@ export function planLinePlanePoint(
   if (!meeting.ok) return { ok: false, reason: tr('Прямая параллельна плоскости или лежит в ней: одной общей точки нет.') };
   return {
     ok: true,
-    def: { kind: 'cross-plane', a: line[0], b: line[1], refs: [...plane.ref.refs], ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }) },
+    def: {
+      kind: 'cross-plane',
+      a: line[0],
+      b: line[1],
+      refs: [...plane.ref.refs],
+      ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }),
+    },
     label: tr('Построить точку пересечения прямой {{0}}{{1}} и {{2}}', [
       pointName(scene, line[0]),
       pointName(scene, line[1]),
@@ -124,7 +154,13 @@ function withExtendedLine(scene: Scene, faces: readonly FigureFace[], a: string,
  * of one plane meets the other. Named points and an extended segment; no hidden helper (D-097). Two
  * planes of the frame meet in a line whose points are vertices of a box (`frameLineVertices`).
  */
-export function planPlaneIntersection(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], firstId: string, secondId: string): ConstructionPlan {
+export function planPlaneIntersection(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  firstId: string,
+  secondId: string,
+): ConstructionPlan {
   const first = operandPlane(scene, firstId);
   if (typeof first === 'string') return { ok: false, reason: `${first}.` };
   const second = operandPlane(scene, secondId);
@@ -150,7 +186,11 @@ export function planPlaneIntersection(scene: Scene, resolved: ResolvedScene, fac
       ok: true,
       scene,
       label,
-      message: tr('Плоскости {{0}} и {{1}} пересекаются по оси {{2}}: это ось координат, строить её не нужно', [name(one.axis), name(other.axis), axisLabel(shared)]),
+      message: tr('Плоскости {{0}} и {{1}} пересекаются по оси {{2}}: это ось координат, строить её не нужно', [
+        name(one.axis),
+        name(other.axis),
+        axisLabel(shared),
+      ]),
       select: { kind: 'axis', axis: shared },
       done: true,
     };
@@ -191,7 +231,8 @@ export function planPlaneIntersection(scene: Scene, resolved: ResolvedScene, fac
       ids.push(placed.id);
     }
   }
-  if (ids[0] === ids[1]) return { ok: false, reason: tr('Общих точек этих плоскостей на чертеже меньше двух: прямую через них не провести.') };
+  if (ids[0] === ids[1])
+    return { ok: false, reason: tr('Общих точек этих плоскостей на чертеже меньше двух: прямую через них не провести.') };
   const drawn = withExtendedLine(next, faces, ids[0], ids[1]);
   if (drawn === scene) {
     return { ok: true, scene, label, message: tr('Эта прямая уже построена'), select: null, done: true };
@@ -207,7 +248,13 @@ export function planPlaneIntersection(scene: Scene, resolved: ResolvedScene, fac
 }
 
 /** The perpendicular from a point to a plane: its foot and the segment, one history step. */
-export function planPerpendicularToPlane(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], point: string, planeId: string): ConstructionPlan {
+export function planPerpendicularToPlane(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  point: string,
+  planeId: string,
+): ConstructionPlan {
   const plane = operandPlane(scene, planeId);
   if (typeof plane === 'string') return { ok: false, reason: `${plane}.` };
   const exact = sectionBasePlane(scene, resolved, plane.section);
@@ -219,7 +266,12 @@ export function planPerpendicularToPlane(scene: Scene, resolved: ResolvedScene, 
     return { ok: false, reason: tr('Точка {{0}} лежит в этой плоскости: перпендикуляр из неё не опускается.', [source]) };
   }
   const label = tr('Опустить перпендикуляр из точки {{0}} на плоскость', [source]);
-  const def: PointDef = { kind: 'foot-plane', point, refs: [...plane.ref.refs], ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }) };
+  const def: PointDef = {
+    kind: 'foot-plane',
+    point,
+    refs: [...plane.ref.refs],
+    ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }),
+  };
   const placed = placePoint(scene, def, null);
   if (typeof placed === 'string') return { ok: false, reason: placed };
   const drawn = withDrawnSegment(placed.scene, edgeKeys(faces), point, placed.id, { dashed: true });
@@ -237,7 +289,13 @@ export function planPerpendicularToPlane(scene: Scene, resolved: ResolvedScene, 
 }
 
 /** A line through a point parallel to another, where there is no body to end a chord on. */
-export function planParallelLineInSpace(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], point: string, line: readonly [string, string]): ConstructionPlan {
+export function planParallelLineInSpace(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  point: string,
+  line: readonly [string, string],
+): ConstructionPlan {
   const at = positionOf(resolved, point);
   const a = positionOf(resolved, line[0]);
   const b = positionOf(resolved, line[1]);
@@ -267,7 +325,9 @@ export function planCoordinatePlane(
   other: CoordinateAxis,
 ): SectionPlanePlan {
   if (one === other) return { ok: false, reason: tr('Выберите две разные оси.') };
-  const plane = COORDINATE_PLANES.find((candidate) => planeAxes(candidate).includes(one) && planeAxes(candidate).includes(other)) as CoordinatePlane;
+  const plane = COORDINATE_PLANES.find(
+    (candidate) => planeAxes(candidate).includes(one) && planeAxes(candidate).includes(other),
+  ) as CoordinatePlane;
   const plan = planSectionByDefinition(scene, resolved, faces, { refs: [], form: coordinatePlaneForm(plane) }, SPACE_TARGET);
   return plan.ok ? { ...plan, label: tr('Построить плоскость {{0}}', [coordinatePlaneLabel(plane)]) } : plan;
 }
@@ -321,6 +381,9 @@ export function planPlaneParallelToFrame(
   }
   const plan = planSectionByDefinition(scene, resolved, faces, { refs: [point], form: axisPerpendicularForm(axis) }, SPACE_TARGET);
   return plan.ok
-    ? { ...plan, label: tr('Построить плоскость через точку {{0}} параллельно {{1}}', [pointName(scene, point), coordinatePlaneLabel(plane)]) }
+    ? {
+        ...plan,
+        label: tr('Построить плоскость через точку {{0}} параллельно {{1}}', [pointName(scene, point), coordinatePlaneLabel(plane)]),
+      }
     : plan;
 }

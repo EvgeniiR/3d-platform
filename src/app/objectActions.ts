@@ -1,4 +1,6 @@
 import { planSectionPolyhedra } from './sectionPolyhedra';
+import { playbackRefusal } from './pointPlayback';
+import { playbackPlan } from '../model/pointPlayback';
 import { tr } from '../i18n/messages';
 import { polyhedronFaceName } from './polyhedronFaces';
 /**
@@ -40,6 +42,7 @@ import {
   axialSectionOf,
   planSectionCenter,
   planSectionParts,
+  sectionIsConic,
   sectionIsContact,
   sectionOfSide,
   sectionPartsState,
@@ -62,15 +65,19 @@ import { faceSpotParameters } from '../model/onFace';
 import { isDraggable } from '../model/drag';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { findPointAt, resolveScene } from '../model/resolveScene';
+import { planLiquid } from './liquidLevel';
+import { planCutOff } from './cutOffBody';
 import { faceEdges, faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
 import { coordinatePlaneOf } from '../model/planeRef';
 import { findPointByDefinition, sectionPlaneRef, withoutBody, withoutCircle, withoutPoint } from '../model/sceneObjects';
-import { bodyWord, bodyWordOf, describeCircle, describeRemoval, describeSection } from '../model/sceneWording';
+import { sceneMarks } from '../model/markDefinition';
+import { bodyWord, bodyWordOf, describeCircle, describeMark, describeRemoval, describeSection } from '../model/sceneWording';
 import { boxAction, frameActions } from './coordinateActions';
+import { tangentPlaneActions } from './tangentPlanes';
 import { axisLabel } from '../model/coordinateFrame';
 import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
 import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
-import type { FigureFace } from '../model/figure';
+import { computeFigure, type FigureFace } from '../model/figure';
 import { SPACE_TARGET, type EdgeStyleOverride, type PointDef, type Scene, type SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/renderFigure';
 import { getTaskSpec, slotIds } from '../solve/types';
@@ -84,7 +91,7 @@ import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
   reducer,
-  SHIFTED_SECTION_TASK,
+  shiftedSectionReason,
   type Action,
   type AppState,
   type PolyhedronTaskKind,
@@ -143,6 +150,12 @@ export interface OperandRequest {
    * actions that take an exact number leave it out (D-093).
    */
   atLeast?: number;
+  /**
+   * A press on the surface of the body the action started from places a point there and finishes the
+   * request in one step (a tangent plane starts from the body, not from a point that has to exist first).
+   * An existing point answers the request as usual.
+   */
+  placesPoint?: true;
 }
 
 /**
@@ -150,7 +163,7 @@ export interface OperandRequest {
  * changes how the object looks, behind its own disclosure, and the removals after a divider.
  */
 export type ActionGroup =
-  'construct' | 'points' | 'coordinates' | 'lines' | 'sections' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
+  'construct' | 'points' | 'coordinates' | 'lines' | 'triangle' | 'planes' | 'sections' | 'marks' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
 
 /** Which section of the inspector an action belongs to. Pure presentation: no action changes by it. */
 export function actionGroup(action: ObjectAction): ActionGroup {
@@ -170,6 +183,8 @@ type WorkspaceCommand =
   | 'fit-view'
   | 'iso-view'
   | 'toggle-fold'
+  /** Play the chosen point along its line: workspace state, no document change, no undo step. */
+  | 'play-point'
   /** Fit the flat drawing — the net or the projection. */
   | 'fit-flat';
 
@@ -367,6 +382,10 @@ export function selectionDescription(
     }
     case 'axis':
       return { label: tr('ось {{0}}', [axisLabel(selection.axis)]), gender: 'feminine' };
+    case 'mark': {
+      const mark = sceneMarks(scene).find((candidate) => candidate.id === selection.id);
+      return mark ? { label: describeMark(scene, mark), gender: 'feminine' } : null;
+    }
   }
 }
 
@@ -495,6 +514,8 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
         return sectionActions(context, selection.id, place);
       case 'body':
         return bodyActions(state, selection.id, place);
+      case 'mark':
+        return markActions(state, selection.id);
       // An axis has nothing of its own to do but take a point where the press landed; what it
       // starts is a projection (`multiObjectActions`).
       case 'axis':
@@ -529,7 +550,7 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
     turnToFaceAction(context, selection),
   ].filter((action): action is ObjectAction => action !== null);
   // The coordinate frame is a reference of every scene: a point always has its projections.
-  if (selection.kind === 'point') extras.push(...frameActions(context, selection.id));
+  if (selection.kind === 'point') extras.push(...frameActions(context, selection.id), ...tangentPlaneActions(context, selection.id));
   // A segment or an edge AB is a diagonal of a box with faces parallel to the coordinate planes.
   if (selection.kind === 'segment' || selection.kind === 'edge') {
     const box = boxAction(context, { kind: 'pair', a: selection.pointIds[0], b: selection.pointIds[1] });
@@ -551,7 +572,7 @@ function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
   // Nothing leans on a section yet — it names no points of its own until part 2 — so the
   // question «что исчезнет вместе с ним» ("what disappears with it") has no answer to give.
-  if (ref.kind === 'section' || ref.kind === 'polyhedron') return null;
+  if (ref.kind === 'section' || ref.kind === 'polyhedron' || ref.kind === 'mark') return null;
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
@@ -580,6 +601,8 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
       // Inanimate masculine: «скрыть цилиндр» is the nominative word unchanged.
       return body ? bodyWord(body.kind) : tr('тело');
     }
+    case 'mark':
+      return tr('отметку');
   }
 }
 
@@ -619,7 +642,7 @@ export function visibilityAction(state: AppState, selection: SceneObjectSelectio
         : tr('Объект назван в условии задачи: чертёж обязан его показывать.')
       : kept === null
         ? undefined
-        : tr('Скрывается только этот объект: {{0}} остаётся на чертеже.', [kept]),
+        : tr('Скрывается только этот объект; на чертеже остаётся: {{0}}.', [kept]),
     menu: true,
   };
 }
@@ -652,12 +675,7 @@ function viewFromObjectAction(context: ObjectActionContext, selection: SceneObje
   return {
     id: 'view-from-here',
     group: 'view',
-    label:
-      base.kind === 'face'
-        ? tr('Смотреть на эту грань')
-        : plane
-          ? tr('Смотреть на эту плоскость')
-          : tr('Смотреть из этой вершины'),
+    label: base.kind === 'face' ? tr('Смотреть на эту грань') : plane ? tr('Смотреть на эту плоскость') : tr('Смотреть из этой вершины'),
     effect: dispatch(
       { type: 'set-presentation', key: 'centerView', value: 'projection' },
       { type: 'set-presentation', key: 'projectionBase', value: base },
@@ -836,6 +854,30 @@ export function figureBodyActions(context: ObjectActionContext): ObjectAction[] 
   });
 }
 
+/**
+ * What the figure card offers beside its dimensions: pouring a liquid to a level. Completing a tetrahedron to a
+ * parallelepiped is not here: it is a method for some problems, not a property of every tetrahedron, so it is asked
+ * for by choosing four points.
+ */
+export function figureCompletionActions(context: ObjectActionContext): ObjectAction[] {
+  const scene = context.state.scene;
+  const resolved = resolveScene(scene);
+  const actions: ObjectAction[] = [];
+  if (context.faces.length > 0) {
+    const pour = planLiquid(scene, resolved, context.faces, { kind: 'figure' });
+    actions.push({
+      id: 'pour-liquid',
+      label: tr('Налить до уровня'),
+      effect: dispatch({ type: 'pour-liquid', target: { kind: 'figure' } }),
+      disabled: !pour.ok,
+      hint: !pour.ok
+        ? pour.reason
+        : tr('Горизонтальное сечение на середине высоты и многогранник ниже него цвета воды; уровень двигает «Параллельный перенос».'),
+    });
+  }
+  return actions;
+}
+
 function placeHereAction(hit: ScenePickHit): ObjectAction {
   return {
     id: 'place-point-here',
@@ -890,6 +932,24 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
       // The menu never offers to switch to the tool already in use: the entry would do nothing.
       menu: state.mode !== 'move',
       active: state.mode === 'move',
+    });
+  }
+
+  // A point on a line or a segment walks along it by exact stops, and everything that hangs on it follows; nothing is written.
+  // A midpoint is listed too, refused with the way to a point that can move: a teacher looks for the walk on any point of an edge.
+  if (point.def.kind === 'on-line' || point.def.kind === 'ratio' || point.def.kind === 'midpoint') {
+    const plan = playbackPlan(scene, id);
+    const refusal = playbackRefusal(state) ?? ('reason' in plan ? plan.reason : null);
+    actions.push({
+      id: 'play-point',
+      label: tr('Пройти по прямой'),
+      effect: command('play-point'),
+      group: 'view',
+      menu: true,
+      disabled: refusal !== null,
+      hint:
+        refusal ??
+        tr('Точка проходит по прямой через 48 равноотстоящих положений, а всё, что от неё зависит, следует за ней. Чертёж и задача не меняются.'),
     });
   }
 
@@ -1195,7 +1255,7 @@ function faceActions(context: ObjectActionContext, ids: readonly string[], place
     hint: spotOccupant
       ? tr('Здесь уже стоит точка {{0}}.', [displayName(spotOccupant.name)])
       : spot
-        ? tr('Свободная точка грани: {{0}} по {{1}} и {{2}} по {{3}}. Доли правятся в её инспекторе, а саму точку можно перенести.', [
+        ? tr('Свободная точка грани: {{0}} по {{1}} и {{2}} по {{3}}. Доли правятся в её свойствах, а саму точку можно перенести.', [
             spot.u,
             edges.along,
             spot.v,
@@ -1279,43 +1339,46 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
   // corners of a circle, and the inspector states the contact once instead of this press
   // repeating it as the reason it is disabled.
   const contact = centre === null && sectionIsContact(scene, resolved, context.faces, id);
+  // A conic has no corners to name and no area the platform computes: neither press is offered.
+  const conic = sectionIsConic(scene, resolved, context.faces, id);
 
-  const actions: ObjectAction[] = contact
-    ? []
-    : centre === null
-      ? [
-          {
-            id: 'section-parts',
-            label: plan.ok ? plan.label : tr('Построить вершины и стороны'),
-            effect: dispatch({ type: 'add-section-parts', id }),
-            disabled: !plan.ok || plan.done,
-            hint: !plan.ok
-              ? plan.reason
-              : plan.alongEdges.length > 0
-                ? tr('{{0}} {{1}} {{2}} по ребру многогранника: отдельной линией {{3}}.', [
-                    plan.alongEdges.length === 1 ? tr('Сторона') : tr('Стороны'),
-                    plan.alongEdges.join(', '),
-                    plan.alongEdges.length === 1 ? tr('идёт') : tr('идут'),
-                    plan.alongEdges.length === 1 ? tr('она не проводится') : tr('они не проводятся'),
-                  ])
-                : undefined,
-            primary: plan.ok && !plan.done,
-            menu: true,
-            nextStep: plan.ok && !plan.done ? tr('построить вершины и стороны сечения') : undefined,
-          },
-        ]
-      : [
-          {
-            id: 'section-center',
-            label: centre.ok ? centre.label : tr('Построить центр'),
-            effect: dispatch({ type: 'add-section-center', id }),
-            disabled: !centre.ok || centre.done,
-            hint: centre.ok ? undefined : centre.reason,
-            primary: centre.ok && !centre.done,
-            menu: true,
-            nextStep: centre.ok && !centre.done ? tr('построить центр сечения') : undefined,
-          },
-        ];
+  const actions: ObjectAction[] =
+    contact || conic
+      ? []
+      : centre === null
+        ? [
+            {
+              id: 'section-parts',
+              label: plan.ok ? plan.label : tr('Построить вершины и стороны'),
+              effect: dispatch({ type: 'add-section-parts', id }),
+              disabled: !plan.ok || plan.done,
+              hint: !plan.ok
+                ? plan.reason
+                : plan.alongEdges.length > 0
+                  ? tr('{{0}} {{1}} {{2}} по ребру многогранника: отдельной линией {{3}}.', [
+                      plan.alongEdges.length === 1 ? tr('Сторона') : tr('Стороны'),
+                      plan.alongEdges.join(', '),
+                      plan.alongEdges.length === 1 ? tr('идёт') : tr('идут'),
+                      plan.alongEdges.length === 1 ? tr('она не проводится') : tr('они не проводятся'),
+                    ])
+                  : undefined,
+              primary: plan.ok && !plan.done,
+              menu: true,
+              nextStep: plan.ok && !plan.done ? tr('построить вершины и стороны сечения') : undefined,
+            },
+          ]
+        : [
+            {
+              id: 'section-center',
+              label: centre.ok ? centre.label : tr('Построить центр'),
+              effect: dispatch({ type: 'add-section-center', id }),
+              disabled: !centre.ok || centre.done,
+              hint: centre.ok ? undefined : centre.reason,
+              primary: centre.ok && !centre.done,
+              menu: true,
+              nextStep: centre.ok && !centre.done ? tr('построить центр сечения') : undefined,
+            },
+          ];
 
   if (section.target === undefined && !contact) {
     const solids = planSectionPolyhedra(scene, resolved, context.faces, id);
@@ -1328,6 +1391,22 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
       hint: !solids.ok ? solids.reason : solids.done ? solids.message : undefined,
       menu: true,
     });
+  }
+
+  // The part of a cone or a pyramid cut off by a section parallel to the base: offered only where it is one.
+  if (!contact && !conic) {
+    const cutOff = planCutOff(scene, resolved, context.faces, id);
+    if (cutOff.ok || cutOff.applicable) {
+      actions.push({
+        id: 'cut-off-body',
+        group: 'bodies',
+        label: tr('Построить отсечённое тело'),
+        effect: dispatch({ type: 'add-cut-off-body', id }),
+        disabled: !cutOff.ok || cutOff.done,
+        hint: !cutOff.ok ? cutOff.reason : cutOff.done ? cutOff.message : undefined,
+        menu: true,
+      });
+    }
   }
 
   if (stale && centre === null) {
@@ -1350,21 +1429,25 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
 
   actions.push(
     thicknessAction({ one: tr('сечение'), of: tr('сечения'), bold: tr('жирным') }, section.bold, { type: 'toggle-section-bold', id }),
-    {
-      id: 'section-area-task',
-      group: 'find',
-      label: tr('Найти площадь этого сечения'),
-      effect: dispatch({ type: 'set-task-from-section', id }),
-      confirm: shifted ? undefined : (taskReplacementConfirmation(context.state, 'section') ?? undefined),
-      disabled: shifted || undefined,
-      hint: shifted ? `${SHIFTED_SECTION_TASK}.` : undefined,
-      menu: true,
-    },
+    ...(conic
+      ? []
+      : [
+          {
+            id: 'section-area-task',
+            group: 'find' as const,
+            label: tr('Найти площадь этого сечения'),
+            effect: dispatch({ type: 'set-task-from-section', id }),
+            confirm: shifted ? undefined : (taskReplacementConfirmation(context.state, 'section') ?? undefined),
+            disabled: shifted || undefined,
+            hint: shifted ? `${shiftedSectionReason(scene, section)}.` : undefined,
+            menu: true,
+          },
+        ]),
   );
   // A circle has no vertices and no sides, so the press that removes them is not offered
   // at all rather than offered disabled: there is nothing to explain about a question
   // that is not asked (the same rule `hideableRef` follows for a vertex of the figure).
-  if (centre === null) {
+  if (centre === null && !conic) {
     actions.push({
       id: 'remove-section-parts',
       label: tr('Убрать вершины и стороны'),
@@ -1396,6 +1479,24 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
     menu: true,
   });
   return actions;
+}
+
+/**
+ * A teacher's mark has nothing to build on: it is a claim about its points, so what it offers is its removal.
+ * The count of arcs, ticks or arrows and the colour are set in its inspector, and hiding is the ordinary entry
+ * every construction gets (D-055).
+ */
+function markActions(state: AppState, id: string): ObjectAction[] {
+  if (!sceneMarks(state.scene).some((mark) => mark.id === id)) return [];
+  return [
+    {
+      id: 'remove-mark',
+      label: tr('Удалить отметку'),
+      effect: dispatch({ type: 'remove-mark', id }),
+      danger: true,
+      menu: true,
+    },
+  ];
 }
 
 function circleActions(scene: Scene, id: string, place: ScenePickHit | null): ObjectAction[] {
@@ -1482,7 +1583,7 @@ function polyhedronActions(context: ObjectActionContext, id: string): ObjectActi
     }),
     {
       id: 'remove-polyhedron',
-      label: tr('Удалить многогранник'),
+      label: polyhedron.color === 'water' ? tr('Удалить жидкость') : tr('Удалить многогранник'),
       effect: dispatch({ type: 'remove-polyhedron', id }),
       danger: true,
       menu: true,
@@ -1502,7 +1603,7 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
    * precise hits on points, one of which the solid itself covers.
    */
   const axisEnds: [string, string] | null =
-    body.kind === 'cylinder' ? [body.base, body.top] : body.kind === 'cone' ? [body.base, body.apex] : null;
+    body.kind === 'cone' ? [body.base, body.apex] : body.kind === 'sphere' ? null : [body.base, body.top];
   if (axisEnds) {
     const axisSegment =
       scene.segments.find(
@@ -1538,7 +1639,7 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
       effect: axial ? dispatch({ type: 'remove-section', id: axial.id }) : dispatch({ type: 'add-axial-section', bodyId: id }),
       active: Boolean(axial),
       danger: Boolean(axial),
-      hint: axial ? undefined : tr('Плоскость через ось: её вершины и стороны строит сам объект сечения.'),
+      hint: axial ? undefined : tr('Плоскость через ось: вершины и стороны сечения строятся вместе с ним.'),
       menu: true,
       repeatable: axial ? undefined : { kind: 'axial-section', label: tr('осевое сечение') },
       nextStep: axial ? undefined : tr('построить осевое сечение'),
@@ -1567,6 +1668,23 @@ function bodyActions(state: AppState, id: string, place: ScenePickHit | null): O
       menu: true,
       repeatable: transverse ? undefined : { kind: 'transverse-section', label: tr('поперечное сечение') },
       nextStep: transverse ? undefined : tr('построить поперечное сечение'),
+    });
+  }
+
+  if (body.kind === 'cylinder' || body.kind === 'cone') {
+    const resolved = resolveScene(scene);
+    const pour = planLiquid(scene, resolved, computeFigure(scene, resolved).faces, { kind: 'body', id });
+    actions.push({
+      id: 'pour-liquid',
+      label: tr('Налить до уровня'),
+      effect: dispatch({ type: 'pour-liquid', target: { kind: 'body', id } }),
+      disabled: !pour.ok || pour.done,
+      hint: !pour.ok
+        ? pour.reason
+        : pour.done
+          ? pour.message
+          : tr('Сечение на середине высоты и часть ниже него цвета воды; уровень двигает «Параллельный перенос».'),
+      menu: true,
     });
   }
 
@@ -1728,6 +1846,7 @@ function statementReferenceFor(selection: SceneObjectSelection): StatementRefere
     case 'section':
     case 'polyhedron-face':
     case 'axis':
+    case 'mark':
       return null;
   }
 }

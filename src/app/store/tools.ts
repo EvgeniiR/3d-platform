@@ -19,6 +19,7 @@ import { faceRefsForDisplay, lineEndsForDisplay, pointName } from '../../model/s
 import { addPoint, canonicalEdgeKey, sectionPlaneRef, suggestAuxName, withSegment } from '../../model/sceneObjects';
 import { SPACE_TARGET, type PointDef, type Scene, type SketchLine } from '../../model/types';
 import { planeClickToDef } from '../../model/onPlane';
+import { sceneSnapSteps } from '../../model/snapStep';
 import { sectionBasePlane } from '../../model/sections';
 import { getTaskSpec, slotTakes } from '../../solve/types';
 import { collectCrossings } from '../../model/crossings';
@@ -115,7 +116,7 @@ function displayFace(
  * `null` — the place cannot be described exactly: a degenerate face, a cone's axis, a
  * vanished vertex.
  */
-function pointAtHit(
+export function pointAtHit(
   state: AppState,
   hit: ScenePickHit,
   options: { origin?: 'segment'; crossings?: readonly SegmentCrossing[] } = {},
@@ -138,12 +139,11 @@ function pointAtHit(
     if (section?.target !== SPACE_TARGET || hiddenObjects(state).sections.has(section.id)) return null;
     const plane = sectionBasePlane(scene, resolveScene(scene), section);
     if (typeof plane === 'string') return null;
-    return pointForSpot(scene, { kind: 'new', def: planeClickToDef(sectionPlaneRef(section), vApprox(plane.normal), hit.at, snap) }, options.origin);
+    return pointForSpot(scene, { kind: 'new', def: planeClickToDef(sectionPlaneRef(section), vApprox(plane.normal), hit.at, { ...snap, step: sceneSnapSteps(scene).cell }) }, options.origin);
   }
   if (hit.kind === 'axis') {
     // An axis has no construction to snap to: the press gives `on-line` with an exact coordinate.
-    const whole = isFigureless(scene.points, scene.bodies.length);
-    return pointForSpot(scene, { kind: 'new', def: axisClickToDef(hit.axis, hit.at, { ...snap, whole }) }, options.origin);
+    return pointForSpot(scene, { kind: 'new', def: axisClickToDef(hit.axis, hit.at, { ...snap, step: sceneSnapSteps(scene).free }) }, options.origin);
   }
   if (hit.kind === 'line') {
     const resolved = resolveScene(scene);
@@ -199,7 +199,7 @@ function placedPointState(state: AppState, placed: { scene: Scene; id: string; c
   };
 }
 
-function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
+export function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
   if (hit.kind === 'circle') return finiteVec3(hit.at) && scene.circles.some((circle) => circle.id === hit.id);
   if (!finiteVec3(hit.at)) return false;
   if (hit.kind === 'axis') return true;
@@ -313,7 +313,7 @@ export const toolHandlers: Handlers<ToolAction> = {
     if (!gridIsTarget(state) || !finiteVec3(action.at)) return state;
     const placed = pointForSpot(
       state.scene,
-      { kind: 'new', def: gridClickToDef(action.at, { snap: state.faceSnap }) },
+      { kind: 'new', def: gridClickToDef(action.at, { snap: state.faceSnap, step: sceneSnapSteps(state.scene).cell }) },
       state.mode === 'draw' ? 'segment' : undefined,
     );
     if (state.mode === 'draw') return continueSegment(state, placed.scene, placed.id, placed.created);

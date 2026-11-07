@@ -173,7 +173,7 @@ export const routeLabels = {
       sections.join(tr(' и ')),
     ]),
   projection: (plane: string, line: string) => tr('параллельным проектированием на грань {{0}} вдоль {{1}}', [plane, line]),
-  parallelPlane: (line: string) => tr('через плоскость, параллельную данной, через {{0}}', [line]),
+  parallelPlane: (line: string) => tr('через плоскость, параллельную данной и проходящую через {{0}}', [line]),
   tracesFaces: () => tr('следами по граням'),
   tracesSection: (name: string) => tr('следами через диагональное сечение {{0}}', [name]),
   tracesSections: (names: readonly string[]) =>

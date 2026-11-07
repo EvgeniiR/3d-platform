@@ -55,7 +55,7 @@ describe('a dihedral construction precedes arithmetic and owns its finite witnes
       expect(text.indexOf('\\cos\\angle OHS=')).toBeGreaterThanOrEqual(0);
       expect(text.indexOf('SH\\perp AB')).toBeLessThan(text.indexOf('\\cos\\angle OHS='));
       expect(text.indexOf('SO\\perp HO')).toBeLessThan(text.indexOf('\\cos\\angle OHS='));
-      expect(final.note).toMatch(locale === 'ru' ? /линейн\S* угл/ : /linear angle/);
+      expect(final.note).toMatch(locale === 'ru' ? /линейн\S* угл/ : /plane angle of a dihedral angle/);
       expect(schoolTheoremLabel('angle.dihedral-half-plane')).not.toMatch(locale === 'ru' ? /построить/ : /construct/);
       if (locale === 'en') for (const step of steps) expect(`${step.title} ${step.note}`).not.toMatch(/[А-Яа-яЁё]/);
     },

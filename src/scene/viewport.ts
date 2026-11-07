@@ -48,19 +48,22 @@ import {
   unitVectorsDrawn,
   unitVectorArrows,
   unitVectorLabelAnchor,
+  unitVectorsLongEnough,
   type AxisExtent,
   type AxisFrame,
 } from './axes';
-import { boxRadius, figureBox, figureUnit, isFigureless } from '../geometry/extent';
-import { niceStep } from '../geometry/niceStep';
+import { boxRadius, figureUnit, isFigureless } from '../geometry/extent';
+import { gridLinePositions, gridPlan, gridStep, tickMarks, type GridPlan } from '../geometry/gridScale';
+import { decimalLabel } from '../i18n/numbers';
 import { frontViewOffset } from './frontView';
+import { renderedBox } from './gridCell';
 import { CIRCLE_STEPS } from '../geometry/sceneVisibility';
 import { outwardNormal } from '../geometry/visible';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { PracticeTarget, RenderFigure, RenderSegment } from './renderFigure';
 import type { SceneObjectSelection } from '../app/selection';
-import { PALETTE } from './palette';
+import { canvasIsDark, PALETTE } from './palette';
 import { NO_CONTAINMENT } from '../geometry/containment';
 
 const practiceKey = (target: PracticeTarget | null): string =>
@@ -73,7 +76,13 @@ export interface ViewportCallbacks extends PointerCallbacks {
    * moves the camera by itself.
    */
   fitCover?: () => SideCover;
+  /**
+   * Whether one unit is long enough on the screen for the unit vectors i, j, k to be drawn (`UNIT_VECTOR_LEAST_PX`):
+   * the menu says so beside their switch while they are not.
+   */
+  onUnitVectorsLength?: (long: boolean) => void;
 }
+
 
 const EMPTY_FIGURE: RenderFigure = {
   points: [],
@@ -82,6 +91,7 @@ const EMPTY_FIGURE: RenderFigure = {
   circles: [],
   sections: [],
   bodies: [],
+  marks: [],
   polyhedra: [],
   containment: NO_CONTAINMENT,
 };
@@ -168,11 +178,16 @@ export class Viewport {
   private sceneUnit = 5;
   private sceneCentre = new THREE.Vector3();
   private sceneBox = new THREE.Box3();
-  /** The cell and the scale for which the grid with the axes was built. */
+  /** The grid's half-sides and its cell, the scale for which the grid with the axes was built. */
+  private gridHalf = { x: 0, y: 0 };
   private gridSpan = 0;
   private gridUnit = 1;
   /** The axis lengths the axes were built for, as a string: the rebuild decision is made on it. */
   private axesKey = '';
+  /** The document's unit of length written after each axis letter («x, мм»); empty where the scale names none. */
+  private axisUnit = '';
+  /** A unit is long enough on the screen to draw i, j, k (`syncUnitVectorLength`). */
+  private unitVectorsLong = true;
   /** How far each axis is drawn now, kept to rebuild what a press can hit when the axes are shown or hidden. */
   private axisExtent: AxisExtent[] = [];
   private frameHandle = 0;
@@ -561,6 +576,15 @@ export class Viewport {
     this.dashing.apply();
   }
 
+  /** The unit of length the axes are marked in, written beside each axis letter; empty for none. */
+  setAxisUnit(unit: string): void {
+    this.invalidate();
+    if (this.axisUnit === unit) return;
+    this.axisUnit = unit;
+    this.rebuildGridAndAxes();
+    this.labels.dirty = true;
+  }
+
   /**
    * How large the drawing's readable parts are: letters, markers, line widths, arrows.
    *
@@ -610,7 +634,8 @@ export class Viewport {
   /** Fit the current figure without changing document or presentation state. */
   fitView(): void {
     this.invalidate();
-    this.rig.fitView(this.cueLayer.cues, this.foldLayer.active ? () => this.foldLayer.fit() : null);
+    const windows = this.figure.sections.filter((section) => section.window).flatMap((section) => section.corners);
+    this.rig.fitView(this.cueLayer.cues, this.foldLayer.active ? () => this.foldLayer.fit() : null, windows);
   }
 
   /** The frame widens for steps that draw farther out than it reaches (`CameraRig.widenFor`). */
@@ -695,11 +720,7 @@ export class Viewport {
    * `axes.test.ts`.
    */
   private figureBox(): THREE.Box3 {
-    const resolved = figureBox(
-      this.figure.points.map((point) => point.xyz as Vec),
-      this.figure.bodies.map((body) => body.solid),
-      this.figureless,
-    );
+    const resolved = renderedBox(this.figure);
     return new THREE.Box3(new THREE.Vector3(...resolved.min), new THREE.Vector3(...resolved.max));
   }
 
@@ -722,19 +743,49 @@ export class Viewport {
     return this.sceneUnit;
   }
 
-  /** The unit vectors i, j, k are on the drawing: their switch is on and the axes are shown (the scale rule is `drawnFlags`). */
+  /** The unit vectors i, j, k are on the drawing: their switch is on, the axes are shown (the scale rule is `drawnFlags`) and a unit is long enough on the screen. */
   private get unitVectorsShown(): boolean {
-    return unitVectorsDrawn(this.flags);
+    return unitVectorsDrawn(this.flags) && this.unitVectorsLong;
+  }
+
+  /** How many pixels one unit of the frame takes at the origin, in the camera drawn now. */
+  private pixelsPerUnit(): number {
+    const view = this.rig.view();
+    const height = this.container.clientHeight;
+    if (view instanceof THREE.OrthographicCamera) return height / (view.top - view.bottom);
+    const distance = Math.max(view.position.length(), 1e-9);
+    return height / (2 * Math.tan((this.rig.camera.fov * Math.PI) / 360) * distance);
+  }
+
+  /** Draws the unit vectors again, or stops drawing them, as the camera makes a unit longer or shorter than a readable arrow. */
+  private syncUnitVectorLength(): void {
+    const pixels = this.pixelsPerUnit();
+    const long = unitVectorsLongEnough(this.unitVectorsLong, pixels);
+    if (long === this.unitVectorsLong || !(pixels > 0)) return;
+    this.unitVectorsLong = long;
+    this.callbacks.onUnitVectorsLength?.(long);
+    if (unitVectorsDrawn(this.flags)) this.rebuildGridAndAxes();
   }
 
   /** The axes as they are clicked: the drawn spans while the axes are shown, none while they are hidden (D-073). */
   /** The grid as it is pressed: a target while it is drawn and the scene holds no figure; a hidden grid is no active area. */
   private syncGridPicking(): void {
-    this.picker.gridHalf = this.flags.grid && this.figureless ? this.gridSpan : null;
+    this.picker.gridHalf = this.flags.grid && this.figureless ? this.gridHalf : null;
   }
 
   private syncAxisPicking(): void {
     this.picker.axisSpans = axisPickSpans(this.axisExtent, this.flags.axes);
+  }
+
+  /** The grid: lines of the plane z = 0 at every multiple of the cell, in one geometry. */
+  private gridLines(plan: GridPlan): THREE.LineSegments {
+    const positions: number[] = [];
+    for (const x of gridLinePositions(plan.halfX, plan.step)) positions.push(x, -plan.halfY, 0, x, plan.halfY, 0);
+    for (const y of gridLinePositions(plan.halfY, plan.step)) positions.push(-plan.halfX, y, 0, plan.halfX, y, 0);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const material = new THREE.LineBasicMaterial({ color: PALETTE.grid, transparent: true, opacity: 0.55 });
+    return new THREE.LineSegments(geometry, material);
   }
 
   private rebuildGridAndAxes(): void {
@@ -742,8 +793,9 @@ export class Viewport {
     // vertices, and an empty scene gives a box symmetric about the origin instead of one
     // degenerate to a point, because of which the axes collapsed to a single cell.
     const box = this.figureBox();
-    const size = box.getSize(new THREE.Vector3());
-    const span = Math.max(4, Math.ceil(Math.max(size.x, size.y)) + 2);
+    // The cell of the grid and the step of the marks on the axes: one rule of the figure's size (`gridScale.ts`).
+    const step = gridStep(this.sceneRadius, this.figureless);
+    const plan = gridPlan({ min: box.min.toArray(), max: box.max.toArray() }, step);
 
     // The axis runs from the figure's edge to the figure's edge with a small overshoot: the arrow
     // stands beyond the body, not inside it, and falls in the «fit to view» frame together with
@@ -757,6 +809,7 @@ export class Viewport {
         centre: [this.sceneCentre.x, this.sceneCentre.y, this.sceneCentre.z],
         radius: this.sceneRadius,
         unit: this.unit,
+        step,
       },
       unitVectors,
     );
@@ -790,9 +843,10 @@ export class Viewport {
     // and arrows costs more than everything else together. We rebuild it only when the cell
     // changed, the scale moved noticeably, or an axis grew by half a division.
     const numbers = axisNumbersDrawn(this.flags);
-    const key = `${span}|${this.drawScale}|${unitVectors}|${numbers}|${axes.map((axis) => `${axis.forward}:${axis.backward}:${axis.headHeight < this.unit * 0.07 * this.drawScale ? axis.headHeight.toFixed(3) : 'full'}`).join(',')}`;
-    if (this.gridSpan === span && this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
-    this.gridSpan = span;
+    const key = `${this.axisUnit}|${step}|${plan.halfX}|${plan.halfY}|${this.drawScale}|${unitVectors}|${numbers}|${axes.map((axis) => `${axis.forward}:${axis.backward}:${axis.headHeight < this.unit * 0.07 * this.drawScale ? axis.headHeight.toFixed(3) : 'full'}`).join(',')}`;
+    if (this.axesKey === key && Math.abs(this.unit / this.gridUnit - 1) < 0.02) return;
+    this.gridHalf = { x: plan.halfX, y: plan.halfY };
+    this.gridSpan = Math.max(plan.halfX, plan.halfY);
     this.gridUnit = this.unit;
     this.axesKey = key;
 
@@ -800,12 +854,7 @@ export class Viewport {
     this.clear(this.groups.axes);
     this.labels.setOriginLabel(null);
 
-    const grid = new THREE.GridHelper(span * 2, span * 2, PALETTE.grid, PALETTE.grid);
-    grid.rotation.x = Math.PI / 2;
-    const gridMaterial = grid.material as THREE.LineBasicMaterial;
-    gridMaterial.transparent = true;
-    gridMaterial.opacity = 0.55;
-    this.groups.grid.add(grid);
+    this.groups.grid.add(this.gridLines(plan));
 
     for (const axis of axes) {
       const end = axis.dir.clone().multiplyScalar(axis.forward);
@@ -826,15 +875,14 @@ export class Viewport {
         this.groups.axes.add(this.kit.fatLine([start, end], axis.color, 1.7));
       }
       if (axis.headHeight > 0) this.groups.axes.add(this.kit.arrowHead(end, axis.dir, axis.color, axis.headHeight));
-      const label = makeLabel(axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
+      const label = makeLabel(this.axisUnit ? `${axis.label}, ${this.axisUnit}` : axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
       label.element.dataset.axisLabel = axis.label;
       this.groups.axes.add(label);
 
-      // Unit ticks as one geometry — so that the scale is visible but the scene stays light.
+      // The marks at the multiples of the grid's step as one geometry — so that the scale is visible but the scene stays light.
       const ticks: number[] = [];
       const half = this.unit * 0.02;
-      for (let k = -Math.floor(axis.backward); k <= Math.floor(axis.forward); k += 1) {
-        if (k === 0) continue;
+      for (const k of tickMarks(axis.backward, axis.forward, step)) {
         const at = axis.dir.clone().multiplyScalar(k);
         const from = at.clone().addScaledVector(axis.tick, -half);
         const to = at.clone().addScaledVector(axis.tick, half);
@@ -843,7 +891,7 @@ export class Viewport {
       const tickGeometry = new THREE.BufferGeometry();
       tickGeometry.setAttribute('position', new THREE.Float32BufferAttribute(ticks, 3));
       this.groups.axes.add(new THREE.LineSegments(tickGeometry, new THREE.LineBasicMaterial({ color: axis.color })));
-      if (numbers) this.addTickNumbers(axis);
+      if (numbers) this.addTickNumbers(axis, step);
     }
 
     if (unitVectors) this.addUnitVectors(axes.map((axis) => axis.color));
@@ -872,18 +920,18 @@ export class Viewport {
   }
 
   /**
-   * The integers on the ticks of one axis, as labels that stand beside their ticks: below a horizontal
-   * axis, left of the vertical one. A long axis gets a coarser row to begin with (the label layer thins
-   * what is left to the room on screen, `LabelLayer.layout`).
+   * The numbers on the ticks of one axis, as labels that stand beside their ticks: below a horizontal
+   * axis, left of the vertical one. The ticks are few by construction (`tickMarks`); the label layer thins
+   * what is left to the room on screen (`LabelLayer.layout`).
    */
-  private addTickNumbers(axis: { dir: THREE.Vector3; label: string; forward: number; backward: number; headHeight: number }): void {
-    const last = Math.floor(axis.forward);
-    const first = -Math.floor(axis.backward);
-    const every = niceStep((last - first) / 60);
-    for (let k = Math.ceil(first / every) * every; k <= last; k += every) {
+  private addTickNumbers(
+    axis: { dir: THREE.Vector3; label: string; forward: number; backward: number; headHeight: number },
+    step: number,
+  ): void {
+    for (const k of tickMarks(axis.backward, axis.forward, step)) {
       // The number of a tick under the arrowhead would be written over it.
-      if (k === 0 || axis.forward - k < axis.headHeight) continue;
-      const label = makeLabel(String(k), axis.dir.clone().multiplyScalar(k), 'tick');
+      if (axis.forward - k < axis.headHeight) continue;
+      const label = makeLabel(decimalLabel(String(k)), axis.dir.clone().multiplyScalar(k), 'tick');
       if (axis.label === 'z') label.center.set(1.6, 0.5);
       else label.center.set(0.5, 1.35);
       label.element.dataset.tickAxis = axis.label;
@@ -921,6 +969,7 @@ export class Viewport {
     this.clear(this.groups.vertices);
     this.clear(this.groups.pick);
     this.picker.segmentSpans.length = 0;
+    this.picker.markSpans.length = 0;
 
     for (const face of this.figure.faces) {
       if (face.corners.length < 3) continue;
@@ -1052,7 +1101,11 @@ export class Viewport {
       // and the fill is by the same fan as for a polygon.
       const path = section.circle ? circlePath(section.circle.center, section.circle.normal, section.circle.radius, CIRCLE_STEPS) : null;
       const corners = path ?? section.corners;
-      const sides = path ? pathSpans(path).map(([a, b]) => ({ a, b })) : section.sides;
+      // An oblique section: the chords across a base are its sides, and the sampled spans of its curve
+      // are drawn beside them, each with the point of the curve its visibility is asked at.
+      const sides: { a: Vec; b: Vec; mid?: Vec }[] = path
+        ? pathSpans(path).map(([a, b]) => ({ a, b }))
+        : [...section.sides, ...(section.curve?.spans ?? []).map((span) => ({ a: span.from, b: span.to, mid: span.mid }))];
       for (const side of sides) {
         const from = new THREE.Vector3(...side.a);
         const to = new THREE.Vector3(...side.b);
@@ -1066,6 +1119,9 @@ export class Viewport {
           solid,
           dashed,
           ...(section.circle === undefined ? {} : { arc: section.circle }),
+          ...(section.curve === undefined || side.mid === undefined
+            ? {}
+            : { surface: { solid: section.curve.solid, bodyId: section.curve.bodyId, mid: side.mid } }),
         });
         this.groups.pick.add(this.sectionPicker(from, to, section.id, section.window === true));
       }
@@ -1077,7 +1133,9 @@ export class Viewport {
               color: section.color,
               transparent: true,
               // Planes stand in numbers around one figure, so each of them is a lighter wash than a section.
-              opacity: section.window ? 0.1 : 0.22,
+              // On the dark canvas a wash of orange over navy only darkens it into a slab: the window adds light instead.
+              opacity: section.window ? (canvasIsDark() ? 0.16 : 0.1) : 0.22,
+              blending: section.window && canvasIsDark() ? THREE.AdditiveBlending : THREE.NormalBlending,
               side: THREE.DoubleSide,
               depthWrite: false,
             }),
@@ -1086,6 +1144,21 @@ export class Viewport {
         const area = new THREE.Mesh(fanGeometry(corners), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
         area.userData = { kind: 'section', id: section.id, area: true, ...(section.window ? { window: true } : {}) };
         this.groups.pick.add(area);
+      }
+    }
+
+    // A teacher's mark is a few short strokes beside the lines it speaks of, solid and heavier than the edges
+    // even where it stands on a hidden line: a tick that sinks between the dashes of its edge cannot be read.
+    // Each link of a stroke is a thin target of the picker: only what is drawn here can be pressed (D-073).
+    for (const mark of this.figure.marks) {
+      for (const stroke of mark.strokes) {
+        for (let index = 0; index + 1 < stroke.length; index += 1) {
+          const from = new THREE.Vector3(...stroke[index]);
+          const to = new THREE.Vector3(...stroke[index + 1]);
+          if (from.distanceToSquared(to) < 1e-12) continue;
+          this.groups.edges.add(this.kit.fatSegments([[from, to]], mark.color, 4.2));
+          this.picker.markSpans.push({ id: mark.id, a: toTriple(from), b: toTriple(to) });
+        }
       }
     }
 
@@ -1108,7 +1181,7 @@ export class Viewport {
     // The dot and the sphere that takes a click at it keep their ratio: a marker
     // enlarged for the back row that answered only its former, smaller area would be
     // teaching the class to aim beside it.
-    const vertexRadius = Math.max(this.unit * 0.017, 0.02) * this.drawScale;
+    const vertexRadius = this.unit * 0.017 * this.drawScale;
     for (const point of this.figure.points) {
       const position = new THREE.Vector3(...point.xyz);
       const isVertex = point.role === 'vertex';
@@ -1206,7 +1279,7 @@ export class Viewport {
 
   private rebuildMarkers(): void {
     this.clear(this.groups.markers);
-    const radius = Math.max(this.unit * 0.032, 0.035) * this.drawScale;
+    const radius = this.unit * 0.032 * this.drawScale;
     const add = (id: string, color: number, opacity: number, order: number, scale = 1, matchTouchZone = false) => {
       const point = this.figure.points.find((p) => p.id === id);
       if (!point) return;
@@ -1283,7 +1356,7 @@ export class Viewport {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
     const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(Math.max(this.unit * 0.035, 0.035), Math.max(this.unit * 0.035, 0.035), length, 8, 1, true),
+      new THREE.CylinderGeometry(this.unit * 0.035, this.unit * 0.035, length, 8, 1, true),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     mesh.position.copy(from).addScaledVector(direction, 0.5);
@@ -1299,7 +1372,7 @@ export class Viewport {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
     const mesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(Math.max(this.unit * 0.035, 0.035), Math.max(this.unit * 0.035, 0.035), length, 8, 1, true),
+      new THREE.CylinderGeometry(this.unit * 0.035, this.unit * 0.035, length, 8, 1, true),
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     mesh.position.copy(from).addScaledVector(direction, 0.5);
@@ -1486,6 +1559,7 @@ export class Viewport {
     if (this.labels.dirty) this.needsRender = true;
     if (!this.needsRender) return;
     this.needsRender = false;
+    this.syncUnitVectorLength();
     // Dashing depends on where one looks from, so it is checked every frame —
     // but the recomputation itself runs only if the camera has moved.
     if (this.flags.dashed) this.dashing.apply();

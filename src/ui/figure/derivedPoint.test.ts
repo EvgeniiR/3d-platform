@@ -13,6 +13,7 @@ import {
   polyhedronCenterOf,
   polyhedronSphereOf,
   ratioInputStatus,
+  triangleStatus,
   type DerivedKind,
   type DerivedPointInputs,
 } from './derivedPoint';
@@ -152,5 +153,40 @@ describe('the centres of the spheres of a figure and of a cone', () => {
       expect(pendingPointDefinition(inputs, env)).toEqual({ kind: 'cone-sphere-center', sphere, bodyId: body.id });
       expect(pointFormReady(inputs, pointKindNeeds(kind), { ...env, chosenBody: undefined })).toBe(false);
     }
+  });
+});
+
+describe('the centres of a triangle on three points', () => {
+  const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);
+  const resolved = resolveScene(scene);
+  const [one, two, three] = vertices;
+  const kinds = ['triangle-centroid', 'triangle-incentre', 'triangle-circumcentre', 'triangle-orthocentre'] as const;
+  const centres = ['centroid', 'incentre', 'circumcentre', 'orthocentre'] as const;
+
+  it('ask three different points and stand for the definition the model resolves', () => {
+    kinds.forEach((kind, index) => {
+      const inputs = inputsOf({ kind, source: one, first: two, second: three });
+      const env = { ...environment, resolved };
+      expect(pointKindNeeds(kind).triangle).toBe(true);
+      expect(pointFormReady(inputs, pointKindNeeds(kind), env)).toBe(true);
+      expect(pendingPointDefinition(inputs, env)).toEqual({ kind: 'triangle-point', centre: centres[index], refs: [one, two, three] });
+      expect(pointFormReady(inputsOf({ kind, source: one, first: one, second: three }), pointKindNeeds(kind), env)).toBe(false);
+      expect(pointFormReady(inputsOf({ kind, source: one, first: two }), pointKindNeeds(kind), env)).toBe(false);
+    });
+    expect(pointKindNeeds('midpoint').triangle).toBe(false);
+  });
+
+  it('say why three points are no triangle', () => {
+    const same = triangleStatus(inputsOf({ kind: 'triangle-centroid', source: one, first: one, second: two }), resolved);
+    expect(same.ok).toBe(false);
+    const empty = triangleStatus(inputsOf({ kind: 'triangle-centroid' }), resolved);
+    expect(empty).toEqual({ ok: false, reason: '' });
+    expect(triangleStatus(inputsOf({ kind: 'triangle-centroid', source: one, first: two, second: three }), resolved).ok).toBe(true);
+  });
+
+  it('need three points of the scene', () => {
+    const tiny = { ...scene, points: scene.points.slice(0, 2) };
+    expect(pointKindPrerequisite('triangle-incentre', tiny, resolveScene(tiny), [])).toBe('Нужны хотя бы три точки.');
+    expect(pointKindPrerequisite('triangle-incentre', scene, resolved, [])).toBeNull();
   });
 });

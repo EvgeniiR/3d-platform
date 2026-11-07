@@ -70,6 +70,45 @@ describe('a round solid in a round solid', () => {
     expect(solidWithinSolid(outer, sphere([0, 0, 1.9], 0.2), TOL)).toBe(false);
   });
 
+  it('counts a sphere on the axis of a frustum by its distance to the slanted side and to both caps, over a sweep of placements', () => {
+    // A frustum of radii 3 and 1 and height 4, and a sphere of every radius at every height on its axis.
+    const [lower, upper, height] = [3, 1, 4];
+    const outer: Solid = { kind: 'frustum', base: [0, 0, 0], top: [0, 0, height], radius: lower, topRadius: upper };
+    // The slanted side in the axial half-plane runs from (lower, 0) to (upper, height): the distance of (0, z) to it.
+    const slope = Math.hypot(upper - lower, height);
+    const distance = (z: number) => Math.abs(-lower * height - z * (upper - lower)) / slope;
+    let inside = 0;
+    let outside = 0;
+    for (let z = 0; z <= height + 1e-9; z += 0.125)
+      for (let radius = 0.1; radius <= 2.5; radius += 0.1) {
+        const expected = z - radius >= -1e-9 && height - z - radius >= -1e-9 && distance(z) - radius >= -1e-9;
+        // Keep clear of the exact touching placements, where either answer is within the tolerance.
+        const margin = Math.min(z - radius, height - z - radius, distance(z) - radius);
+        if (Math.abs(margin) < 1e-6) continue;
+        expect(solidWithinSolid(outer, sphere([0, 0, z], radius), TOL), `z=${z} r=${radius}`).toBe(expected);
+        if (expected) inside += 1;
+        else outside += 1;
+      }
+    expect(inside).toBeGreaterThan(20);
+    expect(outside).toBeGreaterThan(100);
+  });
+
+  it('counts a frustum in a cylinder and a cone in a frustum by their rims, and a frustum in itself', () => {
+    const frustum = (base: Vec, top: Vec, radius: number, topRadius: number): Solid => ({ kind: 'frustum', base, top, radius, topRadius });
+    const outer = frustum([0, 0, 0], [0, 0, 4], 3, 1);
+    expect(solidWithinSolid(cylinder([0, 0, 0], [0, 0, 4], 3.001), outer, TOL)).toBe(true);
+    expect(solidWithinSolid(cylinder([0, 0, 0], [0, 0, 4], 2.9), outer, TOL)).toBe(false);
+    // The same frustum, a smaller one standing on the same base, and one that leans out of the slanted side.
+    expect(solidWithinSolid(outer, outer, TOL)).toBe(true);
+    expect(solidWithinSolid(outer, frustum([0, 0, 0], [0, 0, 2], 2.4, 1.9), TOL)).toBe(true);
+    expect(solidWithinSolid(outer, frustum([0, 0, 0], [0, 0, 2], 2.4, 2.1), TOL)).toBe(false);
+    expect(solidWithinSolid(outer, cone([0, 0, 0], [0, 0, 3], 1), TOL)).toBe(true);
+    expect(solidContains(outer, [2.4, 0, 1], TOL)).toBe(true);
+    expect(solidContains(outer, [2.6, 0, 1], TOL)).toBe(false);
+    // The rim circles of a frustum are two: the lower and the smaller upper one.
+    expect(solidCircles(outer).map((circle) => circle.radius)).toEqual([3, 1]);
+  });
+
   it('counts a cylinder in a cylinder: strictly inside, coaxial on shared base centres, and coincident', () => {
     const outer = cylinder([0, 0, 0], [0, 0, 2], 1);
     expect(solidWithinSolid(outer, cylinder([0, 0, 0.5], [0, 0, 1.5], 0.5), TOL)).toBe(true);

@@ -3,7 +3,7 @@ import { openConstructionForm } from './helpers';
 import { fillTaskField } from './helpers';
 import { inspectorAction, libraryButton, libraryDialog } from './helpers';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, pointCentres, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
+import { canvas, clickScene, openUnavailableEntries, pointCentres, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 
 /** The drawing tabs above the centre column; “Figure” also names a filter in the catalogue. */
@@ -169,7 +169,7 @@ test('an «edge and point» pair builds a section, and its vertices and sides wi
   // The leading action gives letters that can be named aloud, and with one undo step.
   await inspector.getByRole('button', { name: 'Построить вершины и стороны', exact: true }).click();
   await expect(inspector.getByRole('button', { name: 'Вершины и стороны уже построены' })).toBeDisabled();
-  await page.getByRole('button', { name: 'К обзору' }).click();
+  await page.getByRole('button', { name: 'Обзор фигуры' }).click();
   // Side AB runs along a polyhedron edge and is not drawn as a second line (D-030), so
   // the section has one fewer drawn sides than vertices.
   await expect(page.getByTestId('segment-row')).toHaveCount(3);
@@ -193,6 +193,7 @@ test('a pair refuses in words when the point lies on the line itself', async ({ 
   // The refusal is spoken the moment the last object is named, and it stays beside that
   // very button — both objects are deliberately left chosen (D-069).
   await expect(page.locator('.toast')).toContainText('лежит на этой прямой');
+  await openUnavailableEntries(page.locator('.column--left .several-inspector'));
   const build = page.locator('.column--left .several-inspector .object-action-entry').filter({ hasText: 'Построить сечение плоскостью' });
   await expect(build.getByRole('button')).toBeDisabled();
   await expect(build.locator('.hint')).toContainText('лежит на этой прямой');

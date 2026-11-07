@@ -32,7 +32,8 @@ import { ensureFaceCircleCenter } from './circleConstructions';
 
 export interface RelatedBodyRequest {
   relation: InscriptionKind;
-  guest: SceneBody['kind'];
+  /** The guest bodies a figure or another body can be given: a frustum is only built, never inscribed. */
+  guest: Exclude<SceneBody['kind'], 'frustum'>;
   host: BodyHost;
   /** Base face ids (display order) for a cylinder or cone in the figure; absent = the default base. */
   base?: readonly string[];
@@ -340,7 +341,7 @@ export function figureBodyRequests(scene: Scene): RelatedBodyRequest[] {
   const kind = figureKind(scene);
   if (!kind) return [];
   const host: BodyHost = { kind: 'figure' };
-  const guests: SceneBody['kind'][] = [
+  const guests: RelatedBodyRequest['guest'][] = [
     'sphere',
     ...(PRISM_FAMILY.has(kind.code) ? (['cylinder'] as const) : []),
     ...(PYRAMID_FAMILY.has(kind.code) ? (['cone'] as const) : []),

@@ -60,12 +60,13 @@ async function render(state: AppState, selections: SceneObjectSelections): Promi
   );
 }
 
-it('uses one mathematical inspector title and a compact figure identity with explicit object navigation', async () => {
+it('uses one mathematical inspector title and one labelled way back to the figure overview', async () => {
   const state = createInitialState();
   await render(state, [{ kind: 'point', id: state.scene.points[0].id }]);
   expect(container!.querySelectorAll('.context-panel__head strong')).toHaveLength(1);
-  expect(container!.querySelector('.figure-identity')).not.toBeNull();
-  expect(container!.querySelector('.construction-figure-summary .overview-card__summary')).toBeNull();
+  expect(container!.querySelector('.figure-identity')).toBeNull();
+  const back = [...container!.querySelectorAll<HTMLButtonElement>('.context-panel__head .btn')].find((b) => b.textContent?.includes('Обзор фигуры'));
+  expect(back).toBeDefined();
   const choose = container!.querySelector<HTMLButtonElement>('.context-panel__head .popover__button')!;
   expect(choose.textContent).toContain('Другой объект');
   await act(async () => choose.click());

@@ -135,8 +135,15 @@ for (const locale of ['ru', 'en'] as const) {
         const summary = detail.locator('summary');
         await targetSize(selection, minimum);
         await targetSize(summary, minimum);
-        const selectionBox = (await selection.boundingBox())!;
-        const summaryBox = (await summary.boundingBox())!;
+        // Both boxes are read in one frame: two protocol round trips can straddle a sub-pixel scroll or reflow.
+        const { selectionBox, summaryBox } = await method.evaluate((element) => {
+          const rect = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+          const [selected, opener] = [rect('.method-option__selection'), rect('.method-option__details summary')];
+          return {
+            selectionBox: { x: selected.x, y: selected.y, width: selected.width, height: selected.height },
+            summaryBox: { x: opener.x, y: opener.y, width: opener.width, height: opener.height },
+          };
+        });
         expect((await method.locator('.method-option__copy').boundingBox())!.width).toBeGreaterThanOrEqual(100);
         if (stacked) expect(summaryBox.y).toBeGreaterThanOrEqual(selectionBox.y + selectionBox.height);
         else {

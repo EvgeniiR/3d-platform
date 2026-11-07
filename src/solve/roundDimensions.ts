@@ -51,7 +51,7 @@ export function roundDimensionEvidence(
   }
   if (heightNeeded) {
     requiredPoints.add(body.base);
-    requiredPoints.add(body.kind === 'cylinder' ? body.top : body.apex);
+    requiredPoints.add(body.kind === 'cone' ? body.apex : body.top);
   }
   const givens = roundBodyGivens(scene, body);
   const points = new Map<string, Pt>();
@@ -186,7 +186,7 @@ export function roundDimensionEvidence(
           {
             kind: 'segment',
             from: geometry.base,
-            to: geometry.kind === 'cylinder' ? geometry.top : geometry.apex,
+            to: geometry.kind === 'cone' ? geometry.apex : geometry.top,
             color: 'result',
             label: 'h',
           },
@@ -194,8 +194,8 @@ export function roundDimensionEvidence(
       });
     } else {
       const from = points.get(body.base),
-        to = points.get(body.kind === 'cylinder' ? body.top : body.apex);
-      const far = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+        to = points.get(body.kind === 'cone' ? body.apex : body.top);
+      const far = geometry.kind === 'cone' ? geometry.apex : geometry.top;
       if (from && to) {
         if (!vEq(from.position, geometry.base) || !vEq(to.position, far))
           result.error = tr('Заданные точки оси не соответствуют выбранному телу.');

@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { plural } from '../i18n/plural';
 import { radEq, radIsZero } from '../math/rad';
 import { type V3, vAdd, vDot, vEq, vLenSq, vSub } from '../math/vec3';
 import { classifyPolygon } from './polygonKind';
@@ -84,12 +85,22 @@ export function polyhedronKindLabel(kind: PolyhedronKind, grammaticalCase: Gramm
           : tr('правильной треугольной пирамиды');
     case 'tetrahedron':
       return masculine(tr('тетраэдр'), tr('тетраэдра'));
-    case 'regular-pyramid':
+    case 'regular-pyramid': {
+      // The English name of the regular quadrilateral pyramid is the square pyramid; a general one stays quadrilateral.
+      const base =
+        kind.n !== 4
+          ? n
+          : nominative
+            ? tr('четырёхугольная', [], undefined, 'pyramid.regular')
+            : accusative
+              ? tr('четырёхугольную', [], undefined, 'pyramid.regular')
+              : tr('четырёхугольной', [], undefined, 'pyramid.regular');
       return nominative
-        ? tr('правильная {{0}} пирамида', [n])
+        ? tr('правильная {{0}} пирамида', [base])
         : accusative
-          ? tr('правильную {{0}} пирамиду', [n])
-          : tr('правильной {{0}} пирамиды', [n]);
+          ? tr('правильную {{0}} пирамиду', [base])
+          : tr('правильной {{0}} пирамиды', [base]);
+    }
     case 'pyramid':
       return nominative ? tr('{{0}} пирамида', [n]) : accusative ? tr('{{0}} пирамиду', [n]) : tr('{{0}} пирамиды', [n]);
     case 'cube':
@@ -114,10 +125,15 @@ export function polyhedronKindLabel(kind: PolyhedronKind, grammaticalCase: Gramm
       return masculine(tr('правильный октаэдр'), tr('правильного октаэдра'));
     case 'octahedron':
       return masculine(tr('октаэдр'), tr('октаэдра'));
-    case 'polyhedron':
-      return genitive
-        ? tr('многогранника с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces])
-        : tr('многогранник с {{0}} вершинами и {{1}} гранями', [kind.vertices, kind.faces]);
+    case 'polyhedron': {
+      const counts = [
+        kind.vertices,
+        plural(kind.vertices, tr('вершиной'), tr('вершинами'), tr('вершинами')),
+        kind.faces,
+        plural(kind.faces, tr('гранью'), tr('гранями'), tr('гранями')),
+      ];
+      return genitive ? tr('многогранника с {{0}} {{1}} и {{2}} {{3}}', counts) : tr('многогранник с {{0}} {{1}} и {{2}} {{3}}', counts);
+    }
   }
 }
 

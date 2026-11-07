@@ -28,13 +28,16 @@ export type PlaneForm = 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 
  * through skew lines there is exactly one such pair, through coplanar ones there is none or
  * infinitely many. The drawing press and the solver of the construction task say it alike.
  */
-export const NOT_SKEW_PAIR = tr('Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.');
+export const NOT_SKEW_PAIR = tr('Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.');
 
 /** Why a plane through a point perpendicular to a line fills no task field: the solver has not learned it (D-097). */
 export const PERPENDICULAR_PLANE_TASK = tr('Плоскость, перпендикулярная прямой, в задаче не поддерживается');
 
 /** Why a plane of the coordinate frame fills no task field: the solver has not learned it (D-102). */
 export const FRAME_PLANE_TASK = tr('Координатная плоскость в задаче не поддерживается');
+
+/** Why a tangent plane of a cylinder or a cone fills no task field: the solver has not learned it (D-097). */
+export const TANGENT_PLANE_TASK = tr('Касательная плоскость в задаче не поддерживается');
 
 export const PLANE_FORMS: readonly PlaneForm[] = ['parallel-line', 'parallel-lines', 'parallel-plane', 'perpendicular-line'];
 
@@ -57,8 +60,17 @@ export const COORDINATE_PLANE_FORMS: readonly CoordinatePlaneForm[] = [
   ...COORDINATE_AXES.map((axis) => `axis-perpendicular-${axis}` as const),
 ];
 
+/**
+ * The tangent plane of a cylinder or a cone at a point of its lateral surface: a plane in space, held by it and by the
+ * points built on it, like the frame planes, so no solver reads it (D-097, D-103).
+ */
+export type TangentPlaneForm = 'tangent-generator';
+
 /** The forms a point definition's plane may carry. */
-export type PointPlaneForm = PlaneForm | CoordinatePlaneForm;
+export type PointPlaneForm = PlaneForm | CoordinatePlaneForm | TangentPlaneForm;
+
+/** Whether the form is one no solver has learned: a frame plane or a tangent plane. */
+export const isSolverBlindForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm | TangentPlaneForm => isCoordinatePlaneForm(form) || form === 'tangent-generator';
 
 export const isCoordinatePlaneForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm =>
   form !== undefined && (COORDINATE_PLANE_FORMS as readonly string[]).includes(form);
@@ -99,7 +111,13 @@ export type FigurePlaneDef =
 export type PlaneDef =
   | FigurePlaneDef
   | { form: 'coordinate'; plane: CoordinatePlane }
-  | { form: 'axis-perpendicular'; axis: CoordinateAxis; point: string };
+  | { form: 'axis-perpendicular'; axis: CoordinateAxis; point: string }
+  /**
+   * The plane through `point` whose normal is (u × v) × u, with u the direction of `along` and v the vector from its
+   * first end to `toward`: a cylinder's tangent plane (`along` the axis, `toward` the point itself) and a cone's
+   * (`along` the generator from the apex, `toward` the base centre). Exact: no radius and no root.
+   */
+  | { form: 'tangent-generator'; point: string; along: Pair; toward: string };
 
 export interface PlaneNames {
   point(id: string): string;
@@ -158,6 +176,12 @@ export function readPlaneRef(ref: PointPlaneRef, options?: { exactlyThree?: bool
     if (a === b) return tr('Две точки прямой должны быть разными');
     return { form, point: m, line: [a, b] };
   }
+  if (form === 'tangent-generator') {
+    if (refs.length !== 4) return tr('Касательная плоскость задаётся точкой касания, двумя точками прямой и ещё одной точкой');
+    const [m, a, b, w] = refs;
+    if (a === b) return tr('Две точки прямой должны быть разными');
+    return { form, point: m, along: [a, b], toward: w };
+  }
   const plane = COORDINATE_PLANES.find((candidate) => coordinatePlaneForm(candidate) === form);
   if (plane) {
     if (refs.length !== 0) return tr('Координатная плоскость не задаётся точками');
@@ -190,6 +214,8 @@ export function planeRefKey(ref: PointPlaneRef): string {
       return `${r[0]}//${r.slice(1).sort().join('|')}`;
     case 'perpendicular-line':
       return `${r[0]}⊥${sortPair(r[1], r[2])}`;
+    case 'tangent-generator':
+      return `${r[0]}⌒${r[1]}|${r[2]}|${r[3]}`;
     case 'coordinate-xy':
     case 'coordinate-yz':
     case 'coordinate-zx':
@@ -337,6 +363,17 @@ export function resolvePlaneDef(
       if (vEq(pos(a), pos(b))) return fail(tr('Точки {{0}} и {{1}} совпадают: прямая {{2}} не задана', [name(a), name(b), line(a, b)]));
       return ok(pos(def.point), vSub(pos(b), pos(a)));
     }
+    case 'tangent-generator': {
+      const [a, b] = def.along;
+      if (!load([def.point, a, b, def.toward])) return fail(dependencyError!);
+      if (vEq(pos(a), pos(b))) return fail(tr('Точки {{0}} и {{1}} совпадают: прямая {{2}} не задана', [name(a), name(b), line(a, b)]));
+      const u = vSub(pos(b), pos(a));
+      const n = vCross(vCross(u, vSub(pos(def.toward), pos(a))), u);
+      if (vIsZero(n)) {
+        return fail(tr('Точка {{0}} лежит на прямой {{1}}: касательная плоскость в ней не определена', [name(def.toward), line(a, b)]));
+      }
+      return ok(pos(def.point), n);
+    }
     case 'coordinate':
       return ok(V3_ZERO, axisDirection(planeNormalAxis(def.plane)));
     case 'axis-perpendicular': {
@@ -380,6 +417,10 @@ export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | '
       const perpendicular = sign === '∥' ? '⊥' : '\\perp';
       return field ? `(${m} ${perpendicular} ${line})` : tr('через {{0}} перпендикулярно {{1}}', [m, line]);
     }
+    case 'tangent-generator': {
+      const m = names.point(def.point);
+      return field ? `(${m} ⌒ ${names.line(...def.along)})` : tr('через {{0}} касательно к телу', [m]);
+    }
     case 'coordinate':
       return coordinatePlaneLabel(def.plane);
     case 'axis-perpendicular': {
@@ -421,6 +462,8 @@ export function planeParallelThrough(of: PointPlaneRef, point: string): PointPla
       // Planes perpendicular to one line are parallel to one another.
       result = { refs: [point, ...def.line], form: 'perpendicular-line' };
       break;
+    case 'tangent-generator':
+      return tr('Плоскость, параллельную касательной плоскости, площадка не строит');
     // A plane parallel to a coordinate plane is read as perpendicular to the axis (D-102): the second reading
     // fails for a point lying in the plane.
     case 'coordinate':

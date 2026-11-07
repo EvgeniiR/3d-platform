@@ -14,6 +14,7 @@ import {
   type PlaneForm,
   type PlaneNames,
   type PointPlaneRef,
+  TANGENT_PLANE_TASK,
 } from '../model/planeRef';
 
 import type { GivenPlane, Pt, SolveInput } from './types';
@@ -63,6 +64,7 @@ export function givenPlane(
   if (def.form === 'perpendicular-line') return PERPENDICULAR_PLANE_TASK;
   // The solver's own planes are those of the figure; a plane of the coordinate frame is refused at this boundary.
   if (def.form === 'coordinate' || def.form === 'axis-perpendicular') return FRAME_PLANE_TASK;
+  if (def.form === 'tangent-generator') return TANGENT_PLANE_TASK;
   const lost = ref.refs.find((id) => !byId.has(id));
   if (lost !== undefined) return missing?.(lost) ?? tr('Точка {{0}} не найдена', [lost]);
   const at = (id: string) => byId.get(id) as Pt;

@@ -1,9 +1,9 @@
 /** Exact regular figures; input modes describe mathematical givens, not stored coordinates. */
 import { tr } from '../i18n/messages';
 import { cosDeg, sinDeg } from '../math/parse';
-import { RAD_ONE, type Rad, radAdd, radEq, radMul, radMulRat, radNeg, radSub } from '../math/rad';
+import { RAD_ONE, type Rad, radAdd, radEq, radMul, radMulRat, radNeg, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
-import { v3, vAdd, vCentroid, vLenSq } from '../math/vec3';
+import { v3, vAdd, vCentroid, vLenSq, vSub } from '../math/vec3';
 import type { BuildContext, ParamDef, TemplateDef } from './templateParams';
 import { vertices } from './templateParams';
 import {
@@ -166,6 +166,20 @@ function regularSide(ctx: BuildContext, n: number): Rad {
 
 function prismDimensions(ctx: BuildContext): Record<string, Rad> {
   return { a: regularSide(ctx, Number(ctx.choice('n'))), h: positive(ctx, 'h', tr('Боковое ребро')) };
+}
+
+/** A truncated regular pyramid: the base edge, the smaller top edge and the height. */
+function frustumDimensions(ctx: BuildContext): Record<string, Rad> {
+  const a = positive(ctx, 'a', tr('Сторона нижнего основания'));
+  const b = positive(ctx, 'b', tr('Сторона верхнего основания'));
+  if (radSign(radSub(a, b)) <= 0)
+    throw new Error(tr('Сторона верхнего основания должна быть меньше стороны нижнего: иначе фигура не является усечённой пирамидой.'));
+  return { a, b, h: positive(ctx, 'h', tr('Высота')) };
+}
+
+function frustumInput(key: string, ctx: BuildContext): Rad | null {
+  const dimensions = frustumDimensions(ctx);
+  return key in dimensions ? dimensions[key] : null;
 }
 
 const INCLINATIONS = ['15', '30', '45', '60', '75'];
@@ -417,6 +431,33 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
       const apex = vAdd(vCentroid(base), v3(zero(), zero(), h));
       const positions = shiftToOrigin([...base, apex], ctx.choice('origin'), base);
       return { points: vertices([...LETTERS.slice(0, n), 'S'], positions) };
+    },
+  },
+  {
+    id: 'frustum-pyramid',
+    title: tr('Правильная усечённая пирамида'),
+    group: tr('Пирамиды и тетраэдры'),
+    note: tr('Основания — подобные правильные n-угольники в параллельных плоскостях, центры лежат на одной перпендикулярной им прямой'),
+    params: [
+      ngonParam(),
+      { key: 'a', label: tr('Сторона нижнего основания'), kind: 'expr', default: '6' },
+      { key: 'b', label: tr('Сторона верхнего основания'), kind: 'expr', default: '2' },
+      { key: 'h', label: tr('Высота'), kind: 'expr', default: '4' },
+      { ...ORIGIN_PARAM, default: 'center' },
+    ],
+    resolveDimensions: frustumDimensions,
+    deriveInput: frustumInput,
+    build: (ctx) => {
+      const n = Number(ctx.choice('n'));
+      const { a, b, h } = frustumDimensions(ctx);
+      const base = regularPolygon(n, a);
+      const small = regularPolygon(n, b);
+      // The top ring is the same polygon at the smaller scale, centred on the base centre's vertical.
+      const lift = vAdd(vSub(vCentroid(base), vCentroid(small)), v3(zero(), zero(), h));
+      const top = small.map((p) => vAdd(p, lift));
+      const positions = shiftToOrigin([...base, ...top], ctx.choice('origin'), base);
+      const names = [...LETTERS.slice(0, n), ...LETTERS.slice(0, n).map((letter) => `${letter}1`)];
+      return { points: vertices(names, positions) };
     },
   },
   {

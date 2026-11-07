@@ -26,7 +26,8 @@ export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplat
   if (byBody.has(body.id)) return byBody.get(body.id)!;
   let result: RoundTemplateGivens | null = null;
   const template = scene.template;
-  if (template?.id === body.kind) {
+  // The truncated cone's template has its own id; every other round template is named as its body.
+  if (template && (template.id === body.kind || (template.id === 'frustum-cone' && body.kind === 'frustum'))) {
     const built = sceneFromTemplate(template.id, template.params);
     const definition = getTemplate(template.id);
     const slots = definition ? templateNativeSlots(definition, scene) : null;
@@ -38,8 +39,8 @@ export function roundTemplateGivens(scene: Scene, body: SceneBody): RoundTemplat
           body.radius.kind === 'expr' && original.radius.kind === 'expr' && radEq(parseExact(body.radius.value), dimensions.r);
         let axisMatches = body.kind === 'sphere';
         if (body.kind !== 'sphere' && original.kind !== 'sphere') {
-          const ends = body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
-          const nativeEnds = original.kind === 'cylinder' ? [original.base, original.top] : [original.base, original.apex];
+          const ends = body.kind === 'cone' ? [body.base, body.apex] : [body.base, body.top];
+          const nativeEnds = original.kind === 'cone' ? [original.base, original.apex] : [original.base, original.top];
           const actual = resolveScene(scene),
             native = resolveScene(built.scene);
           const nativeIds = new Map(built.scene.points.map((point, index) => [point.id, slots.points[index]?.id]));
@@ -93,7 +94,7 @@ export function roundBodyGivens(scene: Scene, body: SceneBody): BodyGivens {
     } else missing.push(kind);
   };
   if (body.kind !== 'sphere' && !roundTemplateGivens(scene, body)?.heightMatches) {
-    const top = body.kind === 'cylinder' ? body.top : body.apex;
+    const top = body.kind === 'cone' ? body.apex : body.top;
     requirePoints([body.base, top], 'axis');
   }
   if (body.radius.kind === 'to-point') {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { gridHit } from './gridPick';
+import { gridHit as hit } from './gridPick';
+
+/** A square grid of this half-side, or a rectangle of two. */
+const gridHit = (ray: Parameters<typeof hit>[0], half: number, halfY = half) => hit(ray, { x: half, y: halfY });
 
 /** The ray from an eye through a point of the plane z = 0. */
 const through = (eye: [number, number, number], x: number, y: number) => ({
@@ -39,6 +42,13 @@ describe('a ray against the grid', () => {
     expect(gridHit({ origin: [0, -10, 8], direction: [0, 1, 1] }, 8)).toBeNull();
     expect(gridHit({ origin: [0, 0, 5], direction: [0, 0, 0] }, 8)).toBeNull();
     expect(gridHit({ origin: [Number.NaN, 0, 5], direction: [0, 0, -1] }, 8)).toBeNull();
+  });
+
+  it('is a rectangle: a long figure has a long grid and a hit past its short side is refused', () => {
+    const eye: [number, number, number] = [0, -10, 8];
+    expect(gridHit(through(eye, 15, 0), 16, 4)).not.toBeNull();
+    expect(gridHit(through(eye, 0, 4.01), 16, 4)).toBeNull();
+    expect(gridHit(through(eye, 16.01, 0), 16, 4)).toBeNull();
   });
 
   it('never returns a point outside the square, over a sweep of rays', () => {

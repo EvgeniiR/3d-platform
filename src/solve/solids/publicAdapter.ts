@@ -21,7 +21,7 @@ export function solidOutcome(kind: TaskKind, input: SolveInput, enabled = SOLID_
     return {
       ok: false,
       search: noSearchDiagnostics('solid', prepared.status, 'reason' in prepared ? prepared.reason : undefined),
-      error: tr('Для этих данных платформа пока не поддерживает полное доказательство выбранным геометрическим методом. {{0}}', [
+      error: tr('Для этих данных площадка пока не поддерживает полное доказательство выбранным геометрическим методом. {{0}}', [
         otherMethodsTail(kind, input.method),
       ]),
     };

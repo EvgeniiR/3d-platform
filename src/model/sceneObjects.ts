@@ -7,6 +7,7 @@ import { getTemplate } from './templates';
 import { templateNativeSlots } from './templateNativeSlots';
 import { bodyBodyRefs, bodyRefs } from './bodies';
 import { emptySketch } from './sketch';
+import { markPoints, newMarkId, sceneMarks, withMarkList, type NewMark } from './markDefinition';
 import { coordinatePlaneOf, planeRefKey, readPlaneRef, type PointPlaneRef } from './planeRef';
 import { SEGMENT_COLORS, type SegmentColor } from '../scene/palette';
 import {
@@ -20,6 +21,7 @@ import {
   SPACE_TARGET,
   type SceneSection,
   type Segment,
+  type SceneMark,
 } from './types';
 import { bodyDefinitionKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, sameDefinition } from './definitions';
 
@@ -181,21 +183,21 @@ function nextPlaneLetter(scene: Scene): string {
  * The colour a new plane in space is born with: the first of the palette that no plane in space uses,
  * and once every colour is used, the first of the least used. Planes of one scene — Oxy, Oyz, Ozx —
  * so differ on the drawing without the teacher choosing; the choice stays the teacher's afterwards.
+ * The palette's default is the colour of a section and «вода» the liquid's, so a plane is born in neither.
  */
 function nextPlaneColor(scene: Scene): SegmentColor {
-  const used = new Map<SegmentColor, number>(SEGMENT_COLORS.map((color) => [color.key, 0]));
+  const own = SEGMENT_COLORS.filter((color) => color.key !== 'default' && color.key !== 'water');
+  const used = new Map<SegmentColor, number>(own.map((color) => [color.key, 0]));
   for (const section of scene.sections) {
-    if (section.target === SPACE_TARGET) used.set(section.color ?? 'default', (used.get(section.color ?? 'default') ?? 0) + 1);
+    const color = section.color ?? 'default';
+    if (section.target === SPACE_TARGET && used.has(color)) used.set(color, (used.get(color) ?? 0) + 1);
   }
   const least = Math.min(...used.values());
-  return SEGMENT_COLORS.find((color) => used.get(color.key) === least)?.key ?? 'default';
+  return own.find((color) => used.get(color.key) === least)?.key ?? 'blue';
 }
 
-/** The colour field of a new plane in space: absent for the palette's own default, which is what an absent field means. */
-const planeColor = (scene: Scene): { color?: SegmentColor } => {
-  const color = nextPlaneColor(scene);
-  return color === 'default' ? {} : { color };
-};
+/** The colour field of a new plane in space: a stored colour, so that the plane differs from the section the palette's default draws. */
+const planeColor = (scene: Scene): { color: SegmentColor } => ({ color: nextPlaneColor(scene) });
 
 export function withSection(scene: Scene, plane: SectionPlaneInput, target?: string): Scene {
   const ref = asPlaneRef(plane);
@@ -212,6 +214,32 @@ export function withSection(scene: Scene, plane: SectionPlaneInput, target?: str
       : {}),
   };
   return { ...scene, sections: [...scene.sections, section] };
+}
+
+export function withMark(scene: Scene, mark: NewMark): Scene {
+  const id = newMarkId(mark);
+  const stored = { ...mark, id } as SceneMark;
+  const marks = sceneMarks(scene);
+  return withMarkList(
+    scene,
+    marks.some((item) => item.id === id)
+      ? marks.map((item) => (item.id === id ? { ...stored, ...(item.hidden === true ? { hidden: true as const } : {}) } : item))
+      : [...marks, stored],
+  );
+}
+
+export function withoutMark(scene: Scene, id: string): Scene {
+  return withMarkList(
+    scene,
+    sceneMarks(scene).filter((mark) => mark.id !== id),
+  );
+}
+
+export function updateMark(scene: Scene, id: string, patch: Partial<SceneMark>): Scene {
+  return withMarkList(
+    scene,
+    sceneMarks(scene).map((mark) => (mark.id === id ? ({ ...mark, ...patch } as SceneMark) : mark)),
+  );
 }
 
 export function withoutSection(scene: Scene, id: string): Scene {
@@ -288,7 +316,7 @@ export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>):
  */
 export function bodyAnchorIds(body: SceneBody | NewBody): string[] {
   if (body.kind === 'sphere') return [body.center];
-  return body.kind === 'cylinder' ? [body.base, body.top] : [body.base, body.apex];
+  return body.kind === 'cone' ? [body.base, body.apex] : [body.base, body.top];
 }
 
 /**
@@ -310,6 +338,15 @@ const AUX_NAMES = ['M', 'N', 'K', 'P', 'Q', 'R', 'T', 'F', 'G', 'H'];
 
 export function suggestAuxName(scene: Scene): string {
   return nextAuxName(new Set(scene.points.map((p) => p.name)));
+}
+
+/** The letters school geometry gives the centres of a triangle: the centroid G, the incentre I, the circumcentre O, the orthocentre H. */
+const TRIANGLE_CENTRE_LETTERS = { centroid: 'G', incentre: 'I', circumcentre: 'O', orthocentre: 'H' } as const;
+
+/** The name a construction suggests for its point: its customary letter while free, otherwise the next auxiliary one. */
+export function suggestPointName(scene: Scene, def: PointDef): string {
+  const letter = def.kind === 'triangle-point' ? TRIANGLE_CENTRE_LETTERS[def.centre] : null;
+  return letter !== null && isFreePointName(scene, letter) ? letter : suggestAuxName(scene);
 }
 
 /** Whether a letter is free for a new point: no point of the scene has it and no solution step reserves it. */
@@ -544,7 +581,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       }
     }
   }
-  return {
+  return withMarkList({
     ...scene,
     points: scene.points.filter((p) => !dependants.has(p.id)),
     segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
@@ -558,7 +595,10 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
     faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),
-  };
+    // (a mark is a claim about its points: with one of them gone it claims nothing)
+    },
+    sceneMarks(scene).filter((mark) => markPoints(mark).every((ref) => !dependants.has(ref))),
+  );
 }
 
 export function addPoint(scene: Scene, point: Omit<ScenePoint, 'id'>): { scene: Scene; id: string } {

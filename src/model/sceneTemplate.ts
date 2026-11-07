@@ -12,6 +12,8 @@ import { templateNativeName } from './templatePresentation';
 import { templateNativeSlots } from './templateNativeSlots';
 import { bodyBodyRefs, bodyRefs, mapBodyRefs, resolveBodyGeometry } from './bodies';
 import { emptySketch } from './sketch';
+import { withTeacherSolution } from './teacherSolution';
+import { markPoints, sceneMarks, withMarkList } from './markDefinition';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
 import { definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
@@ -25,7 +27,7 @@ export function sceneFromTemplate(
   name?: NativeName,
 ): { ok: true; scene: Scene } | { ok: false; error: string } {
   const template = getTemplate(templateId);
-  if (!template) return { ok: false, error: tr('Неизвестный шаблон «{{0}}»', [templateId]) };
+  if (!template) return { ok: false, error: tr('Неизвестная заготовка «{{0}}»', [templateId]) };
 
   const context = templateBuildContext(template, params, name);
 
@@ -125,6 +127,13 @@ export function figureFollowsTemplate(scene: Scene): boolean {
       if (target.kind === 'sphere') return geometry.kind === 'sphere' && vEq(target.center, geometry.center);
       if (target.kind === 'cylinder')
         return geometry.kind === 'cylinder' && vEq(target.base, geometry.base) && vEq(target.top, geometry.top);
+      if (target.kind === 'frustum')
+        return (
+          geometry.kind === 'frustum' &&
+          radEq(target.topRadiusSq, geometry.topRadiusSq) &&
+          vEq(target.base, geometry.base) &&
+          vEq(target.top, geometry.top)
+        );
       return geometry.kind === 'cone' && vEq(target.base, geometry.base) && vEq(target.apex, geometry.apex);
     });
   })();
@@ -198,8 +207,9 @@ export function rebuildFromTemplate(
   if (!sameFigure) {
     // The sketch names no scene point, so a different figure never makes it stale —
     // it survives whenever the caller asked to keep work at all. `keepWork: false`
-    // means «Новая задача»: the whole document restarts, sketch included.
-    const rebuilt = options.keepWork ? { ...fresh, sketch: scene.sketch } : fresh;
+    // means «Новая задача»: the whole document restarts, sketch included. The teacher's solution
+    // names objects by id and a stale reference is ignored where it is drawn, so it is work like the sketch.
+    const rebuilt = options.keepWork ? withTeacherSolution({ ...fresh, sketch: scene.sketch }, scene.teacherSolution ?? null) : fresh;
     return {
       ok: true,
       rebuilt: {
@@ -289,34 +299,43 @@ export function rebuildFromTemplate(
   const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
   const extraBodies = oldExtraBodies.filter((body) => aliveBodies.has(body.id));
   const bodies = [...templateBodies, ...extraBodies];
-  const rebuilt: Scene = {
-    ...fresh,
-    // The teacher may have edited the scene title for their own task — that is work too.
-    title: scene.title,
-    points: [...anchors, ...extras],
-    segments: drawn,
-    circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
-    polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
-    // A section is its plane and its target, not a picture of a polygon (D-092): a resize
-    // moves the vertices and the section follows them. It goes only with a point of its plane
-    // or with the solid it cuts. Dropping it here silently, as the figure was redrawn, left a
-    // teacher's cut missing after a change of an edge from 4 to 5.
-    sections: scene.sections.filter(
-      (section) =>
-        section.plane.every((ref) => alive.has(ref)) && (section.target === undefined || section.target === SPACE_TARGET || bodies.some((body) => body.id === section.target)),
+  const rebuilt: Scene = withTeacherSolution(
+    withMarkList(
+      {
+        ...fresh,
+        // The teacher may have edited the scene title for their own task — that is work too.
+        title: scene.title,
+        points: [...anchors, ...extras],
+        segments: drawn,
+        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
+        // A section is its plane and its target, not a picture of a polygon (D-092): a resize
+        // moves the vertices and the section follows them. It goes only with a point of its plane
+        // or with the solid it cuts. Dropping it here silently, as the figure was redrawn, left a
+        // teacher's cut missing after a change of an edge from 4 to 5.
+        sections: scene.sections.filter(
+          (section) =>
+            section.plane.every((ref) => alive.has(ref)) &&
+            (section.target === undefined || section.target === SPACE_TARGET || bodies.some((body) => body.id === section.target)),
+        ),
+        bodies,
+        edgeStyles: scene.edgeStyles.filter((style) => {
+          const [a, b] = style.key.split('|');
+          return alive.has(a) && alive.has(b);
+        }),
+        // The colours of faces are keyed by their corners, and a face that stops existing
+        // simply stops being drawn: the same figure keeps what the teacher painted.
+        faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => alive.has(corner))),
+        // The sketch names no scene point, so resizing or restoring the same figure
+        // never touches it — this branch is only reached with `keepWork: true`.
+        sketch: scene.sketch,
+      },
+      // A claim names points only, so it follows the figure and goes only with a point that is gone.
+      sceneMarks(scene).filter((mark) => markPoints(mark).every((ref) => alive.has(ref))),
     ),
-    bodies,
-    edgeStyles: scene.edgeStyles.filter((style) => {
-      const [a, b] = style.key.split('|');
-      return alive.has(a) && alive.has(b);
-    }),
-    // The colours of faces are keyed by their corners, and a face that stops existing
-    // simply stops being drawn: the same figure keeps what the teacher painted.
-    faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => alive.has(corner))),
-    // The sketch names no scene point, so resizing or restoring the same figure
-    // never touches it — this branch is only reached with `keepWork: true`.
-    sketch: scene.sketch,
-  };
+    // The teacher's solution names objects by id; one whose object is gone is ignored where it is drawn.
+    scene.teacherSolution ?? null,
+  );
   return {
     ok: true,
     rebuilt: {

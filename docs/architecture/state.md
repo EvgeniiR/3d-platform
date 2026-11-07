@@ -41,6 +41,8 @@ and refuse only what is stale (an id no longer in the scene) or not finite; what
 node must look like is asked of the document parser (`isWellFormed*` in `persist.ts`), and the closed lists of
 codes are declared once in `model/types.ts`.
 
+**The teacher's solution** (`Scene.teacherSolution`, `src/model/teacherSolution.ts`, D-104) is document content like the sketch: edited by `teacher-*` actions (`store/teacherSolution.ts`, typing folds into one undo step by its `gesture`), parsed with bounds as document errors (`app/teacherSolutionParser.ts`), kept by a rebuild of the figure and dropped by "New problem", and outside `questionScene`, so no edit of it stales a solution. A reference to a vanished object is ignored where it is drawn and never blocks a deletion.
+
 **Question identity.** `src/app/questionScene.ts` is the whitelist projection of the scene that decides
 reducer freshness and proof caching (point names/roles/definitions, template provenance, exact object
 definitions; not titles, styling, visibility, sketch ink). `questionShape` is the same key with every

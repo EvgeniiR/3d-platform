@@ -95,7 +95,7 @@ test('a cone blank gives a solid and no vertices', async ({ page }) => {
   await expect(page.locator('.coords tbody tr')).toHaveCount(0);
 
   await openObjectCatalog(page);
-  await expect(page.getByTestId('body-def')).toHaveText(['конус с вершиной S и основанием O, радиус 2']);
+  await expect(page.getByTestId('body-def')).toHaveText(['конус с вершиной S и центром основания O, радиус 2']);
   await expect(page.locator('.object-row__error')).toHaveCount(0);
 });
 
@@ -452,7 +452,7 @@ test('a transverse cylinder section produces a circle with pi in its exact area'
   await page.locator('.column--left .object-inspector').getByRole('button', { name: 'Найти площадь этого сечения' }).click();
 
   await openTaskFields(page);
-  await expect(taskFieldToken(page, 'Что сечём')).toContainText('цилиндр');
+  await expect(taskFieldToken(page, 'Рассекаемое тело')).toContainText('цилиндр');
   await openTaskFields(page);
   await expect(taskFieldToken(page, 'Секущая плоскость')).toHaveText(/^([A-Z][₀-₉]*){3}$/);
   await openWalkthrough(page);

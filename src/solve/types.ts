@@ -503,7 +503,7 @@ const TASK_SOURCES: TaskSpec[] = [
     kind: 'angle-planes',
     title: 'Угол между плоскостями',
     group: 'angles',
-    method: 'Через нормали двух плоскостей; получается острый угол.',
+    method: 'Через нормали двух плоскостей; получается угол не больше 90°.',
     formulaTex:
       '\\cos\\varphi=\\dfrac{\\left|\\vec{n_1}\\cdot\\vec{n_2}\\right|}{\\left|\\vec{n_1}\\right|\\cdot\\left|\\vec{n_2}\\right|}',
     slots: [threePointPlane('plane1', 'Первая плоскость'), threePointPlane('plane2', 'Вторая плоскость')],
@@ -513,7 +513,7 @@ const TASK_SOURCES: TaskSpec[] = [
     minimumPoints: 3,
     title: 'Двугранный угол при ребре',
     group: 'angles',
-    method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол тоже.',
+    method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол.',
     formulaTex: '\\cos\\varphi=\\dfrac{\\vec{u}\\cdot\\vec{v}}{\\left|\\vec{u}\\right|\\cdot\\left|\\vec{v}\\right|}',
     slots: [
       twoPointLine('edge', 'Ребро угла'),
@@ -730,10 +730,10 @@ const TASK_SOURCES: TaskSpec[] = [
     kind: 'section',
     title: 'Сечение плоскостью',
     group: 'sections',
-    method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и его площадь.',
+    method: 'Плоскость задаётся тремя точками; строится многоугольник сечения и находится его площадь.',
     formulaTex: 'S=\\dfrac{1}{2}\\left|\\sum\\overrightarrow{P_0P_i}\\times\\overrightarrow{P_0P_{i+1}}\\right|',
     slots: [
-      { key: 'target', label: 'Что сечём', count: 1, target: 'figure-or-body' },
+      { key: 'target', label: 'Рассекаемое тело', count: 1, target: 'figure-or-body' },
       { ...threePointPlane('plane', 'Секущая плоскость'), planeDefinitions: true },
     ],
   },

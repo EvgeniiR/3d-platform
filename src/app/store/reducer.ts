@@ -23,6 +23,7 @@ import {
   withReservedNames,
   withRevealInvariants,
   withStaleCause,
+  withTeacherWalkthrough,
 } from './invariants';
 import { cancelPendingConstructions, hasPendingConstruction, hasProvisionalConstructionPoint } from './pending';
 import { PREPARATION_ACTIONS, preparationChanged } from './presentation';
@@ -58,7 +59,10 @@ function settled(state: AppState, action: Action): AppState {
           state,
           withStaleCause(
             state,
-            withLessonCheckpoint(state, withRevealInvariants(withCaptureRefusal(state, reduce(state, action), action))),
+            withLessonCheckpoint(
+              state,
+              withRevealInvariants(withTeacherWalkthrough(state, withCaptureRefusal(state, reduce(state, action), action), action)),
+            ),
           ),
         ),
         action,

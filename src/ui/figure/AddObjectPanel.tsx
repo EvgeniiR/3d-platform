@@ -10,23 +10,28 @@ import { CircleForm } from './CircleForm';
 import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
+import { MarkForm } from './MarkForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'body';
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
- * and the route that otherwise builds a section builds a plane in space.
+ * and the one route builds a plane in space; beside a figure the section and the plane are two routes (D-103).
  */
 function constructionKinds(planesOnly: boolean): { value: ConstructionKind; label: string; purpose: string }[] {
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
     { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
-    planesOnly
-      ? { value: 'section', label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }
-      : { value: 'section', label: tr('Сечение'), purpose: tr('Задать секущую плоскость и тело') },
+    ...(planesOnly
+      ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
+      : [
+          { value: 'section' as const, label: tr('Сечение'), purpose: tr('Задать секущую плоскость и тело') },
+          { value: 'plane' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве, не разрезая тело') },
+        ]),
     { value: 'body', label: tr('Тело'), purpose: tr('Круглое тело или многогранник на точках') },
+    { value: 'mark', label: tr('Отметка'), purpose: tr('Дуги угла, штрихи равных отрезков, стрелки параллельных прямых') },
   ];
 }
 
@@ -72,7 +77,8 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
     props.dispatch({ type: 'set-mode', mode });
     props.onRoute('overview');
   };
-  const kinds = constructionKinds(props.faces.length === 0 && props.state.scene.bodies.length === 0);
+  const planesOnly = props.faces.length === 0 && props.state.scene.bodies.length === 0;
+  const kinds = constructionKinds(planesOnly);
   const chosen = kinds.find((option) => option.value === kind);
   return (
     <div className="add-object-panel" ref={panel}>
@@ -136,8 +142,16 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
         <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
       </div>
+      {planesOnly ? null : (
+        <div hidden={kind !== 'plane'} inert={kind !== 'plane'}>
+          <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} plane />
+        </div>
+      )}
       <div hidden={kind !== 'body'} inert={kind !== 'body'}>
         <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'mark'} inert={kind !== 'mark'}>
+        <MarkForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>
     </div>
   );

@@ -60,7 +60,7 @@ export function solidExtent(solid: Solid): Vec[] {
       [x + r, y + r, z + r],
     ];
   }
-  const ends = solid.kind === 'cylinder' ? [solid.base, solid.top] : [solid.base, solid.apex];
+  const ends = solid.kind === 'cone' ? [solid.base, solid.apex] : [solid.base, solid.top];
   return ends.flatMap(([x, y, z]) => [[x - r, y - r, z - r] as Vec, [x + r, y + r, z + r] as Vec]);
 }
 
@@ -94,13 +94,21 @@ export function figureBox(points: readonly Vec[], solids: readonly Solid[], figu
 /**
  * The drawing's screen unit: tick spacing, label offsets and arrow sizes are measured from it.
  * It is the radius of the box, except in a scene without a figure, where it is the radius of the
- * lesson's room and so does not change when a point is added.
+ * lesson's room until a point leaves the room by more than half: then it follows the box at two
+ * thirds, so that a point of the lesson built far from the origin is not a dot beside a room-sized
+ * marker, and nothing jumps while the points stay inside.
  */
 export function figureUnit(box: Box3Like, figureless: boolean): number {
-  return boxRadius(figureless ? LESSON_EXTENT : box);
+  return figureless ? Math.max(boxRadius(LESSON_EXTENT), boxRadius(box) / 1.5) : boxRadius(box);
 }
 
-/** The radius of the sphere around a box: half its diagonal, never less than one. */
+/**
+ * The least radius a box has: a figure of a few hundredths is still a figure, and a box that is a single
+ * point (every vertex at the origin) must not make every size derived from it zero.
+ */
+export const MIN_RADIUS = 0.01;
+
+/** The radius of the sphere around a box: half its diagonal, never less than `MIN_RADIUS`. */
 export function boxRadius(box: Box3Like): number {
-  return Math.max(Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2, 1);
+  return Math.max(Math.hypot(box.max[0] - box.min[0], box.max[1] - box.min[1], box.max[2] - box.min[2]) / 2, MIN_RADIUS);
 }

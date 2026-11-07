@@ -140,6 +140,8 @@ export function buildStepFigure(
           return a && b && strokes.some(([p, q]) => (vEq(a, p) && vEq(b, q)) || (vEq(a, q) && vEq(b, p)));
         })
         .map((segment) => ({ ...segment, extend: false, polyhedron: undefined })),
+      // A step draws what the solution is about; the teacher's marks stay on the figure itself.
+      marks: [],
       faces: figure.faces.filter((face) => {
         const corners = face.ids.map(position);
         return corners.every((point): point is V3 => !!point) && polygons.some((polygon) => samePolygon(polygon, corners));

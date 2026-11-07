@@ -20,7 +20,7 @@ import {
   piValue,
   piValueApprox,
   piValuePlain,
-  radIsReadable,
+  radIsLabelReadable,
   rootSumValue,
   rootValue,
   vecToLabel,
@@ -31,8 +31,10 @@ import { dimensionalPlain, hasLabel, type DimensionPower, type MeasureScale } fr
 import { unitLabel } from '../i18n/locale';
 import { polygonArea } from '../geometry/section';
 import { measuresOfSolid } from './solidMeasures';
+import { eulerCounts } from './eulerCounts';
 import { measuresOfPolyhedron } from './polyhedronMeasures';
 import type { BodyGeometry } from './bodies';
+import type { ConicArea } from './conicSection';
 
 export interface Measurement {
   /** What is measured: “Length” (length), “Area” (area), “Volume” (volume). */
@@ -69,13 +71,23 @@ function measureText(value: DisplayValue, power: DimensionPower, scale: MeasureS
   // An exact value that cannot be read is not worth showing at all: the length from a point
   // placed by a click on a round body comes out as a fraction of a dozen digits.
   const approximation = dimensionalPlain(formatNumber(value.approx), power, scale);
-  if (value.exact && !radIsReadable(value.exact)) return `≈ ${approximation}`;
+  if (value.exact && !radIsLabelReadable(value.exact)) return `≈ ${approximation}`;
   if (form === 'exact' && !value.exact) return `≈ ${approximation}`;
   const bracket = value.sum === true && hasLabel(scale);
   const exact = dimensionalPlain(bracket ? `(${value.plain})` : value.plain, power, scale);
   if (form === 'exact') return exact;
   if (value.exact && !needsApprox(value.exact)) return exact;
   return `${exact} ≈ ${approximation}`;
+}
+
+/** A quantity that may or may not carry π, written as the notation of its kind: a factor of π always gets its decimal. */
+export function quantityText(value: PiValue, power: DimensionPower, scale: MeasureScale): string {
+  return value.pi ? piText(value, power, scale) : measureText(value.factor, power, scale);
+}
+
+/** A dimensionless exact number (a ratio): the exact form with its decimal behind «≈» when irrational or fractional. */
+export function ratioText(value: Rad, scale: MeasureScale): string {
+  return measureText(exactValue(value), 0, scale);
 }
 
 /** The same for a quantity with π: the approximation is always needed here — see `PiValue`. */
@@ -161,7 +173,8 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
  * The area of a section and what it is measured by further.
  *
  * A section has two forms, and they cannot be measured by one formula: a polygon has area
- * and perimeter, a disk has πr² and a circumference. The area comes first in both, because
+ * and perimeter, a disk has πr² and a circumference; an oblique conic has an area only where the
+ * field carries it. The area comes first in both, because
  * that is what the problem asks for; the radius of a disk comes last — it is an input, not an answer.
  *
  * The type is taken by form, not imported from the sections model: only two fields are
@@ -169,10 +182,23 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
  * would gain nothing.
  */
 export function sectionMeasures(
-  geometry: { kind: 'polygon'; polygon: readonly V3[] } | { kind: 'circle'; radiusSq: Rad } | { kind: 'window' },
+  geometry:
+    | { kind: 'polygon'; polygon: readonly V3[] }
+    | { kind: 'circle'; radiusSq: Rad }
+    | { kind: 'conic'; area: ConicArea | null }
+    | { kind: 'window' },
   scale: MeasureScale,
 ): Measurement[] {
   if (geometry.kind === 'window') return [];
+  // An oblique section has no exact measure but the one ellipse whole inside a cylinder; the rest is said in words (D-069).
+  if (geometry.kind === 'conic') {
+    if (!geometry.area) return [];
+    const value =
+      geometry.area.kind === 'exact'
+        ? piText(piValue(exactValue(geometry.area.overPi)), 2, scale)
+        : `≈ ${dimensionalPlain(formatNumber(geometry.area.overPi * Math.PI), 2, scale)}`;
+    return [{ label: tr('Площадь'), value }];
+  }
   if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
   return [
     { label: tr('Площадь'), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
@@ -214,6 +240,23 @@ export function figureMeasures(faces: readonly (readonly V3[])[], scale: Measure
   return [
     { label: tr('Объём'), value: measureText(exactValue(measures.volume), 3, scale) },
     { label: tr('Полная поверхность'), value: measureText(measures.surface, 2, scale) },
+  ];
+}
+
+/** The numbers of vertices, edges and faces of the hull and Euler's relation, one row: В − Р + Г in Russian books, V − E + F in English ones. */
+export function eulerMeasures(faces: readonly (readonly V3[])[]): Measurement[] {
+  const counts = eulerCounts(faces);
+  if (!counts) return [];
+  return [
+    {
+      label: tr('Вершины, рёбра, грани'),
+      value: tr('В = {{0}}, Р = {{1}}, Г = {{2}}; В − Р + Г = {{0}} − {{1}} + {{2}} = {{3}}', [
+        counts.vertices,
+        counts.edges,
+        counts.faces,
+        counts.characteristic,
+      ]),
+    },
   ];
 }
 

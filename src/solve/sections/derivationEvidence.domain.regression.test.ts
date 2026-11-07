@@ -37,6 +37,8 @@ describe('published section evidence and teaching work over the declared source 
         const prepared = prepareSection({ ...input, route: undefined }, task.kind as 'section');
         if (prepared.status !== 'ready') return;
         const outcome = solvePreparedSection(prepared);
+        // An entry that offers only the traces or the coordinates owes no school argument; when it has one, the argument is checked.
+        if (outcome.status === 'not-found' && !task.methods?.includes('synthetic')) return;
         expect(outcome.status, task.id).toBe('proved');
         if (outcome.status !== 'proved') throw Error(`${task.id}: ${outcome.status}`);
         const quality = checkedTeachingQuality(outcome.snapshot, outcome.proof, SECTION_RULES);

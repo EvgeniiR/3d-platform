@@ -39,7 +39,7 @@ a gesture asked for by a fixed fraction of the remainder per frame, so a reading
 few frames after a drag measures how far the easing got rather than the turn that was
 asked for — and how far it got depends on how many frames fit into the waits before the
 reading, which is a property of the machine. Where what is measured is where the camera
-ended up, wait for `cameraSettled`; where it is only that the scene answered at all,
+ended up, poll the reading until it stops changing (`expect.poll`); where it is only that the scene answered at all,
 `nextFrames` is enough.
 
 The board finishes an action before it can be typed into. Replacing the document writes

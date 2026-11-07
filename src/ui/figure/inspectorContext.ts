@@ -14,6 +14,8 @@ export interface InspectorContext {
   main: ReactNode;
   /** The less frequent construction, task and view groups precede appearance. */
   furtherActions: ReactNode;
+  /** The same groups with a control of the line's own — the direction of a vector — standing inside the group of lines. */
+  furtherActionsWith: (lines: ReactNode) => ReactNode;
   /** The visible appearance block with the palette and optional line direction. */
   appearance: (style?: ReactNode, secondary?: ReactNode, lineStyle?: string | null) => ReactNode;
   /** The destructive actions, or nothing. */

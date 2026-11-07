@@ -247,16 +247,16 @@ describe('camera frame', () => {
 
 describe('the frame in both projections', () => {
   const ASPECTS = [0.15, 0.3, 0.6, 1, 1.4, 2.2, 4];
-  const RADII = [0.5, 1, 3, 17];
+  const RADII = [0.05, 0.5, 1, 3, 17, 4000];
   const DISTANCES = [2, 9, 40];
 
-  it('fits every figure exactly to its reach', () => {
+  it('fits every figure exactly to its reach, a small one and a large one included', () => {
     let checked = 0;
     for (const projection of PROJECTIONS)
       for (const aspect of ASPECTS)
         for (const radius of RADII) {
           const distance = fitDistance(radius, FOV, aspect, projection);
-          expect(frameReach(distance, FOV, aspect, projection), `${projection} ${aspect} ${radius}`).toBeCloseTo(Math.max(radius, 1), 9);
+          expect(frameReach(distance, FOV, aspect, projection), `${projection} ${aspect} ${radius}`).toBeCloseTo(radius, 9);
           checked += 1;
         }
     expect(checked).toBe(PROJECTIONS.length * ASPECTS.length * RADII.length);

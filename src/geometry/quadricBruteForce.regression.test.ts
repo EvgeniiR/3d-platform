@@ -23,7 +23,7 @@ function rng(seed: number): () => number {
 /** Whether a point is inside the solid — by the direct definition, without a single formula from the module. */
 function inside(solid: Solid, at: Vec): boolean {
   if (solid.kind === 'sphere') return length(sub(at, solid.center)) <= solid.radius;
-  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+  const far = solid.kind === 'cone' ? solid.apex : solid.top;
   const axis = unit(sub(far, solid.base));
   const height = length(sub(far, solid.base));
   if (!axis) return false;
@@ -31,7 +31,9 @@ function inside(solid: Solid, at: Vec): boolean {
   const along = dot(offset, axis);
   if (along < 0 || along > height) return false;
   const across = length(sub(offset, scale(axis, along)));
-  const allowed = solid.kind === 'cylinder' ? solid.radius : solid.radius * (1 - along / height);
+  // The radius goes linearly from the base to the far end: to the same value, to nothing, or to the upper radius.
+  const farRadius = solid.kind === 'cylinder' ? solid.radius : solid.kind === 'frustum' ? solid.topRadius : 0;
+  const allowed = solid.radius + (farRadius - solid.radius) * (along / height);
   return across <= allowed;
 }
 
@@ -42,6 +44,11 @@ function solidsOf(random: () => number): Solid[] {
     { kind: 'sphere', center: point(), radius: radius() },
     { kind: 'cylinder', base: point(), top: point(), radius: radius() },
     { kind: 'cone', base: point(), apex: point(), radius: radius() },
+    // The upper radius is anywhere between a sliver and almost the lower one.
+    ...((): Solid[] => {
+      const lower = radius();
+      return [{ kind: 'frustum', base: point(), top: point(), radius: lower, topRadius: lower * (0.05 + 0.9 * random()) }];
+    })(),
   ];
 }
 
@@ -91,17 +98,19 @@ describe('quadric kernel against brute force', () => {
     for (let round = 0; round < 300; round += 1) {
       for (const solid of solidsOf(random)) {
         if (solid.kind === 'sphere') continue;
-        const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+        const far = solid.kind === 'cone' ? solid.apex : solid.top;
         const axis = unit(sub(far, solid.base));
         const height = length(sub(far, solid.base));
         if (!axis || height < 1e-6) continue;
         const eye: Eye = { kind: 'point', at: [random() * 20 - 10, random() * 20 - 10, random() * 20 - 10] };
 
         for (const [start] of solidSilhouette(solid, eye).segments) {
-          // Outward normal along the generatrix: radial for a cylinder, tilted for a cone.
+          // Outward normal along the generatrix: radial for a cylinder, tilted for a cone and a frustum. It is
+          // perpendicular to the generatrix `height·axis − (r − r₂)·radial` from a base point to the matching far point.
           const radial = unit(sub(start, solid.base));
           if (!radial) continue;
-          const normal = solid.kind === 'cylinder' ? radial : unit(add(scale(radial, height), scale(axis, solid.radius)));
+          const farRadius = solid.kind === 'frustum' ? solid.topRadius : 0;
+          const normal = solid.kind === 'cylinder' ? radial : unit(add(scale(radial, height), scale(axis, solid.radius - farRadius)));
           if (!normal) continue;
           touched += 1;
           // Edge-on to the viewer: the normal is perpendicular to the line of sight at any point of the generatrix.

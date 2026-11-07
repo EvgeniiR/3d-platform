@@ -68,7 +68,7 @@ async function publish(page: Page, title: string) {
   await page.getByLabel('Название задачи', { exact: true }).fill('Private working title');
   await openTasks(page, 'Мои публикации');
   await tasks(page).getByRole('button', { name: 'Опубликовать текущую задачу' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Опубликовать в задачник', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Опубликовать в задачнике', exact: true });
   await dialog.getByLabel('Название в задачнике').fill(title);
   await dialog.getByLabel('Условие или описание').fill('Постройте сечение куба плоскостью через три точки.');
   await dialog.getByRole('button', { name: 'Проверить и опубликовать' }).click();

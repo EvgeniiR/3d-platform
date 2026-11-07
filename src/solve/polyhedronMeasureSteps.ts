@@ -610,7 +610,7 @@ export function solvePolyhedronMeasure(
         measures.faces.map((face) => face.area),
         measures.surface.tex,
       ),
-      note: tr('Полная поверхность многогранника — сумма площадей всех его граней; равные грани собраны в кратные.'),
+      note: tr('Полная поверхность многогранника — сумма площадей всех его граней; площади равных граней записаны с множителем.'),
       cues: surfaceCues,
     });
     return steps;
@@ -758,7 +758,7 @@ export function solvePolyhedronMeasure(
       orderedPyramids.map((piece) => exactValue(piece.volume)),
       radToTex(measures.volume),
     ),
-    note: tr('Складываем объёмы пирамид разбиения; равные пирамиды собраны в кратные.'),
+    note: tr('Складываем объёмы пирамид разбиения; объёмы равных пирамид записаны с множителем.'),
     cues: surfaceCues,
   });
   return answer(steps);

@@ -20,6 +20,19 @@ export function roundMeasure(body: BodyGeometry, ctx: ReferenceContext): Omit<Me
   const axis = body.kind === 'sphere' ? null : vSub(body.kind === 'cone' ? body.apex : body.top, body.base);
   const h2 = axis && vLenSq(axis);
   if (h2 && radSign(h2) <= 0) throw new Error('Reference validation: nonpositive height');
+  if (body.kind === 'frustum' && source.kind !== 'section') {
+    // With R, r the radii and h the height: V = πh(R² + Rr + r²)/3 and S = π(R² + r² + (R + r)l), l² = h² + (R − r)².
+    const r1 = body.topRadiusSq;
+    const cross = need(radSqrt(radMul(r2, r1)), 'unsupported frustum radii product');
+    const height2 = need(h2, 'missing height');
+    if (source.kind === 'solid-volume') {
+      const sum = radAdd(radAdd(r2, cross), r1);
+      return { quantity: 'volume', squared: radMulRat(radMul(height2, radSquare(sum)), rat(1, 9)), piPower: 1 };
+    }
+    const slant2 = radAdd(height2, radSub(radAdd(r2, r1), radMulRat(cross, rat(2))));
+    const lateral = need(radSqrt(radMul(radAdd(radAdd(r2, r1), radMulRat(cross, rat(2))), slant2)), 'unsupported frustum lateral area');
+    return { quantity: 'area', squared: radSquare(radAdd(radAdd(r2, r1), lateral)), piPower: 1 };
+  }
   if (source.kind === 'solid-volume') {
     const squared =
       body.kind === 'sphere'

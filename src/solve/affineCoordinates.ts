@@ -230,7 +230,7 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
         lines = [`${name}=\\dfrac{${averaged.map(pointTex).join('+')}}{${averaged.length}}`, `${name}=${vecToTex(value)}`];
         note =
           refs.length === 3
-            ? tr('Точка пересечения медиан треугольника имеет средние арифметические коэффициенты его вершин в любом базисе.')
+            ? tr('В любом базисе коэффициенты точки пересечения медиан треугольника — средние арифметические коэффициентов его вершин.')
             : tr('Центр параллелограмма — середина его диагонали; используем именно это определение точки.');
       } else if (def.kind === 'cross-lines' || def.kind === 'cross-plane') {
         const a = at(def.a),

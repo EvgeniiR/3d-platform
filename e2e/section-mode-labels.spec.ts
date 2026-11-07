@@ -8,7 +8,10 @@ for (const locale of ['ru', 'en'] as const) {
       await page.goto(`/?lang=${locale}`);
       await waitForScene(page);
       await openConstructionForm(page, 'section');
-      const select = page.getByLabel(locale === 'ru' ? 'Как задана плоскость' : 'How is the plane defined?', { exact: true });
+      // The plane form of the same panel is mounted too, hidden, with a field of the same name.
+      const select = page
+        .getByLabel(locale === 'ru' ? 'Как задана плоскость' : 'How is the plane defined?', { exact: true })
+        .filter({ visible: true });
       const labels =
         locale === 'ru'
           ? ['Через три точки', 'Через 2 точки ∥ прямой', 'Через точку ∥ двум прямым', 'Через точку ∥ плоскости']

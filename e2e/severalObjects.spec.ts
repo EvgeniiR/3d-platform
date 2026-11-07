@@ -64,7 +64,7 @@ const captureBar = (page: Page): Locator => page.locator('.capture-bar');
  */
 async function requestPrompt(page: Page): Promise<string> {
   const message = await captureBar(page).locator('.capture-bar__copy span').innerText();
-  const drawings = ' на любом видимом чертеже';
+  const drawings = '. Подойдёт любой видимый чертёж';
   expect(message.endsWith(drawings), `the request bar names the drawings: «${message}»`).toBe(true);
   return message.slice(0, -drawings.length);
 }
@@ -90,20 +90,39 @@ test('the first click on an edge already offers what it can do with another obje
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
 
   const group = severalGroup(page);
-  await expect(group.locator('.panel-disclosure > button')).toHaveText(['Точки и проекции', 'Прямые и отрезки', 'Сечения']);
+  await expect(group.locator('.panel-disclosure > button')).toHaveText([
+    'Точки и проекции',
+    'Прямые и отрезки',
+    'Сечения',
+    'Плоскости',
+    'Отметки на чертеже',
+  ]);
   for (const toggle of await group.locator('.panel-disclosure > button').all()) await toggle.click();
-  // Every button names the whole result and ends in an ellipsis — the mark that pressing
-  // it will ask for the object that is still missing.
-  await expect(group.locator('.object-action-entry > button').filter({ hasText: /…$/ })).toHaveText([
+  // Every button that can run names the whole result and ends in an ellipsis — the mark that
+  // pressing it will ask for the object that is still missing.
+  await expect(group.locator('.object-action-entry > button:enabled').filter({ hasText: /…$/ })).toHaveText([
+    'Найти угол с другой прямой…',
     'Построить точку пересечения с другой прямой…',
     'Спроектировать отрезок на плоскость вдоль прямой…',
     'Построить проекцию точки на эту прямую…',
+    'Построить точку пересечения с плоскостью…',
     'Провести через точку прямую, параллельную этой…',
     'Построить отрезок между этой и другой прямой параллельно прямой…',
+    'Построить общий перпендикуляр с другой прямой…',
     'Построить сечение через эту прямую и точку…',
     'Построить сечение через эту прямую параллельно другой прямой…',
     'Построить пару параллельных сечений через эту и скрещивающуюся с ней прямую…',
-    'Найти угол с другой прямой…',
+    'Построить плоскость через эту прямую и точку…',
+    'Построить плоскость через точку перпендикулярно этой прямой…',
+    'Отметить угол между этой и другой прямой…',
+    'Отметить прямой угол между этой и другой прямой…',
+    'Отметить равные отрезки…',
+    'Отметить параллельные прямые…',
+  ]);
+  // A vector operation needs the line to be a vector first, and says so beside the button.
+  await expect(group.locator('.object-action-entry > button:disabled')).toHaveText([
+    'Построить сумму с другим вектором…',
+    'Построить разность с другим вектором…',
   ]);
 });
 
@@ -297,7 +316,9 @@ test('a click the waiting step cannot take is answered, and the request stands',
   // A face cannot answer a request for a line, so while it waits a face does not take the
   // press at all: the drawing answers as it would for a press past everything.
   await clickScene(page, SPOT.faceFree);
-  await expect(page.locator('.toast')).toHaveText(`Объект не выбран. ${prompt}`);
+  await expect(page.locator('.toast')).toHaveText('Объект не выбран. Нажмите на объект на чертеже или остановите выбор.');
+  // What is being waited for stays on the capture bar, where it was.
+  await expect(captureBar(page)).toContainText(prompt);
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'edge');
   await expect(severalInspector(page)).toHaveCount(0);
@@ -318,7 +339,9 @@ test('a click the waiting step cannot take is answered, and the request stands',
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error('The scene canvas is not drawn');
   await page.mouse.click(box.x + 12, box.y + box.height - 12);
-  await expect(page.locator('.toast')).toHaveText(`Объект не выбран. ${prompt}`);
+  await expect(page.locator('.toast')).toHaveText('Объект не выбран. Нажмите на объект на чертеже или остановите выбор.');
+  // What is being waited for stays on the capture bar, where it was.
+  await expect(captureBar(page)).toContainText(prompt);
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
 });
 
@@ -391,9 +414,13 @@ test('a set with no common action says which combinations do have one', async ({
   await clickScene(page, SPOT.faceFree);
   await expect(objectInspector(page)).toHaveAttribute('data-inspects', 'face');
   await additiveClick(page, SPOT.rightFace);
+  // Two faces do have one — the line where their planes meet, refused here because the edge is already drawn —
+  // and it stands in the fold of the unavailable entries; a third face leaves nothing to offer or to refuse.
+  await expect(severalInspector(page).getByRole('button', { name: /^Недоступно для этих объектов \(1\)/ })).toBeVisible();
+  await additiveClick(page, SPOT.topFace);
 
   const several = severalInspector(page);
-  await expect(chosenObjects(page)).toHaveCount(2);
+  await expect(chosenObjects(page)).toHaveCount(3);
   await expect(several.locator('.callout')).toHaveText(
     'Для этих объектов нет общего действия. Выберите две прямые, прямую и точку, точку и грань или сечение, три точки, две точки и прямую или точку и две прямые.',
   );

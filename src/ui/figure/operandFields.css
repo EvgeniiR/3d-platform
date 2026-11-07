@@ -23,9 +23,17 @@
   flex-direction: column;
   gap: 4px;
 }
+/* The figure choice is not a dimension: it stands first in the editor, in the same place for every figure. */
 .figure-parameters__template {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.figure-parameters__template .select {
+  width: 100%;
+  min-height: 40px;
+  font-size: var(--fs-body);
 }
 .construction-operation__objects li {
   display: flex;

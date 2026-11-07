@@ -33,8 +33,8 @@ import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { resolveScene } from '../model/resolveScene';
 import { applyTheme, readStoredTheme, storeTheme, type Theme } from './theme';
 import { drawsSpaceObjects } from '../geometry/project';
-import { type ViewportFlags } from '../scene/view';
-import { FIGURE_TARGET, isSectionTask, slotIds } from '../solve/types';
+import { labelScaleFactor, type ViewportFlags } from '../scene/view';
+import { FIGURE_TARGET, isSectionTask, slotIds, type Cue } from '../solve/types';
 import { HelpWelcome, useHelpWelcome } from '../ui/HelpWelcome';
 import { OpeningGate } from '../ui/OpeningGate';
 import { PanelResizeHandle } from '../ui/PanelResizeHandle';
@@ -46,6 +46,7 @@ import { ProjectionPanel } from '../ui/ProjectionPanel';
 import { SketchPanel } from '../ui/sketch/SketchPanel';
 import { SketchInspector } from '../ui/sketch/SketchInspector';
 import { flatStyles } from '../ui/flat';
+import { PlaybackBar } from '../ui/PlaybackBar';
 import { ScenePanel, type SceneController, type SceneReport } from '../ui/ScenePanel';
 import { NotesToolbar, type NotesController } from '../ui/SceneInk';
 import { EMPTY_INK_SESSION, type InkSession } from '../ui/sceneInk';
@@ -66,6 +67,9 @@ import { useStepViewActions } from './workspaceView/useStepViewActions';
 import { CenterTabs } from './CenterTabs';
 import { ObjectContextMenu } from './ObjectContextMenu';
 import { drawingPicks } from './drawingPicks';
+import { marksTruth } from '../model/marks';
+import { sceneMarks } from '../model/markDefinition';
+import { describeMark } from '../model/sceneWording';
 import { WorkspaceNotices } from './WorkspaceNotices';
 import { useObjectInteraction } from './useObjectInteraction';
 import { useSelectionState } from './useSelectionState';
@@ -90,6 +94,8 @@ import { useAuth, type AuthState } from '../auth/useAuth';
 import { type OperandKind, selectionMeasure } from './selection';
 import { describeSelection, runObjectAction, type ObjectActionContext } from './objectActions';
 import { useFormOperand } from './useFormOperand';
+import { playbackRefusal } from './pointPlayback';
+import { usePointPlayback } from './usePointPlayback';
 import { settledTransientState } from './store';
 import { collectingAction } from './multiObjectActions';
 import { selectionContextStatus } from './contextStatus';
@@ -98,6 +104,9 @@ import { useFullscreen } from '../ui/fullscreen';
 import { useRenderModel } from './workspaceView/useRenderModel';
 import { useSceneInteraction } from './workspaceView/useSceneInteraction';
 import { useSolution } from './workspaceView/useSolution';
+import { teacherSolutionView } from './teacherSolutionView';
+import { sameSceneBesidesTeacherSolution } from '../model/teacherSolution';
+import { TeacherSolutionEditor } from '../ui/teacherSolution/TeacherSolutionEditor';
 import { useSavedSolutionProgress, type SelectedSolution } from './useSavedSolutionProgress';
 import { solutionProgressCompatibility, solutionSourceFingerprint, solutionSourceScene } from './solutionProgress';
 import { SelectionProperties } from '../ui/SelectionProperties';
@@ -538,7 +547,16 @@ function ScopedApp({
     setLeftOpen,
   });
   const [figureRoute, setFigureRoute] = useState<FigureRoute>('overview');
-  const formOperand = useFormOperand([state.documentId, settledTransientState(state).scene, figureRoute, panelTab, selectedObjects.length]);
+  // A capture dies with the scene it was started over, except that writing the teacher's solution is what a capture of
+  // objects for it is for: adding one must not end the capture that added it.
+  const captureScene = useRef(state.scene);
+  const settledScene = settledTransientState(state).scene;
+  if (!sameSceneBesidesTeacherSolution(captureScene.current, settledScene)) captureScene.current = settledScene;
+  const [teacherEditing, setTeacherEditing] = useState(false);
+  const formOperand = useFormOperand([state.documentId, captureScene.current, figureRoute, panelTab, selectedObjects.length]);
+  useEffect(() => {
+    setTeacherEditing(false);
+  }, [state.documentId]);
   useEffect(() => {
     if (state.mode !== 'select' || state.activeSlot !== null || statementPickActive || collectingActionId) formOperand.cancel();
   }, [state.mode, state.activeSlot, statementPickActive, collectingActionId]);
@@ -564,8 +582,36 @@ function ScopedApp({
     history.replaceState(null, '', `${location.pathname}${location.hash}`);
   }, [authOutcome]);
 
-  const resolved = useMemo(() => resolveScene(state.scene), [state.scene]);
-  const geometry = useMemo(() => computeFigure(state.scene, resolved), [state.scene, resolved]);
+  /**
+   * A point played along its line (workspace state, never the document). The drawings, the sections and everything that
+   * hangs on the point read `drawnScene`, which is the document's scene with the point moved; the solver and the task
+   * entry read `solverModel`, which is always the document's own (D-016).
+   */
+  const playback = usePointPlayback({
+    documentScene: state.scene,
+    refusal: playbackRefusal(state),
+    constructing:
+      state.mode === 'points' ||
+      state.mode === 'draw' ||
+      state.dragging ||
+      state.pendingSegmentStart !== null ||
+      state.activeSlot !== null ||
+      collectingActionId !== null ||
+      formOperand.request !== null,
+    release: () => {
+      formOperand.cancel();
+      setCollectingActionId(null);
+      setAddingToSelection(false);
+      cancelStatementScenePick();
+      if (state.pendingSegmentStart !== null) dispatch({ type: 'cancel-segment' });
+      if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
+      if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
+    },
+    dispatch,
+  });
+  const drawnScene = playback.scene;
+  const resolved = useMemo(() => resolveScene(drawnScene), [drawnScene]);
+  const geometry = useMemo(() => computeFigure(drawnScene, resolved), [drawnScene, resolved]);
 
   /**
    * The size of the selected object on the drawing itself: length of a line, area of a face.
@@ -587,8 +633,8 @@ function ScopedApp({
   // Polyhedron edges: both the labels and the constructions ask about the same set.
   const topologyEdges = useMemo(() => topologyEdgeKeys(geometry.faces), [geometry.faces]);
   const points = useMemo(() => toSolvePoints(geometry), [geometry]);
-  const circles = useMemo(() => resolveCircles(state.scene, resolved), [state.scene, resolved]);
-  const bodies = useMemo(() => resolveBodies(state.scene, resolved), [state.scene, resolved]);
+  const circles = useMemo(() => resolveCircles(drawnScene, resolved), [drawnScene, resolved]);
+  const bodies = useMemo(() => resolveBodies(drawnScene, resolved), [drawnScene, resolved]);
   /**
    * The scene's sections: the plane is stored, the polygon is recomputed from the current faces
    * (D-092). So the recomputation hangs on the figure, not only on the scene: move a vertex —
@@ -596,12 +642,31 @@ function ScopedApp({
    */
   /** Polyhedra on points: faces from the current coordinates, the error is in the object itself
    * (D-030). */
-  const polyhedra = useMemo(() => resolvePolyhedra(state.scene, resolved), [state.scene, resolved]);
-  const sections = useMemo(() => resolveSections(state.scene, resolved, geometry.faces), [state.scene, resolved, geometry.faces]);
+  const polyhedra = useMemo(() => resolvePolyhedra(drawnScene, resolved), [drawnScene, resolved]);
+  const sections = useMemo(() => resolveSections(drawnScene, resolved, geometry.faces), [drawnScene, resolved, geometry.faces]);
   /** Bodies for the task: the caption from the statement, the geometry for the section solver. */
   const solveBodies = useMemo(() => solveBodiesOf(state, bodies), [bodies, state]);
-  const solvePolyhedra = useMemo(() => polyhedronSolveInputs(state.scene, polyhedra), [state.scene, polyhedra]);
-  const sectionBlocked = capabilityError(geometry.analysis, 'sections');
+  const playingPoint = drawnScene !== state.scene;
+  const unplayed = useMemo(() => {
+    if (!playingPoint) return null;
+    const documentResolved = resolveScene(state.scene);
+    const documentGeometry = computeFigure(state.scene, documentResolved);
+    return {
+      resolved: documentResolved,
+      geometry: documentGeometry,
+      points: toSolvePoints(documentGeometry),
+      bodies: resolveBodies(state.scene, documentResolved),
+      polyhedra: resolvePolyhedra(state.scene, documentResolved),
+    };
+  }, [playingPoint, state.scene]);
+  const solverModel = unplayed ?? { resolved, geometry, points, bodies, polyhedra };
+  const solverBodies = useMemo(() => (unplayed ? solveBodiesOf(state, unplayed.bodies) : solveBodies), [unplayed, solveBodies, state]);
+  const solvePolyhedra = useMemo(
+    () => polyhedronSolveInputs(state.scene, solverModel.polyhedra),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.scene, solverModel.polyhedra],
+  );
+  const sectionBlocked = capabilityError(solverModel.geometry.analysis, 'sections');
   /**
    * What the task cuts now. A ban on a section belongs to the polyhedron and has nothing to do
    * with a body: a scene with a single cylinder has no polyhedron at all, and the cylinder is
@@ -619,7 +684,7 @@ function ScopedApp({
 
   const { hidden, figure, unfolding, solidNetSheet, projectionBodyLabels, netBodyPoints, foldPlan } = useRenderModel({
     visibility: state,
-    scene: state.scene,
+    scene: drawnScene,
     scale: state.scale,
     resolved,
     geometry,
@@ -628,7 +693,30 @@ function ScopedApp({
     circles,
     bodies,
     theme,
+    markScale: labelScaleFactor(state.presentation.labelScale),
   });
+
+  /*
+   * An edit that makes a mark false takes it off the drawing at once, and the teacher is told then, where the
+   * edit is, not only by a line in the list later: the mark stays in the document and returns with the claim.
+   */
+  const markStates = useRef<ReadonlyMap<string, string> | null>(null);
+  useEffect(() => {
+    const truth = marksTruth(state.scene, resolved);
+    const before = markStates.current;
+    markStates.current = new Map([...truth].map(([id, verdict]) => [id, verdict.state]));
+    if (!before) return;
+    const lost = sceneMarks(state.scene).filter((mark) => before.get(mark.id) === 'true' && truth.get(mark.id)?.state !== 'true');
+    if (lost.length === 0) return;
+    const names = lost.map((mark) => describeMark(state.scene, mark)).join(', ');
+    dispatch({
+      type: 'set-message',
+      message:
+        lost.length === 1
+          ? tr('Отметка «{{0}}» снята с чертежа: утверждение перестало быть верным. Она вернётся, когда оно снова станет верным.', [names])
+          : tr('Отметки сняты с чертежа ({{0}}): утверждения перестали быть верными. Они вернутся, когда утверждения снова станут верными.', [names]),
+    });
+  }, [state.scene, resolved]);
 
   const {
     cornersOf,
@@ -643,7 +731,7 @@ function ScopedApp({
     previewGrid,
     previewBody,
   } = useSceneInteraction({
-    scene: state.scene,
+    scene: drawnScene,
     scale: state.scale,
     mode: state.mode,
     faceSnap: state.faceSnap,
@@ -687,6 +775,14 @@ function ScopedApp({
   const ordinaryRecoveryNeeded =
     compatibleProgress?.walkthrough?.selection.kind === 'argument' ||
     (!state.solved && compatibleProgress?.walkthrough?.selection.kind === 'ordinary');
+  // The teacher's own steps as the ordinary solution record; cues are read from the live figure, so they follow it.
+  const teacherView = useMemo(
+    () =>
+      state.walkthroughSource === 'teacher' && state.walkthrough !== null && state.scene.teacherSolution
+        ? teacherSolutionView(state.scene.teacherSolution, { scene: drawnScene, geometry, circles, polyhedra, sections })
+        : null,
+    [state.walkthroughSource, state.walkthrough, state.scene, drawnScene, geometry, circles, polyhedra, sections],
+  );
   const {
     outcome,
     methodOptions,
@@ -713,14 +809,16 @@ function ScopedApp({
     opening,
     walkthroughPrepared,
     finishOpening,
+    solverAvailable,
   } = useSolution(
     state,
     dispatch,
-    { resolved, geometry, points, bodies, polyhedra },
+    solverModel,
     selectedArgument,
     solutionSource,
     solutionDocumentEpoch,
     argumentRecheck,
+    teacherView,
   );
   useEffect(() => {
     if (!selectedArgument || selectedArgument.key === solverRequest?.key) return;
@@ -760,7 +858,7 @@ function ScopedApp({
     figure,
     geometry,
     resolved,
-    scene: state.scene,
+    scene: drawnScene,
     scale: state.scale,
     savedBase: state.presentation.projectionBase,
     bodies: solveBodies,
@@ -791,6 +889,12 @@ function ScopedApp({
     practice: Boolean(practice),
     theme,
   });
+
+  /** The traces of the played point are marks of the 3D scene only, beside the step's own. */
+  const drawnCues = useMemo<readonly Cue[]>(
+    () => (playback.cues.length > 0 ? [...sceneCues, ...playback.cues] : sceneCues),
+    [sceneCues, playback.cues],
+  );
 
   const {
     flatPanel,
@@ -825,6 +929,11 @@ function ScopedApp({
   });
 
   const { lookAlong, flatten } = useStepViewActions({ state, dispatch, withFigure, sceneController });
+  // The clock runs only while somebody can see the point move.
+  const pausePlayback = playback.pause;
+  useEffect(() => {
+    if (!withFigure) pausePlayback();
+  }, [withFigure, pausePlayback]);
 
   const selection = useMemo(() => {
     const ids = Object.values(state.slots).flatMap(slotIds);
@@ -1009,6 +1118,7 @@ function ScopedApp({
     startCollecting,
     finishCollecting,
     nameCollectedObject,
+    captureSurfacePoint,
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,
@@ -1034,6 +1144,7 @@ function ScopedApp({
     sceneController,
     showLeftColumn,
     cancelStatementPick: cancelStatementScenePick,
+    playPoint: playback.start,
   });
   useWorkspaceKeys({
     active,
@@ -1115,6 +1226,21 @@ function ScopedApp({
     if (savedProgress.restoring) return;
     navigatePanel('solution');
     if (state.walkthrough === null) prepareExplanation();
+  };
+  /** "Show my solution" (D-104): the teacher's own steps on the ordinary card, from the first one; nothing is solved. */
+  const openTeacherWalkthrough = (): void => {
+    if (savedProgress.restoring) return;
+    navigatePanel('solution');
+    prepareExplanationSurface();
+    dispatch({ type: 'enter-walkthrough', solve: false, source: 'teacher' });
+  };
+  const startFormOperand = (request: Parameters<typeof formOperand.start>[0]): void => {
+    cancelIncompatibleCapture();
+    if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
+    dispatch({ type: 'set-message', message: null });
+    setSelectedObjects([]);
+    setContextMenu(null);
+    formOperand.start(request);
   };
   const prepareExplanationSurface = (): void => {
     dispatch({ type: 'set-mode', mode: 'select' });
@@ -1236,6 +1362,7 @@ function ScopedApp({
     wantedOperands,
     selectObject,
     selectFlatObject,
+    captureSurfacePoint,
     clearSelectionOnMiss,
     openContextMenu,
     statementPickActive,
@@ -1515,6 +1642,7 @@ function ScopedApp({
                     faces={geometry.faces}
                     projectionBase={standingBase}
                     sceneShown={withFigure}
+                    onPlayPoint={playback.start}
                     onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
                     edges={topologyEdges}
                     selections={selectedObjects}
@@ -1533,14 +1661,7 @@ function ScopedApp({
                       selectObject(selection, false, false, false);
                     }}
                     formOperand={formOperand.request}
-                    onStartFormOperand={(request) => {
-                      cancelIncompatibleCapture();
-                      if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
-                      dispatch({ type: 'set-message', message: null });
-                      setSelectedObjects([]);
-                      setContextMenu(null);
-                      formOperand.start(request);
-                    }}
+                    onStartFormOperand={startFormOperand}
                     onCancelFormOperand={formOperand.cancel}
                     onCorrectCollect={(index) => setSelectedObjects(selectedObjects.slice(0, index))}
                     collectingActionId={collectingActionId}
@@ -1585,44 +1706,61 @@ function ScopedApp({
                     if (isAuthoringField(event.target)) cancelIncompatibleCapture();
                   }}
                 >
-                  <TaskPanel
-                    state={state}
-                    classVariantsSource={solutionSource}
-                    points={points}
-                    outcome={outcome}
-                    methodOptions={methodOptions}
-                    methodsPending={methodsPending}
-                    computationPending={computationPending}
-                    computationError={computationError}
-                    solutionNameConflict={solutionNameConflict}
-                    onInspectNameConflict={inspectNameConflict}
-                    onRetryComputation={retryComputation}
-                    opening={opening || savedProgress.restoring}
-                    progressNotice={savedProgress.notice}
-                    progressRestoring={savedProgress.restoring}
-                    onRetrySavedProgress={savedProgress.retryable ? savedProgress.retry : undefined}
-                    onDiscardSavedProgress={savedProgress.discard}
-                    onAutomaticSolution={savedProgress.automatic}
-                    solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
-                    faces={geometry.faces}
-                    resolved={resolved}
-                    bodies={solveBodies}
-                    polyhedra={solvePolyhedra}
-                    sceneHoverPointId={sceneHoverPointId}
-                    onStatementReferenceFocus={setStatementReference}
-                    statementPickActive={statementPickActive}
-                    pickedStatementReference={pickedStatementReference}
-                    onStartStatementPick={() => {
-                      cancelIncompatibleCapture();
-                      setStatementPickActive(true);
-                    }}
-                    onCancelStatementPick={() => {
-                      cancelStatementScenePick();
-                    }}
-                    onOpenWalkthrough={openWalkthrough}
-                    onOpenClassVariants={() => setClassVariantsOpen(true)}
-                    dispatch={problemDispatch}
-                  />
+                  {teacherEditing ? (
+                    <TeacherSolutionEditor
+                      state={state}
+                      dispatch={dispatch}
+                      formOperand={formOperand.request}
+                      onStartFormOperand={startFormOperand}
+                      onCancelFormOperand={formOperand.cancel}
+                      onClose={() => {
+                        formOperand.cancel();
+                        setTeacherEditing(false);
+                      }}
+                      onPresent={openTeacherWalkthrough}
+                    />
+                  ) : (
+                    <TaskPanel
+                      state={state}
+                      classVariantsSource={solutionSource}
+                      points={solverModel.points}
+                      outcome={outcome}
+                      methodOptions={methodOptions}
+                      methodsPending={methodsPending}
+                      computationPending={computationPending}
+                      computationError={computationError}
+                      solutionNameConflict={solutionNameConflict}
+                      onInspectNameConflict={inspectNameConflict}
+                      onRetryComputation={retryComputation}
+                      opening={opening || savedProgress.restoring}
+                      progressNotice={savedProgress.notice}
+                      progressRestoring={savedProgress.restoring}
+                      onRetrySavedProgress={savedProgress.retryable ? savedProgress.retry : undefined}
+                      onDiscardSavedProgress={savedProgress.discard}
+                      onAutomaticSolution={savedProgress.automatic}
+                      solveBlocked={isSectionTask(state.taskKind) && sectionTarget === FIGURE_TARGET ? sectionBlocked : null}
+                      faces={solverModel.geometry.faces}
+                      resolved={solverModel.resolved}
+                      bodies={solverBodies}
+                      polyhedra={solvePolyhedra}
+                      sceneHoverPointId={sceneHoverPointId}
+                      onStatementReferenceFocus={setStatementReference}
+                      statementPickActive={statementPickActive}
+                      pickedStatementReference={pickedStatementReference}
+                      onStartStatementPick={() => {
+                        cancelIncompatibleCapture();
+                        setStatementPickActive(true);
+                      }}
+                      onCancelStatementPick={() => {
+                        cancelStatementScenePick();
+                      }}
+                      onOpenWalkthrough={openWalkthrough}
+                      onEditTeacherSolution={() => setTeacherEditing(true)}
+                      onOpenTeacherWalkthrough={openTeacherWalkthrough}
+                      onOpenClassVariants={() => setClassVariantsOpen(true)}
+                      dispatch={problemDispatch}
+                    />
+                  )}
                 </div>
               </aside>
             ) : null}
@@ -1660,6 +1798,7 @@ function ScopedApp({
                 onMethod={(method) => dispatch({ type: 'set-solution-method', method })}
                 onAutomaticSolution={savedProgress.automatic}
                 onRoute={(route) => dispatch({ type: 'set-solution-route', route })}
+                solverAvailable={solverAvailable}
                 onCollapse={() => openPanel('construction')}
                 onExit={() => dispatch({ type: 'exit-walkthrough' })}
                 onReturnToStart={() => dispatch({ type: 'return-to-walkthrough-start' })}
@@ -1710,6 +1849,7 @@ function ScopedApp({
                 sceneNotesEditing={sceneNotes.editing}
                 onToggleNotes={() => (sceneNotes.editing ? closeSceneNotes() : sceneController.current?.openNotes())}
                 dashedAvailable={geometry.analysis.capabilities.visibility}
+                unitVectorsShort={sceneReport.unitVectorsShort}
                 closeViewMenu={Boolean(practice && lessonStep >= PRACTICE_TASKBOOK)}
                 controller={sceneController}
                 onPreset={applyDisplayPreset}
@@ -1747,7 +1887,10 @@ function ScopedApp({
                 {/* Over the drawing, never in front of a press: the layer is inert. It stays away from
                 the notes' own tools, which take that corner, and from a drawer, whose panel already
                 shows the step in full. */}
-                {stepRemoteShown && readSolution && !sceneNotes.editing ? <StepCaption state={state} solution={readSolution} /> : null}
+                <div className="drawing-overlays">
+                  {withFigure ? <PlaybackBar playback={playback} /> : null}
+                  {stepRemoteShown && readSolution && !sceneNotes.editing ? <StepCaption state={state} solution={readSolution} /> : null}
+                </div>
                 <div className={`center-views center-views--${layout}`}>
                   {/* Visible only when the centre lacks the width for two drawings at once. */}
                   <p className="center-views__note">{tr('Фигура рядом не помещается — она вернётся на широком экране.')}</p>
@@ -1778,7 +1921,7 @@ function ScopedApp({
                       }}
                       figure={figure}
                       foldPlan={foldPlan}
-                      cues={sceneCues}
+                      cues={drawnCues}
                       stepCues={cues}
                       framingCues={framingCues}
                       framingSteps={framingSteps}

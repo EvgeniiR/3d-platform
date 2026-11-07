@@ -145,6 +145,29 @@ describe('the fold plan', () => {
     expect(gone.plan.cones).toEqual([]);
   });
 
+  it('folds a frustum as part of its whole cone, with both centres as marks', () => {
+    const state = run(createInitialState(), { type: 'set-template', id: 'frustum-cone' });
+    const model = modelOf(state);
+    const unfolding = buildUnfolding(model.geometry, state.scene.bodies.length);
+    const sheet = buildSolidNetSheet({
+      scene: state.scene,
+      scale: state.scale,
+      bodies: model.bodies,
+      hidden: model.hidden,
+      faceCount: model.geometry.faces.length,
+      unfolding,
+    });
+    const plan = buildFoldPlan({ scene: state.scene, figure: model.figure, unfolding, sheet, netBodyPoints: [] });
+    expect(plan.cones).toHaveLength(1);
+    const [component] = plan.cones;
+    // The default template: radii 4 and 2, height 4. The whole cone is twice as high as the frustum.
+    expect(component.topRadius).toBe(2);
+    expect(component.radius).toBe(4);
+    expect(component.apex[2] - component.base[2]).toBeCloseTo(8, 9);
+    expect(component.marks.map((mark) => mark.position.surface).sort()).toEqual(['base', 'top']);
+    expect(component.net.sectors[0].innerRadius).toBeGreaterThan(0);
+  });
+
   it('has no cone for a cylinder', () => {
     const { state, model, unfolding, sheet } = sheetOf();
     const plan = buildFoldPlan({ scene: state.scene, figure: model.figure, unfolding, sheet, netBodyPoints: [] });

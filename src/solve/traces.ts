@@ -251,9 +251,9 @@ function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Wo
     return {
       ok: false,
       error: ctx.carrierGeneration?.capHit
-        ? tr('Платформа проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
+        ? tr('Площадка проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
         : tr(
-            'Платформа пока не строит след на этой вспомогательной плоскости по данным задачи, либо она параллельна секущей плоскости. {{0}}',
+            'Площадка пока не строит след на этой вспомогательной плоскости по данным задачи, либо она параллельна секущей плоскости. {{0}}',
             [ctx.chooseOther],
           ),
     };
@@ -276,7 +276,7 @@ function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Wo
     return {
       ok: false,
       error: ctx.carrierGeneration?.capHit
-        ? tr('Платформа проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
+        ? tr('Площадка проверила не все вспомогательные плоскости: поиск построения этого сечения не завершён. {{0}}', [ctx.chooseOther])
         : (faceError ?? ctx.mismatch),
     };
   const described = runs.map(({ route, run }) => ({
@@ -378,10 +378,10 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
       error:
         parallelDivision?.search?.outcome === 'render-error'
           ? tr(
-              'Школьное доказательство пересечения отрезка {{0}} с плоскостью проверено, но платформа пока не может представить его полностью. {{1}}',
+              'Школьное доказательство пересечения отрезка {{0}} с плоскостью проверено, но площадка пока не может представить его полностью. {{1}}',
               [label, chooseCoordinate],
             )
-          : tr('Для отрезка {{0}} платформа пока не получает полного школьного построения точки пересечения с плоскостью. {{1}}', [
+          : tr('Для отрезка {{0}} площадка пока не получает полного школьного построения точки пересечения с плоскостью. {{1}}', [
               label,
               chooseCoordinate,
             ]),
@@ -667,7 +667,7 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
           ok: false,
           error: !hasJustifiedRoute
             ? `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}`
-            : tr('Платформа пока не выводит точное измерение этого сечения.') + ' ' + chooseOtherMethods(),
+            : tr('Площадка пока не выводит точное измерение этого сечения.') + ' ' + chooseOtherMethods(),
         },
   );
 }

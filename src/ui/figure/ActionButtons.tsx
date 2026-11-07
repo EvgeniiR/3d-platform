@@ -13,19 +13,40 @@ const ACTION_GROUP_HEADINGS = {
   points: tr('Точки и проекции'),
   coordinates: tr('Система координат', [], undefined, 'lesson.frame'),
   lines: tr('Прямые и отрезки'),
+  triangle: tr('Треугольник'),
   sections: tr('Сечения'),
+  planes: tr('Плоскости'),
+  marks: tr('Отметки на чертеже'),
   bodies: tr('Тела'),
   find: tr('Задать задачу'),
   view: tr('Показать', [], undefined, 'actions.view'),
 };
-/** In a scene with neither a polyhedron nor a body the group holds only planes of space: it is titled by what it builds. */
-const PLANES_HEADING = tr('Плоскости');
-export const ACTION_GROUP_ORDER = ['construct', 'points', 'coordinates', 'lines', 'sections', 'bodies', 'find', 'view'] as const;
-const FOLDED_ACTION_GROUPS = new Set(['points', 'coordinates', 'lines', 'sections', 'bodies']);
+export const ACTION_GROUP_ORDER = [
+  'construct',
+  'find',
+  'points',
+  'coordinates',
+  'lines',
+  'triangle',
+  'sections',
+  'planes',
+  'marks',
+  'bodies',
+  'view',
+] as const;
+const FOLDED_ACTION_GROUPS = new Set(['points', 'coordinates', 'lines', 'triangle', 'sections', 'planes', 'marks', 'bodies']);
+
+/** Folded groups that are not listed at all while none of their entries can run. */
+const ONLY_WHERE_RUNNABLE: ReadonlySet<string> = new Set(['planes', 'marks']);
 
 /** Presentation only: the catalogue still owns every command and its guards. */
 export function inspectorActionGroup(action: ObjectAction): ActionGroupName {
   return action.id === 'section-points' ? 'construct' : actionGroup(action);
+}
+
+function foldedGroup(action: ObjectAction): ActionGroupName {
+  const group = inspectorActionGroup(action);
+  return group === 'triangle' ? 'points' : group;
 }
 
 function ActionEntry({
@@ -111,7 +132,13 @@ function ActionGroupSection({
           <ActionEntry key={action.id} action={action} armedActionId={armedActionId} showHint={isActionNote(action)} onRun={onRun} />
         ))}
       {(['plane', 'axis', 'parallel'] as const).map((row) => (
-        <CompactRow key={row} row={row} items={items.filter((action) => action.compact?.row === row)} armedActionId={armedActionId} onRun={onRun} />
+        <CompactRow
+          key={row}
+          row={row}
+          items={items.filter((action) => action.compact?.row === row)}
+          armedActionId={armedActionId}
+          onRun={onRun}
+        />
       ))}
     </section>
   );
@@ -185,13 +212,14 @@ type ActionGroupName = ReturnType<typeof actionGroup>;
  *
  * Immediate constructions stay open; further constructions are disclosed by mathematical
  * result. Questions and view commands have their own headings. An active guided action opens
- * its group. A selected set keeps a flat list because the teacher has already supplied operands.
+ * its group. A selected set lists what can run now under headings and folds the refusals, each with its reason.
  */
 export function ObjectActionButtons({
   actions,
   armedActionId,
   grouped = false,
-  planesOnly = false,
+  headed = false,
+  extras,
   taughtAction,
   openGroups,
   help,
@@ -203,13 +231,19 @@ export function ObjectActionButtons({
   /** The action whose request is running: its button stays lit while it waits. */
   armedActionId?: string | null;
   grouped?: boolean;
-  /** The scene has no figure to cut: the sections group holds planes in space and is titled so. */
-  planesOnly?: boolean;
+  /**
+   * A chosen set of objects: the entries that can run stand open under their headings and the
+   * unavailable ones, each with its reason, are folded into one disclosure at the end.
+   */
+  headed?: boolean;
+  /** A control of the object itself that stands inside a group, after its buttons (the direction of a vector, in the lines). */
+  extras?: ReadonlyMap<string, ReactNode>;
   taughtAction?: string | null;
   /** Folded groups that stand open when the list appears (presentation only; the group is listed either way). */
   openGroups?: ReadonlySet<string>;
   onRun: (action: ObjectAction) => void;
 }): ReactNode {
+  if (headed) return <HeadedActionList actions={actions} armedActionId={armedActionId} onRun={onRun} />;
   if (!grouped) {
     return (
       <div className="action-list">
@@ -228,10 +262,13 @@ export function ObjectActionButtons({
   return (
     <div className="action-list">
       {ACTION_GROUP_ORDER.map((group) => {
-        const items = actions.filter((action) => inspectorActionGroup(action) === group);
-        if (items.length === 0) return null;
+        // The centres of a triangle are constructions on points: beside one object they stand with the points.
+        const items = actions.filter((action) => foldedGroup(action) === group);
+        // The planes and the marks of a drawing are offered only where one can be made now.
+        const extra = extras?.get(group);
+        if ((items.length === 0 && !extra) || (ONLY_WHERE_RUNNABLE.has(group) && items.every((action) => action.disabled))) return null;
         const folded = FOLDED_ACTION_GROUPS.has(group);
-        const title = group === 'sections' && planesOnly ? PLANES_HEADING : ACTION_GROUP_HEADINGS[group];
+        const title = ACTION_GROUP_HEADINGS[group];
         const section = (
           <ActionGroupSection
             group={group}
@@ -241,18 +278,70 @@ export function ObjectActionButtons({
             onRun={onRun}
           />
         );
+        const content = extra ? (
+          <>
+            {section}
+            {extra}
+          </>
+        ) : (
+          section
+        );
         return folded ? (
           <PanelDisclosure
             key={group}
             title={title}
             reveal={openGroups?.has(group) === true || items.some((action) => action.id === armedActionId || action.id === taughtAction)}
           >
-            {section}
+            {content}
           </PanelDisclosure>
         ) : (
-          <div key={group}>{section}</div>
+          <div key={group}>{content}</div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * The list for a chosen set: what can run now, by heading, and the refusals folded away. A set
+ * of two skew lines has a dozen entries that can run and half as many that cannot; the refusals
+ * keep their reasons, but they no longer stand between the teacher and the entries that work.
+ */
+function HeadedActionList({
+  actions,
+  armedActionId,
+  onRun,
+}: {
+  actions: readonly ObjectAction[];
+  armedActionId?: string | null;
+  onRun: (action: ObjectAction) => void;
+}): ReactNode {
+  const available = actions.filter((action) => !action.disabled);
+  const unavailable = actions.filter((action) => action.disabled);
+  return (
+    <div className="action-list">
+      {ACTION_GROUP_ORDER.map((group) => {
+        const items = available.filter((action) => inspectorActionGroup(action) === group);
+        if (items.length === 0) return null;
+        return (
+          <ActionGroupSection
+            key={group}
+            group={group}
+            heading={ACTION_GROUP_HEADINGS[group]}
+            items={items}
+            armedActionId={armedActionId}
+            onRun={onRun}
+          />
+        );
+      })}
+      {unavailable.length > 0 ? (
+        <PanelDisclosure
+          title={tr('Недоступно для этих объектов ({{0}})', [unavailable.length])}
+          reveal={unavailable.some((action) => action.id === armedActionId)}
+        >
+          <ActionGroupSection group="construct" heading={null} items={unavailable} armedActionId={armedActionId} onRun={onRun} />
+        </PanelDisclosure>
+      ) : null}
     </div>
   );
 }

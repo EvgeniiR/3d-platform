@@ -245,6 +245,15 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'translate', point: a, a: c, b },
       ],
     },
+    'tetrahedron-box': {
+      base: { kind: 'tetrahedron-box', plus: [a, b, c], minus: d },
+      // The three added vertices are a set; the subtracted one is the role.
+      same: [{ kind: 'tetrahedron-box', plus: [c, a, b], minus: d }],
+      other: [
+        { kind: 'tetrahedron-box', plus: [a, b, d], minus: c },
+        { kind: 'tetrahedron-box', plus: [a, b, c], minus: e },
+      ],
+    },
     'cross-plane': {
       base: { kind: 'cross-plane', a, b, refs: face },
       same: [
@@ -312,6 +321,33 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'reflect-plane', point: d, refs: face },
         { kind: 'reflect-plane', point: c, refs: otherFace },
       ],
+    },
+    'triangle-point': {
+      // The triangle has no first vertex, and a different centre of it is a different point.
+      base: { kind: 'triangle-point', centre: 'incentre', refs: [a, b, c] },
+      same: [
+        { kind: 'triangle-point', centre: 'incentre', refs: [c, a, b] },
+        { kind: 'triangle-point', centre: 'incentre', refs: [b, a, c] },
+      ],
+      other: [
+        { kind: 'triangle-point', centre: 'centroid', refs: [a, b, c] },
+        { kind: 'triangle-point', centre: 'incentre', refs: [a, b, d] },
+      ],
+    },
+    'bisector-foot': {
+      // The vertex of the angle is one thing and the ends of the side the other: moving the vertex is another point.
+      base: { kind: 'bisector-foot', at: a, a: b, b: c },
+      same: [{ kind: 'bisector-foot', at: a, a: c, b: b }],
+      other: [
+        { kind: 'bisector-foot', at: b, a, b: c },
+        { kind: 'bisector-foot', at: a, a: b, b: d },
+      ],
+    },
+    'common-perpendicular': {
+      // The foot on the first line: the same two lines swapped give the other foot.
+      base: { kind: 'common-perpendicular', on: [a, b], other: [c, d] },
+      same: [{ kind: 'common-perpendicular', on: [b, a], other: [d, c] }],
+      other: [{ kind: 'common-perpendicular', on: [c, d], other: [a, b] }],
     },
     'rim-angle': {
       base: { kind: 'rim-angle', bodyId: cylinder, cap: 'base', angle: '30' },

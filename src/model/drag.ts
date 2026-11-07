@@ -16,6 +16,7 @@
 import type { PointPlaneForm } from './planeRef';
 import { COORDINATE_AXES, type CoordinateAxis } from './coordinateFrame';
 import type { PointDef } from './types';
+import { cleanNumber } from '../geometry/gridScale';
 import { cross, dot, sub } from '../geometry/vec';
 import { decimalString, faceParameters, insideFace, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
 
@@ -37,6 +38,8 @@ export interface DragOptions {
   snap: boolean;
   /** Whole units instead of halves: a scene without a figure, where the coordinates of a lesson are whole numbers (`LESSON_STEP`). */
   whole?: boolean;
+  /** The step of free coordinates in this scene (`sceneSnapSteps`); it replaces `whole` and the halves when given. */
+  step?: number;
 }
 
 /** The grid step for free coordinates: halves read as school-style, quarters are already finer than needed. */
@@ -47,6 +50,15 @@ export const LESSON_STEP = 1;
 
 /** The step snapping uses for free coordinates and for a point on an axis. */
 export const coordStep = (whole: boolean | undefined): number => (whole ? LESSON_STEP : COORD_STEP);
+
+/**
+ * A coordinate snapped to `step`, as the exact text of a definition: multiples of a quarter read as
+ * fractions (`5/2`), any other stop of the ladder as the decimal it is (`0.05`).
+ */
+export function snappedCoordinate(value: number, step: number): string {
+  const snapped = cleanNumber(snapTo(value, step));
+  return Math.abs(snapped * 4 - Math.round(snapped * 4)) < 1e-9 ? quarterString(snapped) : decimalString(snapped);
+}
 
 /**
  * The nearest multiple of the step — so that −0 does not get into the record.
@@ -95,6 +107,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
       return { kind: 'space', origin: at };
     case 'origin':
     case 'translate':
+    case 'tetrahedron-box':
     case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
@@ -111,6 +124,9 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'reflect-point':
     case 'normal-offset':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
       return null;
   }
 }
@@ -129,6 +145,8 @@ function planeNormalOf(form: PointPlaneForm | undefined, refs: readonly Vec[]): 
       return refs.length >= 4 ? cross(leg(1, 2), leg(1, 3)) : null;
     case 'perpendicular-line':
       return refs.length === 3 ? leg(1, 2) : null;
+    case 'tangent-generator':
+      return refs.length === 4 ? cross(cross(leg(1, 2), leg(1, 3)), leg(1, 2)) : null;
     // A plane of the coordinate frame has the normal along its axis, whatever points it is written with.
     case 'coordinate-yz':
     case 'axis-perpendicular-x':
@@ -159,6 +177,7 @@ export function isDraggable(def: PointDef): boolean {
       return true;
     case 'origin':
     case 'translate':
+    case 'tetrahedron-box':
     case 'cross-circle':
     case 'midpoint':
     case 'polyhedron-center':
@@ -175,6 +194,9 @@ export function isDraggable(def: PointDef): boolean {
     case 'reflect-point':
     case 'normal-offset':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
       return false;
   }
 }
@@ -186,10 +208,10 @@ export function isDraggable(def: PointDef): boolean {
  */
 export function dragToDef(def: PointDef, target: Vec, options: DragOptions): PointDef | null {
   const { refs, snap } = options;
-  const step = coordStep(options.whole);
+  const step = options.step ?? coordStep(options.whole);
 
   if (def.kind === 'coords') {
-    const write = (value: number) => (snap ? quarterString(snapTo(value, step)) : decimalString(value));
+    const write = (value: number) => (snap ? snappedCoordinate(value, step) : decimalString(value));
     return { kind: 'coords', x: write(target[0]), y: write(target[1]), z: write(target[2]) };
   }
 
@@ -218,14 +240,14 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
   if (def.kind === 'on-plane') {
     // The two written coordinates follow the press on the grid of a free point; the third follows the plane.
     const [first, second] = COORDINATE_AXES.filter((axis) => axis !== def.solve).map((axis) => target[COORDINATE_AXES.indexOf(axis)]);
-    const write = (value: number) => (snap ? quarterString(snapTo(value, step)) : decimalString(value));
+    const write = (value: number) => (snap ? snappedCoordinate(value, step) : decimalString(value));
     return { ...def, first: write(first), second: write(second) };
   }
 
   if (def.kind === 'on-line' && def.axis !== undefined) {
     // The coordinate is the projection of the target on the axis, on the grid of a free point's (halves, or whole units in a lesson).
     const coordinate = target[COORDINATE_AXES.indexOf(def.axis)];
-    return { ...def, t: snap ? quarterString(snapTo(coordinate, step)) : decimalString(coordinate) };
+    return { ...def, t: snap ? snappedCoordinate(coordinate, step) : decimalString(coordinate) };
   }
 
   if (def.kind === 'on-line') {
@@ -256,6 +278,7 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
   switch (def.kind) {
     case 'origin':
     case 'translate':
+    case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':
     case 'midpoint':
@@ -274,6 +297,9 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     case 'reflect-point':
     case 'normal-offset':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
     case 'rim-angle':
     case 'sphere-angle':
     case 'side-angle':

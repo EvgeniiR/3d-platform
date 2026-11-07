@@ -59,13 +59,14 @@ it('offers the coordinate vectors i, j, k as a switch that waits for the axes an
   const state = createInitialState();
   const flags = { ...state.presentation.flags, axes: true };
   const dispatch = vi.fn();
-  const render = async (flags: typeof state.presentation.flags, scale: typeof state.scale) =>
+  const render = async (flags: typeof state.presentation.flags, scale: typeof state.scale, unitVectorsShort = false) =>
     act(async () =>
       root.render(
         <ViewMenu
           withFigure
           flags={flags}
           scale={scale}
+          unitVectorsShort={unitVectorsShort}
           sceneMeasures={false}
           labelScale="normal"
           projection="parallel"
@@ -96,6 +97,13 @@ it('offers the coordinate vectors i, j, k as a switch that waits for the axes an
     await render(flags, { kind: 'symbol', symbol: 'a' });
     expect(vectors().input.disabled).toBe(true);
     expect(vectors().group.textContent).toContain('В масштабе a длина единичного вектора не задана');
+
+    // On a large figure a unit is a few pixels: the switch stays on and says why nothing is drawn.
+    await render({ ...flags, unitVectors: true }, state.scale, true);
+    expect(vectors().input.disabled).toBe(false);
+    expect(vectors().group.textContent).toContain('Единица на экране слишком короткая');
+    await render({ ...flags, unitVectors: true }, state.scale, false);
+    expect(vectors().group.textContent).not.toContain('Единица на экране слишком короткая');
   } finally {
     await act(async () => root.unmount());
     host.remove();

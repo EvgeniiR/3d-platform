@@ -34,7 +34,7 @@ it('refuses an explicitly excluded volume proof without an internal error', () =
   const result = solve('distance-point-plane', { ...input(), method: 'volume' });
   expect(result.ok).toBe(false);
   expect(result).not.toHaveProperty('reason', 'internal-error');
-  if (!result.ok) expect(result.error).not.toContain('Платформа не смогла');
+  if (!result.ok) expect(result.error).not.toContain('Площадка не смогла');
 });
 
 it('refuses an unverified coordinate path under explicit school restrictions', () => {

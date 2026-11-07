@@ -52,6 +52,8 @@ export function facesOf(source: LibraryTask): string[][] {
     case 'trapezoid-prism':
       return prism(ring(4));
     case 'prism':
+    case 'frustum-pyramid':
+      // The two rings of a truncated pyramid are joined by trapezoids with the same incidence as a prism's rectangles.
       return prism(ring(Number(source.template.params.n)));
     case 'general-prism':
       return prism(ring(3));

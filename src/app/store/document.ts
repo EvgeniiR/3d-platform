@@ -160,6 +160,7 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
     hideAnswer: true,
     followAnswer: false,
     walkthrough: null,
+    walkthroughSource: 'solver',
     lessonCheckpoint: null,
     stepPlaneId: null,
     pendingSegmentStart: null,

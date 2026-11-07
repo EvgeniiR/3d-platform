@@ -44,6 +44,7 @@ async function renderPanel(
     opened?: string[];
     cancelled?: string[];
     solutionNameConflict?: { id: string; name: string };
+    teacher?: boolean;
   } = {},
 ): Promise<HTMLElement> {
   Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
@@ -80,6 +81,8 @@ async function renderPanel(
         onCancelStatementPick={() => options.cancelled?.push('statement')}
         onOpenWalkthrough={() => options.opened?.push('walkthrough')}
         onOpenClassVariants={() => options.opened?.push('variants')}
+        onEditTeacherSolution={options.teacher ? () => options.opened?.push('teacher-edit') : undefined}
+        onOpenTeacherWalkthrough={options.teacher ? () => options.opened?.push('teacher-open') : undefined}
         dispatch={(action) => {
           options.actions?.push(action);
           if (options.live) update(action);
@@ -431,4 +434,42 @@ it('describes the whole dihedral question rather than saying its edge needs thre
     expect(host.textContent).toContain(`Для этого вопроса нужны точки: 3. Сейчас на чертеже доступно: ${count}.`);
     expect(host.textContent).not.toContain('Для поля «Ребро угла» нужны точки: 3');
   }
+});
+
+describe('the entry into the teacher’s own solution', () => {
+  const teacherButton = (host: HTMLElement, text: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>('.teacher-solution-entry button')].find((button) => button.textContent === text);
+
+  it('is open to a drawing with no task data, and writing comes before presenting', async () => {
+    const opened: string[] = [];
+    const bare = { ...createInitialState(), slots: {} };
+    const host = await renderPanel(bare, { opened, teacher: true });
+    expect(entry(host).disabled).toBe(true);
+    expect(teacherButton(host, 'Показать моё решение')).toBeUndefined();
+    await act(async () => teacherButton(host, 'Написать решение')!.click());
+    expect(opened).toEqual(['teacher-edit']);
+  });
+
+  it('offers to present a solution that has a step, whatever the task and the solver say', async () => {
+    const opened: string[] = [];
+    const written = run({ ...createInitialState(), slots: {} }, { type: 'teacher-step-add' });
+    const host = await renderPanel(written, { opened, teacher: true, solveBlocked: 'нельзя', methodsPending: true });
+    expect(teacherButton(host, 'Изменить решение')).toBeDefined();
+    const present = teacherButton(host, 'Показать моё решение')!;
+    expect(present.disabled).toBe(false);
+    await act(async () => present.click());
+    expect(opened).toEqual(['teacher-open']);
+  });
+
+  it('stands above the method block and offers to delete a solution that exists, and only then', async () => {
+    const actions: Action[] = [];
+    const bare = await renderPanel({ ...createInitialState(), slots: {} }, { teacher: true });
+    expect(teacherButton(bare, 'Удалить решение')).toBeUndefined();
+    const written = run({ ...createInitialState(), slots: {} }, { type: 'teacher-step-add' });
+    const host = await renderPanel(written, { teacher: true, actions });
+    const section = host.querySelector('.teacher-solution-entry')!;
+    expect(section.compareDocumentPosition(host.querySelector('.solution-setup')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => teacherButton(host, 'Удалить решение')!.click());
+    expect(actions).toEqual([{ type: 'teacher-solution-remove' }]);
+  });
 });

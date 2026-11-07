@@ -30,7 +30,15 @@ import type { FigureFace } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { transverseSectionPoints } from '../model/transverseSection';
 import { planeOutcome, resolveSections, sectionBasePlane, sectionTarget, type SectionPolygonGeometry } from '../model/sections';
-import { NOT_SKEW_PAIR, planeParallelThrough, readPlaneRef, samePlaneRef, isCoordinatePlaneForm, type PointPlaneForm, type PointPlaneRef } from '../model/planeRef';
+import {
+  NOT_SKEW_PAIR,
+  planeParallelThrough,
+  readPlaneRef,
+  samePlaneRef,
+  isCoordinatePlaneForm,
+  type PointPlaneForm,
+  type PointPlaneRef,
+} from '../model/planeRef';
 import { planeShare, sameShare, definitionPlaneRef } from '../model/definitions';
 import { findPointAt } from '../model/resolveScene';
 import { faceRefsForDisplay, pointName, edgeName } from '../model/sceneNames';
@@ -154,6 +162,52 @@ export function ownedCorner(section: SceneSection, def: PointDef): def is Extrac
   return samePlaneRef(sectionPlaneRef(section), definitionPlaneRef(def));
 }
 
+/**
+ * The points on the axis of a cylinder or a cone that sit on this section's plane (the centre of its
+ * circle), written against the share the section is moved to. They are the section's own, like the
+ * corners of a polygon, but a round section has nothing to rebuild: its centre is one point on one line,
+ * so it goes with the plane and so does whatever stands on it, the liquid level among them.
+ */
+export function withAxisPointsAt(scene: Scene, section: SceneSection, shift: string | undefined): Scene {
+  const body = scene.bodies.find((candidate) => candidate.id === section.target);
+  if (!body || (body.kind !== 'cylinder' && body.kind !== 'cone')) return scene;
+  const end = body.kind === 'cone' ? body.apex : body.top;
+  const was = currentShift(section);
+  let changed = false;
+  const points = scene.points.map((point) => {
+    const def = point.def;
+    if (def.kind !== 'cross-plane' || def.b === undefined || def.a !== body.base || def.b !== end) return point;
+    if (!samePlaneRef(sectionPlaneRef(section), definitionPlaneRef(def)) || !sameShare(def.shift, was)) return point;
+    changed = true;
+    const { shift: _old, ...rest } = def;
+    return { ...point, def: shift === undefined ? rest : { ...rest, shift } };
+  });
+  return changed ? { ...scene, points } : scene;
+}
+
+/**
+ * The given corners of this section (points on the edges of the figure, written against its plane and the
+ * share it stands at now), rewritten against the share it is moved to. The points keep their identity, so
+ * whatever stands on them — the sides drawn between them, the water poured on them — goes with the plane.
+ * Valid only while the moved plane crosses the same edges (`levelFollows`).
+ */
+export function withCornersAt(scene: Scene, section: SceneSection, shift: string | undefined, corners: ReadonlySet<string>): Scene {
+  const was = currentShift(section);
+  const points = scene.points.map((point) => {
+    const def = point.def;
+    if (!corners.has(point.id) || def.kind !== 'cross-plane' || def.b === undefined || !ownedCorner(section, def)) return point;
+    if (!sameShare(def.shift, was)) return point;
+    const { shift: _old, ...rest } = def;
+    return { ...point, def: shift === undefined ? rest : { ...rest, shift } };
+  });
+  return { ...scene, points };
+}
+
+/** Whether this point is a corner of the section standing at the share the section stands at now. */
+export function isCornerNow(section: SceneSection, def: PointDef): boolean {
+  return def.kind === 'cross-plane' && def.b !== undefined && ownedCorner(section, def) && sameShare(def.shift, currentShift(section));
+}
+
 /** What realises each corner of the current polygon right now, in polygon order. */
 export interface CornerPlace {
   /** The point already standing at this corner, or null while it is unbuilt. */
@@ -258,6 +312,15 @@ export function sectionIsContact(scene: Scene, resolved: ResolvedScene, faces: r
 }
 
 /**
+ * Whether the section is an oblique conic of a round solid. It has no corners, no area the
+ * platform states as a task and no net, so the presses that build corners or ask for the area
+ * are not offered on one (D-069).
+ */
+export function sectionIsConic(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], id: string): boolean {
+  return resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id)?.geometry?.kind === 'conic';
+}
+
+/**
  * The section's polygon, when it has one.
  *
  * A circular section has corners nowhere, so «Построить вершины и стороны» is not the
@@ -278,6 +341,7 @@ function resolvedSection(
   if (!found.geometry) return found.error ?? found.contact?.text ?? tr('Сечение не построено');
   if (found.geometry.kind === 'circle') return tr('Сечение — круг: у него нет вершин и сторон');
   if (found.geometry.kind === 'window') return tr('У плоскости нет вершин и сторон');
+  if (found.geometry.kind === 'conic') return tr('Сечение ограничено кривой: у него нет вершин и сторон');
   if (found.geometry.polygon.length < 3) return tr('У этого сечения нет многоугольника');
   return { section, geometry: found.geometry };
 }
@@ -367,7 +431,7 @@ export function planSectionParts(scene: Scene, resolved: ResolvedScene, faces: r
   const along =
     alongEdges.length === 0
       ? ''
-      : tr('; {{0}} {{1}} {{2}} по ребру многогранника и отдельной линией не проводится', [
+      : tr('; {{0}} {{1}} {{2}} по ребру многогранника — отдельная линия не нужна', [
           alongEdges.length === 1 ? tr('сторона') : tr('стороны'),
           alongEdges.join(', '),
           alongEdges.length === 1 ? tr('идёт') : tr('идут'),
@@ -443,7 +507,7 @@ export function planAxialSection(scene: Scene, resolved: ResolvedScene, bodyId: 
     rim = added.id;
   }
 
-  const far = body.kind === 'cylinder' ? body.top : body.apex;
+  const far = body.kind === 'cone' ? body.apex : body.top;
   const plane: [string, string, string] = [body.base, far, rim];
   const existing = scene.sections.some((section) => section.id === sectionId(plane, bodyId));
   return {
@@ -460,7 +524,7 @@ export function planAxialSection(scene: Scene, resolved: ResolvedScene, bodyId: 
 export function axialSectionOf(scene: Scene, bodyId: string): SceneSection | null {
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
   if (!body || body.kind === 'sphere') return null;
-  const far = body.kind === 'cylinder' ? body.top : body.apex;
+  const far = body.kind === 'cone' ? body.apex : body.top;
   const def: PointDef = { kind: 'rim-angle', bodyId, cap: 'base', angle: '0' };
   const rim = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
   if (!rim) return null;
@@ -544,11 +608,10 @@ export function planSectionCenter(
   if (found?.geometry?.kind !== 'circle') return null;
   const body = scene.bodies.find((candidate) => candidate.id === section.target);
   if (!body) return { ok: false, reason: tr('Тело этого сечения удалено') };
-  // Both definitions below name the plane by its construction. A corner of a moved polygon
-  // carries its share (`cross-plane.shift`), a share of the *polyhedron*; a circle's share
-  // is a share of the round solid, and no point definition carries that. The press waits
-  // for the plane to come back rather than naming the centre of a different circle.
-  if (sectionShifted(section)) {
+  // The centre of a sphere's circle is the foot of a perpendicular onto the plane, and no foot
+  // definition carries a share, so the press waits for the plane to come back rather than naming
+  // the centre of a different circle. A point on the axis of a cylinder or a cone does carry it.
+  if (sectionShifted(section) && body.kind === 'sphere') {
     return {
       ok: false,
       reason: tr('Центр строится у сечения плоскостью {{0}}: верните её на место кнопкой «Вернуть»', [sectionPlaneName(scene, section)]),
@@ -563,7 +626,13 @@ export function planSectionCenter(
         { kind: 'foot-plane', point: body.center, ...plane }
       : // For a cylinder and a cone the plane is perpendicular to the axis, and the centre is the
         // point where it meets the axis: the very line the body is built on.
-        { kind: 'cross-plane', a: body.base, b: body.kind === 'cylinder' ? body.top : body.apex, ...plane };
+        {
+          kind: 'cross-plane',
+          a: body.base,
+          b: body.kind === 'cone' ? body.apex : body.top,
+          ...plane,
+          ...(sectionShifted(section) && section.shift !== undefined ? { shift: section.shift } : {}),
+        };
 
   const existing = findPointByDefinition(scene, def) ?? findPointAt(scene, def);
   if (existing) {
@@ -906,6 +975,9 @@ export function planSectionByDefinition(
   if (isCoordinatePlaneForm(ref.form) && target !== SPACE_TARGET) {
     return { ok: false, reason: tr('Плоскость системы координат — плоскость в пространстве, а не секущая плоскость тела.') };
   }
+  if (ref.form === 'tangent-generator' && target !== SPACE_TARGET) {
+    return { ok: false, reason: tr('Касательная плоскость — плоскость в пространстве, а не секущая плоскость тела.') };
+  }
   const missing = ref.refs.find((id) => !resolved.byId.get(id)?.position);
   if (missing !== undefined) {
     return { ok: false, reason: tr('Точка {{0}} не вычислена.', [pointName(scene, missing)]) };
@@ -998,7 +1070,7 @@ export function planSectionPlane(
     }
     const [one, two, three] = positions as [V3, V3, V3];
     if (onLine(three, one, two)) {
-      return { ok: false, reason: tr('{{0}} лежит на этой прямой: плоскость ими не задана.', [pointName(scene, outside)]) };
+      return { ok: false, reason: tr('Точка {{0}} лежит на этой прямой: плоскость ими не задана.', [pointName(scene, outside)]) };
     }
     plane = [first, second, outside];
   } else if (lines.length === 2) {
@@ -1021,7 +1093,7 @@ export function planSectionPlane(
     // triple is «both ends of the first line, then this point».
     const outside = [c, d].find((_, index) => !onLine([three, four][index], one, two));
     if (outside === undefined) {
-      return { ok: false, reason: tr('Прямые лежат на одной прямой: плоскость ими не задана.') };
+      return { ok: false, reason: tr('Прямые совпадают: плоскость ими не задана.') };
     }
     plane = [a, b, outside];
   } else {

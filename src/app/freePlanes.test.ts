@@ -143,19 +143,19 @@ describe('a plane in space in the reducer', () => {
 });
 
 describe('the colour of a new plane', () => {
-  it('walks the palette of drawn objects in order and starts over after the last', () => {
+  it('walks the palette of drawn objects in order, without the default of a section and the water, and starts over after the last', () => {
     let state = withPoints(
       ...Array.from({ length: SEGMENT_COLORS.length + 2 }, (_, index): [string, number, number, number] => [`P${index}`, 0, 0, index + 1]),
     );
     const colours: string[] = [];
     for (let index = 0; index < SEGMENT_COLORS.length + 2; index += 1) {
       state = addPlane(state, { refs: [idOf(state, `P${index}`)], form: 'axis-perpendicular-z' });
-      // A plane born in the palette's default colour stores no colour at all.
       colours.push(newestPlane(state).color ?? 'default');
     }
-    const keys = SEGMENT_COLORS.map((color) => color.key as string);
+    // The palette's default is the colour of a section, and the water is the liquid's: a plane is born in neither.
+    const keys = SEGMENT_COLORS.map((color) => color.key as string).filter((key) => key !== 'default' && key !== 'water');
     expect(colours.slice(0, keys.length)).toEqual(keys);
-    expect(colours.slice(keys.length)).toEqual(keys.slice(0, 2));
+    expect(colours.slice(keys.length)).toEqual(keys.slice(0, colours.length - keys.length));
   });
 
   it('leaves the colour of a section of a body alone', () => {

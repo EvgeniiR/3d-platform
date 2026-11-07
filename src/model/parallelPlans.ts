@@ -30,7 +30,7 @@ import { describePlane } from './sceneWording';
 import type { PointDef, ResolvedScene, Scene, ScenePoint } from './types';
 
 /** The words a refusal about a missing coordinate is made of, kept in one place. */
-export const NO_COORDINATES = tr('У одного из концов прямой или у точки нет координат');
+export const NO_COORDINATES = tr('У одной из точек, задающих прямую, или у выбранной точки нет координат');
 
 export function positionOf(resolved: ResolvedScene, id: string): V3 | null {
   return resolved.byId.get(id)?.position ?? null;

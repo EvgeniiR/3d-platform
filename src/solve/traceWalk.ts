@@ -264,7 +264,7 @@ function emitFace(w: WalkState, face: Face, visiting = new Set<number>(), wanted
   if (w.emitted.has(face.index) || w.failure) return;
   if (inheritTwin(w, face)) return;
   if (visiting.has(face.index)) {
-    w.failure = tr('Построение методом следов зациклилось на грани {{0}}. {{1}}', [face.name.display, w.ctx.chooseOther]);
+    w.failure = tr('Построение методом следов возвращается к грани {{0}} и не завершается. {{1}}', [face.name.display, w.ctx.chooseOther]);
     return;
   }
   if (visiting.size > 0) w.outOfTurn += 1;

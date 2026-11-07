@@ -43,6 +43,7 @@ import { faceRefsForDisplay, planeNames, pointName } from './sceneNames';
 import { sectionPlaneRef } from './sceneObjects';
 import { readPlaneRef, resolvePlaneDef, type PointPlaneForm } from './planeRef';
 import { bodyFrame, pointOnBody, pointOnRim, type BodySurfaceDef } from './bodySurface';
+import { type ConicArea, type ConicBody, conicSection, isConicBody } from './conicSection';
 import { solidSection } from './solidSection';
 import { resolveBodies, type BodyGeometry, type ResolvedBody } from './bodies';
 import { planeWindow } from '../geometry/planeWindow';
@@ -106,7 +107,22 @@ export interface SectionWindowGeometry {
   corners: Vec[];
 }
 
-export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry | SectionWindowGeometry;
+/**
+ * An oblique cut of a cylinder or a cone: an ellipse, a parabola or a hyperbola, whole or cut by a
+ * base. The exact plane and the exact body are kept and the curve is not (D-003, D-069): the
+ * drawing samples it numerically (`geometry/conicOutline.ts`), and no measure is read off the samples.
+ */
+export interface SectionConicGeometry {
+  kind: 'conic';
+  curve: 'ellipse' | 'parabola' | 'hyperbola';
+  plane: Plane;
+  body: ConicBody;
+  /** The one area the field can state: an ellipse whole inside a cylinder. Absent otherwise. */
+  area: ConicArea | null;
+  note?: string;
+}
+
+export type SectionGeometry = SectionPolygonGeometry | SectionCircleGeometry | SectionConicGeometry | SectionWindowGeometry;
 
 /**
  * A plane that only touches what it cuts: at a vertex or along an edge of the polyhedron,
@@ -142,6 +158,27 @@ export interface ResolvedSection {
   error: string | null;
 }
 
+/**
+ * Where a round solid reaches past the points it stands on, as screen numbers: its axis ends and centre moved by the
+ * radius along each axis of the frame. A plane in space beside it is drawn large enough to hold the whole solid (D-103).
+ */
+function roundExtent(geometry: BodyGeometry | null): Vec[] {
+  if (!geometry) return [];
+  const radius = Math.sqrt(Math.max(0, radToNumber(geometry.radiusSq)));
+  const centres = geometry.kind === 'sphere' ? [geometry.center] : [geometry.base, geometry.kind === 'cone' ? geometry.apex : geometry.top];
+  return centres.flatMap((centre) => {
+    const [x, y, z] = vApprox(centre);
+    return [
+      [x - radius, y, z],
+      [x + radius, y, z],
+      [x, y - radius, z],
+      [x, y + radius, z],
+      [x, y, z - radius],
+      [x, y, z + radius],
+    ] as Vec[];
+  });
+}
+
 /** What a cutting plane is laid against: the polyhedron, or one round solid. */
 export type SectionTarget =
   | { kind: 'polyhedron'; faces: readonly FigureFace[] }
@@ -174,7 +211,10 @@ export function sectionTarget(
   bodies?: readonly ResolvedBody[],
 ): SectionTarget | string {
   if (target === undefined) return { kind: 'polyhedron', faces };
-  if (target === SPACE_TARGET) return { kind: 'space', points: resolved.valid.map((point) => vApprox(point.position)) };
+  if (target === SPACE_TARGET) {
+    const stood = resolved.valid.map((point) => vApprox(point.position));
+    return { kind: 'space', points: [...stood, ...(bodies ?? resolveBodies(scene, resolved)).flatMap((body) => roundExtent(body.geometry))] };
+  }
   const body = (bodies ?? resolveBodies(scene, resolved)).find((candidate) => candidate.id === target);
   if (!body) return tr('Тело, которое рассекала эта плоскость, удалено');
   if (!body.geometry) return body.error ?? tr('Тело не построено');
@@ -208,9 +248,9 @@ function rimDefinition(bodyId: string, geometry: BodyGeometry, cap: 'base' | 'to
     }
   }
   if (geometry.kind === 'sphere') return null;
-  const radius = radSqrt(geometry.radiusSq);
+  const radius = radSqrt(cap === 'top' && geometry.kind === 'frustum' ? geometry.topRadiusSq : geometry.radiusSq);
   if (radius === null) return null;
-  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   const frame = bodyFrame(vSub(end, geometry.base));
   if (typeof frame === 'string') return null;
   const radial = vSub(at, cap === 'top' ? end : geometry.base);
@@ -275,7 +315,7 @@ function polyhedronOutcome(scene: Scene, plane: Plane, faces: readonly FigureFac
       ok: false,
       reason:
         scene.bodies.length > 0
-          ? tr('В сцене нет многогранника: круглое тело рассекается выбором тела в поле «Что сечём»')
+          ? tr('В сцене нет многогранника: круглое тело рассекается выбором тела в поле «Рассекаемое тело»')
           : tr('У фигуры не определены грани'),
     };
   }
@@ -352,12 +392,14 @@ function polyhedronOutcome(scene: Scene, plane: Plane, faces: readonly FigureFac
  */
 function solidOutcome(scene: Scene, plane: Plane, target: { kind: 'body'; id: string; geometry: BodyGeometry }): SectionOutcome {
   const cut = solidSection(target.geometry, plane);
+  // Every other plane of a cylinder or a cone is a conic: the exact plane and body are the section, the curve is drawn (D-003).
+  if (!cut.ok && cut.kind === 'unsupported' && isConicBody(target.geometry)) return conicOutcome(target.geometry, plane);
   if (!cut.ok) {
     // `solidSection` writes its reasons as clause fragments, because a solution step reads
     // them mid-sentence. The object list reads them as sentences, so the first letter is
     // raised here rather than a second set of strings being kept beside them.
     const reason = cut.reason.charAt(0).toUpperCase() + cut.reason.slice(1);
-    return cut.contact ? { ok: false, reason, contact: [cut.contact] } : { ok: false, reason };
+    return cut.contact ? { ok: false, reason, contact: cut.contact } : { ok: false, reason };
   }
   if (cut.section.kind === 'circle') {
     return {
@@ -385,6 +427,13 @@ function solidOutcome(scene: Scene, plane: Plane, target: { kind: 'body'; id: st
       note: cut.note,
     },
   };
+}
+
+function conicOutcome(body: ConicBody, plane: Plane): SectionOutcome {
+  const cut = conicSection(body, plane);
+  if (cut.ok) return { ok: true, geometry: { kind: 'conic', curve: cut.curve, plane, body, area: cut.area, note: cut.note } };
+  const reason = cut.reason.charAt(0).toUpperCase() + cut.reason.slice(1);
+  return cut.contact ? { ok: false, reason, contact: cut.contact } : { ok: false, reason };
 }
 
 /**
@@ -431,7 +480,7 @@ export function polyhedronVertices(resolved: ResolvedScene): V3[] {
  * The polyhedron: over its vertices. A round solid: only where every parallel plane is still
  * a cut the platform draws — any plane of a sphere, and a plane across the axis of a
  * cylinder or a cone. A plane parallel to an axial one cuts a cylinder in a rectangle off
- * the axis and a cone in a hyperbola; neither is built (`solidSection`), so moving such a
+ * the axis and a cone in a hyperbola, and no sweep is defined for them, so moving such a
  * plane is refused here in one sentence instead of producing a refusal at every stop.
  */
 export function targetSweep(normal: V3, target: SectionTarget, vertices: readonly V3[]): PlaneSweep | string {
@@ -447,10 +496,10 @@ export function targetSweep(normal: V3, target: SectionTarget, vertices: readonl
     if (half === null) return tr('Параллельный перенос недоступен: положение касательной плоскости не выражается точно');
     return { lo: radSub(middle, half), hi: radAdd(middle, half) };
   }
-  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   if (!vParallel(normal, vSub(end, geometry.base))) {
     return tr(
-      'Параллельный перенос есть только у сечения поперёк оси: плоскости, параллельные этой, рассекают тело по фигурам, которые площадка не строит',
+      'Параллельный перенос есть только у сечения поперёк оси: другие плоскости круглого тела площадка не переносит',
     );
   }
   return planeSweep(normal, [geometry.base, end]) as PlaneSweep;

@@ -46,17 +46,16 @@ function findings(raw: unknown) {
 
 const SPACE = 'space';
 
-describe('planes in space in a document of version 39', () => {
-  it('is version 39, and a document of the version after it is refused', () => {
-    expect(DOCUMENT_VERSION).toBe(39);
-    expect(parseDocument(authored([], [], {}, 40)).ok).toBe(false);
+describe('planes in space in a document of the current version', () => {
+  it('refuses a document of the version after the current one', () => {
+    expect(parseDocument(authored([], [], {}, DOCUMENT_VERSION + 1)).ok).toBe(false);
   });
 
   it('migrates a version 38 document unchanged', () => {
     const old = authored(POINTS, [], {}, 38);
     const parsed = parseDocument(old);
     if (!parsed.ok) throw new Error(JSON.stringify(parsed.errors));
-    expect(parsed.document.version).toBe(39);
+    expect(parsed.document.version).toBe(DOCUMENT_VERSION);
     expect(parsed.document.scene.points.map((point) => point.name)).toEqual(['A', 'B', 'C', 'D']);
   });
 

@@ -138,18 +138,33 @@ describe('actions over a point', () => {
       'project-x',
       'project-y',
       'project-z',
+      'plane-through-xy',
+      'plane-through-yz',
+      'plane-through-zx',
       'section-points',
       'section-pair',
       'section-parallel-line',
       'section-parallel-plane',
+      'plane-points',
+      'plane-pair',
+      'plane-parallel-plane',
+      'plane-perpendicular-line',
       'parallel-line',
       'project-along',
       'foot-plane',
       'foot-line',
       'reflect-point',
       'reflect-plane',
+      'plane-projection',
+      'triangle-centroid',
+      'triangle-incentre',
+      'triangle-circumcentre',
+      'triangle-orthocentre',
+      'bisector-foot',
       'polyhedron-points',
       'coordinate-box-diagonal',
+      'mark-angle',
+      'mark-right-angle',
       'task-distance-point-plane',
       'remove-point',
     ]);
@@ -177,18 +192,33 @@ describe('actions over a point', () => {
       'project-x',
       'project-y',
       'project-z',
+      'plane-through-xy',
+      'plane-through-yz',
+      'plane-through-zx',
       'section-points',
       'section-pair',
       'section-parallel-line',
       'section-parallel-plane',
+      'plane-points',
+      'plane-pair',
+      'plane-parallel-plane',
+      'plane-perpendicular-line',
       'parallel-line',
       'project-along',
       'foot-plane',
       'foot-line',
       'reflect-point',
       'reflect-plane',
+      'plane-projection',
+      'triangle-centroid',
+      'triangle-incentre',
+      'triangle-circumcentre',
+      'triangle-orthocentre',
+      'bisector-foot',
       'polyhedron-points',
       'coordinate-box-diagonal',
+      'mark-angle',
+      'mark-right-angle',
       'task-distance-point-plane',
       'remove-point',
     ]);
@@ -249,11 +279,21 @@ describe('actions over lines', () => {
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
+      'plane-pair',
+      'plane-perpendicular-line',
       'intersect-lines',
       'parallel-line',
       'project-along',
       'segment-along',
       'foot-line',
+      'line-plane-point',
+      'common-perpendicular',
+      'vector-sum',
+      'vector-difference',
+      'mark-angle',
+      'mark-right-angle',
+      'mark-equal',
+      'mark-parallel',
       'task-angle-lines',
     ]);
     expect(actions.some((action) => action.danger)).toBe(false);
@@ -304,7 +344,9 @@ describe('actions over lines', () => {
       );
     expect(own(line)).toEqual(own(drawn));
     expect(ids(objectActions(objectContext(state), line))).not.toContain('coordinate-box-diagonal');
-    expect(actionOf(objectActions(objectContext(state), drawn), 'coordinate-box-diagonal').label).toBe('Достроить прямоугольник с диагональю AC');
+    expect(actionOf(objectActions(objectContext(state), drawn), 'coordinate-box-diagonal').label).toBe(
+      'Достроить прямоугольник с диагональю AC',
+    );
 
     expect(actionOf(objectActions(objectContext(state), line), 'bold').label).toBe('Сделать ребро жирным');
     expect(actionOf(objectActions(objectContext(state), drawn), 'bold').label).toBe('Сделать отрезок жирным');
@@ -432,11 +474,21 @@ describe('actions over lines', () => {
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
+      'plane-pair',
+      'plane-perpendicular-line',
       'intersect-lines',
       'parallel-line',
       'project-along',
       'segment-along',
       'foot-line',
+      'line-plane-point',
+      'common-perpendicular',
+      'vector-sum',
+      'vector-difference',
+      'mark-angle',
+      'mark-right-angle',
+      'mark-equal',
+      'mark-parallel',
       'task-angle-lines',
       'remove-segment',
     ]);
@@ -454,11 +506,21 @@ describe('actions over lines', () => {
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
+      'plane-pair',
+      'plane-perpendicular-line',
       'intersect-lines',
       'parallel-line',
       'project-along',
       'segment-along',
       'foot-line',
+      'line-plane-point',
+      'common-perpendicular',
+      'vector-sum',
+      'vector-difference',
+      'mark-angle',
+      'mark-right-angle',
+      'mark-equal',
+      'mark-parallel',
       'task-angle-lines',
       'remove-segment',
     ]);
@@ -480,8 +542,12 @@ describe('actions over a face', () => {
       'circumscribe-cylinder',
       'view-from-here',
       'section-parallel-plane',
+      'plane-parallel-plane',
       'foot-plane',
       'reflect-plane',
+      'plane-projection',
+      'line-plane-point',
+      'plane-plane-line',
       'task-distance-point-plane',
     ]);
   });
@@ -570,6 +636,7 @@ describe('actions over a round solid', () => {
       'body-axis',
       'axial-section',
       'transverse-section',
+      'pour-liquid',
       'rim',
       'rim-opposite',
       'inscribe-sphere',
@@ -577,6 +644,7 @@ describe('actions over a round solid', () => {
       'inscribe-cone',
       'bold',
       'hidden',
+      'tangent-plane-at',
       'remove-body',
     ]);
   });
@@ -589,6 +657,7 @@ describe('actions over a round solid', () => {
       'equator',
       'bold',
       'hidden',
+      'tangent-plane-at',
       'remove-body',
     ]);
   });
@@ -636,6 +705,7 @@ describe('actions over a round solid', () => {
       'body-axis',
       'axial-section',
       'transverse-section',
+      'pour-liquid',
       'inscribe-sphere',
       'circumscribe-sphere',
       'inscribe-cone',
@@ -819,7 +889,7 @@ describe('the background menu', () => {
 });
 
 describe('the order of menu entries', () => {
-  it('destructive entries come last, “Properties...” last among the ordinary ones', () => {
+  it('destructive entries come last, “Properties…” last among the ordinary ones', () => {
     const state = cube();
     const actions = objectMenuActions(objectContext(state), vertex(state, 'A'));
     expect(labels(actions)).toEqual([
@@ -1181,7 +1251,7 @@ describe('“View this face”', () => {
 describe('“Make this the front face”', () => {
   const shown = (state: AppState): ObjectActionContext => ({ ...objectContext(state), sceneShown: true });
 
-  it("stands right after “View this face” in a face's list and before “Properties...” in its menu", () => {
+  it("stands right after “View this face” in a face's list and before “Properties…” in its menu", () => {
     const state = cube();
     const without = ids(objectActions(objectContext(state), firstFace(state)));
     const list = ids(objectActions(shown(state), firstFace(state)));
@@ -1267,7 +1337,11 @@ describe('a section leans on the three points of its plane', () => {
       'section-area-task',
       'hidden',
       'section-parallel-plane',
+      'plane-parallel-plane',
       'project-along',
+      'plane-projection',
+      'line-plane-point',
+      'plane-plane-line',
       'remove-section-parts',
       'remove-section',
     ]);
@@ -1433,7 +1507,7 @@ describe('an axis of the coordinate frame', () => {
     const selection: SceneObjectSelection = { kind: 'axis', axis: 'z' };
     expect(describeSelection(state.scene, [], selection)).toBe('Ось Oz');
     const actions = objectActions(objectContext(state), selection);
-    expect(ids(actions)).toEqual(['foot-line']);
+    expect(ids(actions)).toEqual(['plane-coordinate', 'foot-line']);
     expect(actions.some((action) => action.danger)).toBe(false);
     // It names nothing a statement could take: the menu has only the door to its inspector.
     expect(ids(objectMenuActions(objectContext(state), selection))).toEqual(['properties']);

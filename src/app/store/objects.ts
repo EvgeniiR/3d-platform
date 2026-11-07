@@ -12,6 +12,7 @@ import { capitalize, displayName } from '../../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
+import { planTetrahedronBox } from '../tetrahedronBox';
 import { constructCircleIntersections } from '../circleIntersections';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
@@ -27,7 +28,8 @@ import {
   withoutBody,
   withoutCircle,
 } from '../../model/sceneObjects';
-import { bodyWord, describeBody, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
+import { sceneMarks } from '../../model/markDefinition';
+import { bodyWord, describeBody, describeCircle, describeMark, describePolyhedron, describeSection } from '../../model/sceneWording';
 import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type Segment } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { sameSlotValue } from '../../solve/types';
@@ -43,6 +45,7 @@ import {
   type ProjectionSubject,
   type ProjectionTarget,
 } from '../parallelConstructions';
+import { planBisectorFoot, planCommonPerpendicular, planVectorSum, type VectorEnds } from '../exactConstructions';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from '../segmentNames';
 import { builtConstruction, builtObject, builtSectionPair } from './built';
 import { edgesOf, hasLivePointRefs, liveNewBody, orphanedPoints, withoutPoints } from './common';
@@ -55,6 +58,8 @@ export type ObjectAction =
   | { type: 'add-polyhedron'; refs: readonly string[] }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
   | { type: 'add-box'; request: BoxRequest }
+  /** The parallelepiped that a tetrahedron's edges are face diagonals of: four new points and the polyhedron on the eight. */
+  | { type: 'complete-tetrahedron-box'; vertices: readonly string[] }
   | { type: 'remove-polyhedron'; id: string }
   | { type: 'set-polyhedron-color'; id: string; color: SegmentColor }
   | { type: 'toggle-polyhedron-bold'; id: string }
@@ -102,6 +107,12 @@ export type ObjectAction =
       second: readonly [string, string];
       along: readonly [string, string];
     }
+  /** The foot of the bisector of the angle `a at b` on the line `ab`, and the bisector's segment. */
+  | { type: 'add-bisector-foot'; at: string; a: string; b: string }
+  /** The common perpendicular of two skew lines: its two feet and the segment between them. */
+  | { type: 'add-common-perpendicular'; first: readonly [string, string]; second: readonly [string, string] }
+  /** The sum of two vectors, or their difference: the end, the shifted copy of the second and the arrow of the result. */
+  | { type: 'add-vector-sum'; first: VectorEnds; second: VectorEnds; difference?: true }
   | { type: 'add-construction-from-task' }
   | { type: 'intersect-circle'; id: string; a: string; b: string }
   /**
@@ -178,6 +189,10 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
       const body = scene.bodies.find((item) => item.id === ref.id);
       return capitalize(body ? bodyWord(body.kind) : tr('тело'));
     }
+    case 'mark': {
+      const mark = sceneMarks(scene).find((item) => item.id === ref.id);
+      return mark ? capitalize(describeMark(scene, mark)) : tr('Отметка');
+    }
   }
 }
 
@@ -188,7 +203,7 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
  * feminine, so the ending is asked of the noun the object is actually called by.
  */
 const feminine = (scene: Scene, ref: HideableRef): boolean => {
-  if (ref.kind === 'point' || ref.kind === 'circle') return true;
+  if (ref.kind === 'point' || ref.kind === 'circle' || ref.kind === 'mark') return true;
   // A plane in space is «плоскость»; a section of a body is «сечение».
   if (ref.kind === 'section') return scene.sections.some((section) => section.id === ref.id && section.target === SPACE_TARGET);
   if (ref.kind !== 'segment') return false;
@@ -248,7 +263,9 @@ function removeSegmentsWithOwnedPoints(state: AppState, ids: ReadonlySet<string>
   const withThem = describeRemovalOf(removalOf(state, scene, { targets: ids }));
   const alongside = withThem
     ? removed.length === 1
-      ? tr('; вместе с ним: {{0}}', [withThem])
+      ? lineNoun(removed[0]).gender === 'feminine'
+        ? tr('; вместе с ней: {{0}}', [withThem])
+        : tr('; вместе с ним: {{0}}', [withThem])
       : tr('; вместе с ними: {{0}}', [withThem])
     : '';
   return {
@@ -274,6 +291,9 @@ const planConstruction = (
         | 'add-parallel-line'
         | 'project-along'
         | 'add-segment-along'
+        | 'add-bisector-foot'
+        | 'add-common-perpendicular'
+        | 'add-vector-sum'
         | 'project-onto-frame'
         | 'complete-coordinate-box'
         | 'add-plane-intersection'
@@ -303,6 +323,15 @@ const planConstruction = (
       faces.length === 0
         ? planParallelLineInSpace(state.scene, resolved, faces, action.point, action.line)
         : planParallelLine(state.scene, resolved, faces, action.point, action.line);
+  } else if (action.type === 'add-bisector-foot') {
+    if (!known([action.at, action.a, action.b])) return state;
+    plan = planBisectorFoot(state.scene, resolved, faces, action.at, action.a, action.b);
+  } else if (action.type === 'add-common-perpendicular') {
+    if (!known([...action.first, ...action.second])) return state;
+    plan = planCommonPerpendicular(state.scene, resolved, faces, action.first, action.second);
+  } else if (action.type === 'add-vector-sum') {
+    if (!known([...action.first, ...action.second])) return state;
+    plan = planVectorSum(state.scene, resolved, faces, action.first, action.second, action.difference === true);
   } else if (action.type === 'add-segment-along') {
     if (!known([...action.first, ...action.second, ...action.along])) return state;
     plan = planSegmentAlong(state.scene, resolved, faces, action.first, action.second, action.along);
@@ -450,6 +479,9 @@ export const objectHandlers: Handlers<ObjectAction> = {
   'project-along': planConstruction,
 
   'add-segment-along': planConstruction,
+  'add-bisector-foot': planConstruction,
+  'add-common-perpendicular': planConstruction,
+  'add-vector-sum': planConstruction,
 
   'add-body': (state, action) => {
     if (!liveNewBody(state.scene, action.body)) return state;
@@ -542,6 +574,15 @@ export const objectHandlers: Handlers<ObjectAction> = {
     return builtObject(state, plan.scene, selection, tr('{{0}} построен', [capitalize(plan.title)]));
   },
 
+  /* One step of history: the four vertices of the completed parallelepiped and the polyhedron on the eight. */
+  'complete-tetrahedron-box': (state, action) => {
+    const plan = planTetrahedronBox(state.scene, resolveScene(state.scene), action.vertices);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const selection = { kind: 'polyhedron', id: plan.id } as const;
+    if (plan.existing) return { ...state, created: selection, message: note(tr('{{0}} уже построен', [capitalize(plan.title)])) };
+    return builtObject(state, plan.scene, selection, tr('{{0}} построен', [capitalize(plan.title)]));
+  },
+
   /*
    * A polyhedron on points leaves the scene with nothing after it: it owns no points or
    * segments (its edges are derived, D-092), so the removal asks nothing beyond itself.
@@ -609,7 +650,7 @@ export const objectHandlers: Handlers<ObjectAction> = {
       message: undoableAs(
         tr('Чертёж'),
         action.hidden
-          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? tr('скрыта') : tr('скрыт')}`
+          ? `${describeHideable(state.scene, action.object)} ${feminine(state.scene, action.object) ? tr('скрыта') : action.object.kind === 'section' ? tr('скрыто') : tr('скрыт')}`
           : tr('{{0}} снова на чертеже', [describeHideable(state.scene, action.object)]),
       ),
     };

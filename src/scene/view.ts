@@ -64,7 +64,7 @@ export const PROJECTIONS: readonly Projection[] = ['perspective', 'parallel'];
  * `window` is `section` restricted to the windows of planes in space: the tools that place a point ask
  * for it, and a section of a body stays out of their way (D-103).
  */
-export type PickKind = 'point' | 'segment' | 'axis' | 'grid' | 'circle' | 'section' | 'window' | 'polyhedron' | 'polyhedron-face' | 'face' | 'body';
+export type PickKind = 'point' | 'segment' | 'axis' | 'grid' | 'circle' | 'section' | 'mark' | 'window' | 'polyhedron' | 'polyhedron-face' | 'face' | 'body';
 
 /**
  * How large the readable parts of a drawing are: the letters, the point markers, the

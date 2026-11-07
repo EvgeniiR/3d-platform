@@ -213,7 +213,7 @@ describe('point-plane activation boundary', () => {
     const outcome = solve('distance-point-plane', fixture());
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error('The bounded proof search must refuse');
-    expect(outcome.error).toContain('A complete school proof of the distance');
+    expect(outcome.error).toContain('A complete school proof for the distance');
     expect(outcome.error.split('. ')[0]).not.toMatch(/[А-Яа-яЁё]/);
     expect(outcome.error).not.toMatch(/search|budget|prun/i);
   });

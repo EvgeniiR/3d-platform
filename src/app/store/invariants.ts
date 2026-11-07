@@ -9,7 +9,7 @@ import { draftSnapshot } from '../history';
 import { PREPARATION_ACTIONS } from './presentation';
 import { questionSceneOf, sameTaskSlots } from './question';
 import type { AppState } from './types';
-import { revealOf, sameReveal } from './walkthrough';
+import { revealOf, sameReveal, walkthroughHandlers } from './walkthrough';
 
 /**
  * The names a new point may not take while the task is solved: the labels the shown solution
@@ -172,4 +172,53 @@ export function withPristineRevision(before: AppState, after: AppState, action: 
               ? after.revision
               : null;
   return after.pristineRevision === pristineRevision ? after : { ...after, pristineRevision };
+}
+
+const OWNS_THE_REVEAL = new Set<string>(Object.keys(walkthroughHandlers));
+
+/**
+ * The teacher's own walkthrough (D-104) and the reveal it carries.
+ *
+ * The teacher's steps do not depend on the question, so an edit of the question — a point dragged, a dimension
+ * typed, an undo, a rebuilt figure — must leave what the class has been shown alone, however many reducer
+ * paths clear `revealed` for the solver's sake. One guard here replaces a condition in each of them: whatever
+ * is not a walkthrough action leaves the reveal as it stood, clamped to the steps there are now (an undo can
+ * take a step from under it). A document replacement ends the walkthrough and with it the teacher's source.
+ */
+export function withTeacherWalkthrough(before: AppState, after: AppState, action: Action): AppState {
+  if (after.walkthrough === null) {
+    return after.walkthroughSource === 'solver'
+      ? after
+      : {
+          ...after,
+          walkthroughSource: 'solver',
+          revealed: 0,
+          revealedStage: 'full',
+          activeStepId: null,
+          stepPlaneId: null,
+          hideAnswer: true,
+        };
+  }
+  if (after.walkthroughSource !== 'teacher') return after;
+  const continues =
+    before.walkthroughSource === 'teacher' &&
+    before.walkthrough !== null &&
+    before.documentId === after.documentId &&
+    !OWNS_THE_REVEAL.has(action.type);
+  const from = continues ? before : after;
+  const steps = after.scene.teacherSolution?.steps ?? [];
+  const revealed = Math.min(from.revealed, steps.length);
+  const activeStepId = steps.some((step) => step.id === from.activeStepId) ? from.activeStepId : null;
+  const revealedStage = revealed > 0 ? from.revealedStage : 'full';
+  const next = {
+    solved: false,
+    solutionStale: false,
+    followAnswer: false,
+    revealed,
+    revealedStage,
+    activeStepId,
+    hideAnswer: from.hideAnswer,
+  };
+  const unchanged = (Object.keys(next) as (keyof typeof next)[]).every((key) => after[key] === next[key]);
+  return unchanged ? after : { ...after, ...next };
 }

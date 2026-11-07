@@ -127,7 +127,7 @@ describe('the figure card offers inscribed and circumscribed bodies', () => {
     const dispatched: Action[] = [];
     const overview = await renderOverview(createInitialState(), { dispatched });
     const disclosure = [...overview.querySelectorAll<HTMLElement>('.panel-disclosure')].find((node) =>
-      (node.textContent ?? '').includes('Вписать или описать тело'),
+      (node.textContent ?? '').includes('Вписать тело, налить жидкость'),
     );
     expect(disclosure, 'a disclosure on the figure card').toBeDefined();
     const names = buttonNames(disclosure!);

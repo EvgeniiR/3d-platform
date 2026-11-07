@@ -3,7 +3,8 @@ import { createInitialState } from '../store';
 import { run } from '../../test/storeHarness';
 import { cubeWithCylinder, modelOf, pointId } from './model.testSupport';
 import { pointCoordinateLabel } from './renderFigure';
-import { canonicalFaceKey } from '../../model/sceneObjects';
+import { sceneMarks } from '../../model/markDefinition';
+import { addPoint, canonicalFaceKey, withSection } from '../../model/sceneObjects';
 import { PLAIN_SCALE } from '../../math/dimension';
 import { radToNumber } from '../../math/rad';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
@@ -111,6 +112,33 @@ describe('the render model of a round body', () => {
   });
 });
 
+describe('the render model of an oblique cut of a round body', () => {
+  it('carries the sampled conic with its body, its boundary as the fill, and the points of the plane', () => {
+    const base = cubeWithCylinder();
+    const bodyId = base.scene.bodies[0].id;
+    let scene = base.scene;
+    for (const [name, x, y, z] of [
+      ['P', '2', '2', '3'],
+      ['Q', '3', '2', '4'],
+      ['R', '2', '3', '3'],
+    ])
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+    const refs = ['P', 'Q', 'R'].map((name) => scene.points.find((point) => point.name === name)?.id ?? '');
+    const state = { ...base, scene: withSection(scene, { refs }, bodyId) };
+    const section = modelOf(state).figure.sections.find((candidate) => candidate.curve);
+    expect(section?.curve?.bodyId).toBe(bodyId);
+    expect(section?.circle).toBeUndefined();
+    expect(section?.curve?.spans.length).toBeGreaterThan(20);
+    expect(section?.corners.length).toBeGreaterThanOrEqual(section?.curve?.spans.length ?? 0);
+    // The plane is z = 3 + (x − 2): every end and middle of a span lies on it.
+    for (const span of section?.curve?.spans ?? [])
+      for (const at of [span.from, span.to, span.mid]) expect(at[2]).toBeCloseTo(3 + (at[0] - 2), 8);
+    // Taking the body off the drawing leaves the section, with its own copy of the solid.
+    const hidden = run(state, { type: 'set-object-hidden', object: { kind: 'body', id: bodyId }, hidden: true });
+    expect(modelOf(hidden).figure.sections.some((candidate) => candidate.curve)).toBe(true);
+  });
+});
+
 describe('the caption of a point', () => {
   it('writes the coordinates as a vector, and with the unit when the scale has one', () => {
     const { geometry } = modelOf(createInitialState());
@@ -186,5 +214,76 @@ describe('the render model of a polyhedron on points', () => {
     const bottom = modelOf(state).geometry.faces.find((face) => face.positions.every((position) => radToNumber(position.z) === 0));
     const flat = { ...state, scene: withPolyhedron(state.scene, bottom?.ids ?? []) };
     expect(modelOf(flat).figure.polyhedra.map((polyhedron) => polyhedron.id)).toEqual([id]);
+  });
+});
+
+describe('the marks in the render model', () => {
+  const made = run(
+    createInitialState(),
+    { type: 'add-mark', mark: { kind: 'right-angle', at: 'A', a: 'B', b: 'D' } },
+    {
+      type: 'add-mark',
+      mark: {
+        kind: 'equal',
+        lines: [
+          ['A', 'B'],
+          ['A', 'D'],
+        ],
+        ticks: 2,
+      },
+    },
+    {
+      type: 'add-mark',
+      mark: {
+        kind: 'parallel',
+        lines: [
+          ['A', 'B'],
+          ['D', 'C'],
+        ],
+        arrows: 1,
+      },
+    },
+    { type: 'add-mark', mark: { kind: 'angle', at: 'A', a: 'B', b: 'C', arcs: 2 } },
+  );
+
+  it('carries one record of strokes for every true mark', () => {
+    const { figure } = modelOf(made);
+    expect(figure.marks.map((mark) => mark.strokes.length)).toEqual([1, 4, 2, 2]);
+    for (const mark of figure.marks) for (const stroke of mark.strokes) expect(stroke.flat().every(Number.isFinite)).toBe(true);
+  });
+
+  it('leaves out a hidden mark, and the picker has no stroke of it', () => {
+    const id = sceneMarks(made.scene)[0].id;
+    const hidden = run(made, { type: 'set-object-hidden', object: { kind: 'mark', id }, hidden: true });
+    expect(modelOf(hidden).figure.marks.map((mark) => mark.id)).not.toContain(id);
+    expect(modelOf(hidden).figure.marks).toHaveLength(3);
+    const shown = run(hidden, { type: 'show-all-objects' });
+    expect(modelOf(shown).figure.marks).toHaveLength(4);
+  });
+
+  it('does not draw a mark that a resize made false, keeps it in the document and draws it again when it is true again', () => {
+    const box = run(
+      createInitialState(),
+      { type: 'set-template', id: 'box' },
+      { type: 'set-template-param', key: 'a', value: '2' },
+      { type: 'set-template-param', key: 'b', value: '2' },
+      {
+        type: 'add-mark',
+        mark: {
+          kind: 'equal',
+          lines: [
+            ['A', 'B'],
+            ['A', 'D'],
+          ],
+          ticks: 1,
+        },
+      },
+    );
+    expect(modelOf(box).figure.marks).toHaveLength(1);
+    const wider = run(box, { type: 'set-template-param', key: 'b', value: '3' });
+    expect(sceneMarks(wider.scene)).toHaveLength(1);
+    expect(modelOf(wider).figure.marks).toHaveLength(0);
+    const back = run(wider, { type: 'set-template-param', key: 'b', value: '2' });
+    expect(modelOf(back).figure.marks).toHaveLength(1);
   });
 });

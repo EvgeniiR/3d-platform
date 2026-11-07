@@ -312,7 +312,7 @@ describe('exact points on round-solid surfaces', () => {
         v: '0',
         t: '1/2',
       }),
-    ).toContain('карта');
+    ).toContain('задано не полностью');
   });
 
   it('converts net clicks through the same angle and rim snapping pipeline', () => {

@@ -4,6 +4,7 @@ import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef,
 import type { StatementReference } from '../app/document';
 import { lessonChangesText, type LessonChanges } from '../app/lessonChanges';
 import type { Action, AppState } from '../app/store';
+import type { WalkthroughSource } from '../app/store/types';
 import { followedRefusal, methodBlockReason, targetFieldValue } from '../app/taskReadiness';
 import type { FigureFace } from '../model/figure';
 import { labelScaleFactor } from '../scene/view';
@@ -19,6 +20,7 @@ import { AnswerDefinitions } from './AnswerDefinitions';
 import { MethodChooser } from './MethodChooser';
 import { SolutionStatus, type SolutionStatusProps } from './SolutionStatus';
 import { StatementView } from './StatementEditor';
+import { proseTex } from './teacherSolution/teacherTex';
 import { stepProgress } from './stepProgress';
 import './walkthrough.css';
 
@@ -75,6 +77,9 @@ function statementOwnsQuestion(state: AppState): boolean {
  */
 const VISIBLE_PLANE_NAME = 12;
 
+/** A step title longer than this is set at the size of an ordinary step row instead of the large title of the step in focus. */
+const LONG_STEP_TITLE = 48;
+
 /** «Вынести на плоскость ABC»: the press that stands the flat drawing on a step's plane. */
 function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlane; onPress: () => void; size?: 'md' | 'sm' }): ReactNode {
   const visible = [...plane.short].length <= VISIBLE_PLANE_NAME;
@@ -87,6 +92,36 @@ function FlattenButton({ plane, onPress, size = 'sm' }: { plane: StepPlane; onPr
     >
       {visible ? tr('Вынести на плоскость {{0}}', [plane.short]) : tr('Вынести на плоскость')}
     </Button>
+  );
+}
+
+/** The teacher's own solution may have no answer written; a solver's always has one. */
+function hasAnswer(solution: Solution): boolean {
+  return solution.answerTex !== '' || solution.answerText !== undefined;
+}
+
+/**
+ * Whose steps the card presents, when the drawing has both a teacher's solution and the solver's argument (D-104).
+ * Switching restarts the reveal, as a change of method does (D-091).
+ */
+function SourceSwitch({
+  source,
+  solverLabel,
+  onChange,
+}: {
+  source: WalkthroughSource;
+  solverLabel: string;
+  onChange: (source: WalkthroughSource) => void;
+}): ReactNode {
+  return (
+    <div className="walkthrough__source" role="group" aria-label={tr('Чьё решение показано')} data-testid="walkthrough-source">
+      <Button active={source === 'teacher'} onClick={() => onChange('teacher')}>
+        {tr('Решение учителя')}
+      </Button>
+      <Button active={source === 'solver'} onClick={() => onChange('solver')} title={tr('Разбор площадки: {{0}}', [solverLabel])}>
+        {tr('Метод: {{0}}', [solverLabel])}
+      </Button>
+    </div>
   );
 }
 
@@ -140,9 +175,11 @@ export function StepRemote({
               {trRich('шаг {{0}} из {{1}}', [focus + 1, total])}
             </span>
           ) : null}
-          <Button className="step-remote__answer" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
-            {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
-          </Button>
+          {hasAnswer(solution) ? (
+            <Button className="step-remote__answer" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+              {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
+            </Button>
+          ) : null}
         </>
       ) : null}
       <span className="step-remote__ways">
@@ -184,7 +221,9 @@ export function StepCaption({
       <span className="step-caption__number">
         {index + 1}/{solution.steps.length}
       </span>
-      <span className="step-caption__title">{solution.steps[index].title}</span>
+      <span className="step-caption__title" data-long={solution.steps[index].title.length > LONG_STEP_TITLE ? '' : undefined}>
+        {solution.steps[index].title}
+      </span>
     </div>
   );
 }
@@ -215,6 +254,8 @@ export interface WalkthroughCardProps extends SolutionStatusProps {
   onExit: () => void;
   onReturnToStart: () => void;
   followBlockedReason?: string;
+  /** The solver has an argument for the task as it stands (`useSolution`): the other source the card can switch to. */
+  solverAvailable?: boolean;
   dispatch: (action: Action) => void;
 }
 
@@ -262,6 +303,7 @@ export function WalkthroughCard({
   onExit,
   onReturnToStart,
   followBlockedReason,
+  solverAvailable = false,
   dispatch,
   visible = true,
 }: WalkthroughCardProps): ReactNode {
@@ -276,8 +318,16 @@ export function WalkthroughCard({
   const steps = solution?.steps ?? [];
   const stepIds = steps.map((step) => step.id);
   const { total, revealed, waiting, allOpen, nextLabel, focus: index } = stepProgress(state, stepIds);
-  const refusal = followedRefusal(state, outcome);
-  const methodBlocked = methodsPending || computationError ? null : methodBlockReason(methodOptions, state.solutionMethod, ready, refusal);
+  // The teacher's own steps (D-104) need no task, no method and no computation: none of the solver's states applies to them.
+  const teaching = state.walkthroughSource === 'teacher';
+  const refusal = teaching ? null : followedRefusal(state, outcome);
+  const methodBlocked =
+    teaching || methodsPending || computationError ? null : methodBlockReason(methodOptions, state.solutionMethod, ready, refusal);
+  const hasTeacherSteps = (state.scene.teacherSolution?.steps.length ?? 0) > 0;
+  const showSwitch = hasTeacherSteps && (!teaching || solverAvailable);
+  const answerWritten = solution === null || hasAnswer(solution);
+  const solverLabel = methodOptions.find((option) => option.method === state.solutionMethod)?.label ?? '';
+  const answerLabel = teaching ? tr('Ответ учителя') : tr('Ответ');
   const scale = labelScaleFactor(state.presentation.labelScale) / labelScaleFactor('normal');
   const spec = getTaskSpec(state.taskKind);
   const listRef = useRef<HTMLOListElement>(null);
@@ -389,15 +439,18 @@ export function WalkthroughCard({
    * «Следить за ответом» is offered over a shown answer, and stays in place while it is on
    * — including over a refusal, which is where the teacher looks for the way out of it.
    */
-  const followOffered = state.followAnswer || (solution !== null && !state.hideAnswer);
+  const followOffered = !teaching && (state.followAnswer || (solution !== null && !state.hideAnswer));
   const current = index >= 0 ? steps[index] : null;
   const atQuestion = waiting && index === revealed - 1;
-  const hiddenAnswerInline = ready && solution !== null && refusal === null && state.hideAnswer && !state.followAnswer;
+  const hiddenAnswerInline =
+    (ready || teaching) && solution !== null && answerWritten && refusal === null && state.hideAnswer && !state.followAnswer;
   const statement = statementParts(
     state,
     faces.map((face) => face.ids),
   );
 
+  // Under the teacher's own steps the statement is what the teacher typed or a complete generated one, never a half-filled template (D-104).
+  const showStatement = !teaching || state.statement.edited || ready;
   return (
     <section
       className="walkthrough"
@@ -406,7 +459,14 @@ export function WalkthroughCard({
       style={{ '--walkthrough-scale': scale } as CSSProperties}
     >
       <header className="walkthrough__head">
-        <h2 className="walkthrough__heading">{tr('Разбор')}</h2>
+        <div className="walkthrough__title">
+          <h2 className="walkthrough__heading">{tr('Разбор')}</h2>
+          {teaching ? (
+            <p className="walkthrough__unchecked" data-testid="teacher-solution-label">
+              {tr('Решение учителя · площадка его не проверяла')}
+            </p>
+          ) : null}
+        </div>
         <Popover
           size="md"
           label={tr('Действия разбора')}
@@ -431,16 +491,24 @@ export function WalkthroughCard({
       </header>
 
       <div className="walkthrough__scroll" ref={scrollRef} onScroll={measurePlace} tabIndex={0} aria-label={tr('Решение')}>
-        <StatementView parts={statement} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} />
+        {showStatement ? <StatementView parts={statement} activePointId={sceneHoverPointId} onFocus={onStatementReferenceFocus} /> : null}
 
-        {!ready ? (
+        {showSwitch ? (
+          <SourceSwitch
+            source={state.walkthroughSource}
+            solverLabel={solverLabel}
+            onChange={(source) => dispatch({ type: 'set-walkthrough-source', source })}
+          />
+        ) : null}
+
+        {!ready && !teaching ? (
           <Callout kind="info">
             <p>{tr('Данные задачи заполнены не полностью.')}</p>
             <Button onClick={onExit}>{tr('Вернуться к задаче')}</Button>
           </Callout>
         ) : (
           <>
-            {solution && !statementOwnsQuestion(state) ? <p className="solution__question">{solution.question}</p> : null}
+            {solution && !teaching && !statementOwnsQuestion(state) ? <p className="solution__question">{solution.question}</p> : null}
             {solution && solution.warnings.length > 0 ? (
               <Callout kind="info">
                 {solution.warnings.map((warning) => (
@@ -449,33 +517,37 @@ export function WalkthroughCard({
               </Callout>
             ) : null}
 
-            <MethodChooser
-              method={state.solutionMethod}
-              options={methodOptions}
-              status={computationError ? 'error' : methodsPending ? 'pending' : undefined}
-              ready={ready}
-              formulaOnly={spec.slots.some(
-                (field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetFieldValue(state, field)),
-              )}
-              reason={methodBlocked}
-              onChange={onMethod}
-              routes={solution?.routes}
-              route={solution?.route}
-              selectedArgument={state.solutionProgress?.walkthrough?.selection.kind === 'argument'}
-              onAutomatic={onAutomaticSolution}
-              routeLabel={solution?.routeLabel}
-              routeFallback={solution?.routeFallback === true}
-              onRoute={onRoute}
-            />
+            {teaching ? null : (
+              <MethodChooser
+                method={state.solutionMethod}
+                options={methodOptions}
+                status={computationError ? 'error' : methodsPending ? 'pending' : undefined}
+                ready={ready}
+                formulaOnly={spec.slots.some(
+                  (field) => field.target !== undefined && usesBodyFormulas(state.taskKind, targetFieldValue(state, field)),
+                )}
+                reason={methodBlocked}
+                onChange={onMethod}
+                routes={solution?.routes}
+                route={solution?.route}
+                selectedArgument={state.solutionProgress?.walkthrough?.selection.kind === 'argument'}
+                onAutomatic={onAutomaticSolution}
+                routeLabel={solution?.routeLabel}
+                routeFallback={solution?.routeFallback === true}
+                onRoute={onRoute}
+              />
+            )}
 
-            <SolutionStatus
-              computationPending={computationPending}
-              computationError={computationError}
-              onRetryComputation={onRetryComputation}
-              solutionNameConflict={solutionNameConflict}
-              onInspectNameConflict={onInspectNameConflict}
-            />
-            {outcome && !outcome.ok && !methodBlocked && !refusal ? (
+            {teaching ? null : (
+              <SolutionStatus
+                computationPending={computationPending}
+                computationError={computationError}
+                onRetryComputation={onRetryComputation}
+                solutionNameConflict={solutionNameConflict}
+                onInspectNameConflict={onInspectNameConflict}
+              />
+            )}
+            {!teaching && outcome && !outcome.ok && !methodBlocked && !refusal ? (
               <Callout kind="error" live="assertive">
                 {outcome.error}
               </Callout>
@@ -502,7 +574,9 @@ export function WalkthroughCard({
                           >
                             <span className="step__head">
                               <span className="step__number">{at + 1}</span>
-                              <span className="step__title">{step.title}</span>
+                              <span className="step__title" data-long={step.title.length > LONG_STEP_TITLE ? '' : undefined}>
+                                {step.title}
+                              </span>
                             </span>
                           </button>
                           {isCurrent ? (
@@ -515,12 +589,14 @@ export function WalkthroughCard({
                                 <p className="step__closed">{tr('Вычисление пока скрыто')}</p>
                               ) : (
                                 <>
+                                  {/* The teacher's step reads as the editor writes it: title, prose, formulas. */}
+                                  {teaching && step.note ? <p className="step__note step__note--first">{step.note}</p> : null}
                                   <div className="walkthrough__lines">
                                     {step.lines.map((line, lineIndex) => (
-                                      <Formula key={lineIndex} tex={line} block fit />
+                                      <Formula key={lineIndex} tex={teaching ? proseTex(line) : line} block fit />
                                     ))}
                                   </div>
-                                  {step.note ? <p className="step__note">{step.note}</p> : null}
+                                  {!teaching && step.note ? <p className="step__note">{step.note}</p> : null}
                                 </>
                               )}
                               {step.view && (onLookAlong || onFlatten) ? (
@@ -551,17 +627,19 @@ export function WalkthroughCard({
                     >
                       {tr('Итоговый чертёж')}
                     </Button>
-                    <span className="legend">
-                      <span className="legend__item" style={{ color: 'var(--cue-a)' }}>
-                        {tr('первый объект')}
+                    {teaching ? null : (
+                      <span className="legend">
+                        <span className="legend__item" style={{ color: 'var(--cue-a)' }}>
+                          {tr('первый объект')}
+                        </span>
+                        <span className="legend__item" style={{ color: 'var(--cue-b)' }}>
+                          {tr('второй объект')}
+                        </span>
+                        <span className="legend__item" style={{ color: 'var(--cue-result)' }}>
+                          {tr('ответ')}
+                        </span>
                       </span>
-                      <span className="legend__item" style={{ color: 'var(--cue-b)' }}>
-                        {tr('второй объект')}
-                      </span>
-                      <span className="legend__item" style={{ color: 'var(--cue-result)' }}>
-                        {tr('ответ')}
-                      </span>
-                    </span>
+                    )}
                   </div>
                 ) : null}
               </>
@@ -570,10 +648,10 @@ export function WalkthroughCard({
         )}
       </div>
 
-      {ready && !hiddenAnswerInline && (solution || refusal !== null || state.followAnswer) ? (
+      {(ready || teaching) && answerWritten && !hiddenAnswerInline && (solution || refusal !== null || state.followAnswer) ? (
         <div className="walkthrough__answer">
           <div className="answer" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
-            <span className="answer__label">{tr('Ответ')}</span>
+            <span className="answer__label">{answerLabel}</span>
             {refusal !== null ? (
               <span className="answer__refusal" data-testid="answer-refusal">
                 {refusal}
@@ -587,7 +665,7 @@ export function WalkthroughCard({
                     {solution.answerText}
                   </span>
                 ) : null}
-                <Formula tex={solution.answerTex} />
+                <Formula tex={teaching ? proseTex(solution.answerTex) : solution.answerTex} />
               </span>
             )}
           </div>
@@ -669,11 +747,11 @@ export function WalkthroughCard({
             </Button>
           </div>
           <div className="walkthrough__more-controls">
-            {refusal === null ? (
+            {refusal === null && answerWritten ? (
               <div className="walkthrough__answer-control">
                 {hiddenAnswerInline ? (
                   <span className="answer answer--inline" aria-live="polite" data-practice-target="answer" data-testid="walkthrough-answer">
-                    <span className="answer__label">{tr('Ответ')}</span> <span className="answer__hidden">{tr('скрыт')}</span>
+                    <span className="answer__label">{answerLabel}</span> <span className="answer__hidden">{tr('скрыт')}</span>
                   </span>
                 ) : null}
                 <Button practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>

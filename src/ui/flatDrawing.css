@@ -125,6 +125,12 @@
   stroke-width: calc(2.5px * var(--flat-line, 1));
 }
 
+/* A teacher's mark is heavier than the edge it stands beside, so that it can be read from the back row. */
+.net-drawn.net-mark,
+.proj-drawn.proj-mark {
+  stroke-width: calc(3.6px * var(--flat-line, 1));
+}
+
 /* A bold line of a flat drawing.
    The width lives here and not in the element's attribute: a presentation attribute loses
    to any CSS rule, so “Make the line bold” quietly failed to reach either flat drawing —
@@ -160,6 +166,9 @@
 .proj-svg [data-line-a][data-selected='true'] .proj-drawn,
 .proj-svg g[data-section-id][data-selected='true'] .proj-drawn,
 .proj-svg g[data-section-id][data-selected='true'] .proj-hidden,
+.proj-svg g[data-mark-id][data-selected='true'] .proj-drawn,
+.proj-svg g[data-mark-id][data-selected='true'] .proj-hidden,
+.net-svg g[data-mark-id][data-selected='true'] .net-drawn,
 .proj-svg [data-circle-id][data-selected='true'] {
   stroke: var(--accent);
   stroke-width: calc(5px * var(--flat-line, 1));

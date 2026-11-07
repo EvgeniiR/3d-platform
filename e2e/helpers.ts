@@ -393,7 +393,8 @@ export async function openFigureEditor(page: Page, coordinates = true): Promise<
   await expect(page.getByLabel('Заготовка фигуры')).toBeVisible();
   // Existing geometry journeys edit coordinates; overview tests request the compact editor.
   if (coordinates) {
-    const toggle = page.getByRole('button', { name: 'Координаты вершин', exact: true });
+    // A round body has no vertices of its own: the same table is titled by what it builds.
+    const toggle = page.getByRole('button', { name: /^(Координаты вершин|Отдельный многогранник по координатам)$/ });
     if ((await toggle.getAttribute('aria-expanded')) === 'false') await toggle.click();
   }
 }
@@ -446,6 +447,12 @@ export function pointDefs(page: Page): Locator {
  */
 export async function revealMeasures(scope: Locator): Promise<void> {
   await scope.getByRole('button', { name: 'Показать размеры' }).click();
+}
+
+/** Opens the folded refusals of a chosen set of objects, where every unavailable entry keeps its reason. */
+export async function openUnavailableEntries(scope: Locator): Promise<void> {
+  const toggle = scope.getByRole('button', { name: /^Недоступно для этих объектов/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
 }
 
 /**
@@ -1177,7 +1184,7 @@ export async function chooseMethod(page: Page, code: string): Promise<void> {
   // Formula-only tasks render this name only after the coordinate/formula code is selected.
   // A saved formula task can already be in that state before this helper is called.
   const formula = page.locator('.solution-method__name').filter({ visible: true });
-  const formulaName = /^(По формулам тела|Solid formulas)$/u;
+  const formulaName = /^(По формулам тела|Formulas for the solid)$/u;
   if (code === 'coordinate') {
     if (!(await formula.isVisible()) && !(await methodChange(page).isVisible())) await openWorkPanel(page, 'problem');
     if (await formula.isVisible()) {
@@ -1295,7 +1302,7 @@ export async function moreItem(page: Page, name: string | RegExp): Promise<void>
   await panel.getByRole('button', { name, exact: typeof name === 'string' }).click();
 }
 
-/** The interface-language select, which lives in “More → Settings of this device”. */
+/** The interface-language select, which lives in “More → Settings for this device”. */
 export async function languageSelect(page: Page): Promise<Locator> {
   await openMore(page);
   return page.getByLabel(/^(Language|Язык)$/);
@@ -1327,11 +1334,13 @@ export async function openAppearance(inspector: Locator): Promise<void> {
   const toggle = inspector.locator('.object-appearance__toggle');
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(inspector.locator('.object-appearance__body')).toBeVisible();
-  const vector = inspector.locator('.object-appearance').getByRole('button', { name: 'Вектор', exact: true });
-  if (await vector.count()) {
-    if ((await vector.getAttribute('aria-expanded')) !== 'true') await vector.click();
-    await expect(vector).toHaveAttribute('aria-expanded', 'true');
-  }
+  await openLines(inspector);
+}
+
+/** Opens the group of lines, where the direction of a vector stands beside the constructions on a line. */
+export async function openLines(inspector: Locator): Promise<void> {
+  const lines = inspector.locator('.panel-disclosure > button').filter({ hasText: /^Прямые и отрезки$/ });
+  if ((await lines.count()) > 0 && (await lines.getAttribute('aria-expanded')) !== 'true') await lines.click();
 }
 
 /** Opens a prepared state as a file: the way to a state the screen itself would not let one reach. */

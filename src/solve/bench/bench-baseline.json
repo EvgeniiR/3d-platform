@@ -2048,6 +2048,126 @@
       "volumeFormulaMissing": false
     },
     {
+      "task": "school-frustum-cone-surface",
+      "method": "coordinate",
+      "kind": "solid-surface-area",
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "S = 64\\pi \\approx 201,0619",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-surface",
+      "method": "synthetic",
+      "kind": "solid-surface-area",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-surface",
+      "method": "traces",
+      "kind": "solid-surface-area",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-surface",
+      "method": "volume",
+      "kind": "solid-surface-area",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-volume",
+      "method": "coordinate",
+      "kind": "solid-volume",
+      "status": "ok",
+      "stepCount": 2,
+      "answer": {
+        "tex": "V = 52\\pi \\approx 163,3628",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-volume",
+      "method": "synthetic",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-volume",
+      "method": "traces",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-cone-volume",
+      "method": "volume",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-pyramid-volume",
+      "method": "coordinate",
+      "kind": "solid-volume",
+      "status": "ok",
+      "stepCount": 8,
+      "answer": {
+        "tex": "V = 28",
+        "text": null
+      },
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-pyramid-volume",
+      "method": "synthetic",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-pyramid-volume",
+      "method": "traces",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
+      "task": "school-frustum-pyramid-volume",
+      "method": "volume",
+      "kind": "solid-volume",
+      "status": "refused",
+      "stepCount": 0,
+      "oneDimensionSteps": 0,
+      "volumeFormulaMissing": false
+    },
+    {
       "task": "school-general-triangular-pyramid-volume",
       "method": "coordinate",
       "kind": "solid-volume",

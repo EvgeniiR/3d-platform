@@ -14,7 +14,7 @@ import type { SceneObjectSelection } from '../selection';
 import { statementFocus } from '../statementFocus';
 import type { AppState } from '../store';
 import type { HiddenObjects } from '../visibility';
-import { buildContactCues, buildHoverCues, buildProjectionRayCues } from './cues';
+import { buildContactCues, buildHoverCues, buildProjectionRayCues, buildTangentCues } from './cues';
 
 /**
  * Everything drawn over the figure besides the solution's own cues: the statement's reference,
@@ -55,7 +55,10 @@ export function useCues(input: {
     () => buildHoverCues({ scene: state.scene, hovered: hoveredObject, hidden, geometry, circles, polyhedra, sections }),
     [circles, polyhedra, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene],
   );
-  const contactCues = useMemo(() => buildContactCues(sections, hidden.sections), [hidden, sections]);
+  const contactCues = useMemo(
+    () => [...buildContactCues(sections, hidden.sections), ...buildTangentCues(state.scene, geometry, hidden.sections)],
+    [geometry, hidden, sections, state.scene],
+  );
 
   /**
    * The step's drawing on the orthographic drawing too: its points lettered, its sides

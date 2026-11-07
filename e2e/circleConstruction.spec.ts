@@ -7,6 +7,7 @@ import {
   nextFrames,
   openCircleForm,
   openObjectCatalog,
+  openUnavailableEntries,
   pointCentres,
   pointDefs,
   sceneSwitch,
@@ -556,6 +557,7 @@ for (const first of ['contacts', 'intersection'] as const) {
     // Both routes reach the same point, and the platform says so out loud the moment the
     // line is named — and repeats it beside that very button (D-069).
     await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
+    await openUnavailableEntries(page.locator('.column--left .several-inspector'));
     const repeat = page
       .locator('.column--left .several-inspector .object-action-entry')
       .filter({ hasText: 'Построить точки пересечения прямой' });
@@ -609,6 +611,7 @@ test('a circle point offers an antipode and their diameter reuses both endpoints
   await clickAlongFlatLine(page, flatLine(page, diameter), 0.25);
 
   await expect(page.locator('.toast')).toContainText('Все точки пересечения уже отмечены.');
+  await openUnavailableEntries(page.locator('.column--left .several-inspector'));
   const repeat = page
     .locator('.column--left .several-inspector .object-action-entry')
     .filter({ hasText: 'Построить точки пересечения прямой' });

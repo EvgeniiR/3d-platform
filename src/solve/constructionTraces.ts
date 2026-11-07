@@ -333,7 +333,7 @@ function auxiliaryPlane(
       `${symbol === 'α' ? '\\alpha' : '\\beta'}\\ni ${escapeName(point.name)},\\quad ${symbol === 'α' ? '\\alpha' : '\\beta'}\\supset ${lineTex}`,
     ],
     note: tr(
-      'Через точку {{0}} и прямую {{1}} проходит единственная плоскость {{2}}: точка не лежит на прямой. Построим сечение фигуры этой плоскостью следами.',
+      'Через точку {{0}} и прямую {{1}} проходит единственная плоскость {{2}}: точка не лежит на прямой. Построим сечение фигуры этой плоскостью методом следов.',
       [displayName(point.name), lineName, symbol],
     ),
     cues: [{ kind: 'plane', plane: given.plane, outline: [...built.polygon], color: 'aux' }, pointCue, lineCue],
@@ -521,7 +521,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
         id: 'point-in-plane',
         title: tr('Точка лежит в плоскости'),
         lines: [`${p}\\in${planeTex(given)}`],
-        note: tr('Точка {{0}} лежит в плоскости {{1}}: проектировать её нечем, её проекция — она сама.', [
+        note: tr('Точка {{0}} лежит в плоскости {{1}}, поэтому её проекция — она сама.', [
           displayName(point.name),
           planeName,
         ]),

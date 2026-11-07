@@ -25,6 +25,40 @@ export const ROUND_REFERENCES: readonly ExpandedReferenceDraft[] = [
     'src/tasks/book/core.ts',
   ),
   draft(
+    'school-frustum-cone-volume',
+    'coordinate',
+    [
+      'Take the axis OO₁ as vertical, with the lower base centre O at height 0 and the upper centre O₁ at height 4; the radii are 5 and 2. The generators meet at the apex of the completed cone, whose height H satisfies (H−4)/H=2/5, so H=20/3.',
+      'The completed cone has volume π·25·(20/3)/3 and the cone cut off at the top has radius 2 and height 8/3, so its volume is π·4·(8/3)/3. The frustum is their difference: V=(500π−32π)/9=52π.',
+    ],
+    ['axis-frame', 'similar-triangles', 'cone-volume', 'volume-difference'],
+    { ...answer('volume', 2704, 1, 'V=52\\pi'), piPower: 1 },
+    {
+      kind: 'solid-volume',
+      assumptions: ['The selected body is the frustum of a right circular cone with base radii 5 and 2 and height 4. π remains symbolic.'],
+      assertions: [radius(25), length('O', 'O1', 16)],
+    },
+    'src/tasks/book/solidPractice.ts',
+  ),
+  draft(
+    'school-frustum-cone-surface',
+    'coordinate',
+    [
+      'In an axial section the generator is the leg of a right triangle whose other legs are the height 4 and the difference of the radii 5−2=3, so l=sqrt(4²+3²)=5.',
+      'The lateral area is π(5+2)·5=35π, and the two bases add π·25+π·4=29π. The full surface area is S=64π.',
+    ],
+    ['axis-frame', 'pythagorean-theorem', 'frustum-total-surface'],
+    { ...answer('area', 4096, 1, 'S=64\\pi'), piPower: 1 },
+    {
+      kind: 'solid-surface-area',
+      assumptions: [
+        'The selected body is the frustum of a right circular cone with base radii 5 and 2 and height 4; the full area includes both base disks.',
+      ],
+      assertions: [radius(25), length('O', 'O1', 16)],
+    },
+    'src/tasks/book/solidPractice.ts',
+  ),
+  draft(
     'cone-surface-area',
     'coordinate',
     [

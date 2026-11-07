@@ -30,7 +30,7 @@ export function classificationOutcome(kind: TaskKind, input: SolveInput): Method
     : {
         ok: false,
         search,
-        error: tr('Геометрическая классификация пока требует шести центров граней куба с заданным ребром. {{0}}', [
+        error: tr('Геометрический метод пока определяет вид многогранника только по шести центрам граней куба с заданным ребром. {{0}}', [
           otherMethodsTail(kind, 'synthetic'),
         ]),
       };

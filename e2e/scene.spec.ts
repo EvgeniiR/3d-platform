@@ -825,12 +825,11 @@ test('Ctrl and Cmd clicks select two lines and create the natural task directly'
   const inspector = page.locator('.column--left .several-inspector');
   await expect(inspector).toHaveAttribute('data-inspects', 'several');
   await expect(inspector.locator('.several-inspector__objects li')).toHaveCount(2);
-  // The strip names the set and quotes the button the Construction panel now offers, rather
-  // than retelling it in words of its own.
-  const offered = inspector.locator('.object-action-entry .btn:not([disabled])').first();
-  await expect(page.locator('.center-status')).toContainText(
-    `Выбраны: ребро AB и ребро BB₁ — в панели «Построение» — «${await offered.innerText()}»`,
-  );
+  // The strip names the set and quotes a button the Construction panel offers — the leading construction
+  // of the set, not the first button of the list — rather than retelling it in words of its own.
+  const leading = 'Построить сечение плоскостью ABB₁';
+  await expect(page.locator('.center-status')).toContainText(`Выбраны: ребро AB и ребро BB₁ — в панели «Построение» — «${leading}»`);
+  await expect(inspector.getByRole('button', { name: leading, exact: true })).toBeEnabled();
 
   // Cmd follows the same toggle rule as Ctrl, including compaction after removing one.
   await additiveClick(line(b, b1), 'Meta');
@@ -877,7 +876,7 @@ test('Delete does not guess which member of a selected pair to remove', async ({
 
   await page.keyboard.press('Delete');
   await expect(page.locator('.column--left .several-inspector')).toBeVisible();
-  await page.getByRole('button', { name: 'К обзору' }).click();
+  await page.getByRole('button', { name: 'Обзор фигуры' }).click();
   await expect(drawn).toHaveCount(1);
 });
 

@@ -4,8 +4,8 @@
  * slices of the solution a step reveals. Pure builders; every drawing receives the same cues.
  */
 
-import { radIsZero } from '../../math/rad';
-import { vDot, vEq, vSub } from '../../math/vec3';
+import { radDiv, radIsZero, radSub, RAD_ONE } from '../../math/rad';
+import { vAdd, vDot, vEq, vLenSq, vScale, vSub, type V3 } from '../../math/vec3';
 import { footOnPlane } from '../../geometry/section';
 import type { DrawingBase } from '../../geometry/project';
 import type { ResolvedCircle } from '../../model/circles';
@@ -13,7 +13,10 @@ import { faceBoundaryEdges, topologyEdgeKeys, type FigureGeometry } from '../../
 import { projectionPlaneOf } from '../../model/projection';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import type { ResolvedSection } from '../../model/sections';
-import type { Scene } from '../../model/types';
+import { readPlaneRef } from '../../model/planeRef';
+import { sectionPlaneRef } from '../../model/sceneObjects';
+import { tangentContact } from '../../model/sceneWording';
+import { SPACE_TARGET, type Scene } from '../../model/types';
 import type { RevealStage } from '../../solve/steps';
 import type { Cue, Solution } from '../../solve/types';
 import type { SceneObjectSelection } from '../selection';
@@ -85,6 +88,8 @@ function hiddenNow(scene: Scene, object: SceneObjectSelection, hidden: HiddenObj
       return hidden.sections.has(ref.id);
     case 'body':
       return hidden.bodies.has(ref.id);
+    case 'mark':
+      return hidden.marks.has(ref.id);
   }
 }
 
@@ -113,8 +118,9 @@ export function buildHoverCues(input: {
       ?.faces.find((face) => [...face.ids].sort().join('|') === [...hovered.ids].sort().join('|'));
     return face ? [{ kind: 'polygon', points: face.positions, color: 'focus', filled: true }] : [];
   }
-  // The axes are not in the net or the projection, so there is nothing for them to light there.
-  if (hovered.kind === 'axis') return [];
+  // The axes are not in the net or the projection, so there is nothing for them to light there. A mark is lit by its own
+  // halo in each drawing (`highlights.ts`), not by a cue of the solution layer.
+  if (hovered.kind === 'axis' || hovered.kind === 'mark') return [];
   if (hiddenNow(scene, hovered, hidden)) return [];
   const positionOf = (id: string) => geometry.points.find((point) => point.id === id)?.position;
   if (hovered.kind === 'point') {
@@ -164,6 +170,42 @@ export function buildContactCues(sections: readonly ResolvedSection[], hiddenSec
       ...(to ? [{ kind: 'segment' as const, from, to, color: 'result' as const }] : []),
       ...section.contact.points.map((at): Cue => ({ kind: 'point', at, color: 'result' })),
     ];
+  });
+}
+
+/**
+ * Where a tangent plane touches its solid: the point of contact, and the line it touches along — the generator through
+ * it on a cone or a cylinder, the radius to it on a sphere. A plane window is a flat card beside the solid, and this is
+ * what says which solid it rests on and where. The plane's own drawing, so it leaves the drawing with the plane.
+ */
+export function buildTangentCues(scene: Scene, geometry: FigureGeometry, hiddenSections: ReadonlySet<string>): Cue[] {
+  const positionOf = (id: string): V3 | undefined => geometry.points.find((point) => point.id === id)?.position;
+  return scene.sections.flatMap((section): Cue[] => {
+    if (section.target !== SPACE_TARGET || hiddenSections.has(section.id)) return [];
+    const def = readPlaneRef(sectionPlaneRef(section));
+    const contact = typeof def === 'string' ? null : tangentContact(scene, def);
+    const at = contact ? positionOf(contact.point) : undefined;
+    if (!contact || !at) return [];
+    const point: Cue = { kind: 'point', at, color: 'aux' };
+    const body = contact.body;
+    if (body.kind === 'sphere') {
+      const centre = positionOf(body.center);
+      return centre ? [{ kind: 'segment', from: centre, to: at, color: 'aux', dashed: true }, point] : [point];
+    }
+    if (body.kind === 'frustum') return [point];
+    const [from, to] = [positionOf(body.base), positionOf(body.kind === 'cylinder' ? body.top : body.apex)];
+    if (!from || !to) return [point];
+    const axis = vSub(to, from);
+    const share = radDiv(vDot(vSub(at, from), axis), vLenSq(axis));
+    if (share === null) return [point];
+    // The generator of a cylinder is parallel to the axis through the contact; a cone's runs from the apex through it to the base circle.
+    const foot = vSub(at, vScale(axis, share));
+    if (body.kind === 'cylinder') return [{ kind: 'segment', from: foot, to: vAdd(foot, axis), color: 'aux', dashed: true }, point];
+    const left = radSub(RAD_ONE, share);
+    const rim = radDiv(RAD_ONE, left);
+    return rim === null
+      ? [point]
+      : [{ kind: 'segment', from: to, to: vAdd(to, vScale(vSub(at, to), rim)), color: 'aux', dashed: true }, point];
   });
 }
 

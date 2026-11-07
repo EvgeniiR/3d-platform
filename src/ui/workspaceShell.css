@@ -525,3 +525,54 @@
     min-height: 58px;
   }
 }
+
+/*
+ * What floats over the lower edge of the drawing — the controls of a point played along its line and the step
+ * caption — stands in one bottom-anchored column, so that neither covers the other whatever their heights. The
+ * column takes no press itself; the bar inside it does.
+ */
+.drawing-overlays {
+  position: absolute;
+  left: calc(var(--drawer-left-inset) + 12px);
+  right: calc(var(--drawer-right-inset) + 12px);
+  bottom: calc(var(--target) + 20px);
+  z-index: var(--z-capture-bar);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+/* The controls are the ordinary 40 px presses and the rows wrap on a narrow canvas. */
+.playback-bar {
+  align-self: flex-start;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 8px 10px;
+  background: var(--panel);
+}
+.playback-bar .btn {
+  min-width: var(--target);
+  min-height: var(--target);
+}
+.playback-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.playback-bar__place {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.playback-bar__label {
+  color: var(--text-secondary);
+}
+.playback-bar__note {
+  margin: 0;
+  max-width: 36em;
+}

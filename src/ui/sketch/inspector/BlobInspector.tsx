@@ -10,7 +10,7 @@ import { LabelPlacementControls } from './LabelPlacementControls';
 import { DuplicateButton } from './ObjectRoute';
 import type { ObjectRouteProps } from './types';
 
-export const blobTitle = (blob: SketchBlob): string => (blob.label ? tr('Плоскость {{0}}', [blob.label]) : tr('Плоскость-облако'));
+export const blobTitle = (blob: SketchBlob): string => (blob.label ? tr('Плоскость {{0}}', [blob.label]) : tr('Облако плоскости'));
 
 export function BlobInspector({ sketch, blob, dispatch, onSelect, onDuplicate }: ObjectRouteProps & { blob: SketchBlob }): ReactNode {
   // The route skips the heading's mount-time focus (`focusOnMount={false}`) and puts the

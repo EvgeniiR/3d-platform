@@ -97,7 +97,7 @@ test('parallel sections through two lines that meet: the press says why it build
   await askTwoLines(page, ['A', 'B'], ['B', 'C']);
   await expect(page.getByRole('button', { name: 'Построить сечения на чертеже' })).toBeDisabled();
   await expect(page.getByTestId('construction-from-task-hint')).toHaveText(
-    'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.',
+    'Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.',
   );
 });
 

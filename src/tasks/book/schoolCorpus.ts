@@ -66,7 +66,7 @@ const octahedron: Figure = {
   template: { id: 'octahedron', params: { a: '4' } },
   title: tr('Октаэдр', [], 'ru'),
   opening: tr(
-    'В правильном октаэдре {figure} все рёбра равны {param:a}; вершины {point:S} и {point:S1} лежат по разные стороны квадрата {point:A}{point:B}{point:C}{point:D}.',
+    'В правильном октаэдре {figure} все рёбра равны {param:a}; вершины {point:S} и {point:S1} лежат по разные стороны от плоскости квадрата {point:A}{point:B}{point:C}{point:D}.',
     [],
     'ru',
   ),
@@ -483,7 +483,7 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(squarePyramid, {
     id: 'school-pyramid4-diagonal-triangle',
-    title: tr('площадь диагонального треугольника', [], 'ru'),
+    title: tr('площадь диагонального сечения', [], 'ru'),
     kind: 'triangle-area',
     slots: { tri: ['S', 'A', 'C'] },
     value: '12*√2',
@@ -548,7 +548,7 @@ const ENTRIES: BookEntry[] = [
 
   exercise(triPyramid, {
     id: 'school-pyramid3-base-dihedral',
-    title: tr('двугранный угол с треугольным основанием', [], 'ru'),
+    title: tr('двугранный угол при ребре основания', [], 'ru'),
     kind: 'dihedral-edge',
     slots: { edge: ['A', 'B'], p1: ['C'], p2: ['S'] },
     value: '1/√13',
@@ -589,7 +589,7 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(hexPyramid, {
     id: 'school-pyramid6-centre-side-face',
-    title: tr('центр основания и боковая плоскость', [], 'ru'),
+    title: tr('центр основания и плоскость боковой грани', [], 'ru'),
     kind: 'distance-point-plane',
     extras: [midpoint('O', 'A', 'D')],
     slots: { point: ['O'], plane: ['S', 'A', 'B'] },
@@ -804,12 +804,12 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'school-cube-corner-volume-ratio',
-    title: `${cube.title}: ${tr('отношение объёмов частей угла', [], 'ru')}`,
+    title: `${cube.title}: ${tr('отношение объёмов частей тетраэдра', [], 'ru')}`,
     template: cube.template,
     statement: [
       cube.opening,
       tr(
-        'Точки {point:P}, {point:Q} и {point:R} — середины рёбер {line:A,B}, {line:A,D} и {line:A,A1}. Плоскость {point:P}{point:Q}{point:R} отсекает от тетраэдра {point:A}{point:B}{point:D}{point:A1} тетраэдр {point:A}{point:P}{point:Q}{point:R}. Найдите отношение объёма тела {field:numerator} к объёму тела {field:denominator}.',
+        'Точки {point:P}, {point:Q} и {point:R} — середины рёбер {line:A,B}, {line:A,D} и {line:A,A1}. Плоскость {point:P}{point:Q}{point:R} отсекает от тетраэдра {point:A}{point:B}{point:D}{point:A1} тетраэдр {point:A}{point:P}{point:Q}{point:R}. Найдите отношение объёмов двух тел: {field:numerator} и {field:denominator} (первого тела ко второму).',
         [],
         'ru',
       ),

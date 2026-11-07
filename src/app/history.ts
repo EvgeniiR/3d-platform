@@ -129,6 +129,12 @@ export function editKey(action: Action, state: AppState): string | null {
       return action.editKey === undefined ? null : `sketch-blob-geometry:${action.id}:${action.editKey}`;
     case 'set-section-shift':
       return action.gesture === undefined ? null : `section-shift:${action.id}:${action.gesture}`;
+    case 'teacher-step-text':
+      return `teacher:${action.id}:${action.field}${action.gesture === undefined ? '' : `:${action.gesture}`}`;
+    case 'teacher-step-line':
+      return `teacher:${action.id}:line${action.index}${action.gesture === undefined ? '' : `:${action.gesture}`}`;
+    case 'teacher-answer':
+      return `teacher:answer:${action.field}${action.gesture === undefined ? '' : `:${action.gesture}`}`;
     case 'nudge-sketch-objects':
       return (
         `sketch-nudge:${action.refs
@@ -148,5 +154,13 @@ export function editKey(action: Action, state: AppState): string | null {
  * wrote can never be written by the next one.
  */
 export function wholeGesture(action: Action): boolean {
-  return action.type === 'set-section-shift' && action.gesture !== undefined;
+  switch (action.type) {
+    case 'set-section-shift':
+    case 'teacher-step-text':
+    case 'teacher-step-line':
+    case 'teacher-answer':
+      return action.gesture !== undefined;
+    default:
+      return false;
+  }
 }

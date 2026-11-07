@@ -60,6 +60,8 @@ export interface PointerCallbacks {
   /** A press on the drawn grid, where it is a target: the plane Oxy at `at`. */
   onPickGrid(at: [number, number, number]): void;
   onPickSection(id: string, at: [number, number, number], additive: boolean): void;
+  /** A press on a stroke of a teacher's mark. */
+  onPickMark(id: string, additive: boolean): void;
   /** A body capture inside the fill of a polyhedron on points. */
   onPickPolyhedron(id: string, additive: boolean): void;
   onPickPolyhedronFace?(id: string, ids: string[], additive: boolean): void;
@@ -94,7 +96,7 @@ export interface PointerCallbacks {
    * A drag gesture is in progress. Outside this is needed for exactly one thing: Escape cancels
    * what was begun, and while the gesture is alive it belongs to the gesture, not to leaving the mode.
    */
-  onDragActive(active: boolean): void;
+  onDragActive(active: boolean, freeCoordinates?: boolean): void;
   /**
    * What appears and where if the user clicks this place on the face. It is computed by the same
    * function as the click itself, so the highlight cannot diverge from the action.
@@ -405,6 +407,7 @@ export class PointerController {
     else if (hit.kind === 'axis') this.host.callbacks.onPickAxis(hit.axis, hit.at, additive);
     else if (hit.kind === 'grid') this.host.callbacks.onPickGrid(hit.at);
     else if (hit.kind === 'section') this.host.callbacks.onPickSection(hit.id, hit.at, additive);
+    else if (hit.kind === 'mark') this.host.callbacks.onPickMark(hit.id, additive);
     else if (hit.kind === 'polyhedron-face') this.host.callbacks.onPickPolyhedronFace?.(hit.polyhedronId, hit.pointIds, additive);
     else if (hit.kind === 'polyhedron') this.host.callbacks.onPickPolyhedron(hit.id, additive);
     else if (hit.kind === 'segment') {
@@ -471,15 +474,17 @@ export class PointerController {
             ? { kind: 'axis', axis: hit.axis }
             : hit.kind === 'circle'
               ? { kind: 'circle', id: hit.id }
-              : hit.kind === 'section'
-                ? { kind: 'section', id: hit.id }
-                : hit.kind === 'polyhedron-face'
-                  ? { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, ids: [...hit.pointIds] }
-                  : hit.kind === 'polyhedron'
-                    ? { kind: 'polyhedron', id: hit.id }
-                    : hit.kind === 'body'
-                      ? { kind: 'body', id: hit.id }
-                      : { kind: 'face', ids: hit.pointIds };
+              : hit.kind === 'mark'
+                ? { kind: 'mark', id: hit.id }
+                : hit.kind === 'section'
+                  ? { kind: 'section', id: hit.id }
+                  : hit.kind === 'polyhedron-face'
+                    ? { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, ids: [...hit.pointIds] }
+                    : hit.kind === 'polyhedron'
+                      ? { kind: 'polyhedron', id: hit.id }
+                      : hit.kind === 'body'
+                        ? { kind: 'body', id: hit.id }
+                        : { kind: 'face', ids: hit.pointIds };
     // The context action keeps the same location as ordinary placement, including
     // circle contours outside a supporting face. An existing point needs only its ID.
     const place: ScenePickHit | null = !hit
@@ -736,7 +741,7 @@ export class PointerController {
     }
 
     const rect = this.host.element.getBoundingClientRect();
-    this.host.callbacks.onDragActive(true);
+    this.host.callbacks.onDragActive(true, constraint.kind === 'space');
     this.drag = {
       gesture: beginGesture(event, null),
       id: hit.id,

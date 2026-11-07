@@ -96,7 +96,7 @@ function AccountPanel({
             ? online
               ? tr('Ждут отправки: {{0}}', [cloudStatus.pending])
               : tr('Нет сети — отправим позже')
-            : tr('Все очереди отправлены');
+            : tr('Всё отправлено');
     const cloudDetail =
       cloudStatus.state === 'error'
         ? (cloudStatus.error ?? tr('Облако недоступно'))

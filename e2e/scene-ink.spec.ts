@@ -48,7 +48,7 @@ async function tapAt(
 }
 
 async function openNotes(page: Page, info: TestInfo): Promise<void> {
-  await press(page, info, 'Пометки');
+  await press(page, info, 'Рисовать поверх');
   await expect(page.locator('.scene-ink--editing')).toBeVisible();
   await expect(notesRail(page)).toBeVisible();
   await nextFrames(page);
@@ -100,7 +100,7 @@ for (const lang of ['ru', 'en'] as const) {
   test(`pencil and marker grow visibly before pointer release in ${lang}`, async ({ page }, info) => {
     await page.goto(`/?lang=${lang}`);
     await waitForScene(page);
-    await press(page, info, lang === 'en' ? 'Annotations' : 'Пометки');
+    await press(page, info, lang === 'en' ? 'Draw over' : 'Рисовать поверх');
     await expect(page.locator('.scene-ink--editing')).toBeVisible();
     const rail = page.locator('.scene-notes-rail');
     const undo = rail.getByRole('button', { name: lang === 'en' ? 'Undo' : 'Отменить', exact: true });
@@ -448,7 +448,7 @@ test('notes survive representation, save-as, and return to the same saved docume
     await waitForScene(page);
     await expect(page.getByLabel('Название задачи')).toHaveValue(title);
     await expect(page.locator('.scene-ink')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Пометки', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Рисовать поверх', exact: true })).toBeVisible();
   }
 });
 

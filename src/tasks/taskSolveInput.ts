@@ -120,7 +120,8 @@ export function assembleSolveInput(source: SolveSource, options: { parts?: Solve
   // a point built from an axis or a frame plane is left out, with what hangs on it (D-102).
   const framed = solverFrameView(options.view ?? source.scene);
   const scene = framed.scene;
-  const pruned = scene !== source.scene;
+  // Leaving out the teacher's marks and solution alone (`solverFrameView`) prunes nothing.
+  const pruned = scene.points !== source.scene.points || scene.bodies !== source.scene.bodies || scene.polyhedra !== source.scene.polyhedra;
   const pointIds = pruned ? new Set(scene.points.map((point) => point.id)) : null;
   const points = pointIds ? parts.points.filter((point) => pointIds.has(point.id)) : parts.points;
   const bodyIds = pruned ? new Set(scene.bodies.map((body) => body.id)) : null;

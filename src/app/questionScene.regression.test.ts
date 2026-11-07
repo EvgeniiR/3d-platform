@@ -81,7 +81,10 @@ describe('questionShape keeps what a teacher can move', () => {
       if (!template || !state.scene.template) continue;
       for (const param of activeParams(template, state.scene.template.params)) {
         if (param.kind !== 'expr') continue;
-        const value = state.templateParams[param.key] === '7' ? '9' : '7';
+        // The upper base of a frustum must stay below the lower one (the library's are 2 to 5), so it is typed small.
+        const upper = template.id.startsWith('frustum-') && (param.key === 'r2' || param.key === 'b');
+        const [first, second] = upper ? ['1', '3'] : ['7', '9'];
+        const value = state.templateParams[param.key] === first ? second : first;
         const next = reducer(state, { type: 'set-template-param', key: param.key, value });
         expect(next.templateError, `${task.id}: ${param.key} = ${value}`).toBeNull();
         typed += 1;

@@ -2,7 +2,7 @@ import { tr } from '../../i18n/messages';
 /** The inspector of two or three chosen objects. */
 
 import { type ReactNode, useState } from 'react';
-import { Button, Callout, useExplanation } from '../atoms';
+import { Button, Callout } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import { relationObject, selectionKey, type SceneObjectSelections } from '../../app/selection';
 import { objectRelation } from '../../model/relations';
@@ -11,7 +11,7 @@ import { multiObjectActions, NO_SEVERAL_ACTION_HINT } from '../../app/multiObjec
 import { describeSelection, runObjectAction, type ObjectAction } from '../../app/objectActions';
 import type { FigurePanelProps } from './types';
 import { ContextPanelHeader, MeasureReveal } from './panelParts';
-import { ObjectActionButtons, hasActionExplanation } from './ActionButtons';
+import { ObjectActionButtons } from './ActionButtons';
 
 /**
  * The inspector of several chosen objects.
@@ -32,18 +32,24 @@ export function SeveralObjectsInspector(
 ): ReactNode {
   const { state, selections, backLabel, onBack, dispatch } = props;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
-  const help = useExplanation();
   const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
   const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection, state) ?? tr('Недоступный объект'));
-  // How the two stand to each other, in a scene without a polyhedron: a reveal, closed until asked for (D-059).
+  // How the two stand to each other, in any scene: a reveal, closed until asked for (D-059).
   // It is mounted anew with every pair, so a changed selection finds it closed.
   const relation = (): ReactNode => {
-    if (selections.length !== 2 || props.faces.length > 0) return null;
+    if (selections.length !== 2) return null;
     const resolved = resolveScene(state.scene);
-    const first = relationObject(state.scene, resolved, selections[0]);
-    const second = relationObject(state.scene, resolved, selections[1]);
+    const first = relationObject(state.scene, resolved, props.faces, selections[0]);
+    const second = relationObject(state.scene, resolved, props.faces, selections[1]);
     if (!first || !second) return null;
-    return <MeasureReveal key={selections.map(selectionKey).join(' ')} measurements={objectRelation(first, second, state.scale)} />;
+    return (
+      <MeasureReveal
+        key={selections.map(selectionKey).join(' ')}
+        measurements={objectRelation(first, second, state.scale)}
+        showLabel={tr('Показать положение и размеры')}
+        hideLabel={tr('Скрыть положение и размеры')}
+      />
+    );
   };
   const run = (action: ObjectAction): void => {
     if (action.confirm) {
@@ -79,14 +85,13 @@ export function SeveralObjectsInspector(
           selections.length === 3
             ? tr('Три объекта')
             : selections.length > 3
-              ? tr('Выбрано точек: {{0}}', [selections.length])
+              ? tr('Выбрано объектов: {{0}}', [selections.length])
               : tr('Два объекта')
         }
         backLabel={backLabel}
         onBack={onBack}
         focusTitle
         navigation={props.navigation}
-        help={hasActionExplanation(actions) ? help : undefined}
       />
       <div className="object-inspector__body">
         <ol className="several-inspector__objects" aria-label={tr('Выбранные объекты')}>
@@ -101,10 +106,10 @@ export function SeveralObjectsInspector(
         {actions.length > 0 ? (
           <ObjectActionButtons
             actions={actions}
+            headed
             /* A request for three objects reaches this panel with two of them named, so
                  the button that opened it stays lit here as well. */
             armedActionId={props.collectingActionId}
-            help={help}
             onRun={run}
           />
         ) : (

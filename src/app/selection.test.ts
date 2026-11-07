@@ -14,6 +14,7 @@ import {
   MAX_SELECTED_OBJECTS,
   MAX_SELECTED_POINTS,
   operandKind,
+  relationObject,
   pairTask,
   sameSelection,
   selectionKey,
@@ -24,7 +25,16 @@ import {
   type SceneObjectSelection,
 } from './selection';
 import { slotIds } from '../solve/types';
-import { facesOf } from '../test/scenes';
+import { cubeScene, facesOf, templateScene } from '../test/scenes';
+import { computeFigure } from '../model/figure';
+import { resolveScene } from '../model/resolveScene';
+import { resolveSections } from '../model/sections';
+import type { PointDef, Scene, ScenePoint } from '../model/types';
+
+import { withSection } from '../model/sceneObjects';
+import { objectRelation } from '../model/relations';
+import { vDot, vSub } from '../math/vec3';
+import { radIsZero } from '../math/rad';
 
 /** A non-breaking space stands between the number and the unit: “4 cm” never wraps. */
 const NBSP = '\u00a0';
@@ -284,4 +294,88 @@ describe('an axis of the coordinate frame as a selection', () => {
     const list = [point];
     expect(withoutHiddenAxes(list, false)).toBe(list);
   });
+});
+
+describe('the plane operands of a relation', () => {
+  const cube = cubeScene('2');
+  const resolved = resolveScene(cube);
+  const faces = computeFigure(cube, resolved).faces;
+
+  it('is the plane of a face, and no operand for a face that is not there', () => {
+    const face = faces[0];
+    const operand = relationObject(cube, resolved, faces, { kind: 'face', ids: [...face.ids] });
+    expect(operand?.kind).toBe('plane');
+    if (operand?.kind === 'plane')
+      for (const p of face.positions) expect(radIsZero(vDot(operand.plane.normal, vSub(p, operand.plane.point)))).toBe(true);
+    expect(relationObject(cube, resolved, faces, { kind: 'face', ids: ['X', 'Y', 'Z'] })).toBeNull();
+  });
+
+  it('is the plane a moved section stands on, for every share', () => {
+    const base = withSection(cube, { refs: ['B', 'D', 'A1'] });
+    for (let stop = -17; stop <= 33; stop += 1) {
+      const scene = { ...base, sections: [{ ...base.sections[0], shift: `${stop}/48` }] };
+      const res = resolveScene(scene);
+      const figure = computeFigure(scene, res).faces;
+      const cut = resolveSections(scene, res, figure)[0];
+      const operand = relationObject(scene, res, figure, { kind: 'section', id: scene.sections[0].id });
+      if (cut.geometry?.kind !== 'polygon') {
+        expect(operand).toBeNull();
+        continue;
+      }
+      expect(operand?.kind).toBe('plane');
+      if (operand?.kind !== 'plane') continue;
+      for (const p of cut.geometry.polygon) expect(radIsZero(vDot(operand.plane.normal, vSub(p, operand.plane.point)))).toBe(true);
+    }
+  });
+
+  it('lets an axis and a face be compared', () => {
+    const face = faces[0];
+    const plane = relationObject(cube, resolved, faces, { kind: 'face', ids: [...face.ids] });
+    const line = relationObject(cube, resolved, faces, { kind: 'axis', axis: 'z' });
+    expect(plane && line && objectRelation(line, plane, PLAIN_SCALE).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the plane operand of a section of a round solid', () => {
+  const withAux = (scene: Scene, id: string, def: PointDef): Scene => ({
+    ...scene,
+    points: [...scene.points, { id, name: id, role: 'aux', def } satisfies ScenePoint],
+  });
+  const anchors: [string, [string, string, string]][] = [
+    // z = 2 (cross-axis), y = 0 and x = 0 (axial).
+    ['p0', ['0', '0', '2']],
+    ['p1', ['1', '0', '2']],
+    ['p2', ['0', '1', '2']],
+    ['a0', ['0', '0', '0']],
+    ['a1', ['1', '0', '0']],
+    ['a2', ['0', '0', '1']],
+    ['b1', ['0', '1', '0']],
+    ['b2', ['0', '0', '1']],
+  ];
+  const planes: [string, [string, string, string]][] = [
+    ['cross-axis', ['p0', 'p1', 'p2']],
+    ['axial y = 0', ['a0', 'a1', 'a2']],
+    ['axial x = 0', ['a0', 'b1', 'b2']],
+  ];
+  for (const template of ['cylinder', 'cone'])
+    for (const [name, refs] of planes)
+      it(`is a plane through the cut itself: ${template}, ${name}`, () => {
+        const base = anchors.reduce(
+          (scene, [id, [x, y, z]]) => withAux(scene, id, { kind: 'coords', x, y, z }),
+          templateScene(template, { r: '3', h: '6' }),
+        );
+        const scene = withSection(base, refs, base.bodies[0].id);
+        const res = resolveScene(scene);
+        const faces = computeFigure(scene, res).faces;
+        const cut = resolveSections(scene, res, faces)[0];
+        expect(cut.geometry).not.toBeNull();
+        const operand = relationObject(scene, res, faces, { kind: 'section', id: scene.sections[0].id });
+        expect(operand?.kind).toBe('plane');
+        if (operand?.kind !== 'plane') return;
+        // The three defining points lie on it, so it is the plane of the section.
+        for (const id of refs) {
+          const position = res.byId.get(id)?.position;
+          expect(position && radIsZero(vDot(operand.plane.normal, vSub(position, operand.plane.point)))).toBe(true);
+        }
+      });
 });

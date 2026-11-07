@@ -134,11 +134,11 @@ describe('the note of a right angle carried along a direction on one line', () =
     setAppLocale(locale);
     const longer = transfer(['A', 'E']);
     expect(longer.lines).toContain('E\\in AB');
-    expect(longer.notes.join(' ')).toContain(locale === 'ru' ? 'Указанные точки' : 'displayed points');
+    expect(longer.notes.join(' ')).toContain(locale === 'ru' ? 'Указанные точки' : 'indicated points');
     const same = transfer(['A', 'E'], ['B', 'A']);
     expect(same.lines.some((row) => row.includes('\\in ('))).toBe(false);
     expect(same.lines.some((row) => row.includes('\\parallel'))).toBe(false);
-    expect(same.notes.join(' ')).not.toContain(locale === 'ru' ? 'Указанные точки' : 'displayed points');
+    expect(same.notes.join(' ')).not.toContain(locale === 'ru' ? 'Указанные точки' : 'indicated points');
     expect(same.notes.join(' ')).toContain(locale === 'ru' ? 'совпадают' : 'coincide');
   });
 });

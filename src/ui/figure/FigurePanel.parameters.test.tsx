@@ -434,12 +434,13 @@ describe('progressive disclosure in the construction panel', () => {
 
   it('puts the only visible submit after its own operands and retains drafts across result choices', async () => {
     const panel = await renderPanel(createInitialState(), 'add');
-    expect(panel.querySelectorAll('.construction-choice')).toHaveLength(5);
+    expect(panel.querySelectorAll('.construction-choice')).toHaveLength(7);
     for (const [kind, label] of [
       ['Точка', 'Добавить точку'],
       ['Окружность', 'Построить окружность'],
       ['Сечение', 'Построить сечение'],
       ['Тело', 'Построить тело'],
+      ['Отметка', 'Отметить на чертеже'],
       ['Точка', 'Добавить точку'],
     ]) {
       const another = [...panel.querySelectorAll<HTMLButtonElement>('button')].find((node) => node.textContent === 'Другое построение');

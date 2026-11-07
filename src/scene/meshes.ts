@@ -13,7 +13,14 @@ import type { BodySurface, RenderSolid } from './renderFigure';
 /** A body's axis: from what to what it extends. A sphere has no axis, and it enters the frame by its radius. */
 function solidAxis(solid: RenderSolid): { from: Vec; to: Vec } | null {
   if (solid.kind === 'sphere') return null;
-  return solid.kind === 'cylinder' ? { from: solid.base, to: solid.top } : { from: solid.base, to: solid.apex };
+  return solid.kind === 'cone' ? { from: solid.base, to: solid.apex } : { from: solid.base, to: solid.top };
+}
+
+/** The side of a round solid with caps (or open), standing along the Y axis from its middle: base at −Y. */
+function lateralGeometry(solid: Exclude<RenderSolid, { kind: 'sphere' }>, height: number, segments: number, open: boolean) {
+  if (solid.kind === 'cone') return new THREE.ConeGeometry(solid.radius, height, segments, 1, open);
+  const topRadius = solid.kind === 'frustum' ? solid.topRadius : solid.radius;
+  return new THREE.CylinderGeometry(topRadius, solid.radius, height, segments, 1, open);
 }
 
 /**
@@ -44,12 +51,9 @@ export function solidMesh(solid: RenderSolid): THREE.Mesh | null {
 
   // The bases belong to the body, not only its side: without them a cylinder viewed along its axis
   // looked like a ring with a hole in the middle through which the background shows.
-  const geometry =
-    solid.kind === 'cylinder'
-      ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, false)
-      : new THREE.ConeGeometry(solid.radius, height, 64, 1, false);
+  const geometry = lateralGeometry(solid, height, 64, false);
   const mesh = new THREE.Mesh(geometry, material);
-  // Three.js builds both bodies along the Y axis from the middle: we turn the axis into place
+  // Three.js builds these bodies along the Y axis from the middle: we turn the axis into place
   // and put the middle between the ends.
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
   mesh.position.set(...axis.from).addScaledVector(direction, 0.5);
@@ -68,10 +72,7 @@ export function solidPickerMesh(solid: RenderSolid): THREE.Mesh | null {
   const direction = new THREE.Vector3(...axis.to).sub(new THREE.Vector3(...axis.from));
   const height = direction.length();
   if (height < 1e-9 || solid.radius <= 0) return null;
-  const geometry =
-    solid.kind === 'cylinder'
-      ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 48, 1, false)
-      : new THREE.ConeGeometry(solid.radius, height, 48, 1, false);
+  const geometry = lateralGeometry(solid, height, 48, false);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
   mesh.position.set(...axis.from).addScaledVector(direction, height / 2);
@@ -91,10 +92,7 @@ export function solidSurfaceMesh(solid: RenderSolid, surface: BodySurface): THRE
   const material = new THREE.MeshBasicMaterial({ visible: false });
 
   if (surface === 'side') {
-    const geometry =
-      solid.kind === 'cylinder'
-        ? new THREE.CylinderGeometry(solid.radius, solid.radius, height, 64, 1, true)
-        : new THREE.ConeGeometry(solid.radius, height, 64, 1, true);
+    const geometry = lateralGeometry(solid, height, 64, true);
     const mesh = new THREE.Mesh(geometry, material);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
     mesh.position.copy(from).addScaledVector(direction, 0.5);
@@ -105,7 +103,8 @@ export function solidSurfaceMesh(solid: RenderSolid, surface: BodySurface): THRE
     .clone()
     .normalize()
     .multiplyScalar(surface === 'base' ? -1 : 1);
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(solid.radius, 64), material);
+  const capRadius = surface === 'top' && solid.kind === 'frustum' ? solid.topRadius : solid.radius;
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(capRadius, 64), material);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal);
   mesh.position.copy(surface === 'base' ? from : new THREE.Vector3(...axis.to));
   return mesh;

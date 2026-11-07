@@ -133,6 +133,24 @@ export function FigureEditor({
         />
       ) : null}
 
+      <div className="figure-parameters__template">
+        <Field label={tr('Заготовка')}>
+          <Select
+            value={state.templateId}
+            onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
+            options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
+            ariaLabel={tr('Заготовка фигуры')}
+            ariaDescribedBy={showTemplateDescription ? templateDescriptionId : undefined}
+            taught={taughtTemplate}
+          />
+          {showTemplateDescription ? (
+            <span id={templateDescriptionId} className="hint">
+              {template?.title}
+            </span>
+          ) : null}
+        </Field>
+      </div>
+
       <Section
         title={roundTemplate ? tr('Параметры круглого тела') : tr('Многогранник')}
         // What the section does and what the chosen template is stay behind the "?"; only
@@ -152,23 +170,6 @@ export function FigureEditor({
             </div>
           ))}
           <LengthUnitRow scale={state.scale} dispatch={dispatch} />
-          <div className="figure-parameters__template">
-            <Field label={tr('Заготовка')}>
-              <Select
-                value={state.templateId}
-                onChange={(id) => ask({ type: 'set-template', id }, id, defaultParamsOf(id))}
-                options={TEMPLATES.map((t) => ({ value: t.id, label: t.title, group: t.group }))}
-                ariaLabel={tr('Заготовка фигуры')}
-                ariaDescribedBy={showTemplateDescription ? templateDescriptionId : undefined}
-                taught={taughtTemplate}
-              />
-              {showTemplateDescription ? (
-                <span id={templateDescriptionId} className="hint">
-                  {template?.title}
-                </span>
-              ) : null}
-            </Field>
-          </div>
           {coordinateChoices.length > 0 ? (
             <div className="figure-parameters__coordinates">
               <PanelDisclosure title={tr('Расположение в координатах')}>{coordinateChoices.map(parameterField)}</PanelDisclosure>
@@ -192,7 +193,7 @@ export function FigureEditor({
       </Section>
 
       <PanelDisclosure
-        title={tr('Координаты вершин')}
+        title={roundTemplate ? tr('Отдельный многогранник по координатам') : tr('Координаты вершин')}
         reveal={
           !scene.template ||
           definition?.figureless ||
@@ -222,7 +223,7 @@ export function FigureEditor({
           {vertices.length === 0 && roundTemplate ? (
             <Callout kind="info">
               {tr(
-                'Вершины в этой таблице относятся к отдельному многограннику. Начните здесь, только если он нужен рядом с круглым телом; для его граней нужны не менее четырёх вершин.',
+                'Вершины в этой таблице относятся к отдельному многограннику. Начните здесь, только если он нужен рядом с круглым телом; для его граней нужно не менее четырёх вершин.',
               )}
               <div className="callout__action">
                 <Button size="sm" onClick={() => dispatch({ type: 'add-vertex' })}>

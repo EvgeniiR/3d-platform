@@ -118,23 +118,44 @@ export function radToPlain(x: Rad): string {
 }
 
 /**
- * Whether the exact form of a number is readable on a drawing label.
+ * Four digits in a numerator, a denominator or under a root: the size at which an exact value is still read at a glance.
+ * Two rules are built on it, because the two readers ask different questions.
+ */
+const READABLE_DIGITS = 9999n;
+
+/**
+ * Whether the exact form of a number is readable in the text of a solution: every part within four digits.
  *
  * A click on the surface of a round solid records the fractions as a decimal number, and the exact
  * value of the coordinate then comes out as a fraction such as −180200000/63057343. The fraction
  * is honest — it is exactly the place the ray hit — but a label has a different job: it is read
- * from the back desk, not used to check computations. The threshold counts digits, not
- * «beauty»: up to four digits in the numerator, the denominator and under the root the form is still readable.
+ * from the back desk, not used to check computations. The threshold counts digits, not «beauty».
+ * The solver reads this rule (a length is named in a step only while it is readable), so it does not move with the
+ * size of the figure; a label on the drawing reads `radIsLabelReadable`.
  */
-const LABEL_DIGITS = 9999n;
-
 export function radIsReadable(x: Rad): boolean {
-  return x.terms.every((term) => bigAbs(term.c.n) <= LABEL_DIGITS && term.c.d <= LABEL_DIGITS && term.r <= LABEL_DIGITS);
+  return x.terms.every((term) => bigAbs(term.c.n) <= READABLE_DIGITS && term.c.d <= READABLE_DIGITS && term.r <= READABLE_DIGITS);
+}
+
+/**
+ * Whether the exact form of a number is readable on a label of the drawing, which shows the figure's own size.
+ *
+ * The denominator and the root stay within four digits, and so does a numerator measured against its denominator:
+ * a typed 123.456 stays exact. A whole coefficient is readable at any size (an edge of 25000 mm is exact, not an
+ * approximation), because a figure drawn in millimetres has such coordinates.
+ */
+export function radIsLabelReadable(x: Rad): boolean {
+  return x.terms.every(
+    (term) =>
+      term.c.d <= READABLE_DIGITS &&
+      term.r <= READABLE_DIGITS &&
+      (term.c.d === 1n || bigAbs(term.c.n) <= READABLE_DIGITS * term.c.d),
+  );
 }
 
 /** A number for a label: the exact form while it is readable, otherwise a decimal. */
 export function radToLabel(x: Rad, digits = 4): string {
-  return radIsReadable(x) ? radToPlain(x) : `≈ ${formatNumber(radToNumber(x), digits)}`;
+  return radIsLabelReadable(x) ? radToPlain(x) : `≈ ${formatNumber(radToNumber(x), digits)}`;
 }
 
 /** A triple of coordinates for a label — by the same rule. */

@@ -6,14 +6,19 @@ import { v3int } from '../math/vec3';
 import type { Cue } from '../solve/types';
 
 /** A rig over a unit-cube figure with no WebGL: the camera arithmetic needs none. */
-function rigOver(width: number, height: number, state: { folded: boolean; dragging: boolean } = { folded: false, dragging: false }) {
-  const box = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(4, 4, 4));
+function rigOver(
+  width: number,
+  height: number,
+  state: { folded: boolean; dragging: boolean } = { folded: false, dragging: false },
+  edge = 4,
+) {
+  const box = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(edge, edge, edge));
   const centre = box.getCenter(new THREE.Vector3());
   const size = { width, height };
   const host: RigHost = {
     element: document.createElement('canvas'),
     size: () => size,
-    subject: () => ({ centre, box, radius: box.getSize(new THREE.Vector3()).length() / 2, gridSpan: 6, faces: [], sections: [] }),
+    subject: () => ({ centre, box, radius: box.getSize(new THREE.Vector3()).length() / 2, gridSpan: edge * 1.5, faces: [], sections: [] }),
     fitCover: () => ({ left: 0, right: 0 }),
     folded: () => state.folded,
     dragging: () => state.dragging,
@@ -37,6 +42,29 @@ function framed(rig: CameraRig, box: THREE.Box3): boolean {
       }
   return true;
 }
+
+describe('the camera rig at any size', () => {
+  it('frames a figure of 0.1 to 1e5 alike, and keeps the camera between the planes it sets', () => {
+    for (const edge of [0.1, 0.5, 4, 50, 1000, 1e5]) {
+      for (const projection of ['perspective', 'parallel'] as const) {
+        const { rig, box } = rigOver(1200, 700, { folded: false, dragging: false }, edge);
+        rig.setProjection(projection);
+        rig.resetView();
+        rig.syncDepth();
+        const distance = rig.camera.position.distanceTo(rig.controls.target);
+        const radius = box.getSize(new THREE.Vector3()).length() / 2;
+        expect(framed(rig, box), `${projection} edge ${edge}`).toBe(true);
+        expect(distance / radius, `${projection} edge ${edge}`).toBeLessThan(5);
+        // The fit stands inside the limits, and the limits keep the figure between the near and far planes.
+        expect(distance).toBeGreaterThan(rig.controls.minDistance);
+        expect(distance).toBeLessThan(rig.controls.maxDistance);
+        expect(rig.controls.minDistance / radius, `edge ${edge}`).toBeCloseTo(0.02, 3);
+        expect(rig.controls.maxDistance + radius).toBeLessThan(rig.camera.far);
+        expect(rig.camera.far / rig.camera.near).toBeCloseTo(12000, 3);
+      }
+    }
+  });
+});
 
 describe('the camera rig', () => {
   it('fits the figure into the frame for every container shape and both projections', () => {

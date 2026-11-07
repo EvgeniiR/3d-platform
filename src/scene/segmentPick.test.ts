@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { occluded, type Occluders } from '../geometry/visible';
 import type { Vec } from '../geometry/vec';
 import { pickRadiusPx } from '../input/gesture';
-import { ON_LINE_PX, chooseSegment, type PickSpan, type Project } from './segmentPick';
+import { ON_LINE_PX, chooseSegment, markTakesPress, type PickSpan, type Project } from './segmentPick';
 
 /**
  * Which line a press names is a property of the whole screen around the drawn lines, not of one
@@ -221,5 +221,14 @@ describe('which line a press names', () => {
   it('a line that has no place on the screen is not a candidate', () => {
     const project: Project = ([x]) => (x > 100 ? null : { x, y: 0, depth: 1 });
     expect(chooseSegment([{ id: 'far', a: [0, 0, 0], b: [200, 0, 0] }], project, [10, 0], 20)).toBeNull();
+  });
+});
+
+describe('a mark that stands across the line it speaks of', () => {
+  it('yields the press to the line within its stroke and takes it everywhere farther along the mark, at any distance', () => {
+    expect(markTakesPress(null)).toBe(true);
+    for (let distance = 0; distance <= 40; distance += 0.25) {
+      expect(markTakesPress(distance), `${distance} px from the line`).toBe(distance > ON_LINE_PX);
+    }
   });
 });

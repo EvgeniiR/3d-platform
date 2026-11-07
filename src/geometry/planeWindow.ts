@@ -9,7 +9,13 @@
 import { dot, sub, type Vec } from './vec';
 
 const MARGIN = 1.25;
+/**
+ * The half-side no window is narrower than while the scene reaches a unit or more; a scene smaller than that
+ * (a figure of a tenth) gets a window of the same proportion, so the plane does not dwarf it.
+ */
 const LEAST_HALF_SIDE = 3;
+/** Scenes that reach less than this have no room at all: the window is then the least side. */
+const NO_REACH = 1e-9;
 
 function unit(v: Vec): Vec {
   const length = Math.sqrt(dot(v, v));
@@ -44,7 +50,8 @@ export function planeWindow(point: Vec, normal: Vec, scene: readonly Vec[]): Vec
   };
   const centre: Vec = [middle(0), middle(1), middle(2)];
   const reach = Math.max(...spots.map((at) => Math.sqrt(dot(sub(at, centre), sub(at, centre)))));
-  const half = Math.max(LEAST_HALF_SIDE, reach * MARGIN);
+  const least = reach < NO_REACH ? LEAST_HALF_SIDE : Math.min(LEAST_HALF_SIDE, LEAST_HALF_SIDE * reach);
+  const half = Math.max(least, reach * MARGIN);
   const from = sub(centre, point);
   const [s, t] = [dot(from, u), dot(from, v)];
   const at = (a: number, b: number): Vec => [

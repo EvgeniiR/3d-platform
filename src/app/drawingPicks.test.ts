@@ -10,7 +10,7 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
     state: createInitialState(),
     dispatch: calls.dispatch,
     practice: false,
-    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], polyhedra: [], containment: NO_CONTAINMENT },
+    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], marks: [], polyhedra: [], containment: NO_CONTAINMENT },
     bodies: [],
     topologyEdges: new Set(['A|B']),
     lookups: {
@@ -26,6 +26,7 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
     wantedOperands: null,
     selectObject: calls.selectObject,
     selectFlatObject: vi.fn(),
+    captureSurfacePoint: () => false,
     clearSelectionOnMiss: calls.clear,
     openContextMenu: calls.menu,
     statementPickActive: false,

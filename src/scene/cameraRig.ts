@@ -32,6 +32,7 @@ import { ISO_READABLE, isometricDirection, planeNormals } from './isoView';
 import { eyeOf, syncParallelCamera } from './parallelCamera';
 import type { Cue } from '../solve/types';
 import type { Projection, StandardView } from './view';
+import { MIN_RADIUS } from '../geometry/extent';
 
 /** What the rig frames: the figure's box and the faces and sections its default view must show well. */
 interface RigSubject {
@@ -63,6 +64,11 @@ export interface RigHost {
   /** The frames the fold recorded: a reframing scales them too, or the animation would undo it. */
   recordedFoldFrames(): { position: THREE.Vector3; target: THREE.Vector3 }[];
 }
+
+/** The camera stands no nearer than this many near planes from the orbit centre. */
+const NEAREST_SHARE = 4;
+/** The camera stands no farther than this share of the far plane from the orbit centre, so the figure stays inside it. */
+const FARTHEST_SHARE = 0.4;
 
 export class CameraRig {
   /**
@@ -121,6 +127,13 @@ export class CameraRig {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.rotateSpeed = rotateSpeed;
+    // Every update, whoever asks (a fit, a flight, the fold, the orbit's own inertia), clamps against the planes of
+    // the figure as it is now: a refit to a figure ten times larger must not be pulled back by the old planes.
+    const update = this.controls.update.bind(this.controls);
+    this.controls.update = (deltaTime?: number | null): boolean => {
+      this.syncDepth();
+      return update(deltaTime);
+    };
     this.controls.addEventListener('change', this.onChange);
     this.controls.addEventListener('start', this.beginGesture);
     this.controls.addEventListener('change', this.trackGesture);
@@ -179,7 +192,7 @@ export class CameraRig {
    */
   parallelReach(target: THREE.Vector3 = this.controls.target): number {
     const subject = this.host.subject();
-    return Math.max(subject.radius, subject.gridSpan, 1) + target.distanceTo(subject.centre);
+    return Math.max(subject.radius, subject.gridSpan, MIN_RADIUS) + target.distanceTo(subject.centre);
   }
 
   /** The eye the shared visibility rule is asked with — the one the drawing is made from. */
@@ -275,11 +288,12 @@ export class CameraRig {
     if (prepared && this.mayReframe) this.resetView();
   }
 
-  /** «Вписать»: everything on screen, the cues shown now counting even where `widenFor` made no room for them. */
-  fitView(shown: readonly Cue[], foldFit: (() => void) | null): void {
+  /** «Вписать»: everything on screen, the cues shown now and the windows of planes counting even where `widenFor` made no room for them. */
+  fitView(shown: readonly Cue[], foldFit: (() => void) | null, windows: readonly (readonly [number, number, number])[] = []): void {
     this.flight = null;
     this.aimAtWholeCanvas();
-    this.widenedPoints = [...this.widenedPoints, ...cueFramePoints(shown)];
+    // The windows of planes in space count here too: they never move the automatic frame, and «вписать» is where they come into view.
+    this.widenedPoints = [...this.widenedPoints, ...cueFramePoints(shown), ...windows];
     if (foldFit) foldFit();
     else this.resetView();
     this.framePreparation.chooseView();
@@ -300,10 +314,29 @@ export class CameraRig {
     return true;
   }
 
+  /**
+   * Keeps the camera planes on the figure and the camera between them, every frame: a figure that grows or shrinks
+   * by an edit or a drag takes its planes with it, and a camera outside them draws nothing — zooming out past the far
+   * plane made the figure vanish and zooming in past the near plane cut it away. The distance limits are shares of
+   * the planes, so they hold at any size; a folded figure keeps the planes its own frames set.
+   */
+  syncDepth(): void {
+    if (!this.host.folded()) {
+      const radius = Math.max(this.framingRadius(), MIN_RADIUS);
+      if (this.camera.near !== radius / 200 || this.camera.far !== radius * 60) {
+        this.camera.near = radius / 200;
+        this.camera.far = radius * 60;
+        this.camera.updateProjectionMatrix();
+      }
+    }
+    this.controls.minDistance = this.camera.near * NEAREST_SHARE;
+    this.controls.maxDistance = this.camera.far * FARTHEST_SHARE;
+  }
+
   resetView(): void {
     const subject = this.host.subject();
-    const radius = Math.max(this.framingRadius(), 1);
-    this.camera.near = Math.max(0.02, radius / 200);
+    const radius = Math.max(this.framingRadius(), MIN_RADIUS);
+    this.camera.near = radius / 200;
     this.camera.far = radius * 60;
     this.camera.updateProjectionMatrix();
     this.fittedRadius = subject.radius;

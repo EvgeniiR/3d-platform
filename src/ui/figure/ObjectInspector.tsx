@@ -3,7 +3,8 @@ import { tr } from '../../i18n/messages';
 
 import { type ReactNode, useMemo, useState } from 'react';
 import { axialSectionOf, transverseSectionOf } from '../../app/sectionConstructions';
-import { hideableRef, namedByStatement } from '../../app/visibility';
+import { appearsAtStep, hideableRef, namedByStatement } from '../../app/visibility';
+import { inspectMark } from './MarkInspector';
 import { axisNoun } from '../../model/coordinateFrame';
 import { pointName } from '../../model/sceneNames';
 import type { Measurement } from '../../model/measures';
@@ -56,6 +57,11 @@ export function ObjectInspector(
       props.onTurnToFace?.(action.effect.face);
       return;
     }
+    // The point walks along its line: the workspace plays it, the document stays as it is.
+    if (action.effect.kind === 'command' && action.effect.command === 'play-point' && selection.kind === 'point') {
+      props.onPlayPoint?.(selection.id);
+      return;
+    }
     // An action short of an object opens its request instead of building: from here a
     // click on any drawing names the next object (see `startCollecting` in `App`).
     if (action.effect.kind === 'collect') {
@@ -73,10 +79,10 @@ export function ObjectInspector(
   // Frequent constructions precede appearance; the remaining groups follow it.
   const mainAction = (action: ObjectAction): boolean => inspectorActionGroup(action) === 'construct';
   const openGroups: ReadonlySet<string> = coordinateGroupOpen(state) ? new Set(['coordinates']) : new Set();
-  const actionButtons = (items: readonly ObjectAction[]): ReactNode => (
+  const actionButtons = (items: readonly ObjectAction[], extras?: ReadonlyMap<string, ReactNode>): ReactNode => (
     <ObjectActionButtons
       grouped
-      planesOnly={props.faces.length === 0 && scene.bodies.length === 0}
+      extras={extras}
       taughtAction={props.taughtAction}
       openGroups={openGroups}
       actions={items}
@@ -85,11 +91,12 @@ export function ObjectInspector(
     />
   );
   const main = actionButtons(actions.filter(mainAction));
-  const furtherActions = actionButtons(
-    actions.filter((action) => !mainAction(action) && (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action))),
-  );
+  const furtherList = actions.filter((action) => !mainAction(action) && (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)));
+  const furtherActions = actionButtons(furtherList);
+  const furtherActionsWith = (lines: ReactNode): ReactNode => actionButtons(furtherList, new Map([['lines', lines]]));
   const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
   const hideable = hideableRef(scene, selection);
+  const later = hideable ? appearsAtStep(state, hideable) : null;
   const forcedVisible = Boolean(hideable && selection.kind !== 'section' && namedByStatement(state, hideable));
   const appearance = (style?: ReactNode, secondary?: ReactNode, lineStyle?: string | null): ReactNode => (
     <AppearanceBlock
@@ -185,6 +192,9 @@ export function ObjectInspector(
       <InspectorMeasurementContext value={{ measurements: measure, reserveWhenEmpty: reserveMeasureSlot }}>
         <div className="object-inspector__body">
           {helpShown ? <Explanation explanation={help}>{objectNote ? <p className="hint">{objectNote}</p> : null}</Explanation> : null}
+          {later !== null ? (
+            <Callout kind="info">{tr('Появится на шаге {{0}} решения учителя: до него объекта нет на чертеже.', [later])}</Callout>
+          ) : null}
           {body}
         </div>
       </InspectorMeasurementContext>
@@ -196,6 +206,7 @@ export function ObjectInspector(
     scene,
     main,
     furtherActions,
+    furtherActionsWith,
     appearance,
     removals,
     title,
@@ -225,6 +236,8 @@ export function ObjectInspector(
       return inspectBody(ctx, selection);
     case 'axis':
       return inspectAxis(ctx);
+    case 'mark':
+      return inspectMark(ctx, selection);
   }
 }
 

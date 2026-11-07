@@ -18,11 +18,15 @@ import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra'
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import { spacePlaneLabel } from '../../model/sceneWording';
 import type { ResolvedSection } from '../../model/sections';
-import type { ResolvedScene, Scene } from '../../model/types';
-import { bodyColor, polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
+import type { ResolvedScene, Scene, SceneMark } from '../../model/types';
+import { bodyColor, markColor, polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
-import type { RenderFigure, RenderPolyhedron, RenderSection } from '../../scene/renderFigure';
-import { centroid, type Vec } from '../../geometry/vec';
+import type { RenderFigure, RenderMark, RenderPolyhedron, RenderSection } from '../../scene/renderFigure';
+import { partStrokes, type MarkPart, type MarkSlot } from '../../scene/markShapes';
+import { conicOutline } from '../../geometry/conicOutline';
+import { centroid, dist, sub, type Vec } from '../../geometry/vec';
+import { lineKey, markPoints, sceneMarks } from '../../model/markDefinition';
+import { marksTruth } from '../../model/marks';
 import { bodyKey, containmentOf, FIGURE_KEY, polyhedronKey, type ContainmentBody } from '../../geometry/containment';
 import { circleFaceAttachments } from '../circleAttachments';
 import { sectionOwnSides } from '../sectionConstructions';
@@ -39,6 +43,8 @@ export interface RenderFigureInput {
   sections: readonly ResolvedSection[];
   circles: readonly ResolvedCircle[];
   bodies: readonly ResolvedBody[];
+  /** The step of the drawing's size scale (`labelScaleFactor`): the marks grow with it, as the letters do. */
+  markScale?: number;
 }
 
 /** A caption, not a derivation: an unreadable exact fraction gives way to an approximation. */
@@ -198,6 +204,29 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
           },
         ];
       }
+      /*
+       * An oblique section: the exact plane and body stay in the model, and the true curve is
+       * sampled here (D-003). Its boundary is the fill, the chords across a base are its sides,
+       * and the curve itself travels as spans that lie on the surface of the body, like the circle.
+       */
+      if (section.geometry.kind === 'conic') {
+        const body = bodies.find((candidate) => candidate.id === section.target);
+        if (!body?.geometry) return [];
+        const solid = solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq));
+        if (solid.kind !== 'cylinder' && solid.kind !== 'cone') return [];
+        const outline = conicOutline(solid, vApprox(section.geometry.plane.point), vApprox(section.geometry.plane.normal));
+        if (!outline) return [];
+        return [
+          {
+            id: section.id,
+            corners: outline.loop.map((corner): [number, number, number] => [corner[0], corner[1], corner[2]]),
+            sides: outline.chords.map(([a, b]) => ({ a: [a[0], a[1], a[2]], b: [b[0], b[1], b[2]] })),
+            color,
+            bold: section.bold,
+            curve: { bodyId: body.id, solid, spans: outline.spans },
+          },
+        ];
+      }
       // A plane in space is its window: an outline, a fill and its letter, and no parts of its own (D-103).
       if (section.geometry.kind === 'window') {
         const corners = section.geometry.corners.map((corner): [number, number, number] => [corner[0], corner[1], corner[2]]);
@@ -254,10 +283,69 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
           ];
     }),
     bodies: drawnBodies,
+    marks: renderMarks(input, at),
     polyhedra: renderPolyhedra(input, at),
     containment: renderContainment(input, at, drawnBodies),
   };
 }
+
+/**
+ * The marks the drawings share: each true mark that is not hidden, as strokes. A mark that an edit made
+ * false is not here — it stays in the document with its reason (`marksTruth`).
+ */
+function renderMarks(input: RenderFigureInput, at: (id: string) => [number, number, number]): RenderMark[] {
+  const { scene, resolved, geometry, hidden } = input;
+  if (sceneMarks(scene).length === 0) return [];
+  const truth = marksTruth(scene, resolved);
+  const points = geometry.points.map((point) => at(point.id));
+  const middle = centroid(points.length > 0 ? points : [[0, 0, 0]]);
+  const size = Math.max(1e-6, ...points.map((point) => dist(point, middle))) * (input.markScale ?? 1);
+  // Several marks on one segment stand side by side along it instead of on its middle, where they would merge.
+  const drawnMarks = sceneMarks(scene).filter(
+    (mark) => truth.get(mark.id)?.state === 'true' && !hidden.marks.has(mark.id) && markPoints(mark).every((id) => validPoint(geometry, id)),
+  );
+  const marksOn = new Map<string, string[]>();
+  for (const mark of drawnMarks) {
+    if (mark.kind !== 'equal' && mark.kind !== 'parallel') continue;
+    for (const line of mark.lines) {
+      const key = lineKey(line);
+      marksOn.set(key, [...(marksOn.get(key) ?? []), mark.id]);
+    }
+  }
+  // A shared segment is measured from the same end whichever way each mark names it.
+  const onLine = (mark: SceneMark, [a, b]: readonly [string, string]): { points: [Vec, Vec]; slot?: MarkSlot } => {
+    const sharing = marksOn.get(lineKey([a, b])) ?? [];
+    if (sharing.length < 2) return { points: [at(a), at(b)] };
+    return { points: a < b ? [at(a), at(b)] : [at(b), at(a)], slot: { index: sharing.indexOf(mark.id), of: sharing.length } };
+  };
+  const partsOf = (mark: SceneMark): MarkPart[] => {
+    switch (mark.kind) {
+      case 'angle':
+        return [{ kind: 'angle', points: [at(mark.at), at(mark.a), at(mark.b)], arcs: mark.arcs }];
+      case 'right-angle':
+        return [{ kind: 'angle', points: [at(mark.at), at(mark.a), at(mark.b)], arcs: 'right' }];
+      case 'equal':
+        return mark.lines.map((line) => ({ kind: 'ticks', count: mark.ticks, ...onLine(mark, line) }));
+      case 'parallel': {
+        const heading = sub(at(mark.lines[0][1]), at(mark.lines[0][0]));
+        return mark.lines.map((line) => ({ kind: 'chevrons', count: mark.arrows, heading, ...onLine(mark, line) }));
+      }
+    }
+  };
+  return drawnMarks.flatMap((mark): RenderMark[] => {
+    const parts = partsOf(mark);
+    const drawn = parts
+      .flatMap((part) => partStrokes(part, size))
+      .map((stroke) => stroke.map((point): [number, number, number] => [point[0], point[1], point[2]]));
+    if (drawn.length === 0) return [];
+    const anchor = centroid(drawn.flat());
+    return [
+      { id: mark.id, parts, size, strokes: drawn, color: markColor(mark.color), anchor: [anchor[0], anchor[1], anchor[2]] },
+    ];
+  });
+}
+
+const validPoint = (geometry: FigureGeometry, id: string): boolean => geometry.points.some((point) => point.id === id);
 
 /**
  * The polyhedra on points the drawings share.
@@ -316,7 +404,7 @@ function renderContainment(input: RenderFigureInput, at: (id: string) => [number
   // The body under a round section that is left on the drawing while the body is hidden.
   for (const section of sections) {
     const body = bodies.find((candidate) => candidate.id === section.target);
-    if (!section.geometry || section.geometry.kind !== 'circle' || !body?.geometry || drawn.some((one) => one.id === body.id)) continue;
+    if (!section.geometry || (section.geometry.kind !== 'circle' && section.geometry.kind !== 'conic') || !body?.geometry || drawn.some((one) => one.id === body.id)) continue;
     if (members.some((member) => member.key === bodyKey(body.id))) continue;
     members.push({ key: bodyKey(body.id), kind: 'round', solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) });
   }

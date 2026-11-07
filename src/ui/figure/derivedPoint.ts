@@ -16,7 +16,8 @@ import { recognizePolyhedronCenter } from '../../model/polyhedronCenter';
 import { resolveScene } from '../../model/resolveScene';
 import { coneSphere, polyhedronSphere } from '../../model/sphereCenters';
 import { faceRefsForDisplay } from '../../model/sceneNames';
-import type { InscriptionKind, PointDef, ResolvedScene, Scene, SceneBody } from '../../model/types';
+import { triangleCentre } from '../../model/triangleCentres';
+import type { InscriptionKind, PointDef, ResolvedScene, Scene, SceneBody, TriangleCentre } from '../../model/types';
 import { ratioFieldsStatus } from './ratioFields';
 
 export type DerivedKind =
@@ -35,7 +36,20 @@ export type DerivedKind =
   | 'reflect-plane'
   | 'rim-angle'
   | 'sphere-angle'
-  | 'side-angle';
+  | 'side-angle'
+  | TriangleKind;
+
+/** A centre of the triangle on three points of the scene, as the form names the way of defining it. */
+export type TriangleKind = `triangle-${TriangleCentre}`;
+
+export function isTriangleKind(kind: DerivedKind): kind is TriangleKind {
+  return kind.startsWith('triangle-');
+}
+
+/** The centre a triangle kind stands for, or null for any other kind. */
+export function triangleCentreOf(kind: DerivedKind): TriangleCentre | null {
+  return isTriangleKind(kind) ? (kind.slice('triangle-'.length) as TriangleCentre) : null;
+}
 
 export function isFaceKind(kind: DerivedKind): kind is FaceKind {
   return (FACE_KINDS as readonly string[]).includes(kind);
@@ -44,10 +58,11 @@ export function isFaceKind(kind: DerivedKind): kind is FaceKind {
 /** Everything the teacher has typed or chosen in the form, whichever kind is shown. */
 export interface DerivedPointInputs {
   kind: DerivedKind;
-  /** The first end of a segment, or the centre of a symmetry. */
+  /** The first end of a segment, or the centre of a symmetry; the second vertex of a triangle. */
   first: string;
+  /** The second end of a segment; the third vertex of a triangle. */
   second: string;
-  /** The point that is projected or reflected. */
+  /** The point that is projected or reflected; the first vertex of a triangle. */
   source: string;
   faceKey: string;
   bodyId: string;
@@ -92,6 +107,7 @@ export function pointKindNeeds(kind: DerivedKind) {
     source: kind === 'foot-plane' || kind === 'reflect-plane' || kind === 'foot-line' || kind === 'reflect-point',
     center: kind === 'reflect-point',
     plane: kind === 'foot-plane' || kind === 'reflect-plane',
+    triangle: triangleCentreOf(kind) !== null,
     rim,
     side,
     sphereAngle,
@@ -191,6 +207,26 @@ export interface DerivedPointEnvironment {
   centerDef: PointDef | null;
   /** The definition of the centre of the figure's sphere that the chosen kind speaks of, or null when there is none. */
   sphereDef?: PointDef | null;
+  /** Where the scene's points stand, for the kinds whose existence depends on it. */
+  resolved?: ResolvedScene;
+}
+
+/**
+ * Whether the three chosen vertices have the centre the kind names: three different points, not on one line, and a
+ * centre the exact numbers hold. `reason` is the words of the refusal, empty while the vertices are not all chosen.
+ */
+export function triangleStatus(
+  inputs: Pick<DerivedPointInputs, 'kind' | 'source' | 'first' | 'second'>,
+  resolved: ResolvedScene | undefined,
+): { ok: true } | { ok: false; reason: string } {
+  const centre = triangleCentreOf(inputs.kind);
+  const refs = [inputs.source, inputs.first, inputs.second];
+  if (centre === null || refs.some((ref) => ref === '')) return { ok: false, reason: '' };
+  if (new Set(refs).size !== 3) return { ok: false, reason: tr('Нужны три разные точки') };
+  const corners = refs.map((ref) => resolved?.byId.get(ref)?.position ?? null);
+  if (corners.some((corner) => corner === null)) return { ok: false, reason: tr('У одной из вершин нет координат') };
+  const outcome = triangleCentre(centre, [corners[0]!, corners[1]!, corners[2]!]);
+  return outcome.ok ? { ok: true } : { ok: false, reason: outcome.reason };
 }
 
 /** The ratio terms of a ratio point: their parses and the first thing wrong with them. */
@@ -213,6 +249,7 @@ export function pointFormReady(inputs: DerivedPointInputs, needs: PointKindNeeds
   if (needs.coords) return (['x', 'y', 'z'] as const).every((axis) => tryParseExact(coords[axis]).ok);
   if (isFaceKind(kind)) return env.selectedFace !== undefined;
   if (needs.body) return env.chosenBody !== undefined && bodyAnglesStatus(needs, inputs).valid;
+  if (needs.triangle) return triangleStatus(inputs, env.resolved).ok;
   if (needs.center) return source !== '' && first !== '' && source !== first;
   if (needs.plane) return source !== '' && env.selectedFace !== undefined;
   if (kind === 'foot-line') return source !== '' && endpointsValid;
@@ -240,12 +277,14 @@ export function pendingPointDefinition(inputs: DerivedPointInputs, env: DerivedP
   if (kind === 'coords') return { kind: 'coords', x: coords.x, y: coords.y, z: coords.z };
   if (kind === 'midpoint') return { kind: 'midpoint', a: first, b: second };
   if (kind === 'ratio') return { kind: 'ratio', a: first, b: second, m, n };
+  if (isTriangleKind(kind))
+    return { kind: 'triangle-point', centre: kind.slice('triangle-'.length) as TriangleCentre, refs: [source, first, second] };
   if (kind === 'reflect-point') return { kind: 'reflect-point', point: source, center: first };
   if (kind === 'foot-line') return { kind: 'foot-line', point: source, a: first, b: second };
   if (kind === 'rim-angle') {
     if (!chosenBody) return null;
     // A cone has no upper base — the choice is simply not offered.
-    return { kind: 'rim-angle', bodyId, cap: chosenBody.kind === 'cylinder' ? cap : 'base', angle };
+    return { kind: 'rim-angle', bodyId, cap: chosenBody.kind === 'cylinder' || chosenBody.kind === 'frustum' ? cap : 'base', angle };
   }
   if (kind === 'side-angle') return chosenBody ? { kind: 'side-angle', bodyId, angle, t: share } : null;
   if (kind === 'sphere-angle') return chosenBody ? { kind: 'sphere-angle', bodyId, latitude, longitude: angle } : null;
@@ -282,6 +321,7 @@ export function pointKindPrerequisite(
   if (needs.body && !scene.bodies.some((body) => bodyFitsKind(kind, body)))
     return needs.sphereAngle ? tr('Сначала добавьте шар.') : tr('Сначала добавьте цилиндр или конус.');
   if ((needs.ends || needs.center) && points.length < 2) return tr('Нужны хотя бы две точки.');
+  if (needs.triangle && points.length < 3) return tr('Нужны хотя бы три точки.');
   if (needs.source && points.length === 0) return tr('Сначала добавьте точку.');
   if ((needs.plane || isFaceKind(kind)) && faces.length === 0) return tr('Сначала постройте многогранник с гранями.');
   if (isFaceKind(kind) && !faces.some((face) => faceSupport(kind, face.positions).supported))

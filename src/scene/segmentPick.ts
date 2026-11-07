@@ -46,6 +46,15 @@ export interface SegmentChoice {
  */
 export const ON_LINE_PX = 3;
 
+/**
+ * Whether a mark takes a press that is `lineDistance` pixels from the nearest line, or `null` when no line is near.
+ * A tick stands across the very line it speaks of, so the middle of that line is on the line first: the mark
+ * takes the press only where it is clear of the line's stroke, at the ends of its strokes.
+ */
+export function markTakesPress(lineDistance: number | null): boolean {
+  return lineDistance === null || lineDistance > ON_LINE_PX;
+}
+
 /** Depths are considered equal within this fraction: otherwise the choice jitters for no reason. */
 const DEPTH_EPSILON = 1e-3;
 

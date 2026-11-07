@@ -46,9 +46,9 @@ export function ContextPanelHeader({
   return (
     <>
       <header className="context-panel__head">
-        <Button size="sm" variant="ghost" onClick={onBack}>
+        <Button className="context-panel__back" onClick={onBack}>
           <span className="context-panel__back-icon" aria-hidden="true">
-            ←
+            ‹
           </span>
           <span>{backLabel}</span>
         </Button>
@@ -124,9 +124,14 @@ export function MeasurementList({ measurements }: { measurements: readonly Measu
 export function MeasureReveal({
   measurements,
   reserveWhenEmpty = false,
+  showLabel = tr('Показать размеры'),
+  hideLabel = tr('Скрыть размеры'),
 }: {
   measurements: readonly Measurement[];
   reserveWhenEmpty?: boolean;
+  /** What the button says: a pair of objects also opens how they stand to each other, which is no size. */
+  showLabel?: string;
+  hideLabel?: string;
 }): ReactNode {
   const [shown, setShown] = useState(false);
   const [reservedHeight, setReservedHeight] = useState<number | null>(null);
@@ -156,7 +161,7 @@ export function MeasureReveal({
     <div ref={slot} className="measure-reveal" data-testid="measure-reveal">
       <button type="button" className="measure-reveal__toggle" aria-expanded={shown} onClick={() => setShown(!shown)}>
         <span className={`chevron${shown ? ' chevron--open' : ''}`} aria-hidden="true" />
-        {shown ? tr('Скрыть размеры') : tr('Показать размеры')}
+        {shown ? hideLabel : showLabel}
       </button>
       {shown ? <MeasurementList measurements={measurements} /> : null}
     </div>

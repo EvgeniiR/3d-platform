@@ -119,6 +119,11 @@ describe('an action over several objects can always be started from one', () => 
     const state = richCube();
     for (const anchor of everyObject(state)) {
       for (const action of multiObjectActions(objectContext(state), [anchor])) {
+        // An entry that cannot start yet stands refused with its reason (a sum of vectors on a line that is no vector).
+        if (action.disabled) {
+          expect(action.hint, action.id).toBeTruthy();
+          continue;
+        }
         expect(action.effect.kind, action.id).toBe('collect');
         if (action.effect.kind !== 'collect') continue;
         expect(action.effect.request.total).toBeGreaterThan(1);
@@ -168,7 +173,8 @@ describe('what is offered, and what is not', () => {
       { kind: 'face', ids: [...faces[0].ids] },
       { kind: 'face', ids: [...faces[1].ids] },
     ];
-    expect(multiObjectActions(objectContext(state), two)).toEqual([]);
+    // Two faces state no section; they are two planes, and the line they share is already the edge.
+    expect(ids(multiObjectActions(objectContext(state), two))).toEqual(['plane-plane-line']);
   });
 
   it('keeps body form operands separate from unsupported contextual actions', () => {
@@ -179,7 +185,8 @@ describe('what is offered, and what is not', () => {
     const cylinder = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
     const round: SceneObjectSelection = { kind: 'body', id: cylinder.scene.bodies[0].id };
     expect(operandKind(round)).toBe('body');
-    expect(multiObjectActions(objectContext(cylinder), [round])).toEqual([]);
+    // A round solid starts one thing together with another object: the tangent plane, at a point of its surface.
+    expect(ids(multiObjectActions(objectContext(cylinder), [round]))).toEqual(['tangent-plane-at']);
   });
 
   it('a section is an operand: it starts the parallel section and answers a request for a plane', () => {
@@ -188,7 +195,14 @@ describe('what is offered, and what is not', () => {
     const section: SceneObjectSelection = { kind: 'section', id: cut.id };
     expect(operandKind(section)).toBe('section');
     const started = multiObjectActions(objectContext(state), [section]);
-    expect(ids(started)).toEqual(['section-parallel-plane', 'project-along']);
+    expect(ids(started)).toEqual([
+      'section-parallel-plane',
+      'plane-parallel-plane',
+      'project-along',
+      'plane-projection',
+      'line-plane-point',
+      'plane-plane-line',
+    ]);
     const action = started[0];
     if (action.effect.kind !== 'collect') throw new Error('a section starts a request');
     expect(action.label).toBe('Построить сечение параллельно этому через точку…');
@@ -276,14 +290,26 @@ describe('the list the inspector and the menu both draw', () => {
       'section-pair',
       'section-parallel-line',
       'section-parallel-plane',
+      'plane-points',
+      'plane-pair',
+      'plane-parallel-plane',
+      'plane-perpendicular-line',
       'parallel-line',
       'project-along',
       'foot-plane',
       'foot-line',
       'reflect-point',
       'reflect-plane',
+      'plane-projection',
+      'triangle-centroid',
+      'triangle-incentre',
+      'triangle-circumcentre',
+      'triangle-orthocentre',
+      'bisector-foot',
       'polyhedron-points',
       'coordinate-box-diagonal',
+      'mark-angle',
+      'mark-right-angle',
       'task-distance-point-plane',
     ]);
     expect(actions.every((action) => action.several)).toBe(true);
@@ -509,7 +535,7 @@ describe('the parallel sections', () => {
       (action) => action.id === 'section-pair-skew',
     );
     expect(meeting?.disabled).toBe(true);
-    expect(meeting?.hint).toBe('Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.');
+    expect(meeting?.hint).toBe('Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.');
   });
 
   // One test per anchor object keeps each test short; the completions are counted across
@@ -857,7 +883,9 @@ describe('the rectangular box on a diagonal between two points', () => {
   it('is told apart from the box of the point itself: another entry, another id, and the point entry never starts the pair request', () => {
     const state = lesson(['A', '1', '2', '3'], ['B', '4', '6', '9']);
     const a = named(state, 'A');
-    const entries = objectActions(objectContext(state), { kind: 'point', id: a }).filter((action) => action.id.startsWith('coordinate-box'));
+    const entries = objectActions(objectContext(state), { kind: 'point', id: a }).filter((action) =>
+      action.id.startsWith('coordinate-box'),
+    );
     expect(entries.map((action) => action.id)).toEqual(['coordinate-box', 'coordinate-box-diagonal']);
     const [own, pair] = entries;
     expect(own.label).toBe('Достроить прямоугольный параллелепипед');
@@ -874,7 +902,12 @@ describe('the rectangular box on a diagonal between two points', () => {
     const count = (state: AppState, selection: SceneObjectSelection): number =>
       objectActions(objectContext(state), selection).filter((action) => action.id.startsWith('coordinate-box')).length;
     // An edge is parallel to an axis: neither a box nor a rectangle, no entry.
-    for (const [from, to] of [['A', 'B'], ['A', 'D'], ['A', 'A1'], ['C1', 'D1']]) {
+    for (const [from, to] of [
+      ['A', 'B'],
+      ['A', 'D'],
+      ['A', 'A1'],
+      ['C1', 'D1'],
+    ]) {
       const ids = [byName(from).id, byName(to).id] as [string, string];
       expect(count(cube, { kind: 'edge', key: canonicalEdgeKey(ids[0], ids[1]), pointIds: ids }), `${from}${to}`).toBe(0);
     }
@@ -913,7 +946,11 @@ function freeScene(): AppState {
         ['C', 0, 3, 0],
         ['D', 1, 1, 5],
       ] as const
-    ).map(([name, x, y, z]) => ({ type: 'add-derived-point' as const, def: { kind: 'coords' as const, x: String(x), y: String(y), z: String(z) }, name })),
+    ).map(([name, x, y, z]) => ({
+      type: 'add-derived-point' as const,
+      def: { kind: 'coords' as const, x: String(x), y: String(y), z: String(z) },
+      name,
+    })),
   );
   const at = (name: string): string => named(start, name);
   const shown: AppState = { ...start, presentation: { ...start.presentation, flags: { ...start.presentation.flags, axes: true } } };
@@ -943,7 +980,9 @@ describe('planes in space take part in the same rule as every other object', () 
         if (JSON.stringify(first) === JSON.stringify(second)) continue;
         for (const action of multiObjectActions(objectContext(state), [first, second])) {
           checked += 1;
-          expect(ids(multiObjectActions(objectContext(state), [first])), `${action.id} on ${first.kind}+${second.kind}`).toContain(action.id);
+          expect(ids(multiObjectActions(objectContext(state), [first])), `${action.id} on ${first.kind}+${second.kind}`).toContain(
+            action.id,
+          );
         }
       }
     }
@@ -969,7 +1008,8 @@ describe('planes in space take part in the same rule as every other object', () 
       for (const second of objects) {
         if (JSON.stringify(first) === JSON.stringify(second)) continue;
         for (const action of multiObjectActions(objectContext(state), [first, second])) {
-          if (action.effect.kind === 'dispatch' && action.disabled) expect(action.hint, `${action.id}: ${first.kind}+${second.kind}`).toBeTruthy();
+          if (action.effect.kind === 'dispatch' && action.disabled)
+            expect(action.hint, `${action.id}: ${first.kind}+${second.kind}`).toBeTruthy();
         }
       }
     }
@@ -983,7 +1023,9 @@ describe('planes in space take part in the same rule as every other object', () 
   });
 
   it('asks an axis for a second axis and builds the coordinate plane they lie in', () => {
-    const started = multiObjectActions(objectContext(state), [{ kind: 'axis', axis: 'x' }]).find((action) => action.id === 'plane-coordinate');
+    const started = multiObjectActions(objectContext(state), [{ kind: 'axis', axis: 'x' }]).find(
+      (action) => action.id === 'plane-coordinate',
+    );
     if (started?.effect.kind !== 'collect') throw new Error('an axis must start the coordinate plane');
     const pair = multiObjectActions(objectContext(state), [
       { kind: 'axis', axis: 'y' },

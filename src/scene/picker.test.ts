@@ -21,6 +21,7 @@ const figure = {
   faces: [],
   circles: [{ id: 'c1', faceIds: [], center: [1, 1, 0], normal: [0, 0, 1], radius: 0.5, color: 0 }],
   sections: [],
+  polyhedra: [],
   bodies: [],
   containment: NO_CONTAINMENT,
 } as unknown as RenderFigure;
@@ -31,6 +32,8 @@ function setup(
     fill?: boolean;
     shell?: boolean;
     cut?: boolean;
+    /** The area of a plane's window in front of the face, and whether the figure holds a polyhedron's faces. */
+    window?: 'alone' | 'beside';
     faceIds?: string[];
     /** A round body's surface at this depth: in front of the face (z > 0) or behind it. */
     body?: number;
@@ -60,10 +63,15 @@ function setup(
   if (options.shell) area({ kind: 'polyhedron', id: 'oct', ...(options.faceIds ? { ids: options.faceIds } : {}) }, -1);
   if (options.body !== undefined) area({ kind: 'body', id: 'ball' }, options.body);
   if (options.cut) area({ kind: 'section', id: 'cut', area: true }, 0.5);
+  if (options.window) area({ kind: 'section', id: 'plane', area: true, window: true }, 0.5);
   const picker = new ScenePicker({
     element,
     pickGroup,
-    figure: () => ({ ...figure, containment: { containers: options.containers ?? {}, tolerance: 1e-7 } }),
+    figure: () => ({
+      ...figure,
+      ...(options.window === 'beside' ? { faces: [{ ids: ['A', 'B', 'C', 'D'] }] as unknown as RenderFigure['faces'] } : {}),
+      containment: { containers: options.containers ?? {}, tolerance: 1e-7 },
+    }),
     fillShown: () => options.fill ?? true,
     unit: () => 1,
     view: () => camera,
@@ -147,6 +155,23 @@ describe('ScenePicker', () => {
     const { picker, screen } = setup({ shell: true, cut: true });
     expect(picker.pick(screen(1, 1.2), ANY_PICK)).toMatchObject({ kind: 'section', id: 'cut' });
     expect(setup({ shell: true }).picker.pick(setup({ shell: true }).screen(1, 0), ANY_PICK)).toMatchObject({ kind: 'segment' });
+  });
+
+  describe('with the window of a plane in space', () => {
+    it('lets the window cover the surface in a scene without a figure, as before', () => {
+      const { picker, screen } = setup({ window: 'alone' });
+      expect(picker.pick(screen(1, 1.2), ['face', 'section'])).toMatchObject({ kind: 'section', id: 'plane' });
+    });
+
+    it('leaves the area of a body to a press, and takes the press on its fill where no body is under it', () => {
+      const { picker, screen } = setup({ window: 'beside' });
+      // Over a body the selecting tool reaches a window by its side alone, so the face under it takes the press.
+      expect(picker.pick(screen(1, 1.2), ['face', 'section'])).toMatchObject({ kind: 'face' });
+      expect(picker.pick(screen(1, 1.2), ['face', 'section', 'window'])).toMatchObject({ kind: 'face' });
+      // Off the face, a point-placing tool and the selecting tool alike find the window.
+      expect(picker.pick(screen(1, 2.8, 0.5), ['section', 'window'])).toMatchObject({ kind: 'section', id: 'plane' });
+      expect(picker.pick(screen(1, 2.8, 0.5), ['section'])).toMatchObject({ kind: 'section', id: 'plane' });
+    });
   });
 
   describe('with one body inside another', () => {
@@ -260,7 +285,7 @@ describe('the grid of a scene without a figure', () => {
 
   it('takes a press on the plane z = 0 inside the grid, at the place of the press', () => {
     const { picker, screen } = setup();
-    picker.gridHalf = 6;
+    picker.gridHalf = { x: 6, y: 6 };
     for (const [x, y] of [
       [-1, 3],
       [3, 3],
@@ -278,7 +303,7 @@ describe('the grid of a scene without a figure', () => {
 
   it('is the last target: a point, a line, a circle and a face keep their presses', () => {
     const { picker, screen } = setup();
-    picker.gridHalf = 6;
+    picker.gridHalf = { x: 6, y: 6 };
     expect(picker.pick(screen(2, 2), ORDER)).toMatchObject({ kind: 'point', id: 'C' });
     expect(picker.pick(screen(1, 0), ORDER)).toMatchObject({ kind: 'segment' });
     expect(picker.pick(screen(1.5, 1), ORDER)).toMatchObject({ kind: 'circle' });
@@ -287,7 +312,7 @@ describe('the grid of a scene without a figure', () => {
 
   it('is no target beyond the drawn grid, while hidden, or for a tool that did not ask for it', () => {
     const { picker, screen } = setup();
-    picker.gridHalf = 6;
+    picker.gridHalf = { x: 6, y: 6 };
     expect(picker.pick(screen(9, 3), ORDER)).toBeNull();
     expect(picker.pick(screen(3, 3), ANY_PICK)).toBeNull();
     picker.gridHalf = null;

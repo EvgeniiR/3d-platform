@@ -7,10 +7,28 @@ import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
 import { radDiv, radFromRat, radMul, radNeg, radSign, radSqrt } from '../math/rad';
-import { type V3, V3_ZERO, vAdd, vCentroid, vCross, vDivide, vEq, vIsZero, vLenSq, vMid, vScale, vSub, vDot } from '../math/vec3';
+import { rat } from '../math/rational';
+import {
+  type V3,
+  V3_ZERO,
+  vAdd,
+  vCentroid,
+  vCross,
+  vDivide,
+  vEq,
+  vIsZero,
+  vLenSq,
+  vMid,
+  vScale,
+  vScaleRat,
+  vSub,
+  vDot,
+  vParallel,
+} from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
+import { bisectorFoot, commonPerpendicular, commonPerpendicularFailureText, triangleCentre } from './triangleCentres';
 import { type BodyGeometry, sceneBodyLookup } from './bodies';
 import { circleGeometry } from './circles';
 import { intersectLineCircle } from './circleIntersection';
@@ -52,7 +70,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
     const cached = cache.get(id);
     if (cached) return cached;
     if (visiting.has(id)) {
-      const result = { position: null, error: tr('Циклическая зависимость точек') };
+      const result = { position: null, error: tr('Точки заданы друг через друга по кругу') };
       cache.set(id, result);
       return result;
     }
@@ -67,7 +85,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
   }
 
   function dependency(refId: string): { position: V3 } | { error: string } {
-    if (!byId.has(refId)) return { error: tr('ссылка на удалённую точку') };
+    if (!byId.has(refId)) return { error: tr('зависит от удалённой точки') };
     const r = resolve(refId);
     if (!r.position) return { error: tr('точка {{0}} задана неверно', [nameOf(refId)]) };
     return { position: r.position };
@@ -81,8 +99,12 @@ export function resolveScene(scene: Scene): ResolvedScene {
    * body are reached at vertices, so this is the same sweep the section takes over the
    * faces of the hull. A vertex that does not resolve makes the whole figure unresolved,
    * and the point then says which vertex it waits for.
+   *
+   * A scene without a polyhedron has no vertices; a plane across the axis of a cylinder or a cone is
+   * then moved over the axis segment, the very extent the section of a round solid sweeps
+   * (`targetSweep`), so a point on the axis follows the section when its plane is moved.
    */
-  function movedPlane(plane: Plane, shift: string): Plane | string {
+  function movedPlane(plane: Plane, shift: string, axis?: readonly [V3, V3]): Plane | string {
     const share = planeShare(shift);
     if (share === null) return tr('Перенос плоскости записан неверно');
     const vertices: V3[] = [];
@@ -92,7 +114,8 @@ export function resolveScene(scene: Scene): ResolvedScene {
       if ('error' in found) return found.error;
       vertices.push(found.position);
     }
-    const sweep = planeSweep(plane.normal, vertices);
+    const alongAxis = vertices.length === 0 && axis !== undefined && vParallel(plane.normal, vSub(axis[1], axis[0]));
+    const sweep = planeSweep(plane.normal, alongAxis ? axis : vertices);
     if (!sweep) return tr('В сцене нет многогранника, поперёк которого переносится плоскость');
     return shiftPlane(plane, radFromRat(share), sweep) ?? tr('Перенесённая плоскость не выражается точно');
   }
@@ -137,6 +160,17 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const b = dependency(def.b);
           if ('error' in b) return { position: null, error: b.error };
           return { position: vAdd(from.position, vSub(b.position, a.position)), error: null };
+        }
+        case 'tetrahedron-box': {
+          // (x + y + z − w) / 2: the vertex of the parallelepiped on the diagonals of the tetrahedron's faces.
+          const terms: V3[] = [];
+          for (const id of [...def.plus, def.minus]) {
+            const term = dependency(id);
+            if ('error' in term) return { position: null, error: term.error };
+            terms.push(term.position);
+          }
+          const sum = vSub(vAdd(vAdd(terms[0], terms[1]), terms[2]), terms[3]);
+          return { position: vScaleRat(sum, rat(1n, 2n)), error: null };
         }
         case 'midpoint': {
           const a = dependency(def.a);
@@ -229,6 +263,38 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const circle = inscribed ? tr('Вписанная') : tr('Описанная');
           return { position: null, error: tr('{{0}} окружность не построена: {{1}}', [circle, outcome.reason]) };
         }
+        case 'triangle-point': {
+          const corners: V3[] = [];
+          for (const refId of def.refs) {
+            const found = dependency(refId);
+            if ('error' in found) return { position: null, error: found.error };
+            corners.push(found.position);
+          }
+          const outcome = triangleCentre(def.centre, [corners[0], corners[1], corners[2]]);
+          return outcome.ok ? { position: outcome.at, error: null } : { position: null, error: outcome.reason };
+        }
+        case 'bisector-foot': {
+          const vertex = dependency(def.at);
+          if ('error' in vertex) return { position: null, error: vertex.error };
+          const a = dependency(def.a);
+          if ('error' in a) return { position: null, error: a.error };
+          const b = dependency(def.b);
+          if ('error' in b) return { position: null, error: b.error };
+          const outcome = bisectorFoot(vertex.position, a.position, b.position);
+          return outcome.ok ? { position: outcome.at, error: null } : { position: null, error: outcome.reason };
+        }
+        case 'common-perpendicular': {
+          const ends: V3[] = [];
+          for (const refId of [...def.on, ...def.other]) {
+            const found = dependency(refId);
+            if ('error' in found) return { position: null, error: found.error };
+            ends.push(found.position);
+          }
+          const outcome = commonPerpendicular(ends[0], vSub(ends[1], ends[0]), ends[2], vSub(ends[3], ends[2]));
+          return outcome.ok
+            ? { position: outcome.first, error: null }
+            : { position: null, error: commonPerpendicularFailureText(outcome.why) };
+        }
         case 'cross-circle': {
           const circle = scene.circles.find((item) => item.id === def.circleId);
           if (!circle) return { position: null, error: tr('Окружность, на которой стояла точка, удалена') };
@@ -283,7 +349,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const legA = vSub(p1, p0);
           const legB = vSub(p2, p0);
           if (vIsZero(vCross(legA, legB))) {
-            return { position: null, error: tr('Грань вырождена: рёбра базиса лежат на одной прямой') };
+            return { position: null, error: tr('Грань вырождена: три её вершины лежат на одной прямой') };
           }
           const u = parseExact(def.u);
           const v = parseExact(def.v);
@@ -296,7 +362,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if ('error' in a) return { position: null, error: a.error };
           if ('error' in b) return { position: null, error: b.error };
           const direction = vSub(b.position, a.position);
-          if (vIsZero(direction)) return { position: null, error: tr('Концы прямой совпадают') };
+          if (vIsZero(direction)) return { position: null, error: tr('Точки, задающие прямую, совпадают') };
           const t = parseExact(def.t);
           return { position: vAdd(a.position, vScale(direction, t)), error: null };
         }
@@ -335,7 +401,10 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
           if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
           const through = resolvedPlane.plane;
-          const plane = def.shift === undefined ? through : movedPlane(through, def.shift);
+          const plane =
+            def.shift === undefined
+              ? through
+              : movedPlane(through, def.shift, def.b === undefined ? undefined : [linePositions[0], linePositions[1]]);
           if (typeof plane === 'string') return { position: null, error: plane };
 
           const result = crossPlane(p1, direction, plane);

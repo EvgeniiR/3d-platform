@@ -20,6 +20,7 @@
  * distance buys (`extent`).
  */
 
+import { MIN_RADIUS } from '../geometry/extent';
 import type { Projection } from './view';
 
 /** Room left around the figure so that vertex labels and axis arrows are not cut by the edge. */
@@ -58,7 +59,7 @@ function extent(half: number, projection: Projection): number {
  * around it.
  */
 export function fitDistance(radius: number, fovDegrees: number, aspect: number, projection: Projection = 'perspective'): number {
-  return (Math.max(radius, 1) * FRAME_MARGIN) / extent(limitingHalfAngle(fovDegrees, aspect), projection);
+  return (Math.max(radius, MIN_RADIUS) * FRAME_MARGIN) / extent(limitingHalfAngle(fovDegrees, aspect), projection);
 }
 
 /**

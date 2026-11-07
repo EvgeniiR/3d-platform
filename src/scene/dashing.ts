@@ -19,13 +19,14 @@ import {
   shellSideSpans,
   solidOutline,
   surfaceArcHidden,
+  surfacePointHidden,
   type SceneVisibility,
   type Span,
 } from '../geometry/sceneVisibility';
 import type { Eye } from '../geometry/visible';
 import type { LineKit } from './lineKit';
 import { sameEye } from './parallelCamera';
-import type { RenderBody, RenderCircle, RenderFigure, RenderSection, RenderSegment } from './renderFigure';
+import type { RenderBody, RenderCircle, RenderFigure, RenderSection, RenderSegment, RenderSolid } from './renderFigure';
 
 /** What the dashing needs of the viewport that owns it. */
 export interface DashingHost {
@@ -113,6 +114,8 @@ export class DashedLines {
     dashed: LineSegments2;
     /** A piece of the circle of a round section: it has its own visibility rule. */
     arc?: RenderSection['circle'];
+    /** A span of the curve of an oblique section, with a point of the curve at its middle: the same rule. */
+    surface?: { solid: RenderSolid; bodyId: string; mid: Vec };
   }[] = [];
   /**
    * The eye the dashing was last worked out for (`sameEye` decides when it is stale);
@@ -225,7 +228,9 @@ export class DashedLines {
     // a drawn segment: the half going behind the far faces becomes dashed. A side of a round
     // section lies on the surface of its own body, so that body hides half of it by itself.
     for (const side of this.sectionLines) {
-      const spans = side.arc
+      const spans = side.surface
+        ? [{ from: side.from, to: side.to, hidden: surfacePointHidden(visibility, side.surface.solid, side.surface.mid, side.surface.bodyId) }]
+        : side.arc
         ? [
             {
               from: side.from,

@@ -59,7 +59,7 @@ describe('the area of a section of a general solid by the methods the task book 
         expect(geometric.ok).toBe(false);
         if (geometric.ok) continue;
         expect(geometric.error).toBe(options.find((option) => option.method === 'synthetic')!.reason);
-        expect(geometric.error).toContain(locale === 'en' ? 'geometric proof could not be completed' : 'школьное доказательство');
+        expect(geometric.error).toContain(locale === 'en' ? 'school proof could not be completed' : 'школьное доказательство');
         for (const step of traces.solution.steps) {
           expect(step.cues.length).toBeGreaterThan(0);
           for (const line of step.lines) expect(() => renderToString(line, { throwOnError: true })).not.toThrow();

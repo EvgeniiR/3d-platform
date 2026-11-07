@@ -975,7 +975,7 @@ describe('the sections built by parallelism', () => {
     const resolved = resolveScene(state.scene);
     const ends = (a: string, b: string): [string, string] => [named(state, a), named(state, b)];
     const meeting = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [ends('A', 'B'), ends('B', 'C')]);
-    expect(meeting).toEqual({ ok: false, reason: 'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.' });
+    expect(meeting).toEqual({ ok: false, reason: 'Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.' });
     // AB and CA₁ are skew, but the plane through AB parallel to CA₁ only touches the cube
     // along AB: the pair is refused whole, in the words of the plane that failed.
     const touching = planParallelSectionPair(state.scene, resolved, facesOf(state.scene), [ends('A', 'B'), ends('C', 'A1')]);

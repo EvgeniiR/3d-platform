@@ -47,6 +47,7 @@ import {
   solidOutline,
   faceCirclePieces,
   surfaceCirclePieces,
+  surfaceSpanPieces,
   CIRCLE_STEPS,
   type PolyhedronShell,
   type SceneVisibility,
@@ -77,10 +78,7 @@ export type FigureBase =
  * does for a solution step's plane. A coordinate plane is named by its code, a plane of space by
  * the id of its section; the plane is gone when that section is.
  */
-export type ProjectionBase =
-  | FigureBase
-  | { kind: 'coordinate-plane'; plane: 'xy' | 'yz' | 'zx' }
-  | { kind: 'plane'; id: string };
+export type ProjectionBase = FigureBase | { kind: 'coordinate-plane'; plane: 'xy' | 'yz' | 'zx' } | { kind: 'plane'; id: string };
 
 /**
  * A look along an arbitrary direction: the plane of a solution step (`StepView`).
@@ -135,8 +133,12 @@ export interface ProjectionInput {
     sides: readonly { a: Vec; b: Vec }[];
     /** A circular section: a circle on the surface of its solid (`RenderSection.circle`). */
     circle?: { bodyId?: string; solid: Solid; center: Vec; normal: Vec; radius: number };
+    /** An oblique section: the sampled conic on the surface of its solid (`RenderSection.curve`); `sides` are its chords. */
+    curve?: { bodyId?: string; solid: Solid; spans: readonly { from: Vec; to: Vec; mid: Vec }[] };
   }[];
   bodies: readonly { id: string; solid: Solid }[];
+  /** The teacher's marks as strokes in space (`RenderFigure.marks`); each link is cut by the visibility rule like a drawn segment. */
+  marks?: readonly { id: string; color?: number; strokes: readonly (readonly Vec[])[] }[];
   /** The polyhedra on points: bodies of their own, drawn through what contains them (D-070). */
   polyhedra?: readonly ProjectionPolyhedron[];
   /** Which body lies in which (`RenderFigure.containment`); without it every body hides every other. */
@@ -243,6 +245,13 @@ interface ProjectedCircle {
  * inside the solid, and its far half is hidden — the general visibility rule cuts it by the
  * same boundaries as in the 3D scene (D-005).
  */
+/** A teacher's mark on the drawing: its strokes in pieces, the far ones hidden by the figure (D-005). */
+interface ProjectedMark {
+  id: string;
+  color?: number;
+  pieces: { a: Pt2; b: Pt2; hidden: boolean }[];
+}
+
 interface ProjectedSection {
   id: string;
   /** The letter of a plane of space, set at its first corner. */
@@ -272,7 +281,7 @@ interface ProjectedBody {
   /** Pieces of circles: of the bases and, for a sphere, of the silhouette itself. */
   arcs: { at: Pt2[]; hidden: boolean }[];
   /** Semantic dimensions that survive this view as visible construction lines. */
-  measures: { kind: 'radius' | 'height'; a: Pt2; b: Pt2 }[];
+  measures: { kind: 'radius' | 'topRadius' | 'height'; a: Pt2; b: Pt2 }[];
 }
 
 export interface Projection {
@@ -290,6 +299,7 @@ export interface Projection {
   faces: ProjectedFace[];
   circles: ProjectedCircle[];
   sections: ProjectedSection[];
+  marks: ProjectedMark[];
   bodies: ProjectedBody[];
   /** The solids as the visibility rule sees them: they are asked about occlusion as well. */
   solids: Solid[];
@@ -385,7 +395,7 @@ type Setup = { ok: true; view: Vec; origin: Vec; hint: Vec | null; baseFace: num
 /** The body's axis and its origin; a sphere has no axis, and the view onto it is chosen arbitrarily. */
 function bodyAxisOf(solid: Solid): { origin: Vec; direction: Vec } | null {
   if (solid.kind === 'sphere') return { origin: solid.center, direction: [0, 0, 1] };
-  const far = solid.kind === 'cylinder' ? solid.top : solid.apex;
+  const far = solid.kind === 'cone' ? solid.apex : solid.top;
   const direction = unit(sub(far, solid.base));
   return direction ? { origin: solid.base, direction } : null;
 }
@@ -460,6 +470,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     faces: [],
     circles: [],
     sections: [],
+    marks: [],
     bodies: [],
     solids: [],
     shells: [],
@@ -569,6 +580,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
     faces,
     circles,
     sections,
+    marks: projectMarks(input, visibility, flat),
     bodies,
     solids,
     shells,
@@ -608,10 +620,7 @@ export function project(input: ProjectionInput, base: DrawingBase): Projection {
 export function drawsSpaceObjects(projection: Projection): boolean {
   return (
     isFigureless(projection.points, projection.bodies.length) &&
-    (projection.points.length > 0 ||
-      projection.edges.length > 0 ||
-      projection.sections.length > 0 ||
-      projection.circles.length > 0)
+    (projection.points.length > 0 || projection.edges.length > 0 || projection.sections.length > 0 || projection.circles.length > 0)
   );
 }
 
@@ -682,6 +691,11 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
       };
     }
     const sides: { a: Pt2; b: Pt2; hidden: boolean }[] = [];
+    // The curve of an oblique section lies on the surface of its solid and is asked as such, span by span;
+    // its chords across a base are ordinary sides below.
+    const arcs = section.curve
+      ? flatRuns(surfaceSpanPieces(visibility, section.curve.solid, section.curve.spans, section.curve.bodyId), flat)
+      : [];
     // Only the sides the section draws itself: a side left to a drawn segment is drawn by
     // that segment here too, from the very same record (`RenderSection.sides`).
     for (const side of section.sides) {
@@ -689,8 +703,26 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
         sides.push({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden });
       }
     }
-    return { id: section.id, ...(section.label === undefined ? {} : { label: section.label }), at: section.corners.map(flat), sides, arcs: [] };
+    return { id: section.id, ...(section.label === undefined ? {} : { label: section.label }), at: section.corners.map(flat), sides, arcs };
   });
+}
+
+/**
+ * The teacher's marks on the drawing. A stroke is a polyline in space; each of its links asks the shared visibility
+ * rule — the very one that cuts a drawn segment — so a mark beside a hidden line is hidden with it.
+ */
+function projectMarks(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedMark[] {
+  return (input.marks ?? []).map((mark) => ({
+    id: mark.id,
+    ...(mark.color === undefined ? {} : { color: mark.color }),
+    pieces: mark.strokes.flatMap((stroke) =>
+      stroke
+        .slice(1)
+        .flatMap((to, index) =>
+          lineSpans(visibility, stroke[index], to).map((piece) => ({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden })),
+        ),
+    ),
+  }));
 }
 
 /**
@@ -708,8 +740,10 @@ function projectBodies(input: ProjectionInput, visibility: SceneVisibility, flat
     const arcs = outline.rings.flatMap((ring) => flatRuns(ring, flat));
 
     const measures: ProjectedBody['measures'] = [];
-    const radiusCircle = outline.circles[0];
-    if (radiusCircle) {
+    // The lower base carries the radius; a frustum's upper base carries its own.
+    for (const [index, kind] of (['radius', 'topRadius'] as const).entries()) {
+      const radiusCircle = outline.circles[index];
+      if (!radiusCircle || (kind === 'topRadius' && body.solid.kind !== 'frustum')) continue;
       const a = flat(radiusCircle.center);
       const edge = circlePath(radiusCircle.center, radiusCircle.normal, radiusCircle.radius, 8)
         .map((point) => ({ point, at: flat(point) }))
@@ -717,11 +751,11 @@ function projectBodies(input: ProjectionInput, visibility: SceneVisibility, flat
           (first, second) => Math.hypot(second.at[0] - a[0], second.at[1] - a[1]) - Math.hypot(first.at[0] - a[0], first.at[1] - a[1]),
         )[0];
       if (edge && Math.hypot(edge.at[0] - a[0], edge.at[1] - a[1]) > EPS) {
-        measures.push({ kind: 'radius', a, b: edge.at });
+        measures.push({ kind, a, b: edge.at });
       }
     }
     if (body.solid.kind !== 'sphere') {
-      const far = body.solid.kind === 'cylinder' ? body.solid.top : body.solid.apex;
+      const far = body.solid.kind === 'cone' ? body.solid.apex : body.solid.top;
       const a = flat(body.solid.base);
       const b = flat(far);
       if (Math.hypot(a[0] - b[0], a[1] - b[1]) > EPS) measures.push({ kind: 'height', a, b });

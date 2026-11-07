@@ -162,12 +162,13 @@ describe('a face inspector', () => {
     expect(thickness).not.toBeNull();
     expect(thickness?.closest('[hidden]')).toBeNull();
     const palette = appearance!.querySelector('.segment-colors')!;
-    const vector = [...appearance!.querySelectorAll('button')].find((button) => button.textContent === 'Вектор')!;
     const continuation = appearance!.querySelector('[data-practice-target="extend"]')!;
     expect(palette.compareDocumentPosition(thickness!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(thickness!.compareDocumentPosition(continuation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(continuation.compareDocumentPosition(vector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(vector.getAttribute('aria-expanded')).toBe('false');
+    // The direction of a vector is a construction on the line: it stands in the group of lines, not under the appearance.
+    expect(appearance!.querySelector('.vector-choice')).toBeNull();
+    const lines = [...inspector.querySelectorAll('.panel-disclosure')].find((node) => node.textContent?.startsWith('Прямые и отрезки'));
+    expect(lines?.querySelector('.vector-choice')).not.toBeNull();
     await act(async () => thickness!.click());
     expect(dispatched).toContainEqual(expect.objectContaining({ type: 'toggle-edge-bold' }));
   });

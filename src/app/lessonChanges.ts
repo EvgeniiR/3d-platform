@@ -190,6 +190,7 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
   styled(was.faceStyles, is.faceStyles, (scene, key) => tr('грань {{0}}', [faceName(scene, key.split('|'))]));
 
   if (!same(was.sketch, is.sketch)) result.changed.push(tr('набросок'));
+  if (!same(was.teacherSolution, is.teacherSolution)) result.changed.push(tr('решение учителя'));
 
   if (start.taskKind !== now.taskKind || !same(start.slots, now.slots)) result.problem.push(tr('данные задачи'));
   if (!same(statementOf(start), statementOf(now))) result.problem.push(tr('условие'));
@@ -220,7 +221,7 @@ export function lessonChangesText(changes: LessonChanges): string {
   if (changes.changed.length > 0) parts.push(tr('Изменено: {{0}}', [listed(changes.changed)]));
   if (changes.restyled.length > 0) parts.push(tr('Изменено оформление: {{0}}', [listed(changes.restyled)]));
   if (changes.removed.length > 0) parts.push(tr('Удалено: {{0}}', [listed(changes.removed)]));
-  if (changes.problem.length > 0) parts.push(tr('Изменены: {{0}}', [listed(changes.problem)]));
+  if (changes.problem.length > 0) parts.push(tr('В задаче изменено: {{0}}', [listed(changes.problem)]));
   return parts.join('. ');
 }
 
@@ -245,6 +246,6 @@ export function lessonChangesInline(changes: LessonChanges): string {
   if (changes.changed.length > 0) parts.push(`${tr('изменено')} — ${listed(changes.changed)}`);
   if (changes.restyled.length > 0) parts.push(`${tr('изменено оформление')} — ${listed(changes.restyled)}`);
   if (changes.removed.length > 0) parts.push(`${tr('убрано')} — ${listed(changes.removed)}`);
-  if (changes.problem.length > 0) parts.push(`${tr('изменены')} — ${listed(changes.problem)}`);
+  if (changes.problem.length > 0) parts.push(`${tr('в задаче изменено')} — ${listed(changes.problem)}`);
   return parts.join('; ');
 }

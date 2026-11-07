@@ -56,6 +56,7 @@ export function createInitialState(): AppState {
     hideAnswer: true,
     followAnswer: false,
     walkthrough: null,
+    walkthroughSource: 'solver',
     lessonCheckpoint: null,
     reservedLabels: [],
     stepPlaneId: null,

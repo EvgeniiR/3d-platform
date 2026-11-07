@@ -259,7 +259,7 @@ describe('the intersection of a selected pair of lines', () => {
     ];
     const refused = reducer(state, { type: 'intersect-lines', selections: skew });
     expect(refused.scene).toBe(state.scene);
-    expect(refused.message?.text).toBe('Пересечения нет: прямые скрещиваются и не пересекаются');
+    expect(refused.message?.text).toBe('Пересечения нет: прямые скрещиваются: они не параллельны и не лежат в одной плоскости');
   });
 
   it('ignores a pair whose object is no longer on the drawing', () => {

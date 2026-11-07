@@ -10,14 +10,16 @@ import { polyhedronFaceKey, selectedPolyhedronFace, type PolyhedronFaceSelection
  */
 
 import type { MeasureScale } from '../math/dimension';
-import type { V3 } from '../math/vec3';
-import type { CoordinateAxis } from '../model/coordinateFrame';
+import { V3_ZERO, type V3 } from '../math/vec3';
+import { axisDirection, type CoordinateAxis } from '../model/coordinateFrame';
 import { faceBoundaryEdges, type FigureFace } from '../model/figure';
 import { faceMeasures, segmentMeasures, type Measurement } from '../model/measures';
 import { faceRefsForDisplay } from '../model/sceneNames';
-import { SPACE_TARGET, type ResolvedScene, type Scene } from '../model/types';
+import type { ResolvedScene, Scene } from '../model/types';
 import type { RelationObject } from '../model/relations';
-import { sectionBasePlane } from '../model/sections';
+import { sceneMarks } from '../model/markDefinition';
+import { resolveSections } from '../model/sections';
+import { planeFromPoints, type Plane } from '../geometry/section';
 import { getTaskSpec, type SlotValue, type TaskKind } from '../solve/types';
 
 export type SceneObjectSelection =
@@ -30,6 +32,8 @@ export type SceneObjectSelection =
   | { kind: 'polyhedron'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'body'; id: string }
+  /** A teacher's mark on the figure: an angle, a right angle, equal segments, parallel lines. */
+  | { kind: 'mark'; id: string }
   /** An axis of the coordinate frame: an object of the drawing only while the axes are shown (D-073, D-102). */
   | { kind: 'axis'; axis: CoordinateAxis };
 
@@ -121,13 +125,53 @@ export function selectionKey(selection: SceneObjectSelection): string {
         : `${selection.kind}:${selection.id}`;
 }
 
+/** The plane through the first three non-collinear points of a list, or null when they are on one line. */
+function planeOfPoints(points: readonly V3[]): Plane | null {
+  const [a, b] = points;
+  if (!a || !b) return null;
+  for (const c of points.slice(2)) {
+    const plane = planeFromPoints(a, b, c);
+    if (plane) return plane;
+  }
+  return null;
+}
+
 /**
- * A chosen object as a relation is asked about it: a point, a line (by its two ends) or a plane in
- * space, in exact positions. Anything else — a face, a section of a body, a circle — is no operand
- * of a relation, and a set holding it has none.
+ * The plane a section actually stands on, the moved one included (`sectionBasePlane` is the plane
+ * of its definition, before the `shift`). It is read off the resolved cut, which is made from that
+ * plane: the window and a conic carry it, a circle has its centre and normal, a polygon its corners. A plane that
+ * only touches, or has no cut, is not an operand.
  */
-export function relationObject(scene: Scene, resolved: ResolvedScene, selection: SceneObjectSelection): RelationObject | null {
+function sectionStandingPlane(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], id: string): Plane | null {
+  const section = resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id);
+  const geometry = section?.geometry;
+  if (!geometry) return null;
+  switch (geometry.kind) {
+    case 'window':
+      return geometry.plane;
+    case 'circle':
+      return { point: geometry.center, normal: geometry.normal };
+    case 'conic':
+      return geometry.plane;
+    case 'polygon':
+      return planeOfPoints(geometry.polygon);
+  }
+}
+
+/**
+ * A chosen object as a relation is asked about it, in exact positions: a point, a line (by its two
+ * ends, or an axis of the frame) or a plane (a face, a face of a polyhedron, a section of any body or
+ * of space, on the plane it stands on). A circle or a body is no operand, and a set holding one has no
+ * relation.
+ */
+export function relationObject(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  selection: SceneObjectSelection,
+): RelationObject | null {
   const at = (id: string): V3 | null => resolved.byId.get(id)?.position ?? null;
+  const planeOf = (plane: Plane | null): RelationObject | null => (plane ? { kind: 'plane', plane } : null);
   switch (selection.kind) {
     case 'point': {
       const position = at(selection.id);
@@ -139,12 +183,16 @@ export function relationObject(scene: Scene, resolved: ResolvedScene, selection:
       const b = at(selection.pointIds[1]);
       return a && b ? { kind: 'line', a, b } : null;
     }
-    case 'section': {
-      const section = scene.sections.find((candidate) => candidate.id === selection.id);
-      if (section?.target !== SPACE_TARGET) return null;
-      const plane = sectionBasePlane(scene, resolved, section);
-      return typeof plane === 'string' ? null : { kind: 'plane', plane };
+    case 'axis':
+      return { kind: 'line', a: V3_ZERO, b: axisDirection(selection.axis) };
+    case 'face': {
+      const key = faceKey(selection.ids);
+      return planeOf(planeOfPoints(faces.find((face) => faceKey(face.ids) === key)?.positions ?? []));
     }
+    case 'polyhedron-face':
+      return planeOf(planeOfPoints(selectedPolyhedronFace(scene, selection)?.positions ?? []));
+    case 'section':
+      return planeOf(sectionStandingPlane(scene, resolved, faces, selection.id));
     default:
       return null;
   }
@@ -173,6 +221,7 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
     case 'polyhedron':
     case 'section':
     case 'body':
+    case 'mark':
       return one.id === (two as typeof one).id;
     case 'edge':
       return one.key === (two as typeof one).key;
@@ -237,6 +286,8 @@ export function liveSelection(
       return scene.sections.some((section) => section.id === selection.id) ? selection : null;
     case 'body':
       return scene.bodies.some((body) => body.id === selection.id) ? selection : null;
+    case 'mark':
+      return sceneMarks(scene).some((mark) => mark.id === selection.id) ? selection : null;
     // The frame is part of every scene; whether it is drawn is a view matter (`withoutHiddenAxes`).
     case 'axis':
       return selection;

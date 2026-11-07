@@ -442,7 +442,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
     if (!result.ok) return;
     const step = result.solution.steps[0];
-    expect(step.title).toBe('Плоскость совпадает с гранью A₁B₁C₁');
+    expect(step.title).toBe('Плоскость совпадает с плоскостью грани A₁B₁C₁');
     expect(step.note).toBe(
       'Плоскость (ABC) — это плоскость грани ABC, а она параллельна грани A₁B₁C₁ (основания призмы), плоскость которой проходит через A₁. Через точку проходит единственная плоскость, параллельная данной, поэтому α — плоскость грани A₁B₁C₁, и сечение — сама эта грань.',
     );
@@ -478,7 +478,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       'KX\\cap BB_{1}=X_{1}',
     ]);
     expect(steps[0].note).toBe(
-      'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм — диагональное сечение. α ∥ BD₁ и BD₁ лежит в его плоскости, поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
+      'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение. α ∥ BD₁, а BD₁ лежит в плоскости сечения, поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
     );
     expect(steps[0].view && 'plane' in steps[0].view ? steps[0].view.plane?.name : undefined).toBe('диагональное сечение BDD₁B₁');
     // A later trace stands on X, a point of the diagonal BD of the base.

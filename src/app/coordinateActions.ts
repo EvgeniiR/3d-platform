@@ -84,32 +84,30 @@ export function frameActions(context: ObjectActionContext, pointId: string): Obj
       id: targetId(target),
       group: 'coordinates',
       label: tr('Построить проекцию {{0}}', [frameTargetOnto(target)]),
-      compact: target.kind === 'axis' ? { row: 'axis', short: `O${target.axis}` } : { row: 'plane', short: coordinatePlaneLabel(target.plane) },
+      compact:
+        target.kind === 'axis' ? { row: 'axis', short: `O${target.axis}` } : { row: 'plane', short: coordinatePlaneLabel(target.plane) },
       effect: { kind: 'dispatch', actions: [{ type: 'project-onto-frame', point: pointId, onto: target }] },
       disabled: unavailable !== undefined,
       hint: unavailable,
     };
   });
   const box = boxAction(context, { kind: 'point', point: pointId });
-  // The plane through the point parallel to a coordinate plane: a plane in space, so only where there is no polyhedron (D-103).
-  const parallels =
-    faces.length > 0
-      ? []
-      : COORDINATE_PLANES.map((plane): ObjectAction => {
-          const plan = planPlaneParallelToFrame(state.scene, resolved, faces, pointId, plane);
-          const unavailable = !plan.ok ? plan.reason : plan.existing ? tr('Такая плоскость уже построена.') : undefined;
-          return {
-            id: `plane-through-${plane}`,
-            group: 'coordinates',
-            label: plan.ok ? plan.label : tr('Построить плоскость через точку параллельно {{0}}', [coordinatePlaneLabel(plane)]),
-            compact: { row: 'parallel', short: coordinatePlaneLabel(plane) },
-            effect: plan.ok
-              ? { kind: 'dispatch', actions: [{ type: 'add-section', plane: sectionPlaneRef(plan), target: SPACE_TARGET }] }
-              : { kind: 'dispatch', actions: [] },
-            disabled: unavailable !== undefined,
-            hint: unavailable,
-          };
-        });
+  // The plane through the point parallel to a coordinate plane: a plane in space, beside a figure too (D-103).
+  const parallels = COORDINATE_PLANES.map((plane): ObjectAction => {
+    const plan = planPlaneParallelToFrame(state.scene, resolved, faces, pointId, plane);
+    const unavailable = !plan.ok ? plan.reason : plan.existing ? tr('Такая плоскость уже построена.') : undefined;
+    return {
+      id: `plane-through-${plane}`,
+      group: 'coordinates',
+      label: plan.ok ? plan.label : tr('Построить плоскость через точку параллельно {{0}}', [coordinatePlaneLabel(plane)]),
+      compact: { row: 'parallel', short: coordinatePlaneLabel(plane) },
+      effect: plan.ok
+        ? { kind: 'dispatch', actions: [{ type: 'add-section', plane: sectionPlaneRef(plan), target: SPACE_TARGET }] }
+        : { kind: 'dispatch', actions: [] },
+      disabled: unavailable !== undefined,
+      hint: unavailable,
+    };
+  });
   return [...(box ? [box] : []), radiusVectorAction(context, pointId), ...projections, ...parallels];
 }
 

@@ -9,6 +9,7 @@
 import type { Containment } from '../geometry/containment';
 import type { Vec } from '../geometry/vec';
 import type { CoordinateAxis } from '../model/coordinateFrame';
+import type { MarkPart } from './markShapes';
 
 export interface RenderPoint {
   /** Circle attachment: its supporting face also carries points beyond the polygon. */
@@ -130,6 +131,17 @@ export interface RenderSection {
     /** Its own copy of the body: the section is visible even when the body itself is removed from the drawing. */
     solid: RenderSolid;
   };
+  /**
+   * An oblique section of a round body: the true conic, sampled (D-003), lying on the lateral
+   * surface of that body. `corners` is its closed boundary and `sides` the chords across a base;
+   * the spans are the curve between them, each with a point of the curve at its middle, which
+   * `hiddenOnOwnSurface` needs and a chord's middle cannot give. The rule is the circle's.
+   */
+  curve?: {
+    bodyId: string;
+    solid: RenderSolid;
+    spans: { from: Vec; to: Vec; mid: Vec }[];
+  };
 }
 
 /**
@@ -139,7 +151,26 @@ export interface RenderSection {
 export type RenderSolid =
   | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
   | { kind: 'cone'; base: Vec; apex: Vec; radius: number }
+  | { kind: 'frustum'; base: Vec; top: Vec; radius: number; topRadius: number }
   | { kind: 'sphere'; center: Vec; radius: number };
+
+/**
+ * A teacher's mark, already drawn into strokes (`markShapes.ts`): a few short polylines in space beside the
+ * lines it speaks of. Only a mark that is true and not hidden reaches the drawing, so nothing here can be a
+ * claim the figure does not bear out, and nothing hidden stays an active area (D-073).
+ */
+export interface RenderMark {
+  id: string;
+  /** The pieces a mark is made of, each standing on its own points: the net places each where its points lie (`MarkPart`). */
+  parts: MarkPart[];
+  /** The size of the figure the strokes were scaled by; a flat drawing scales the same pieces by it. */
+  size: number;
+  /** Every stroke of every part, in space. */
+  strokes: [number, number, number][][];
+  color: number;
+  /** The place the mark is about: where a menu opens from it. */
+  anchor: [number, number, number];
+}
 
 export interface RenderBody {
   id: string;
@@ -173,6 +204,7 @@ export interface RenderFigure {
   circles: RenderCircle[];
   sections: RenderSection[];
   bodies: RenderBody[];
+  marks: RenderMark[];
   /**
    * Which body lies in which — the figure, the round bodies, the polyhedra on points (`geometry/containment.ts`).
    * A body is drawn through its containers and a click inside it goes to it, not to them (D-070, D-073);

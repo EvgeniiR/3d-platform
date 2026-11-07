@@ -35,6 +35,12 @@ function teachingFocus(task: BookEntry): string {
       return tr('Используйте подобие осевых треугольников для радиуса сечения на половине высоты.', [], 'ru');
     return tr('Распознайте осевое сечение и выразите его площадь через размеры тела.', [], 'ru');
   }
+  if (task.template.id === 'frustum-cone' && task.kind === 'solid-surface-area')
+    return tr('Найдите образующую усечённого конуса по теореме Пифагора и сложите площади двух оснований и боковой поверхности.', [], 'ru');
+  if (task.template.id === 'frustum-cone')
+    return tr('Найдите объём как разность объёмов двух подобных конусов или по формуле объёма усечённого конуса.', [], 'ru');
+  if (task.template.id === 'frustum-pyramid')
+    return tr('Найдите площади квадратов в основаниях и подставьте их в формулу объёма усечённой пирамиды.', [], 'ru');
   if (isRoundTemplate(task.template.id))
     return tr('Подставьте заданные размеры в формулу объёма или площади поверхности тела, сохраняя точное значение с π.', [], 'ru');
   if (task.kind === 'solid-surface-area')
@@ -299,6 +305,45 @@ const EXERCISES: BookEntry[] = [
     slots: { target: ['body-1'], plane: ['M', 'N', 'K'] },
     expected: expected('S', '12', true),
     topic: 'round-solids',
+  },
+  {
+    id: 'school-frustum-cone-volume',
+    title: tr('Усечённый конус: объём', [], 'ru'),
+    statement: tr('Дан {body:body-1}, высота — {param:h}. Найдите его объём.', [], 'ru'),
+    template: { id: 'frustum-cone', params: { r: '5', r2: '2', h: '4' } },
+    kind: 'solid-volume',
+    slots: { body: ['body-1'] },
+    expected: expected('V', '52', true),
+    topic: 'round-solids',
+  },
+  {
+    id: 'school-frustum-cone-surface',
+    title: tr('Усечённый конус: полная поверхность', [], 'ru'),
+    statement: tr(
+      'Дан {body:body-1}, высота — {param:h}. Найдите площадь его полной поверхности.',
+      [],
+      'ru',
+    ),
+    template: { id: 'frustum-cone', params: { r: '5', r2: '2', h: '4' } },
+    kind: 'solid-surface-area',
+    slots: { body: ['body-1'] },
+    expected: expected('S', '64', true),
+    topic: 'round-solids',
+  },
+  {
+    id: 'school-frustum-pyramid-volume',
+    title: tr('Усечённая пирамида: объём', [], 'ru'),
+    statement: tr(
+      'В правильной усечённой четырёхугольной пирамиде {figure} стороны оснований равны {param:a} и {param:b}, высота — {param:h}. Найдите объём пирамиды.',
+      [],
+      'ru',
+    ),
+    template: { id: 'frustum-pyramid', params: { n: '4', a: '4', b: '2', h: '3' } },
+    kind: 'solid-volume',
+    slots: {},
+    methods: ['coordinate'],
+    expected: expected('V', '28'),
+    topic: 'volumes',
   },
 ];
 

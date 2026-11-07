@@ -6,6 +6,8 @@ import { capitalize, displayName } from '../../math/format';
 import { type ReactNode, useMemo, useState } from 'react';
 import { planeParallelThrough, type PointPlaneRef } from '../../model/planeRef';
 import { planSectionByDefinition, sectionShifted } from '../../app/sectionConstructions';
+import { planTangentPlane } from '../../app/tangentPlanes';
+import { resolveBodies } from '../../model/bodies';
 import { faceName, faceRefsForDisplay } from '../../model/sceneNames';
 import { canonicalFaceKey, sectionPlaneRef } from '../../model/sceneObjects';
 import { describeBody, sectionPlaneName, spacePlaneName } from '../../model/sceneWording';
@@ -16,7 +18,7 @@ import type { Action } from '../../app/store';
 import { Button, ExplainToggle, Explanation, Field, Select, useExplanation } from '../atoms';
 import { AddSubmit } from './addSubmit';
 
-type SectionMode = 'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane';
+type SectionMode = 'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 'perpendicular-line' | 'tangent';
 
 const SECTION_MODES: { value: SectionMode; label: string; description?: string; hint: string }[] = [
   {
@@ -42,6 +44,18 @@ const SECTION_MODES: { value: SectionMode; label: string; description?: string; 
     description: tr('Через точку параллельно плоскости'),
     hint: tr('Плоскость — грань или уже построенное сечение.'),
   },
+  {
+    value: 'perpendicular-line',
+    label: tr('Через точку ⟂ прямой'),
+    description: tr('Через точку перпендикулярно прямой'),
+    hint: tr('Прямая задаётся любыми двумя точками, её не нужно проводить на чертеже.'),
+  },
+  {
+    value: 'tangent',
+    label: tr('Касательная к телу'),
+    description: tr('Касательная плоскость к шару, цилиндру или конусу в точке поверхности'),
+    hint: tr('Точка лежит на поверхности тела: у шара плоскость перпендикулярна радиусу, у цилиндра и конуса она содержит образующую.'),
+  },
 ];
 
 /** What the ways say where nothing is cut: the plane itself is built, and only planes already built can be parallel to. */
@@ -50,10 +64,12 @@ const PLANE_HINTS: Record<SectionMode, string> = {
   'parallel-line': SECTION_MODES[1].hint,
   'parallel-lines': SECTION_MODES[2].hint,
   'parallel-plane': tr('Плоскость — уже построенная плоскость.'),
+  'perpendicular-line': SECTION_MODES[4].hint,
+  tangent: SECTION_MODES[5].hint,
 };
 
 /** The fields of each way to name a plane, in the order the teacher reads them. */
-function sectionFields(mode: SectionMode, space: boolean): { key: string; label: string; kind: 'point' | 'plane' }[] {
+function sectionFields(mode: SectionMode, space: boolean): { key: string; label: string; kind: 'point' | 'plane' | 'body' }[] {
   const point = (key: string, label: string) => ({ key, label, kind: 'point' as const });
   if (space) {
     // Nothing is cut here: the plane is the object, and the fields call it so.
@@ -77,6 +93,14 @@ function sectionFields(mode: SectionMode, space: boolean): { key: string; label:
         ];
       case 'parallel-plane':
         return [point('p0', tr('Точка плоскости')), { key: 'plane', label: tr('Параллельна плоскости'), kind: 'plane' }];
+      case 'perpendicular-line':
+        return [
+          point('p0', tr('Точка плоскости')),
+          point('a0', tr('Перпендикулярна прямой: 1-я точка')),
+          point('a1', tr('Перпендикулярна прямой: 2-я точка')),
+        ];
+      case 'tangent':
+        return [point('p0', tr('Точка касания')), { key: 'body', label: tr('Касается тела'), kind: 'body' }];
     }
   }
   switch (mode) {
@@ -99,6 +123,10 @@ function sectionFields(mode: SectionMode, space: boolean): { key: string; label:
       ];
     case 'parallel-plane':
       return [point('p0', tr('Точка секущей плоскости')), { key: 'plane', label: tr('Параллельна плоскости'), kind: 'plane' }];
+    // The two ways below build a plane in space and are not offered to a cut.
+    case 'perpendicular-line':
+    case 'tangent':
+      return [];
   }
 }
 
@@ -117,16 +145,19 @@ export function SectionForm({
   resolved,
   faces,
   dispatch,
+  plane = false,
 }: {
   scene: Scene;
   resolved: ResolvedScene;
   faces: readonly FigureFace[];
   dispatch: (action: Action) => void;
+  /** A plane in space beside a figure or a body: the same form with the words and the target of a plane that cuts nothing. */
+  plane?: boolean;
 }): ReactNode {
   const [chosenWay, setMode] = useState<SectionMode>('points');
   const [values, setValues] = useState<Record<string, string>>({});
   /*
-   * What is cut — the same choice as in the task field «Что сечём» (What do we cut), in the same
+   * What is cut — the same choice as in the task field «Рассекаемое тело», in the same
    * words.
    *
    * The empty string means the polyhedron: the same as a missing `target` on an object and an
@@ -140,9 +171,15 @@ export function SectionForm({
    * through the same planner the actions on the drawing ask (D-103): its words, its target, and only the
    * ways that can work — a plane parallel to another needs a plane already built.
    */
-  const space = faces.length === 0 && bodies.length === 0;
+  const space = plane || (faces.length === 0 && bodies.length === 0);
   const spacePlanes = useMemo(() => scene.sections.filter((section) => section.target === SPACE_TARGET), [scene.sections]);
-  const modes = space && spacePlanes.length === 0 ? SECTION_MODES.filter((option) => option.value !== 'parallel-plane') : SECTION_MODES;
+  const touchable = scene.bodies.some((body) => body.kind !== 'frustum');
+  const modes = SECTION_MODES.filter((option) => {
+    if (option.value === 'parallel-plane') return !space || spacePlanes.length > 0;
+    if (option.value === 'perpendicular-line') return space;
+    if (option.value === 'tangent') return space && touchable;
+    return true;
+  });
   const mode = modes.some((option) => option.value === chosenWay) ? chosenWay : 'points';
   const cut = space ? SPACE_TARGET : bodies.some((body) => body.id === target) ? target : '';
   const choices = scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }));
@@ -182,6 +219,16 @@ export function SectionForm({
         return { refs: [at('p0'), at('p1'), at('a0'), at('a1')], form: 'parallel-line' };
       case 'parallel-lines':
         return { refs: [at('p0'), at('a0'), at('a1'), at('b0'), at('b1')], form: 'parallel-lines' };
+      case 'perpendicular-line':
+        return { refs: [at('p0'), at('a0'), at('a1')], form: 'perpendicular-line' };
+      case 'tangent': {
+        const body = scene.bodies.find((candidate) => candidate.id === at('body'));
+        const geometry = resolveBodies(scene, resolved).find((candidate) => candidate.id === at('body'))?.geometry;
+        if (!body || !geometry) return null;
+        const touching = planTangentPlane(scene, resolved, faces, body, geometry, at('p0'));
+        if (touching === null) return tr('Точка не лежит на поверхности этого тела.');
+        return touching.ok ? touching.ref : touching.reason;
+      }
       case 'parallel-plane': {
         const [kind, ...rest] = at('plane').split(':');
         const name = rest.join(':');
@@ -195,7 +242,7 @@ export function SectionForm({
         return typeof built === 'string' ? `${built}.` : built;
       }
     }
-  }, [filled, distinctThree, mode, values, faces, scene]);
+  }, [filled, distinctThree, mode, values, faces, scene, resolved]);
 
   const plan = useMemo(
     () =>
@@ -240,7 +287,7 @@ export function SectionForm({
         </Explanation>
       </div>
       {!space && bodies.length > 0 ? (
-        <Field label={tr('Что сечём')}>
+        <Field label={tr('Рассекаемое тело')}>
           <OperandSelect
             operand="body"
             value={cut}
@@ -249,25 +296,32 @@ export function SectionForm({
               ...(faces.length > 0 ? [{ value: '', label: tr('Многогранник') }] : []),
               ...bodies.map((body) => ({ value: body.id, label: capitalize(describeBody(scene, body)) })),
             ]}
-            ariaLabel={tr('Что сечём')}
+            ariaLabel={tr('Рассекаемое тело')}
           />
         </Field>
       ) : null}
       {fields.map((field) => (
         <Field key={`${mode}:${field.key}`} label={field.label}>
           <OperandSelect
-            operand={field.kind === 'plane' ? 'plane' : 'point'}
+            operand={field.kind === 'plane' ? 'plane' : field.kind === 'body' ? 'body' : 'point'}
             value={values[field.key] ?? ''}
             onChange={(next) => setValues((current) => ({ ...current, [field.key]: next }))}
             options={
               field.kind === 'plane'
                 ? [{ value: '', label: tr('— выберите плоскость —') }, ...planeChoices]
-                : [
-                    { value: '', label: tr('— выберите точку —') },
-                    ...(mode === 'points'
-                      ? choices.filter((choice) => fields.every((other) => other.key === field.key || values[other.key] !== choice.value))
-                      : choices),
-                  ]
+                : field.kind === 'body'
+                  ? [
+                      { value: '', label: tr('— выберите тело —') },
+                      ...scene.bodies
+                        .filter((body) => body.kind !== 'frustum')
+                        .map((body) => ({ value: body.id, label: capitalize(describeBody(scene, body)) })),
+                    ]
+                  : [
+                      { value: '', label: tr('— выберите точку —') },
+                      ...(mode === 'points'
+                        ? choices.filter((choice) => fields.every((other) => other.key === field.key || values[other.key] !== choice.value))
+                        : choices),
+                    ]
             }
             ariaLabel={field.label}
           />

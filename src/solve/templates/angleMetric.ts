@@ -196,7 +196,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         lines.push(`${line([at, a])}=${line([at, b])}=${line([a, b])}`, `\\theta=\\angle ${tex(a)}${tex(at)}${tex(b)}=60^\\circ`);
         segments.push([at, a], [at, b], [a, b]);
         angles.push({ at, first: a, second: b });
-        notes.push(tr('Три стороны равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
+        notes.push(tr('Длины трёх сторон равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
         break;
       }
       case 'angle.scaled-rays': {
@@ -222,7 +222,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         title ||= tr('Угол между параллельными лучами');
         notes.push(
           tr(
-            'Направленные равенства задают ориентацию лучей. Одинаковые знаки коэффициентов сохраняют угол, разные заменяют его смежным. Используем найденный угол между соответствующими лучами.',
+            'Равенства направленных отрезков задают ориентацию лучей. Одинаковые знаки коэффициентов сохраняют угол, разные заменяют его смежным. Используем найденный угол между соответствующими лучами.',
           ),
         );
         break;
@@ -259,7 +259,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
           ]),
         );
         segments.push([a, b]);
-        notes.push(tr('Стороны треугольника известны; по теореме косинусов, знак косинуса сохраняем.'));
+        notes.push(tr('Стороны треугольника известны; находим косинус по теореме косинусов, сохраняя его знак.'));
         break;
       }
       case 'angle.right-ratio': {
@@ -420,7 +420,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         segments.push(binding.along);
         notes.push(
           tr(
-            'Перенос на отрезок {{0}} параллелен прямой {{1}} плоскости ({{2}}), а {{3}} лежит в ней, поэтому построенная точка лежит в этой плоскости.',
+            'Перенос на направленный отрезок {{0}} параллелен прямой {{1}} плоскости ({{2}}), а {{3}} лежит в ней, поэтому построенная точка лежит в этой плоскости.',
             [plainLine(binding.from, binding.to), plainLine(...binding.along), plainPlane(binding.plane), plain(binding.origin)],
           ),
         );
@@ -462,7 +462,7 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         segments.push([origin, to], [from, point], [vertex, midpoint], [vertex, from], [vertex, point]);
         notes.push(
           tr(
-            'Диагонали построенного параллелограмма делятся пополам в {{0}}. Применяем формулу медианы к невырожденному треугольнику {{1}} и выражаем искомую сторону.',
+            'Диагонали построенного параллелограмма делятся пополам в точке {{0}}. Применяем формулу медианы к невырожденному треугольнику {{1}} и выражаем искомую сторону.',
             [plain(midpoint), [vertex, from, point].map(plain).join('')],
           ),
         );

@@ -550,12 +550,12 @@ describe('ExportModal', () => {
     const onClose = vi.fn();
     await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
     await act(async () => {
-      button('Все пользовательские задачи').click();
+      button('Все мои задачи').click();
     });
     expect(onAll).toHaveBeenCalledOnce();
     expect(onClose).not.toHaveBeenCalled();
     expect(query('[role="status"]')[0]?.textContent).toContain('Готовим файл');
-    expect(button('Все пользовательские задачи').disabled).toBe(true);
+    expect(button('Все мои задачи').disabled).toBe(true);
     expect(button('Текущая задача').disabled).toBe(true);
     await press('Escape');
     expect(onClose).not.toHaveBeenCalled();
@@ -570,13 +570,13 @@ describe('ExportModal', () => {
     const onClose = vi.fn();
     await act(async () => root.render(<ExportModal onCurrent={() => undefined} onAll={onAll} onClose={onClose} />));
     await act(async () => {
-      button('Все пользовательские задачи').click();
+      button('Все мои задачи').click();
     });
     expect(query('[role="alert"]')[0]?.textContent).toContain('Повторите экспорт');
     expect(onClose).not.toHaveBeenCalled();
-    expect(button('Все пользовательские задачи').disabled).toBe(false);
+    expect(button('Все мои задачи').disabled).toBe(false);
     await act(async () => {
-      button('Все пользовательские задачи').click();
+      button('Все мои задачи').click();
     });
     expect(onAll).toHaveBeenCalledTimes(2);
     expect(onClose).toHaveBeenCalledOnce();
@@ -603,7 +603,7 @@ describe('ExportModal', () => {
       ),
     );
     await act(async () => {
-      button('Все пользовательские задачи').click();
+      button('Все мои задачи').click();
     });
     expect(button('Текущая задача').disabled).toBe(false);
     await act(async () => {
@@ -634,7 +634,7 @@ describe('ExportModal', () => {
       ),
     );
     await act(async () => {
-      button('Все пользовательские задачи').click();
+      button('Все мои задачи').click();
     });
     await act(async () => root.render(<div>A later dialog</div>));
     await act(async () => {

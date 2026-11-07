@@ -106,7 +106,7 @@ function levelRoute(
   const plane = `(${names.join('')})`;
   const level = atBase ? '0' : atTop ? 'h' : `${radToTex(share)}h`;
   const pointCues = pointCuesOf(selected);
-  const far = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const far = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   const normal = vSub(far, geometry.base);
   const sectionLabel = `(${selected.map((point) => displayName(point.name)).join('')})`;
   const planeCues: Cue[] = [
@@ -126,10 +126,10 @@ function levelRoute(
       lines: [`${names.map((name) => `h_{${name}}`).join('=')}=${level}`],
       note: cone
         ? tr(
-            'Здесь h — высота конуса, а h с именем точки — её расстояние до плоскости основания. Точки делят образующие, идущие от основания к вершине, в одной и той же доле, поэтому находятся на одной высоте над основанием.',
+            'Здесь h — высота конуса, а h с именем точки — её расстояние до плоскости основания. Точки делят образующие, идущие от основания к вершине, в одном и том же отношении, поэтому находятся на одной высоте над основанием.',
           )
         : tr(
-            'Здесь h — высота цилиндра, а h с именем точки — её расстояние до плоскости нижнего основания. Образующие параллельны оси и равны h. Точки делят их в одинаковой доле от нижнего конца, поэтому находятся на одинаковой высоте независимо от выбора образующих.',
+            'Здесь h — высота цилиндра, а h с именем точки — её расстояние до плоскости нижнего основания. Образующие параллельны оси и равны h. Точки делят их в одном и том же отношении, считая от нижнего конца, поэтому находятся на одинаковой высоте независимо от выбора образующих.',
           ),
       cues: pointCues,
     },
@@ -316,10 +316,10 @@ export function roundSectionRoute(
     return latitude !== null && named ? sphereRoute(geometry, named, selected, latitude, false) : null;
   }
   if (geometry.kind === 'sphere' || definition.kind === 'sphere') return null;
-  const farId = definition.kind === 'cylinder' ? definition.top : definition.apex;
+  const farId = definition.kind === 'cone' ? definition.apex : definition.top;
   const base = pointOf(definition.base),
     far = pointOf(farId);
-  if (base && far) return section.kind === 'polygon' ? axialRoute(geometry, [base, far], selected, section.polygon, planeCue) : null;
+  if (base && far) return section.kind === 'polygon' && section.shape === 'axial' ? axialRoute(geometry, [base, far], selected, section.polygon, planeCue) : null;
   if (section.kind !== 'circle') return null;
   const share = geometry.kind === 'cylinder' ? cylinderSectionLevel(scene, body, selected) : coneSectionLevel(scene, body, selected);
   if (share === null) return null;

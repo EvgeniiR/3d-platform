@@ -93,7 +93,7 @@ describe('the press of “Construct parallel sections”', () => {
     const meeting = taskWith(cube, [id(cube, 'A'), id(cube, 'B')], [id(cube, 'B'), id(cube, 'C')]);
     const plan = planTaskConstruction(meeting.scene, resolveScene(meeting.scene), facesOf(meeting), meeting.taskKind, meeting.slots);
     expect(plan && taskConstructionHint(meeting.scene, plan)).toBe(
-      'Прямые не скрещиваются: пара параллельных плоскостей через них не единственна.',
+      'Прямые не скрещиваются: единственной пары параллельных плоскостей через них нет.',
     );
     expect(run(meeting, { type: 'add-construction-from-task' }).scene.sections).toHaveLength(0);
   });

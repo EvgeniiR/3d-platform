@@ -94,7 +94,7 @@ export function renderTraceCrossing(event: TraceCrossingEvent): SolutionStep {
       : tr('Продолжаем {{0}} {{1}}', [line, edge.edge.display]),
     lines: [renderMeetingLine(trace.tex, edge.edge, point), `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`],
     note: tr(
-      'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит {{6}} — точка секущей плоскости в плоскости {{7}}.',
+      'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит, {{6}} — точка секущей плоскости в плоскости {{7}}.',
       [
         trace.display,
         edge.edge.display,
@@ -191,7 +191,7 @@ export function renderTraceSection(event: TraceSectionEvent): { step: SolutionSt
     } else {
       lines.push(`${premiseName.tex}\\subset(${name.tex}),\\ \\alpha\\parallel ${premiseName.tex}`);
       body = tr(
-        'α ∥ {{0}} и {{1}} лежит в его плоскости, поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.',
+        'α ∥ {{0}}, а {{1}} лежит в плоскости сечения, поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.',
         [premiseName.display, premiseName.display, premiseName.display, a.point.display, reach],
       );
     }

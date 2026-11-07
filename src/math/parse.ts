@@ -361,7 +361,7 @@ export function tryParseExact(text: string): ParseResult {
   try {
     return { ok: true, value: parseExact(text) };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : tr('Ошибка разбора') };
+    return { ok: false, error: error instanceof Error ? error.message : tr('Не удалось прочитать выражение') };
   }
 }
 

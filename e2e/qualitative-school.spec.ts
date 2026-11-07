@@ -52,11 +52,18 @@ for (const board of [false, true]) {
       await expect(card).toBeVisible();
       await activate(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
       const rows = card.locator('.steps > li');
-      // Its last step reads the kind: two parallel sides, and their comparison excludes a parallelogram.
-      const comparison = rows.filter({ has: page.locator('.step__title').filter({ hasText: 'вид сечения' }) }).first();
-      await activate(comparison.locator('button.step'));
-      await expect(comparison).toContainText('через сравнение коэффициентов пропорциональности');
-      await expect(comparison.locator('annotation').filter({ hasText: 'ne LP_{1}' })).toHaveCount(1);
+      // The kind is read from two parallel sides and the comparison that excludes a parallelogram. Which step
+      // of the walk carries the comparison depends on how the steps are grouped, so every step is opened in turn.
+      const comparisonText = 'через сравнение коэффициентов пропорциональности';
+      let comparison: Locator | null = null;
+      for (let index = 0, count = await rows.count(); index < count && !comparison; index++) {
+        const row = rows.nth(index);
+        await activate(row.locator('button.step'));
+        await expect(row).toHaveClass(/is-current/);
+        if (((await row.textContent()) ?? '').includes(comparisonText)) comparison = row;
+      }
+      expect(comparison, 'a step of the walk compares the two segments').not.toBeNull();
+      await expect(comparison!.locator('annotation').filter({ hasText: 'ne LP_{1}' })).toHaveCount(1);
       await nextFrames(page);
       await page.screenshot({ path: info.outputPath('qualitative-comparison.png') });
       await activate(rows.last().locator('button.step'));

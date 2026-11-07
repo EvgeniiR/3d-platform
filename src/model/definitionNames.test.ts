@@ -321,6 +321,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
       'cross-lines': [{ kind: 'cross-lines', a, b, c, d }],
       'on-plane': [{ kind: 'on-plane', refs: [a, b, c], solve: 'z', first: '1', second: '2' }],
       translate: [{ kind: 'translate', point: a, a: b, b: c }],
+      'tetrahedron-box': [{ kind: 'tetrahedron-box', plus: [a, b, c], minus: d }],
       'cross-plane': [
         { kind: 'cross-plane', a, b, refs: face },
         { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line' },
@@ -345,6 +346,14 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'reflect-plane', point: c, refs: face },
         { kind: 'reflect-plane', point: c, refs: [d, ...face], form: 'parallel-plane' },
       ],
+      'triangle-point': [
+        { kind: 'triangle-point', centre: 'centroid', refs: [a, b, c] },
+        { kind: 'triangle-point', centre: 'incentre', refs: [a, b, c] },
+        { kind: 'triangle-point', centre: 'circumcentre', refs: [a, b, c] },
+        { kind: 'triangle-point', centre: 'orthocentre', refs: [a, b, c] },
+      ],
+      'bisector-foot': [{ kind: 'bisector-foot', at: a, a: b, b: c }],
+      'common-perpendicular': [{ kind: 'common-perpendicular', on: [a, b], other: [c, d] }],
       'rim-angle': [{ kind: 'rim-angle', bodyId: cylinder, cap: 'top', angle: '30' }],
       'sphere-angle': [
         { kind: 'sphere-angle', bodyId: sphere, latitude: '45', longitude: '30' },

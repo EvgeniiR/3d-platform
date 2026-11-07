@@ -12,7 +12,10 @@ const GROUPS: readonly ActionGroup[] = [
   'points',
   'coordinates',
   'lines',
+  'triangle',
+  'marks',
   'sections',
+  'planes',
   'bodies',
   'view',
   'find',
@@ -77,7 +80,7 @@ describe('the inspector groups every action of every object', () => {
           expect(GROUPS, where).toContain(group);
           // Removals remain separate; multi-object requests have a mathematical category.
           expect(group === 'remove', `${where}: remove ⇔ danger`).toBe(Boolean(action.danger));
-          if (action.several) expect(['points', 'coordinates', 'lines', 'sections', 'bodies', 'find'], where).toContain(group);
+          if (action.several) expect(['points', 'coordinates', 'lines', 'triangle', 'marks', 'planes', 'sections', 'bodies', 'find'], where).toContain(group);
           // «Find» is every action that replaces the task with a question about this object.
           const asksTask =
             dispatchedKinds(action).some((type) => type.startsWith('set-task-')) ||

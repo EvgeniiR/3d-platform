@@ -63,10 +63,10 @@ export function defaultMethodFor(kind: TaskKind): SolutionMethod {
 }
 
 /** How a method is named inside “Choose …”, and in which order the arguments are offered. */
-const OFFERED: readonly { method: SolutionMethod; name: () => string }[] = [
-  { method: 'synthetic', name: () => tr('геометрический') },
-  { method: 'traces', name: () => tr('метод следов') },
-  { method: 'coordinate', name: () => tr('координатно-векторный') },
+const OFFERED: readonly { method: SolutionMethod; name: () => string; full: () => string }[] = [
+  { method: 'synthetic', name: () => tr('геометрический'), full: () => tr('геометрический метод') },
+  { method: 'traces', name: () => tr('метод следов'), full: () => tr('метод следов', [], undefined, 'method.full') },
+  { method: 'coordinate', name: () => tr('координатно-векторный'), full: () => tr('координатно-векторный метод') },
 ];
 
 /**
@@ -98,13 +98,13 @@ export function otherMethodsSentence(kind: TaskKind, refused: SolutionMethod, of
   const head = names.slice(0, -1);
   if (head.length === 0) return entries[0].method === 'traces' ? tr('Выберите метод следов.') : tr('Выберите {{0}} метод.', [last]);
   // Without the trace method one word “method” follows the last name (“geometric or coordinate-vector method”); the
-  // trace method is a phrase of its own, so the list then names a method for each (“the trace method or the
-  // coordinate-vector method” in English).
+  // trace method is a phrase of its own, so the list then names a method for each: «метод следов или координатно-векторный метод».
   if (!entries.some(({ method }) => method === 'traces'))
     return tr('Выберите {{0}} или {{1}}{{2}}.', [head.join(', '), last, tr(' метод')]);
-  return head.length === 1
-    ? tr('Выберите {{0}} или {{1}}.', [head[0], last])
-    : tr('Выберите {{0}}, {{1}} или {{2}}.', [head[0], head[1], last]);
+  const full = entries.map((entry) => entry.full());
+  return full.length === 2
+    ? tr('Выберите {{0}} или {{1}}.', [full[0], full[1]])
+    : tr('Выберите {{0}}, {{1}} или {{2}}.', [full[0], full[1], full[2]]);
 }
 
 /*

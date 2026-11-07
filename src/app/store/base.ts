@@ -8,6 +8,8 @@ import { documentHandlers } from './document';
 import { figureHandlers } from './figure';
 import { objectHandlers } from './objects';
 import { presentationHandlers } from './presentation';
+import { markHandlers } from './marks';
+import { teacherSolutionHandlers } from './teacherSolution';
 import { sectionHandlers } from './sections';
 import { sketchHandlers } from './sketch';
 import { taskHandlers } from './task';
@@ -45,6 +47,8 @@ const handlers: Handlers<BaseAction> = {
   ...objectHandlers,
   ...toolHandlers,
   ...sectionHandlers,
+  ...markHandlers,
+  ...teacherSolutionHandlers,
   ...sketchHandlers,
   ...taskHandlers,
   ...walkthroughHandlers,

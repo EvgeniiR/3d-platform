@@ -15,6 +15,7 @@ import type { InteractionMode } from '../app/store';
 import type { OperandKind, SceneObjectSelection } from '../app/selection';
 import type { Pt2, Vec } from '../geometry/vec';
 import { advanceGesture, beginGesture, capturePointer, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
+import { markTakesPress } from '../scene/segmentPick';
 import { pickCircleOnScreen } from '../scene/circlePicking';
 import type { LabelScale } from '../scene/view';
 import type { RenderFigure } from '../scene/renderFigure';
@@ -117,6 +118,8 @@ export interface FlatSurface {
   circleSpaceToFlat: (circleId: string, at: Vec) => Pt2 | null;
   /** The sides of every drawn section, and the pieces of a round section's contour. */
   sectionStrokes: readonly { id: string; a: Pt2; b: Pt2 }[];
+  /** The pieces of every drawn mark of the teacher: a thin target of the select mode, ahead of everything else. */
+  markStrokes?: readonly { id: string; a: Pt2; b: Pt2 }[];
   /** The areas a section covers (the fill takes no press of its own); the net has none. */
   sectionAreas?: readonly { id: string; corners: readonly Pt2[] }[];
   /** The faces of the polyhedra on points drawn filled, one area per face; the net has none (D-001). */
@@ -266,7 +269,21 @@ export function useFlatDrawingInteraction(
       : null;
   };
 
+  /** The nearest piece of a mark under the pointer; no capture that waits for an operand takes it. */
+  const markAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>): SceneObjectSelection | null => {
+    const toScreen = screenMap();
+    if (!toScreen || !surface.markStrokes || props.taskPickActive || props.referencePickActive || props.wantedOperands) return null;
+    const pointer: Pt2 = [event.clientX, event.clientY];
+    const hit = nearestStroke(surface.markStrokes, pointer, pickRadiusPx(event.pointerType), toScreen);
+    if (!hit) return null;
+    // A tick stands across its own line: the line takes the press within its stroke (`markTakesPress`).
+    const line = nearestLineTarget(surface.lineTargets, pointer, Infinity, toScreen);
+    return markTakesPress(line?.distance ?? null) ? { kind: 'mark', id: hit.id } : null;
+  };
+
   const objectAt = (event: PointerLike): SceneObjectSelection | null => {
+    const mark = markAt(event);
+    if (mark) return mark;
     const reference = referenceAt(event, !props.taskPickActive);
     const picked = chooseFlatObject(
       reference,

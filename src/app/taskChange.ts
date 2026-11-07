@@ -22,7 +22,7 @@ export function taskReplacementConfirmation(state: AppState, kind: TaskKind): Ta
   if (!hasMeaningfulTaskWork(state)) return null;
   return {
     title: tr('Изменить тип задачи?'),
-    consequence: tr('Условие и заполненные данные будут заменены шаблоном «{{0}}». Фигура и построения останутся без изменений.', [
+    consequence: tr('Условие и заполненные данные будут заменены заготовкой «{{0}}». Фигура и построения останутся без изменений.', [
       getTaskSpec(kind).title,
     ]),
     confirmLabel: tr('Заменить условие и данные'),

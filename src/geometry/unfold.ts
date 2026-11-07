@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { plural } from '../i18n/plural';
 /**
  * Net of a polyhedron: the faces are laid out onto a plane.
  *
@@ -229,7 +230,7 @@ export function unfoldFigure(faces: readonly UnfoldInput[], options: { root?: nu
     return frame ? face.corners.map((corner) => toLocal(frame, corner)) : null;
   });
   if (local.every((polygon) => polygon === null)) {
-    return { ...empty, warning: tr('Ни одну грань не удалось разложить: вершины вырождены') };
+    return { ...empty, warning: tr('Ни одну грань не удалось разложить: все грани вырождены') };
   }
 
   const edges = edgeMap(faces);
@@ -381,7 +382,9 @@ function layout(
   const lost = faces.length - result.length;
   const warning =
     lost > 0
-      ? tr('Не удалось разложить {{0}} {{1}}: они не связаны с остальными общим ребром', [lost, lost === 1 ? tr('грань') : tr('граней')])
+      ? lost === 1
+        ? tr('Не удалось разложить одну грань: она не связана с остальными общим ребром')
+        : tr('Не удалось разложить {{0}} {{1}}: они не связаны с остальными общим ребром', [lost, plural(lost, tr('грань'), tr('грани'), tr('граней'))])
       : overlaps.length > 0
         ? tr('Грани развёртки накладываются — попробуйте развернуть от другой грани')
         : null;

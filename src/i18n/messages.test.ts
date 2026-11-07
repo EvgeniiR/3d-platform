@@ -74,7 +74,7 @@ describe('reviewed English product catalog', () => {
   });
 
   it('keeps inserted user text literal and distinguishes redo from resetting a plane', () => {
-    expect(tr('Имя точки {{0}}', ['Моё имя {{1}}'], 'en')).toBe('Name of the Моё имя {{1}} point');
+    expect(tr('Имя точки {{0}}', ['Моё имя {{1}}'], 'en')).toBe('Name of point Моё имя {{1}}');
     expect(tr('Вернуть', [], 'en', 'history.redo')).toBe('Redo');
     expect(tr('Вернуть', [], 'en')).toBe('Reset');
     expect(tr('Вернуть', [], 'ru', 'history.redo')).toBe('Вернуть');

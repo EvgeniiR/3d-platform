@@ -35,6 +35,7 @@ import {
   escapeName,
   plainName,
   planeEquationTex,
+  radIsLabelReadable,
   radIsReadable,
   radToLabel,
   radToPlain,
@@ -412,6 +413,15 @@ describe('formatting of the result', () => {
       expect(radIsReadable(value)).toBe(true);
       expect(radToLabel(value)).toBe(radToPlain(value));
     }
+  });
+
+  it('a label keeps an exact value of any size exact: whole numbers and decimals typed for a large figure', () => {
+    for (const value of [int(25000), int(-1000000), radDiv(int(123456), int(1000))!, radDiv(int(2469), int(2))!]) {
+      expect(radIsLabelReadable(value)).toBe(true);
+      expect(radToLabel(value)).toBe(radToPlain(value));
+    }
+    // The text of a solution keeps the four digits: its output does not move with the size of the figure.
+    for (const value of [int(25000), int(-1000000), radDiv(int(123456), int(1000))!]) expect(radIsReadable(value)).toBe(false);
   });
 
   it('minutes in LaTeX are written with a command, not a symbol', () => {

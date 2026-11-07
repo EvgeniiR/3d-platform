@@ -5,14 +5,15 @@ import { trRich } from '../trRich';
 import { displayName } from '../../math/format';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { bodyWord, describeCircle, describePolyhedron, describeSection } from '../../model/sceneWording';
-import { figureMeasures } from '../../model/measures';
+import { eulerMeasures, figureMeasures } from '../../model/measures';
+import { relationRows } from '../../model/similarityMeasures';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from '../atoms';
 import { catalogGroups } from '../../app/catalogGroups';
 import { getTemplate } from '../../model/templates';
 import type { FigurePanelProps } from './types';
 import { MeasureReveal, PanelDisclosure } from './panelParts';
 import { ObjectActionButtons } from './ActionButtons';
-import { figureBodyActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
+import { figureBodyActions, figureCompletionActions, runObjectAction, type ObjectAction } from '../../app/objectActions';
 import { FigureEditedCallout, FigureIssueList } from './figureNotices';
 import { FigureSummary } from './FigureSummary';
 import { CoordinatePointCard } from './CoordinatePointCard';
@@ -74,6 +75,8 @@ export function FigureOverview({
   const roundOverview = vertices === 0 && scene.bodies.length > 0;
   // A sphere, a cylinder or a cone in or about the figure: one press builds the centres and the body.
   const bodyActions = useMemo(() => (vertices >= 4 ? figureBodyActions({ state, faces }) : []), [vertices, state, faces]);
+  // Pouring a liquid is a rare demonstration: it stands with the bodies behind a disclosure, not under the dimensions.
+  const liquidActions = useMemo(() => figureCompletionActions({ state, faces }), [state, faces]);
   const runBodyAction = (action: ObjectAction): void => {
     if (action.effect.kind === 'select') onSelect(action.effect.selection);
     else runObjectAction(action.effect, dispatch, action.repeatable);
@@ -92,11 +95,15 @@ export function FigureOverview({
     () =>
       roundOverview
         ? []
-        : figureMeasures(
-            faces.map((face) => face.positions),
-            state.scale,
-          ),
-    [roundOverview, faces, state.scale],
+        : [
+            ...figureMeasures(
+              faces.map((face) => face.positions),
+              state.scale,
+            ),
+            ...eulerMeasures(faces.map((face) => face.positions)),
+            ...relationRows(scene, { kind: 'figure' }, state.scale),
+          ],
+    [roundOverview, faces, scene, state.scale],
   );
   // An object's error is visible outside the catalogue too: it used to be shown only by the
   // editor's lists, and editing the dimensions could silently break an inscribed body.
@@ -121,9 +128,9 @@ export function FigureOverview({
         {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
-        {bodyActions.length > 0 ? (
-          <PanelDisclosure title={tr('Вписать или описать тело')}>
-            <ObjectActionButtons actions={bodyActions} onRun={runBodyAction} />
+        {bodyActions.length + liquidActions.length > 0 ? (
+          <PanelDisclosure title={tr('Вписать тело, налить жидкость')}>
+            <ObjectActionButtons actions={[...bodyActions, ...liquidActions]} onRun={runBodyAction} />
           </PanelDisclosure>
         ) : null}
       </FigureSummary>

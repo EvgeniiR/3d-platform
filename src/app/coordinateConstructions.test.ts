@@ -194,7 +194,7 @@ describe('the projection of a point onto the coordinate frame', () => {
     expect(again.message?.text).toContain('её проекция — она сама');
   });
 
-  it('is offered on a cube vertex and on a lone point alike: the box, the radius vector and six projections, in the coordinate group, and the three parallel planes beside a lone point', () => {
+  it('is offered on a cube vertex and on a lone point alike: the box, the radius vector and six projections, in the coordinate group, and the three parallel planes', () => {
     const cube = createInitialState();
     // The vertices on the axes and the origin have no box to build, and so no entry for it.
     const vertex = cube.scene.points.find((point) => {
@@ -204,8 +204,8 @@ describe('the projection of a point onto the coordinate frame', () => {
     const lone = withPoint('1', '2', '3');
     for (const [state, id] of [[cube, vertex.id] as const, [lone.state, lone.id] as const]) {
       const entries = frameActions(objectContext(state), id);
-      // The plane through the point parallel to a coordinate plane is a plane in space: only where there is no polyhedron.
-      const planes = state === cube ? [] : ['plane-through-xy', 'plane-through-yz', 'plane-through-zx'];
+      // The plane through the point parallel to a coordinate plane is a plane in space, offered beside a polyhedron too (D-103).
+      const planes = ['plane-through-xy', 'plane-through-yz', 'plane-through-zx'];
       expect(entries.map((action) => action.id)).toEqual([
         'coordinate-box',
         'radius-vector',

@@ -32,7 +32,8 @@ export function Formula({ tex, block = false, fit = false }: { tex: string; bloc
     try {
       return katex.renderToString(decimalCommaTex(tex), { throwOnError: false, displayMode: block, strict: false });
     } catch {
-      return tex;
+      // The source as text, never as markup: the line may be a teacher's own, from a shared document (D-104).
+      return tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
   }, [tex, block]);
   const host = useRef<HTMLSpanElement>(null);

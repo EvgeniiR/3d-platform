@@ -1066,8 +1066,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
               </p>
               {view.libraryMethod ? (
                 <p>
-                  {tr('На доске будет выбран способ «')}
-                  {libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))}».
+                  {tr('На доске будет выбран способ «{{0}}».', [libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))])}
                 </p>
               ) : null}
             </div>
@@ -1387,7 +1386,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                   </p>
                 ) : view.mine === 'device' ? (
                   <p className="catalog-callout">
-                    {tr('Эти задачи остались на устройстве. Добавьте нужные в аккаунт; исходники сохранятся здесь.')}
+                    {tr('Эти задачи остались на устройстве. Добавьте нужные в аккаунт; оригиналы сохранятся здесь.')}
                   </p>
                 ) : (
                   <p className="tasks-count" role="status">

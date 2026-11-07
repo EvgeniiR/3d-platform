@@ -21,6 +21,7 @@ export const TEMPLATES: TemplateDef[] = [
   withInverseVolume(GENERAL_BODIES['general-prism']),
   withInverseVolume(TRAPEZOID_PRISM),
   regular('pyramid'),
+  regular('frustum-pyramid'),
   withInverseVolume(GENERAL_BODIES['parallelogram-pyramid']),
   withInverseVolume(GENERAL_BODIES['general-triangular-pyramid']),
   regular('tetrahedron'),

@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { tr } from '../i18n/messages';
 import { plainName, displayName } from '../math/format';
-import { SHIFTED_SECTION_TASK, type Action, type AppState } from '../app/store';
+import { shiftedSectionReason, type Action, type AppState } from '../app/store';
 import { sectionShifted } from '../app/sectionConstructions';
 import type { StatementReference } from '../app/document';
 import { fillSlotActions } from '../app/slotFill';
@@ -90,7 +90,7 @@ function QuestionField({
               { type: 'set-active-slot', key: field.key },
               { type: 'pick-section', id: section.id },
             ] as Action[],
-            reason: sectionShifted(section) ? SHIFTED_SECTION_TASK : null,
+            reason: sectionShifted(section) ? shiftedSectionReason(state.scene, section) : null,
           }))
       : []),
   ];

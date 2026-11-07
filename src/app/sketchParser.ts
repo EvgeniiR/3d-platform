@@ -495,7 +495,7 @@ function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoi
       continue;
     }
     if (item.points.length < 3 || new Set(item.points).size !== item.points.length) {
-      issues.error(`${at}.points`, tr('нужны не менее трёх разных точек'));
+      issues.error(`${at}.points`, tr('нужно не менее трёх разных точек'));
       continue;
     }
     if (item.points.some((id) => !pointIds.has(id))) {

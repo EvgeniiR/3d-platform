@@ -6,7 +6,9 @@ import { tr } from '../i18n/messages';
  * same rows, so the list and the inspector name an object alike.
  */
 
-import { displayName } from '../math/format';
+import { capitalize, displayName } from '../math/format';
+import { sceneMarks } from '../model/markDefinition';
+import { marksTruth } from '../model/marks';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { FigureFace } from '../model/figure';
@@ -15,15 +17,23 @@ import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions'
 import type { ResolvedSection } from '../model/sections';
 import { faceName, pointName } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
-import { bodyWord, describeBody, describeCircle, describeDefinition, describeSection } from '../model/sceneWording';
+import {
+  bodyWord,
+  describeBody,
+  describeCircle,
+  describeDefinition,
+  describeMark,
+  describeSection,
+  markKindWord,
+} from '../model/sceneWording';
 import { SPACE_TARGET, type ResolvedScene, type Scene } from '../model/types';
-import { bodyColor, cssColor, PALETTE, polyhedronColor, segmentColor } from '../scene/palette';
+import { bodyColor, cssColor, markColor, PALETTE, polyhedronColor, segmentColor } from '../scene/palette';
 import { pointOffFace, unreachedLineWord } from './lineReach';
 import { selectionKey, type SceneObjectSelection } from './selection';
 import { edgeLine, lineNaming } from './segmentNames';
 
 /** What kind of thing the object is: both the row's icon and the group's caption. */
-type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body';
+type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body' | 'mark';
 
 /** Whether the user built it or it is a part of the figure itself. */
 type CatalogOrigin = 'built' | 'figure';
@@ -33,6 +43,10 @@ interface CatalogRow {
   title: string;
   detail: string;
   error?: string | null;
+  /** The error is a claim that stopped being true, not a broken object: a warning, not a failure. */
+  warning?: boolean;
+  /** Which of a group's icons the row wears when the group holds several kinds (the four marks). */
+  variant?: string;
   color?: string;
   selection: SceneObjectSelection;
   testId?: string;
@@ -115,10 +129,13 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
       {
         key: `polyhedron:${polyhedron.id}`,
         title: polyhedronTitle(scene, stored, task).label,
+        // Poured water is a body the teacher did not span on chosen points, so it is not called one.
         detail:
-          polyhedron.error === null
-            ? tr('многогранник на точках · вершин: {{0}}, граней: {{1}}', [stored.refs.length, polyhedron.faces.length])
-            : tr('многогранник на точках'),
+          stored.color === 'water'
+            ? tr('заполненная часть тела')
+            : polyhedron.error === null
+              ? tr('многогранник на точках · вершин: {{0}}, граней: {{1}}', [stored.refs.length, polyhedron.faces.length])
+              : tr('многогранник на точках'),
         error: polyhedron.error,
         color: cssColor(polyhedronColor(stored.color)),
         selection: { kind: 'polyhedron', id: polyhedron.id } as const,
@@ -129,7 +146,8 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
   });
 
   // A plane in space is listed as a plane, never as a section (D-103).
-  const spacePlane = (section: ResolvedSection): boolean => scene.sections.some((item) => item.id === section.id && item.target === SPACE_TARGET);
+  const spacePlane = (section: ResolvedSection): boolean =>
+    scene.sections.some((item) => item.id === section.id && item.target === SPACE_TARGET);
   const planeRows: CatalogRow[] = sections.filter(spacePlane).map((section) => ({
     key: `section:${section.id}`,
     title: describeSection(scene, section),
@@ -140,20 +158,22 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     testId: 'plane-row',
     titleTestId: 'plane-def',
   }));
-  const sectionRows: CatalogRow[] = sections.filter((section) => !spacePlane(section)).map((section) => ({
-    key: `section:${section.id}`,
-    title: describeSection(scene, section),
-    // A plane that only touches the figure says so in place of the usual detail — «плоскость
-    // касается многогранника в вершине A» is the answer to «почему ничего не нарисовалось»,
-    // and it is an answer, not an error. A section that cannot be built at all keeps its
-    // row and says why.
-    detail: section.contact?.text ?? tr('сечение плоскостью'),
-    error: section.error,
-    color: cssColor(segmentColor('drawn', section.color)),
-    selection: { kind: 'section', id: section.id },
-    testId: 'section-row',
-    titleTestId: 'section-def',
-  }));
+  const sectionRows: CatalogRow[] = sections
+    .filter((section) => !spacePlane(section))
+    .map((section) => ({
+      key: `section:${section.id}`,
+      title: describeSection(scene, section),
+      // A plane that only touches the figure says so in place of the usual detail — «плоскость
+      // касается многогранника в вершине A» is the answer to «почему ничего не нарисовалось»,
+      // and it is an answer, not an error. A section that cannot be built at all keeps its
+      // row and says why.
+      detail: section.contact?.text ?? tr('сечение плоскостью'),
+      error: section.error,
+      color: cssColor(segmentColor('drawn', section.color)),
+      selection: { kind: 'section', id: section.id },
+      testId: 'section-row',
+      titleTestId: 'section-def',
+    }));
 
   const bodyRows: CatalogRow[] = bodies.map((body) => {
     const sceneBody = scene.bodies.find((candidate) => candidate.id === body.id);
@@ -166,6 +186,25 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
       selection: { kind: 'body', id: body.id },
       testId: 'body-row',
       titleTestId: 'body-def',
+    };
+  });
+
+  // A mark stays in the list whatever the figure does to it. One an edit made false is not on the drawing, and its row
+  // says why in the words of the exact model — the answer to «where did the tick go» (`marksTruth`).
+  const truth = marksTruth(scene, resolved);
+  const markRows: CatalogRow[] = sceneMarks(scene).map((mark) => {
+    const verdict = truth.get(mark.id);
+    return {
+      key: `mark:${mark.id}`,
+      title: capitalize(describeMark(scene, mark)),
+      detail: markKindWord(mark),
+      error: verdict && verdict.state !== 'true' ? tr('не нарисована: {{0}}', [verdict.reason]) : null,
+      warning: true,
+      variant: mark.kind,
+      color: cssColor(markColor(mark.color)),
+      selection: { kind: 'mark', id: mark.id },
+      testId: 'mark-row',
+      titleTestId: 'mark-def',
     };
   });
 
@@ -235,6 +274,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     { id: 'sections', title: tr('Сечения'), origin: 'built', kind: 'section', rows: sectionRows },
     { id: 'planes', title: tr('Плоскости'), origin: 'built', kind: 'section', rows: planeRows },
     { id: 'bodies', title: tr('Круглые тела'), origin: 'built', kind: 'body', rows: bodyRows },
+    { id: 'marks', title: tr('Отметки на чертеже'), origin: 'built', kind: 'mark', rows: markRows },
     { id: 'aux', title: tr('Дополнительные точки'), origin: 'built', kind: 'point', rows: auxRows },
     { id: 'vertices', title: tr('Вершины'), origin: 'figure', kind: 'point', rows: vertexRows },
     { id: 'edges', title: tr('Рёбра'), origin: 'figure', kind: 'segment', rows: edgeRows },

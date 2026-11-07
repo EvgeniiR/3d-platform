@@ -56,6 +56,7 @@ export function CenterTabs({
   sceneNotesEditing,
   onToggleNotes,
   dashedAvailable,
+  unitVectorsShort,
   closeViewMenu,
   controller,
   onPreset,
@@ -69,6 +70,8 @@ export function CenterTabs({
   /** Ends note editing, or starts it when the scene is mounted. */
   onToggleNotes: () => void;
   dashedAvailable: boolean;
+  /** One unit is shorter than a readable arrow on the screen: the view menu says so beside the switch of i, j, k. */
+  unitVectorsShort?: boolean;
   closeViewMenu: boolean;
   controller: RefObject<SceneController | null>;
   onPreset: (flags: ViewportFlags) => void;
@@ -114,7 +117,7 @@ export function CenterTabs({
             className={`btn hit-target btn--sm center-tabs__notes center-tabs__scene-action${sceneNotesEditing ? ' btn--primary center-tabs__notes--editing' : ' btn--default'}`}
             aria-pressed={sceneNotesEditing}
             disabled={practice}
-            title={practice ? tr('Пометки недоступны во время знакомства') : undefined}
+            title={practice ? tr('Рисование поверх недоступно во время знакомства') : undefined}
             onClick={() => {
               if (!practice) onToggleNotes();
             }}
@@ -127,7 +130,7 @@ export function CenterTabs({
             ) : (
               <>
                 <NotesIcon />
-                {tr('Пометки')}
+                {tr('Рисовать поверх')}
               </>
             )}
           </NotesButton>
@@ -143,6 +146,7 @@ export function CenterTabs({
           projection={state.presentation.projection}
           stepReveal={state.presentation.stepReveal}
           dashedAvailable={dashedAvailable}
+          unitVectorsShort={unitVectorsShort}
           closeRequested={closeViewMenu}
           onStandardView={(view) => controller.current?.setStandardView(view)}
           onPreset={onPreset}

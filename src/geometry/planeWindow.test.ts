@@ -96,4 +96,16 @@ describe('the window of a plane in space (D-003)', () => {
     expect(liesOnPlane([0, 0, 1], [0, 0, 0], [0, 0, 5])).toBe(false);
     expect(liesOnPlane([4, -3, 0], [0, 0, 0], [0, 0, 5])).toBe(true);
   });
+
+  it('is as wide for a figure of any size as for a cube of 4, in proportion, and keeps the least side for the small scenes of a lesson', () => {
+    const sideOf = (reach: number): number => {
+      const corners = planeWindow([0, 0, 0], [0, 0, 1], [[reach, 0, 0], [-reach, 0, 0]]);
+      return norm(sub(corners[1], corners[0])) / 2;
+    };
+    expect(sideOf(1)).toBeCloseTo(3, 9);
+    expect(sideOf(2)).toBeCloseTo(3, 9);
+    for (const reach of [0.05, 0.1, 0.5]) expect(sideOf(reach), `reach ${reach}`).toBeCloseTo(3 * reach, 9);
+    for (const reach of [10, 1000, 1e5]) expect(sideOf(reach), `reach ${reach}`).toBeCloseTo(reach * 1.25, 6);
+    expect(norm(sub(planeWindow([0, 0, 0], [0, 0, 1], [])[1], planeWindow([0, 0, 0], [0, 0, 1], [])[0])) / 2).toBeCloseTo(3, 9);
+  });
 });

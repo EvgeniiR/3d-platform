@@ -71,7 +71,7 @@ describe('the precedence of the strip', () => {
       modes.push(stripStatus(input).mode);
     }
     // Notes, the statement, the body, the request, then the figure's own warning.
-    expect(modes).toEqual(['Пометки', 'Условие', 'Тело', 'Request', 'Фигура']);
+    expect(modes).toEqual(['Рисовать поверх', 'Условие', 'Тело', 'Request', 'Фигура']);
   });
 
   it('puts the figure warning above the tools and softens it while the figure is merely unfinished', () => {
@@ -290,7 +290,7 @@ describe('the capture bar', () => {
       ...idle,
       collecting: { title: 'T', prompt: 'Укажите вторую вершину диагонали', total: 2, atLeast: undefined, chosenCount: 1 },
     });
-    expect(request?.message).toBe('Укажите вторую вершину диагонали на любом видимом чертеже');
+    expect(request?.message).toBe('Укажите вторую вершину диагонали. Подойдёт любой видимый чертёж');
     expect(stripStatus({ ...resting(), collecting: { title: 'T', prompt: 'Укажите вторую вершину диагонали' } }).message).toBe(
       request?.message,
     );
@@ -308,7 +308,7 @@ describe('the capture bar', () => {
     const short = captureRequestOf({ ...idle, waitingField: field, sceneHasPoints: 2, bodies: [{ kind: 'cylinder' }] });
     expect(short?.message).toContain('поперечное сечение');
     const sphere = captureRequestOf({ ...idle, waitingField: field, sceneHasPoints: 1, bodies: [{ kind: 'sphere' }] });
-    expect(sphere?.message).toContain('инспекторе шара');
+    expect(sphere?.message).toContain('свойствах шара');
     const noBody = captureRequestOf({ ...idle, waitingField: field, sceneHasPoints: 1, bodies: [] });
     expect(noBody?.message).toBe('Выберите первую точку');
   });

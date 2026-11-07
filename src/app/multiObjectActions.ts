@@ -32,11 +32,17 @@ import type { FigureFace } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
 import { findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
-import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene } from '../model/types';
+import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type TriangleCentre } from '../model/types';
 import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
 import { planLineIntersection } from './lineIntersections';
-import { coordinateBoxLabel, coordinateBoxShape, frameProjectionLabel, planCoordinateBox, planFrameProjection } from './coordinateConstructions';
+import {
+  coordinateBoxLabel,
+  coordinateBoxShape,
+  frameProjectionLabel,
+  planCoordinateBox,
+  planFrameProjection,
+} from './coordinateConstructions';
 import type { FrameTarget } from '../model/coordinateFrame';
 import {
   ALL_COORDINATE_PLANES_STAND,
@@ -44,12 +50,28 @@ import {
   planCoordinatePlanes,
   planLinePlanePoint,
   planParallelLineInSpace,
+  facePlaneOperand,
   planPerpendicularToPlane,
   planPlaneIntersection,
 } from './planeConstructions';
 import { planParallelLine, planProjection, planSegmentAlong, type ProjectionSubject, type ProjectionTarget } from './parallelConstructions';
+import {
+  NOT_A_VECTOR,
+  planBisectorFoot,
+  planCommonPerpendicular,
+  planTriangleCentre,
+  planVectorSum,
+  triangleCentreLabel,
+  vectorEnds,
+} from './exactConstructions';
 import type { ObjectAction, ObjectActionContext, ObjectActionEffect, OperandRequest } from './objectActions';
-import { planParallelSectionPair, planSectionByDefinition, planSectionByPoints, planSectionPlane, planSectionThrough } from './sectionConstructions';
+import {
+  planParallelSectionPair,
+  planSectionByDefinition,
+  planSectionByPoints,
+  planSectionPlane,
+  planSectionThrough,
+} from './sectionConstructions';
 import {
   isLineSelection,
   operandKind,
@@ -60,7 +82,11 @@ import {
   type SceneObjectSelections,
 } from './selection';
 import { LEAST_POLYHEDRON_POINTS, MOST_POLYHEDRON_POINTS, planPolyhedron } from './polyhedronConstructions';
+import { planTetrahedronBox } from './tetrahedronBox';
+import { planTangentPlane } from './tangentPlanes';
+import { resolveBodies } from '../model/bodies';
 import { taskReplacementConfirmation } from './taskChange';
+import { anglePointsOf, LINES_ARE_ONE, LINES_WITHOUT_VERTEX, markLabel, planAngleMark, planLinesMark } from './markConstructions';
 import type { Action } from './store';
 
 /** What a click on an object this step cannot take is answered with. */
@@ -183,7 +209,10 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
     case 'section':
       // With a polyhedron the operands are its sections; without one, only the planes in space are (a cut of a round body is neither).
-      return planner.scene.sections.filter((section) => isSpacePlane(planner.scene)(section) === (planner.faces.length === 0)).length > (anchor.kind === 'section' ? 1 : 0);
+      return (
+        planner.scene.sections.filter((section) => isSpacePlane(planner.scene)(section) === (planner.faces.length === 0)).length >
+        (anchor.kind === 'section' ? 1 : 0)
+      );
     // An axis is an operand only while it is drawn (D-073); the frame itself is always there.
     case 'axis':
       return planner.state.presentation.flags.axes && anchor.kind !== 'axis';
@@ -191,11 +220,10 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
 }
 
 /** The test for a plane in space: a section with no target. */
-const isSpacePlane = (scene: Scene) => (section: { id: string }): boolean =>
-  scene.sections.some((candidate) => candidate.id === section.id && candidate.target === SPACE_TARGET);
-
-/** The cut of a round body is named where a plane in space is wanted. */
-const NOT_A_SPACE_PLANE = tr('Нужна плоскость в пространстве: сечение тела здесь не подходит.');
+const isSpacePlane =
+  (scene: Scene) =>
+  (section: { id: string }): boolean =>
+    scene.sections.some((candidate) => candidate.id === section.id && candidate.target === SPACE_TARGET);
 
 /** A plane in space is named where the section of a polyhedron is wanted. */
 const NOT_A_BODY_SECTION = tr('Нужно сечение многогранника: плоскость в пространстве здесь не подходит.');
@@ -212,6 +240,22 @@ const refusedEntry = (id: string, label: string, hint: string): ObjectAction => 
 
 const canFill = (planner: Planner, accepts: readonly OperandKind[], anchor: SceneObjectSelection): boolean =>
   accepts.some((kind) => hasOperand(planner, kind, anchor));
+
+/**
+ * What a plane construction takes as a plane: a plane in space, the section of any body, and a face of the polyhedron.
+ * A section entry takes only the sections of the body it cuts (`hasOperand`), so beside a body the two families do not mix.
+ */
+const planeKinds = (planner: Planner): readonly OperandKind[] => (planner.faces.length > 0 ? ['section', 'face'] : ['section']);
+
+/** Is there a plane, other than the object in hand, a plane construction could be filled with? */
+const hasPlane = (planner: Planner, anchor: SceneObjectSelection): boolean =>
+  planner.scene.sections.length > (anchor.kind === 'section' ? 1 : 0) || planner.faces.length > (anchor.kind === 'face' ? 1 : 0);
+
+/** The planes among the chosen objects, each as the id a plane construction reads (`operandPlane`). */
+const planeOperands = (operands: Operands, planner: Planner): string[] => [
+  ...operands.sections.map((section) => section.id),
+  ...operands.faces.map((face) => facePlaneOperand(faceRefsForDisplay(planner.scene, face.ids))),
+];
 
 /**
  * A point built from other objects: the projection onto a face or a line, and the two
@@ -630,7 +674,13 @@ const parallelLine: Entry = (operands, planner) => {
   const point = operands.points[0].id;
   const line = lineEnds(planner.scene, operands.lines[0]);
   // Without a body to end a chord on, the line is drawn as an extended segment (D-103).
-  const plan = (planner.faces.length === 0 ? planParallelLineInSpace : planParallelLine)(planner.scene, planner.resolved(), planner.faces, point, line);
+  const plan = (planner.faces.length === 0 ? planParallelLineInSpace : planParallelLine)(
+    planner.scene,
+    planner.resolved(),
+    planner.faces,
+    point,
+    line,
+  );
   return {
     id: 'parallel-line',
     label: plan.ok ? plan.label : tr('Провести прямую, параллельную данной'),
@@ -843,6 +893,193 @@ const footOnLine: Entry = (operands, planner) => {
 };
 
 /**
+ * A centre of the triangle on three points of the scene — not only on a face. Started at a point, it asks for
+ * two more on the drawing; the three named, it is the very point the “+ Add an object” form builds (D-039).
+ */
+function triangleCentreEntry(spec: { id: string; centre: TriangleCentre; title: string }): Entry {
+  return (operands, planner) => {
+    if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
+    if (operands.count < 3) {
+      if (planner.scene.points.length < 3) return null;
+      return {
+        id: spec.id,
+        label: `${spec.title}…`,
+        effect: collect(
+          spec.title,
+          3,
+          operands.count === 1 ? tr('Укажите вторую вершину треугольника') : tr('Укажите третью вершину треугольника'),
+          ['point'],
+        ),
+        several: true,
+        nextStep: spec.title.toLowerCase(),
+      };
+    }
+    if (operands.count !== 3) return null;
+    const plan = planTriangleCentre(
+      planner.scene,
+      planner.resolved(),
+      spec.centre,
+      operands.points.map((point) => point.id),
+    );
+    if (!plan.ok) {
+      const letters = operands.points.map((point) => pointName(planner.scene, point.id)).join('');
+      return {
+        id: spec.id,
+        label: triangleCentreLabel(spec.centre, letters),
+        effect: dispatch(),
+        disabled: true,
+        hint: plan.reason,
+        several: true,
+      };
+    }
+    return {
+      id: spec.id,
+      label: plan.label,
+      effect: dispatch({ type: 'add-derived-point', def: plan.def, reveal: true }),
+      disabled: plan.built !== null || plan.twin !== null,
+      hint: plan.built
+        ? tr('Эта точка уже построена: {{0}}.', [displayName(plan.built.name)])
+        : plan.twin
+          ? tr('Центр совпадает с уже стоящей точкой {{0}}: новая точка не нужна.', [displayName(plan.twin.name)])
+          : undefined,
+      several: true,
+    };
+  };
+}
+
+const triangleCentroid = triangleCentreEntry({
+  id: 'triangle-centroid',
+  centre: 'centroid',
+  title: tr('Построить центр тяжести треугольника'),
+});
+const triangleIncentre = triangleCentreEntry({
+  id: 'triangle-incentre',
+  centre: 'incentre',
+  title: tr('Построить центр вписанной окружности треугольника'),
+});
+const triangleCircumcentre = triangleCentreEntry({
+  id: 'triangle-circumcentre',
+  centre: 'circumcentre',
+  title: tr('Построить центр описанной окружности треугольника'),
+});
+const triangleOrthocentre = triangleCentreEntry({
+  id: 'triangle-orthocentre',
+  centre: 'orthocentre',
+  title: tr('Построить ортоцентр треугольника'),
+});
+
+/**
+ * The foot of the bisector of an angle: the vertex first, then a point on each side. The press draws the
+ * bisector's segment with it, one history step.
+ */
+const bisectorFoot: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
+  if (operands.count < 3) {
+    if (planner.scene.points.length < 3) return null;
+    const title = tr('Построить биссектрису угла с вершиной в этой точке');
+    return {
+      id: 'bisector-foot',
+      label: `${title}…`,
+      effect: collect(
+        title,
+        3,
+        operands.count === 1 ? tr('Укажите точку на одной стороне угла') : tr('Укажите точку на другой стороне угла'),
+        ['point'],
+      ),
+      several: true,
+      nextStep: tr('построить биссектрису угла с вершиной в этой точке'),
+    };
+  }
+  if (operands.count !== 3) return null;
+  const [at, a, b] = operands.points.map((point) => point.id);
+  const plan = planBisectorFoot(planner.scene, planner.resolved(), planner.faces, at, a, b);
+  return {
+    id: 'bisector-foot',
+    label: plan.ok ? plan.label : tr('Построить биссектрису угла'),
+    effect: dispatch({ type: 'add-bisector-foot', at, a, b }),
+    disabled: !plan.ok || plan.done,
+    hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
+    several: true,
+  };
+};
+
+/** The common perpendicular of two skew lines, started at either one: both feet and the segment between them. */
+const commonPerpendicular: Entry = (operands, planner) => {
+  if (operands.count === 1) {
+    if (operands.anchorKind !== 'line') return null;
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    return {
+      id: 'common-perpendicular',
+      label: tr('Построить общий перпендикуляр с другой прямой…'),
+      effect: collect(tr('Общий перпендикуляр скрещивающихся прямых'), 2, tr('Укажите вторую прямую'), ['line']),
+      several: true,
+      nextStep: tr('построить общий перпендикуляр с другой прямой'),
+    };
+  }
+  if (operands.count !== 2 || operands.lines.length !== 2) return null;
+  const first = lineEnds(planner.scene, operands.lines[0]);
+  const second = lineEnds(planner.scene, operands.lines[1]);
+  const plan = planCommonPerpendicular(planner.scene, planner.resolved(), planner.faces, first, second);
+  return {
+    id: 'common-perpendicular',
+    label: plan.ok ? plan.label : tr('Построить общий перпендикуляр'),
+    effect: dispatch({ type: 'add-common-perpendicular', first, second }),
+    disabled: !plan.ok || plan.done,
+    hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
+    several: true,
+  };
+};
+
+/** The sum or the difference of two vectors, started at a vector: the other one is named on the drawing. */
+function vectorSumEntry(spec: { id: string; difference: boolean; title: string }): Entry {
+  return (operands, planner) => {
+    if (operands.anchorKind !== 'line' || operands.lines.length !== operands.count) return null;
+    const vectors = operands.lines.map((line) => {
+      const [a, b] = lineEnds(planner.scene, line);
+      return vectorEnds(planner.scene, a, b);
+    });
+    if (operands.count === 1) {
+      if (!canFill(planner, ['line'], operands.anchor)) return null;
+      // A line without an arrowhead has no direction to add: the entry stands refused until the line is made a vector.
+      if (vectors[0] === null) {
+        return {
+          id: spec.id,
+          label: `${spec.title}…`,
+          effect: dispatch(),
+          disabled: true,
+          hint: tr('Сначала сделайте эту прямую вектором: «Вектор» в свойствах прямой.'),
+          several: true,
+        };
+      }
+      return {
+        id: spec.id,
+        label: `${spec.title}…`,
+        effect: collect(spec.title, 2, tr('Укажите второй вектор'), ['line']),
+        several: true,
+        nextStep: spec.title.toLowerCase(),
+      };
+    }
+    if (operands.count !== 2) return null;
+    const [first, second] = vectors;
+    if (first === null || second === null) {
+      return { id: spec.id, label: spec.title, effect: dispatch(), disabled: true, hint: NOT_A_VECTOR, several: true };
+    }
+    const plan = planVectorSum(planner.scene, planner.resolved(), planner.faces, first, second, spec.difference);
+    return {
+      id: spec.id,
+      label: plan.ok ? plan.label : spec.title,
+      effect: dispatch({ type: 'add-vector-sum', first, second, ...(spec.difference ? { difference: true as const } : {}) }),
+      disabled: !plan.ok || plan.done,
+      hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
+      several: true,
+    };
+  };
+}
+
+const vectorSum = vectorSumEntry({ id: 'vector-sum', difference: false, title: tr('Построить сумму с другим вектором') });
+const vectorDifference = vectorSumEntry({ id: 'vector-difference', difference: true, title: tr('Построить разность с другим вектором') });
+
+/**
  * The rectangular box on a diagonal between two points (D-102). Started from one point it asks
  * for the other end; with both chosen it is the frame's own planner, so the set, the segment
  * AB's entry and this one word and refuse alike.
@@ -974,11 +1211,33 @@ const polyhedronOnPoints: Entry = (operands, planner) => {
   };
 };
 
+/** Four points that span a tetrahedron: «Достроить до параллелепипеда». Fewer or more are not its request. */
+const completeTetrahedron: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point' || operands.count !== 4 || operands.points.length !== 4) return null;
+  const vertices = operands.points.map((point) => point.id);
+  const plan = planTetrahedronBox(planner.scene, planner.resolved(), vertices);
+  return {
+    id: 'tetrahedron-box',
+    label: tr('Достроить до параллелепипеда'),
+    effect:
+      plan.ok && plan.existing
+        ? { kind: 'select', selection: { kind: 'polyhedron', id: plan.id } }
+        : dispatch({ type: 'complete-tetrahedron-box', vertices }),
+    disabled: !plan.ok,
+    hint: plan.ok
+      ? plan.existing
+        ? tr('Параллелепипед уже построен: нажатие выберет его.')
+        : tr('Четыре новые вершины — точки (x + y + z − w) / 2 по вершинам тетраэдра: рёбра тетраэдра станут диагоналями граней.')
+      : plan.reason,
+    several: true,
+  };
+};
+
 /* ───────────────────── planes, lines and points in a scene without a polyhedron ───────────────────── */
 
 /** The plane through three named points; the commonest construction there, as the section is with a polyhedron. */
 const planeByPoints: Entry = (operands, planner) => {
-  if (operands.anchorKind !== 'point' || planner.faces.length > 0 || operands.points.length !== operands.count) return null;
+  if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
   if (operands.count < 3) {
     if (planner.scene.points.length < 3) return null;
     return {
@@ -1011,7 +1270,6 @@ const planeByPoints: Entry = (operands, planner) => {
 
 /** The plane a line and a point off it fix, or two lines that are not skew. */
 const planeByPair: Entry = (operands, planner) => {
-  if (planner.faces.length > 0) return null;
   if (operands.count === 1) {
     if (operands.anchorKind === 'line') {
       return {
@@ -1052,7 +1310,7 @@ const planeByPair: Entry = (operands, planner) => {
 
 /** The coordinate plane two axes lie in, as a plane in space (D-102, D-103). */
 const planeByAxes: Entry = (operands, planner) => {
-  if (operands.anchorKind !== 'axis' || planner.faces.length > 0 || operands.axes.length !== operands.count) return null;
+  if (operands.anchorKind !== 'axis' || operands.axes.length !== operands.count) return null;
   if (operands.count === 1) {
     // An axis is an operand only while it is drawn (D-073); the other two are there whenever the first is.
     if (!planner.state.presentation.flags.axes) return null;
@@ -1105,24 +1363,28 @@ const planeFrameAll: Entry = (operands, planner) => {
   return coordinatePlanesAction({ state: planner.state, faces: planner.faces });
 };
 
-/** The plane through a point parallel to a plane in space. */
+/** The plane through a point parallel to a plane: one in space, the plane of a section or a face. */
 const planeParallelPlane: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
-  if ((kind !== 'point' && kind !== 'section') || planner.faces.length > 0) return null;
-  const spacePlane = isSpacePlane(planner.scene);
+  if (kind !== 'point' && kind !== 'section' && kind !== 'face') return null;
   if (operands.count === 1) {
     if (kind === 'point') {
-      if (!canFill(planner, ['section'], operands.anchor)) return null;
+      if (!hasPlane(planner, operands.anchor)) return null;
       return {
         id: 'plane-parallel-plane',
         label: tr('Построить плоскость через эту точку параллельно плоскости…'),
-        effect: collect(tr('Плоскость через точку параллельно плоскости'), 2, tr('Укажите плоскость, которой параллельна новая'), ['section']),
+        effect: collect(
+          tr('Плоскость через точку параллельно плоскости'),
+          2,
+          tr('Укажите плоскость, которой параллельна новая'),
+          planeKinds(planner),
+        ),
         menu: true,
         several: true,
         nextStep: tr('построить плоскость через эту точку параллельно плоскости'),
       };
     }
-    if (!spacePlane(operands.anchor as { id: string }) || !canFill(planner, ['point'], operands.anchor)) return null;
+    if (!canFill(planner, ['point'], operands.anchor)) return null;
     return {
       id: 'plane-parallel-plane',
       label: tr('Построить плоскость параллельно этой через точку…'),
@@ -1131,8 +1393,7 @@ const planeParallelPlane: Entry = (operands, planner) => {
       nextStep: tr('построить плоскость параллельно этой плоскости'),
     };
   }
-  if (operands.count !== 2 || operands.points.length !== 1 || operands.sections.length !== 1) return null;
-  if (!spacePlane(operands.sections[0])) return refusedEntry('plane-parallel-plane', tr('Построить плоскость параллельно плоскости'), NOT_A_SPACE_PLANE);
+  if (operands.count !== 2 || operands.points.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
   const { ref, plan } = planSectionThrough(planner.scene, planner.resolved(), planner.faces, operands.all, SPACE_TARGET);
   return {
     id: 'plane-parallel-plane',
@@ -1147,21 +1408,25 @@ const planeParallelPlane: Entry = (operands, planner) => {
 /** The plane through a point perpendicular to a line. */
 const planePerpendicularLine: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
-  if ((kind !== 'point' && kind !== 'line') || planner.faces.length > 0) return null;
+  if (kind !== 'point' && kind !== 'line') return null;
   if (operands.count === 1) {
     if (!canFill(planner, [kind === 'point' ? 'line' : 'point'], operands.anchor)) return null;
     return kind === 'point'
       ? {
           id: 'plane-perpendicular-line',
           label: tr('Построить плоскость через эту точку перпендикулярно прямой…'),
-          effect: collect(tr('Плоскость через точку перпендикулярно прямой'), 2, tr('Укажите прямую, которой перпендикулярна плоскость'), ['line']),
+          effect: collect(tr('Плоскость через точку перпендикулярно прямой'), 2, tr('Укажите прямую, которой перпендикулярна плоскость'), [
+            'line',
+          ]),
           several: true,
           nextStep: tr('построить плоскость через эту точку перпендикулярно прямой'),
         }
       : {
           id: 'plane-perpendicular-line',
           label: tr('Построить плоскость через точку перпендикулярно этой прямой…'),
-          effect: collect(tr('Плоскость через точку перпендикулярно прямой'), 2, tr('Укажите точку, через которую пройдёт плоскость'), ['point']),
+          effect: collect(tr('Плоскость через точку перпендикулярно прямой'), 2, tr('Укажите точку, через которую пройдёт плоскость'), [
+            'point',
+          ]),
           menu: true,
           several: true,
           nextStep: tr('построить плоскость через точку перпендикулярно этой прямой'),
@@ -1170,7 +1435,13 @@ const planePerpendicularLine: Entry = (operands, planner) => {
   if (operands.count !== 2 || operands.points.length !== 1 || operands.lines.length !== 1) return null;
   const [a, b] = lineEnds(planner.scene, operands.lines[0]);
   const ref = { refs: [operands.points[0].id, a, b], form: 'perpendicular-line' } as const;
-  const plan = planSectionByDefinition(planner.scene, planner.resolved(), planner.faces, { refs: [...ref.refs], form: ref.form }, SPACE_TARGET);
+  const plan = planSectionByDefinition(
+    planner.scene,
+    planner.resolved(),
+    planner.faces,
+    { refs: [...ref.refs], form: ref.form },
+    SPACE_TARGET,
+  );
   return {
     id: 'plane-perpendicular-line',
     label: plan.ok ? plan.label : tr('Построить плоскость перпендикулярно прямой'),
@@ -1181,23 +1452,60 @@ const planePerpendicularLine: Entry = (operands, planner) => {
   };
 };
 
-/** The foot of the perpendicular from a point to a plane in space, with the segment. */
+/**
+ * The tangent plane of a round solid. From the body it opens a request whose answer is a press on the surface,
+ * which places the point and builds the plane in one step; from a body and a point it is the plane at that point.
+ */
+const tangentPlaneAtPoint: Entry = (operands, planner) => {
+  const bodies = operands.all.filter((selection): selection is Extract<SceneObjectSelection, { kind: 'body' }> => selection.kind === 'body');
+  const body = bodies.length === 1 ? planner.scene.bodies.find((candidate) => candidate.id === bodies[0].id) : undefined;
+  if (!body || body.kind === 'frustum' || body.hidden) return null;
+  if (operands.count === 1) {
+    return {
+      id: 'tangent-plane-at',
+      label: tr('Построить касательную плоскость…'),
+      effect: {
+        kind: 'collect',
+        request: {
+          ...request(tr('Касательная плоскость'), 2, tr('Нажмите на поверхность тела: в этой точке построится касательная плоскость'), ['point']),
+          refusal: tr('Нажмите на поверхность тела или выберите точку на ней'),
+          placesPoint: true,
+        },
+      },
+      several: true,
+      nextStep: tr('построить касательную плоскость'),
+    };
+  }
+  if (operands.count !== 2 || operands.points.length !== 1) return null;
+  const resolved = planner.resolved();
+  const geometry = resolveBodies(planner.scene, resolved).find((candidate) => candidate.id === body.id)?.geometry;
+  const plan = geometry ? planTangentPlane(planner.scene, resolved, planner.faces, body, geometry, operands.points[0].id) : null;
+  return {
+    id: 'tangent-plane-at',
+    label: plan?.ok ? plan.label : tr('Построить касательную плоскость'),
+    effect: plan?.ok ? dispatch({ type: 'add-section', plane: plan.ref, target: SPACE_TARGET }) : dispatch(),
+    disabled: !plan?.ok || plan.existing,
+    hint: !plan ? tr('Точка не лежит на поверхности тела.') : plan.ok ? (plan.existing ? tr('Такая плоскость уже построена.') : undefined) : plan.reason,
+    several: true,
+  };
+};
+
+/** The foot of the perpendicular from a point to a plane, with the segment. */
 const planeProjection: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
-  if ((kind !== 'point' && kind !== 'section') || planner.faces.length > 0) return null;
-  const spacePlane = isSpacePlane(planner.scene);
+  if (kind !== 'point' && kind !== 'section' && kind !== 'face') return null;
   if (operands.count === 1) {
     if (kind === 'point') {
-      if (!canFill(planner, ['section'], operands.anchor)) return null;
+      if (!hasPlane(planner, operands.anchor)) return null;
       return {
         id: 'plane-projection',
         label: tr('Опустить перпендикуляр на плоскость…'),
-        effect: collect(tr('Перпендикуляр на плоскость'), 2, tr('Укажите плоскость'), ['section']),
+        effect: collect(tr('Перпендикуляр на плоскость'), 2, tr('Укажите плоскость'), planeKinds(planner)),
         several: true,
         nextStep: tr('опустить перпендикуляр на плоскость'),
       };
     }
-    if (!spacePlane(operands.anchor as { id: string }) || !canFill(planner, ['point'], operands.anchor)) return null;
+    if (!canFill(planner, ['point'], operands.anchor)) return null;
     return {
       id: 'plane-projection',
       label: tr('Опустить на эту плоскость перпендикуляр из точки…'),
@@ -1206,10 +1514,9 @@ const planeProjection: Entry = (operands, planner) => {
       nextStep: tr('опустить на эту плоскость перпендикуляр из точки'),
     };
   }
-  if (operands.count !== 2 || operands.points.length !== 1 || operands.sections.length !== 1) return null;
-  if (!spacePlane(operands.sections[0])) return refusedEntry('plane-projection', tr('Опустить перпендикуляр на плоскость'), NOT_A_SPACE_PLANE);
+  if (operands.count !== 2 || operands.points.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
   const point = operands.points[0].id;
-  const plane = operands.sections[0].id;
+  const [plane] = planeOperands(operands, planner);
   const plan = planPerpendicularToPlane(planner.scene, planner.resolved(), planner.faces, point, plane);
   return {
     id: 'plane-projection',
@@ -1221,24 +1528,23 @@ const planeProjection: Entry = (operands, planner) => {
   };
 };
 
-/** The point where a line pierces a plane in space. */
+/** The point where a line pierces a plane: one in space, the plane of a section or a face. */
 const linePlanePoint: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
-  if ((kind !== 'line' && kind !== 'section') || planner.faces.length > 0) return null;
-  const spacePlane = isSpacePlane(planner.scene);
+  if (kind !== 'line' && kind !== 'section' && kind !== 'face') return null;
   if (operands.count === 1) {
     if (kind === 'line') {
-      if (!canFill(planner, ['section'], operands.anchor)) return null;
+      if (!hasPlane(planner, operands.anchor)) return null;
       return {
         id: 'line-plane-point',
         label: tr('Построить точку пересечения с плоскостью…'),
-        effect: collect(tr('Точка пересечения прямой и плоскости'), 2, tr('Укажите плоскость'), ['section']),
+        effect: collect(tr('Точка пересечения прямой и плоскости'), 2, tr('Укажите плоскость'), planeKinds(planner)),
         menu: true,
         several: true,
         nextStep: tr('построить точку пересечения прямой с плоскостью'),
       };
     }
-    if (!spacePlane(operands.anchor as { id: string }) || !canFill(planner, ['line'], operands.anchor)) return null;
+    if (!canFill(planner, ['line'], operands.anchor)) return null;
     return {
       id: 'line-plane-point',
       label: tr('Построить точку пересечения с прямой…'),
@@ -1247,9 +1553,9 @@ const linePlanePoint: Entry = (operands, planner) => {
       nextStep: tr('построить точку пересечения плоскости с прямой'),
     };
   }
-  if (operands.count !== 2 || operands.lines.length !== 1 || operands.sections.length !== 1) return null;
-  if (!spacePlane(operands.sections[0])) return refusedEntry('line-plane-point', tr('Построить точку пересечения прямой и плоскости'), NOT_A_SPACE_PLANE);
-  const plan = planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), operands.sections[0].id);
+  if (operands.count !== 2 || operands.lines.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
+  const [plane] = planeOperands(operands, planner);
+  const plan = planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), plane);
   const built = plan.ok ? findPointByDefinition(planner.scene, plan.def) : null;
   return {
     id: 'line-plane-point',
@@ -1261,24 +1567,23 @@ const linePlanePoint: Entry = (operands, planner) => {
   };
 };
 
-/** The line two planes in space share. */
+/** The line two planes share: planes in space, the planes of sections and faces. */
 const planePlaneLine: Entry = (operands, planner) => {
-  if (operands.anchorKind !== 'section' || planner.faces.length > 0 || operands.sections.length !== operands.count) return null;
-  const spacePlane = isSpacePlane(planner.scene);
+  const kind = operands.anchorKind;
+  if ((kind !== 'section' && kind !== 'face') || operands.sections.length + operands.faces.length !== operands.count) return null;
   if (operands.count === 1) {
-    if (!spacePlane(operands.sections[0]) || !canFill(planner, ['section'], operands.anchor)) return null;
+    if (!hasPlane(planner, operands.anchor)) return null;
     return {
       id: 'plane-plane-line',
       label: tr('Построить прямую пересечения с другой плоскостью…'),
-      effect: collect(tr('Прямая пересечения плоскостей'), 2, tr('Укажите вторую плоскость'), ['section']),
+      effect: collect(tr('Прямая пересечения плоскостей'), 2, tr('Укажите вторую плоскость'), planeKinds(planner)),
       menu: true,
       several: true,
       nextStep: tr('построить прямую пересечения с другой плоскостью'),
     };
   }
   if (operands.count !== 2) return null;
-  if (!operands.sections.every(spacePlane)) return refusedEntry('plane-plane-line', tr('Построить прямую пересечения плоскостей'), NOT_A_SPACE_PLANE);
-  const [first, second] = [operands.sections[0].id, operands.sections[1].id];
+  const [first, second] = planeOperands(operands, planner);
   const plan = planPlaneIntersection(planner.scene, planner.resolved(), planner.faces, first, second);
   return {
     id: 'plane-plane-line',
@@ -1359,6 +1664,135 @@ const distanceToPlane = taskEntry({
   nextStep: tr('найти расстояние до плоскости грани'),
 });
 
+/* ──────────────────────────── the teacher's marks ──────────────────────────── */
+
+/**
+ * Segments marked equal or lines marked parallel: a claim on two lines, started from either of them.
+ * The exact model decides it (`planLinesMark`); a false claim is not made but shown refused, in words.
+ */
+function linesMarkEntry(spec: { id: string; kind: 'equal' | 'parallel'; start: string; prompt: string; nextStep: string }): Entry {
+  return (operands, planner) => {
+    if (operands.count === 1) {
+      if (operands.anchorKind !== 'line' || !canFill(planner, ['line'], operands.anchor)) return null;
+      return {
+        id: spec.id,
+        label: `${spec.start}…`,
+        effect: collect(spec.start, 2, spec.prompt, ['line']),
+        several: true,
+        nextStep: spec.nextStep,
+      };
+    }
+    if (operands.count !== 2 || operands.lines.length !== 2) return null;
+    const lines = operands.lines.map((line) => lineEnds(planner.scene, line));
+    const plan = planLinesMark(planner.scene, planner.resolved(), spec.kind, lines);
+    return {
+      id: spec.id,
+      label: plan.ok ? markLabel(planner.scene, plan.mark) : spec.start,
+      effect: plan.ok ? dispatch({ type: 'add-mark', mark: plan.mark }) : dispatch(),
+      disabled: !plan.ok || plan.existing,
+      hint: plan.ok ? (plan.existing ? MARK_EXISTS : undefined) : plan.reason,
+      several: true,
+    };
+  };
+}
+
+const MARK_EXISTS = tr('Эта отметка уже стоит на чертеже.');
+
+/**
+ * An angle marked with arcs or as a right angle, started from a line (the other line of the angle follows) or
+ * from a point (the vertex; its two sides follow). The vertex of two lines is their common point.
+ */
+function angleMarkEntry(spec: {
+  id: string;
+  kind: 'angle' | 'right-angle';
+  startLine: string;
+  startPoint: string;
+  nextStep: string;
+}): Entry {
+  return (operands, planner) => {
+    if (operands.count === 1) {
+      if (operands.anchorKind === 'line') {
+        if (!canFill(planner, ['line'], operands.anchor)) return null;
+        return {
+          id: spec.id,
+          label: `${spec.startLine}…`,
+          effect: collect(spec.startLine, 2, tr('Укажите вторую прямую, выходящую из той же точки'), ['line']),
+          several: true,
+          nextStep: spec.nextStep,
+        };
+      }
+      if (operands.anchorKind !== 'point' || planner.scene.points.length < 3) return null;
+      return {
+        id: spec.id,
+        label: `${spec.startPoint}…`,
+        effect: collect(spec.startPoint, 3, tr('Укажите точку на первой стороне угла'), ['point']),
+        several: true,
+        nextStep: spec.nextStep,
+      };
+    }
+    if (operands.points.length === operands.count && operands.count === 2) {
+      return {
+        id: spec.id,
+        label: `${spec.startPoint}…`,
+        effect: collect(spec.startPoint, 3, tr('Укажите точку на второй стороне угла'), ['point']),
+        several: true,
+      };
+    }
+    let points: { at: string; a: string; b: string } | null = null;
+    if (operands.count === 3 && operands.points.length === 3) {
+      points = { at: operands.points[0].id, a: operands.points[1].id, b: operands.points[2].id };
+    } else if (operands.count === 2 && operands.lines.length === 2) {
+      const found = anglePointsOf(lineEnds(planner.scene, operands.lines[0]), lineEnds(planner.scene, operands.lines[1]));
+      if (found === 'one-line' || found === null) {
+        return refusedEntry(spec.id, spec.startLine, found === 'one-line' ? LINES_ARE_ONE : LINES_WITHOUT_VERTEX);
+      }
+      points = found;
+    }
+    if (!points) return null;
+    const plan = planAngleMark(planner.scene, planner.resolved(), spec.kind, points);
+    return {
+      id: spec.id,
+      label: plan.ok ? markLabel(planner.scene, plan.mark) : spec.startPoint,
+      effect: plan.ok ? dispatch({ type: 'add-mark', mark: plan.mark }) : dispatch(),
+      disabled: !plan.ok || plan.existing,
+      hint: plan.ok ? (plan.existing ? MARK_EXISTS : undefined) : plan.reason,
+      several: true,
+    };
+  };
+}
+
+const markEqualSegments = linesMarkEntry({
+  id: 'mark-equal',
+  kind: 'equal',
+  start: tr('Отметить равные отрезки'),
+  prompt: tr('Укажите отрезок, равный этому'),
+  nextStep: tr('отметить равные отрезки'),
+});
+
+const markParallelLines = linesMarkEntry({
+  id: 'mark-parallel',
+  kind: 'parallel',
+  start: tr('Отметить параллельные прямые'),
+  prompt: tr('Укажите прямую, параллельную этой'),
+  nextStep: tr('отметить параллельные прямые'),
+});
+
+const markAngle = angleMarkEntry({
+  id: 'mark-angle',
+  kind: 'angle',
+  startLine: tr('Отметить угол между этой и другой прямой'),
+  startPoint: tr('Отметить угол с вершиной в этой точке'),
+  nextStep: tr('отметить угол'),
+});
+
+const markRightAngle = angleMarkEntry({
+  id: 'mark-right-angle',
+  kind: 'right-angle',
+  startLine: tr('Отметить прямой угол между этой и другой прямой'),
+  startPoint: tr('Отметить прямой угол с вершиной в этой точке'),
+  nextStep: tr('отметить прямой угол'),
+});
+
 /**
  * The order the entries stand in, in the inspector and in the menu alike.
  *
@@ -1389,12 +1823,13 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [sectionLineParallel, 'sections'],
   [sectionParallelPlane, 'sections'],
   [sectionPairSkew, 'sections'],
-  [planeByPoints, 'sections'],
-  [planeByPair, 'sections'],
-  [planeParallelPlane, 'sections'],
-  [planePerpendicularLine, 'sections'],
-  [planeByAxes, 'sections'],
-  [planeFrameAll, 'sections'],
+  [planeByPoints, 'planes'],
+  [planeByPair, 'planes'],
+  [planeParallelPlane, 'planes'],
+  [planePerpendicularLine, 'planes'],
+  [planeByAxes, 'planes'],
+  [planeFrameAll, 'planes'],
+  [tangentPlaneAtPoint, 'planes'],
   [intersectLines, 'points'],
   [intersectCircle, 'points'],
   [parallelLine, 'lines'],
@@ -1407,11 +1842,37 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [planeProjection, 'points'],
   [linePlanePoint, 'points'],
   [planePlaneLine, 'lines'],
+  [triangleCentroid, 'triangle'],
+  [triangleIncentre, 'triangle'],
+  [triangleCircumcentre, 'triangle'],
+  [triangleOrthocentre, 'triangle'],
+  [bisectorFoot, 'triangle'],
+  [commonPerpendicular, 'lines'],
+  [vectorSum, 'lines'],
+  [vectorDifference, 'lines'],
   [polyhedronOnPoints, 'bodies'],
+  [completeTetrahedron, 'bodies'],
   [boxOnDiagonal, 'coordinates'],
+  [markAngle, 'marks'],
+  [markRightAngle, 'marks'],
+  [markEqualSegments, 'marks'],
+  [markParallelLines, 'marks'],
   [angleBetweenLines, 'find'],
   [distanceToPlane, 'find'],
 ];
+
+/** The entries that build a plane or lean on one: beside a figure they leave the menus (see `multiObjectActions`). */
+const PLANE_ENTRIES: ReadonlySet<Entry> = new Set([
+  planeByPoints,
+  planeByPair,
+  planeByAxes,
+  planeParallelPlane,
+  planePerpendicularLine,
+  planeProjection,
+  linePlanePoint,
+  planePlaneLine,
+  tangentPlaneAtPoint,
+]);
 
 /**
  * The constructions a set of objects is chosen for: the sections and the intersections.
@@ -1462,7 +1923,8 @@ export function multiObjectActions(context: ObjectActionContext, selections: Sce
   const actions: ObjectAction[] = [];
   for (const [entry, group] of ENTRIES) {
     const action = entry(operands, planner);
-    if (action) actions.push({ ...action, group });
+    // Beside a figure the planes stay out of the context menus: a menu taller than the drawing is no menu, and the sections come first there.
+    if (action) actions.push({ ...action, group, ...(PLANE_ENTRIES.has(entry) && planner.faces.length > 0 ? { menu: undefined } : {}) });
   }
   return actions;
 }

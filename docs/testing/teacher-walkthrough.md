@@ -61,9 +61,10 @@ for a release walkthrough or a broad redesign.
 | Statement or task workflow | 1, 4, 5 |
 | Proof, construction, or polyhedron-on-points tasks | 8 |
 | Method block, route choice, school solutions, solution walkthrough, step remote | 9 |
+| Marks, planes beside a body, point playback, vector constructions, frustums, oblique sections, similar parts, pouring, Euler counts, teacher's solution | 10 |
 | Persistence, history, import, or sharing | 5 |
 | Validation, deletion, or recovery | 6 |
-| Release or broad redesign | 1–9 |
+| Release or broad redesign | 1–10 |
 
 If a journey is skipped, list it as out of scope in the report. Do not mark an unrun journey
 as passed.
@@ -330,6 +331,42 @@ every far construction inside; Solution standing beside the drawing at 1366; the
 caption clear of vertices at 1366 and 1920 (the automatic frame reserves a band for it).
 
 Core screenshots: the diagonal-section route at its trace step; the walkthrough card on the board.
+
+### 10. Demonstrate by hand and present your own solution
+
+Goal: judge whether a teacher can mark, move and explain a problem by hand, without a solvable
+question, by mouse and then on the classroom board.
+
+1. On a cube, mark two equal edges, a pair of parallel edges and a right angle at a vertex from the
+   lines and the vertex. Try a false claim (two edges of different length) and read the refusal.
+   Then move a vertex of a pyramid under a mark so that it turns false: the mark stays in the list
+   with its reason and is not drawn.
+2. Beside the cube draw a plane through three points and compare it with a section through the
+   same points; check that a press on the cube selects the cube. At a point of a sphere draw the
+   tangent plane.
+3. Draw a line with an arrow, turn on “Vector”, and build the sum with a second vector.
+4. Put a point on a line, press “Move along the line”, play it with a trace on, and watch a plane
+   through the line and that point turn about the line. Close the bar and check the point returns.
+5. In “Problem”, write a teacher's solution of two steps with a formula and an answer, show it, and
+   check the card says the platform did not check it and the answer opens only on request. Reload
+   and check that the reveal starts again.
+6. Add a regular frustum of a pyramid from “Template” (the template list stands at the top of the
+   figure editor) and a frustum of a cone as a solid. Cut a cylinder and a cone by an oblique plane:
+   the true curve is drawn, no area is offered, and the net says it does not show the section.
+7. On a cone cut parallel to the base, build the cut-off solid, move the plane with the slider and
+   open the similarity readout (k, k², k³). Pour to a level into a cone, then into a pyramid: the
+   cone's and the pyramid's water both follow the slider (on the section and on the water), which runs upward to
+   the right, and pressing the button again at the same level changes nothing.
+8. In “Show dimensions” of a figure read V, E, F (В, Р, Г in the Russian interface) and V − E + F = 2. Choose the four vertices of a
+   tetrahedron, complete it to a parallelepiped, undo in one step, and try four coplanar points; the figure card of a
+   tetrahedron offers no completion.
+9. Repeat steps 1, 4 and 5 on the classroom board profile with touch only.
+
+Look for: every target at least 40 px; the refusal and the stale mark readable in words; no plane
+window swallowing a press meant for the body; the card's teacher label; the refusal for an oblique section and for coplanar points in words.
+
+Core screenshots: a cube with marks; a plane beside a body; the playback bar with a trace; the
+teacher's solution card.
 
 ## Optional wide-desktop check
 

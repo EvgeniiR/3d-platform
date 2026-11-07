@@ -436,7 +436,7 @@ export function constructionRatios(
  * place of the corner on its edge. The proof's step id keeps it unique per corner.
  */
 function closingStep(corner: Pt, ends: [Pt, Pt], lines: string[], dependsOn: SolutionStep[]): SolutionStep {
-  const note = tr('Из подобия и параллельностей находим, в каком отношении вершина {{0}} делит ребро {{1}}.', [
+  const note = tr('Из подобия и параллельности прямых находим, в каком отношении вершина {{0}} делит ребро {{1}}.', [
     displayName(corner.name),
     segmentTitle(ends[0], ends[1]),
   ]);
@@ -472,7 +472,7 @@ function interleave(route: ConstructionRoute, result: ConstructionRatios): Solut
   proved.forEach((items, index) => {
     for (const { point, name } of items) {
       const claim = new RegExp(`^${texPoint(point).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\\\in (?:[A-Z](?:_\\{\\d\\})?'?){2}$`);
-      const hint = tr(' Почему след проходит через {{0}}, — в следующем шаге.', [name]);
+      const hint = tr(' Почему след проходит через {{0}}, — на следующем шаге.', [name]);
       const own = placed[index][0];
       placed[index][0] = { ...own, lines: own.lines.filter((line) => !claim.test(line)) };
       if (own.note !== undefined && fitsNote(own.note + hint)) placed[index][0] = { ...placed[index][0], note: own.note + hint };

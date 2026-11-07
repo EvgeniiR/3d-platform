@@ -125,7 +125,14 @@ export function polyhedronTitle(
   return nameOf(scene, polyhedron, polyhedronKindShown(task, polyhedron.id));
 }
 
+/** The name the exact classifier gives a polyhedron on points: «параллелепипед», «куб», «многогранник». */
+export function polyhedronKindLabel(scene: Scene, polyhedron: ScenePolyhedron): string {
+  return nameOf(scene, polyhedron, true).label;
+}
+
 function nameOf(scene: Scene, polyhedron: ScenePolyhedron, saidKind: boolean): { label: string; gender: 'masculine' | 'feminine' } {
+  // The water of a liquid level is what it is called, not the prism or the polyhedron on its corners.
+  if (polyhedron.color === 'water') return { label: tr('жидкость'), gender: 'feminine' };
   const kind = saidKind ? (resolvedPolyhedraOf(scene).find((found) => found.id === polyhedron.id)?.kind ?? null) : null;
   return { label: describePolyhedron(scene, polyhedron, kind), gender: polyhedronKindGender(kind) };
 }

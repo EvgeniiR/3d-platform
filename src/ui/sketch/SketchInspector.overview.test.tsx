@@ -139,7 +139,7 @@ describe('“Sketch” overview: what it says', () => {
     for (const sketch of [emptySketch(), drawn]) {
       const prose = proseOf(await renderOverview(sketch));
       expect(prose).toContain('не точная геометрия');
-      expect(prose).toContain('решателях');
+      expect(prose).toContain('вычислениях');
     }
   });
 

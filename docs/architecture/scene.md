@@ -86,6 +86,15 @@ stands lives in `src/scene/frame.ts`, apart from the scene, and is swept over co
 - **Standard views** are the isometry, the four axis views (top, downward, front, side) and "fit". An axis view
   aims a ten-thousandth off the axis because the camera's up is `Oz` and a coincident direction leaves the frame
   undefined; looking from below is its own view, and an axis letter that looks the camera in the eye is not drawn.
+- **The size of the figure.** The scene is scale free: a cube of 4, of 40000 and of a tenth look the same. The grid's
+  cell, the marks on the axes and the step a free point snaps to are one rule of the figure's radius
+  (`geometry/gridScale.ts`: a stop of the ladder 1, 2, 5 × 10ⁿ, about a dozen cells across the figure, never finer than
+  one unit from a radius of 2), so their count is bounded whatever the size; the grid is a rectangle following the figure's
+  footprint, the viewport and the panel read its cell from one function (`scene/gridCell.ts`), and `model/snapStep.ts`
+  gives the reducer and the previews the same steps. The caption «клетка …» names the cell with the document's unit. Camera
+  planes and distance limits are shares of the framed radius, set at every orbit update (`CameraRig.syncDepth`), so zooming
+  never leaves the figure outside them. The unit vectors i, j, k are never longer than a unit and are not drawn while a
+  unit is under about 24 px on the screen; a lesson room's marker size follows a point built far beyond the room.
 - A fat line (`LineSegments2`) whose piece count changes gets a new geometry per count
   (`LineKit.setLineSegments`), because three.js fixes the instance count at first draw.
 
@@ -119,6 +128,15 @@ not the coordinate); and the camera is not refit to a grown figure during the ge
 stalled gesture explains itself in the status line (at a board silence looks like a frozen program); a broken-off
 gesture (Escape, `pointercancel`) returns the point through `drag-cancel` and leaves no undo step.
 
+A point on a line, or dividing an edge or segment in a ratio (played over the segment, the stops rewriting the ratio exactly), can also be played along it: `usePointPlayback` holds the session in `App`'s own state, outside the
+store, so the document, the history and the autosave never see it. The scene the drawings read is the document's with
+that one definition's share replaced by the current stop (`playedScene`, exact multiples of 1/48 of the span), so every
+section, plane, body and dependent point follows by its definition, while the solver and the task entry keep reading the
+document's own scene. A stop at which something that resolved at the start fails is passed over with its reason and is
+never drawn. The trace is a set of dotted cue segments between the visited stops in the 3D scene only, with no curve
+between them (D-003). The clock asks for frames through the same `Viewport` rule (D-094) and pauses when the drawing
+leaves the screen; a changed document scene, a started construction or a shown solution ends the session, and opening it lets go of the tool in hand. Its bar and the step caption stand in one bottom-anchored column over the drawing, so neither covers the other.
+
 ## Visibility
 
 One visibility rule serves the 3D scene and the orthographic projection (D-005):
@@ -149,12 +167,13 @@ lines and to the flat drawing; `sceneVisibility.regression.test.ts` sweeps both 
   hide what the figure already hides.
 - Round solids answer the same questions with quadratics (`src/geometry/quadric.ts`): ray, shadow
   boundary, silhouette. The silhouette generators and the base circles are split into visible and hidden
-  pieces; a circle is sampled on the circle itself (a chord midpoint lies inside the body). Every curve on
-  a round solid (generator, base, equator, silhouette circle, round section) follows the rule above.
+  pieces; a circle is sampled on the circle itself (a chord midpoint lies inside the body), and a conic section
+  on a point of the curve inside each sampled span. Every curve on a round solid (generator, base, equator,
+  silhouette circle, round or oblique section) follows the rule above.
   A circle on a polyhedron's face is split the same way: a face turned away hides it, and a body in front
   covers the pieces behind it.
 - A round solid has no adjacency tree: `src/geometry/solidNet.ts` unfolds the lateral surface of a
-  cylinder and a cone, and a sphere refuses (nonzero curvature, no piece of it is planar). Its
+  cylinder, a cone and a frustum (an annular sector), and a sphere refuses (nonzero curvature, no piece of it is planar). Its
   orthographic drawing is built from the body: a view across the axis (rectangle, triangle) or along it.
 
 ## Hidden constructions
@@ -165,6 +184,11 @@ result when assembling `RenderFigure`, so the scene, the net and the projection 
 Ray picking and the crossing candidates a click snaps to are built from the same record: whatever is
 missing from `RenderFigure` is missing from `pick`, so a hidden object is never an unexpected
 active area.
+
+Marks follow the same rule: only a true, not hidden mark reaches `RenderFigure.marks`, and `markShapes.ts`,
+`projectMarks` and `markNet.ts` place its strokes in the scene, the projection and on every net face holding its
+points. Strokes are solid and heavier than the edges even on a hidden line, grow with the drawing's size step,
+and marks sharing a segment stand side by side along it.
 
 Hidden is a field on the object (`hidden?: true` on a point, segment, circle, polyhedron on points,
 section or body), so it survives saving, sharing and undo. Hide actions change the document but
@@ -178,7 +202,7 @@ vertex is rejected, since the figure is defined by its vertices (D-030).
 ## What is selected under the pointer
 
 What is selected is what is drawn (D-073). Thin targets (point, segment, the coordinate axes while they are drawn, circle, a section's
-outline, a round solid's silhouette) keep priority at any depth, a drawn segment before an axis; a plane in space's window takes the press of the tools that place a point (the `window` pick kind; a section of a body takes none), before the grid; the drawn grid is the last target of the tools that place a point, in a scene without a figure only (a press inside it gives a point of the plane Oxy); area targets follow the displayed layers (sections, additional polyhedra, then figure surfaces), with the nearest face inside each body retaining its owner and explicit coplanar-owner choices in the inspector. Among area hits a body that contains the body of another hit is out of the contest (the containment of the drawing, above): the inner body is drawn over it, so a sphere in a cube takes the press inside its outline and the cube face outside it, and a cube in a sphere the other way round. A face turned away has
+outline, a round solid's silhouette) keep priority at any depth, a drawn segment before an axis; a plane in space's window takes the press of the tools that place a point (the `window` pick kind; a section of a body takes none), before the grid, and beside a figure after the areas of its bodies and faces (over a body the selecting tool reaches the window by its drawn side, elsewhere by its fill); the drawn grid is the last target of the tools that place a point, in a scene without a figure only (a press inside it gives a point of the plane Oxy); area targets follow the displayed layers (sections, additional polyhedra, then figure surfaces), with the nearest face inside each body retaining its owner and explicit coplanar-owner choices in the inspector. Among area hits a body that contains the body of another hit is out of the contest (the containment of the drawing, above): the inner body is drawn over it, so a sphere in a cube takes the press inside its outline and the cube face outside it, and a cube in a sphere the other way round. A face turned away has
 no screen area; its vertices and edges stay reachable through it, and the face is in the object
 list. A round solid's silhouette is searched on screen with the point radius (10 px mouse, 20 px
 touch) over the pieces drawn now, solid and dashed, and the hover/selection halo follows that same silhouette.

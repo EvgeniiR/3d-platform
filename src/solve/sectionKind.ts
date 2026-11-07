@@ -22,7 +22,7 @@ import type { Cue, Pt, SolutionStep } from './types';
 export interface SectionKindSolution {
   /** Side comparisons followed by the classification argument. */
   steps: SolutionStep[];
-  /** “Section KLMN is an isosceles trapezoid”. */
+  /** “Section KLMN: isosceles trapezoid”. */
   answerText: string;
   /** The facts that decide the name; the name itself when nothing but the name is true. */
   answerTex: string;
@@ -152,7 +152,7 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
             'Найдём векторы сторон сечения {{0}} и квадраты их длин: по ним проверяются параллельность, равенство и перпендикулярность сторон.',
             [region],
           )
-        : tr('Вектор стороны — разность координат её концов; квадрат длины — сумма квадратов компонент. {{0}}', [
+        : tr('Вектор стороны — разность координат её концов; квадрат длины — сумма квадратов его координат. {{0}}', [
             indices.length === 1
               ? tr('Равной ей стороны среди остальных нет.')
               : n % 2 === 0

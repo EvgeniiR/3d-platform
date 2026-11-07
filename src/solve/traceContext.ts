@@ -183,14 +183,14 @@ export function traceContext(
     }
     const step: SolutionStep = {
       id: 'traces-face',
-      title: tr('Плоскость совпадает с гранью {{0}}', [face.name.display]),
+      title: tr('Плоскость совпадает с плоскостью грани {{0}}', [face.name.display]),
       lines: [
         `\\alpha=${alphaTex}`,
         ...givenIntro.map((intro) => membershipLine(intro, face)),
         figureName ? `\\alpha=(${face.name.tex}),\\qquad ${cutLine(ctx, face.name.tex)}` : `\\alpha=(${face.name.tex})`,
       ],
       note: tr(
-        'Три точки секущей плоскости лежат в плоскости грани {{0}}, а через три точки, не лежащие на одной прямой, проходит единственная плоскость — значит α совпадает с плоскостью этой грани. Выпуклый многогранник лежит по одну сторону от плоскости грани, поэтому сечение — сама грань {{1}}.',
+        'Три точки секущей плоскости лежат в плоскости грани {{0}}, а через три точки, не лежащие на одной прямой, проходит единственная плоскость — значит, α совпадает с плоскостью этой грани. Выпуклый многогранник лежит по одну сторону от плоскости грани, поэтому сечение — сама грань {{1}}.',
         [face.name.display, face.name.display],
       ),
       cues: [
@@ -279,7 +279,7 @@ export function traceContext(
     const betaName = joinNames(beta!.map((ref) => nameLabel(ref.name)));
     const step: SolutionStep = {
       id: 'traces-face',
-      title: tr('Плоскость совпадает с гранью {{0}}', [face.name.display]),
+      title: tr('Плоскость совпадает с плоскостью грани {{0}}', [face.name.display]),
       lines: [
         `\\alpha=${alphaTex}`,
         membershipLine(point, face),

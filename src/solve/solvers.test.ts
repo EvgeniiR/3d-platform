@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain, radToTex, simplifyDirection, vecToTex } from '../math/format';
 import { radAbs } from '../math/rad';
-import { vCross, vSub } from '../math/vec3';
+import { v3int, vCross, vSub } from '../math/vec3';
 import { SYMBOL_SCALE, type MeasureScale } from '../math/dimension';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
@@ -821,7 +821,7 @@ describe('section of a round body', () => {
   });
 
   it('a tilted plane is refused with the reason named', () => {
-    const tilted = P('T', '3', '0', '4');
+    const tilted = P('T', '0', '0', '4');
     const result = solve('section', {
       slots: { plane: [M, N, tilted] },
       targets: { section: cylinder.id },
@@ -829,6 +829,28 @@ describe('section of a round body', () => {
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain('эллипс');
+  });
+
+  it('a plane parallel to the axis is drawn exactly but its area is refused in words, not argued as an axial one', () => {
+    // x = 1 cuts the cylinder of radius 2 in a rectangle off the axis.
+    const result = solve('section', {
+      slots: { plane: [P('A', '1', '0', '0'), P('B', '1', '1', '0'), P('C', '1', '0', '1')] },
+      targets: { section: cylinder.id },
+      bodies: [cylinder],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('параллельной оси');
+  });
+
+  it('a plane through the apex of a cone is refused in words as well', () => {
+    const cone = { ...cylinder, geometry: { kind: 'cone' as const, base: v3int(0, 0, 0), apex: v3int(0, 0, 5), radiusSq: cylinder.geometry.radiusSq } };
+    const result = solve('section', {
+      slots: { plane: [P('A', '0', '0', '5'), P('B', '1', '0', '0'), P('C', '1', '1', '0')] },
+      targets: { section: cone.id },
+      bodies: [cone],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error).toContain('через вершину');
   });
 
   it('the polyhedron is cut when no body is chosen, as before', () => {

@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { radFromRat, radSqrtRat, radSub } from '../math/rad';
 import { rat, ratEq, type Rat } from '../math/rational';
 import { unitScale } from '../math/dimension';
+import { radToPlain } from '../math/format';
 import { vDot, vEq } from '../math/vec3';
+import { addPoint } from '../model/sceneObjects';
 import { topologyEdgeKeys } from '../model/figure';
 import { resolveSections, type SectionPolygonGeometry } from '../model/sections';
 import { resolveScene } from '../model/resolveScene';
@@ -280,9 +282,42 @@ describe('the letters of a moved section', () => {
     expect(rebuilt.scene.points.filter((point) => point.def.kind === 'cross-plane')).toHaveLength(0);
   });
 
-  it('asks a round cut to come back before its centre is built', () => {
+  it('builds the centre of a moved cut across a cylinder on the axis, at the height where the plane stands', () => {
     let state = run(createInitialState(), { type: 'set-template', id: 'cylinder' });
     state = run(state, { type: 'add-transverse-section', bodyId: state.scene.bodies[0].id });
+    const id = state.scene.sections[0].id;
+    const height = (built: AppState, pointId: string): string => {
+      const position = resolveScene(built.scene).byId.get(pointId)?.position;
+      return position ? radToPlain(position.z) : 'none';
+    };
+    const centreOf = (built: AppState) => built.scene.points.find((point) => point.def.kind === 'cross-plane');
+    // The middle of the height 5 and a quarter of the body above it, then three quarters of it above the base.
+    const moved = run(state, { type: 'set-section-shift', id, shift: '1/4' }, { type: 'add-section-center', id });
+    const centre = centreOf(moved);
+    expect(centre?.def.kind === 'cross-plane' ? centre.def.shift : undefined).toBe('1/4');
+    expect(height(moved, centre?.id ?? '')).toBe('15/4');
+    // The point is the section's own: moving the slider on moves it too.
+    const further = run(moved, { type: 'set-section-shift', id, shift: '-1/2' });
+    expect(height(further, centre?.id ?? '')).toBe('0');
+  });
+
+  it('asks a cut across a sphere to come back before its centre is built', () => {
+    let state = run(createInitialState(), { type: 'set-template', id: 'sphere' });
+    const sphere = state.scene.bodies[0];
+    expect(sphere.kind).toBe('sphere');
+    // Three points on the sphere of the template: its centre O and radius 3 are the defaults.
+    let scene = state.scene;
+    const ids: string[] = [];
+    for (const [index, [x, y, z]] of [
+      ['0', '3', '0'],
+      ['0', '0', '3'],
+      ['0', '-3', '0'],
+    ].entries()) {
+      const added = addPoint(scene, { name: 'PQR'[index], role: 'aux', def: { kind: 'coords', x, y, z } });
+      scene = added.scene;
+      ids.push(added.id);
+    }
+    state = run({ ...state, scene }, { type: 'add-section', plane: { refs: ids }, target: sphere.id });
     const id = state.scene.sections[0].id;
     const moved = run(state, { type: 'set-section-shift', id, shift: '1/4' });
     expect(shiftOf(moved, id)).toBe('1/4');

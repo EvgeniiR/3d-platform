@@ -5,8 +5,8 @@
  * and the point cannot differ.
  */
 
-import { LESSON_STEP, snapTo } from './drag';
-import { decimalString, quarterString } from './onFace';
+import { LESSON_STEP, snappedCoordinate } from './drag';
+import { decimalString } from './onFace';
 import type { PointDef } from './types';
 
 /**
@@ -14,8 +14,8 @@ import type { PointDef } from './types';
  * the press's own decimals. A press whose snapped point lies on an axis gives a point of that
  * axis (`on-line`), which drags along it, not a free point; the height is 0.
  */
-export function gridClickToDef(at: readonly [number, number, number], snap: { snap: boolean }): PointDef {
-  const write = (value: number): string => (snap.snap ? quarterString(snapTo(value, LESSON_STEP)) : decimalString(value));
+export function gridClickToDef(at: readonly [number, number, number], snap: { snap: boolean; step?: number }): PointDef {
+  const write = (value: number): string => (snap.snap ? snappedCoordinate(value, snap.step ?? LESSON_STEP) : decimalString(value));
   const x = write(at[0]);
   const y = write(at[1]);
   if (x === '0' && y !== '0') return { kind: 'on-line', axis: 'y', t: y };

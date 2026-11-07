@@ -1493,8 +1493,15 @@ kbd {
 }
 
 /* An object that could not be built says so in its own row. */
-.object-row__error {
+.object-row__copy small.object-row__error {
   color: var(--danger);
+}
+
+/* A claim that stopped being true is a warning, in the colour of one, and may run to two lines. */
+.object-row__copy small.object-row__error--warning {
+  color: var(--warn);
+  font-weight: 600;
+  white-space: normal;
 }
 
 .object-row__icon {
@@ -1535,6 +1542,38 @@ kbd {
   transform: rotate(45deg) scale(0.85);
 }
 
+.object-row__icon--mark {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+}
+
+/* One icon per kind of mark: an arc, a square corner, a tick, a chevron. */
+.object-row__icon--angle {
+  border-radius: 0 0 0 100%;
+}
+
+.object-row__icon--equal {
+  width: 2px;
+  height: 14px;
+  border: 0;
+  background: currentColor;
+  transform: rotate(25deg);
+}
+
+.object-row__icon--parallel {
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-top: 2px solid currentColor;
+  border-right: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
 .object-row__icon--body {
   background: var(--accent-soft);
   box-shadow: inset -3px -2px 0 var(--accent-border);
@@ -1555,11 +1594,14 @@ kbd {
   background: var(--accent-soft);
 }
 
+/* A value that does not fit beside its label — a sentence such as «прямые скрещиваются и перпендикулярны» —
+   wraps under the label instead of squeezing it; a number stays on the label's line. */
 .measure-list__row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 2px 10px;
 }
 
 .measure-list dt {
@@ -1568,6 +1610,7 @@ kbd {
 }
 
 .measure-list dd {
+  flex: 1 1 auto;
   margin: 0;
   font-variant-numeric: tabular-nums;
   font-weight: 650;
@@ -3576,17 +3619,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
  * The step in focus, over the drawing, sized for the back row: twice the body text, on the
  * overlay surface and the primary text colour so it reads on both themes. It is a layer,
  * not a control: no presses, so the drawing under it stays as grabbable as without it.
- * It lies above the bottom overlay row (fold slider, segment end) and between the drawers'
- * insets, like the capture prompt, and stays clear of the top corners where the readout,
- * “Annotations” and the view buttons live.
+ * It stands in `.drawing-overlays`, the column that lies above the bottom overlay row (fold
+ * slider, segment end) and between the drawers' insets, like the capture prompt, and stays
+ * clear of the top corners where the readout, “Annotations” and the view buttons live.
  */
 .step-caption {
-  position: absolute;
-  left: calc(var(--drawer-left-inset) + 12px);
-  right: calc(var(--drawer-right-inset) + 12px);
-  bottom: calc(var(--target) + 20px);
-  z-index: var(--z-capture-bar);
-  margin-inline: auto;
   width: fit-content;
   max-width: min(100%, 960px);
   display: flex;
@@ -3614,6 +3651,11 @@ body:has(.modal-backdrop) .storage-warning--actions {
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* A long title is written smaller, so that the caption does not take the lower half of the drawing. */
+.step-caption__title[data-long] {
+  font-size: calc(var(--fs-body) * 1.4);
 }
 
 /* ──────────────────────── tool rail ──────────────────────── */
@@ -4088,6 +4130,25 @@ body:has(.modal-backdrop) .storage-warning--actions {
 .scene-readout__coords {
   font-family: var(--mono);
   font-size: 14px;
+}
+
+.scene-readout__step {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+/* The cell of the grid with the unit, small and out of the way: it only tells the class what one square is. */
+.scene-cell-group {
+  margin-left: auto;
+}
+
+.scene-cell {
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--overlay);
+  color: var(--text-secondary);
+  font-size: 13px;
+  pointer-events: none;
 }
 
 .viewport {

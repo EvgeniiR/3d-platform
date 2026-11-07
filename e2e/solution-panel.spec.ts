@@ -341,7 +341,7 @@ test('the notes button remains reachable beside the adjacent authoring panel', a
   await openTaskbookTask(page, CUBE);
   await openDrawer(page);
   await drawerSettled(page.locator('.column--right'));
-  const button = page.getByRole('button', { name: 'Пометки', exact: true });
+  const button = page.getByRole('button', { name: 'Рисовать поверх', exact: true });
   const notes = (await button.boundingBox())!;
   const drawer = (await page.locator('.column--right').boundingBox())!;
   expect(notes.x + notes.width).toBeLessThanOrEqual(drawer.x + 1);

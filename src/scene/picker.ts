@@ -16,7 +16,7 @@ import { pickCircleOnScreen } from './circlePicking';
 import type { HitKey } from './highlights';
 import type { RenderBody, RenderFigure, RenderSegment } from './renderFigure';
 import { choosePoint, type ScreenCandidate } from './screenPick';
-import { chooseSegment, type PickSpan } from './segmentPick';
+import { chooseSegment, markTakesPress, type PickSpan } from './segmentPick';
 import { gridHit } from './gridPick';
 import type { AxisPickSpan } from './axes';
 import { faceKey } from '../geometry/sceneVisibility';
@@ -31,6 +31,7 @@ export type PickedHit =
   | { kind: 'grid'; at: [number, number, number] }
   | { kind: 'circle'; id: string; at: [number, number, number] }
   | { kind: 'section'; id: string; at: [number, number, number] }
+  | { kind: 'mark'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron-face'; polyhedronId: string; pointIds: string[]; at: [number, number, number] }
   | { kind: 'face'; pointIds: string[]; corners: [number, number, number][]; at: [number, number, number] }
@@ -38,6 +39,7 @@ export type PickedHit =
 
 /** Everything a press can hit at all: this order answers whether the pointer is over emptiness. */
 export const ANY_PICK: readonly PickKind[] = [
+  'mark',
   'point',
   'segment',
   'axis',
@@ -56,6 +58,7 @@ export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKe
     case 'circle':
     case 'section':
     case 'polyhedron':
+    case 'mark':
       return { kind: hit.kind, id: hit.id };
     case 'polyhedron-face':
       return { kind: 'polyhedron-face', polyhedronId: hit.polyhedronId, key: faceKey(hit.pointIds) };
@@ -152,10 +155,12 @@ export class ScenePicker {
    * drawn over. Lines have no extent for a ray, so they are searched on screen (`segmentPick`).
    */
   readonly segmentSpans: PickSpan[] = [];
+  /** The strokes of the teacher's marks as they are clicked: a mark is found by any of its strokes, on screen, like a line. */
+  readonly markSpans: PickSpan[] = [];
   /** The axes as they are clicked: empty while the axes are hidden, so a hidden axis is no active area (D-073). */
   axisSpans: readonly AxisPickSpan[] = [];
   /** The half-side of the grid while it is a target (a figureless scene with the grid drawn), else null: a hidden grid is no active area. */
-  gridHalf: number | null = null;
+  gridHalf: { x: number; y: number } | null = null;
 
   constructor(private readonly host: PickerHost) {}
 
@@ -228,6 +233,16 @@ export class ScenePicker {
         if (circleHit) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
         continue;
       }
+      if (kind === 'mark') {
+        const mark = this.pickMarkOnScreen(lineEvent);
+        if (mark) {
+          const line = kinds.includes('segment')
+            ? this.pickSegmentOnScreen({ clientX: event.clientX, clientY: event.clientY, pointerType: 'mouse' })
+            : null;
+          if (markTakesPress(line?.distance ?? null)) return mark;
+        }
+        continue;
+      }
       if (kind === 'section' || kind === 'window') {
         // The section outline is a thin target with line priority; its fill competes
         // by depth below, together with the faces and the bodies.
@@ -294,9 +309,19 @@ export class ScenePicker {
      * inside its outline, the cube face outside it; a cube in a sphere, the other way round.
      */
     const areas = withoutContainers(hits, this.host.figure().containment);
-    const sectionArea = areas.find((hit) => hit.object.userData.area === true);
+    // Beside a body the area of a plane's window is no cover over it (D-103): every tool reaches the fill only where no area
+    // of a body is under the press (a filled surface is a region, D-073), and over a body the window is reached by its drawn side.
+    const figure = this.host.figure();
+    const beside = figure.faces.length > 0 || figure.bodies.length > 0 || figure.polyhedra.length > 0;
+    const windowArea = (hit: { object: { userData: Record<string, unknown> } }): boolean =>
+      hit.object.userData.kind === 'section' && hit.object.userData.window === true && hit.object.userData.area === true;
+    const sectionArea = areas.find((hit) => hit.object.userData.area === true && !(beside && windowArea(hit)));
     const shellArea = areas.find((hit) => hit.object.userData.kind === 'polyhedron');
-    const surface = sectionArea ?? shellArea ?? areas.find((hit) => filledArea(hit.object.userData.kind as PickKind));
+    const surface =
+      sectionArea ??
+      shellArea ??
+      areas.find((hit) => filledArea(hit.object.userData.kind as PickKind)) ??
+      (beside ? areas.find(windowArea) : undefined);
     if (!surface) {
       // Under no area: the side of a window nearest to the press, within the reach of the pointer.
       return this.pickWindowEdge(event, kinds, pickRadiusPx(event.pointerType)) ?? this.pickGrid(kinds);
@@ -435,6 +460,30 @@ export class ScenePicker {
     return { segment, distance: chosen.distance, at: [onLine.x, onLine.y, onLine.z] };
   }
 
+  /** A stroke of a mark under the pointer, by screen distance (`chooseSegment`), with the place on that stroke. */
+  private pickMarkOnScreen(
+    event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+  ): { kind: 'mark'; id: string; at: [number, number, number] } | null {
+    if (this.markSpans.length === 0) return null;
+    const rect = this.host.element.getBoundingClientRect();
+    const view = this.host.view();
+    const world = new THREE.Vector3();
+    const chosen = chooseSegment(
+      this.markSpans,
+      (point) => {
+        world.set(...point);
+        const projected = world.clone().project(view);
+        if (projected.z > 1) return null;
+        return { x: ((projected.x + 1) / 2) * rect.width, y: ((1 - projected.y) / 2) * rect.height, depth: this.depthOf(world) };
+      },
+      [event.clientX - rect.left, event.clientY - rect.top],
+      pickRadiusPx(event.pointerType),
+    );
+    if (!chosen) return null;
+    const mark = this.host.figure().marks.find((item) => item.id === chosen.id);
+    return mark ? { kind: 'mark', id: mark.id, at: mark.anchor } : null;
+  }
+
   /**
    * The outline of a round body under the pointer.
    *
@@ -515,7 +564,7 @@ export class ScenePicker {
         x,
         y,
         depth: distance,
-        occluded: distance > nearestFill + Math.max(this.host.unit() * 0.02, 0.02),
+        occluded: distance > nearestFill + this.host.unit() * 0.02,
       });
     }
 

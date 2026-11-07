@@ -37,7 +37,7 @@ describe('round dimensions from authored coordinate givens', () => {
           const source = template(kind),
             body = source.bodies[0];
           if (body.kind === 'sphere') throw new Error('Expected an axis');
-          const far = body.kind === 'cylinder' ? body.top : body.apex;
+          const far = body.kind === 'cone' ? body.apex : body.top;
           const scene: Scene = {
             ...source,
             points: source.points.map((point) =>
@@ -298,7 +298,7 @@ describe('dimension provenance across existing round section consumers', () => {
       const source = template(kind),
         body = source.bodies[0];
       if (body.kind === 'sphere') throw new Error('Expected axis');
-      const far = body.kind === 'cylinder' ? body.top : body.apex;
+      const far = body.kind === 'cone' ? body.apex : body.top;
       const scene: Scene = {
         ...source,
         points: [

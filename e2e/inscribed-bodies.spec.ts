@@ -27,7 +27,7 @@ const INSIDE_SPHERE: [number, number] = [0.58, 0.34];
 async function pressOnFigureCard(page: Page, name: string): Promise<void> {
   await openFigureRoute(page, 'overview');
   const column = page.locator('.column--left');
-  await column.getByRole('button', { name: 'Вписать или описать тело', exact: true }).click();
+  await column.getByRole('button', { name: 'Вписать тело, налить жидкость', exact: true }).click();
   await column.getByRole('button', { name, exact: true }).click();
 }
 

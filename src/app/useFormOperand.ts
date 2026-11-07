@@ -30,8 +30,9 @@ export function useFormOperand(scope: readonly unknown[]) {
     setRequest({ ...next, pick: (selection) => current.current === owned && valid() && next.pick(selection) });
   };
   const pick = (selection: SceneObjectSelection): boolean => {
-    if (!valid() || !current.current?.request.pick(selection)) return false;
-    cancel();
+    const owned = current.current;
+    if (!valid() || !owned?.request.pick(selection)) return false;
+    if (owned.request.keep !== true) cancel();
     return true;
   };
   return { request: valid() ? request : null, start, cancel, pick };

@@ -73,7 +73,7 @@ describe('public section classification answers', () => {
       const answer = sectionKindAnswer(classifyPolygon(polygon), labels);
       expect(answer.answerTex).toBe(tex);
       const region = labels.map((label) => label.display).join('');
-      expect(answer.answerText).toBe(locale === 'ru' ? `Сечение ${region} — ${ru}` : `Section ${region} is ${en}`);
+      expect(answer.answerText).toBe(locale === 'ru' ? `Сечение ${region} — ${ru}` : `Section ${region}: ${en}`);
       expect(answer.answerTex).not.toMatch(/\\text\{|[А-Яа-яЁё]/);
     }
   });

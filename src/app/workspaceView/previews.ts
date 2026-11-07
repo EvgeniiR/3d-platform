@@ -14,12 +14,12 @@ import { sameDefinition } from '../../model/definitions';
 import type { CoordinateAxis } from '../../model/coordinateFrame';
 import { axisClickToDef } from '../../model/onAxis';
 import { gridClickToDef } from '../../model/onGrid';
-import { isFigureless } from '../../geometry/extent';
 import { faceClickToPlacement, type FaceSpot, type Vec } from '../../model/onFace';
 import { segmentClickToPlacement, type SegmentCrossing } from '../../model/onSegment';
 import { describeDefinition } from '../../model/sceneWording';
 import { faceEdges, faceRefsForDisplay, lineNameForDisplay, pointName } from '../../model/sceneNames';
 import { resolveScene } from '../../model/resolveScene';
+import { sceneSnapSteps } from '../../model/snapStep';
 import type { PointDef, ResolvedScene, Scene } from '../../model/types';
 import type { BodyPreview, FacePickHit, FacePreview } from '../../scene/renderFigure';
 import { bodySurfacePlacement } from '../bodySurfacePlacement';
@@ -124,8 +124,7 @@ export function previewAxis(
   axis: CoordinateAxis,
   at: Vec,
 ): FacePreview | null {
-  const whole = isFigureless(context.scene.points, context.scene.bodies.length);
-  return previewNewPoint(context, axisClickToDef(axis, at, { snap: context.faceSnap, whole }));
+  return previewNewPoint(context, axisClickToDef(axis, at, { snap: context.faceSnap, step: sceneSnapSteps(context.scene).free }));
 }
 
 /** The ghost on the grid: the snapped point of the plane Oxy with its coordinates, or the name of the point already there. */
@@ -133,7 +132,7 @@ export function previewGrid(
   context: { scene: Scene; faceSnap: boolean; topologyEdges: ReadonlySet<string>; scale: MeasureScale },
   at: Vec,
 ): FacePreview | null {
-  return previewNewPoint(context, gridClickToDef(at, { snap: context.faceSnap }), (position) => pointCoordinateLabel(position, context.scale));
+  return previewNewPoint(context, gridClickToDef(at, { snap: context.faceSnap, step: sceneSnapSteps(context.scene).cell }), (position) => pointCoordinateLabel(position, context.scale));
 }
 
 export function previewCircle(

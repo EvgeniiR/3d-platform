@@ -435,6 +435,12 @@ describe('round solids, over a sweep of cutting planes', () => {
           // The object never invents an answer the solver would not give, and never
           // refuses in words of its own: the sentence is the solver's, raised to a
           // sentence (D-069).
+          // An oblique plane of a cylinder or a cone is a conic: the object keeps the exact plane and body.
+          if (!oracle.ok && oracle.kind === 'unsupported' && geometry?.kind !== 'frustum') {
+            expect(section.error).toBeNull();
+            expect(section.geometry?.kind).toBe('conic');
+            return;
+          }
           if (!oracle.ok) {
             expect(section.geometry).toBeNull();
             expect(section.error?.toLowerCase()).toBe(oracle.reason.toLowerCase());

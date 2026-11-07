@@ -20,7 +20,6 @@ import type { FigurePanelProps, FigureRoute } from './types';
 import { ConstructionOperation } from './ConstructionOperation';
 import { ConstructionNavigator } from './ConstructionNavigator';
 import { ContextPanelHeader } from './panelParts';
-import { FigureSummary } from './FigureSummary';
 import { FigureOverview } from './FigureOverview';
 import { FigureEditor } from './FigureEditor';
 import { AddObjectPanel } from './AddObjectPanel';
@@ -50,7 +49,7 @@ const PARENT_ROUTE: Record<FigureRoute, FigureRoute> = {
 };
 
 const ROUTE_BACK_LABEL: Record<FigureRoute, string> = {
-  overview: tr('К обзору'),
+  overview: tr('Обзор фигуры'),
   editor: tr('К редактору фигуры'),
   add: tr('К добавлению'),
 };
@@ -73,20 +72,6 @@ export function FigurePanel(props: FigurePanelProps): ReactNode {
     <FormOperandContext.Provider
       value={{ active: props.formOperand?.owner ?? null, start: props.onStartFormOperand, cancel: props.onCancelFormOperand }}
     >
-      {selection || route !== 'overview' ? (
-        <div className="construction-figure-summary">
-          <FigureSummary
-            state={props.state}
-            faces={props.faces}
-            compact
-            editing={route === 'editor' && selection === null}
-            onEdit={() => {
-              onSelect(null);
-              setRoute('editor');
-            }}
-          />
-        </div>
-      ) : null}
       {operation ? <ConstructionOperation key={props.collectingActionId} {...props} operation={operation} /> : null}
       <div hidden={selection !== null || Boolean(operation)} inert={selection !== null || Boolean(operation)}>
         {route === 'editor' ? (

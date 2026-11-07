@@ -479,7 +479,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'incidence.definition':
       return tr('по определению принадлежности');
     case 'incidence.affine':
-      return tr('по свойству отрезка в прямой или плоскости');
+      return tr('по свойству отрезка на прямой или в плоскости');
     case 'incidence.convex-triangle':
       return tr('по свойству выпуклости треугольника');
     case 'construction.midpoint':
@@ -856,7 +856,7 @@ export function schoolConstructionTitle(claim: Claim, point: string, goalNames: 
     case 'centre':
       return detail(tr('центр квадрата {{0}}', [names(claim.square)]));
     case 'triangle-centroid':
-      return detail(tr('точка пересечения медиан треугольника {{0}}', [names(claim.triangle)]));
+      return detail(tr('точку пересечения медиан треугольника {{0}}', [names(claim.triangle)]));
     case 'foot-line':
       return tr('Построить основание {{0}} перпендикуляра из точки {{1}} на прямую {{2}}', [
         names([claim.foot]),

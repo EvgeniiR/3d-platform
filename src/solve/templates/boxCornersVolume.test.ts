@@ -126,7 +126,7 @@ describe('checked box corner dissection fragment', () => {
     ]);
     expect(fragment.notes[0]).toContain('V₀');
     expect(fragment.notes.join(' ')).toContain('основание — половина грани');
-    expect(fragment.notes.join(' ')).toContain('непересекающиеся внутренности');
+    expect(fragment.notes.join(' ')).toContain('не имеют общих внутренних точек');
     expect(fragment.notes.join(' ')).not.toMatch(/куб|координат|определител/);
     const selected = new Set(f.tetra);
     const selectedEdges = fragment.segments.filter((edge) => edge.every((point) => selected.has(point)));

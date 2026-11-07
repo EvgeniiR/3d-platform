@@ -29,6 +29,7 @@ import {
   polyhedronSphereOf,
   ratioInputStatus,
   sphereOfKind,
+  triangleStatus,
   type DerivedKind,
   type DerivedPointInputs,
 } from './derivedPoint';
@@ -44,6 +45,10 @@ const POINT_KIND_OPTIONS: { value: DerivedKind; label: string; group: string }[]
   { value: 'face-center', label: tr('центр грани'), group: tr('Центры грани') },
   { value: 'face-incenter', label: tr('центр вписанной окружности грани'), group: tr('Центры грани') },
   { value: 'face-circumcenter', label: tr('центр описанной окружности грани'), group: tr('Центры грани') },
+  { value: 'triangle-centroid', label: tr('центр тяжести треугольника'), group: tr('Треугольник') },
+  { value: 'triangle-incentre', label: tr('центр вписанной окружности треугольника'), group: tr('Треугольник') },
+  { value: 'triangle-circumcentre', label: tr('центр описанной окружности треугольника'), group: tr('Треугольник') },
+  { value: 'triangle-orthocentre', label: tr('ортоцентр треугольника'), group: tr('Треугольник') },
   { value: 'foot-plane', label: tr('проекция точки на плоскость грани'), group: tr('Проекции и симметрия') },
   { value: 'foot-line', label: tr('проекция точки на прямую'), group: tr('Проекции и симметрия') },
   { value: 'reflect-point', label: tr('симметрия относительно точки'), group: tr('Проекции и симметрия') },
@@ -115,7 +120,8 @@ export function DerivedPointForm({
   const sphereKind = sphereOfKind(kind);
   const sphere = needs.polyhedronSphere && sphereKind ? polyhedronSphereOf(scene, resolved, sphereKind) : null;
   const coneStatus = needs.coneSphere && sphereKind && chosenBody ? coneSphereStatus(scene, chosenBody.id, sphereKind) : null;
-  const env = { scene, chosenBody, selectedFace, centerDef: center.def, sphereDef: sphere?.def ?? null };
+  const env = { scene, chosenBody, selectedFace, centerDef: center.def, sphereDef: sphere?.def ?? null, resolved };
+  const triangle = needs.triangle ? triangleStatus(inputs, resolved) : null;
   const ratio = needs.ratio ? ratioInputStatus(inputs) : null;
   const bodyAngles = bodyAnglesStatus(needs, inputs);
   const ready = pointFormReady(inputs, needs, env);
@@ -265,6 +271,31 @@ export function DerivedPointForm({
         </Field>
       ) : null}
 
+      {needs.triangle ? (
+        <>
+          <div className="derived-form__row">
+            {(
+              [
+                ['source', tr('Первая вершина'), source],
+                ['first', tr('Вторая вершина'), first],
+                ['second', tr('Третья вершина'), second],
+              ] as const
+            ).map(([field, label, value]) => (
+              <Field key={field} label={label}>
+                <OperandSelect
+                  operand="point"
+                  value={value}
+                  onChange={(next) => update({ [field]: next })}
+                  options={options}
+                  ariaLabel={label}
+                />
+              </Field>
+            ))}
+          </div>
+          {triangle && !triangle.ok && triangle.reason ? <p className="hint hint--tight">{triangle.reason}</p> : null}
+        </>
+      ) : null}
+
       {needs.ends ? (
         <div className="derived-form__row">
           <Field label={tr('Первая точка')}>
@@ -321,7 +352,7 @@ export function DerivedPointForm({
               ariaLabel={tr('Круглое тело')}
             />
           </Field>
-          {needs.rim && chosenBody?.kind === 'cylinder' ? (
+          {needs.rim && (chosenBody?.kind === 'cylinder' || chosenBody?.kind === 'frustum') ? (
             <Segmented
               value={cap}
               onChange={(value) => update({ cap: value })}
@@ -377,7 +408,7 @@ export function DerivedPointForm({
               : needs.side
                 ? tr('Площадка поддерживает углы, кратные 15°. Доля 1/3 ставит точку, делящую образующую 1 : 2 от основания.')
                 : tr(
-                    'Площадка поддерживает углы, кратные 15°. 0° — та же точка, которую ставит кнопка «точка на окружности основания» в инспекторе тела, 180° — противоположная ей.',
+                    'Площадка поддерживает углы, кратные 15°. 0° — та же точка, которую ставит кнопка «точку на окружности основания» в свойствах тела, 180° — противоположная ей.',
                   )}
           </p>
           {bodyAngles.error ? <p className="hint hint--tight">{bodyAngles.error}</p> : null}

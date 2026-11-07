@@ -278,7 +278,7 @@ describe('native trace classification answer compatibility', () => {
         expect(outcome.solution.answerTex).toBe(`${tex[0]}${tex[1]}=${tex[1]}${tex[2]}=${tex[2]}${tex[0]}`);
         const region = cycle.map(displayName).join('');
         expect(outcome.solution.answerText).toBe(
-          locale === 'ru' ? `Сечение ${region} — равносторонний треугольник` : `Section ${region} is equilateral triangle`,
+          locale === 'ru' ? `Сечение ${region} — равносторонний треугольник` : `Section ${region}: equilateral triangle`,
         );
         expect(outcome.solution.steps.length).toBeLessThanOrEqual(STEP_CEILING);
         const proof = outcome.diagnostics.proof;

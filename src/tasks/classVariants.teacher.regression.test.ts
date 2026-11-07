@@ -131,7 +131,7 @@ describe("a teacher's own numbers", () => {
     expect(texts).toContain('Ответ AC₁ = 13 — целое число, в исходной задаче AC₁ = √61 ≈ 7,8102 — число с корнем.');
     setAppLocale('en');
     expect(textsOf({ a: '3', b: '4', c: '12' })).toContain(
-      'Answer AC₁ = 13 is a whole number, in the original problem AC₁ = √61 ≈ 7.8102 is a number with a root.',
+      'Answer AC₁ = 13 is a whole number; in the original problem, AC₁ = √61 ≈ 7.8102 is a number with a root.',
     );
   });
 

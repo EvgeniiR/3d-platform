@@ -2,6 +2,7 @@ import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
 import type { CoordinateAxis } from './coordinateFrame';
 import type { PlaneForm, PointPlaneForm } from './planeRef';
+import type { TeacherSolution } from './teacherSolution';
 
 /** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
@@ -21,6 +22,12 @@ export type PointDef =
   | { kind: 'on-plane'; refs: string[]; form?: PointPlaneForm; solve: CoordinateAxis; first: string; second: string }
   /** The image of a point under the translation by the vector from `a` to `b`. */
   | { kind: 'translate'; point: string; a: string; b: string }
+  /**
+   * A vertex of the parallelepiped that has a tetrahedron's four vertices for the ends of its face
+   * diagonals: (x + y + z − w) / 2 over the tetrahedron's vertices, where `minus` is the one taken
+   * negatively. The four ways of choosing it are the four new vertices.
+   */
+  | { kind: 'tetrahedron-box'; plus: [string, string, string]; minus: string }
   /** The midpoint of segment AB. */
   | { kind: 'midpoint'; a: string; b: string }
   /** The point dividing AB in the ratio m : n, counted from A. */
@@ -148,7 +155,20 @@ export type PointDef =
    */
   | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PointPlaneForm; shift?: string }
   /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
-  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PointPlaneForm; shift?: string };
+  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PointPlaneForm; shift?: string }
+  /**
+   * A centre of the triangle on any three points of the scene, not only a face (D-013): the point is
+   * what its `centre` says, or the definition fails with the reason.
+   */
+  | { kind: 'triangle-point'; centre: TriangleCentre; refs: [string, string, string] }
+  /** The point where the bisector of the angle `a`, `at`, `b` (vertex `at`) meets the line `ab`: it divides `ab` as the adjacent sides do. */
+  | { kind: 'bisector-foot'; at: string; a: string; b: string }
+  /** The foot, on the line `on`, of the common perpendicular of the skew lines `on` and `other`. */
+  | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] };
+
+/** The four remarkable points of a triangle. */
+export const TRIANGLE_CENTRES = ['centroid', 'incentre', 'circumcentre', 'orthocentre'] as const;
+export type TriangleCentre = (typeof TRIANGLE_CENTRES)[number];
 
 export interface ScenePoint {
   id: string;
@@ -294,6 +314,44 @@ export interface SceneSection {
   hidden?: true;
 }
 
+/**
+ * A teacher's claim drawn on the figure: an angle, a right angle, equal segments, parallel
+ * lines (class 2 of the manual-solving model). It names only points, so it follows the figure
+ * (D-039), and the exact model decides whether it is true (`src/model/marks.ts`): a false claim
+ * is refused when it is made, and one a later edit makes false stays here with its reason and
+ * is not drawn.
+ */
+interface MarkCommon {
+  /** Derived from the definition (`markId`): the same claim made twice is one mark (D-039). */
+  id: string;
+  color?: SegmentColor;
+  /** Removed from the drawings but kept in the document (D-055). */
+  hidden?: true;
+}
+
+/** How many arcs, ticks or arrows a mark carries: the textbook way to tell several claims apart. */
+export type MarkCount = 1 | 2 | 3;
+
+/** A line given by two points. */
+export type MarkLine = [string, string];
+
+export type SceneMark = MarkCommon &
+  (
+    | {
+        /** The angle a–at–b. Two angle marks with the same `arcs` assert equal angles. */
+        kind: 'angle';
+        at: string;
+        a: string;
+        b: string;
+        arcs: MarkCount;
+      }
+    | { kind: 'right-angle'; at: string; a: string; b: string }
+    /** Segments of equal length: at least two. */
+    | { kind: 'equal'; lines: MarkLine[]; ticks: MarkCount }
+    /** Lines that are parallel and distinct: at least two. */
+    | { kind: 'parallel'; lines: MarkLine[]; arrows: MarkCount }
+  );
+
 /** Which of the two spheres (or bodies) a definition speaks of. */
 export type InscriptionKind = 'inscribed' | 'circumscribed';
 
@@ -316,7 +374,7 @@ export type BodyRadius =
   | { kind: 'body-radius'; bodyId: string; factor?: string };
 
 /**
- * A round body: a cylinder, a cone or a sphere.
+ * A round body: a cylinder, a cone, a frustum of a cone or a sphere.
  *
  * It is not described by a list of faces and therefore lives beside the polyhedron, not
  * inside it. The axis and centre are given by scene points: then “cone inscribed in a pyramid” (a cone inscribed in a pyramid) is the vertex S, the centre of the base's
@@ -341,6 +399,19 @@ export type SceneBody =
       base: string;
       apex: string;
       radius: BodyRadius;
+      color?: SegmentColor;
+      bold?: boolean;
+      /** Removed from the drawings but kept in the document (D-055). */
+      hidden?: true;
+    }
+  | {
+      id: string;
+      kind: 'frustum';
+      /** The centres of the lower and the upper base; the upper radius is the smaller. */
+      base: string;
+      top: string;
+      radius: BodyRadius;
+      topRadius: BodyRadius;
       color?: SegmentColor;
       bold?: boolean;
       /** Removed from the drawings but kept in the document (D-055). */
@@ -691,6 +762,17 @@ export interface Scene {
   sections: SceneSection[];
   /** Round bodies beside the polyhedron: it remains the body of the vertices, they the body of their own. */
   bodies: SceneBody[];
+  /**
+   * Claims drawn on the figure; they name points only (see `SceneMark`). Absent while there are none, like
+   * `Scene.polyhedra` in the key of a question: what a solver is handed is measured by its search budgets,
+   * so a scene without marks must stay byte-for-byte what it was. Read it through `sceneMarks`.
+   */
+  marks?: SceneMark[];
+  /**
+   * The teacher's own solution, presented in the walkthrough and never checked (D-104). Like the sketch it is
+   * not part of the question a solver reads, so it never stales a computed solution. Absent while there is none.
+   */
+  teacherSolution?: TeacherSolution;
   edgeStyles: EdgeStyleOverride[];
   /**
    * Colours a teacher painted faces with. Keyed canonically, like `edgeStyles`: a face

@@ -89,7 +89,7 @@ export function DocumentDialogs({
         ? tr('войдите в аккаунт')
         : !cloud.online
           ? tr('нет сети')
-          : tr('публикация снимков сейчас недоступна');
+          : tr('публикация задач сейчас недоступна');
   const { resetToken, confirmToken, authOutcome } = visit;
   return (
     <>

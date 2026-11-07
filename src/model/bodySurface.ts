@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { cosDeg, parseExact, sinDeg, tryParseExact } from '../math/parse';
-import { radAsRat, radDiv, radFromInt, radFromRat, radMul, radSign, radSqrt, radToNumber, type Rad } from '../math/rad';
+import { radAdd, radAsRat, radDiv, radFromInt, radFromRat, radMul, radSign, radSqrt, radSub, radToNumber, type Rad } from '../math/rad';
 import { RAT_ONE, rat, ratAdd, ratCmp, ratDiv, ratMul, ratSub, ratToNumber, type Rat } from '../math/rational';
 import { v3int, vAdd, vCross, vLenSq, vScale, vScaleRat, vSub, type V3 } from '../math/vec3';
 import type { NetSurfacePosition } from '../geometry/solidNet';
@@ -26,6 +26,7 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'origin':
     case 'on-plane':
     case 'translate':
+    case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':
     case 'midpoint':
@@ -46,6 +47,9 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'reflect-point':
     case 'normal-offset':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
       return false;
   }
 }
@@ -67,14 +71,14 @@ export function bodyDefSurface(def: BodySurfaceDef): BodySurface {
 function rational(text: string, label: string): Rat | string {
   const value = parseExact(text);
   const result = radAsRat(value);
-  return result ?? tr('{{0}} должен быть рациональным числом', [label]);
+  return result ?? tr('{{0}}: нужно рациональное число', [label]);
 }
 
 function unit(vector: V3): V3 | string {
   const length = radSqrt(vLenSq(vector));
-  if (!length || radSign(length) === 0) return tr('Нельзя построить точный базис поверхности');
+  if (!length || radSign(length) === 0) return tr('Направление оси тела не выражается точно');
   const inverse = radDiv(radFromInt(1), length);
-  return inverse ? vScale(vector, inverse) : tr('Нельзя построить точный базис поверхности');
+  return inverse ? vScale(vector, inverse) : tr('Направление оси тела не выражается точно');
 }
 
 /** A deterministic exact frame perpendicular to the body's axis. */
@@ -90,6 +94,18 @@ export function bodyFrame(axis: V3): { axis: V3; first: V3; second: V3 } | strin
 
 function radius(radiusSq: Rad): Rad | string {
   return radSqrt(radiusSq) ?? tr('Радиус поверхности не выражается точно');
+}
+
+/**
+ * The radius of the circle at the share `t` of the height from the base. A cone's shrinks to nothing, a
+ * frustum's goes linearly from `r` to `r₂` and needs the root of the upper radius, a cylinder's stays.
+ */
+function lateralRadius(geometry: Exclude<BodyGeometry, { kind: 'sphere' }>, r: Rad, t: Rat): Rad | string {
+  if (geometry.kind === 'cylinder') return r;
+  if (geometry.kind === 'cone') return radMul(r, radFromRat(ratSub(RAT_ONE, t)));
+  const top = radius(geometry.topRadiusSq);
+  if (typeof top === 'string') return top;
+  return radAdd(r, radMul(radSub(top, r), radFromRat(t)));
 }
 
 function circleDirection(chart: BodyPointDef['chart'], q: Rat): { x: Rat; y: Rat } {
@@ -128,9 +144,9 @@ export function heightShareInRange(t: Rat): boolean {
 export function pointOnRim(geometry: BodyGeometry, cap: 'base' | 'top', degrees: Rat): V3 | string {
   if (geometry.kind === 'sphere') return tr('У шара нет основания');
   if (cap === 'top' && geometry.kind === 'cone') return tr('У конуса нет верхнего основания');
-  const r = radius(geometry.radiusSq);
+  const r = radius(cap === 'top' && geometry.kind === 'frustum' ? geometry.topRadiusSq : geometry.radiusSq);
   if (typeof r === 'string') return r;
-  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   const frame = bodyFrame(vSub(end, geometry.base));
   if (typeof frame === 'string') return frame;
   const center = cap === 'top' ? end : geometry.base;
@@ -172,11 +188,12 @@ export function pointOnSide(geometry: BodyGeometry, degrees: Rat, t: Rat): V3 | 
   if (!heightShareInRange(t)) return tr('Доля высоты должна быть от 0 до 1');
   const r = radius(geometry.radiusSq);
   if (typeof r === 'string') return r;
-  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   const axis = vSub(end, geometry.base);
   const frame = bodyFrame(axis);
   if (typeof frame === 'string') return frame;
-  const scale = radMul(r, radFromRat(geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE));
+  const scale = lateralRadius(geometry, r, t);
+  if (typeof scale === 'string') return scale;
   const radial = vAdd(vScale(frame.first, radMul(scale, cosDeg(degrees))), vScale(frame.second, radMul(scale, sinDeg(degrees))));
   return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
 }
@@ -191,7 +208,7 @@ export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | str
 
   if (geometry.kind === 'sphere') {
     if (def.surface !== 'sphere') return tr('Выбрана неподходящая поверхность шара');
-    if (def.chart === undefined) return tr('Не выбрана карта поверхности шара');
+    if (def.chart === undefined) return tr('Положение точки на шаре задано не полностью');
     const sq = ratAdd(ratMul(u, u), ratMul(v, v));
     const den = ratAdd(RAT_ONE, sq);
     const z = def.chart === 'negative' ? ratDiv(ratSub(sq, RAT_ONE), den) : ratDiv(ratSub(RAT_ONE, sq), den);
@@ -203,22 +220,25 @@ export function pointOnBody(geometry: BodyGeometry, def: BodyPointDef): V3 | str
     return vAdd(geometry.center, direction);
   }
 
-  const end = geometry.kind === 'cylinder' ? geometry.top : geometry.apex;
+  const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   const axis = vSub(end, geometry.base);
   const frame = bodyFrame(axis);
   if (typeof frame === 'string') return frame;
   if (def.surface === 'base') return diskPoint(geometry.base, frame, r, u, v);
   if (def.surface === 'top') {
-    return geometry.kind === 'cylinder' ? diskPoint(geometry.top, frame, r, u, v) : tr('У конуса нет верхнего основания');
+    if (geometry.kind === 'cone') return tr('У конуса нет верхнего основания');
+    const topRadius = geometry.kind === 'frustum' ? radius(geometry.topRadiusSq) : r;
+    return typeof topRadius === 'string' ? topRadius : diskPoint(geometry.top, frame, topRadius, u, v);
   }
   if (def.surface !== 'side') return tr('Выбрана неподходящая поверхность тела');
-  if (def.chart === undefined) return tr('Не выбрана карта боковой поверхности');
-  const t = rational(def.t ?? '', tr('Параметр высоты'));
+  if (def.chart === undefined) return tr('Положение точки на боковой поверхности задано не полностью');
+  const t = rational(def.t ?? '', tr('Доля высоты'));
   if (typeof t === 'string') return t;
-  if (!heightShareInRange(t)) return tr('Параметр высоты должен быть от 0 до 1');
+  if (!heightShareInRange(t)) return tr('Доля высоты должна быть от 0 до 1');
   const direction = circleDirection(def.chart, u);
-  const scale = geometry.kind === 'cone' ? ratSub(RAT_ONE, t) : RAT_ONE;
-  const radial = vScale(vAdd(vScaleRat(frame.first, direction.x), vScaleRat(frame.second, direction.y)), radMul(r, radFromRat(scale)));
+  const scale = lateralRadius(geometry, r, t);
+  if (typeof scale === 'string') return scale;
+  const radial = vScale(vAdd(vScaleRat(frame.first, direction.x), vScaleRat(frame.second, direction.y)), scale);
   return vAdd(vAdd(geometry.base, vScaleRat(axis, t)), radial);
 }
 
@@ -491,7 +511,7 @@ export function bodyClickToPointDef(
   }
 
   const base = approximate(geometry.base);
-  const end = approximate(geometry.kind === 'cylinder' ? geometry.top : geometry.apex);
+  const end = approximate(geometry.kind === 'cone' ? geometry.apex : geometry.top);
   const axis = nSub(end, base);
   const frame = numberFrame(axis);
   if (!frame) return null;
@@ -500,10 +520,12 @@ export function bodyClickToPointDef(
   const rawT = nDot(offset, frame.axis) / height;
   const capTolerance = Math.max(1e-4, (radiusNumber * 2e-3) / height);
   const centerAt = (t: number) => nAdd(base, nScale(axis, t));
+  const topRadiusNumber = geometry.kind === 'frustum' ? Math.sqrt(radToNumber(geometry.topRadiusSq)) : radiusNumber;
   const disk = (cap: 'base' | 'top', from: Number3): BodySurfaceDef => {
     const radial = nSub(hit, from);
-    let u = nDot(radial, frame.first) / radiusNumber;
-    let v = nDot(radial, frame.second) / radiusNumber;
+    const capRadius = cap === 'top' ? topRadiusNumber : radiusNumber;
+    let u = nDot(radial, frame.first) / capRadius;
+    let v = nDot(radial, frame.second) / capRadius;
     const norm = Math.hypot(u, v);
     if (norm > 1) {
       u /= norm;
@@ -521,10 +543,7 @@ export function bodyClickToPointDef(
   if (preferredSurface === 'base' || (preferredSurface === undefined && Math.abs(rawT) <= capTolerance)) {
     return disk('base', base);
   }
-  if (
-    geometry.kind === 'cylinder' &&
-    (preferredSurface === 'top' || (preferredSurface === undefined && Math.abs(rawT - 1) <= capTolerance))
-  ) {
+  if (geometry.kind !== 'cone' && (preferredSurface === 'top' || (preferredSurface === undefined && Math.abs(rawT - 1) <= capTolerance))) {
     return disk('top', end);
   }
   const t = Math.max(0, Math.min(1, rawT));

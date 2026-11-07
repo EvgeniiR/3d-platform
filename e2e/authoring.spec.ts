@@ -90,7 +90,15 @@ for (const profile of [
       await capture('canonical-question');
       await press(page.getByRole('tab', { name: 'Построение', exact: true }));
       await press(page.getByRole('button', { name: 'Добавить построение', exact: true }));
-      await expect(page.locator('.construction-choice')).toHaveCount(5);
+      await expect(page.locator('.construction-choice strong')).toHaveText([
+        'Точка',
+        'Отрезок',
+        'Окружность',
+        'Сечение',
+        'Плоскость',
+        'Тело',
+        'Отметка',
+      ]);
       await press(page.locator('.construction-choice').filter({ has: page.locator('strong', { hasText: /^Точка$/ }) }));
       const method = page.getByLabel('Способ задания точки');
       await method.selectOption('coords');
@@ -100,7 +108,7 @@ for (const profile of [
       await expect(page.locator('.derived-form:visible .field__error')).not.toHaveCount(0);
       await press(page.getByRole('button', { name: 'Другое построение', exact: true }));
       await press(page.locator('.construction-choice').filter({ has: page.locator('strong', { hasText: /^Сечение$/ }) }));
-      await expect(page.getByLabel('Как задана плоскость', { exact: true })).toBeVisible();
+      await expect(page.getByLabel('Как задана плоскость', { exact: true }).filter({ visible: true })).toBeVisible();
       await expect(page.locator('.construction-form__submit:visible')).toHaveCount(1);
       await nextFrames(page, 2);
       await capture('section-form');
@@ -596,7 +604,7 @@ for (const coarse of [false, true]) {
       await page.getByLabel('Side', { exact: true }).selectOption('out');
       await expect(page.getByRole('button', { name: 'Construct solid', exact: true })).toBeEnabled();
       await press(page.getByRole('button', { name: 'Construct solid', exact: true }));
-      await expect(page.locator('.created-object-notice')).toContainText('Created: Cube');
+      await expect(page.locator('.created-object-notice')).toContainText('Constructed: Cube');
       await openObjectCatalog(page);
       await expect(page.getByTestId('polyhedron-row')).toHaveCount(1);
       await press(page.locator('.topbar__history').getByRole('button', { name: 'Undo', exact: true }));

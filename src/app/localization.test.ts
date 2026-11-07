@@ -34,7 +34,7 @@ describe('language-independent lessons', () => {
     const [rejected] = await repository.listRejectedOperations();
     expect(rejected).toMatchObject({ code: 'quota-scenes', locale: 'ru' });
     setAppLocale('en');
-    expect(storedErrorMessage(rejected)).toContain('Delete a lesson');
+    expect(storedErrorMessage(rejected)).toContain('Delete a problem');
     expect(storedErrorMessage(rejected)).not.toMatch(/[А-Яа-яЁё]/);
     setAppLocale('ru');
     expect(storedErrorMessage(rejected)).toBe('В облаке уже 500 сцен');

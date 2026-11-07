@@ -59,6 +59,10 @@ The only permitted approximation is an explicitly marked decimal after an exact 
 using `≈` (D-003). This accepts that some meaningful problems cannot be completed in the
 current exact domain. A visible refusal is safer in class than a convincing wrong answer.
 
+Drawing a true curve numerically (the ellipse, parabola or hyperbola of an oblique cut of a cylinder or a
+cone, sampled from the exact plane and body) is D-003, not a substitute: nothing is read off the samples,
+and the section carries no measure the field cannot state.
+
 An unfinished polyhedron is not an approximation and is not treated as a crash. It stays
 visible with a precise explanation of what remains missing.
 
@@ -313,9 +317,10 @@ one vertex or along one edge, therefore resolves to an explanation and draws not
 
 The same object cuts a round solid, and stores what it cuts beside the plane. The accepted
 cost there is that its geometry stops being one shape: a cut of a cylinder or a cone is a
-circle across the axis and a polygon through it, and a sphere's is always a circle, so
+circle across the axis, a polygon through it and a conic (kept as its exact plane and body, the curve
+drawn numerically) when oblique, and a sphere's is always a circle, so
 `SectionGeometry` is a tagged union and drawing, area, corner naming and the offered
-constructions each answer both branches. We rejected keeping the round cuts as the loose
+constructions each answer every branch. We rejected keeping the round cuts as the loose
 points and segments they used to be. That was a stored snapshot of an answer — the very thing
 this decision rejects for the polyhedron — and it left the platform with two ways to say
 “section”, one of which silently went out of date when the solid was resized.
@@ -365,7 +370,7 @@ built by the teacher and called Oxy, Oyz or Ozx, and the orthographic drawing ma
 
 ## D-103. A plane in space is a section that cuts nothing
 
-In a scene without a polyhedron a plane is a section whose target is the space itself, with a
+A plane in space, offered in every scene, is a section whose target is the space itself, with a
 Greek letter for a name (a coordinate plane has none: it is called Oxy, Oyz or Ozx). Its defining construction is stored as for any section (D-092, D-097);
 the window drawn on it is derived from the points of the scene, and it has no measures of its
 own. A line stays two scene points, and the line two planes share is two named points where the
@@ -382,7 +387,26 @@ records each construction as the definition that fixes it (D-039, D-097).
 The accepted cost is that deleting a plane leaves the points built on it, because they hold the
 definition and not the letter; that an intersection line carries two letters beyond the ones the
 teacher chose; and that nothing is dashed behind a translucent window, so D-005 does not apply to
-it and the piercing point of a line shows no gap.
+it and the piercing point of a line shows no gap. Beside a body the window is a wash over it: the area of
+a body takes a press first, the plane is reached by its drawn side, or by a press on its fill where no body is under
+the press, and its actions stand after the sections and out of the context menus.
+
+## D-104. A teacher's solution is presented, not proved
+
+A teacher can write their own steps for a drawing: a title, prose, TeX lines and the objects a step
+lights or brings in, and an answer. It is a second source of the ordinary walkthrough (D-099), stored in
+the scene beside the sketch so that undo, autosave, sharing and the rebuild of a figure carry it, and
+labelled on the card as the teacher's and not checked by the platform. It exists with no task, with a task
+the solver refuses and beside a solved one; it is never read by a solver, and its reveal does not depend on
+the question.
+
+The rejected alternatives are a fifth solution method and editable solver steps. A method is a complete,
+justified argument (D-091), and a promise made over text nobody checked would be false in the one place
+the platform must not lie; solver steps made editable would mix checked and unchecked lines in one proof.
+
+The accepted cost is that a number written in a line stays as written when the figure is edited, that the
+reveal of the teacher's steps is not restored after a reload (there is no checked proof to bind a disclosure
+to, D-016), and that the typed answer is never compared with the exact model.
 
 ## D-094. The scene draws on request, not on every frame
 
@@ -905,7 +929,7 @@ the prepared lesson better than a lock.
 
 The accepted cost is that any edit is possible in front of the class, and an edit of the question
 itself restarts the reveal as D-024 requires. The old walkthrough checkpoint remains workspace state (D-016); saved intent and disclosure restore against the current drawing as a new baseline, without serializing the old checkpoint or live proof. A
-drawing without a solvable question has no walkthrough; the browser's full screen shows it.
+drawing with neither a solvable question nor a teacher's own solution (D-104) has no walkthrough; the browser's full screen shows it.
 
 ## Server and authentication
 
@@ -1010,7 +1034,7 @@ the strongest available password-hashing choice.
 ## D-084. Animated unfolding must remain an isometry
 
 An animated net may move rigid faces or continuously develop a zero-curvature surface.
-The cone animation changes its half-angle while rescaling azimuth so the intrinsic metric
+The cone animation (a frustum folds as the part of its whole cone) changes its half-angle while rescaling azimuth so the intrinsic metric
 is unchanged, and its endpoint is the same `SolidNet` used by the flat drawing. The base
 disk moves as one rigid piece. Cylinders remain static nets until they receive an equally
 explicit rolling model, and spheres remain unsupported.

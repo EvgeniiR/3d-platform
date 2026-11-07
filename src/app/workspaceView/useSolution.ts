@@ -44,6 +44,7 @@ export function useSolution(
   sourceScene?: Scene,
   sourceEpoch = 0,
   argumentRecheck?: { source: string; selection: string; attempt: number },
+  teacherView: Solution | null = null,
 ) {
   const { resolved, geometry, points, bodies, polyhedra } = model;
   // Scene definitions supply the provenance needed for school-theorem proofs, and the naming
@@ -191,7 +192,10 @@ export function useSolution(
     // The pair is dispatched once for the method that has just been found unable to answer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fallbackMethod]);
-  const outcome = state.solved || opening ? currentOutcome : null;
+  // The teacher's own steps (D-104) are a second source of the same card: while they are presented the solver's
+  // result is only kept to know whether the other source can be offered, and nothing is solved or requested again.
+  const teaching = state.walkthroughSource === 'teacher' && state.walkthrough !== null;
+  const outcome = !teaching && (state.solved || opening) ? currentOutcome : null;
   const incomingSolution = currentOutcome?.ok ? currentOutcome.solution : null;
   const incomingLabels = useMemo(() => [...solutionPointLabels(incomingSolution)].sort(), [incomingSolution]);
   // Lesson additions remain outside the question, but their authored names still belong
@@ -207,10 +211,10 @@ export function useSolution(
 
   // Re-enter the hidden explanation after a task/method change inside the walkthrough.
   useEffect(() => {
-    if (state.walkthrough !== null && !state.solved && !state.dragging && currentOutcome?.ok) {
+    if (state.walkthrough !== null && !teaching && !state.solved && !state.dragging && currentOutcome?.ok) {
       dispatch({ type: 'solve' });
     }
-  }, [state.walkthrough, state.solved, state.dragging, currentOutcome, dispatch]);
+  }, [state.walkthrough, teaching, state.solved, state.dragging, currentOutcome, dispatch]);
 
   /*
    * What differs from the drawing the walkthrough began with, in words: the card says it while the
@@ -257,7 +261,8 @@ export function useSolution(
    * tokens — although the solution and the steps reached are kept: entering again draws the
    * cues of the step reached.
    */
-  const drawnSolution = drawnSolutionOf(solution, state.walkthrough !== null);
+  const displayed = teaching ? teacherView : solution;
+  const drawnSolution = drawnSolutionOf(displayed, state.walkthrough !== null);
   const framingCues = useMemo<readonly Cue[]>(() => (drawnSolution ? drawnSolution.cues : []), [drawnSolution]);
   const revealedCues = useMemo(
     () => revealedCuesOf(drawnSolution, state.revealed, state.revealedStage),
@@ -320,8 +325,10 @@ export function useSolution(
     outcome,
     methodOptions,
     taskReady,
-    solution,
-    readSolution: solution,
+    solution: displayed,
+    readSolution: displayed,
+    /** The solver has an argument for the task as it stands: what the card's switch between the two sources asks. */
+    solverAvailable: incomingSolution !== null,
     changes,
     exitOffer,
     framingCues,

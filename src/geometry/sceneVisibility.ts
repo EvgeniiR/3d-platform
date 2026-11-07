@@ -249,9 +249,27 @@ export function surfaceArcHidden(
   to: Vec,
   bodyId?: string,
 ): boolean {
-  const middle = arcMidpoint(circle.center, circle.radius, from, to);
-  if (hiddenOnOwnSurface(own, visibility.eye, middle)) return true;
-  return occluded(ownerOccluders(visibility, roundKey(visibility, own, bodyId), own), visibility.eye, middle);
+  return surfacePointHidden(visibility, own, arcMidpoint(circle.center, circle.radius, from, to), bodyId);
+}
+
+/**
+ * Whether a point lying on the surface of `own` is hidden: by that surface first, then by the other
+ * bodies in front of it, except the ones that contain `own`. A piece of any curve on the surface
+ * (a circle's arc, a conic's span) asks it at a point of the curve between its ends.
+ */
+export function surfacePointHidden(visibility: SceneVisibility, own: Solid, at: Vec, bodyId?: string): boolean {
+  if (hiddenOnOwnSurface(own, visibility.eye, at)) return true;
+  return occluded(ownerOccluders(visibility, roundKey(visibility, own, bodyId), own), visibility.eye, at);
+}
+
+/** The spans of a curve lying on the surface of `own` (a conic section), each with a point of the curve inside it. */
+export function surfaceSpanPieces(
+  visibility: SceneVisibility,
+  own: Solid,
+  spans: readonly { from: Vec; to: Vec; mid: Vec }[],
+  bodyId?: string,
+): Span[] {
+  return spans.map((span) => ({ from: span.from, to: span.to, hidden: surfacePointHidden(visibility, own, span.mid, bodyId) }));
 }
 
 /** A circle lying on the surface of `own` (a round section), in pieces. */
@@ -299,6 +317,7 @@ function sameSolid(a: Solid, b: Solid): boolean {
   if (a.kind === 'sphere' && b.kind === 'sphere') return sameVec(a.center, b.center);
   if (a.kind === 'cylinder' && b.kind === 'cylinder') return sameVec(a.base, b.base) && sameVec(a.top, b.top);
   if (a.kind === 'cone' && b.kind === 'cone') return sameVec(a.base, b.base) && sameVec(a.apex, b.apex);
+  if (a.kind === 'frustum' && b.kind === 'frustum') return sameVec(a.base, b.base) && sameVec(a.top, b.top) && a.topRadius === b.topRadius;
   return false;
 }
 

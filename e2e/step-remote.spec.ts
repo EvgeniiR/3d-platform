@@ -111,7 +111,7 @@ test('the step caption takes no presses and keeps clear of the view buttons and 
   }, box);
   expect(hits.every((inside) => !inside)).toBe(true);
 
-  // It overlaps neither the “Annotations” button nor the camera view buttons.
+  // It overlaps neither the “Draw over” button nor the camera view buttons.
   const others = await page.evaluate(() => {
     const boxes: { label: string; left: number; top: number; right: number; bottom: number }[] = [];
     for (const element of Array.from(

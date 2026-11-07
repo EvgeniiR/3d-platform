@@ -314,7 +314,7 @@ function projectionResultStep(built: ProjectionConstruction): SolutionStep {
       id: 'point-in-plane',
       title: tr('Точка лежит в плоскости'),
       lines: [`\\vec n\\cdot${vectorTex(through, point)}=0`],
-      note: tr('Вектор {{0}}{{1}} перпендикулярен нормали плоскости {{2}}: точка {{3}} лежит в ней, и проектировать её нечем.', [
+      note: tr('Вектор {{0}}{{1}} перпендикулярен нормали плоскости {{2}}: точка {{3}} лежит в ней, и её проекция — она сама.', [
         displayName(through.name),
         displayName(point.name),
         given.name.display,

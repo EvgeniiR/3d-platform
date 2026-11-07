@@ -27,7 +27,9 @@ meaning; only the active givens enter the scene, a missing mode code in an old d
 the original definition, and imported inactive fields are discarded with a remark. Canonical
 lengths for reasoning are derived on demand, never saved as extra givens; coordinate and school
 explanations show the derivation before using a length obtained from alternative data. Vertex
-order is the base ring followed by the upper ring or apex, shared with the solvers that index it.
+order is the base ring followed by the upper ring or apex, shared with the solvers that index it. A regular
+truncated pyramid is such a hull figure with no solver of its own: the coordinate method answers it, the
+template-bound geometric methods refuse it.
 
 Constructions that invert a given (an angle, a diagonal, a projection point) are exact only
 where the result stays in the radical field. Supported base and inclination angles are closed
@@ -36,9 +38,13 @@ outside the field are different refusals (D-069); no numeric construction stands
 Choices are not extra symbolic parameters (D-004): problem variants vary only the active stated
 lengths.
 
-Round bodies are separate bodies (D-001, `src/model/bodies.ts`). The exact section workflow
-covers planes perpendicular to a cylinder or cone axis, axial planes, and every plane of a
-sphere; an oblique conic is refused, not drawn with a substitute curve (D-069). A section task
+Round bodies are separate bodies (D-001, `src/model/bodies.ts`): a cylinder, a cone, a frustum of a cone (two
+radii, the upper the smaller) and a sphere. The exact section workflow covers planes perpendicular to the axis of
+a cylinder, cone or frustum, axial planes (a trapezoid for a frustum), planes parallel to a cylinder's
+axis (a rectangle) and planes through a cone's apex (an isosceles triangle), and every plane of a
+sphere. Any other plane of a cylinder or a cone is a conic: the section keeps the exact plane and body, the
+true curve is sampled numerically only to draw it (D-003, `src/geometry/conicOutline.ts`), and no measure is
+read off the samples (D-069). A frustum is cut only across the axis and axially. A section task
 has one target body and one answer; where the same plane meets another body the drawing shows
 that intersection as context.
 
@@ -201,7 +207,8 @@ point definitions (`src/model/sphereCenters.ts`); "inscribed in / circumscribed 
 the current geometry (`src/model/bodyRelations.ts`) and drops from the name when an edit breaks it (D-013).
 Surface points and bodies are one dependency graph with stable `body-N` ids; rebuild and deletion propagate through both, so
 no surface point survives the body it names, and
-the same chart maps every such point to the cylinder or cone net. The sphere's silhouette is a conceptual
+the same chart maps every such point to the cylinder, cone or frustum net (the radius of a frustum's circle is
+linear in the height share). The sphere's silhouette is a conceptual
 outline that polyhedron faces do not dash; the equator (D-083) is omitted when the view runs nearly along
 its axis. The axial section of a cylinder or cone is one exact undoable plan (`on-body` points at u = ±1
 plus the apex); there is none for a sphere (no distinguished plane, D-083). A round template has no
@@ -211,6 +218,12 @@ vertices, so "add vertex" is replaced by "Start a separate polyhedron".
 on every resolve and fails explicitly otherwise, never returning the centroid under a stronger name. An
 auxiliary point made during a segment's construction stores its origin and is removed with the lines only
 if orphaned; bulk cleanup is one history action. A segment selected in the inspector is transient UI state.
+
+`triangle-point` (centroid, incentre, circumcentre, orthocentre of any three points), `bisector-foot` and
+`common-perpendicular` are semantic `PointDef`s on any points of the scene (`src/model/triangleCentres.ts`, sharing the
+arithmetic of the face circles); a degenerate triangle, parallel or meeting lines and a side length outside the exact numbers
+are refused in words. The sum and difference of vectors reuse `translate`. No solver reads these points, so
+`src/model/frameView.ts` leaves them out and a task that names one is refused in words.
 
 ## Plane sections
 
@@ -228,23 +241,41 @@ unchanged; only the readers that interpret a plane go through `planeRef.ts`, whi
 a construction that fixes no plane (D-069). A plane in space (and the points built on it) may also name a
 coordinate plane (no points, `coordinate-xy|yz|zx`) or the plane through one point perpendicular to an axis
 (`axis-perpendicular-x|y|z`); a section of a body, a task field and `reflect-plane`/`normal-offset` cannot hold these
-forms, and the solvers refuse them in words (D-102).
+forms, and the solvers refuse them in words (D-102). The tangent plane of a cylinder or a cone at a lateral point is the same kind of form (`tangent-generator`, normal (u × v) × u: exact, no radius); a sphere's is the plane perpendicular to the radius. The tangent plane starts from the body: a press on its surface places the point and builds the plane in one step (`add-tangent-plane-at`).
 
-**A plane in space** (D-103) is a section whose `target` is `'space'`, offered only where the scene has no polyhedron,
+**A plane in space** (D-103) is a section whose `target` is `'space'`, offered in every scene (beside a body its actions follow the section ones and a face or a section is also a plane operand),
 with a Greek `name` (a coordinate plane has none and is called Oxy, Oyz or Ozx on every surface). Its geometry is a `window`: the exact plane plus corners derived from the points of the
-scene, one size for every plane, and a chosen plane hints past it (`src/geometry/planeWindow.ts`), so it has no measures and never moves the view. `on-plane` (a point by two of its
+scene, one size for every plane, reaching past every point and the radius of every round solid, and a chosen plane hints past it (`src/geometry/planeWindow.ts`), so it has no measures and never moves the view. `on-plane` (a point by two of its
 coordinates) and `translate` (a point moved by a vector) are the point definitions that build on it;
 `src/model/relations.ts` answers how two points, lines and planes stand to each other, and `src/app/planeConstructions.ts`
 builds the lines and feet and plans «Show the coordinate planes», the one action (`add-coordinate-planes`, one history step, each plane its own palette colour) that every button for it asks. The solver learns none of it: `solverFrameView` strips these objects.
 
 **The geometry is a tagged union**: a polygon, or a circle with `radiusSq` (a cut of a round solid
-perpendicular to the axis, or any plane of a sphere; an axial plane gives a rectangle or triangle).
+perpendicular to the axis, or any plane of a sphere; an axial plane gives a rectangle or triangle, as does
+a plane parallel to a cylinder's axis or through a cone's apex).
 Calling a circle a polyline would be the approximation the platform refuses (D-069), so every reader
-answers both branches. An oblique cut of a cylinder or cone is refused. A contact (a touched vertex or
-edge, a sphere's tangent point, a cone's apex) has zero area and is a section's `contact` outcome, not
+answers every branch. An oblique cut of a cylinder or cone is a third branch, `conic` (ellipse, parabola or
+hyperbola, classified exactly by the angle of the plane against the axis and the cone's half-angle): no
+vertices and sides, no area task, no net, no translation, and an area only for an ellipse that lies whole in a
+cylinder, exact when its root is, else marked `≈`. A contact (a touched vertex or
+edge, a sphere's tangent point, a cone's apex, a generator of a cylinder or cone) has zero area and is a section's `contact` outcome, not
 an error: it is drawn as a marked point or segment, offers no vertices-and-sides, and a form that would
 build a new section on it refuses in the same words. A scene made only of round solids says there is no
 polyhedron to cut.
+
+Bodies are related by what the geometry says now, never by a stored fact (D-013, `src/model/bodyRelations.ts`).
+Two cones with one apex and axis, or two polyhedra that are images of each other under the homothety about a common
+corner, are similar with the exact ratio of heights k; the claim is dropped when an edit breaks it. The part cut off
+by a section parallel to the base is an ordinary new cone (its centre and radius written against the section's plane,
+so it follows the plane when the slider moves it) or the side polyhedron holding the apex. **Pour to a level** makes the
+horizontal section and the part below it in the fixed water colour: a cylinder, a frustum or the similar cone follow
+the slider, and so does a polyhedron: its corners are points on the edges that slide with the plane while it crosses the
+same edges, and the pour is repeated, the earlier corners and sides removed, only where the plane passes a vertex. The
+slider of a horizontal plane runs upward to the right whichever way its three points are named, and sits on the water
+as well as on the section. The filled share (`src/model/liquidFill.ts`) and k, k², k³ are read from the geometry and sit behind the
+closed reveal with the other measures (D-059). The vertices, edges and faces of the hull and V − E + F come from
+`src/model/eulerCounts.ts`; `tetrahedron-box` is the point (x + y + z − w) / 2 of the parallelepiped a tetrahedron
+completes to. The solver does not read the objects of this paragraph.
 
 **Identity** comes from the whole definition (D-039): target, form and the plane's key, which forgets the
 orders a construction does not mean (three points sorted, two parallel lines in either order, refs of a
@@ -351,6 +382,14 @@ section). The id stays (D-039); `SceneSection.shift` is a property of the object
   disabled with its reason, its letters are built on the moved cut with the same `shift`, and "Construct
   center" of a moved circular cut waits. A malformed share in a document is an error (D-075), since a
   section silently drawn on another plane would change the mathematics.
+
+## A teacher's marks
+
+A mark (`src/model/marks.ts`, `markDefinition.ts`) is a claim the teacher draws on the figure: an angle, a right
+angle, equal segments or parallel lines. It is checked by the exact model (dot, cross and squared-length sign tests
+in `Rad`), refused in words when false at creation, and kept with its reason when an edit later makes it false, in
+which case it is neither drawn nor pickable. Its id comes from its definition, not from its count of arcs, ticks or
+arrows; segments of exactly one length take the same ticks, a longer one the next count. `Scene.marks` is absent when empty, and a mark goes with any point it names. Marks are made from the action lists and from the Mark route of Add construction.
 
 ## The name of a point
 

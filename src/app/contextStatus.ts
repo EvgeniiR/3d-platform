@@ -13,6 +13,9 @@ export interface ContextStatus {
   message: string;
 }
 
+/** The constructions on planes that sit in other groups: beside a polyhedron they follow the section and never lead. */
+const PLANE_FOLLOW_UPS: ReadonlySet<string> = new Set(['plane-projection', 'line-plane-point', 'plane-plane-line']);
+
 /**
  * Build the neutral selection hint without recreating the object's command rules.
  * `objectActions` decides whether a construction exists, is disabled, and what its next
@@ -48,7 +51,14 @@ export function selectionContextStatus(
      * is answered with that refusal instead, because the two states look identical from
      * the strip and mean opposite things.
      */
-    const actions = multiObjectActions(context, selections);
+    // A mark is an annotation, a centre of a triangle is what any three points offer, and beside a polyhedron a plane is a
+    // follow-up to the section: none of them is the construction the set was chosen for.
+    const actions = multiObjectActions(context, selections).filter(
+      (action) =>
+        action.group !== 'marks' &&
+        action.group !== 'triangle' &&
+        !(context.faces.length > 0 && (action.group === 'planes' || PLANE_FOLLOW_UPS.has(action.id))),
+    );
     // Only a construction the set was chosen for is quoted. A ready “Project a segment…” beside a refused pair of parallel sections is no answer for two skew edges,
     // so then the strip sends the teacher to the list without recommending any of it.
     // An open-ended request — the polyhedron on points — only goes on choosing, so it is
@@ -57,7 +67,7 @@ export function selectionContextStatus(
       action.effect.kind === 'collect' && action.effect.request.atLeast !== undefined;
     const refused = actions.find((action) => action.disabled && action.hint);
     const continuing = actions.find((action) => !action.disabled);
-    const mode = selections.length === 3 ? tr('Три объекта') : selections.length > 3 ? tr('Выбрано точек') : tr('Два объекта');
+    const mode = selections.length === 3 ? tr('Три объекта') : selections.length > 3 ? tr('Выбрано объектов: {{0}}', [selections.length]) : tr('Два объекта');
     const leading = leadingAction(actions);
     if (leading) return { mode, message: tr('Выбраны: {{0}} — {{1}}', [names, inColumn(leading.label)]) };
     if (actions.some((action) => !action.disabled && !openEnded(action))) {

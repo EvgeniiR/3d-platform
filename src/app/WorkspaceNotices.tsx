@@ -48,10 +48,7 @@ export function WorkspaceNotices({
       ) : null}
       {publicationSource?.documentId === state.documentId ? (
         <div className="catalog-source" role="status">
-          {tr('Открыта копия задачи «')}
-          {publicationSource.detail.title}
-          {tr('». Автор: ')}
-          {publicationSource.detail.authorName ?? tr('не указан')}.
+          {tr('Открыта копия задачи «{{0}}». Автор: {{1}}.', [publicationSource.detail.title, publicationSource.detail.authorName ?? tr('не указан')])}
           <Button variant="ghost" onClick={() => void openPublicationPreview(publicationSource.detail.publicationId)}>
             {tr('Публикация и обсуждение')}
           </Button>

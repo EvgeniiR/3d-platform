@@ -13,7 +13,8 @@
  * sweeping over figures rather than by looking at a scene.
  */
 
-import { niceStep } from '../geometry/niceStep';
+import { MIN_RADIUS } from '../geometry/extent';
+import { cleanNumber, ladderStep } from '../geometry/gridScale';
 import type { Vec } from '../geometry/vec';
 import type { MeasureScale } from '../math/dimension';
 import { COORDINATE_AXES, type CoordinateAxis } from '../model/coordinateFrame';
@@ -27,11 +28,17 @@ export interface AxisFrame {
   radius: number;
   /** The scene's screen unit: the offsets for the arrowhead and the letter are measured from it. */
   unit: number;
+  /** The step of the marks on the axes (`gridStep`); one unit when absent. */
+  step?: number;
 }
 
-/** The axis length is rounded to a quarter of a unit: otherwise the axes would be rebuilt every frame. */
-export function quantizeAxis(value: number, outward = false): number {
-  return Math.max((outward ? Math.ceil(value * 4) : Math.round(value * 4)) / 4, 0.25);
+/**
+ * The axis length is rounded to a quarter of a mark's step (a quarter of a unit while the marks stand at
+ * every unit): otherwise the axes would be rebuilt every frame of a drag.
+ */
+export function quantizeAxis(value: number, outward = false, step = 1): number {
+  const quantum = step / 4;
+  return cleanNumber(Math.max((outward ? Math.ceil(value / quantum - 1e-9) : Math.round(value / quantum)) * quantum, quantum));
 }
 
 /**
@@ -42,7 +49,7 @@ export function quantizeAxis(value: number, outward = false): number {
  * We intersect it with the axis ray and leave room for the letter itself.
  */
 function axisReach(frame: AxisFrame, dir: readonly [number, number, number], labelGap: number): number {
-  const limit = Math.max(frame.radius, 1) * 1.25 - labelGap;
+  const limit = Math.max(frame.radius, MIN_RADIUS) * 1.25 - labelGap;
   const along = frame.centre[0] * dir[0] + frame.centre[1] * dir[1] + frame.centre[2] * dir[2];
   const centreLengthSq = frame.centre[0] ** 2 + frame.centre[1] ** 2 + frame.centre[2] ** 2;
   const perpendicular = Math.max(centreLengthSq - along * along, 0);
@@ -74,15 +81,15 @@ export function axisSpan(frame: AxisFrame, axis: 0 | 1 | 2): { forward: number; 
   return {
     // Rounding inward can consume the small space available beyond an axial vertex.
     // One outward quarter-unit is the existing fit tolerance for axis decoration.
-    forward: quantizeAxis(Math.min(outward, axisReach(frame, dir, labelGap)), true),
-    backward: quantizeAxis(Math.min(inward, axisReach(frame, back, labelGap))),
+    forward: quantizeAxis(Math.min(outward, axisReach(frame, dir, labelGap)), true, frame.step),
+    backward: quantizeAxis(Math.min(inward, axisReach(frame, back, labelGap)), false, frame.step),
   };
 }
 
 /** Keep the whole arrow cone beyond the figure, including a vertex's visible marker. */
 export function axisHeadHeight(frame: AxisFrame, axis: 0 | 1 | 2, forward: number, drawScale: number): number {
   const wanted = frame.unit * 0.07 * drawScale;
-  const vertexRadius = Math.max(frame.unit * 0.017, 0.02) * drawScale;
+  const vertexRadius = frame.unit * 0.017 * drawScale;
   const readingGap = frame.unit * 0.02;
   const available = forward - Math.max(frame.max[axis], 0) - vertexRadius - readingGap;
   // At the largest classroom scale a full-size head and its letter may not both fit.
@@ -138,6 +145,15 @@ export type UnitVectorName = (typeof UNIT_VECTOR_NAMES)[number];
  */
 export const unitVectorsAvailable = (scale: MeasureScale): boolean => scale.kind !== 'symbol';
 
+/** A unit shorter than this on the screen draws no unit vector: a vector is never drawn longer than its unit (D-069). */
+export const UNIT_VECTOR_LEAST_PX = 24;
+/** Back in at this length: the arrows do not flicker while the camera hovers at the edge. */
+export const UNIT_VECTOR_BACK_PX = 28;
+
+/** Whether the unit vectors may be drawn when a unit takes `pixels` on the screen, given whether they were. */
+export const unitVectorsLongEnough = (was: boolean, pixels: number): boolean =>
+  pixels >= (was ? UNIT_VECTOR_LEAST_PX : UNIT_VECTOR_BACK_PX);
+
 /** Whether the unit vectors are drawn: they are part of the axes and appear only with them. */
 export const unitVectorsDrawn = (flags: { axes: boolean; unitVectors: boolean }): boolean => flags.axes && flags.unitVectors;
 
@@ -156,7 +172,7 @@ export function drawnFlags<T extends { unitVectors: boolean; axisNumbers: boolea
 export const axisNumbersDrawn = (flags: { axes: boolean; axisNumbers: boolean }): boolean => flags.axes && flags.axisNumbers;
 
 /**
- * Which integers of an axis are written: every `step`-th one, the smallest of 1, 2, 5, 10, … at which
+ * Which marks of an axis are written: the multiples of a stop of the ladder (`ladderStep`), the least at which
  * two neighbouring numbers do not touch on screen.
  *
  * `unitOnScreen` is the vector from the tick k to the tick k + 1 as the camera sees it, the smallest
@@ -169,7 +185,7 @@ export function tickLabelStep(unitOnScreen: readonly [number, number], label: { 
   const [dx, dy] = [Math.abs(unitOnScreen[0]), Math.abs(unitOnScreen[1])];
   if (Math.hypot(dx, dy) < 1e-3) return Infinity;
   const across = Math.min(dx > 1e-9 ? (label.width + gap) / dx : Infinity, dy > 1e-9 ? (label.height + gap) / dy : Infinity);
-  return niceStep(across);
+  return ladderStep(across);
 }
 
 /** A unit vector as an arrow from the origin. */

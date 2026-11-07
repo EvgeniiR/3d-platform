@@ -2,7 +2,7 @@ import { tr } from '../i18n/messages';
 /**
  * Round solids of the scene, resolved from their definitions.
  *
- * A cylinder, a cone and a sphere are not describable by a list of faces, so they live
+ * A cylinder, a cone, a frustum of a cone and a sphere are not describable by a list of faces, so they live
  * beside the polyhedron rather than inside it (D-001 as amended). What they share with
  * everything else in the scene is how they are stored: by meaning. The axis is a pair of
  * points, the radius is a definition and not a number, and moving a vertex moves the
@@ -16,7 +16,7 @@ import { tr } from '../i18n/messages';
 
 import type { Solid } from '../geometry/quadric';
 import { displayName } from '../math/format';
-import { radDiv, radMul, radSign, type Rad } from '../math/rad';
+import { radDiv, radMul, radSign, radSub, radToNumber, type Rad } from '../math/rad';
 import { ExprError, parseExact } from '../math/parse';
 import { vApprox, vCross, vDot, vEq, vIsZero, vLenSq, vSub, type V3 } from '../math/vec3';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
@@ -25,6 +25,8 @@ import type { BodyRadius, NewBody, ResolvedScene, Scene, SceneBody } from './typ
 export type BodyGeometry =
   | { kind: 'cylinder'; base: V3; top: V3; radiusSq: Rad }
   | { kind: 'cone'; base: V3; apex: V3; radiusSq: Rad }
+  /** A cone cut by a plane parallel to its base: `radiusSq` is the lower base's, `topRadiusSq` the smaller upper one's. */
+  | { kind: 'frustum'; base: V3; top: V3; radiusSq: Rad; topRadiusSq: Rad }
   | { kind: 'sphere'; center: V3; radiusSq: Rad };
 
 export interface ResolvedBody {
@@ -59,12 +61,23 @@ export function resolveBodyGeometry(
 
   const bottom = at(body.base);
   if (typeof bottom === 'string') return bottom;
-  const other = at(body.kind === 'cylinder' ? body.top : body.apex);
+  const other = at(body.kind === 'cone' ? body.apex : body.top);
   if (typeof other === 'string') return other;
   if (vEq(bottom, other)) {
-    return body.kind === 'cylinder'
-      ? tr('Основания цилиндра стоят в одной точке: высоты нет')
-      : tr('Вершина конуса совпала с центром основания: высоты нет');
+    return body.kind === 'cone'
+      ? tr('Вершина конуса совпала с центром основания: высоты нет')
+      : body.kind === 'frustum'
+        ? tr('Центры оснований усечённого конуса совпали: высоты нет')
+        : tr('Центры оснований цилиндра совпали: высоты нет');
+  }
+  if (body.kind === 'frustum') {
+    const topRadiusSq = resolveRadius(body.topRadius, at, bodyAt);
+    if (typeof topRadiusSq === 'string') return topRadiusSq;
+    if (radSign(topRadiusSq) <= 0) return tr('Радиус должен быть положительным');
+    // The lower base is the larger one; equal radii make a cylinder and a larger upper one an inverted cone.
+    if (radSign(radSub(radiusSq, topRadiusSq)) <= 0)
+      return tr('Радиус верхнего основания усечённого конуса должен быть меньше радиуса нижнего');
+    return { kind: 'frustum', base: bottom, top: other, radiusSq, topRadiusSq };
   }
   return body.kind === 'cylinder'
     ? { kind: 'cylinder', base: bottom, top: other, radiusSq }
@@ -84,7 +97,15 @@ export function solidOfBody(shape: BodyGeometry, radiusSq: number): Solid {
     ? { kind: 'sphere', center: vApprox(shape.center), radius }
     : shape.kind === 'cylinder'
       ? { kind: 'cylinder', base: vApprox(shape.base), top: vApprox(shape.top), radius }
-      : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
+      : shape.kind === 'frustum'
+        ? {
+            kind: 'frustum',
+            base: vApprox(shape.base),
+            top: vApprox(shape.top),
+            radius,
+            topRadius: Math.sqrt(Math.max(0, radToNumber(shape.topRadiusSq))),
+          }
+        : { kind: 'cone', base: vApprox(shape.base), apex: vApprox(shape.apex), radius };
 }
 
 /**
@@ -101,7 +122,7 @@ export function sceneBodyLookup(bodies: readonly SceneBody[], at: (id: string) =
     if (known !== undefined) return known;
     const body = bodies.find((candidate) => candidate.id === id);
     if (!body) return tr('Тело, радиус которого взят, удалено');
-    if (visiting.has(id)) return tr('Радиусы тел ссылаются друг на друга по кругу');
+    if (visiting.has(id)) return tr('Радиусы тел заданы друг через друга по кругу');
     visiting.add(id);
     const geometry = resolveBodyGeometry(body, at, lookup);
     visiting.delete(id);
@@ -176,7 +197,7 @@ function resolveRadius(radius: BodyRadius, at: (id: string) => V3 | string, body
       if (plane.length < 3) return tr('Для плоскости нужны три точки');
       // d² = (n·(X−P))² / |n|²: the root is never taken, so the radius stays exact wherever the division does.
       const normal = vCross(vSub(plane[1], plane[0]), vSub(plane[2], plane[0]));
-      if (vIsZero(normal)) return tr('Точки плоскости радиуса лежат на одной прямой');
+      if (vIsZero(normal)) return tr('Точки плоскости, до которой отсчитан радиус, лежат на одной прямой');
       const offset = vDot(normal, vSub(from, plane[0]));
       return radDiv(radMul(offset, offset), vLenSq(normal)) ?? tr('Радиус не вычисляется');
     }
@@ -195,14 +216,16 @@ function atAll(ids: readonly string[], at: (id: string) => V3 | string): V3[] | 
 
 /** The bodies whose radius this one takes: if any of them disappears, so does this body. */
 export function bodyBodyRefs(body: NewBody | SceneBody): string[] {
-  return body.radius.kind === 'body-radius' ? [body.radius.bodyId] : [];
+  const radii = body.kind === 'frustum' ? [body.radius, body.topRadius] : [body.radius];
+  return radii.flatMap((radius) => (radius.kind === 'body-radius' ? [radius.bodyId] : []));
 }
 
 /** The points the body rests on: if any of them disappears, so does the body. */
 export function bodyRefs(body: NewBody | SceneBody): string[] {
   const radius = radiusRefs(body.radius);
   if (body.kind === 'sphere') return [body.center, ...radius];
-  return body.kind === 'cylinder' ? [body.base, body.top, ...radius] : [body.base, body.apex, ...radius];
+  if (body.kind === 'frustum') return [body.base, body.top, ...radius, ...radiusRefs(body.topRadius)];
+  return body.kind === 'cone' ? [body.base, body.apex, ...radius] : [body.base, body.top, ...radius];
 }
 
 /**
@@ -212,6 +235,8 @@ export function bodyRefs(body: NewBody | SceneBody): string[] {
 export function mapBodyRefs<T extends NewBody | SceneBody>(body: T, map: (ref: string) => string): T {
   const radius = mapRadiusRefs(body.radius, map);
   if (body.kind === 'sphere') return { ...body, center: map(body.center), radius };
+  if (body.kind === 'frustum')
+    return { ...body, base: map(body.base), top: map(body.top), radius, topRadius: mapRadiusRefs(body.topRadius, map) };
   return body.kind === 'cylinder'
     ? { ...body, base: map(body.base), top: map(body.top), radius }
     : { ...body, base: map(body.base), apex: map(body.apex), radius };

@@ -4,11 +4,11 @@ import { CoplanarFaceChoices, PolyhedronFaceChoices } from './FaceChoices';
 /** The inspectors of a face, a circle, a polyhedron on points and a round body. */
 
 import type { ReactNode } from 'react';
-import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import { faceName, faceRefsForDisplay } from '../../model/sceneNames';
 import { canonicalFaceKey } from '../../model/sceneObjects';
 import { bodyWord, describeBody, describeCircle } from '../../model/sceneWording';
-import { bodyMeasures, circleMeasures, faceMeasures } from '../../model/measures';
+import { bodyMeasures, circleMeasures, eulerMeasures, faceMeasures } from '../../model/measures';
+import { relationRows } from '../../model/similarityMeasures';
 import { bodyColor, polyhedronColor } from '../../scene/palette';
 import { polyhedronTitle } from '../../app/polyhedronConstructions';
 import { Callout } from '../atoms';
@@ -16,11 +16,26 @@ import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
 import type { InspectorContext } from './inspectorContext';
 import { MeasureReveal } from './panelParts';
+import { SectionShiftControl } from './SectionInspector';
+import { levelSectionOf } from '../../app/liquidLevel';
 
-/** «Многогранник на выбранных точках: вершин 6, граней 8» — what the hull of the points came to. */
-function polyhedronFacts(found: ResolvedPolyhedron): string {
-  const vertices = new Set(found.faces.flatMap((face) => face.ids)).size;
-  return tr('Многогранник на выбранных точках: вершин {{0}}, граней {{1}}.', [vertices, found.faces.length]);
+/** The slider that moves the level, on the water itself: the section it stands on is not the object the teacher selected. */
+function levelControl(ctx: InspectorContext, host: { kind: 'body' | 'polyhedron'; id: string }): ReactNode {
+  const { props, scene } = ctx;
+  const section = levelSectionOf(scene, host);
+  if (!section) return null;
+  return (
+    <SectionShiftControl
+      scene={scene}
+      resolved={props.resolved}
+      faces={props.faces}
+      section={section}
+      drawn={Boolean(props.sections.find((candidate) => candidate.id === section.id)?.geometry)}
+      scale={props.state.scale}
+      dispatch={props.dispatch}
+      openAtStart
+    />
+  );
 }
 
 export function inspectFace(ctx: InspectorContext, selection: Extract<SceneObjectSelection, { kind: 'face' }>): ReactNode {
@@ -120,12 +135,11 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
   const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
   const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
   if (!polyhedron) return unavailable;
-  // The heading already names the object by the points it stands on; the line below says
-  // what it is — a polyhedron drawn and measured, never cut (D-001) — or why it is not.
+  // The heading names the polyhedron by its kind and its points (the water by its name); it is drawn and measured, never cut (D-001).
   return shell(
     title,
     <>
-      {found && found.error === null ? <p className="definition-card">{polyhedronFacts(found)}</p> : null}
+      {levelControl(ctx, { kind: 'polyhedron', id: selection.id })}
       <PolyhedronFaceChoices props={props} id={selection.id} />
       {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
       {main}
@@ -140,6 +154,12 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
       )}
       {removals}
     </>,
+    found && found.error === null
+      ? [
+          ...eulerMeasures(found.faces.map((face) => face.positions)),
+          ...relationRows(scene, { kind: 'polyhedron', id: selection.id }, props.state.scale),
+        ]
+      : [],
   );
 }
 
@@ -153,6 +173,7 @@ export function inspectBody(ctx: InspectorContext, selection: Extract<SceneObjec
     title,
     <>
       <strong>{describeBody(scene, body)}</strong>
+      {levelControl(ctx, { kind: 'body', id: body.id })}
       {resolvedBody?.error ? <Callout kind="error">{resolvedBody.error}</Callout> : null}
       {main}
       {furtherActions}
@@ -166,6 +187,8 @@ export function inspectBody(ctx: InspectorContext, selection: Extract<SceneObjec
       )}
       {removals}
     </>,
-    resolvedBody?.geometry ? bodyMeasures(resolvedBody.geometry, state.scale) : [],
+    resolvedBody?.geometry
+      ? [...bodyMeasures(resolvedBody.geometry, state.scale), ...relationRows(scene, { kind: 'body', id: body.id }, state.scale)]
+      : [],
   );
 }

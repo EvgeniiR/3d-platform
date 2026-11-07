@@ -74,7 +74,7 @@ export function crossFailureText(why: CrossFailure): string {
     case 'parallel':
       return tr('прямые параллельны или совпадают');
     case 'skew':
-      return tr('прямые скрещиваются и не пересекаются');
+      return tr('прямые скрещиваются: они не параллельны и не лежат в одной плоскости');
     default:
       return tr('точку пересечения не удалось выразить точно');
   }

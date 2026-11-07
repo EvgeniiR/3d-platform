@@ -103,4 +103,63 @@ describe('section of a round solid', () => {
     expect(cut.ok).toBe(false);
     if (!cut.ok) expect(cut.reason).toContain('эллипс');
   });
+
+  it('a plane parallel to a cylinder axis gives a rectangle of the cylinder height off the axis', () => {
+    // The plane x = 1 cuts the base circle of radius 2 in a chord of length 2·√3.
+    const cut = solidSection(cylinder, plane(v3int(1, 0, 0), v3int(1, 1, 0), v3int(1, 0, 1)));
+    expect(cut.ok).toBe(true);
+    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('a polygon was expected');
+    expect(cut.section.shape).toBe('parallel-to-axis');
+    const [a, b, c] = cut.section.polygon;
+    expect(radToNumber(vLenSq(vSub(b, a)))).toBeCloseTo(12, 10);
+    expect(radToNumber(vLenSq(vSub(c, b)))).toBeCloseTo(25, 10);
+  });
+
+  it('a plane touching a cylinder along a generator is a contact on its two ends', () => {
+    const cut = solidSection(cylinder, plane(v3int(2, 0, 0), v3int(2, 1, 0), v3int(2, 0, 1)));
+    expect(cut.ok).toBe(false);
+    if (cut.ok) return;
+    expect(cut.kind).toBe('contact');
+    expect(cut.contact).toHaveLength(2);
+  });
+
+  it('a parallel plane beyond the radius misses the cylinder', () => {
+    const cut = solidSection(cylinder, plane(v3int(3, 0, 0), v3int(3, 1, 0), v3int(3, 0, 1)));
+    expect(cut.ok).toBe(false);
+    if (!cut.ok) expect(cut.kind).toBe('empty');
+  });
+
+  it('a plane through the apex of a cone gives an isosceles triangle on a chord of the base', () => {
+    // Through the apex (0,0,4) and the chord x = 1 of the base: the chord is 2·√3 long.
+    const cut = solidSection(cone, plane(v3int(0, 0, 4), v3int(1, 0, 0), v3int(1, 1, 0)));
+    expect(cut.ok).toBe(true);
+    if (!cut.ok || cut.section.kind !== 'polygon') throw new Error('a polygon was expected');
+    expect(cut.section.shape).toBe('through-apex');
+    const [a, b, apex] = cut.section.polygon;
+    expect(radToNumber(vLenSq(vSub(b, a)))).toBeCloseTo(12, 10);
+    expect(radToNumber(vLenSq(vSub(apex, a)))).toBeCloseTo(radToNumber(vLenSq(vSub(apex, b))), 10);
+  });
+
+  it('a plane through the apex touching the cone is a contact along a generator', () => {
+    const cut = solidSection(cone, plane(v3int(0, 0, 4), v3int(2, 0, 0), v3int(2, 1, 0)));
+    expect(cut.ok).toBe(false);
+    if (cut.ok) return;
+    expect(cut.kind).toBe('contact');
+    expect(cut.contact).toHaveLength(2);
+  });
+
+  it('a plane through the apex that misses the base touches the cone at the apex only', () => {
+    const cut = solidSection(cone, plane(v3int(0, 0, 4), v3int(3, 0, 0), v3int(3, 1, 0)));
+    expect(cut.ok).toBe(false);
+    if (cut.ok) return;
+    expect(cut.kind).toBe('contact');
+    expect(cut.contact).toHaveLength(1);
+  });
+
+  it('a frustum is cut only across the axis and along it', () => {
+    const frustum: BodyGeometry = { kind: 'frustum', base: v3int(0, 0, 0), top: v3int(0, 0, 4), radiusSq: int(9), topRadiusSq: int(4) };
+    const cut = solidSection(frustum, plane(v3int(1, 0, 0), v3int(1, 1, 0), v3int(1, 0, 1)));
+    expect(cut.ok).toBe(false);
+    if (!cut.ok) expect(cut.kind).toBe('unsupported');
+  });
 });

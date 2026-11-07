@@ -64,6 +64,7 @@ function worded(before: Scene, lost: Ids): string | null {
     points: before.points.filter((item) => lost.points.includes(item.id)),
     segments: before.segments.filter((item) => lost.segments.includes(item.id)),
     circles: before.circles.filter((item) => lost.circles.includes(item.id)),
+    marks: [],
     polyhedra: before.polyhedra.filter((item) => lost.polyhedra.includes(item.id)),
     sections: before.sections.filter((item) => lost.sections.includes(item.id)),
     bodies: before.bodies.filter((item) => lost.bodies.includes(item.id)),

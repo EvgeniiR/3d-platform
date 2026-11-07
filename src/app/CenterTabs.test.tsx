@@ -35,11 +35,11 @@ describe('direct figure framing', () => {
         );
         const notes = host.querySelector<HTMLButtonElement>('.center-tabs__notes')!;
         expect(notes).not.toBeNull();
-        expect(notes.textContent).toBe('Пометки');
+        expect(notes.textContent).toBe('Рисовать поверх');
         expect(notes.querySelector('svg')).not.toBeNull();
         expect(notes.disabled).toBe(practice);
         expect(notes.hidden).toBe(false);
-        expect(notes.title).toBe(practice ? 'Пометки недоступны во время знакомства' : '');
+        expect(notes.title).toBe(practice ? 'Рисование поверх недоступно во время знакомства' : '');
         if (practice) {
           const before = document.activeElement;
           notes.focus();

@@ -224,7 +224,7 @@ describe('goal-independent checked mathematical fragments', () => {
       expect(fragment.title).toBe(context.title);
       expect(fragment.lines).toEqual(['BD^{2}=AB^{2}+AD^{2}', 'BD^{2}=9+16=25', 'BD=5']);
       expect(fragment.notes).toHaveLength(1);
-      expect(fragment.notes[0]).toContain(locale === 'ru' ? 'прямоугольный' : 'right-angled');
+      expect(fragment.notes[0]).toContain(locale === 'ru' ? 'прямоугольный' : 'right');
       expect(new Set(fragment.segments.map((segment) => [...segment].sort().join(',')))).toEqual(new Set(['B,D', 'A,B', 'A,D']));
       expect(new Set(fragment.uses)).toEqual(new Set(['A', 'B', 'D']));
       expect(formulaProfile(f.app, consumedSlots(f.proof))).toBe(3);

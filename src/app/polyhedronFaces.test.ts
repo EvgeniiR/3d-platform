@@ -75,6 +75,7 @@ describe('secondary face ownership', () => {
       polyhedra: new Set([id]),
       sections: new Set<string>(),
       bodies: new Set<string>(),
+      marks: new Set<string>(),
     };
     expect(
       buildHoverCues({

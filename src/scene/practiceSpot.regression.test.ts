@@ -27,6 +27,7 @@ function pickerFor(
     sections: [],
     circles: [],
     bodies: [],
+    marks: [],
     polyhedra: [],
     containment: NO_CONTAINMENT,
   };

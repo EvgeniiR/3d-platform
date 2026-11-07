@@ -49,7 +49,7 @@ export function renderFaceCentres(snapshot: ProofSnapshot, proof: ReplayedProof,
         ],
         notes: [
           tr(
-            'Отрезки из вершин к серединам противоположных сторон — медианы треугольника. Медианы пересекаются в одной точке и делятся ею в отношении 2:1, считая от вершины. Точка на двух медианах — это точка их пересечения.',
+            'Отрезки из вершин к серединам противоположных сторон — медианы треугольника. Медианы пересекаются в одной точке и делятся ею в отношении 2 : 1, считая от вершины. Точка на двух медианах — это точка их пересечения.',
           ),
         ],
         segments: [
@@ -70,7 +70,7 @@ export function renderFaceCentres(snapshot: ProofSnapshot, proof: ReplayedProof,
         m = binding.midpoint,
         g = binding.centre;
       return {
-        title: context.title ?? tr('Центроид {{0}} на медиане {{1}}', [plain(g), plainLine(a, m)]),
+        title: context.title ?? tr('Центр тяжести {{0}} на медиане {{1}}', [plain(g), plainLine(a, m)]),
         lines: [
           `${tex(m)}\\in ${line([b, c])}`,
           `${line([b, m])}=${line([m, c])}`,
@@ -80,7 +80,7 @@ export function renderFaceCentres(snapshot: ProofSnapshot, proof: ReplayedProof,
         ],
         notes: [
           tr(
-            'Дана точка пересечения медиан треугольника. Отрезок из вершины к середине противоположной стороны — медиана. Центроид делит её в отношении 2:1, считая от вершины.',
+            'Дана точка пересечения медиан треугольника. Отрезок из вершины к середине противоположной стороны — медиана. Эта точка делит её в отношении 2 : 1, считая от вершины.',
           ),
         ],
         segments: [

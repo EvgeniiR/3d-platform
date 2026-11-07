@@ -11,6 +11,8 @@ function questionBody(body: SceneBody): object {
   switch (body.kind) {
     case 'cylinder':
       return { id: body.id, kind: body.kind, base: body.base, top: body.top, radius: body.radius };
+    case 'frustum':
+      return { id: body.id, kind: body.kind, base: body.base, top: body.top, radius: body.radius, topRadius: body.topRadius };
     case 'cone':
       return { id: body.id, kind: body.kind, base: body.base, apex: body.apex, radius: body.radius };
     case 'sphere':
@@ -83,6 +85,8 @@ export function definitionShape(def: PointDef): object {
       return { kind: def.kind, refs: def.refs, form: def.form, solve: def.solve };
     case 'translate':
       return { kind: def.kind, point: def.point, a: def.a, b: def.b };
+    case 'tetrahedron-box':
+      return { kind: def.kind, plus: def.plus, minus: def.minus };
     case 'on-circle':
       // The chart only says which half of the circle the parameter is read on; a drag
       // around the circle crosses from one to the other.
@@ -102,6 +106,9 @@ export function definitionShape(def: PointDef): object {
     case 'foot-line':
     case 'reflect-point':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
       return def;
     case 'normal-offset':
       // The height typed is a value, and a value is not part of the question (D-024); a height taken
@@ -124,7 +131,9 @@ function bodyShape(body: SceneBody): object {
       : body.radius.kind === 'body-radius'
         ? { kind: 'body-radius', bodyId: body.radius.bodyId }
         : body.radius;
-  return { ...question, radius };
+  // The upper radius of a frustum is a typed value like the lower one.
+  const topRadius = body.kind === 'frustum' ? (body.topRadius.kind === 'expr' ? { kind: 'expr' } : body.topRadius) : undefined;
+  return { ...question, radius, ...(topRadius ? { topRadius } : {}) };
 }
 
 /**

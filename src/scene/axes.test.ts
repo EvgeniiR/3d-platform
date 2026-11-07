@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LESSON_EXTENT, boxRadius, figureBox, figureUnit, isFigureless, resolveFigureBox, type Box3Like } from '../geometry/extent';
+import { gridLinePositions, gridPlan, gridStep } from '../geometry/gridScale';
 import { PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import {
   axisExtents,
@@ -10,6 +11,7 @@ import {
   frameWithUnitVectors,
   quantizeAxis,
   tickLabelStep,
+  unitVectorsLongEnough,
   axisNumbersDrawn,
   unitVectorArrows,
   unitVectorLabelAnchor,
@@ -373,6 +375,15 @@ describe('the frame of a scene without a figure', () => {
     expect(far.unit).toBe(boxRadius(LESSON_EXTENT));
   });
 
+  it('follows a point built far beyond the room, so that its marker is not a dot', () => {
+    const bare = frameFor([]);
+    for (const reach of [20, 50, 200, 5000]) {
+      const frame = frameFor([[reach, reach * 0.8, reach * 0.6]]);
+      expect(frame.unit).toBeGreaterThan(bare.unit);
+      expect(frame.unit).toBeGreaterThanOrEqual(frame.radius / 1.5 - 1e-9);
+    }
+  });
+
   it('leaves a scene with a figure as its own box', () => {
     const cube: [number, number, number][] = [
       [0, 0, 0],
@@ -426,9 +437,63 @@ describe('the numbers on the ticks of the axes', () => {
     }
   });
 
-  it('writes every integer while there is room, and none along an axis the camera looks along', () => {
-    expect(tickLabelStep([60, 0], { width: 18, height: 16 }, 6)).toBe(1);
+  it('writes every mark while there is room (a stop of the ladder at most one unit), and none along an axis the camera looks along', () => {
+    expect(tickLabelStep([60, 0], { width: 18, height: 16 }, 6)).toBe(0.5);
     expect(tickLabelStep([0, 40], { width: 18, height: 16 }, 6)).toBe(1);
+    // Marks that stand tens apart: a number of units on the page does not thin them.
+    expect(tickLabelStep([6, 0], { width: 18, height: 16 }, 6)).toBe(5);
     expect(tickLabelStep([0, 0], { width: 18, height: 16 }, 6)).toBe(Infinity);
+  });
+});
+
+describe('the unit vectors on a large figure', () => {
+  it('are drawn while a unit is a readable arrow on the screen, with a margin so they do not flicker', () => {
+    expect(unitVectorsLongEnough(true, 24)).toBe(true);
+    expect(unitVectorsLongEnough(true, 23.9)).toBe(false);
+    expect(unitVectorsLongEnough(false, 27.9)).toBe(false);
+    expect(unitVectorsLongEnough(false, 28)).toBe(true);
+    // A unit at the fit of the default cube and of the lesson room is far longer; at a figure of 50 it is a few pixels.
+    for (const edge of [4, 6, 10]) expect(unitVectorsLongEnough(true, 300 / edge), `edge ${edge}`).toBe(true);
+    for (const edge of [50, 200, 1000]) expect(unitVectorsLongEnough(true, 300 / edge), `edge ${edge}`).toBe(false);
+  });
+});
+
+describe('the grid and the axes while a point is dragged out of a figure of any size', () => {
+  /** The distinct things the viewport rebuilds the grid and the axes for, over the frames of one drag. */
+  function rebuilds(edge: number): { keys: number; lines: number } {
+    const keys = new Set<string>();
+    let lines = 0;
+    const frames = 120;
+    for (let frame = 0; frame <= frames; frame += 1) {
+      // A free point dragged from the middle of the figure out to three edges away, one step per frame.
+      const reach = edge * (0.5 + (2.5 * frame) / frames);
+      const box = figureBox([[0, 0, 0], [edge, edge, edge], [reach, reach * 0.6, edge]], [], false);
+      const radius = boxRadius(box);
+      const step = gridStep(radius, false);
+      const plan = gridPlan(box, step);
+      const frameOf: AxisFrame = {
+        min: box.min,
+        max: box.max,
+        centre: [0, 1, 2].map((axis) => (box.min[axis] + box.max[axis]) / 2) as [number, number, number],
+        radius,
+        unit: figureUnit(box, false),
+        step,
+      };
+      const extents = axisExtents(frameOf);
+      keys.add(`${step}|${plan.halfX}|${plan.halfY}|${extents.map((e) => `${e.forward}:${e.backward}`).join(',')}`);
+      lines = Math.max(lines, gridLinePositions(plan.halfX, step).length + gridLinePositions(plan.halfY, step).length);
+    }
+    return { keys: keys.size, lines };
+  }
+
+  it('rebuilds at most for every other frame, no more often for a cube of 1000 than for a cube of 4, and never builds more than about a hundred lines', () => {
+    const sizes = [0.1, 4, 50, 1000, 1e5];
+    const counts = sizes.map((edge) => rebuilds(edge));
+    for (const [index, edge] of sizes.entries()) {
+      expect(counts[index].lines, `edge ${edge}`).toBeLessThanOrEqual(110);
+      // Half the frames at most, and no more for a large figure than for the default one.
+      expect(counts[index].keys, `edge ${edge}`).toBeLessThanOrEqual(60);
+      if (edge > 4) expect(counts[index].keys, `edge ${edge}`).toBeLessThanOrEqual(counts[1].keys);
+    }
   });
 });

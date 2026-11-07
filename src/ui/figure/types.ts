@@ -37,6 +37,8 @@ export interface FigurePanelProps {
   sceneShown?: boolean;
   /** Turn the camera of the 3D scene to the school view of a face (its ids as displayed). */
   onTurnToFace?: (ids: readonly string[]) => void;
+  /** Play a point along its line (a workspace command, not a document change). */
+  onPlayPoint?: (pointId: string) => void;
   /** The polyhedron's edges: the labels use them to tell an edge from a drawn segment. */
   edges: ReadonlySet<string>;
   /**

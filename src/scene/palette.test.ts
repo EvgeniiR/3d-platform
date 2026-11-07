@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { color } from '../ui/themeTokens.testSupport';
-import { bodyColor, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, setPaletteTheme, themePalette } from './palette';
+import { bodyColor, canvasIsDark, cssColor, PALETTE, SEGMENT_COLORS, segmentColor, setPaletteTheme, themePalette } from './palette';
 
 /** WCAG 2.1 contrast of two colours given as numbers. */
 function contrast(one: number, two: number): number {
@@ -90,5 +90,12 @@ describe('theme switch', () => {
     // reach into a stylesheet from here, but the two literals must never drift apart.
     setPaletteTheme('dark');
     expect(cssColor(PALETTE.background)).toBe('#10192a');
+  });
+
+  it('tells the dark canvas from the light one, as the washes of a plane window need', () => {
+    setPaletteTheme('dark');
+    expect(canvasIsDark()).toBe(true);
+    setPaletteTheme('light');
+    expect(canvasIsDark()).toBe(false);
   });
 });

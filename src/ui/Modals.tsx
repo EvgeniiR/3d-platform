@@ -233,7 +233,7 @@ export function ReplaceDocumentModal({
   return (
     <Modal title={copy.title} onClose={onClose} dismissible={!fromShare}>
       {kind === 'share' ? (
-        <p>{trRich('Из ссылки: {{0}}. Сейчас открыта: {{1}}.', [<b>«{incomingTitle}»</b>, <b>«{currentTitle}»</b>])}</p>
+        <p>{trRich('Из ссылки: «{{0}}». Сейчас открыта: «{{1}}».', [<b>{incomingTitle}</b>, <b>{currentTitle}</b>])}</p>
       ) : kind === 'new-task' ? (
         <p>{tr('Текущая работа уйдёт с экрана: заготовка останется прежней, а построенное на ней и условие будут очищены.')}</p>
       ) : (
@@ -488,7 +488,7 @@ export function ExportModal({
           {tr('Текущая задача')}
         </Button>
         <Button disabled={busy} onClick={() => void choose(onAll)}>
-          {tr('Все пользовательские задачи')}
+          {tr('Все мои задачи')}
         </Button>
       </div>
       {busy ? <p role="status">{tr('Готовим файл…')}</p> : null}
@@ -601,7 +601,7 @@ export function ShareModal({
       {link ? (
         <>
           <label className="save-scene__field">
-            <span>{link.kind === 'id' ? tr('Ссылка на сохранённую задачу') : tr('Ссылка со задачей внутри адреса')}</span>
+            <span>{link.kind === 'id' ? tr('Ссылка на сохранённую задачу') : tr('Ссылка с задачей внутри адреса')}</span>
             <input className="text-input" readOnly value={link.url} onFocus={(event) => event.currentTarget.select()} />
           </label>
           <div className="confirm__actions">
@@ -629,10 +629,10 @@ export function ShareModal({
                 {
                   value: 'id',
                   label: tr('Онлайн'),
-                  title: onlineAvailable ? tr('Короткая ссылка на облачный снимок') : (onlineUnavailableReason ?? undefined),
+                  title: onlineAvailable ? tr('Короткая ссылка на копию в облаке') : (onlineUnavailableReason ?? undefined),
                   disabled: !onlineAvailable,
                 },
-                { value: 'embedded', label: tr('Данные в адресе'), title: tr('Длинный адрес без облачного снимка') },
+                { value: 'embedded', label: tr('Данные в адресе'), title: tr('Длинный адрес без копии в облаке') },
               ]}
             />
             {!onlineAvailable && onlineUnavailableReason ? (
@@ -644,7 +644,7 @@ export function ShareModal({
                     'Короткая ссылка на копию задачи в облаке. Она останется рабочей навсегда: убрать её потом нельзя. Для открытия получателю нужен доступ к сайту и сети.',
                   )
                 : tr(
-                    'Данные задачи находятся в длинном адресе и не требуют облачного снимка. Адрес не содержит приложение: получателю нужен доступ к сайту или уже открытой площадке.',
+                    'Данные задачи находятся в длинном адресе и не требуют копии в облаке. Адрес не содержит приложение: получателю нужен доступ к сайту или уже открытой площадке.',
                   )}
             </p>
           </div>
@@ -653,7 +653,7 @@ export function ShareModal({
             {error ? <p className="field-error">{error}</p> : null}
             {tooLong ? (
               <p className="save-scene__warning">
-                {trRich('Адрес получился слишком длинным: {{0}} знаков при пределе {{1}}. Он не показан как готовая ссылка — ', [
+                {trRich('Адрес получился слишком длинным: знаков — {{0}}, предел — {{1}}. Он не показан как готовая ссылка — ', [
                   tooLong.length,
                   tooLong.limit,
                 ])}

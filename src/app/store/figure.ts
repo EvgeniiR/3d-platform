@@ -1,9 +1,8 @@
 /** Handlers for the figure itself: its template and sizes, its points and their coordinates, and a point dragged on the exact drawing. */
-import { isFigureless } from '../../geometry/extent';
 import { tr } from '../../i18n/messages';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
-import { displayName } from '../../math/format';
+import { capitalize, displayName } from '../../math/format';
 import { circleClickToPointDef, circlePointFrame } from '../../model/onCircle';
 import type { V3 } from '../../math/vec3';
 import { vApprox } from '../../math/vec3';
@@ -13,11 +12,12 @@ import { resolveBodies } from '../../model/bodies';
 import type { Vec } from '../../model/onFace';
 import { definitionRefs, sameDefinition } from '../../model/definitions';
 import { findPointAt, resolveScene } from '../../model/resolveScene';
+import { sceneSnapSteps } from '../../model/snapStep';
 import {
   addPoint,
   findPoint,
   findPointByDefinition,
-  suggestAuxName,
+  suggestPointName,
   suggestVertexName,
   updatePoint,
   withoutPoint,
@@ -184,8 +184,11 @@ export const figureHandlers: Handlers<FigureAction> = {
     if (built) return { ...state, message: note(tr('Эта точка уже построена: {{0}}', [displayName(built.name)])) };
     const twin = findPointAt(state.scene, action.def);
     if (twin) return { ...state, message: note(tr('Здесь уже есть точка {{0}}', [displayName(twin.name)])) };
-    const name = requestedName ?? suggestAuxName(state.scene);
+    const name = requestedName ?? suggestPointName(state.scene, action.def);
     const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
+    // A point named a centre of a triangle is that centre or it is not built (D-013).
+    const failure = action.def.kind === 'triangle-point' ? resolveScene(added.scene).byId.get(added.id)?.error : null;
+    if (failure) return { ...state, message: note(capitalize(failure)) };
     return action.reveal
       ? builtObject(state, added.scene, { kind: 'point', id: added.id }, tr('Точка {{0}} построена', [displayName(name)]))
       : { ...state, scene: added.scene, message: null };
@@ -239,7 +242,7 @@ export const figureHandlers: Handlers<FigureAction> = {
       def = dragToDef(point.def, action.at, {
         refs,
         snap: state.faceSnap,
-        whole: isFigureless(state.scene.points, state.scene.bodies.length),
+        step: sceneSnapSteps(state.scene, resolved).free,
       });
     }
     // Snapping makes most frames empty — then the state is not touched at all,

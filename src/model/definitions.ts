@@ -27,8 +27,9 @@ export function circleId(kind: SceneCircle['kind'], refs: readonly string[]): st
  */
 export function bodyDefinitionKey(body: NewBody): string {
   const anchors =
-    body.kind === 'sphere' ? body.center : body.kind === 'cylinder' ? `${body.base}|${body.top}` : `${body.base}|${body.apex}`;
-  return `b:${body.kind}:${anchors}:${radiusKey(body.radius)}`;
+    body.kind === 'sphere' ? body.center : body.kind === 'cone' ? `${body.base}|${body.apex}` : `${body.base}|${body.top}`;
+  // A frustum is told from a cylinder on the same axis by its second radius.
+  return `b:${body.kind}:${anchors}:${radiusKey(body.radius)}${body.kind === 'frustum' ? `:${radiusKey(body.topRadius)}` : ''}`;
 }
 
 /**
@@ -164,11 +165,19 @@ export function definitionRefs(def: PointDef): string[] {
     case 'face-common-circle-center':
     case 'face-circumcenter':
       return def.refs;
+    case 'triangle-point':
+      return def.refs;
+    case 'bisector-foot':
+      return [def.at, def.a, def.b];
+    case 'common-perpendicular':
+      return [...def.on, ...def.other];
     case 'on-face':
     case 'on-plane':
       return def.refs;
     case 'translate':
       return [def.point, def.a, def.b];
+    case 'tetrahedron-box':
+      return [...def.plus, def.minus];
     case 'on-line':
       return def.axis === undefined ? [def.a, def.b] : [];
     case 'on-circle':
@@ -230,6 +239,14 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return { ...def, refs: def.refs.map(map) };
     case 'translate':
       return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
+    case 'triangle-point':
+      return { ...def, refs: [map(def.refs[0]), map(def.refs[1]), map(def.refs[2])] };
+    case 'bisector-foot':
+      return { ...def, at: map(def.at), a: map(def.a), b: map(def.b) };
+    case 'common-perpendicular':
+      return { ...def, on: [map(def.on[0]), map(def.on[1])], other: [map(def.other[0]), map(def.other[1])] };
+    case 'tetrahedron-box':
+      return { ...def, plus: [map(def.plus[0]), map(def.plus[1]), map(def.plus[2])], minus: map(def.minus) };
     case 'cross-circle':
       return { ...def, a: map(def.a), b: map(def.b) };
     case 'cross-lines':
@@ -300,6 +317,7 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'on-face':
     case 'on-plane':
     case 'translate':
+    case 'tetrahedron-box':
     case 'on-line':
     case 'cross-lines':
     case 'cross-plane':
@@ -308,6 +326,9 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'normal-offset':
     case 'reflect-point':
     case 'reflect-plane':
+    case 'triangle-point':
+    case 'bisector-foot':
+    case 'common-perpendicular':
       return null;
   }
 }
@@ -381,6 +402,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       );
     case 'translate':
       return b.kind === 'translate' && a.point === b.point && a.a === b.a && a.b === b.b;
+    case 'tetrahedron-box':
+      // The three added terms are a set; the subtracted vertex is the role.
+      return b.kind === 'tetrahedron-box' && a.minus === b.minus && sameSet(a.plus, b.plus);
     case 'on-line':
       // An axis is named by its code and never equals a line through two points, even through O and E.
       if (b.kind !== 'on-line' || a.t !== b.t) return false;
@@ -447,6 +471,19 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       // Directed and not symmetric at all: the mirror image of P about C is not the mirror
       // image of C about P, and swapping the two names another point entirely.
       return b.kind === 'reflect-point' && a.point === b.point && a.center === b.center;
+    case 'triangle-point':
+      // The triangle has no first vertex: any order of the three names the same centre.
+      return b.kind === 'triangle-point' && a.centre === b.centre && sameSet(a.refs, b.refs);
+    case 'bisector-foot':
+      // The bisector of the angle at `at`; the two sides are an unordered pair.
+      return b.kind === 'bisector-foot' && a.at === b.at && samePair(a.a, a.b, b.a, b.b);
+    case 'common-perpendicular':
+      // The foot on the first line: the lines are undirected, but swapping them is the other foot.
+      return (
+        b.kind === 'common-perpendicular' &&
+        samePair(a.on[0], a.on[1], b.on[0], b.on[1]) &&
+        samePair(a.other[0], a.other[1], b.other[0], b.other[1])
+      );
     case 'rim-angle':
       return b.kind === 'rim-angle' && a.bodyId === b.bodyId && a.cap === b.cap && a.angle === b.angle;
     case 'sphere-angle':

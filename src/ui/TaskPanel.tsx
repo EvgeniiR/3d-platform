@@ -73,6 +73,9 @@ export interface TaskPanelProps extends SolutionStatusProps {
   onCancelStatementPick: () => void;
   /** “Solution walkthrough”: prepare the explanation and open its card beside the drawing. */
   onOpenWalkthrough: () => void;
+  /** The teacher's own solution (D-104): write or change it, and present it. Neither waits for the task to be ready. */
+  onEditTeacherSolution?: () => void;
+  onOpenTeacherWalkthrough?: () => void;
   progressNotice?: string | null;
   progressRestoring?: boolean;
   onRetrySavedProgress?: () => void;
@@ -110,6 +113,8 @@ export function TaskPanel({
   onStartStatementPick,
   onCancelStatementPick,
   onOpenWalkthrough,
+  onEditTeacherSolution,
+  onOpenTeacherWalkthrough,
   progressNotice,
   progressRestoring = false,
   onRetrySavedProgress,
@@ -424,6 +429,27 @@ export function TaskPanel({
             <p>{statementWarning}</p>
             <Button onClick={() => statementEditorRef.current?.editWording()}>{tr('Дополнить условие')}</Button>
           </Callout>
+        ) : null}
+        {onEditTeacherSolution ? (
+          <section className="task-subsection teacher-solution-entry" aria-labelledby="teacher-solution-heading">
+            <h3 id="teacher-solution-heading">{tr('Решение учителя')}</h3>
+            <p className="hint hint--tight">{tr('Ваши шаги, формулы и ответ: площадка их показывает и не проверяет.')}</p>
+            <div className="solve-row">
+              <Button onClick={onEditTeacherSolution}>
+                {state.scene.teacherSolution !== undefined ? tr('Изменить решение') : tr('Написать решение')}
+              </Button>
+              {onOpenTeacherWalkthrough && (state.scene.teacherSolution?.steps.length ?? 0) > 0 ? (
+                <Button onClick={onOpenTeacherWalkthrough} disabled={opening}>
+                  {tr('Показать моё решение')}
+                </Button>
+              ) : null}
+              {state.scene.teacherSolution !== undefined ? (
+                <Button variant="ghost" onClick={() => dispatch({ type: 'teacher-solution-remove' })}>
+                  {tr('Удалить решение')}
+                </Button>
+              ) : null}
+            </div>
+          </section>
         ) : null}
         <section className="task-subsection solution-setup" aria-labelledby="solution-setup-heading">
           <h3 id="solution-setup-heading">{tr('Решение')}</h3>

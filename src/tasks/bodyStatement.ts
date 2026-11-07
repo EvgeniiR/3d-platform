@@ -18,6 +18,7 @@ export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
   const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
   if (body.kind === 'cylinder') return tr('цилиндра {{0}}{{1}}', [at(body.base), at(body.top)]);
   if (body.kind === 'cone') return tr('конуса с вершиной {{0}}', [at(body.apex)]);
+  if (body.kind === 'frustum') return tr('усечённого конуса {{0}}{{1}}', [at(body.base), at(body.top)]);
   return tr('шара с центром {{0}}', [at(body.center)]);
 }
 
@@ -35,6 +36,23 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
   const related = describeRelatedBody(scene, body);
   if (related !== null) return related;
   const at = (id: string) => displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
+  if (body.kind === 'frustum') {
+    // Both radii are stated; a radius that is a number takes the magnitude, one that is a name stays a name.
+    const radiusText = (definition: SceneBody['radius']) =>
+      definition.kind === 'expr' ? dimensionalPlain(definition.value, 1, scale) : describeRadius(scene, definition);
+    const text = tr('усечённый конус {{0}}{{1}}, радиусы оснований {{2}} и {{3}}', [
+      at(body.base),
+      at(body.top),
+      radiusText(body.radius),
+      radiusText(body.topRadius),
+    ]);
+    const { coordinatePoints } = roundBodyGivens(scene, body);
+    if (coordinatePoints.length === 0) return text;
+    const coordinates = coordinatePoints
+      .map((point) => (point.def.kind === 'coords' ? `${displayName(point.name)}(${point.def.x}; ${point.def.y}; ${point.def.z})` : ''))
+      .join(', ');
+    return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [text, coordinates]);
+  }
   const verified = roundTemplateGivens(scene, body);
   const diameter =
     verified?.radiusMatches && verified.params.radiusMode === 'diameter' ? dimensionalPlain(verified.params.diameter, 1, scale) : null;

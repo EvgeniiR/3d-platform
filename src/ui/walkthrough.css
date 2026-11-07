@@ -46,6 +46,27 @@
   background: var(--panel-soft);
 }
 
+.walkthrough__title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* The platform did not check the teacher's own solution; the card says so for as long as it is open. */
+.walkthrough__unchecked {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-caption);
+  font-weight: 600;
+}
+
+.walkthrough__source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .walkthrough__heading {
   margin: 0;
   color: var(--text-decorative);
@@ -111,6 +132,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A long title is read as prose, not announced: it keeps the size of the other rows instead of filling the card. */
+.walkthrough .step.is-current .step__title[data-long] {
+  font-size: var(--fs-step-title);
+  font-weight: 600;
+}
+
 .walkthrough .step.is-current .step__number {
   width: calc(24px * var(--walkthrough-scale));
   height: calc(24px * var(--walkthrough-scale));
@@ -143,6 +170,10 @@
   border-left-width: 3px;
   font-size: calc(22px * var(--walkthrough-scale));
   line-height: 1.4;
+}
+
+.walkthrough .step__note--first {
+  margin: 0 0 12px;
 }
 
 .walkthrough .step__closed,
