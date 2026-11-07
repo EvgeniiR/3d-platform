@@ -27,7 +27,7 @@
     "build:server": "tsup",
     "start:server": "node server/dist/index.js",
     "check": "npm run typecheck && npm test && npm run test:e2e:smoke",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:unused": "knip",
