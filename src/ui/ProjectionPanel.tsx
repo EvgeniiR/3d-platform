@@ -670,7 +670,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           role="graphics-document"
           aria-roledescription={tr('интерактивный чертёж')}
           aria-label={tr(
-            'Выносной чертёж фигуры. Управляется мышью или пальцем; точки и построения доступны также через разделы «Дополнительные точки» и «Линии» справа.',
+            'Проекция фигуры. Управляется мышью или пальцем; точки и построения доступны также через разделы «Дополнительные точки» и «Линии» справа.',
           )}
           data-testid="projection"
           onWheel={interaction.onWheel}

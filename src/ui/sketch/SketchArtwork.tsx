@@ -290,7 +290,7 @@ export function SketchArtwork({ sketch, selection = null, selections, relationBl
           const selected = sameSelection(activeSelections, 'circle', circle.id);
           const [cx, cy] = toSketchSvg([circle.cx, circle.cy]);
           const className = marks('sketch-circle', selected, circle.accent);
-          // «Дальняя часть» is two arcs rather than one outline: the half of the
+          // «Дальняя половина» is two arcs rather than one outline: the half of the
           // base a solid stands on that runs behind it is hidden, and that is a different
           // statement from the whole circle being hidden. Sweep 1 in SVG's y-down space
           // runs left → top → right, which is the far half of a base seen from above.

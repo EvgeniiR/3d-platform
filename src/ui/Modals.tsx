@@ -244,7 +244,7 @@ export function ReplaceDocumentModal({
           to a draft and to “Recent replacements” (`replaceDocument` in `App.tsx`) and only then
           puts another document on the screen. */}
       <p className="hint">
-        {tr('Она останется в разделе «Библиотека → Мои задачи → Недавние замены», поэтому её можно вернуть даже после перезагрузки.')}
+        {tr('Она останется в разделе «Библиотека» → «Мои задачи» → «Недавние замены», поэтому её можно вернуть даже после перезагрузки.')}
       </p>
       <div className="confirm__actions">
         <Button
@@ -636,7 +636,7 @@ export function ShareModal({
               ]}
             />
             {!onlineAvailable && onlineUnavailableReason ? (
-              <p className="share-method__unavailable">{trRich('Онлайн недоступен: {{0}}', [onlineUnavailableReason])}</p>
+              <p className="share-method__unavailable">{trRich('Короткая ссылка недоступна: {{0}}', [onlineUnavailableReason])}</p>
             ) : null}
             <p className="share-method__description">
               {kind === 'id'
@@ -672,7 +672,7 @@ export function ShareModal({
               </p>
               <p>
                 {trRich(
-                  'Копия задачи «{{0}}» уйдёт в облако, и адрес будет открываться всегда. Раздавать его классу можно спокойно: посреди урока ссылка не перестанет работать. Обратной стороны две: убрать её позже не получится ни вам, ни площадке, и ваши дальнейшие правки в неё не попадут. Если задача ещё меняется, опубликуйте её позже — каждая публикация даёт новый адрес.',
+                  'Копия задачи «{{0}}» уйдёт в облако, и адрес будет открываться всегда. Раздавать его классу можно спокойно: посреди урока ссылка не перестанет работать. Ограничений два: убрать её позже не получится ни вам, ни площадке, и ваши дальнейшие правки в неё не попадут. Если задача ещё меняется, опубликуйте её позже — каждая публикация даёт новый адрес.',
                   [title],
                 )}
               </p>
@@ -689,7 +689,7 @@ export function ShareModal({
             <div className="confirm__actions">
               {tooLong && onlineAvailable ? (
                 <Button variant="primary" disabled={busy} onClick={() => selectKind('id')}>
-                  {tr('Выбрать онлайн')}
+                  {tr('Выбрать короткую ссылку')}
                 </Button>
               ) : (
                 <Button

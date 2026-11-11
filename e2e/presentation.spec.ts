@@ -245,7 +245,7 @@ test('the library opens a presentation in a tab of its own, and the board stays 
   await waitForScene(page);
   await press(page.getByRole('button', { name: 'Справка', exact: true }));
   const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
-  await expect(help).toContainText('Библиотека → Презентации');
+  await expect(help).toContainText('«Библиотека» → «Презентации»');
   await press(help.getByRole('button', { name: 'Закрыть', exact: true }).first());
 
   await press(libraryButton(page));

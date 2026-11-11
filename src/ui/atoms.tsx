@@ -27,15 +27,47 @@ export function decimalCommaTex(tex: string, locale: AppLocale = appLocale()): s
   return locale === 'ru' ? tex.replace(/(\d),(?=\d)/g, '$1{,}') : tex;
 }
 
-export function Formula({ tex, block = false, fit = false }: { tex: string; block?: boolean; fit?: boolean }): ReactNode {
+/** The Russian school names of the tangent family, as the solver writes them. */
+const RUSSIAN_FUNCTION = /\\operatorname\{(tg|ctg|arctg|arcctg)\}/g;
+const ENGLISH_FUNCTION: Readonly<Record<string, string>> = {
+  tg: '\\tan ',
+  ctg: '\\cot ',
+  arctg: '\\arctan ',
+  arcctg: '\\operatorname{arccot} ',
+};
+
+/**
+ * An English reader writes tan, cot and arctan where a Russian one writes tg, ctg and arctg. The
+ * solver writes the Russian names once; the English interface prints them its own way here.
+ */
+export function functionNamesTex(tex: string, locale: AppLocale = appLocale()): string {
+  return locale === 'en' ? tex.replace(RUSSIAN_FUNCTION, (_, name: string) => ENGLISH_FUNCTION[name]!) : tex;
+}
+
+/**
+ * `verbatim`: a line the teacher typed keeps the function names as written (D-104); only the
+ * platform's own formulas follow the interface language.
+ */
+export function Formula({
+  tex,
+  block = false,
+  fit = false,
+  verbatim = false,
+}: {
+  tex: string;
+  block?: boolean;
+  fit?: boolean;
+  verbatim?: boolean;
+}): ReactNode {
   const html = useMemo(() => {
     try {
-      return katex.renderToString(decimalCommaTex(tex), { throwOnError: false, displayMode: block, strict: false });
+      const shown = decimalCommaTex(verbatim ? tex : functionNamesTex(tex));
+      return katex.renderToString(shown, { throwOnError: false, displayMode: block, strict: false });
     } catch {
       // The source as text, never as markup: the line may be a teacher's own, from a shared document (D-104).
       return tex.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
-  }, [tex, block]);
+  }, [tex, block, verbatim]);
   const host = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const element = host.current;

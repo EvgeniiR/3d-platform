@@ -132,7 +132,7 @@ test("an unreadable draft waits in “Files needing recovery” and leaves only 
   await expect(library.getByRole('tab', { name: 'Файлы для восстановления · 1' })).toBeVisible();
   const card = library.getByRole('tabpanel', { name: /Файлы для восстановления/ }).locator('.scene-card');
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('Непрочитанный черновик от');
+  await expect(card).toContainText('Нечитаемый черновик от');
   // Such a record cannot be opened: this version cannot parse it and will not guess.
   await expect(card.getByRole('button', { name: 'Восстановить копию' })).toHaveCount(0);
 

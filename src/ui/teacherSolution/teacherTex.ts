@@ -11,7 +11,7 @@ const CYRILLIC = '[\\u0400-\\u04FF]';
 /** A run of Cyrillic words with the spaces and the punctuation between them, and the spaces around it. */
 const RUN = new RegExp(`[ \\t]*${CYRILLIC}+(?:[ \\t,;:.!?—–-]+${CYRILLIC}+)*[ \\t]*`, 'gu');
 /** The functions a school solution names in letters; typed bare, TeX would read them as a product of variables. */
-const FUNCTION = /(?<![\\A-Za-z])(sin|cos|tg|ctg)(?![A-Za-z])/g;
+const FUNCTION = /(?<![\\A-Za-z])(sin|cos|tan|cot|tg|ctg)(?![A-Za-z])/g;
 const TEXT_COMMANDS = ['\\text{', '\\textrm{', '\\mathrm{', '\\mbox{', '\\operatorname{'];
 
 /** The index just after the brace that closes the group opened at `open` (the `{`), or the end of the text when it never closes. */
@@ -33,7 +33,7 @@ export function proseTex(tex: string): string {
     out += tex
       .slice(from, end)
       .replace(RUN, (run) => `\\text{${run}}`)
-      .replace(FUNCTION, (_, name: string) => (name === 'sin' || name === 'cos' ? `\\${name}` : `\\operatorname{${name}}`));
+      .replace(FUNCTION, (_, name: string) => (name === 'tg' || name === 'ctg' ? `\\operatorname{${name}}` : `\\${name}`));
   };
   for (let at = 0; at < tex.length; at += 1) {
     const command = TEXT_COMMANDS.find((candidate) => tex.startsWith(candidate, at));

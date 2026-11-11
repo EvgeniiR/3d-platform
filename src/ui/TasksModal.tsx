@@ -255,7 +255,7 @@ function FavoriteStar({ target, title, favorites }: { target: TaskbookTarget; ti
  * a draft never has a title of its own — the teacher did not give it one.
  */
 export function unreadableDraftTitle(item: DocumentEnvelope): string {
-  return tr('Непрочитанный черновик от {{0}}', [catalogDate(item.updatedAt)]);
+  return tr('Нечитаемый черновик от {{0}}', [catalogDate(item.updatedAt)]);
 }
 
 /**

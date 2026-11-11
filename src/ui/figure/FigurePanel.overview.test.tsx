@@ -192,8 +192,8 @@ describe('“Construction” overview on a clean board', () => {
   it('explains a chosen unit and the scale a on request, from the row\'s "?"', async () => {
     const cm = await renderOverview(withScale(unitScale('cm')), { route: 'editor' });
     // Closed by default: the explanation is read on request, the unit itself is not.
-    expect(cm.querySelector('.overview-unit')?.textContent).not.toContain('Ответ получит см');
-    expect(await unitTextWithExplanation(cm)).toContain('Ответ получит см');
+    expect(cm.querySelector('.overview-unit')?.textContent).not.toContain('Длины в ответе — в см');
+    expect(await unitTextWithExplanation(cm)).toContain('Длины в ответе — в см');
     const symbol = await renderOverview(withScale(SYMBOL_SCALE), { route: 'editor' });
     expect(await unitTextWithExplanation(symbol)).toContain('коэффициенты при a');
   });

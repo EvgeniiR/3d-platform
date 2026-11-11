@@ -1,3 +1,4 @@
+import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /**
  * How two objects of the drawing stand to each other, and how far apart: the exact answers a scene
@@ -28,7 +29,9 @@ function angleText(fn: AngleFunction, value: Rad | null, approximateDegrees: num
   const answer = angleAnswer(fn, value);
   if (answer.exactDegrees !== null) return `${ratToNumber(answer.exactDegrees)}°`;
   const form = preferredAngle(fn, value);
-  return `${form.fn}(${radToPlain(form.value)}) ≈ ${plainDegrees(answer.degrees)}`;
+  // An English reader writes arctan where a Russian one writes arctg.
+  const name = form.fn === 'arctg' && appLocale() === 'en' ? 'arctan' : form.fn;
+  return `${name}(${radToPlain(form.value)}) ≈ ${plainDegrees(answer.degrees)}`;
 }
 
 /** The acute angle whose cosine is |p| / √(q): a square root taken once, so the form stays exact where it can. */

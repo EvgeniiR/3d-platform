@@ -3,6 +3,7 @@
  * preview under the line shows what it reads as; the teacher may type a line in TeX but never has to for the
  * signs a solution of solid geometry is made of.
  */
+import { appLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 
 export interface TexKey {
@@ -18,6 +19,8 @@ export interface TexKey {
 }
 
 export function texKeys(): readonly TexKey[] {
+  // An English teacher writes tan and cot; a Russian one tg and ctg.
+  const english = appLocale() === 'en';
   return [
     { id: 'fraction', label: 'a⁄b', title: tr('Дробь'), tex: '\\frac{}{}', caret: 6 },
     { id: 'root', label: '√', title: tr('Корень'), tex: '\\sqrt{}', caret: 6 },
@@ -32,8 +35,8 @@ export function texKeys(): readonly TexKey[] {
     { id: 'approx', label: '≈', title: tr('Приближённо равно'), tex: '\\approx ' },
     { id: 'sin', label: 'sin', title: tr('Синус'), tex: '\\sin ' },
     { id: 'cos', label: 'cos', title: tr('Косинус'), tex: '\\cos ' },
-    { id: 'tg', label: 'tg', title: tr('Тангенс'), tex: '\\operatorname{tg} ' },
-    { id: 'ctg', label: 'ctg', title: tr('Котангенс'), tex: '\\operatorname{ctg} ' },
+    { id: 'tg', label: english ? 'tan' : 'tg', title: tr('Тангенс'), tex: english ? '\\tan ' : '\\operatorname{tg} ' },
+    { id: 'ctg', label: english ? 'cot' : 'ctg', title: tr('Котангенс'), tex: english ? '\\cot ' : '\\operatorname{ctg} ' },
     { id: 'vector', label: 'a⃗', title: tr('Вектор'), tex: '\\overrightarrow{}', caret: 16 },
     { id: 'overline', label: 'x̄', title: tr('Черта сверху'), tex: '\\overline{}', caret: 10 },
     { id: 'notEqual', label: '≠', title: tr('Не равно'), tex: '\\neq ' },

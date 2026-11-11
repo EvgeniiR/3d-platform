@@ -16,6 +16,7 @@ describe('proseTex', () => {
   it('names the functions a school solution writes in letters', () => {
     expect(proseTex('tg \\alpha = ctg \\beta')).toBe('\\operatorname{tg} \\alpha = \\operatorname{ctg} \\beta');
     expect(proseTex('sin x + \\cos x')).toBe('\\sin x + \\cos x');
+    expect(proseTex('tan \\alpha = cot \\beta')).toBe('\\tan \\alpha = \\cot \\beta');
     expect(proseTex('stg + singular')).toBe('stg + singular');
   });
 

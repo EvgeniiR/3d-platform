@@ -96,7 +96,7 @@ test('the coordinate lesson: a point, its box, its radius vector, an axis, and a
   await expect(groupCount(page, 'aux')).toHaveText('8');
   await expect(groupCount(page, 'drawn')).toHaveText('12');
   await column(page).locator('[data-catalog-group="drawn"] .object-row').first().click();
-  await expect(column(page).getByRole('button', { name: /^Оформление/ })).toContainText('Пунктирная');
+  await expect(column(page).getByRole('button', { name: /^Оформление/ })).toContainText('Штриховая');
 
   // The radius vector: arrows along the box, and the unit vectors on the axes.
   await openFigureRoute(page, 'overview');

@@ -348,7 +348,7 @@ const AUTHORED: readonly Step[] = [
       wait(READ),
       hold(),
       wait(RELEASED),
-      say('Повернём куб: его длинная диагональ посмотрит прямо на лист.'),
+      say('Повернём куб: его диагональ посмотрит прямо на лист.'),
       // The sun steps in first: under the sun of the last step the moving cube would throw its shadow off the sheet.
       sun(0.8, [0.25, 0.15]),
       // Further from the sheet as well: from the main view the cube then stands clear of the sheet and of its hexagon.
@@ -461,7 +461,7 @@ const AUTHORED: readonly Step[] = [
       // The camera really goes aside: only there do the two lines come apart on the screen as well.
       cam({ side: 1, close: 0, reach: 1 }, 2.0),
       wait(0.2),
-      say('Нет, не пересекаются: один луч прошёл через две разные точки, а сами прямые разошлись.'),
+      say('Нет, не пересекаются: один луч прошёл через две разные точки, а сами прямые скрещиваются.'),
       row('cross'),
       // The point of the sentence, while it is read: one ray, and first one line, then the other, each at a point of its own.
       wait(1.6),
@@ -521,7 +521,7 @@ const AUTHORED: readonly Step[] = [
     question: 'Какой треугольник рисовать в основании?',
     actions: [
       ask('Теперь нарисуем сами'),
-      say('Правильная пирамида: в основании правильный треугольник, вершина над его центром.'),
+      say('Правильная треугольная пирамида: основание правильное, вершина над его центром.'),
       fade({ faceA: 0 }, 0.2),
       put({ wire: 0 }),
       cam({ cam: 1, high: 1 }, 1.7),

@@ -73,7 +73,7 @@ function scaleHint(scale: MeasureScale): ReactNode {
   if (scale.kind === 'unit') {
     return (
       <>
-        {trRich('Размеры и координаты заданы в {{0}}. Ответ получит {{1}}, площадь — {{2}}², объём — {{3}}', [
+        {trRich('Размеры и координаты заданы в {{0}}. Длины в ответе — в {{1}}, площадь — в {{2}}², объём — в {{3}}', [
           unitLabel(scale.unit),
           unitLabel(scale.unit),
           unitLabel(scale.unit),

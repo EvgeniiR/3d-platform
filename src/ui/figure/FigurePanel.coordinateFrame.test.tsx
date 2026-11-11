@@ -148,7 +148,7 @@ describe('the coordinate frame in the inspector', () => {
     await render(built, { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] });
     const labels = [...container!.querySelectorAll('button')].map((button) => button.textContent);
     expect(labels).toContain('Сплошная');
-    expect(labels).toContain('Пунктирная');
+    expect(labels).toContain('Штриховая');
   });
 });
 
@@ -185,13 +185,13 @@ describe('the folded appearance of a drawn segment', () => {
     const segment = drawn.scene.segments[0];
     const selection: SceneObjectSelection = { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] };
     await render(drawn, selection);
-    expect(summary()).not.toContain('Пунктирная');
+    expect(summary()).not.toContain('Штриховая');
     expect(summary()).toContain('Обычная линия');
     act(() => root!.unmount());
     container!.remove();
     const dashed = reducer(drawn, { type: 'toggle-segment-dashed', id: segment.id });
     await render(dashed, selection);
-    expect(summary()).toContain('Обычная линия · Пунктирная');
+    expect(summary()).toContain('Обычная линия · Штриховая');
   });
 });
 
