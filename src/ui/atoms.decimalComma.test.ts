@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decimalCommaTex, functionNamesTex } from './atoms';
+import { decimalCommaTex, functionNamesTex, listSeparatorTex } from './atoms';
 
 describe('a decimal comma in a formula', () => {
   it('is braced between digits in Russian, so TeX sets no space after it', () => {
@@ -21,5 +21,13 @@ describe('the tangent family in a formula', () => {
   it('stays tg, ctg and arctg in Russian', () => {
     const tex = '\\operatorname{tg}\\alpha=\\operatorname{arctg} 2';
     expect(functionNamesTex(tex, 'ru')).toBe(tex);
+  });
+});
+
+describe('the separator of coordinates in a formula', () => {
+  it('is a comma in English and a semicolon in Russian, and the TeX space command stays', () => {
+    const tex = '\\left(1;\\ \\dfrac{1}{2};\\ 0\\right),\\;M(x;y;z)';
+    expect(listSeparatorTex(tex, 'en')).toBe('\\left(1,\\ \\dfrac{1}{2},\\ 0\\right),\\;M(x,y,z)');
+    expect(listSeparatorTex(tex, 'ru')).toBe(tex);
   });
 });

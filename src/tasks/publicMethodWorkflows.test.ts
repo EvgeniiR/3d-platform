@@ -61,7 +61,7 @@ describe('actual public recovery alternatives', () => {
     const computed = vi.spyOn(coordinate, 'solveCoordinate');
     for (const [at, locale] of (['ru', 'en', 'ru'] as const).entries()) {
       setAppLocale(locale);
-      const advice = locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate and vector method.';
+      const advice = locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate method.';
       const volume = solve(source.kind, { ...input, method: 'volume', scale: null });
       expect(volume.ok).toBe(false);
       if (volume.ok) throw Error('A disabled family must refuse');

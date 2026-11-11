@@ -1,5 +1,5 @@
 /**
- * The orthographic drawing built along a solution step's own direction (“Show in a plane”), checked over every step of the library that promises a plane in true shape.
+ * The orthographic drawing built along a solution step's own direction (“Draw in true shape”), checked over every step of the library that promises a plane in true shape.
  */
 import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';

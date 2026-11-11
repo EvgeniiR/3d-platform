@@ -1,5 +1,6 @@
 import { appLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
+import { coordinateList } from '../i18n/numbers';
 import {
   statementReferenceNode,
   statementTextNode,
@@ -188,7 +189,7 @@ function resolvedDefinitions(scene: Scene): ReturnType<typeof resolveScene> {
 }
 
 function coordinateTuple(state: StatementSource, def: Extract<ScenePoint['def'], { kind: 'coords' }>): string {
-  return [def.x, def.y, def.z].map((value) => dimensionalPlain(value, 1, state.scale)).join('; ');
+  return coordinateList([def.x, def.y, def.z].map((value) => dimensionalPlain(value, 1, state.scale)));
 }
 
 /** Full defining relations only: an inspector's abbreviated surface label is not a premise. */
@@ -197,7 +198,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
   const { scene } = state;
   const def = point.def;
   if (!resolvedDefinitions(scene).byId.get(point.id)?.position) return null;
-  if (def.kind === 'coords') return tr('в прямоугольной системе координат: ({{0}})', [coordinateTuple(state, def)]);
+  if (def.kind === 'coords') return tr('в прямоугольной системе координат: {{0}}', [coordinateTuple(state, def)]);
   const edges = new Set(
     scene.segments.filter((segment) => segment.kind === 'edge').map((segment) => canonicalEdgeKey(segment.a, segment.b)),
   );
@@ -332,7 +333,7 @@ export function resolveStatementReference(
                 vertices
                   .map(
                     (point) =>
-                      `${displayName(point.name)}(${coordinateTuple(state, point.def as Extract<ScenePoint['def'], { kind: 'coords' }>)})`,
+                      `${displayName(point.name)}${coordinateTuple(state, point.def as Extract<ScenePoint['def'], { kind: 'coords' }>)}`,
                   )
                   .join(', '),
               ]);

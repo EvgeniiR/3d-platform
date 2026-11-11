@@ -245,7 +245,7 @@ export interface WalkthroughCardProps extends SolutionStatusProps {
   onStatementReferenceFocus: (reference: StatementReference | null) => void;
   /** “View …”: fly the camera to a step's viewpoint (`SolutionStep.view`). */
   onLookAlong?: (step: SolutionStep) => void;
-  /** “Show in a plane”: stand the flat drawing on a step's own plane. */
+  /** “Draw in true shape”: stand the flat drawing on a step's own plane. */
   onFlatten?: (step: SolutionStep) => void;
   onMethod: (method: SolutionMethod) => void;
   onAutomaticSolution?: () => void;

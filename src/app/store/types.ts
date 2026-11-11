@@ -249,7 +249,7 @@ export interface AppState {
    */
   reservedLabels: readonly string[];
   /**
-   * “Show in a plane”: the step whose own plane the orthographic drawing stands on,
+   * “Draw in true shape”: the step whose own plane the orthographic drawing stands on,
    * instead of the base the lesson saved (`projectionBase`).
    *
    * The plane itself is not kept here: it is the step's `view`, read from the solution as

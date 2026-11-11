@@ -71,7 +71,7 @@ describe('school catalogue filters', () => {
   it('files the coordinate-system entry with the figures given by coordinates', () => {
     expect(libraryFigure({ ...LIBRARY[0], template: { id: 'coordinate-system', params: {} } })).toBe('coordinates');
   });
-  it('separates body formula exercises from coordinate and vector arguments', () => {
+  it('separates body formula exercises from coordinate arguments', () => {
     // The three kinds that accept either object are sorted by the object they actually
     // hold, not by their kind: a round-solid scene has no polyhedron to measure or cut,
     // so every such exercise there is answered by the body's own formula.

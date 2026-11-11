@@ -15,7 +15,7 @@ import { tr } from '../i18n/messages';
  * - **round solid** — it has neither faces nor vertices, so it has a basis of its own: across
  *   the axis (a cylinder stands up as a rectangle, a cone as a triangle — this is how they
  *   are drawn) and along the axis;
- * - **direction** — looking along a direction named by a solution step (“Show in a plane”): the plane of its figure stands across the line of sight, and the figure is
+ * - **direction** — looking along a direction named by a solution step (“Draw in true shape”): the plane of its figure stands across the line of sight, and the figure is
  *   seen in true size. Such a basis is not stored in the document — the running lesson holds it.
  *
  * A projection is not a motion: it preserves lengths and angles only of what is parallel to

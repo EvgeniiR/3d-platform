@@ -122,7 +122,7 @@ interface StepLook {
 /**
  * The plane, perpendicular to the view, that holds the step's own figure — the linear
  * angle, the triangle, the section. Seen along the view it is drawn in true shape, which is
- * what “Show in a plane” puts on the flat drawing.
+ * what “Draw in true shape” puts on the flat drawing.
  */
 export interface StepPlane {
   /** A point of the figure: the plane of the flat drawing passes through it. */
@@ -134,7 +134,7 @@ export interface StepPlane {
    * points that span it — «ABC», «BDC₁», «ABCD», the section's «MNK» — and, where no named
    * points span it, by the angle it carries in school notation — “∠ at AB” for the linear
    * angle at an edge, «∠(AB, CD)» between lines, «∠(AB, ABC)» between a line and a plane,
-   * «∠(ABC, ABD)» between planes. It completes “Show in a plane” and names the plane
+   * «∠(ABC, ABD)» between planes. It completes “Draw in true shape” and names the plane
    * in the drawing's base list (“step 4 · ∠ at AB”), where a phrase would not fit.
    */
   short: string;
@@ -189,7 +189,7 @@ export interface SolutionStep {
   /**
    * The viewpoint this step is best read from, when the school picture has one: the class
    * may fly the camera there (“View …”) and, when the step's figure lies in a plane
-   * across the view, put that plane on the flat drawing (“Show in a plane”). A step
+   * across the view, put that plane on the flat drawing (“Draw in true shape”). A step
    * without a natural viewpoint — coordinates, a normal, arithmetic — has none.
    */
   view?: StepView;

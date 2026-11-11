@@ -15,7 +15,7 @@ export type WalkthroughAction =
   | { type: 'reveal-all'; stepIds: readonly string[] }
   | { type: 'collapse-steps' }
   | { type: 'set-active-step'; id: string | null }
-  /** “Show in a plane”: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
+  /** “Draw in true shape”: the step becomes active and its plane the drawing's base — see `AppState.stepPlaneId`. */
   | { type: 'show-step-plane'; stepId: string }
   | {
       type: 'sync-step-progress';

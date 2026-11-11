@@ -45,7 +45,16 @@ export function functionNamesTex(tex: string, locale: AppLocale = appLocale()): 
 }
 
 /**
- * `verbatim`: a line the teacher typed keeps the function names as written (D-104); only the
+ * A Russian formula separates coordinates and the items of a list with a semicolon, the comma being
+ * its decimal mark; an English one writes a comma. The solver writes the semicolon, and the English
+ * interface prints a comma here. `\;` is a space, not a separator, and stays.
+ */
+export function listSeparatorTex(tex: string, locale: AppLocale = appLocale()): string {
+  return locale === 'en' ? tex.replace(/(?<!\\);/g, ',') : tex;
+}
+
+/**
+ * `verbatim`: a line the teacher typed keeps the function names and separators as written (D-104); only the
  * platform's own formulas follow the interface language.
  */
 export function Formula({
@@ -61,7 +70,7 @@ export function Formula({
 }): ReactNode {
   const html = useMemo(() => {
     try {
-      const shown = decimalCommaTex(verbatim ? tex : functionNamesTex(tex));
+      const shown = decimalCommaTex(verbatim ? tex : listSeparatorTex(functionNamesTex(tex)));
       return katex.renderToString(shown, { throwOnError: false, displayMode: block, strict: false });
     } catch {
       // The source as text, never as markup: the line may be a teacher's own, from a shared document (D-104).

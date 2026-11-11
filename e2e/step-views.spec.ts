@@ -24,7 +24,7 @@ import {
  * “View …” flies the camera round until the step's line is seen end-on — the edge of a
  * dihedral angle becomes one point, its faces two rays;
  *
- * “Show in a plane” puts the orthographic drawing beside the figure, standing on the
+ * “Draw in true shape” puts the orthographic drawing beside the figure, standing on the
  * step's own plane, with the step's angle, vectors and letters drawn on it.
  *
  * The flight and the step's plane belong to the running lesson: after a reload the drawing
@@ -86,7 +86,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const parallel of [false, true]) {
-  test(`“View along edge AB” makes the edge a point, “Show in a plane” draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({
+  test(`“View along edge AB” makes the edge a point, “Draw in true shape” draws the linear angle beside the figure — ${parallel ? 'parallel projection' : 'perspective'}`, async ({
     page,
   }) => {
     await openTaskbookTask(page, CUBE);

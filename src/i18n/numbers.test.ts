@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from './locale';
-import { decimalLabel } from './numbers';
-import { formatNumber } from '../math/format';
-import { radFromInt, radSqrt } from '../math/rad';
+import { coordinateList, decimalLabel } from './numbers';
+import { formatNumber, vecToLabel } from '../math/format';
+import { radFromInt, radFromRat, radSqrt } from '../math/rad';
+import { rat } from '../math/rational';
 import { gridStepLabel } from '../ui/sketch/sketchGrid';
 
 afterEach(() => setAppLocale('ru'));
@@ -21,4 +22,14 @@ it('uses decimal points in English approximations and decimal commas in Russian 
     expect(gridStepLabel(0.25)).toBe(`0${separator}25`);
     expect(JSON.stringify(root, (_, value) => (typeof value === 'bigint' ? String(value) : value))).toBe(exact);
   }
+});
+
+it('separates coordinates with a semicolon in Russian, where the comma is decimal, and with a comma in English', () => {
+  const point = { x: radFromRat(rat(1, 2)), y: radFromInt(0), z: radFromInt(-3) };
+  setAppLocale('ru');
+  expect(coordinateList(['1', '2', '3'])).toBe('(1; 2; 3)');
+  expect(vecToLabel(point)).toBe('(1/2; 0; −3)');
+  setAppLocale('en');
+  expect(coordinateList(['1', '2', '3'])).toBe('(1, 2, 3)');
+  expect(vecToLabel(point)).toBe('(1/2, 0, −3)');
 });

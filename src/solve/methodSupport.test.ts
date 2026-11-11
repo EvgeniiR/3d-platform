@@ -16,21 +16,17 @@ describe('the method table', () => {
     for (const locale of ['ru', 'en', 'ru'] as const) {
       setAppLocale(locale);
       expect(otherMethodsSentence('section', 'synthetic')).toBe(
-        locale === 'ru'
-          ? 'Выберите метод следов или координатно-векторный метод.'
-          : 'Choose the trace method or the coordinate and vector method.',
+        locale === 'ru' ? 'Выберите метод следов или координатно-векторный метод.' : 'Choose the trace method or the coordinate method.',
       );
       expect(otherMethodsSentence('plane-equation', 'synthetic')).toBe(
-        locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate and vector method.',
+        locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate method.',
       );
       expect(otherMethodsSentence('angle-lines', 'traces')).toBe(
-        locale === 'ru'
-          ? 'Выберите геометрический или координатно-векторный метод.'
-          : 'Choose the geometric or coordinate and vector method.',
+        locale === 'ru' ? 'Выберите геометрический или координатно-векторный метод.' : 'Choose the geometric or coordinate method.',
       );
       expect(wordRefusal(tail, new Set(['traces']))).toBe(locale === 'ru' ? 'Выберите метод следов.' : 'Choose the trace method.');
       expect(wordRefusal(tail, new Set(['coordinate']))).toBe(
-        locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate and vector method.',
+        locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate method.',
       );
     }
   });
@@ -86,15 +82,13 @@ describe('the sentence that names the other methods', () => {
       expect(otherMethodsSentence('section', 'volume')).toBe(
         locale === 'ru'
           ? 'Выберите геометрический метод, метод следов или координатно-векторный метод.'
-          : 'Choose the geometric method, the trace method, or the coordinate and vector method.',
+          : 'Choose the geometric method, the trace method, or the coordinate method.',
       );
       expect(otherMethodsSentence('section', 'coordinate')).toBe(
         locale === 'ru' ? 'Выберите геометрический метод или метод следов.' : 'Choose the geometric method or the trace method.',
       );
       expect(otherMethodsSentence('section', 'synthetic', new Set(['traces', 'coordinate']))).toBe(
-        locale === 'ru'
-          ? 'Выберите метод следов или координатно-векторный метод.'
-          : 'Choose the trace method or the coordinate and vector method.',
+        locale === 'ru' ? 'Выберите метод следов или координатно-векторный метод.' : 'Choose the trace method or the coordinate method.',
       );
     }
   });
@@ -105,10 +99,8 @@ describe('the sentence that names the other methods', () => {
     const clause = retargetable('Уравнение не выводится. Для этой задачи выберите координатно-векторный метод.', 'section', 'synthetic');
     expect(wordRefusal(clause, new Set(['traces']))).toBe('Уравнение не выводится. Для этой задачи выберите координатно-векторный метод.');
     setAppLocale('en');
-    const english = retargetable('There is no equation. Choose the coordinate and vector method for this problem.', 'section', 'synthetic');
-    expect(wordRefusal(english, new Set(['traces']))).toBe(
-      'There is no equation. Choose the coordinate and vector method for this problem.',
-    );
+    const english = retargetable('There is no equation. Choose the coordinate method for this problem.', 'section', 'synthetic');
+    expect(wordRefusal(english, new Set(['traces']))).toBe('There is no equation. Choose the coordinate method for this problem.');
   });
 
   it('leaves no stray full stop when the advice before the closing sentence was for a method that does not answer', () => {
@@ -133,7 +125,7 @@ describe('the sentence that names the other methods', () => {
     });
     expect(refusals).toEqual([
       'Уравнение плоскости записывается в системе координат. Выберите координатно-векторный метод.',
-      'A plane equation is written in a coordinate system. Choose the coordinate and vector method.',
+      'A plane equation is written in a coordinate system. Choose the coordinate method.',
     ]);
   });
 

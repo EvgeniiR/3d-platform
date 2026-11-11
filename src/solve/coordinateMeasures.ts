@@ -1,5 +1,6 @@
 /** The coordinate method for the equation of a plane, the area of a triangle and the volume of a tetrahedron. */
 import { tr } from '../i18n/messages';
+import { coordinateList } from '../i18n/numbers';
 
 import { type Plane } from '../geometry/section';
 import { type Rad, radAbs, radFromRat, radIsOne, radIsZero, radMul, radNeg, radSign } from '../math/rad';
@@ -151,8 +152,8 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
       title: tr('Уравнение плоскости'),
       lines: [answerTex],
       note:
-        tr('Точка ({{0}}) лежит в плоскости тогда и только тогда, когда вектор из {{1}} в неё ', [
-          coordinateSymbols(input.scale).join('; '),
+        tr('Точка {{0}} лежит в плоскости тогда и только тогда, когда вектор из {{1}} в неё ', [
+          coordinateList(coordinateSymbols(input.scale)),
           displayName(p.name),
         ]) +
         tr('перпендикулярен нормали: скалярное произведение равно нулю. ') +

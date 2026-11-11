@@ -10,7 +10,7 @@ import { applyDocumentState, createInitialState, toDocumentState, type Action, t
 import { run } from '../test/storeHarness';
 
 /**
- * “Show in a plane”: the drawing stands on a step's own plane for as long as that step
+ * “Draw in true shape”: the drawing stands on a step's own plane for as long as that step
  * is on screen. The choice belongs to the running lesson — never to the document, the undo
  * history or a reopened lesson (D-016) — and choosing any base in the drawing's own list
  * returns to the lesson's base.
@@ -95,9 +95,16 @@ describe('a step plane on the orthographic drawing', () => {
     // The plane is the step's view as the solution now computes it — here the vertical plane
     // through A and C, which M moves in — so the drawing stays on the step, showing it anew.
     const current = explain(moved);
-    const progress = reconcileLiveProgress(steps.map((entry) => entry.id), current.steps.map((entry) => entry.id), {
-      revealed: moved.revealed, activeStepId: moved.activeStepId, stage: moved.revealedStage,
-    }, moved.followAnswer);
+    const progress = reconcileLiveProgress(
+      steps.map((entry) => entry.id),
+      current.steps.map((entry) => entry.id),
+      {
+        revealed: moved.revealed,
+        activeStepId: moved.activeStepId,
+        stage: moved.revealedStage,
+      },
+      moved.followAnswer,
+    );
     const stepPlaneId = reconcileLiveStepPlane(steps, current.steps, moved.stepPlaneId, progress.revealed, moved.followAnswer);
     const synced = run(moved, { type: 'sync-step-progress', ...progress, stepPlaneId });
     expect(synced.stepPlaneId).not.toBeNull();

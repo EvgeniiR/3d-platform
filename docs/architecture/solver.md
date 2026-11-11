@@ -233,7 +233,7 @@ solution has a dozen steps), and both keep that step active.
 - "View …" flies the scene camera to the view (`Viewport.flyAlong`, aimed into what an overlay drawer leaves);
   with no figure on screen the figure is first put beside the flat drawing through `set-with-figure`. The flight
   is the teacher's camera and never document state.
-- "Show in a plane …" (where the view is `trueShape`) stands the orthographic drawing on the step's plane beside
+- "Draw in true shape …" (where the view is `trueShape`) stands the orthographic drawing on the step's plane beside
   the figure. The tab and pairing go through ordinary preparation actions; the live plane is
   `AppState.stepPlaneId` (only the id is kept: the plane is that step's `view` read from the solution as it is
   now, so a followed answer carries the drawing along). It is dropped when a base is chosen in the drawing's own

@@ -161,7 +161,7 @@ describe('exact polyhedron contact dimension', () => {
           slots: { plane: selectedPlane(points[0].position, n) },
         });
         expect(english.ok).toBe(false);
-        if (!english.ok) expect(english.error).toContain('Choose the coordinate and vector method');
+        if (!english.ok) expect(english.error).toContain('Choose the coordinate method');
       } finally {
         setAppLocale('ru');
       }

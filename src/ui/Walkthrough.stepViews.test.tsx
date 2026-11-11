@@ -2,7 +2,7 @@
 
 /**
  * The two presses a step with a viewpoint carries on the walkthrough's card: “View …” on every
- * such step, “Show in a plane” where the step's figure lies across the view. They stand under
+ * such step, “Draw in true shape” where the step's figure lies across the view. They stand under
  * the step in focus only — the active one, or with the final drawing chosen the last open one
  * — from the step's question on.
  */
@@ -24,7 +24,7 @@ const rows = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTM
 const viewButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('.walkthrough__views button')];
 
 describe('a step viewpoint on the card', () => {
-  it('stands under the step in focus only, and offers “View …” and “Show in a plane” there', async () => {
+  it('stands under the step in focus only, and offers “View …” and “Draw in true shape” there', async () => {
     const solved = run(createInitialState(), { type: 'load-library-task', task: TRUE_SHAPE_TASK }, { type: 'solve' });
     const realSolution = solutionOf(solved);
     // The no-view branch is explicit UI data, independent of which steps a solver currently annotates.

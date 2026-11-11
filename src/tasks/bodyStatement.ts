@@ -1,4 +1,5 @@
 import { tr } from '../i18n/messages';
+import { coordinateList } from '../i18n/numbers';
 import { displayName } from '../math/format';
 import { dimensionalPlain, type MeasureScale } from '../math/dimension';
 import type { Scene, SceneBody } from '../model/types';
@@ -49,7 +50,9 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
     const { coordinatePoints } = roundBodyGivens(scene, body);
     if (coordinatePoints.length === 0) return text;
     const coordinates = coordinatePoints
-      .map((point) => (point.def.kind === 'coords' ? `${displayName(point.name)}(${point.def.x}; ${point.def.y}; ${point.def.z})` : ''))
+      .map((point) =>
+        point.def.kind === 'coords' ? `${displayName(point.name)}${coordinateList([point.def.x, point.def.y, point.def.z])}` : '',
+      )
       .join(', ');
     return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [text, coordinates]);
   }
@@ -104,7 +107,9 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
   const { coordinatePoints } = roundBodyGivens(scene, body);
   if (coordinatePoints.length === 0) return dimensions;
   const coordinates = coordinatePoints
-    .map((point) => (point.def.kind === 'coords' ? `${displayName(point.name)}(${point.def.x}; ${point.def.y}; ${point.def.z})` : ''))
+    .map((point) =>
+      point.def.kind === 'coords' ? `${displayName(point.name)}${coordinateList([point.def.x, point.def.y, point.def.z])}` : '',
+    )
     .join(', ');
   return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [dimensions, coordinates]);
 }

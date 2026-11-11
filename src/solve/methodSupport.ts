@@ -139,7 +139,7 @@ export function whenOffered(kind: TaskKind, method: SolutionMethod, text: string
 }
 
 /**
- * Marks a refusal of `method` whose message may end with the sentence “choose the coordinate and vector
+ * Marks a refusal of `method` whose message may end with the sentence “choose the coordinate
  * method”: when the answering methods are known and that method is not among them, the sentence names
  * the ones that are. The other tails of the message are the author's, and stay.
  */
@@ -170,7 +170,7 @@ export function wordRefusal(message: string, offered: Offered): string {
   if (retargeted === null || offered === null) return worded;
   const [kind, method] = retargeted as [TaskKind, SolutionMethod];
   // Only a sentence of its own is replaced: “…Для этой задачи выберите …” is a clause the sentence cannot lose.
-  const tail = /(?<=^|[.!?;:]\s)(?:[вВ]ыберите координатно-векторный метод|[Cc]hoose the coordinate and vector method)\.$/.exec(worded);
+  const tail = /(?<=^|[.!?;:]\s)(?:[вВ]ыберите координатно-векторный метод|[Cc]hoose the coordinate method)\.$/.exec(worded);
   if (!tail) return worded;
   const head = worded.slice(0, tail.index).replace(/[;,:\s]+$/, '');
   const sentence = otherMethodsSentence(kind, method, offered);

@@ -55,9 +55,9 @@ along the edge of a dihedral angle, face on to a triangle.
 - **One construction in three views.** The spatial scene, drawn in perspective or in the
   parallel projection textbooks use, net, and orthographic
   projection share the same mathematical objects and keep selection, constructions,
-  labels, and solution cues coherent. **Show in a plane** stands the orthographic
-  drawing on a step's own plane beside the figure, with the step's triangle or angle in
-  true shape, lettered and marked.
+  labels, and solution cues coherent. **Draw in true shape** stands the orthographic
+  drawing on a step's own plane beside the figure, with the step's triangle or angle
+  lettered and marked.
 - **A separate page for schematic, textbook-style drawings.** The **Sketch**
   view is a flat, non-rotating page for the loose points, hidden-behind-a-plane lines, and
   angle marks a textbook uses to illustrate a problem. It can stand beside the 3D figure —
@@ -220,7 +220,7 @@ Previewing a problem leaves the working lesson intact and keeps the answer hidde
 Three kinds of explanation exist. Geometric explanations use school theorems and cover the cube, rectangular boxes, regular
 prisms and pyramids, the regular tetrahedron and octahedron, and right prisms over an isosceles trapezoid (other
 general solids are solved by coordinates, and their sections also by the trace method). The trace method builds a
-section face by face, continuing edges to the trace of the cutting plane. The coordinate and vector method
+section face by face, continuing edges to the trace of the cutting plane. The coordinate method
 supports broader exact inputs, including volumes and surfaces of arbitrary supported convex polyhedra. Round-solid
 problems use school formulas; where a dependent construction needs more justification, the solution says so.
 

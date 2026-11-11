@@ -24,7 +24,7 @@ import {
 import { bigAbs, bigGcd, bigLcm, type Rat, rat, ratIsZero, ratToNumber } from './rational';
 import { cosDeg, sinDeg } from './parse';
 import type { V3 } from './vec3';
-import { decimalLabel } from '../i18n/numbers';
+import { coordinateList, decimalLabel } from '../i18n/numbers';
 
 /** A localized decimal approximation without trailing zeros. */
 export function formatNumber(x: number, digits = 4): string {
@@ -147,9 +147,7 @@ export function radIsReadable(x: Rad): boolean {
 export function radIsLabelReadable(x: Rad): boolean {
   return x.terms.every(
     (term) =>
-      term.c.d <= READABLE_DIGITS &&
-      term.r <= READABLE_DIGITS &&
-      (term.c.d === 1n || bigAbs(term.c.n) <= READABLE_DIGITS * term.c.d),
+      term.c.d <= READABLE_DIGITS && term.r <= READABLE_DIGITS && (term.c.d === 1n || bigAbs(term.c.n) <= READABLE_DIGITS * term.c.d),
   );
 }
 
@@ -160,7 +158,7 @@ export function radToLabel(x: Rad, digits = 4): string {
 
 /** A triple of coordinates for a label — by the same rule. */
 export function vecToLabel(v: V3): string {
-  return `(${radToLabel(v.x)}; ${radToLabel(v.y)}; ${radToLabel(v.z)})`;
+  return coordinateList([radToLabel(v.x), radToLabel(v.y), radToLabel(v.z)]);
 }
 
 export function radIsSimpleRational(x: Rad): boolean {

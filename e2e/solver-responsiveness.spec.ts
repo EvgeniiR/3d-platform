@@ -173,7 +173,7 @@ test(
             (window as unknown as WorkerWindow).solverWorkerMessages.messages.find((message) => message.type === 'methods')?.methodLabels,
         ),
       )
-      .toEqual(['Geometric', 'Trace method', 'Volume method', 'Coordinate and vector']);
+      .toEqual(['Geometric', 'Trace method', 'Volume method', 'Coordinate method']);
     // The saved disclosure is language-independent: the same step and answer return in English.
     await expect(walkthroughCard(page)).toBeVisible({ timeout: 60_000 });
     await expect(walkthroughCard(page).locator('.solution__question')).toContainText('Angle between');

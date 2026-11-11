@@ -9,6 +9,7 @@
 
 import { dimensionalPlain, hasLabel, type MeasureScale } from '../../math/dimension';
 import { radToLabel, vecToLabel, displayName } from '../../math/format';
+import { coordinateList } from '../../i18n/numbers';
 import { radToNumber } from '../../math/rad';
 import { vApprox, type V3 } from '../../math/vec3';
 import { solidOfBody, type ResolvedBody } from '../../model/bodies';
@@ -50,7 +51,7 @@ export interface RenderFigureInput {
 /** A caption, not a derivation: an unreadable exact fraction gives way to an approximation. */
 export function pointCoordinateLabel(position: V3, scale: MeasureScale): string {
   return hasLabel(scale)
-    ? `(${[position.x, position.y, position.z].map((coordinate) => dimensionalPlain(radToLabel(coordinate), 1, scale)).join('; ')})`
+    ? coordinateList([position.x, position.y, position.z].map((coordinate) => dimensionalPlain(radToLabel(coordinate), 1, scale)))
     : vecToLabel(position);
 }
 
@@ -302,7 +303,8 @@ function renderMarks(input: RenderFigureInput, at: (id: string) => [number, numb
   const size = Math.max(1e-6, ...points.map((point) => dist(point, middle))) * (input.markScale ?? 1);
   // Several marks on one segment stand side by side along it instead of on its middle, where they would merge.
   const drawnMarks = sceneMarks(scene).filter(
-    (mark) => truth.get(mark.id)?.state === 'true' && !hidden.marks.has(mark.id) && markPoints(mark).every((id) => validPoint(geometry, id)),
+    (mark) =>
+      truth.get(mark.id)?.state === 'true' && !hidden.marks.has(mark.id) && markPoints(mark).every((id) => validPoint(geometry, id)),
   );
   const marksOn = new Map<string, string[]>();
   for (const mark of drawnMarks) {
@@ -339,9 +341,7 @@ function renderMarks(input: RenderFigureInput, at: (id: string) => [number, numb
       .map((stroke) => stroke.map((point): [number, number, number] => [point[0], point[1], point[2]]));
     if (drawn.length === 0) return [];
     const anchor = centroid(drawn.flat());
-    return [
-      { id: mark.id, parts, size, strokes: drawn, color: markColor(mark.color), anchor: [anchor[0], anchor[1], anchor[2]] },
-    ];
+    return [{ id: mark.id, parts, size, strokes: drawn, color: markColor(mark.color), anchor: [anchor[0], anchor[1], anchor[2]] }];
   });
 }
 
@@ -404,7 +404,13 @@ function renderContainment(input: RenderFigureInput, at: (id: string) => [number
   // The body under a round section that is left on the drawing while the body is hidden.
   for (const section of sections) {
     const body = bodies.find((candidate) => candidate.id === section.target);
-    if (!section.geometry || (section.geometry.kind !== 'circle' && section.geometry.kind !== 'conic') || !body?.geometry || drawn.some((one) => one.id === body.id)) continue;
+    if (
+      !section.geometry ||
+      (section.geometry.kind !== 'circle' && section.geometry.kind !== 'conic') ||
+      !body?.geometry ||
+      drawn.some((one) => one.id === body.id)
+    )
+      continue;
     if (members.some((member) => member.key === bodyKey(body.id))) continue;
     members.push({ key: bodyKey(body.id), kind: 'round', solid: solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq)) });
   }
