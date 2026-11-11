@@ -79,10 +79,10 @@ export function planPolyhedron(scene: Scene, resolved: ResolvedScene, refs: read
     return { ok: false, reason: tr('Для многогранника нужно не меньше четырёх точек') };
   }
   if (refs.length > MOST_POLYHEDRON_POINTS) {
-    return { ok: false, reason: tr('Многогранник строится не больше чем на {{0}} точках', [MOST_POLYHEDRON_POINTS]) };
+    return { ok: false, reason: tr('У многогранника может быть не больше {{0}} вершин', [MOST_POLYHEDRON_POINTS]) };
   }
   if (new Set(refs).size !== refs.length) {
-    return { ok: false, reason: tr('Каждая точка называется один раз') };
+    return { ok: false, reason: tr('Каждую точку можно указать только один раз') };
   }
   const missing = refs.find((ref) => !scene.points.some((point) => point.id === ref));
   if (missing !== undefined) return { ok: false, reason: tr('Одной из точек в сцене больше нет') };
@@ -190,7 +190,7 @@ export type BoxPlan = { ok: true; scene: Scene; id: string; title: string; exist
 export function planBox(scene: Scene, resolved: ResolvedScene, request: BoxRequest): BoxPlan {
   const { base, side } = request;
   const refuse = (reason: string): BoxPlan => ({ ok: false, reason });
-  if (new Set(base).size !== base.length) return refuse(tr('Каждая точка называется один раз'));
+  if (new Set(base).size !== base.length) return refuse(tr('Каждую точку можно указать только один раз'));
   const letters = base.map((id) => pointName(scene, id)).join('');
   const corners: V3[] = [];
   for (const id of [...base, side.point]) {
@@ -222,7 +222,12 @@ export function planBox(scene: Scene, resolved: ResolvedScene, request: BoxReque
 
   const [first, second, third] = corners;
   if (radSign(vDot(vSub(corners[4], first), crossOf(vSub(second, first), vSub(third, first)))) === 0) {
-    return refuse(tr('Точка {{0}} лежит в плоскости основания {{1}}: сторона не определена', [pointName(scene, side.point), letters]));
+    return refuse(
+      tr('Точка {{0}} лежит в плоскости основания {{1}}: непонятно, по какую сторону от основания строить', [
+        pointName(scene, side.point),
+        letters,
+      ]),
+    );
   }
 
   // The tops: the same construction already in the scene is reused (D-039); a new one takes the next letter.

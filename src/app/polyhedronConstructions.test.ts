@@ -195,7 +195,7 @@ describe('a cube or a cuboid built on a rectangle of the scene', () => {
       }),
     ).toEqual({
       ok: false,
-      reason: 'Точка C₁ лежит в плоскости основания A₁B₁C₁D₁: сторона не определена',
+      reason: 'Точка C₁ лежит в плоскости основания A₁B₁C₁D₁: непонятно, по какую сторону от основания строить',
     });
   });
 

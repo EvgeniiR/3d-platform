@@ -143,7 +143,7 @@ export class DocumentImportError extends Error {
  * file.
  */
 function expression(value: unknown, path: string, issues: Issues): string | null {
-  if (!isString(value)) return issues.error(path, tr('нужно выражение строкой'));
+  if (!isString(value)) return issues.error(path, tr('нужно выражение, записанное текстом'));
   const text = canonicalExpression(value);
   const parsed = tryParseExact(text);
   if (!parsed.ok) issues.warn(path, tr('«{{0}}» не вычисляется: {{1}}', [value, parsed.error]));
@@ -151,7 +151,7 @@ function expression(value: unknown, path: string, issues: Issues): string | null
 }
 
 function ratioPart(value: unknown, path: string, issues: Issues): string | null {
-  if (!isString(value)) return issues.error(path, tr('нужно выражение строкой'));
+  if (!isString(value)) return issues.error(path, tr('нужно выражение, записанное текстом'));
   const text = canonicalExpression(value);
   const parsed = parseRatioPart(text);
   if (!parsed.ok) issues.warn(path, `«${value}»: ${parsed.error}`);
@@ -170,7 +170,7 @@ function ratioPart(value: unknown, path: string, issues: Issues): string | null 
 function sharePart(value: unknown, path: string, issues: Issues): { ok: true; value: string | undefined } | { ok: false } {
   if (value === undefined) return { ok: true, value: undefined };
   if (!isString(value)) {
-    issues.error(path, tr('перенос плоскости записывается рациональным числом строкой'));
+    issues.error(path, tr('перенос плоскости записывается дробью в виде текста, например 1/3'));
     return { ok: false };
   }
   const parsed = parseRationalPart(canonicalExpression(value));
@@ -183,7 +183,7 @@ function sharePart(value: unknown, path: string, issues: Issues): { ok: true; va
 
 /** A signed rational angle in degrees; southern latitudes are negative. */
 function anglePart(value: unknown, path: string, issues: Issues): string | null {
-  if (!isString(value)) return issues.error(path, tr('нужно выражение строкой'));
+  if (!isString(value)) return issues.error(path, tr('нужно выражение, записанное текстом'));
   const text = canonicalExpression(value);
   const parsed = parseAnglePart(text);
   if (!parsed.ok) issues.warn(path, `«${value}»: ${parsed.error}`);
@@ -278,10 +278,10 @@ function lineEndsPart(
   const hasB = value.b !== undefined;
   const hasAlong = value.along !== undefined;
   if (hasB === hasAlong) {
-    return issues.error(path, tr('нужен второй конец прямой или направление, но не оба'));
+    return issues.error(path, tr('нужна вторая точка прямой или её направление, но не то и другое сразу'));
   }
   if (hasB) {
-    return isString(value.b) ? { b: value.b } : issues.error(`${path}.b`, tr('нужен второй конец прямой'));
+    return isString(value.b) ? { b: value.b } : issues.error(`${path}.b`, tr('нужна вторая точка прямой'));
   }
   const along = value.along;
   if (!Array.isArray(along) || along.length !== 2 || !isString(along[0]) || !isString(along[1])) {
@@ -328,7 +328,7 @@ function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetL
     return { kind: 'to-point', from: value.from, to: value.to };
   }
   if (value.kind !== 'expr') return issues.error(`${path}.kind`, tr('длина задаётся значением или двумя точками'));
-  if (!isString(value.value)) return issues.error(`${path}.value`, tr('нужно выражение строкой'));
+  if (!isString(value.value)) return issues.error(`${path}.value`, tr('нужно выражение, записанное текстом'));
   const text = canonicalExpression(value.value);
   const parsed = tryParseExact(text);
   if (!parsed.ok) return issues.error(`${path}.value`, tr('«{{0}}» не вычисляется: {{1}}', [value.value, parsed.error]));
@@ -337,7 +337,7 @@ function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetL
 }
 
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
-  if (!isRecord(value)) return issues.error(path, tr('нужен объект с полем kind'));
+  if (!isRecord(value)) return issues.error(path, tr('не указано, как задана точка'));
   const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
 
   switch (value.kind) {
@@ -375,10 +375,10 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       return x !== null && y !== null && z !== null ? { kind: 'coords', x, y, z } : null;
     }
     case 'midpoint':
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы отрезка a и b'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны оба конца отрезка (a и b)'));
       return { kind: 'midpoint', a: value.a, b: value.b };
     case 'ratio': {
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы отрезка a и b'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны оба конца отрезка (a и b)'));
       const m = ratioPart(value.m, `${path}.m`, issues);
       const n = ratioPart(value.n, `${path}.n`, issues);
       return m !== null && n !== null ? { kind: 'ratio', a: value.a, b: value.b, m, n } : null;
@@ -398,7 +398,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'cone-sphere-center':
       if (value.sphere !== 'inscribed' && value.sphere !== 'circumscribed')
         return issues.error(`${path}.sphere`, tr('неизвестный вид шара'));
-      if (!isString(value.bodyId)) return issues.error(`${path}.bodyId`, tr('нужен идентификатор конуса'));
+      if (!isString(value.bodyId)) return issues.error(`${path}.bodyId`, tr('не указан конус'));
       return { kind: 'cone-sphere-center', sphere: value.sphere, bodyId: value.bodyId };
     case 'face-center': {
       const list = refs(value.refs, `${path}.refs`, 3);
@@ -445,18 +445,19 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'on-line': {
       // A line through two points, or a coordinate axis: exactly one of the two (D-102).
       if (value.axis !== undefined) {
-        if (value.a !== undefined || value.b !== undefined) return issues.error(path, tr('нужны концы прямой a и b или ось, но не вместе'));
+        if (value.a !== undefined || value.b !== undefined)
+          return issues.error(path, tr('прямая задаётся либо двумя точками (a и b), либо осью, но не тем и другим сразу'));
         const axis = axisPart(value.axis, `${path}.axis`, issues);
         const t = expression(value.t, `${path}.t`, issues);
         return axis !== null && t !== null ? { kind: 'on-line', axis, t } : null;
       }
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы прямой a и b'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
       const t = expression(value.t, `${path}.t`, issues);
       return t !== null ? { kind: 'on-line', a: value.a, b: value.b, t } : null;
     }
     case 'cross-circle': {
       if (!isString(value.circleId) || value.circleId === '') return issues.error(`${path}.circleId`, tr('нужно имя окружности'));
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой a и b'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
       if (value.a === value.b) return issues.error(path, tr('для прямой нужны две различные точки'));
       if (value.branch !== 'first' && value.branch !== 'second') return issues.error(`${path}.branch`, tr('неизвестная точка пересечения'));
       return { kind: 'cross-circle', circleId: value.circleId, a: value.a, b: value.b, branch: value.branch };
@@ -464,7 +465,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'on-circle': {
       if (!isString(value.circleId) || value.circleId === '') return issues.error(`${path}.circleId`, tr('нужно имя окружности'));
       if (value.chart !== 'positive' && value.chart !== 'negative')
-        return issues.error(`${path}.chart`, tr('неизвестная карта окружности'));
+        return issues.error(`${path}.chart`, tr('положение точки на окружности записано неизвестным способом'));
       const u = expression(value.u, `${path}.u`, issues);
       if (u === null) return null;
       const rational = parseRationalPart(u);
@@ -477,14 +478,14 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
         return issues.error(`${path}.surface`, tr('неизвестная поверхность круглого тела'));
       }
       if (value.chart !== undefined && value.chart !== 'positive' && value.chart !== 'negative') {
-        return issues.error(`${path}.chart`, tr('неизвестная карта поверхности'));
+        return issues.error(`${path}.chart`, tr('положение точки на поверхности записано неизвестным способом'));
       }
       const u = expression(value.u, `${path}.u`, issues);
       const v = expression(value.v, `${path}.v`, issues);
       const t = value.t === undefined ? undefined : expression(value.t, `${path}.t`, issues);
       if (u === null || v === null || t === null) return null;
       if ((value.surface === 'side' || value.surface === 'sphere') && value.chart === undefined) {
-        return issues.error(`${path}.chart`, tr('для кривой поверхности нужна карта координат'));
+        return issues.error(`${path}.chart`, tr('не записано, как точка расположена на кривой поверхности'));
       }
       if (value.surface === 'side' && t === undefined) {
         return issues.error(`${path}.t`, tr('для боковой поверхности нужен параметр высоты'));
@@ -500,7 +501,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       return { kind: 'cross-lines', a: value.a, ...first, c: value.c, d: value.d };
     }
     case 'cross-plane': {
-      if (!isString(value.a)) return issues.error(path, tr('нужны концы прямой a и b'));
+      if (!isString(value.a)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
       const first = lineEndsPart(value, path, issues);
       if (!first) return null;
       const plane = definitionPlanePart(value, path, issues, { frame: true });
@@ -544,11 +545,12 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'foot-line': {
       if (!isString(value.point)) return issues.error(path, tr('нужна проецируемая точка'));
       if (value.axis !== undefined) {
-        if (value.a !== undefined || value.b !== undefined) return issues.error(path, tr('нужны концы прямой a и b или ось, но не вместе'));
+        if (value.a !== undefined || value.b !== undefined)
+          return issues.error(path, tr('прямая задаётся либо двумя точками (a и b), либо осью, но не тем и другим сразу'));
         const axis = axisPart(value.axis, `${path}.axis`, issues);
         return axis !== null ? { kind: 'foot-line', point: value.point, axis } : null;
       }
-      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны концы прямой a и b'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
       return { kind: 'foot-line', point: value.point, a: value.a, b: value.b };
     }
     case 'reflect-point': {
@@ -598,14 +600,14 @@ export function isWellFormedPointDef(def: PointDef): boolean {
 function parseHidden(value: unknown, path: string, issues: Issues): boolean {
   if (value === undefined) return false;
   if (value === true) return true;
-  issues.error(path, tr('скрытость записывается значением true либо не записывается вовсе'));
+  issues.error(path, tr('скрытый объект отмечается значением true или не отмечается вовсе'));
   return false;
 }
 
 function parseDashed(value: unknown, path: string, issues: Issues): boolean {
   if (value === undefined) return false;
   if (value === true) return true;
-  issues.error(path, tr('пунктир записывается значением true либо не записывается вовсе'));
+  issues.error(path, tr('штриховая линия отмечается значением true или не отмечается вовсе'));
   return false;
 }
 
@@ -618,7 +620,7 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект точки'));
+      issues.error(at, tr('запись точки отсутствует или повреждена'));
       continue;
     }
     const name = optionalString(item.name)?.trim();
@@ -637,18 +639,18 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
     // written by hand.
     let id = optionalString(item.id)?.trim() ?? '';
     if (id !== '' && idFromName(id) !== id) {
-      issues.error(`${at}.id`, tr('id «{{0}}» содержит недопустимые символы', [id]));
+      issues.error(`${at}.id`, tr('идентификатор «{{0}}» содержит недопустимые символы', [id]));
       continue;
     }
     if (id !== '' && usedIds.has(id)) {
-      issues.error(`${at}.id`, tr('id «{{0}}» повторяется', [id]));
+      issues.error(`${at}.id`, tr('идентификатор «{{0}}» повторяется', [id]));
       continue;
     }
     if (id === '') id = allocateId(name, usedIds);
 
     const role = item.role === 'aux' || (item.role === undefined && def.kind !== 'coords') ? 'aux' : 'vertex';
     if (item.role !== undefined && item.role !== 'aux' && item.role !== 'vertex') {
-      issues.error(`${at}.role`, tr('роль бывает только vertex или aux'));
+      issues.error(`${at}.role`, tr('точка должна быть вершиной фигуры или дополнительной точкой (vertex или aux)'));
       continue;
     }
     const hidden = parseHidden(item.hidden, `${at}.hidden`, issues);
@@ -678,7 +680,7 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
 function parseTemplate(raw: unknown, path: string, issues: Issues, { strictParams }: { strictParams: boolean }): Scene['template'] {
   if (raw === undefined || raw === null) return null;
   if (!isRecord(raw) || !isString(raw.id)) {
-    issues.error(path, tr('нужен объект { id, params }'));
+    issues.error(path, tr('запись заготовки фигуры отсутствует или повреждена'));
     return null;
   }
   const definition = getTemplate(raw.id);
@@ -702,7 +704,7 @@ function parseTemplate(raw: unknown, path: string, issues: Issues, { strictParam
       return;
     }
     if (!isString(value)) {
-      report(`${path}.params.${spec.key}`, tr('значение параметра должно быть строкой'));
+      report(`${path}.params.${spec.key}`, tr('значение параметра должно быть записано текстом'));
       params[spec.key] = spec.default;
       return;
     }
@@ -762,11 +764,11 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект отрезка'));
+      issues.error(at, tr('запись отрезка отсутствует или повреждена'));
       continue;
     }
     if (!isString(item.a) || !isString(item.b)) {
-      issues.error(at, tr('нужны концы a и b'));
+      issues.error(at, tr('нужны оба конца (a и b)'));
       continue;
     }
     if (item.a === item.b) {
@@ -781,7 +783,7 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
       continue;
     }
     if (item.kind !== undefined && item.kind !== 'drawn') {
-      issues.error(`${at}.kind`, tr('отрезок бывает только drawn'));
+      issues.error(`${at}.kind`, tr('отрезок записан неизвестным способом (ожидается drawn)'));
       continue;
     }
     const id = segmentId(item.a, item.b);
@@ -825,7 +827,7 @@ function parseCircles(raw: unknown, path: string, ids: ReadonlySet<string>, issu
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект окружности'));
+      issues.error(at, tr('запись окружности отсутствует или повреждена'));
       continue;
     }
     if (!isOneOf(SCENE_CIRCLE_KINDS, item.kind)) {
@@ -877,7 +879,7 @@ function parsePolyhedra(raw: unknown, path: string, ids: ReadonlySet<string>, is
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект многогранника'));
+      issues.error(at, tr('запись многогранника отсутствует или повреждена'));
       continue;
     }
     const refs = refsOf(item.refs, `${at}.refs`, 4, issues);
@@ -903,7 +905,7 @@ function parsePolyhedra(raw: unknown, path: string, ids: ReadonlySet<string>, is
       continue;
     }
     if (seen.has(id)) {
-      issues.error(at, tr('многогранник на этих точках уже есть'));
+      issues.error(at, tr('многогранник с этими вершинами уже есть'));
       continue;
     }
     seen.add(id);
@@ -938,7 +940,7 @@ function parseFaceStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item) || !isString(item.key)) {
-      issues.error(at, tr('нужен объект { key, color }'));
+      issues.error(at, tr('запись цвета грани отсутствует или повреждена'));
       continue;
     }
     const corners = item.key.split('|');
@@ -957,7 +959,7 @@ function parseFaceStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
     // "default" is the absence of paint, and it is expressed by the absence of a record. Two
     // records for one and the same state would split "not painted" into two spellings.
     if (item.color === 'default') {
-      issues.error(`${at}.color`, tr('незакрашенная грань записывается отсутствием строки, а не цветом «обычный»'));
+      issues.error(`${at}.color`, tr('у незакрашенной грани цвет не записывается вовсе, даже «обычный»'));
       continue;
     }
     if (seen.has(item.key)) {
@@ -988,7 +990,7 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект сечения'));
+      issues.error(at, tr('запись сечения отсутствует или повреждена'));
       continue;
     }
     // A plane of the coordinate frame is held only by a plane in space (D-103).
@@ -1029,7 +1031,7 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
         continue;
       }
       if (item.target !== SPACE_TARGET && !bodyIds.has(item.target)) {
-        issues.error(`${at}.target`, tr('неизвестный объект сечения «{{0}}»', [item.target]));
+        issues.error(`${at}.target`, tr('неизвестно, что рассекает сечение: «{{0}}»', [item.target]));
         continue;
       }
       target = item.target;
@@ -1079,7 +1081,7 @@ function parseMarks(raw: unknown, path: string, ids: ReadonlySet<string>, issues
   const seen = new Set<string>();
   const pointIdAt = (value: unknown, at: string): string | null => {
     if (!isString(value)) {
-      issues.error(at, tr('нужен идентификатор точки'));
+      issues.error(at, tr('не указана точка'));
       return null;
     }
     if (!ids.has(value)) {
@@ -1096,7 +1098,7 @@ function parseMarks(raw: unknown, path: string, ids: ReadonlySet<string>, issues
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект отметки'));
+      issues.error(at, tr('запись отметки отсутствует или повреждена'));
       continue;
     }
     if (item.color !== undefined && !isSegmentColor(item.color)) {
@@ -1159,21 +1161,21 @@ function parseMarks(raw: unknown, path: string, ids: ReadonlySet<string>, issues
  * circle.
  */
 function parseBodyRadius(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): BodyRadius | null {
-  if (!isRecord(raw)) return issues.error(path, tr('нужен объект радиуса'));
+  if (!isRecord(raw)) return issues.error(path, tr('запись радиуса отсутствует или повреждена'));
   switch (raw.kind) {
     case 'expr': {
       const value = expression(raw.value, `${path}.value`, issues);
       return value === null ? null : { kind: 'expr', value };
     }
     case 'to-point': {
-      if (!isString(raw.from) || !isString(raw.to)) return issues.error(path, tr('нужны точки from и to'));
+      if (!isString(raw.from) || !isString(raw.to)) return issues.error(path, tr('нужны обе точки радиуса (from и to)'));
       for (const ref of [raw.from, raw.to]) {
         if (!ids.has(ref)) issues.error(path, tr('точка «{{0}}» в сцене не найдена', [ref]));
       }
       return { kind: 'to-point', from: raw.from, to: raw.to };
     }
     case 'to-plane': {
-      if (!isString(raw.from)) return issues.error(`${path}.from`, tr('нужна точка from'));
+      if (!isString(raw.from)) return issues.error(`${path}.from`, tr('не указана начальная точка (from)'));
       if (!ids.has(raw.from)) issues.error(`${path}.from`, tr('точка «{{0}}» в сцене не найдена', [raw.from]));
       const refs = refsOf(raw.refs, `${path}.refs`, 3, issues);
       if (!refs) return null;
@@ -1183,7 +1185,7 @@ function parseBodyRadius(raw: unknown, path: string, ids: ReadonlySet<string>, i
       return { kind: 'to-plane', from: raw.from, refs };
     }
     case 'body-radius': {
-      if (!isString(raw.bodyId)) return issues.error(`${path}.bodyId`, tr('нужен идентификатор тела'));
+      if (!isString(raw.bodyId)) return issues.error(`${path}.bodyId`, tr('не указано тело'));
       if (raw.factor === undefined) return { kind: 'body-radius', bodyId: raw.bodyId };
       const factor = expression(raw.factor, `${path}.factor`, issues);
       if (factor === null) return null;
@@ -1252,7 +1254,7 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект тела'));
+      issues.error(at, tr('запись тела отсутствует или повреждена'));
       continue;
     }
     if (item.kind !== 'cylinder' && item.kind !== 'cone' && item.kind !== 'frustum' && item.kind !== 'sphere') {
@@ -1268,7 +1270,7 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
 
     const anchor = (key: string): string | null => {
       const value = item[key];
-      if (!isString(value)) return issues.error(`${at}.${key}`, tr('нужен идентификатор точки'));
+      if (!isString(value)) return issues.error(`${at}.${key}`, tr('не указана точка'));
       if (!ids.has(value)) issues.error(`${at}.${key}`, tr('точка «{{0}}» в сцене не найдена', [value]));
       return value;
     };
@@ -1301,7 +1303,7 @@ function parseBodies(raw: unknown, path: string, ids: ReadonlySet<string>, issue
 
     const id = optionalString(item.id)?.trim() || bodyId(body);
     if (seenIds.has(id)) {
-      issues.error(`${at}.id`, tr('id «{{0}}» повторяется', [id]));
+      issues.error(`${at}.id`, tr('идентификатор «{{0}}» повторяется', [id]));
       continue;
     }
     const definition = bodyDefinitionKey(body);
@@ -1360,7 +1362,7 @@ function parseEdgeStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item) || !isString(item.key)) {
-      issues.error(at, tr('нужен объект { key, … }'));
+      issues.error(at, tr('запись оформления ребра отсутствует или повреждена'));
       continue;
     }
     const ends = item.key.split('|');
@@ -1400,12 +1402,12 @@ function parseEdgeStyles(raw: unknown, path: string, ids: ReadonlySet<string>, i
 }
 
 function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
-  if (!isRecord(raw)) return issues.error(path, tr('нужен объект сцены'));
+  if (!isRecord(raw)) return issues.error(path, tr('запись чертежа отсутствует или повреждена'));
 
   const listed = raw.points;
   const extra = raw.extraPoints;
   if (listed !== undefined && extra !== undefined) {
-    return issues.error(`${path}.extraPoints`, tr('вместе с полным списком points дополнительные точки не задаются'));
+    return issues.error(`${path}.extraPoints`, tr('при полном списке точек фигуры дополнительные точки отдельно не задаются'));
   }
   const fromTemplate = listed === undefined;
   const template = parseTemplate(raw.template, `${path}.template`, issues, { strictParams: fromTemplate });
@@ -1429,7 +1431,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
           continue;
         }
         if (used.has(point.id)) {
-          issues.error(`${path}.extraPoints`, tr('id «{{0}}» уже занят вершиной заготовки', [point.id]));
+          issues.error(`${path}.extraPoints`, tr('идентификатор «{{0}}» уже занят вершиной заготовки', [point.id]));
           continue;
         }
         used.add(point.id);
@@ -1497,7 +1499,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
 
-  if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, tr('название должно быть строкой'));
+  if (raw.title !== undefined && !isString(raw.title)) issues.error(`${path}.title`, tr('название должно быть записано текстом'));
 
   if (issues.failed) return null;
   return withTeacherSolution<Scene>(
@@ -1535,18 +1537,19 @@ function parseStatementReference(
   polyhedra: ReadonlySet<string>,
   issues: Issues,
 ): StatementReference | null {
-  if (!isRecord(value)) return issues.error(path, tr('нужен объект ссылки'));
+  if (!isRecord(value)) return issues.error(path, tr('запись ссылки в условии отсутствует или повреждена'));
   if (value.clause !== undefined) {
     if (value.kind !== 'parameter') {
       return issues.error(`${path}.clause`, tr('Полная запись исходных данных доступна только для ссылки на параметр.'));
     }
-    if (typeof value.clause !== 'boolean') return issues.error(`${path}.clause`, tr('нужно true или false'));
+    if (typeof value.clause !== 'boolean') return issues.error(`${path}.clause`, tr('нужно значение «да» или «нет» (true или false)'));
   }
   if (value.definition !== undefined) {
     if (value.kind !== 'figure' && value.kind !== 'point') {
       return issues.error(`${path}.definition`, tr('Определение можно включить только в ссылку на фигуру или точку.'));
     }
-    if (typeof value.definition !== 'boolean') return issues.error(`${path}.definition`, tr('нужно true или false'));
+    if (typeof value.definition !== 'boolean')
+      return issues.error(`${path}.definition`, tr('нужно значение «да» или «нет» (true или false)'));
   }
   const definition = value.definition === true ? { definition: true as const } : {};
   const known = (id: string, at: string): boolean => {
@@ -1557,7 +1560,7 @@ function parseStatementReference(
     case 'figure':
       return { kind: 'figure', ...definition };
     case 'point':
-      if (!isString(value.pointId) || value.pointId === '') return issues.error(path, tr('нужен pointId'));
+      if (!isString(value.pointId) || value.pointId === '') return issues.error(path, tr('в ссылке не указана точка'));
       return known(value.pointId, path) ? { kind: 'point', pointId: value.pointId, ...definition } : null;
     case 'line':
       if (!isString(value.a) || !isString(value.b) || value.a === value.b) return issues.error(path, tr('нужны две разные точки прямой'));
@@ -1571,7 +1574,7 @@ function parseStatementReference(
       return refs.every((id) => known(id, path)) ? { kind: 'face', refs: [...refs] } : null;
     }
     case 'body':
-      if (!isString(value.bodyId) || value.bodyId === '') return issues.error(path, tr('нужен bodyId'));
+      if (!isString(value.bodyId) || value.bodyId === '') return issues.error(path, tr('в ссылке не указано тело'));
       // As with a point: a vanished body is a state the platform creates itself, so it is a
       // warning, not a refusal to open the document (D-012).
       if (!bodies.has(value.bodyId)) {
@@ -1579,7 +1582,7 @@ function parseStatementReference(
       }
       return { kind: 'body', bodyId: value.bodyId };
     case 'polyhedron':
-      if (!isString(value.polyhedronId) || value.polyhedronId === '') return issues.error(path, tr('нужен polyhedronId'));
+      if (!isString(value.polyhedronId) || value.polyhedronId === '') return issues.error(path, tr('в ссылке не указан многогранник'));
       // Like a body: a vanished polyhedron is a state the platform makes itself.
       if (!polyhedra.has(value.polyhedronId)) {
         issues.warn(
@@ -1607,19 +1610,19 @@ function parseStatementNodes(
   polyhedra: ReadonlySet<string>,
   issues: Issues,
 ): StatementNode[] | null {
-  if (!Array.isArray(raw)) return issues.error(path, tr('нужен список узлов условия'));
+  if (!Array.isArray(raw)) return issues.error(path, tr('текст условия отсутствует или повреждён'));
   const nodes: StatementNode[] = [];
   const used = new Set<string>();
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект узла'));
+      issues.error(at, tr('часть текста условия повреждена'));
       continue;
     }
     // A node's id is needed only for stability while editing — if it is missing, one is issued.
     let id = optionalString(item.id) ?? '';
     if (id !== '' && used.has(id)) {
-      issues.error(`${at}.id`, tr('id «{{0}}» повторяется', [id]));
+      issues.error(`${at}.id`, tr('идентификатор «{{0}}» повторяется', [id]));
       continue;
     }
     if (id === '') {
@@ -1629,7 +1632,7 @@ function parseStatementNodes(
     used.add(id);
     if (item.kind === 'text') {
       if (!isString(item.text)) {
-        issues.error(`${at}.text`, tr('текст должен быть строкой'));
+        issues.error(`${at}.text`, tr('текст повреждён'));
         continue;
       }
       nodes.push({ id, kind: 'text', text: item.text });
@@ -1640,7 +1643,7 @@ function parseStatementNodes(
       if (reference) nodes.push({ id, kind: 'reference', reference });
       continue;
     }
-    issues.error(`${at}.kind`, tr('узел бывает text или reference'));
+    issues.error(`${at}.kind`, tr('часть условия должна быть текстом или ссылкой (text или reference)'));
   }
   if (nodes.length === 0) issues.error(path, tr('условие не может быть пустым'));
   return issues.failed ? null : nodes;
@@ -1674,7 +1677,7 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
     return { mode: 'scene', nodes: compiled.nodes, edited: false };
   }
 
-  if (!isRecord(raw)) return issues.error(path, tr('нужно условие: строка с плейсхолдерами или объект'));
+  if (!isRecord(raw)) return issues.error(path, tr('условие отсутствует или повреждено'));
   if (raw.mode === 'generated') {
     if (!isRecord(raw.generator)) return issues.error(`${path}.generator`, tr('Не указан источник автоматического условия.'));
     if (raw.generator.kind === 'scene') return { mode: 'generated', generator: { kind: 'scene' } };
@@ -1685,21 +1688,21 @@ function parseStatement(raw: unknown, path: string, scene: Scene, issues: Issues
   }
   const edited = raw.edited === true;
   if (raw.mode === 'plain') {
-    if (!isString(raw.text)) return issues.error(`${path}.text`, tr('текст условия должен быть строкой'));
+    if (!isString(raw.text)) return issues.error(`${path}.text`, tr('текст условия должен быть записан текстом'));
     return { mode: 'plain', text: raw.text, edited };
   }
   if (raw.mode === 'scene') {
     const nodes = parseStatementNodes(raw.nodes, `${path}.nodes`, ids, bodies, polyhedra, issues);
     return nodes ? { mode: 'scene', nodes, edited } : null;
   }
-  return issues.error(`${path}.mode`, tr('условие бывает plain или scene'));
+  return issues.error(`${path}.mode`, tr('условие записано неизвестным способом (ожидается plain или scene)'));
 }
 
 // ───────────────────────────── quantity and task fields ─────────────────────────────
 
 function parseScale(raw: unknown, path: string, issues: Issues): MeasureScale | null {
   if (raw === undefined || raw === null) return { kind: 'plain' };
-  if (!isRecord(raw)) return issues.error(path, tr('нужен объект величины'));
+  if (!isRecord(raw)) return issues.error(path, tr('запись величины отсутствует или повреждена'));
   if (raw.kind === 'plain') return { kind: 'plain' };
   if (raw.kind === 'symbol') {
     if (raw.symbol !== undefined && raw.symbol !== 'a') return issues.error(`${path}.symbol`, tr('поддерживается один масштаб a'));
@@ -1711,7 +1714,7 @@ function parseScale(raw: unknown, path: string, issues: Issues): MeasureScale | 
     }
     return { kind: 'unit', unit: raw.unit };
   }
-  return issues.error(`${path}.kind`, tr('величина бывает plain, symbol или unit'));
+  return issues.error(`${path}.kind`, tr('величина должна быть числом, выражением через a или длиной с единицей (plain, symbol или unit)'));
 }
 
 function parseSlots(
@@ -1726,7 +1729,7 @@ function parseSlots(
   const specs = getTaskSpec(kind).slots;
   const slots = canonicalTaskSlots(kind, {});
   if (raw === undefined || raw === null) return slots;
-  if (!isRecord(raw)) return issues.error(path, tr('нужен объект полей задачи'));
+  if (!isRecord(raw)) return issues.error(path, tr('поля задачи отсутствуют или повреждены'));
 
   for (const [key, value] of Object.entries(raw)) {
     const spec = specs.find((candidate) => candidate.key === key);
@@ -1749,7 +1752,7 @@ function parseSlots(
     // A body field holds no points: `figure`, a round body's id or a polyhedron's id, as its spec allows.
     if (spec.target) {
       if (list.length > spec.count) {
-        issues.error(`${path}.${key}`, tr('в поле «{{0}}» нужно {{1}} тело, указано {{2}}', [spec.label, spec.count, list.length]));
+        issues.error(`${path}.${key}`, tr('в поле «{{0}}» лишние тела: можно {{1}}, указано {{2}}', [spec.label, spec.count, list.length]));
         continue;
       }
       const wrong = list.filter((value) => {
@@ -1771,7 +1774,7 @@ function parseSlots(
       continue;
     }
     if (list.length > spec.count) {
-      issues.error(`${path}.${key}`, tr('в поле «{{0}}» нужно {{1}} точек, указано {{2}}', [spec.label, spec.count, list.length]));
+      issues.error(`${path}.${key}`, tr('в поле «{{0}}» лишние точки: можно {{1}}, указано {{2}}', [spec.label, spec.count, list.length]));
       continue;
     }
     const missing = list.filter((id) => !ids.has(id));
@@ -1803,7 +1806,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     const given = rawFlags[key];
     if (given === undefined) return DEFAULT_PRESENTATION.flags[key];
     if (typeof given !== 'boolean') {
-      issues.warn(`${path}.flags.${key}`, tr('нужно true или false — взято значение по умолчанию'));
+      issues.warn(`${path}.flags.${key}`, tr('нужно значение «да» или «нет» (true или false) — взято значение по умолчанию'));
       return DEFAULT_PRESENTATION.flags[key];
     }
     return given;
@@ -1812,7 +1815,7 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     const given = value[key];
     if (given === undefined) return fallback;
     if (typeof given !== 'boolean') {
-      issues.warn(`${path}.${key}`, tr('нужно true или false — взято значение по умолчанию'));
+      issues.warn(`${path}.${key}`, tr('нужно значение «да» или «нет» (true или false) — взято значение по умолчанию'));
       return fallback;
     }
     return given;
@@ -2091,7 +2094,7 @@ function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {
 
 export function parseDocument(input: unknown): ParseOutcome {
   const issues = new Issues();
-  if (!isRecord(input)) return { ok: false, errors: [{ path: '', message: tr('нужен объект документа') }] };
+  if (!isRecord(input)) return { ok: false, errors: [{ path: '', message: tr('файл не похож на задачу площадки') }] };
   if (input.format !== DOCUMENT_FORMAT) {
     return { ok: false, errors: [{ path: 'format', message: tr('нужен формат {{0}}', [DOCUMENT_FORMAT]) }] };
   }
@@ -2134,13 +2137,13 @@ export function parseDocument(input: unknown): ParseOutcome {
   const scale = parseScale(raw.scale, 'scale', issues);
 
   let documentId = optionalString(raw.documentId)?.trim() ?? '';
-  if (raw.documentId !== undefined && documentId === '') issues.error('documentId', tr('идентификатор не может быть пустым'));
+  if (raw.documentId !== undefined && documentId === '') issues.error('documentId', tr('идентификатор задачи не может быть пустым'));
   if (documentId === '') documentId = createDocumentId();
 
   let revision = 1;
   if (raw.revision !== undefined) {
     if (typeof raw.revision !== 'number' || !Number.isInteger(raw.revision) || raw.revision < 1) {
-      issues.error('revision', tr('ревизия — целое число не меньше 1'));
+      issues.error('revision', tr('номер версии задачи повреждён (нужно целое число не меньше 1)'));
     } else revision = raw.revision;
   }
 
@@ -2163,7 +2166,7 @@ export function parseDocument(input: unknown): ParseOutcome {
   }
 
   if (raw.figureEdited !== undefined && typeof raw.figureEdited !== 'boolean') {
-    issues.error('figureEdited', tr('нужно true или false'));
+    issues.error('figureEdited', tr('нужно значение «да» или «нет» (true или false)'));
   }
   const presentation = parsePresentation(raw.presentation, 'presentation', issues);
   const classVariants = parseClassVariants(raw.classVariants, 'classVariants', issues);
@@ -2223,12 +2226,12 @@ function parseClassVariants(value: unknown, path: string, issues: Issues): Class
  */
 function parseRoute(value: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): RouteCode | undefined {
   if (!isRecord(value)) {
-    issues.error(path, tr('ход решения записывается объектом'));
+    issues.error(path, tr('запись хода решения повреждена'));
     return undefined;
   }
   const idList = (item: unknown, at: string, least: number, exactly?: number): string[] | undefined => {
     if (!Array.isArray(item) || !item.every(isString) || (exactly !== undefined ? item.length !== exactly : item.length < least)) {
-      issues.error(at, exactly !== undefined ? tr('нужны ровно {{0}} точки', [exactly]) : tr('нужно не меньше {{0}} точек', [least]));
+      issues.error(at, exactly !== undefined ? tr('нужно точек: ровно {{0}}', [exactly]) : tr('нужно не меньше {{0}} точек', [least]));
       return undefined;
     }
     const missing = item.find((id) => !ids.has(id));
@@ -2438,7 +2441,7 @@ export async function readDocumentFile(file: File): Promise<ImportedFile> {
   try {
     raw = JSON.parse(text);
   } catch {
-    throw new DocumentImportError([{ path: '', message: tr('файл не является корректным JSON') }]);
+    throw new DocumentImportError([{ path: '', message: tr('файл повреждён или не является файлом площадки (ошибка JSON)') }]);
   }
   if (isRecord(raw) && raw.format === 'stereometry-archive') {
     const archive = parseArchive(raw);
@@ -2456,7 +2459,7 @@ export async function readDocumentFile(file: File): Promise<ImportedFile> {
 
 function parseEnvelope(raw: unknown, path: string, issues: Issues): DocumentEnvelope | null {
   if (!isRecord(raw) || raw.envelope !== 'stereometry-envelope' || raw.version !== 1) {
-    return issues.error(path, tr('нужна оболочка stereometry-envelope версии 1'));
+    return issues.error(path, tr('файл не похож на задачу площадки (нет заголовка stereometry-envelope версии 1)'));
   }
   const parsed = parseDocument(raw.payload);
   if (!parsed.ok) {
@@ -2476,7 +2479,10 @@ export type ArchiveOutcome =
 export function parseArchive(raw: unknown): ArchiveOutcome {
   const issues = new Issues();
   if (!isRecord(raw) || raw.format !== 'stereometry-archive' || raw.version !== 1) {
-    return { ok: false, errors: [{ path: 'format', message: tr('нужен архив stereometry-archive версии 1') }] };
+    return {
+      ok: false,
+      errors: [{ path: 'format', message: tr('файл не похож на архив задач площадки (нет заголовка stereometry-archive версии 1)') }],
+    };
   }
   if (!Array.isArray(raw.scenes)) return { ok: false, errors: [{ path: 'scenes', message: tr('нужен список задач') }] };
   const scenes: DocumentEnvelope[] = [];

@@ -1176,7 +1176,7 @@ const polyhedronOnPoints: Entry = (operands, planner) => {
   const more = request(
     title,
     MOST_POLYHEDRON_POINTS,
-    tr('Укажите ещё точки многогранника, затем нажмите «Готово»'),
+    tr('Укажите ещё вершины многогранника, затем нажмите «Готово»'),
     ['point'],
     LEAST_POLYHEDRON_POINTS,
   );
@@ -1227,7 +1227,7 @@ const completeTetrahedron: Entry = (operands, planner) => {
     hint: plan.ok
       ? plan.existing
         ? tr('Параллелепипед уже построен: нажатие выберет его.')
-        : tr('Четыре новые вершины — точки (x + y + z − w) / 2 по вершинам тетраэдра: рёбра тетраэдра станут диагоналями граней.')
+        : tr('Каждая новая вершина — точка (A + B + C − D) / 2, где D — одна из вершин тетраэдра, а A, B, C — три другие; рёбра тетраэдра станут диагоналями граней параллелепипеда.')
       : plan.reason,
     several: true,
   };
@@ -1716,7 +1716,7 @@ function angleMarkEntry(spec: {
         return {
           id: spec.id,
           label: `${spec.startLine}…`,
-          effect: collect(spec.startLine, 2, tr('Укажите вторую прямую, выходящую из той же точки'), ['line']),
+          effect: collect(spec.startLine, 2, tr('Укажите вторую прямую, проходящую через ту же точку'), ['line']),
           several: true,
           nextStep: spec.nextStep,
         };

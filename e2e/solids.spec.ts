@@ -151,7 +151,7 @@ test('round solids preview the snapped surface in point and segment modes', asyn
  * The menu of a round solid acts on the surface it was opened on: the point appears
  * where the pointer was, the tool stays “Select”, and one Ctrl+Z takes it back.
  */
-test('“Place a point here” places a point on the surface of a round solid', async ({ page }) => {
+test('“Place point here” places a point on the surface of a round solid', async ({ page }) => {
   await page.getByLabel('Заготовка фигуры').selectOption('sphere');
   await openObjectCatalog(page);
   await chooseDrawingTool(page, 'Поставить точку');
@@ -225,10 +225,10 @@ test('a round body supplies transverse and axial projection bases with its compl
   // The solid has its own base: it has no faces and no vertices, but it has two views.
   const base = page.locator('.proj-panel select').first();
   await expect(base.locator('option')).toHaveText([
-    'цилиндр OO₁ радиуса 2, высота равна 5: поперёк оси',
+    'цилиндр OO₁ радиуса 2, высота равна 5: перпендикулярно оси',
     'цилиндр OO₁ радиуса 2, высота равна 5: вдоль оси',
   ]);
-  // Across the axis a cylinder is a rectangle: two generatrices and two bases seen edge-on.
+  // Seen perpendicular to the axis, a cylinder is a rectangle: two generatrices and two bases seen edge-on.
   await expect(page.getByTestId('projection-body')).toHaveCount(1);
   await expect(page.locator('.proj-empty')).toHaveCount(0);
 

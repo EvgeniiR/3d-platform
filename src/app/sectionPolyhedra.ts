@@ -39,7 +39,7 @@ function sectionSides(scene: Scene, resolved: ResolvedScene, faces: readonly Fig
     };
   const cut = resolveSections(scene, resolved, faces).find((candidate) => candidate.id === id);
   if (!cut?.geometry) return { ok: false, reason: cut?.contact?.text ?? cut?.error ?? tr('Сечение не построено') };
-  if (cut.geometry.kind !== 'polygon') return { ok: false, reason: tr('У этого сечения нет многоугольника') };
+  if (cut.geometry.kind !== 'polygon') return { ok: false, reason: tr('Это сечение — не многоугольник') };
   const base = sectionBasePlane(scene, resolved, section);
   if (typeof base === 'string') return { ok: false, reason: base };
   // A moved section keeps the base normal, but its polygon lies in the translated plane.
@@ -102,8 +102,8 @@ export function planSectionPolyhedra(
     fresh,
     done,
     message: done
-      ? tr('Оба многогранника по сторонам секущей плоскости уже построены')
-      : tr('Построены два многогранника по сторонам секущей плоскости. Их объёмы можно найти из действий каждого многогранника.'),
+      ? tr('Оба многогранника по разные стороны от секущей плоскости уже построены')
+      : tr('Построены два многогранника по разные стороны от секущей плоскости. Объём каждого можно найти в его действиях.'),
   };
 }
 
@@ -140,7 +140,7 @@ export function planCutOffPyramid(scene: Scene, resolved: ResolvedScene, faces: 
     scene: part.existing ? cut.corners.scene : withPolyhedron(cut.corners.scene, refs),
     id: part.id,
     done,
-    message: done ? tr('Отсечённая пирамида уже построена') : tr('Построена отсечённая пирамида, подобная данной с центром в вершине'),
+    message: done ? tr('Отсечённая пирамида уже построена') : tr('Построена отсечённая пирамида: она гомотетична данной с центром гомотетии в вершине'),
   };
 }
 

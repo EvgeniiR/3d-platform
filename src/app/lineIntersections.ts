@@ -124,7 +124,7 @@ export function planLineIntersection(
 ): LineIntersectionPlan {
   const lines = selections.map((selection) => lineFacts(scene, resolved, selection));
   const [first, second] = lines;
-  if (!first || !second) return { ok: false, reason: tr('У одного из концов прямой нет координат') };
+  if (!first || !second) return { ok: false, reason: tr('У одной из точек, задающих прямую, нет координат') };
   if (canonicalEdgeKey(first.a, first.b) === canonicalEdgeKey(second.a, second.b)) {
     return { ok: false, reason: tr('Выберите две разные прямые') };
   }

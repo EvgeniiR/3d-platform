@@ -42,7 +42,7 @@ export function planCutOff(scene: Scene, resolved: ResolvedScene, faces: readonl
   if (found?.geometry?.kind !== 'circle') {
     return {
       ok: false,
-      reason: found?.contact?.text ?? found?.error ?? tr('Отсечённый конус строится у сечения поперёк оси'),
+      reason: found?.contact?.text ?? found?.error ?? tr('Отсечённый конус строится только у сечения, перпендикулярного оси'),
       applicable: false,
     };
   }

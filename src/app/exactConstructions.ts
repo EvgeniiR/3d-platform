@@ -102,7 +102,7 @@ export function planBisectorFoot(
     ok: true,
     scene: next,
     label: tr('Построить биссектрису угла {{0}} и её основание', [angle]),
-    message: tr('Биссектриса {{0}} угла {{1}}: её основание {{2}} делит {{3}} в отношении сторон угла', [
+    message: tr('Биссектриса {{0}} угла {{1}}: её основание {{2}} делит {{3}} в отношении прилежащих сторон треугольника', [
       edgeName(next, at, foot.id),
       angle,
       pointName(next, foot.id),
@@ -195,7 +195,8 @@ export function planVectorSum(
   const at = [u0, u1, w0, w1].map((id) => positionOf(resolved, id));
   if (at.some((position) => position === null)) return fail(NO_COORDINATES);
   const [pu0, pu1, pw0, pw1] = at as V3[];
-  if (vEq(pu0, pu1) || vEq(pw0, pw1)) return fail(tr('Нулевой вектор не складывается: у него нет направления'));
+  if (vEq(pu0, pu1) || vEq(pw0, pw1))
+    return fail(tr('Один из векторов нулевой: его начало совпадает с концом. Выберите ненулевые векторы'));
   const firstName = edgeName(scene, u0, u1);
   const secondName = edgeName(scene, w0, w1);
   // u − w is u + (−w): the same shift with the ends of w taken the other way round.

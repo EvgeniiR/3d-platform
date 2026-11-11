@@ -24,7 +24,7 @@ export function parseStoredClassVariants(value: unknown): ClassVariantsParseResu
     reason: message,
     argumentBearing: hasPreservation(value),
   });
-  if (!isRecord(value)) return dropped(tr('нужен объект'));
+  if (!isRecord(value)) return dropped(tr('запись отсутствует или повреждена'));
   const limits = CLASS_VARIANTS_LIMITS;
   const paramsOf = (item: unknown): Record<string, string> | null => {
     if (!isRecord(item)) return null;
@@ -49,12 +49,12 @@ export function parseStoredClassVariants(value: unknown): ClassVariantsParseResu
   // A set stored without an explicit name-line preference keeps the line.
   const nameLine = value.nameLine ?? true;
   const decimals = value.decimals === undefined ? false : value.decimals;
-  if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr('не распознана основа набора'));
+  if (!isString(basis) || basis.length < 1 || basis.length > 100) return dropped(tr('не распознано, по какой задаче составлен набор'));
   if (typeof count !== 'number' || !Number.isInteger(count) || count < VARIANTS_COUNT.min || count > VARIANTS_COUNT.max)
     return dropped(tr('число вариантов вне допустимых пределов'));
   if (perPage !== 2 && perPage !== 4) return dropped(tr('карточек на листе может быть 2 или 4'));
   if (typeof drawing !== 'boolean' || typeof repeat !== 'boolean' || typeof nameLine !== 'boolean' || typeof decimals !== 'boolean')
-    return dropped(tr('нужно true или false'));
+    return dropped(tr('нужно значение «да» или «нет» (true или false)'));
   if (print !== 'both' && print !== 'cards' && print !== 'answers') return dropped(tr('не распознано, что печатать'));
   if (!Array.isArray(variants) || variants.length > limits.variants) return dropped(tr('слишком много вариантов или список повреждён'));
   if (!Array.isArray(excluded) || excluded.length > limits.excluded)

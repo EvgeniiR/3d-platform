@@ -39,7 +39,7 @@ describe('the rectangular box of a point and the origin', () => {
     expect(after.scene.segments).toHaveLength(12);
     expect(after.scene.points.find((point) => point.name === 'O')?.def).toEqual({ kind: 'origin' });
     expect(after.message?.text).toBe(
-      'Построен прямоугольный параллелепипед с диагональю OM; новые вершины: O, M₁, M₂, M₃, M₄, M₅, M₆; рёбра проведены пунктиром',
+      'Построен прямоугольный параллелепипед с диагональю OM; новые вершины: O, M₁, M₂, M₃, M₄, M₅, M₆; рёбра проведены штриховыми линиями',
     );
   });
 
@@ -47,7 +47,7 @@ describe('the rectangular box of a point and the origin', () => {
     const start = lesson([['M', ['3', '4', '5']]], { type: 'add-derived-point', def: { kind: 'origin' }, name: 'O' });
     const after = run(start, { type: 'complete-coordinate-box', box: { kind: 'point', point: idOf(start, 'M') } });
     expect(after.message?.text).toBe(
-      'Построен прямоугольный параллелепипед с диагональю OM; новые вершины: M₁, M₂, M₃, M₄, M₅, M₆; рёбра проведены пунктиром',
+      'Построен прямоугольный параллелепипед с диагональю OM; новые вершины: M₁, M₂, M₃, M₄, M₅, M₆; рёбра проведены штриховыми линиями',
     );
   });
 
@@ -58,7 +58,7 @@ describe('the rectangular box of a point and the origin', () => {
     // The edges are gone but the points stay: the box is built again over the same vertices.
     const withoutEdges = { ...built, scene: { ...built.scene, segments: [] } };
     const again = run(withoutEdges, { type: 'complete-coordinate-box', box: { kind: 'point', point: m } });
-    expect(again.message?.text).toBe('Построен прямоугольный параллелепипед с диагональю OM; рёбра проведены пунктиром');
+    expect(again.message?.text).toBe('Построен прямоугольный параллелепипед с диагональю OM; рёбра проведены штриховыми линиями');
   });
 
   it('for M = (0; 4; 5) is the rectangle of its four vertices with the diagonal OM, named so in the entry and the message', () => {
@@ -67,7 +67,7 @@ describe('the rectangular box of a point and the origin', () => {
     expect(after.scene.points).toHaveLength(4);
     expect(after.scene.segments).toHaveLength(4);
     expect(after.scene.segments.every((segment) => segment.dashed === true)).toBe(true);
-    expect(after.message?.text).toBe('Построен прямоугольник с диагональю OM; новые вершины: O, M₂, M₃; стороны проведены пунктиром');
+    expect(after.message?.text).toBe('Построен прямоугольник с диагональю OM; новые вершины: O, M₂, M₃; стороны проведены штриховыми линиями');
     const entry = frameActions(objectContext(before), idOf(before, 'M')).find((action) => action.id === 'coordinate-box')!;
     expect(entry.label).toBe('Достроить прямоугольник с диагональю OM');
     expect(entry.disabled).toBeFalsy();
@@ -192,7 +192,7 @@ describe('the rectangular box on a diagonal AB', () => {
 
   it('says the rectangle of A and B with the diagonal AB', () => {
     const { after } = pressPair(['1', '2', '3'], ['4', '6', '3']);
-    expect(after.message?.text).toBe('Построен прямоугольник с диагональю AB; новые вершины: A₁, A₂; стороны проведены пунктиром');
+    expect(after.message?.text).toBe('Построен прямоугольник с диагональю AB; новые вершины: A₁, A₂; стороны проведены штриховыми линиями');
   });
 
   it('works when a point lies in a coordinate plane, where "parallel to the plane" would fail', () => {

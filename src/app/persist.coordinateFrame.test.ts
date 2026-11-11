@@ -90,9 +90,9 @@ describe('a malformed frame reference is refused under its path', () => {
   it.each([
     ['an unknown axis code', { kind: 'foot-line', point: 'M', axis: 'w' }, `${path}.axis`, 'ось'],
     ['an unknown axis code on a line', { kind: 'on-line', axis: 'X', t: '1' }, `${path}.axis`, 'ось'],
-    ['both ends and an axis on a line', { kind: 'on-line', a: 'A', b: 'B', axis: 'x', t: '1' }, path, 'не вместе'],
-    ['one end and an axis on a foot', { kind: 'foot-line', point: 'M', a: 'A', axis: 'x' }, path, 'не вместе'],
-    ['no end and no axis', { kind: 'on-line', t: '1' }, path, 'концы прямой'],
+    ['both ends and an axis on a line', { kind: 'on-line', a: 'A', b: 'B', axis: 'x', t: '1' }, path, 'не тем и другим сразу'],
+    ['one end and an axis on a foot', { kind: 'foot-line', point: 'M', a: 'A', axis: 'x' }, path, 'не тем и другим сразу'],
+    ['no end and no axis', { kind: 'on-line', t: '1' }, path, 'две точки прямой'],
     [
       'a coordinate form with points',
       { kind: 'foot-plane', point: 'M', refs: ['A'], form: 'coordinate-xy' },

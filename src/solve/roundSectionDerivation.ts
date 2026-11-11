@@ -196,7 +196,11 @@ export function roundCircleRadiusSteps(
         )
       : tr(
           'b и f — радиус-векторы центра нижнего основания и {{0}}. Направление оси параллельно нормали n, поэтому α перпендикулярна оси. Подставляем прямую {{1}} = b + t(f − b) в уравнение α: t = (k − n·b)/(n·(f − b)). Полученная точка {{2}} — центр сечения; 0 ≤ t ≤ 1 подтверждает положение внутри тела.',
-          [body.kind === 'cone' ? tr('вершины') : tr('центра верхнего основания'), coordinateSymbols(scale)[0], displayName(centerName)],
+          [
+            body.kind === 'cone' ? tr('вершины', [], undefined, 'cone.apex') : tr('центра верхнего основания'),
+            coordinateSymbols(scale)[0],
+            displayName(centerName),
+          ],
         ),
     cues: [planeCue, centerCue, { kind: 'segment', from: body.base, to: far, color: 'aux' }],
   };

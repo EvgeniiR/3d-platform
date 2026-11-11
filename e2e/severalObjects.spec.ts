@@ -332,7 +332,7 @@ test('a click the waiting step cannot take is answered, and the request stands',
 
   // The same line a second time is not an answer either.
   await clickScene(page, edgeAB);
-  await expect(page.locator('.toast')).toContainText('Этот объект уже назван — укажите другой');
+  await expect(page.locator('.toast')).toContainText('Этот объект уже выбран — укажите другой');
   await expect(page.locator('.capture-bar__progress')).toHaveText('1 из 2');
 
   // A click past everything: the request repeats what it waits for instead of ending.

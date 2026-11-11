@@ -92,8 +92,8 @@ export function planFrameProjection(
     scene: drawn.scene,
     label: frameProjectionLabel(source, target),
     message: placed.fresh
-      ? tr('Построена проекция {{0}} точки {{1}} {{2}}; перпендикуляр проведён пунктиром', [name, source, frameTargetOnto(target)])
-      : tr('Проведён пунктирный перпендикуляр {{0}}{{1}}', [source, name]),
+      ? tr('Построена проекция {{0}} точки {{1}} {{2}}; перпендикуляр проведён штриховой линией', [name, source, frameTargetOnto(target)])
+      : tr('Перпендикуляр {{0}}{{1}} проведён штриховой линией', [source, name]),
     select: placed.fresh
       ? { kind: 'point', id: placed.id }
       : { kind: 'segment', id: segmentId(point, placed.id), pointIds: [point, placed.id] },
@@ -126,7 +126,7 @@ function planProjectionToOrigin(scene: Scene, faces: readonly FigureFace[], poin
     ok: true,
     scene: drawn.scene,
     label,
-    message: tr('Проекция точки {{0}} {{1}} — начало координат {{2}}; перпендикуляр проведён пунктиром', [
+    message: tr('Проекция точки {{0}} {{1}} — начало координат {{2}}; перпендикуляр проведён штриховой линией', [
       displayName(source),
       frameTargetOnto(target),
       displayName(pointName(drawn.scene, origin)),
@@ -463,11 +463,11 @@ export function planCoordinateBox(
   const created = walked.created.length > 0 ? names(walked.created) : null;
   const built = rectangle
     ? created
-      ? tr('Построен прямоугольник с диагональю {{0}}; новые вершины: {{1}}; стороны проведены пунктиром', [diagonal, created])
-      : tr('Построен прямоугольник с диагональю {{0}}; стороны проведены пунктиром', [diagonal])
+      ? tr('Построен прямоугольник с диагональю {{0}}; новые вершины: {{1}}; стороны проведены штриховыми линиями', [diagonal, created])
+      : tr('Построен прямоугольник с диагональю {{0}}; стороны проведены штриховыми линиями', [diagonal])
     : created
-      ? tr('Построен прямоугольный параллелепипед с диагональю {{0}}; новые вершины: {{1}}; рёбра проведены пунктиром', [diagonal, created])
-      : tr('Построен прямоугольный параллелепипед с диагональю {{0}}; рёбра проведены пунктиром', [diagonal]);
+      ? tr('Построен прямоугольный параллелепипед с диагональю {{0}}; новые вершины: {{1}}; рёбра проведены штриховыми линиями', [diagonal, created])
+      : tr('Построен прямоугольный параллелепипед с диагональю {{0}}; рёбра проведены штриховыми линиями', [diagonal]);
   return {
     ok: true,
     scene: next,

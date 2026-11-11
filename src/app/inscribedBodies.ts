@@ -96,7 +96,9 @@ function chosenBase(
   }
   const found = defaultBase(scene, candidates);
   if (found) return found;
-  return guest === 'cylinder' ? tr('Цилиндр вписывают в прямую призму и описывают около неё, а эта призма наклонная.') : UNSUPPORTED();
+  return guest === 'cylinder'
+    ? tr('Вписать цилиндр в призму или описать около неё можно, только если призма прямая, а эта призма наклонная.')
+    : UNSUPPORTED();
 }
 
 /** The base faces the card names for the figure's cylinder or cone, or null when none is a base. */
@@ -145,7 +147,7 @@ function ensurePoint(scene: Scene, def: PointDef, options: EnsureOptions = {}): 
   if (occupant) {
     if (options.reuse?.(occupant)) return { scene: unhidden(scene, occupant), id: occupant.id };
     return tr(
-      'Здесь уже есть точка {{0}}, заданная другим способом. Построение не выполнено: совпадение сейчас не сохраняет нужное свойство при изменении фигуры.',
+      'Здесь уже есть точка {{0}}, заданная другим способом. Построение не выполнено: точки совпадают только при нынешних размерах, и при изменении фигуры нужное свойство пропадёт.',
       [displayName(occupant.name)],
     );
   }
@@ -302,7 +304,7 @@ function planFigureBody(scene: Scene, request: RelatedBodyRequest): Built | stri
 
   if (guest === 'cylinder') {
     const topIds = rightPrismTop(hull, base.ids);
-    if (!topIds) return tr('Цилиндр вписывают в прямую призму и описывают около неё, а эта призма наклонная.');
+    if (!topIds) return tr('Вписать цилиндр в призму или описать около неё можно, только если призма прямая, а эта призма наклонная.');
     const upper = ensureFaceCircleCenter(lower.scene, { kind, refs: faceRefsForDisplay(scene, topIds) });
     if (!upper.ok) return upper.reason;
     return { scene: upper.scene, body: { kind: 'cylinder', base: lower.center, top: upper.center, radius } };

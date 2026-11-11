@@ -79,7 +79,7 @@ describe('the normal-offset point in the document', () => {
     [{ length: { kind: 'expr', value: '0' } }, 'scene.extraPoints[0].def.length.value', 'положительной'],
     [{ length: { kind: 'expr', value: '-1' } }, 'scene.extraPoints[0].def.length.value', 'положительной'],
     [{ length: { kind: 'expr', value: 'foo(' } }, 'scene.extraPoints[0].def.length.value', 'не вычисляется'],
-    [{ length: { kind: 'expr', value: 4 } }, 'scene.extraPoints[0].def.length.value', 'строкой'],
+    [{ length: { kind: 'expr', value: 4 } }, 'scene.extraPoints[0].def.length.value', 'записанное текстом'],
     [{ length: { kind: 'to-point', from: 'A' } }, 'scene.extraPoints[0].def.length', 'две точки'],
     [{ length: { kind: 'cm', value: '2' } }, 'scene.extraPoints[0].def.length.kind', 'значением или двумя точками'],
     [{ refs: ['A', 'B'] }, 'scene.extraPoints[0].def.refs', ''],

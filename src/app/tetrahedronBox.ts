@@ -24,7 +24,7 @@ export type TetrahedronBoxPlan =
 export function planTetrahedronBox(scene: Scene, resolved: ResolvedScene, vertices: readonly string[]): TetrahedronBoxPlan {
   const refuse = (reason: string): TetrahedronBoxPlan => ({ ok: false, reason });
   if (vertices.length !== 4) return refuse(tr('Параллелепипед достраивают от четырёх точек'));
-  if (new Set(vertices).size !== 4) return refuse(tr('Каждая точка называется один раз'));
+  if (new Set(vertices).size !== 4) return refuse(tr('Каждую точку можно указать только один раз'));
   const corners = [];
   for (const id of vertices) {
     const position = resolved.byId.get(id)?.position;

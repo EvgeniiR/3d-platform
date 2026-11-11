@@ -247,7 +247,7 @@ export function useObjectInteraction({
   const nameCollectedObject = (selection: SceneObjectSelection): boolean => {
     if (!collecting) return false;
     if (selectedObjects.some((candidate) => sameSelection(candidate, selection))) {
-      dispatch({ type: 'set-message', message: tr('Этот объект уже назван — укажите другой') });
+      dispatch({ type: 'set-message', message: tr('Этот объект уже выбран — укажите другой') });
       return false;
     }
     if (!acceptsOperand(collecting.request, selection)) {

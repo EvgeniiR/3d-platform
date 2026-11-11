@@ -258,7 +258,7 @@ export function buildBaseOptions(input: {
       body.kind === 'sphere'
         ? [{ value: `bs:${body.id}`, label: tr('{{0}}: вид шара', [body.label]), group: tr('Круглые тела') }]
         : [
-            { value: `bs:${body.id}`, label: tr('{{0}}: поперёк оси', [body.label]), group: tr('Круглые тела') },
+            { value: `bs:${body.id}`, label: tr('{{0}}: перпендикулярно оси', [body.label]), group: tr('Круглые тела') },
             { value: `ba:${body.id}`, label: tr('{{0}}: вдоль оси', [body.label]), group: tr('Круглые тела') },
           ],
     ),

@@ -374,7 +374,7 @@ describe('actions over lines', () => {
     expect(extend.label).toBe('Продолжить прямую');
     expect(extend.active).toBe(false);
     expect(extend.menu).toBe(true);
-    expect(extend.hint).toMatch(/пунктиром за оба конца/i);
+    expect(extend.hint).toMatch(/штриховой линией за оба конца/i);
 
     const extended = apply(state, extend);
     expect(extended.scene.edgeStyles.find((style) => style.key === key)?.extend).toBe(true);
@@ -925,7 +925,7 @@ describe('the order of menu entries', () => {
   });
 });
 
-describe('“Place a point here”', () => {
+describe('“Place point here”', () => {
   it('appears only where the click point is known, and stands last among the ordinary entries', () => {
     const state = cube();
     const selection = firstFace(state);

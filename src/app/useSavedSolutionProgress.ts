@@ -94,7 +94,7 @@ export function useSavedSolutionProgress(options: Options) {
 
     } else if (compatibility !== 'absent') {
       rejectedInitial.current = true;
-      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор.'));
+      setNotice(tr('Сохранённый прогресс разбора не подходит к текущей задаче. Откройте новый разбор.'));
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: null });
     }
     // A document application or Save As starts a new ownership epoch. Later automatic
@@ -142,7 +142,7 @@ export function useSavedSolutionProgress(options: Options) {
     // Keep the fresh publication pending until the same ordinary interaction ends.
     if (state.dragging || hasPendingConstruction(state)) return;
     if (!argumentIntent && solutionProgressCompatibility(currentPending.progress, state, source) !== 'ready') {
-      setNotice(tr('Сохранённый путь не подходит к текущей задаче. Откройте новый разбор.'));
+      setNotice(tr('Сохранённый прогресс разбора не подходит к текущей задаче. Откройте новый разбор.'));
       onSelected(null);
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: null });
       setPending(null);
@@ -150,12 +150,12 @@ export function useSavedSolutionProgress(options: Options) {
       return;
     }
     const saved = currentPending.progress.walkthrough;
-    const recoveryFailure = () => setNotice(tr('Не удалось восстановить ход решения. Повторите проверку или откройте новый разбор.'));
+    const recoveryFailure = () => setNotice(tr('Не удалось восстановить прогресс разбора. Повторите проверку или откройте новый разбор.'));
     if (argumentIntent) {
       if (ordinaryError || (argumentResult && argumentResult.status !== 'published')) {
         setNotice(
           argumentResult?.status === 'stale'
-            ? tr('Условие изменилось. Проверьте выбранный ход для текущих данных или выберите автоматический поиск.')
+            ? tr('Условие изменилось. Проверьте выбранный ход решения для текущих данных или выберите автоматический поиск.')
             : tr('Не удалось проверить выбранный ход решения. Повторите проверку или выберите автоматический поиск.'),
         );
         return;
@@ -204,8 +204,8 @@ export function useSavedSolutionProgress(options: Options) {
       if (captured.status !== 'ready') {
         setCaptureNotice(
           captured.reason === 'capacity'
-            ? tr('Прогресс этого решения слишком велик для сохранения. Условие и построения по-прежнему можно сохранить.')
-            : tr('Не удалось сохранить прогресс решения. Условие и построения по-прежнему можно сохранить.'),
+            ? tr('Прогресс этого разбора слишком велик для сохранения. Условие и построения по-прежнему можно сохранить.')
+            : tr('Не удалось сохранить прогресс разбора. Условие и построения по-прежнему можно сохранить.'),
         );
         return;
       }
@@ -295,8 +295,8 @@ export function useSavedSolutionProgress(options: Options) {
       refusedBasis.current = next.basis;
       setCaptureNotice(
         checked.reason === 'capacity'
-          ? tr('Прогресс этого решения слишком велик для сохранения. Условие и построения по-прежнему можно сохранить.')
-          : tr('Не удалось сохранить прогресс решения. Условие и построения по-прежнему можно сохранить.'),
+          ? tr('Прогресс этого разбора слишком велик для сохранения. Условие и построения по-прежнему можно сохранить.')
+          : tr('Не удалось сохранить прогресс разбора. Условие и построения по-прежнему можно сохранить.'),
       );
       return;
     }

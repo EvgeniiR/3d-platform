@@ -582,7 +582,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
       lines: [`\\vec b=${vecToTex(body.geometry.base)}`, `\\vec f=${vecToTex(far)}`, 'd=2r'],
       note: tr(
         'b и f — радиус-векторы центра нижнего основания и {{0}}, d — диаметр основания. Оба конца оси удовлетворяют уравнению α, поэтому ось лежит в сечении. {{1}} Ось перпендикулярна основанию и его диаметру.',
-        [body.geometry.kind === 'cone' ? tr('вершины') : tr('центра верхнего основания'), cut.note],
+        [body.geometry.kind === 'cone' ? tr('вершины', [], undefined, 'cone.apex') : tr('центра верхнего основания'), cut.note],
       ),
       cues: [planeCue, { kind: 'polygon', points: polygon, color: 'result', filled: true }],
     });

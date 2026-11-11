@@ -42,11 +42,11 @@ describe('face-circle point document persistence', () => {
   it.each([
     [{ circleId: 'missing' }, 'несуществующую окружность'],
     [{ circleId: '' }, 'имя окружности'],
-    [{ chart: 'wrong' }, 'карта окружности'],
-    [{ chart: undefined }, 'карта окружности'],
+    [{ chart: 'wrong' }, 'положение точки на окружности'],
+    [{ chart: undefined }, 'положение точки на окружности'],
     [{ u: 'sqrt(2)' }, 'рациональным числом'],
     [{ u: '1/0' }, 'нуль'],
-    [{ u: NaN }, 'строкой'],
+    [{ u: NaN }, 'записанное текстом'],
   ])('rejects malformed chart coordinates or missing support: %j', (patch, reason) => {
     const parsed = parseDocument(authored(patch));
     expect(parsed.ok).toBe(false);

@@ -88,7 +88,7 @@ export function describeSaveState(input: SaveInput): SaveView {
           detail: tr('на устройстве'),
           tone: 'warn',
           offerSave: true,
-          issue: tr('В облако не отправлено. Эта версия не стоит в очереди и сама в облако не уедет: сохраните задачу заново.'),
+          issue: tr('В облако не отправлено. Эта версия не стоит в очереди и сама в облако не отправится: сохраните задачу заново.'),
         };
   if (durability.location === 'failed')
     return {

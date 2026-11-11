@@ -46,12 +46,12 @@ function reserveSketchItemIds(items: readonly unknown[], path: string, prefix: s
     if (!isRecord(item) || item.id === undefined) continue;
     const at = `${path}[${index}].id`;
     if (!isString(item.id) || item.id.trim() === '') {
-      ids[index] = issues.error(at, tr('нужен непустой id строкой'));
+      ids[index] = issues.error(at, tr('не указан идентификатор'));
       continue;
     }
     const id = item.id.trim();
     if (used.has(id)) {
-      ids[index] = issues.error(at, tr('id «{{0}}» уже занят другим объектом этого типа', [id]));
+      ids[index] = issues.error(at, tr('идентификатор «{{0}}» уже занят другим объектом того же вида', [id]));
       continue;
     }
     used.add(id);
@@ -80,7 +80,7 @@ function parseSketchPoints(raw: unknown, path: string, issues: Issues): SketchPo
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект точки наброска'));
+      issues.error(at, tr('запись точки наброска отсутствует или повреждена'));
       continue;
     }
     const name = optionalString(item.name)?.trim();
@@ -129,16 +129,16 @@ function accentFlag(value: unknown): { accent: true } | Record<string, never> {
 /** Strict v15 decoder for text that is anchored to another sketch object. */
 function parseSketchLabelPlacement(value: unknown, path: string, issues: Issues): SketchLabelPlacement | undefined | null {
   if (value === undefined) return undefined;
-  if (!isRecord(value)) return issues.error(path, tr('нужен объект размещения подписи'));
+  if (!isRecord(value)) return issues.error(path, tr('запись положения подписи отсутствует или повреждена'));
   let offset: [number, number] | undefined;
   if (value.offset !== undefined) {
     if (!Array.isArray(value.offset) || value.offset.length !== 2 || !isFiniteNumber(value.offset[0]) || !isFiniteNumber(value.offset[1])) {
-      return issues.error(`${path}.offset`, tr('нужна пара конечных чисел [x, y]'));
+      return issues.error(`${path}.offset`, tr('нужны две координаты на листе [x, y]'));
     }
     offset = [value.offset[0], value.offset[1]];
   }
   if (value.hidden !== undefined && value.hidden !== true) {
-    return issues.error(`${path}.hidden`, tr('допустимо только true; видимая подпись не хранит поле hidden'));
+    return issues.error(`${path}.hidden`, tr('скрытая подпись отмечается значением true, видимая не отмечается вовсе'));
   }
   return normalizeSketchLabelPlacement({
     ...(offset ? { offset } : {}),
@@ -171,11 +171,11 @@ function parseSketchLines(
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект линии наброска'));
+      issues.error(at, tr('запись линии наброска отсутствует или повреждена'));
       continue;
     }
     if (!isString(item.a) || !isString(item.b)) {
-      issues.error(at, tr('нужны концы a и b'));
+      issues.error(at, tr('нужны оба конца (a и b)'));
       continue;
     }
     if (item.a === item.b) {
@@ -187,20 +187,20 @@ function parseSketchLines(
       continue;
     }
     if (typeof item.dashed !== 'boolean') {
-      issues.error(`${at}.dashed`, tr('нужно true или false'));
+      issues.error(`${at}.dashed`, tr('нужно значение «да» или «нет» (true или false)'));
       continue;
     }
     const equalMarks = markCount(item.equalMarks, `${at}.equalMarks`, 3, issues);
     const parallelMarks = markCount(item.parallelMarks, `${at}.parallelMarks`, 2, issues);
     if (equalMarks === null || parallelMarks === null) continue;
     if (item.kind !== undefined && !isOneOf(SKETCH_LINE_KINDS, item.kind)) {
-      issues.error(`${at}.kind`, tr('нужно segment, ray, line или vector'));
+      issues.error(`${at}.kind`, tr('линия должна быть отрезком, лучом, прямой или вектором (segment, ray, line или vector)'));
       continue;
     }
     let occludedBy: string[] = [];
     if (item.occludedBy !== undefined) {
       if (!Array.isArray(item.occludedBy) || !item.occludedBy.every(isString)) {
-        issues.error(`${at}.occludedBy`, tr('нужен список id плоскостей'));
+        issues.error(`${at}.occludedBy`, tr('список плоскостей отсутствует или повреждён'));
         continue;
       }
       occludedBy = [...new Set(item.occludedBy)];
@@ -216,7 +216,7 @@ function parseSketchLines(
         !isString(item.perpendicularTo.blobId) ||
         (item.perpendicularTo.at !== 'a' && item.perpendicularTo.at !== 'b')
       ) {
-        issues.error(`${at}.perpendicularTo`, tr('нужны blobId и конец a или b'));
+        issues.error(`${at}.perpendicularTo`, tr('нужны облако плоскости и конец линии (a или b)'));
         continue;
       }
       if (!blobIds.has(item.perpendicularTo.blobId)) {
@@ -270,11 +270,11 @@ function parseSketchBlobs(raw: unknown, path: string, issues: Issues): SketchBlo
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект облака наброска'));
+      issues.error(at, tr('запись облака плоскости отсутствует или повреждена'));
       continue;
     }
     if (!isString(item.label)) {
-      issues.error(`${at}.label`, tr('нужна подпись строкой'));
+      issues.error(`${at}.label`, tr('подпись должна быть записана текстом'));
       continue;
     }
     const rotation = item.rotation === undefined ? 0 : coord(item.rotation, `${at}.rotation`, issues);
@@ -307,11 +307,11 @@ function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLa
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект надписи наброска'));
+      issues.error(at, tr('запись надписи отсутствует или повреждена'));
       continue;
     }
     if (!isString(item.text)) {
-      issues.error(`${at}.text`, tr('нужен текст строкой'));
+      issues.error(`${at}.text`, tr('нужен текст'));
       continue;
     }
     const x = coord(item.x, `${at}.x`, issues);
@@ -327,13 +327,13 @@ function parseSketchLabels(raw: unknown, path: string, issues: Issues): SketchLa
 /** A `[[x, y], …]` path of at least `least` points, or `null` once anything in it is malformed. */
 function parsePath(raw: unknown, path: string, least: number, issues: Issues): [number, number][] | null {
   if (!Array.isArray(raw) || raw.length < least) {
-    issues.error(path, tr('нужен путь не менее чем из {{0}} точек', [least]));
+    issues.error(path, tr('нужна линия не менее чем из {{0}} точек', [least]));
     return null;
   }
   const points: [number, number][] = [];
   for (const [index, point] of raw.entries()) {
     if (!Array.isArray(point) || point.length !== 2 || !isFiniteNumber(point[0]) || !isFiniteNumber(point[1])) {
-      issues.error(`${path}[${index}]`, tr('нужна пара конечных чисел'));
+      issues.error(`${path}[${index}]`, tr('нужны две координаты'));
       return null;
     }
     points.push([point[0], point[1]]);
@@ -352,15 +352,15 @@ function parseSketchStrokes(raw: unknown, path: string, issues: Issues): SketchS
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект карандашного штриха'));
+      issues.error(at, tr('запись карандашного штриха отсутствует или повреждена'));
       continue;
     }
     if (typeof item.dashed !== 'boolean') {
-      issues.error(`${at}.dashed`, tr('нужно true или false'));
+      issues.error(`${at}.dashed`, tr('нужно значение «да» или «нет» (true или false)'));
       continue;
     }
     if (item.arrow !== undefined && typeof item.arrow !== 'boolean') {
-      issues.error(`${at}.arrow`, tr('нужно true или false'));
+      issues.error(`${at}.arrow`, tr('нужно значение «да» или «нет» (true или false)'));
       continue;
     }
     const traced = parsePath(item.path, `${at}.path`, 2, issues);
@@ -383,7 +383,7 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект окружности наброска'));
+      issues.error(at, tr('запись окружности наброска отсутствует или повреждена'));
       continue;
     }
     const cx = coord(item.cx, `${at}.cx`, issues);
@@ -393,11 +393,11 @@ function parseSketchCircles(raw: unknown, path: string, issues: Issues): SketchC
     const rotation = item.rotation === undefined ? 0 : coord(item.rotation, `${at}.rotation`, issues);
     if (cx === null || cy === null || rx === null || ry === null || rotation === null) continue;
     if (rx <= 0 || ry <= 0) {
-      issues.error(at, tr('полуоси окружности должны быть положительными'));
+      issues.error(at, tr('полуоси окружности или эллипса должны быть положительными'));
       continue;
     }
     if (!isOneOf(SKETCH_CIRCLE_STYLES, item.style)) {
-      issues.error(`${at}.style`, tr('нужно solid, dashed или far-dashed'));
+      issues.error(`${at}.style`, tr('линия должна быть сплошной или штриховой (solid, dashed или far-dashed)'));
       continue;
     }
     const id = ids[index];
@@ -428,11 +428,11 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
   for (const [index, item] of raw.entries()) {
     const at = `${path}[${index}]`;
     if (!isRecord(item)) {
-      issues.error(at, tr('нужен объект пометки угла'));
+      issues.error(at, tr('запись пометки угла отсутствует или повреждена'));
       continue;
     }
     if (!isString(item.vertex) || !isString(item.a) || !isString(item.b)) {
-      issues.error(at, tr('нужны вершина vertex и точки сторон a и b'));
+      issues.error(at, tr('нужны вершина угла (vertex) и точки на его сторонах (a и b)'));
       continue;
     }
     if (item.vertex === item.a || item.vertex === item.b || item.a === item.b) {
@@ -444,7 +444,7 @@ function parseSketchAngles(raw: unknown, path: string, pointIds: ReadonlySet<str
       continue;
     }
     if (typeof item.square !== 'boolean') {
-      issues.error(`${at}.square`, tr('нужно true или false'));
+      issues.error(`${at}.square`, tr('нужно значение «да» или «нет» (true или false)'));
       continue;
     }
     const arcs = markCount(item.arcs, `${at}.arcs`, 3, issues);
@@ -503,7 +503,7 @@ function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoi
       continue;
     }
     if (!isOneOf(SKETCH_AREA_STYLES, item.style)) {
-      issues.error(`${at}.style`, tr('нужно fill или hatch'));
+      issues.error(`${at}.style`, tr('область должна быть залита или заштрихована (fill или hatch)'));
       continue;
     }
     const geometryIssue = sketchAreaIssue({ ...emptySketch(), points: [...points] }, item.points);
@@ -531,7 +531,7 @@ function parseSketchAreas(raw: unknown, path: string, points: readonly SketchPoi
 /** Decode every field against private findings before deciding whether to keep the sketch. */
 function parseSketchFields(raw: unknown, path: string, issues: Issues): Sketch {
   if (!isRecord(raw)) {
-    issues.error(path, tr('нужен объект наброска'));
+    issues.error(path, tr('запись наброска отсутствует или повреждена'));
     return emptySketch();
   }
   const points = parseSketchPoints(raw.points, `${path}.points`, issues);
