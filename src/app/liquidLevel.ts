@@ -69,7 +69,7 @@ function samePart(a: SceneBody, b: NewBody): boolean {
 function pourIntoBody(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], bodyId: string): LiquidPlan {
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
   if (!body || (body.kind !== 'cylinder' && body.kind !== 'cone')) {
-    return { ok: false, reason: tr('Налить можно в цилиндр, конус, призму и пирамиду') };
+    return { ok: false, reason: tr('Налить жидкость можно только в цилиндр, конус, призму или пирамиду') };
   }
   const endId = body.kind === 'cone' ? body.apex : body.top;
   const base = resolved.byId.get(body.base)?.position;
@@ -84,7 +84,10 @@ function pourIntoBody(scene: Scene, resolved: ResolvedScene, faces: readonly Fig
   if (!section) return { ok: false, reason: tr('Сечение не построено') };
   const centre = planSectionCenter(next, resolveScene(next), faces, section.id);
   if (centre === null) {
-    return { ok: false, reason: tr('Плоскость уровня не пересекает тело поперёк оси: передвиньте её ползунком «Параллельный перенос»') };
+    return {
+      ok: false,
+      reason: tr('Плоскость уровня не пересекает тело перпендикулярно оси: передвиньте её ползунком «Параллельный перенос»'),
+    };
   }
   if (!centre.ok) return centre;
   next = centre.scene;

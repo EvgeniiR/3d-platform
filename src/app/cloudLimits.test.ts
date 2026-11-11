@@ -43,7 +43,7 @@ describe('Cloud payload budget', () => {
     expect(isCloudRevision(0)).toBe(false);
     expect(isCloudRevision(CLOUD_REVISION_MAX + 1)).toBe(false);
     expect(isCloudRevision(1.5)).toBe(false);
-    expect(() => checkedCloudRevision(CLOUD_REVISION_MAX + 1)).toThrow(/Ревизия/);
+    expect(() => checkedCloudRevision(CLOUD_REVISION_MAX + 1)).toThrow(/Номер версии задачи/);
   });
 
   it('limits a timestamp by length only: a string up to 64 UTF-8 bytes with no date parsing', () => {
@@ -52,6 +52,8 @@ describe('Cloud payload budget', () => {
     expect(isCloudTimestamp('не дата, но предел это разрешает')).toBe(true);
     expect(isCloudTimestamp(`${'я'.repeat(CLOUD_TIMESTAMP_MAX_BYTES / 2)}я`)).toBe(false);
     expect(isCloudTimestamp(123)).toBe(false);
-    expect(() => checkedCloudTimestamp('я'.repeat(CLOUD_TIMESTAMP_MAX_BYTES), 'createdAt')).toThrow(/64 байт UTF-8/);
+    expect(() => checkedCloudTimestamp('я'.repeat(CLOUD_TIMESTAMP_MAX_BYTES), 'createdAt')).toThrow(
+      /Дата сохранения в облаке повреждена \(createdAt\)/,
+    );
   });
 });

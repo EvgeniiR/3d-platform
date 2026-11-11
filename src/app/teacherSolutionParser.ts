@@ -18,13 +18,13 @@ import { isOneOf, isRecord, isString, type Issues } from './persistValidation';
 
 function textAt(value: unknown, path: string, limit: number, issues: Issues): string | null {
   if (value === undefined) return '';
-  if (!isString(value)) return issues.error(path, tr('нужна строка'));
+  if (!isString(value)) return issues.error(path, tr('нужен текст'));
   if (value.length > limit) return issues.error(path, tr('не больше {{0}} знаков, а здесь {{1}}', [limit, value.length]));
   return value;
 }
 
 function parseObject(value: unknown, path: string, issues: Issues): TeacherStepObject | null {
-  if (!isRecord(value)) return issues.error(path, tr('нужен объект'));
+  if (!isRecord(value)) return issues.error(path, tr('запись отсутствует или повреждена'));
   if (!isOneOf(TEACHER_STEP_OBJECT_KINDS, value.kind))
     return issues.error(`${path}.kind`, tr('неизвестный вид объекта «{{0}}»', [String(value.kind)]));
   switch (value.kind) {
@@ -39,7 +39,7 @@ function parseObject(value: unknown, path: string, issues: Issues): TeacherStepO
     default:
       return isString(value.id) && value.id !== ''
         ? ({ kind: value.kind, id: value.id } as TeacherStepObject)
-        : issues.error(`${path}.id`, tr('нужен идентификатор объекта'));
+        : issues.error(`${path}.id`, tr('не указан объект'));
   }
 }
 
@@ -51,7 +51,7 @@ function parseObjects(value: unknown, path: string, issues: Issues): TeacherStep
 }
 
 function parseStep(value: unknown, path: string, issues: Issues): (Omit<TeacherStep, 'id'> & { id: string | null }) | null {
-  if (!isRecord(value)) return issues.error(path, tr('нужен объект шага'));
+  if (!isRecord(value)) return issues.error(path, tr('запись шага отсутствует или повреждена'));
   const title = textAt(value.title, `${path}.title`, LIMITS.title, issues);
   const text = textAt(value.text, `${path}.text`, LIMITS.text, issues);
   let lines: string[] | null = [];
@@ -70,7 +70,7 @@ function parseStep(value: unknown, path: string, issues: Issues): (Omit<TeacherS
   const appears = parseObjects(value.appears, `${path}.appears`, issues);
   let id: string | null = null;
   if (value.id !== undefined) {
-    if (!isString(value.id) || value.id === '') issues.error(`${path}.id`, tr('нужен непустой идентификатор шага'));
+    if (!isString(value.id) || value.id === '') issues.error(`${path}.id`, tr('не указан идентификатор шага'));
     else id = value.id;
   }
   if (title === null || text === null || lines === null || show === null || appears === null) return null;
@@ -84,7 +84,7 @@ function parseStep(value: unknown, path: string, issues: Issues): (Omit<TeacherS
 export function parseTeacherSolution(raw: unknown, path: string, issues: Issues): TeacherSolution | undefined {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) {
-    issues.error(path, tr('нужен объект решения учителя'));
+    issues.error(path, tr('запись решения учителя отсутствует или повреждена'));
     return undefined;
   }
   if (raw.steps !== undefined && !Array.isArray(raw.steps)) {

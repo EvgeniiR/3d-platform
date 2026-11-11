@@ -342,7 +342,7 @@ function resolvedSection(
   if (found.geometry.kind === 'circle') return tr('Сечение — круг: у него нет вершин и сторон');
   if (found.geometry.kind === 'window') return tr('У плоскости нет вершин и сторон');
   if (found.geometry.kind === 'conic') return tr('Сечение ограничено кривой: у него нет вершин и сторон');
-  if (found.geometry.polygon.length < 3) return tr('У этого сечения нет многоугольника');
+  if (found.geometry.polygon.length < 3) return tr('Это сечение — не многоугольник');
   return { section, geometry: found.geometry };
 }
 
@@ -614,7 +614,9 @@ export function planSectionCenter(
   if (sectionShifted(section) && body.kind === 'sphere') {
     return {
       ok: false,
-      reason: tr('Центр строится у сечения плоскостью {{0}}: верните её на место кнопкой «Вернуть»', [sectionPlaneName(scene, section)]),
+      reason: tr('Центр строится только у сечения плоскостью {{0}}: верните её на место кнопкой «Вернуть»', [
+        sectionPlaneName(scene, section),
+      ]),
     };
   }
 
@@ -1066,7 +1068,7 @@ export function planSectionPlane(
     const outside = points[0].kind === 'point' ? points[0].id : '';
     const positions = [at(first), at(second), at(outside)];
     if (positions.some((position) => position === null)) {
-      return { ok: false, reason: tr('У одного из концов прямой или у точки нет координат.') };
+      return { ok: false, reason: tr('У одной из точек, задающих прямую, или у выбранной точки нет координат.') };
     }
     const [one, two, three] = positions as [V3, V3, V3];
     if (onLine(three, one, two)) {
@@ -1082,7 +1084,7 @@ export function planSectionPlane(
     }
     const positions = [at(a), at(b), at(c), at(d)];
     if (positions.some((position) => position === null)) {
-      return { ok: false, reason: tr('У одного из концов прямой нет координат.') };
+      return { ok: false, reason: tr('У одной из точек, задающих прямую, нет координат.') };
     }
     const [one, two, three, four] = positions as [V3, V3, V3, V3];
     if (!coplanar(one, two, three, four)) {
@@ -1241,7 +1243,7 @@ export function planParallelSectionPair(
   const [[a, b], [c, d]] = lines;
   if (canonicalEdgeKey(a, b) === canonicalEdgeKey(c, d)) return { ok: false, reason: tr('Выберите две разные прямые.') };
   const at = [a, b, c, d].map((id) => resolved.byId.get(id)?.position ?? null);
-  if (at.some((position) => position === null)) return { ok: false, reason: tr('У одного из концов прямой нет координат.') };
+  if (at.some((position) => position === null)) return { ok: false, reason: tr('У одной из точек, задающих прямую, нет координат.') };
   const [one, two, three, four] = at as [V3, V3, V3, V3];
   if (coplanar(one, two, three, four)) {
     return { ok: false, reason: NOT_SKEW_PAIR };

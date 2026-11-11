@@ -156,7 +156,7 @@ describe('the two bodies separated by a plane section', () => {
       setAppLocale(locale);
       const action = objectActions(objectContext(state), { kind: 'section', id }).find((entry) => entry.id === 'section-polyhedra')!;
       expect(action).toMatchObject({ disabled: false, menu: true, group: 'bodies' });
-      expect(action.label).toContain(locale === 'ru' ? 'два многогранника' : 'both polyhedra');
+      expect(action.label).toContain(locale === 'ru' ? 'два многогранника' : 'two polyhedra');
     }
     const built = run(state, { type: 'add-section-polyhedra', id });
     const parsed = parseDocument(JSON.parse(JSON.stringify(canonicalDocument(toDocumentState(built)))));

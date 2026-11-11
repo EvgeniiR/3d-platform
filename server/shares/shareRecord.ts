@@ -54,7 +54,7 @@ export function parseShareSubmission(body: unknown): ShareSubmission {
   }
 
   if (!isShareId(record.shareId)) {
-    throw new ApiError(400, 'invalid-share-id', 'Идентификатор онлайн-ссылки имеет неверный формат.');
+    throw new ApiError(400, 'invalid-share-id', 'Онлайн-ссылка повреждена.');
   }
 
   if (!isCloudTimestamp(record.createdAt)) {

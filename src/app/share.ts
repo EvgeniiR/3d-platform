@@ -197,7 +197,7 @@ export function readShare(hash: string): IncomingShare | null {
   if (byId) {
     return isShareId(byId[1])
       ? { kind: 'id', shareId: byId[1] }
-      : { kind: 'broken', errors: [{ path: 'shareId', message: tr('идентификатор онлайн-ссылки повреждён') }] };
+      : { kind: 'broken', errors: [{ path: 'shareId', message: tr('онлайн-ссылка повреждена') }] };
   }
 
   const embedded = /[#&]s=([A-Za-z0-9_-]+)/.exec(hash);

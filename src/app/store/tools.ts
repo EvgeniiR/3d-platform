@@ -111,7 +111,7 @@ function displayFace(
 /**
  * The point a click at this place gives — one rule for every way of clicking.
  *
- * Tools and the “Place a point here” menu item both take it from here: snapping, naming
+ * Tools and the “Place point here” menu item both take it from here: snapping, naming
  * and the answer “point already here” must not depend on where the click came from.
  * `null` — the place cannot be described exactly: a degenerate face, a cone's axis, a
  * vanished vertex.

@@ -33,7 +33,7 @@ test('a transverse section constructs both solid parts together and exposes thei
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
   await openObjectCatalog(page);
   await page.getByTestId('section-row').click();
-  const build = await inspectorAction(page, 'Построить два многогранника по сторонам плоскости');
+  const build = await inspectorAction(page, 'Построить два многогранника по разные стороны от плоскости');
   await expect(build).toBeEnabled();
   expect((await build.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   await build.click();

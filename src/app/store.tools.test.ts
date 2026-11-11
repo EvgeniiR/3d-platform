@@ -32,7 +32,7 @@ function clickFace(state: AppState, at: [number, number, number]): Action {
   return { type: 'pick-face', ids, hit: { corners, at } };
 }
 
-/** The same place, but through the “Place a point here” menu item. */
+/** The same place, but through the “Place point here” menu item. */
 function placeOnFace(state: AppState, at: [number, number, number]): Action {
   const { ids, corners } = firstFace(state);
   return { type: 'place-point-at', hit: { kind: 'face', ids, corners, at } };

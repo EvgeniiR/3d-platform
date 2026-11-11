@@ -105,7 +105,7 @@ test('the background menu takes the last construction back', async ({ page }) =>
  * that appeared: the scene itself promises, under the pointer, what a click there would
  * build — and the entry must build exactly that, without changing the tool.
  */
-test('“Place a point here” places a point under the cursor without changing the tool', async ({ page }) => {
+test('“Place point here” places a point under the cursor without changing the tool', async ({ page }) => {
   await chooseDrawingTool(page, 'Поставить точку');
   const spot = await faceSpot(page);
   const promised = await previewAt(page, spot);
@@ -133,7 +133,7 @@ test('“Place a point here” places a point under the cursor without changing 
 });
 
 /** The same entry along a line: it lands on the edge, not on the face beside it. */
-test('“Place a point here” on an edge gives an edge point', async ({ page }) => {
+test('“Place point here” on an edge gives an edge point', async ({ page }) => {
   await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A');
   const b = await findPointSpot(page, 'B');

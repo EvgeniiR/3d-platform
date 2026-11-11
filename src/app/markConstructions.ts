@@ -15,7 +15,7 @@ export type MarkPlan = { ok: true; mark: NewMark; existing: boolean } | { ok: fa
 const COUNTS: readonly MarkCount[] = [1, 2, 3];
 
 /** What the mark says, in words: the reason a pair of lines cannot be marked as an angle starts here. */
-export const LINES_WITHOUT_VERTEX = tr('У этих прямых нет общей точки: угол отмечают между прямыми, которые выходят из одной точки.');
+export const LINES_WITHOUT_VERTEX = tr('У этих прямых нет общей точки: угол отмечают только между пересекающимися прямыми.');
 export const LINES_ARE_ONE = tr('Это одна и та же прямая.');
 
 /** The vertex two lines share and the other end of each, or null when they share no end or are the same line. */

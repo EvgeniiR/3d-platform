@@ -170,7 +170,7 @@ describe('the projection of a point onto the coordinate frame', () => {
       expect(built.scene.segments[0]).toMatchObject({ kind: 'drawn', dashed: true });
       expect([built.scene.segments[0].a, built.scene.segments[0].b].sort()).toEqual([id, origin[0].id].sort());
       const where = (target.kind === 'axis' ? `на ось O${target.axis}` : `на плоскость O${target.plane}`);
-      expect(built.message?.text).toBe(`Проекция точки M ${where} — начало координат O; перпендикуляр проведён пунктиром`);
+      expect(built.message?.text).toBe(`Проекция точки M ${where} — начало координат O; перпендикуляр проведён штриховой линией`);
       // Built, the entry is disabled and says the segment stands; undo is one step.
       const entry = frameActions(objectContext(built), id).find((action) => action.id === `project-${target.kind === 'axis' ? target.axis : target.plane}`)!;
       expect(entry.disabled).toBe(true);
@@ -184,7 +184,7 @@ describe('the projection of a point onto the coordinate frame', () => {
     const built = run(state, { type: 'project-onto-frame', point: id, onto: { kind: 'axis', axis: 'y' } });
     expect(built.scene.points).toHaveLength(state.scene.points.length);
     expect(built.scene.segments).toHaveLength(1);
-    expect(built.message?.text).toBe('Проекция точки M на ось Oy — начало координат K; перпендикуляр проведён пунктиром');
+    expect(built.message?.text).toBe('Проекция точки M на ось Oy — начало координат K; перпендикуляр проведён штриховой линией');
   });
 
   it('keeps the plain refusal for a point that is its own projection', () => {

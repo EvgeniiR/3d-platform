@@ -65,7 +65,7 @@ The hide/show action is shared by the list and the catalogue eye. "View this fac
 store actions on the projection base (also "Look at this plane" for a plane in space); "Make this the front face" is a `turn` effect (camera only, no undo step,
 only where the 3D scene is on screen). A transient "Repeat: …" accelerator copies only a semantic kind
 (`AppState.lastConstruction`, workspace state, never target ids or closures), so geometry and undo stay
-single-sourced. Click-location placement ("Place a point here") exists only in the menu and goes through the one function every way of clicking uses.
+single-sourced. Click-location placement ("Place point here") exists only in the menu and goes through the one function every way of clicking uses.
 Inscribed and circumscribed bodies are one planner (`src/app/inscribedBodies.ts`) offered by the figure card, a base
 face, a round solid and a polyhedron on points; a press builds the missing centres and the body as one history step (D-072).
 

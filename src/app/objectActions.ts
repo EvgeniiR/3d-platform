@@ -22,7 +22,7 @@ import { polyhedronFaceName } from './polyhedronFaces';
  *
  * Two more things this list does not hold: switching the tool, which says nothing about
  * the object under the pointer, and anything the click point is unknown for. The place
- * that was clicked comes with the context, and the entries that need it — “Place a point here” — exist only in the menu, where a place exists.
+ * that was clicked comes with the context, and the entries that need it — “Place point here” — exist only in the menu, where a place exists.
  *
  * Removal is described here too, confirmation included, so the question of what else
  * disappears with it is asked in the same words wherever the deletion was started from.
@@ -1074,8 +1074,8 @@ function lineActions(
     hint: line.extend
       ? undefined
       : line.arrow
-        ? tr('Пунктиром за оба конца; по продолжению можно ставить точки. Стрелка при этом снимется: вектор за свой конец не идёт.')
-        : tr('Пунктиром за оба конца; по продолжению можно ставить точки.'),
+        ? tr('Штриховой линией за оба конца; на продолжении можно ставить точки. Стрелка при этом снимется: вектор за свой конец не продолжается.')
+        : tr('Штриховой линией за оба конца; на продолжении можно ставить точки.'),
     menu: true,
     // «продолжить его за концы» — the pronoun agrees with whatever the object is called
     // right now, the same way «Скрыть прямую» does.
@@ -1385,7 +1385,7 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
     actions.push({
       id: 'section-polyhedra',
       group: 'bodies',
-      label: tr('Построить два многогранника по сторонам плоскости'),
+      label: tr('Построить два многогранника по разные стороны от плоскости'),
       effect: dispatch({ type: 'add-section-polyhedra', id }),
       disabled: !solids.ok || solids.done,
       hint: !solids.ok ? solids.reason : solids.done ? solids.message : undefined,
@@ -1463,7 +1463,7 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
       // A disabled entry says why, like every other one in this list.
       hint:
         parts === null
-          ? tr('У этого сечения нет многоугольника.')
+          ? tr('Это сечение — не многоугольник.')
           : parts.own === 0
             ? tr('Вершины и стороны этого сечения ещё не построены.')
             : undefined,
@@ -1512,7 +1512,7 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
   const corners = circle.refs.map((ref) => resolved.byId.get(ref)?.position);
   const frame = corners.every((point): point is V3 => Boolean(point))
     ? circlePointFrame(circle, corners)
-    : tr('Опорные точки окружности недоступны');
+    : tr('Точки, задающие окружность, не вычислены');
 
   return [
     {
