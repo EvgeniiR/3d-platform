@@ -24,7 +24,7 @@ export function searchKey(value: string): string {
 export function collectionSearchMatches(text: string, query: string): boolean {
   const normalize = (value: string) => {
     const key = searchKey(value);
-    return appLocale() === 'en' ? key.replace(/\b(?:rectangular prisms?|rectangular cuboids?|cuboids?)\b/gu, 'cuboid') : key;
+    return appLocale() === 'en' ? key.replace(/\b(?:rectangular (?:prisms?|cuboids?|box(?:es)?)|cuboids?)\b/gu, 'rectangular box') : key;
   };
   return normalize(text).includes(normalize(query));
 }

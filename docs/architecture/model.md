@@ -61,7 +61,7 @@ that misses the figure (D-092, D-069). It offers body and owner-aware face selec
 net or points on its surface (D-001), and the figure's own capabilities never read it. It is drawn as a body: its sides join the render model as derived segments with its own colour and are
 dashed by its own faces (and by a body that contains it), and its faces are a translucent fill that
 follows "Fill surfaces". It is named by its exact kind except where a task asks the kind. A cube or
-a rectangular cuboid is built on a rectangle of the scene from "Add construction" → "Solid": four
+a rectangular box is built on a rectangle of the scene from "Add construction" → "Solid": four
 `normal-offset` points (one definition, the same planner behind button and reducer, D-072) plus the
 polyhedron. Its kind, volume and surface area are answered from its own inspector
 (see «Solvers and visualization» in [solver.md](solver.md)).

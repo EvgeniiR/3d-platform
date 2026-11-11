@@ -142,7 +142,7 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
         : // Vectors that already start at one point need no transfer.
           vEq(a1.position, b1.position)
           ? ''
-          : tr('Вектор {{0}} переносим к началу первого; его направление сохраняется, исходная прямая показана пунктиром.', [
+          : tr('Вектор {{0}} переносим к началу первого; его направление сохраняется, исходная прямая показана штриховой линией.', [
               transferredName,
             ])) +
       conversionNote('arccos', cos),

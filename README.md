@@ -137,13 +137,13 @@ along the edge of a dihedral angle, face on to a triangle.
 
 ### Figures and constructions
 
-- cubes, cuboids, regular prisms and pyramids, regular frustums of a pyramid, regular tetrahedron and octahedron;
+- cubes, rectangular boxes, regular prisms and pyramids, regular frustums of a pyramid, regular tetrahedron and octahedron;
   general parallelepipeds, triangular prisms, pyramids over a parallelogram or a triangle and tetrahedra (also from six edges), right
   prisms over an isosceles trapezoid; manually entered closed convex polyhedra;
 - cylinders, cones, frustums of a cone and spheres, including solids defined relative to a polyhedron;
 - a **polyhedron on chosen points** (“vertices at the centers of the faces of a cube”): stored as its points,
   drawn with its own faces and named by its kind (“regular octahedron”), colored, hidden and deleted like any
-  construction, and measured; a cube or a cuboid is added on a face from “Add construction” →
+  construction, and measured; a cube or a rectangular box is added on a face from “Add construction” →
   “Solid”; it is not a second figure, so it is never cut, unfolded or given points on its surface;
 - dependent points on segments, faces, circles and round-solid surfaces; face circles with tangency points, radii,
   antipodes and exact intersections with a line;
@@ -159,8 +159,8 @@ along the edge of a dihedral angle, face on to a triangle.
   object. Nothing needs a keyboard at the board: “Add to selection” beside “Choose another” gathers objects by taps, as Ctrl/Cmd + click does;
 - **the coordinate lesson** (“Coordinate system” in the figure picker, a scene without a polyhedron, and the
   axes and coordinate planes in every other scene): a point typed by its coordinates, its projections onto the
-  axes and the coordinate planes with dashed perpendiculars, the cuboid of a point or of a diagonal
-  completed in one step, the radius vector decomposed along the cuboid, and the unit vectors i, j, k on the axes;
+  axes and the coordinate planes with dashed perpendiculars, the rectangular box of a point or of a diagonal
+  completed in one step, the position vector decomposed along the box, and the unit vectors i, j, k on the axes;
 - **planes, lines and points in space** (in any scene, beside a solid too): a plane through three points, a line and a
   point, or two lines, parallel to a plane or perpendicular to a line through a point, drawn as a translucent window
   with a Greek letter; the line two planes share, the point where a line meets a plane, the foot of a perpendicular,
@@ -217,7 +217,7 @@ The built-in problem bank provides original training problems covering school ge
 of advanced exam-style problems; search and filters choose a figure, topic, level and supported method.
 Previewing a problem leaves the working lesson intact and keeps the answer hidden.
 
-Three kinds of explanation exist. Geometric explanations use school theorems and cover the cube, cuboids, regular
+Three kinds of explanation exist. Geometric explanations use school theorems and cover the cube, rectangular boxes, regular
 prisms and pyramids, the regular tetrahedron and octahedron, and right prisms over an isosceles trapezoid (other
 general solids are solved by coordinates, and their sections also by the trace method). The trace method builds a
 section face by face, continuing edges to the trace of the cutting plane. The coordinate and vector method

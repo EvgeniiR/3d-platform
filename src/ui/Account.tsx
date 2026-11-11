@@ -123,7 +123,9 @@ function AccountPanel({
             {tr('Выйти')}
           </Button>
         </div>
-        <p className="hint">{tr('Выход не удаляет копию библиотеки аккаунта с устройства: она снова станет видна только после входа в этот аккаунт.')}</p>
+        <p className="hint">
+          {tr('Выход не удаляет копию библиотеки аккаунта с устройства: она снова станет видна только после входа в этот аккаунт.')}
+        </p>
         {catalog ? <ProfilePanel catalog={catalog} online={online} /> : null}
         {onPublications ? <Button onClick={onPublications}>{tr('Мои публикации в задачнике')}</Button> : null}
         <LinkedProviders linked={auth.user?.providers ?? []} busy={busy} run={run} />

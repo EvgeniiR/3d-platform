@@ -573,7 +573,8 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
 
   const polygon: V3[] = cut.section.polygon;
   const area = polygonArea(polygon);
-  if (body.geometry.kind === 'sphere') return { ok: false, error: tr('Сечение шара — круг, но здесь круг не найден: площадь сечения не вычисляется.') };
+  if (body.geometry.kind === 'sphere')
+    return { ok: false, error: tr('Сечение шара — круг, но здесь круг не найден: площадь сечения не вычисляется.') };
   const far = body.geometry.kind === 'cone' ? body.geometry.apex : body.geometry.top;
   if (!route)
     steps.push({

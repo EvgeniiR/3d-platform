@@ -66,7 +66,9 @@ export function LineInspector({
           options={lineKinds}
         />
         {hasKindCollision ? (
-          <p className="hint">{tr('Линия этого типа между этими точками уже есть, поэтому он недоступен: вторую такую же линию создать нельзя.')}</p>
+          <p className="hint">
+            {tr('Линия этого типа между этими точками уже есть, поэтому он недоступен: вторую такую же линию создать нельзя.')}
+          </p>
         ) : null}
       </div>
       <div className="field">
@@ -224,7 +226,9 @@ export function LineInspector({
         />
       </Field>
       <p className="hint">
-        {tr('Подпись привязана к середине линии и перемещается вместе с её концами — в отличие от «Надписи», которая остаётся там, где её поставили.')}
+        {tr(
+          'Подпись привязана к середине линии и перемещается вместе с её концами — в отличие от «Надписи», которая остаётся там, где её поставили.',
+        )}
       </p>
       {line.caption?.trim() ? (
         <LabelPlacementControls kind="line" id={line.id} placement={line.labelPlacement} dispatch={dispatch} />

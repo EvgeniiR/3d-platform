@@ -24,7 +24,9 @@ describe('the method table', () => {
         locale === 'ru' ? 'Выберите координатно-векторный метод.' : 'Choose the coordinate and vector method.',
       );
       expect(otherMethodsSentence('angle-lines', 'traces')).toBe(
-        locale === 'ru' ? 'Выберите геометрический или координатно-векторный метод.' : 'Choose the geometric or coordinate and vector method.',
+        locale === 'ru'
+          ? 'Выберите геометрический или координатно-векторный метод.'
+          : 'Choose the geometric or coordinate and vector method.',
       );
       expect(wordRefusal(tail, new Set(['traces']))).toBe(locale === 'ru' ? 'Выберите метод следов.' : 'Choose the trace method.');
       expect(wordRefusal(tail, new Set(['coordinate']))).toBe(
@@ -141,7 +143,7 @@ describe('the sentence that names the other methods', () => {
     const tails = (answering: readonly SolutionMethod[]) => {
       const outcome = solveAmong(task.kind, input, answering);
       if (outcome.ok) throw Error('The native tetrahedron height has no admitted volume route');
-      return outcome.error.slice(outcome.error.indexOf('здесь нет. ') + 'здесь нет. '.length);
+      return outcome.error.slice(outcome.error.indexOf('независимого вычисления. ') + 'независимого вычисления. '.length);
     };
     expect(tails(['synthetic', 'coordinate'])).toBe('Выберите геометрический или координатно-векторный метод.');
     expect(tails(['coordinate'])).toBe('Выберите координатно-векторный метод.');

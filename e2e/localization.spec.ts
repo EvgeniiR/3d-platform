@@ -120,10 +120,10 @@ test('the English geometric method proves the angle between a cube edge and a pl
   await page.getByRole('button', { name: t('Показать все шаги'), exact: true }).click();
   await expect(page.locator('.steps')).not.toContainText(/[А-Яа-яЁё]/);
   await page.getByRole('button', { name: t('Показать ответ'), exact: true }).click();
-  await expect(page.locator('.answer__value')).toContainText('arctg');
+  await expect(page.locator('.answer__value')).toContainText('arctan');
 });
 
-test('the English problem library recognizes rectangular prism as a synonym for cuboid', async ({ page }) => {
+test('the English problem bank recognizes cuboid and rectangular prism as synonyms for rectangular box', async ({ page }) => {
   await openEnglish(page);
   await page.getByRole('button', { name: t('Библиотека'), exact: true }).click();
   const library = page.locator('.tasks-workspace');
@@ -138,10 +138,10 @@ test('the English problem library recognizes rectangular prism as a synonym for 
   await expect(results.first()).toBeVisible();
   await expect.poll(() => results.allTextContents()).toEqual(titles);
   await results.first().click();
-  await expect(library.locator('.school-task-preview')).toContainText(/cuboid|rectangular prism/i);
+  await expect(library.locator('.school-task-preview')).toContainText(/rectangular box/i);
   await library.getByRole('button', { name: t('Открыть копию'), exact: true }).click();
   await openWorkPanel(page, 'problem');
-  await expect(page.locator('.statement-editor__surface')).toContainText(/cuboid|rectangular prism/i);
+  await expect(page.locator('.statement-editor__surface')).toContainText(/rectangular box/i);
   await page.getByRole('button', { name: t('Разбор решения'), exact: true }).click();
   await expect(page.locator('.solution__question')).toBeVisible();
 });

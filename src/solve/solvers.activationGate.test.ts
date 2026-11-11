@@ -236,7 +236,7 @@ describe('point-plane activation boundary', () => {
     const outcome = solve('distance-point-plane', input);
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error('The native tetrahedron height has no admitted volume route');
-    expect(outcome.error).toContain('независимости');
+    expect(outcome.error).toContain('не даёт независимого вычисления');
   });
 
   it('validates fields and method scope before preparing a semantic proof', () => {

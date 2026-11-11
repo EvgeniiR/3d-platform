@@ -18,9 +18,18 @@ function document(index: number): DocumentState {
 afterEach(() => setAppLocale('ru'));
 
 describe('task collection search', () => {
-  it('matches English names for a cuboid while preserving source text and specific prism queries', () => {
+  it('matches English names for a rectangular box while preserving source text and specific prism queries', () => {
     setAppLocale('en');
-    const names = ['cuboid', 'rectangular prism', 'rectangular cuboid', 'cuboids', 'rectangular prisms', 'rectangular cuboids'];
+    const names = [
+      'rectangular box',
+      'rectangular boxes',
+      'cuboid',
+      'rectangular prism',
+      'rectangular cuboid',
+      'cuboids',
+      'rectangular prisms',
+      'rectangular cuboids',
+    ];
     for (const name of names)
       for (const query of names) {
         const text = `Teacher’s ${name} ABCD`;
@@ -28,7 +37,7 @@ describe('task collection search', () => {
         expect(text).toBe(`Teacher’s ${name} ABCD`);
       }
     expect(collectionSearchMatches('A triangular prism', 'rectangular prism')).toBe(false);
-    expect(collectionSearchMatches('A cuboid', 'triangular prism')).toBe(false);
+    expect(collectionSearchMatches('A rectangular box', 'triangular prism')).toBe(false);
     const authored = document(0);
     authored.statement = { mode: 'plain', text: 'A rectangular prism ABCD', edited: true };
     const before = JSON.stringify(authored);
