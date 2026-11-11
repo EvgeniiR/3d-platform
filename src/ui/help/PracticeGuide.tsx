@@ -396,7 +396,7 @@ export function PracticeGuide({
                 {tr('Выбрать {{0}} по имени', [namedChoice.name])}
               </Button>
             ) : (
-              <span>{tr('Нужная кнопка, поле или объект выделен')}</span>
+              <span>{tr('Нужная кнопка, поле или объект выделены цветом')}</span>
             )}
             <button className="help-link" onClick={() => setRestart(true)}>
               {tr('Начать заново')}
