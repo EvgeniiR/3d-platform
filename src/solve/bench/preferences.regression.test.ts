@@ -6,7 +6,7 @@ import { PREFERENCES, type Preference } from './preferences';
 import { parseRefusals } from './refusals';
 
 /** The sentence a method refuses with when its volume would rest on the height the task asks for. */
-const HEIGHT_GIVEN = 'Высота, на которой держится объём';
+const HEIGHT_GIVEN = 'Чтобы вычислить объём, нужна высота';
 
 const label = (row: Preference) => `${row.task} / ${row.method}${row.chapter ? ` / ${row.chapter}` : ''}`;
 const declared = parseRefusals(refusalsJson);

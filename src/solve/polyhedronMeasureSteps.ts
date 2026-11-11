@@ -318,7 +318,7 @@ export function solvePolyhedronMeasure(
             id: 'polyhedron-base-area',
             title: tr('Площадь основания {{0}}', [baseLabel]),
             lines: [`${areaName}=${established.symbol === areaName ? '' : established.symbol + '='}${area.tex}`],
-            note: tr('Основания заданы одним и тем же многоугольником; используем его найденную площадь.'),
+            note: tr('Площадь этого многоугольника уже найдена выше; используем её.'),
             cues: [...baseCue('a'), ...cycle.map((at): Cue => ({ kind: 'point', at, label: labelAt(at).display, color: 'aux' }))],
           },
         ],
@@ -514,7 +514,7 @@ export function solvePolyhedronMeasure(
     const { steps: areaSteps } = baseAreaStep();
     const lateralStep: SolutionStep = {
       id: 'polyhedron-lateral-surface',
-      title: tr('Боковая поверхность'),
+      title: tr('Площадь боковой поверхности'),
       lines: [
         ...sideLines,
         ...sumOfPieces(
@@ -538,7 +538,7 @@ export function solvePolyhedronMeasure(
       id: 'polyhedron-surface',
       title: tr('Полная поверхность'),
       lines: [`S=2S_{${baseName}}+P\\cdot H`, ...sumOfPieces('S', [area, area, lateral], measures.surface.tex)],
-      note: tr('Полная поверхность призмы — две площади основания и боковая поверхность.'),
+      note: tr('Площадь полной поверхности призмы равна удвоенной площади основания плюс площадь боковой поверхности.'),
       cues: surfaceCues,
     };
     return [...coordinateSteps(input, [...ring, farPoint]), ...areaSteps, lateralStep, totalStep];
@@ -610,7 +610,9 @@ export function solvePolyhedronMeasure(
         measures.faces.map((face) => face.area),
         measures.surface.tex,
       ),
-      note: tr('Полная поверхность многогранника — сумма площадей всех его граней; площади равных граней записаны с множителем.'),
+      note: tr(
+        'Площадь полной поверхности многогранника равна сумме площадей всех его граней; площади равных граней записаны с множителем.',
+      ),
       cues: surfaceCues,
     });
     return steps;

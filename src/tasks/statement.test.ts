@@ -40,7 +40,7 @@ describe('document statement', () => {
     expect(statementParts(state).some((part) => part.kind === 'reference')).toBe(true);
   });
 
-  it('“Solid volume” names the measured body as a task field, and the words follow the choice', () => {
+  it('“Volume of a solid” names the measured body as a task field, and the words follow the choice', () => {
     const state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'solid-volume' });
     const text = statementText(state);
     // The givens state the figure's mathematical kind; the measured object stays a live field.

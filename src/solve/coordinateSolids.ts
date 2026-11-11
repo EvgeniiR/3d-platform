@@ -126,7 +126,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
    * The two used to share one set — the solid painted crimson and a single unlabelled
    * height beside it — so the step deriving the cone's slant drew neither the slant nor
    * the legs its sentence calls a right triangle. The body stays the crimson answer
-   * (“Solid volume” promises that accent, `taskFieldAccent`), but only in the step that
+   * (“Volume of a solid” promises that accent, `taskFieldAccent`), but only in the step that
    * measures it; while the lengths are being read it is the background they are read on.
    */
   const dimensionCues: Cue[] = [{ kind: 'body', id: body.id, color: 'aux' }, ...lengths('a', 'result')];

@@ -1,5 +1,5 @@
 /**
- * “Solid volume” and “Total surface area” over a polyhedron.
+ * “Volume of a solid” and “Total surface area” over a polyhedron.
  *
  * The exact numbers are swept against independent oracles in
  * `src/model/polyhedronMeasures.test.ts`; what is checked here is everything the teacher

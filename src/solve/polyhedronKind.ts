@@ -179,7 +179,7 @@ export function polyhedronKindSteps(
     case 'tetrahedron':
       lines = listedSquares(edges);
       note = tr(
-        'Рёбра не равны, и нет грани — равностороннего треугольника — с вершиной, равноудалённой от вершин этой грани: это произвольный тетраэдр.',
+        'Рёбра не все равны, и ни одна грань не является равносторонним треугольником, противолежащая вершина которого равноудалена от его вершин: это произвольный тетраэдр.',
       );
       break;
     case 'regular-pyramid':
@@ -210,10 +210,12 @@ export function polyhedronKindSteps(
             lines.push(...squares(kind.base.map((a, at): [number, number] => [a, kind.base[(at + 2) % kind.n]])).lines);
           }
         }
-        note = tr('Основание {{0}} не является правильным многоугольником: пирамида не правильная.', [faceName(kind.base)]);
+        note = tr('Основание {{0}} не является правильным многоугольником: пирамида не является правильной.', [faceName(kind.base)]);
       } else {
         lines = [...regularityLines(kind.base), ...lateral.lines];
-        note = tr('Основание правильное, но боковые рёбра не равны: вершина не лежит над центром основания, пирамида не правильная.');
+        note = tr(
+          'Основание правильное, но боковые рёбра не все равны: вершина не лежит над центром основания, поэтому пирамида не является правильной.',
+        );
       }
       cues = [
         { kind: 'polygon', points: polygon(kind.base), color: 'a', filled: true },

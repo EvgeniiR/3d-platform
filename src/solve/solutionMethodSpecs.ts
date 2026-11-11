@@ -34,7 +34,7 @@ export const SOLUTION_METHODS: readonly SolutionMethodSpec[] = [
  * The name and explanation of a method, for this task.
  *
  * `bodyFormulas` says the task's chosen object is a round body, which is a property of
- * the filled field and not of the task kind: “Solid volume” over a pyramid is an ordinary
+ * the filled field and not of the task kind: “Volume of a solid” over a pyramid is an ordinary
  * coordinate argument, over a cone it is the cone's own formula. The caller resolves the
  * field (`usesBodyFormulas`) and passes the answer.
  */

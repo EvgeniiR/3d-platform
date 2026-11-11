@@ -183,7 +183,7 @@ describe('round dimensions from authored coordinate givens', () => {
     expect(result.answerTex).toMatch(/^V = 20\\pi /);
     expect(result.steps.some((step) => step.id === 'solid-coordinate-givens')).toBe(false);
     expect(result.steps.map((step) => step.note).join(' ')).not.toContain('Высота задана');
-    expect(result.warnings.join(' ')).toContain('из зависимого построения здесь не расписано');
+    expect(result.warnings.join(' ')).toContain('по построенным точкам здесь не расписано');
   });
 });
 
@@ -266,7 +266,7 @@ describe('dimension provenance across existing round section consumers', () => {
           const proof = section(scene, axial);
           if (dependent) {
             expect(proof.steps.some((step) => step.id === 'solid-r-coordinate-distance')).toBe(false);
-            expect(proof.warnings.join(' ')).toContain('Вычисление радиуса из зависимого построения здесь не расписано');
+            expect(proof.warnings.join(' ')).toContain('Вычисление радиуса по построенным точкам здесь не расписано');
             expect(proof.steps.find((step) => step.id === 'solid-coordinate-givens')?.lines.join(' ') ?? '').not.toContain('T\\left');
           } else {
             const radiusIndex = proof.steps.findIndex((step) => step.id === 'solid-r-coordinate-distance');
@@ -318,7 +318,7 @@ describe('dimension provenance across existing round section consumers', () => {
       };
       const axial = section(scene, true);
       expect(axial.answerTex).toContain(kind === 'cylinder' ? 'S = 24' : 'S = 12');
-      if (dependent) expect(axial.warnings.join(' ')).toContain('Вычисление высоты из зависимого построения здесь не расписано');
+      if (dependent) expect(axial.warnings.join(' ')).toContain('Вычисление высоты по построенным точкам здесь не расписано');
       else expect(axial.steps.find((step) => step.id === 'solid-h-coordinate-distance')?.lines[2]).toBe('h^2=36,\\qquad h=6');
       if (kind === 'cylinder') {
         const transverse = section(scene);
@@ -329,7 +329,7 @@ describe('dimension provenance across existing round section consumers', () => {
       } else {
         const transverse = section(scene, false, undefined, '3');
         expect(transverse.answerTex).toContain('S = \\pi');
-        if (dependent) expect(transverse.warnings.join(' ')).toContain('Вычисление высоты из зависимого построения здесь не расписано');
+        if (dependent) expect(transverse.warnings.join(' ')).toContain('Вычисление высоты по построенным точкам здесь не расписано');
         else expect(transverse.steps.find((step) => step.id === 'solid-h-coordinate-distance')?.lines[2]).toBe('h^2=36,\\qquad h=6');
         expect(section(scene).warnings.join(' ')).not.toContain('Вычисление высоты');
       }
