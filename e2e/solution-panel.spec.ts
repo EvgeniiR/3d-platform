@@ -279,7 +279,7 @@ for (const [title, method] of [
   ['Куб: вид многогранника с вершинами в центрах граней', 'coordinate'],
   // A long trace solution, and a proof.
   ['Куб: сечение через точки на AB, AA₁ и C₁D₁', 'traces'],
-  ['Параллелепипед: ребро AA₁ и плоскость DD₁C₁', 'coordinate'],
+  ['Прямоугольный параллелепипед: ребро AA₁ и плоскость DD₁C₁', 'coordinate'],
 ] as const) {
   test(`at 1366 the answer is on the first screen of the walkthrough: ${title}`, async ({ page }) => {
     await start(page, 1366, 768);

@@ -184,7 +184,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
       if (profile === 'touch-board') await useCoarsePointer(page);
       await page.goto('/');
       await waitForScene(page);
-      await openTask(page, 'Параллелепипед: плоскость через концы трёх рёбер', 'box');
+      await openTask(page, 'Прямоугольный параллелепипед: плоскость через концы трёх рёбер', 'box');
       await chooseMethod(page, 'volume');
       await openWalkthrough(page);
       await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();

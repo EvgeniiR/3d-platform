@@ -27,7 +27,7 @@ type Exercise = {
 
 const box: Figure = {
   template: { id: 'box', params: { a: '3', b: '4', c: '12' } },
-  title: tr('Параллелепипед', [], 'ru'),
+  title: tr('Прямоугольный параллелепипед', [], 'ru'),
   opening: tr(
     'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}.',
     [],
@@ -157,7 +157,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'angle-planes',
     slots: { plane1: ['A', 'B', 'C'], plane2: ['A', 'B', 'C1'] },
     value: '1/√10',
-    focus: tr('Линейный угол между плоскостями.', [], 'ru'),
+    focus: tr('Линейный угол двугранного угла.', [], 'ru'),
     topic: 'linear-angle',
   }),
   exercise(box, {
@@ -306,7 +306,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'distance-point-plane',
     slots: { point: ['A1'], plane: ['A', 'B', 'C1'] },
     value: '24*√273/91',
-    focus: tr('Одна пирамида с двумя основаниями.', [], 'ru'),
+    focus: tr('Два выбора основания одной пирамиды.', [], 'ru'),
     topic: 'volumes',
     level: 'exam',
     methods: ['synthetic', 'coordinate'],
@@ -497,7 +497,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'tetrahedron-volume',
     slots: { tetra: ['S', 'A', 'B', 'C'] },
     value: '24',
-    focus: tr('Общее значение высоты при разбиении основания.', [], 'ru'),
+    focus: tr('Пирамиды с общей высотой при разбиении основания.', [], 'ru'),
     topic: 'volumes',
     level: 'foundation',
   }),

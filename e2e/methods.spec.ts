@@ -156,7 +156,7 @@ test('an unavailable reopened lesson recovers its explanation from the problem c
  */
 for (const [title, quantity, justification] of [
   ['Правильная четырёхугольная пирамида: объём', /объём/iu, /формуле объёма пирамиды|трети их произведения/u],
-  ['Правильная шестиугольная призма: полная поверхность', /площадь.*поверхности/iu, /сумм[а-я]* площадей граней/u],
+  ['Правильная шестиугольная призма: площадь полной поверхности', /площадь.*поверхности/iu, /сумм[а-я]* площадей граней/u],
 ] as const) {
   test(`a polyhedron volume or surface task compares both arguments: ${title}`, async ({ page }) => {
     await openTaskbookTask(page, title);

@@ -38,7 +38,7 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
     { title: 'Куб: M — середина CC₁, угол между AM и BB₁', method: 'synthetic', family: 'lines' },
     { title: 'Куб: угол между AA₁ и плоскостью BDC₁', method: 'volume', family: 'line-plane' },
     { title: 'Октаэдр: тупой внутренний двугранный угол', method: 'synthetic', family: 'dihedral' },
-    { title: 'Параллелепипед: высота пространственного треугольника', method: 'synthetic', family: 'distance' },
+    { title: 'Прямоугольный параллелепипед: высота пространственного треугольника', method: 'synthetic', family: 'distance' },
   ]) {
     await openTaskbookTask(page, example.title, { exact: true });
     await chooseMethod(page, example.method);

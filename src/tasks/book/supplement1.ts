@@ -36,7 +36,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-a1d1k',
-    title: tr('Параллелепипед: сечение A₁D₁K', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: сечение A₁D₁K', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и найдите его площадь.',
       [],
@@ -164,7 +164,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-adc1b1',
-    title: tr('Параллелепипед: сечение через AD и B₁C₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: сечение через AD и B₁C₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Рёбра {line:A,D} и {line:B1,C1} параллельны. Постройте сечение параллелепипеда плоскостью {field:plane}, проходящей через эти рёбра, и найдите его площадь.',
       [],
@@ -207,7 +207,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-parallelepiped-tetrahedron-volume',
     title: tr('Параллелепипед: объём тетраэдра ACB₁D₁', [], 'ru'),
     statement: tr(
-      'В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Найдите объём тетраэдра {field:tetra}.',
+      'В параллелепипеде {figure} известно, что {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Найдите объём тетраэдра {field:tetra}.',
       [],
       'ru',
     ),
@@ -228,7 +228,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-tetrahedron-face-centres-volume',
     title: tr('Тетраэдр: объём по центрам граней', [], 'ru'),
     statement: tr(
-      'В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точки {point:K}, {point:L}, {point:M} и {point:N} — точки пересечения медиан граней {face:B,C,D}, {face:A,C,D}, {face:A,B,D} и {face:A,B,C}. Найдите объём тетраэдра {field:tetra}.',
+      'В тетраэдре {figure} известно, что {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точки {point:K}, {point:L}, {point:M} и {point:N} — точки пересечения медиан граней {face:B,C,D}, {face:A,C,D}, {face:A,B,D} и {face:A,B,C}. Найдите объём тетраэдра {field:tetra}.',
       [],
       'ru',
     ),
@@ -255,7 +255,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-prism-face-centres-triangle',
     title: tr('Призма: площадь треугольника по центрам боковых граней', [], 'ru'),
     statement: tr(
-      'В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точки {point:K}, {point:L} и {point:M} — точки пересечения диагоналей боковых граней {face:A,B,B1,A1}, {face:B,C,C1,B1} и {face:A,C,C1,A1}. Найдите площадь треугольника {field:tri}.',
+      'В треугольной призме {figure} известно, что {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точки {point:K}, {point:L} и {point:M} — точки пересечения диагоналей боковых граней {face:A,B,B1,A1}, {face:B,C,C1,B1} и {face:A,C,C1,A1}. Найдите площадь треугольника {field:tri}.',
       [],
       'ru',
     ),
@@ -293,7 +293,7 @@ const ENTRIES: BookEntry[] = [
     level: 'exam',
     topic: 'sections',
     focus: tr(
-      'Если прямая параллельна плоскости, то плоскость, проходящая через эту прямую, пересекает данную плоскость по прямой, параллельной данной.',
+      'Если прямая параллельна плоскости, то любая плоскость, проходящая через эту прямую и пересекающая данную плоскость, пересекает её по прямой, параллельной данной прямой.',
       [],
       'ru',
     ),
@@ -331,7 +331,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-parallelepiped-a1d1-midpoint',
     title: tr('Параллелепипед: сечение через A₁, D₁ и середину CC₁', [], 'ru'),
     statement: tr(
-      'В параллелепипеде {figure} {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и найдите его площадь.',
+      'В параллелепипеде {figure} известно, что {line:A,B} = {param:a}, {line:A,D} = {param:b}, {given:angle}, высота параллелепипеда равна {param:h}, {given:foot}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и найдите его площадь.',
       [],
       'ru',
     ),
@@ -348,7 +348,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-prism-kb1c1-oblique-base',
     title: tr('Треугольная призма: сечение через K, B₁ и C₁', [], 'ru'),
     statement: tr(
-      'В треугольной призме {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:A,B} в отношении {line:A,K} : {line:K,B} = 2 : 3. Постройте сечение призмы плоскостью {field:plane} и найдите его площадь.',
+      'В треугольной призме {figure} известно, что {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}, высота призмы равна {param:h}, {given:foot}. Точка {point:K} делит отрезок {line:A,B} в отношении {line:A,K} : {line:K,B} = 2 : 3. Постройте сечение призмы плоскостью {field:plane} и найдите его площадь.',
       [],
       'ru',
     ),
@@ -369,7 +369,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-tetrahedron-mnk',
     title: tr('Тетраэдр: сечение через M, N и K', [], 'ru'),
     statement: tr(
-      'В тетраэдре {figure} {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точка {point:M} — середина ребра {line:A,B}. Точка {point:N} делит отрезок {line:B,C} в отношении {line:B,N} : {line:N,C} = 1 : 2. Точка {point:K} — середина ребра {line:C,D}. Постройте сечение тетраэдра плоскостью {field:plane} и найдите его площадь.',
+      'В тетраэдре {figure} известно, что {line:A,B} = {param:a}, {line:A,C} = {param:b}, {given:angle}; {given:foot}; высота, опущенная из вершины {point:D}, равна {param:h}. Точка {point:M} — середина ребра {line:A,B}. Точка {point:N} делит отрезок {line:B,C} в отношении {line:B,N} : {line:N,C} = 1 : 2. Точка {point:K} — середина ребра {line:C,D}. Постройте сечение тетраэдра плоскостью {field:plane} и найдите его площадь.',
       [],
       'ru',
     ),
@@ -713,7 +713,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-plane-cm-b1d',
-    title: tr('Параллелепипед: плоскость через CM параллельно B₁D', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: плоскость через CM параллельно B₁D', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точка {point:M} лежит на ребре {line:A,D}, причём {line:A,M} : {line:M,D} = 4 : 1. Через прямую {line:C,M} параллельно прямой {line:B1,D} проведена плоскость {field:plane}. Найдите длину отрезка от вершины {field:from} до точки, в которой эта плоскость пересекает ребро {line:B,B1}.',
       [],
@@ -739,7 +739,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-plane-a1dc1',
-    title: tr('Параллелепипед: диагональ BD₁ и плоскость A₁DC₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: диагональ BD₁ и плоскость A₁DC₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:B,D1} параллелепипеда, считая от вершины {field:from}.',
       [],
@@ -761,7 +761,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-plane-ab1c',
-    title: tr('Параллелепипед: отрезок BM и плоскость AB₁C', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: отрезок BM и плоскость AB₁C', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точка {point:M} — середина ребра {line:D,D1}. Проведена плоскость {field:plane}. Найдите, в каком отношении она делит отрезок {line:B,M}, считая от точки {field:from}.',
       [],
@@ -786,7 +786,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-cube-plane-d1-parallel-cek',
     title: tr('Куб: плоскость через D₁ параллельно CEK', [], 'ru'),
     statement: tr(
-      'В кубе {figure} с ребром {param:a} точки {point:E} и {point:K} — середины рёбер {line:A,B} и {line:D,D1}. Через вершину {point:D1} параллельно плоскости ({point:C}, {point:E}, {point:K}) проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:D,B1} куба, считая от вершины {field:from}.',
+      'В кубе {figure} с ребром {param:a} точки {point:E} и {point:K} — середины рёбер {line:A,B} и {line:D,D1}. Через вершину {point:D1} параллельно плоскости {point:C}{point:E}{point:K} проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:D,B1} куба, считая от вершины {field:from}.',
       [],
       'ru',
     ),
@@ -811,7 +811,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-plane-nbm',
-    title: tr('Параллелепипед: диагональ A₁C и плоскость NBM', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: диагональ A₁C и плоскость NBM', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точки {point:M} и {point:N} — середины рёбер {line:A,D} и {line:C,C1}. Проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:A1,C} параллелепипеда, считая от вершины {field:from}.',
       [],
@@ -839,7 +839,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-prism-plane-a1-parallel-bcm',
     title: tr('Призма: плоскость через A₁ параллельно BCM', [], 'ru'),
     statement: tr(
-      'В правильной треугольной призме {figure} сторона основания равна {param:a}, боковое ребро — {param:h}. Точка {point:M} — середина ребра {line:A,A1}. Через вершину {point:A1} параллельно плоскости ({point:B}, {point:C}, {point:M}) проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:A,C1} боковой грани, считая от вершины {field:from}.',
+      'В правильной треугольной призме {figure} сторона основания равна {param:a}, боковое ребро — {param:h}. Точка {point:M} — середина ребра {line:A,A1}. Через вершину {point:A1} параллельно плоскости {point:B}{point:C}{point:M} проведена плоскость {field:plane}. Найдите, в каком отношении она делит диагональ {line:A,C1} боковой грани, считая от вершины {field:from}.',
       [],
       'ru',
     ),
@@ -862,7 +862,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-cube-plane-c1-parallel-blk',
     title: tr('Куб: плоскость через C₁ параллельно BLK', [], 'ru'),
     statement: tr(
-      'В кубе {figure} с ребром {param:a} точка {point:K} лежит на ребре {line:A,D}, причём {line:A,K} : {line:K,D} = 3 : 2, точка {point:L} лежит на ребре {line:C,C1}, причём {line:C,L} : {line:L,C1} = 2 : 1, точка {point:M} — середина ребра {line:A,A1}. Через вершину {point:C1} параллельно плоскости ({point:B}, {point:L}, {point:K}) проведена плоскость {field:plane}. Найдите, в каком отношении она делит отрезок {line:C,M}, считая от точки {field:from}.',
+      'В кубе {figure} с ребром {param:a} точка {point:K} лежит на ребре {line:A,D}, причём {line:A,K} : {line:K,D} = 3 : 2, точка {point:L} лежит на ребре {line:C,C1}, причём {line:C,L} : {line:L,C1} = 2 : 1, точка {point:M} — середина ребра {line:A,A1}. Через вершину {point:C1} параллельно плоскости {point:B}{point:L}{point:K} проведена плоскость {field:plane}. Найдите, в каком отношении она делит отрезок {line:C,M}, считая от точки {field:from}.',
       [],
       'ru',
     ),
@@ -1068,7 +1068,7 @@ const ENTRIES: BookEntry[] = [
     methods: ['coordinate'],
     topic: 'similarity',
     focus: tr(
-      'Обе высоты лежат в общей плоскости, проходящей через ребро CD; сравните части высоты AE по параметру точки пересечения.',
+      'Обе высоты лежат в общей плоскости, проходящей через ребро AB и середину ребра CD; сравните части высоты AE по параметру точки пересечения.',
       [],
       'ru',
     ),
@@ -1092,7 +1092,11 @@ const ENTRIES: BookEntry[] = [
     methods: ['traces', 'coordinate'],
     level: 'exam',
     topic: 'sections',
-    focus: tr('Плоскость, параллельная прямой, пересекает любую плоскость, содержащую эту прямую, по прямой, параллельной ей.', [], 'ru'),
+    focus: tr(
+      'Плоскость, параллельная прямой, пересекает любую не параллельную ей плоскость, содержащую эту прямую, по прямой, параллельной этой прямой.',
+      [],
+      'ru',
+    ),
     expected: 'S = \\dfrac{7\\sqrt{327}}{12} \\approx 10,5485',
   },
   {
@@ -1156,7 +1160,11 @@ const ENTRIES: BookEntry[] = [
     method: 'traces',
     methods: ['traces', 'coordinate'],
     topic: 'sections',
-    focus: tr('Прямая, параллельная данной, проведённая в плоскости грани, параллельной этой прямой, остаётся в этой грани.', [], 'ru'),
+    focus: tr(
+      'Если данная прямая параллельна плоскости грани, то прямая, проведённая через точку этой грани параллельно данной, лежит в плоскости грани.',
+      [],
+      'ru',
+    ),
     expected: 'S = 8\\sqrt{6} \\approx 19,5959',
   },
   {
@@ -1296,7 +1304,7 @@ const ENTRIES: BookEntry[] = [
     methods: ['traces', 'coordinate'],
     topic: 'sections',
     focus: tr(
-      'Плоскость, параллельная данной, пересекает любую третью плоскость по прямой, параллельной следу данной плоскости на ней.',
+      'Плоскость, параллельная данной, пересекает любую третью плоскость, пересекающую данную, по прямой, параллельной следу данной плоскости на ней.',
       [],
       'ru',
     ),
@@ -1327,7 +1335,7 @@ const ENTRIES: BookEntry[] = [
     id: 'supplement1-cube-parallel-aa1c1c',
     title: tr('Куб: площадь сечения через K параллельно диагональному сечению', [], 'ru'),
     statement: tr(
-      'В кубе {figure} ребро равно {param:a}. Точка {point:K} — середина ребра {line:A1,B}. Постройте сечение куба плоскостью {field:plane} и найдите его площадь.',
+      'В кубе {figure} ребро равно {param:a}. Точка {point:K} — середина диагонали {line:A1,B} грани {face:A,B,B1,A1}. Постройте сечение куба плоскостью {field:plane} и найдите его площадь.',
       [],
       'ru',
     ),
@@ -1545,7 +1553,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-kind-a1d1k',
-    title: tr('Параллелепипед: вид сечения плоскостью A₁D₁K', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: вид сечения плоскостью A₁D₁K', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точка {point:K} — середина ребра {line:C,C1}. Постройте сечение параллелепипеда плоскостью {field:plane} и определите его вид.',
       [],
@@ -1685,7 +1693,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-proof-aa1-dd1c1',
-    title: tr('Параллелепипед: ребро AA₁ и плоскость DD₁C₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: ребро AA₁ и плоскость DD₁C₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Докажите, что прямая {field:line} параллельна плоскости {field:plane}.',
       [],
@@ -1878,7 +1886,7 @@ const ENTRIES: BookEntry[] = [
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr(
-      'Середины противоположных рёбер и середины двух других рёбер — вершины параллелограмма: диагонали параллелограмма делятся точкой пересечения пополам.',
+      'Середины двух пар противоположных рёбер — вершины параллелограмма: его диагонали делятся точкой пересечения пополам.',
       [],
       'ru',
     ),
@@ -2202,7 +2210,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-construct-section-hexagon',
-    title: tr('Параллелепипед: построение сечения через точки на AA₁, CC₁ и BC', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: построение сечения через точки на AA₁, CC₁ и BC', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точка {point:K} делит отрезок {line:A,A1} в отношении {line:A,K} : {line:K,A1} = 1 : 3, точки {point:L} и {point:M} — середины рёбер {line:C,C1} и {line:B,C}. Постройте сечение параллелепипеда плоскостью {field:plane}.',
       [],
@@ -2290,7 +2298,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-polyhedron-kind-face-centres',
-    title: tr('Параллелепипед: вид многогранника с вершинами в центрах граней', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: вид многогранника с вершинами в центрах граней', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точки {point:O1}, {point:O2}, {point:O3}, {point:O4}, {point:O5} и {point:O6} — центры граней {face:A,B,C,D}, {face:A1,B1,C1,D1}, {face:A,B,B1,A1}, {face:B,C,C1,B1}, {face:C,D,D1,C1} и {face:D,A,A1,D1}. Дан {field:body}. Определите его вид.',
       [],
@@ -2321,7 +2329,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-polyhedron-volume-face-centres',
-    title: tr('Параллелепипед: объём многогранника с вершинами в центрах граней', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: объём многогранника с вершинами в центрах граней', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Точки {point:O1}, {point:O2}, {point:O3}, {point:O4}, {point:O5} и {point:O6} — центры граней {face:A,B,C,D}, {face:A1,B1,C1,D1}, {face:A,B,B1,A1}, {face:B,C,C1,B1}, {face:C,D,D1,C1} и {face:D,A,A1,D1}. Дан {field:body}. Найдите его объём.',
       [],
@@ -2420,7 +2428,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-polyhedron-kind-pyramid-c1',
-    title: tr('Параллелепипед: вид многогранника с вершинами A, B, C, D, C₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: вид многогранника с вершинами A, B, C, D, C₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Дан {field:body}, вершины которого — вершины параллелепипеда. Определите его вид.',
       [],
@@ -2443,7 +2451,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-polyhedron-volume-pyramid-c1',
-    title: tr('Параллелепипед: объём пирамиды с вершинами A, B, C, D, C₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: объём пирамиды с вершинами A, B, C, D, C₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Дан {field:body}, вершины которого — вершины параллелепипеда. Найдите его объём.',
       [],
@@ -2461,7 +2469,7 @@ const ENTRIES: BookEntry[] = [
   },
   {
     id: 'supplement1-box-polyhedron-kind-triangular-prism',
-    title: tr('Параллелепипед: вид многогранника с вершинами A, B, D, A₁, B₁, D₁', [], 'ru'),
+    title: tr('Прямоугольный параллелепипед: вид многогранника с вершинами A, B, D, A₁, B₁, D₁', [], 'ru'),
     statement: tr(
       'В прямоугольном параллелепипеде {figure} рёбра {line:A,B} = {param:a}, {line:A,D} = {param:b}, {line:A,A1} = {param:c}. Дан {field:body}, вершины которого — вершины параллелепипеда. Определите его вид.',
       [],

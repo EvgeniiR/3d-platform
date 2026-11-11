@@ -7,7 +7,7 @@ for (const locale of ['ru', 'en'] as const) {
   test(`a geometric parallelism proof displays its checked supporting relationships in ${locale}`, async ({ page }) => {
     await page.goto('/?lang=ru');
     await waitForScene(page);
-    await openTaskbookTask(page, 'Параллелепипед: ребро AA₁ и плоскость DD₁C₁');
+    await openTaskbookTask(page, 'Прямоугольный параллелепипед: ребро AA₁ и плоскость DD₁C₁');
     if (locale === 'en') {
       await (await languageSelect(page)).selectOption('en');
       await closeMore(page);

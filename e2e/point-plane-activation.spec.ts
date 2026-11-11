@@ -33,7 +33,7 @@ test('point-plane explanations keep named cues, one scale boundary and deliberat
     },
     { title: 'Четырёхугольная пирамида: центр основания и боковая грань', method: 'synthetic', scaled: false, maxProofSteps: 5 },
     { title: 'Треугольная призма: расстояние до наклонной плоскости', method: 'synthetic', scaled: false, maxProofSteps: 7 },
-    { title: 'Параллелепипед: плоскость через концы трёх рёбер', method: 'volume', scaled: false, maxProofSteps: 5 },
+    { title: 'Прямоугольный параллелепипед: плоскость через концы трёх рёбер', method: 'volume', scaled: false, maxProofSteps: 5 },
     {
       title: 'Четырёхугольная пирамида: вершина основания и дальняя боковая грань',
       method: 'volume',

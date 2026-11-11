@@ -108,7 +108,7 @@ test('the trace method builds the hexagonal section step by step and answers lik
 });
 
 test('the trace method joins known vertices into the complete face traces of a diagonal section', async ({ page }) => {
-  await openTaskbookTask(page, 'Параллелепипед: диагональное сечение', { exact: true });
+  await openTaskbookTask(page, 'Прямоугольный параллелепипед: диагональное сечение', { exact: true });
   await expectMethodAvailable(page, 'traces', true);
   await chooseMethod(page, 'traces');
   await openWalkthrough(page);
