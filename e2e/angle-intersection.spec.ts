@@ -88,6 +88,7 @@ test('a proved box-plane intersection precedes its angle and survives method and
     await expect(englishCard.getByTestId('walkthrough-step').locator('.step__note')).not.toContainText(/[А-Яа-яЁё]/);
   }
   await englishCard.getByRole('button', { name: catalog['Показать ответ'], exact: true }).click();
-  await expect(englishCard.locator(`.answer__value ${texSelector}`)).toHaveText(answer);
+  // The same exact answer; English names the tangent family its own way (tan, arctan).
+  await expect(englishCard.locator(`.answer__value ${texSelector}`)).toHaveText(answer.replace('\\operatorname{arctg}', '\\arctan '));
   expect(errors).toEqual([]);
 });

@@ -191,8 +191,12 @@ for (const exercise of [
   test(`a complete round-solid condition survives preview and opening: ${exercise.title}`, async ({ page }) => {
     const dialog = await openSchoolBook(page);
     await dialog.getByLabel('Поиск по задачнику', { exact: true }).fill(exercise.title);
-    await expect(dialog.locator('.library-item')).toHaveCount(1);
-    await dialog.locator('.library-item').click();
+    // «Конус: …» also finds «Усечённый конус: …»: take the card whose title is exactly this one.
+    const card = dialog
+      .locator('.library-item')
+      .filter({ has: page.locator('.library-item__title').getByText(exercise.title, { exact: true }) });
+    await expect(card).toHaveCount(1);
+    await card.click();
     const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
     await expect(preview.locator('.catalog-statement')).toContainText(`высота равна ${exercise.height}`);
     if (exercise.construction) await expect(preview.locator('.catalog-statement')).toContainText(exercise.construction);

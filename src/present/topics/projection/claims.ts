@@ -104,7 +104,11 @@ export function caption(step: string, u: number, v: number): Caption | null {
       };
     case 'ang':
       return isZero(v)
-        ? { key: 'ang.right', checks: ['angleRight', 'faceKept'], answer: 'При таком солнце этот угол случайно остался прямым. Это особый случай.' }
+        ? {
+            key: 'ang.right',
+            checks: ['angleRight', 'faceKept'],
+            answer: 'При таком солнце этот угол случайно остался прямым. Это особый случай.',
+          }
         : {
             key: 'ang',
             checks: ['angleNotRight', 'faceKept'],
@@ -118,7 +122,11 @@ export function caption(step: string, u: number, v: number): Caption | null {
       };
     case 'par':
       return isZero(v) || isZero(u - v)
-        ? { key: 'par.merge', checks: [isZero(v) ? 'mergeTwo' : 'mergeOne'], answer: 'Здесь рёбра легли на одну прямую: параллельные могут слиться.' }
+        ? {
+            key: 'par.merge',
+            checks: [isZero(v) ? 'mergeTwo' : 'mergeOne'],
+            answer: 'Здесь рёбра легли на одну прямую: параллельные могут слиться.',
+          }
         : {
             key: 'par',
             checks: ['depthParallelDistinct'],
@@ -128,13 +136,13 @@ export function caption(step: string, u: number, v: number): Caption | null {
       return {
         key: 'ratio',
         checks: ['midpointKept', 'equalParts'],
-        answer: 'Да. Параллельные лучи переводят равные отрезки прямой в равные отрезки её изображения (теорема Фалеса). Отношения на прямой сохраняются.',
+        answer: 'Да: по теореме Фалеса равные отрезки прямой переходят в равные отрезки. Отношения на прямой сохраняются.',
       };
     case 'edges':
       return {
         key: 'edges',
         checks: ['pyrEdgesStraight', 'heightKept'],
-        answer: 'Вверх: высота параллельна листу и не искажается. Так находим S. Боковые рёбра — отрезки: соединяем S с вершинами.',
+        answer: 'Вверх: высота параллельна листу и не искажается. Так находим S. Соединяем S с вершинами — это боковые рёбра.',
       };
     default:
       return null;
