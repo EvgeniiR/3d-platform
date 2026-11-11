@@ -253,7 +253,7 @@ export function solveDistancePointLine(input: SolveInput): SolveOutcome {
   const [m] = input.slots.point;
   const [a1, a2] = input.slots.line;
   const direction = vSub(a2.position, a1.position);
-  if (vIsZero(direction)) return { ok: false, error: tr('Точки прямой совпадают') };
+  if (vIsZero(direction)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
 
   const am = vSub(m.position, a1.position);
   const cross = vCross(am, direction);
@@ -340,7 +340,7 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const [c1, c2] = input.slots.l2;
   const a = vSub(a2.position, a1.position);
   const b = vSub(c2.position, c1.position);
-  if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки прямой совпадают') };
+  if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
 
   const normal = vCross(a, b);
   if (vIsZero(normal)) {
@@ -367,7 +367,7 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     title: tr('Направляющие векторы и вектор между точками прямых'),
     lines: [`\\vec{u} = ${vectorLine(a1, a2, a)}`, `\\vec{v} = ${vectorLine(c1, c2, b)}`, vectorLine(a1, c1, ac)],
     note:
-      tr('Направляющий вектор прямой — разность координат конца и начала; он задаёт направление, но не положение прямой. ') +
+      tr('Направляющий вектор прямой — вектор между двумя её точками, разность их координат; он задаёт направление, но не положение прямой. ') +
       tr('Поэтому к двум направляющим добавлен вектор {{0}}{{1}}, соединяющий взятые на прямых точки. ', [
         displayName(a1.name),
         displayName(c1.name),

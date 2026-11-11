@@ -131,7 +131,9 @@ export function concurrencyAnswer(
   const parts = ends.map(([from, to]) => ({ first: `${escapeName(from.name)}${nameTex}`, second: `${nameTex}${escapeName(to.name)}` }));
   const rational = values.map(ratioText);
   const starts = ends.map(([from]) => displayName(from.name));
-  const list = (items: readonly string[]): string => items.join(', ').replace(/, ([^,]*)$/, tr(' и $1'));
+  // English puts a serial comma before the last of three or more items; Russian never does.
+  const list = (items: readonly string[]): string =>
+    items.join(', ').replace(/, ([^,]*)$/, items.length > 2 ? tr(' и $1', [], undefined, 'serial') : tr(' и $1'));
   const all = list(labels);
   let answerText: string;
   if (rational.some((text) => text === null)) answerText = tr('Отрезки {{0}} пересекаются в точке {{1}}', [all, display]);
@@ -238,7 +240,7 @@ function linePlaneRefusal(input: SolveInput): string | null {
     case 'inexpressible':
       return tr('{{0}}прямая {{1}} пересекает плоскость {{2}}.', [wrong(), line, plane]);
     case 'degenerate':
-      return tr('Точки прямой совпадают');
+      return tr('Точки, задающие прямую, совпадают');
     case 'parallel':
       return null;
   }

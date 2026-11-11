@@ -73,7 +73,7 @@ function directionStep(a1: Pt, a2: Pt, c1: Pt, c2: Pt, cues: Cue[]): SolutionSte
       `\\vec{a}=${vectorLine(a1, a2, vSub(a2.position, a1.position))}`,
       `\\vec{b}=${vectorLine(c1, c2, vSub(c2.position, c1.position))}`,
     ],
-    note: tr('Направляющий вектор прямой — разность координат конца и начала.'),
+    note: tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат.'),
     cues: [...cues, vectorCue(a1, a2, 'a'), vectorCue(c1, c2, 'b')],
   };
 }

@@ -2101,7 +2101,7 @@ function derive(input: PlanarRatioInput): PlanarRatioResult {
       ok: false,
       limited,
       // The step limit is a detail of the search, not of the mathematics: the reason names what the class would need.
-      error: tr('Отношение {{0}} геометрическое решение площадки пока не выводит подобием в плоскости {{1}}: {{2}}.', [
+      error: tr('Геометрическое решение пока не выводит отношение {{0}} из подобия треугольников в плоскости {{1}}: {{2}}.', [
         names,
         carrierName(input.carrier),
         base.missing,

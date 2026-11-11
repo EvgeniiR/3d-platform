@@ -84,7 +84,7 @@ describe('the sentence that names the other methods', () => {
       expect(otherMethodsSentence('section', 'volume')).toBe(
         locale === 'ru'
           ? 'Выберите геометрический метод, метод следов или координатно-векторный метод.'
-          : 'Choose the geometric method, the trace method or the coordinate and vector method.',
+          : 'Choose the geometric method, the trace method, or the coordinate and vector method.',
       );
       expect(otherMethodsSentence('section', 'coordinate')).toBe(
         locale === 'ru' ? 'Выберите геометрический метод или метод следов.' : 'Choose the geometric method or the trace method.',

@@ -573,7 +573,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
 
   const polygon: V3[] = cut.section.polygon;
   const area = polygonArea(polygon);
-  if (body.geometry.kind === 'sphere') return { ok: false, error: tr('Сечение шара должно быть кругом.') };
+  if (body.geometry.kind === 'sphere') return { ok: false, error: tr('Сечение шара — круг, но здесь круг не найден: площадь сечения не вычисляется.') };
   const far = body.geometry.kind === 'cone' ? body.geometry.apex : body.geometry.top;
   if (!route)
     steps.push({
@@ -596,7 +596,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
             'Осевое сечение — прямоугольник со сторонами 2r и h: диаметр основания и образующая цилиндра. Его площадь равна произведению этих сторон.',
           )
         : tr(
-            'Осевое сечение — равнобедренный треугольник с основанием 2r. Ось конуса перпендикулярна диаметру основания и является высотой этого треугольника, равной h. Применяем формулу половины произведения основания и высоты.',
+            'Осевое сечение — равнобедренный треугольник с основанием 2r. Ось конуса перпендикулярна диаметру основания и является высотой этого треугольника, равной h. Его площадь равна половине произведения основания на высоту.',
           ),
     cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
   });

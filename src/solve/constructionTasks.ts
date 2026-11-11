@@ -45,7 +45,7 @@ export interface ConstructionContext {
 
 export function constructionContext(input: SolveInput): ConstructionContext | string {
   const blocked = input.surfaceError ?? tr('Для построения нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин');
-  if (!input.scene) return tr('Построение выполняется на чертеже: у задачи нет сцены');
+  if (!input.scene) return tr('Построение выполняется на чертеже, а у этой задачи чертежа нет');
   if (!input.faces || input.faces.length === 0) return blocked;
   const faces = computeFigure(input.scene, resolveScene(input.scene)).faces;
   return faces.length === 0 ? blocked : { scene: input.scene, faces };

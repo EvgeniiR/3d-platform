@@ -29,7 +29,7 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
   const [b1, b2] = input.slots.l2;
   const a = vSub(a2.position, a1.position);
   const b = vSub(b2.position, b1.position);
-  if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки прямой совпадают') };
+  if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
 
   const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, b1, b2]);
 
@@ -49,7 +49,7 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
     id: 'direction-vectors',
     title: tr('Направляющие векторы'),
     lines: [vectorLine(a1, a2, a), vectorLine(b1, b2, b)],
-    note: tr('Направляющий вектор прямой — разность координат конца и начала.'),
+    note: tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат.'),
     cues: directionCues,
   });
 
@@ -199,7 +199,7 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
   const outline = given.form === 'points' ? planeOutline(p, q, r) : undefined;
   const question = tr('Угол между прямой {{0}} и плоскостью {{1}}', [displayName(a1.name) + displayName(a2.name), given.name.display]);
   const a = vSub(a2.position, a1.position);
-  if (vIsZero(a)) return { ok: false, error: tr('Точки прямой совпадают') };
+  if (vIsZero(a)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
   const normal = given.form === 'points' ? normalOfPlane(p, q, r, 'n') : relative;
   if (!normal) return { ok: false, error: tr('Три точки плоскости лежат на одной прямой') };
 
@@ -229,7 +229,7 @@ export function solveAngleLinePlane(input: SolveInput): SolveOutcome {
     title: tr('Направляющий вектор прямой'),
     lines: [vectorLine(a1, a2, a)],
     note:
-      tr('Направляющий вектор прямой — разность координат конца и начала. Он задаёт направление прямой, ') +
+      tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат. Он задаёт направление прямой, ') +
       tr('и угол зависит только от него, а не от того, какие две точки прямой взяты.'),
     cues: [lineCue],
   });
@@ -427,8 +427,8 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const [p2, q2, r2] = input.slots.plane2;
   const first = normalOfPlane(p1, q1, r1, 'n_1');
   const second = normalOfPlane(p2, q2, r2, 'n_2');
-  if (!first) return { ok: false, error: tr('Точки первой плоскости лежат на одной прямой') };
-  if (!second) return { ok: false, error: tr('Точки второй плоскости лежат на одной прямой') };
+  if (!first) return { ok: false, error: tr('Три точки, задающие первую плоскость, лежат на одной прямой') };
+  if (!second) return { ok: false, error: tr('Три точки, задающие вторую плоскость, лежат на одной прямой') };
 
   const planeA: Plane = { point: p1.position, normal: first.normal };
   const planeB: Plane = { point: p2.position, normal: second.normal };
@@ -589,7 +589,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const [first] = input.slots.p1;
   const [second] = input.slots.p2;
   const edge = vSub(n.position, m.position);
-  if (vIsZero(edge)) return { ok: false, error: tr('Точки ребра совпадают') };
+  if (vIsZero(edge)) return { ok: false, error: tr('Точки, задающие ребро, совпадают') };
 
   const edgeLengthSquared = vDot(edge, edge);
   const perpendicular = (point: Pt): { vector: V3; k: Rad | null; foot: V3 | null } => {
