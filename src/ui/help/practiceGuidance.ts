@@ -109,7 +109,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     return {
       title: tr('Два отрезка проведены'),
       instruction: tr('Нажмите «Разложить» на панели инструментов слева.'),
-      purpose: tr('Оба отрезка лежат на гранях и поедут вместе с ними: развёртка — это движение граней.'),
+      purpose: tr('Оба отрезка лежат на гранях и поедут вместе с ними: при развёртывании грани движутся как твёрдые пластинки.'),
     };
   if (step === 6)
     return {
@@ -132,14 +132,14 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       };
     if (target === 'intersect-lines')
       return {
-        title: tr('Где прямая встречает ребро'),
+        title: tr('Где прямая встречает прямую A₁B₁'),
         instruction: tr('Нажмите «Построить точку пересечения с другой прямой…».'),
         purpose: tr('Целиться пальцем в само пересечение не нужно — достаточно назвать вторую прямую.'),
       };
     return {
       title: tr('Укажите ребро A₁B₁'),
       instruction: tr('Нажмите ребро A₁B₁ на чертеже.'),
-      purpose: tr('Прямые {{0}} и A₁B₁ встречаются за фигурой: одно нажатие продолжит обе пунктиром и поставит точку {{1}}.', [
+      purpose: tr('Прямые {{0}} и A₁B₁ встречаются за фигурой: одно нажатие продолжит обе штриховыми линиями и поставит точку {{1}}.', [
         cut,
         names.trace,
       ]),
@@ -158,7 +158,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       title: tr('Проведите след на верхней грани'),
       instruction: tr('Снова включите «Построить отрезок».'),
       purpose: tr(
-        'Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по нему плоскость пересекает верхнюю грань.',
+        'Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по ней секущая плоскость пересекает плоскость верхней грани.',
         [names.trace, SECTION_VERTEX],
       ),
     };
@@ -322,7 +322,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
  */
 export function guidanceMiss(state: AppState, step: number, wait: PracticeWait | null): string | null {
   if (!wait || wait.kind === 'tool' || wait.kind === 'action') {
-    return tr('Сейчас отвечает выделенная кнопка: нажатия по чертежу ничего не строят.');
+    return tr('Сейчас нужна выделенная кнопка: нажатия по чертежу ничего не строят.');
   }
   const name = (id: string) => displayName(pointName(state.scene, id));
   if (wait.kind === 'line') {

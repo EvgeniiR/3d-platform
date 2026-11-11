@@ -165,7 +165,7 @@ along the edge of a dihedral angle, face on to a triangle.
   point, or two lines, parallel to a plane or perpendicular to a line through a point, drawn as a translucent window
   with a Greek letter; the line two planes share, the point where a line meets a plane, the foot of a perpendicular,
   a line through a point parallel to a line; a coordinate plane (or all three at once, “Show the coordinate planes”) and the plane through a point parallel to it can be
-  drawn the same way; a point is placed by a press on a plane. At a point of a sphere, a cylinder or a cone the tangent plane can be drawn. Two chosen objects show, on
+  drawn the same way; a point is placed by a press on a plane. At a point on a sphere or on the lateral surface of a cylinder or a cone, the tangent plane can be drawn. Two chosen objects show, on
   request, how they stand (parallel, perpendicular, the angle, the distance) and a plane shows its equation. The
   orthographic drawing of such a scene stands on Oxy, Oyz, Ozx or on a plane in space;
 - **marks on the drawing**: equal segments, parallel lines, an angle and a right angle, each checked by the exact model

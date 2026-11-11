@@ -17,7 +17,7 @@ export function IntroDrawing() {
   const titleId = useId();
   return (
     <svg className="intro-drawing" viewBox="0 0 440 360" role="img" aria-labelledby={titleId}>
-      <title id={titleId}>{tr('Прямоугольный параллелепипед с сечением AMD₁ и следом секущей плоскости в точке N')}</title>
+      <title id={titleId}>{tr('Прямоугольный параллелепипед с сечением AMD₁ и следом секущей плоскости через точку N')}</title>
       <g transform="translate(10 18)" strokeLinejoin="round" strokeLinecap="round">
         <path d="M60 102 224 162 354 78 190 18Z" className="intro-drawing__face-top" />
         <path d="M224 162 354 78 354 208 224 292Z" className="intro-drawing__face-side" />

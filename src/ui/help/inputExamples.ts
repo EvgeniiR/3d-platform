@@ -12,6 +12,6 @@ export const INPUT_EXAMPLES = [
   { group: 'power', label: tr('Отрицательная степень'), input: '2^(-1)', tex: '2^{-1}', plain: '1/2' },
   { group: 'trigonometry', label: tr('Синус'), input: 'sin(30)', tex: '\\sin 30^\\circ', plain: '1/2' },
   { group: 'trigonometry', label: tr('Косинус'), input: 'cos(60)', tex: '\\cos 60^\\circ', plain: '1/2' },
-  { group: 'trigonometry', label: tr('Тангенс'), input: 'tg(45)', tex: '\\tan 45^\\circ', plain: '1' },
-  { group: 'trigonometry', label: tr('Котангенс'), input: 'ctg(45)', tex: '\\cot 45^\\circ', plain: '1' },
+  { group: 'trigonometry', label: tr('Тангенс'), input: tr('tg(45)'), tex: '\\tan 45^\\circ', plain: '1' },
+  { group: 'trigonometry', label: tr('Котангенс'), input: tr('ctg(45)'), tex: '\\cot 45^\\circ', plain: '1' },
 ] as const;
