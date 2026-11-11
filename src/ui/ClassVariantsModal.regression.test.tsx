@@ -761,7 +761,7 @@ describe('ClassVariantsModal', () => {
       await revealVariant(7);
       expect(card.nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toContain('Замечания к варианту 7');
       expect(card.nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toMatch(
-        /= \d+: это ×7 к значению \d+ в исходной задаче/,
+        /= \d+: это значение \d+ из исходной задачи, умноженное на 7/,
       );
       expect(cards.slice(0, 6).every((other) => other.querySelector('.class-variant__cautions') === null)).toBe(true);
       (card as HTMLElement).focus();
@@ -778,7 +778,7 @@ describe('ClassVariantsModal', () => {
       await expectSettled(() => expect(query('.class-variant')).toHaveLength(7));
       await revealVariant(7);
       expect(query('.class-variant')[6].nextElementSibling?.querySelector('.class-variant__cautions')?.textContent).toContain(
-        'это ×7 к значению',
+        'умноженное на 7',
       );
     });
 

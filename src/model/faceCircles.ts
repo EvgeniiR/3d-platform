@@ -44,7 +44,7 @@ interface FaceCircle {
 export type FaceCircleOutcome = { ok: true; circle: FaceCircle } | { ok: false; reason: string };
 
 const DEGENERATE = tr('грань вырождена: её вершины лежат на одной прямой');
-const INEXPRESSIBLE = tr('центр не выражается точно в поддерживаемых числах с корнями');
+const INEXPRESSIBLE = tr('центр не выражается в поддерживаемом точном виде');
 
 /**
  * The circle through the vertices of a face.

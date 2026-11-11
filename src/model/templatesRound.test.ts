@@ -81,7 +81,7 @@ describe('round bodies from selected school dimensions', () => {
       }
     const unsupported = sceneFromTemplate('cone', { r: '1', heightMode: 'slant', slantHeight: '1+sqrt(2)' });
     expect(unsupported.ok).toBe(false);
-    if (!unsupported.ok) expect(unsupported.error).toContain('поддерживаемых точных числах');
+    if (!unsupported.ok) expect(unsupported.error).toContain('поддерживаемом точном виде');
     expect(sceneFromTemplate('cone', { r: '2', heightMode: 'inclination', slantInclination: '90' }).ok).toBe(false);
   });
 

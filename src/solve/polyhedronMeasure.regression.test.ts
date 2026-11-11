@@ -208,7 +208,7 @@ describe('the panel and the class are shown the same number', () => {
     expect(surface.ok && surface.solution.answerTex).toBe('S = 96\\,\\text{см}^{2}');
     expect(figureMeasures(input.faces ?? [], unitScale('cm'))).toEqual([
       { label: 'Объём', value: '64\u00a0см³' },
-      { label: 'Полная поверхность', value: '96\u00a0см²' },
+      { label: 'Площадь полной поверхности', value: '96\u00a0см²' },
     ]);
   });
 });

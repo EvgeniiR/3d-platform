@@ -165,7 +165,7 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     const corners = polyhedronCornerIds(faces);
     const inner = polyhedron.refs.find((ref) => !corners.has(ref));
     if (inner !== undefined) {
-      return failure(tr('Точка {{0}} лежит внутри многогранника (на его грани): вершиной она не будет', [name(inner)]));
+      return failure(tr('Точка {{0}} лежит внутри многогранника или на его грани: вершиной она не будет', [name(inner)]));
     }
     return { id: polyhedron.id, faces, error: null, kind: kindOf(faces) };
   });

@@ -499,7 +499,7 @@ export function targetSweep(normal: V3, target: SectionTarget, vertices: readonl
   const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   if (!vParallel(normal, vSub(end, geometry.base))) {
     return tr(
-      'Параллельный перенос есть только у сечения поперёк оси: другие плоскости круглого тела площадка не переносит',
+      'Параллельный перенос есть только у сечения, перпендикулярного оси: другие плоскости круглого тела площадка не переносит',
     );
   }
   return planeSweep(normal, [geometry.base, end]) as PlaneSweep;

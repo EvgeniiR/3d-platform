@@ -323,6 +323,6 @@ describe('a round solid is moved only where every parallel plane is still a cut'
       plane: ['O', 'O1', 'P'],
     }));
     const range = sectionShiftRange(scene, resolved, faces, section);
-    expect(range).toMatch(/^Параллельный перенос есть только у сечения поперёк оси/);
+    expect(range).toMatch(/^Параллельный перенос есть только у сечения, перпендикулярного оси/);
   });
 });

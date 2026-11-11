@@ -160,7 +160,11 @@ export function computeFigure(scene: Scene, resolved: ResolvedScene): FigureGeom
     issues.push({
       code: 'vertex-on-face',
       severity: 'warning',
-      message: vertexPhrase(hull.onFace.map(nameOf), tr('лежит внутри грани, а не в её углу'), tr('лежат внутри граней, а не в их углах')),
+      message: vertexPhrase(
+        hull.onFace.map(nameOf),
+        tr('лежит внутри грани, а не в её вершине'),
+        tr('лежат внутри граней, а не в их вершинах'),
+      ),
       pointIds: [...hull.onFace],
     });
   }

@@ -536,7 +536,7 @@ export function solvePolyhedronMeasure(
     };
     const totalStep: SolutionStep = {
       id: 'polyhedron-surface',
-      title: tr('Полная поверхность'),
+      title: tr('Площадь полной поверхности'),
       lines: [`S=2S_{${baseName}}+P\\cdot H`, ...sumOfPieces('S', [area, area, lateral], measures.surface.tex)],
       note: tr('Полная поверхность призмы — две площади основания и боковая поверхность.'),
       cues: surfaceCues,
@@ -604,7 +604,7 @@ export function solvePolyhedronMeasure(
     });
     steps.push({
       id: 'polyhedron-surface',
-      title: tr('Полная поверхность'),
+      title: tr('Площадь полной поверхности'),
       lines: sumOfPieces(
         'S',
         measures.faces.map((face) => face.area),

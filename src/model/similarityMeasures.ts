@@ -54,8 +54,8 @@ export function similarityMeasures(scene: Scene, similarity: Similarity, scale: 
     { label: tr('k³ — отношение объёмов'), value: ratioText(radMul(k2, k), scale) },
     { label: tr('Объём части'), value: quantityText(part.volume, 3, scale) },
     { label: tr('Объём целого'), value: quantityText(whole.volume, 3, scale) },
-    { label: tr('Полная поверхность части'), value: quantityText(part.surface, 2, scale) },
-    { label: tr('Полная поверхность целого'), value: quantityText(whole.surface, 2, scale) },
+    { label: tr('Площадь полной поверхности части'), value: quantityText(part.surface, 2, scale) },
+    { label: tr('Площадь полной поверхности целого'), value: quantityText(whole.surface, 2, scale) },
   ];
 }
 

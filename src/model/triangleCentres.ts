@@ -93,7 +93,7 @@ export function commonPerpendicularFailureText(why: CommonPerpendicularFailure):
     case 'parallel':
       return tr('Прямые параллельны: у них нет единственного общего перпендикуляра');
     case 'intersecting':
-      return tr('Прямые пересекаются: общего перпендикуляра нет, они имеют общую точку');
+      return tr('Прямые пересекаются: отрезок общего перпендикуляра вырождается в их общую точку');
     case 'inexpressible':
       return tr('Основания общего перпендикуляра не удалось выразить точно');
   }

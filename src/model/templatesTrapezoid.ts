@@ -29,14 +29,14 @@ function dimensions(ctx: BuildContext): Record<string, Rad> {
       // radical scale does not unnecessarily exceed the exact square-root domain.
       const ratio = divideOrRefuse(offset, leg, tr('Высота трапеции'));
       const root = radSqrt(radSub(RAD_ONE, radMul(ratio, ratio)));
-      if (!root) throw new Error(tr('Высота трапеции не выражается в поддерживаемых точных радикалах.'));
+      if (!root) throw new Error(tr('Высота трапеции не выражается в поддерживаемом точном виде.'));
       k = radMul(leg, root);
       break;
     }
     case 'angle': {
       const angle = rat(BigInt(ctx.choice('baseAngle')));
       const tangent = radDiv(sinDeg(angle), cosDeg(angle));
-      if (!tangent) throw new Error(tr('Высота трапеции не выражается в поддерживаемых точных радикалах.'));
+      if (!tangent) throw new Error(tr('Высота трапеции не выражается в поддерживаемом точном виде.'));
       k = radMul(offset, tangent);
       break;
     }

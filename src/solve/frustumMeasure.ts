@@ -69,7 +69,7 @@ export function solveFrustumMeasure(
         ]);
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-frustum',
-    title: requested === 'volume' ? tr('Объём') : tr('Полная поверхность'),
+    title: requested === 'volume' ? tr('Объём') : tr('Площадь полной поверхности'),
     lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`],
     note:
       requested === 'volume'

@@ -53,7 +53,12 @@ export function recognizePolyhedronCenter(points: readonly V3[]): PolyhedronCent
     return { supported: true, definition: 'center-of-symmetry', position, label: tr('центр симметрии многогранника') };
   }
   if (regularTetrahedron(points)) {
-    return { supported: true, definition: 'regular-tetrahedron-center', position, label: tr('общий центр правильного тетраэдра') };
+    return {
+      supported: true,
+      definition: 'regular-tetrahedron-center',
+      position,
+      label: tr('центр правильного тетраэдра (центр вписанного и описанного шаров)'),
+    };
   }
   return {
     supported: false,

@@ -329,7 +329,7 @@ export const SKETCH_PRESETS: SketchPresetDef[] = [
   },
   {
     id: 'triangle-parallel-cut',
-    title: tr('Треугольник и параллельная сторона'),
+    title: tr('Треугольник и отрезок, параллельный стороне'),
     note: 'AE=9, AB=15, EF∥BC',
     build: buildTriangleParallelCut,
   },

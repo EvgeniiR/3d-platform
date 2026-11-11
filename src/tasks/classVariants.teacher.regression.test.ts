@@ -166,7 +166,7 @@ describe("a teacher's own numbers", () => {
       kind: 'outside-profile',
       problem: expect.objectContaining({ kind: 'range', length: 'AA₁', value: '100', original: '6' }),
     });
-    expect(teacherVariantWarningText(range)).toBe('AA₁ = 100: это ×17 к значению 6 в исходной задаче.');
+    expect(teacherVariantWarningText(range)).toBe('AA₁ = 100: это значение 6 из исходной задачи, умноженное на 17.');
   });
 
   it('says that two lengths changed places', () => {

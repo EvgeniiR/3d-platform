@@ -88,7 +88,7 @@ export function sqrtPositive(value: Rad, label: string): Rad {
   if (radSign(value) <= 0) throw new Error(tr('{{0}}: заданные размеры не образуют невырожденную фигуру', [label]));
   const root = radSqrt(value);
   if (root === null)
-    throw new Error(tr('{{0}}: этот корень не выражается в поддерживаемых точных числах. Измените заданные размеры.', [label]));
+    throw new Error(tr('{{0}}: этот корень не выражается в поддерживаемом точном виде. Измените заданные размеры.', [label]));
   return root;
 }
 

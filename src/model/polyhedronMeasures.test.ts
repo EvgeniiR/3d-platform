@@ -320,7 +320,7 @@ describe('the panel and the exact core write down the same figure', () => {
     const { faces } = templateFaces('cube', { a: '4' });
     expect(figureMeasures(faces, PLAIN_SCALE)).toEqual([
       { label: 'Объём', value: '64' },
-      { label: 'Полная поверхность', value: '96' },
+      { label: 'Площадь полной поверхности', value: '96' },
     ]);
   });
 

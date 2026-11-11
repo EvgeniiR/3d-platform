@@ -10,7 +10,7 @@ import { assembleSolveInput } from './taskSolveInput';
 
 /** The sentence a task naming a point built from the frame is refused with, for the point called `name`. */
 const refusal = (name: string) =>
-  `Точка ${name} построена от координатных осей или плоскостей; решения задач с такими построениями пока нет`;
+  `Точка ${name} построена от координатных осей или плоскостей; площадка пока не решает задачи с такими построениями`;
 
 interface Built {
   scene: Scene;

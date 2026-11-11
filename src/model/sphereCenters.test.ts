@@ -147,7 +147,7 @@ describe('the sphere of a polyhedron', () => {
     refusal(
       polyhedronSphere(outside, 'inscribed'),
       'inexact',
-      'Площади граней не выражаются точно в поддерживаемых числах с корнями, поэтому центр вписанного шара нельзя построить точно.',
+      'Площади граней не выражаются в поддерживаемом точном виде, поэтому центр вписанного шара нельзя построить точно.',
     );
     const circumsphere = polyhedronSphere(outside, 'circumscribed');
     expect(circumsphere.ok).toBe(true);
@@ -176,11 +176,7 @@ describe('the sphere of a cone', () => {
 
   it('leaves the insphere inexact when its centre is outside the field and still circumscribes', () => {
     const root = cone(v3int(0, 0, 0), v3int(0, 0, 1), exact('2+√3'));
-    refusal(
-      coneSphere(root, 'inscribed'),
-      'inexact',
-      'Центр шара, вписанного в этот конус, не выражается точно в поддерживаемых числах с корнями.',
-    );
+    refusal(coneSphere(root, 'inscribed'), 'inexact', 'Центр шара, вписанного в этот конус, не выражается в поддерживаемом точном виде.');
     expect(coneSphere(root, 'circumscribed').ok).toBe(true);
   });
 });

@@ -9,7 +9,7 @@ import { assembleSolveInput } from './taskSolveInput';
 
 /** The sentence a task naming such a point (or one built on it) is refused with. */
 const refusal = (name: string) =>
-  `Точка ${name} зависит от центра треугольника, основания биссектрисы или общего перпендикуляра; решения задач с такими построениями пока нет`;
+  `Точка ${name} зависит от центра треугольника, основания биссектрисы или общего перпендикуляра; площадка пока не решает задачи с такими построениями`;
 
 /** A cube with the three new constructions standing beside it, and a midpoint hanging on one of them. */
 function besideCube(): { cube: Scene; scene: Scene; names: Map<string, string>; ids: Record<string, string> } {

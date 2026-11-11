@@ -5,7 +5,7 @@ import { SPACE_TARGET, type PointDef, type Scene } from './types';
 import { templateScene } from '../test/scenes';
 
 const refusal = (name: string) =>
-  `Точка ${name} построена от координатных осей или плоскостей; решения задач с такими построениями пока нет`;
+  `Точка ${name} построена от координатных осей или плоскостей; площадка пока не решает задачи с такими построениями`;
 
 function plus(scene: Scene, name: string, def: PointDef): { scene: Scene; id: string } {
   return addPoint(scene, { name, role: 'aux', def });

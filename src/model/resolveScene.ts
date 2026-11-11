@@ -149,7 +149,10 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
           const at = pointOfPlane(resolvedPlane.plane, def.solve, parseExact(def.first), parseExact(def.second));
           return at === null
-            ? { position: null, error: tr('Плоскость параллельна оси {{0}}: точка на ней так не задаётся', [axisLabel(def.solve)]) }
+            ? {
+                position: null,
+                error: tr('Плоскость параллельна оси {{0}}: по двум другим координатам точку на ней найти нельзя', [axisLabel(def.solve)]),
+              }
             : { position: at, error: null };
         }
         case 'translate': {

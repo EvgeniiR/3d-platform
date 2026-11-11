@@ -2143,7 +2143,7 @@ export function classVariantCheckText(code: ClassVariantCheckCode, reason?: Clas
     case 'does-not-build':
       return tr('С такими размерами чертёж не строится или построенные на фигуре точки и отрезки не сохраняются.');
     case 'not-solved':
-      return tr('С такими размерами площадка не решает задачу одним из предлагаемых способов, поэтому выдавать такой вариант нельзя.');
+      return tr('С такими размерами хотя бы один из предлагаемых способов не решает задачу, поэтому выдавать такой вариант нельзя.');
     case 'duplicate':
       return tr('Вариант с такими размерами уже есть в наборе, либо это размеры исходной задачи.');
     case 'no-variants':
@@ -2232,7 +2232,7 @@ export function teacherVariantWarningParts(warning: TeacherVariantWarning): Warn
       switch (problem.kind) {
         case 'range':
           return [
-            tr('{{0}} = {{1}}: это ×{{2}} к значению {{3}} в исходной задаче.', [
+            tr('{{0}} = {{1}}: это значение {{3}} из исходной задачи, умноженное на {{2}}.', [
               problem.length,
               problem.value,
               roughly(problem.ratio),

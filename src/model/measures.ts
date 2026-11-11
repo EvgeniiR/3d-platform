@@ -239,7 +239,7 @@ export function figureMeasures(faces: readonly (readonly V3[])[], scale: Measure
   if (!measures) return [];
   return [
     { label: tr('Объём'), value: measureText(exactValue(measures.volume), 3, scale) },
-    { label: tr('Полная поверхность'), value: measureText(measures.surface, 2, scale) },
+    { label: tr('Площадь полной поверхности'), value: measureText(measures.surface, 2, scale) },
   ];
 }
 
@@ -272,7 +272,7 @@ export function bodyMeasures(geometry: BodyGeometry, scale: MeasureScale): Measu
   }
   list.push({ label: tr('Объём'), value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
   list.push({
-    label: tr('Полная поверхность'),
+    label: tr('Площадь полной поверхности'),
     value: piText(piValue(rootSumValue(measures.surfaceFactor)), 2, scale),
   });
   return list;

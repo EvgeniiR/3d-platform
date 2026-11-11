@@ -541,7 +541,7 @@ test('an axial section of a cylinder is an object, and gives its own four letter
   // (D-093) — its properties, not the body's, are what the teacher looks at next.
   await expect(inspector).toHaveAttribute('data-inspects', 'section');
   await inspector.getByRole('button', { name: 'Параллельный перенос', exact: true }).click();
-  await expect(page.getByTestId('section-shift-refusal')).toContainText('только у сечения поперёк оси');
+  await expect(page.getByTestId('section-shift-refusal')).toContainText('только у сечения, перпендикулярного оси');
   // The body's own toggle turned into the way back, one selection away.
   await openObjectCatalog(page);
   await page.getByTestId('body-row').click();

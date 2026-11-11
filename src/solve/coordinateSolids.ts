@@ -177,7 +177,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
           : ['4\\pi r^2', productSubstitutionTex(['4', '\\pi', measures.radiusSq])];
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-' + kind,
-    title: requested === 'volume' ? tr('Объём') : kind === 'sphere' ? tr('Площадь сферы') : tr('Полная поверхность'),
+    title: requested === 'volume' ? tr('Объём') : kind === 'sphere' ? tr('Площадь сферы') : tr('Площадь полной поверхности'),
     lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`],
     // Each note gives the reason the formula holds, then names the quantities substituted.
     note:

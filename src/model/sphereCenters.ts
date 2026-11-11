@@ -28,11 +28,11 @@ export type SphereOutcome =
   { ok: true; center: V3; radiusSq: Rad } | { ok: false; cause: 'degenerate' | 'absent' | 'inexact'; reason: string };
 
 const NOT_CLOSED = tr('Сначала постройте замкнутый многогранник.');
-const INEXACT_CENTER = tr('Центр шара не выражается точно в поддерживаемых числах с корнями.');
+const INEXACT_CENTER = tr('Центр шара не выражается в поддерживаемом точном виде.');
 const NO_CIRCUMSPHERE = tr('Около этого многогранника нельзя описать шар: его вершины не лежат на одной сфере.');
 const NO_INSPHERE = tr('В этот многогранник нельзя вписать шар: нет точки, равноудалённой от плоскостей всех граней.');
 const INEXACT_AREAS = tr(
-  'Площади граней не выражаются точно в поддерживаемых числах с корнями, поэтому центр вписанного шара нельзя построить точно.',
+  'Площади граней не выражаются в поддерживаемом точном виде, поэтому центр вписанного шара нельзя построить точно.',
 );
 
 function refused(cause: 'degenerate' | 'absent' | 'inexact', reason: string): SphereOutcome {
@@ -127,8 +127,7 @@ export function coneSphere(cone: Extract<BodyGeometry, { kind: 'cone' }>, sphere
   // The centre stands at base + t·axis. Inscribed: t·h = r with r = R·h / (R + √(R²+h²)), which
   // gives t = (√(R²(R²+h²)) − R²) / h². Circumscribed: t = (h² − R²) / (2h²).
   const root = sphere === 'inscribed' ? radSqrt(radMul(rim, radAdd(rim, heightSq))) : RAD_ONE;
-  if (root === null)
-    return refused('inexact', tr('Центр шара, вписанного в этот конус, не выражается точно в поддерживаемых числах с корнями.'));
+  if (root === null) return refused('inexact', tr('Центр шара, вписанного в этот конус, не выражается в поддерживаемом точном виде.'));
   const t = sphere === 'inscribed' ? radDiv(radSub(root, rim), heightSq) : radDiv(radSub(heightSq, rim), radMulRat(heightSq, rat(2n)));
   if (t === null) return refused('inexact', INEXACT_CENTER);
 

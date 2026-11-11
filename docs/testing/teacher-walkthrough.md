@@ -144,7 +144,7 @@ Goal: exercise semantic constructions, exact measurements, a section, and a larg
 
 1. Replace the cube with a regular square pyramid and choose dimensions that keep exact
    values readable.
-2. Construct the base centre, an edge midpoint, the pyramid height, and an apothem using the
+2. Construct the base centre, an edge midpoint, the pyramid height, and a slant height (apothem) using the
    product's available mathematical actions.
 3. Prepare and solve a representative section task that uses those constructions.
 4. Open the net beside the figure, then on its own. Use fit and inspect cut/fold grammar,

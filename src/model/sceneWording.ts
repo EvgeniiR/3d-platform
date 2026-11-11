@@ -553,7 +553,9 @@ export function describeDefinition(
         pointName(scene, def.a),
       ]);
     case 'polyhedron-center':
-      return def.definition === 'center-of-symmetry' ? tr('центр симметрии многогранника') : tr('общий центр правильного тетраэдра');
+      return def.definition === 'center-of-symmetry'
+        ? tr('центр симметрии многогранника')
+        : tr('центр правильного тетраэдра (центр вписанного и описанного шаров)');
     case 'polyhedron-sphere-center': {
       // The whole figure when the points are exactly its vertices, otherwise a polyhedron on those points.
       const vertices = scene.points.filter((point) => point.role === 'vertex').map((point) => point.id);

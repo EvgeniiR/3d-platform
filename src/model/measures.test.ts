@@ -60,13 +60,13 @@ describe('measurements of the selected object', () => {
       { label: 'Радиус', value: `2${NBSP}см` },
       { label: 'Высота', value: `3${NBSP}см` },
       { label: 'Объём', value: `12π${NBSP}см³ ≈ 37,6991${NBSP}см³` },
-      { label: 'Полная поверхность', value: `20π${NBSP}см² ≈ 62,8319${NBSP}см²` },
+      { label: 'Площадь полной поверхности', value: `20π${NBSP}см² ≈ 62,8319${NBSP}см²` },
     ]);
   });
 
   it('a cone names the slant height and divides the volume by three', () => {
     const measures = bodyMeasures({ kind: 'cone', base: v3int(0, 0, 0), apex: v3int(0, 0, 4), radiusSq: radFromInt(9) }, PLAIN_SCALE);
-    expect(measures.map((measure) => measure.label)).toEqual(['Радиус', 'Высота', 'Образующая', 'Объём', 'Полная поверхность']);
+    expect(measures.map((measure) => measure.label)).toEqual(['Радиус', 'Высота', 'Образующая', 'Объём', 'Площадь полной поверхности']);
     expect(measures[2].value).toBe('5');
     expect(measures[3].value).toBe('12π ≈ 37,6991');
     // S = πr(r + l) = π·3·8.
