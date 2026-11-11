@@ -27,7 +27,8 @@ const latitude = (name: string, longitude: string, latitude: string): LibraryExt
 function teachingFocus(task: BookEntry): string {
   if (task.template.id === 'trapezoid-prism')
     return tr('Найдите высоту равнобедренной трапеции по теореме Пифагора, затем площадь основания и объём прямой призмы.', [], 'ru');
-  if (task.template.id === 'octahedron') return tr('Разложите октаэдр на две равные квадратные пирамиды и найдите их высоты.', [], 'ru');
+  if (task.template.id === 'octahedron')
+    return tr('Разбейте октаэдр на две равные правильные четырёхугольные пирамиды и найдите их высоты.', [], 'ru');
   if (task.kind === 'section') {
     if (task.template.id === 'sphere')
       return tr('Определите расстояние от центра шара до плоскости и найдите радиус сечения по теореме Пифагора.', [], 'ru');
@@ -88,7 +89,7 @@ const EXERCISES: BookEntry[] = [
   },
   {
     id: 'school-prism8-surface',
-    title: tr('Восьмиугольная призма: полная поверхность', [], 'ru'),
+    title: tr('Восьмиугольная призма: площадь полной поверхности', [], 'ru'),
     statement: tr(
       'В правильной восьмиугольной призме {figure} сторона основания равна {param:a}, боковое ребро — {param:h}. Найдите площадь полной поверхности призмы.',
       [],
@@ -118,7 +119,7 @@ const EXERCISES: BookEntry[] = [
   },
   {
     id: 'school-prism12-surface',
-    title: tr('Двенадцатиугольная призма: полная поверхность', [], 'ru'),
+    title: tr('Двенадцатиугольная призма: площадь полной поверхности', [], 'ru'),
     statement: tr(
       'В правильной двенадцатиугольной призме {figure} сторона основания равна {param:a}, боковое ребро — {param:h}. Найдите площадь полной поверхности призмы.',
       [],
@@ -203,7 +204,7 @@ const EXERCISES: BookEntry[] = [
   },
   {
     id: 'school-cylinder-surface',
-    title: tr('Цилиндр: полная поверхность', [], 'ru'),
+    title: tr('Цилиндр: площадь полной поверхности', [], 'ru'),
     statement: tr('Дан {body:body-1}. Найдите площадь его полной поверхности.', [], 'ru'),
     template: { id: 'cylinder', params: { r: '3', h: '4' } },
     kind: 'solid-surface-area',
@@ -318,7 +319,7 @@ const EXERCISES: BookEntry[] = [
   },
   {
     id: 'school-frustum-cone-surface',
-    title: tr('Усечённый конус: полная поверхность', [], 'ru'),
+    title: tr('Усечённый конус: площадь полной поверхности', [], 'ru'),
     statement: tr(
       'Дан {body:body-1}, высота — {param:h}. Найдите площадь его полной поверхности.',
       [],
@@ -334,7 +335,7 @@ const EXERCISES: BookEntry[] = [
     id: 'school-frustum-pyramid-volume',
     title: tr('Усечённая пирамида: объём', [], 'ru'),
     statement: tr(
-      'В правильной усечённой четырёхугольной пирамиде {figure} стороны оснований равны {param:a} и {param:b}, высота — {param:h}. Найдите объём пирамиды.',
+      'В правильной четырёхугольной усечённой пирамиде {figure} стороны оснований равны {param:a} и {param:b}, высота — {param:h}. Найдите объём усечённой пирамиды.',
       [],
       'ru',
     ),

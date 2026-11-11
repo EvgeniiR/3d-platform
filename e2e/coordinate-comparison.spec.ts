@@ -41,7 +41,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
     });
     for (const [title, figure, stepTitle, label, file] of [
       ['Треугольная призма: диагональ грани и противоположное ребро', 'triangular-prism', 'Косинус угла', 'CB', 'line-angle'],
-      ['Параллелепипед: наклон плоскости через ребро', 'box', 'Косинус угла между плоскостями', '−n₂', 'plane-angle'],
+      ['Прямоугольный параллелепипед: наклон плоскости через ребро', 'box', 'Косинус угла между плоскостями', '−n₂', 'plane-angle'],
     ])
       test(`coordinate ${file} comparison draws the correct rays and resets disclosure`, async ({ page }) => {
         if (profile === 'touch-board') await useCoarsePointer(page);

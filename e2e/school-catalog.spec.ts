@@ -24,7 +24,7 @@ test('a teacher finds an advanced volume exercise and opens that method with the
   await dialog.getByLabel('Способ решения в задачнике', { exact: true }).selectOption('volume');
   await dialog.getByLabel('Уровень в задачнике', { exact: true }).selectOption('exam');
   await expect(dialog.locator('.library-item')).toHaveCount(1);
-  await expect(dialog.locator('.library-item')).toContainText('Параллелепипед: плоскость через концы трёх рёбер');
+  await expect(dialog.locator('.library-item')).toContainText('Прямоугольный параллелепипед: плоскость через концы трёх рёбер');
   await dialog.locator('.library-item').click();
   const preview = dialog.getByRole('complementary', { name: 'Просмотр задачи' });
   await expect(preview).toContainText('Метод объёмов');
