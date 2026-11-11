@@ -68,6 +68,6 @@ describe('authored tetrahedron median intersections', () => {
       method: 'synthetic' as const,
     };
     expect(prepareMeasure('segment-ratio', input)).toMatchObject({ status: 'outside-framework', reason: 'intersection-source' });
-    expect(solve('segment-ratio', input)).toMatchObject({ ok: false, error: expect.stringContaining('без смещения плоскости') });
+    expect(solve('segment-ratio', input)).toMatchObject({ ok: false, error: expect.stringContaining('не перенесена параллельно') });
   });
 });

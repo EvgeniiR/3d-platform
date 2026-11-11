@@ -497,7 +497,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'incidence.translation-direction':
       return tr('по свойству параллельного переноса');
     case 'incidence.parallel-carrier':
-      return tr('по теореме о прямой, параллельной прямой плоскости и проходящей через её точку');
+      return tr('по теореме о прямой, проходящей через точку плоскости параллельно прямой этой плоскости');
     case 'metric.translation-length':
       return tr('через свойство диагоналей параллелограмма и формулу медианы');
     case 'construction.foot-line':

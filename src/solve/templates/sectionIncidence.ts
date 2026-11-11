@@ -18,14 +18,15 @@ const NOTES = {
   'section.noncollinear-transfer': 'Два направления, параллельные непараллельным сторонам треугольника, также непараллельны.',
   'section.nonparallel': 'Две стороны невырожденного треугольника имеют непараллельные направления.',
   'section.direction-contained': 'Вектор вдоль прямой в плоскости параллелен этой плоскости.',
-  'section.direction-transfer': 'Параллельные векторы имеют одно направление относительно плоскости.',
+  'section.direction-transfer': 'Вектор, параллельный вектору, который параллелен плоскости, сам параллелен этой плоскости.',
   'section.plane-direction-transfer': 'Направления плоскостей совпадают, поэтому вектор, параллельный одной из них, параллелен другой.',
   'section.nonparallel-transfer': 'Параллельный перенос направлений сохраняет их непараллельность.',
   'construction.line-intersection': 'Построим {{0}} — точку пересечения указанных непараллельных прямых.',
   'construction.parallel-intersection': 'Через {{0}} проводим прямую, параллельную {{1}}, до пересечения с прямой {{3}} в точке {{2}}.',
   'section.parallel-membership': 'Эта параллель через точку плоскости лежит в ней.',
   'section.collinear-directions': 'Ненулевые отрезки на одной прямой имеют параллельные направления.',
-  'section.boundary': 'На каждой пересечённой грани лежит полный отрезок сечения. Их замкнутый контур даёт всё сечение Σ.',
+  'section.boundary':
+    'На каждой пересечённой грани лежит полный отрезок сечения. Вместе они образуют замкнутый контур, ограничивающий всё сечение Σ.',
 } as const;
 /** Fixed prose envelopes, before the explicitly counted labels; independent of active locale. */
 const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
@@ -36,14 +37,14 @@ const NOTE_BASES: Readonly<Record<keyof typeof NOTES, number>> = {
   'section.noncollinear-transfer': 88,
   'section.nonparallel': 73,
   'section.direction-contained': 59,
-  'section.direction-transfer': 67,
+  'section.direction-transfer': 92,
   'section.plane-direction-transfer': 95,
   'section.nonparallel-transfer': 63,
   'construction.line-intersection': 66,
   'construction.parallel-intersection': 73,
   'section.parallel-membership': 54,
   'section.collinear-directions': 65,
-  'section.boundary': 108,
+  'section.boundary': 128,
 };
 /** Bounds canonical auxiliary suffixes even when authored names reserve preferred labels. */
 export function sectionPointLabelBound(snapshot: ProofSnapshot, point: PointId): number {

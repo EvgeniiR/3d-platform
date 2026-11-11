@@ -37,7 +37,9 @@ export function createParallelogramTraceTemplate(snapshot: ProofSnapshot, proof:
       g.add(b.mode === 'adjacent' ? 'p\\ne 0' : 'p\\ne q');
       app.outputs.forEach(g.claim);
       g.notes.push(
-        tr('Если секущая параллельна указанной стороне параллелограмма, теорема Фалеса даёт исключённое равенство направленных долей.'),
+        tr(
+          'Если бы секущая была параллельна указанной стороне параллелограмма, по теореме Фалеса направленные доли были бы равны; это равенство исключено.',
+        ),
       );
       return g.finish(tr('Направление секущей на грани'));
     }

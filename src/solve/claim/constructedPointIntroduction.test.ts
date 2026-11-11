@@ -89,7 +89,7 @@ it('states the share of a point that divides a segment as a ratio, an exterior s
     'Mark the point H on the segment OB so that OH : HB = 1 : 2.',
     'Mark the point H on the line OB so that →OH = −1/2·→OB.',
     'Mark the point H on the line OB so that →OH = 3/2·→OB.',
-    'Lay off from the point O the vector OT equal to the vector AB.',
+    'From point O, construct the vector OT equal to the vector AB.',
   ]);
 });
 
@@ -121,7 +121,7 @@ it('does not call a section that is one triangle a partition into triangles', ()
     const fan = out.diagnostics.proof.applications.some(
       (app) => app.binding.kind === 'section.area-fan' && app.binding.triangles.length === 1,
     );
-    if (fan) expect(notes).toContain(locale === 'ru' ? 'как площадь самого треугольника сечения' : 'as the area of the triangle that is the section itself');
+    if (fan) expect(notes).toContain(locale === 'ru' ? 'как площадь самого треугольника сечения' : 'as the area of the section triangle itself');
   }
 });
 

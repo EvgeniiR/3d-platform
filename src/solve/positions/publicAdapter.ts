@@ -37,6 +37,6 @@ export function positionOutcome(kind: TaskKind, input: SolveInput): MethodSolveO
     ok: false,
     search: execution,
     error:
-      `${tr('Для выбранных прямых, плоскостей и построений точек площадка пока не получает полного школьного доказательства их взаимного расположения.')} ${otherMethodsTail(kind, input.method)}`.trim(),
+      `${tr('Для выбранных прямых, плоскостей и построенных точек площадка пока не может построить полное школьное доказательство их взаимного расположения.')} ${otherMethodsTail(kind, input.method)}`.trim(),
   };
 }

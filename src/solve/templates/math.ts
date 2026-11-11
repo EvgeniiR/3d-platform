@@ -477,7 +477,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         title = tr('Перпендикуляр к отрезку');
         for (const p of binding.axis) add(`${line([p, binding.ends[0]])}=${line([p, binding.ends[1]])}`);
         add(`${line(binding.axis)}\\perp ${line(binding.ends)}`);
-        notes.push(tr('Обе точки равноудалены от концов отрезка, поэтому прямая через них лежит в плоскости, перпендикулярной отрезку.'));
+        notes.push(tr('Обе точки равноудалены от концов отрезка, поэтому прямая через них лежит в плоскости, проходящей через середину отрезка перпендикулярно ему.'));
         break;
       }
       case 'relation.plane-nonorthogonal': {
@@ -857,7 +857,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         notes.push(
           binding.kind === 'construction.foot-plane' && snapshot.points[binding.foot]?.origin === 'given'
             ? `${tr('По условию')}: ${tr('точка {{0}} — основание перпендикуляра из точки {{1}} на плоскость {{2}}', [plain(binding.foot), plain(binding.point), plainPlane(binding.plane)])}.`
-            : tr('Конец перпендикуляра к плоскости, лежащий в ней, является ортогональной проекцией исходной точки.'),
+            : tr('Основание перпендикуляра к плоскости является ортогональной проекцией исходной точки.'),
         );
         break;
       case 'distance.from-foot': {
@@ -1080,7 +1080,7 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         );
         notes.push(
           tr(
-            'При общем основании высота изменяется пропорционально отношению отрезков от точки плоскости основания до вершин на одной прямой. Объёмы относятся как высоты.',
+            'При общем основании высоты относятся как отрезки от точки плоскости основания до вершин, лежащих с ней на одной прямой. Объёмы относятся как высоты.',
           ),
         );
         break;

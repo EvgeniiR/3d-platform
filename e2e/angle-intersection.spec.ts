@@ -51,7 +51,7 @@ test('a proved box-plane intersection precedes its angle and survives method and
     const formulas = await active.locator(texSelector).allTextContents();
     // The step states why the common line DC lies in the plane of the second face (C reaches it along DC ∥ A₁B₁) before the angle is read.
     const note = (await active.locator('.step__note').textContent())!;
-    if (note.includes('C ∈ (A₁B₁D) по теореме о прямой, параллельной прямой плоскости и проходящей через её точку')) {
+    if (note.includes('C ∈ (A₁B₁D) по теореме о прямой, проходящей через точку плоскости параллельно прямой этой плоскости')) {
       incidence = index;
       expect(formulas.some((formula) => /C\\in A_\{1\}B_\{1\}D/.test(formula))).toBe(true);
     }
