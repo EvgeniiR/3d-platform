@@ -1,5 +1,5 @@
 /**
- * “Relative positions of lines” decides one of five things about every pair of lines, and
+ * “Relative position of lines” decides one of five things about every pair of lines, and
  * the decision lives in the configuration, not in an example: which vertices the lines pass
  * through, which of them a midpoint or a point dividing an edge one to two adds. So the
  * verdict is checked over every pair of lines a figure has (a spread of the whole space, not

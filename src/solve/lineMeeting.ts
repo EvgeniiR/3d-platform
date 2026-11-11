@@ -2,7 +2,7 @@ import { tr } from '../i18n/messages';
 /**
  * How two lines of space lie against each other, and where they meet.
  *
- * The one place that decides it, exactly: the coordinate solution of “Relative positions of lines” reads its verdict from here, and any other solution that has to find the common
+ * The one place that decides it, exactly: the coordinate solution of “Relative position of lines” reads its verdict from here, and any other solution that has to find the common
  * point of two lines (a point of the scene defined as the intersection of two lines) writes
  * the same lines of derivation. Nothing here knows about the drawing or the statement.
  */

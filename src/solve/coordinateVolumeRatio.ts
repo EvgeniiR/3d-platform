@@ -56,7 +56,7 @@ function combine(first: readonly SolutionStep[], second: readonly SolutionStep[]
 
 export function solveVolumeRatio(input: SolveInput): SolveOutcome {
   const targets = (['numerator', 'denominator'] as const).map((key) => input.targetSlots?.[key]);
-  if (!targets[0] || !targets[1]) return { ok: false, error: tr('Выберите оба тела отношения объёмов') };
+  if (!targets[0] || !targets[1]) return { ok: false, error: tr('Выберите оба тела, объёмы которых сравниваются') };
   const bodies = targets.map((id) => bodyOf(input, id!));
   const refusal = bodies.find((body) => typeof body === 'string');
   if (typeof refusal === 'string') return { ok: false, error: refusal };
@@ -124,7 +124,7 @@ export function solveVolumeRatio(input: SolveInput): SolveOutcome {
               quotient,
             ],
             note: tr(
-              'Три внутренние точки разных рёбер отделяют тетраэдр у общей вершины. Два выпуклых тела заполняют исходный тетраэдр без наложений; доля остатка равна единице минус найденная доля. Сохраняем порядок тел отношения.',
+              'Внутренние точки трёх рёбер, выходящих из одной вершины, отсекают тетраэдр при этой вершине. Два выпуклых тела заполняют исходный тетраэдр без наложений; доля остатка равна единице минус найденная доля. Сохраняем порядок тел в отношении.',
             ),
             cues,
           },

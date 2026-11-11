@@ -34,7 +34,7 @@ function segmentLabel(from: Pt, to: Pt): string {
 export function solveSegmentLength(input: SolveInput): SolveOutcome {
   const [a, b] = input.slots.segment;
   const v = vSub(b.position, a.position);
-  if (vIsZero(v)) return { ok: false, error: tr('Точки отрезка совпадают') };
+  if (vIsZero(v)) return { ok: false, error: tr('Концы отрезка совпадают') };
 
   const name = segmentTex(a, b);
   const label = segmentLabel(a, b);
@@ -76,7 +76,7 @@ export function solveSegmentRatio(input: SolveInput): SolveOutcome {
   const [c, m] = input.slots.s2;
   const u = vSub(q.position, p.position);
   const w = vSub(m.position, c.position);
-  if (vIsZero(u) || vIsZero(w)) return { ok: false, error: tr('Точки отрезка совпадают') };
+  if (vIsZero(u) || vIsZero(w)) return { ok: false, error: tr('Концы отрезка совпадают') };
 
   const first = segmentTex(p, q);
   const second = segmentTex(c, m);
@@ -157,7 +157,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
   const [c1, c2] = input.slots.l2;
   const u = vSub(a2.position, a1.position);
   const v = vSub(c2.position, c1.position);
-  if (vIsZero(u) || vIsZero(v)) return { ok: false, error: tr('Точки прямой совпадают') };
+  if (vIsZero(u) || vIsZero(v)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
 
   const first = segmentLabel(a1, a2);
   const second = segmentLabel(c1, c2);
@@ -182,7 +182,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     title: tr('Направляющие векторы'),
     lines: [`\\vec{a}=${vectorLine(a1, a2, u)}`, `\\vec{b}=${vectorLine(c1, c2, v)}`],
     note: tr(
-      'Направляющий вектор прямой — разность координат конца и начала. Прямые параллельны или совпадают ровно тогда, когда их направляющие векторы коллинеарны.',
+      'Направляющий вектор прямой — вектор между двумя её точками: разность их координат. Прямые параллельны или совпадают ровно тогда, когда их направляющие векторы коллинеарны.',
     ),
     cues: [
       ...lineCues,

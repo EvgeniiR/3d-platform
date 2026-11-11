@@ -255,7 +255,7 @@ describe('the textbook examples', () => {
     expect(bounded.ok).toBe(false);
     if (!bounded.ok) {
       expect(bounded.limited).toBe(true);
-      expect(bounded.error).toMatch(/^Отношение AK : KC геометрическое решение площадки пока не выводит подобием в плоскости ABC: /);
+      expect(bounded.error).toMatch(/^Геометрическое решение пока не выводит отношение AK : KC из подобия треугольников в плоскости ABC: /);
     }
   });
 
