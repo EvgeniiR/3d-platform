@@ -65,7 +65,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
 - An angle that is not a table angle is printed as a teacher writes it (of arcsin, arccos and arctg the one whose exact
   value is shortest: fewest radical summands, then fewest digits, a tie going to arctg), chosen by the exact value
   alone so every method prints one answer and it stays comparable with `expected`; `answerShape.ts` therefore ignores which of the
-  three functions an answer uses. Coordinate angles choose a non-obtuse pair of directions and say
+  three functions an answer uses. The solver writes the Russian names tg, ctg and arctg; the English interface draws
+  them as tan, cot and arctan (`src/ui/atoms.tsx`), leaving a teacher's own lines as typed. Coordinate angles choose a non-obtuse pair of directions and say
   so before drawing; the renderer never folds oriented angles.
 
 ### How the arguments relate

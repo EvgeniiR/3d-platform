@@ -92,7 +92,7 @@ function LineStyleChoice({ dashed, onChange }: { dashed: boolean; onChange: () =
           }}
           options={[
             { value: 'solid', label: tr('Сплошная') },
-            { value: 'dashed', label: tr('Пунктирная') },
+            { value: 'dashed', label: tr('Штриховая') },
           ]}
         />
       </div>
@@ -156,7 +156,7 @@ function SegmentInspector({
         segment.kind === 'drawn' ? (
           <LineStyleChoice dashed={segment.dashed === true} onChange={() => dispatch({ type: 'toggle-segment-dashed', id: segment.id })} />
         ) : null,
-        segment.kind === 'drawn' && segment.dashed === true ? tr('Пунктирная') : null,
+        segment.kind === 'drawn' && segment.dashed === true ? tr('Штриховая') : null,
       )}
 
       <div className="segment-inspector__actions">

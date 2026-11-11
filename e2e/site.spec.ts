@@ -48,8 +48,8 @@ test.describe('the raw document', () => {
 
     expect(html).toContain('<html lang="en">');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/stereometry/?lang=en" />`);
-    expect(html).toContain('<title>Solid geometry: drawing and solution for teachers</title>');
-    expect(html).toContain('<h1>Solid geometry: drawing and solution</h1>');
+    expect(html).toContain('<title>Solid geometry for teachers: drawings and step-by-step solutions</title>');
+    expect(html).toContain('<h1>Solid geometry: drawings and solutions</h1>');
     expect(html).not.toContain('<html lang="ru">');
     expect(html).not.toContain('<h1>Стереометрия');
     expect(jsonLd(html)).toMatchObject({ inLanguage: 'en', url: `${ORIGIN}/stereometry/?lang=en` });

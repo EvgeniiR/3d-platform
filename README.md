@@ -13,7 +13,7 @@ the class.
 
 **[Open the live platform](https://mathplatform.app/stereometry/)**
 
-The interface, built-in help, problem library, and solutions are available in Russian and
+The interface, built-in help, problem bank, and solutions are available in Russian and
 English. The web version opens in Russian in all fifteen former Soviet republics, or when
 Russian is among the browser’s preferred languages; otherwise it opens in English. Use the
 language switch (**Русский** / **English**) under **More ▾** → **Settings for this device** in the top bar to remember your preference.
@@ -107,7 +107,7 @@ along the edge of a dihedral angle, face on to a triangle.
   contrast on a projector; the choice is remembered on this browser and is not part of the
   saved lesson.
 - **The lesson remains usable offline.** Drafts and named lessons are stored on the
-  device. An account, synchronization, sharing links, and the public problem library are optional.
+  device. An account, synchronization, sharing links, and the public problem bank are optional.
 - **Desktop and interactive-board workflows are first-class.** Important actions have
   visible mouse and touch routes without depending on hover, keyboard shortcuts, or a
   context menu.
@@ -213,7 +213,7 @@ along the edge of a dihedral angle, face on to a triangle.
   answered by the constructed object, which the teacher can then put on the drawing;
 - volumes and total surface areas of polyhedra and of cylinders, cones, frustums of a cone and spheres.
 
-The built-in problem library provides original training problems covering school geometry and computational components
+The built-in problem bank provides original training problems covering school geometry and computational components
 of advanced exam-style problems; search and filters choose a figure, topic, level and supported method.
 Previewing a problem leaves the working lesson intact and keeps the answer hidden.
 
@@ -284,7 +284,7 @@ creates a separate problem. Autosave continues to protect the current draft.
 
 **Library** brings together ready-made problems, saved lessons, and your publications.
 
-- **Problem library:** choose between ready-made exercises and teacher-published problems, narrow
+- **Problem bank:** choose between ready-made exercises and teacher-published problems, narrow
   them by problem type, figure, solution method and level, read a preview, and then open an
   independent editable copy. Built-in problems remain available offline. The star on a card, or **Favorites**
   in its preview, marks an exercise you teach from: marked problems are starred, lead the
@@ -297,9 +297,9 @@ creates a separate problem. Autosave continues to protect the current draft.
   overwritten: a notice offers the file at once and the record waits under **My problems → Files needing recovery** for export or deletion.
 - **My publications:** publish a reviewed snapshot under the public name from your
   profile, find its address, and inspect its opening count. Removing a publication from
-  discovery keeps its address working; it can later be returned to the problem library.
+  discovery keeps its address working; it can later be returned to the problem bank.
 
-Sharing a problem and publishing to the problem library are separate actions. Existing sharing
+Sharing a problem and publishing to the problem bank are separate actions. Existing sharing
 links never appear in the public catalog automatically. Profile name changes update all
 public author labels; the account email remains private. Views count successful problem
 openings, once per publication and browser per UTC day, excluding the signed-in author.
@@ -340,7 +340,7 @@ VITE_CLOUD_ENABLED=true npm run build
 ```
 
 The same-origin Fastify and PostgreSQL service provides password, Google and Yandex ID authentication;
-synchronized per-account libraries; immutable sharing snapshots; a public problem library with profiles, opening counts,
+synchronized per-account libraries; immutable sharing snapshots; a public problem bank with profiles, opening counts,
 votes and comments; and server-side validation, quotas and conflict protection. The hosted build also records
 anonymous daily workflow totals and per-day unique-visitor counts by country and region, readable only by the
 configured operator at `#analytics`; visitors are browsers, not people, the address is never stored, and a build
@@ -362,7 +362,7 @@ npm exec -- playwright test -c playwright.smoke.config.ts
 
 `npm test` runs local contracts and backend integration; `npm run test:fast` selects only local unit checks.
 The browser smoke builds the production application itself. Run the relevant specs for changed workflows;
-`npm run test:deep` retains the complete mathematical grids and problem library sweeps, and
+`npm run test:deep` retains the complete mathematical grids and problem bank sweeps, and
 `npm exec -- playwright test` selects the full functional browser suite. These broad runs are explicit,
 not repeated after every local correction. Repeated runtime measurements use
 `npm exec -- playwright test -c playwright.performance.config.ts` separately, without competing work.

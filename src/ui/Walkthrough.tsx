@@ -593,7 +593,7 @@ export function WalkthroughCard({
                                   {teaching && step.note ? <p className="step__note step__note--first">{step.note}</p> : null}
                                   <div className="walkthrough__lines">
                                     {step.lines.map((line, lineIndex) => (
-                                      <Formula key={lineIndex} tex={teaching ? proseTex(line) : line} block fit />
+                                      <Formula key={lineIndex} tex={teaching ? proseTex(line) : line} block fit verbatim={teaching} />
                                     ))}
                                   </div>
                                   {!teaching && step.note ? <p className="step__note">{step.note}</p> : null}
@@ -665,7 +665,7 @@ export function WalkthroughCard({
                     {solution.answerText}
                   </span>
                 ) : null}
-                <Formula tex={teaching ? proseTex(solution.answerTex) : solution.answerTex} />
+                <Formula tex={teaching ? proseTex(solution.answerTex) : solution.answerTex} verbatim={teaching} />
               </span>
             )}
           </div>

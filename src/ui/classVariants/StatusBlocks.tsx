@@ -46,7 +46,7 @@ export function StatusBlocks({ dialog, stored }: { dialog: ClassVariantDialog; s
       {(search.phase === 'done' || search.phase === 'few') && search.argumentMisses ? (
         <Callout kind="warning">
           {tr(
-            'Наборов размеров, для которых выбранный ход не удалось подтвердить: {{0}}; эти числа пропущены. Это не означает, что задача не имеет другого решения.',
+            'Наборов размеров, для которых выбранный ход решения не удалось подтвердить: {{0}}; эти числа пропущены. Это не означает, что задача не имеет другого решения.',
             [search.argumentMisses],
           )}
         </Callout>

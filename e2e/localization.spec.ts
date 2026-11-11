@@ -50,7 +50,7 @@ test('opens directly in English, including help and built-in problems, and resum
     if (new URL(request.url()).pathname.startsWith('/api/')) api.push(request.url());
   });
   await openEnglish(page);
-  await expect(page).toHaveTitle('Solid geometry: drawing and solution for teachers');
+  await expect(page).toHaveTitle('Solid geometry for teachers: drawings and step-by-step solutions');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /mathematics teachers/);
   await expect(page.locator('meta[name="description"]')).not.toHaveAttribute('content', /[А-Яа-яЁё]|\bEGE\b|Unified State Exam/i);
   await expect(page.getByLabel(/^(Language|Язык)$/)).toHaveValue('en');

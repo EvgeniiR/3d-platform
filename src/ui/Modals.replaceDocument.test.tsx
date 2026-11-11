@@ -55,7 +55,7 @@ describe('ReplaceDocumentModal', () => {
     // The sentence is the only place a teacher can learn that, so no variant may drop it.
     for (const kind of KINDS) {
       expect(markup(kind), kind).toContain(
-        'Она останется в разделе «Библиотека → Мои задачи → Недавние замены», поэтому её можно вернуть даже после перезагрузки.',
+        'Она останется в разделе «Библиотека» → «Мои задачи» → «Недавние замены», поэтому её можно вернуть даже после перезагрузки.',
       );
     }
   });

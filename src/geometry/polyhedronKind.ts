@@ -105,12 +105,22 @@ export function polyhedronKindLabel(kind: PolyhedronKind, grammaticalCase: Gramm
       return nominative ? tr('{{0}} пирамида', [n]) : accusative ? tr('{{0}} пирамиду', [n]) : tr('{{0}} пирамиды', [n]);
     case 'cube':
       return masculine(tr('куб'), tr('куба'));
-    case 'regular-prism':
+    case 'regular-prism': {
+      // The English name of the regular quadrilateral prism is the regular quadrangular prism.
+      const base =
+        kind.n !== 4
+          ? n
+          : nominative
+            ? tr('четырёхугольная', [], undefined, 'prism.regular')
+            : accusative
+              ? tr('четырёхугольную', [], undefined, 'prism.regular')
+              : tr('четырёхугольной', [], undefined, 'prism.regular');
       return nominative
-        ? tr('правильная {{0}} призма', [n])
+        ? tr('правильная {{0}} призма', [base])
         : accusative
-          ? tr('правильную {{0}} призму', [n])
-          : tr('правильной {{0}} призмы', [n]);
+          ? tr('правильную {{0}} призму', [base])
+          : tr('правильной {{0}} призмы', [base]);
+    }
     case 'rectangular-parallelepiped':
       return masculine(tr('прямоугольный параллелепипед'), tr('прямоугольного параллелепипеда'));
     case 'right-parallelepiped':

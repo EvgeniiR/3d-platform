@@ -357,7 +357,7 @@ export function AppearanceBlock({
   lineStyle = null,
 }: {
   forcedVisible?: boolean;
-  /** How the line is drawn when that is not the default ("Пунктирная"): the folded summary says it. */
+  /** How the line is drawn when that is not the default ("Штриховая"): the folded summary says it. */
   lineStyle?: string | null;
   actions: readonly ObjectAction[];
   armedActionId?: string | null;

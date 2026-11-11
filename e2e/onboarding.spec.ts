@@ -237,7 +237,7 @@ for (const width of [1280, 1920]) {
     await openMoreViewSettings(page);
     await expect(page.getByRole('button', { name: 'По умолчанию', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Чистый чертёж', exact: true })).toHaveAttribute('aria-pressed', 'false');
-    for (const name of ['Названия вершин', 'Невидимые — пунктиром', 'Заливка поверхностей', 'Оси', 'Сетка']) {
+    for (const name of ['Названия вершин', 'Невидимые линии — штриховые', 'Заливка поверхностей', 'Оси', 'Сетка']) {
       await expect(page.getByRole('checkbox', { name, exact: true })).toBeChecked();
     }
     await expect(page.getByRole('checkbox', { name: 'Координаты', exact: true })).not.toBeChecked();

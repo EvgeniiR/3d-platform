@@ -29,7 +29,7 @@ describe('SketchInspector line collision feedback', () => {
       />,
     );
 
-    expect(markup).toContain('Недоступный тип уже существует между этими точками');
+    expect(markup).toContain('Линия этого типа между этими точками уже есть');
     expect(markup).toContain('Обратное направление уже занято другой линией того же типа.');
     expect(markup).toContain('Развернуть нельзя: линия того же типа в обратном направлении уже есть.');
     expect(markup).toMatch(/<button[^>]*disabled=""[^>]*>Отрезок<\/button>/);

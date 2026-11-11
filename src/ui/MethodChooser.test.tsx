@@ -205,7 +205,7 @@ it('keeps the authoring method, availability and selected route visible before e
   expect(opener(node).textContent).toContain('Сменить метод');
   expect(node.querySelector('.method-line__status')?.textContent).toBe('Метод доступен.');
   expect(node.querySelector('.method-line__route')?.textContent).toBe('Teacher-selected construction');
-  expect(node.querySelector('.route-choice__fallback')?.textContent).toContain('ход по умолчанию');
+  expect(node.querySelector('.route-choice__fallback')?.textContent).toContain('ход решения по умолчанию');
   expect(onChange).not.toHaveBeenCalled();
   await act(async () => opener(node).click());
   expect(radios(node)).toHaveLength(options.length);

@@ -246,18 +246,18 @@ export function ViewMenu(props: ViewMenuProps): ReactNode {
           <div className="display-settings__group">
             <ExplainedTitle title={tr('Геометрия')}>
               {tr(
-                'Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и на выносном чертеже.',
+                'Без заливки остаётся каркас: точки ставятся на линии, круглое тело выбирается очерком, а дальние вершины и рёбра доступны насквозь. То же и во вкладке «Проекция».',
               )}
             </ExplainedTitle>
             <Switch
               checked={flags.dashed}
               onChange={(value) => dispatch({ type: 'set-flag', key: 'dashed', value })}
-              label={tr('Невидимые — пунктиром')}
+              label={tr('Невидимые линии — штриховые')}
               disabled={!props.dashedAvailable}
               title={
                 props.dashedAvailable
                   ? tr('Невидимые рёбра и отрезки — штриховой линией, как на чертеже')
-                  : tr('Пунктир доступен только для проверенной выпуклой фигуры')
+                  : tr('Штриховые линии доступны только для замкнутого выпуклого многогранника')
               }
             />
             {/* A fill belongs to a face and to a round body, and means one thing — that the

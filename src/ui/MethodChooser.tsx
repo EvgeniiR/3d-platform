@@ -196,7 +196,7 @@ export function MethodChooser({
       {refusal}
       {routeFallback ? (
         <p className="hint hint--tight route-choice__fallback">
-          {tr('Выбранный ход не подходит к этим данным — показан ход по умолчанию.')}
+          {tr('Выбранный ход решения не подходит к этим данным — показан ход решения по умолчанию.')}
         </p>
       ) : null}
       {opened ? (

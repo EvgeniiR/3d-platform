@@ -70,12 +70,12 @@ export function CircleInspector({ circle, dispatch, onSelect, onDuplicate }: Obj
           options={[
             { value: 'solid', label: tr('Сплошной'), icon: '○' },
             { value: 'dashed', label: tr('Скрытый'), icon: '◌' },
-            { value: 'far-dashed', label: tr('Дальняя часть'), icon: '◒' },
+            { value: 'far-dashed', label: tr('Дальняя половина'), icon: '◒' },
           ]}
         />
       </div>
       <p className="hint">
-        {tr('«Дальняя часть» — для основания тела, стоящего на плоскости: ближняя половина видна, дальняя проходит за телом.')}
+        {tr('«Дальняя половина» — для основания тела, стоящего на плоскости: ближняя половина видна, дальняя проходит за телом.')}
       </p>
       <AccentToggle kind="circle" id={circle.id} accent={circle.accent} dispatch={dispatch} />
       <DuplicateButton onClick={onDuplicate} />

@@ -242,7 +242,7 @@ test('online-share is chosen by default, and without a network an explicit embed
   share = page.getByRole('dialog', { name: 'Поделиться задачей' });
   await expect(share.getByRole('button', { name: 'Онлайн' })).toBeDisabled();
   await expect(share.getByRole('button', { name: 'Данные в адресе' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(share).toContainText('Онлайн недоступен: нет сети');
+  await expect(share).toContainText('Короткая ссылка недоступна: нет сети');
   await share.getByRole('button', { name: 'Создать ссылку' }).click();
   await expect(share.locator('input[readonly]')).toHaveValue(/#s=/);
 });

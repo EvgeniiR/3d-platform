@@ -222,7 +222,7 @@ export function unfoldFigure(faces: readonly UnfoldInput[], options: { root?: nu
     overlaps: [],
     warning: null,
   };
-  if (faces.length === 0) return { ...empty, warning: tr('Развёртывать нечего: у фигуры нет граней') };
+  if (faces.length === 0) return { ...empty, warning: tr('Развернуть нечего: у фигуры нет граней') };
 
   const frames = faces.map((face) => (face.corners.length >= 3 ? faceFrame(face.corners) : null));
   const local = faces.map((face, index) => {

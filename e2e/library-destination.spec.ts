@@ -78,7 +78,7 @@ for (const profile of [
       await expect(detail).toBeVisible();
       await expect(detail).toBeFocused();
       await expect(detail.locator('.answer__value')).toHaveCount(0);
-      const open = detail.getByRole('button', { name: profile.english ? 'Open a copy' : 'Открыть копию', exact: true });
+      const open = detail.getByRole('button', { name: profile.english ? 'Open copy' : 'Открыть копию', exact: true });
       await expect(open).toBeInViewport({ ratio: 1 });
       if (profile.width >= 1300) await expect(list).toBeVisible();
       else await expect(list).toBeHidden();
@@ -93,7 +93,7 @@ for (const profile of [
       expect(await list.evaluate((element) => element.scrollTop)).toBeCloseTo(scrollBefore, 0);
       expect(await surface.evaluate((element) => element.scrollTop)).toBeCloseTo(surfaceBefore, 0);
       await expect(dialog.locator('.library-item')).not.toHaveCount(24);
-      const search = dialog.getByRole('textbox', { name: profile.english ? 'Search problem library' : 'Поиск по задачнику', exact: true });
+      const search = dialog.getByRole('textbox', { name: profile.english ? 'Search problem bank' : 'Поиск по задачнику', exact: true });
       await search.fill('no matching exercise 999');
       await expect(dialog.locator('.library-item')).toHaveCount(0);
       await capture('empty');

@@ -266,7 +266,7 @@ export function TeacherSolutionEditor(props: TeacherSolutionEditorProps): ReactN
           {value.trim() === '' ? (
             <span className="hint hint--tight">{tr('Здесь появится формула')}</span>
           ) : finished ? (
-            <Formula tex={proseTex(value)} block fit />
+            <Formula tex={proseTex(value)} block fit verbatim />
           ) : (
             <span className="teacher-line__unfinished" role="alert">
               {tr('Формула не закончена: не закрыта скобка или у знака нет аргумента. Класс увидит её красной строкой.')}

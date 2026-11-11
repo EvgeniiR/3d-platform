@@ -482,11 +482,11 @@ export function TaskPanel({
           />
           {progressNotice || progressRestoring ? (
             <Callout kind="info" live="polite">
-              <p>{progressNotice ?? tr('Проверяем сохранённое решение и прогресс…')}</p>
+              <p>{progressNotice ?? tr('Проверяем сохранённое решение и прогресс разбора…')}</p>
               {progressNotice && onRetrySavedProgress ? <Button onClick={onRetrySavedProgress}>{tr('Повторить проверку')}</Button> : null}
               {onDiscardSavedProgress ? (
                 <Button variant="ghost" onClick={onDiscardSavedProgress}>
-                  {tr('Открыть без сохранённого прогресса')}
+                  {tr('Открыть без сохранённого прогресса разбора')}
                 </Button>
               ) : null}
             </Callout>
