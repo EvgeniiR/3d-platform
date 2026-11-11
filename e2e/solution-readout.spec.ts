@@ -301,7 +301,7 @@ test.describe('solution conclusion disclosure', () => {
     await expect(page.locator('#work-problem .solution-method__name')).toHaveText('По формулам тела');
     const solution = await openWalkthrough(page);
     await expect(page.getByRole('tab', { name: 'Решение', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(solution.locator('.callout')).toContainText('из зависимого построения здесь не расписано');
+    await expect(solution.locator('.callout')).toContainText('по построенным точкам здесь не расписано');
     await expect(solution.locator('.step')).toHaveCount(0);
     await expect(solution.locator('.answer__value')).toHaveCount(0);
     await solution.scrollIntoViewIfNeeded();

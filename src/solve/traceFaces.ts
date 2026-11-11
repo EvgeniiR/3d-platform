@@ -133,7 +133,10 @@ export function readFaces(
     for (const edge of face.edges) {
       const both = owners.get(edge.key) ?? [];
       if (both.length !== 2) {
-        return { ok: false, error: input.surfaceError ?? tr('Поверхность фигуры не замкнута: у ребра должно быть ровно две грани.') };
+        return {
+          ok: false,
+          error: input.surfaceError ?? tr('Поверхность фигуры не замкнута: каждое ребро должно принадлежать ровно двум граням.'),
+        };
       }
       edge.other = both[0] === face.index ? both[1] : both[0];
     }

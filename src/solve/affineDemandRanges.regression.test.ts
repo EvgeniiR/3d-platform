@@ -1,8 +1,8 @@
 /** Range checks for affine demands; metric shape, orientation and source shares vary independently. */
 import { describe, expect, it } from 'vitest';
-import { RAD_ONE, radDiv, radFromRat, radSub, radToNumber } from '../math/rad';
+import { RAD_ONE, radDiv, radFromRat, radIsZero, radSub, radToNumber } from '../math/rad';
 import { rat } from '../math/rational';
-import { vEq, vScale, vSub } from '../math/vec3';
+import { vCross, vDot, vEq, vScale, vSub } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import type { PointDef, Scene } from '../model/types';
@@ -91,6 +91,13 @@ describe('affine vector demand ranges', () => {
           if (!result.ok) continue;
           expect(result.solution.steps.map((step) => step.id)).toEqual(['meeting-given', 'division-ratio']);
           expect(result.solution.steps.some((step) => step.defines)).toBe(false);
+          // The line is shown off the plane by a named point of it, and that point is checked here independently.
+          const [given] = result.solution.steps;
+          expect(given.note).toContain('Прямая AB не лежит в плоскости');
+          expect(given.note).toContain('её точка A плоскости не принадлежит');
+          expect(given.lines).toContain('A\\notin\\alpha');
+          const [k, l, m, a] = ['K', 'L', 'M', 'A'].map((name) => input.allPoints!.find((point) => point.name === name)!.position);
+          expect(radIsZero(vDot(vCross(vSub(l, k), vSub(m, k)), vSub(a, k)))).toBe(false);
           expect(result.solution.coordinateFrame).toBe('affine');
           const share = radFromRat(rat(BigInt(numerator), BigInt(denominator)));
           expect(radToNumber(radDiv(share, radSub(RAD_ONE, share))!)).toBeCloseTo(numerator / (denominator - numerator), 12);

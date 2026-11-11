@@ -318,7 +318,7 @@ function semanticPointPlane(kind: TaskKind, input: SolveInput): MethodSolveOutco
       search: execution,
       error:
         tr(
-          'Высота, на которой держится объём, равна искомому расстоянию: ответ стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. ',
+          'Чтобы вычислить объём, нужна высота, равная искомому расстоянию: ответ появился бы в решении раньше, чем метод его выводит. Смена основания здесь не даёт независимого вычисления. ',
         ) + otherMethodsTail(kind, input.method),
     };
   return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);
@@ -358,7 +358,7 @@ function semanticAngle(kind: TaskKind, input: SolveInput): MethodSolveOutcome | 
       search: execution,
       error:
         tr(
-          'Высота, на которой держится объём, равна расстоянию от точки до плоскости, которое метод должен найти: синус угла стоял бы в решении раньше, чем метод его выводит, и независимости, ради которой берут другое основание, здесь нет. ',
+          'Чтобы вычислить объём, нужна высота, равная тому самому расстоянию от точки до плоскости, которое метод должен найти: синус угла появился бы в решении раньше, чем метод его выводит. Смена основания здесь не даёт независимого вычисления. ',
         ) + otherMethodsTail(kind, input.method),
     };
   return semanticRefusal(kind, input.method, outcome.status === 'not-found', execution);

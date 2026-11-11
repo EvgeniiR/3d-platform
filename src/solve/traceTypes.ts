@@ -43,7 +43,9 @@ export const MISMATCH_TEXT = tr('Построение методом следо�
 
 export const mismatchFor = (): string => `${MISMATCH_TEXT} ${chooseOtherMethods()}`;
 
-export const INEXPRESSIBLE = tr('{{0}} в поддерживаемых радикалах. Выберите координатно-векторный метод.', [TRACE_INEXPRESSIBLE]);
+export const INEXPRESSIBLE = tr('{{0}} в радикалах, с которыми работает площадка. Выберите координатно-векторный метод.', [
+  TRACE_INEXPRESSIBLE,
+]);
 
 export const NAME_ORDER = new Intl.Collator('ru-RU', { numeric: true, sensitivity: 'base' });
 

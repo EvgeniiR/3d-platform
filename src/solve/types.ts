@@ -513,7 +513,7 @@ const TASK_SOURCES: TaskSpec[] = [
     minimumPoints: 3,
     title: 'Двугранный угол при ребре',
     group: 'angles',
-    method: 'Через перпендикуляры к ребру в каждой грани — даёт и тупой угол.',
+    method: 'Через перпендикуляры к ребру в каждой грани; угол может получиться и тупым.',
     formulaTex: '\\cos\\varphi=\\dfrac{\\vec{u}\\cdot\\vec{v}}{\\left|\\vec{u}\\right|\\cdot\\left|\\vec{v}\\right|}',
     slots: [
       twoPointLine('edge', 'Ребро угла'),

@@ -154,7 +154,7 @@ for (const profile of ['desktop', 'touch'] as const) {
         await expect(page.locator('.answer__value')).toHaveCount(0);
         if (dependent)
           await expect(
-            page.locator('.callout').filter({ hasText: 'Вычисление радиуса из зависимого построения здесь не расписано' }),
+            page.locator('.callout').filter({ hasText: 'Вычисление радиуса по построенным точкам здесь не расписано' }),
           ).toBeVisible();
         await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
         const proof = stepRows(page, dependent ? 'Сечение — круг' : 'Радиус по координатам');

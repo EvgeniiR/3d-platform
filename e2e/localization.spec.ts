@@ -194,7 +194,7 @@ for (const locale of ['ru', 'en'] as const) {
     await details.locator('summary').click();
     await expect(details).toHaveAttribute('open', '');
     const description = details.locator(':scope > p').first();
-    await expect(description).toHaveText(locale === 'en' ? /^We build the section by traces/ : /^Сечение строим по следам/);
+    await expect(description).toHaveText(locale === 'en' ? /^Construct the section by traces/ : /^Сечение строим по следам/);
     // The area comes from plane-geometry formulas, and only without them from the found vertices' coordinates.
     await expect(description).toContainText(
       locale === 'en'

@@ -133,7 +133,7 @@ const FIELD_ACCENT: Record<TaskKind, Readonly<Record<string, FieldAccent>>> = {
  *
  * `target` is what the field currently holds, and it matters for the one field that
  * accepts two different objects. A round body is the answer and is drawn crimson
- * throughout, so “Solid volume” promises `result`; the polyhedron in the same field is
+ * throughout, so “Volume of a solid” promises `result`; the polyhedron in the same field is
  * drawn face by face — blue while the faces are being measured, crimson in the answer —
  * and therefore has no single colour to promise, exactly like the triangle of “area of a triangle”. Omit `target` to ask what the table declares for the field itself.
  */

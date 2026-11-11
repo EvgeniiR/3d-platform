@@ -152,7 +152,7 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
       id: 'direction-vector',
       title: tr('Направляющий вектор прямой'),
       lines: [vectorLine(m, n, u)],
-      note: tr('Направляющий вектор прямой {{0}} — разность координат конца и начала.', [line]),
+      note: tr('Направляющий вектор прямой {{0}} — разность координат второй и первой её точек.', [line]),
       cues: [planeCue, ...lineCues, vectorCue(m, n, 'b')],
     },
     {
@@ -396,7 +396,7 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
         `${vectorTex(w, g)}=t_3\\,${vectorTex(w, wEnd)},\\ t_3=${radToTex(found.ts[2])}\\in\\left(0;\\,1\\right)`,
       ],
       note: tr(
-        'Вектор от {{0}} к {{1}} пропорционален вектору {{2}} с коэффициентом между 0 и 1: точка {{3}} лежит на отрезке {{4}} строго внутри него.',
+        'Вектор от {{0}} к {{1}} пропорционален вектору {{2}} с коэффициентом строго между 0 и 1: точка {{3}} лежит строго внутри отрезка {{4}}.',
         [displayName(w.name), display, labels[2], display, labels[2]],
       ),
       cues: [...segmentCues, pointCue],

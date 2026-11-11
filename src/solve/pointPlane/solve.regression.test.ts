@@ -524,7 +524,7 @@ describe('the apex of a regular pyramid and its base plane', () => {
     });
     const result = solve('distance-point-plane', { ...input, method: 'volume' });
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain('Высота, на которой держится объём, равна искомому расстоянию');
+    if (!result.ok) expect(result.error).toContain('Чтобы вычислить объём, нужна высота, равная искомому расстоянию');
     // A base vertex to a lateral face is a different measurement: the volume argument stays available.
     const lateral = assembleSolveInput({ scene, slots: { point: ['B'], plane: ['A', 'S', 'C'] }, taskKind: 'distance-point-plane' });
     expect(solvePointPlane({ ...lateral, method: 'volume' }, { rules: POINT_PLANE_RULES }).status).not.toBe('unsupported-method');

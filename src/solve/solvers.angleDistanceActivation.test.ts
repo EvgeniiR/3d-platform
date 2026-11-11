@@ -257,7 +257,7 @@ describe('angle and point-line admission boundary', () => {
       const { kind, input } = fixture(id, 'volume');
       const result = solve(kind, input);
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.error).toContain('Высота, на которой держится объём');
+      if (!result.ok) expect(result.error).toContain('Чтобы вычислить объём, нужна высота');
       // The answer is still available by the method that does not derive the given.
       expect(solve(kind, { ...input, method: 'synthetic' }).ok).toBe(true);
     },

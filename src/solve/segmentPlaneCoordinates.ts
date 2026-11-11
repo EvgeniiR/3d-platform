@@ -109,10 +109,11 @@ export function solveSegmentPlane(
       steps.push({
         id: id('meeting-given'),
         title: tr('Точка {{0}} — пересечение {{1}} с плоскостью {{2}}', [display, label, planeName]),
-        lines: [`${nameTex}\\in ${line}`, `${nameTex}\\in\\alpha`, `${line}\\cap\\alpha=${nameTex}`],
+        // The meeting lies strictly inside the segment, so the start is a point of the line off the plane.
+        lines: [`${nameTex}\\in ${line}`, `${nameTex}\\in\\alpha`, `${escapeName(a.name)}\\notin\\alpha`, `${line}\\cap\\alpha=${nameTex}`],
         note: tr(
-          'Точка {{0}} лежит на прямой {{1}} по условию и в плоскости {{2}}, ведь плоскость проведена через неё. Прямая {{1}} не лежит в плоскости: задача спрашивает об одной точке пересечения. Значит, {{0}} — их единственная общая точка.',
-          [display, label, planeName],
+          'Точка {{0}} лежит на прямой {{1}} по условию и в плоскости {{2}}, так как плоскость проведена через неё. Прямая {{1}} не лежит в плоскости {{2}}: её точка {{3}} плоскости не принадлежит. Значит, {{0}} — их единственная общая точка.',
+          [display, label, planeName, start],
         ),
         cues: [planeCue, ...lineCues, meetingCue],
       });
@@ -229,7 +230,7 @@ export function solveSegmentPlane(
             end,
             where,
           ])
-        : tr('{{0}}{{1}} = |t|·{{2}}, ведь {{3}} = {{4}} + t·{{5}}. {{6}}', [start, display, label, display, start, label, where]),
+        : tr('{{0}}{{1}} = |t|·{{2}}, так как {{3}} = {{4}} + t·{{5}}. {{6}}', [start, display, label, display, start, label, where]),
       cues: [planeCue, ...closing, meetingCue],
     });
     answerTex = `${first} = ${lengthAnswer(distance)}`;
