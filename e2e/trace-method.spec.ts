@@ -121,7 +121,9 @@ test('the trace method joins known vertices into the complete face traces of a d
   ]);
   const boundary = await openStep(page, 'граница сечения ACC₁A₁ плоскостью (ACA₁)');
   // The step puts every corner in the plane, then closes the contour with it.
-  await expect(boundary).toContainText('Замкнутый контур ACC₁A₁ — всё сечение выпуклого многогранника.');
+  await expect(boundary).toContainText(
+    'Они образуют замкнутый контур ACC₁A₁, поэтому многоугольник ACC₁A₁ — всё сечение выпуклого многогранника.',
+  );
   expect((await boundary.locator('annotation[encoding="application/x-tex"]').allTextContents()).join(' ')).toContain(
     'ACC_{1}A_{1}\\subset ACA_{1}',
   );

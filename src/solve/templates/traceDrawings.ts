@@ -150,11 +150,12 @@ export function renderTraceSection(event: TraceSectionEvent): { step: SolutionSt
   if (reason.kind === 'join') {
     const b = reason.second;
     lines.push(renderMembership(b!));
-    body = tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости сечения, поэтому прямая {{2}} — след α на ней{{3}}.', [
+    body = tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости α и в плоскости ({{4}}), поэтому прямая {{2}} — след α на ней{{3}}.', [
       renderMembershipReason(a),
       renderMembershipReason(b!),
       trace.display,
       hits.length ? tr('; продолжаем её{{0}}', [reach]) : '',
+      name.display,
     ]);
   } else {
     const { premise, along } = reason;
@@ -174,25 +175,25 @@ export function renderTraceSection(event: TraceSectionEvent): { step: SolutionSt
           ])
         : tr('Плоскость α параллельна {{0}} по условию', [premiseName.display]);
       const plain = tr(
-        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), поэтому след α на плоскости сечения параллелен {{4}}; проводим его через {{5}}{{6}}.',
-        [words, premiseName.display, along.name.display, reason.reason, reference.display, a.point.display, reach],
+        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), поэтому след α на плоскости ({{7}}) параллелен {{4}}; проводим его через {{5}}{{6}}.',
+        [words, premiseName.display, along.name.display, reason.reason, reference.display, a.point.display, reach, name.display],
       );
       const theorem = tr(
-        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), то есть {{1}} параллельна и плоскости сечения. Прямая, параллельная двум пересекающимся плоскостям, параллельна линии их пересечения: след α на этой плоскости параллелен {{4}}; проводим его через {{5}}{{6}}.',
-        [words, premiseName.display, along.name.display, reason.reason, reference.display, a.point.display, reach],
+        '{{0}}, а {{1}} ∥ {{2}} ({{3}}), то есть {{1}} параллельна и плоскости ({{7}}). Прямая, параллельная двум пересекающимся плоскостям, параллельна линии их пересечения: след α на этой плоскости параллелен {{4}}; проводим его через {{5}}{{6}}.',
+        [words, premiseName.display, along.name.display, reason.reason, reference.display, a.point.display, reach, name.display],
       );
       body = fitNote(theorem, plain);
     } else if (beta) {
       lines.push(`\\alpha\\parallel(${beta.tex}),\\ (${name.tex})\\cap(${beta.tex})=${premiseName.tex}`);
       body = tr(
-        'Плоскости α и ({{0}}) параллельны по условию, а плоскость сечения пересекает ({{1}}) по прямой {{2}}, значит, α — по прямой, параллельной {{3}}; проводим её через {{4}}{{5}}.',
-        [beta.display, beta.display, premiseName.display, premiseName.display, a.point.display, reach],
+        'Плоскости α и ({{0}}) параллельны по условию, а плоскость ({{6}}) пересекает ({{1}}) по прямой {{2}}, значит, α — по прямой, параллельной {{3}}; проводим её через {{4}}{{5}}.',
+        [beta.display, beta.display, premiseName.display, premiseName.display, a.point.display, reach, name.display],
       );
     } else {
       lines.push(`${premiseName.tex}\\subset(${name.tex}),\\ \\alpha\\parallel ${premiseName.tex}`);
       body = tr(
-        'α ∥ {{0}}, а {{1}} лежит в плоскости сечения, поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.',
-        [premiseName.display, premiseName.display, premiseName.display, a.point.display, reach],
+        'α ∥ {{0}}, а {{1}} лежит в плоскости ({{5}}), поэтому α пересекает её по прямой, параллельной {{2}}; проводим её через {{3}}{{4}}.',
+        [premiseName.display, premiseName.display, premiseName.display, a.point.display, reach, name.display],
       );
     }
   }

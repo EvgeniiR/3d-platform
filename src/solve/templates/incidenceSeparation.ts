@@ -23,8 +23,8 @@ export function createIncidenceSeparationTemplate(snapshot: ProofSnapshot, proof
       // The premise is the earlier step's conclusion; this step states what it gives, the triangle itself.
       g.contour(app.binding.triangle);
       g.add(`\\triangle ${g.polygon(app.binding.triangle)}`);
-      g.notes.push(tr('Три точки, не лежащие на одной прямой, образуют выпуклый треугольник.'));
-      return g.finish(context.title || tr('Выпуклый треугольник'));
+      g.notes.push(tr('Три точки, не лежащие на одной прямой, образуют невырожденный треугольник; как всякий треугольник, он выпуклый.'));
+      return g.finish(context.title || tr('Невырожденный треугольник'));
     }
     if (app.binding.kind !== 'incidence.noncollinear-plane') return null;
     const g = createSectionGeometry(context),

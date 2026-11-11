@@ -389,7 +389,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       });
     const baseStep: SolutionStep = {
       id: 'coordinate-base',
-      title: tr('Координаты основания'),
+      title: tr('Координаты вершин основания'),
       lines: baseLines,
       note: diagonal
         ? tr(
@@ -585,7 +585,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
         ...dimensionSteps.sides,
         {
           id: 'coordinate-base',
-          title: tr('Координаты основания'),
+          title: tr('Координаты вершин основания'),
           lines: baseLines,
           note: tr(
             'В равнобедренной трапеции проекции боковых сторон на большее основание равны половине разности оснований. Высоту трапеции находим из заданных размеров прямоугольного треугольника.',

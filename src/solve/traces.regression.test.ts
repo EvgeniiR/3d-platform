@@ -478,7 +478,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       'KX\\cap BB_{1}=X_{1}',
     ]);
     expect(steps[0].note).toBe(
-      'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение. α ∥ BD₁, а BD₁ лежит в плоскости сечения, поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
+      'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение. α ∥ BD₁, а BD₁ лежит в плоскости (BDD₁B₁), поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
     );
     expect(steps[0].view && 'plane' in steps[0].view ? steps[0].view.plane?.name : undefined).toBe('диагональное сечение BDD₁B₁');
     // A later trace stands on X, a point of the diagonal BD of the base.

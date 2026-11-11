@@ -34,7 +34,7 @@ export const createDistanceReadingsTemplate: AngleTemplateFactory = (snapshot, p
         lines: [`${line([binding.point, binding.foot])}\\perp ${line(binding.line)}`],
         notes: [
           tr(
-            'Точки {{0}} и {{1}} одинаково удалены от {{2}} и {{3}}, поэтому основания их перпендикуляров на прямую {{4}} совпадают: {{5}} — основание перпендикуляра и из {{1}}.',
+            'Каждая из точек {{0}} и {{1}} равноудалена от {{2}} и {{3}}, поэтому основания перпендикуляров из них на прямую {{4}} совпадают: {{5}} — основание перпендикуляра и из {{1}}.',
             [plain(binding.other), plain(binding.point), plain(a), plain(b), plainLine(a, b), plain(binding.foot)],
           ),
         ],
