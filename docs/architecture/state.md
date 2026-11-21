@@ -91,9 +91,9 @@ Autosaving the draft never changes a named scene. `useDocumentSession` is the on
 workspace (hydration, the library lists, autosave, replacing and saving work, incoming scene and publication links); a
 link's address is consumed in the commit that shows its copy, so following the same link again is a real navigation.
 
-- Autosave is debounced and watches the work on screen, the document identity together with its revision
-  (`workKey`), not the revision alone: two documents are both at revision 1 when they appear, and a revision
-  watcher would let the previous document's pending write land after the new one was stored.
+- Autosave tracks the open document and its revision, bounds the delay during continuous edits and
+  checks the draft it last saw in the transaction that writes the document and its local undo history.
+  Divergent work from another tab goes to recovery.
 - A named save is acknowledged by `apply-saved`, which ignores a different source document, adopts only
   identity, revision, provenance, library association and title, and leaves live geometry, expressions,
   solution state, tools and gestures intact; if the base revision moved on, the revision becomes one more
@@ -132,8 +132,8 @@ only; D-076 makes this permanent (a build rolled back, or the school machine aft
 For a signed-in user the account owns the library and IndexedDB is its durable offline cache; without
 sign-in the `device` namespace is the owner. The rule is disk first (D-022): saving a draft and saving or
 deleting a named scene put an operation in the `outbox` in the same transaction as the scene, and
-`CloudSync` (`src/app/cloud.ts`) sends it, retrying as needed. A sync is triggered by an occasion (sign-in,
-network back, a save, a button), never by a timer; an occasion during a running sync collapses into one
+`CloudSync` (`src/app/cloud.ts`) sends it, retrying as needed. Signing in, reconnecting, saving, opening the
+library or requesting sync starts an exchange. An occasion during a running sync collapses into one
 more pass, and after a network error a retry waits for a new occasion. With `navigator.onLine === false`
 sync does not start. A pending deletion is a local tombstone, so an old remote snapshot does not resurrect
 the scene.
@@ -168,8 +168,8 @@ the scene.
 **Save status** is built only from the durable state of the open `documentId+revision` (wording in `src/app/saveState.ts`), so another task's queue cannot pass itself off
 as the current one saved. The primary label distinguishes a new draft, edits beyond the named revision and
 an explicitly saved revision; device/cloud location is secondary. Retry is offered only for an operation
-still in the outbox. The primary action is always "Save": the first asks for a title and adds the scene to
-Saved problems; autosave stays a separate draft.
+still in the outbox. The first save names the lesson. Later saves update it while the board keeps
+the last explicitly saved title and create an independent copy when the teacher changes the title.
 
 ## Hosted page updates
 

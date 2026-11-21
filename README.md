@@ -279,8 +279,11 @@ Reload becomes available once the current draft is saved on the device. Lesson c
 survives; temporary drawing notes reset and matching saved solution progress restores after validation. A postponed build
 stays quiet for that page session.
 
-Use Save to name a problem the first time and update it on subsequent saves. Save a copy
-creates a separate problem. Autosave continues to protect the current draft.
+Use **Save** to name a new lesson or update an open lesson under its saved title. To prepare
+a version for another class, edit the title on the board and choose **Save copy**. You continue
+in the copy and can reopen the original in the library. To correct the original title, choose
+**Rename…** in the actions on its library card. Ctrl/Cmd+S follows the save button.
+Ctrl/Cmd+Shift+S opens the name field for a copy. Autosave keeps your draft between explicit saves.
 
 **Library** brings together ready-made problems, saved lessons, and your publications.
 

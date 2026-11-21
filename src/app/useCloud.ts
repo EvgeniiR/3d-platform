@@ -56,15 +56,17 @@ export function useCloud(
   const setAside = useRef(onRemoteDraftSetAside);
   setAside.current = onRemoteDraftSetAside;
 
+  const userId = auth.status === 'signed-in' ? auth.user?.uid : undefined;
   const sync = useMemo(() => {
-    if (auth.status !== 'signed-in' || !auth.user) return null;
+    if (!userId) return null;
     if (cloudE2eEnabled) {
-      return new CloudSync(repository, createCloudE2eBackend(auth.user.uid), setStatus, (envelope) => setAside.current(envelope));
+      return new CloudSync(repository, createCloudE2eBackend(userId), setStatus, (envelope) => setAside.current(envelope));
     }
     if (!cloudConfigured) return null;
-    return new CloudSync(repository, new HttpBackend(auth.user.uid), setStatus, (envelope) => setAside.current(envelope));
-  }, [auth.status, auth.user, repository]);
+    return new CloudSync(repository, new HttpBackend(userId), setStatus, (envelope) => setAside.current(envelope));
+  }, [repository, userId]);
 
+  const reportedRun = useRef<Promise<CloudStatus> | null>(null);
   const refresh = useCallback(() => {
     if (!sync) {
       setStatus(OFFLINE_STATUS);
@@ -74,16 +76,21 @@ export function useCloud(
     // the sync is not started at all: showing «sync failed» where there is no network would
     // present normal offline work as a malfunction.
     if (!isOnline()) {
-      void repository.pendingOperations(Number.MAX_SAFE_INTEGER).then((pending) => {
-        if (!isOnline()) {
-          setStatus({ ...sync.current(), state: 'pending', pending: pending.length, error: null });
-        }
-      });
+      void repository
+        .pendingOperations(Number.MAX_SAFE_INTEGER)
+        .then((pending) => {
+          if (!isOnline()) {
+            setStatus({ ...sync.current(), state: 'pending', pending: pending.length, error: null });
+          }
+        })
+        .catch(() => {});
       return;
     }
-    void sync.run().then((result) => {
-      // The scene list may have changed without our involvement — refresh it after the sync.
-      if (result.state !== 'error') exchanged.current();
+    const run = sync.run();
+    if (reportedRun.current === run) return;
+    reportedRun.current = run;
+    void run.then(() => {
+      if (reportedRun.current === run) exchanged.current();
     });
   }, [repository, sync]);
 

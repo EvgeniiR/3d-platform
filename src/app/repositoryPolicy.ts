@@ -1,9 +1,21 @@
 import { encodeDocumentEnvelope, encodeDocumentPayload } from './documentPayload';
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
-import type { DocumentEnvelope, ReadDocumentEnvelope } from './document';
+import { copyDocument, createDocumentId, envelopeDocument, type DocumentEnvelope, type ReadDocumentEnvelope } from './document';
+import { jsonIdentity } from './jsonIdentity';
 import { validateDocumentState } from './persist';
-import type { CloudSyncPoint, DocumentDurability, DurableKind, OutboxOperation, RejectedOperation, ScenePage } from './repository';
+import type {
+  ArchiveImport,
+  ArchiveImportResult,
+  CloudSyncPoint,
+  DraftSnapshot,
+  DraftWrite,
+  DocumentDurability,
+  DurableKind,
+  OutboxOperation,
+  RejectedOperation,
+  ScenePage,
+} from './repository';
 
 /**
  * The rules of the repository that do not depend on where the bytes lie.
@@ -136,6 +148,7 @@ const UNREADABLE_LIMIT = 5;
 
 /** A draft put aside, with the moment it was put aside. */
 export interface ShelvedUnreadable {
+  pinned?: boolean;
   envelope: DocumentEnvelope<unknown>;
   shelvedAt: string;
 }
@@ -160,7 +173,8 @@ export function planUnreadableShelving<T extends ShelvedUnreadable>(
   incoming: ShelvedUnreadable,
 ): { remove: T[] } | null {
   if (shelved.some((item) => item.envelope.documentId === incoming.envelope.documentId)) return null;
-  const ranked = [...shelved, incoming].sort(unreadableOrder);
+  if (incoming.pinned) return { remove: [] };
+  const ranked = [...shelved.filter((item) => !item.pinned), incoming].sort(unreadableOrder);
   return { remove: ranked.slice(UNREADABLE_LIMIT).filter((item): item is T => item !== incoming) };
 }
 
@@ -168,7 +182,11 @@ export function planUnreadableShelving<T extends ShelvedUnreadable>(
 // The outbox
 
 /** An operation before the storage gives it its id. */
-export type NewOutboxOperation = OutboxOperation extends infer O ? (O extends unknown ? Omit<O, 'id' | 'lastError'> : never) : never;
+export type NewOutboxOperation = OutboxOperation extends infer O
+  ? O extends unknown
+    ? Omit<O, 'id' | 'lastError' | 'lastErrorCode'>
+    : never
+  : never;
 
 export function putOperation(envelope: ReadDocumentEnvelope, createdAt: string = envelope.updatedAt): NewOutboxOperation {
   return { operation: 'put', documentId: envelope.documentId, envelope, createdAt };
@@ -226,6 +244,7 @@ export function retryOperation(
   entry: RejectedOperation,
   local: { draft: ReadDocumentEnvelope | null; scene: ReadDocumentEnvelope | null },
 ): NewOutboxOperation | null {
+  if (entry.code === 'unreadable-remote-draft' || entry.code === 'unreadable-remote' || entry.code === 'unreadable-local') return null;
   if (entry.operation === 'delete') return deleteOperation(entry.documentId, null);
   if (entry.operation === 'put-draft') return local.draft ? putDraftOperation(local.draft) : null;
   return local.scene ? putOperation(local.scene, new Date().toISOString()) : null;
@@ -239,6 +258,7 @@ export interface DurabilityFacts {
   pending: readonly OutboxOperation<DocumentEnvelope<unknown>>[];
   rejected: readonly RejectedOperation[];
   synced: CloudSyncPoint | null;
+  confirmed?: boolean;
 }
 
 /**
@@ -246,13 +266,13 @@ export interface DurabilityFacts {
  * confirmed by it. `null` when the revision is no longer the one stored. `account` is null for
  * the device namespace, which has no cloud to wait for.
  */
-export async function resolveDurability(
+export function resolveDurability(
   kind: DurableKind,
   documentId: string,
   revision: number,
   current: DocumentEnvelope<unknown> | null,
-  account: (() => Promise<DurabilityFacts>) | null,
-): Promise<DocumentDurability | null> {
+  facts: DurabilityFacts | null,
+): DocumentDurability | null {
   if (!current || current.documentId !== documentId || current.revision !== revision) return null;
   const at = (location: DocumentDurability['location'], error: string | null = null): DocumentDurability => ({
     kind,
@@ -261,17 +281,30 @@ export async function resolveDurability(
     location,
     error,
   });
-  if (!account) return at('device');
-  const facts = await account();
+  if (!facts) return at('device');
   const wanted = kind === 'draft' ? 'put-draft' : 'put';
   const pending = facts.pending.find(
-    (operation) => operation.documentId === documentId && operation.operation === wanted && operation.envelope.revision === revision,
+    (operation) =>
+      operation.documentId === documentId &&
+      operation.operation === wanted &&
+      operation.envelope.revision === revision &&
+      operation.envelope.updatedAt === current.updatedAt &&
+      jsonIdentity(operation.envelope.payload) === jsonIdentity(current.payload),
   );
-  if (pending) return pending.lastError ? at('failed', pending.lastError) : at('queued');
+  if (pending)
+    return {
+      ...(pending.lastError ? at('failed', pending.lastError) : at('queued')),
+      queued: true,
+      ...(pending.lastErrorCode === 'unreadable-remote-draft' ? { blocked: true } : {}),
+    };
   const rejected = facts.rejected.find((item) => item.operation === wanted && item.documentId === documentId && item.revision === revision);
   if (rejected) return at('failed', rejected.reason);
   // A revision has arrived only if the cloud confirmed it for exactly this document.
-  const arrived = facts.synced?.documentId === documentId && facts.synced.revision === revision;
+  const arrived =
+    facts.confirmed === true &&
+    facts.synced?.documentId === documentId &&
+    facts.synced.revision === revision &&
+    (facts.synced.updatedAt === undefined || facts.synced.updatedAt === current.updatedAt);
   return at(arrived ? 'synced' : 'queued');
 }
 
@@ -288,4 +321,96 @@ export function storedEnvelope(envelope: DocumentEnvelope<unknown>): DocumentEnv
   } catch {
     return envelope;
   }
+}
+
+/** Legacy rows get their token from the original bytes until the first committed write. */
+export function draftToken(envelope: DocumentEnvelope<unknown> | null, token?: string): string | null {
+  return envelope ? (token ?? jsonIdentity(envelope)) : null;
+}
+
+export function planDraftCommit(current: DraftSnapshot, write: DraftWrite) {
+  const conflict = current.token !== write.expected;
+  const same =
+    current.envelope && !current.envelope.incompatible && jsonIdentity(current.envelope.payload) === jsonIdentity(write.document);
+  const changed = !same || write.replace;
+  const displaced = changed && current.envelope && (write.replace || conflict) ? current.envelope : null;
+  // A divergent edition of the same task gets a stable shelf identity for its writing tab.
+  const branch =
+    displaced && !displaced.incompatible
+      ? envelopeDocument(
+          {
+            ...displaced.payload,
+            documentId: conflict
+              ? current.writer
+                ? `${current.writer}:${displaced.documentId}`
+                : createDocumentId()
+              : displaced.documentId,
+          },
+          displaced,
+        )
+      : displaced;
+  return {
+    conflict: conflict && !same,
+    updateHistory:
+      !conflict ||
+      changed ||
+      current.history?.documentId !== write.document.documentId ||
+      current.history.revision !== write.document.revision,
+    token: changed || !current.token ? createDocumentId() : current.token,
+    envelope: changed ? envelopeDocument(write.document, write.replace || conflict ? undefined : (current.envelope ?? undefined)) : null,
+    displaced: branch,
+  };
+}
+
+export function planArchiveImport(
+  archive: ArchiveImport,
+  current: readonly DocumentEnvelope<unknown>[],
+): {
+  scenes: DocumentEnvelope[];
+  result: ArchiveImportResult;
+} {
+  const ids = new Set(current.map((item) => item.documentId));
+  const titles = usedTitleKeys(current);
+  let renamed = 0;
+  const scenes = archive.scenes.map((item) => {
+    const payload = ids.has(item.documentId)
+      ? copyDocument(item.payload, 'import')
+      : {
+          ...item.payload,
+          provenance: { ...item.payload.provenance, source: 'import' as const },
+        };
+    ids.add(payload.documentId);
+    const desired = cleanSceneTitle(payload.scene.title);
+    const title = desired ? nextUniqueTitle(desired, titles) : '';
+    if (title) titles.add(sceneTitleKey(title));
+    if (title !== payload.scene.title) renamed++;
+    return envelopeDocument({ ...payload, scene: { ...payload.scene, title } }, item);
+  });
+  return { scenes, result: { imported: scenes.length, renamed, alreadyImported: false } };
+}
+
+export function localSceneCopy(envelope: DocumentEnvelope, scenes: readonly DocumentEnvelope<unknown>[], forceSuffix: boolean) {
+  const copy = copyDocument(envelope.payload);
+  const desired = cleanSceneTitle(copy.scene.title);
+  const title = desired ? nextUniqueTitle(desired, usedTitleKeys(scenes), forceSuffix) : '';
+  return envelopeDocument({ ...copy, scene: { ...copy.scene, title } });
+}
+
+export function sceneWithStatus(scene: DocumentEnvelope<unknown>, facts: DurabilityFacts | null): ReadDocumentEnvelope {
+  const value = resolveDurability('scene', scene.documentId, scene.revision, scene, facts);
+  const sync =
+    value?.location === 'device' ? 'local' : value?.location === 'synced' ? 'synced' : value?.location === 'failed' ? 'failed' : 'pending';
+  return { ...checkFormat(scene), sync };
+}
+
+/** Acknowledgement belongs to the actual envelope, even when branch clocks and revisions coincide. */
+export function confirmsEnvelope(current: DocumentEnvelope<unknown>, sent: ReadDocumentEnvelope): boolean {
+  const parsed = checkFormat(current);
+  return (
+    Boolean(parsed.incompatible) === Boolean(sent.incompatible) &&
+    parsed.documentId === sent.documentId &&
+    parsed.revision === sent.revision &&
+    parsed.updatedAt === sent.updatedAt &&
+    jsonIdentity(parsed.payload) === jsonIdentity(sent.payload)
+  );
 }

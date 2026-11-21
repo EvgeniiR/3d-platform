@@ -2393,6 +2393,7 @@ export interface DocumentArchive {
 interface ParsedDocumentArchive extends Omit<DocumentArchive, 'draft' | 'scenes'> {
   draft: DocumentEnvelope | null;
   scenes: DocumentEnvelope[];
+  unreadable: ReadDocumentEnvelope[];
 }
 
 export function downloadJson(value: DocumentState | DocumentArchive, filename: string): void {
@@ -2414,7 +2415,7 @@ export function downloadRawJson(value: unknown, filename: string): void {
 
 export type ImportedFile =
   | { kind: 'document'; document: DocumentState; warnings: DocumentIssue[] }
-  | { kind: 'archive'; archive: ParsedDocumentArchive; warnings: DocumentIssue[] };
+  | { kind: 'archive'; key: string; archive: ParsedDocumentArchive; warnings: DocumentIssue[] };
 
 /**
  * Reconciling the file's faces with the hull — only here, on import.
@@ -2446,14 +2447,17 @@ export async function readDocumentFile(file: File): Promise<ImportedFile> {
   if (isRecord(raw) && raw.format === 'stereometry-archive') {
     const archive = parseArchive(raw);
     if (!archive.ok) throw new DocumentImportError(archive.errors);
-    return { kind: 'archive', archive: archive.archive, warnings: archive.warnings };
+    const digest = await globalThis.crypto?.subtle?.digest('SHA-256', new TextEncoder().encode(text));
+    const key = digest ? Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('') : text;
+    return { kind: 'archive', key, archive: archive.archive, warnings: archive.warnings };
   }
-  const parsed = parseDocument(raw);
+  const payload = isRecord(raw) && raw.envelope === 'stereometry-envelope' && raw.version === 1 ? raw.payload : raw;
+  const parsed = parseDocument(payload);
   if (!parsed.ok) throw new DocumentImportError(parsed.errors);
   return {
     kind: 'document',
     document: parsed.document,
-    warnings: [...parsed.warnings, ...facesWarnings(raw, parsed.document)],
+    warnings: [...parsed.warnings, ...facesWarnings(payload, parsed.document)],
   };
 }
 
@@ -2486,13 +2490,33 @@ export function parseArchive(raw: unknown): ArchiveOutcome {
   }
   if (!Array.isArray(raw.scenes)) return { ok: false, errors: [{ path: 'scenes', message: tr('нужен список задач') }] };
   const scenes: DocumentEnvelope[] = [];
+  const unreadable: ReadDocumentEnvelope[] = [];
+  const read = (item: unknown, path: string) => {
+    const entry = new Issues();
+    const envelope = parseEnvelope(item, path, entry);
+    issues.warnings.push(...entry.warnings, ...entry.errors);
+    if (envelope) return envelope;
+    const original = isRecord(item) ? item : {};
+    const createdAt = optionalString(original.createdAt) ?? new Date().toISOString();
+    unreadable.push({
+      envelope: 'stereometry-envelope',
+      version: 1,
+      documentId: createDocumentId(),
+      revision: typeof original.revision === 'number' ? original.revision : 1,
+      createdAt,
+      updatedAt: optionalString(original.updatedAt) ?? createdAt,
+      title: optionalString(original.title) ?? '',
+      source: 'import',
+      payload: original.incompatible === true && original.envelope === 'stereometry-envelope' ? original.payload : item,
+      incompatible: true,
+    });
+    return null;
+  };
   for (const [index, item] of raw.scenes.entries()) {
-    const envelope = parseEnvelope(item, `scenes[${index}]`, issues);
+    const envelope = read(item, `scenes[${index}]`);
     if (envelope) scenes.push(envelope);
   }
-  // The archive may have no draft at all — that is no reason to reject the whole file.
-  const draft = raw.draft === undefined || raw.draft === null ? null : parseEnvelope(raw.draft, 'draft', issues);
-  if (issues.failed) return { ok: false, errors: issues.errors };
+  const draft = raw.draft === undefined || raw.draft === null ? null : read(raw.draft, 'draft');
   return {
     ok: true,
     warnings: issues.warnings,
@@ -2502,6 +2526,7 @@ export function parseArchive(raw: unknown): ArchiveOutcome {
       exportedAt: optionalString(raw.exportedAt) ?? new Date().toISOString(),
       draft,
       scenes,
+      unreadable,
     },
   };
 }

@@ -1,6 +1,7 @@
 import { readablePayload } from '../test/documentPayload';
 import { describe, expect, it } from 'vitest';
 import {
+  CloudConflictError,
   CloudRejectedError,
   CloudSync,
   CloudUnauthenticatedError,
@@ -145,9 +146,9 @@ class GatedRepository extends MemorySceneRepository {
   acceptGate: Promise<void> | null = null;
   acceptStarted = 0;
 
-  override async getDraft(...args: Parameters<MemorySceneRepository['getDraft']>) {
+  override async readDraft(...args: Parameters<MemorySceneRepository['readDraft']>) {
     if (this.getDraftGate) await this.getDraftGate;
-    return super.getDraft(...args);
+    return super.readDraft(...args);
   }
 
   override async draftSyncedPoint(...args: Parameters<MemorySceneRepository['draftSyncedPoint']>) {
@@ -338,35 +339,101 @@ describe('cloud sync', () => {
     expect(titles.filter((title) => title.startsWith('Общая сцена'))).toHaveLength(2);
   });
 
-  it("a pull/push race is resolved by the server: someone else's write is not overwritten", async () => {
+  it('uploads both different branches with identical revisions and timestamps after a pull/push race', async () => {
     const repository = accountRepository();
     const backend = new TestCloud();
     const engine = sync(repository, backend);
-    const local = await repository.saveScene(named('Общая сцена'), null);
+    const original = await repository.saveScene(named('Common title'), null);
     await engine.run();
 
-    // We edit here, and someone else's write gets in between our pull and push: the local
-    // divergence detection does not know about it yet, and the only arbiter is the precondition.
-    await repository.saveScene({ ...local.payload, revision: local.revision + 1 }, local.revision);
+    const localStatement = { mode: 'plain', text: 'Written locally', edited: true } as const;
+    const remoteStatement = { mode: 'plain', text: 'Written remotely', edited: true } as const;
+    const local = await repository.saveScene(
+      {
+        ...original.payload,
+        revision: original.revision + 1,
+        statement: localStatement,
+      },
+      original.revision,
+    );
     backend.putSceneStarted = () => {
       backend.putSceneStarted = null;
-      backend.writeElsewhere({
-        ...backend.scene(local.documentId)!,
-        revision: local.revision + 7,
-        updatedAt: '2030-01-01T00:00:00.000Z',
-        title: 'Общая сцена',
-        payload: { ...local.payload, revision: local.revision + 7 },
-      });
+      backend.writeElsewhere({ ...local, payload: { ...local.payload, statement: remoteStatement } });
     };
 
-    const status = await engine.run();
+    expect(await engine.run()).toMatchObject({ state: 'synced', pending: 0 });
+    await engine.run();
+    await engine.run();
+    expect(backend.scenes()).toHaveLength(2);
+    expect(backend.scene(original.documentId)?.payload.statement).toEqual(localStatement);
+    expect(backend.scenes().find((item) => item.documentId !== original.documentId)?.payload.statement).toEqual(remoteStatement);
+    expect(await repository.pendingOperations()).toHaveLength(0);
+    expect(await repository.documentDurability('scene', local.documentId, local.revision)).toMatchObject({ location: 'synced' });
+  });
 
-    expect(status.state).toBe('synced');
-    const titles = (await repository.listScenes()).items.map((item) => item.title);
-    expect(titles).toHaveLength(2);
-    expect(await repository.pendingOperations()).toEqual([]);
-    // The other device's work stayed in the cloud untouched.
-    expect(backend.scene(local.documentId)?.revision).toBe(local.revision + 7);
+  it('retains the original and its queued edit until a failed tombstone copy can be retried', async () => {
+    const options = { failWrites: false };
+    const repository = new MemorySceneRepository(options, 'account:teacher');
+    const backend = new TestCloud();
+    const engine = sync(repository, backend);
+    const original = await repository.saveScene(named('Scene deleted remotely'), null);
+    await engine.run();
+    const branch = await repository.saveScene(
+      {
+        ...original.payload,
+        revision: original.revision + 1,
+        statement: { mode: 'plain', text: 'Keep this local edit', edited: true },
+      },
+      original.revision,
+    );
+    backend.putSceneStarted = () => {
+      backend.putSceneStarted = null;
+      backend.deleteElsewhere(original.documentId);
+      options.failWrites = true;
+    };
+    expect(await engine.run()).toMatchObject({ state: 'error', pending: 1 });
+    expect((await repository.getScene(original.documentId))?.payload).toEqual(branch.payload);
+    options.failWrites = false;
+    expect(await engine.run()).toMatchObject({ state: 'synced', pending: 0 });
+    expect(backend.scenes()).toHaveLength(1);
+    expect(backend.scenes()[0].documentId).not.toBe(original.documentId);
+    expect(backend.scenes()[0].payload.statement).toEqual(branch.payload.statement);
+  });
+
+  it('keeps an unreadable conflicting draft verbatim and resumes the local queue when it becomes readable', async () => {
+    const repository = accountRepository();
+    const backend = new TestCloud();
+    const engine = sync(repository, backend);
+    const raw = { documentId: 'from-future', title: 'Newer draft', payload: { version: 1000, extra: ['retain', 'me'] } };
+    const local = await repository.saveDraft(named('Local draft'));
+    const namedAfter = await repository.saveScene(named('Other work can sync'), null);
+    const originalPut = backend.putDraft.bind(backend);
+    let writes = 0;
+    let unreadable = false;
+    backend.putDraft = async (...args) => {
+      writes++;
+      if (writes === 1) {
+        unreadable = true;
+        throw new CloudConflictError('newer draft', { seq: 7, deleted: false, document: null, unreadable: raw });
+      }
+      return originalPut(...args);
+    };
+    const originalRead = backend.getDraft.bind(backend);
+    backend.getDraft = () => (unreadable ? Promise.resolve({ seq: 7, document: null, seen: true, unreadable: raw }) : originalRead());
+
+    expect(await engine.run()).toMatchObject({ state: 'error', pending: 1 });
+    expect(backend.scene(namedAfter.documentId)?.title).toBe(namedAfter.title);
+    expect((await repository.listUnreadableDrafts()).map((item) => item.payload)).toEqual([raw]);
+    expect(await repository.documentDurability('draft', local.documentId, local.revision)).toMatchObject({
+      location: 'failed',
+      blocked: true,
+    });
+    await engine.run();
+    expect(writes).toBe(1);
+    expect(await repository.listUnreadableDrafts()).toHaveLength(1);
+    unreadable = false;
+    expect(await engine.run()).toMatchObject({ state: 'synced', pending: 0 });
+    expect(backend.draft()?.payload).toEqual(local.payload);
   });
 
   it('a deletion on another device wins, but the local edit is kept as a separate scene', async () => {

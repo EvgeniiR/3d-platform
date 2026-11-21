@@ -34,7 +34,11 @@ export function encodeReadableEnvelope(envelope: ReadDocumentEnvelope): Document
 
 /** Queue rows use the same document codec as the draft they accompany. */
 type EncodedOperation = OutboxOperation<DocumentEnvelope<unknown>>;
-type EncodedNewOperation = EncodedOperation extends infer O ? (O extends unknown ? Omit<O, 'id' | 'lastError'> : never) : never;
+type EncodedNewOperation = EncodedOperation extends infer O
+  ? O extends unknown
+    ? Omit<O, 'id' | 'lastError' | 'lastErrorCode'>
+    : never
+  : never;
 export function encodeOutboxOperation(operation: OutboxOperation): EncodedOperation;
 export function encodeOutboxOperation(operation: NewOutboxOperation): EncodedNewOperation;
 export function encodeOutboxOperation(operation: OutboxOperation | NewOutboxOperation): EncodedOperation | EncodedNewOperation {

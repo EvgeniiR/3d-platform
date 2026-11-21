@@ -22,6 +22,7 @@ export interface SaveInput {
   documentId: string;
   revision: number;
   namedRevision: number | null;
+  namedMatches?: boolean;
 }
 
 /**
@@ -42,7 +43,7 @@ export function workKey(work: { documentId: string; revision: number }): string 
 
 export function describeSaveState(input: SaveInput): SaveView {
   const { local, queued, documentId, revision, namedRevision } = input;
-  const expectedKind = namedRevision === revision ? 'scene' : 'draft';
+  const expectedKind = (input.namedMatches ?? namedRevision === revision) ? 'scene' : 'draft';
   // Asynchronous repository reads can still describe the previous screen revision.
   const durability =
     local === 'saved' &&
@@ -56,7 +57,7 @@ export function describeSaveState(input: SaveInput): SaveView {
     ? tr('Сохранено в библиотеке')
     : namedRevision === null
       ? tr('Черновик')
-      : namedRevision !== revision
+      : expectedKind === 'draft'
         ? tr('Изменения в черновике')
         : tr('Сохранение задачи');
   const base: SaveView = {
@@ -99,7 +100,7 @@ export function describeSaveState(input: SaveInput): SaveView {
         durability.error ?? tr('Облако не ответило.'),
         queued ? '' : tr(' Откройте «Не отправлено в облако» в аккаунте, чтобы отправить эту версию заново.'),
       ]),
-      retryable: queued,
+      retryable: queued && !durability.blocked,
       offerAccount: !queued,
     };
   return { ...base, detail: tr('в облаке') };

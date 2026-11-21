@@ -2,13 +2,13 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { act, useEffect, useReducer, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthState } from '../auth/useAuth';
 import type { CatalogBackend, CatalogDetail } from './catalog';
 import { copyDocument, type DocumentState } from './document';
-import { createSceneRepository } from './indexedDbRepository';
+import { createSceneRepository, IndexedDbSceneRepository } from './indexedDbRepository';
 import { createShareId } from './share';
-import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord } from './store';
+import { createInitialState, reducer, toDocumentState, toDraftHistoryRecord, type Action } from './store';
 import { useDocumentSession, type DocumentApplication, type PersistenceModal } from './useDocumentSession';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,6 +20,8 @@ type Session = ReturnType<typeof useDocumentSession>;
 interface Probe {
   session: Session;
   documentId: string;
+  document: DocumentState;
+  dispatch: (action: Action) => void;
   /** The address at every commit that changed the document on screen. */
   addressAtDocument: { documentId: string; hash: string }[];
   applications: DocumentApplication[];
@@ -45,6 +47,8 @@ function Harness({ catalog }: { catalog: CatalogBackend | null }) {
   });
   probe.session = session;
   probe.documentId = state.documentId;
+  probe.document = toDocumentState(state);
+  probe.dispatch = dispatch;
   useEffect(() => {
     probe.addressAtDocument.push({ documentId: state.documentId, hash: location.hash });
   }, [state.documentId]);
@@ -96,6 +100,8 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
   location.hash = '';
+  sessionStorage.clear();
+  vi.restoreAllMocks();
 });
 
 describe('useDocumentSession', () => {
@@ -109,6 +115,84 @@ describe('useDocumentSession', () => {
     expect(probe.session.hydrated).toBe(true);
     expect(probe.documentId).toBe(stored.documentId);
     expect(probe.applications).toContain('hydration');
+  });
+
+  it('does not rewrite an unchanged hydrated draft and treats a failed quota estimate as advisory', async () => {
+    const initial = reducer(createInitialState(), { type: 'set-scene-title', title: 'Saved at startup' });
+    const original = toDocumentState(initial);
+    const repository = createSceneRepository('device');
+    await repository.saveDraft(original);
+    await repository.saveDraftHistory(toDraftHistoryRecord(initial));
+    const commit = vi.spyOn(IndexedDbSceneRepository.prototype, 'commitDraft');
+    await mount();
+    await act(async () => probe.session.retryDraftSave());
+    expect(commit).not.toHaveBeenCalled();
+    expect(probe.session.workStored).toBe(true);
+
+    const estimate = vi.spyOn(probe.session.repository, 'storageUsage').mockRejectedValueOnce(new Error('Estimate failed'));
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Written despite estimate' }));
+    await act(async () => probe.session.retryDraftSave());
+    expect(estimate).toHaveBeenCalled();
+    expect(probe.session.workStored).toBe(true);
+    expect(probe.session.saveStatus).toBe('saved');
+    expect((await repository.getDraft())?.title).toBe('Written despite estimate');
+  });
+
+  it('keeps typing in memory after a failed read and shelves the unseen draft before the retry writes', async () => {
+    const initial = reducer(createInitialState(), { type: 'set-scene-title', title: 'Existing unseen draft' });
+    const repository = createSceneRepository('device');
+    await repository.saveDraft(toDocumentState(initial));
+    vi.spyOn(IndexedDbSceneRepository.prototype, 'readDraft').mockRejectedValueOnce(new Error('Disk read failed'));
+    await mount();
+    expect(probe.session.saveStatus).toBe('unavailable');
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'New work in memory' }));
+    expect((await repository.getDraft())?.title).toBe('Existing unseen draft');
+    await act(async () => probe.session.retryDraftSave());
+    expect(probe.session.workStored).toBe(true);
+    expect((await repository.getDraft())?.title).toBe('New work in memory');
+    expect((await repository.listRecovery()).map((item) => item.title)).toContain('Existing unseen draft');
+  });
+
+  it('opens a copy on save after a title edit, even while the teacher continues editing', async () => {
+    const repository = createSceneRepository('device');
+    const source = await repository.saveScene(
+      toDocumentState(
+        reducer(createInitialState(), {
+          type: 'set-scene-title',
+          title: 'Original title',
+        }),
+      ),
+      null,
+    );
+    await repository.saveDraft(source.payload);
+    await mount();
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Copy title' }));
+    expect(probe.session.saveAsCopy).toBe(true);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const save = probe.session.repository.saveScene.bind(probe.session.repository);
+    vi.spyOn(probe.session.repository, 'saveScene').mockImplementationOnce(async (...args) => {
+      await gate;
+      return save(...args);
+    });
+    let saving!: Promise<void>;
+    await act(async () => {
+      saving = probe.session.saveCurrent();
+    });
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: 'Later edit during save' }));
+    await act(async () => {
+      release();
+      await saving;
+    });
+    const copy = await repository.findSceneByTitle('Copy title');
+    expect(copy?.documentId).toBe(probe.documentId);
+    expect(probe.document.scene.title).toBe('Later edit during save');
+    expect(probe.session.saveAsCopy).toBe(true);
+    expect((await repository.getScene(source.documentId))?.payload).toEqual(source.payload);
+    await act(async () => probe.dispatch({ type: 'set-scene-title', title: ' Copy   title ' }));
+    expect(probe.session.saveAsCopy).toBe(false);
   });
 
   it('consumes the address of a publication in the commit that shows its copy', async () => {

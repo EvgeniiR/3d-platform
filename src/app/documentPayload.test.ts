@@ -124,8 +124,10 @@ it('uses compact payloads in actual HTTP writes and preserves normalized caller 
     envelope = envelopeDocument(document),
     sent: unknown[] = [];
   vi.stubGlobal('fetch', async (_url: unknown, init?: RequestInit) => {
-    sent.push(JSON.parse(String(init?.body)));
-    return new Response(JSON.stringify({ seq: 1 }), { status: 200 });
+    const body = JSON.parse(String(init?.body));
+    sent.push(body);
+    if (body.shareId) return Response.json({ shareId: body.shareId }, { status: 201 });
+    return Response.json({ documentId: body.documentId, seq: 1 });
   });
   const backend = new HttpBackend('teacher');
   await backend.putDraft(envelope, null);

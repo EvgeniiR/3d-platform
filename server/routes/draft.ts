@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireSession } from '../auth/session';
+import { requireStorageSession } from '../auth/session';
 import { readWritePrecondition } from '../documents/preconditions';
 import { parseDocumentRecord } from '../documents/record';
 import { readDraft, writeDocument } from '../documents/store';
@@ -21,14 +21,14 @@ export const draftRoutes: FastifyPluginAsync = async (app) => {
   // 200 `{seq, document}`; an absent draft is `{seq: null, document: null}`, not 404.
   // Here `seq` belongs to the draft row (for a subsequent `If-Match`), not to the library.
   app.get('/', documentReadLimit(), async (request) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireStorageSession(app.db, request);
     return readDraft(app.db, userId);
   });
 
   // `If-Match: <seq>` or `If-None-Match: *`; the 409 gives the cloud draft whole — the client
   // needs it for `preserveDraftRecovery`. The origin is checked by the application hook.
   app.put('/', documentWriteLimit(), async (request) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireStorageSession(app.db, request);
     const precondition = readWritePrecondition(request);
     // The address contains no identifier: for the draft it changes over time, so there is
     // nothing to check it against except the document inside.

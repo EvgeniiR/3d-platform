@@ -22,7 +22,6 @@ import { tr } from '../i18n/messages';
  */
 
 import type { DocumentEnvelope, ReadDocumentEnvelope } from './document';
-import { copyDocument } from './document';
 import { jsonIdentity } from './jsonIdentity';
 import type { SceneRepository } from './repository';
 import { accountPersistenceScope } from './repository';
@@ -92,6 +91,7 @@ export interface CloudConflictState {
   /** A tombstone on the server; then `document` is `null`. */
   deleted: boolean;
   document: DocumentEnvelope | null;
+  unreadable?: unknown;
 }
 
 /**
@@ -211,6 +211,7 @@ class RetryBudget {
 const START_SYNC_PATIENCE_MS = 3000;
 
 export class CloudSync {
+  private unreadableDraft = false;
   private running: Promise<CloudStatus> | null = null;
   private rerunRequested = false;
   /**
@@ -218,7 +219,7 @@ export class CloudSync {
    * `runAtStart`. Absent, or closed, means the cache is never replaced: an incoming draft goes
    * to recovery. Only `runAtStart` ever opens it.
    */
-  private startWindow: { open: boolean; replacement: Promise<void> | null } | null = null;
+  private startWindow: { open: boolean; replacement: Promise<boolean> | null } | null = null;
   private status: CloudStatus = { state: 'pending', pending: 0, lastSyncedAt: null, error: null };
   /**
    * The cloud draft (its `seq`) that was last reported through `onRemoteDraftSetAside`. A draft
@@ -269,7 +270,10 @@ export class CloudSync {
       this.rerunRequested = true;
       return this.running;
     }
-    this.running = this.drain().finally(() => {
+    const locks = globalThis.navigator?.locks;
+    const exchange = async () =>
+      locks ? await locks.request(`stereometry-cloud:${this.backend.accountId}`, () => this.drain()) : this.drain();
+    this.running = exchange().finally(() => {
       this.running = null;
     });
     return this.running;
@@ -291,7 +295,7 @@ export class CloudSync {
    * it reports "not in time". After `inTime: false` has resolved, nothing replaces the draft.
    */
   async runAtStart(patienceMs: number = START_SYNC_PATIENCE_MS): Promise<{ inTime: boolean; done: Promise<CloudStatus> }> {
-    const window = { open: true, replacement: null as Promise<void> | null };
+    const window = { open: true, replacement: null as Promise<boolean> | null };
     this.startWindow = window;
     const done = this.run();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -318,6 +322,7 @@ export class CloudSync {
   }
 
   private async exchange(): Promise<CloudStatus> {
+    this.unreadableDraft = false;
     this.emit({ state: 'syncing', error: null });
     // «One retry per sync» is counted for the whole sync, not per operation, and the counter
     // lives here: without this limit two open devices get into a livelock on draft
@@ -330,10 +335,10 @@ export class CloudSync {
       await this.push(retries);
       const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER);
       return this.emit({
-        state: pending.length > 0 ? 'pending' : 'synced',
+        state: this.unreadableDraft ? 'error' : pending.length > 0 ? 'pending' : 'synced',
         pending: pending.length,
         lastSyncedAt: new Date().toISOString(),
-        error: null,
+        error: this.unreadableDraft ? unreadableDraftMessage() : null,
       });
     } catch (error) {
       const pending = await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER).catch(() => []);
@@ -353,7 +358,12 @@ export class CloudSync {
   private async push(retries: RetryBudget): Promise<void> {
     let head: number | null = null;
     for (;;) {
-      const batch = await this.repository.pendingOperations(25);
+      const operations = await this.repository.pendingOperations(this.unreadableDraft ? Number.MAX_SAFE_INTEGER : 25);
+      const batch = operations.filter((operation) => !this.unreadableDraft || operation.operation !== 'put-draft').slice(0, 25);
+      const blocked = this.unreadableDraft ? operations.find((operation) => operation.operation === 'put-draft') : undefined;
+      if (blocked && blocked.lastErrorCode !== 'unreadable-remote-draft') {
+        await this.repository.markOperationFailed(blocked.id, unreadableDraftMessage(), 'unreadable-remote-draft');
+      }
       if (batch.length === 0) return;
       // The queue has not moved after a whole pass — there is nowhere to go: better to end the
       // sync than to spin on the same operation.
@@ -362,8 +372,12 @@ export class CloudSync {
       for (const operation of batch) {
         try {
           if (operation.operation === 'delete') await this.pushDelete(operation, retries);
-          else if (operation.operation === 'put-draft') await this.pushDraft(operation.envelope, retries);
-          else await this.pushScene(operation.envelope);
+          else if (operation.operation === 'put-draft') {
+            if (!(await this.pushDraft(operation.envelope, retries))) {
+              await this.repository.markOperationFailed(operation.id, unreadableDraftMessage(), 'unreadable-remote-draft');
+              continue;
+            }
+          } else await this.pushScene(operation.envelope, retries);
         } catch (error) {
           if (error instanceof CloudRejectedError) {
             // The work is intact and lies on disk; it will not go to the cloud until the teacher
@@ -386,17 +400,23 @@ export class CloudSync {
    * Writing a named scene. The three outcomes of `409` from the contract matrix are resolved
    * here, and none of them leaves the work without an owner.
    */
-  private async pushScene(envelope: ReadDocumentEnvelope): Promise<void> {
+  private async pushScene(envelope: ReadDocumentEnvelope, retries: RetryBudget): Promise<void> {
+    if (envelope.incompatible)
+      throw new CloudRejectedError(tr('Эта версия задачи недоступна в открытой версии площадки.'), 'unreadable-local');
     const synced = await this.repository.syncedPoint(envelope.documentId);
     let precondition: CloudPrecondition = synced?.seq ?? null;
     for (let attempt = 0; ; attempt += 1) {
       try {
         const ack = await this.backend.putScene(envelope, precondition);
-        await this.repository.markSynced({
-          documentId: envelope.documentId,
-          revision: envelope.revision,
-          seq: ack.seq,
-        });
+        await this.repository.markSynced(
+          {
+            documentId: envelope.documentId,
+            revision: envelope.revision,
+            seq: ack.seq,
+            updatedAt: envelope.updatedAt,
+          },
+          envelope,
+        );
         return;
       } catch (error) {
         if (!(error instanceof CloudConflictError)) throw error;
@@ -410,20 +430,15 @@ export class CloudSync {
         if (current.deleted) {
           // Deletion wins: the row cannot be resurrected, so the local edit is kept as a
           // separate scene with a new documentId and a free title.
-          await this.keepLocalAfterRemoteDelete(envelope.documentId);
+          await this.repository.keepSceneAfterRemoteDelete(envelope.documentId);
           return;
         }
-        // The scene was changed on another device after our pull. The cloud one lands alongside
-        // as a separate scene, the local one stays in place and is not sent over someone else's.
-        // The confirmed point for the row becomes the cloud one: without that the next send
-        // would hit the same 409 again and create a second copy.
-        if (current.document) await this.acceptAsCopy(current.document);
-        await this.repository.markSynced({
-          documentId: envelope.documentId,
-          revision: current.document?.revision ?? envelope.revision,
-          seq: current.seq,
-        });
-        return;
+        if (!current.document) {
+          throw new CloudRejectedError(tr('Эта версия задачи недоступна в открытой версии площадки.'), 'unreadable-remote');
+        }
+        await this.repository.forkRemoteScene(current.document, current.seq, true);
+        if (!retries.spend()) throw error;
+        precondition = current.seq;
       }
     }
   }
@@ -449,21 +464,32 @@ export class CloudSync {
    * The account draft. One retry per sync: someone else's branch goes to recovery, the local
    * draft and its queue stay in place, and the same 409 is not resolved again in this sync.
    */
-  private async pushDraft(envelope: ReadDocumentEnvelope, retries: RetryBudget): Promise<void> {
+  private async pushDraft(envelope: ReadDocumentEnvelope, retries: RetryBudget): Promise<boolean> {
+    if (this.unreadableDraft) return false;
+    if (envelope.incompatible)
+      throw new CloudRejectedError(tr('Эта версия задачи недоступна в открытой версии площадки.'), 'unreadable-local');
     const synced = await this.repository.draftSyncedPoint();
     let precondition: CloudPrecondition = synced?.seq ?? null;
     for (;;) {
       try {
         const ack = await this.backend.putDraft(envelope, precondition);
-        await this.repository.markDraftSynced({
-          documentId: envelope.documentId,
-          revision: envelope.revision,
-          seq: ack.seq,
-        });
-        return;
+        await this.repository.markDraftSynced(
+          {
+            documentId: envelope.documentId,
+            revision: envelope.revision,
+            seq: ack.seq,
+            updatedAt: envelope.updatedAt,
+          },
+          envelope,
+        );
+        return true;
       } catch (error) {
         if (!(error instanceof CloudConflictError)) throw error;
         const current = error.current;
+        if (current && !current.deleted && !current.document) {
+          await this.setAsideUnreadableDraft(current.unreadable, current.seq);
+          return false;
+        }
         if (current?.document) await this.setAsideRemoteDraft(current.document, current.seq);
         if (!retries.spend()) throw error;
         precondition = current === null || current.deleted ? null : current.seq;
@@ -483,13 +509,14 @@ export class CloudSync {
       pendingOperations.filter((operation) => operation.operation === 'delete').map((operation) => operation.documentId),
     );
 
+    let acceptedAll = true;
     for (const { seq, envelope: incoming } of remote.changes) {
       const local = await this.repository.getScene(incoming.documentId);
       if (!local) {
         // Offline delete is represented by absence locally plus an outbox tombstone.
         // The still-present remote snapshot is stale until push applies that tombstone.
         if (pendingDeletes.has(incoming.documentId)) continue;
-        await this.accept(incoming, seq);
+        acceptedAll = (await this.accept(incoming, seq, null)) && acceptedAll;
         continue;
       }
       const synced = await this.repository.syncedPoint(incoming.documentId);
@@ -498,7 +525,10 @@ export class CloudSync {
       // the same comparison before issuing a `409`; without it one lost packet would create a
       // second copy of the teacher's work.
       if (sameDocument(local, incoming)) {
-        await this.repository.markSynced({ documentId: incoming.documentId, revision: incoming.revision, seq });
+        await this.repository.markSynced(
+          { documentId: incoming.documentId, revision: incoming.revision, seq, updatedAt: incoming.updatedAt },
+          incoming,
+        );
         continue;
       }
       const movedThere = synced === null || synced.seq !== seq;
@@ -514,10 +544,9 @@ export class CloudSync {
       // who got there first. The confirmed point becomes the cloud one, so a local edit waiting
       // in the queue is sent at the next step legitimately.
       if (movedHere && movedThere) {
-        await this.acceptAsCopy(incoming);
-        await this.repository.markSynced({ documentId: incoming.documentId, revision: incoming.revision, seq });
+        await this.repository.forkRemoteScene(incoming, seq, true);
       } else if (movedThere) {
-        await this.accept(incoming, seq);
+        acceptedAll = (await this.accept(incoming, seq, local)) && acceptedAll;
       }
     }
 
@@ -546,7 +575,7 @@ export class CloudSync {
 
     // The cursor moves only after the whole response has been applied: on an interruption some
     // of the changes arrive once more, and that is cheaper than never learning of them.
-    await this.repository.setCloudCursor(remote.seq);
+    if (acceptedAll) await this.repository.setCloudCursor(remote.seq);
   }
 
   /**
@@ -554,37 +583,41 @@ export class CloudSync {
    * moment before the write and the write is recorded in the same tick (`runAtStart`): no
    * `await` may separate the check from the call.
    */
-  private replaceCachedDraft(incoming: DocumentEnvelope, seq: number): Promise<void> | null {
+  private replaceCachedDraft(incoming: DocumentEnvelope, seq: number, token: string | null): Promise<boolean> | null {
     const window = this.startWindow;
     if (!window || !window.open) return null;
-    const write = this.repository.acceptRemoteDraft(incoming, seq);
+    const write = this.repository.acceptRemoteDraft(incoming, seq, token);
     window.replacement = write;
     return write;
   }
 
   private async pullDraft(): Promise<void> {
     const remote = await this.backend.getDraft();
-    // A missing or unparseable draft does not prove that a healthy local draft must be
-    // deleted. Deleting a draft is not part of the current product contract.
-    if (!remote.seen || !remote.document || remote.seq === null) return;
+    if (!remote.seen || remote.seq === null) return;
+    if (!remote.document) {
+      await this.setAsideUnreadableDraft(remote.unreadable, remote.seq);
+      return;
+    }
     const incoming = remote.document;
-    const local = await this.repository.getDraft();
+    const snapshot = await this.repository.readDraft();
+    const local = snapshot.envelope;
     if (!local) {
-      // After the teacher has been shown a new document, an incoming draft must not appear
-      // under it either: it waits in recovery.
-      const write = this.replaceCachedDraft(incoming, remote.seq);
-      if (write) await write;
-      else await this.setAsideRemoteDraft(incoming, remote.seq);
+      const write = this.replaceCachedDraft(incoming, remote.seq, snapshot.token);
+      if (!write || !(await write)) await this.setAsideRemoteDraft(incoming, remote.seq);
       return;
     }
     // Our own draft that arrived before its response: it is not someone else's branch and has
     // no business in recovery.
     if (sameDocument(local, incoming)) {
-      await this.repository.markDraftSynced({
-        documentId: incoming.documentId,
-        revision: incoming.revision,
-        seq: remote.seq,
-      });
+      await this.repository.markDraftSynced(
+        {
+          documentId: incoming.documentId,
+          revision: incoming.revision,
+          seq: remote.seq,
+          updatedAt: incoming.updatedAt,
+        },
+        incoming,
+      );
       return;
     }
     const pending = (await this.repository.pendingOperations(Number.MAX_SAFE_INTEGER)).some((item) => item.operation === 'put-draft');
@@ -596,9 +629,8 @@ export class CloudSync {
     // The active local draft and its queue stay in place, and the remote branch is kept
     // available in recovery. Only the starting hydration, before a React document is chosen,
     // may replace a clean cache in place.
-    const write = pending ? null : this.replaceCachedDraft(incoming, remote.seq);
-    if (write) await write;
-    else await this.setAsideRemoteDraft(incoming, remote.seq);
+    const write = pending || local.incompatible ? null : this.replaceCachedDraft(incoming, remote.seq, snapshot.token);
+    if (!write || !(await write)) await this.setAsideRemoteDraft(incoming, remote.seq);
   }
 
   /**
@@ -609,51 +641,48 @@ export class CloudSync {
    * notice.
    */
   private async setAsideRemoteDraft(incoming: DocumentEnvelope, seq: number): Promise<void> {
-    await this.repository.preserveDraftRecovery(incoming);
     if (this.reportedDraftSeq === seq) return;
+    // A remote draft can share the open board's document id. Its recovery slot must
+    // be independent so opening it leaves the displaced local draft recoverable.
+    const documentId = `cloud-draft:${incoming.documentId}`;
+    await this.repository.preserveDraftRecovery({
+      ...incoming,
+      documentId,
+      updatedAt: new Date().toISOString(),
+      payload: { ...incoming.payload, documentId },
+    });
     this.reportedDraftSeq = seq;
     this.onRemoteDraftSetAside(incoming);
   }
 
-  /**
-   * A deletion arrived against a local edit. The former row stays a tombstone, and the work
-   * the deletion caught lands as a separate scene: the deletion wins but takes nothing with it.
-   */
-  private async keepLocalAfterRemoteDelete(documentId: string): Promise<void> {
-    const local = await this.repository.getScene(documentId);
-    if (!local) return;
-    // The former row goes first — with it the title is freed, so the work usually keeps its
-    // name instead of getting a suffix out of the blue.
-    if (local.incompatible) {
-      await this.repository.preserveSceneRecovery(local);
-      await this.repository.removeRemoteScene(documentId);
-      return;
-    }
-    await this.repository.removeRemoteScene(documentId);
-    const desired = cleanSceneTitle(local.payload.scene.title);
-    const title = desired ? await this.repository.suggestUniqueSceneTitle(desired) : '';
-    const copy = copyDocument(local.payload, 'user');
-    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title } }, null, undefined, { preserveGeneratedTitle: true });
+  private async setAsideUnreadableDraft(raw: unknown, seq: number): Promise<void> {
+    this.unreadableDraft = true;
+    if (raw === undefined) return;
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const now = new Date().toISOString();
+    await this.repository.preserveUnreadable({
+      envelope: 'stereometry-envelope',
+      version: 1,
+      documentId: `cloud-draft-${seq}`,
+      revision: typeof record.revision === 'number' ? record.revision : 1,
+      title: typeof record.title === 'string' ? record.title : '',
+      source: 'recovery',
+      createdAt: typeof record.createdAt === 'string' ? record.createdAt : now,
+      updatedAt: typeof record.updatedAt === 'string' ? record.updatedAt : now,
+      payload: raw,
+      incompatible: true,
+    });
   }
 
   /** A title is unique and local: an incoming scene must not take someone else's name. */
-  private async accept(incoming: DocumentEnvelope, seq: number): Promise<void> {
+  private async accept(incoming: DocumentEnvelope, seq: number, expected: ReadDocumentEnvelope | null): Promise<boolean> {
     const title = cleanSceneTitle(incoming.payload.scene.title);
     const clash = title ? await this.repository.findSceneByTitle(title) : null;
     if (clash && clash.documentId !== incoming.documentId) {
-      await this.acceptAsCopy(incoming);
-      return;
+      await this.repository.forkRemoteScene(incoming, seq, false);
+      return true;
     }
-    await this.repository.acceptRemoteScene(incoming, seq);
-  }
-
-  private async acceptAsCopy(incoming: DocumentEnvelope): Promise<void> {
-    const desired = cleanSceneTitle(incoming.payload.scene.title);
-    const unique = desired ? await this.repository.suggestUniqueSceneTitle(desired, undefined, true) : '';
-    const copy = copyDocument(incoming.payload, 'user');
-    await this.repository.saveScene({ ...copy, scene: { ...copy.scene, title: unique } }, null, undefined, {
-      preserveGeneratedTitle: true,
-    });
+    return this.repository.acceptRemoteScene(incoming, seq, expected);
   }
 
   async publishShare(record: ShareRecord): Promise<void> {
@@ -667,4 +696,10 @@ export class CloudSync {
   async listPublishedShares(): Promise<PublishedShare[]> {
     return this.backend.listPublishedShares();
   }
+}
+
+function unreadableDraftMessage(): string {
+  return tr(
+    'Черновик в облаке создан в другой версии площадки. Обновите страницу, чтобы продолжить обмен. Текущая работа сохранена на устройстве.',
+  );
 }

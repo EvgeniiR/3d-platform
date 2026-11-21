@@ -5,11 +5,11 @@ import type { SceneRepository } from './repository';
 
 export async function createDocumentArchive(
   current: DocumentState,
-  repository: Pick<SceneRepository, 'listAllScenes'>,
+  repository: Pick<SceneRepository, 'listAllScenes'> & Partial<Pick<SceneRepository, 'listUnreadableDrafts'>>,
   now = new Date().toISOString(),
 ): Promise<DocumentArchive & { draft: DocumentEnvelope }> {
   // A single scoped read avoids page boundaries shifting while the library changes.
-  const scenes = await repository.listAllScenes();
+  const [scenes, unreadable] = await Promise.all([repository.listAllScenes(), repository.listUnreadableDrafts?.() ?? []]);
   const previous = scenes.find((scene) => scene.documentId === current.documentId);
   return {
     format: 'stereometry-archive',
@@ -18,6 +18,6 @@ export async function createDocumentArchive(
     draft: envelopeDocument(current, previous, now),
     // The current draft does not become another named scene. An older named revision
     // stays separate: exporting must not silently overwrite a teacher's saved task.
-    scenes,
+    scenes: [...scenes, ...unreadable],
   };
 }

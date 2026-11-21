@@ -28,6 +28,9 @@ interface TopbarProps {
   /** Opens the export window, where the file is made and downloaded. */
   onSaveToFile: () => void;
   onSave: () => void;
+  saveAsCopy?: boolean;
+  onSaveCopy?: () => void;
+  onRetryDraft?: () => void;
   onShare: () => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -53,6 +56,7 @@ const THEME_OPTIONS: { value: Theme; label: string; title: string }[] = [
 ];
 
 const COMPACT_TOOLBAR_QUERY = '(max-width: 1279px)';
+const INLINE_SAVE_COPY_QUERY = '(min-width: 1600px)';
 
 /** The guided lesson shows the same taskbook button, so its icon is shared, not copied. */
 export function Icon({ kind }: { kind: 'library' | 'undo' | 'redo' }) {
@@ -100,6 +104,8 @@ export function useTopbarHeight(active = true) {
 export function Topbar(props: TopbarProps) {
   const [narrow, setNarrow] = useState(() => window.matchMedia(COMPACT_TOOLBAR_QUERY).matches);
   const [expanded, setExpanded] = useState(false);
+  const [wideSave, setWideSave] = useState(() => window.matchMedia(INLINE_SAVE_COPY_QUERY).matches);
+  const inlineSaveCopy = wideSave && !props.saveAsCopy && props.onSaveCopy !== undefined;
   const header = useTopbarHeight();
   const trigger = useRef<HTMLButtonElement>(null);
   const helpTrigger = useRef<HTMLButtonElement>(null);
@@ -122,8 +128,14 @@ export function Topbar(props: TopbarProps) {
           (query.matches ? trigger.current : header.current?.querySelector<HTMLInputElement>('input'))?.focus();
         });
     };
+    const saveCopyQuery = window.matchMedia(INLINE_SAVE_COPY_QUERY);
+    const positionSaveCopy = () => setWideSave(saveCopyQuery.matches);
     query.addEventListener('change', resize);
-    return () => query.removeEventListener('change', resize);
+    saveCopyQuery.addEventListener('change', positionSaveCopy);
+    return () => {
+      query.removeEventListener('change', resize);
+      saveCopyQuery.removeEventListener('change', positionSaveCopy);
+    };
   }, []);
   useEffect(() => {
     if (!expanded) return;
@@ -143,7 +155,7 @@ export function Topbar(props: TopbarProps) {
   };
   const saveButton = (
     <Button key="save" variant={props.emphasizeSave ? 'primary' : 'default'} onClick={run(props.onSave)}>
-      {tr('Сохранить')}
+      {props.saveAsCopy ? tr('Сохранить копию') : tr('Сохранить')}
     </Button>
   );
   // Responsive groups and commands keep their semantic keys: a retained compact
@@ -235,6 +247,11 @@ export function Topbar(props: TopbarProps) {
           </div>
         ) : null}
         <div className="topbar__panel-group">
+          {!inlineSaveCopy && props.onSaveCopy ? (
+            <Button variant="ghost" className="topbar__item" onClick={run(props.onSaveCopy)}>
+              {tr('Сохранить копию…')}
+            </Button>
+          ) : null}
           <Button
             variant="ghost"
             className="topbar__item"
@@ -310,7 +327,10 @@ export function Topbar(props: TopbarProps) {
     </div>
   );
   return (
-    <header className={`topbar${narrow ? ' topbar--narrow' : ''}${expanded ? ' topbar--expanded' : ''}`} ref={header}>
+    <header
+      className={`topbar${narrow ? ' topbar--narrow' : ''}${expanded ? ' topbar--expanded' : ''}${props.saveAsCopy ? ' topbar--save-copy' : ''}`}
+      ref={header}
+    >
       <h1 className="sr-only">{props.appTitle}</h1>
       {narrow ? (
         <>
@@ -335,6 +355,7 @@ export function Topbar(props: TopbarProps) {
             {title}
             <div className="topbar__save">
               {saveButton}
+              {inlineSaveCopy && props.onSaveCopy ? <Button onClick={run(props.onSaveCopy)}>{tr('Сохранить копию…')}</Button> : null}
               {status}
             </div>
           </div>
@@ -349,6 +370,9 @@ export function Topbar(props: TopbarProps) {
       {props.save.issue && (
         <div className={`topbar__issue save-status__line--${props.save.tone}`} role="status">
           <span>{props.save.issue}</span>
+          {props.stage === 'unavailable' && props.onRetryDraft && (
+            <Button onClick={run(props.onRetryDraft)}>{tr('Повторить сохранение')}</Button>
+          )}
           {props.save.offerExport && <Button onClick={run(props.onSaveToFile)}>{tr('Экспортировать')}</Button>}
           {props.save.offerAccount && <Button onClick={run(props.onAccount)}>{tr('Открыть аккаунт')}</Button>}
           {props.save.retryable && <Button onClick={run(props.onRetry)}>{tr('Повторить отправку')}</Button>}

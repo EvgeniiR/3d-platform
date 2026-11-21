@@ -45,7 +45,7 @@ export type DocumentAction =
    * A completed save carries the original document identity and revision. Copies may
    * return a different identity, so the saved payload cannot identify the source.
    */
-  | { type: 'apply-saved'; document: DocumentState; base: number; sourceDocumentId: string }
+  | { type: 'apply-saved'; document: DocumentState; base: number; sourceDocumentId: string; sourceTitle?: string }
   | { type: 'set-scene-title'; title: string }
   | { type: 'set-message'; message: string | null; undo?: boolean; label?: string };
 
@@ -56,13 +56,20 @@ export type DocumentAction =
  * live endpoint or drag even when no durable revision has changed.
  * The source identity belongs to the save request; saved copies may have a new id.
  */
-export function acknowledgeSavedDocument(state: AppState, document: DocumentState, base: number, sourceDocumentId: string): AppState {
+export function acknowledgeSavedDocument(
+  state: AppState,
+  document: DocumentState,
+  base: number,
+  sourceDocumentId: string,
+  sourceTitle?: string,
+): AppState {
   if (state.documentId !== sourceDocumentId) return state;
-  if (state.revision !== base) {
+  const newer = state.revision !== base;
+  if (newer && sourceTitle === undefined) {
     // Keep newer work distinct from both the acknowledged and current revisions.
     return { ...state, revision: Math.max(state.revision, document.revision) + 1 };
   }
-  const titleChanged = state.scene.title !== document.scene.title;
+  const titleChanged = state.scene.title !== document.scene.title && (!newer || state.scene.title === sourceTitle);
   const scene = titleChanged ? { ...state.scene, title: document.scene.title } : state.scene;
   let history = state.history;
   if (titleChanged && (state.dragging || hasProvisionalConstructionPoint(state))) {
@@ -79,7 +86,7 @@ export function acknowledgeSavedDocument(state: AppState, document: DocumentStat
   return {
     ...state,
     documentId: document.documentId,
-    revision: document.revision,
+    revision: newer ? Math.max(state.revision, document.revision) + 1 : document.revision,
     provenance: document.provenance,
     libraryTaskId: document.provenance.libraryTaskId,
     scene,
@@ -198,7 +205,8 @@ export function applyDocumentState(state: AppState, document: DocumentState): Ap
 }
 
 export const documentHandlers: Handlers<DocumentAction> = {
-  'apply-saved': (state, action) => acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId),
+  'apply-saved': (state, action) =>
+    acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId, action.sourceTitle),
 
   // The quantity changes the record of the answer, not the task: the solution is recomputed
   // in place, and the revealed steps are carried over onto the new list by their stable ids.

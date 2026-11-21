@@ -75,7 +75,8 @@ function settled(state: AppState, action: Action): AppState {
 function reduce(state: AppState, action: Action): AppState {
   // Acknowledgments own no gesture or history entry; do not settle or reject them through
   // the ordinary editing guards below.
-  if (action.type === 'apply-saved') return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId);
+  if (action.type === 'apply-saved')
+    return acknowledgeSavedDocument(state, action.document, action.base, action.sourceDocumentId, action.sourceTitle);
 
   if (action.type === 'undo' || action.type === 'redo' || action.type === 'undo-figure-edits') {
     // History never resumes an explicit remaining-question capture, including gesture cancellation.

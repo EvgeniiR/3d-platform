@@ -10,6 +10,8 @@ import {
   DeleteSceneModal,
   ExportModal,
   IncomingShareStatusModal,
+  ImportCollisionModal,
+  ImportArchiveModal,
   Modal,
   ReplaceDocumentModal,
   SaveSceneModal,
@@ -69,6 +71,9 @@ export function DocumentDialogs({
     deleteStoredScene,
     findTitleConflict,
     saveFromDialog,
+    importArchive,
+    openImportedCopy,
+    replaceImportedScene,
     exportArchive,
     publicationPreview,
     signInFromPublicationPreview,
@@ -134,11 +139,32 @@ export function DocumentDialogs({
           onClose={() => setPersistenceModal({ kind: 'scenes' })}
         />
       ) : null}
+      {persistenceModal?.kind === 'import-archive' ? (
+        <ImportArchiveModal
+          archive={persistenceModal.archive}
+          details={persistenceModal.details}
+          onImport={() => importArchive(persistenceModal.archive)}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
+      {persistenceModal?.kind === 'import-file' ? (
+        <ImportCollisionModal
+          title={persistenceModal.existing.title || documentDisplayTitle(persistenceModal.document)}
+          confirmReplace={persistenceModal.confirmReplace}
+          onOpenCopy={() => openImportedCopy(persistenceModal.document)}
+          onAskReplace={() => setPersistenceModal({ ...persistenceModal, confirmReplace: true })}
+          onReplace={() => replaceImportedScene(persistenceModal.document, persistenceModal.existing)}
+          onClose={() => setPersistenceModal(null)}
+        />
+      ) : null}
       {persistenceModal?.kind === 'save' ? (
         <SaveSceneModal
+          key={persistenceModal.request.document.documentId}
           initialTitle={persistenceModal.request.initialTitle}
           documentId={persistenceModal.request.document.documentId}
           copy={persistenceModal.request.copy}
+          rename={persistenceModal.request.mode === 'rename'}
+          allowOverwrite={persistenceModal.request.mode === 'save' && persistenceModal.request.expectedRevision === null}
           onFindConflict={findTitleConflict}
           onSave={(title, overwrite) => saveFromDialog(persistenceModal.request, title, overwrite)}
           onClose={() => setPersistenceModal(persistenceModal.request.returnToScenes ? { kind: 'scenes' } : null)}

@@ -75,16 +75,19 @@ test('a named scene is created, updated and survives a reload', async ({ page })
   await page.getByLabel('Название задачи').fill('Урок о кубе');
   await saveCurrent(page);
   await expect(page.locator('.toast')).toContainText('Задача сохранена');
-
-  await page.getByLabel('Название задачи').fill('Урок о кубе — обновлён');
+  const originalId = await page.locator('.save-status').getAttribute('data-document');
+  await openFigureEditor(page);
+  await page.getByLabel('Длина ребра', { exact: true }).fill('7');
+  await expect(page.getByLabel('x вершины B', { exact: true })).toHaveValue('7');
   await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  // Writing is asynchronous: reloading is allowed only when the edit is already in the draft
-  // that this reload will read.
-  await waitForSavedDraft(page, 'Урок о кубе — обновлён');
+  await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
   await page.reload();
   await waitForScene(page);
-  await expect(page.getByLabel('Название задачи')).toHaveValue('Урок о кубе — обновлён');
+  await expect(page.getByLabel('Название задачи')).toHaveValue('Урок о кубе');
+  await expect(page.locator('.save-status')).toHaveAttribute('data-document', originalId!);
+  await openFigureEditor(page);
+  await expect(page.getByLabel('Длина ребра', { exact: true })).toHaveValue('7');
 });
 
 test('the local undo stack survives a reload beside the current draft', async ({ page }) => {
@@ -102,7 +105,41 @@ test('the local undo stack survives a reload beside the current draft', async ({
   await expect(page.getByRole('textbox', { name: 'Имя вершины A', exact: true })).toHaveValue('A');
 });
 
-test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', async ({ page }) => {
+test('an immediate reload keeps the last edit and its undo history', async ({ page }) => {
+  const title = page.getByLabel('Название задачи');
+  await waitForStoredWork(page);
+  await expect(title).toHaveValue('');
+  page.on('dialog', (dialog) => void dialog.accept());
+  await title.fill('После правки');
+  await page.reload();
+  await expect(title).toHaveValue('После правки');
+  await page.keyboard.press('Control+z');
+  await expect(title).toHaveValue('');
+});
+
+test('concurrent tabs preserve the displaced draft in Recent replacements', async ({ page, context }) => {
+  const title = page.getByLabel('Название задачи');
+  await title.fill('Общая подготовка');
+  await waitForStoredWork(page);
+  const other = await context.newPage();
+  await other.goto('/');
+  const otherTitle = other.getByLabel('Название задачи');
+  await expect(otherTitle).toHaveValue('Общая подготовка');
+  await title.fill('Урок для 10А');
+  await waitForStoredWork(page);
+  await otherTitle.fill('Урок для 10Б');
+  await waitForStoredWork(other);
+  await libraryButton(other).click();
+  const library = libraryDialog(other);
+  await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
+  await library.getByRole('tab', { name: /Недавние замены/ }).click();
+  await expect(library.getByRole('tabpanel', { name: /Недавние замены/ })).toContainText('Урок для 10А');
+  await expect(title).toHaveValue('Урок для 10А');
+  await other.reload();
+  await expect(otherTitle).toHaveValue('Урок для 10Б');
+});
+
+test('Ctrl/Cmd+S saves a retitled lesson as a working copy and keeps the original', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Горячая клавиша');
   await page.keyboard.press('Control+S');
   const firstSave = page.getByRole('dialog', { name: 'Сохранить задачу' });
@@ -111,16 +148,23 @@ test('Ctrl/Cmd+S repeats the main save without a modal step for a named task', a
   // The first save must finish: an edit on top of a write still in progress leaves
   // the status row the same, and «черновик» below would check the wrong thing.
   await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
+  const originalId = await page.locator('.save-status').getAttribute('data-document');
 
   await page.getByLabel('Название задачи').fill('Горячая клавиша — правка');
   await expect(page.locator('.save-status__line')).toHaveText('Изменения в черновике');
+  await expect(page.locator('.topbar').getByRole('button', { name: 'Сохранить копию', exact: true }).first()).toBeVisible();
   await page.keyboard.press('Control+S');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.save-status')).not.toHaveAttribute('data-document', originalId!);
   await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
   await waitForSavedDraft(page, 'Горячая клавиша — правка');
   await page.reload();
   await waitForScene(page);
   await expect(page.getByLabel('Название задачи')).toHaveValue('Горячая клавиша — правка');
+  await libraryButton(page).click();
+  const titles = libraryDialog(page).locator('.scene-card strong');
+  await expect(titles).toHaveCount(2);
+  expect((await titles.allTextContents()).sort()).toEqual(['Горячая клавиша', 'Горячая клавиша — правка']);
 });
 
 /**
@@ -194,7 +238,7 @@ test('Save a copy creates a new documentId and does not delete the original scen
   await page.getByLabel('Название задачи').fill('Оригинал');
   await saveCurrent(page);
   await libraryButton(page).click();
-  await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
+  await libraryDialog(page).getByRole('button', { name: 'Сохранить копию…', exact: true }).click();
   const saveCopy = page.getByRole('dialog', { name: 'Сохранить копию' });
   await expect(saveCopy.getByLabel('Название задачи')).toHaveValue('Оригинал (2)');
   await saveCopy.getByRole('button', { name: 'Сохранить копию' }).click();
@@ -203,30 +247,34 @@ test('Save a copy creates a new documentId and does not delete the original scen
   await expect(page.locator('.scene-card')).toHaveCount(2);
 });
 
-test('a matching name warns and is overwritten only explicitly', async ({ page }) => {
-  await page.getByLabel('Название задачи').fill('Первая сцена');
-  await saveCurrent(page);
-  await libraryButton(page).click();
-  await page.getByRole('button', { name: 'Сохранить копию' }).first().click();
-  const copyDialog = page.getByRole('dialog', { name: 'Сохранить копию' });
-  await copyDialog.getByLabel('Название задачи').fill('Вторая сцена');
-  await copyDialog.getByRole('button', { name: 'Сохранить копию' }).click();
-  await expect(copyDialog).toBeHidden();
-  // Wait for the copy to become current before checking a title conflict; otherwise
-  // Save would still update the original scene.
-  await expect(page.getByLabel('Название задачи')).toHaveValue('Вторая сцена');
-
-  await page.getByLabel('Название задачи').fill('  первая СЦЕНА  ');
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  const saveDialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
-  await expect(saveDialog).toContainText('уже существует');
-  await expect(saveDialog.getByRole('button', { name: 'Перезаписать задачу' })).toBeVisible();
-  await saveDialog.getByRole('button', { name: 'Перезаписать задачу' }).click();
-
-  await libraryButton(page).click();
-  await expect(page.locator('.scene-card')).toHaveCount(1);
-  await expect(page.locator('.scene-card strong')).toHaveText('первая СЦЕНА');
-});
+for (const overwrite of [false, true]) {
+  test(`a new lesson with an occupied name can ${overwrite ? 'explicitly replace that lesson' : 'use a free name'}`, async ({ page }) => {
+    await page.getByLabel('Название задачи').fill('Первая сцена');
+    await saveCurrent(page);
+    await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
+    const originalId = await page.locator('.save-status').getAttribute('data-document');
+    await moreItem(page, 'Новая задача');
+    const confirm = page.getByRole('button', { name: 'Начать новую задачу', exact: true });
+    if (await confirm.isVisible()) await confirm.click();
+    await expect(page.locator('.save-status')).not.toHaveAttribute('data-document', originalId!);
+    await page.getByLabel('Название задачи').fill('  первая СЦЕНА  ');
+    await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Сохранить задачу' });
+    await expect(dialog).toContainText('уже существует');
+    if (overwrite) {
+      await dialog.getByRole('button', { name: 'Перезаписать задачу', exact: true }).click();
+    } else {
+      await dialog.getByLabel('Название задачи').fill('Другая сцена');
+      await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    }
+    await expect(dialog).toBeHidden();
+    await libraryButton(page).click();
+    const titles = libraryDialog(page).locator('.scene-card strong');
+    const expected = overwrite ? ['первая СЦЕНА'] : ['Другая сцена', 'Первая сцена'];
+    await expect(titles).toHaveCount(expected.length);
+    expect((await titles.allTextContents()).sort()).toEqual(expected);
+  });
+}
 
 test('deletion replaces the scenes window with a visible confirmation and returns the list', async ({ page }) => {
   await page.getByLabel('Название задачи').fill('Удаляемая сцена');
@@ -271,6 +319,40 @@ test('the autosaved draft is restored without overwriting a named scene', async 
   await libraryButton(page).click();
   await expect(page.locator('.current-work')).toContainText('Изменения в черновике');
   await expect(page.locator('.scene-card strong')).toHaveText('Сохранённая версия');
+});
+
+test('opening an older exported lesson as a copy preserves the updated original', async ({ page }) => {
+  await saveCurrent(page, 'Куб');
+  const originalId = await page.locator('.save-status').getAttribute('data-document');
+  await moreItem(page, 'Сохранить в файл…');
+  const file = page.waitForEvent('download');
+  await page.getByRole('dialog', { name: 'Экспорт файлом' }).getByRole('button', { name: 'Текущая задача' }).click();
+  const path = await (await file).path();
+  if (!path) throw new Error('The exported lesson has no local file path');
+
+  await openFigureEditor(page);
+  const edge = page.getByLabel('Длина ребра', { exact: true });
+  await edge.fill('9');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.locator('.save-status__line')).toHaveText('Сохранено в библиотеке');
+  const chooser = page.waitForEvent('filechooser');
+  await moreItem(page, 'Открыть файл…');
+  await (await chooser).setFiles(path);
+  const collision = page.getByRole('dialog', { name: 'Открыть задачу из файла' });
+  await collision.getByRole('button', { name: 'Открыть копию' }).click();
+  await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Открыть задачу' }).click();
+  await expect(page.locator('.save-status')).not.toHaveAttribute('data-document', originalId!);
+  await openFigureEditor(page);
+  await expect(edge).toHaveValue('4');
+  await saveCurrent(page, 'Куб из файла');
+  await libraryButton(page).click();
+  const cards = libraryDialog(page).locator('.scene-card');
+  await expect(cards).toHaveCount(2);
+  await cards.filter({ has: page.getByText('Куб', { exact: true }) }).getByRole('button', { name: 'Открыть', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Открыть задачу' }).click();
+  await expect(page.locator('.save-status')).toHaveAttribute('data-document', originalId!);
+  await openFigureEditor(page);
+  await expect(edge).toHaveValue('9');
 });
 
 test('the archive is exported and an incompatible JSON is explained', async ({ page }) => {
@@ -531,7 +613,7 @@ test('a link hands over the lesson as the author left it and offers no separate 
 
 test('work identity and Save emphasis survive autosave, width changes and named updates', async ({ page }) => {
   const topbar = page.locator('.topbar');
-  const check = async (label: string, accented: boolean, title: string) => {
+  const check = async (label: string, accented: boolean, title: string, command = 'Сохранить') => {
     for (const width of [1920, 1280, 601, 600, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(topbar.getByLabel('Название задачи')).toHaveValue(title);
@@ -540,7 +622,7 @@ test('work identity and Save emphasis survive autosave, width changes and named 
       await expect(topbar.locator('.save-status__detail')).toHaveText('на устройстве');
       if (width >= 1280) await expect(topbar.locator('.save-status__detail')).toBeVisible();
       else await expect(topbar.locator('.save-status__detail')).toBeHidden();
-      const save = topbar.getByRole('button', { name: 'Сохранить', exact: true });
+      const save = topbar.getByRole('button', { name: command, exact: true }).first();
       if (accented) await expect(save).toHaveClass(/btn--primary/);
       else await expect(save).not.toHaveClass(/btn--primary/);
       await expect(save).toBeInViewport({ ratio: 1 });
@@ -558,7 +640,7 @@ test('work identity and Save emphasis survive autosave, width changes and named 
   await check('Сохранено в библиотеке', false, 'Именованная');
   await page.getByLabel('Название задачи').fill('Именованная — правка');
   await waitForStoredWork(page);
-  await check('Изменения в черновике', true, 'Именованная — правка');
+  await check('Изменения в черновике', true, 'Именованная — правка', 'Сохранить копию');
   await page.keyboard.press('Control+s');
   await waitForStoredWork(page);
   await check('Сохранено в библиотеке', false, 'Именованная — правка');
@@ -705,14 +787,15 @@ test('a damaged embedded link has a separate state and an explicit address clean
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
 });
 
-test('a failure of local application of a clean embedded copy loses neither the snapshot nor the hash', async ({ page }) => {
+test('a failure of local application of a clean embedded copy loses neither the snapshot nor the hash', async ({ page, browser }) => {
   const url = await embeddedLink(page, 'Снимок при отказе хранилища');
   const target = new URL(url);
   // A different search guarantees a full navigation, so addInitScript applies,
   // and the browser does not reduce the transition to a single hashchange of the current SPA.
   target.searchParams.set('storage-failure', '1');
   const expectedHash = target.hash;
-  await page.addInitScript(() => {
+  const recipient = await browser.newPage({ locale: 'ru-RU' });
+  await recipient.addInitScript(() => {
     Object.defineProperty(window, 'indexedDB', {
       configurable: true,
       value: {
@@ -723,15 +806,16 @@ test('a failure of local application of a clean embedded copy loses neither the 
     });
   });
 
-  await page.goto(target.toString());
-  const dialog = page.getByRole('dialog', { name: 'Открытие задачи из ссылки' });
+  await recipient.goto(target.toString());
+  const dialog = recipient.getByRole('dialog', { name: 'Открытие задачи из ссылки' });
   await expect(dialog).toContainText('Не удалось сохранить задачу из ссылки на устройстве');
   await expect(dialog).not.toContainText('ошибки сети');
   await expect(dialog.getByRole('button', { name: 'Повторить' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe(expectedHash);
+  await expect.poll(() => recipient.evaluate(() => location.hash)).toBe(expectedHash);
 
   await dialog.getByRole('button', { name: 'Убрать ссылку из адреса' }).click();
-  await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
+  await expect.poll(() => recipient.evaluate(() => location.hash)).toBe('');
+  await recipient.close();
 });
 
 test('a fast “New problem” blocks the board but never flashes the “Opening the problem” dialog', async ({ page }) => {

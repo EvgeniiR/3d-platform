@@ -70,7 +70,14 @@ it('keeps shares private to their owner list and never migrates them into discov
     title: 'Ссылка',
     payload: document(),
   };
-  expect((await request(app, 'POST', '/api/shares', owner.token, share)).statusCode).toBe(201);
+  const shared = await app.inject({
+    method: 'POST',
+    url: '/api/shares',
+    payload: share,
+    cookies: { session: owner.token },
+    headers: { origin: TEST_CONFIG.publicOrigin, 'x-expected-account': owner.id },
+  });
+  expect(shared.statusCode).toBe(201);
   expect((await request(app, 'GET', '/api/catalog')).json()).toEqual({ publications: [], nextCursor: null });
   expect((await request(app, 'GET', `/api/catalog/${ID}`)).statusCode).toBe(404);
   expect((await request(app, 'POST', '/api/catalog', owner.token, submission({ payload: share.payload }))).statusCode).toBe(201);

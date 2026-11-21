@@ -137,8 +137,8 @@ edit cannot silently break an inscribed solid, and a figure warning names the ve
 **Header and compact shell.** `src/ui/Topbar.tsx` is document-centred: Library (navigation), title, Save and work
 state, global Undo/Redo, then Share, Help and "More ▾" (one disclosure, not an ARIA menu, since it holds a select
 and a segmented control; it carries the device settings, language and theme). Targets are at least 40 px (48 px
-with a coarse pointer). Save keeps its label and position, and only meaningful work awaiting an explicit save
-gets the accent. At up to 1279 px, the compact bar keeps Save visible while Share, Undo/Redo and Help move into
+with a coarse pointer). The save button keeps its position and names the pending action, including “Save copy” when
+the teacher edits a saved title. Only meaningful work awaiting an explicit save gets the accent. At up to 1279 px, the compact bar keeps Save visible while Share, Undo/Redo and Help move into
 "More ▾"; Escape closes it and restores focus, modal commands first focus the persistent trigger, and error rows
 wrap instead of clamping. The drawing header holds representation tabs, figure fitting, notes and View; step-disclosure preferences sit under View → More settings → Solution. The "View" list is a `Popover`
 portaled inside the app (above drawers, below modal confirmations) so guided target discovery and theme inheritance work.

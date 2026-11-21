@@ -1972,7 +1972,7 @@ describe('archive', () => {
     expect(parsed.ok && parsed.archive.draft).toBeNull();
   });
 
-  it('reports exactly which scene of the archive has the error', () => {
+  it('reports which archived record is unreadable and keeps that record', () => {
     const parsed = parseArchive({
       format: 'stereometry-archive',
       version: 1,
@@ -1987,8 +1987,8 @@ describe('archive', () => {
         },
       ],
     });
-    expect(parsed.ok).toBe(false);
-    expect(!parsed.ok && parsed.errors[0].path).toContain('scenes[0].payload');
+    expect(parsed.ok && parsed.warnings[0].path).toContain('scenes[0].payload');
+    expect(parsed.ok && parsed.archive.unreadable[0].payload).toMatchObject({ createdAt: 'x' });
   });
 });
 

@@ -167,9 +167,8 @@ lost session, which moves the workspace to the device namespace until the next s
 For a signed-in person, the account owns the library; IndexedDB is its durable offline
 cache, recovery store, and queue. The technical rule never changes: **write to disk first.**
 Saving the draft, saving a scene, and deleting a scene all place the operation into the
-`outbox` in the same transaction as the work itself; sending it is `CloudSync`'s
-(`src/app/cloud.ts`) job, triggered by an occasion — sign-in, the network coming back, a
-save, a button — never by a timer.
+`outbox` in the same transaction as the work itself. Signing in, reconnecting, saving, opening the
+library or requesting a sync triggers the exchange in `src/app/cloud.ts`.
 
 **The server**, not the client, determines a conflict. The mechanism is a single column.
 
@@ -199,8 +198,8 @@ The product rule itself never changed: **on a conflict, both pieces of work are 
 
 | What happened | What the client does |
 |---|---|
-| the scene was changed on another device | the cloud version is placed alongside as a separate scene with a free title (`acceptAsCopy`), the local one stays in place |
-| the scene was deleted there while it is being edited here | deletion wins; the local edit is saved as a separate scene with a new `documentId` |
+| the scene was changed on another device | preserve the remote version once under a free title and upload the local version with the latest server precondition |
+| the scene was deleted there while it is being edited here | keep the remote deletion and record the local edit and its upload as an independent scene in one local transaction |
 | the draft was changed by another device | the other branch goes to recovery (`preserveDraftRecovery`), then **one** retry per exchange; when the pull or the `409` sets it aside (once per cloud draft), the teacher is told and offered the other version (“Open the other version”), which opens through the ordinary replace confirmation |
 | the scene was changed there while it is deleted here | the cloud version goes to recovery (`preserveSceneRecovery`), the deletion is carried out, **one** retry per exchange |
 
@@ -210,7 +209,7 @@ disappears silently.
 
 The "one retry per exchange" limit is mandatory: without it, two devices open at the same
 time fall into a livelock over autosaves. The budget is counted for the whole exchange and
-shared between `PUT /api/draft` and `DELETE /api/scenes/:id`.
+shared by scene updates, draft updates and scene deletions.
 
 **Idempotency is mandatory.** An operation leaves the queue only after the server responds,
 so a dropped connection after a successful write is guaranteed to leave it in the `outbox`,

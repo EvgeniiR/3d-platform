@@ -1,3 +1,4 @@
+import { jsonIdentity } from './jsonIdentity';
 import { encodeOutboxOperation } from './documentPayload';
 import { tr } from '../i18n/messages';
 import type { AppLocale } from '../i18n/locale';
@@ -7,7 +8,12 @@ import {
   isAccountPersistenceScope,
   RevisionConflictError,
   SceneTitleConflictError,
+  type ArchiveImport,
+  type ArchiveImportResult,
   type CloudSyncPoint,
+  type DraftCommit,
+  type DraftSnapshot,
+  type DraftWrite,
   type DocumentDurability,
   type DurableKind,
   type OutboxOperation,
@@ -15,6 +21,7 @@ import {
   type RejectedOperation,
   type SceneOverwriteToken,
   type SceneRepository,
+  type SceneSaveOptions,
   type ScenePage,
   type StorageUsage,
 } from './repository';
@@ -22,7 +29,13 @@ import {
   byRecency,
   checkFormat,
   cleanSceneTitle,
+  confirmsEnvelope,
   deleteOperation,
+  draftToken,
+  localSceneCopy,
+  planArchiveImport,
+  planDraftCommit,
+  sceneWithStatus,
   firstOperations,
   isSupersededByDraft,
   nextUniqueTitle,
@@ -53,7 +66,12 @@ import {
 interface MemoryNamespace {
   draft: DocumentEnvelope<unknown> | null;
   draftHistory: DraftHistoryRecord | null;
+  draftToken?: string;
+  draftWriter?: string;
+  receipts: Set<string>;
   draftSynced: CloudSyncPoint | null;
+  draftConfirmed: boolean;
+  confirmed: Set<string>;
   scenes: Map<string, DocumentEnvelope<unknown>>;
   recovery: DocumentEnvelope<unknown>[];
   unreadable: ShelvedUnreadable[];
@@ -68,7 +86,10 @@ function emptyMemoryNamespace(): MemoryNamespace {
   return {
     draft: null,
     draftHistory: null,
+    receipts: new Set(),
     draftSynced: null,
+    draftConfirmed: false,
+    confirmed: new Set(),
     scenes: new Map(),
     recovery: [],
     unreadable: [],
@@ -124,15 +145,52 @@ export class MemorySceneRepository implements SceneRepository {
   }
 
   async getDraft(): Promise<ReadDocumentEnvelope | null> {
-    const draft = this.data.draft;
-    const checked = checkFormat(draft);
-    if (draft && checked?.incompatible) {
-      const incoming = { envelope: draft, shelvedAt: new Date().toISOString() };
-      const plan = planUnreadableShelving(this.data.unreadable, incoming);
-      if (plan) this.data.unreadable = [...this.data.unreadable.filter((item) => !plan.remove.includes(item)), incoming];
-    }
-    return checked;
+    return (await this.readDraft()).envelope;
   }
+
+  async readDraft(): Promise<DraftSnapshot> {
+    const data = this.data;
+    const envelope = checkFormat(data.draft);
+    if (envelope?.incompatible) this.shelveUnreadable(envelope);
+    return { envelope, history: data.draftHistory, token: draftToken(data.draft, data.draftToken), writer: data.draftWriter ?? null };
+  }
+
+  async commitDraft(write: DraftWrite): Promise<DraftCommit> {
+    this.writable();
+    const data = this.data;
+    const plan = planDraftCommit(
+      {
+        envelope: checkFormat(data.draft),
+        history: data.draftHistory,
+        token: draftToken(data.draft, data.draftToken),
+        writer: data.draftWriter ?? null,
+      },
+      write,
+    );
+    if (plan.displaced?.incompatible) this.shelveUnreadable(plan.displaced);
+    else if (plan.displaced) this.shelve(plan.displaced);
+    if (plan.envelope) {
+      data.draft = storedEnvelope(plan.envelope);
+      data.draftConfirmed = false;
+      data.draftToken = plan.token;
+      data.draftWriter = write.writer;
+      if (this.isAccount) this.enqueue(putDraftOperation(plan.envelope));
+    }
+    if (plan.updateHistory) data.draftHistory = structuredClone(write.history);
+    return { token: plan.token, conflict: plan.conflict };
+  }
+
+  private shelveUnreadable(envelope: ReadDocumentEnvelope, pinned = false): void {
+    const incoming = { envelope, shelvedAt: new Date().toISOString(), pinned };
+    const plan = planUnreadableShelving(this.data.unreadable, incoming);
+    if (plan) this.data.unreadable = [...this.data.unreadable.filter((item) => !plan.remove.includes(item)), incoming];
+  }
+
+  async preserveUnreadable(envelope: ReadDocumentEnvelope): Promise<void> {
+    this.writable();
+    this.shelveUnreadable(envelope, true);
+  }
+
   async listUnreadableDrafts(): Promise<ReadDocumentEnvelope[]> {
     return [...this.data.unreadable].sort(unreadableOrder).map((item) => ({ ...item.envelope, incompatible: true as const }));
   }
@@ -150,6 +208,9 @@ export class MemorySceneRepository implements SceneRepository {
     this.writable();
     const envelope = envelopeDocument(document, this.data.draft ?? undefined);
     this.data.draft = storedEnvelope(envelope);
+    this.data.draftConfirmed = false;
+    delete this.data.draftToken;
+    delete this.data.draftWriter;
     if (this.isAccount) this.enqueue(putDraftOperation(envelope));
     return envelope;
   }
@@ -158,6 +219,9 @@ export class MemorySceneRepository implements SceneRepository {
     if (this.data.draft) this.shelve(this.data.draft);
     const envelope = envelopeDocument(document);
     this.data.draft = storedEnvelope(envelope);
+    this.data.draftConfirmed = false;
+    delete this.data.draftToken;
+    delete this.data.draftWriter;
     // `draftSynced` describes the row of the cloud draft, and replacing it with another
     // document's content is an ordinary write to the same row; there is nothing to reset.
     if (this.isAccount) this.enqueue(putDraftOperation(envelope));
@@ -179,17 +243,30 @@ export class MemorySceneRepository implements SceneRepository {
     expectedRevision: number | null,
     overwrite?: SceneOverwriteToken,
     /** Automatic import and recovery retain empty titles; ordinary Save requires a name. */
-    options?: { preserveGeneratedTitle: boolean },
+    options?: SceneSaveOptions,
   ): Promise<DocumentEnvelope> {
     this.writable();
     const title = cleanSceneTitle(document.scene.title);
     if (!title && !options?.preserveGeneratedTitle) throw new Error(tr('Введите название задачи'));
     const titledDocument = title === document.scene.title ? document : { ...document, scene: { ...document.scene, title } };
     const current = this.data.scenes.get(document.documentId);
-    if (expectedRevision !== null && (!current || current.revision !== expectedRevision)) throw new RevisionConflictError();
+    if (
+      (expectedRevision === null ? Boolean(current) : !current || current.revision !== expectedRevision) ||
+      (options?.expectedScene &&
+        current &&
+        (current.updatedAt !== options.expectedScene.updatedAt ||
+          jsonIdentity(checkFormat(current).payload) !== jsonIdentity(options.expectedScene.payload)))
+    )
+      throw new RevisionConflictError();
     const match = title ? [...this.data.scenes.values()].find((item) => storedTitleKey(item) === sceneTitleKey(title)) : undefined;
     if (match && match.documentId !== document.documentId) {
-      if (!overwrite || overwrite.documentId !== match.documentId || overwrite.revision !== match.revision) {
+      if (
+        !overwrite ||
+        overwrite.documentId !== match.documentId ||
+        overwrite.revision !== match.revision ||
+        (overwrite.updatedAt !== undefined && overwrite.updatedAt !== match.updatedAt) ||
+        (overwrite.payloadKey !== undefined && overwrite.payloadKey !== jsonIdentity(checkFormat(match).payload))
+      ) {
         throw new SceneTitleConflictError(checkFormat(match));
       }
       this.data.scenes.delete(match.documentId);
@@ -197,8 +274,23 @@ export class MemorySceneRepository implements SceneRepository {
     }
     const envelope = envelopeDocument(titledDocument, current);
     this.data.scenes.set(document.documentId, storedEnvelope(envelope));
+    this.data.confirmed.delete(document.documentId);
     if (this.isAccount) this.enqueue(putOperation(envelope));
     return envelope;
+  }
+  async importArchive(archive: ArchiveImport): Promise<ArchiveImportResult> {
+    this.writable();
+    const key = `import:${archive.key}`;
+    if (this.data.receipts.has(key)) return { alreadyImported: true, imported: 0, renamed: 0 };
+    const plan = planArchiveImport(archive, [...this.data.scenes.values()]);
+    for (const envelope of plan.scenes) {
+      this.data.scenes.set(envelope.documentId, storedEnvelope(envelope));
+      if (this.isAccount) this.enqueue(putOperation(envelope));
+    }
+    for (const envelope of archive.unreadable) this.data.unreadable.push({ envelope, shelvedAt: new Date().toISOString(), pinned: true });
+    if (archive.draft) this.shelve(archive.draft);
+    this.data.receipts.add(key);
+    return plan.result;
   }
   async deleteScene(documentId: string): Promise<void> {
     this.writable();
@@ -212,8 +304,8 @@ export class MemorySceneRepository implements SceneRepository {
   async completeOperation(id: number): Promise<void> {
     this.data.outbox = this.data.outbox.filter((item) => item.id !== id);
   }
-  async markOperationFailed(id: number, error: string): Promise<void> {
-    this.data.outbox = this.data.outbox.map((item) => (item.id === id ? { ...item, lastError: error } : item));
+  async markOperationFailed(id: number, error: string, code?: string): Promise<void> {
+    this.data.outbox = this.data.outbox.map((item) => (item.id === id ? { ...item, lastError: error, lastErrorCode: code } : item));
   }
   async rejectOperation(id: number, reason: string, code?: string, locale?: AppLocale): Promise<void> {
     const operation = this.data.outbox.find((item) => item.id === id);
@@ -237,17 +329,73 @@ export class MemorySceneRepository implements SceneRepository {
   async pendingDocumentIds(): Promise<Set<string>> {
     return new Set(this.data.outbox.filter((item) => item.operation !== 'put-draft').map((item) => item.documentId));
   }
-  async acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void> {
+  async acceptRemoteScene(envelope: DocumentEnvelope, seq: number, expected?: ReadDocumentEnvelope | null): Promise<boolean> {
+    const current = this.data.scenes.get(envelope.documentId);
+    if (expected !== undefined && (expected === null ? Boolean(current) : !current || !confirmsEnvelope(current, expected))) return false;
+    this.writable();
     this.data.scenes.set(envelope.documentId, storedEnvelope(envelope));
-    this.data.synced.set(envelope.documentId, { documentId: envelope.documentId, revision: envelope.revision, seq });
+    this.data.synced.set(envelope.documentId, {
+      documentId: envelope.documentId,
+      revision: envelope.revision,
+      seq,
+      updatedAt: envelope.updatedAt,
+    });
+    this.data.confirmed.add(envelope.documentId);
+    return true;
   }
-  async removeRemoteScene(documentId: string): Promise<void> {
+  async forkRemoteScene(envelope: DocumentEnvelope, seq: number, advancePrecondition: boolean): Promise<void> {
+    this.writable();
+    const key = `fork:${envelope.documentId}:${seq}`;
+    if (!this.data.receipts.has(key)) {
+      const copy = localSceneCopy(envelope, [...this.data.scenes.values()], true);
+      this.data.scenes.set(copy.documentId, storedEnvelope(copy));
+      this.enqueue(putOperation(copy));
+      this.data.receipts.add(key);
+    }
+    if (advancePrecondition && (this.data.synced.get(envelope.documentId)?.seq ?? -1) < seq) {
+      this.data.confirmed.delete(envelope.documentId);
+      this.data.synced.set(envelope.documentId, {
+        documentId: envelope.documentId,
+        revision: envelope.revision,
+        seq,
+        updatedAt: envelope.updatedAt,
+      });
+    }
+  }
+  async keepSceneAfterRemoteDelete(documentId: string): Promise<void> {
+    this.writable();
+    const local = checkFormat(this.data.scenes.get(documentId) ?? null);
+    if (!local) return;
+    if (local.incompatible) this.shelveUnreadable(local);
+    else {
+      const copy = localSceneCopy(
+        local,
+        [...this.data.scenes.values()].filter((row) => row.documentId !== documentId),
+        false,
+      );
+      this.data.scenes.set(copy.documentId, storedEnvelope(copy));
+      this.enqueue(putOperation(copy));
+    }
     this.data.scenes.delete(documentId);
     this.data.synced.delete(documentId);
   }
-  async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void> {
+  async removeRemoteScene(documentId: string): Promise<void> {
+    if (this.data.outbox.some((item) => item.operation === 'put' && item.documentId === documentId)) return;
+    this.data.confirmed.delete(documentId);
+    this.data.scenes.delete(documentId);
+    this.data.synced.delete(documentId);
+  }
+  async acceptRemoteDraft(envelope: DocumentEnvelope, seq: number, expected?: string | null): Promise<boolean> {
+    if (expected !== undefined && draftToken(this.data.draft, this.data.draftToken) !== expected) return false;
+    this.writable();
     this.data.draft = storedEnvelope(envelope);
-    this.data.draftSynced = { documentId: envelope.documentId, revision: envelope.revision, seq };
+    this.data.draftConfirmed = false;
+    delete this.data.draftToken;
+    delete this.data.draftWriter;
+    this.data.draftSynced = { documentId: envelope.documentId, revision: envelope.revision, seq, updatedAt: envelope.updatedAt };
+    this.data.draftHistory = null;
+    this.data.draftConfirmed = true;
+    return true;
   }
   async preserveDraftRecovery(envelope: ReadDocumentEnvelope): Promise<void> {
     this.shelve(envelope);
@@ -258,14 +406,21 @@ export class MemorySceneRepository implements SceneRepository {
   async draftSyncedPoint(): Promise<CloudSyncPoint | null> {
     return this.data.draftSynced;
   }
-  async markDraftSynced(point: CloudSyncPoint): Promise<void> {
+  async markDraftSynced(point: CloudSyncPoint, confirmed?: DocumentEnvelope): Promise<void> {
+    if ((this.data.draftSynced?.seq ?? -1) > point.seq) return;
     this.data.draftSynced = point;
+    const draft = this.data.draft;
+    this.data.draftConfirmed = Boolean(draft && confirmed && confirmsEnvelope(draft, confirmed));
   }
   async syncedPoint(documentId: string): Promise<CloudSyncPoint | null> {
     return this.data.synced.get(documentId) ?? null;
   }
-  async markSynced(point: CloudSyncPoint): Promise<void> {
+  async markSynced(point: CloudSyncPoint, confirmed?: DocumentEnvelope): Promise<void> {
+    if ((this.data.synced.get(point.documentId)?.seq ?? -1) > point.seq) return;
     this.data.synced.set(point.documentId, point);
+    const scene = this.data.scenes.get(point.documentId);
+    if (scene && confirmed && confirmsEnvelope(scene, confirmed)) this.data.confirmed.add(point.documentId);
+    else this.data.confirmed.delete(point.documentId);
   }
   async cloudCursor(): Promise<number> {
     return this.data.cursor;
@@ -281,14 +436,34 @@ export class MemorySceneRepository implements SceneRepository {
       revision,
       current,
       this.isAccount
-        ? async () => ({
+        ? {
             pending: this.data.outbox,
             rejected: this.data.rejected,
+            confirmed: kind === 'draft' ? this.data.draftConfirmed : this.data.confirmed.has(documentId),
             synced: kind === 'draft' ? this.data.draftSynced : (this.data.synced.get(documentId) ?? null),
-          })
+          }
         : null,
     );
   }
+
+  async listSceneStatuses(): Promise<ReadDocumentEnvelope[]> {
+    return [...this.data.scenes.values()]
+      .map((scene) =>
+        sceneWithStatus(
+          scene,
+          this.isAccount
+            ? {
+                pending: this.data.outbox,
+                rejected: this.data.rejected,
+                synced: this.data.synced.get(scene.documentId) ?? null,
+                confirmed: this.data.confirmed.has(scene.documentId),
+              }
+            : null,
+        ),
+      )
+      .sort(byRecency);
+  }
+
   async listAllScenes(): Promise<ReadDocumentEnvelope[]> {
     return [...this.data.scenes.values()].map((scene) => checkFormat(scene)!).sort(byRecency);
   }

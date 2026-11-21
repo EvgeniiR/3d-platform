@@ -48,7 +48,7 @@ describe('committed draft handoff at account boundaries', () => {
     const latest = work('Latest edit');
     session.publish(() => latest);
     const autosave = setTimeout(() => {
-      void session.autosave(() => latest)();
+      void session.autosave();
     }, 300);
     vi.advanceTimersByTime(190);
     detach();
@@ -66,13 +66,13 @@ describe('committed draft handoff at account boundaries', () => {
     storage();
     const { DraftSession, prepareProviderNavigation } = await load();
     const repository = new MemorySceneRepository();
-    const save = vi.spyOn(repository, 'saveDraft');
+    const save = vi.spyOn(repository, 'commitDraft');
     const session = new DraftSession('device', repository);
     const detach = session.attach();
     const latest = work('Shown before an effect failed');
     session.publish(() => latest);
     const timer = setTimeout(() => {
-      void session.autosave(() => latest)();
+      void session.autosave();
     }, 300);
     detach();
     clearTimeout(timer);
@@ -81,7 +81,7 @@ describe('committed draft handoff at account boundaries', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('waits for both writes after one rejects before releasing the next queued snapshot', async () => {
+  it('serializes a retry after an atomic write fails and commits the latest document with its history', async () => {
     storage();
     const { DraftSession } = await load();
     const repository = new MemorySceneRepository();
@@ -90,23 +90,20 @@ describe('committed draft handoff at account boundaries', () => {
     const old = work('Earlier');
     const latest = work('Latest');
     const held = deferred();
-    vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('quota'));
-    const history = vi.spyOn(repository, 'saveDraftHistory');
-    const original = repository.saveDraftHistory.bind(repository);
-    history.mockImplementationOnce(async (value) => {
+    const started = deferred();
+    vi.spyOn(repository, 'commitDraft').mockImplementationOnce(async () => {
+      started.resolve();
       await held.promise;
-      await original(value);
+      throw new Error('quota');
     });
-    const first = session
-      .autosave(() => old)()
-      .catch(() => false);
+    session.publish(() => old);
+    const first = session.autosave().catch(() => null);
+    await started.promise;
     session.publish(() => latest);
     const flush = session.flush();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(history).toHaveBeenCalledTimes(1);
+    expect(await repository.getDraft()).toBeNull();
     held.resolve();
-    expect(await first).toBe(false);
+    expect(await first).toBeNull();
     await flush;
     expect((await repository.getDraft())?.payload).toEqual(latest.document);
     expect(await repository.getDraftHistory()).toEqual(latest.history);
@@ -121,14 +118,13 @@ describe('committed draft handoff at account boundaries', () => {
     const old = work('Old');
     const incoming = work('Incoming');
     session.publish(() => old);
-    const timerSave = session.autosave(() => old);
-    const queuedSave = timerSave();
+    const queuedSave = session.autosave();
     const replacement = session.replace(incoming, old);
     const departure = session.flush();
-    expect(await queuedSave).toBe(false);
+    expect(await queuedSave).toBeNull();
     await replacement;
     await departure;
-    expect(await timerSave()).toBe(false);
+    expect(await session.autosave()).toBeNull();
     expect((await repository.getDraft())?.payload).toEqual(incoming.document);
     expect(await repository.getDraftHistory()).toEqual(incoming.history);
     expect((await repository.listRecovery(5))[0]?.payload).toEqual(old.document);
@@ -141,7 +137,7 @@ describe('committed draft handoff at account boundaries', () => {
     });
     const { DraftSession, departScope, departureBackup } = await load();
     const repository = new MemorySceneRepository();
-    vi.spyOn(repository, 'saveDraft').mockRejectedValue(new Error('disk full'));
+    vi.spyOn(repository, 'commitDraft').mockRejectedValue(new Error('disk full'));
     const session = new DraftSession('account:alice', repository);
     session.attach();
     const latest = work('Alice private work');
@@ -158,7 +154,7 @@ describe('committed draft handoff at account boundaries', () => {
     const store = storage();
     let module = await load();
     const repository = new MemorySceneRepository();
-    vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('quota'));
+    vi.spyOn(repository, 'commitDraft').mockRejectedValueOnce(new Error('quota'));
     const session = new module.DraftSession('device', repository);
     session.attach();
     const latest = work('Return to this work');
@@ -177,7 +173,7 @@ describe('committed draft handoff at account boundaries', () => {
     storage();
     let module = await load();
     const repository = new MemorySceneRepository();
-    vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('quota'));
+    vi.spyOn(repository, 'commitDraft').mockRejectedValueOnce(new Error('quota'));
     const session = new module.DraftSession('device', repository);
     session.attach();
     const old = work('Old unsaved');
@@ -185,7 +181,7 @@ describe('committed draft handoff at account boundaries', () => {
     await expect(module.prepareProviderNavigation()).rejects.toThrow();
     const latest = work('More recent');
     session.publish(() => latest);
-    await session.autosave(() => latest)();
+    await session.autosave();
     module = await load();
     expect(module.departureBackup('device')).toBeNull();
     expect((await repository.getDraft())?.payload).toEqual(latest.document);
@@ -200,33 +196,36 @@ it('cancels a queued autosave when crash unmount happens behind a slow earlier w
   const detach = session.attach();
   const held = deferred();
   const started = deferred();
-  const original = repository.saveDraft.bind(repository);
-  const save = vi.spyOn(repository, 'saveDraft').mockImplementationOnce(async (document) => {
+  const original = repository.commitDraft.bind(repository);
+  const save = vi.spyOn(repository, 'commitDraft').mockImplementationOnce(async (document) => {
     started.resolve();
     await held.promise;
     return original(document);
   });
   const first = work('Already writing');
   const failing = work('Committed before crash');
-  const writing = session.autosave(() => first)();
+  session.publish(() => first);
+  const writing = session.autosave();
   await started.promise;
-  const queued = session.autosave(() => failing)();
+  session.publish(() => failing);
+  const queued = session.autosave();
   detach();
   held.resolve();
   await writing;
-  expect(await queued).toBe(false);
+  expect(await queued).toBeNull();
   expect(save).toHaveBeenCalledTimes(1);
   expect((await repository.getDraft())?.payload).toEqual(first.document);
 });
 
-it('repairs a partially saved departure whose document is durable but undo write failed', async () => {
+it('repairs a legacy draft whose document is durable without the undo companion', async () => {
   storage();
   let module = await load();
   const repository = new MemorySceneRepository();
-  vi.spyOn(repository, 'saveDraftHistory').mockRejectedValueOnce(new Error('quota'));
+  vi.spyOn(repository, 'commitDraft').mockRejectedValueOnce(new Error('quota'));
   const session = new module.DraftSession('device', repository);
   session.attach();
   const latest = work('Keep Undo');
+  await repository.saveDraft(latest.document);
   session.publish(() => latest);
   expect(await module.departScope('device')).toBe(false);
   expect((await repository.getDraft())?.revision).toBe(latest.document.revision);
@@ -246,7 +245,7 @@ it('a stale storage backup cannot overwrite a newer durable revision when both r
   const initial = createInitialState();
   const old = work('Old', initial);
   session.publish(() => old);
-  vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('quota'));
+  vi.spyOn(repository, 'commitDraft').mockRejectedValueOnce(new Error('quota'));
   await expect(session.flush()).rejects.toThrow();
   store.removeItem.mockImplementation(() => {
     throw new Error('blocked');
@@ -256,7 +255,8 @@ it('a stale storage backup cannot overwrite a newer durable revision when both r
   });
   const newerState = reducer(reducer(initial, { type: 'set-scene-title', title: 'Old' }), { type: 'set-scene-title', title: 'Newer' });
   const newer = { document: toDocumentState(newerState), history: toDraftHistoryRecord(newerState) };
-  await session.autosave(() => newer)();
+  session.publish(() => newer);
+  await session.autosave();
   module = await load();
   const stale = module.departureBackup('device')!;
   expect(stale.document.revision).toBeLessThan(newer.document.revision);
@@ -289,14 +289,14 @@ it('rapid scope changes keep the combined departure barrier until both scopes fi
   const startedA = deferred();
   const heldB = deferred();
   const startedB = deferred();
-  const originalA = a.saveDraft.bind(a);
-  const originalB = b.saveDraft.bind(b);
-  vi.spyOn(a, 'saveDraft').mockImplementationOnce(async (document) => {
+  const originalA = a.commitDraft.bind(a);
+  const originalB = b.commitDraft.bind(b);
+  vi.spyOn(a, 'commitDraft').mockImplementationOnce(async (document) => {
     startedA.resolve();
     await heldA.promise;
     return originalA(document);
   });
-  vi.spyOn(b, 'saveDraft').mockImplementationOnce(async (document) => {
+  vi.spyOn(b, 'commitDraft').mockImplementationOnce(async (document) => {
     startedB.resolve();
     await heldB.promise;
     return originalB(document);
@@ -324,7 +324,7 @@ it('rapid scope changes keep the combined departure barrier until both scopes fi
   expect(done).toBe(true);
 });
 
-it('preserves both versions of an ambiguous equal revision without overwriting the durable board', async () => {
+it('restores the tab checkpoint while preserving a different equal-revision board in recovery', async () => {
   storage();
   let module = await load();
   const repository = new MemorySceneRepository();
@@ -332,7 +332,7 @@ it('preserves both versions of an ambiguous equal revision without overwriting t
   session.attach();
   const backupWork = work('Failed departure');
   session.publish(() => backupWork);
-  vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('quota'));
+  vi.spyOn(repository, 'commitDraft').mockRejectedValueOnce(new Error('quota'));
   await expect(session.flush()).rejects.toThrow();
   const other = { ...backupWork.document, scene: { ...backupWork.document.scene, title: 'Different same-revision content' } };
   await repository.saveDraft(other);
@@ -340,9 +340,10 @@ it('preserves both versions of an ambiguous equal revision without overwriting t
   module = await load();
   const backup = module.departureBackup('device')!;
   await new module.DraftSession('device', repository).recover(backup);
-  expect((await repository.getDraft())?.payload).toEqual(other);
-  expect((await repository.listRecovery(5))[0]?.payload).toEqual(backupWork.document);
-  expect(module.departureBackup('device')?.history).toEqual(backupWork.history);
+  expect((await repository.getDraft())?.payload).toEqual(backupWork.document);
+  expect((await repository.listRecovery(5))[0]?.title).toBe(other.scene.title);
+  expect(await repository.getDraftHistory()).toEqual(backupWork.history);
+  expect(module.departureBackup('device')).toBeNull();
 });
 
 it.each(['portable', 'retry', 'blocked'] as const)(
@@ -355,7 +356,7 @@ it.each(['portable', 'retry', 'blocked'] as const)(
       });
     const { DraftSession, departScope, prepareProviderNavigation, departureBackup } = await load();
     const previous = new MemorySceneRepository();
-    const save = vi.spyOn(previous, 'saveDraft').mockRejectedValue(new Error('disk full'));
+    const save = vi.spyOn(previous, 'commitDraft').mockRejectedValue(new Error('disk full'));
     const old = new DraftSession('account:previous', previous);
     const detach = old.attach();
     const retained = work('Previous account work');
@@ -377,31 +378,20 @@ it.each(['portable', 'retry', 'blocked'] as const)(
   },
 );
 
-it.each([true, false])(
-  'a newer draft allows an inactive memory-only backup to leave only with its matching durable history (%s)',
-  async (historyStored) => {
-    const store = storage();
-    store.setItem.mockImplementation(() => {
-      throw new Error('quota');
-    });
-    const { DraftSession, departScope, prepareProviderNavigation } = await load();
-    const repository = new MemorySceneRepository();
-    const session = new DraftSession('account:previous', repository);
-    const detach = session.attach();
-    const initial = createInitialState();
-    const previous = work('Previous', initial);
-    session.publish(() => previous);
-    vi.spyOn(repository, 'saveDraft').mockRejectedValueOnce(new Error('disk full'));
-    detach();
-    expect(await departScope('account:previous')).toBe(false);
-    const newerState = reducer(reducer(initial, { type: 'set-scene-title', title: 'Previous' }), {
-      type: 'set-scene-title',
-      title: 'Newer',
-    });
-    await repository.saveDraft(toDocumentState(newerState));
-    if (historyStored) await repository.saveDraftHistory(toDraftHistoryRecord(newerState));
-    if (historyStored) await expect(prepareProviderNavigation()).resolves.toBeUndefined();
-    else await expect(prepareProviderNavigation()).rejects.toThrow();
-    expect((await repository.getDraft())?.payload).toEqual(toDocumentState(newerState));
-  },
-);
+it('keeps a newer board from another writer when a checkpoint of the same problem is restored', async () => {
+  storage();
+  let module = await load();
+  const repository = new MemorySceneRepository();
+  const session = new module.DraftSession('device', repository);
+  const initial = createInitialState();
+  const old = work('Before reload', initial);
+  session.publish(() => old);
+  expect(session.checkpoint()).toBe(true);
+  const newer = work('Edited in another tab', reducer(initial, { type: 'set-scene-title', title: 'Interim' }));
+  await repository.commitDraft({ ...newer, expected: null, writer: 'other-tab', replace: false });
+
+  module = await load();
+  await new module.DraftSession('device', repository).recover(module.departureBackup('device')!);
+  expect((await repository.getDraft())?.payload).toEqual(old.document);
+  expect((await repository.listRecovery())[0]?.title).toBe(newer.document.scene.title);
+});

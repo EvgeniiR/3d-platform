@@ -1,6 +1,7 @@
 /** Auth departures preserve committed work without turning arbitrary unmounts into saves. */
 import { tr } from '../i18n/messages';
-import { envelopeDocument, type DocumentState } from './document';
+import { createDocumentId, envelopeDocument, type DocumentState } from './document';
+import { jsonIdentity } from './jsonIdentity';
 import type { DraftHistoryRecord } from './history';
 import type { PersistenceScope, SceneRepository } from './repository';
 import { sessionStore } from './crashRecovery';
@@ -13,25 +14,31 @@ export interface DraftWork {
 }
 const sessions = new Map<PersistenceScope, DraftSession>();
 const backups = new Map<PersistenceScope, DraftWork>();
-const retainedAt = new Map<PersistenceScope, number>();
+interface BackupBase {
+  expected: string | null;
+  writer: string;
+}
+const backupBases = new Map<PersistenceScope, BackupBase>();
 let departure: Promise<void> = Promise.resolve();
 const backupKey = (scope: PersistenceScope) => `stereometry:auth-departure:${scope}`;
 
-function retain(scope: PersistenceScope, work: DraftWork): void {
+function retain(scope: PersistenceScope, work: DraftWork, base: BackupBase): boolean {
   backups.set(scope, work);
-  const time = Date.now();
-  retainedAt.set(scope, time);
+  backupBases.set(scope, base);
   try {
-    sessionStore()?.setItem(backupKey(scope), JSON.stringify({ ...work, retainedAt: time }));
+    const storage = sessionStore();
+    if (!storage) return false;
+    storage.setItem(backupKey(scope), JSON.stringify({ ...work, ...base }));
+    return true;
   } catch {
-    /* The memory copy remains exportable. */
+    return false;
   }
 }
 
 function clear(scope: PersistenceScope, work: DraftWork): void {
   if (backups.get(scope) !== work) return;
   backups.delete(scope);
-  retainedAt.delete(scope);
+  backupBases.delete(scope);
   try {
     sessionStore()?.removeItem(backupKey(scope));
   } catch {
@@ -62,18 +69,13 @@ export function departureBackup(scope: PersistenceScope): DraftWork | null {
     });
     const work = { document, history: toDraftHistoryRecord(state) };
     backups.set(scope, work);
-    retainedAt.set(scope, typeof value.retainedAt === 'number' && Number.isFinite(value.retainedAt) ? value.retainedAt : 0);
+    if (typeof value.writer === 'string' && (value.expected === null || typeof value.expected === 'string')) {
+      backupBases.set(scope, { writer: value.writer, expected: value.expected });
+    }
     return work;
   } catch {
     return null;
   }
-}
-
-/** Await both members even after rejection: otherwise a late history write overtakes its successor. */
-export async function writeDraftWork(repository: SceneRepository, work: DraftWork): Promise<void> {
-  const results = await Promise.allSettled([repository.saveDraft(work.document), repository.saveDraftHistory(work.history)]);
-  const failure = results.find((result) => result.status === 'rejected');
-  if (failure?.status === 'rejected') throw failure.reason;
 }
 
 export class DraftSession {
@@ -82,7 +84,11 @@ export class DraftSession {
   private epoch = 0;
   private attached = false;
   private publication = 0;
+  private writtenPublication = 0;
   private workKey: string | undefined;
+  private expected: string | null | undefined;
+  private readonly writer = createDocumentId();
+
   constructor(
     readonly scope: PersistenceScope,
     readonly repository: SceneRepository,
@@ -93,6 +99,24 @@ export class DraftSession {
     if (key === undefined || key !== this.workKey) this.publication++;
     this.workKey = key;
     this.committed = build;
+  }
+
+  observe(token: string | null): void {
+    this.expected = token;
+  }
+
+  get dirty(): boolean {
+    return Boolean(this.committed) && this.publication !== this.writtenPublication;
+  }
+
+  /** A synchronous per-tab fallback survives a reload even if IndexedDB has not committed yet. */
+  checkpoint(): boolean {
+    if (!this.dirty || !this.committed) return true;
+    return retain(this.scope, this.committed(), this.backupBase());
+  }
+
+  private backupBase(): BackupBase {
+    return { expected: this.expected ?? null, writer: this.writer };
   }
 
   attach(): () => void {
@@ -109,47 +133,73 @@ export class DraftSession {
     return result;
   }
 
-  /** A replacement invalidates timers and queued autosaves created for the displaced board. */
-  autosave(build: () => DraftWork): () => Promise<boolean> {
+  private async write(work: DraftWork, replace = false): Promise<boolean> {
+    if (this.expected === undefined) {
+      // A failed read does not grant permission to write. A later successful read
+      // establishes that a displaced draft can be preserved.
+      const snapshot = await this.repository.readDraft();
+      this.expected = snapshot.envelope ? createDocumentId() : null;
+    }
+    const result = await this.repository.commitDraft({ ...work, ...this.backupBase(), replace });
+    this.expected = result.token;
+    return result.conflict;
+  }
+
+  private async saveLatest(untilCurrent: boolean): Promise<{ conflict: boolean; key: string | undefined } | null> {
+    if (!this.committed || !this.dirty) return null;
+    let conflict = false;
+    let key: string | undefined;
+    do {
+      const publication = this.publication;
+      key = this.workKey;
+      const work = this.committed();
+      try {
+        conflict = (await this.write(work)) || conflict;
+      } catch (error) {
+        retain(this.scope, work, this.backupBase());
+        throw error;
+      }
+      this.writtenPublication = publication;
+      const backup = backups.get(this.scope);
+      const base = backupBases.get(this.scope);
+      if (backup && (publication === this.publication || jsonIdentity(backup.document) === jsonIdentity(work.document))) {
+        clear(this.scope, backup);
+      } else if (backup && base?.writer === this.writer) {
+        // A page-hide backup for a later edit was captured while this write was in flight.
+        // It now descends from the token just committed to disk.
+        retain(this.scope, backup, this.backupBase());
+      }
+    } while (untilCurrent && this.attached && this.dirty);
+    return { conflict, key };
+  }
+
+  /** The epoch invalidates timers for the board being replaced. */
+  autosave(): Promise<{ conflict: boolean; key: string | undefined } | null> {
     const epoch = this.epoch;
-    return () =>
-      this.enqueue(async () => {
-        if (!this.attached || epoch !== this.epoch) return false;
-        const work = build();
-        // Once a backup exists, later edits supersede it even if this retry also fails.
-        const backup = backups.get(this.scope);
-        if (backup) retain(this.scope, work);
-        await writeDraftWork(this.repository, work);
-        if (backup) clear(this.scope, work);
-        return true;
-      });
+    return this.enqueue(() => (this.attached && epoch === this.epoch ? this.saveLatest(false) : Promise.resolve(null)));
   }
 
   replace(work: DraftWork, previous?: DraftWork): Promise<void> {
     this.epoch++;
     return this.enqueue(async () => {
-      if (previous) {
-        await writeDraftWork(this.repository, previous);
-        await this.repository.replaceDraft(work.document);
-        await this.repository.saveDraftHistory(work.history);
-      } else await writeDraftWork(this.repository, work);
+      if (previous && this.dirty) await this.write(previous);
+      await this.write(work, Boolean(previous));
       const backup = backups.get(this.scope);
       if (backup) clear(this.scope, backup);
       this.publish(() => work);
+      this.writtenPublication = this.publication;
     });
   }
 
+  markObserved(key: string): void {
+    this.workKey = key;
+    this.writtenPublication = this.publication;
+  }
+
   flush(untilCurrent = false): Promise<void> {
+    this.checkpoint();
     return this.enqueue(async () => {
-      if (!this.committed) return;
-      let writtenPublication: number;
-      do {
-        writtenPublication = this.publication;
-        const work = this.committed();
-        retain(this.scope, work);
-        await writeDraftWork(this.repository, work);
-        clear(this.scope, work);
-      } while (untilCurrent && this.attached && writtenPublication !== this.publication);
+      await this.saveLatest(untilCurrent);
     });
   }
 
@@ -158,36 +208,45 @@ export class DraftSession {
     do {
       epoch = this.epoch;
       await this.flush(true);
-      // A replacement requested while flush was running is queued behind it. Re-enter
-      // the queue so navigation waits for that replacement and its resulting snapshot.
     } while (this.attached && epoch !== this.epoch);
   }
 
   recover(work: DraftWork): Promise<boolean> {
     return this.enqueue(async () => {
-      const current = await this.repository.getDraft();
-      if (current && !current.incompatible) {
-        if (current.documentId === work.document.documentId && current.revision > work.document.revision) {
-          // A backup whose removal was blocked must not roll back a newer durable revision.
-          const history = await this.repository.getDraftHistory().catch(() => null);
-          const complete = history?.version === 1 && history.documentId === current.documentId && history.revision === current.revision;
-          if (complete) clear(this.scope, work);
-          // A newer document alone cannot prove its undo companion is durable as well.
-          return complete;
-        }
-        const differentDocument = current.documentId !== work.document.documentId;
-        const conflictingRevision =
-          !differentDocument &&
-          current.revision === work.document.revision &&
-          JSON.stringify(current.payload) !== JSON.stringify(work.document);
-        if (conflictingRevision || (differentDocument && Date.parse(current.updatedAt) >= (retainedAt.get(this.scope) ?? 0))) {
-          // Ambiguous ordering: keep the durable board and expose the backup
-          // on Recovery. Retain its undo companion until a later complete write succeeds.
-          await this.repository.preserveDraftRecovery(envelopeDocument(work.document));
-          return false;
-        }
+      const current = await this.repository.readDraft();
+      const base = backupBases.get(this.scope);
+      const readable = current.envelope && !current.envelope.incompatible ? current.envelope : null;
+      const same = readable && jsonIdentity(readable.payload) === jsonIdentity(work.document);
+      const complete =
+        current.history?.version === 1 &&
+        current.history.documentId === readable?.documentId &&
+        current.history.revision === readable.revision;
+      if (same && complete) {
+        clear(this.scope, work);
+        return true;
       }
-      await writeDraftWork(this.repository, work);
+      if (
+        base &&
+        current.writer === base.writer &&
+        readable?.documentId === work.document.documentId &&
+        readable.revision > work.document.revision &&
+        complete
+      ) {
+        clear(this.scope, work);
+        return true;
+      }
+      if (!base && readable && !same) {
+        // Older departure records have no transactional ancestry. Keep both when it is ambiguous.
+        if (readable.documentId === work.document.documentId && readable.revision > work.document.revision && complete) {
+          clear(this.scope, work);
+          return true;
+        }
+        await this.repository.preserveDraftRecovery(envelopeDocument({ ...work.document, documentId: createDocumentId() }));
+        clear(this.scope, work);
+        return false;
+      }
+      this.expected = base ? base.expected : current.token;
+      await this.write(work);
       clear(this.scope, work);
       return true;
     });
@@ -233,7 +292,7 @@ export async function prepareProviderNavigation(): Promise<void> {
 /** A provider round trip must not discard another namespace's memory-only failed departure. */
 async function preserveRetainedDepartures(): Promise<void> {
   for (const [scope, work] of backups) {
-    const serialized = JSON.stringify({ ...work, retainedAt: retainedAt.get(scope) ?? 0 });
+    const serialized = JSON.stringify({ ...work, ...backupBases.get(scope) });
     const storage = sessionStore();
     try {
       if (storage) {

@@ -136,7 +136,7 @@ test('the top durable status is not mixed with the global Account queue', async 
   await tasks.locator('.scene-card').filter({ hasText: 'Первая синхронизированная' }).getByRole('button', { name: 'Открыть' }).click();
   await confirmDocumentReplacement(page);
   await page.getByLabel('Название задачи').fill('Первая — офлайн-правка');
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await page.getByRole('button', { name: 'Сохранить копию', exact: true }).click();
   await expect(page.locator('.save-status__detail')).toHaveText('на устройстве · ждёт сеть');
 
   await libraryButton(page).click();
@@ -176,10 +176,15 @@ test('IndexedDB keeps the shared sync ancestor when a named scene is updated loc
   }, uid);
   expect(initial).toHaveLength(1);
 
-  await page.getByLabel('Название задачи').fill('Локальная следующая ревизия');
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.locator('.toast')).toContainText('Задача сохранена');
-  await expect(page.locator('.save-status__detail')).toHaveText('в облаке');
+  await libraryButton(page).click();
+  const tasks = libraryDialog(page);
+  const originalCard = tasks.locator('.scene-card').filter({ hasText: 'Синхронизированная ревизия' });
+  await originalCard.getByRole('button', { name: 'Действия', exact: true }).click();
+  await originalCard.getByRole('button', { name: 'Переименовать…', exact: true }).click();
+  const rename = page.getByRole('dialog', { name: 'Переименовать задачу' });
+  await rename.getByLabel('Название задачи').fill('Локальная следующая ревизия');
+  await rename.getByRole('button', { name: 'Переименовать', exact: true }).click();
+  await expect(rename).toBeHidden();
 
   const readUpdated = () =>
     page.evaluate((accountId) => {
@@ -205,7 +210,6 @@ test('IndexedDB keeps the shared sync ancestor when a named scene is updated loc
   expect(updated).toHaveLength(1);
   expect(updated[0].revision).toBeGreaterThan(initial[0].revision);
 
-  await libraryButton(page).click();
   const accountCards = page
     .getByRole('dialog', { name: 'Библиотека' })
     .locator('.scenes-section:not(.device-library) > .scene-cards > .scene-card');

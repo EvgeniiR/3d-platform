@@ -31,6 +31,8 @@ export class RevisionConflictError extends Error {
 export interface SceneOverwriteToken {
   documentId: string;
   revision: number;
+  updatedAt?: string;
+  payloadKey?: string;
 }
 
 export class SceneTitleConflictError extends Error {
@@ -58,7 +60,7 @@ export type OutboxOperation<Envelope = ReadDocumentEnvelope> = (
    */
   | { id: number; operation: 'delete'; documentId: string; seq: number | null; createdAt: string }
   | { id: number; operation: 'put-draft'; documentId: string; envelope: Envelope; createdAt: string }
-) & { lastError?: string };
+) & { lastError?: string; lastErrorCode?: string };
 
 /**
  * What the cloud confirmed for a row: its `seq` — the precondition of the next write
@@ -74,6 +76,7 @@ export interface CloudSyncPoint {
   documentId: string;
   revision: number;
   seq: number;
+  updatedAt?: string;
 }
 
 export type DurableKind = 'draft' | 'scene';
@@ -111,6 +114,8 @@ export interface DocumentDurability {
   revision: number;
   location: DurableLocation;
   error: string | null;
+  queued?: boolean;
+  blocked?: boolean;
 }
 
 export type PersistenceScope = 'device' | `account:${string}`;
@@ -123,9 +128,50 @@ export function isAccountPersistenceScope(scope: PersistenceScope): boolean {
   return scope.startsWith('account:');
 }
 
+export interface DraftSnapshot {
+  envelope: ReadDocumentEnvelope | null;
+  history: DraftHistoryRecord | null;
+  token: string | null;
+  writer: string | null;
+}
+
+export interface DraftWrite {
+  document: DocumentState;
+  history: DraftHistoryRecord;
+  expected: string | null;
+  writer: string;
+  replace: boolean;
+}
+
+export interface DraftCommit {
+  token: string;
+  conflict: boolean;
+}
+
+export interface ArchiveImport {
+  /** Derived from the original file; the receipt and all imported rows commit together. */
+  key: string;
+  scenes: DocumentEnvelope[];
+  draft?: DocumentEnvelope | null;
+  unreadable: ReadDocumentEnvelope[];
+}
+
+export interface ArchiveImportResult {
+  imported: number;
+  renamed: number;
+  alreadyImported: boolean;
+}
+
+export interface SceneSaveOptions {
+  preserveGeneratedTitle: boolean;
+  expectedScene?: ReadDocumentEnvelope;
+}
+
 export interface SceneRepository {
   /** Device data and each account's cache lie in non-overlapping namespaces. */
   readonly scope: PersistenceScope;
+  readDraft(): Promise<DraftSnapshot>;
+  commitDraft(write: DraftWrite): Promise<DraftCommit>;
   getDraft(): Promise<ReadDocumentEnvelope | null>;
   /** Local undo companion; it never enters envelopes, exports, recovery, or cloud. */
   getDraftHistory(): Promise<DraftHistoryRecord | null>;
@@ -147,8 +193,10 @@ export interface SceneRepository {
     expectedRevision: number | null,
     overwrite?: SceneOverwriteToken,
     /** Automatic import and recovery retain empty titles; ordinary Save requires a name. */
-    options?: { preserveGeneratedTitle: boolean },
+    options?: SceneSaveOptions,
   ): Promise<DocumentEnvelope>;
+  importArchive(archive: ArchiveImport): Promise<ArchiveImportResult>;
+  listSceneStatuses(): Promise<ReadDocumentEnvelope[]>;
   deleteScene(documentId: string): Promise<void>;
   listScenes(cursor?: string | null, limit?: number): Promise<ScenePage>;
   /** A complete scoped snapshot for local search; no repeated payload reads per page. */
@@ -160,7 +208,7 @@ export interface SceneRepository {
   /** The send is confirmed — the record is removed from the queue. */
   completeOperation(id: number): Promise<void>;
   /** The last attempt to send exactly this operation failed. */
-  markOperationFailed(id: number, error: string): Promise<void>;
+  markOperationFailed(id: number, error: string, code?: string): Promise<void>;
   /** A permanent refusal: the operation leaves the queue for the visible «not sent» list. */
   rejectOperation(id: number, reason: string, code?: string, locale?: AppLocale): Promise<void>;
   /** What the cloud rejected for good — the work's title and the reason, for the account window. */
@@ -175,11 +223,14 @@ export interface SceneRepository {
   /** Which scenes are waiting to be sent — for the badge next to the title. */
   pendingDocumentIds(): Promise<Set<string>>;
   /** Accepting a scene from the cloud: a write without queueing, so as not to send it back. */
-  acceptRemoteScene(envelope: DocumentEnvelope, seq: number): Promise<void>;
+  acceptRemoteScene(envelope: DocumentEnvelope, seq: number, expected?: ReadDocumentEnvelope | null): Promise<boolean>;
   /** A deletion accepted from the cloud does not create a reverse operation in the outbox. */
+  forkRemoteScene(envelope: DocumentEnvelope, seq: number, advancePrecondition: boolean): Promise<void>;
+  keepSceneAfterRemoteDelete(documentId: string): Promise<void>;
   removeRemoteScene(documentId: string): Promise<void>;
   /** The cloud draft is a separate account document, not a named scene. */
-  acceptRemoteDraft(envelope: DocumentEnvelope, seq: number): Promise<void>;
+  acceptRemoteDraft(envelope: DocumentEnvelope, seq: number, expected?: string | null): Promise<boolean>;
+  preserveUnreadable(envelope: ReadDocumentEnvelope): Promise<void>;
   preserveDraftRecovery(envelope: ReadDocumentEnvelope): Promise<void>;
   /**
    * The cloud branch of a **named** scene that a local deletion caught up with. The deletion
@@ -188,14 +239,14 @@ export interface SceneRepository {
    */
   preserveSceneRecovery(envelope: ReadDocumentEnvelope): Promise<void>;
   draftSyncedPoint(): Promise<CloudSyncPoint | null>;
-  markDraftSynced(point: CloudSyncPoint): Promise<void>;
+  markDraftSynced(point: CloudSyncPoint, confirmed?: DocumentEnvelope): Promise<void>;
   /**
    * The row whose state the cloud confirmed. The precondition of the next write is assembled
    * from its `seq`, and divergence is determined by the server: the local check of "did it
    * move there" remained an optimisation that saves a download.
    */
   syncedPoint(documentId: string): Promise<CloudSyncPoint | null>;
-  markSynced(point: CloudSyncPoint): Promise<void>;
+  markSynced(point: CloudSyncPoint, confirmed?: DocumentEnvelope): Promise<void>;
   /** The cursor of the incremental list: the last `seq` fully applied by the device. */
   cloudCursor(): Promise<number>;
   setCloudCursor(seq: number): Promise<void>;

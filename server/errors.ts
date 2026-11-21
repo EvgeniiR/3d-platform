@@ -43,6 +43,8 @@ export type ApiErrorCode =
   // password is not applied, the person sets one by the same link instead.
   | 'confirm-elsewhere'
   | 'unauthenticated'
+  | 'account-mismatch'
+  | 'account-scope-required'
   | 'forbidden-origin'
   | 'quota-scenes'
   | 'quota-bytes'
@@ -86,6 +88,8 @@ const ENGLISH_ERROR_FALLBACKS: Record<ApiErrorCode, string> = {
   'reset-token': 'This link is invalid or has expired. Request a new one.',
   'confirm-elsewhere': 'This link was opened in a different browser than the one used to register. Set a password to finish.',
   unauthenticated: 'Sign in to use cloud storage.',
+  'account-mismatch': 'The account in this tab changed. Your work is saved on this device.',
+  'account-scope-required': 'Reload the page to continue syncing with cloud storage.',
   'forbidden-origin': 'Open the application on its own website and try again.',
   'quota-scenes': 'Your cloud library is full. Your work is saved locally; remove an old lesson and try again.',
   'quota-bytes': 'Your cloud storage is full. Your work is saved locally; free some space and try again.',

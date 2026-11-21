@@ -378,6 +378,8 @@ function ScopedApp({
     durability,
     queuedRevision,
     namedRevision,
+    namedMatches,
+    saveAsCopy,
     workStored,
     scenes,
     recovery,
@@ -397,6 +399,8 @@ function ScopedApp({
     openFile,
     openSaveDialog,
     saveCurrent,
+    retryDraftSave,
+    renameStoredScene,
     addDeviceToAccount,
     startNewTask,
   } = session;
@@ -1179,7 +1183,7 @@ function ScopedApp({
     focusView,
     moveDisabled,
     saveCurrent,
-    saveBlocked: persistenceModal !== null,
+    saveBlocked: persistenceModal !== null && persistenceModal.kind !== 'scenes',
   });
 
   const cancelIncompatibleCapture = (): void => {
@@ -1311,6 +1315,7 @@ function ScopedApp({
     documentId: state.documentId,
     revision: state.revision,
     namedRevision,
+    namedMatches,
   });
 
   const showHelpWelcome =
@@ -1499,6 +1504,9 @@ function ScopedApp({
             onNew={startNewTask}
             onOpenFile={() => fileInputRef.current?.click()}
             onSave={() => void saveCurrent()}
+            saveAsCopy={saveAsCopy}
+            onSaveCopy={() => void saveCurrent(true)}
+            onRetryDraft={() => void retryDraftSave()}
             onShare={() => setPersistenceModal({ kind: 'share' })}
             onUndo={() => dispatch({ type: 'undo' })}
             onRedo={() => dispatch({ type: 'redo' })}
@@ -2207,15 +2215,14 @@ function ScopedApp({
           deviceDraft={deviceDraft}
           deviceScenes={deviceScenes}
           onClose={() => setPersistenceModal(null)}
-          onOpen={(document) => {
+          onOpen={(document, saved) => {
             setPersistenceModal(null);
-            requestDocument(document, true);
+            requestDocument(document, saved ?? null);
           }}
           onCopy={(document) => void openSaveDialog(document, true, true)}
-          onSaveCurrent={() => {
-            setPersistenceModal(null);
-            void saveCurrent();
-          }}
+          saveAsCopy={saveAsCopy}
+          onSaveCurrent={() => void saveCurrent()}
+          onRename={renameStoredScene}
           onAddDevice={(envelope) => void addDeviceToAccount(envelope)}
           onDelete={(scene) => setPersistenceModal({ kind: 'delete', scene })}
           onDiscardUnreadable={(scene) => setPersistenceModal({ kind: 'delete', scene, unreadable: true })}

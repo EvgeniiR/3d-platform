@@ -379,7 +379,7 @@ describe('Library preview navigation', () => {
     const open = [...row.querySelectorAll('button')].find((button) => button.textContent === 'Открыть');
     expect(open).toBeDefined();
     await act(async () => open!.click());
-    expect(handlers.onOpen).toHaveBeenCalledWith(CURRENT);
+    expect(handlers.onOpen).toHaveBeenCalledWith(CURRENT, saved);
     expect(handlers.onClose).not.toHaveBeenCalled();
     await act(async () => root.render(<TasksModal {...handlers} current={CURRENT} />));
     const shortcut = query('.tasks-scene-card button').find((button) => button.textContent === 'Открыта сейчас') as HTMLButtonElement;

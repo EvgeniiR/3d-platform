@@ -168,7 +168,7 @@ export async function confirmRegistration(token: string): Promise<RegistrationCo
  * quiet "still signed out": the form has just succeeded, and the teacher must be told that the
  * state could not be confirmed rather than left looking at a signed-out board.
  */
-async function refreshAuthUser(): Promise<void> {
+export async function refreshAuthUser(): Promise<void> {
   if (!authAvailable) throw new AuthUnavailableError();
   let user: AuthUser | null;
   try {

@@ -52,7 +52,7 @@ import {
   type ShareFetchOutcome,
   type ShareRecord,
 } from '../app/share';
-import { reportSignedOut } from '../auth/authService';
+import { refreshAuthUser, reportSignedOut } from '../auth/authService';
 import { CLOUD_API_BASE } from './config';
 
 /** Neutral text for everything that is not a trustworthy server response. */
@@ -136,7 +136,8 @@ function conflictState(raw: unknown): CloudConflictState | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.seq !== 'number') return null;
   const deleted = raw.deleted === true;
-  return { seq: raw.seq, deleted, document: deleted ? null : fromBody(raw.document) };
+  const document = deleted ? null : fromBody(raw.document);
+  return { seq: raw.seq, deleted, document, ...(!deleted && !document ? { unreadable: raw.document } : {}) };
 }
 
 function seqOf(raw: unknown, documentId: string): CloudWriteAck {
@@ -145,7 +146,8 @@ function seqOf(raw: unknown, documentId: string): CloudWriteAck {
     // present who knows what. For the queue this is a temporary failure.
     throw new Error(OFFLINE_MESSAGE);
   }
-  return { documentId: typeof raw.documentId === 'string' ? raw.documentId : documentId, seq: raw.seq };
+  if (raw.documentId !== documentId) throw new Error(OFFLINE_MESSAGE);
+  return { documentId, seq: raw.seq };
 }
 
 /** Conditional headers. Exactly one of the two is required on every write. */
@@ -154,6 +156,7 @@ function precondition(value: CloudPrecondition): Record<string, string> {
 }
 
 export class HttpBackend implements CloudBackend {
+  private accountChanged: string | null = null;
   constructor(
     readonly accountId: string,
     private readonly base: string = CLOUD_API_BASE,
@@ -244,7 +247,7 @@ export class HttpBackend implements CloudBackend {
     if (!isShareId(shareId)) return { kind: 'invalid' };
     let answer: unknown;
     try {
-      answer = await this.send(`/shares/${encodeURIComponent(shareId)}`, { method: 'GET' });
+      answer = await this.send(`/shares/${encodeURIComponent(shareId)}`, { method: 'GET', publicRead: true });
     } catch (error) {
       if (error instanceof CloudRejectedError && error.code === 'not-found') return { kind: 'not-found' };
       if (error instanceof CloudRejectedError && error.code === 'invalid-share-id') return { kind: 'invalid' };
@@ -266,8 +269,15 @@ export class HttpBackend implements CloudBackend {
     return sortPublishedShares(shares);
   }
 
-  private async send(path: string, options: { method: string; headers?: Record<string, string>; body?: unknown }): Promise<unknown> {
+  private async send(
+    path: string,
+    options: { method: string; headers?: Record<string, string>; body?: unknown; publicRead?: boolean },
+  ): Promise<unknown> {
     const headers: Record<string, string> = { accept: 'application/json', 'accept-language': appLocale(), ...options.headers };
+    if (!options.publicRead) {
+      if (this.accountChanged !== null) throw new CloudUnauthenticatedError(this.accountChanged);
+      headers['x-expected-account'] = this.accountId;
+    }
     if (options.body !== undefined) headers['content-type'] = 'application/json; charset=utf-8';
     let response: Response;
     try {
@@ -300,6 +310,11 @@ export class HttpBackend implements CloudBackend {
         reportSignedOut();
         return new CloudUnauthenticatedError(text);
       case 409:
+        if (code === 'account-mismatch') {
+          this.accountChanged = text;
+          void refreshAuthUser().catch(() => {});
+          return new CloudUnauthenticatedError(text);
+        }
         return new CloudConflictError(text, conflictState(body.current));
       case 400:
       case 403:

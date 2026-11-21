@@ -7,6 +7,7 @@ import type { CatalogBackend, CatalogDetail, CatalogPublication, TaskbookTarget 
 import { partitionByFavorite } from '../app/favorites';
 import type { FavoritesController } from '../app/useFavorites';
 import { downloadJson, downloadRawJson, parseDocument } from '../app/persist';
+import { jsonIdentity } from '../app/jsonIdentity';
 import { documentDisplayTitle } from '../app/displayTitle';
 import { LIBRARY, libraryStatementText, type LibraryTask } from '../tasks/library';
 import { PRESENTATIONS } from '../tasks/presentations';
@@ -95,10 +96,12 @@ export interface TasksModalProps {
   loadError?: string | null;
   onRetry?: () => void;
   onClose: () => void;
-  onOpen: (document: DocumentState) => void;
+  onOpen: (document: DocumentState, saved?: DocumentEnvelope) => void;
   onRestore?: (document: DocumentState) => void;
   onCopy: (document: DocumentState) => void;
   onSaveCurrent: () => void;
+  saveAsCopy?: boolean;
+  onRename?: (envelope: DocumentEnvelope) => void;
   onAddDevice: (envelope: DocumentEnvelope) => void;
   onDelete: (envelope: DocumentEnvelope) => void;
   onPickTask: (task: LibraryTask) => void;
@@ -284,7 +287,11 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
           .map((issue) => issue.message)
           .join(' · ');
   }, [item, unreadable]);
-  const openNow = kind === 'saved' && item.documentId === props.current.documentId && item.revision === props.current.revision;
+  const openNow =
+    kind === 'saved' &&
+    item.documentId === props.current.documentId &&
+    item.revision === props.current.revision &&
+    jsonIdentity(item.payload) === jsonIdentity(props.current);
   return (
     <li className="scene-card tasks-scene-card">
       <div className="scene-card__body">
@@ -321,7 +328,11 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
         ) : (
           <Button
             onClick={() =>
-              openNow ? props.onClose() : kind === 'recovery' ? (props.onRestore ?? props.onOpen)(item.payload) : props.onOpen(item.payload)
+              openNow
+                ? props.onClose()
+                : kind === 'recovery'
+                  ? (props.onRestore ?? props.onOpen)(item.payload)
+                  : props.onOpen(item.payload, item)
             }
           >
             {openNow ? tr('Открыта сейчас') : kind === 'recovery' ? tr('Восстановить копию') : tr('Открыть')}
@@ -344,6 +355,9 @@ function SceneCard({ item, kind, props }: { item: DocumentEnvelope; kind: SceneC
             >
               {tr('Скачать файл')}
             </Button>
+          ) : null}
+          {kind === 'saved' && !item.incompatible && props.onRename ? (
+            <Button onClick={() => props.onRename?.(item)}>{tr('Переименовать…')}</Button>
           ) : null}
           {kind === 'saved' ? (
             <Button variant="danger" onClick={() => props.onDelete(item)}>
@@ -1365,9 +1379,9 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 <div className="scene-card__actions">
                   <Button onClick={props.onClose}>{tr('Продолжить работу')}</Button>
                   <Button variant="primary" onClick={props.onSaveCurrent}>
-                    {tr('Сохранить')}
+                    {props.saveAsCopy ? tr('Сохранить копию') : tr('Сохранить')}
                   </Button>
-                  <Button onClick={() => props.onCopy(current)}>{tr('Сохранить копию')}</Button>
+                  <Button onClick={() => props.onCopy(current)}>{tr('Сохранить копию…')}</Button>
                 </div>
               </section>
               <Tabs

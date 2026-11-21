@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 
-import { requireSession } from '../auth/session';
+import { requireStorageSession } from '../auth/session';
 import { readMatchPrecondition, readWritePrecondition } from '../documents/preconditions';
 import { invalidDocumentIdError, isCloudDocumentId, parseDocumentRecord } from '../documents/record';
 import { deleteScene, listScenes, writeDocument } from '../documents/store';
@@ -20,7 +20,7 @@ import { documentReadLimit, documentWriteLimit } from '../rateLimit';
 export const sceneRoutes: FastifyPluginAsync = async (app) => {
   // The incremental list: `changes`, `deleted`, the new `seq` cursor, the `full` flag.
   app.get('/', documentReadLimit(), async (request) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireStorageSession(app.db, request);
     return listScenes(app.db, userId, readCursor(request.query));
   });
 
@@ -28,7 +28,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
   // The origin check is not called here: it is an application hook (`server/requestOrigin.ts`)
   // and fires before the body is parsed on any mutating request.
   app.put<{ Params: { documentId: string } }>('/:documentId', documentWriteLimit(), async (request) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireStorageSession(app.db, request);
     const documentId = request.params.documentId;
     if (!isCloudDocumentId(documentId)) throw invalidDocumentIdError();
     const precondition = readWritePrecondition(request);
@@ -41,7 +41,7 @@ export const sceneRoutes: FastifyPluginAsync = async (app) => {
 
   // Idempotent: a repeated deletion is 200 with the current `seq`, `404` does not occur here.
   app.delete<{ Params: { documentId: string } }>('/:documentId', documentWriteLimit(), async (request) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireStorageSession(app.db, request);
     const documentId = request.params.documentId;
     if (!isCloudDocumentId(documentId)) throw invalidDocumentIdError();
     const { seq } = readMatchPrecondition(request);

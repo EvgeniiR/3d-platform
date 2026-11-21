@@ -136,7 +136,12 @@ test('imported lessons beyond the first page remain searchable after reload', as
   const chooser = page.waitForEvent('filechooser');
   await dialog.getByRole('button', { name: 'Открыть файл', exact: true }).click();
   await (await chooser).setFiles({ name: 'lessons.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)) });
-  await expect(page.locator('.toast')).toContainText('Импортировано задач: 65');
+  const confirmation = page.getByRole('dialog', { name: 'Импорт архива задач' });
+  await expect(confirmation).toContainText('В архиве задач: 65');
+  await confirmation.getByRole('button', { name: 'Импортировать архив' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(page.locator('.toast')).toContainText('импортировано задач: 65');
+  await openTasks(page, 'Мои задачи');
   for (const stage of ['initial', 'reload']) {
     if (stage === 'reload') {
       await tasks(page).getByRole('button', { name: 'К чертежу', exact: true }).click();

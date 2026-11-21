@@ -1,6 +1,6 @@
-import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyDocument, DOCUMENT_VERSION, type DocumentState } from './document';
+import { copyDocument, DOCUMENT_VERSION, envelopeDocument, type DocumentState } from './document';
 import { IndexedDbSceneRepository } from './indexedDbRepository';
 import { MemorySceneRepository } from './memoryRepository';
 import {
@@ -331,7 +331,7 @@ describe.each(BACKENDS)('device/account namespaces (%s)', (_name, world) => {
       error: 'сеть недоступна',
     });
     await repository.completeOperation(put.id);
-    await repository.markSynced({ documentId: scene.documentId, revision: scene.revision, seq: 7 });
+    await repository.markSynced({ documentId: scene.documentId, revision: scene.revision, seq: 7 }, scene);
     expect(await repository.documentDurability('scene', scene.documentId, scene.revision)).toMatchObject({ location: 'synced' });
   });
 
@@ -604,4 +604,119 @@ describe('MemorySceneRepository options', () => {
     const broken = new MemorySceneRepository({ failWrites: true });
     await expect(broken.saveDraft(toDocumentState(createInitialState()))).rejects.toMatchObject({ name: 'QuotaExceededError' });
   });
+});
+
+describe.each(BACKENDS)('save recovery (%s)', (_name, world) => {
+  it.each(['device', 'account:first'] as const)(
+    'preserves diverging tabs and coalesces repeated edits of the same two branches (%s)',
+    async (scope) => {
+      const open = world();
+      const left = open(scope);
+      const right = open(scope);
+      const initial = createInitialState();
+      const draftWork = (title: string, state = initial) => {
+        const next = reducer(state, { type: 'set-scene-title', title });
+        return { document: toDocumentState(next), history: toDraftHistoryRecord(next) };
+      };
+      const first = draftWork('First branch');
+      const second = draftWork('Second branch');
+      expect(first.document.revision).toBe(second.document.revision);
+      const write = (repository: SceneRepository, work: typeof first, writer: string, expected: string | null) =>
+        repository.commitDraft({ ...work, writer, expected, replace: false });
+      const saved = await write(left, first, 'left', null);
+      expect((await write(right, second, 'right', null)).conflict).toBe(true);
+      const third = draftWork('First branch with another edit', reducer(initial, { type: 'set-scene-title', title: 'First branch' }));
+      expect((await write(left, third, 'left', saved.token)).conflict).toBe(true);
+      const snapshot = await right.readDraft();
+      expect(snapshot.envelope?.payload).toEqual(third.document);
+      expect(snapshot.history).toEqual(third.history);
+      expect((await right.listRecovery()).map((row) => row.title)).toEqual(expect.arrayContaining(['First branch', 'Second branch']));
+      const next = draftWork('First branch with two edits', reducer(initial, { type: 'set-scene-title', title: 'First branch' }));
+      expect((await write(left, next, 'left', snapshot.token)).conflict).toBe(false);
+      expect(await right.listRecovery()).toHaveLength(2);
+      if (scope !== 'device') {
+        const queue = await right.pendingOperations();
+        expect(queue).toHaveLength(1);
+        expect(queue[0]).toMatchObject({ operation: 'put-draft', envelope: { payload: next.document } });
+      }
+    },
+  );
+
+  it('lists the same error for a generated document through the batch and single-item paths', async () => {
+    const repository = world()('account:first');
+    const saved = await repository.saveScene(named('Generated statement'), null);
+    const put = (await repository.pendingOperations())[0];
+    await repository.markOperationFailed(put.id, 'offline');
+    expect(await repository.listSceneStatuses()).toMatchObject([{ documentId: saved.documentId, sync: 'failed' }]);
+    expect(await repository.documentDurability('scene', saved.documentId, saved.revision)).toMatchObject({
+      location: 'failed',
+      queued: true,
+      error: 'offline',
+    });
+  });
+
+  it('keeps stored versions unless a replacement presents the actual saved snapshot', async () => {
+    const repository = world()();
+    const saved = await repository.saveScene(named('Kept'), null);
+    const changed = { ...saved.payload, scene: { ...saved.payload.scene, title: 'Same revision and time' } };
+    await repository.acceptRemoteScene(envelopeDocument(changed, saved, saved.updatedAt), 3);
+    await expect(repository.saveScene(saved.payload, null)).rejects.toBeInstanceOf(RevisionConflictError);
+    await expect(
+      repository.saveScene(saved.payload, saved.revision, undefined, {
+        preserveGeneratedTitle: false,
+        expectedScene: saved,
+      }),
+    ).rejects.toBeInstanceOf(RevisionConflictError);
+    expect((await repository.getScene(saved.documentId))?.title).toBe('Same revision and time');
+  });
+
+  it('records compatible scenes, an archived draft and the original unreadable record once per import', async () => {
+    const repository = world()('account:first');
+    const saved = await repository.saveScene(named('Same title'), null);
+    const archivedDraft = envelopeDocument(named('Archived draft'));
+    const raw = { content: { unknownVersion: 900 }, envelope: 'future' };
+    const unreadable = { ...envelopeDocument(named('Future record')), payload: raw, incompatible: true as const };
+    const archive = { key: 'sample archive', scenes: [saved], draft: archivedDraft, unreadable: [unreadable] };
+    expect(await repository.importArchive(archive)).toEqual({ imported: 1, renamed: 1, alreadyImported: false });
+    expect(await repository.importArchive(archive)).toEqual({ imported: 0, renamed: 0, alreadyImported: true });
+    expect((await repository.listAllScenes()).map((row) => row.title).sort()).toEqual(['Same title', 'Same title (2)']);
+    expect((await repository.listUnreadableDrafts()).map((row) => row.payload)).toEqual([raw]);
+    expect((await repository.listRecovery()).map((row) => row.payload)).toEqual([archivedDraft.payload]);
+    expect(await repository.pendingOperations()).toHaveLength(2);
+  });
+});
+
+it('rolls back an archive and a tombstone move when IndexedDB refuses to queue their copies', async () => {
+  const repository = new IndexedDbSceneRepository('account:first', new IDBFactory());
+  const original = await repository.saveScene(named('Local edit'), null);
+  const archive = {
+    key: 'interrupted archive',
+    scenes: [envelopeDocument(named('First import')), envelopeDocument(named('Second import'))],
+    unreadable: [],
+  };
+  const add = IDBObjectStore.prototype.add;
+  let remaining = 2;
+  const injection = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(function (
+    this: IDBObjectStore,
+    value: unknown,
+    key?: IDBValidKey,
+  ) {
+    if (this.name === 'outbox' && --remaining === 0) throw new DOMException('Disk full', 'QuotaExceededError');
+    return add.call(this, value, key);
+  });
+  try {
+    await expect(repository.importArchive(archive)).rejects.toThrow('Disk full');
+    expect((await repository.listAllScenes()).map((row) => row.title)).toEqual(['Local edit']);
+    expect(await repository.pendingOperations()).toHaveLength(1);
+    remaining = 1;
+    await expect(repository.keepSceneAfterRemoteDelete(original.documentId)).rejects.toThrow('Disk full');
+    expect((await repository.getScene(original.documentId))?.payload).toEqual(original.payload);
+    expect(await repository.pendingOperations()).toHaveLength(1);
+  } finally {
+    injection.mockRestore();
+  }
+  expect((await repository.importArchive(archive)).imported).toBe(2);
+  await repository.keepSceneAfterRemoteDelete(original.documentId);
+  expect(await repository.getScene(original.documentId)).toBeNull();
+  expect((await repository.findSceneByTitle('Local edit'))?.documentId).not.toBe(original.documentId);
 });

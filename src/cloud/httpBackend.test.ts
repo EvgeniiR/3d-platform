@@ -69,9 +69,9 @@ afterEach(() => {
 
 describe('conditional write headers', () => {
   it('sends If-Match on update and If-None-Match on create', async () => {
-    const calls = stubFetch(respond(200, { documentId: 'x', seq: 12 }));
-    const backend = new HttpBackend('teacher');
     const scene = envelope('Сцена');
+    const calls = stubFetch(respond(200, { documentId: scene.documentId, seq: 12 }));
+    const backend = new HttpBackend('teacher');
 
     await backend.putScene(scene, 7);
     await backend.putScene(scene, null);
@@ -80,15 +80,17 @@ describe('conditional write headers', () => {
     expect(calls[0].url).toBe(`/api/scenes/${scene.documentId}`);
     expect(calls[0].init.credentials).toBe('same-origin');
     expect(calls[0].init.headers['if-match']).toBe('7');
+    expect(calls[0].init.headers['x-expected-account']).toBe('teacher');
     expect(calls[0].init.headers['content-type']).toBe('application/json; charset=utf-8');
     expect(calls[1].init.headers['if-none-match']).toBe('*');
     expect(calls[1].init.headers['if-match']).toBeUndefined();
   });
 
   it('returns the new seq as the write confirmation', async () => {
-    stubFetch(respond(200, { documentId: 'x', seq: 12 }));
-    await expect(new HttpBackend('teacher').putDraft(envelope('Черновик'), null)).resolves.toEqual({
-      documentId: 'x',
+    const draft = envelope('Черновик');
+    stubFetch(respond(200, { documentId: draft.documentId, seq: 12 }));
+    await expect(new HttpBackend('teacher').putDraft(draft, null)).resolves.toEqual({
+      documentId: draft.documentId,
       seq: 12,
     });
   });
@@ -256,5 +258,28 @@ describe('reading a snapshot by link', () => {
     const calls = stubFetch(respond(200, {}));
     await expect(new HttpBackend('anonymous').fetchShare('сломано')).resolves.toEqual({ kind: 'invalid' });
     expect(calls).toHaveLength(0);
+  });
+});
+
+it('stops a stale private exchange at account mismatch and leaves public links available', async () => {
+  const requests = stubFetch(
+    respond(409, { error: { code: 'account-mismatch', message: 'Active account changed' } }),
+    respond(404, { error: { code: 'not-found', message: 'Link missing' } }),
+  );
+  const backend = new HttpBackend('old-account');
+  await expect(backend.getDraft()).rejects.toBeInstanceOf(CloudUnauthenticatedError);
+  await expect(backend.listScenes(0)).rejects.toBeInstanceOf(CloudUnauthenticatedError);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].init.headers['x-expected-account']).toBe('old-account');
+  await expect(backend.fetchShare('kZ3rQ1pXbN7fH2sV')).resolves.toEqual({ kind: 'not-found' });
+  expect(requests[1].init.headers['x-expected-account']).toBeUndefined();
+});
+
+it('keeps the raw unreadable draft from a write conflict', async () => {
+  const raw = { title: 'Future draft', payload: { version: 1000 } };
+  stubFetch(respond(409, { error: { code: 'conflict' }, current: { seq: 9, deleted: false, document: raw } }));
+  await expect(new HttpBackend('teacher').putDraft(envelope('Draft'), 8)).rejects.toMatchObject({
+    name: 'CloudConflictError',
+    current: { seq: 9, document: null, unreadable: raw },
   });
 });

@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
 
 import { isShareId } from '../../src/app/share';
-import { requireSession } from '../auth/session';
+import { requireStorageSession } from '../auth/session';
 import { ApiError, shareNotFound } from '../errors';
 import { ownerRateKey } from '../rateLimit';
 import { parseShareSubmission } from '../shares/shareRecord';
@@ -46,7 +46,7 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
       preHandler: app.rateLimit({ max: PUBLISH_PER_DAY, timeWindow: '1 day', keyGenerator: byOwner }),
     },
     async (request, reply) => {
-      const ownerId = await requireSession(app.db, request);
+      const ownerId = await requireStorageSession(app.db, request);
       const share = parseShareSubmission(request.body);
 
       if ((await publishShare(app.db, ownerId, share)) === 'taken') {
@@ -67,7 +67,7 @@ export const shareRoutes: FastifyPluginAsync = async (app) => {
 
   // Owner only: others' snapshots are never listed, an anonymous request is a 401.
   app.get('/', { config: { rateLimit: { max: LIST_PER_HOUR, timeWindow: '1 hour', keyGenerator: byOwner } } }, async (request) => {
-    const ownerId = await requireSession(app.db, request);
+    const ownerId = await requireStorageSession(app.db, request);
     return { shares: await listOwnShares(app.db, ownerId) };
   });
 

@@ -1,3 +1,5 @@
+import type { ArchiveImport, SceneOverwriteToken } from '../app/repository';
+import { jsonIdentity } from '../app/jsonIdentity';
 import { tr } from '../i18n/messages';
 import { trRich } from './trRich';
 /** The taskbook and the short help. */
@@ -5,7 +7,6 @@ import { trRich } from './trRich';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Button, Segmented } from './atoms';
 import type { ReadDocumentEnvelope as DocumentEnvelope } from '../app/document';
-import type { SceneOverwriteToken } from '../app/repository';
 import { chooseShareKind, defaultShareKind, type ShareKind } from '../app/share';
 import type { IncomingShareState } from '../app/share';
 import './modals.css';
@@ -354,6 +355,8 @@ export function SaveSceneModal({
   initialTitle,
   documentId,
   copy,
+  rename = false,
+  allowOverwrite = false,
   onFindConflict,
   onSave,
   onClose,
@@ -361,6 +364,8 @@ export function SaveSceneModal({
   initialTitle: string;
   documentId: string;
   copy: boolean;
+  rename?: boolean;
+  allowOverwrite?: boolean;
   onFindConflict: (title: string) => Promise<DocumentEnvelope | null>;
   onSave: (title: string, overwrite?: SceneOverwriteToken) => Promise<SaveSceneResult>;
   onClose: () => void;
@@ -392,23 +397,31 @@ export function SaveSceneModal({
     return () => window.clearTimeout(timer);
   }, [cleaned, documentId, onFindConflict]);
 
-  const submit = async (): Promise<void> => {
-    if (!cleaned || busy) return;
+  const submit = async (overwrite?: DocumentEnvelope): Promise<void> => {
+    if (!cleaned || busy || (conflict && !overwrite)) return;
     setBusy(true);
     setError(null);
-    const result = await onSave(cleaned, conflict ? { documentId: conflict.documentId, revision: conflict.revision } : undefined);
+    const result = await onSave(
+      cleaned,
+      overwrite
+        ? {
+            documentId: overwrite.documentId,
+            revision: overwrite.revision,
+            updatedAt: overwrite.updatedAt,
+            payloadKey: jsonIdentity(overwrite.payload),
+          }
+        : undefined,
+    );
     if (result.kind === 'conflict') setConflict(result.scene);
     if (result.kind === 'error') setError(result.message);
     setBusy(false);
   };
 
   return (
-    <Modal title={copy ? tr('Сохранить копию') : tr('Сохранить задачу')} onClose={onClose}>
-      <p className="modal__lead">
-        {tr(
-          'Текущая работа автоматически сохраняется как черновик. Укажите название, чтобы найти задачу в «Библиотека» → «Мои задачи» → «Сохранённые». В дальнейшем кнопка «Сохранить» обновит эту задачу.',
-        )}
-      </p>
+    <Modal title={rename ? tr('Переименовать задачу') : copy ? tr('Сохранить копию') : tr('Сохранить задачу')} onClose={onClose}>
+      {!rename && !copy ? (
+        <p className="modal__lead">{tr('Укажите название, чтобы найти задачу в разделе «Библиотека» → «Мои задачи» → «Сохранённые».')}</p>
+      ) : null}
       <label className="save-scene__field">
         <span>{tr('Название задачи')}</span>
         <input
@@ -430,15 +443,123 @@ export function SaveSceneModal({
         {!cleaned ? <p className="field-error">{tr('Введите название задачи.')}</p> : null}
         {conflict ? (
           <p className="save-scene__warning">
-            {trRich('Задача «{{0}}» уже существует. Перезапись удалит её прежнее содержимое.', [conflict.title])}
+            {allowOverwrite
+              ? trRich('Задача «{{0}}» уже существует. Перезапись удалит её прежнее содержимое.', [conflict.title])
+              : trRich('Задача «{{0}}» уже существует. Введите свободное название.', [conflict.title])}
           </p>
         ) : null}
         {error ? <p className="field-error">{error}</p> : null}
       </div>
       <div className="confirm__actions save-scene__actions">
-        <Button variant={conflict ? 'danger' : 'primary'} disabled={!cleaned || busy} onClick={() => void submit()}>
-          {busy ? tr('Сохраняем…') : conflict ? tr('Перезаписать задачу') : copy ? tr('Сохранить копию') : tr('Сохранить')}
+        <Button variant="primary" disabled={!cleaned || busy || Boolean(conflict)} onClick={() => void submit()}>
+          {busy ? tr('Сохраняем…') : rename ? tr('Переименовать') : copy ? tr('Сохранить копию') : tr('Сохранить')}
         </Button>
+        {allowOverwrite && conflict ? (
+          <Button variant="danger" disabled={busy} onClick={() => void submit(conflict)}>
+            {tr('Перезаписать задачу')}
+          </Button>
+        ) : null}
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          {tr('Отмена')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ImportArchiveModal({
+  archive,
+  details,
+  onImport,
+  onClose,
+}: {
+  archive: ArchiveImport;
+  details: string;
+  onImport: () => Promise<string | null>;
+  onClose: () => void;
+}): ReactNode {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const importFile = async () => {
+    setBusy(true);
+    setError(await onImport());
+    setBusy(false);
+  };
+  return (
+    <Modal title={tr('Импорт архива задач')} onClose={busy ? () => {} : onClose}>
+      <p className="modal__lead">
+        {tr('В архиве задач: {{0}}. Черновиков: {{1}}. Файлов для восстановления: {{2}}.', [
+          archive.scenes.length,
+          archive.draft ? 1 : 0,
+          archive.unreadable.length,
+        ])}
+      </p>
+      {archive.unreadable.length > 0 ? <p>{tr('Нечитаемые записи можно скачать из раздела «Файлы для восстановления».')}</p> : null}
+      {details ? <p>{details}</p> : null}
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="confirm__actions">
+        <Button variant="primary" disabled={busy} onClick={() => void importFile()}>
+          {tr('Импортировать архив')}
+        </Button>
+        <Button variant="ghost" disabled={busy} onClick={onClose}>
+          {tr('Отмена')}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+export function ImportCollisionModal({
+  title,
+  confirmReplace,
+  onOpenCopy,
+  onAskReplace,
+  onReplace,
+  onClose,
+}: {
+  title: string;
+  confirmReplace: boolean;
+  onOpenCopy: () => void;
+  onAskReplace: () => void;
+  onReplace: () => Promise<string | null>;
+  onClose: () => void;
+}): ReactNode {
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const replace = async () => {
+    setBusy(true);
+    setError(await onReplace());
+    setBusy(false);
+  };
+  return (
+    <Modal title={confirmReplace ? tr('Заменить сохранённую задачу?') : tr('Открыть задачу из файла')} onClose={busy ? () => {} : onClose}>
+      <p className="modal__lead">
+        {confirmReplace
+          ? tr('Содержимое сохранённой задачи «{{0}}» будет заменено содержимым файла.', [title])
+          : tr('В библиотеке уже есть задача «{{0}}» из этого файла.', [title])}
+      </p>
+      {error ? (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="confirm__actions">
+        {confirmReplace ? (
+          <Button variant="danger" disabled={busy} onClick={() => void replace()}>
+            {tr('Заменить сохранённую задачу')}
+          </Button>
+        ) : (
+          <>
+            <Button variant="primary" onClick={onOpenCopy}>
+              {tr('Открыть копию')}
+            </Button>
+            <Button onClick={onAskReplace}>{tr('Заменить сохранённую задачу…')}</Button>
+          </>
+        )}
         <Button variant="ghost" disabled={busy} onClick={onClose}>
           {tr('Отмена')}
         </Button>

@@ -42,18 +42,18 @@ for (const switchDocument of [false, true]) {
     await libraryButton(page).click();
     const library = libraryDialog(page);
     await library.getByRole('tab', { name: 'Мои задачи', exact: true }).click();
-    // The app's in-memory library has not yet received the save acknowledgment.
-    if (!switchDocument) await expect(library.locator('.scene-card').filter({ hasText: 'Original lesson' })).toHaveCount(1);
+    // Editing the saved title forks a copy. The original remains available throughout.
+    await expect(library.locator('.scene-card').filter({ hasText: 'Original lesson' })).toHaveCount(1);
     await page.evaluate(
       () =>
         new Promise<void>((resolve) => {
-          // Wait for the refreshed scene's durability read, then for React's next paint.
-          const original = IDBObjectStore.prototype.get;
-          IDBObjectStore.prototype.get = function (key) {
-            const request = original.call(this, key);
+          // Observe the library snapshot started by the released save acknowledgement.
+          const original = IDBObjectStore.prototype.getAll;
+          IDBObjectStore.prototype.getAll = function (...args) {
+            const request = original.apply(this, args);
             if (this.name === 'scenes' && this.transaction.mode === 'readonly') {
-              IDBObjectStore.prototype.get = original;
-              request.addEventListener('success', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), {
+              IDBObjectStore.prototype.getAll = original;
+              this.transaction.addEventListener('complete', () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())), {
                 once: true,
               });
             }

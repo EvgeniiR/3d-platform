@@ -69,7 +69,7 @@ email links include `?lang=en`, with the secret token still confined to the frag
 - `details` — an optional array of `{ path, message }` in the shape of `DocumentIssue`
   (`src/app/persist.ts`). Populated only for `400 invalid-document`, intended for logs and
   tests, not for display.
-- `409` adds a `current` field to the body (see below). There are no other top-level fields.
+- A conditional document conflict (`409 conflict`) includes the current document state in `current` (see below).
 
 **Units.** All byte limits are UTF-8 bytes, as in `src/app/cloudLimits.ts`
 (`utf8ByteSize`); in the database they correspond to `octet_length` on a UTF-8 database.
@@ -361,6 +361,12 @@ not a reason to show an error: the sign-in hook moves the state to `signed-out`.
 
 ## Documents
 
+Each private scene, draft and share request carries `X-Expected-Account`, the account UID
+that owns the active local library. The server authenticates the session cookie and checks
+the UID before accessing storage. A missing header returns `428 account-scope-required`; a
+different signed-in account returns `409 account-mismatch`. Both preserve queued work.
+Public snapshot reads (`GET /api/shares/:shareId`) remain anonymous.
+
 Scenes and the account draft are one table with a `kind` discriminator. This section
 describes the shape of a **document record**, shared by every exchange:
 
@@ -527,12 +533,9 @@ The account draft is one document per user.
 If there is no draft: `{ "seq": null, "document": null }`, status `200`. Here `seq` is the
 draft row's `seq` (for a later `If-Match`), not the library cursor.
 
-Mapping to `CloudDraftSnapshot`: `document: null` → `{ document: null, seen: false,
-complete: true }`; a record exists but the client's `parseDocument` did not accept it → `{
-document: null, seen: true, complete: true, unreadable: <raw body> }`. Both branches make
-`pullDraft` return immediately, and the local draft stays untouched: a missing or unreadable
-cloud draft does not prove that a sound local one should be deleted. `complete` is always
-`true` — an unsuccessful request does not return a value, it throws.
+A missing draft leaves the local cache intact. If the server supplies a draft whose payload
+the client cannot read, the client keeps the original for recovery and pauses uploads of the
+local draft. Named scenes can still synchronize.
 
 ### `PUT /api/draft`
 
@@ -891,16 +894,16 @@ changes the behavior.
 | `404` | `not-found` | share/catalog reads, unknown discussion targets, foreign catalog/comment mutations, an unknown path | For reading a link: `ShareFetchOutcome.not-found` — no such snapshot exists. There is no `404` on document paths. |
 | `409` | `conflict`, `share-exists`, `publication-exists`, `comment-exists`, `profile-required`, `favorites-limit` | conditional document writes and direct sharing/catalog/discussion mutations | Per the matrix below. |
 | `413` | `payload-too-large`, `title-too-large`, `body-too-large` | writes | **Permanent failure**, like `400`. **Queue operation** → remove permanently: deleted from the queue, the revision is marked `failed`, a row appears in the “Not uploaded to cloud” list, the text explains that the work is saved locally and needs to be shrunk. **Direct call** (publishing a large scene) → the same text is shown to the person immediately. The client also produces the same text on its own before sending (`checkedCloudPayload`); the server's `413` is the authoritative check. |
+| `409` | `account-mismatch` | private scenes, draft and shares | Refresh the session identity and retain the previous account’s local work and queue. |
+| `428` | `account-scope-required` | private scenes, draft and shares | Reload the application to use a client that sends the expected account. |
 | `429` | `rate-limited` | any group | **Temporary.** The `Retry-After` header (in seconds) is folded into the message in both cases. **Queue operation** → stays in the queue, the exchange stops, state `error`, the retry will happen on its own at the next occasion for an exchange. **Direct call** → the failure is shown to the person immediately along with the time from `Retry-After`, the retry button stays available, and the person performs the retry. Direct calls have no automatic retry: nobody is responsible for them except whoever called them. |
 | `500` | `internal` | any | **Temporary.** The message is neutral. **Queue operation** → stays in the queue, state `error`, text “Could not connect to cloud storage. Your work is saved locally; try again later.”; the retry will happen on its own. **Direct call** → the failure is shown immediately, the retry button is available, the person performs the retry; for reading a snapshot this is `temporary-error`, which has a “Try again” button by construction. The same handling applies to `502`/`503`/`504` from Caddy and to a dropped connection. |
 
 The split between "permanent" and "temporary" is essential and has no middle ground:
 **every rejected queue operation either gets retried or is removed from the queue
-permanently**, there is no third behavior. The one exception is `409`: it is not a failure
-but a notice of a conflict, and it is resolved per the matrix below, always in a finite
-number of steps. `push` removes from the queue everything permanently rejected by codes
+permanently**, there is no third behavior. Document conflicts use the resolution rules below. `push` removes from the queue everything permanently rejected by codes
 `400`, `403`, and `413`, saves the reason in `DocumentDurability`, and shows it in the “Not uploaded to
-cloud” list. The temporary codes `401`, `429`, `500`, and a dropped connection leave
+cloud” list. Session mismatches, missing account headers, `401`, `429`, `500`, and a dropped connection leave
 the queue untouched.
 
 For direct calls, the same axis reads differently: a person retries them, so "temporary"
@@ -911,8 +914,8 @@ never touch the queue in any case.
 
 | Operation | What it means | Client action |
 |---|---|---|
-| `PUT /api/scenes/:id` | the scene was changed on another device after our `pull` | `acceptAsCopy(current.document)` — exactly what `pull` does for `movedHere && movedThere`: the cloud version is placed alongside as a separate scene with a free title (`suggestUniqueSceneTitle`, `copyDocument`), the local one stays in place. The operation is considered complete and is removed from the queue: both pieces of work survive, and the local one cannot be sent over the other. |
-| `PUT /api/scenes/:id`, `current.deleted === true` | the scene was deleted on another device while it is being edited here | **Deletion wins.** There is no retry: the local edit is saved as a separate scene with a new `documentId` and a free title — the same `acceptAsCopy` operation (`copyDocument` issues the new `documentId`, `suggestUniqueSceneTitle` the unused title), just applied to the local work instead of the cloud version. The former row stays a tombstone, and the operation is removed from the queue as complete. |
+| `PUT /api/scenes/:id` | the scene was changed on another device after our `pull` | Preserve the readable remote branch as a separate named scene and queue that copy in the same transaction. Retry the local write with the remote `seq`. Replaying the conflict reuses the saved copy. |
+| `PUT /api/scenes/:id`, `current.deleted === true` | the scene was deleted on another device while it is being edited here | Keep the server tombstone. In one local transaction replace the old library entry with an independent copy and queue its upload. |
 | `PUT /api/scenes/:id`, `current === null` | the row does not exist, but we sent `If-Match` (a stale cursor, or a restored database) | One retry with `If-None-Match: *`. |
 | `PUT /api/draft` | the cloud draft was changed by another device | `preserveDraftRecovery(current.document)` — the other branch goes to recovery (at most 5 entries), the local draft and its queue stay in place — then **one** retry with `If-Match: current.seq`. A repeated `409` within the same exchange is not retried again: the queue waits for the next occasion. Without this limit, two open devices fall into a livelock over autosaves. |
 | `DELETE /api/scenes/:id` | the scene was changed there while it is deleted here | The deletion is carried out: the cloud version is saved to recovery via `preserveSceneRecovery`, then **one** `DELETE` retry with `If-Match: current.seq`. An explicit confirmed deletion is the teacher's decision and must go through, but the other edit does not disappear without a trace. |
@@ -923,9 +926,8 @@ never touch the queue in any case.
 | `PUT /api/favorites/:source/:id` | `favorites-limit`: the account already holds the largest list it may | Show the server's text beside the list and keep the mark on the device; the teacher unmarks something and the next mark goes through. Retrying the same request unchanged is pointless. |
 
 Both deletion rows follow one rule: an explicit confirmed deletion is the teacher's decision, an edit is not, so
-deletion wins in both directions and the work it caught is never lost silently (D-078). The "one retry per
-exchange" rule applies to `PUT /api/draft` and `DELETE /api/scenes/:id`, is counted for the whole exchange (the
-counter lives in `CloudSync.exchange`), and does not apply to `PUT /api/scenes/:id`, which is resolved in one step.
+deletion wins in both directions and the work it caught remains recoverable (D-078). Scene updates, draft updates
+and scene deletions share one conflict retry per exchange. A further conflict leaves the operation queued for the next exchange.
 The client-side both-moved branch in `pull` only saves an upload the server would reject; `409` is authoritative.
 
 ## Limits and quotas
@@ -1013,8 +1015,7 @@ server has no right to reorder: every write is a separate request, pipelining is
 
 **A retry of the same write.** The first (successful) attempt already advanced the row's
 `seq`, so a retry arrives with a stale `If-Match` and, by the general rule, would give
-`409` — and per the matrix that is `acceptAsCopy`, i.e. **a duplicate scene in the teacher's
-library because of one lost response**. This is unacceptable, so before issuing a `409` the
+`409`, which could preserve a duplicate scene in the teacher's library after a lost response. This is unacceptable, so before issuing a `409` the
 server must compare the incoming record against the stored one: if `documentId`,
 `revision`, `updatedAt`, and `payload` match, it is the very same fact, and the response is
 `200` with the current `seq`, no conflict at all. This rule applies to `PUT

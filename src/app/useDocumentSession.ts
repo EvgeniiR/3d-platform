@@ -37,10 +37,12 @@ import { DraftSession, awaitScopeDeparture, departureBackup } from './sessionHan
 import { CloudConflictError } from './cloud';
 import { isPublicationId, type CatalogBackend, type CatalogDetail } from './catalog';
 import { recordAcceptedPublication } from './catalogViews';
+import { jsonIdentity } from './jsonIdentity';
 import { workKey, type LocalStage } from './saveState';
 import { documentDisplayTitle } from './displayTitle';
 import {
   copyDocument,
+  envelopeDocument,
   type ReadDocumentEnvelope as DocumentEnvelope,
   type DocumentEnvelope as NormalizedDocumentEnvelope,
   type DocumentState,
@@ -51,33 +53,14 @@ import {
   SceneTitleConflictError,
   type PersistenceScope,
   type DocumentDurability,
-  type DurableKind,
   type SceneRepository,
   type SceneOverwriteToken,
+  type ArchiveImport,
 } from './repository';
 import { createSceneRepository } from './indexedDbRepository';
 import { MemorySceneRepository } from './memoryRepository';
 import { cleanSceneTitle } from './repositoryPolicy';
 import { type AuthState } from '../auth/useAuth';
-
-/**
- * Whether exactly this record is in the send queue.
- *
- * `documentDurability` reports `queued` both for a record waiting to be sent and for one that
- * the cloud has not confirmed and no longer will: after a divergence the local edit stays on the
- * device, the cloud branch becomes the confirmed one for the row, and the queue is empty.
- * The top status line must tell these two states apart, so it asks the queue directly.
- */
-async function isQueuedRevision(repository: SceneRepository, kind: DurableKind, documentId: string, revision: number): Promise<boolean> {
-  const wanted = kind === 'draft' ? 'put-draft' : 'put';
-  const operations = await repository.pendingOperations(Number.MAX_SAFE_INTEGER);
-  return operations.some((operation) => {
-    // A deletion carries no revision, so it is filtered out before the operation kind is
-    // compared: after narrowing by `wanted` it is no longer in the union.
-    if (operation.operation === 'delete') return false;
-    return operation.operation === wanted && operation.documentId === documentId && operation.envelope.revision === revision;
-  });
-}
 
 export type SaveRequest = {
   document: DocumentState;
@@ -87,6 +70,10 @@ export type SaveRequest = {
    * numbering from one, so the saved document itself cannot be asked about this.
    */
   sourceRevision: number;
+  sourceTitle: string;
+  expectedRevision: number | null;
+  expectedScene?: DocumentEnvelope;
+  mode: 'save' | 'copy' | 'rename';
   copy: boolean;
   initialTitle: string;
   returnToScenes: boolean;
@@ -94,7 +81,7 @@ export type SaveRequest = {
 
 export type PendingDocument = {
   document: DocumentState;
-  named: boolean;
+  named: DocumentEnvelope | null;
   /** What caused the replacement: the dialog names the action to the teacher with this same word. */
   kind: ReplaceDocumentKind;
   incomingTitle?: string;
@@ -105,6 +92,8 @@ export type PendingDocument = {
 export type PersistenceModal =
   | { kind: 'scenes' }
   | { kind: 'save'; request: SaveRequest }
+  | { kind: 'import-archive'; archive: ArchiveImport; details: string }
+  | { kind: 'import-file'; document: DocumentState; existing: DocumentEnvelope; confirmReplace: boolean }
   | { kind: 'delete'; scene: DocumentEnvelope; unreadable?: boolean }
   | { kind: 'export' }
   | { kind: 'share' }
@@ -221,7 +210,7 @@ export function useDocumentSession({
       type: 'set-message',
       message: tr('Задача из знакомства теперь ваша работа. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.'),
     });
-    setNamedRevision(null);
+    setNamed(null);
     // An adopted document carries its own revision, and a freshly opened exercise starts
     // from the first one — the same number this workspace is already showing. The draft is
     // rewritten because the document changed, not because its revision grew.
@@ -247,7 +236,14 @@ export function useDocumentSession({
   const [storedToken, setStoredToken] = useState(0);
   // An older in-flight write can report 'saved'; reload needs the current draft's identity.
   const [storedDraftKey, setStoredDraftKey] = useState<string | null>(null);
-  const [namedRevision, setNamedRevision] = useState<number | null>(null);
+  const [named, setNamed] = useState<DocumentEnvelope | null>(null);
+  const namedRevision = named?.documentId === state.documentId ? named.revision : null;
+  const saveAsCopy = named?.documentId === state.documentId && cleanSceneTitle(state.scene.title) !== cleanSceneTitle(named.title);
+  const namedMatches = useMemo(
+    () => namedRevision === state.revision && jsonIdentity(named?.payload) === jsonIdentity(toDocumentState(state)),
+    [named, namedRevision, state.documentId, state.revision],
+  );
+  const saveBusy = useRef(false);
   const [durability, setDurability] = useState<DocumentDurability | null>(null);
   const [queuedRevision, setQueuedRevision] = useState(false);
   const [scenes, setScenes] = useState<DocumentEnvelope[]>([]);
@@ -258,6 +254,7 @@ export function useDocumentSession({
   const [libraryLoading, setLibraryLoading] = useState(true);
   const [libraryError, setLibraryError] = useState<string | null>(null);
   const libraryRequest = useRef(0);
+  const libraryLoaded = useRef(false);
   useEffect(
     () => () => {
       libraryRequest.current++;
@@ -273,35 +270,22 @@ export function useDocumentSession({
   useEffect(() => {
     if (persistenceModal?.kind !== 'share') shareAttempt.current = null;
   }, [persistenceModal?.kind]);
-  const refreshLibrary = useCallback(async () => {
+  const readLibrary = useCallback(async () => {
     const request = ++libraryRequest.current;
-    setLibraryLoading(true);
+    if (!libraryLoaded.current) setLibraryLoading(true);
     setLibraryError(null);
     try {
       await awaitScopeDeparture();
       const [all, recent, unread, localDeviceScenes, localDeviceDraft] = await Promise.all([
-        repository.listAllScenes(),
+        repository.listSceneStatuses(),
         repository.listRecovery(5),
         repository.listUnreadableDrafts(),
         listAllScenes(deviceRepository),
         deviceRepository?.getDraft() ?? Promise.resolve(null),
       ]);
-      const durableScenes = await Promise.all(
-        all.map(async (item) => {
-          const value = await repository.documentDurability('scene', item.documentId, item.revision);
-          const sync =
-            value?.location === 'device'
-              ? 'local'
-              : value?.location === 'synced'
-                ? 'synced'
-                : value?.location === 'failed'
-                  ? 'failed'
-                  : 'pending';
-          return { ...item, sync } as DocumentEnvelope;
-        }),
-      );
       if (request !== libraryRequest.current) return;
-      setScenes(durableScenes);
+      libraryLoaded.current = true;
+      setScenes(all);
       setRecovery(recent);
       setUnreadableDrafts(unread);
       setDeviceScenes(localDeviceScenes);
@@ -313,7 +297,12 @@ export function useDocumentSession({
       // name at all.
       const coveredByNamed =
         localDeviceDraft !== null &&
-        localDeviceScenes.some((item) => item.documentId === localDeviceDraft.documentId && item.revision >= localDeviceDraft.revision);
+        localDeviceScenes.some(
+          (item) =>
+            item.documentId === localDeviceDraft.documentId &&
+            (item.revision > localDeviceDraft.revision ||
+              (item.revision === localDeviceDraft.revision && jsonIdentity(item.payload) === jsonIdentity(localDeviceDraft.payload))),
+        );
       setDeviceDraft(coveredByNamed ? null : localDeviceDraft);
     } catch (error) {
       if (request === libraryRequest.current)
@@ -322,6 +311,28 @@ export function useDocumentSession({
       if (request === libraryRequest.current) setLibraryLoading(false);
     }
   }, [deviceRepository, repository]);
+
+  const libraryRead = useRef<{ promise: Promise<void>; rerun: boolean } | null>(null);
+  const refreshLibrary = useCallback(
+    (afterChange = true): Promise<void> => {
+      if (libraryRead.current) {
+        if (afterChange) libraryRead.current.rerun = true;
+        return libraryRead.current.promise;
+      }
+      const read = { promise: Promise.resolve(), rerun: false };
+      libraryRead.current = read;
+      read.promise = (async () => {
+        do {
+          read.rerun = false;
+          await readLibrary();
+        } while (read.rerun);
+      })().finally(() => {
+        if (libraryRead.current === read) libraryRead.current = null;
+      });
+      return read.promise;
+    },
+    [readLibrary],
+  );
 
   /**
    * Another device's draft that the exchange set aside into recovery instead of replacing the
@@ -340,6 +351,17 @@ export function useDocumentSession({
     },
     setCloudDraftOffer,
   );
+
+  useEffect(() => {
+    if (practice || !hydrated) return;
+    void refreshLibrary(false);
+  }, [hydrated, practice, refreshLibrary]);
+
+  useEffect(() => {
+    if (practice || !hydrated || persistenceModal?.kind !== 'scenes') return;
+    void refreshLibrary(false);
+    if (cloud.sync) cloud.refresh();
+  }, [cloud.refresh, cloud.sync, hydrated, persistenceModal?.kind, practice, refreshLibrary]);
 
   const openPublicationPreview = useCallback(
     async (id: string) => {
@@ -429,18 +451,12 @@ export function useDocumentSession({
         active = false;
       };
     }
-    const kind = namedRevision === state.revision ? 'scene' : 'draft';
+    const kind = namedMatches ? 'scene' : 'draft';
     void (async () => {
       const value = await repository.documentDurability(kind, state.documentId, state.revision);
-      // Queue membership distinguishes a pending upload from a branch outside the
-      // queue, and a retryable error from a rejected operation in account recovery.
-      const queued =
-        value?.location === 'queued' || value?.location === 'failed'
-          ? await isQueuedRevision(repository, kind, state.documentId, state.revision)
-          : false;
       if (!active) return;
       setDurability(value);
-      setQueuedRevision(queued);
+      setQueuedRevision(value?.queued === true);
     })().catch(() => {
       if (active) {
         setDurability(null);
@@ -450,7 +466,7 @@ export function useDocumentSession({
     return () => {
       active = false;
     };
-  }, [cloud.status, namedRevision, repository, saveStatus, state.documentId, state.revision, storedToken]);
+  }, [cloud.status, namedMatches, repository, saveStatus, state.documentId, state.revision, storedToken]);
 
   // A local draft has priority over the hash. The hash remains an immutable import snapshot.
   useEffect(() => {
@@ -479,29 +495,30 @@ export function useDocumentSession({
             return;
           }
         }
-        // For an account namespace the cloud cache is accepted first and only then is the
-        // document chosen. Auth has already been hydrated outside, so a device or someone
-        // else's uid cannot win this startup race.
-        // The wait is bounded: on a network that hangs, the cached library opens and the exchange
-        // finishes behind it (`CloudSync.runAtStart`, D-098).
-        if (cloud.sync) {
+        let snapshot = await repository.readDraft();
+        if (cloud.sync && navigator.onLine !== false && !snapshot.envelope) {
+          // A first visit can adopt the cloud draft while the reading board is still blank.
+          // Cached work opens independently of network latency.
           const start = await cloud.sync.runAtStart();
-          if (!start.inTime) {
-            void start.done.then((status) => {
-              if (active && status.state !== 'error') void refreshLibrary().catch(() => {});
+          if (!start.inTime)
+            void start.done.then(() => {
+              if (active) void refreshLibrary();
             });
-          }
+          if (!active) return;
+          snapshot = await repository.readDraft();
+        } else if (cloud.sync && !backup && !cleanStartPending.current) {
+          cloud.refresh();
         }
         if (!active) return;
-        const draft = await repository.getDraft();
-        if (!active) return;
+        draftSession.observe(snapshot.token);
+        const draft = snapshot.envelope;
         const readable = draft && !draft.incompatible ? draft : null;
         // Retain known draft eligibility even if a later history or library read fails:
         // without its local companion a draft past its first revision counts as work.
         eligibleForWelcome = !draft || (readable !== null && !isMeaningfulDocument(readable.payload, null));
         // The companion is the one witness that a fresh board past its first revision was
         // only looked at — the drawing on show, its switches — and never changed.
-        const companion = readable ? await repository.getDraftHistory() : null;
+        const companion = readable ? snapshot.history : null;
         if (!active) return;
         const pristineRevision = readable ? restoredPristineRevision(readable.payload, companion) : null;
         const meaningfulDraft = readable !== null && isMeaningfulDocument(readable.payload, pristineRevision);
@@ -529,7 +546,9 @@ export function useDocumentSession({
             setCleanStartBoard(clean.documentId);
             if (!active) return;
             setSaveStatus('saved');
+            draftSession.markObserved(`${workKey(clean)}:${draftToken}`);
             setStoredDraftKey(`${workKey(clean)}:${draftToken}`);
+            if (cloud.sync) cloud.refresh();
           }
         } else if (draft) {
           const localHistory = restoreDraftHistory(draft.payload, companion);
@@ -537,13 +556,12 @@ export function useDocumentSession({
           if (!active) return;
           applied.current('hydration', draft.payload, state.documentId);
           dispatch({ type: 'apply-document', document: draft.payload, history: localHistory, pristineRevision });
-          setNamedRevision(named?.revision ?? null);
+          setNamed(named && !named.incompatible ? named : null);
           setSaveStatus('saved');
-          // What was just read is what the first commit shows: the draft holds it from that
-          // commit on, before the autosave that follows writes it once more.
+          // The first commit shows what is already on disk. No autosave is due until an edit.
+          draftSession.markObserved(`${workKey(draft.payload)}:${draftToken}`);
           setStoredDraftKey(`${workKey(draft.payload)}:${draftToken}`);
         }
-        await refreshLibrary();
       } catch {
         if (active) setSaveStatus('unavailable');
       } finally {
@@ -556,7 +574,7 @@ export function useDocumentSession({
     return () => {
       active = false;
     };
-  }, [cloud.sync, draftSession, refreshLibrary, repository]);
+  }, [cloud.refresh, cloud.sync, draftSession, refreshLibrary, repository]);
 
   /**
    * A link has arrived.
@@ -625,50 +643,87 @@ export function useDocumentSession({
   }, [openSharedById]);
   const openWorkKey = workKey(state);
   /**
-   * The draft holds exactly the work on screen: hydration has just read it, or both writes
-   * for this work key and draft token have completed. A reload for an update waits for it,
+   * The draft holds exactly the work on screen after hydration or after the transaction
+   * for this work key and draft token completes. A reload for an update waits for it,
    * and the crash screen tells the teacher by it whether the work they saw is kept.
    */
   const workStored =
     hydrated && saveStatus === 'saved' && storedDraftKey === `${openWorkKey}:${draftToken}` && incomingShareState.kind !== 'ready';
 
-  // The auto-draft does not update a named scene.
-  useEffect(() => {
-    // A ready incoming link is settled first. Otherwise the timer of a clean starting scene,
-    // set in the same commit, could overwrite the copy that has just been accepted.
-    if (practice || !hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return undefined;
-    setSaveStatus('saving');
-    const save = draftSession.autosave(() => ({ document: toDocumentState(state), history: toDraftHistoryRecord(state) }));
-    let active = true;
-    const timer = setTimeout(() => {
-      void save()
-        .then(async (saved) => {
-          if (!active || !saved) return;
-          setStoredDraftKey(`${openWorkKey}:${draftToken}`);
-          setSaveStatus('saved');
-          setStoredToken((token) => token + 1);
-          const usage = await repository.storageUsage();
-          if (!active) return;
-          setQuotaWarning(usage?.warning ?? false);
-          if (cloud.sync) cloud.refresh();
-        })
-        .catch(() => {
-          if (active) setSaveStatus('unavailable');
-        });
-    }, 300);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [cloud.refresh, cloud.sync, draftSession, draftToken, hydrated, incomingShareState.kind, openWorkKey, repository]);
+  const dirtySince = useRef<number | null>(null);
+  const flushDraft = useCallback(async () => {
+    try {
+      const result = await draftSession.autosave();
+      if (!result || !draftSession.isAttached()) return;
+      setStoredDraftKey(result.key ?? null);
+      setSaveStatus('saved');
+      setStoredToken((token) => token + 1);
+      if (result.conflict) {
+        dispatch({ type: 'set-message', message: tr('Изменения из другой вкладки сохранены в разделе «Восстановление».') });
+        void refreshLibrary();
+      }
+      if (cloud.sync) cloud.refresh();
+      void repository
+        .storageUsage()
+        .then((usage) => setQuotaWarning(usage?.warning ?? false))
+        .catch(() => {});
+    } catch {
+      if (draftSession.isAttached()) setSaveStatus('unavailable');
+    }
+  }, [cloud.refresh, cloud.sync, dispatch, draftSession, refreshLibrary, repository]);
 
   useLayoutEffect(() => {
-    if (practice || !hydrated || documentReplacing.current || incomingShareState.kind === 'ready') return undefined;
-    draftSession.publish(
-      () => ({ document: toDocumentState(state), history: toDraftHistoryRecord(state) }),
-      `${openWorkKey}:${draftToken}`,
-    );
+    if (practice || !hydrated || documentReplacing.current || incomingShareState.kind === 'ready') return;
+    const key = `${openWorkKey}:${draftToken}`;
+    draftSession.publish(() => ({ document: toDocumentState(state), history: toDraftHistoryRecord(state) }), key);
   });
+
+  // Keep the debounce for short bursts and checkpoint long input at least once a second.
+  useEffect(() => {
+    if (practice || !hydrated || saveStatus === 'unavailable' || incomingShareState.kind === 'ready') return;
+    if (!draftSession.dirty) {
+      dirtySince.current = null;
+      return;
+    }
+    setSaveStatus('saving');
+    dirtySince.current ??= Date.now();
+    const remaining = Math.max(0, 1000 - (Date.now() - dirtySince.current));
+    const timer = window.setTimeout(
+      () => {
+        dirtySince.current = null;
+        void flushDraft();
+      },
+      Math.min(300, remaining),
+    );
+    return () => window.clearTimeout(timer);
+  }, [draftSession, draftToken, flushDraft, hydrated, incomingShareState.kind, openWorkKey, practice]);
+
+  useEffect(() => {
+    if (practice || !hydrated) return;
+    const checkpoint = () => {
+      if (!draftSession.dirty) return;
+      draftSession.checkpoint();
+      void flushDraft();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') checkpoint();
+    };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (draftSession.dirty) {
+        draftSession.checkpoint();
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', checkpoint);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', checkpoint);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [draftSession, flushDraft, hydrated, practice]);
 
   /**
    * What the crash screen may hand over (`lastGoodWork.ts`), reported after every commit.
@@ -704,7 +759,7 @@ export function useDocumentSession({
    */
   const replaceDocument = async (
     document: DocumentState,
-    named: boolean,
+    named: DocumentEnvelope | null,
     preserveCurrent = true,
     onCommitted?: () => void,
   ): Promise<boolean> => {
@@ -719,11 +774,14 @@ export function useDocumentSession({
       dispatch({ type: 'apply-document', document });
       applied.current('replacement', document, state.documentId);
       onCommitted?.();
-      setNamedRevision(named ? document.revision : null);
+      setNamed(named);
+      draftSession.markObserved(`${workKey(document)}:${draftToken}`);
+      setStoredDraftKey(`${workKey(document)}:${draftToken}`);
       setSaveStatus('saved');
       setStoredToken((token) => token + 1);
       if (document.documentId === offerCopyId.current) setCloudDraftOffer(null);
       await refreshLibrary();
+      if (cloud.sync) cloud.refresh();
       return true;
     } catch (error) {
       setSaveStatus('unavailable');
@@ -749,7 +807,7 @@ export function useDocumentSession({
     const epoch = publicationRequest.current;
     const copy = { ...copyDocument(publication.payload, 'share'), scene: { ...publication.payload.scene, title: publication.title } };
     let consumed = false;
-    const done = await replaceDocument(copy, false, preserveCurrent, () => {
+    const done = await replaceDocument(copy, null, preserveCurrent, () => {
       if (epoch !== publicationRequest.current) return;
       consumed = true;
       setPublicationSource({ documentId: copy.documentId, detail: publication });
@@ -776,11 +834,11 @@ export function useDocumentSession({
     setPersistenceModal(null);
     setPublicationPreview(null);
     if (meaningfulWork()) {
-      setPendingDocument({ document: publication.payload, named: false, kind: 'scene', publication });
+      setPendingDocument({ document: publication.payload, named: null, kind: 'scene', publication });
     } else void applyPublication(publication, false);
   };
 
-  const requestDocument = (document: DocumentState, named = false, kind: ReplaceDocumentKind = 'scene'): void => {
+  const requestDocument = (document: DocumentState, named: DocumentEnvelope | null = null, kind: ReplaceDocumentKind = 'scene'): void => {
     if (meaningfulWork()) setPendingDocument({ document, named, kind });
     else void replaceDocument(document, named, false);
   };
@@ -808,7 +866,7 @@ export function useDocumentSession({
   const acceptIncomingShare = async (document: DocumentState, title: string, preserveCurrent: boolean): Promise<void> => {
     const acceptedHash = location.hash;
     const copy = copyDocument(document, 'share');
-    const done = await replaceDocument(copy, false, preserveCurrent, () => finishIncomingShare(acceptedHash));
+    const done = await replaceDocument(copy, null, preserveCurrent, () => finishIncomingShare(acceptedHash));
     if (!done) {
       acceptingShare.current = false;
       setPendingDocument((current) => (current?.kind === 'share' ? null : current));
@@ -826,7 +884,7 @@ export function useDocumentSession({
       setPersistenceModal(null);
       setPendingDocument({
         document: incomingShareState.document,
-        named: false,
+        named: null,
         kind: 'share',
         incomingTitle,
         currentTitle: documentDisplayTitle(current),
@@ -842,43 +900,24 @@ export function useDocumentSession({
       const imported = await readDocumentFile(file);
       // The remarks do not prevent opening the file, but they cannot be kept silent either: they
       // are exactly the places where what was written by hand diverged from what the platform can do.
-      if (imported.warnings.length > 0) {
+      if (imported.kind === 'document' && imported.warnings.length > 0) {
         dispatch({ type: 'set-message', message: tr('Файл открыт с замечаниями — {{0}}', [describeIssues(imported.warnings)]) });
       }
       if (imported.kind === 'document') {
-        setPersistenceModal(null);
-        requestDocument(imported.document);
+        const existing = await repository.getScene(imported.document.documentId);
+        if (existing) {
+          setPersistenceModal({ kind: 'import-file', document: imported.document, existing, confirmReplace: false });
+        } else {
+          setPersistenceModal(null);
+          requestDocument(imported.document);
+        }
         return;
       }
-      let renamed = 0;
-      for (const item of imported.archive.scenes) {
-        const conflict = await repository.getScene(item.documentId);
-        let document = conflict
-          ? copyDocument(item.payload, 'import')
-          : { ...item.payload, provenance: { ...item.payload.provenance, source: 'import' as const } };
-        const desiredTitle = cleanSceneTitle(document.scene.title);
-        const uniqueTitle = desiredTitle ? await repository.suggestUniqueSceneTitle(desiredTitle) : '';
-        if (uniqueTitle !== desiredTitle || desiredTitle !== document.scene.title) {
-          renamed += 1;
-          document = {
-            ...document,
-            revision: document.revision + 1,
-            scene: { ...document.scene, title: uniqueTitle },
-          };
-        }
-        await repository.saveScene(document, null, undefined, { preserveGeneratedTitle: true });
-      }
-      await refreshLibrary();
-      if (imported.archive.draft) {
-        setPersistenceModal(null);
-        requestDocument(copyDocument(imported.archive.draft.payload, 'import'));
-      }
-      dispatch({
-        type: 'set-message',
-        message: tr('Импортировано задач: {{0}}{{1}}', [
-          imported.archive.scenes.length,
-          renamed > 0 ? tr('; переименовано: {{0}}', [renamed]) : '',
-        ]),
+      const { scenes, draft, unreadable } = imported.archive;
+      setPersistenceModal({
+        kind: 'import-archive',
+        archive: { key: imported.key, scenes, draft, unreadable },
+        details: describeIssues(imported.warnings),
       });
     } catch (error) {
       const message =
@@ -888,6 +927,63 @@ export function useDocumentSession({
             ? error.message
             : tr('Не удалось импортировать файл');
       dispatch({ type: 'set-message', message });
+    }
+  };
+
+  const importArchive = async (archive: ArchiveImport): Promise<string | null> => {
+    try {
+      const recovered = archive.draft ? copyDocument(archive.draft.payload, 'import') : null;
+      const result = await repository.importArchive({
+        ...archive,
+        draft: recovered ? envelopeDocument(recovered) : null,
+      });
+      setPersistenceModal(null);
+      if (!result.alreadyImported) {
+        void refreshLibrary();
+        cloud.refresh();
+        if (recovered) requestDocument(recovered);
+      }
+      dispatch({
+        type: 'set-message',
+        message: result.alreadyImported
+          ? tr('Этот архив уже импортирован.')
+          : tr('Из архива импортировано задач: {{0}}. Переименовано: {{1}}. Черновиков: {{2}}. Файлов для восстановления: {{3}}.', [
+              result.imported,
+              result.renamed,
+              archive.draft ? 1 : 0,
+              archive.unreadable.length,
+            ]),
+      });
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : tr('Не удалось импортировать файл');
+    }
+  };
+
+  const openImportedCopy = (document: DocumentState) => {
+    setPersistenceModal(null);
+    requestDocument(copyDocument(document, 'import'));
+  };
+
+  const replaceImportedScene = async (document: DocumentState, existing: DocumentEnvelope): Promise<string | null> => {
+    try {
+      const replacement: DocumentState = {
+        ...document,
+        documentId: existing.documentId,
+        revision: Math.max(document.revision, existing.revision) + 1,
+        scene: { ...document.scene, title: existing.title },
+      };
+      const saved = await repository.saveScene(replacement, existing.revision, undefined, {
+        preserveGeneratedTitle: true,
+        expectedScene: existing,
+      });
+      setPersistenceModal(null);
+      requestDocument(saved.payload, saved);
+      void refreshLibrary();
+      cloud.refresh();
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : tr('Не удалось заменить сохранённую задачу.');
     }
   };
 
@@ -920,37 +1016,55 @@ export function useDocumentSession({
     }
   };
 
-  const openSaveDialog = async (document: DocumentState, copy: boolean, returnToScenes = false): Promise<void> => {
-    try {
-      const savingDocument = copy
+  const saveRequest = (document: DocumentState, mode: SaveRequest['mode'], returnToScenes = false): SaveRequest => ({
+    document:
+      mode === 'copy'
         ? copyDocument(document, 'user')
-        : { ...document, provenance: { ...document.provenance, source: 'user' as const } };
-      // An empty title is not a title but «not entered yet»: the dialog is offered the same
-      // thing the person sees in the heading, otherwise they would get «Без названия» (Untitled).
-      const suggested = documentDisplayTitle(savingDocument);
-      const initialTitle = copy ? await repository.suggestUniqueSceneTitle(suggested, undefined, true) : cleanSceneTitle(suggested);
-      setPersistenceModal({
-        kind: 'save',
-        request: {
-          document: savingDocument,
-          sourceDocumentId: document.documentId,
-          sourceRevision: document.revision,
-          copy,
-          initialTitle,
-          returnToScenes,
-        },
-      });
+        : mode === 'save'
+          ? { ...document, provenance: { ...document.provenance, source: 'user' } }
+          : document,
+    sourceDocumentId: document.documentId,
+    sourceRevision: document.revision,
+    sourceTitle: document.scene.title,
+    expectedRevision: mode === 'save' && document.documentId === named?.documentId ? named.revision : null,
+    expectedScene: mode === 'save' && document.documentId === named?.documentId ? named : undefined,
+    mode,
+    copy: mode === 'copy',
+    initialTitle: cleanSceneTitle(documentDisplayTitle(document)),
+    returnToScenes,
+  });
+
+  const openSaveDialog = async (document: DocumentState, copy: boolean, returnToScenes = false): Promise<void> => {
+    const request = saveRequest(document, copy ? 'copy' : 'save', returnToScenes);
+    const started = liveWorkspace.current;
+    try {
+      if (copy) request.initialTitle = await repository.suggestUniqueSceneTitle(request.initialTitle, undefined, true);
+      if (liveWorkspace.current.documentId === started.documentId && liveWorkspace.current.persistenceModal === started.persistenceModal) {
+        setPersistenceModal({ kind: 'save', request });
+      }
     } catch (error) {
       dispatch({ type: 'set-message', message: error instanceof Error ? error.message : tr('Не удалось открыть сохранение') });
     }
   };
 
+  const renameStoredScene = (scene: DocumentEnvelope): void => {
+    if (scene.incompatible) return;
+    const request = saveRequest(scene.payload, 'rename', true);
+    request.expectedRevision = scene.revision;
+    request.expectedScene = scene;
+    setPersistenceModal({ kind: 'save', request });
+  };
+
   const findTitleConflict = useCallback((title: string) => repository.findSceneByTitle(title), [repository]);
 
   const saveFromDialog = async (request: SaveRequest, title: string, overwrite?: SceneOverwriteToken) => {
-    const workspaceAtStart = liveWorkspace.current;
     const cleanedTitle = cleanSceneTitle(title);
-    if (!cleanedTitle) return { kind: 'error' as const, message: tr('Введите название задачи') };
+    const preserveGeneratedTitle =
+      !cleanedTitle && request.mode === 'save' && request.expectedRevision !== null && !cleanSceneTitle(named?.title ?? '');
+    if (!cleanedTitle && !preserveGeneratedTitle) return { kind: 'error' as const, message: tr('Введите название задачи') };
+    if (saveBusy.current) return { kind: 'error' as const, message: tr('Сохраняем…') };
+    saveBusy.current = true;
+    const workspaceAtStart = liveWorkspace.current;
     const titleChanged = cleanedTitle !== request.document.scene.title;
     const document: DocumentState = {
       ...request.document,
@@ -962,81 +1076,92 @@ export function useDocumentSession({
       let saved: DocumentEnvelope;
       let revisionConflictCopy = false;
       try {
-        saved = await repository.saveScene(document, request.copy ? null : namedRevision, overwrite);
+        saved = await repository.saveScene(document, request.expectedRevision, overwrite, {
+          preserveGeneratedTitle,
+          expectedScene: request.expectedScene,
+        });
       } catch (error) {
-        if (!(error instanceof RevisionConflictError)) throw error;
+        if (!(error instanceof RevisionConflictError) || request.mode === 'rename') throw error;
         const conflictTitle = await repository.suggestUniqueSceneTitle(cleanedTitle, undefined, true);
         const conflictCopy = copyDocument({ ...document, scene: { ...document.scene, title: conflictTitle } }, 'user');
         saved = await repository.saveScene(conflictCopy, null);
         revisionConflictCopy = true;
       }
-      if (navigator.storage?.persist) void navigator.storage.persist();
-      await refreshLibrary();
+      void navigator.storage?.persist?.().catch(() => {});
+      void refreshLibrary();
       cloud.refresh();
-      // Saving may finish after another document or dialog has been opened.
+      // An acknowledgement may move the current workspace to the copied id, while retaining
+      // every edit made since the snapshot. A different workspace is never modified.
       if (liveWorkspace.current.documentId !== workspaceAtStart.documentId) return { kind: 'saved' as const };
-      setPersistenceModal((current) => (current?.kind === 'save' && current.request === request ? null : current));
+      setPersistenceModal((current) =>
+        current?.kind === 'save' && current.request === request ? (request.mode === 'rename' ? { kind: 'scenes' } : null) : current,
+      );
       if (request.sourceDocumentId === liveWorkspace.current.documentId) {
-        // The reducer checks the current document identity after this asynchronous save.
-        // Acknowledgment adopts saved metadata while preserving the live workspace.
         dispatch({
           type: 'apply-saved',
           document: saved.payload,
           base: request.sourceRevision,
           sourceDocumentId: request.sourceDocumentId,
+          sourceTitle: request.sourceTitle,
         });
-        setNamedRevision(saved.revision);
+        setNamed(saved);
         setDraftToken((token) => token + 1);
       } else if (
+        request.mode !== 'rename' &&
         liveWorkspace.current.revision === workspaceAtStart.revision &&
         liveWorkspace.current.persistenceModal?.kind === 'save' &&
         liveWorkspace.current.persistenceModal.request === request
       ) {
-        // Opening a library copy still belongs to the original, unchanged workspace.
-        requestDocument(saved.payload, true);
+        requestDocument(saved.payload, saved);
       }
       dispatch({
         type: 'set-message',
         message: revisionConflictCopy
           ? tr('Обнаружен конфликт изменений — сохранена отдельная копия')
-          : request.copy
-            ? tr('Копия сохранена')
-            : tr('Задача сохранена'),
+          : request.mode === 'rename'
+            ? tr('Задача переименована')
+            : request.copy
+              ? tr('Копия сохранена')
+              : tr('Задача сохранена'),
       });
       return { kind: 'saved' as const };
     } catch (error) {
       if (error instanceof SceneTitleConflictError) return { kind: 'conflict' as const, scene: error.scene };
-      return {
-        kind: 'error' as const,
-        message: error instanceof Error ? error.message : tr('Не удалось сохранить задачу'),
-      };
+      return { kind: 'error' as const, message: error instanceof Error ? error.message : tr('Не удалось сохранить задачу') };
+    } finally {
+      saveBusy.current = false;
     }
   };
 
-  /** The main save: asks for a name the first time, an open named task is updated at once. */
-  const saveCurrent = async (): Promise<void> => {
+  /** The same command serves the toolbar, library and keyboard. */
+  const saveCurrent = async (forceCopy = false): Promise<void> => {
+    if (saveBusy.current) return;
     const document = toDocumentState(state);
-    if (namedRevision === null || !cleanSceneTitle(document.scene.title)) {
-      await openSaveDialog(document, false);
+    if (forceCopy || namedRevision === null) {
+      await openSaveDialog(document, forceCopy);
       return;
     }
-    const request: SaveRequest = {
-      document: { ...document, provenance: { ...document.provenance, source: 'user' } },
-      sourceDocumentId: document.documentId,
-      sourceRevision: document.revision,
-      copy: false,
-      initialTitle: cleanSceneTitle(document.scene.title),
-      returnToScenes: false,
-    };
-    const result = await saveFromDialog(request, request.initialTitle);
-    if (liveWorkspace.current.documentId !== request.sourceDocumentId || liveWorkspace.current.persistenceModal !== null) return;
-    if (result.kind === 'conflict') {
-      // An ordinary update stays one-step; the question appears only on an attempt to take
-      // the name of another task, because it cannot be silently deleted.
-      setPersistenceModal({ kind: 'save', request });
-    } else if (result.kind === 'error') {
-      dispatch({ type: 'set-message', message: result.message });
+    const request = saveRequest(document, saveAsCopy ? 'copy' : 'save');
+    const title = cleanSceneTitle(document.scene.title);
+    const owner = liveWorkspace.current.persistenceModal;
+    if (!title && request.copy) {
+      request.initialTitle = await repository
+        .suggestUniqueSceneTitle(request.initialTitle, undefined, true)
+        .catch(() => request.initialTitle);
+      if (liveWorkspace.current.documentId === request.sourceDocumentId && liveWorkspace.current.persistenceModal === owner) {
+        setPersistenceModal({ kind: 'save', request });
+      }
+      return;
     }
+    const result = await saveFromDialog(request, title);
+    if (liveWorkspace.current.documentId !== request.sourceDocumentId || liveWorkspace.current.persistenceModal !== owner) return;
+    if (result.kind === 'conflict') {
+      request.initialTitle = await repository.suggestUniqueSceneTitle(title).catch(() => title);
+      if (liveWorkspace.current.documentId === request.sourceDocumentId && liveWorkspace.current.persistenceModal === owner) {
+        setPersistenceModal({ kind: 'save', request });
+      }
+    } else if (result.kind === 'error') dispatch({ type: 'set-message', message: result.message });
+    else if (owner?.kind === 'scenes') setPersistenceModal((current) => (current === owner ? null : current));
   };
   const addDeviceToAccount = async (source: DocumentEnvelope): Promise<void> => {
     try {
@@ -1062,7 +1187,7 @@ export function useDocumentSession({
    */
   const startNewTask = (): void => {
     const fresh = reducer(state, { type: 'reset-figure' });
-    requestDocument(toDocumentState(fresh), false, 'new-task');
+    requestDocument(toDocumentState(fresh), null, 'new-task');
   };
 
   /** "Try again" of the incoming-link status window: apply the fetched lesson again, or fetch the link again. */
@@ -1079,7 +1204,7 @@ export function useDocumentSession({
   const deleteStoredScene = (scene: DocumentEnvelope, unreadable: boolean) => {
     const removed = unreadable ? repository.discardUnreadableDraft(scene.documentId) : repository.deleteScene(scene.documentId);
     return removed.then(async () => {
-      if (!unreadable && scene.documentId === state.documentId) setNamedRevision(null);
+      if (!unreadable && scene.documentId === state.documentId) setNamed(null);
       if (unreadable) setIncompatibleDraft((shown) => (shown?.documentId === scene.documentId ? null : shown));
       await refreshLibrary();
       cloud.refresh();
@@ -1097,6 +1222,7 @@ export function useDocumentSession({
   return {
     repository,
     draftSession,
+    retryDraftSave: flushDraft,
     deviceRepository,
     cloud,
     hydrated,
@@ -1106,6 +1232,8 @@ export function useDocumentSession({
     durability,
     queuedRevision,
     namedRevision,
+    namedMatches,
+    saveAsCopy,
     workStored,
     openWorkKey,
     scenes,
@@ -1138,6 +1266,10 @@ export function useDocumentSession({
     acceptIncomingShare,
     meaningfulWork,
     openFile,
+    importArchive,
+    openImportedCopy,
+    replaceImportedScene,
+    renameStoredScene,
     createShareLink,
     openSaveDialog,
     findTitleConflict,

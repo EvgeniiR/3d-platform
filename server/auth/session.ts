@@ -22,7 +22,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { Queryable } from '../db/database';
-import { unauthenticated } from '../errors';
+import { ApiError, unauthenticated } from '../errors';
 
 export const SESSION_COOKIE = 'session';
 
@@ -118,6 +118,19 @@ export function registerSessionRefresh(app: FastifyInstance, secure: boolean): v
 export async function requireSession(db: Queryable, request: FastifyRequest): Promise<string> {
   const userId = await readSession(db, request);
   if (userId === null) throw unauthenticated();
+  return userId;
+}
+
+/** The cookie authorizes the request; the header binds it to the tab's local storage scope. */
+export async function requireStorageSession(db: Queryable, request: FastifyRequest): Promise<string> {
+  const userId = await requireSession(db, request);
+  const expected = request.headers['x-expected-account'];
+  if (expected === undefined) {
+    throw new ApiError(428, 'account-scope-required', 'Обновите страницу, чтобы продолжить обмен с облаком.');
+  }
+  if (expected !== userId) {
+    throw new ApiError(409, 'account-mismatch', 'Аккаунт в этой вкладке изменился. Работа сохранена на устройстве.');
+  }
   return userId;
 }
 

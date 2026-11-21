@@ -661,11 +661,13 @@ function RejectedOperationsPanel({
                 <span className="rejected-operation__reason">{storedErrorMessage(item)}</span>
                 <span>{publishedAt(item.rejectedAt)}</span>
               </div>
-              <div className="rejected-operation__actions">
-                <Button variant="primary" disabled={retrying === item.id} onClick={() => void retry(item.id)}>
-                  {retrying === item.id ? tr('Ставим в очередь…') : tr('Отправить заново')}
-                </Button>
-              </div>
+              {item.code?.startsWith('unreadable-') ? null : (
+                <div className="rejected-operation__actions">
+                  <Button variant="primary" disabled={retrying === item.id} onClick={() => void retry(item.id)}>
+                    {retrying === item.id ? tr('Ставим в очередь…') : tr('Отправить заново')}
+                  </Button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

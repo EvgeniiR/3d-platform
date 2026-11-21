@@ -55,7 +55,7 @@ export interface WorkspaceKeysInput {
   focusView: CenterView;
   /** "Move" is not offered on the flat drawings without the figure. */
   moveDisabled: boolean;
-  saveCurrent: () => Promise<void>;
+  saveCurrent: (forceCopy?: boolean) => Promise<void>;
   /** A persistence dialog is open: the save key does nothing behind it. */
   saveBlocked: boolean;
 }
@@ -117,7 +117,7 @@ export function useWorkspaceKeys(input: WorkspaceKeysInput): void {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
       event.preventDefault();
       if (now.notesEditing && !now.tryCloseNotes()) return;
-      if (!now.saveBlocked) void now.saveCurrent();
+      if (!now.saveBlocked && !event.repeat) void now.saveCurrent(event.shiftKey);
     };
 
     const onEscape = (event: KeyboardEvent) => {

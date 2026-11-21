@@ -99,6 +99,7 @@ function write(
 ): Promise<InjectResponse> {
   const { precondition, origin, ...rest } = options;
   const headers: Record<string, string> = { ...preconditionHeaders(precondition) };
+  if (account) headers['x-expected-account'] = account.userId;
   // The content type is declared only together with a body: `DELETE` has no body, and Fastify
   // rightly considers an empty `application/json` a corrupted request.
   if (rest.payload !== undefined) headers['content-type'] = 'application/json';
@@ -141,7 +142,11 @@ function deleteScene(
 }
 
 function get(app: FastifyInstance, account: Account | null, url: string): Promise<InjectResponse> {
-  return app.inject({ method: 'GET', url, ...(account ? { cookies: account.cookies } : {}) });
+  return app.inject({
+    method: 'GET',
+    url,
+    ...(account ? { cookies: account.cookies, headers: { 'x-expected-account': account.userId } } : {}),
+  });
 }
 
 /** Puts rows in bypassing HTTP: quotas are checked on volumes that are pointless to run through the API. */
@@ -155,6 +160,36 @@ async function seedScenes(userId: string, count: number, payloadBytes: number): 
   );
   await database.db.query('update users set doc_seq = $2 where id = $1', [userId, count]);
 }
+
+it('keeps private storage tied to the account that opened the tab after a cookie switch', async () => {
+  const original = await createAccount();
+  const active = await createAccount();
+  const app = await createTestApp(database.db);
+  for (const [method, url] of [
+    ['GET', '/api/scenes'],
+    ['PUT', '/api/scenes/scene_1'],
+    ['DELETE', '/api/scenes/scene_1'],
+    ['GET', '/api/draft'],
+    ['PUT', '/api/draft'],
+    ['GET', '/api/shares'],
+    ['POST', '/api/shares'],
+  ] as const) {
+    for (const expected of [undefined, original.userId]) {
+      const headers: Record<string, string> = { origin: TEST_CONFIG.publicOrigin };
+      if (expected) headers['x-expected-account'] = expected;
+      const result = await app.inject({ method, url, headers, cookies: active.cookies });
+      expect([method, url, result.statusCode, result.json().error.code]).toEqual([
+        method,
+        url,
+        expected ? 409 : 428,
+        expected ? 'account-mismatch' : 'account-scope-required',
+      ]);
+      expect(result.json()).not.toHaveProperty('current');
+    }
+  }
+  expect((await get(app, active, '/api/scenes')).json().changes).toEqual([]);
+  expect((await get(app, active, '/api/draft')).json()).toEqual({ seq: null, document: null });
+});
 
 describe('documents: scenes', () => {
   it('creates a scene by If-None-Match and returns it in the full list', async () => {
@@ -266,7 +301,12 @@ describe('documents: scenes', () => {
     const quoted = await app.inject({
       method: 'PUT',
       url: '/api/scenes/scene_1',
-      headers: { 'content-type': 'application/json', origin: TEST_CONFIG.publicOrigin, 'if-match': 'W/"1"' },
+      headers: {
+        'x-expected-account': account.userId,
+        'content-type': 'application/json',
+        origin: TEST_CONFIG.publicOrigin,
+        'if-match': 'W/"1"',
+      },
       payload: documentRecord(),
       cookies: account.cookies,
     });
