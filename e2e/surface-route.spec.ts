@@ -30,18 +30,22 @@ test('a route across two faces unfolds straight and keeps its own length after r
     await press(page.getByRole('button', { name: 'Добавить точку', exact: true }));
   }
 
-  await press(page.getByRole('button', { name: 'Другое построение', exact: true }));
-  await press(page.locator('[data-add-choice="surface-route"]'));
+  await openObjectCatalog(page);
+  const faces = page.locator('[data-catalog-group="faces"]');
+  await press(faces.getByRole('button', { name: 'Грани', exact: false }).first());
+  await press(faces.getByText('ABCD', { exact: true }));
+  await press(page.getByRole('button', { name: 'Построить маршрут по поверхности…', exact: true }));
+  await expect(page.getByLabel('Грань начала маршрута', { exact: true })).toHaveValue('A|B|C|D');
+
   const submit = page.getByRole('button', { name: 'Построить маршрут', exact: true });
   await expect(submit).toBeDisabled();
-
-  const field = (label: string) => page.locator('.add-object-panel .field').filter({ has: page.getByLabel(label, { exact: true }) });
+  const field = (label: string) =>
+    page.locator('.object-inspector:visible .field').filter({ has: page.getByLabel(label, { exact: true }) });
   const named = async (label: string, name: RegExp) => {
     const operand = field(label);
     await press(operand.getByRole('button', { name: 'По имени', exact: true }));
     await press(operand.getByRole('button', { name }));
   };
-  await named('Грань начала маршрута', /^ABCD$/);
   await named('Начало маршрута', /^M$/);
   await named('Грань конца маршрута', /^AA₁B₁B$/);
 
@@ -56,7 +60,6 @@ test('a route across two faces unfolds straight and keeps its own length after r
   await expect(page.locator('.net-panel [data-surface-route]')).toHaveCount(2);
   const measure = page.getByTestId('measure-row').filter({ hasText: 'Длина маршрута по двум граням' });
   await expect(measure).toHaveCount(0);
-  await press(page.getByRole('button', { name: 'Открыть свойства', exact: true }));
   await press(page.getByRole('button', { name: 'Показать длину маршрута', exact: true }));
   await expect(measure.locator('dd')).toHaveText('1');
   await expect(page.getByTestId('measure-row').filter({ hasText: 'Расстояние между концами в пространстве' }).locator('dd')).toHaveText(

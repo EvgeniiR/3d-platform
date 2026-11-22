@@ -125,6 +125,8 @@ describe('an action over several objects can always be started from one', () => 
           expect(action.hint, action.id).toBeTruthy();
           continue;
         }
+        // A form-opening command uses its own operand fields and submits separately.
+        if (action.effect.kind === 'command') continue;
         expect(action.effect.kind, action.id).toBe('collect');
         if (action.effect.kind !== 'collect') continue;
         expect(action.effect.request.total).toBeGreaterThan(1);
@@ -175,7 +177,7 @@ describe('what is offered, and what is not', () => {
       { kind: 'face', ids: [...faces[1].ids] },
     ];
     // Two faces state no section; they are two planes, and the line they share is already the edge.
-    expect(ids(multiObjectActions(objectContext(state), two))).toEqual(['plane-plane-line', 'compare-areas']);
+    expect(ids(multiObjectActions(objectContext(state), two))).toEqual(['surface-route-form', 'plane-plane-line', 'compare-areas']);
   });
 
   it('keeps body form operands separate from unsupported contextual actions', () => {

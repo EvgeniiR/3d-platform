@@ -41,6 +41,12 @@ export function routeFacesAdjacent(first: FigureFace, second: FigureFace): boole
   return consecutive(first) && consecutive(second);
 }
 
+/** Starting faces with at least one adjacent rectangle on the current hull. */
+export function surfaceRouteFaces(faces: readonly FigureFace[]): FigureFace[] {
+  const rectangles = faces.filter(routeRectangle);
+  return rectangles.filter((face) => rectangles.some((candidate) => routeFacesAdjacent(face, candidate)));
+}
+
 function inRectangle(x: Rad, alongSq: Rad, y: Rad, acrossSq: Rad): boolean {
   return radSign(x) >= 0 && radCmp(x, alongSq) <= 0 && radSign(y) >= 0 && radCmp(y, acrossSq) <= 0;
 }

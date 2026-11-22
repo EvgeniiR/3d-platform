@@ -565,6 +565,7 @@ describe('actions over a face', () => {
       'reflect-plane',
       'plane-projection',
       'line-plane-point',
+      'surface-route-form',
       'plane-plane-line',
       'task-distance-point-plane',
       'compare-areas',

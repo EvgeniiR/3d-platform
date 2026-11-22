@@ -234,6 +234,7 @@ type WorkspaceCommand =
   | 'ray-length-form'
   | 'ray-length-source-form'
   | 'triangle-lengths-form'
+  | 'surface-route-form'
   /** Open the selected polygon's transformation form. */
   | 'transform-polygon'
   /** Fit the flat drawing — the net or the projection. */

@@ -157,8 +157,9 @@ along the edge of a dihedral angle, face on to a triangle.
   line, a section through a line and a point, a projection onto a face). Press it and point at what is missing on
   the figure, the net or the orthographic drawing; the result is one undoable step and becomes the chosen
   object. Nothing needs a keyboard at the board: “Add to selection” beside “Choose another” gathers objects by taps, as Ctrl/Cmd + click does;
-- **surface routes** (“Add construction” → “Surface route”): choose two adjacent rectangular faces and a point on
-  each, then open the route's crossing point to see its two-face net and compare the path length with the distance in space;
+- **surface routes**: select a rectangular face and choose “Construct a surface route…” or open
+  “Add construction” → “Surface route”. Choose two adjacent rectangular faces and a point on each, then open
+  the crossing point to see the two-face net and compare the path length with the distance in space;
 - **the coordinate lesson** (“Coordinate system” in the figure picker, a scene without a polyhedron, and the
   axes and coordinate planes in every other scene): a point typed by its coordinates, its projections onto the
   axes and the coordinate planes with dashed perpendiculars, the rectangular box of a point or of a diagonal

@@ -13,6 +13,7 @@ import { describeSelection, runObjectAction, type ObjectAction } from '../../app
 import type { FigurePanelProps } from './types';
 import { ContextPanelHeader, MeasureReveal } from './panelParts';
 import { ObjectActionButtons } from './ActionButtons';
+import { SurfaceRouteInspector } from './SurfaceRouteForm';
 
 /**
  * The inspector of several chosen objects.
@@ -33,6 +34,7 @@ export function SeveralObjectsInspector(
 ): ReactNode {
   const { state, selections, backLabel, onBack, dispatch } = props;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  const [surfaceRouteOpen, setSurfaceRouteOpen] = useState(false);
   const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
   const readouts = actions.filter((action) => action.effect.kind === 'measure');
   const commands = actions.filter((action) => action.effect.kind !== 'measure');
@@ -64,6 +66,11 @@ export function SeveralObjectsInspector(
       setConfirm(action);
       return;
     }
+    if (action.effect.kind === 'command' && action.effect.command === 'surface-route-form') {
+      props.onCancelFormOperand?.();
+      setSurfaceRouteOpen(true);
+      return;
+    }
     if (action.effect.kind === 'collect') {
       props.onCollect?.(action);
       return;
@@ -76,6 +83,14 @@ export function SeveralObjectsInspector(
     }
     runObjectAction(action.effect, dispatch, action.repeatable);
   };
+
+  if (surfaceRouteOpen) {
+    const close = () => {
+      props.onCancelFormOperand?.();
+      setSurfaceRouteOpen(false);
+    };
+    return <SurfaceRouteInspector {...props} backLabel={tr('Два объекта')} onClose={close} />;
+  }
 
   return (
     <div className="context-panel object-inspector several-inspector" data-figure-route="inspector" data-inspects="several">

@@ -11,8 +11,7 @@ import { tr } from '../i18n/messages';
  *
  * So there is one table, and it is asked with whatever is chosen so far:
  *
- * - one object — every action that can start from it, each carrying the request it will
- *   open (`effect.kind === 'collect'`);
+ * - one object — every action that can start from it, opening a capture or a construction form;
  * - the whole set — the very same entries, now planned, worded and either ready to press
  *   or refused with a reason.
  *
@@ -32,8 +31,9 @@ import { circleGeometryLookup, resolvedCirclePositions } from '../model/circles'
 import type { FigureFace } from '../model/figure';
 import { edgeKeys } from '../model/parallelPlans';
 import { resolveScene } from '../model/resolveScene';
+import { routeFacesAdjacent, surfaceRouteFaces } from '../model/surfaceRoute';
 import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
-import { findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
+import { canonicalFaceKey, findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
 import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type TriangleCentre } from '../model/types';
 import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
@@ -2147,6 +2147,23 @@ const markRightAngle = angleMarkEntry({
   nextStep: tr('отметить прямой угол'),
 });
 
+function surfaceRouteEntry(operands: Operands, planner: Planner): ObjectAction | null {
+  const { faces, count } = operands;
+  if (count > 2 || faces.length !== count) return null;
+  const eligible = surfaceRouteFaces(planner.faces);
+  const selected = faces.map((selection) =>
+    eligible.find((face) => canonicalFaceKey(face.ids) === canonicalFaceKey(selection.ids)),
+  );
+  const [first, second] = selected;
+  if (!first || (count === 2 && (!second || !routeFacesAdjacent(first, second)))) return null;
+  return {
+    id: 'surface-route-form',
+    label: tr('Построить маршрут по поверхности…'),
+    effect: { kind: 'command', command: 'surface-route-form' },
+    several: true,
+  };
+}
+
 /**
  * The order the entries stand in, in the inspector and in the menu alike.
  *
@@ -2199,6 +2216,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [planeProjection, 'points'],
   [linePlanePoint, 'points'],
   [facePlaneTrace, 'lines'],
+  [surfaceRouteEntry, 'construct'],
   [planePlaneLine, 'lines'],
   [triangleCentroid, 'triangle'],
   [triangleIncentre, 'triangle'],

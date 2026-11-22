@@ -23,6 +23,7 @@ import type { InspectorContext } from './inspectorContext';
 import { LengthConstructionForm, type LengthFormKind } from './LengthConstructionForm';
 import { inspectPolygon } from './PolygonInspector';
 import { inspectPoint } from './PointInspector';
+import { SurfaceRouteInspector } from './SurfaceRouteForm';
 import { PolygonTransformForm } from './PolygonTransformForm';
 import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
@@ -38,6 +39,7 @@ export function ObjectInspector(
   const scene = state.scene;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
   const [lengthForm, setLengthForm] = useState<LengthFormKind | null>(null);
+  const [surfaceRouteOpen, setSurfaceRouteOpen] = useState(false);
   // One "?" for the whole inspector, in its header: what the object's actions do, and the
   // sentence about the object itself, are read on request instead of under every button.
   const help = useExplanation();
@@ -72,6 +74,11 @@ export function ObjectInspector(
     ) {
       props.onCancelFormOperand?.();
       setLengthForm(action.effect.command);
+      return;
+    }
+    if (action.effect.kind === 'command' && action.effect.command === 'surface-route-form') {
+      props.onCancelFormOperand?.();
+      setSurfaceRouteOpen(true);
       return;
     }
     if (action.effect.kind === 'command' && action.effect.command === 'transform-polygon' && selection.kind === 'polygon') {
@@ -222,6 +229,14 @@ export function ObjectInspector(
   );
 
   if (later !== null) return shell(title, null);
+
+  if (surfaceRouteOpen) {
+    const close = () => {
+      props.onCancelFormOperand?.();
+      setSurfaceRouteOpen(false);
+    };
+    return <SurfaceRouteInspector {...props} backLabel={title} onClose={close} />;
+  }
 
   if (lengthForm) {
     const close = () => {

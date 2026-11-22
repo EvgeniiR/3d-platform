@@ -8,7 +8,10 @@ import type { SurfaceRouteDef } from '../model/surfaceRoute';
 import { parseDocument, canonicalDocument } from './persist';
 import { createInitialState } from './store';
 import { toDocumentState } from './store/document';
-import { run } from '../test/storeHarness';
+import { multiObjectActions } from './multiObjectActions';
+import { objectActions } from './objectActions';
+import { type SceneObjectSelection } from './selection';
+import { objectContext, run } from '../test/storeHarness';
 import { buildUnfolding } from './workspaceView/netSheet';
 import { modelOf } from './workspaceView/model.testSupport';
 
@@ -29,6 +32,19 @@ function constructed() {
 }
 
 describe('authored surface routes', () => {
+  it('offers the same construction from one rectangle or an adjacent pair of rectangles', () => {
+    const start = createInitialState();
+    const selection = (ids: string[]): SceneObjectSelection => ({ kind: 'face', ids });
+    const action = (actions: ReturnType<typeof objectActions>) => actions.find((entry) => entry.id === 'surface-route-form');
+    const context = objectContext(start);
+    const fromFace = action(objectActions(context, selection(base)));
+    expect(fromFace?.effect).toEqual({ kind: 'command', command: 'surface-route-form' });
+    expect(action(multiObjectActions(context, [selection(base), selection(front)]))).toEqual(fromFace);
+    expect(action(multiObjectActions(context, [selection(base), selection(['A1', 'B1', 'C1', 'D1'])]))).toBeUndefined();
+    const pyramid = run(start, { type: 'set-template', id: 'pyramid' });
+    expect(action(objectActions(objectContext(pyramid), selection(base)))).toBeUndefined();
+  });
+
   it('restores the definition, recalculates the crossing on resize, then suspends it when a face disappears', () => {
     const built = constructed();
     expect(built.created).toEqual({ kind: 'point', id: 'K' });

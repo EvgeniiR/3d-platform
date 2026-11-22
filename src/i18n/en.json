@@ -7634,6 +7634,7 @@
   "Конец маршрута": "End of the route",
   "Выберите две прямоугольные грани с общим ребром и по точке на каждой. На развёртке этих граней маршрут станет отрезком.": "Choose two rectangular faces that share an edge and a point on each face. The route forms a straight segment when the faces are unfolded.",
   "Построить маршрут": "Construct route",
+  "Построить маршрут по поверхности…": "Construct a surface route…",
   "Оба конца лежат на общем ребре. Отмечена середина маршрута вдоль ребра.": "Both endpoints lie on the shared edge. The marked point is the midpoint of the route along that edge.",
   "Один конец лежит на общем ребре. Он же служит точкой перехода.": "One endpoint lies on the shared edge and serves as the crossing point.",
   "Показать развёртку маршрута": "Show route net",

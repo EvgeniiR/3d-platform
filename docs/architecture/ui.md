@@ -72,8 +72,8 @@ face, a round solid and a polyhedron on points; a press builds the missing centr
 
 **An action that needs more than one object is offered on the object it starts from** (D-093).
 `src/app/multiObjectActions.ts` is the one table: asked with one object it returns every action that can
-start there (each opening a request, `effect.kind === 'collect'`), asked with the whole set it returns the same
-entries planned and ready or disabled with a reason; it plans nothing itself (each construction's own planner
+start there, including surface routes whose form takes the selected rectangular faces as initial values, and
+with more objects selected returns the same entries ready or disabled with a reason; it plans nothing itself (each construction's own planner
 in `src/app/*Constructions.ts` and `lineIntersections.ts` owns wording, availability and refusals once,
 D-072). An action whose next object does not exist in the scene is not listed. Constructions come before the
 two questions (angle, distance) because the questions replace the task, the step least expected by accident. A
