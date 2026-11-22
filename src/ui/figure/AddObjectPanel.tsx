@@ -11,15 +11,16 @@ import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
 import { MarkForm } from './MarkForm';
+import { SurfaceRouteForm } from './SurfaceRouteForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark';
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'surface-route';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
  * and the one route builds a plane in space; beside a figure the section and the plane are two routes (D-103).
  */
-function constructionKinds(planesOnly: boolean): { value: ConstructionKind; label: string; purpose: string }[] {
+function constructionKinds(planesOnly: boolean, hasFaces: boolean): { value: ConstructionKind; label: string; purpose: string }[] {
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
@@ -31,6 +32,15 @@ function constructionKinds(planesOnly: boolean): { value: ConstructionKind; labe
           { value: 'plane' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве, не разрезая тело') },
         ]),
     { value: 'body', label: tr('Тело'), purpose: tr('Круглое тело или многогранник на точках') },
+    ...(hasFaces
+      ? [
+          {
+            value: 'surface-route' as const,
+            label: tr('Маршрут по поверхности'),
+            purpose: tr('Соединить две точки через общее ребро прямоугольных граней'),
+          },
+        ]
+      : []),
     { value: 'mark', label: tr('Отметка'), purpose: tr('Дуги угла, штрихи равных отрезков, стрелки параллельных прямых') },
   ];
 }
@@ -78,7 +88,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
     props.onRoute('overview');
   };
   const planesOnly = props.faces.length === 0 && props.state.scene.bodies.length === 0;
-  const kinds = constructionKinds(planesOnly);
+  const kinds = constructionKinds(planesOnly, props.faces.length > 0);
   const chosen = kinds.find((option) => option.value === kind);
   return (
     <div className="add-object-panel" ref={panel}>
@@ -150,6 +160,11 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
       <div hidden={kind !== 'body'} inert={kind !== 'body'}>
         <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
       </div>
+      {kinds.some((option) => option.value === 'surface-route') ? (
+        <div hidden={kind !== 'surface-route'} inert={kind !== 'surface-route'}>
+          <SurfaceRouteForm {...props} dispatch={formDispatch} />
+        </div>
+      ) : null}
       <div hidden={kind !== 'mark'} inert={kind !== 'mark'}>
         <MarkForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>

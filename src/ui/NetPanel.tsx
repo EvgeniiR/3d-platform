@@ -397,6 +397,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   }, [figure.segments, props.bodyPoints, props.solidNets]);
   /** The styling of segments — the same as in the scene: colour and boldness are set once. */
   const styles = useMemo(() => flatStyles(figure.segments), [figure.segments]);
+  const segmentById = useMemo(() => new Map(figure.segments.map((segment) => [segment.id, segment])), [figure.segments]);
   /** The fill colour by the canonical face — one source with the scene and the projection. */
   const faceColors = useMemo(
     () => new Map(figure.faces.flatMap((face) => (face.color === undefined ? [] : [[canonicalFaceKey(face.ids), face.color] as const]))),
@@ -416,14 +417,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    * model measurement supplied by App. Copies on seams remain drawn but share one label.
    */
   const drawnLengths = useMemo(() => {
-    const source = new Map(figure.segments.map((segment) => [segment.id, segment]));
     return oneSurfaceSegmentPerSource(allDrawn).flatMap((part) => {
-      const segment = source.get(part.sourceId);
-      if (!segment) return [];
+      const segment = segmentById.get(part.sourceId);
+      if (!segment || segment.routePoint !== undefined) return [];
       const text = props.lengthOf(segment.aId, segment.bId);
       return text ? [{ ...part, text }] : [];
     });
-  }, [allDrawn, figure.segments, props.lengthOf]);
+  }, [allDrawn, segmentById, props.lengthOf]);
 
   /** The face under the point and the place in space — the common part of the click and the highlight. */
   const targetAt = (spot: Pt2): { ids: string[]; space: Vec } | null => {
@@ -447,7 +447,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
       ...lines.map((line) => ({ a: line.ids[0], b: line.ids[1], from: line.a, to: line.b })),
       ...allDrawn.flatMap((part) => {
         const source = figure.segments.find((segment) => segment.id === baseSegmentId(part.id));
-        return source ? [{ a: source.aId, b: source.bId, from: part.a, to: part.b }] : [];
+        return source ? [{ a: source.aId, b: source.bId, from: part.a, to: part.b, routePoint: source.routePoint }] : [];
       }),
     ],
     [allDrawn, figure.segments, lines],
@@ -837,16 +837,25 @@ export function NetPanel(props: NetPanelProps): ReactNode {
           </g>
 
           <g>
-            {allDrawn.map((segment) => (
-              <FlatSegment
-                key={segment.id}
-                className={`net-drawn${selectedObjects.some((selection) => selection.kind === 'segment' && selection.id === baseSegmentId(segment.id)) ? ' is-selected' : ''}`}
-                a={toSvg(segment.a)}
-                b={toSvg(segment.b)}
-                style={styles.get(baseSegmentId(segment.id))}
-                head={font * 0.42}
-              />
-            ))}
+            {allDrawn.map((segment) => {
+              const source = segmentById.get(segment.sourceId);
+              const selected = selectedObjects.some((selection) =>
+                source?.routePoint === undefined
+                  ? selection.kind === 'segment' && selection.id === segment.sourceId
+                  : selection.kind === 'point' && selection.id === source.routePoint,
+              );
+              return (
+                <g key={segment.id} data-surface-route={source?.routePoint}>
+                  <FlatSegment
+                    className={`net-drawn${selected ? ' is-selected' : ''}`}
+                    a={toSvg(segment.a)}
+                    b={toSvg(segment.b)}
+                    style={styles.get(segment.sourceId)}
+                    head={font * 0.42}
+                  />
+                </g>
+              );
+            })}
           </g>
 
           <g pointerEvents="none" aria-hidden="true">

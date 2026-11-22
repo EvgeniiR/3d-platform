@@ -171,6 +171,8 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.at, def.a, def.b];
     case 'common-perpendicular':
       return [...def.on, ...def.other];
+    case 'surface-route-crossing':
+      return [...new Set([...def.firstFace, ...def.secondFace, def.from, def.to])];
     case 'on-face':
     case 'on-plane':
       return def.refs;
@@ -245,6 +247,8 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return { ...def, at: map(def.at), a: map(def.a), b: map(def.b) };
     case 'common-perpendicular':
       return { ...def, on: [map(def.on[0]), map(def.on[1])], other: [map(def.other[0]), map(def.other[1])] };
+    case 'surface-route-crossing':
+      return { ...def, firstFace: def.firstFace.map(map), secondFace: def.secondFace.map(map), from: map(def.from), to: map(def.to) };
     case 'tetrahedron-box':
       return { ...def, plus: [map(def.plus[0]), map(def.plus[1]), map(def.plus[2])], minus: map(def.minus) };
     case 'cross-circle':
@@ -329,6 +333,7 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'surface-route-crossing':
       return null;
   }
 }
@@ -483,6 +488,13 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         b.kind === 'common-perpendicular' &&
         samePair(a.on[0], a.on[1], b.on[0], b.on[1]) &&
         samePair(a.other[0], a.other[1], b.other[0], b.other[1])
+      );
+    case 'surface-route-crossing':
+      // A route is undirected, but each endpoint stays paired with its own face.
+      return (
+        b.kind === 'surface-route-crossing' &&
+        ((a.from === b.from && a.to === b.to && sameSet(a.firstFace, b.firstFace) && sameSet(a.secondFace, b.secondFace)) ||
+          (a.from === b.to && a.to === b.from && sameSet(a.firstFace, b.secondFace) && sameSet(a.secondFace, b.firstFace)))
       );
     case 'rim-angle':
       return b.kind === 'rim-angle' && a.bodyId === b.bodyId && a.cap === b.cap && a.angle === b.angle;

@@ -134,7 +134,7 @@ function shownLengths(
   lengthOf: (a: string, b: string) => string | null,
 ): { key: string; text: string; middle: Pt2; a: Pt2; b: Pt2 }[] {
   return edges.flatMap((edge) => {
-    if (!labels.undistorted(edge.aId, edge.bId)) return [];
+    if (edge.routePoint !== undefined || !labels.undistorted(edge.aId, edge.bId)) return [];
     const text = lengthOf(edge.aId, edge.bId);
     if (!text || !edge.labelAt) return [];
     return [{ key: edge.id, text, middle: toSvg(edge.labelAt), a: toSvg(edge.a), b: toSvg(edge.b) }];
@@ -284,7 +284,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
 
   const lineTargets = useMemo(
     () => [
-      ...projection.edges.map((edge) => ({ a: edge.aId, b: edge.bId, from: edge.a, to: edge.b })),
+      ...projection.edges.map((edge) => ({ a: edge.aId, b: edge.bId, from: edge.a, to: edge.b, routePoint: edge.routePoint })),
       // A continuation's dashes are as much a target as the line itself: they are drawn, so
       // they are aimed at. Otherwise a visible dash would be a dead zone — and it carries the
       // very point the line was continued for.
@@ -1064,9 +1064,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
                   data-line-a={edge.aId}
                   data-line-b={edge.bId}
                   data-selected={selectedObjects.some((selection) =>
-                    edge.kind === 'edge'
-                      ? selection.kind === 'edge' && selection.key === canonicalEdgeKey(edge.aId, edge.bId)
-                      : selection.kind === 'segment' && selection.id === edge.sourceId,
+                    edge.routePoint !== undefined
+                      ? selection.kind === 'point' && selection.id === edge.routePoint
+                      : edge.kind === 'edge'
+                        ? selection.kind === 'edge' && selection.key === canonicalEdgeKey(edge.aId, edge.bId)
+                        : selection.kind === 'segment' && selection.id === edge.sourceId,
                   )}
                 >
                   <FlatSegment

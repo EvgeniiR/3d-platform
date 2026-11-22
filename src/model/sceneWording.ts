@@ -680,6 +680,13 @@ export function describeDefinition(
       return triangleCentreWords(def.centre, faceName(scene, def.refs));
     case 'bisector-foot':
       return tr('основание биссектрисы угла {{0}}', [`${pointName(scene, def.a)}${pointName(scene, def.at)}${pointName(scene, def.b)}`]);
+    case 'surface-route-crossing':
+      return tr('точка маршрута {{0}}–{{1}} по граням {{2}} и {{3}}', [
+        pointName(scene, def.from),
+        pointName(scene, def.to),
+        faceName(scene, def.firstFace),
+        faceName(scene, def.secondFace),
+      ]);
     case 'common-perpendicular':
       return tr('основание на прямой {{0}} общего перпендикуляра прямых {{0}} и {{1}}', [
         lineNameForDisplay(scene, def.on[0], def.on[1]),

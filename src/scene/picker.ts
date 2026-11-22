@@ -176,7 +176,7 @@ export class ScenePicker {
     this.raycaster.setFromCamera(this.pointer, this.host.view());
   }
 
-  pick(event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>, kinds: readonly PickKind[]): PickedHit | null {
+  pick(event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>, kinds: readonly PickKind[], pickRoutes = true): PickedHit | null {
     // While the figure is unfolded, its transformed copy is on screen, and the pickers remain
     // from the folded one. They cannot be clicked: you would hit not where you aimed.
     if (this.host.folded()) return null;
@@ -273,10 +273,11 @@ export class ScenePicker {
         continue;
       }
       if (kind !== 'segment') continue;
-      const chosen = this.pickSegmentOnScreen(lineEvent);
+      const chosen = this.pickSegmentOnScreen(lineEvent, pickRoutes);
       if (!chosen) continue;
       // A round body's circle that is nearer to the pointer than this line takes the press.
       if (circleHit && circleHit.distance + 0.01 < chosen.distance) return { kind: 'circle', id: circleHit.id, at: circleHit.at };
+      if (chosen.segment.routePoint !== undefined) return { kind: 'point', id: chosen.segment.routePoint };
       return {
         kind: 'segment',
         pointIds: [chosen.segment.aId, chosen.segment.bId],
@@ -431,13 +432,14 @@ export class ScenePicker {
    */
   private pickSegmentOnScreen(
     event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>,
+    pickRoutes = true,
   ): { segment: RenderSegment; distance: number; at: [number, number, number] } | null {
     if (this.segmentSpans.length === 0) return null;
     const rect = this.host.element.getBoundingClientRect();
     const view = this.host.view();
     const world = new THREE.Vector3();
     const chosen = chooseSegment(
-      this.segmentSpans,
+      pickRoutes ? this.segmentSpans : this.segmentSpans.filter((span) => !span.route),
       (point) => {
         world.set(...point);
         const projected = world.clone().project(view);

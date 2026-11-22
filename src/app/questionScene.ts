@@ -109,6 +109,7 @@ export function definitionShape(def: PointDef): object {
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'surface-route-crossing':
       return def;
     case 'normal-offset':
       // The height typed is a value, and a value is not part of the question (D-024); a height taken

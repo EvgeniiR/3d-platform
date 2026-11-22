@@ -515,9 +515,9 @@ export class Viewport {
   }
 
   /** Which objects intercept a press before the rest (`PointerController.setPickOrder`). */
-  setPickOrder(order: readonly PickKind[], strayIsMiss = false): void {
+  setPickOrder(order: readonly PickKind[], strayIsMiss = false, pickRoutes = true): void {
     this.invalidate();
-    this.pointer.setPickOrder(order, strayIsMiss);
+    this.pointer.setPickOrder(order, strayIsMiss, pickRoutes);
   }
 
   /** Whether point dragging is enabled. In other modes pressing on a point rotates the camera. */
@@ -1057,7 +1057,12 @@ export class Viewport {
         this.groups.edges.add(this.kit.fatLine([tail, from], segment.color, width, true));
         this.groups.edges.add(this.kit.fatLine([to, beyond], segment.color, width, true));
       }
-      this.picker.segmentSpans.push({ id: segment.id, a: toTriple(tail), b: toTriple(beyond) });
+      this.picker.segmentSpans.push({
+        id: segment.id,
+        a: toTriple(tail),
+        b: toTriple(beyond),
+        ...(segment.routePoint === undefined ? {} : { route: true as const }),
+      });
     }
 
     this.clear(this.groups.bodyFill);

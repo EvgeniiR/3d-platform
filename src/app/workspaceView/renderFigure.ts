@@ -11,7 +11,7 @@ import { dimensionalPlain, hasLabel, type MeasureScale } from '../../math/dimens
 import { radToLabel, vecToLabel, displayName } from '../../math/format';
 import { coordinateList } from '../../i18n/numbers';
 import { radToNumber } from '../../math/rad';
-import { vApprox, type V3 } from '../../math/vec3';
+import { vApprox, vEq, type V3 } from '../../math/vec3';
 import { solidOfBody, type ResolvedBody } from '../../model/bodies';
 import type { ResolvedCircle } from '../../model/circles';
 import { faceBoundaryEdges, type FigureGeometry } from '../../model/figure';
@@ -135,6 +135,40 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
     });
   }
 
+  const visiblePoints = geometry.points.filter((point) => !hidden.points.has(point.id));
+  const coincidentRoutePoints = new Set<string>();
+  for (const point of scene.points) {
+    if (point.def.kind !== 'surface-route-crossing' || hidden.points.has(point.id)) continue;
+    const crossing = resolved.byId.get(point.id);
+    const from = resolved.byId.get(point.def.from)?.position;
+    const to = resolved.byId.get(point.def.to)?.position;
+    if (!crossing?.position || !crossing.surfaceRoute || !from || !to) continue;
+    const atCrossing = crossing.position;
+    if (visiblePoints.some((other) => other.id !== point.id && !other.surfaceRoute && vEq(other.position, atCrossing))) {
+      coincidentRoutePoints.add(point.id);
+    }
+    const attachFaces = crossing.surfaceRoute.contact !== 'along-edge';
+    const legs = [
+      { a: point.def.from, b: point.id, other: from, face: point.def.firstFace },
+      { a: point.id, b: point.def.to, other: to, face: point.def.secondFace },
+    ];
+    for (const [index, leg] of legs.entries()) {
+      if (vEq(leg.other, atCrossing)) continue;
+      segments.push({
+        id: `surface-route:${point.id}:${index}`,
+        kind: 'drawn',
+        aId: leg.a,
+        bId: leg.b,
+        a: at(leg.a),
+        b: at(leg.b),
+        faceIds: attachFaces ? leg.face : undefined,
+        color: segmentColor('drawn', 'water'),
+        bold: true,
+        routePoint: point.id,
+      });
+    }
+  }
+
   const drawnBodies = bodies.flatMap((body) => {
     if (!body.geometry || hidden.bodies.has(body.id)) return [];
     const radiusSq = radToNumber(body.geometry.radiusSq);
@@ -143,8 +177,8 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   });
 
   return {
-    points: geometry.points
-      .filter((p) => !hidden.points.has(p.id))
+    points: visiblePoints
+      .filter((p) => !coincidentRoutePoints.has(p.id))
       .map((p) => ({
         id: p.id,
         // The one place a name reaches a drawing: the 3D labels, the net marks and the

@@ -354,6 +354,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
       ],
       'bisector-foot': [{ kind: 'bisector-foot', at: a, a: b, b: c }],
       'common-perpendicular': [{ kind: 'common-perpendicular', on: [a, b], other: [c, d] }],
+      'surface-route-crossing': [{ kind: 'surface-route-crossing', firstFace: face, secondFace: facesOf(scene)[1].ids, from: a, to: b }],
       'rim-angle': [{ kind: 'rim-angle', bodyId: cylinder, cap: 'top', angle: '30' }],
       'sphere-angle': [
         { kind: 'sphere-angle', bodyId: sphere, latitude: '45', longitude: '30' },

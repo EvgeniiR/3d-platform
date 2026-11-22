@@ -127,6 +127,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'surface-route-crossing':
       return null;
   }
 }
@@ -197,6 +198,7 @@ export function isDraggable(def: PointDef): boolean {
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'surface-route-crossing':
       return false;
   }
 }
@@ -300,6 +302,7 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'surface-route-crossing':
     case 'rim-angle':
     case 'sphere-angle':
     case 'side-angle':

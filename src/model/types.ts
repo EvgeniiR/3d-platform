@@ -3,6 +3,7 @@ import type { SegmentColor } from '../scene/palette';
 import type { CoordinateAxis } from './coordinateFrame';
 import type { PlaneForm, PointPlaneForm } from './planeRef';
 import type { TeacherSolution } from './teacherSolution';
+import type { SurfaceRouteDef, SurfaceRouteGeometry } from './surfaceRoute';
 
 /** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
@@ -164,7 +165,9 @@ export type PointDef =
   /** The point where the bisector of the angle `a`, `at`, `b` (vertex `at`) meets the line `ab`: it divides `ab` as the adjacent sides do. */
   | { kind: 'bisector-foot'; at: string; a: string; b: string }
   /** The foot, on the line `on`, of the common perpendicular of the skew lines `on` and `other`. */
-  | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] };
+  | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] }
+  /** The fold point and its surface path through two chosen rectangular faces. */
+  | SurfaceRouteDef;
 
 /** The four remarkable points of a triangle. */
 export const TRIANGLE_CENTRES = ['centroid', 'incentre', 'circumcentre', 'orthocentre'] as const;
@@ -790,6 +793,7 @@ export interface ResolvedPoint {
   /** The exact position, or null if the definition has an error. */
   position: V3 | null;
   error: string | null;
+  surfaceRoute?: SurfaceRouteGeometry;
 }
 
 export interface ResolvedScene {

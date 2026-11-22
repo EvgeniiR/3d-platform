@@ -18,6 +18,7 @@ import { measuredLabel, type MeasureScale } from '../../math/dimension';
 import { Button, Callout, Field, TextInput } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
 import { continueLineActions, pointOffFace, unreachedLinePhrase, unreachedLines } from '../../app/lineReach';
+import { SurfaceRouteDetails } from './SurfaceRouteDetails';
 import { MeasurementList } from './panelParts';
 import { ratioFieldsStatus } from './ratioFields';
 import type { InspectorContext } from './inspectorContext';
@@ -28,6 +29,9 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
   const point = scene.points.find((candidate) => candidate.id === selection.id);
   if (!point) return unavailable;
   const resolved = props.resolved.byId.get(point.id);
+  const routeDef = point.def.kind === 'surface-route-crossing' ? point.def : null;
+  const routeStart = routeDef ? props.resolved.byId.get(routeDef.from)?.position : null;
+  const routeEnd = routeDef ? props.resolved.byId.get(routeDef.to)?.position : null;
   const outside = pointOffFace(point.def, props.resolved);
   const beyondEnds = unreachedLines(scene, props.edges, props.resolved, point);
   // The bodies that rest on this point. A ball's centre stands in the middle of its outline,
@@ -55,6 +59,19 @@ export function inspectPoint(ctx: InspectorContext, selection: Extract<SceneObje
           <strong>{describeDefinition(scene, props.edges, point.def, point.id)}</strong>
           {resolved?.error ? <span className="field-error">{resolved.error}</span> : null}
         </div>
+      ) : null}
+      {routeDef && routeStart && routeEnd && resolved?.position && resolved.surfaceRoute ? (
+        <SurfaceRouteDetails
+          id={point.id}
+          def={routeDef}
+          route={resolved.surfaceRoute}
+          scene={scene}
+          scale={state.scale}
+          faces={props.faces}
+          from={routeStart}
+          at={resolved.position}
+          to={routeEnd}
+        />
       ) : null}
       {/* Dragging past the edge of the face is not allowed, but the input field accepts any
             number: we will not forbid it — the teacher may do it on purpose — but we must say so. */}

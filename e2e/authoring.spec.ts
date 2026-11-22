@@ -97,6 +97,7 @@ for (const profile of [
         'Сечение',
         'Плоскость',
         'Тело',
+        'Маршрут по поверхности',
         'Отметка',
       ]);
       await press(page.locator('.construction-choice').filter({ has: page.locator('strong', { hasText: /^Точка$/ }) }));
