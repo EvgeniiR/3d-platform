@@ -107,6 +107,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
         ]
           .filter((part): part is string => part !== null)
           .join(' · '),
+        error: resolved.faceTraceErrors.get(segment.id),
         color: cssColor(segmentColor(segment.kind, segment.color)),
         selection: { kind: 'segment', id: segment.id, pointIds: [segment.a, segment.b] } as const,
         testId: 'segment-row',

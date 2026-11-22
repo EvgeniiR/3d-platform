@@ -134,6 +134,20 @@ describe('a named plane meets one bounded face', () => {
     expect(plan(miss, face)).toMatchObject({ ok: false, reason: expect.stringMatching(/нет общих точек|no points in common/i) });
   });
 
+  it('recognizes an existing side split by an intermediate hull vertex', () => {
+    const cube = cubeScene('4');
+    const split = addPoint(cube, { name: 'T', role: 'vertex', def: { kind: 'midpoint', a: 'A', b: 'B' } }).scene;
+    const scene = withSection(split, { refs: ['A', 'B', 'A1'] }, SPACE_TARGET);
+    const face = faceOn(scene, ['A', 'T', 'B', 'C', 'D']);
+    expect(plan(scene, face)).toMatchObject({
+      ok: true,
+      scene,
+      done: true,
+      select: face,
+      message: expect.stringMatching(/существующим рёбрам|existing edges/i),
+    });
+  });
+
   it('uses the existing vertices of a diagonal defined by the plane', () => {
     const cube = cubeScene('4');
     const scene = withSection(cube, { refs: ['A', 'C', 'B1'] }, SPACE_TARGET);
@@ -197,6 +211,55 @@ describe('a named plane meets one bounded face', () => {
       expect(replacement.scene.segments).toHaveLength(2);
       traceLengthIs(replacement.scene, x === '4' ? '32' : '18');
     }
+  });
+
+  it.each(['main', 'derived'] as const)('stops showing a trace when an off-face vertex passes through the %s hull face plane', (owner) => {
+    let scene: Scene = { ...cubeScene('4'), template: null, points: [] };
+    for (const [name, x, y, z] of [
+      ['A', '0', '0', '0'],
+      ['B', '2', '0', '0'],
+      ['C', '0', '2', '0'],
+      ['D', '0', '0', '2'],
+      ['E', '2', '2', '1'],
+    ]) {
+      scene = addPoint(scene, { name, role: owner === 'main' ? 'vertex' : 'aux', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    let face: TraceFace;
+    if (owner === 'main') {
+      face = faceOn(scene, ['A', 'B', 'C']);
+      scene = addPoint(scene, { name: 'P', role: 'aux', def: { kind: 'coords', x: '1', y: '0', z: '1' } }).scene;
+      scene = withSection(scene, { refs: ['P'], form: 'axis-perpendicular-x' }, SPACE_TARGET);
+    } else {
+      scene = withPolyhedron(scene, ['A', 'B', 'C', 'D', 'E']);
+      const body = resolvePolyhedra(scene, resolveScene(scene))[0];
+      const facet = body.faces.find(({ ids }) => ids.length === 3 && ['A', 'B', 'C'].every((id) => ids.includes(id)))!;
+      face = { kind: 'polyhedron-face', polyhedronId: body.id, ids: facet.ids };
+      // This construction can use two existing endpoints. The segment still holds its source face.
+      scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } }).scene;
+      scene = addPoint(scene, { name: 'L', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C' } }).scene;
+      scene = withSection(scene, { refs: ['K', 'L', 'D'] }, SPACE_TARGET);
+    }
+    const built = builtTrace({ ...createInitialState(), scene }, face);
+    const [segment] = built.scene.segments;
+    expect(resolveScene(built.scene).faceTraceErrors.has(segment.id)).toBe(false);
+
+    const edited = run(built, { type: 'set-point-coord', id: 'E', axis: 'z', value: '-1' });
+    expect(resolveScene(edited.scene).faceTraceErrors.get(segment.id)).toMatch(
+      /постройте пересечение заново|construct the intersection again/,
+    );
+    const reopened = parseDocument(JSON.parse(JSON.stringify(toDocumentState(edited))));
+    if (!reopened.ok) throw new Error(JSON.stringify(reopened.errors));
+    const resolved = resolveScene(reopened.document.scene);
+    if (owner === 'main') {
+      expect(resolved.byId.get(segment.a)?.position).toBeNull();
+      expect(resolved.byId.get(segment.b)?.position).toBeNull();
+    } else {
+      expect([segment.a, segment.b].sort()).toEqual(['K', 'L']);
+      expect(resolved.byId.get('K')?.position).not.toBeNull();
+      expect(resolved.byId.get('L')?.position).not.toBeNull();
+      expect(reopened.document.scene.segments[0].faceTrace?.owner).toBe(scene.polyhedra[0].id);
+    }
+    expect(resolved.faceTraceErrors.has(segment.id)).toBe(true);
   });
 
   it('clips the complete incidence range of an oblique family across a square using exact fractions', () => {

@@ -314,7 +314,7 @@ export function rebuildFromTemplate(
     }
   }
 
-  const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
+  const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b) && (!s.faceTrace || s.faceTrace.refs.every((id) => alive.has(id))));
   const extraBodies = oldExtraBodies.filter((body) => aliveBodies.has(body.id));
   const bodies = [...templateBodies, ...extraBodies];
   const polygons = scene.polygons?.filter((polygon) => polygon.refs.every((ref) => alive.has(ref)));

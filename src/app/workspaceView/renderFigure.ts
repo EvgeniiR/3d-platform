@@ -100,7 +100,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
     .filter((segment) => {
       const a = exactPositions.get(segment.a);
       const b = exactPositions.get(segment.b);
-      return a && b && !vEq(a, b) && !topologyKeys.has(drawnKey(segment.a, segment.b)) && !hidden.segments.has(segment.id);
+      return a && b && !vEq(a, b) && !topologyKeys.has(drawnKey(segment.a, segment.b)) && !hidden.segments.has(segment.id) && !resolved.faceTraceErrors.has(segment.id);
     })
     .map((s) => ({
       id: s.id,

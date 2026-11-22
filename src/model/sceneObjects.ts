@@ -592,7 +592,7 @@ function removeWithDependants(
       ...rest,
       ...(polygons?.length ? { polygons } : {}),
       points: scene.points.filter((p) => !dependants.has(p.id)),
-      segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+      segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b) && !s.faceTrace?.refs.some((id) => dependants.has(id))),
       circles: scene.circles.filter((circle) => !removedCircles.has(circle.id)),
       // A polyhedron on chosen points is those points: without one of them it is another set,
       // not the same object with a corner missing (D-039), so it goes with the point.

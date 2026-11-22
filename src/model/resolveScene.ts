@@ -25,7 +25,7 @@ import {
   vDot,
   vParallel,
 } from '../math/vec3';
-import { convexHullFaces } from '../geometry/hull';
+import { contourCornerIds, convexHullFaces } from '../geometry/hull';
 import { crossFailureText, crossLines, crossPlane, crossPlanes, crossPlanesFailureText, pointOnCrossing } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { traceEndpoint } from './faceTrace';
@@ -42,7 +42,7 @@ import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { coneSphere, polyhedronSphere } from './sphereCenters';
 import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
 import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneRef } from './planeRef';
-import { SPACE_TARGET, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
+import { SPACE_TARGET, type FaceTraceSource, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
 import { definitionPlaneRef, parseHomothetyFactor, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
 import { rayLengthPosition, squaredLength, triangleVerticesByLengths } from './lengthConstructions';
@@ -193,6 +193,41 @@ export function resolveScene(scene: Scene): ResolvedScene {
     }
     routeFaces = convexHullFaces(vertices).faces.map((ids) => ({ ids, positions: ids.map((id) => positions.get(id)!) }));
     return routeFaces;
+  }
+
+  // The hull depends only on its source vertices. Resolve them through the same dependency walk
+  // as the trace endpoints, so a malformed document cannot create a second, recursive resolve.
+  const traceHulls = new Map<string | undefined, ReadonlySet<string>>();
+  const faceKey = (refs: readonly string[]) => JSON.stringify([...refs].sort());
+  function hullFacesOf(owner: string | undefined): ReadonlySet<string> {
+    const cached = traceHulls.get(owner);
+    if (cached) return cached;
+    const ids =
+      owner === undefined
+        ? scene.points.filter((point) => point.role === 'vertex').map((point) => point.id)
+        : scene.polyhedra.find((candidate) => candidate.id === owner)?.refs;
+    if (!ids) return new Set();
+    const positions = new Map<string, V3>();
+    for (const id of ids) {
+      const vertex = dependency(id);
+      if ('error' in vertex) return new Set();
+      positions.set(id, vertex.position);
+    }
+    const hull = convexHullFaces([...positions].map(([id, position]) => ({ id, position })));
+    const faces = hull.faces.map((ids) => ({ ids, positions: ids.map((id) => positions.get(id)!) }));
+    const valid = !hull.warning && (owner === undefined || contourCornerIds(faces).size === ids.length);
+    const keys = new Set(valid ? hull.faces.map(faceKey) : []);
+    traceHulls.set(owner, keys);
+    return keys;
+  }
+
+  function traceFaceError(source: FaceTraceSource): string | null {
+    try {
+      if (hullFacesOf(source.owner).has(faceKey(source.refs))) return null;
+    } catch {
+      return tr('Пересечение с гранью не удаётся вычислить точно.');
+    }
+    return tr('Выбранная грань больше не входит в границу многогранника. Выберите текущую грань и постройте пересечение заново.');
   }
 
   function computePoint(def: PointDef): PointResolution {
@@ -545,6 +580,8 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (typeof plane === 'string') return { position: null, error: plane };
 
           if (def.b !== undefined && def.bounds) {
+            const faceError = traceFaceError(def.bounds);
+            if (faceError) return { position: null, error: faceError };
             const vertices: V3[] = [];
             for (const id of def.bounds.refs) {
               const vertex = dependency(id);
@@ -664,7 +701,14 @@ export function resolveScene(scene: Scene): ResolvedScene {
   const valid = points.filter((p): p is ResolvedPoint & { position: V3 } => p.position !== null);
   const errors = points.filter((p) => p.error !== null).map((p) => ({ pointId: p.id, name: p.name, message: p.error as string }));
 
-  return { points, byId: resolvedById, valid, errors };
+  const faceTraceErrors = new Map<string, string>();
+  for (const segment of scene.segments) {
+    if (!segment.faceTrace) continue;
+    const error =
+      traceFaceError(segment.faceTrace) ?? resolvedById.get(segment.a)?.error ?? resolvedById.get(segment.b)?.error;
+    if (error) faceTraceErrors.set(segment.id, error);
+  }
+  return { points, byId: resolvedById, valid, errors, faceTraceErrors };
 }
 
 /**

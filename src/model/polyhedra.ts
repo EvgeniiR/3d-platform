@@ -10,9 +10,9 @@ import { tr } from '../i18n/messages';
  * an explanation shown in the catalogue and the inspector, not a silent disappearance.
  */
 
-import { convexHullFaces } from '../geometry/hull';
+import { contourCornerIds, convexHullFaces } from '../geometry/hull';
 import { classifyPolyhedron, type PolyhedronKind } from '../geometry/polyhedronKind';
-import { vCross, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
+import { vEq, type V3 } from '../math/vec3';
 import { computeFigure, faceBoundaryEdges, type FigureFace } from './figure';
 import { pointName } from './sceneNames';
 import { canonicalEdgeKey } from './sceneObjects';
@@ -240,15 +240,5 @@ function kindOf(faces: readonly FigureFace[]): PolyhedronKind {
  * a face or inside, is not a vertex of the body: it turns in no face.
  */
 export function polyhedronCornerIds(faces: readonly FigureFace[]): Set<string> {
-  const corners = new Set<string>();
-  for (const face of faces) {
-    const n = face.ids.length;
-    for (let i = 0; i < n; i += 1) {
-      const before = face.positions[(i + n - 1) % n];
-      const here = face.positions[i];
-      const after = face.positions[(i + 1) % n];
-      if (!vIsZero(vCross(vSub(here, before), vSub(after, here)))) corners.add(face.ids[i]);
-    }
-  }
-  return corners;
+  return contourCornerIds(faces);
 }

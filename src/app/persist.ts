@@ -28,6 +28,7 @@ import { radSign } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS } from '../i18n/locale';
 import { isFaceBoundaryEdge } from '../model/faceTrace';
+import type { FaceTraceSource } from '../model/types';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import {
   bodyDefinitionKey,
@@ -392,6 +393,19 @@ function trianglePlanePart(value: unknown, path: string, issues: Issues): Triang
   return issues.error(path, tr('нужна плоскость треугольника'));
 }
 
+function faceTraceSource(value: unknown, path: string, issues: Issues): FaceTraceSource | null {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.refs) ||
+    value.refs.length < 3 ||
+    value.refs.length > 40 ||
+    !value.refs.every(isString) ||
+    new Set(value.refs).size !== value.refs.length ||
+    (value.owner !== undefined && !isString(value.owner))
+  ) return issues.error(path, tr('Нужно указать вершины выбранной грани'));
+  return { refs: value.refs, ...(isString(value.owner) ? { owner: value.owner } : {}) };
+}
+
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
   if (!isRecord(value)) return issues.error(path, tr('не указано, как задана точка'));
   const refs = (raw: unknown, at: string, least: number) => refsOf(raw, at, least, issues);
@@ -623,16 +637,12 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (!plane || !shift.ok) return null;
       if (value.bounds !== undefined) {
         const bounds = value.bounds;
+        const source = faceTraceSource(bounds, `${path}.bounds`, issues);
+        if (!source || !isRecord(bounds)) return null;
         if (
           first.b === undefined ||
           shift.value !== undefined ||
-          !isRecord(bounds) ||
-          !Array.isArray(bounds.refs) ||
-          bounds.refs.length < 3 ||
-          bounds.refs.length > 40 ||
-          !bounds.refs.every(isString) ||
-          new Set(bounds.refs).size !== bounds.refs.length ||
-          !isFaceBoundaryEdge(bounds.refs, value.a, first.b) ||
+          !isFaceBoundaryEdge(source.refs, value.a, first.b) ||
           (bounds.tip !== undefined && bounds.tip !== value.a && bounds.tip !== first.b)
         ) {
           return issues.error(`${path}.bounds`, tr('Нужно ребро на границе выбранной грани'));
@@ -642,7 +652,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
           a: value.a,
           b: first.b,
           ...plane,
-          bounds: { refs: bounds.refs, ...(isString(bounds.tip) ? { tip: bounds.tip } : {}) },
+          bounds: { ...source, ...(isString(bounds.tip) ? { tip: bounds.tip } : {}) },
         };
       }
       return {
@@ -954,12 +964,17 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
       issues.error(at, tr('вектор не продолжается за конец: выберите стрелку или продолжение'));
       continue;
     }
+    const trace = item.faceTrace === undefined ? null : faceTraceSource(item.faceTrace, `${at}.faceTrace`, issues);
+    for (const ref of trace?.refs ?? []) {
+      if (!ids.has(ref)) issues.error(`${at}.faceTrace`, tr('точка «{{0}}» в сцене не найдена', [ref]));
+    }
     seen.add(id);
     segments.push({
       id,
       a: item.a,
       b: item.b,
       kind: 'drawn',
+      ...(trace ? { faceTrace: trace } : {}),
       ...(item.extend === true ? { extend: true } : {}),
       ...(item.arrow === true ? { arrow: true } : {}),
       ...(item.bold === true ? { bold: true } : {}),

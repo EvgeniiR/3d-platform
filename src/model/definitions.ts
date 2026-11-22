@@ -367,7 +367,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
             b: map(def.b),
             refs: def.refs.map(map),
             ...(def.bounds
-              ? { bounds: { refs: def.bounds.refs.map(map), ...(def.bounds.tip === undefined ? {} : { tip: map(def.bounds.tip) }) } }
+              ? { bounds: { ...def.bounds, refs: def.bounds.refs.map(map), ...(def.bounds.tip === undefined ? {} : { tip: map(def.bounds.tip) }) } }
               : {}),
           };
     case 'foot-plane':
@@ -588,7 +588,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         ? b.b === undefined && a.a === b.a && samePair(a.along[0], a.along[1], b.along[0], b.along[1])
         : b.b !== undefined &&
             samePair(a.a, a.b, b.a, b.b) &&
-            (a.bounds && b.bounds ? sameCycle(a.bounds.refs, b.bounds.refs) && a.bounds.tip === b.bounds.tip : a.bounds === b.bounds);
+            (a.bounds && b.bounds
+              ? sameCycle(a.bounds.refs, b.bounds.refs) && a.bounds.tip === b.bounds.tip && a.bounds.owner === b.bounds.owner
+              : a.bounds === b.bounds);
     case 'foot-plane':
     case 'reflect-plane':
       return b.kind === a.kind && a.point === b.point && samePlaneOf(a, b);

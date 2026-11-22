@@ -177,7 +177,7 @@ export type PointDef =
       along?: undefined;
       shift?: string;
       /** A trace endpoint stays on this edge of the named convex boundary. */
-      bounds?: { refs: string[]; tip?: string };
+      bounds?: FaceTraceSource & { tip?: string };
     })
   /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
   | (PointPlane & { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; shift?: string })
@@ -226,11 +226,20 @@ export interface ScenePoint {
  * The styling — arrow, colour, weight — is optional: without it the segment looks exactly
  * as before, so previously saved tasks and links read unchanged.
  */
+/** The hull and the ordered vertices of the face that supplies a bounded trace. */
+export interface FaceTraceSource {
+  refs: string[];
+  /** Absent for the main figure. */
+  owner?: string;
+}
+
 export interface Segment {
   id: string;
   a: string;
   b: string;
   kind: 'edge' | 'drawn';
+  /** This segment exists while this face of the owning hull exists. */
+  faceTrace?: FaceTraceSource;
   /** Whether to continue the line beyond the ends: dashed, and points can be placed on it. */
   extend?: boolean;
   /** An arrow at end b — the segment becomes a vector. */
@@ -843,6 +852,7 @@ export interface ResolvedPoint {
 export interface ResolvedScene {
   points: ResolvedPoint[];
   byId: Map<string, ResolvedPoint>;
+  faceTraceErrors: ReadonlyMap<string, string>;
   /** Points with correct coordinates — the solvers work with them. */
   valid: (ResolvedPoint & { position: V3 })[];
   errors: { pointId: string; name: string; message: string }[];

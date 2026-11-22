@@ -1,6 +1,7 @@
-import { intersectConvexFace, type SectionSupport } from '../geometry/section';
+import { intersectConvexFace, type Plane, type SectionSupport } from '../geometry/section';
 import { tr } from '../i18n/messages';
-import { vEq, type V3 } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { vDot, vEq, vSub, type V3 } from '../math/vec3';
 import { sameDefinition } from '../model/definitions';
 import { isFaceBoundaryEdge } from '../model/faceTrace';
 import type { FigureFace } from '../model/figure';
@@ -18,7 +19,7 @@ import {
   suggestAuxName,
 } from '../model/sceneObjects';
 import { sectionBasePlane } from '../model/sections';
-import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene } from '../model/types';
+import { SPACE_TARGET, type FaceTraceSource, type PointDef, type ResolvedScene, type Scene } from '../model/types';
 import { withDrawnSegment, type ConstructionPlan } from './parallelConstructions';
 import { selectedPolyhedronFace } from './polyhedronFaces';
 import { sectionShifted } from './sectionConstructions';
@@ -53,6 +54,15 @@ function endpointId(face: FigureFace, at: V3): string {
   return face.ids[face.positions.findIndex((position) => vEq(position, at))];
 }
 
+function followsBoundary(face: FigureFace, a: string, b: string, plane: Plane): boolean {
+  const [first, last] = [face.ids.indexOf(a), face.ids.indexOf(b)].sort((left, right) => left - right);
+  const inPlane = (point: V3) => radIsZero(vDot(plane.normal, vSub(point, plane.point)));
+  return (
+    face.positions.slice(first + 1, last).every(inPlane) ||
+    [...face.positions.slice(last + 1), ...face.positions.slice(0, first)].every(inPlane)
+  );
+}
+
 /**
  * An endpoint follows its boundary edge. Reuse plane anchors on that edge when their own
  * definition already ensures the incidence, or a previously constructed endpoint of this trace.
@@ -61,6 +71,7 @@ function placeTraceEnd(
   scene: Scene,
   resolved: ResolvedScene,
   face: FigureFace,
+  source: FaceTraceSource,
   ref: PointPlaneRef,
   anchors: readonly string[],
   at: V3,
@@ -87,7 +98,7 @@ function placeTraceEnd(
     a,
     b,
     ...copyPlaneRef(ref),
-    bounds: { refs: [...face.ids], ...(tip === undefined ? {} : { tip }) },
+    bounds: { ...source, ...(tip === undefined ? {} : { tip }) },
   };
   const existing =
     findPointByDefinition(scene, def) ??
@@ -164,19 +175,31 @@ export function planFaceTrace(
         edges.has(key) ? { kind: 'edge', key, pointIds: [a, b] } : selection,
       );
     }
+    if (followsBoundary(face, a, b, plane)) {
+      return done(tr('Отрезок пересечения {{0}} проходит по существующим рёбрам грани.', [lineNameForDisplay(scene, a, b)]), selection);
+    }
   }
   const ref = sectionPlaneRef(section);
   const anchors = anchorsOf(ref);
-  const start = placeTraceEnd(scene, resolved, face, ref, anchors, first.point, first.support);
-  const end = placeTraceEnd(start.scene, resolved, face, ref, anchors, second.point, second.support);
-  const { scene: drawn, state } = withDrawnSegment(end.scene, edges, start.id, end.id);
+  const source: FaceTraceSource = {
+    refs: [...face.ids],
+    ...(selection.kind === 'polyhedron-face' ? { owner: selection.polyhedronId } : {}),
+  };
+  const start = placeTraceEnd(scene, resolved, face, source, ref, anchors, first.point, first.support);
+  const end = placeTraceEnd(start.scene, resolved, face, source, ref, anchors, second.point, second.support);
+  const { scene: line, state } = withDrawnSegment(end.scene, edges, start.id, end.id);
+  const id = segmentId(start.id, end.id);
+  const needsSource = state === 'drawn' || resolved.faceTraceErrors.has(id);
+  const drawn = needsSource
+    ? { ...line, segments: line.segments.map((segment) => (segment.id === id ? { ...segment, faceTrace: source } : segment)) }
+    : line;
   const name = lineNameForDisplay(drawn, start.id, end.id);
-  const select: SceneObjectSelection = { kind: 'segment', id: segmentId(start.id, end.id), pointIds: [start.id, end.id] };
+  const select: SceneObjectSelection = { kind: 'segment', id, pointIds: [start.id, end.id] };
   return {
     ok: true,
     scene: drawn,
     label: traceLabel,
-    message: state === 'standing' ? tr('Отрезок пересечения {{0}} уже построен.', [name]) : tr('Отрезок пересечения {{0}}.', [name]),
+    message: drawn === scene ? tr('Отрезок пересечения {{0}} уже построен.', [name]) : tr('Отрезок пересечения {{0}}.', [name]),
     select,
     done: drawn === scene,
   };

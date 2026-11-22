@@ -105,6 +105,7 @@ export function orphanedPoints(state: AppState, remaining: readonly Segment[], c
   for (const segment of remaining) {
     used.add(segment.a);
     used.add(segment.b);
+    for (const id of segment.faceTrace?.refs ?? []) used.add(id);
   }
   for (const point of state.scene.points) {
     if (!candidates.has(point.id)) {

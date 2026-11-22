@@ -117,6 +117,19 @@ export function convexHullFaces(points: readonly HullInput[]): HullResult {
   };
 }
 
+/** The corners that turn in at least one face. A vertex splitting a straight side does not turn. */
+export function contourCornerIds(faces: readonly { ids: readonly string[]; positions: readonly V3[] }[]): Set<string> {
+  const corners = new Set<string>();
+  for (const { ids, positions } of faces) {
+    positions.forEach((point, index) => {
+      const before = positions[(index + positions.length - 1) % positions.length];
+      const after = positions[(index + 1) % positions.length];
+      if (!vIsZero(vCross(vSub(point, before), vSub(after, point)))) corners.add(ids[index]);
+    });
+  }
+  return corners;
+}
+
 function failed(warning: string, coincident: { id: string; with: string }[]): HullResult {
   return { faces: [], onFace: [], coincident, warning };
 }

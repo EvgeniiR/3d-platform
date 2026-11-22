@@ -261,15 +261,20 @@ export type FaceIntersection =
 /** Intersect with the bounded convex face, including its boundary. */
 export function intersectConvexFace(face: readonly V3[], plane: Plane): FaceIntersection {
   if (face.every((point) => radIsZero(sideValue(plane, point)))) return { kind: 'coincident' };
-  const crossings = faceCrossings(face, plane);
+  const crossings = faceCrossings(face, plane, true);
   if (crossings === null) return { kind: 'inexpressible' };
   if (crossings.length === 0) return { kind: 'miss' };
   if (crossings.length === 1) return { kind: 'point', meeting: crossings[0] };
-  return { kind: 'segment', endpoints: [crossings[0], crossings[1]] };
+  if (crossings.length > 2) {
+    // A straight side can contain extra hull vertices. Keep only its two extreme points.
+    const along = vSub(crossings[1].point, crossings[0].point);
+    crossings.sort((a, b) => radCmp(vDot(along, a.point), vDot(along, b.point)));
+  }
+  return { kind: 'segment', endpoints: [crossings[0], crossings[crossings.length - 1]] };
 }
 
 /** The points where the plane crosses the boundary of one face. null if it cannot be done exactly. */
-function faceCrossings(face: readonly V3[], plane: Plane): FaceCrossing[] | null {
+function faceCrossings(face: readonly V3[], plane: Plane, keepIntermediate = false): FaceCrossing[] | null {
   const collected: FaceCrossing[] = [];
   const keys = new Set<string>();
   const add = (point: V3, support: SectionSupport) => {
@@ -293,7 +298,7 @@ function faceCrossings(face: readonly V3[], plane: Plane): FaceCrossing[] | null
     }
   }
 
-  if (collected.length > 2) {
+  if (collected.length > 2 && !keepIntermediate) {
     // The plane passes through the face not along a segment — we skip such a face,
     // its contribution will come from the neighbouring faces.
     return [];
