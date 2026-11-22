@@ -5,7 +5,15 @@ import { tr } from '../../i18n/messages';
 import { displayName } from '../../math/format';
 import { type ReactNode, useId, useState } from 'react';
 import { tryParseExact } from '../../math/parse';
-import { TEMPLATES, activeParams, defaultParams, getTemplate, isRoundTemplate, type ParamDef } from '../../model/templates';
+import {
+  TEMPLATES,
+  activeChoiceOptions,
+  activeParams,
+  defaultParams,
+  getTemplate,
+  isRoundTemplate,
+  type ParamDef,
+} from '../../model/templates';
 import { planTemplateParamChange } from '../../model/templateTransitions';
 import { positiveLengthError } from '../../model/templateGeometry';
 import { presentTemplate } from '../../model/templatePresentation';
@@ -84,9 +92,12 @@ export function FigureEditor({
   const parameterField = (param: ParamDef): ReactNode => {
     if (param.kind === 'choice') {
       const value = state.templateParams[param.key] ?? param.default;
-      const invalid = !param.options.some((option) => option.value === value);
+      const options = (template ? activeChoiceOptions(template, param, state.templateParams) : param.options).map(({ value, label }) => ({
+        value,
+        label,
+      }));
+      const invalid = !options.some((option) => option.value === value);
       const errorId = `${parameterErrorId}-${param.key}`;
-      const options = param.options.map((option) => ({ value: option.value, label: option.label }));
       return (
         <div key={param.key} className={param.given === 'phrase' ? 'params__wide' : undefined}>
           <Field label={param.label} error={invalid ? tr('Выберите значение.') : null} errorId={errorId}>
@@ -107,17 +118,25 @@ export function FigureEditor({
     const value = state.templateParams[param.key] ?? param.default;
     const error = positiveLengthError(value, param.label);
     const errorId = `${parameterErrorId}-${param.key}`;
-    return (
-      <Field key={param.key} label={measuredLabel(param.label, state.scale, param.dimensionPower ?? 1)} error={error} errorId={errorId}>
+    const label = measuredLabel(param.label, state.scale, param.dimensionPower ?? 1);
+    const field = (
+      <Field key={param.key} label={label} error={error} errorId={errorId}>
         <TextInput
           mono
           value={value}
           invalid={error !== null}
           onChange={(value) => ask({ type: 'set-template-param', key: param.key, value }, state.templateId, paramsWith(param.key, value))}
-          ariaLabel={measuredLabel(param.label, state.scale, param.dimensionPower ?? 1)}
+          ariaLabel={label}
           ariaDescribedBy={errorId}
         />
       </Field>
+    );
+    return param.dimensionPower === 2 ? (
+      <div key={param.key} className="params__wide">
+        {field}
+      </div>
+    ) : (
+      field
     );
   };
 

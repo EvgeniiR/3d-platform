@@ -24,11 +24,13 @@ describe('units of measurement', () => {
     const cm = unitScale('cm');
     expect(dimensionalEquationTex('d = \\sqrt{2} \\approx 1,4142', 1, cm)).toBe('d = \\sqrt{2}\\,\\text{см} \\approx 1,4142\\,\\text{см}');
     expect(dimensionalEquationTex('S = 8', 2, cm)).toBe('S = 8\\,\\text{см}^{2}');
+    expect(dimensionalEquationTex('S = 1', 2, cm)).toBe('S = 1\\,\\text{см}^{2}');
   });
 
   it('are separated by a space in plain text, the scale is not', () => {
     // The space is non-breaking: «4» and “cm” must not end up on different lines.
     expect(dimensionalPlain('4', 1, unitScale('cm'))).toBe('4\u00a0см');
+    expect(dimensionalPlain('1', 1, unitScale('cm'))).toBe('1\u00a0см');
     expect(dimensionalPlain('4', 1, SYMBOL_SCALE)).toBe('4a');
   });
 

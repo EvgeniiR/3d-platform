@@ -4,8 +4,9 @@ import { inverseVolumeDimensionStep } from './inverseVolumeDimensions';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
-import { type Rad, radMul } from '../math/rad';
-import { type V3, vCentroid, vLenSq, vMid, vSub } from '../math/vec3';
+import { type Rad, radMul, radSquare } from '../math/rad';
+import { type V3, vAdd, vCentroid, vLenSq, vMid, vScale, vSub } from '../math/vec3';
+import { SECTION_AREA_KEY, SECTION_AREA_MODE, sectionAreaRatio } from '../model/squarePyramidSectionGiven';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
 import type { Cue, Pt, SolutionStep } from './types';
@@ -235,6 +236,52 @@ export function regularTemplateDimensionSteps(
     );
   if (state.id !== 'pyramid' || !raw('heightMode') || raw('heightMode') === 'height') return { sides, height, circumradiusOnly: false };
   const mode = raw('heightMode');
+  if (mode === SECTION_AREA_MODE) {
+    const [, b, c, d] = base;
+    const apex = vertices[4].position;
+    const baseDiagonal = displayName(vertices[1].name) + displayName(vertices[3].name);
+    const lateralEdge = displayName(vertices[4].name) + displayName(vertices[2].name);
+    const area = parseExact(raw(SECTION_AREA_KEY));
+    const share = sectionAreaRatio(dimensions.a, area);
+    // The altitude to the hypotenuse of the axial right triangle cuts off a
+    // share h²/(h²+R²) from the apex. This positions the proof cue exactly.
+    const foot = vAdd(apex, vScale(vSub(c, apex), radSquare(share)));
+    const areaSymbol = scale?.kind === 'symbol' ? 'T_0' : 'T';
+    const givenArea = scale?.kind === 'symbol' ? `T_0=\\dfrac{T}{${scale.symbol}^2}` : 'T';
+    height.push(
+      step(
+        'template-perpendicular-section-area',
+        tr('Высота треугольного сечения'),
+        [
+          `${givenArea}=${radToTex(area)}`,
+          'R=\\dfrac{\\ell}{\\sqrt{2}}',
+          `${areaSymbol}=Rd,\\quad u=\\dfrac{d}{R}=\\dfrac{2${areaSymbol}}{\\ell^2}=${radToTex(share)}`,
+        ],
+        tr(
+          'Диагональ основания {{0}} перпендикулярна другой диагонали и высоте пирамиды, а значит, и ребру {{1}}. Поэтому она лежит в секущей плоскости. Из центра основания опускаем перпендикуляр на {{1}}. Его основание — третья вершина сечения, а его длина d — высота сечения к основанию 2R.',
+          [baseDiagonal, lateralEdge],
+        ),
+        [triangle(b, d, foot), segment(b, d, '2R'), segment(center, foot, 'd', 'result'), rightAngle(foot, center, c)],
+      ),
+      step(
+        'template-given-height',
+        tr('Высота пирамиды по площади сечения'),
+        ['d\\sqrt{R^2+h^2}=Rh,\\quad u=\\dfrac{h}{\\sqrt{R^2+h^2}}', 'h^2(1-u^2)=R^2u^2', `h=\\dfrac{Ru}{\\sqrt{1-u^2}}=${dimension('h')}`],
+        tr(
+          'В прямоугольном треугольнике с катетами R и h отрезок d — высота к гипотенузе. Сравниваем два выражения его площади. Так как 0 < u < 1 и h > 0, получаем единственную положительную высоту.',
+        ),
+        [
+          triangle(center, c, apex),
+          segment(center, c, 'R'),
+          segment(center, apex, 'h', 'result'),
+          segment(center, foot, 'd', 'b'),
+          rightAngle(center, c, apex),
+          rightAngle(foot, center, c),
+        ],
+      ),
+    );
+    return { sides, height, circumradiusOnly: false };
+  }
   // The base radii the height needs. A radius the statement gives is not derived again from the
   // side that was itself derived from it; only the missing one is computed, with its value.
   const needsCircumradius = mode === 'lateral-edge' || mode === 'edge-inclination';

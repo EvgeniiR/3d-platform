@@ -2,7 +2,7 @@
 import { tr } from '../i18n/messages';
 import { radToPlain } from '../math/format';
 import { figureFollowsTemplate } from './sceneTemplate';
-import { activeParams, getTemplate, templateBuildContext } from './templates';
+import { activeChoiceOptions, activeParams, getTemplate, templateBuildContext } from './templates';
 import type { Scene } from './types';
 import { presentTemplate, templateNativeName } from './templatePresentation';
 
@@ -19,18 +19,28 @@ export function planTemplateParamChange(
   value: string,
 ): TemplateParamChange {
   const params = { ...draft, [key]: value };
-  const unchanged = { params, error: null };
   const template = getTemplate(templateId);
-  const selector = template?.params.find((parameter) => parameter.key === key);
+  if (!template) return { params, error: null };
+
+  // A contextual mode can disappear when another field changes. Reset its selector
+  // in the same edit so the ordinary fields and their existing drafts work again.
+  let resetMode = false;
+  for (const parameter of template.params) {
+    if (parameter.kind !== 'choice' || parameter.key === key) continue;
+    const selected = parameter.options.find((option) => option.value === params[parameter.key]);
+    if (!selected?.when || activeChoiceOptions(template, parameter, params).includes(selected)) continue;
+    params[parameter.key] = parameter.default;
+    resetMode = true;
+  }
+
+  const selector = template.params.find((parameter) => parameter.key === key);
   if (
-    !template ||
-    selector?.kind !== 'choice' ||
-    selector.role !== 'givens' ||
+    !(resetMode || (selector?.kind === 'choice' && selector.role === 'givens')) ||
     !scene.template ||
     scene.template.id !== templateId ||
     !figureFollowsTemplate(scene)
   )
-    return unchanged;
+    return { params, error: null };
 
   const before = new Set(activeParams(template, draft).map((parameter) => parameter.key));
   const source = templateBuildContext(template, scene.template.params, templateNativeName(template, scene));

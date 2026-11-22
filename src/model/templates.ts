@@ -3,7 +3,7 @@ import { parseExact } from '../math/parse';
 import { displayName } from '../math/format';
 import type { Rad } from '../math/rad';
 import type { BuildContext, NativeName, TemplateDef } from './templateParams';
-import { activeParams } from './templateParams';
+import { activeChoiceOptions, activeParams } from './templateParams';
 import { withInverseVolume } from './templateVolume';
 import { REGULAR_TEMPLATES } from './templatesRegular';
 import { GENERAL_BODIES } from './templatesGeneral';
@@ -78,7 +78,7 @@ export function templateBuildContext(template: TemplateDef, params: Record<strin
       const parameter = active.find((candidate) => candidate.key === key);
       if (!parameter || parameter.kind !== 'choice') throw new Error(`Inactive choice parameter: ${key}`);
       const value = params[key] ?? parameter.default;
-      if (!parameter.options.some((option) => option.value === value))
+      if (!activeChoiceOptions(template, parameter, params).some((option) => option.value === value))
         throw new Error(`${parameter.labelFor?.(name) ?? parameter.label}: ${tr('недопустимое значение «{{0}}»', [value])}`);
       return value;
     },
