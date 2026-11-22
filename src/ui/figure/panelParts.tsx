@@ -136,8 +136,28 @@ export function MeasureReveal({
   const [shown, setShown] = useState(false);
   const [reservedHeight, setReservedHeight] = useState<number | null>(null);
   const slot = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const available = useRef(measurements.length > 0);
   available.current = measurements.length > 0;
+  useLayoutEffect(() => {
+    // Only a press opens this disclosure. Edits while it is open keep the reading position.
+    if (!shown || !trigger.current || trigger.current.closest('[hidden], [inert]')) return;
+    const scroll = trigger.current.closest<HTMLElement>('.column__scroll');
+    const row = slot.current?.querySelector('.measure-list__row');
+    if (!scroll || !row || scroll.offsetHeight === 0) return;
+
+    const bounds = scroll.getBoundingClientRect();
+    const scale = bounds.height / scroll.offsetHeight;
+    const bottom = bounds.top + (scroll.clientTop + scroll.clientHeight) * scale;
+    const overflow = row.getBoundingClientRect().bottom - bottom;
+    if (overflow <= 0 || scale === 0) return;
+
+    const header = trigger.current.closest('.context-panel')?.querySelector(':scope > .context-panel__head');
+    const top = Math.max(bounds.top + scroll.clientTop * scale, header?.getBoundingClientRect().bottom ?? bounds.top);
+    const room = Math.max(0, trigger.current.getBoundingClientRect().top - top);
+    // Clear the scroll fade where there is room to keep the toggle below the sticky header.
+    scroll.scrollTop += Math.min(overflow + 28 * scale, room) / scale;
+  }, [shown]);
   useLayoutEffect(() => {
     if (!reserveWhenEmpty || !slot.current) return;
     const element = slot.current;
@@ -159,7 +179,7 @@ export function MeasureReveal({
     ) : null;
   return (
     <div ref={slot} className="measure-reveal" data-testid="measure-reveal">
-      <button type="button" className="measure-reveal__toggle" aria-expanded={shown} onClick={() => setShown(!shown)}>
+      <button ref={trigger} type="button" className="measure-reveal__toggle" aria-expanded={shown} onClick={() => setShown(!shown)}>
         <span className={`chevron${shown ? ' chevron--open' : ''}`} aria-hidden="true" />
         {shown ? hideLabel : showLabel}
       </button>

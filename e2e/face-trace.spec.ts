@@ -21,7 +21,10 @@ test('the F2 plane and face build one bounded segment by name with one undo', as
   await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).click();
   const length = inspector.getByTestId('measure-row');
   await expect(length.locator('dt')).toHaveText('Длина');
-  await expect(length.locator('dd')).toHaveText('3');
+  const value = length.locator('dd');
+  await expect(value).toHaveText('3');
+  await expect(value).toBeInViewport({ ratio: 1 });
+  await expect(inspector.getByRole('button', { name: 'Скрыть размеры', exact: true })).toBeInViewport({ ratio: 1 });
   await openObjectCatalog(page);
   await expect(page.getByTestId('section-row')).toHaveCount(0);
   await expect(page.getByTestId('segment-row')).toHaveCount(1);
