@@ -4,6 +4,13 @@ import { cosDeg, sinDeg } from '../math/parse';
 import { RAD_ONE, type Rad, radAdd, radEq, radMul, radMulRat, radNeg, radSign, radSub } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3, vAdd, vCentroid, vLenSq, vSub } from '../math/vec3';
+import {
+  heightFromSquarePyramidSection,
+  SECTION_AREA_KEY,
+  SECTION_AREA_MODE,
+  squarePyramidSectionArea,
+  squarePyramidSectionLabel,
+} from './squarePyramidSectionGiven';
 import type { BuildContext, ParamDef, TemplateDef } from './templateParams';
 import { vertices } from './templateParams';
 import {
@@ -200,6 +207,8 @@ function pyramidDimensions(ctx: BuildContext): Record<string, Rad> {
   const a = regularSide(ctx, n);
   const mode = ctx.choice('heightMode');
   if (mode === 'height') return { a, h: positive(ctx, 'h', tr('Высота')) };
+  if (mode === SECTION_AREA_MODE)
+    return { a, h: heightFromSquarePyramidSection(a, ctx.value(SECTION_AREA_KEY), squarePyramidSectionLabel(ctx.name)) };
   const base = unitBase(n);
   if (mode === 'lateral-edge' || mode === 'apothem') {
     const label = mode === 'lateral-edge' ? tr('Боковое ребро') : tr('Апофема');
@@ -219,6 +228,7 @@ function regularInput(key: string, ctx: BuildContext, pyramid: boolean): Rad | n
   const dimensions = pyramid ? pyramidDimensions(ctx) : prismDimensions(ctx);
   const { a, h } = dimensions;
   if (key === 'a' || key === 'h') return dimensions[key];
+  if (key === SECTION_AREA_KEY) return pyramid && n === 4 ? squarePyramidSectionArea(a, h, squarePyramidSectionLabel(ctx.name)) : null;
   if (key === 'baseCircumradius') return radMul(a, unitCircumradius(n));
   const base = unitBase(n);
   if (key === 'baseInradius') return radMul(a, base.inradius);
@@ -412,6 +422,11 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
           { value: 'apothem', label: tr('апофемой') },
           { value: 'edge-inclination', label: tr('наклоном бокового ребра к основанию') },
           { value: 'face-inclination', label: tr('наклоном боковой грани к основанию') },
+          {
+            value: SECTION_AREA_MODE,
+            label: tr('площадью перпендикулярного сечения'),
+            when: { n: ['4'], baseMeasure: ['side'] },
+          },
         ],
       },
       { key: 'h', label: tr('Высота'), kind: 'expr', default: '4', when: { heightMode: ['height'] } },
@@ -419,6 +434,15 @@ export const REGULAR_TEMPLATES: TemplateDef[] = [
       { key: 'apothem', label: tr('Апофема'), kind: 'expr', default: '3', when: { heightMode: ['apothem'] } },
       inclinationParam('edgeInclination', tr('Угол бокового ребра с основанием'), 'edge-inclination'),
       inclinationParam('faceInclination', tr('Двугранный угол при основании'), 'face-inclination'),
+      {
+        key: SECTION_AREA_KEY,
+        label: squarePyramidSectionLabel((name) => name),
+        labelFor: squarePyramidSectionLabel,
+        kind: 'expr',
+        dimensionPower: 2,
+        default: '',
+        when: { heightMode: [SECTION_AREA_MODE] },
+      },
       { ...ORIGIN_PARAM, default: 'center' },
     ],
     resolveDimensions: pyramidDimensions,

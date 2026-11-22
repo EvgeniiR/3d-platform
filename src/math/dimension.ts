@@ -95,14 +95,14 @@ export function dimensionalPlain(value: string, power: DimensionPower, scale: Me
   const gap = plainGap(scale);
   if (value.startsWith('≈ ')) return `≈ ${value.slice(2)}${gap}${label}`;
   const coefficient = scale.kind === 'unit' && /^-?\d+\/\d+$/.test(value) ? value : valueInContextPlain(value, 'factor');
-  return value === '1' ? label : `${coefficient}${gap}${label}`;
+  return value === '1' && scale.kind === 'symbol' ? label : `${coefficient}${gap}${label}`;
 }
 
 function dimensionalTermTex(value: string, power: DimensionPower, scale: MeasureScale): string {
   const trimmed = value.trim();
   if (power === 0 || !hasLabel(scale) || trimmed === '0') return trimmed;
   const label = scaleLabelTex(scale, power);
-  return trimmed === '1' ? label : `${valueInContextTex(trimmed, 'factor')}\\,${label}`;
+  return trimmed === '1' && scale.kind === 'symbol' ? label : `${valueInContextTex(trimmed, 'factor')}\\,${label}`;
 }
 
 /**

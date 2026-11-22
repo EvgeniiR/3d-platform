@@ -58,7 +58,7 @@ import {
   type PointPlaneForm,
   type PointPlaneRef,
 } from '../model/planeRef';
-import { activeParams, getTemplate, type ParamDef } from '../model/templates';
+import { activeChoiceOptions, activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type {
   OffsetLength,
@@ -711,7 +711,7 @@ function parseTemplate(raw: unknown, path: string, issues: Issues, { strictParam
       return;
     }
     if (spec.kind === 'choice') {
-      if (!spec.options.some((option) => option.value === value)) {
+      if (!activeChoiceOptions(definition, spec, params).some((option) => option.value === value)) {
         report(`${path}.params.${spec.key}`, tr('недопустимое значение «{{0}}»', [value]));
         params[spec.key] = spec.default;
         return;
@@ -730,14 +730,18 @@ function parseTemplate(raw: unknown, path: string, issues: Issues, { strictParam
   };
   // Resolve discriminators before choosing a branch. Inactive numeric drafts must
   // neither reject a valid figure nor quietly become extra mathematical givens.
-  const selectors = new Set(definition.params.flatMap((spec) => Object.keys(spec.when ?? {})));
+  const dependsOn = (spec: ParamDef) => [
+    ...Object.keys(spec.when ?? {}),
+    ...(spec.kind === 'choice' ? spec.options.flatMap((option) => Object.keys(option.when ?? {})) : []),
+  ];
+  const selectors = new Set(definition.params.flatMap(dependsOn));
   const readSelectors = new Set<string>();
   const readSelector = (key: string): void => {
     if (readSelectors.has(key)) return;
     readSelectors.add(key);
     const spec = definition.params.find((candidate) => candidate.key === key);
     if (!spec) return;
-    for (const dependency of Object.keys(spec.when ?? {})) readSelector(dependency);
+    for (const dependency of dependsOn(spec)) readSelector(dependency);
     if (activeParams(definition, params).includes(spec)) read(spec);
   };
   for (const key of selectors) readSelector(key);

@@ -22,6 +22,7 @@ export type ChoiceParamDef = {
   options: {
     value: string;
     label: string;
+    when?: Record<string, readonly string[]>;
     stated?: string;
     labelFor?: (name: NativeName) => string;
     statedFor?: (name: NativeName) => string;
@@ -174,6 +175,28 @@ export interface TemplateDef {
   build(ctx: BuildContext): BuiltFigure;
 }
 
+function matchesChoices(
+  template: TemplateDef,
+  values: Record<string, string>,
+  conditions: Record<string, readonly string[]> | undefined,
+): boolean {
+  return (
+    !conditions ||
+    Object.entries(conditions).every(([key, options]) => {
+      const selected = values[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
+      return options.includes(selected);
+    })
+  );
+}
+
+export function activeChoiceOptions(
+  template: TemplateDef,
+  param: ChoiceParamDef,
+  values: Record<string, string>,
+): ChoiceParamDef['options'] {
+  return param.options.filter((option) => matchesChoices(template, values, option.when));
+}
+
 /** Selects the fields that define the current figure; hidden fields are not givens. */
 export function activeParams(template: TemplateDef, values: Record<string, string> = {}): ParamDef[] {
   const unknown = values.volumeUnknown ?? 'none';
@@ -191,13 +214,7 @@ export function activeParams(template: TemplateDef, values: Record<string, strin
   return template.params.filter((param) => {
     if (inverse && (param.key === unknown || (param.kind === 'choice' && param.role === 'givens' && param.key !== 'volumeUnknown')))
       return false;
-    return (
-      !param.when ||
-      Object.entries(param.when).every(([key, options]) => {
-        const selected = effective[key] ?? template.params.find((candidate) => candidate.key === key)?.default ?? '';
-        return options.includes(selected);
-      })
-    );
+    return matchesChoices(template, effective, param.when);
   });
 }
 

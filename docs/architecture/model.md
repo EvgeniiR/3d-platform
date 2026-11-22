@@ -32,7 +32,9 @@ truncated pyramid is such a hull figure with no solver of its own: the coordinat
 template-bound geometric methods refuse it.
 
 Constructions that invert a given (an angle, a diagonal, a projection point) are exact only
-where the result stays in the radical field. Supported base and inclination angles are closed
+where the result stays in the radical field. A regular square pyramid with a given base edge
+can use the area of the section through the base centre perpendicular to a lateral edge,
+which determines one positive height for areas strictly between zero and half the base area. Supported base and inclination angles are closed
 lists with exact trigonometric values (D-003). An impossible or degenerate length and a root
 outside the field are different refusals (D-069); no numeric construction stands in for either.
 Choices are not extra symbolic parameters (D-004): problem variants vary only the active stated
