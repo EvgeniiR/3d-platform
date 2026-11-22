@@ -20,22 +20,22 @@ export function planTemplateParamChange(
 ): TemplateParamChange {
   const params = { ...draft, [key]: value };
   const template = getTemplate(templateId);
-  if (!template) return { params, error: null };
+  const selector = template?.params.find((parameter) => parameter.key === key);
+  if (!template || selector?.kind !== 'choice') return { params, error: null };
 
   // A contextual mode can disappear when another field changes. Reset its selector
   // in the same edit so the ordinary fields and their existing drafts work again.
-  let resetMode = false;
+  const resetModes = new Set<string>();
   for (const parameter of template.params) {
     if (parameter.kind !== 'choice' || parameter.key === key) continue;
     const selected = parameter.options.find((option) => option.value === params[parameter.key]);
     if (!selected?.when || activeChoiceOptions(template, parameter, params).includes(selected)) continue;
     params[parameter.key] = parameter.default;
-    resetMode = true;
+    resetModes.add(parameter.key);
   }
 
-  const selector = template.params.find((parameter) => parameter.key === key);
   if (
-    !(resetMode || (selector?.kind === 'choice' && selector.role === 'givens')) ||
+    (resetModes.size === 0 && selector.role !== 'givens') ||
     !scene.template ||
     scene.template.id !== templateId ||
     !figureFollowsTemplate(scene)
@@ -46,9 +46,10 @@ export function planTemplateParamChange(
   const source = templateBuildContext(template, scene.template.params, templateNativeName(template, scene));
   let error: string | null = null;
   for (const parameter of activeParams(presentTemplate(template, scene), params)) {
-    // Remembered input, including a refused draft, belongs to the teacher. Only the
-    // first activation of a new field obtains a value from the current figure.
-    if (before.has(parameter.key) || draft[parameter.key] !== undefined) continue;
+    // Explicit changes of givens recall the teacher's draft. When a base change forces
+    // a different apex given, carry over the committed height instead of its hidden draft.
+    const forced = Object.keys(parameter.when ?? {}).some((selector) => resetModes.has(selector));
+    if (before.has(parameter.key) || (!forced && draft[parameter.key] !== undefined)) continue;
     if (parameter.kind === 'choice' && (!parameter.given || parameter.role)) continue;
     // Templates without an inverse length construction keep their normal defaults.
     // A named or angular given must be matched, never silently replaced by a default.

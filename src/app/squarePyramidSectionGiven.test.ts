@@ -64,14 +64,19 @@ describe('authored perpendicular section area', () => {
     expect(state.templateError).toBeNull();
     expect(state.scene.points).toEqual(native);
     expect(state.scene.template!.params).not.toHaveProperty('h');
-    const rejected = reducer(state, { type: 'set-template-param', key: SECTION_AREA_KEY, value: '2' });
+    state = reducer(state, { type: 'set-template-param', key: 'a', value: '1' });
+    state = reducer(state, { type: 'set-template-param', key: SECTION_AREA_KEY, value: 'sqrt(2)/3' });
+    expect(state.templateError).toBeNull();
+    expect(state.templateParams.h).toBe('4');
+    const rejected = reducer(state, { type: 'set-template-param', key: SECTION_AREA_KEY, value: '1/2' });
     expect(rejected.templateError).toMatch(/меньше половины площади основания/);
     expect(toDocumentState(rejected).scene).toEqual(toDocumentState(state).scene);
 
     const byRadius = reducer(rejected, { type: 'set-template-param', key: 'baseMeasure', value: 'inradius' });
     expect(byRadius.templateError).toBeNull();
-    expect(byRadius.scene.template!.params.heightMode).toBe('height');
+    expect(byRadius.scene.template!.params).toMatchObject({ heightMode: 'height', h: '2' });
     expect(byRadius.scene.template!.params).not.toHaveProperty(SECTION_AREA_KEY);
+    expect(byRadius.scene.points).toEqual(state.scene.points);
     const undone = reducer(byRadius, { type: 'undo' });
     expect(undone.scene.template).toEqual(state.scene.template);
 
