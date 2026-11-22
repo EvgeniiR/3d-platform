@@ -359,7 +359,8 @@ function offsetLengthPart(
   value: unknown,
   path: string,
   issues: Issues,
-  zeroReason = tr('Длина должна быть положительной'),
+  invalidLength = tr('Длина должна быть положительной'),
+  minimumSign: 0 | 1 = 1,
 ): OffsetLength | null {
   if (!isRecord(value)) return issues.error(path, tr('нужна длина: значение или две точки'));
   if (value.kind === 'to-point') {
@@ -372,7 +373,7 @@ function offsetLengthPart(
   const text = canonicalExpression(value.value);
   const parsed = tryParseExact(text);
   if (!parsed.ok) return issues.error(`${path}.value`, tr('«{{0}}» не вычисляется: {{1}}', [value.value, parsed.error]));
-  if (radSign(parsed.value) <= 0) return issues.error(`${path}.value`, zeroReason);
+  if (radSign(parsed.value) < minimumSign) return issues.error(`${path}.value`, invalidLength);
   return { kind: 'expr', value: text };
 }
 
@@ -417,7 +418,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     }
     case 'ray-length': {
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны начало луча и точка его направления'));
-      const length = offsetLengthPart(value.length, `${path}.length`, issues);
+      const length = offsetLengthPart(value.length, `${path}.length`, issues, tr('Длина не может быть отрицательной'), 0);
       return length ? { kind: 'ray-length', a: value.a, b: value.b, length } : null;
     }
     case 'sss-point': {

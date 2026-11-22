@@ -19,6 +19,7 @@ import {
 import { objectActions } from './objectActions';
 import { canonicalDocument, parseDocument } from './persist';
 import { createInitialState, toDocumentState } from './store';
+import { modelOf } from './workspaceView/model.testSupport';
 
 const typed = (value: string) => ({ kind: 'expr' as const, value });
 const ray: RayLength = { kind: 'ray-length', a: 'A', b: 'B', length: typed('6') };
@@ -66,7 +67,10 @@ describe('transfer length onto a directed ray', () => {
   it('keeps typed lengths with several radicals and distinguishes unsupported roots from a zero ray', () => {
     const scene = createInitialState().scene;
     expect(previewLengthPoints(scene, [{ ...ray, b: 'A' }])).toHaveProperty('reason', expect.stringContaining('направление не определено'));
-    expect(previewLengthPoints(scene, [{ ...ray, length: typed('0') }])).toHaveProperty('reason', expect.stringContaining('положительной'));
+    expect(previewLengthPoints(scene, [{ ...ray, length: typed('-1') }])).toHaveProperty(
+      'reason',
+      expect.stringContaining('отрицательной'),
+    );
     expect(previewLengthPoints(scene, [{ ...ray, length: typed('1+sqrt(2)+sqrt(3)') }])).toHaveProperty('points');
 
     const withPoints = addCoordinates(addCoordinates(scene, 'P', '0', '0', '1'), 'Q', '1+sqrt(2)', '1', '1');
@@ -74,6 +78,58 @@ describe('transfer length onto a directed ray', () => {
       'reason',
       expect.stringContaining('не выражается точно'),
     );
+  });
+
+  it('selects the start for a typed zero as long as the ray has a direction', () => {
+    const before = createInitialState();
+    const def = { ...ray, length: typed('3-3') };
+    const built = run(before, { type: 'transfer-length', def });
+    expect(built.scene).toBe(before.scene);
+    expect(built.created).toEqual({ kind: 'point', id: 'A' });
+    expect(previewLengthPoints(before.scene, [def])).toEqual({ points: [at(before.scene, 'A')] });
+    expect(planRayLength(before.scene, new Set(), { ...def, b: 'A' })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('направление не определено'),
+    });
+
+    const added = addPoint(before.scene, { name: 'X', role: 'aux', def });
+    const saved = canonicalDocument(toDocumentState({ ...before, scene: added.scene }));
+    const loaded = parseDocument(saved);
+    if (!loaded.ok) throw new Error(JSON.stringify(loaded.errors));
+    expect(vEq(at(loaded.document.scene, added.id), at(loaded.document.scene, 'A'))).toBe(true);
+  });
+
+  it('selects the start when the copied segment is already collapsed', () => {
+    const initial = createInitialState();
+    const scene = addCoordinates(addCoordinates(initial.scene, 'P', '1', '1', '1'), 'Q', '1', '1', '7');
+    const drawn = run({ ...initial, scene }, { type: 'add-segment', a: 'P', b: 'Q' });
+    const atZero = run(drawn, { type: 'set-point-coord', id: 'Q', axis: 'z', value: '1' });
+    const def: RayLength = { ...ray, length: { kind: 'to-point', from: 'P', to: 'Q' } };
+    expect(atZero.scene.segments).toHaveLength(1);
+    const result = run(atZero, { type: 'transfer-length', def });
+    expect(result.scene).toBe(atZero.scene);
+    expect(result.created).toEqual({ kind: 'point', id: 'A' });
+  });
+
+  it('preserves the dependent endpoint when its source collapses and expands again', () => {
+    const initial = createInitialState();
+    const scene = addCoordinates(addCoordinates(initial.scene, 'P', '1', '1', '1'), 'Q', '1', '1', '7');
+    const def: RayLength = { ...ray, length: { kind: 'to-point', from: 'P', to: 'Q' } };
+    const built = run({ ...initial, scene }, { type: 'transfer-length', def });
+    if (built.created?.kind !== 'point') throw new Error('No ray point');
+    const { id } = built.created;
+    const segment = built.scene.segments[0];
+    const collapsed = run(built, { type: 'set-point-coord', id: 'Q', axis: 'z', value: '1' });
+    expect(vEq(at(collapsed.scene, id), at(collapsed.scene, 'A'))).toBe(true);
+    expect(collapsed.scene.segments).toContainEqual(segment);
+    expect(modelOf(collapsed).figure.segments.some((line) => line.id === segment.id)).toBe(false);
+    expect(planRayLength(collapsed.scene, new Set(), def)).toMatchObject({ ok: true, done: true, select: { kind: 'point', id } });
+
+    const restored = parseDocument(canonicalDocument(toDocumentState(collapsed)));
+    if (!restored.ok) throw new Error(JSON.stringify(restored.errors));
+    const expanded = run({ ...collapsed, scene: restored.document.scene }, { type: 'set-point-coord', id: 'Q', axis: 'z', value: '9' });
+    expect(vEq(at(expanded.scene, id), v3int(8, 0, 0))).toBe(true);
+    expect(modelOf(expanded).figure.segments.some((line) => line.id === segment.id)).toBe(true);
   });
 
   it('uses the existing endpoint when the ray itself supplies the length', () => {

@@ -3,12 +3,13 @@ import type { Cue } from '../../solve/types';
 import { tr } from '../../i18n/messages';
 import { measuredLabel } from '../../math/dimension';
 import { canonicalExpression } from '../../math/parse';
+import { vEq } from '../../math/vec3';
 import { COORDINATE_PLANES, coordinatePlaneLabel, type CoordinatePlane } from '../../model/coordinateFrame';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import { faceName, lineEndsForDisplay, lineNameForDisplay, pointName } from '../../model/sceneNames';
 import { describeSection } from '../../model/sceneWording';
 import type { OffsetLength, TriangleSupportPlane } from '../../model/types';
-import { previewLengthPoints, type RayLength, type TriangleLengths } from '../../app/lengthConstructions';
+import { planRayLength, previewLengthPoints, type RayLength, type TriangleLengths } from '../../app/lengthConstructions';
 import { edgeLine } from '../../app/segmentNames';
 import type { SceneObjectSelection } from '../../app/selection';
 import { Button, Field } from '../atoms';
@@ -167,16 +168,15 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
       previewLengthPoints(scene, definition.kind === 'ray-length' ? [definition] : SIDES.map((side) => ({ ...definition, side }))),
     [scene, definition],
   );
+  const start = resolved.byId.get(a)?.position;
+  const end = resolved.byId.get(b)?.position;
+  const atStart = !triangle && Boolean(start && preview && 'points' in preview && vEq(start, preview.points[0]));
   const cues = useMemo<readonly Cue[]>(() => {
     if (!previewShown || !preview || !('points' in preview)) return NO_PREVIEW;
-    const start = resolved.byId.get(a)?.position;
-    const end = resolved.byId.get(b)?.position;
     if (!start || !end) return NO_PREVIEW;
     if (!triangle) {
-      return [
-        { kind: 'segment', from: start, to: preview.points[0], color: 'result', dashed: true },
-        { kind: 'point', at: preview.points[0], color: 'result' },
-      ];
+      const point = { kind: 'point', at: preview.points[0], color: 'result' } as const;
+      return atStart ? [point] : [{ kind: 'segment', from: start, to: point.at, color: 'result', dashed: true }, point];
     }
     return preview.points.flatMap<Cue>((at, index) => {
       const color = side === SIDES[index] ? 'result' : 'aux';
@@ -186,7 +186,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
         { kind: 'point', at, color, label: String(index + 1) },
       ];
     });
-  }, [a, b, resolved, preview, previewShown, triangle, side]);
+  }, [start, end, atStart, preview, previewShown, triangle, side]);
   useLayoutEffect(() => {
     if (!active || !onLengthPreview) return;
     onLengthPreview(cues);
@@ -247,7 +247,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
             resetSide();
           }}
         >
-          {tr('Поменять направление луча')}
+          {tr('Поменять точки луча местами')}
         </Button>
       ) : (
         <Field label={tr('Плоскость треугольника')}>
@@ -320,8 +320,11 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
           onClick={() => {
             if (!ready || !definition) return;
             setPreviewShown(false);
-            if (definition.kind === 'ray-length') dispatch({ type: 'transfer-length', def: definition });
-            else if (side !== null) dispatch({ type: 'add-triangle-by-lengths', def: { ...definition, side } });
+            if (definition.kind === 'ray-length') {
+              const plan = planRayLength(scene, edges, definition);
+              dispatch({ type: 'transfer-length', def: definition });
+              if (plan.ok && plan.select && (plan.done || atStart)) props.onSelect(plan.select);
+            } else if (side !== null) dispatch({ type: 'add-triangle-by-lengths', def: { ...definition, side } });
           }}
         >
           {triangle ? tr('Построить треугольник') : tr('Отложить длину на луче')}

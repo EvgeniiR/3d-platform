@@ -59,16 +59,20 @@ export function pointCoordinateLabel(position: V3, scale: MeasureScale): string 
 
 export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   const { scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies } = input;
-  const validIds = new Set(geometry.points.map((p) => p.id));
   const positionById = new Map(geometry.points.map((p) => [p.id, vApprox(p.position)]));
   const at = (id: string) => positionById.get(id) as [number, number, number];
-  const faceIdsForPoint = circleFaceAttachments(scene, new Map(geometry.points.map((point) => [point.id, point.position])));
+  const exactPositions = new Map(geometry.points.map((point) => [point.id, point.position]));
+  const faceIdsForPoint = circleFaceAttachments(scene, exactPositions);
 
   const topologyEdges = faceBoundaryEdges(geometry.faces);
   const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
   const faceColors = new Map(scene.faceStyles.map((style) => [style.key, style.color]));
   const segments: RenderFigure['segments'] = scene.segments
-    .filter((s) => validIds.has(s.a) && validIds.has(s.b) && !topologyKeys.has(canonicalEdgeKey(s.a, s.b)) && !hidden.segments.has(s.id))
+    .filter((segment) => {
+      const a = exactPositions.get(segment.a);
+      const b = exactPositions.get(segment.b);
+      return a && b && !vEq(a, b) && !topologyKeys.has(canonicalEdgeKey(segment.a, segment.b)) && !hidden.segments.has(segment.id);
+    })
     .map((s) => ({
       id: s.id,
       kind: s.kind,

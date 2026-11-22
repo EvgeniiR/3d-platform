@@ -1,6 +1,6 @@
 import { tr } from '../i18n/messages';
 import { capitalize } from '../math/format';
-import type { V3 } from '../math/vec3';
+import { vEq, type V3 } from '../math/vec3';
 import { planPolygon, polygonErrorText } from '../model/polygons';
 import { resolveScene } from '../model/resolveScene';
 import { pointName } from '../model/sceneNames';
@@ -32,37 +32,48 @@ export function previewLengthPoints(scene: Scene, defs: readonly LengthPoint[]):
 }
 
 /** Assert the selected dependency even where another point currently happens to occupy its position. */
-function placeDependentPoint(scene: Scene, def: LengthPoint): { scene: Scene; id: string } {
+function placeDependentPoint(scene: Scene, def: LengthPoint): { scene: Scene; id: string; fresh: boolean } {
   const existing = findPointByDefinition(scene, def);
-  if (!existing) return addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def });
-  return { scene: existing.hidden ? updatePoint(scene, existing.id, { hidden: undefined }) : scene, id: existing.id };
+  if (!existing) return { ...addPoint(scene, { name: suggestAuxName(scene), role: 'aux', def }), fresh: true };
+  return {
+    scene: existing.hidden ? updatePoint(scene, existing.id, { hidden: undefined }) : scene,
+    id: existing.id,
+    fresh: false,
+  };
 }
 
 export function planRayLength(scene: Scene, edges: ReadonlySet<string>, def: RayLength): ConstructionPlan {
   const point = placeDependentPoint(scene, def);
-  const resolved = resolveScene(point.scene).byId.get(point.id);
-  if (!resolved?.position) return { ok: false, reason: capitalize(resolved?.error ?? tr('Точка не вычислена')) };
+  const resolved = resolveScene(point.scene);
+  const result = resolved.byId.get(point.id);
+  const start = resolved.byId.get(def.a)?.position;
+  if (!result?.position || !start) return { ok: false, reason: capitalize(result?.error ?? tr('Точка не вычислена')) };
+  const atStart = vEq(start, result.position);
+  const label = tr('Отложить длину на луче');
+  const alreadyHere = (id: string): ConstructionPlan => ({
+    ok: true,
+    scene,
+    done: true,
+    select: { kind: 'point', id },
+    label,
+    message: tr('Здесь уже есть точка {{0}}', [pointName(scene, id)]),
+  });
+  if (atStart && point.fresh) return alreadyHere(def.a);
   // Copying the length of AB onto its own ray gives B for every possible position of A and B.
   const source = def.length;
   if (source.kind === 'to-point' && ((source.from === def.a && source.to === def.b) || (source.from === def.b && source.to === def.a))) {
-    return {
-      ok: true,
-      scene,
-      done: true,
-      select: { kind: 'point', id: def.b },
-      label: tr('Отложить длину на луче'),
-      message: tr('Здесь уже есть точка {{0}}', [pointName(scene, def.b)]),
-    };
+    return alreadyHere(def.b);
   }
-  const drawn = withDrawnSegment(point.scene, edges, def.a, point.id);
-  const name = pointName(drawn.scene, point.id);
-  const done = drawn.scene === scene;
+  // A copied length can return to positive after an edit. Keep its point and any existing segment.
+  const next = atStart ? point.scene : withDrawnSegment(point.scene, edges, def.a, point.id).scene;
+  const name = pointName(next, point.id);
+  const done = next === scene;
   return {
     ok: true,
-    scene: drawn.scene,
+    scene: next,
     done,
     select: { kind: 'point', id: point.id },
-    label: tr('Отложить длину на луче'),
+    label,
     message: done ? tr('Эта точка уже построена: {{0}}', [name]) : tr('Точка {{0}} построена', [name]),
   };
 }

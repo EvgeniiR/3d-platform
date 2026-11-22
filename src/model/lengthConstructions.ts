@@ -30,7 +30,9 @@ export function rayLengthPosition(a: V3, b: V3, length: OffsetLength, point: Poi
   let lengthSq: Rad;
   if (length.kind === 'expr') {
     const value = parseExact(length.value);
-    if (radSign(value) <= 0) return positiveLength();
+    const sign = radSign(value);
+    if (sign < 0) return tr('Длина не может быть отрицательной');
+    if (sign === 0) return a;
     // Preserve an entered exact value even when the square-root routine cannot reconstruct it from its square.
     const norm = radSqrt(square);
     const share = norm === null ? null : radDiv(value, norm);
@@ -43,7 +45,7 @@ export function rayLengthPosition(a: V3, b: V3, length: OffsetLength, point: Poi
     if ('error' in to) return to.error;
     const source = vSub(to.position, from.position);
     lengthSq = vLenSq(source);
-    if (radIsZero(lengthSq)) return positiveLength();
+    if (radIsZero(lengthSq)) return a;
     if (vParallel(direction, source)) {
       // Parallel vectors supply the scale from a component. The source length is undirected.
       const axis = !radIsZero(direction.x) ? 'x' : !radIsZero(direction.y) ? 'y' : 'z';

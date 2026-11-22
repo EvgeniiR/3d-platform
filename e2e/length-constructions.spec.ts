@@ -20,8 +20,20 @@ test('a ray length starts from the selected point and previews beyond the direct
   await expect(page.locator('.capture-bar')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Длина от начала луча', exact: true }).fill('6');
   await expect(page.getByText('Луч A → B', { exact: true })).toBeVisible();
+  const swap = page.getByRole('button', { name: 'Поменять точки луча местами', exact: true });
+  await swap.click();
+  await expect(page.getByText('Луч B → A', { exact: true })).toBeVisible();
+  await swap.click();
   await page.getByRole('button', { name: 'Отложить длину на луче', exact: true }).click();
   await expect(page.locator('.object-inspector:visible')).toContainText('на луче AB на расстоянии 6 от A');
+
+  await openFigureRoute(page, 'add');
+  await page.locator('[data-add-choice="length-on-ray"]').click();
+  await page.getByLabel('Начало луча', { exact: true }).selectOption('A');
+  await page.getByLabel('Точка направления луча', { exact: true }).selectOption('B');
+  await page.getByRole('textbox', { name: 'Длина от начала луча', exact: true }).fill('0');
+  await page.getByRole('button', { name: 'Отложить длину на луче', exact: true }).click();
+  await expect(page.getByLabel('Имя точки A', { exact: true })).toBeVisible();
 });
 
 test('the triangle form shows both mirror positions and constructs the one chosen on the board', async ({ page }, info) => {
