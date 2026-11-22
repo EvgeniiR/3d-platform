@@ -28,7 +28,9 @@ interface CircleFormProps {
 }
 
 export function CircleForm({ scene, resolved, faces, dispatch }: CircleFormProps): ReactNode {
-  const [kind, setKind] = useState<CircleDefinition['kind']>('face-incircle');
+  const [preferredKind, setKind] = useState<CircleDefinition['kind']>('face-incircle');
+  const hasFaces = faces.length > 0;
+  const kind = !hasFaces && (preferredKind === 'face-incircle' || preferredKind === 'face-circumcircle') ? 'three-point' : preferredKind;
   return (
     <div className="derived-form">
       <Field label={tr('Новая окружность')}>
@@ -36,8 +38,12 @@ export function CircleForm({ scene, resolved, faces, dispatch }: CircleFormProps
           value={kind}
           onChange={(next) => setKind(next as CircleDefinition['kind'])}
           options={[
-            { value: 'face-incircle', label: tr('вписанная в грань') },
-            { value: 'face-circumcircle', label: tr('описанная около грани') },
+            ...(hasFaces
+              ? [
+                  { value: 'face-incircle', label: tr('вписанная в грань') },
+                  { value: 'face-circumcircle', label: tr('описанная около грани') },
+                ]
+              : []),
             { value: 'three-point', label: tr('через три точки') },
             { value: 'center-radius', label: tr('по центру и радиусу в плоскости') },
           ]}

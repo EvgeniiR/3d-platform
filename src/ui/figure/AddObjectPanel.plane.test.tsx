@@ -80,7 +80,8 @@ const select = (label: string): HTMLSelectElement => {
   return found.find((field) => !field.closest('[hidden]')) ?? found[0];
 };
 const optionTexts = (label: string): string[] => [...select(label).options].map((option) => option.textContent ?? '');
-const button = (text: string): HTMLButtonElement | undefined => [...host!.querySelectorAll('button')].find((item) => item.textContent === text);
+const button = (text: string): HTMLButtonElement | undefined =>
+  [...host!.querySelectorAll('button')].find((item) => item.textContent === text);
 
 async function choose(label: string, value: string): Promise<void> {
   await act(async () => {
@@ -188,4 +189,17 @@ describe('the plane route of «Добавить построение» in a scen
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="plane"]')!.click());
     expect(button('Показать координатные плоскости')?.closest('[hidden]')).toBeNull();
   });
+});
+
+it('builds a three-point circle from the default circle form in a scene without faces', async () => {
+  await render(emptyWithPoints());
+  await act(async () => host!.querySelector<HTMLButtonElement>('[data-add-choice="circle"]')!.click());
+  const mode = select('Вид окружности');
+  expect(mode.value).toBe('three-point');
+  expect([...mode.options].map((option) => option.value)).toEqual(['three-point', 'center-radius']);
+  await choose('Первая точка окружности', 'K');
+  await choose('Вторая точка окружности', 'L');
+  await choose('Третья точка окружности', 'M');
+  await act(async () => button('Построить окружность')!.click());
+  expect(current.scene.circles).toMatchObject([{ kind: 'three-point', refs: ['K', 'L', 'M'] }]);
 });

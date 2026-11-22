@@ -4,8 +4,9 @@ import { parseDocument } from '../app/persist';
 import { applyDocumentState, createInitialState, reducer, toDocumentState, type AppState } from '../app/store';
 import { setAppLocale } from '../i18n/locale';
 import { SYMBOL_SCALE, unitScale } from '../math/dimension';
-import { addPoint } from '../model/sceneObjects';
+import { addPoint, withBody, withSection } from '../model/sceneObjects';
 import { activeParams, getTemplate } from '../model/templates';
+import { SPACE_TARGET } from '../model/types';
 import { classVariantsEligibility } from './classVariants';
 import { LIBRARY } from './library';
 import { createSceneStatement, generatedStatementWarning, resolveStatementReference, statementParts, statementText } from './statement';
@@ -117,6 +118,50 @@ describe('complete premises in generated statements', () => {
     state = reducer(state, { type: 'slot-add-point', key: 'l1', id: n });
     expect(statementText(state)).toBe('Keep this teacher wording.');
   });
+
+  it.each(['center-radius', 'section'] as const)(
+    'generates a linked segment task through the live dependencies of a %s circle point',
+    (kind) => {
+      let state = reducer(createInitialState(), { type: 'set-task-kind', kind: 'segment-length' });
+      let scene = state.scene;
+      const z = kind === 'center-radius' ? '1' : '3';
+      for (const [name, x, y, height] of [
+        ['U', '0', '0', z],
+        ['V', '2', '0', z],
+        ['W', '0', '2', z],
+        ['K', '1', '1', kind === 'center-radius' ? '1' : '0'],
+        ['R', '1', '1', '2'],
+        ['S', '1', '1', '4'],
+      ])
+        scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z: height } }).scene;
+
+      let circleId: string;
+      if (kind === 'center-radius') {
+        scene = withSection(scene, ['U', 'V', 'W'], SPACE_TARGET);
+        state = reducer(
+          { ...state, scene },
+          {
+            type: 'add-auxiliary-circle',
+            definition: { kind, planeId: scene.sections[0].id, center: 'K', radius: { kind: 'to-point', from: 'R', to: 'S' } },
+          },
+        );
+        circleId = state.scene.circles[0].id;
+      } else {
+        scene = withBody(scene, { kind: 'sphere', center: 'K', radius: { kind: 'expr', value: '5' } });
+        scene = withSection(scene, ['U', 'V', 'W'], scene.bodies[0].id);
+        state = { ...state, scene };
+        circleId = scene.sections[0].id;
+      }
+
+      state = reducer(state, { type: 'add-derived-point', name: 'M', def: { kind: 'on-circle', circleId, chart: 'positive', u: '0' } });
+      state = reducer(state, { type: 'slot-add-point', key: 'segment', id: 'A' });
+      state = reducer(state, { type: 'slot-add-point', key: 'segment', id: 'M' });
+      expect(definitionNames(state)).toEqual(kind === 'center-radius' ? ['K', 'R', 'S', 'U', 'V', 'W', 'M'] : ['U', 'V', 'W', 'K', 'M']);
+      expect(resolveStatementReference(state, { kind: 'taskField', key: 'segment' })).toMatchObject({ valid: true, text: 'AM' });
+      expect(generatedStatementWarning(state)).toContain('полным математическим определением');
+      if (kind === 'section') expect(statementText(state)).toContain('шар');
+    },
+  );
 
   it('preserves certified cylinder generator fractions without disclosing a derived height', () => {
     for (const id of ['cylinder-transverse-section']) {

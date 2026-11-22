@@ -17,7 +17,7 @@ import { radEq, radFromInt } from '../math/rad';
 import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { computeFigure } from '../model/figure';
-import { definitionBodyId, definitionCircleId, definitionRefs, planeShare } from '../model/definitions';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, planeShare } from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
@@ -27,7 +27,7 @@ import { sceneCylinderSectionLevel, sceneSectionLevel } from '../model/roundSect
 import { activeParams, choiceLabel, getTemplate, lowerFirstWord, statedGiven, statedParams, statedPrefix } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
-import type { Scene, SceneBody, ScenePoint } from '../model/types';
+import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from '../model/types';
 import type { CueColor, TaskKind } from '../solve/types';
 import {
   FIGURE_TARGET,
@@ -850,7 +850,17 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
       polyhedron.refs.forEach(visit);
       return;
     }
-    scene.circles.find((circle) => circle.id === id)?.refs.forEach(visit);
+    const circle = scene.circles.find((candidate) => candidate.id === id);
+    if (circle) {
+      circlePointRefs(circle).forEach(visit);
+      if (circle.kind === 'center-radius') visit(circle.planeId);
+      return;
+    }
+    const section = scene.sections.find((candidate) => candidate.id === id);
+    if (section) {
+      section.plane.forEach(visit);
+      if (section.target !== undefined && section.target !== SPACE_TARGET) visit(section.target);
+    }
   };
   for (const slot of getTaskSpec(kind).slots) slotIds(state.slots[slot.key]).forEach(visit);
   return references.flatMap((reference) => [reference, '. ']);

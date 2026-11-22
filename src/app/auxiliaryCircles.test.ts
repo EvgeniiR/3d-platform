@@ -146,6 +146,40 @@ describe('auxiliary circles', () => {
     }
   });
 
+  it('reuses the defining radius endpoint when its point definition keeps it in the circle plane', () => {
+    const refs = ['P', 'Q', 'R'];
+    const points = withCoordinates(emptyScene(), [
+      ['P', 0, 0, 0],
+      ['Q', 2, 0, 0],
+      ['R', 0, 2, 0],
+      ['K', 1, 1, 0],
+    ]);
+    const plane = withSection(points, refs, SPACE_TARGET);
+    const placed = addPoint(plane, {
+      name: 'L',
+      role: 'aux',
+      def: { kind: 'on-plane', refs, solve: 'z', first: '3', second: '1' },
+    });
+    const built = constructAuxiliaryCircle(placed.scene, {
+      kind: 'center-radius',
+      center: 'K',
+      planeId: plane.sections[0].id,
+      radius: { kind: 'to-point', from: placed.id, to: 'K' },
+    });
+    if (!built.ok) throw new Error(built.reason);
+    const diameter = constructCircleIntersections(built.scene, built.id, 'K', placed.id);
+    if (!diameter.ok) throw new Error(diameter.reason);
+    expect(diameter.pointIds).toHaveLength(2);
+    expect(diameter.pointIds[1]).toBe(placed.id);
+    expect(resolveScene(diameter.scene).byId.get(diameter.pointIds[0])?.position).toEqual(v3int(-1, 1, 0));
+
+    const free = updatePoint(built.scene, placed.id, { def: { kind: 'coords', x: '3', y: '1', z: '0' } });
+    expect(constructCircleIntersections(free, built.id, 'K', placed.id)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('заданная другим способом'),
+    });
+  });
+
   it('refuses collinear points, an off-plane center and a nonpositive radius, and follows a named plane and radius segment', () => {
     const coordinates = withCoordinates(emptyScene(), [
       ['K', 0, 0, 3],

@@ -6,10 +6,36 @@ import { vDot, vEq, vLenSq, vSub, type V3 } from '../math/vec3';
 import { circleGeometryLookup, definedCircleGeometry, resolvedCirclePositions } from '../model/circles';
 import { faceCircumcircle, faceIncircle, faceSupport, type FaceKind, type FaceSupport } from '../model/faceCircles';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
-import { circleDefinitionId, circleId, definitionCircleId, faceCircleCenterDefSupports, sameDefinition } from '../model/definitions';
+import {
+  circleDefinitionId,
+  circleId,
+  definitionCircleId,
+  faceCircleCenterDefSupports,
+  planeShare,
+  sameDefinition,
+} from '../model/definitions';
+import { readPlaneRef, samePlaneRef } from '../model/planeRef';
 import { findPointAt, resolveScene } from '../model/resolveScene';
-import { addPoint, findPointByDefinition, suggestAuxName, updatePoint, withDefinedCircle, withSegment } from '../model/sceneObjects';
-import type { CircleDefinition, FaceCircle, FaceCircleKind, PointDef, ResolvedScene, Scene, SceneCircle, ScenePoint } from '../model/types';
+import {
+  addPoint,
+  findPointByDefinition,
+  sectionPlaneRef,
+  suggestAuxName,
+  updatePoint,
+  withDefinedCircle,
+  withSegment,
+} from '../model/sceneObjects';
+import {
+  SPACE_TARGET,
+  type CircleDefinition,
+  type FaceCircle,
+  type FaceCircleKind,
+  type PointDef,
+  type ResolvedScene,
+  type Scene,
+  type SceneCircle,
+  type ScenePoint,
+} from '../model/types';
 
 /** The centre a circle of a face is built around: an inscribed circle needs the incentre, a circumscribed one the circumcentre. */
 function centreKindOfCircle(kind: FaceCircleKind): FaceKind {
@@ -118,6 +144,29 @@ export function findCircleContact(scene: Scene, circle: SceneCircle, a: string, 
   });
 }
 
+/** A radius endpoint in the plane is an existing defining point of the circumference. */
+function isRadiusEndpoint(scene: Scene, circle: Extract<CircleDefinition, { kind: 'center-radius' }>, point: ScenePoint): boolean {
+  if (circle.radius.kind !== 'to-point') return false;
+  const { from, to } = circle.radius;
+  if (!((from === circle.center && to === point.id) || (to === circle.center && from === point.id))) return false;
+
+  const plane = scene.sections.find((section) => section.id === circle.planeId && section.target === SPACE_TARGET);
+  if (!plane) return false;
+  const ref = sectionPlaneRef(plane);
+  const read = readPlaneRef(ref);
+  if (typeof read === 'string') return false;
+  if (
+    ('points' in read && read.points.includes(point.id)) ||
+    ('point' in read && read.point === point.id) ||
+    (read.form === 'coordinate' && point.def.kind === 'origin')
+  )
+    return true;
+
+  const def = point.def;
+  const onPlane = def.kind === 'on-plane' || def.kind === 'foot-plane' || (def.kind === 'cross-plane' && planeShare(def.shift)?.n === 0n);
+  return onPlane && samePlaneRef(ref, def);
+}
+
 /** Structural membership used when a construction must survive a later figure edit. */
 export function pointDefinedOnCircle(scene: Scene, circle: SceneCircle, pointId: string, visited = new Set<string>()): boolean {
   if (visited.has(pointId)) return false;
@@ -126,6 +175,7 @@ export function pointDefinedOnCircle(scene: Scene, circle: SceneCircle, pointId:
   if (!point) return false;
   if (definitionCircleId(point.def) === circle.id) return true;
   if ((circle.kind === 'face-circumcircle' || circle.kind === 'three-point') && circle.refs.includes(pointId)) return true;
+  if (circle.kind === 'center-radius' && isRadiusEndpoint(scene, circle, point)) return true;
   if (point.def.kind === 'foot-line' && point.def.axis === undefined) {
     return findCircleContact(scene, circle, point.def.a, point.def.b)?.id === point.id;
   }
