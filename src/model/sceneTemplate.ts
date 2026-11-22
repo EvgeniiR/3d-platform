@@ -312,6 +312,7 @@ export function rebuildFromTemplate(
   const drawn = oldDrawn.filter((s) => alive.has(s.a) && alive.has(s.b));
   const extraBodies = oldExtraBodies.filter((body) => aliveBodies.has(body.id));
   const bodies = [...templateBodies, ...extraBodies];
+  const polygons = scene.polygons?.filter((polygon) => polygon.refs.every((ref) => alive.has(ref)));
   const rebuilt: Scene = withTeacherSolution(
     withMarkList(
       {
@@ -322,6 +323,7 @@ export function rebuildFromTemplate(
         segments: drawn,
         circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
         polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
+        ...(polygons?.length ? { polygons } : {}),
         // A section is its plane and its target, not a picture of a polygon (D-092): a resize
         // moves the vertices and the section follows them. It goes only with a point of its plane
         // or with the solid it cuts. Dropping it here silently, as the figure was redrawn, left a

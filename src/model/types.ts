@@ -264,6 +264,17 @@ export interface ScenePolyhedron {
   hidden?: true;
 }
 
+/** An auxiliary triangle or convex polygon with a teacher-defined boundary (D-039). */
+export interface ScenePolygon {
+  id: string;
+  /** Point ids in the cyclic order the teacher chose, independent of the figure's faces. */
+  refs: string[];
+  name?: string;
+  color?: SegmentColor;
+  bold?: boolean;
+  hidden?: true;
+}
+
 /**
  * A plane section of the figure, stored as the cutting plane rather than as its polygon.
  *
@@ -767,6 +778,8 @@ export interface Scene {
   circles: SceneCircle[];
   /** Polyhedra on chosen points: the points are stored, the faces are recomputed (D-030). */
   polyhedra: ScenePolyhedron[];
+  /** Auxiliary polygons on chosen points, absent while there are none. */
+  polygons?: ScenePolygon[];
   /** Sections by a plane: the plane is stored, the polygon is recomputed (D-092). */
   sections: SceneSection[];
   /** Round bodies beside the polyhedron: it remains the body of the vertices, they the body of their own. */

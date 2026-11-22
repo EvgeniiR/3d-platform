@@ -1,3 +1,4 @@
+import { describePolygon, scenePolygons } from '../model/polygons';
 import { tr } from '../i18n/messages';
 import { faceName, pointName } from '../model/sceneNames';
 import { describeBody, describeCircle, describePolyhedron, describeSection } from '../model/sceneWording';
@@ -140,6 +141,15 @@ export function describeLessonChanges(start: DraftSnapshot, now: DraftSnapshot):
     removed: (polyhedron) => result.removed.push(describePolyhedron(was, polyhedron)),
     kept: (before, after) => {
       if (styleOf(before) !== styleOf(after)) result.restyled.push(describePolyhedron(is, after));
+    },
+  });
+
+  compare(scenePolygons(was), scenePolygons(is), {
+    added: (polygon) => result.added.push(describePolygon(is, polygon)),
+    removed: (polygon) => result.removed.push(describePolygon(was, polygon)),
+    kept: (before, after) => {
+      if (before.name !== after.name) result.changed.push(describePolygon(is, after));
+      if (styleOf(before) !== styleOf(after)) result.restyled.push(describePolygon(is, after));
     },
   });
 

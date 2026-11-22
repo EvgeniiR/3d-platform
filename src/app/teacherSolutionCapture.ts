@@ -2,6 +2,7 @@
  * How a teacher's step takes its objects: from a press on the drawing (a capture the teacher started, D-042) or
  * from a list of the scene's objects by name, for what cannot be pressed — a mark, a constructed polyhedron.
  */
+import { scenePolygons } from '../model/polygons';
 import { sceneMarks } from '../model/markDefinition';
 import { mayAppear, teacherObjectKey, type TeacherStepObject } from '../model/teacherSolution';
 import { describeTeacherObject } from '../model/teacherSolutionWording';
@@ -15,6 +16,7 @@ export function teacherObjectOf(selection: SceneObjectSelection): TeacherStepObj
     case 'segment':
     case 'circle':
     case 'section':
+    case 'polygon':
     case 'polyhedron':
     case 'body':
     case 'mark':
@@ -31,7 +33,9 @@ export function teacherObjectOf(selection: SceneObjectSelection): TeacherStepObj
 
 /** What a press on the drawing may name while a list waits: a step may bring in constructions only. */
 export function teacherCaptureKinds(list: 'show' | 'appears'): readonly OperandKind[] {
-  return list === 'show' ? ['point', 'line', 'face', 'circle', 'section', 'body'] : ['point', 'line', 'circle', 'section', 'body'];
+  return list === 'show'
+    ? ['point', 'line', 'face', 'circle', 'section', 'polygon', 'body']
+    : ['point', 'line', 'circle', 'section', 'polygon', 'body'];
 }
 
 export interface TeacherObjectChoice {
@@ -48,6 +52,7 @@ export function teacherObjectChoices(scene: Scene, list: 'show' | 'appears'): Te
       .filter((segment) => segment.kind === 'drawn')
       .map((segment): TeacherStepObject => ({ kind: 'segment', id: segment.id })),
     ...scene.circles.map((circle): TeacherStepObject => ({ kind: 'circle', id: circle.id })),
+    ...scenePolygons(scene).map((polygon): TeacherStepObject => ({ kind: 'polygon', id: polygon.id })),
     ...scene.sections.map((section): TeacherStepObject => ({ kind: 'section', id: section.id })),
     ...scene.polyhedra.map((polyhedron): TeacherStepObject => ({ kind: 'polyhedron', id: polyhedron.id })),
     ...scene.bodies.map((body): TeacherStepObject => ({ kind: 'body', id: body.id })),

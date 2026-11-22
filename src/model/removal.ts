@@ -8,8 +8,9 @@
  * (D-047, D-072). The reducer's own code decides *what* goes; this module only reads the
  * difference, and so it cannot fall behind a new kind of dependant.
  */
+import { scenePolygons } from './polygons';
 import { sceneMarks } from './markDefinition';
-import type { Scene, SceneBody, SceneCircle, SceneMark, ScenePoint, ScenePolyhedron, SceneSection, Segment } from './types';
+import type { Scene, SceneBody, SceneCircle, SceneMark, ScenePoint, ScenePolyhedron, ScenePolygon, SceneSection, Segment } from './types';
 
 /** The objects of `before` that `after` no longer holds, apart from the ones the action named itself. */
 export interface SceneRemoval {
@@ -17,6 +18,7 @@ export interface SceneRemoval {
   segments: Segment[];
   circles: SceneCircle[];
   polyhedra: ScenePolyhedron[];
+  polygons: ScenePolygon[];
   sections: SceneSection[];
   bodies: SceneBody[];
   marks: SceneMark[];
@@ -45,6 +47,7 @@ export function sceneRemoval(before: Scene, after: Scene, options: RemovalOption
     segments: gone(before.segments, after.segments, own),
     circles: gone(before.circles, after.circles, own),
     polyhedra: gone(before.polyhedra, after.polyhedra, own),
+    polygons: gone(scenePolygons(before), scenePolygons(after), own),
     sections: gone(before.sections, after.sections, own),
     marks: gone(sceneMarks(before), sceneMarks(after), own),
     bodies: gone(before.bodies, after.bodies, (id) => own(id) || options.figure?.bodies.has(id) === true),
@@ -58,6 +61,7 @@ export function sceneRemovalCount(removal: SceneRemoval): number {
     removal.segments.length +
     removal.circles.length +
     removal.polyhedra.length +
+    removal.polygons.length +
     removal.sections.length +
     removal.bodies.length +
     removal.marks.length

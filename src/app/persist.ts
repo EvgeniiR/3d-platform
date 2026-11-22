@@ -45,6 +45,7 @@ import { resolveScene } from '../model/resolveScene';
 import { newMarkId, type NewMark } from '../model/markDefinition';
 import { allocateId, canonicalEdgeKey, canonicalFaceKey, idFromName, sectionId, segmentId } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
+import { MAX_POLYGON_NAME_LENGTH, MAX_POLYGON_VERTICES, polygonErrorText, polygonId } from '../model/polygons';
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { bodyBodyRefs } from '../model/bodies';
@@ -73,6 +74,7 @@ import type {
   SceneCircle,
   ScenePoint,
   ScenePolyhedron,
+  ScenePolygon,
   SceneMark,
   MarkCount,
   MarkLine,
@@ -955,6 +957,62 @@ function parsePolyhedra(raw: unknown, path: string, ids: ReadonlySet<string>, is
   return polyhedra;
 }
 
+/** Like other dependent constructions, a polygon that degenerates after an edit still opens. */
+function parsePolygons(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): ScenePolygon[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    issues.error(path, tr('нужен список многоугольников'));
+    return [];
+  }
+  const polygons: ScenePolygon[] = [];
+  const seen = new Set<string>();
+  for (const [index, item] of raw.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isRecord(item)) {
+      issues.error(at, tr('запись отсутствует или повреждена'));
+      continue;
+    }
+    const refs = refsOf(item.refs, `${at}.refs`, 3, issues);
+    if (!refs) continue;
+    if (refs.length > MAX_POLYGON_VERTICES) {
+      issues.error(`${at}.refs`, polygonErrorText('vertex-count'));
+      continue;
+    }
+    if (new Set(refs).size !== refs.length) {
+      issues.error(`${at}.refs`, polygonErrorText('duplicate'));
+      continue;
+    }
+    for (const ref of refs) {
+      if (!ids.has(ref)) issues.error(`${at}.refs`, tr('точка «{{0}}» в сцене не найдена', [ref]));
+    }
+    if (item.name !== undefined && (!isString(item.name) || item.name.length > MAX_POLYGON_NAME_LENGTH)) {
+      issues.error(`${at}.name`, isString(item.name) ? polygonErrorText('name') : tr('нужен текст'));
+    }
+    if (item.color !== undefined && !isSegmentColor(item.color)) {
+      issues.error(`${at}.color`, tr('неизвестный цвет «{{0}}»', [String(item.color)]));
+    }
+    const id = polygonId(refs);
+    if (item.id !== undefined && item.id !== id) {
+      issues.error(`${at}.id`, tr('идентификатор многоугольника не совпадает с порядком его вершин'));
+      continue;
+    }
+    if (seen.has(id)) {
+      issues.error(at, tr('многоугольник с таким контуром уже есть'));
+      continue;
+    }
+    seen.add(id);
+    polygons.push({
+      id,
+      refs,
+      ...(isString(item.name) && item.name.trim() ? { name: item.name } : {}),
+      ...(item.bold === true ? { bold: true } : {}),
+      ...(isSegmentColor(item.color) ? { color: item.color } : {}),
+      ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
+    });
+  }
+  return polygons;
+}
+
 /**
  * Styling of faces: the colour the teacher painted a face with.
  *
@@ -1493,6 +1551,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, issues);
+  const polygons = parsePolygons(raw.polygons, `${path}.polygons`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
   const circleIds = new Set(circles.map((circle) => circle.id));
   for (const point of points) {
@@ -1551,6 +1610,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
       segments,
       circles,
       polyhedra,
+      ...(polygons.length > 0 ? { polygons } : {}),
       sections,
       bodies,
       ...(marks.length > 0 ? { marks } : {}),
