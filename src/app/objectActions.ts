@@ -2,6 +2,8 @@ import { planSectionPolyhedra } from './sectionPolyhedra';
 import { playbackRefusal } from './pointPlayback';
 import { playbackPlan } from '../model/pointPlayback';
 import { tr } from '../i18n/messages';
+import { triangleActions } from './triangleObjectActions';
+import { describePolygon, scenePolygons } from '../model/polygons';
 import { polyhedronFaceName } from './polyhedronFaces';
 /**
  * What can be done to the object the teacher has in front of them.
@@ -87,7 +89,7 @@ import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import { operandKind, selectionKey, type OperandKind, type SceneObjectSelection } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
-import { flaggedHidden, hasHiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
+import { appearsAtStep, flaggedHidden, hasHiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
@@ -170,7 +172,19 @@ export interface OperandRequest {
  * changes how the object looks, behind its own disclosure, and the removals after a divider.
  */
 export type ActionGroup =
-  'construct' | 'points' | 'coordinates' | 'lines' | 'triangle' | 'planes' | 'sections' | 'marks' | 'bodies' | 'view' | 'find' | 'appearance' | 'remove';
+  | 'construct'
+  | 'points'
+  | 'coordinates'
+  | 'lines'
+  | 'triangle'
+  | 'planes'
+  | 'sections'
+  | 'marks'
+  | 'bodies'
+  | 'view'
+  | 'find'
+  | 'appearance'
+  | 'remove';
 
 /** Which section of the inspector an action belongs to. Pure presentation: no action changes by it. */
 export function actionGroup(action: ObjectAction): ActionGroup {
@@ -389,6 +403,10 @@ export function selectionDescription(
       if (!circle) return null;
       return { label: describeCircle(scene, circle), gender: 'feminine' };
     }
+    case 'polygon': {
+      const polygon = scenePolygons(scene).find((candidate) => candidate.id === selection.id);
+      return polygon ? { label: describePolygon(scene, polygon), gender: 'masculine' } : null;
+    }
     case 'polyhedron': {
       const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
       if (!polyhedron) return null;
@@ -516,6 +534,7 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
 function listObjectActions(context: ObjectActionContext, selection: SceneObjectSelection): ObjectAction[] {
   const { state } = context;
   const scene = state.scene;
+  if (selection.kind === 'polygon' && appearsAtStep(state, selection) !== null) return [];
   const place = placeOn(context.hit ?? null, selection);
   const own = ((): ObjectAction[] => {
     switch (selection.kind) {
@@ -542,6 +561,8 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
         return circleActions(scene, selection.id, place);
       case 'polyhedron':
         return polyhedronActions(context, selection.id);
+      case 'polygon':
+        return polygonActions(context, selection.id);
       case 'section':
         return sectionActions(context, selection.id, place);
       case 'body':
@@ -653,6 +674,8 @@ function hideableNoun(scene: Scene, ref: HideableRef): string {
       return tr('окружность');
     case 'polyhedron':
       return tr('многогранник');
+    case 'polygon':
+      return scenePolygons(scene).find((polygon) => polygon.id === ref.id)?.refs.length === 3 ? tr('треугольник') : tr('многоугольник');
     case 'section':
       return scene.sections.find((candidate) => candidate.id === ref.id)?.target === SPACE_TARGET ? tr('плоскость') : tr('сечение');
     case 'body': {
@@ -1008,7 +1031,9 @@ function pointActions(state: AppState, id: string): ObjectAction[] {
       disabled: refusal !== null,
       hint:
         refusal ??
-        tr('Точка проходит по прямой через 48 равноотстоящих положений, а всё, что от неё зависит, следует за ней. Чертёж и задача не меняются.'),
+        tr(
+          'Точка проходит по прямой через 48 равноотстоящих положений, а всё, что от неё зависит, следует за ней. Чертёж и задача не меняются.',
+        ),
     });
   }
 
@@ -1133,7 +1158,9 @@ function lineActions(
     hint: line.extend
       ? undefined
       : line.arrow
-        ? tr('Штриховой линией за оба конца; на продолжении можно ставить точки. Стрелка при этом снимется: вектор за свой конец не продолжается.')
+        ? tr(
+            'Штриховой линией за оба конца; на продолжении можно ставить точки. Стрелка при этом снимется: вектор за свой конец не продолжается.',
+          )
         : tr('Штриховой линией за оба конца; на продолжении можно ставить точки.'),
     menu: true,
     // «продолжить его за концы» — the pronoun agrees with whatever the object is called
@@ -1615,6 +1642,27 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
   ];
 }
 
+function polygonActions(context: ObjectActionContext, id: string): ObjectAction[] {
+  const polygon = scenePolygons(context.state.scene).find((candidate) => candidate.id === id);
+  if (!polygon) return [];
+  const triangle = polygon.refs.length === 3;
+  const noun = triangle ? tr('треугольник') : tr('многоугольник');
+  return [
+    ...(triangle ? triangleActions(context, polygon) : []),
+    thicknessAction({ one: noun, of: triangle ? tr('треугольника') : tr('многоугольника'), bold: tr('жирным') }, polygon.bold, {
+      type: 'toggle-polygon-bold',
+      id,
+    }),
+    {
+      id: 'remove-polygon',
+      label: triangle ? tr('Удалить треугольник') : tr('Удалить многоугольник'),
+      effect: dispatch({ type: 'remove-polygon', id }),
+      danger: true,
+      menu: true,
+    },
+  ];
+}
+
 /**
  * A polyhedron on chosen points is drawn and measured, never cut or unfolded (D-001), so
  * its own list is short: how heavy the edges are drawn, and the removal. Hiding stands
@@ -1905,6 +1953,7 @@ function statementReferenceFor(selection: SceneObjectSelection): StatementRefere
       return { kind: 'polyhedron', polyhedronId: selection.id };
     case 'circle':
     case 'section':
+    case 'polygon':
     case 'polyhedron-face':
     case 'axis':
     case 'mark':

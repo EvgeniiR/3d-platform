@@ -12,6 +12,15 @@ import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize, displayName } from '../../math/format';
 import { constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
+import {
+  MAX_POLYGON_NAME_LENGTH,
+  describePolygon,
+  planPolygon,
+  polygonErrorText,
+  replaceScenePolygons,
+  scenePolygons,
+} from '../../model/polygons';
+import { planTriangleAltitude, planTriangleSide } from '../polygonConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { planTetrahedronBox } from '../tetrahedronBox';
@@ -34,7 +43,16 @@ import {
 } from '../../model/sceneObjects';
 import { sceneMarks } from '../../model/markDefinition';
 import { bodyWord, describeBody, describeCircle, describeMark, describePolyhedron, describeSection } from '../../model/sceneWording';
-import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type ScenePolyhedron, type Segment } from '../../model/types';
+import {
+  SPACE_TARGET,
+  type EdgeStyleOverride,
+  type NewBody,
+  type Scene,
+  type SceneCircle,
+  type ScenePolygon,
+  type ScenePolyhedron,
+  type Segment,
+} from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { sameSlotValue } from '../../solve/types';
 import { hasHiddenObjects, withEverythingShown, withHidden, type HideableRef } from '../visibility';
@@ -64,6 +82,13 @@ export type ObjectAction =
   | { type: 'add-polyhedron'; refs: readonly string[] }
   | { type: 'add-pyramid-on-base'; base: NonNullable<ScenePolyhedron['pyramidBase']> }
   | { type: 'add-pyramid-altitude'; face: Extract<SceneObjectSelection, { kind: 'face' | 'polyhedron-face' }> }
+  | { type: 'add-polygon'; refs: readonly string[]; name?: string }
+  | { type: 'remove-polygon'; id: string }
+  | { type: 'rename-polygon'; id: string; name: string }
+  | { type: 'set-polygon-color'; id: string; color: SegmentColor }
+  | { type: 'toggle-polygon-bold'; id: string }
+  | { type: 'draw-triangle-side'; id: string; a: string; b: string }
+  | { type: 'add-triangle-altitude'; id: string; vertex: string }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
   | { type: 'add-box'; request: BoxRequest }
   /** The parallelepiped that a tetrahedron's edges are face diagonals of: four new points and the polyhedron on the eight. */
@@ -187,6 +212,10 @@ function describeHideable(scene: Scene, ref: HideableRef): string {
       const circle = scene.circles.find((item) => item.id === ref.id);
       return circle ? capitalize(describeCircle(scene, circle)) : tr('Окружность');
     }
+    case 'polygon': {
+      const polygon = scenePolygons(scene).find((item) => item.id === ref.id);
+      return polygon ? capitalize(describePolygon(scene, polygon)) : tr('Многоугольник');
+    }
     case 'polyhedron': {
       const polyhedron = scene.polyhedra.find((item) => item.id === ref.id);
       return polyhedron ? capitalize(describePolyhedron(scene, polyhedron)) : tr('Многогранник');
@@ -220,6 +249,16 @@ const feminine = (scene: Scene, ref: HideableRef): boolean => {
   const segment = scene.segments.find((item) => item.id === ref.id);
   return (segment ? lineNoun(segment) : MISSING_LINE_NOUN).gender === 'feminine';
 };
+
+function editPolygon(state: AppState, id: string, edit: (polygon: ScenePolygon) => ScenePolygon): AppState {
+  const polygons = scenePolygons(state.scene);
+  const found = polygons.find((polygon) => polygon.id === id);
+  if (!found) return state;
+  const next = edit(found);
+  return next === found
+    ? state
+    : { ...state, scene: { ...state.scene, polygons: polygons.map((polygon) => (polygon === found ? next : polygon)) } };
+}
 
 /** The styling of one segment. The undo snapshot is taken on its own: the scene changed. */
 function styleSegment(state: AppState, id: string, change: (segment: Segment) => Segment): AppState {
@@ -583,6 +622,63 @@ export const objectHandlers: Handlers<ObjectAction> = {
     const body = state.scene.bodies.find((item) => item.id === action.id);
     if (!body) return state;
     return { ...state, scene: updateBody(state.scene, action.id, { bold: !body.bold }) };
+  },
+
+  'add-polygon': (state, action) => {
+    const plan = planPolygon(state.scene, resolveScene(state.scene), action.refs, action.name);
+    if (!plan.ok) return { ...state, message: note(polygonErrorText(plan.error)) };
+    const selection = { kind: 'polygon', id: plan.id } as const;
+    const polygon = scenePolygons(plan.scene).find((candidate) => candidate.id === plan.id)!;
+    const label = capitalize(describePolygon(plan.scene, polygon));
+    if (plan.scene === state.scene) {
+      return { ...state, created: selection, message: note(tr('{{0}} уже построен', [label])) };
+    }
+    return builtObject(state, plan.scene, selection, tr('{{0}} построен', [label]));
+  },
+
+  'remove-polygon': (state, action) => {
+    const polygons = scenePolygons(state.scene);
+    const polygon = polygons.find((candidate) => candidate.id === action.id);
+    if (!polygon) return state;
+    return {
+      ...state,
+      scene: replaceScenePolygons(
+        state.scene,
+        polygons.filter((candidate) => candidate.id !== action.id),
+      ),
+      message: undoable(tr('{{0}} удалён', [capitalize(describePolygon(state.scene, polygon))])),
+    };
+  },
+
+  'rename-polygon': (state, action) => {
+    if (action.name.length > MAX_POLYGON_NAME_LENGTH) return { ...state, message: note(polygonErrorText('name')) };
+    const name = action.name.trim() ? action.name : undefined;
+    return editPolygon(state, action.id, (polygon) => {
+      if (polygon.name === name) return polygon;
+      const { name: _oldName, ...rest } = polygon;
+      return name === undefined ? rest : { ...rest, name };
+    });
+  },
+
+  'set-polygon-color': (state, action) =>
+    editPolygon(state, action.id, (polygon) => (polygon.color === action.color ? polygon : { ...polygon, color: action.color })),
+
+  'toggle-polygon-bold': (state, action) =>
+    editPolygon(state, action.id, (polygon) => {
+      const { bold, ...rest } = polygon;
+      return bold ? rest : { ...rest, bold: true };
+    }),
+
+  'draw-triangle-side': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const plan = planTriangleSide(state.scene, resolved, computeFigure(state.scene, resolved).faces, action.id, action.a, action.b);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
+  },
+
+  'add-triangle-altitude': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const plan = planTriangleAltitude(state.scene, resolved, computeFigure(state.scene, resolved).faces, action.id, action.vertex);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
   },
 
   /*

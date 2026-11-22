@@ -307,6 +307,7 @@ describe('the list the inspector and the menu both draw', () => {
       'triangle-circumcentre',
       'triangle-orthocentre',
       'bisector-foot',
+      'polygon-points',
       'polyhedron-points',
       'coordinate-box-diagonal',
       'mark-angle',

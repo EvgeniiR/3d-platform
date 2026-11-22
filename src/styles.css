@@ -1529,7 +1529,8 @@ kbd {
 }
 
 /* A section in the list is a filled polygon: the very thing that is visible on the drawing. */
-.object-row__icon--section {
+.object-row__icon--section,
+.object-row__icon--polygon {
   border-radius: 2px;
   background: var(--accent-soft);
   transform: skewX(-18deg);

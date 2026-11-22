@@ -87,6 +87,7 @@ import {
   type SceneObjectSelection,
   type SceneObjectSelections,
 } from './selection';
+import { MAX_POLYGON_VERTICES, planPolygon, polygonErrorText, scenePolygons } from '../model/polygons';
 import { LEAST_POLYHEDRON_POINTS, MOST_POLYHEDRON_POINTS, planPolyhedron } from './polyhedronConstructions';
 import { planTetrahedronBox } from './tetrahedronBox';
 import { planPyramidOnBase } from './pyramidConstructions';
@@ -109,6 +110,7 @@ const REFUSALS: Record<OperandKind, string> = {
   'polyhedron-face': tr('Укажите грань выбранного многогранника'),
   circle: tr('Нужна окружность грани'),
   section: tr('Нужно сечение или плоскость'),
+  polygon: tr('Нужен многоугольник'),
   axis: tr('Нужна координатная ось'),
 };
 
@@ -221,6 +223,8 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
       return resolvedPolyhedraOf(planner.scene).some((body) => body.faces.length > 0);
     case 'circle':
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
+    case 'polygon':
+      return scenePolygons(planner.scene).length > (anchor.kind === 'polygon' ? 1 : 0);
     case 'section':
       // With a polyhedron the operands are its sections; without one, only the planes in space are (a cut of a round body is neither).
       return (
@@ -1235,6 +1239,36 @@ const reflectInPlane = derivedPointEntry({
   },
 });
 
+const polygonOnPoints: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point' || operands.points.length !== operands.count || planner.scene.points.length < 3) return null;
+  const title = tr('Построить многоугольник');
+  const more = request(title, MAX_POLYGON_VERTICES, tr('Укажите вершины по порядку обхода и нажмите «Готово»'), ['point'], 3);
+  if (operands.count < 3) {
+    return {
+      id: 'polygon-points',
+      label: `${title}…`,
+      effect: { kind: 'collect', request: more },
+      several: true,
+      menu: true,
+      nextStep: title.toLowerCase(),
+    };
+  }
+  const refs = operands.points.map((point) => point.id);
+  const plan = planPolygon(planner.scene, planner.resolved(), refs);
+  return {
+    id: 'polygon-points',
+    label: title,
+    effect:
+      plan.ok && plan.scene === planner.scene
+        ? { kind: 'select', selection: { kind: 'polygon', id: plan.id } }
+        : dispatch({ type: 'add-polygon', refs }),
+    disabled: !plan.ok,
+    hint: plan.ok ? undefined : polygonErrorText(plan.error),
+    several: true,
+    more,
+  };
+};
+
 /**
  * A polyhedron on chosen points — «многогранник с вершинами в центрах граней куба».
  *
@@ -1303,7 +1337,9 @@ const completeTetrahedron: Entry = (operands, planner) => {
     hint: plan.ok
       ? plan.existing
         ? tr('Параллелепипед уже построен: нажатие выберет его.')
-        : tr('Каждая новая вершина — точка (A + B + C − D) / 2, где D — одна из вершин тетраэдра, а A, B, C — три другие; рёбра тетраэдра станут диагоналями граней параллелепипеда.')
+        : tr(
+            'Каждая новая вершина — точка (A + B + C − D) / 2, где D — одна из вершин тетраэдра, а A, B, C — три другие; рёбра тетраэдра станут диагоналями граней параллелепипеда.',
+          )
       : plan.reason,
     several: true,
   };
@@ -1533,7 +1569,9 @@ const planePerpendicularLine: Entry = (operands, planner) => {
  * which places the point and builds the plane in one step; from a body and a point it is the plane at that point.
  */
 const tangentPlaneAtPoint: Entry = (operands, planner) => {
-  const bodies = operands.all.filter((selection): selection is Extract<SceneObjectSelection, { kind: 'body' }> => selection.kind === 'body');
+  const bodies = operands.all.filter(
+    (selection): selection is Extract<SceneObjectSelection, { kind: 'body' }> => selection.kind === 'body',
+  );
   const body = bodies.length === 1 ? planner.scene.bodies.find((candidate) => candidate.id === bodies[0].id) : undefined;
   if (!body || body.kind === 'frustum' || body.hidden) return null;
   if (operands.count === 1) {
@@ -1543,7 +1581,9 @@ const tangentPlaneAtPoint: Entry = (operands, planner) => {
       effect: {
         kind: 'collect',
         request: {
-          ...request(tr('Касательная плоскость'), 2, tr('Нажмите на поверхность тела: в этой точке построится касательная плоскость'), ['point']),
+          ...request(tr('Касательная плоскость'), 2, tr('Нажмите на поверхность тела: в этой точке построится касательная плоскость'), [
+            'point',
+          ]),
           refusal: tr('Нажмите на поверхность тела или выберите точку на ней'),
           placesPoint: true,
         },
@@ -1561,7 +1601,13 @@ const tangentPlaneAtPoint: Entry = (operands, planner) => {
     label: plan?.ok ? plan.label : tr('Построить касательную плоскость'),
     effect: plan?.ok ? dispatch({ type: 'add-section', plane: plan.ref, target: SPACE_TARGET }) : dispatch(),
     disabled: !plan?.ok || plan.existing,
-    hint: !plan ? tr('Точка не лежит на поверхности тела.') : plan.ok ? (plan.existing ? tr('Такая плоскость уже построена.') : undefined) : plan.reason,
+    hint: !plan
+      ? tr('Точка не лежит на поверхности тела.')
+      : plan.ok
+        ? plan.existing
+          ? tr('Такая плоскость уже построена.')
+          : undefined
+        : plan.reason,
     several: true,
   };
 };
@@ -2076,6 +2122,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [commonPerpendicular, 'lines'],
   [vectorSum, 'lines'],
   [vectorDifference, 'lines'],
+  [polygonOnPoints, 'triangle'],
   [polyhedronOnPoints, 'bodies'],
   [pyramidOnBase, 'bodies'],
   [pyramidAltitude, 'bodies'],

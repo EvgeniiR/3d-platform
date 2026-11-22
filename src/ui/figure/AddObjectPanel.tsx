@@ -11,11 +11,12 @@ import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
 import { LengthConstructionForm } from './LengthConstructionForm';
+import { PolygonForm } from './PolygonForm';
 import { MarkForm } from './MarkForm';
 import { SurfaceRouteForm } from './SurfaceRouteForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'length-on-ray' | 'triangle-by-lengths' | 'surface-route';
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'length-on-ray' | 'triangle-by-lengths' | 'surface-route' | 'polygon';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
@@ -25,9 +26,9 @@ function constructionKinds(planesOnly: boolean, hasFaces: boolean): { value: Con
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
+    { value: 'polygon', label: tr('Многоугольник'), purpose: tr('Треугольник или выпуклый многоугольник на выбранных точках') },
     { value: 'length-on-ray', label: tr('Длина на луче'), purpose: tr('Отложить заданную длину от начала луча') },
     { value: 'triangle-by-lengths', label: tr('Треугольник по длинам'), purpose: tr('Найти третью вершину в выбранной плоскости') },
-
     { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
     ...(planesOnly
       ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
@@ -158,6 +159,9 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'polygon'} inert={kind !== 'polygon'}>
+        <PolygonForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
         <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
