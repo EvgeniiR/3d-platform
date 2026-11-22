@@ -711,6 +711,14 @@ export function describeDefinition(
       return tr('проекция {{0}} на прямую {{1}}', [pointName(scene, def.point), lineNameForDisplay(scene, def.a, def.b)]);
     case 'reflect-point':
       return tr('симметрична {{0}} относительно {{1}}', [pointName(scene, def.point), pointName(scene, def.center)]);
+    case 'homothety': {
+      const factor = tryParseExact(def.factor);
+      return tr('образ {{0}} при гомотетии с центром {{1}} и коэффициентом {{2}}', [
+        pointName(scene, def.point),
+        pointName(scene, def.center),
+        factor.ok ? radToPlain(factor.value) : def.factor,
+      ]);
+    }
     case 'rim-angle': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
       const cap = def.cap === 'top' ? tr('верхнего') : tr('нижнего');

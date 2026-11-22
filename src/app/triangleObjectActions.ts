@@ -1,9 +1,8 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
-import { polygonName, resolvePolygonBoundary } from '../model/polygons';
-import { resolveScene } from '../model/resolveScene';
+import { polygonName } from '../model/polygons';
 import { lineNameForDisplay } from '../model/sceneNames';
-import { TRIANGLE_CENTRES, type ScenePolygon } from '../model/types';
+import { TRIANGLE_CENTRES, type ResolvedScene, type ScenePolygon } from '../model/types';
 import { planTriangleCentre, triangleCentreLabel } from './exactConstructions';
 import type { ObjectAction, ObjectActionContext, ObjectActionEffect } from './objectActions';
 import { planTriangleAltitude, planTriangleSide, triangleAltitudeLabel } from './polygonConstructions';
@@ -11,12 +10,10 @@ import type { Action } from './store';
 
 const dispatch = (...actions: Action[]): ObjectActionEffect => ({ kind: 'dispatch', actions });
 
-export function triangleActions(context: ObjectActionContext, polygon: ScenePolygon): ObjectAction[] {
+export function triangleActions(context: ObjectActionContext, polygon: ScenePolygon, resolved: ResolvedScene): ObjectAction[] {
   const { id, refs } = polygon;
   const { state, faces } = context;
   const scene = state.scene;
-  const resolved = resolveScene(scene);
-  if (!resolvePolygonBoundary(resolved, refs).positions) return [];
   const name = polygonName(scene, polygon);
 
   const centres: ObjectAction[] = TRIANGLE_CENTRES.map((centre) => {

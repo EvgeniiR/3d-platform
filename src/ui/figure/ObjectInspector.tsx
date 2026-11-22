@@ -22,6 +22,7 @@ import { inspectSection } from './SectionInspector';
 import type { InspectorContext } from './inspectorContext';
 import { inspectPolygon } from './PolygonInspector';
 import { inspectPoint } from './PointInspector';
+import { PolygonTransformForm } from './PolygonTransformForm';
 import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
 export function ObjectInspector(
@@ -61,6 +62,10 @@ export function ObjectInspector(
     // The point walks along its line: the workspace plays it, the document stays as it is.
     if (action.effect.kind === 'command' && action.effect.command === 'play-point' && selection.kind === 'point') {
       props.onPlayPoint?.(selection.id);
+      return;
+    }
+    if (action.effect.kind === 'command' && action.effect.command === 'transform-polygon' && selection.kind === 'polygon') {
+      props.onOpenPolygonTransform?.(selection.id);
       return;
     }
     // An action short of an object opens its request instead of building: from here a
@@ -171,6 +176,7 @@ export function ObjectInspector(
   const nameOf = (id: string) => pointName(scene, id);
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
   const title = describeSelection(scene, props.faces, selection, props.state) ?? tr('Объект');
+  const transformOpen = selection.kind === 'polygon' && props.polygonTransformId === selection.id;
 
   const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = [], reserveMeasureSlot = false): ReactNode => (
     <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
@@ -184,6 +190,7 @@ export function ObjectInspector(
         />
       ) : null}
       <ContextPanelHeader
+        key={transformOpen ? 'transform' : 'inspect'}
         title={heading}
         backLabel={backLabel}
         onBack={onBack}
@@ -203,6 +210,19 @@ export function ObjectInspector(
       </InspectorMeasurementContext>
     </div>
   );
+
+  if (transformOpen && props.onClosePolygonTransform) {
+    return shell(
+      title,
+      <PolygonTransformForm
+        scene={scene}
+        resolved={props.resolved}
+        id={selection.id}
+        onClose={props.onClosePolygonTransform}
+        dispatch={dispatch}
+      />,
+    );
+  }
 
   const ctx: InspectorContext = {
     props,

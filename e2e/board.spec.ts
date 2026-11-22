@@ -12,6 +12,7 @@ import {
   findPointSpot,
   libraryButton,
   libraryDialog,
+  inspectorAction,
   nextFrames,
   openCircleForm,
   openFigureEditor,
@@ -628,3 +629,48 @@ test(
     await expect(resumed.locator('.answer__value')).toHaveCount(0);
   },
 );
+
+test('a polygon image takes a center from the drawing and a negative factor by touch', async ({ page }) => {
+  await openFigureRoute(page, 'add');
+  await page.locator('[data-add-choice="polygon"]').tap();
+  for (const [index, ref] of ['A', 'B', 'C'].entries()) {
+    await page.getByLabel(`Вершина ${index + 1}`, { exact: true }).selectOption(ref);
+  }
+  await page.getByRole('button', { name: 'Построить многоугольник', exact: true }).tap();
+
+  await openObjectCatalog(page);
+  const polygons = page.getByTestId('polygon-row');
+  await expect(polygons).toHaveCount(1);
+  await polygons.first().tap();
+  const inspector = page.locator('.column--left [data-inspects="polygon"]');
+  await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
+  const area = inspector
+    .getByTestId('measure-row')
+    .filter({ has: page.getByText('Площадь', { exact: true }) })
+    .locator('dd');
+  await expect(area).toHaveText('8');
+
+  await (await inspectorAction(page, 'Построить образ…')).tap();
+  const form = inspector.getByRole('region', { name: 'Построение образа', exact: true });
+  await form.getByLabel('Преобразование', { exact: true }).selectOption('homothety');
+  const [spot] = await pointCentres(page, ['A']);
+  await form.getByRole('button', { name: 'На чертеже', exact: true }).tap();
+  await expect(page.locator('.capture-bar')).toContainText('Центр преобразования');
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error('The scene canvas is not drawn');
+  await page.touchscreen.tap(box.x + box.width * spot[0], box.y + box.height * spot[1]);
+  await expect(form.getByLabel('Центр преобразования', { exact: true })).toHaveValue('A');
+  await form.getByRole('button', { name: '−2', exact: true }).tap();
+  await form.getByRole('button', { name: 'Построить образ', exact: true }).tap();
+
+  await expect(form).toHaveCount(0);
+  await expect(inspector.locator('.context-panel__head')).not.toContainText('ABC');
+  await expect(inspector.getByTestId('measure-list')).toHaveCount(0);
+  await inspector.getByRole('button', { name: 'Показать размеры', exact: true }).tap();
+  await expect(area).toHaveText('32');
+
+  await page.locator('.topbar__history').getByRole('button', { name: 'Отменить', exact: true }).tap();
+  await openObjectCatalog(page);
+  await expect(polygons).toHaveCount(1);
+  await expect(page.getByTestId('point-row')).toHaveCount(0);
+});

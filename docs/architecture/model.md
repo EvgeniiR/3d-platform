@@ -224,6 +224,7 @@ if orphaned; bulk cleanup is one history action. A segment selected in the inspe
 arithmetic of the face circles); a degenerate triangle, parallel or meeting lines and a side length outside the exact numbers
 are refused in words. The sum and difference of vectors reuse `translate`. No solver reads these points, so
 `src/model/frameView.ts` leaves them out and a task that names one is refused in words.
+Polygon images follow their source and operands through translation, central symmetry or a fixed signed homothety factor.
 
 ## Plane sections
 

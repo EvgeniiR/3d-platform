@@ -122,6 +122,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
+    case 'homothety':
     case 'normal-offset':
     case 'reflect-plane':
     case 'triangle-point':
@@ -192,6 +193,7 @@ export function isDraggable(def: PointDef): boolean {
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
+    case 'homothety':
     case 'normal-offset':
     case 'reflect-plane':
     case 'triangle-point':
@@ -295,6 +297,7 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
+    case 'homothety':
     case 'normal-offset':
     case 'reflect-plane':
     case 'triangle-point':

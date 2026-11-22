@@ -76,7 +76,7 @@ entries planned and ready or disabled with a reason; it plans nothing itself (ea
 in `src/app/*Constructions.ts` and `lineIntersections.ts` owns wording, availability and refusals once,
 D-072). An action whose next object does not exist in the scene is not listed. Constructions come before the
 two questions (angle, distance) because the questions replace the task, the step least expected by accident. A
-construction whose operand is a typed value stays a form; "+ Add an object" forms remain as the by-name route.
+construction whose operand is a typed value stays a form, including the polygon inspector’s image form for translation, central symmetry and homothety; "+ Add an object" forms remain as the by-name route.
 Pressing a `collect` entry starts an ordinary capture (D-042): the workspace keeps only `collectingActionId` and the
 request bar is recomputed from it plus the current selection; while it waits the drawings stop offering what
 cannot answer it (the accepted kinds go to all three drawings, which share one pick rule in `src/ui/flatPicking.ts`), a point is the one

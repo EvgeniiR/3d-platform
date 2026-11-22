@@ -1,6 +1,7 @@
 /** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
 import { tr } from '../../i18n/messages';
 import { planSegment } from '../segmentConstruction';
+import { planPolygonTransform, type PolygonTransform } from '../polygonTransforms';
 import { unitVectorsAvailable } from '../../scene/axes';
 import { planParallelLineInSpace, planPerpendicularToPlane, planPlaneIntersection } from '../planeConstructions';
 import { planCoordinateBox, planFrameProjection, planRadiusVector, type CoordinateBoxRequest } from '../coordinateConstructions';
@@ -72,6 +73,7 @@ import type { AppState, Handlers, RepeatableConstructionKind } from './types';
 export type ObjectAction =
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[]; reveal?: true }
   | { type: 'remove-circle'; id: string }
+  | { type: 'transform-polygon'; id: string; request: PolygonTransform }
   | { type: 'add-polyhedron'; refs: readonly string[] }
   | { type: 'add-polygon'; refs: readonly string[]; name?: string }
   | { type: 'remove-polygon'; id: string }
@@ -646,6 +648,14 @@ export const objectHandlers: Handlers<ObjectAction> = {
    * The same set asked twice is the same object (D-039): it is handed over again, not built
    * twice, and the status line says so.
    */
+  'transform-polygon': (state, action) => {
+    const plan = planPolygonTransform(state.scene, resolveScene(state.scene), action.id, action.request);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    const selection = { kind: 'polygon', id: plan.id } as const;
+    if (plan.scene === state.scene) return { ...state, created: selection, message: note(tr('Этот образ уже построен.')) };
+    return builtObject(state, plan.scene, selection, tr('Образ построен'));
+  },
+
   'add-polyhedron': (state, action) => {
     const plan = planPolyhedron(state.scene, resolveScene(state.scene), action.refs);
     if (!plan.ok) return { ...state, message: note(plan.reason) };

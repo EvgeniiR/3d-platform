@@ -92,6 +92,25 @@ export function useObjectInteraction({
   const selectedObject = selectedObjects[0] ?? null;
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [actionConfirm, setActionConfirm] = useState<ObjectAction | null>(null);
+  const [polygonTransformId, setPolygonTransformId] = useState<string | null>(null);
+  const openPolygonTransform = (id: string) => {
+    if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
+    if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
+    cancelStatementPick();
+    setCollectingActionId(null);
+    setAddingToSelection(false);
+    setSelectedObjects([{ kind: 'polygon', id }]);
+    setPolygonTransformId(id);
+    showLeftColumn(true);
+  };
+  useEffect(() => {
+    if (
+      polygonTransformId !== null &&
+      (selectedObjects.length !== 1 || selectedObject?.kind !== 'polygon' || selectedObject.id !== polygonTransformId)
+    ) {
+      setPolygonTransformId(null);
+    }
+  }, [polygonTransformId, selectedObject, selectedObjects.length]);
   /**
    * Where the menu ended up standing. The click point is only its anchor: whether the menu
    * opens below or above it, right or left of it (`placeMenu`), is known only once it has
@@ -416,6 +435,9 @@ export function useObjectInteraction({
       case 'play-point':
         if (contextMenu?.selection?.kind === 'point') playPoint?.(contextMenu.selection.id);
         return;
+      case 'transform-polygon':
+        if (contextMenu?.selection?.kind === 'polygon') openPolygonTransform(contextMenu.selection.id);
+        return;
       case 'fit-flat':
         contextMenu?.fitView?.();
         return;
@@ -438,5 +460,8 @@ export function useObjectInteraction({
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,
+    polygonTransformId,
+    openPolygonTransform,
+    closePolygonTransform: () => setPolygonTransformId(null),
   };
 }

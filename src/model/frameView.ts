@@ -50,7 +50,7 @@ export function usesFrame(def: PointDef): boolean {
 
 /** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular. */
 export function usesUnreadConstruction(def: PointDef): boolean {
-  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular';
+  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular' || def.kind === 'homothety';
 }
 
 /**
