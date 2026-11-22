@@ -1,13 +1,16 @@
 import { footOnLine } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { radSign } from '../math/rad';
-import { vDot, vEq, vSub } from '../math/vec3';
-import type { FigureFace } from '../model/figure';
-import { edgeKeys, placePoint, pointStandingAt } from '../model/parallelPlans';
+import { vDot, vEq, vSub, type V3 } from '../math/vec3';
+import type { FigureFace, FigureGeometry } from '../model/figure';
+import { edgeKeys, placeDependentPoint } from '../model/parallelPlans';
 import { polygonErrorText, resolvePolygonBoundary, scenePolygons } from '../model/polygons';
-import { canonicalEdgeKey, findPointByDefinition, segmentId } from '../model/sceneObjects';
+import { canonicalEdgeKey, segmentId, suggestPointName } from '../model/sceneObjects';
 import { edgeName, lineNameForDisplay, pointName } from '../model/sceneNames';
-import type { PointDef, ResolvedScene, Scene } from '../model/types';
+import type { ResolvedScene, Scene, TriangleCentre } from '../model/types';
+import type { RenderFigure } from '../scene/renderFigure';
+import type { Cue } from '../solve/types';
+import { planTriangleCentre } from './exactConstructions';
 import { withDrawnSegment, type ConstructionPlan } from './parallelConstructions';
 
 function triangleRefs(scene: Scene, id: string): [string, string, string] | null {
@@ -51,6 +54,30 @@ export function planTriangleSide(
   return triangleSide(scene, edgeKeys(faces), a, b);
 }
 
+export function planPolygonCentre(scene: Scene, resolved: ResolvedScene, id: string, centre: TriangleCentre): ConstructionPlan {
+  const triangle = triangleAt(scene, resolved, id);
+  if (typeof triangle === 'string') return { ok: false, reason: triangle };
+  const plan = planTriangleCentre(scene, resolved, centre, triangle.refs);
+  if (!plan.ok) return plan;
+  const point = placeDependentPoint(scene, plan.def, null, undefined, suggestPointName(scene, plan.def));
+  if (typeof point === 'string') return { ok: false, reason: point };
+  const name = pointName(point.scene, point.id);
+  return {
+    ok: true,
+    scene: point.scene,
+    label: plan.label,
+    message: point.fresh ? tr('Точка {{0}} построена', [name]) : tr('Эта точка уже построена: {{0}}', [name]),
+    select: { kind: 'point', id: point.id },
+    done: point.scene === scene,
+  };
+}
+
+/** Which end of the base has to be extended to reach the perpendicular foot. */
+function beyondBase(foot: V3, a: V3, b: V3): V3 | null {
+  const direction = vSub(b, a);
+  return radSign(vDot(vSub(foot, a), direction)) < 0 ? a : radSign(vDot(vSub(foot, b), direction)) > 0 ? b : null;
+}
+
 export function triangleAltitudeLabel(scene: Scene, vertex: string, a: string, b: string): string {
   return tr('Провести высоту из {{0}} к стороне {{1}}', [pointName(scene, vertex), lineNameForDisplay(scene, a, b)]);
 }
@@ -80,38 +107,43 @@ export function planTriangleAltitude(
   const label = triangleAltitudeLabel(scene, vertex, a, b);
   const edges = edgeKeys(faces);
 
-  // In a right triangle the altitude along a leg is already a side. Reuse that side.
-  const endpoint = vEq(target, start) ? a : vEq(target, end) ? b : null;
-  if (endpoint) {
-    return {
-      ...triangleSide(scene, edges, vertex, endpoint),
-      label,
-      message: tr('Высота совпадает со стороной {{0}}', [lineNameForDisplay(scene, vertex, endpoint)]),
-    };
-  }
-
-  const def: PointDef = { kind: 'foot-line', point: vertex, a, b };
-  const standing = pointStandingAt(scene, resolved, target);
-  if (standing && !findPointByDefinition(scene, def)) {
-    return fail(tr('Основание высоты совпадает с точкой {{0}}, заданной другим построением', [pointName(scene, standing.id)]));
-  }
-  const foot = placePoint(scene, def, target);
+  const foot = placeDependentPoint(scene, { kind: 'foot-line', point: vertex, a, b }, target, 'segment');
   if (typeof foot === 'string') return fail(foot);
-  const altitude = withDrawnSegment(foot.scene, edges, vertex, foot.id);
-  const outside =
-    radSign(vDot(vSub(target, start), vSub(end, start))) < 0 ? a : radSign(vDot(vSub(target, end), vSub(start, end))) < 0 ? b : null;
-  const next = outside === null ? altitude.scene : withDrawnSegment(altitude.scene, edges, outside, foot.id, { dashed: true }).scene;
+  const next = withDrawnSegment(foot.scene, edges, vertex, foot.id).scene;
+  const outside = beyondBase(target, start, end) !== null;
   const altitudeName = edgeName(next, vertex, foot.id);
   const footName = pointName(next, foot.id);
   return {
     ok: true,
     scene: next,
     label,
-    message:
-      outside === null
-        ? tr('Высота {{0}}, основание {{1}}', [altitudeName, footName])
-        : tr('Высота {{0}}, основание {{1}} на продолжении стороны', [altitudeName, footName]),
+    message: !outside
+      ? tr('Высота {{0}}, основание {{1}}', [altitudeName, footName])
+      : tr('Высота {{0}}, основание {{1}} на продолжении стороны', [altitudeName, footName]),
     select: { kind: 'segment', id: segmentId(vertex, foot.id), pointIds: [vertex, foot.id] },
     done: next === scene,
   };
+}
+
+/** A visible altitude carries the part of the base line needed to meet an exterior foot. */
+export function triangleAltitudeSupports(scene: Scene, points: FigureGeometry['points'], segments: RenderFigure['segments']): Cue[] {
+  const triangles = scenePolygons(scene).filter((polygon) => polygon.refs.length === 3);
+  if (triangles.length === 0) return [];
+  const positions = new Map(points.map((point) => [point.id, point.position]));
+  const segmentsById = new Set(segments.map((segment) => segment.id));
+  const drawnBetween = new Set(segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId)));
+  const continued = new Set(segments.filter((segment) => segment.extend).map((segment) => canonicalEdgeKey(segment.aId, segment.bId)));
+
+  return scene.points.flatMap((point): Cue[] => {
+    if (point.def.kind !== 'foot-line' || point.def.axis !== undefined) return [];
+    const { point: source, a, b } = point.def;
+    if (!segmentsById.has(segmentId(source, point.id))) return [];
+    if (!triangles.some((triangle) => [source, a, b].every((id) => triangle.refs.includes(id)))) return [];
+    if (continued.has(canonicalEdgeKey(a, b))) return [];
+    const [from, start, end, foot] = [source, a, b, point.id].map((id) => positions.get(id));
+    if (!from || !start || !end || !foot || vEq(from, foot)) return [];
+    const outside = beyondBase(foot, start, end);
+    if (!outside || drawnBetween.has(canonicalEdgeKey(outside === start ? a : b, point.id))) return [];
+    return [{ kind: 'segment', from: outside, to: foot, color: 'aux', dashed: true }];
+  });
 }

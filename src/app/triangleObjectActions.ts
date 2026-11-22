@@ -18,7 +18,7 @@ export function triangleActions(context: ObjectActionContext, polygon: ScenePoly
 
   const centres: ObjectAction[] = TRIANGLE_CENTRES.map((centre) => {
     const plan = planTriangleCentre(scene, resolved, centre, refs);
-    const chosen = plan.ok ? (plan.built ?? (plan.twin && refs.includes(plan.twin.id) ? plan.twin : null)) : null;
+    const chosen = plan.ok && plan.built && !plan.built.hidden ? plan.built : null;
     const twin = plan.ok ? plan.twin : null;
     return {
       id: `polygon-${centre}`,
@@ -27,11 +27,11 @@ export function triangleActions(context: ObjectActionContext, polygon: ScenePoly
       effect: chosen
         ? { kind: 'select', selection: { kind: 'point', id: chosen.id } }
         : plan.ok
-          ? dispatch({ type: 'add-derived-point', def: plan.def, reveal: true })
+          ? dispatch({ type: 'add-polygon-centre', id, centre })
           : dispatch(),
-      disabled: !plan.ok || (twin !== null && chosen === null),
+      disabled: !plan.ok,
       hint: twin
-        ? tr('Центр совпадает с уже стоящей точкой {{0}}: новая точка не нужна.', [displayName(twin.name)])
+        ? tr('Сейчас центр совпадает с точкой {{0}}', [displayName(twin.name)])
         : chosen
           ? tr('Эта точка уже построена: {{0}}.', [displayName(chosen.name)])
           : plan.ok

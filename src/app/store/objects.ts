@@ -21,7 +21,7 @@ import {
   replaceScenePolygons,
   scenePolygons,
 } from '../../model/polygons';
-import { planTriangleAltitude, planTriangleSide } from '../polygonConstructions';
+import { planPolygonCentre, planTriangleAltitude, planTriangleSide } from '../polygonConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { planTetrahedronBox } from '../tetrahedronBox';
@@ -54,6 +54,7 @@ import {
   type FaceCircleKind,
   type ScenePolygon,
   type ScenePolyhedron,
+  type TriangleCentre,
   type Segment,
 } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
@@ -94,6 +95,7 @@ export type ObjectAction =
   | { type: 'toggle-polygon-bold'; id: string }
   | { type: 'draw-triangle-side'; id: string; a: string; b: string }
   | { type: 'add-triangle-altitude'; id: string; vertex: string }
+  | { type: 'add-polygon-centre'; id: string; centre: TriangleCentre }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
   | { type: 'add-box'; request: BoxRequest }
   /** The parallelepiped that a tetrahedron's edges are face diagonals of: four new points and the polyhedron on the eight. */
@@ -699,6 +701,11 @@ export const objectHandlers: Handlers<ObjectAction> = {
   'draw-triangle-side': (state, action) => {
     const resolved = resolveScene(state.scene);
     const plan = planTriangleSide(state.scene, resolved, computeFigure(state.scene, resolved).faces, action.id, action.a, action.b);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
+  },
+
+  'add-polygon-centre': (state, action) => {
+    const plan = planPolygonCentre(state.scene, resolveScene(state.scene), action.id, action.centre);
     return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
   },
 

@@ -8,6 +8,7 @@ import type { ResolvedSection } from '../../model/sections';
 import type { RenderFigure } from '../../scene/renderFigure';
 import type { Cue } from '../../solve/types';
 import type { Theme } from '../theme';
+import { triangleAltitudeSupports } from '../polygonConstructions';
 import { projectCues } from '../../ui/projectionCues';
 import type { ProjectionOverlay } from '../../ui/ProjectionPanel';
 import type { StatementReference } from '../document';
@@ -73,6 +74,19 @@ export function useCues(input: {
     [geometry, hidden, sections, state.scene],
   );
 
+  const altitudeSupports = useMemo(
+    () => triangleAltitudeSupports(state.scene, geometry.points, figure.segments),
+    [state.scene, geometry.points, figure.segments],
+  );
+  const projectionSegments = (input.projectionFigure ?? figure).segments;
+  const projectionAltitudeSupports = useMemo(
+    () =>
+      projectionSegments === figure.segments
+        ? altitudeSupports
+        : triangleAltitudeSupports(state.scene, geometry.points, projectionSegments),
+    [state.scene, geometry.points, figure.segments, projectionSegments, altitudeSupports],
+  );
+
   /**
    * The step's drawing on the orthographic drawing too: its points lettered, its sides
    * named, its angle marked, projected like the figure (`projectCues`). A letter the figure
@@ -82,7 +96,7 @@ export function useCues(input: {
     () =>
       projectCues(
         input.projection,
-        input.focusCues ?? [...stepCues, ...contactCues, ...statementCues, ...hoverCues],
+        [...projectionAltitudeSupports, ...(input.focusCues ?? [...stepCues, ...contactCues, ...statementCues, ...hoverCues])],
         state.presentation.flags.labels ? (input.projectionFigure ?? figure).points : [],
       ),
     // `theme` is not read here, but the cue colours `projectCues` writes down are.
@@ -95,6 +109,7 @@ export function useCues(input: {
       input.projection,
       input.focusCues,
       input.projectionFigure,
+      projectionAltitudeSupports,
       state.presentation.flags.labels,
       statementCues,
       input.theme,
@@ -111,8 +126,8 @@ export function useCues(input: {
 
   /** The drawing plane and the rays go to the scene together with the highlight of a solution step. */
   const sceneCues = useMemo<readonly Cue[]>(
-    () => [...stepCues, ...contactCues, ...projectionCues, ...statementCues, ...hoverCues],
-    [contactCues, stepCues, hoverCues, projectionCues, statementCues],
+    () => [...altitudeSupports, ...stepCues, ...contactCues, ...projectionCues, ...statementCues, ...hoverCues],
+    [altitudeSupports, contactCues, stepCues, hoverCues, projectionCues, statementCues],
   );
   return {
     statementReferenceResolved,
