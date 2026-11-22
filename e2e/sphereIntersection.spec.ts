@@ -18,9 +18,10 @@ test('a line and a sphere construct selectable points that follow the sphere thr
     version: DOCUMENT_VERSION,
     scene: {
       template: { id: 'sphere', params: { r: '5' } },
+      bodies: [{ id: 'body-1', kind: 'sphere', center: 'O', radius: { kind: 'expr', value: '5' } }],
       extraPoints: [
-        { name: 'P', def: { kind: 'coords', x: '-8', y: '0', z: '0' } },
-        { name: 'Q', def: { kind: 'coords', x: '8', y: '0', z: '0' } },
+        { name: 'P', role: 'aux', def: { kind: 'coords', x: '-8', y: '0', z: '0' } },
+        { name: 'Q', role: 'aux', def: { kind: 'coords', x: '8', y: '0', z: '0' } },
       ],
       segments: [{ a: 'P', b: 'Q' }],
     },
