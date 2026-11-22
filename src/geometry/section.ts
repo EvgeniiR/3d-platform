@@ -8,10 +8,10 @@ import { tr } from '../i18n/messages';
  * "tear" because of an error.
  */
 
-import { type Rad, radAdd, radCmp, radDiv, radFromRat, radIsZero, radMul, radSign, radSub } from '../math/rad';
+import { type Rad, radAbs, radAdd, radCmp, radDiv, radFromRat, radIsZero, radMul, radMulRat, radSign, radSub, RAD_ZERO } from '../math/rad';
 import { rat } from '../math/rational';
 import { radToPlain, rootValue, type RootValue } from '../math/format';
-import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub } from '../math/vec3';
+import { type V3, V3_ZERO, vAdd, vCross, vDot, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
 
 export interface Plane {
   /** A point of the plane. */
@@ -140,6 +140,50 @@ function sideValue(plane: Plane, p: V3): Rad {
   return vDot(plane.normal, vSub(p, plane.point));
 }
 
+/** The intersection of an edge with a plane whose signed values at its ends have opposite signs. */
+function edgeCrossing(a: V3, b: V3, sa: Rad, sb: Rad): V3 | null {
+  const t = radDiv(sa, radSub(sa, sb));
+  return t === null ? null : vAdd(a, vScale(vSub(b, a), t));
+}
+
+/**
+ * Volumes in the negative and positive half-spaces, using the outward contours of the convex hull.
+ * A clipped face keeps that orientation. The new face in the cutting plane contributes zero to
+ * the tetrahedron sum whose apex is a point of that plane, so no new hull needs to be built.
+ */
+export function sectionSideVolumes(faces: readonly (readonly V3[])[], plane: Plane): readonly [Rad, Rad] | null {
+  if (faces.length === 0) return null;
+  let negative = RAD_ZERO;
+  let positive = RAD_ZERO;
+  const sixth = rat(1n, 6n);
+  for (const face of faces) {
+    const offsets = face.map((point) => sideValue(plane, point));
+    const signs = offsets.map(radSign);
+    const left: V3[] = [];
+    const right: V3[] = [];
+    for (let i = 0; i < face.length; i += 1) {
+      const next = (i + 1) % face.length;
+      const point = vSub(face[i], plane.point);
+      if (signs[i] <= 0) left.push(point);
+      if (signs[i] >= 0) right.push(point);
+      if (signs[i] * signs[next] < 0) {
+        const hit = edgeCrossing(face[i], face[next], offsets[i], offsets[next]);
+        if (hit === null) return null;
+        const crossing = vSub(hit, plane.point);
+        left.push(crossing);
+        right.push(crossing);
+      }
+    }
+    for (let i = 1; i + 1 < left.length; i += 1) {
+      negative = radAdd(negative, vTriple(left[0], left[i], left[i + 1]));
+    }
+    for (let i = 1; i + 1 < right.length; i += 1) {
+      positive = radAdd(positive, vTriple(right[0], right[i], right[i + 1]));
+    }
+  }
+  return [radAbs(radMulRat(negative, sixth)), radAbs(radMulRat(positive, sixth))];
+}
+
 export type SectionOutcome = { ok: true; section: SectionResult } | { ok: false; error: string };
 
 export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutcome {
@@ -224,10 +268,9 @@ function faceCrossings(face: readonly V3[], plane: Plane): { point: V3; support:
     const sj = sides[j];
     if (radIsZero(si)) add(face[i], { kind: 'vertex', at: face[i] });
     if (radSign(si) * radSign(sj) < 0) {
-      const denominator = radSub(si, sj);
-      const t = radDiv(si, denominator);
-      if (t === null) return null;
-      add(vAdd(face[i], vScale(vSub(face[j], face[i]), t)), { kind: 'edge', from: face[i], to: face[j] });
+      const hit = edgeCrossing(face[i], face[j], si, sj);
+      if (hit === null) return null;
+      add(hit, { kind: 'edge', from: face[i], to: face[j] });
     }
   }
 

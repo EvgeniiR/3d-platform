@@ -136,6 +136,7 @@ document's own scene. A stop at which something that resolved at the start fails
 never drawn. The trace is a set of dotted cue segments between the visited stops in the 3D scene only, with no curve
 between them (D-003). The clock asks for frames through the same `Viewport` rule (D-094) and pauses when the drawing
 leaves the screen; a changed document scene, a started construction or a shown solution ends the session, and opening it lets go of the tool in hand. Its bar and the step caption stand in one bottom-anchored column over the drawing, so neither covers the other.
+Playback and section translation offer a workspace table of exact measurements at teacher-selected stops.
 
 ## Visibility
 

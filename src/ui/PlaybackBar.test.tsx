@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { PointPlayback } from '../app/usePointPlayback';
+import { PLAIN_SCALE } from '../math/dimension';
 import { PlaybackBar } from './PlaybackBar';
 
 /** The place line of a point `P` played along the line through `A` and `A₁`, at a share `n/d` of `AA₁` from `A`. */
@@ -17,7 +18,7 @@ function place(kind: 'on-line' | 'ratio', n: bigint, d: bigint): string {
     movers: [],
     traced: [],
   };
-  const markup = renderToStaticMarkup(<PlaybackBar playback={{ session } as unknown as PointPlayback} />);
+  const markup = renderToStaticMarkup(<PlaybackBar playback={{ session } as unknown as PointPlayback} scale={PLAIN_SCALE} hidden={{ points: new Set(), sections: new Set() }} />);
   return /data-testid="point-playback-place">([^<]*)</.exec(markup)?.[1] ?? '';
 }
 

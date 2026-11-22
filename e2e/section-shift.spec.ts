@@ -172,6 +172,24 @@ test.describe('on an interactive board', () => {
     await expect(slider(page)).toHaveValue('16');
     await expect.poll(() => corners(page)).toBe(3);
   });
+
+  test('touch selects which side volume to measure', async ({ page }) => {
+    await useCoarsePointer(page);
+    await cutAndInspect(page);
+    await inspector(page).getByRole('button', { name: 'Измерения при движении' }).tap();
+    const samples = inspector(page).getByTestId('exploration-samples');
+    const quantity = samples.getByLabel('Что измерить');
+    const measure = samples.getByRole('button', { name: 'Измерить в этом положении' });
+    const readings = samples.getByTestId('exploration-reading');
+
+    await quantity.selectOption('start');
+    await measure.tap();
+    await expect(readings.getByRole('cell')).toContainText('32/3');
+    await quantity.selectOption('end');
+    await expect(readings).toHaveCount(0);
+    await measure.tap();
+    await expect(readings.getByRole('cell')).toContainText('160/3');
+  });
 });
 
 test('an opened measurement reveal reserves its height while the plane touches a vertex', async ({ page }) => {
@@ -186,4 +204,37 @@ test('an opened measurement reveal reserves its height while the plane touches a
   await slider(page).press('ArrowLeft');
   await expect(inspector(page).getByTestId('measure-row')).not.toHaveCount(0);
   expect((await slider(page).boundingBox())!.y).toBeCloseTo(top, 1);
+});
+
+test('section measurements reveal only chosen stops and mark a point contact as zero area', async ({ page }) => {
+  await cutAndInspect(page);
+  const open = inspector(page).getByRole('button', { name: 'Измерения при движении' });
+  await open.click();
+  const samples = inspector(page).getByTestId('exploration-samples');
+  const sample = samples.getByRole('button', { name: 'Измерить в этом положении' });
+  await expect(sample).toBeDisabled();
+  await samples.getByLabel('Что измерить').selectOption('area');
+  await expect(samples.getByTestId('exploration-reading')).toHaveCount(0);
+
+  const readings = samples.getByTestId('exploration-reading');
+  await sample.click();
+  await expect(readings.first().getByRole('rowheader')).toHaveText('0');
+  await expect(readings.first().getByRole('cell')).toContainText('8√3');
+  await expect(readings.first().getByRole('cell')).toContainText('Вершин сечения: 3');
+  await slider(page).press('End');
+  await expect(readings).toHaveCount(1);
+  await sample.click();
+  await expect(readings.last().getByRole('rowheader')).toHaveText('2/3');
+  await expect(readings.last().getByRole('cell')).toContainText('0');
+  await expect(readings.last().getByRole('cell')).toContainText('Точка касания');
+  await expect(inspector(page).getByTestId('measure-row')).toHaveCount(0);
+
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await openSection(page);
+  await expect(slider(page)).toHaveValue('48');
+  await open.click();
+  await expect(sample).toBeDisabled();
+  await expect(samples.getByTestId('exploration-reading')).toHaveCount(0);
 });

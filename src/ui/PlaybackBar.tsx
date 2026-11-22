@@ -9,13 +9,16 @@ import { tr } from '../i18n/messages';
  */
 
 import { type ReactNode, useState } from 'react';
+import type { MeasureScale } from '../math/dimension';
 import { displayName } from '../math/format';
 import type { Rat } from '../math/rational';
 import { axisLabel } from '../model/coordinateFrame';
 import { PLAYBACK_STEPS } from '../model/pointPlayback';
 import { nextStop, shareText, type PlaybackSession, type PlaybackSpeed } from '../app/pointPlayback';
 import type { PointPlayback } from '../app/usePointPlayback';
+import type { HiddenObjects } from '../app/visibility';
 import { Button } from './atoms';
+import { PointExploration } from './PointExploration';
 
 const SPEEDS: readonly { speed: PlaybackSpeed; label: () => string }[] = [
   { speed: 0, label: () => tr('Медленно') },
@@ -50,11 +53,43 @@ function placeWording(session: PlaybackSession): string {
 const reducedMotion = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
 
-export function PlaybackBar({ playback }: { playback: PointPlayback }): ReactNode {
-  const { session } = playback;
-  /* Speed, back-and-forth and the trace are set once and then left: they stand behind one control, so that the bar is one row while the point moves. */
+interface PlaybackBarProps {
+  playback: PointPlayback;
+  scale: MeasureScale;
+  hidden: Pick<HiddenObjects, 'points' | 'sections'>;
+}
+
+export function PlaybackBar(props: PlaybackBarProps): ReactNode {
+  // Keep the teacher's speed and trace controls open across successive playbacks.
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const { session } = props.playback;
   if (!session) return null;
+  return (
+    <PlaybackControls
+      key={session.plan.pointId}
+      {...props}
+      session={session}
+      optionsOpen={optionsOpen}
+      toggleOptions={() => setOptionsOpen(!optionsOpen)}
+    />
+  );
+}
+
+function PlaybackControls({
+  playback,
+  session,
+  scale,
+  hidden,
+  optionsOpen,
+  toggleOptions,
+}: PlaybackBarProps & {
+  session: PlaybackSession;
+  optionsOpen: boolean;
+  toggleOptions: () => void;
+}): ReactNode {
+  const [exploring, setExploring] = useState(false);
+  const canExplore = !hidden.points.has(session.plan.pointId);
+  const position = placeWording(session);
   const name = displayName(session.scene.points.find((point) => point.id === session.plan.pointId)?.name ?? '?');
   // Motion the teacher did not ask for is not made: with the system asking for less of it, the bar steps and does not play.
   const steppingOnly = reducedMotion();
@@ -62,7 +97,7 @@ export function PlaybackBar({ playback }: { playback: PointPlayback }): ReactNod
     <section className="overlay-group playback-bar" aria-label={tr('Движение точки {{0}} по прямой', [name])} data-testid="point-playback">
       <div className="playback-bar__row">
         <p className="playback-bar__place" role="status" aria-live="off" data-testid="point-playback-place">
-          {placeWording(session)}
+          {position}
         </p>
         <Button
           variant="ghost"
@@ -87,9 +122,21 @@ export function PlaybackBar({ playback }: { playback: PointPlayback }): ReactNod
         >
           ▶
         </Button>
-        <Button variant="ghost" ariaExpanded={optionsOpen} onClick={() => setOptionsOpen(!optionsOpen)}>
+        <Button variant="ghost" ariaExpanded={optionsOpen} onClick={toggleOptions}>
           {tr('Скорость и след')}
         </Button>
+        {canExplore ? (
+          <Button
+            variant="ghost"
+            ariaExpanded={exploring}
+            onClick={() => {
+              if (!exploring) playback.pause();
+              setExploring(!exploring);
+            }}
+          >
+            {tr('Измерения при движении')}
+          </Button>
+        ) : null}
         <Button variant="ghost" onClick={playback.close}>
           {tr('Закрыть и вернуть точку')}
         </Button>
@@ -123,6 +170,9 @@ export function PlaybackBar({ playback }: { playback: PointPlayback }): ReactNod
             </div>
           ) : null}
         </>
+      ) : null}
+      {canExplore && exploring ? (
+        <PointExploration playback={playback} session={session} position={position} scale={scale} hidden={hidden} />
       ) : null}
       {session.traced.length > 0 ? (
         <p className="playback-bar__note hint hint--tight">

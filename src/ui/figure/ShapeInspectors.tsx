@@ -17,6 +17,7 @@ import { ObjectStyleEditor } from './ObjectStyleEditor';
 import type { InspectorContext } from './inspectorContext';
 import { MeasureReveal } from './panelParts';
 import { SectionShiftControl } from './SectionInspector';
+import { appearsAtStep } from '../../app/visibility';
 import { levelSectionOf } from '../../app/liquidLevel';
 
 /** The slider that moves the level, on the water itself: the section it stands on is not the object the teacher selected. */
@@ -30,10 +31,15 @@ function levelControl(ctx: InspectorContext, host: { kind: 'body' | 'polyhedron'
       resolved={props.resolved}
       faces={props.faces}
       section={section}
-      drawn={Boolean(props.sections.find((candidate) => candidate.id === section.id)?.geometry)}
+      cut={props.sections.find((candidate) => candidate.id === section.id)}
       scale={props.state.scale}
       dispatch={props.dispatch}
       openAtStart
+      allowExploration={
+        !section.hidden &&
+        appearsAtStep(props.state, host) === null &&
+        appearsAtStep(props.state, { kind: 'section', id: section.id }) === null
+      }
     />
   );
 }

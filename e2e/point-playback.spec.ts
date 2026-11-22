@@ -233,3 +233,29 @@ test('the bar stands clear of the step caption of a teacher walkthrough, a long 
   await bar(page).getByRole('button', { name: 'Скорость и след', exact: true }).click();
   expect((await bar(page).boundingBox())?.height ?? 0).toBeGreaterThan(closed);
 });
+
+test('point playback records exact distances only at chosen stops', async ({ page }) => {
+  const definition = await selectPointOnLine(page);
+  await openPlayback(page);
+  await bar(page).getByRole('button', { name: 'Измерения при движении' }).click();
+  const samples = bar(page).getByTestId('exploration-samples');
+  await samples.getByLabel('Что измерить').selectOption('point:A');
+  const sample = samples.getByRole('button', { name: 'Измерить в этом положении' });
+  const readings = samples.getByTestId('exploration-reading');
+  await expect(readings).toHaveCount(0);
+  await sample.click();
+  const initialPosition = await place(page).innerText();
+  await expect(readings.getByRole('rowheader')).toHaveText(initialPosition);
+  await sample.click();
+  await expect(readings).toHaveCount(1);
+
+  await bar(page).getByRole('button', { name: 'На шаг назад', exact: true }).click();
+  await expect(readings).toHaveCount(1);
+  await sample.click();
+  await expect(readings).toHaveCount(2);
+  await expect(readings.first().getByRole('cell')).toHaveText(/^\d+(?:\/\d+)?$/);
+
+  await bar(page).getByRole('button', { name: 'Закрыть и вернуть точку' }).click();
+  await expect(samples).toHaveCount(0);
+  expect(await definitionNow(page)).toBe(definition);
+});
