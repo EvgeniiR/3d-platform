@@ -70,6 +70,27 @@ export function placePoint(
   origin?: ScenePoint['origin'],
   name?: string,
 ): Placed | string {
+  return place(scene, def, expected, { reuseCoincident: true, origin, name });
+}
+
+/** Preserve the exact dependency when a differently defined point happens to occupy the same place. */
+export function placeDependentPoint(
+  scene: Scene,
+  def: PointDef,
+  expected: V3 | null,
+  origin?: ScenePoint['origin'],
+  name?: string,
+): Placed | string {
+  return place(scene, def, expected, { reuseCoincident: false, origin, name });
+}
+
+function place(
+  scene: Scene,
+  def: PointDef,
+  expected: V3 | null,
+  options: { reuseCoincident: boolean; origin?: ScenePoint['origin']; name?: string },
+): Placed | string {
+  const { reuseCoincident, origin, name } = options;
   const probeId = '#probe';
   const probed = resolveScene({
     ...scene,
@@ -80,12 +101,7 @@ export function placePoint(
   const at = target.position;
   if (expected && !vEq(at, expected)) return tr('Точное положение точки не удалось выразить');
   const built = findPointByDefinition(scene, def);
-  const existing =
-    built ??
-    scene.points.find((point) => {
-      const position = positionOf(probed, point.id);
-      return position !== null && vEq(position, at);
-    });
+  const existing = built ?? (reuseCoincident ? pointStandingAt(scene, probed, at) : null);
   if (existing) {
     const shown = existing.hidden
       ? { ...scene, points: scene.points.map((point) => (point.id === existing.id ? { ...point, hidden: undefined } : point)) }
