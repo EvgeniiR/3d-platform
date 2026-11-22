@@ -336,6 +336,21 @@ describe('the wording of hiding is the same for the inspector, the menu and the 
 });
 
 describe('what the teacher’s steps have not brought in yet', () => {
+  it('withholds a staged circle’s commands even when it is selected by name', () => {
+    const start = createInitialState();
+    const state = run(start, { type: 'add-face-circle', kind: 'face-incircle', refs: [...facesOf(start)[0].ids] });
+    const selection = { kind: 'circle' as const, id: state.scene.circles[0].id };
+    const open = run(
+      state,
+      { type: 'teacher-step-add' },
+      { type: 'teacher-step-object-add', id: 's1', list: 'appears', object: selection },
+      { type: 'enter-walkthrough', solve: false, source: 'teacher' },
+    );
+    expect(objectActions(objectContext(open), selection)).toEqual([]);
+    const revealed = run(open, { type: 'reveal-next', stepIds: ['s1'] });
+    expect(objectActions(objectContext(revealed), selection).length).toBeGreaterThan(0);
+  });
+
   it('names the step that does, until it is revealed, and only while the teacher’s walkthrough is open', () => {
     const { state, point } = drawing();
     const written = run(

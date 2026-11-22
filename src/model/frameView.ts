@@ -69,13 +69,12 @@ export function usesUnreadConstruction(def: PointDef): boolean {
 }
 
 /**
- * The scene without what no solver reads: a teacher's marks and own solution (D-104), and the scene itself when it
- * holds neither. The proof identities serialize the scene with sorted keys, and one more key reorders ties in the
+ * The scene without what no solver reads: a teacher's marks and own solution (D-104) and auxiliary polygons. It returns the scene itself when it holds none. The proof identities serialize the scene with sorted keys, and one more key reorders ties in the
  * search, so a scene with such a field could solve differently. The solvers never see these fields.
  */
 function withoutAnnotations(scene: Scene): Scene {
-  if (scene.marks === undefined && scene.teacherSolution === undefined) return scene;
-  const { marks: _marks, teacherSolution: _teacherSolution, ...rest } = scene;
+  if (scene.marks === undefined && scene.teacherSolution === undefined && scene.polygons === undefined) return scene;
+  const { marks: _marks, teacherSolution: _teacherSolution, polygons: _polygons, ...rest } = scene;
   return rest;
 }
 
@@ -108,26 +107,7 @@ export function solverFrameView(source: Scene): SolverFrameView {
     for (const id of before) {
       if (kept.has(id) || excluded.has(id)) continue;
       const name = displayName(scene.points.find((point) => point.id === id)?.name ?? '?');
-      const reason =
-        seed.def.kind === 'tetrahedron-box'
-          ? BOX_CONSTRUCTION(name)
-          : usesNewCircle(seed.def)
-            ? CIRCLE_CONSTRUCTION(name)
-            : equationDependent(seed.def)
-              ? EQUATION_CONSTRUCTION(name)
-              : seed.def.kind === 'cross-sphere'
-                ? SPHERE_INTERSECTION_CONSTRUCTION(name)
-                : seed.def.kind === 'cross-plane' && seed.def.b !== undefined && seed.def.bounds !== undefined
-                  ? FACE_TRACE_CONSTRUCTION(name)
-                  : seed.def.kind === 'dihedral-arm'
-                    ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
-                      : seed.def.kind === 'ray-length' || seed.def.kind === 'sss-point'
-                        ? LENGTH_CONSTRUCTION(name)
-                          : seed.def.kind === 'surface-route-crossing'
-                            ? tr('Точка {{0}} зависит от маршрута по поверхности, который пока не поддерживается в автоматических решениях', [name])
-                : usesUnreadConstruction(seed.def)
-                  ? UNREAD_CONSTRUCTION(name)
-                  : FRAME_CONSTRUCTION(name);
+      const reason = usesNewCircle(seed.def) ? CIRCLE_CONSTRUCTION(name) : pointConstructionRefusal(seed.def, name);
       excluded.set(id, reason);
     }
   }
@@ -143,6 +123,29 @@ export function solverFrameView(source: Scene): SolverFrameView {
     view = { ...view, circles: view.circles.filter((circle) => !unsupportedCircles.has(circle.id)) };
   }
   return { scene: view, excluded };
+}
+
+function pointConstructionRefusal(def: PointDef, name: string): string {
+  if (equationDependent(def)) return EQUATION_CONSTRUCTION(name);
+  switch (def.kind) {
+    case 'tetrahedron-box':
+      return BOX_CONSTRUCTION(name);
+    case 'cross-sphere':
+      return SPHERE_INTERSECTION_CONSTRUCTION(name);
+    case 'cross-plane':
+      if (def.b !== undefined && def.bounds !== undefined) return FACE_TRACE_CONSTRUCTION(name);
+      break;
+    case 'dihedral-arm':
+      return tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name]);
+    case 'ray-length':
+    case 'sss-point':
+      return LENGTH_CONSTRUCTION(name);
+    case 'surface-route-crossing':
+      return tr('Точка {{0}} зависит от маршрута по поверхности, который пока не поддерживается в автоматических решениях', [name]);
+    case 'homothety':
+      return tr('Точка {{0}} построена гомотетией. Автоматическое решение с таким построением пока недоступно.', [name]);
+  }
+  return usesUnreadConstruction(def) ? UNREAD_CONSTRUCTION(name) : FRAME_CONSTRUCTION(name);
 }
 
 function equationDependent(def: PointDef): boolean {

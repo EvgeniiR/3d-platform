@@ -526,14 +526,6 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
     }
     case 'remove-circle':
       return lost ? { title: tr('Удалить окружность?'), consequence: tr('Вместе с ней исчезнет: {{0}}.', [lost]) } : undefined;
-    case 'remove-section': {
-      const plane = scene.sections.find((section) => section.id === first.id)?.target === SPACE_TARGET;
-      if (!lost) return undefined;
-      return {
-        title: plane ? tr('Удалить плоскость?') : tr('Удалить сечение?'),
-        consequence: plane ? tr('Вместе с ней исчезнет: {{0}}.', [lost]) : tr('Вместе с ним исчезнет: {{0}}.', [lost]),
-      };
-    }
     case 'remove-body': {
       const body = scene.bodies.find((candidate) => candidate.id === first.id);
       return lost && body

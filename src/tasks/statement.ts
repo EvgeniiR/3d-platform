@@ -17,7 +17,7 @@ import { radEq, radFromInt } from '../math/rad';
 import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { computeFigure } from '../model/figure';
-import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, planeShare } from '../model/definitions';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, planeShare } from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
@@ -832,9 +832,11 @@ function taskDefinitionChunks(state: AppState, kind: TaskKind): TemplateChunk[] 
     if (point) {
       definitionRefs(point.def).forEach(visit);
       const body = definitionBodyId(point.def),
-        circle = definitionCircleId(point.def);
+        circle = definitionCircleId(point.def),
+        section = definitionSectionId(point.def);
       if (body) visit(body);
       if (circle) visit(circle);
+      if (section) visit(section);
       if (point.role === 'aux' && !native.has(id)) references.push({ kind: 'point', pointId: id, definition: true });
       return;
     }

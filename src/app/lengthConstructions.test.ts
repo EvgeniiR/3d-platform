@@ -5,9 +5,10 @@ import { definitionRefs, mapDefinitionRefs, sameDefinition } from '../model/defi
 import { solverFrameView } from '../model/frameView';
 import { scenePolygons } from '../model/polygons';
 import { resolveScene } from '../model/resolveScene';
-import { addPoint, withSection } from '../model/sceneObjects';
+import { addPoint, sectionId, withSection } from '../model/sceneObjects';
 import { SPACE_TARGET, type Scene } from '../model/types';
 import { objectContext, run } from '../test/storeHarness';
+import { excludedLessonAdditions } from './lessonAdditions';
 import { formOperandValue } from './formOperand';
 import {
   planRayLength,
@@ -231,6 +232,31 @@ describe('construct a triangle from lengths in its plane', () => {
     expect(removed.scene.points.some((point) => point.id === corner)).toBe(false);
     expect(scenePolygons(removed.scene)).toHaveLength(0);
     expect(run(removed, { type: 'undo' }).scene).toEqual(resized.scene);
+  });
+
+  it('keeps a named supporting plane in a walkthrough source and rejects a cycle on import', () => {
+    const start = createInitialState();
+    const plane = withSection(start.scene, ['A', 'B', 'C'], SPACE_TARGET).sections[0];
+    const def: TriangleVertexByLengths = { ...triangle, plane: { kind: 'section', id: plane.id } };
+    const built = run({ ...start, scene: { ...start.scene, sections: [plane] } }, { type: 'add-triangle-by-lengths', def });
+    const id = scenePolygons(built.scene)[0].refs[2];
+    const additions = excludedLessonAdditions(built.scene, start.scene, 'angle-lines', { l1: ['A', id] }, start.statement);
+    expect(additions.sections.has(plane.id)).toBe(false);
+
+    const planeRefs = ['A', 'B', id];
+    const badId = sectionId(planeRefs, SPACE_TARGET);
+    const document = toDocumentState(built);
+    const outcome = parseDocument({
+      ...document,
+      scene: {
+        ...document.scene,
+        sections: [{ ...plane, id: badId, plane: planeRefs }],
+        points: document.scene.points.map((point) =>
+          point.id === id ? { ...point, def: { ...def, plane: { kind: 'section', id: badId } } } : point,
+        ),
+      },
+    });
+    expect(outcome).toMatchObject({ ok: false, errors: [expect.objectContaining({ message: expect.stringContaining('по кругу') })] });
   });
 
   it('matches picked edges and segments to their offered length source', () => {

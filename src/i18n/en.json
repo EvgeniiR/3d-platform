@@ -7510,6 +7510,7 @@
   "Расстояние от второй точки": "Distance from the second point",
   "Расстояние от первой точки": "Distance from the first point",
   "Сторона от основания": "Side of the base line",
+  "Точка {{0}} построена гомотетией. Автоматическое решение с таким построением пока недоступно.": "Point {{0}} is an image under a homothety. The automatic solver does not yet support this construction.",
   "Точка {{0}} зависит от построения по длинам; площадка пока не решает задачи с такими построениями": "Point {{0}} depends on a length construction. The solver does not yet support these constructions",
   "Точка направления луча": "Point that sets the ray’s direction",
   "Точки луча совпадают: направление не определено": "The ray’s two points coincide, so its direction is undefined",

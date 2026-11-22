@@ -110,8 +110,6 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'line';
     case 'face':
       return 'face';
-    case 'polyhedron-face':
-      return 'polyhedron-face';
     case 'circle':
       return 'circle';
     case 'polygon':

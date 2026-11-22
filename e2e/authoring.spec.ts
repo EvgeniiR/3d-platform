@@ -93,6 +93,9 @@ for (const profile of [
       await expect(page.locator('.construction-choice strong')).toHaveText([
         'Точка',
         'Отрезок',
+        'Многоугольник',
+        'Длина на луче',
+        'Треугольник по длинам',
         'Окружность',
         'Сечение',
         'Плоскость',
