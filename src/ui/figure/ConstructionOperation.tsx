@@ -29,18 +29,22 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       }),
     [props.state, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges],
   );
+  const scene = props.state.scene;
   const owner = operation.request.polyhedronId;
-  const visibleOwner = owner && !hiddenObjects(props.state).polyhedra.has(owner) ? owner : null;
-  const ownerFaces = visibleOwner ? (props.polyhedra.find((body) => body.id === visibleOwner && body.error === null)?.faces ?? []) : [];
-  const bases = visibleOwner
-    ? ownerFaces.map((face) => {
-        const selection = { kind: 'polyhedron-face' as const, polyhedronId: visibleOwner, ids: [...face.ids] };
-        return { title: polyhedronFaceName(props.state.scene, selection) ?? '', detail: null, selection, key: selectionKey(selection) };
+  const hidden = hiddenObjects(props.state);
+  const derivedFaces = operation.request.accepts.includes('polyhedron-face')
+    ? props.polyhedra.flatMap((polyhedron) => {
+        if (hidden.polyhedra.has(polyhedron.id) || (owner !== undefined && owner !== polyhedron.id)) return [];
+        return polyhedron.faces.map((face) => {
+          const selection = { kind: 'polyhedron-face' as const, polyhedronId: polyhedron.id, ids: [...face.ids] };
+          return { title: polyhedronFaceName(scene, selection) ?? '', detail: null, selection, key: selectionKey(selection) };
+        });
       })
     : [];
-  const rows = [...groups.flatMap((group) => group.rows), ...bases].filter(
+  const rows = [...groups.flatMap((group) => group.rows), ...derivedFaces].filter(
     (row) =>
-      acceptsOperand(operation.request, row.selection) && !props.selections.some((selection) => sameSelection(selection, row.selection)),
+      acceptsOperand(operation.request, row.selection, scene) &&
+      !props.selections.some((selection) => sameSelection(selection, row.selection)),
   );
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
@@ -67,7 +71,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       </Button>
       {byName ? (
         <OperandNamePicker
-          options={rows.map((row) => ({ value: row.key, label: `${row.title}${row.detail ? ` · ${row.detail}` : ''}` }))}
+          options={rows.map((row) => ({ value: row.key, label: `${row.title}${'detail' in row && row.detail ? ` · ${row.detail}` : ''}` }))}
           onPick={(key) => {
             const row = rows.find((row) => row.key === key);
             if (row) props.onCollectOperand?.(row.selection);

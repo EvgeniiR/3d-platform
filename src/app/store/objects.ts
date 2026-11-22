@@ -1,5 +1,6 @@
 /** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
 import { tr } from '../../i18n/messages';
+import { planFaceTrace, type TraceFace } from '../faceTraceConstructions';
 import { planSegment } from '../segmentConstruction';
 import { unitVectorsAvailable } from '../../scene/axes';
 import { planParallelLineInSpace, planPerpendicularToPlane, planPlaneIntersection } from '../planeConstructions';
@@ -91,6 +92,7 @@ export type ObjectAction =
   | { type: 'add-parallel-line'; point: string; line: readonly [string, string] }
   /** The line two planes share, through two named common points (D-103). */
   | { type: 'add-plane-intersection'; first: string; second: string }
+  | { type: 'add-face-plane-trace'; face: TraceFace; planeId: string }
   /** The foot of the perpendicular from a point to a plane, and the segment. */
   | { type: 'add-plane-perpendicular'; point: string; plane: string }
   /**
@@ -493,6 +495,11 @@ export const objectHandlers: Handlers<ObjectAction> = {
 
   'add-parallel-line': planConstruction,
   'add-plane-intersection': planConstruction,
+  'add-face-plane-trace': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const plan = planFaceTrace(state.scene, resolved, computeFigure(state.scene, resolved).faces, action.face, action.planeId);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
+  },
   'add-plane-perpendicular': planConstruction,
   'add-pyramid-altitude': planConstruction,
   'add-pyramid-on-base': planConstruction,

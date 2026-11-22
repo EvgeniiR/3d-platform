@@ -149,6 +149,8 @@ export interface OperandRequest {
   operandKeys?: readonly string[];
   /** When choosing a base, the face must belong to the selected solid. */
   polyhedronId?: string;
+  /** Limit a section operand to the plane in space listed under Planes. */
+  sectionTarget?: typeof SPACE_TARGET;
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -178,15 +180,19 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 
 /** Does this object fit the step now waiting? */
 export function acceptsOperand(
-  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId'>,
+  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId' | 'sectionTarget'>,
   selection: SceneObjectSelection,
+  scene?: Scene,
 ): boolean {
   const kind = operandKind(selection);
   return (
     kind !== null &&
     request.accepts.includes(kind) &&
     (request.operandKeys?.includes(selectionKey(selection)) ?? true) &&
-    (request.polyhedronId === undefined || (selection.kind === 'polyhedron-face' && request.polyhedronId === selection.polyhedronId))
+    (request.polyhedronId === undefined || (selection.kind === 'polyhedron-face' && request.polyhedronId === selection.polyhedronId)) &&
+    (selection.kind !== 'section' ||
+      request.sectionTarget === undefined ||
+      scene?.sections.some((section) => section.id === selection.id && section.target === request.sectionTarget) === true)
   );
 }
 

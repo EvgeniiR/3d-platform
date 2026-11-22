@@ -249,9 +249,28 @@ export function crossSection(faces: readonly V3[][], plane: Plane): SectionOutco
   };
 }
 
+type FaceCrossing = { point: V3; support: SectionSupport };
+
+export type FaceIntersection =
+  | { kind: 'miss' }
+  | { kind: 'coincident' }
+  | { kind: 'inexpressible' }
+  | { kind: 'point'; meeting: FaceCrossing }
+  | { kind: 'segment'; endpoints: [FaceCrossing, FaceCrossing] };
+
+/** Intersect with the bounded convex face, including its boundary. */
+export function intersectConvexFace(face: readonly V3[], plane: Plane): FaceIntersection {
+  if (face.every((point) => radIsZero(sideValue(plane, point)))) return { kind: 'coincident' };
+  const crossings = faceCrossings(face, plane);
+  if (crossings === null) return { kind: 'inexpressible' };
+  if (crossings.length === 0) return { kind: 'miss' };
+  if (crossings.length === 1) return { kind: 'point', meeting: crossings[0] };
+  return { kind: 'segment', endpoints: [crossings[0], crossings[1]] };
+}
+
 /** The points where the plane crosses the boundary of one face. null if it cannot be done exactly. */
-function faceCrossings(face: readonly V3[], plane: Plane): { point: V3; support: SectionSupport }[] | null {
-  const collected: { point: V3; support: SectionSupport }[] = [];
+function faceCrossings(face: readonly V3[], plane: Plane): FaceCrossing[] | null {
+  const collected: FaceCrossing[] = [];
   const keys = new Set<string>();
   const add = (point: V3, support: SectionSupport) => {
     const key = pointKey(point);

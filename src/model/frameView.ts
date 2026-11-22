@@ -48,9 +48,15 @@ export function usesFrame(def: PointDef): boolean {
   }
 }
 
-/** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular, a line–sphere intersection. */
+/** Exact constructions with no solver reading. */
 export function usesUnreadConstruction(def: PointDef): boolean {
-  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular' || def.kind === 'cross-sphere';
+  return (
+    def.kind === 'triangle-point' ||
+    def.kind === 'bisector-foot' ||
+    def.kind === 'common-perpendicular' ||
+    def.kind === 'cross-sphere' ||
+    (def.kind === 'cross-plane' && def.b !== undefined && def.bounds !== undefined)
+  );
 }
 
 /**
@@ -90,6 +96,8 @@ export function solverFrameView(source: Scene): SolverFrameView {
           ? BOX_CONSTRUCTION(name)
           : seed.def.kind === 'cross-sphere'
             ? SPHERE_INTERSECTION_CONSTRUCTION(name)
+            : seed.def.kind === 'cross-plane' && seed.def.b !== undefined && seed.def.bounds !== undefined
+              ? FACE_TRACE_CONSTRUCTION(name)
             : usesUnreadConstruction(seed.def)
               ? UNREAD_CONSTRUCTION(name)
               : FRAME_CONSTRUCTION(name);
@@ -109,6 +117,9 @@ export function solverFrameView(source: Scene): SolverFrameView {
 
 const FRAME_CONSTRUCTION = (name: string): string =>
   tr('Точка {{0}} построена от координатных осей или плоскостей; площадка пока не решает задачи с такими построениями', [name]);
+
+const FACE_TRACE_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} зависит от пересечения плоскости с гранью. Автоматическое решение с таким построением пока недоступно.', [name]);
 
 const UNREAD_CONSTRUCTION = (name: string): string =>
   tr(

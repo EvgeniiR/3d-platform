@@ -27,6 +27,7 @@ import {
 } from '../math/vec3';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
+import { traceEndpoint } from './faceTrace';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { bisectorFoot, commonPerpendicular, commonPerpendicularFailureText, triangleCentre } from './triangleCentres';
 import { type BodyGeometry, sceneBodyLookup } from './bodies';
@@ -426,6 +427,23 @@ export function resolveScene(scene: Scene): ResolvedScene {
               : movedPlane(through, def.shift, def.b === undefined ? undefined : [linePositions[0], linePositions[1]]);
           if (typeof plane === 'string') return { position: null, error: plane };
 
+          if (def.b !== undefined && def.bounds) {
+            const vertices: V3[] = [];
+            for (const id of def.bounds.refs) {
+              const vertex = dependency(id);
+              if ('error' in vertex) return { position: null, error: vertex.error };
+              vertices.push(vertex.position);
+            }
+            const { refs, tip } = def.bounds;
+            const endpoint = traceEndpoint(
+              vertices,
+              refs.indexOf(def.a),
+              refs.indexOf(def.b),
+              tip === undefined ? -1 : refs.indexOf(tip),
+              plane,
+            );
+            return typeof endpoint === 'string' ? { position: null, error: endpoint } : { position: endpoint, error: null };
+          }
           const result = crossPlane(p1, direction, plane);
           if (!result.ok) {
             return { position: null, error: tr('Пересечения нет: {{0}}', [crossFailureText(result.why)]) };

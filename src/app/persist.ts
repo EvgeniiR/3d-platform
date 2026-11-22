@@ -27,6 +27,7 @@ import { canonicalExpression, tryParseExact } from '../math/parse';
 import { radSign } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
 import { LENGTH_UNITS } from '../i18n/locale';
+import { isFaceBoundaryEdge } from '../model/faceTrace';
 import { computeFigure, describeFacesMismatch } from '../model/figure';
 import {
   bodyDefinitionKey,
@@ -516,6 +517,30 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const plane = definitionPlanePart(value, path, issues, { frame: true });
       const shift = sharePart(value.shift, `${path}.shift`, issues);
       if (!plane || !shift.ok) return null;
+      if (value.bounds !== undefined) {
+        const bounds = value.bounds;
+        if (
+          first.b === undefined ||
+          shift.value !== undefined ||
+          !isRecord(bounds) ||
+          !Array.isArray(bounds.refs) ||
+          bounds.refs.length < 3 ||
+          bounds.refs.length > 40 ||
+          !bounds.refs.every(isString) ||
+          new Set(bounds.refs).size !== bounds.refs.length ||
+          !isFaceBoundaryEdge(bounds.refs, value.a, first.b) ||
+          (bounds.tip !== undefined && bounds.tip !== value.a && bounds.tip !== first.b)
+        ) {
+          return issues.error(`${path}.bounds`, tr('Нужно ребро на границе выбранной грани'));
+        }
+        return {
+          kind: 'cross-plane',
+          a: value.a,
+          b: first.b,
+          ...plane,
+          bounds: { refs: bounds.refs, ...(isString(bounds.tip) ? { tip: bounds.tip } : {}) },
+        };
+      }
       return {
         kind: 'cross-plane',
         a: value.a,

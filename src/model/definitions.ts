@@ -189,7 +189,7 @@ export function definitionRefs(def: PointDef): string[] {
     case 'cross-lines':
       return [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d];
     case 'cross-plane':
-      return [def.a, ...(def.b === undefined ? def.along : [def.b]), ...def.refs];
+      return [def.a, ...(def.b === undefined ? def.along : [def.b, ...(def.bounds?.refs ?? [])]), ...def.refs];
     case 'foot-plane':
     case 'reflect-plane':
       return [def.point, ...def.refs];
@@ -258,7 +258,15 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
     case 'cross-plane':
       return def.b === undefined
         ? { ...def, a: map(def.a), along: [map(def.along[0]), map(def.along[1])], refs: def.refs.map(map) }
-        : { ...def, a: map(def.a), b: map(def.b), refs: def.refs.map(map) };
+        : {
+            ...def,
+            a: map(def.a),
+            b: map(def.b),
+            refs: def.refs.map(map),
+            ...(def.bounds
+              ? { bounds: { refs: def.bounds.refs.map(map), ...(def.bounds.tip === undefined ? {} : { tip: map(def.bounds.tip) }) } }
+              : {}),
+          };
     case 'foot-plane':
     case 'reflect-plane':
       return { ...def, point: map(def.point), refs: def.refs.map(map) };
@@ -451,7 +459,9 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       if (b.kind !== 'cross-plane' || !samePlaneOf(a, b) || !sameShare(a.shift, b.shift)) return false;
       return a.b === undefined
         ? b.b === undefined && a.a === b.a && samePair(a.along[0], a.along[1], b.along[0], b.along[1])
-        : b.b !== undefined && samePair(a.a, a.b, b.a, b.b);
+        : b.b !== undefined &&
+            samePair(a.a, a.b, b.a, b.b) &&
+            (a.bounds && b.bounds ? sameCycle(a.bounds.refs, b.bounds.refs) && a.bounds.tip === b.bounds.tip : a.bounds === b.bounds);
     case 'foot-plane':
     case 'reflect-plane':
       return b.kind === a.kind && a.point === b.point && samePlaneOf(a, b);
