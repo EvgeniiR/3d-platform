@@ -10,9 +10,7 @@ import type { SurfaceRouteDef, SurfaceRouteGeometry } from './surfaceRoute';
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
 
 export type TriangleSupportPlane =
-  | { kind: 'face'; refs: string[] }
-  | { kind: 'section'; id: string }
-  | { kind: 'coordinate'; plane: CoordinatePlane };
+  { kind: 'face'; refs: string[] } | { kind: 'section'; id: string } | { kind: 'coordinate'; plane: CoordinatePlane };
 
 type PointPlane = PointPlaneRef & { refs: string[] };
 

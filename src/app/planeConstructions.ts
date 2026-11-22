@@ -22,7 +22,14 @@ import {
   type CoordinateAxis,
   type CoordinatePlane,
 } from '../model/coordinateFrame';
-import { axisPerpendicularForm, coordinatePlaneForm, copyPlaneRef, readPlaneRef, samePlaneRef, type PointPlaneRef } from '../model/planeRef';
+import {
+  axisPerpendicularForm,
+  coordinatePlaneForm,
+  copyPlaneRef,
+  readPlaneRef,
+  samePlaneRef,
+  type PointPlaneRef,
+} from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
 import { pointName } from '../model/sceneNames';
 import { resolveScene } from '../model/resolveScene';
@@ -76,9 +83,10 @@ export function planLinePlanePoint(
   if (!a || !b) return { ok: false, reason: NO_COORDINATES };
   const meeting = crossPlane(a, vSub(b, a), exact);
   if (!meeting.ok) {
-    const reason = meeting.why === 'inexpressible'
-      ? crossFailureText(meeting.why)
-      : tr('Прямая параллельна плоскости или лежит в ней: одной общей точки нет.');
+    const reason =
+      meeting.why === 'inexpressible'
+        ? crossFailureText(meeting.why)
+        : tr('Прямая параллельна плоскости или лежит в ней: одной общей точки нет.');
     return { ok: false, reason };
   }
   return {
@@ -109,9 +117,8 @@ export function planAxisPlanePoint(
   if (typeof exact === 'string') return { ok: false, reason: `${exact}.` };
   const hit = crossPlane(V3_ZERO, axisDirection(axis), exact);
   if (!hit.ok) {
-    const reason = hit.why === 'inexpressible'
-      ? crossFailureText(hit.why)
-      : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.');
+    const reason =
+      hit.why === 'inexpressible' ? crossFailureText(hit.why) : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.');
     return { ok: false, reason };
   }
   return {

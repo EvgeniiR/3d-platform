@@ -632,8 +632,8 @@ const intersectLines: Entry = (operands, planner) => {
 
 /** A section is selectable as a circle only while its current geometry has a circumference. */
 function circularSections(planner: Planner): string[] {
-  const sections = planner.scene.sections.filter((section) =>
-    section.target !== undefined && section.target !== SPACE_TARGET && !section.hidden,
+  const sections = planner.scene.sections.filter(
+    (section) => section.target !== undefined && section.target !== SPACE_TARGET && !section.hidden,
   );
   if (sections.length === 0) return [];
   const geometry = circleGeometryLookup(planner.scene, resolvedCirclePositions(planner.resolved()));
@@ -685,11 +685,18 @@ function circleLineEntry(chord: boolean): Entry {
     const line = lineName(planner.scene, lines[0]);
     return {
       id,
-      label: chord ? tr('Построить хорду сечения по прямой {{0}}', [line])
+      label: chord
+        ? tr('Построить хорду сечения по прямой {{0}}', [line])
         : tr('Построить точки пересечения прямой {{0}} и окружности', [line]),
       effect: dispatch({ type: 'intersect-circle', id: circle.id, a, b, ...(chord ? { chord: true as const } : {}) }),
       disabled: !outcome.ok || already,
-      hint: outcome.ok ? (already ? chord ? tr('Эта хорда уже проведена.') : tr('Все точки пересечения уже отмечены.') : undefined) : outcome.reason,
+      hint: outcome.ok
+        ? already
+          ? chord
+            ? tr('Эта хорда уже проведена.')
+            : tr('Все точки пересечения уже отмечены.')
+          : undefined
+        : outcome.reason,
       menu: true,
       several: true,
     };
@@ -744,9 +751,10 @@ const intersectSphere: Entry = (operands, planner) => {
   const line = lineName(planner.scene, lines[0]);
   return {
     id,
-    label: outcome.ok && outcome.pointIds.length === 1
-      ? tr('Построить точку касания прямой {{0}} и сферы', [line])
-      : tr('Построить точки пересечения прямой {{0}} и сферы', [line]),
+    label:
+      outcome.ok && outcome.pointIds.length === 1
+        ? tr('Построить точку касания прямой {{0}} и сферы', [line])
+        : tr('Построить точки пересечения прямой {{0}} и сферы', [line]),
     effect: dispatch({ type: 'intersect-sphere', id: body.id, a, b }),
     disabled: !outcome.ok || already,
     hint: outcome.ok
@@ -1734,9 +1742,7 @@ const pyramidOnBase: Entry = (operands, planner) => {
     if (isBase(anchor) && canFill(planner, ['point'], anchor)) {
       return {
         id,
-        label: anchor.kind === 'section'
-          ? tr('Построить пирамиду на этом сечении…')
-          : tr('Построить пирамиду на этом многоугольнике…'),
+        label: anchor.kind === 'section' ? tr('Построить пирамиду на этом сечении…') : tr('Построить пирамиду на этом многоугольнике…'),
         effect: collect(title, 2, tr('Укажите вершину пирамиды вне плоскости основания'), ['point']),
         several: true,
         menu: true,
@@ -1827,11 +1833,13 @@ const linePlanePoint: Entry = (operands, planner) => {
       nextStep: tr('построить точку пересечения плоскости с прямой'),
     };
   }
-  if (operands.count !== 2 || operands.lines.length + operands.axes.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
+  if (operands.count !== 2 || operands.lines.length + operands.axes.length !== 1 || operands.sections.length + operands.faces.length !== 1)
+    return null;
   const [plane] = planeOperands(operands, planner);
-  const plan = operands.axes.length === 1
-    ? planAxisPlanePoint(planner.scene, planner.resolved(), operands.axes[0].axis, plane)
-    : planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), plane);
+  const plan =
+    operands.axes.length === 1
+      ? planAxisPlanePoint(planner.scene, planner.resolved(), operands.axes[0].axis, plane)
+      : planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), plane);
   const built = plan.ok ? findPointByDefinition(planner.scene, plan.def) : null;
   return {
     id: 'line-plane-point',
@@ -2025,9 +2033,7 @@ const dihedralAngle: Entry = (operands, planner) => {
   if (planner.scene.points.length < 4) return null;
   if (operands.count < 3) {
     const prompt =
-      operands.count === 1
-        ? tr('Укажите точку первой полуплоскости вне ребра')
-        : tr('Укажите точку второй полуплоскости вне ребра');
+      operands.count === 1 ? tr('Укажите точку первой полуплоскости вне ребра') : tr('Укажите точку второй полуплоскости вне ребра');
     return {
       id: 'dihedral-angle',
       label: `${tr('Построить линейный угол в середине ребра')}…`,
@@ -2151,9 +2157,7 @@ function surfaceRouteEntry(operands: Operands, planner: Planner): ObjectAction |
   const { faces, count } = operands;
   if (count > 2 || faces.length !== count) return null;
   const eligible = surfaceRouteFaces(planner.faces);
-  const selected = faces.map((selection) =>
-    eligible.find((face) => canonicalFaceKey(face.ids) === canonicalFaceKey(selection.ids)),
-  );
+  const selected = faces.map((selection) => eligible.find((face) => canonicalFaceKey(face.ids) === canonicalFaceKey(selection.ids)));
   const [first, second] = selected;
   if (!first || (count === 2 && (!second || !routeFacesAdjacent(first, second)))) return null;
   return {
@@ -2187,7 +2191,7 @@ function surfaceRouteEntry(operands: Operands, planner: Planner): ObjectAction |
  * starts from a point like the sections do, and is the one entry of the point's menu that builds
  * a body rather than a section.
  */
-const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
+const ENTRIES: readonly [Entry, ObjectAction['group']][] = [
   [sectionByPoints, 'sections'],
   [sectionByPair, 'sections'],
   [sectionParallelLine, 'sections'],
@@ -2216,7 +2220,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [planeProjection, 'points'],
   [linePlanePoint, 'points'],
   [facePlaneTrace, 'lines'],
-  [surfaceRouteEntry, 'construct'],
+  [surfaceRouteEntry, undefined],
   [planePlaneLine, 'lines'],
   [triangleCentroid, 'triangle'],
   [triangleIncentre, 'triangle'],

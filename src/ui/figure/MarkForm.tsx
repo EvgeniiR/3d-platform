@@ -100,7 +100,10 @@ function MarkOperands({
 }) {
   const labels = fieldLabels(way);
   const used = ids.slice(0, labels.length);
-  const options = [{ value: '', label: tr('— точка —') }, ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }))];
+  const options = [
+    { value: '', label: tr('— точка —') },
+    ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) })),
+  ];
   const plan = planOf(scene, resolved, way, used);
   const ready = plan?.ok === true && !plan.existing;
   return (

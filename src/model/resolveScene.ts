@@ -42,7 +42,16 @@ import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { coneSphere, polyhedronSphere } from './sphereCenters';
 import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
 import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneRef } from './planeRef';
-import { SPACE_TARGET, type FaceTraceSource, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
+import {
+  SPACE_TARGET,
+  type FaceTraceSource,
+  type PointDef,
+  type ResolvedPoint,
+  type ResolvedScene,
+  type Scene,
+  type ScenePoint,
+  type TriangleSupportPlane,
+} from './types';
 import { definitionPlaneRef, parseHomothetyFactor, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
 import { rayLengthPosition, squaredLength, triangleFacePlane, triangleVerticesByLengths } from './lengthConstructions';
@@ -149,11 +158,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
     if (support.kind === 'face') return triangleFacePlane(support.refs, dependency);
     const section = support.kind === 'section' ? scene.sections.find((item) => item.id === support.id) : undefined;
     const ref =
-      support.kind === 'coordinate'
-        ? { refs: [], form: coordinatePlaneForm(support.plane) }
-        : section
-          ? sectionPlaneRef(section)
-          : null;
+      support.kind === 'coordinate' ? { refs: [], form: coordinatePlaneForm(support.plane) } : section ? sectionPlaneRef(section) : null;
     if (ref === null) return tr('Плоскость треугольника удалена');
     const read = readPlaneRef(ref);
     if (typeof read === 'string') return read;
@@ -173,7 +178,9 @@ export function resolveScene(scene: Scene): ResolvedScene {
       target = { kind: 'body', id: section.target, geometry };
     }
     const sweep = targetSweep(outcome.plane.normal, target, []);
-    return typeof sweep === 'string' ? sweep : (shiftPlane(outcome.plane, amount, sweep) ?? tr('Перенесённая плоскость не выражается точно'));
+    return typeof sweep === 'string'
+      ? sweep
+      : (shiftPlane(outcome.plane, amount, sweep) ?? tr('Перенесённая плоскость не выражается точно'));
   }
 
   // Wait until a route actually needs the hull. Both the point and its folded path
@@ -460,7 +467,8 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (!outcome.ok) return { position: null, error: outcome.reason };
           const hit = outcome.intersections.find((item) => item.branch === def.branch);
           if (hit) return { position: hit.position, error: null };
-          const reason = outcome.intersections.length === 0 ? SPHERE_INTERSECTION_MISS : tr('Второй точки пересечения прямой со сферой нет');
+          const reason =
+            outcome.intersections.length === 0 ? SPHERE_INTERSECTION_MISS : tr('Второй точки пересечения прямой со сферой нет');
           return { position: null, error: reason };
         }
         case 'on-circle': {
@@ -541,9 +549,10 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if (outcome.ok) return { position: outcome.at, error: null };
           return {
             position: null,
-            error: outcome.why === 'inexpressible'
-              ? crossFailureText(outcome.why)
-              : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.'),
+            error:
+              outcome.why === 'inexpressible'
+                ? crossFailureText(outcome.why)
+                : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.'),
           };
         }
         case 'cross-planes': {
@@ -703,8 +712,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
   const faceTraceErrors = new Map<string, string>();
   for (const segment of scene.segments) {
     if (!segment.faceTrace) continue;
-    const error =
-      traceFaceError(segment.faceTrace) ?? resolvedById.get(segment.a)?.error ?? resolvedById.get(segment.b)?.error;
+    const error = traceFaceError(segment.faceTrace) ?? resolvedById.get(segment.a)?.error ?? resolvedById.get(segment.b)?.error;
     if (error) faceTraceErrors.set(segment.id, error);
   }
   return { points, byId: resolvedById, valid, errors, faceTraceErrors };

@@ -21,7 +21,8 @@ export function readPlaneEquation(equation: PlaneEquation): ResolvedPlaneEquatio
     exact.push(parsed.value);
   }
   const pivot = exact.slice(0, 3).find((value) => !radIsZero(value));
-  if (pivot === undefined) return tr('Хотя бы один из коэффициентов A, B, C должен быть ненулевым: нулевой вектор нормали не задаёт плоскость');
+  if (pivot === undefined)
+    return tr('Хотя бы один из коэффициентов A, B, C должен быть ненулевым: нулевой вектор нормали не задаёт плоскость');
   const normalized = radIsOne(pivot) ? exact : exact.map((value) => radDiv(value, pivot));
   const [x, y, z, constant] = normalized;
   if (x === null || y === null || z === null || constant === null) {

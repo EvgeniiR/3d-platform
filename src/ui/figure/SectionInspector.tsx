@@ -292,7 +292,10 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         {coordinatePlaneOf(sectionPlaneRef(section)) === null ? (
           <>
             <p className="definition-card">
-              {tr('Плоскость {{0}}: {{1}}', [section.name ?? '', authoredEquation ?? describePlane(scene, sectionPlaneRef(section), 'phrase')])}
+              {tr('Плоскость {{0}}: {{1}}', [
+                section.name ?? '',
+                authoredEquation ?? describePlane(scene, sectionPlaneRef(section), 'phrase'),
+              ])}
             </p>
             <Field label={tr('Буква')}>
               <TextInput

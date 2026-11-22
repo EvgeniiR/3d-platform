@@ -18,7 +18,13 @@ function place(kind: 'on-line' | 'ratio', n: bigint, d: bigint): string {
     movers: [],
     traced: [],
   };
-  const markup = renderToStaticMarkup(<PlaybackBar playback={{ session } as unknown as PointPlayback} scale={PLAIN_SCALE} hidden={{ points: new Set(), sections: new Set() }} />);
+  const markup = renderToStaticMarkup(
+    <PlaybackBar
+      playback={{ session } as unknown as PointPlayback}
+      scale={PLAIN_SCALE}
+      hidden={{ points: new Set(), sections: new Set() }}
+    />,
+  );
   return /data-testid="point-playback-place">([^<]*)</.exec(markup)?.[1] ?? '';
 }
 

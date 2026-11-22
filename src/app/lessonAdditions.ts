@@ -213,7 +213,9 @@ function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, 
     circles: new Set(scene.circles.filter((circle) => !reached.circles.has(circle.id)).map((circle) => circle.id)),
     polyhedra: new Set(scene.polyhedra.filter((polyhedron) => !reached.polyhedra.has(polyhedron.id)).map((polyhedron) => polyhedron.id)),
     // No task field holds a section: the plane is what a field names, never the object.
-    sections: new Set(scene.sections.filter((section) => !had.sections.has(section.id) && !reached.sections.has(section.id)).map((section) => section.id)),
+    sections: new Set(
+      scene.sections.filter((section) => !had.sections.has(section.id) && !reached.sections.has(section.id)).map((section) => section.id),
+    ),
     bodies: new Set(scene.bodies.filter((body) => !reached.bodies.has(body.id)).map((body) => body.id)),
   };
   return isEmpty(excluded) ? NONE : excluded;

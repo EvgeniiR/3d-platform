@@ -339,8 +339,7 @@ export function planImage(scene: Scene, point: string, along: readonly [string, 
   const normal = planeNormal(scene, resolved, plane);
   if (typeof normal === 'string') return fail(normal);
   if (radIsZero(vDot(normal, direction))) {
-    const named =
-      plane.form === undefined ? faceName(scene, plane.refs) : describePlane(scene, plane, 'field');
+    const named = plane.form === undefined ? faceName(scene, plane.refs) : describePlane(scene, plane, 'field');
     return fail(tr('Прямая {{0}} параллельна плоскости {{1}}: проекции вдоль неё нет', [alongText, named]));
   }
   const def: PointDef = {

@@ -26,7 +26,16 @@ import {
   type Segment,
   type SceneMark,
 } from './types';
-import { bodyDefinitionKey, circleDefinitionId, circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, sameDefinition } from './definitions';
+import {
+  bodyDefinitionKey,
+  circleDefinitionId,
+  circlePointRefs,
+  definitionBodyId,
+  definitionCircleId,
+  definitionRefs,
+  definitionSectionId,
+  sameDefinition,
+} from './definitions';
 
 /**
  * Point ids are readable and derived from the name: point A gets id `A`, vertex B₁ gets
@@ -534,10 +543,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
   return removeWithDependants(scene, { points: [id] });
 }
 
-function removeWithDependants(
-  scene: Scene,
-  remove: Partial<Record<'points' | 'bodies' | 'circles' | 'sections', string[]>>,
-): Scene {
+function removeWithDependants(scene: Scene, remove: Partial<Record<'points' | 'bodies' | 'circles' | 'sections', string[]>>): Scene {
   const dependants = new Set(remove.points);
   const removedBodies = new Set(remove.bodies);
   const removedCircles = new Set(remove.circles);
@@ -592,7 +598,9 @@ function removeWithDependants(
       ...rest,
       ...(polygons?.length ? { polygons } : {}),
       points: scene.points.filter((p) => !dependants.has(p.id)),
-      segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b) && !s.faceTrace?.refs.some((id) => dependants.has(id))),
+      segments: scene.segments.filter(
+        (s) => !dependants.has(s.a) && !dependants.has(s.b) && !s.faceTrace?.refs.some((id) => dependants.has(id)),
+      ),
       circles: scene.circles.filter((circle) => !removedCircles.has(circle.id)),
       // A polyhedron on chosen points is those points: without one of them it is another set,
       // not the same object with a corner missing (D-039), so it goes with the point.

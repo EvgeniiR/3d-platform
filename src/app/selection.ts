@@ -84,17 +84,7 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
 export type OperandKind =
-  | 'figure'
-  | 'polyhedron'
-  | 'polyhedron-face'
-  | 'point'
-  | 'line'
-  | 'face'
-  | 'circle'
-  | 'section'
-  | 'polygon'
-  | 'body'
-  | 'axis';
+  'figure' | 'polyhedron' | 'polyhedron-face' | 'point' | 'line' | 'face' | 'circle' | 'section' | 'polygon' | 'body' | 'axis';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {

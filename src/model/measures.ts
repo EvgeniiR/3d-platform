@@ -209,10 +209,7 @@ export function sectionAreaQuantity(geometry: MeasuredSection): PiValue | null {
  * needed here, and an extra link between "how it is measured" and "how it is computed"
  * would gain nothing.
  */
-export function sectionMeasures(
-  geometry: MeasuredSection,
-  scale: MeasureScale,
-): Measurement[] {
+export function sectionMeasures(geometry: MeasuredSection, scale: MeasureScale): Measurement[] {
   if (geometry.kind === 'window') return [];
   // An oblique section has no exact measure but the one ellipse whole inside a cylinder; the rest is said in words (D-069).
   if (geometry.kind === 'conic') {

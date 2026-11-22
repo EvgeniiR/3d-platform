@@ -587,7 +587,10 @@ describe('perpendicular bisector planes', () => {
     expect(mid.def).toEqual({ kind: 'midpoint', a, b });
     expect(run(formed, { type: 'undo' }).scene).toBe(cube.scene);
     expect(run(formed, { type: 'add-bisector-plane', a: b, b: a }).scene).toBe(formed.scene);
-    const probe = { name: 'P', def: { kind: 'on-plane' as const, ...sectionPlaneRef(plane), refs: [...plane.plane], solve: 'x' as const, first: '2', second: '5' } };
+    const probe = {
+      name: 'P',
+      def: { kind: 'on-plane' as const, ...sectionPlaneRef(plane), refs: [...plane.plane], solve: 'x' as const, first: '2', second: '5' },
+    };
     const placed = run(formed, { type: 'add-derived-point', ...probe });
     const p = idOf(placed, 'P');
     for (const length of ['1', '2', '8', '17/3']) {
@@ -620,9 +623,20 @@ describe('perpendicular bisector planes', () => {
     const result = run(state, { type: 'add-plane-intersection', first: bisector.id, second: horizontal.id });
     const line = result.scene.segments.at(-1)!;
     expect(line.extend).toBe(true);
-    for (const [end, x] of [['-1', 1], ['-3', 0], ['1/2', 7 / 4]] as const) {
-      const changed = { ...result, scene: { ...result.scene, points: result.scene.points.map((point) => point.id === 'A'
-        ? { ...point, def: { kind: 'coords' as const, x: end, y: '0', z: '0' } } : point) } };
+    for (const [end, x] of [
+      ['-1', 1],
+      ['-3', 0],
+      ['1/2', 7 / 4],
+    ] as const) {
+      const changed = {
+        ...result,
+        scene: {
+          ...result.scene,
+          points: result.scene.points.map((point) =>
+            point.id === 'A' ? { ...point, def: { kind: 'coords' as const, x: end, y: '0', z: '0' } } : point,
+          ),
+        },
+      };
       const byId = resolved(changed).byId;
       const a = byId.get(line.a)!.position!;
       const b = byId.get(line.b)!.position!;
@@ -646,7 +660,9 @@ describe('an auxiliary plane given by equation', () => {
     const once = addPlane(initial, { refs: [], form: 'equation', equation: ['2', '2', '2', '6'] });
     expect(newestPlane(once).equation).toEqual(['1', '1', '1', '3']);
     for (const equation of [
-      ['1', '1', '1', '3'], ['-2', '-2', '-2', '-6'], ['√2', '√2', '√2', '3√2'],
+      ['1', '1', '1', '3'],
+      ['-2', '-2', '-2', '-6'],
+      ['√2', '√2', '√2', '3√2'],
     ] as const) {
       expect(addPlane(once, { refs: [], form: 'equation', equation }).scene).toBe(once.scene);
     }
@@ -675,12 +691,17 @@ describe('an auxiliary plane given by equation', () => {
 
   it('takes ordinary points, axis intercepts, line crossings and orthogonal projections', () => {
     let state = addPlane(withPoints(['O', 0, 0, 0], ['P', 0, 0, 4]), {
-      refs: [], form: 'equation', equation: ['1', '1', '1', '3'],
+      refs: [],
+      form: 'equation',
+      equation: ['1', '1', '1', '3'],
     });
     const plane = newestPlane(state);
     for (const axis of ['x', 'y', 'z'] as const) {
       // The axis inspector and the plane inspector offer the same intersection.
-      const selections = [{ kind: 'axis' as const, axis }, { kind: 'section' as const, id: plane.id }] as const;
+      const selections = [
+        { kind: 'axis' as const, axis },
+        { kind: 'section' as const, id: plane.id },
+      ] as const;
       const entry = multiObjectActions(objectContext(state), selections).find(({ id }) => id === 'line-plane-point')!;
       expect(entry.disabled).toBeFalsy();
       if (entry.effect.kind !== 'dispatch') throw new Error('The intersection has no construction action');

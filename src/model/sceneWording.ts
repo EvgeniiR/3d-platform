@@ -39,7 +39,15 @@ import {
   type SceneSection,
 } from './types';
 import { SPACE_TARGET, type TriangleCentre } from './types';
-import { canonicalTrianglePoint, definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs, sameSet } from './definitions';
+import {
+  canonicalTrianglePoint,
+  definitionPlaneRef,
+  parseRationalPart,
+  parseRatioPart,
+  planeShare,
+  sameRefs,
+  sameSet,
+} from './definitions';
 import { resolveScene } from './resolveScene';
 import { edgeName, faceEdges, faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { canonicalEdgeKey, findPoint, sectionPlaneRef } from './sceneObjects';
@@ -664,9 +672,7 @@ export function describeDefinition(
           ? tr('пересечение прямой {{0}} и окружности ({{1}})', [line, describeCircle(scene, circle)])
           : tr('точка окружности ({{0}})', [describeCircle(scene, circle)]);
       }
-      return line !== null
-        ? tr('пересечение прямой {{0}} с {{1}}', [line, tr('удалённой окружностью')])
-        : tr('на удалённой окружности');
+      return line !== null ? tr('пересечение прямой {{0}} с {{1}}', [line, tr('удалённой окружностью')]) : tr('на удалённой окружности');
     }
     case 'on-body': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);

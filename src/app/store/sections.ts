@@ -604,9 +604,8 @@ export const sectionHandlers: Handlers<SectionAction> = {
     if (sectionShifted(section)) return { ...state, message: captureRefusal(key, shiftedSectionReason(state.scene, section)) };
     if (section.form === 'perpendicular-line') return { ...state, message: captureRefusal(key, PERPENDICULAR_PLANE_TASK) };
     if (isSolverBlindForm(section.form)) {
-      const reason = section.form === 'equation'
-        ? EQUATION_PLANE_TASK
-        : section.form === 'tangent-generator' ? TANGENT_PLANE_TASK : FRAME_PLANE_TASK;
+      const reason =
+        section.form === 'equation' ? EQUATION_PLANE_TASK : section.form === 'tangent-generator' ? TANGENT_PLANE_TASK : FRAME_PLANE_TASK;
       return { ...state, message: captureRefusal(key, reason) };
     }
     if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: captureRefusal(key, threePointPlaneOnly(spec)) };

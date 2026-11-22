@@ -5,8 +5,7 @@ import { radDiv, radEq, radIsZero, radNeg, radSign } from '../math/rad';
 import { type V3, vAdd, vDot, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
 import type { ResolvedCircle } from './circles';
 
-export type CircleIntersectionOutcome =
-  { ok: true; intersections: OrderedIntersections } | { ok: false; reason: string };
+export type CircleIntersectionOutcome = { ok: true; intersections: OrderedIntersections } | { ok: false; reason: string };
 
 /** Two results are ordered by the parameter along A → B; a unique result is first. */
 export function intersectLineCircle(circle: NonNullable<ResolvedCircle['geometry']>, a: V3, b: V3): CircleIntersectionOutcome {

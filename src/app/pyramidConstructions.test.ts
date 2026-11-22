@@ -226,7 +226,7 @@ describe('the altitude to a chosen hull face', () => {
       ].map(([id, x, y, z]) => ({ id, name: id, role: 'vertex', def: { kind: 'coords', x, y, z } })),
     };
     const main = { ...start, scene };
-    const face = { kind: 'face', ids: ['A', 'B', 'C'] } as const;
+    const face: Extract<SceneObjectSelection, { kind: 'face' }> = { kind: 'face', ids: ['A', 'B', 'C'] };
     const built = run(main, { type: 'add-pyramid-altitude', face });
     expect(built.created).toMatchObject({ kind: 'edge', key: 'A|P' });
     const foot = built.scene.points.find((point) => point.def.kind === 'foot-plane')!;

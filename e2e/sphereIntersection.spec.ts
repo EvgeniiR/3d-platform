@@ -30,7 +30,9 @@ test('a line and a sphere construct selectable points that follow the sphere thr
   await libraryButton(page).click();
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Открыть файл', exact: true }).click();
-  await (await chooser).setFiles({ name: 'sphere-diameter.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(lesson)) });
+  await (
+    await chooser
+  ).setFiles({ name: 'sphere-diameter.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(lesson)) });
   const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
   if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
 

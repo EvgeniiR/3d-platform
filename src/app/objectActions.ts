@@ -91,9 +91,24 @@ import { getTaskSpec, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
 import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
-import { operandKind, sameSelection, selectionKey, type OperandKind, type SceneObjectSelection, type SceneObjectSelections } from './selection';
+import {
+  operandKind,
+  sameSelection,
+  selectionKey,
+  type OperandKind,
+  type SceneObjectSelection,
+  type SceneObjectSelections,
+} from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
-import { appearsAtStep, flaggedHidden, hasHiddenObjects, hiddenObjects, hideableRef, namedByStatement, selectionAppearsAtStep, type HideableRef } from './visibility';
+import {
+  flaggedHidden,
+  hasHiddenObjects,
+  hiddenObjects,
+  hideableRef,
+  namedByStatement,
+  selectionAppearsAtStep,
+  type HideableRef,
+} from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
@@ -537,7 +552,8 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
       return lost && section
         ? {
             title: section.target === SPACE_TARGET ? tr('Удалить плоскость?') : tr('Удалить сечение?'),
-            consequence: section.target === SPACE_TARGET ? tr('Вместе с ней исчезнет: {{0}}.', [lost]) : tr('Вместе с ним исчезнет: {{0}}.', [lost]),
+            consequence:
+              section.target === SPACE_TARGET ? tr('Вместе с ней исчезнет: {{0}}.', [lost]) : tr('Вместе с ним исчезнет: {{0}}.', [lost]),
           }
         : undefined;
     }
@@ -1649,11 +1665,12 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
     if (circle.kind === 'face-incircle') {
       actions.push(circleConstructionAction(scene, id, 'contacts', tr('Построить точки касания')));
     }
-    const radii = circle.kind === 'face-incircle'
-      ? tr('Провести радиусы к точкам касания')
-      : circle.kind === 'three-point'
-        ? tr('Провести радиусы к трём точкам')
-        : tr('Провести радиусы к вершинам');
+    const radii =
+      circle.kind === 'face-incircle'
+        ? tr('Провести радиусы к точкам касания')
+        : circle.kind === 'three-point'
+          ? tr('Провести радиусы к трём точкам')
+          : tr('Провести радиусы к вершинам');
     actions.push(circleConstructionAction(scene, id, 'radii', radii));
   }
   const frame = resolvedCircleFrame(scene, resolveScene(scene), id);

@@ -478,9 +478,11 @@ export const objectHandlers: Handlers<ObjectAction> = {
     return {
       ...state,
       scene: outcome.scene,
-      message: note(second === undefined
-        ? tr('Точка пересечения: {{0}}', [firstName])
-        : tr('Точки пересечения: {{0}}', [`${firstName}, ${pointName(outcome.scene, second)}`])),
+      message: note(
+        second === undefined
+          ? tr('Точка пересечения: {{0}}', [firstName])
+          : tr('Точки пересечения: {{0}}', [`${firstName}, ${pointName(outcome.scene, second)}`]),
+      ),
     };
   },
 

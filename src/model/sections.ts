@@ -574,7 +574,11 @@ function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSectio
  * definition's own, and it is the normal a stored share is measured along — for three points
  * exactly the (P₂ − P₁) × (P₃ − P₁) every share was written against.
  */
-export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section: Pick<SceneSection, 'plane' | 'form' | 'equation'>): Plane | string {
+export function sectionBasePlane(
+  scene: Scene,
+  resolved: ResolvedScene,
+  section: Pick<SceneSection, 'plane' | 'form' | 'equation'>,
+): Plane | string {
   return sectionPlaneDefinedBy(scene, section, (id) => {
     const point = resolved.byId.get(id);
     return point?.position ? point.position : tr('Точка {{0}} не вычислена', [displayName(point?.name ?? id)]);

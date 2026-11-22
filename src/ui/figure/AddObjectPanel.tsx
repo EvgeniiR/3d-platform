@@ -16,7 +16,18 @@ import { MarkForm } from './MarkForm';
 import { SurfaceRouteForm } from './SurfaceRouteForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'length-on-ray' | 'triangle-by-lengths' | 'surface-route' | 'polygon';
+type ConstructionKind =
+  | 'point'
+  | 'segment'
+  | 'circle'
+  | 'section'
+  | 'plane'
+  | 'body'
+  | 'mark'
+  | 'length-on-ray'
+  | 'triangle-by-lengths'
+  | 'surface-route'
+  | 'polygon';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
@@ -153,10 +164,20 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <Button onClick={() => startTool('draw')}>{tr('Выбрать концы на чертеже')}</Button>
       </div>
       <div hidden={kind !== 'length-on-ray'} inert={kind !== 'length-on-ray'}>
-        <LengthConstructionForm {...props} kind="ray-length-form" active={kind === 'length-on-ray' && props.selections.length === 0} dispatch={formDispatch} />
+        <LengthConstructionForm
+          {...props}
+          kind="ray-length-form"
+          active={kind === 'length-on-ray' && props.selections.length === 0}
+          dispatch={formDispatch}
+        />
       </div>
       <div hidden={kind !== 'triangle-by-lengths'} inert={kind !== 'triangle-by-lengths'}>
-        <LengthConstructionForm {...props} kind="triangle-lengths-form" active={kind === 'triangle-by-lengths' && props.selections.length === 0} dispatch={formDispatch} />
+        <LengthConstructionForm
+          {...props}
+          kind="triangle-lengths-form"
+          active={kind === 'triangle-by-lengths' && props.selections.length === 0}
+          dispatch={formDispatch}
+        />
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
         <CircleForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
@@ -165,11 +186,24 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <PolygonForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
-        <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} scale={props.state.scale} />
+        <SectionForm
+          scene={props.state.scene}
+          resolved={props.resolved}
+          faces={props.faces}
+          dispatch={formDispatch}
+          scale={props.state.scale}
+        />
       </div>
       {planesOnly ? null : (
         <div hidden={kind !== 'plane'} inert={kind !== 'plane'}>
-          <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} scale={props.state.scale} plane />
+          <SectionForm
+            scene={props.state.scene}
+            resolved={props.resolved}
+            faces={props.faces}
+            dispatch={formDispatch}
+            scale={props.state.scale}
+            plane
+          />
         </div>
       )}
       <div hidden={kind !== 'body'} inert={kind !== 'body'}>

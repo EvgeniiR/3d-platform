@@ -20,7 +20,8 @@ import type { Action } from '../../app/store';
 import { Button, ExplainToggle, Explanation, Field, Select, TextInput, useExplanation } from '../atoms';
 import { AddSubmit } from './addSubmit';
 
-type SectionMode = 'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 'perpendicular-line' | 'bisector' | 'equation' | 'tangent';
+type SectionMode =
+  'points' | 'parallel-line' | 'parallel-lines' | 'parallel-plane' | 'perpendicular-line' | 'bisector' | 'equation' | 'tangent';
 
 const SECTION_MODES: { value: SectionMode; label: string; description?: string; hint: string }[] = [
   {
@@ -277,7 +278,9 @@ export function SectionForm({
 
   const plan = useMemo(() => {
     if (mode === 'bisector' && filled) return planBisectorPlane(scene, resolved, faces, values.p0, values.p1);
-    return ref === null || typeof ref === 'string' ? null : planSectionByDefinition(scene, resolved, faces, ref, cut === '' ? undefined : cut);
+    return ref === null || typeof ref === 'string'
+      ? null
+      : planSectionByDefinition(scene, resolved, faces, ref, cut === '' ? undefined : cut);
   }, [ref, resolved, faces, scene, cut, mode, filled, values.p0, values.p1]);
   const already = Boolean(plan?.ok && plan.existing);
   const reason = already

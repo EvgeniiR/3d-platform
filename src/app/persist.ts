@@ -341,12 +341,7 @@ function parsePlaneRef(
 
 function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues): ParsedPlane<PlaneForm> | null;
 function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues, options: { frame: true }): ParsedPlane | null;
-function definitionPlanePart(
-  value: Record<string, unknown>,
-  path: string,
-  issues: Issues,
-  options?: { frame: true },
-): ParsedPlane | null {
+function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues, options?: { frame: true }): ParsedPlane | null {
   const form = options?.frame ? pointPlaneFormPart(value.form, `${path}.form`, issues) : planeFormPart(value.form, `${path}.form`, issues);
   if (!form.ok) return null;
   const refsPath = `${path}.refs`;
@@ -403,7 +398,8 @@ function faceTraceSource(value: unknown, path: string, issues: Issues): FaceTrac
     !value.refs.every(isString) ||
     new Set(value.refs).size !== value.refs.length ||
     (value.owner !== undefined && !isString(value.owner))
-  ) return issues.error(path, tr('Нужно указать вершины выбранной грани'));
+  )
+    return issues.error(path, tr('Нужно указать вершины выбранной грани'));
   return { refs: value.refs, ...(isString(value.owner) ? { owner: value.owner } : {}) };
 }
 
@@ -517,8 +513,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
     case 'dihedral-arm': {
       const edge = refs(value.edge, `${path}.edge`, 2);
       if (edge === null) return null;
-      if (edge.length !== 2 || edge[0] === edge[1])
-        return issues.error(`${path}.edge`, tr('нужны две различные точки ребра'));
+      if (edge.length !== 2 || edge[0] === edge[1]) return issues.error(`${path}.edge`, tr('нужны две различные точки ребра'));
       if (!isString(value.at) || !isString(value.witness))
         return issues.error(path, tr('нужны вершина линейного угла и точка полуплоскости'));
       const divisor = value.divisor;
@@ -989,13 +984,7 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
   return segments;
 }
 
-function parseCircles(
-  raw: unknown,
-  path: string,
-  ids: ReadonlySet<string>,
-  planeIds: ReadonlySet<string>,
-  issues: Issues,
-): SceneCircle[] {
+function parseCircles(raw: unknown, path: string, ids: ReadonlySet<string>, planeIds: ReadonlySet<string>, issues: Issues): SceneCircle[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     issues.error(path, tr('нужен список окружностей'));
@@ -1078,7 +1067,9 @@ function validateConstructionDependencies(
   issues: Issues,
 ): void {
   const newCircles = circles.filter((circle) => circle.kind === 'three-point' || circle.kind === 'center-radius');
-  const roundSectionIds = new Set(sections.filter((section) => section.target !== undefined && section.target !== SPACE_TARGET).map((section) => section.id));
+  const roundSectionIds = new Set(
+    sections.filter((section) => section.target !== undefined && section.target !== SPACE_TARGET).map((section) => section.id),
+  );
   const usedSections = points.map((point) => definitionCircleId(point.def)).filter((id) => id !== null && roundSectionIds.has(id));
   const supportingPlanes = points.flatMap((point) => {
     const section = definitionSectionId(point.def);

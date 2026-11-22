@@ -70,7 +70,9 @@ export function ObjectInspector(
     }
     if (
       action.effect.kind === 'command' &&
-      (action.effect.command === 'ray-length-form' || action.effect.command === 'ray-length-source-form' || action.effect.command === 'triangle-lengths-form')
+      (action.effect.command === 'ray-length-form' ||
+        action.effect.command === 'ray-length-source-form' ||
+        action.effect.command === 'triangle-lengths-form')
     ) {
       props.onCancelFormOperand?.();
       setLengthForm(action.effect.command);

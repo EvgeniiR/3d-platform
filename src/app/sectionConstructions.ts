@@ -353,8 +353,7 @@ function liesOnDefiningEdge(section: SceneSection, point: Scene['points'][number
   if (sectionShifted(section)) return false;
   const plane = readPlaneRef(sectionPlaneRef(section));
   if (typeof plane === 'string') return false;
-  const through =
-    plane.form === 'points' || plane.form === 'parallel-line' ? plane.points : 'point' in plane ? [plane.point] : [];
+  const through = plane.form === 'points' || plane.form === 'parallel-line' ? plane.points : 'point' in plane ? [plane.point] : [];
   if (!through.includes(point.id)) return false;
   const def = point.def;
   return (

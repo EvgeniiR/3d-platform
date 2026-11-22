@@ -8,7 +8,16 @@ import { canonicalExpression, cosDeg, tryParseExact } from '../math/parse';
 import { radEq, radIsZero } from '../math/rad';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
 import { samePlaneRef, type PointPlaneForm, type PointPlaneRef } from './planeRef';
-import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type TriangleSupportPlane, type FaceCircle, type FaceCircleKind, type CircleDefinition } from './types';
+import {
+  type BodyRadius,
+  type NewBody,
+  type OffsetLength,
+  type PointDef,
+  type TriangleSupportPlane,
+  type FaceCircle,
+  type FaceCircleKind,
+  type CircleDefinition,
+} from './types';
 
 /**
  * A circle's id is derived from what it is: which of the two, and on which face. A face
@@ -28,9 +37,8 @@ export function circleDefinitionId(circle: CircleDefinition): string {
     case 'three-point':
       return `circle:through:${JSON.stringify([...circle.refs].sort())}`;
     case 'center-radius': {
-      const radius = circle.radius.kind === 'expr'
-        ? canonicalExpression(circle.radius.value)
-        : [circle.radius.from, circle.radius.to].sort();
+      const radius =
+        circle.radius.kind === 'expr' ? canonicalExpression(circle.radius.value) : [circle.radius.from, circle.radius.to].sort();
       return `circle:radius:${JSON.stringify([circle.planeId, circle.center, radius])}`;
     }
   }
@@ -190,9 +198,7 @@ function mapLength(length: OffsetLength, map: (ref: string) => string): OffsetLe
 }
 
 function sameLength(a: OffsetLength, b: OffsetLength): boolean {
-  return a.kind === 'expr'
-    ? b.kind === 'expr' && a.value === b.value
-    : b.kind === 'to-point' && samePair(a.from, a.to, b.from, b.to);
+  return a.kind === 'expr' ? b.kind === 'expr' && a.value === b.value : b.kind === 'to-point' && samePair(a.from, a.to, b.from, b.to);
 }
 
 /** Use point ids so renaming a vertex cannot change a face's reference direction. */
@@ -388,7 +394,13 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
             b: map(def.b),
             refs: def.refs.map(map),
             ...(def.bounds
-              ? { bounds: { ...def.bounds, refs: def.bounds.refs.map(map), ...(def.bounds.tip === undefined ? {} : { tip: map(def.bounds.tip) }) } }
+              ? {
+                  bounds: {
+                    ...def.bounds,
+                    refs: def.bounds.refs.map(map),
+                    ...(def.bounds.tip === undefined ? {} : { tip: map(def.bounds.tip) }),
+                  },
+                }
               : {}),
           };
     case 'foot-plane':
@@ -609,9 +621,11 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
     case 'cross-axis-plane':
       return b.kind === 'cross-axis-plane' && a.axis === b.axis && samePlaneRef(a.plane, b.plane);
     case 'cross-planes':
-      return b.kind === 'cross-planes' && a.offset === b.offset && (
-        (samePlaneRef(a.planes[0], b.planes[0]) && samePlaneRef(a.planes[1], b.planes[1])) ||
-        (samePlaneRef(a.planes[0], b.planes[1]) && samePlaneRef(a.planes[1], b.planes[0]))
+      return (
+        b.kind === 'cross-planes' &&
+        a.offset === b.offset &&
+        ((samePlaneRef(a.planes[0], b.planes[0]) && samePlaneRef(a.planes[1], b.planes[1])) ||
+          (samePlaneRef(a.planes[0], b.planes[1]) && samePlaneRef(a.planes[1], b.planes[0])))
       );
     case 'cross-plane':
       // A moved plane is another plane: the same edge against it is another point.

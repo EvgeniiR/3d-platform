@@ -32,10 +32,10 @@ truncated pyramid is such a hull figure with no solver of its own: the coordinat
 template-bound geometric methods refuse it.
 
 Constructions that invert a given (an angle, a diagonal, a projection point) are exact only
-where the result stays in the radical field. A regular square pyramid with a given base edge
-can use the area of the section through the base centre perpendicular to a lateral edge,
-which determines one positive height for areas strictly between zero and half the base area. Supported base and inclination angles are closed
-lists with exact trigonometric values (D-003). An impossible or degenerate length and a root
+where the result stays in the radical field. With a base edge given, the area of the section through
+a square pyramid's base centre perpendicular to a lateral edge determines one positive height when
+the area is strictly between zero and half the base area. Supported base and inclination angles are
+closed lists with exact trigonometric values (D-003). An impossible or degenerate length and a root
 outside the field are different refusals (D-069); no numeric construction stands in for either.
 Choices are not extra symbolic parameters (D-004): problem variants vary only the active stated
 lengths.
@@ -69,7 +69,9 @@ a rectangular box is built on a rectangle of the scene from "Add construction" �
 `normal-offset` points (one definition, the same planner behind button and reducer, D-072) plus the
 polyhedron. Its kind, volume and surface area are answered from its own inspector
 (see «Solvers and visualization» in [solver.md](solver.md)).
-A transverse section can construct both side polyhedra from its exact corners and the original hull vertices as one undoable action. A polygonal base and an apex construct a point-defined pyramid whose selected base is verified against the current geometry; the altitude to a hull face uses the unique corner outside that face and its exact foot.
+A transverse section constructs both side polyhedra from its exact corners and the original hull vertices.
+A pyramid retains its selected polygonal base and verifies it against the current hull. An altitude
+uses the unique corner outside the chosen face and its exact foot.
 
 The model is `src/model/`, exact operations are in `src/geometry/`, and the scene representation
 is built by `src/app/workspaceView/renderFigure.ts`.

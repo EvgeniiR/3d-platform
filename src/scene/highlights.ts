@@ -473,7 +473,7 @@ export class Highlights {
 
   /** The inspector's selection changed. */
   setSelection(selections: readonly SceneObjectSelection[]): void {
-    this.selected = selections.flatMap((selection) => selection.kind === 'figure' ? [] : [selectionKey(selection)]);
+    this.selected = selections.flatMap((selection) => (selection.kind === 'figure' ? [] : [selectionKey(selection)]));
     this.rebuild();
   }
 

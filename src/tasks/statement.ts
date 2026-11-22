@@ -17,7 +17,14 @@ import { radEq, radFromInt } from '../math/rad';
 import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
 import { computeFigure } from '../model/figure';
-import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, planeShare } from '../model/definitions';
+import {
+  circlePointRefs,
+  definitionBodyId,
+  definitionCircleId,
+  definitionRefs,
+  definitionSectionId,
+  planeShare,
+} from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/sceneNames';
 import { canonicalEdgeKey } from '../model/sceneObjects';
@@ -204,7 +211,9 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
   );
   // A given length is stated in the answer's magnitude, like a coordinate (`docs/architecture/model.md`, Dimensions).
   const lengthText =
-    (def.kind === 'normal-offset' || def.kind === 'ray-length') && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
+    (def.kind === 'normal-offset' || def.kind === 'ray-length') && def.length.kind === 'expr'
+      ? dimensionalPlain(def.length.value, 1, state.scale)
+      : undefined;
   const description = describeDefinition(scene, edges, def, point.id, lengthText);
   const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
   if (
@@ -274,8 +283,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     ((def.kind === 'on-plane' || def.kind === 'foot-plane' || def.kind === 'cross-plane') && def.form === 'equation') ||
     def.kind === 'rim-angle' ||
     def.kind === 'side-angle' ||
-    (def.kind === 'cross-plane' &&
-      (planeShare(def.shift)?.n !== 0n || (def.b !== undefined && def.bounds !== undefined)))
+    (def.kind === 'cross-plane' && (planeShare(def.shift)?.n !== 0n || (def.b !== undefined && def.bounds !== undefined)))
   )
     return null;
   if (def.kind === 'on-body') {

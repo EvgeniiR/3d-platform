@@ -104,16 +104,18 @@ describe('planes in space in a document of the current version', () => {
     const form = 'equation';
     const equation = ['-2', '-2', '-2', '-6'];
     const plane = { form, equation, refs: [] };
-    const document = reopen(authored(
-      [
-        ...POINTS,
-        { name: 'F', def: { kind: 'foot-plane', point: 'A', ...plane } },
-        { name: 'I', def: { kind: 'cross-axis-plane', axis: 'z', plane } },
-        { name: 'K', def: { kind: 'cross-planes', planes: [plane, { refs: [], form: 'coordinate-xy' }], offset: 0 } },
-        { name: 'N', def: { kind: 'on-plane', ...plane, solve: 'x', first: '2', second: '0' } },
-      ],
-      [{ form, equation, plane: [], target: SPACE, name: 'β' }],
-    ));
+    const document = reopen(
+      authored(
+        [
+          ...POINTS,
+          { name: 'F', def: { kind: 'foot-plane', point: 'A', ...plane } },
+          { name: 'I', def: { kind: 'cross-axis-plane', axis: 'z', plane } },
+          { name: 'K', def: { kind: 'cross-planes', planes: [plane, { refs: [], form: 'coordinate-xy' }], offset: 0 } },
+          { name: 'N', def: { kind: 'on-plane', ...plane, solve: 'x', first: '2', second: '0' } },
+        ],
+        [{ form, equation, plane: [], target: SPACE, name: 'β' }],
+      ),
+    );
     const positions = resolveScene(document.scene).byId;
     expect(document.scene.sections[0].equation).toEqual(['1', '1', '1', '3']);
     expect(positions.get('F')?.position).toEqual(v3int(1, 1, 1));
@@ -151,7 +153,11 @@ describe('a malformed plane record is refused under its path', () => {
     ['a perpendicular-to-axis form with two points', { plane: ['A', 'B'], form: 'axis-perpendicular-z', target: SPACE }, `${path}.plane`],
     ['a point that does not exist', { plane: ['A', 'B', 'Zz'], target: SPACE }, `${path}.plane`],
     ['a coordinate plane that is not a plane in space', { plane: [], form: 'coordinate-xy' }, `${path}.form`],
-    ['an equation plane with a zero normal', { plane: [], form: 'equation', equation: ['0', '0', '0', '2'], target: SPACE }, `${path}.equation`],
+    [
+      'an equation plane with a zero normal',
+      { plane: [], form: 'equation', equation: ['0', '0', '0', '2'], target: SPACE },
+      `${path}.equation`,
+    ],
     ['a missing equation', { plane: [], form: 'equation', target: SPACE }, `${path}.equation`],
     ['a plane equation cutting a body', { plane: [], form: 'equation', equation: ['1', '0', '0', '2'] }, `${path}.form`],
     ['a coordinate plane cutting a body', { plane: ['A'], form: 'axis-perpendicular-x', target: 'no-such-body' }, `${path}.form`],

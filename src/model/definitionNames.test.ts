@@ -347,9 +347,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'cross-axis-plane', axis: 'z', plane: { refs: face } },
         { kind: 'cross-axis-plane', axis: 'x', plane: { form: 'equation', refs: [], equation: ['1', '2', '0', '3'] } },
       ],
-      'cross-planes': [
-        { kind: 'cross-planes', planes: [{ refs: face }, { refs: [], form: 'coordinate-xy' }], offset: 2 },
-      ],
+      'cross-planes': [{ kind: 'cross-planes', planes: [{ refs: face }, { refs: [], form: 'coordinate-xy' }], offset: 2 }],
       'foot-plane': [
         { kind: 'foot-plane', point: c, refs: face },
         { kind: 'foot-plane', point: c, refs: [d, a, b, face[0], face[1]], form: 'parallel-lines' },

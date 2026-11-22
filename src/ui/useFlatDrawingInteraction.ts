@@ -208,9 +208,10 @@ export function useFlatDrawingInteraction(
   const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const toScreen = screenMap();
     if (!toScreen || props.taskPickActive || props.referencePickActive) return null;
-    const circles = placing && surface.kind === 'projection'
-      ? [...props.figure.circles, ...sectionBoundaryPickTargets(props.figure.sections)]
-      : props.figure.circles;
+    const circles =
+      placing && surface.kind === 'projection'
+        ? [...props.figure.circles, ...sectionBoundaryPickTargets(props.figure.sections)]
+        : props.figure.circles;
     return pickCircleOnScreen(
       circles,
       [event.clientX, event.clientY],

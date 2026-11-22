@@ -17,7 +17,10 @@ function prepare(x1 = '-8', x2 = '8', y = '0') {
   let state = reducer(createInitialState(), { type: 'set-template', id: 'sphere' });
   state = reducer(state, { type: 'set-template-param', key: 'r', value: '5' });
   let scene = state.scene;
-  for (const [name, x] of [['P', x1], ['Q', x2]]) {
+  for (const [name, x] of [
+    ['P', x1],
+    ['Q', x2],
+  ]) {
     scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z: '0' } }).scene;
   }
   scene = withSegment(scene, new Set(), 'P', 'Q');
@@ -33,7 +36,10 @@ function points(state: ReturnType<typeof prepare>) {
 describe('authored line–sphere intersections', () => {
   it('offers the same construction from either operand and filters the sphere request', () => {
     const prepared = prepare();
-    const state = { ...prepared, scene: withBody(prepared.scene, { kind: 'cone', base: 'P', apex: 'Q', radius: { kind: 'expr', value: '1' } }) };
+    const state = {
+      ...prepared,
+      scene: withBody(prepared.scene, { kind: 'cone', base: 'P', apex: 'Q', radius: { kind: 'expr', value: '1' } }),
+    };
     const sphere = { kind: 'body', id: 'body-1' } as const;
     const cone = { kind: 'body', id: 'body-2' } as const;
     const line: SceneObjectSelection = { kind: 'segment', id: state.scene.segments[0].id, pointIds: ['P', 'Q'] };
@@ -76,7 +82,10 @@ describe('authored line–sphere intersections', () => {
   it('keeps each branch on the line when its endpoints move and reverse direction', () => {
     const start = reducer(prepare(), intersection);
     let state = start;
-    for (const [id, x] of [['P', '8'], ['Q', '-8']]) {
+    for (const [id, x] of [
+      ['P', '8'],
+      ['Q', '-8'],
+    ]) {
       state = reducer(state, { type: 'set-point-coord', id, axis: 'y', value: '3' });
       state = reducer(state, { type: 'set-point-coord', id, axis: 'x', value: x });
     }
