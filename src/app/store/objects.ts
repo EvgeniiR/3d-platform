@@ -14,6 +14,7 @@ import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { planTetrahedronBox } from '../tetrahedronBox';
 import { constructCircleIntersections } from '../circleIntersections';
+import { constructSphereIntersections } from '../sphereIntersections';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
 import { pointName } from '../../model/sceneNames';
@@ -115,6 +116,7 @@ export type ObjectAction =
   | { type: 'add-vector-sum'; first: VectorEnds; second: VectorEnds; difference?: true }
   | { type: 'add-construction-from-task' }
   | { type: 'intersect-circle'; id: string; a: string; b: string }
+  | { type: 'intersect-sphere'; id: string; a: string; b: string }
   /**
    * The intersection point of two chosen lines. The extensions that have to be switched on for
    * it belong to the same press: it is one construction and one undo step.
@@ -387,6 +389,14 @@ export const objectHandlers: Handlers<ObjectAction> = {
       scene: outcome.scene,
       message: note(tr('Точки пересечения: {{0}}', [outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')])),
     };
+  },
+
+  'intersect-sphere': (state, action) => {
+    const outcome = constructSphereIntersections(state.scene, action.id, action.a, action.b);
+    if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+    const names = outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id)));
+    const message = names.length === 1 ? tr('Точка касания: {{0}}', names) : tr('Точки пересечения: {{0}}', [names.join(', ')]);
+    return { ...state, scene: outcome.scene, message: note(message) };
   },
 
   /**

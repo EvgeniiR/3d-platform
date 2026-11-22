@@ -100,6 +100,7 @@ export function definitionShape(def: PointDef): object {
     case 'face-circumcenter':
     case 'face-common-circle-center':
     case 'cross-circle':
+    case 'cross-sphere':
     case 'cross-lines':
     case 'cross-plane':
     case 'foot-plane':

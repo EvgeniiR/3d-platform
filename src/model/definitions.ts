@@ -184,6 +184,7 @@ export function definitionRefs(def: PointDef): string[] {
     case 'on-body':
       return [];
     case 'cross-circle':
+    case 'cross-sphere':
       return [def.a, def.b];
     case 'cross-lines':
       return [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d];
@@ -248,6 +249,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
     case 'tetrahedron-box':
       return { ...def, plus: [map(def.plus[0]), map(def.plus[1]), map(def.plus[2])], minus: map(def.minus) };
     case 'cross-circle':
+    case 'cross-sphere':
       return { ...def, a: map(def.a), b: map(def.b) };
     case 'cross-lines':
       return def.b === undefined
@@ -289,13 +291,13 @@ export function definitionCircleId(def: PointDef): string | null {
 /**
  * The round solid without which this point does not exist.
  *
- * A surface point has no point reference to expose through `definitionRefs`; its
- * dependency is the stable `bodyId`. Keeping that rule here lets template rebuilding,
- * deletion, persistence, and dependency previews cover every surface definition. The
- * former hand-written `on-body` check left a `rim-angle` point orphaned.
+ * The stable `bodyId` is tracked alongside any point references from `definitionRefs`.
+ * Keeping that rule here lets template rebuilding, deletion, persistence, and dependency
+ * previews cover every surface definition.
  */
 export function definitionBodyId(def: PointDef): string | null {
   switch (def.kind) {
+    case 'cross-sphere':
     case 'on-body':
     case 'rim-angle':
     case 'sphere-angle':
@@ -411,6 +413,8 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return a.axis === undefined ? b.axis === undefined && a.a === b.a && a.b === b.b : a.axis === b.axis;
     case 'cross-circle':
       return b.kind === 'cross-circle' && a.circleId === b.circleId && a.a === b.a && a.b === b.b && a.branch === b.branch;
+    case 'cross-sphere':
+      return b.kind === 'cross-sphere' && a.bodyId === b.bodyId && a.a === b.a && a.b === b.b && a.branch === b.branch;
     case 'on-circle':
       return b.kind === 'on-circle' && a.circleId === b.circleId && a.chart === b.chart && a.u === b.u;
     case 'on-body':

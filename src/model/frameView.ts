@@ -48,9 +48,9 @@ export function usesFrame(def: PointDef): boolean {
   }
 }
 
-/** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular. */
+/** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular, a line–sphere intersection. */
 export function usesUnreadConstruction(def: PointDef): boolean {
-  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular';
+  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular' || def.kind === 'cross-sphere';
 }
 
 /**
@@ -88,9 +88,11 @@ export function solverFrameView(source: Scene): SolverFrameView {
       const reason =
         seed.def.kind === 'tetrahedron-box'
           ? BOX_CONSTRUCTION(name)
-          : usesUnreadConstruction(seed.def)
-            ? UNREAD_CONSTRUCTION(name)
-            : FRAME_CONSTRUCTION(name);
+          : seed.def.kind === 'cross-sphere'
+            ? SPHERE_INTERSECTION_CONSTRUCTION(name)
+            : usesUnreadConstruction(seed.def)
+              ? UNREAD_CONSTRUCTION(name)
+              : FRAME_CONSTRUCTION(name);
       excluded.set(id, reason);
     }
   }
@@ -113,3 +115,6 @@ const UNREAD_CONSTRUCTION = (name: string): string =>
     'Точка {{0}} зависит от центра треугольника, основания биссектрисы или общего перпендикуляра; площадка пока не решает задачи с такими построениями',
     [name],
   );
+
+const SPHERE_INTERSECTION_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} зависит от пересечения прямой со сферой; площадка пока не решает задачи с такими построениями', [name]);

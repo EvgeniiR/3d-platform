@@ -35,6 +35,7 @@ import { findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
 import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type TriangleCentre } from '../model/types';
 import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
+import { constructSphereIntersections } from './sphereIntersections';
 import { planLineIntersection } from './lineIntersections';
 import {
   coordinateBoxLabel,
@@ -76,6 +77,7 @@ import {
   isLineSelection,
   operandKind,
   pairTask,
+  selectionKey,
   type LineSelection,
   type OperandKind,
   type SceneObjectSelection,
@@ -639,6 +641,68 @@ const intersectCircle: Entry = (operands, planner) => {
     effect: dispatch({ type: 'intersect-circle', id: circle.id, a, b }),
     disabled: !outcome.ok || already,
     hint: outcome.ok ? (already ? tr('Все точки пересечения уже отмечены.') : undefined) : outcome.reason,
+    menu: true,
+    several: true,
+  };
+};
+
+/** Where the complete line meets the surface of a sphere. */
+const intersectSphere: Entry = (operands, planner) => {
+  const { anchor, count, lines, all } = operands;
+  const isSphere = (id: string) => planner.scene.bodies.some((item) => item.id === id && item.kind === 'sphere' && !item.hidden);
+  const title = tr('Пересечение прямой и сферы');
+  const id = 'intersect-sphere';
+  if (count === 1 && anchor.kind === 'body' && isSphere(anchor.id)) {
+    if (!canFill(planner, ['line'], anchor)) return null;
+    return {
+      id,
+      label: tr('Построить точки пересечения с прямой…'),
+      effect: collect(title, 2, tr('Укажите прямую'), ['line']),
+      menu: true,
+      several: true,
+      nextStep: tr('построить точки её пересечения с прямой'),
+    };
+  }
+  if (count === 1 && lines.length === 1) {
+    const spheres = planner.scene.bodies.filter((item) => item.kind === 'sphere' && !item.hidden);
+    if (!spheres.length) return null;
+    return {
+      id,
+      label: tr('Построить точки пересечения со сферой…'),
+      effect: {
+        kind: 'collect',
+        request: {
+          ...request(title, 2, tr('Укажите сферу'), ['body']),
+          refusal: tr('Укажите сферу'),
+          operandKeys: spheres.map((body) => selectionKey({ kind: 'body', id: body.id })),
+        },
+      },
+      menu: true,
+      several: true,
+      nextStep: tr('построить точки её пересечения со сферой'),
+    };
+  }
+  if (count !== 2 || lines.length !== 1) return null;
+  const body = all.find((selection) => selection.kind === 'body');
+  if (!body || !isSphere(body.id)) return null;
+  const [a, b] = lineEnds(planner.scene, lines[0]);
+  const outcome = constructSphereIntersections(planner.scene, body.id, a, b, planner.resolved());
+  const already = outcome.ok && outcome.scene === planner.scene;
+  const line = lineName(planner.scene, lines[0]);
+  return {
+    id,
+    label: outcome.ok && outcome.pointIds.length === 1
+      ? tr('Построить точку касания прямой {{0}} и сферы', [line])
+      : tr('Построить точки пересечения прямой {{0}} и сферы', [line]),
+    effect: dispatch({ type: 'intersect-sphere', id: body.id, a, b }),
+    disabled: !outcome.ok || already,
+    hint: outcome.ok
+      ? already
+        ? outcome.pointIds.length === 1
+          ? tr('Точка касания уже отмечена.')
+          : tr('Все точки пересечения уже отмечены.')
+        : undefined
+      : outcome.reason,
     menu: true,
     several: true,
   };
@@ -1832,6 +1896,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [tangentPlaneAtPoint, 'planes'],
   [intersectLines, 'points'],
   [intersectCircle, 'points'],
+  [intersectSphere, 'points'],
   [parallelLine, 'lines'],
   [projectAlong, 'points'],
   [segmentAlong, 'lines'],
@@ -1896,6 +1961,7 @@ const LEADING: ReadonlySet<string> = new Set([
   'plane-plane-line',
   'intersect-lines',
   'intersect-circle',
+  'intersect-sphere',
 ]);
 
 /** The first ready construction of the set, or null when only follow-ups are ready. */

@@ -29,6 +29,7 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':
+    case 'cross-sphere':
     case 'midpoint':
     case 'ratio':
     case 'polyhedron-center':

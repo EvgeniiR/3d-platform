@@ -109,6 +109,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'translate':
     case 'tetrahedron-box':
     case 'cross-circle':
+    case 'cross-sphere':
     case 'midpoint':
     case 'polyhedron-center':
     case 'polyhedron-sphere-center':
@@ -179,6 +180,7 @@ export function isDraggable(def: PointDef): boolean {
     case 'translate':
     case 'tetrahedron-box':
     case 'cross-circle':
+    case 'cross-sphere':
     case 'midpoint':
     case 'polyhedron-center':
     case 'polyhedron-sphere-center':
@@ -281,6 +283,7 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':
+    case 'cross-sphere':
     case 'midpoint':
     case 'polyhedron-center':
     case 'polyhedron-sphere-center':

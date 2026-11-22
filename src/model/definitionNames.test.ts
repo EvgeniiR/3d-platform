@@ -309,6 +309,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'on-line', a, b, t: '5/4' },
         { kind: 'on-line', axis: 'y', t: '2' },
       ],
+      'cross-sphere': [{ kind: 'cross-sphere', bodyId: sphere, a, b, branch: 'first' }],
       'cross-circle': [{ kind: 'cross-circle', circleId: '', a, b, branch: 'first' }],
       'on-circle': [{ kind: 'on-circle', circleId: '', chart: 'positive', u: '1/2' }],
       'on-body': [
