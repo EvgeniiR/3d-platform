@@ -10,10 +10,11 @@ import { CircleForm } from './CircleForm';
 import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
+import { PolygonForm } from './PolygonForm';
 import { MarkForm } from './MarkForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark';
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'polygon';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
@@ -23,6 +24,7 @@ function constructionKinds(planesOnly: boolean): { value: ConstructionKind; labe
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
+    { value: 'polygon', label: tr('Многоугольник'), purpose: tr('Треугольник или выпуклый многоугольник на выбранных точках') },
     { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
     ...(planesOnly
       ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
@@ -138,6 +140,9 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'polygon'} inert={kind !== 'polygon'}>
+        <PolygonForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
         <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />

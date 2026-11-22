@@ -12,6 +12,7 @@ import { marksTruth } from '../model/marks';
 import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { FigureFace } from '../model/figure';
+import { describePolygon, polygonErrorText, resolvePolygons } from '../model/polygons';
 import type { ResolvedPolyhedron } from '../model/polyhedra';
 import { pyramidBaseNotice } from './pyramidActions';
 import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
@@ -34,7 +35,7 @@ import { selectionKey, type SceneObjectSelection } from './selection';
 import { edgeLine, lineNaming } from './segmentNames';
 
 /** What kind of thing the object is: both the row's icon and the group's caption. */
-type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'section' | 'body' | 'mark';
+type CatalogKind = 'point' | 'segment' | 'face' | 'circle' | 'polyhedron' | 'polygon' | 'section' | 'body' | 'mark';
 
 /** Whether the user built it or it is a part of the figure itself. */
 type CatalogOrigin = 'built' | 'figure';
@@ -147,6 +148,17 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
       },
     ];
   });
+
+  const polygonRows: CatalogRow[] = resolvePolygons(scene, resolved).map((polygon) => ({
+    key: `polygon:${polygon.id}`,
+    title: capitalize(describePolygon(scene, polygon)),
+    detail: tr('вершин: {{0}}', [polygon.refs.length]),
+    error: polygon.error ? polygonErrorText(polygon.error) : null,
+    color: cssColor(segmentColor('drawn', polygon.color)),
+    selection: { kind: 'polygon', id: polygon.id },
+    testId: 'polygon-row',
+    titleTestId: 'polygon-def',
+  }));
 
   // A plane in space is listed as a plane, never as a section (D-103).
   const spacePlane = (section: ResolvedSection): boolean =>
@@ -274,6 +286,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
     { id: 'drawn', title: tr('Линии'), origin: 'built', kind: 'segment', rows: drawn },
     { id: 'circles', title: tr('Окружности'), origin: 'built', kind: 'circle', rows: circleRows },
     { id: 'polyhedra', title: tr('Многогранники'), origin: 'built', kind: 'polyhedron', rows: polyhedronRows },
+    { id: 'polygons', title: tr('Многоугольники'), origin: 'built', kind: 'polygon', rows: polygonRows },
     { id: 'sections', title: tr('Сечения'), origin: 'built', kind: 'section', rows: sectionRows },
     { id: 'planes', title: tr('Плоскости'), origin: 'built', kind: 'section', rows: planeRows },
     { id: 'bodies', title: tr('Круглые тела'), origin: 'built', kind: 'body', rows: bodyRows },

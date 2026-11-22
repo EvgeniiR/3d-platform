@@ -37,7 +37,7 @@ test('constructs a pyramid from a section and its altitude through the named fac
   await pyramidCapture.getByRole('button', { name: /^M ·/ }).click();
   const inspector = page.locator('.column--left .object-inspector:visible');
   await expect(inspector).toHaveAttribute('data-inspects', 'polyhedron');
-  await expect(inspector.getByText(/^Основание пирамиды:/)).toBeVisible();
+  await expect(inspector.getByText(/^Выбранное основание:/)).toBeVisible();
   await (await inspectorAction(page, 'Построить высоту к выбранной грани…')).click();
   const baseCapture = page.getByRole('region', { name: 'Построить высоту к грани', exact: true });
   await baseCapture.getByRole('button', { name: 'Выбрать по имени' }).click();
@@ -60,5 +60,5 @@ test('constructs a pyramid from a section and its altitude through the named fac
   await waitForScene(page);
   await openObjectCatalog(page);
   await page.getByTestId('polyhedron-row').click();
-  await expect(inspector.getByText(/^Основание пирамиды:/)).toBeVisible();
+  await expect(inspector.getByText(/^Выбранное основание:/)).toBeVisible();
 });

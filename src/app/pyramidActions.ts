@@ -18,10 +18,10 @@ export function pyramidBaseNotice(scene: Scene, body: ScenePolyhedron, found: Re
   const { id, kind } = body.pyramidBase;
   if (kind === 'section') {
     const cut = scene.sections.find((section) => section.id === id);
-    return cut ? tr('Основание пирамиды: {{0}}', [describeSection(scene, cut)]) : null;
+    return cut ? tr('Выбранное основание: {{0}}', [describeSection(scene, cut)]) : null;
   }
   const polygon = scenePolygons(scene).find((item) => item.id === id);
-  return polygon ? tr('Основание пирамиды: {{0}}', [describePolygon(scene, polygon)]) : null;
+  return polygon ? tr('Выбранное основание: {{0}}', [describePolygon(scene, polygon)]) : null;
 }
 
 export function pyramidAltitudeAction(
