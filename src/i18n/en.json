@@ -7381,5 +7381,16 @@
   "Откуда берётся чертёж, что он искажает, что сохраняет и как им пользоваться.": "Where a drawing comes from, what it distorts, what it keeps, and how to use it.",
   "Презентация откроется в новой вкладке, а ваша работа останется здесь.": "The presentation opens in a new tab, and your work stays here.",
   "Здесь рёбра легли на одну прямую: параллельные могут слиться.": "Here the edges lie on one line: the images of parallel lines can coincide.",
-  "Готовые презентации для урока, например о параллельной проекции, открываются в разделе «Библиотека» → «Презентации».": "Ready-made lesson presentations, such as the one on parallel projection, open from “Library” → “Presentations”."
+  "Готовые презентации для урока, например о параллельной проекции, открываются в разделе «Библиотека» → «Презентации».": "Ready-made lesson presentations, such as the one on parallel projection, open from “Library” → “Presentations”.",
+  "Для многоугольника нужно от 3 до {{0}} вершин": "Choose 3 to {{0}} vertices for the polygon",
+  "Две вершины многоугольника совпадают": "Two vertices of the polygon coincide",
+  "Не у всех вершин многоугольника есть координаты": "Some vertices of the polygon have no coordinates",
+  "Все вершины лежат на одной прямой: многоугольника нет": "The vertices are collinear. They do not form a polygon",
+  "Вершины многоугольника должны лежать в одной плоскости": "The vertices of the polygon must lie in the same plane",
+  "Стороны пересекаются. Укажите вершины по порядку обхода": "The sides cross. Choose the vertices in boundary order",
+  "Три соседние вершины лежат на одной прямой. Оставьте только угловые вершины": "Three consecutive vertices are collinear. Leave only the corners",
+  "Эти вершины образуют невыпуклый многоугольник": "These vertices form a non-convex polygon",
+  "Не удалось точно проверить выпуклость многоугольника": "The exact convexity test could not be completed",
+  "Название многоугольника должно содержать не больше {{0}} символов": "The polygon name can have up to {{0}} characters",
+  "многоугольник {{0}}": "polygon {{0}}"
 }
