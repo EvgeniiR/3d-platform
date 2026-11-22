@@ -225,6 +225,9 @@ arithmetic of the face circles); a degenerate triangle, parallel or meeting line
 are refused in words. The sum and difference of vectors reuse `translate`. No solver reads these points, so
 `src/model/frameView.ts` leaves them out and a task that names one is refused in words.
 
+An auxiliary triangle or polygon keeps its cyclic list of point references, and exact resolution
+checks planarity and strict convexity after each edit (`src/model/polygons.ts`, D-039).
+
 ## Plane sections
 
 A section (`Scene.sections`) is a construction of the same rank as a face circle. The scene holds the

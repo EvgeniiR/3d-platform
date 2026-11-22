@@ -315,13 +315,14 @@ describe('the list the inspector and the menu both draw', () => {
     ]);
     expect(actions.every((action) => action.several)).toBe(true);
     // The menu carries the constructions of a section by a point — through points, a point
-    // and a line, parallel to a line or a plane — and the polyhedron on points; the rest live in the inspector's group only,
+    // and a line, parallel to a line or a plane — plus polygons and polyhedra on points; the rest live in the inspector's group only,
     // a menu carrying all of them stood taller than the drawing (see `ENTRIES`).
     expect(actions.filter((action) => action.menu).map((action) => action.id)).toEqual([
       'section-points',
       'section-pair',
       'section-parallel-line',
       'section-parallel-plane',
+      'polygon-points',
       'polyhedron-points',
     ]);
   });
