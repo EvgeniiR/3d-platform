@@ -1049,8 +1049,8 @@ function parseCircles(
   return circles;
 }
 
-/** A newly supported circumference must not depend on a point that depends on it. */
-function validateCircleDependencies(
+/** Circumferences and supporting planes must be independent of the points they define. */
+function validateConstructionDependencies(
   points: readonly ScenePoint[],
   circles: readonly SceneCircle[],
   sections: readonly SceneSection[],
@@ -1061,7 +1061,11 @@ function validateCircleDependencies(
   const newCircles = circles.filter((circle) => circle.kind === 'three-point' || circle.kind === 'center-radius');
   const roundSectionIds = new Set(sections.filter((section) => section.target !== undefined && section.target !== SPACE_TARGET).map((section) => section.id));
   const usedSections = points.map((point) => definitionCircleId(point.def)).filter((id) => id !== null && roundSectionIds.has(id));
-  if (newCircles.length === 0 && usedSections.length === 0) return;
+  const supportingPlanes = points.flatMap((point) => {
+    const section = definitionSectionId(point.def);
+    return section === null ? [] : [section];
+  });
+  if (newCircles.length === 0 && usedSections.length === 0 && supportingPlanes.length === 0) return;
 
   const graph = new Map<string, string[]>();
   const pointKeys = (ids: readonly string[]) => ids.map((id) => `point:${id}`);
@@ -1069,6 +1073,8 @@ function validateCircleDependencies(
     const refs = pointKeys(definitionRefs(point.def));
     const circle = definitionCircleId(point.def);
     const body = definitionBodyId(point.def);
+    const section = definitionSectionId(point.def);
+    if (section !== null) refs.push(`section:${section}`);
     if (circle !== null) refs.push(roundSectionIds.has(circle) ? `section:${circle}` : `circle:${circle}`);
     if (body !== null) refs.push(`body:${body}`);
     graph.set(`point:${point.id}`, refs);
@@ -1088,7 +1094,8 @@ function validateCircleDependencies(
   }
 
   const checked = new Set<string>();
-  for (const id of [...newCircles.map((circle) => `circle:${circle.id}`), ...usedSections.map((id) => `section:${id}`)]) {
+  const circumferenceRoots = [...newCircles.map((circle) => `circle:${circle.id}`), ...usedSections.map((id) => `section:${id}`)];
+  for (const id of [...circumferenceRoots, ...supportingPlanes.map((id) => `section:${id}`)]) {
     const active = new Set<string>();
     const stack = [{ key: id, children: 0 }];
     while (stack.length > 0) {
@@ -1104,7 +1111,12 @@ function validateCircleDependencies(
         active.delete(current.key);
         checked.add(current.key);
       } else if (active.has(next)) {
-        issues.error(path, tr('Окружность и её опорные построения ссылаются друг на друга по кругу'));
+        issues.error(
+          path,
+          circumferenceRoots.includes(id)
+            ? tr('Окружность и её опорные построения ссылаются друг на друга по кругу')
+            : tr('Плоскость и построенные на ней точки ссылаются друг на друга по кругу'),
+        );
         return;
       } else {
         stack.push({ key: next, children: 0 });
@@ -1844,7 +1856,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     }
   }
   const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, sections, polygons, issues);
-  if (!issues.failed) validateCircleDependencies(points, circles, sections, bodies, path, issues);
+  if (!issues.failed) validateConstructionDependencies(points, circles, sections, bodies, path, issues);
   const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);

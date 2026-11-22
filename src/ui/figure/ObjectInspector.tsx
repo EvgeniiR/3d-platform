@@ -3,7 +3,7 @@ import { tr } from '../../i18n/messages';
 
 import { type ReactNode, useMemo, useState } from 'react';
 import { axialSectionOf, transverseSectionOf } from '../../app/sectionConstructions';
-import { appearsAtStep, hideableRef, namedByStatement } from '../../app/visibility';
+import { hideableRef, namedByStatement, selectionAppearsAtStep } from '../../app/visibility';
 import { inspectMark } from './MarkInspector';
 import { axisNoun } from '../../model/coordinateFrame';
 import { pointName } from '../../model/sceneNames';
@@ -114,7 +114,7 @@ export function ObjectInspector(
   const furtherActionsWith = (lines: ReactNode): ReactNode => actionButtons(furtherList, new Map([['lines', lines]]));
   const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
   const hideable = hideableRef(scene, selection);
-  const later = hideable ? appearsAtStep(state, hideable) : null;
+  const later = selectionAppearsAtStep(state, selection);
   const forcedVisible = Boolean(hideable && selection.kind !== 'section' && namedByStatement(state, hideable));
   const appearance = (style?: ReactNode, secondary?: ReactNode, lineStyle?: string | null): ReactNode => (
     <AppearanceBlock
@@ -221,7 +221,9 @@ export function ObjectInspector(
     </div>
   );
 
-  if (later === null && lengthForm) {
+  if (later !== null) return shell(title, null);
+
+  if (lengthForm) {
     const close = () => {
       props.onCancelFormOperand?.();
       setLengthForm(null);
@@ -248,7 +250,7 @@ export function ObjectInspector(
     );
   }
 
-  if (later === null && transformOpen && props.onClosePolygonTransform) {
+  if (transformOpen && props.onClosePolygonTransform) {
     return shell(
       title,
       <PolygonTransformForm
@@ -293,7 +295,7 @@ export function ObjectInspector(
     case 'polyhedron':
       return inspectPolyhedron(ctx, selection);
     case 'polygon':
-      return later === null ? inspectPolygon(ctx, selection.id) : shell(title, null);
+      return inspectPolygon(ctx, selection.id);
     case 'section':
       return inspectSection(ctx, selection);
     case 'body':

@@ -8,7 +8,7 @@ import { acceptsOperand, describeSelection } from '../../app/objectActions';
 import { sameSelection, selectionKey, type SceneObjectSelection } from '../../app/selection';
 import { comparisonBodyName } from '../../app/sceneComparison';
 import { polyhedronFaceName } from '../../app/polyhedronFaces';
-import { hiddenObjects } from '../../app/visibility';
+import { hiddenObjects, selectionAppearsAtStep } from '../../app/visibility';
 import { Button } from '../atoms';
 import type { FigurePanelProps } from './types';
 
@@ -46,7 +46,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
   const name = (selection: SceneObjectSelection) =>
     (operation.request.choices ? comparisonBodyName(props.state.scene, selection) : null) ??
     describeSelection(props.state.scene, props.faces, selection, props.state);
-  const rows = operation.request.choices
+  const eligible = operation.request.choices
     ? operation.request.choices.map((selection) => ({ key: selectionKey(selection), label: name(selection) ?? '', selection }))
     : catalogueRows
         .filter(
@@ -55,6 +55,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
             !props.selections.some((selection) => sameSelection(selection, row.selection)),
         )
         .map((row) => ({ key: row.key, label: `${row.title}${row.detail ? ` · ${row.detail}` : ''}`, selection: row.selection }));
+  const rows = eligible.filter(({ selection }) => selectionAppearsAtStep(props.state, selection) === null);
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
       <div className="construction-operation__head">

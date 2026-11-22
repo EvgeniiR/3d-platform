@@ -7724,6 +7724,7 @@
   "Центр окружности не найден": "The circle’s center could not be found.",
   "Выбранная плоскость удалена": "The selected plane has been deleted.",
   "Укажите значение радиуса или расстояние между двумя точками": "Give the radius as an expression or the distance between two points.",
+  "Плоскость и построенные на ней точки ссылаются друг на друга по кругу": "The plane and the points constructed in it depend on each other",
   "Окружность и её опорные построения ссылаются друг на друга по кругу": "The circle and its defining constructions depend on one another.",
   "Построена хорда {{0}}{{1}}": "Chord {{0}}{{1}} constructed",
   "Сечение не является кругом": "The section is not circular.",

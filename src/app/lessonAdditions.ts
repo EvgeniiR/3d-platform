@@ -1,4 +1,4 @@
-import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs } from '../model/definitions';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId } from '../model/definitions';
 import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { segmentId } from '../model/sceneObjects';
 import { SPACE_TARGET, type Scene } from '../model/types';
@@ -172,6 +172,8 @@ function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, 
         for (const ref of definitionRefs(point.def)) reach('points', ref);
         const circleId = definitionCircleId(point.def);
         if (circleId !== null) reach(sectionsById.has(circleId) ? 'sections' : 'circles', circleId);
+        const sectionId = definitionSectionId(point.def);
+        if (sectionId !== null) reach('sections', sectionId);
         const bodyId = definitionBodyId(point.def);
         if (bodyId !== null) reach('bodies', bodyId);
         break;

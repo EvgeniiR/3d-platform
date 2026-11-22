@@ -102,7 +102,7 @@ import { resolveBodies } from '../model/bodies';
 import { taskReplacementConfirmation } from './taskChange';
 import { anglePointsOf, LINES_ARE_ONE, LINES_WITHOUT_VERTEX, markLabel, planAngleMark, planLinesMark } from './markConstructions';
 import type { Action } from './store';
-import { hiddenObjects } from './visibility';
+import { hiddenObjects, selectionAppearsAtStep } from './visibility';
 import { sceneComparisonActions } from './sceneComparison';
 
 /** What a click on an object this step cannot take is answered with. */
@@ -2275,6 +2275,7 @@ export function leadingAction(actions: readonly ObjectAction[]): ObjectAction | 
  * list on every render.
  */
 export function multiObjectActions(context: ObjectActionContext, selections: SceneObjectSelections): ObjectAction[] {
+  if (selections.some((selection) => selectionAppearsAtStep(context.state, selection) !== null)) return [];
   const operands = sortOperands(selections);
   if (!operands) return [];
   let resolved: ResolvedScene | null = null;

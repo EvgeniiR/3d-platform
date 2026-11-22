@@ -270,6 +270,15 @@ export function appearsAtStep(input: VisibilityInput, ref: HideableRef): number 
   return at < 0 ? null : at + 1;
 }
 
+/** A selected face of a derived body appears with that body. */
+export function selectionAppearsAtStep(input: VisibilityInput, selection: SceneObjectSelection): number | null {
+  const ref =
+    selection.kind === 'polyhedron-face'
+      ? { kind: 'polyhedron' as const, id: selection.polyhedronId }
+      : hideableRef(input.scene, selection);
+  return ref ? appearsAtStep(input, ref) : null;
+}
+
 /**
  * The single answer to «what is not drawn now». Every drawing filters by this set, and
  * so does every hit test: a hidden object is gone from the drawing entirely, and an

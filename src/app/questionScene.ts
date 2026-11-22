@@ -1,5 +1,5 @@
 import { bodyDefSurface } from '../model/bodySurface';
-import { definitionCircleId } from '../model/definitions';
+import { definitionCircleId, definitionSectionId } from '../model/definitions';
 import { jsonIdentity } from './jsonIdentity';
 import type { PointDef, Scene, SceneBody, SceneCircle } from '../model/types';
 
@@ -30,13 +30,13 @@ function questionCircle(circle: SceneCircle): object {
 /** A boundary supplies the points built on it; an ordinary section on the drawing leaves the question alone. */
 function supportSections(scene: Scene, includeShift: boolean): object {
   if (scene.sections.length === 0) return {};
-  const used = new Set(scene.points.map((point) => definitionCircleId(point.def)));
+  const used = new Set(scene.points.flatMap((point) => [definitionCircleId(point.def), definitionSectionId(point.def)]));
   for (const circle of scene.circles) {
     if (circle.kind === 'center-radius') used.add(circle.planeId);
   }
   const sections = scene.sections
     .filter((section) => used.has(section.id))
-    .map(({ id, plane, form, target, shift }) => ({ id, plane, form, target, ...(includeShift ? { shift } : {}) }));
+    .map(({ id, plane, form, target, equation, shift }) => ({ id, plane, form, target, ...(includeShift ? { equation, shift } : {}) }));
   return sections.length > 0 ? { sections } : {};
 }
 

@@ -93,7 +93,7 @@ import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import { operandKind, sameSelection, selectionKey, type OperandKind, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
-import { appearsAtStep, flaggedHidden, hasHiddenObjects, hiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
+import { appearsAtStep, flaggedHidden, hasHiddenObjects, hiddenObjects, hideableRef, namedByStatement, selectionAppearsAtStep, type HideableRef } from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
@@ -558,7 +558,7 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
 function listObjectActions(context: ObjectActionContext, selection: SceneObjectSelection): ObjectAction[] {
   const { state } = context;
   const scene = state.scene;
-  if (selection.kind === 'polygon' && appearsAtStep(state, selection) !== null) return [];
+  if (selectionAppearsAtStep(state, selection) !== null) return [];
   const place = placeOn(context.hit ?? null, selection);
   const own = ((): ObjectAction[] => {
     switch (selection.kind) {

@@ -1,3 +1,4 @@
+import { selectionAppearsAtStep } from './visibility';
 /**
  * The workspace's selection and the object menu: what a click on a drawing selects, how a request
  * over several objects collects its operands, and what the right-click menu and the confirmation
@@ -268,6 +269,11 @@ export function useObjectInteraction({
     if (!collecting) return false;
     if (selectedObjects.some((candidate) => sameSelection(candidate, selection))) {
       dispatch({ type: 'set-message', message: tr('Этот объект уже выбран — укажите другой') });
+      return false;
+    }
+    const appears = selectionAppearsAtStep(state, selection);
+    if (appears !== null) {
+      dispatch({ type: 'set-message', message: tr('Появится на шаге {{0}} решения учителя: до него объекта нет на чертеже.', [appears]) });
       return false;
     }
     if (!acceptsOperand(collecting.request, selection, state.scene)) {
