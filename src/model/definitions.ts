@@ -7,7 +7,7 @@ import { tr } from '../i18n/messages';
 import { cosDeg, tryParseExact } from '../math/parse';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
 import { samePlaneRef, type PointPlaneForm } from './planeRef';
-import { type BodyRadius, type NewBody, type PointDef, type SceneCircle } from './types';
+import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type SceneCircle, type TriangleSupportPlane } from './types';
 
 /**
  * A circle's id is derived from what it is: which of the two, and on which face. A face
@@ -146,6 +146,36 @@ export function definitionPlaneRef<F extends PointPlaneForm>(def: { refs: readon
   return def.form === undefined ? { refs: def.refs } : { refs: def.refs, form: def.form };
 }
 
+function lengthRefs(length: OffsetLength): string[] {
+  return length.kind === 'expr' ? [] : [length.from, length.to];
+}
+
+function mapLength(length: OffsetLength, map: (ref: string) => string): OffsetLength {
+  return length.kind === 'expr' ? length : { kind: 'to-point', from: map(length.from), to: map(length.to) };
+}
+
+function sameLength(a: OffsetLength, b: OffsetLength): boolean {
+  return a.kind === 'expr'
+    ? b.kind === 'expr' && a.value === b.value
+    : b.kind === 'to-point' && samePair(a.from, a.to, b.from, b.to);
+}
+
+function sameTrianglePlane(a: TriangleSupportPlane, b: TriangleSupportPlane): boolean {
+  switch (a.kind) {
+    case 'face':
+      // The order fixes the normal and therefore the side of the triangle.
+      return b.kind === 'face' && sameRefs(a.refs, b.refs);
+    case 'coordinate':
+      return b.kind === 'coordinate' && a.plane === b.plane;
+    case 'section':
+      return b.kind === 'section' && a.id === b.id;
+  }
+}
+
+export function definitionSectionId(def: PointDef): string | null {
+  return def.kind === 'sss-point' && def.plane.kind === 'section' ? def.plane.id : null;
+}
+
 export function definitionRefs(def: PointDef): string[] {
   switch (def.kind) {
     case 'coords':
@@ -176,6 +206,10 @@ export function definitionRefs(def: PointDef): string[] {
       return def.refs;
     case 'translate':
       return [def.point, def.a, def.b];
+    case 'ray-length':
+      return [def.a, def.b, ...lengthRefs(def.length)];
+    case 'sss-point':
+      return [def.a, def.b, ...lengthRefs(def.fromA), ...lengthRefs(def.fromB), ...(def.plane.kind === 'face' ? def.plane.refs : [])];
     case 'tetrahedron-box':
       return [...def.plus, def.minus];
     case 'on-line':
@@ -195,7 +229,7 @@ export function definitionRefs(def: PointDef): string[] {
     case 'foot-line':
       return def.axis === undefined ? [def.point, def.a, def.b] : [def.point];
     case 'normal-offset':
-      return [def.point, ...def.refs, def.toward, ...(def.length.kind === 'to-point' ? [def.length.from, def.length.to] : [])];
+      return [def.point, ...def.refs, def.toward, ...lengthRefs(def.length)];
     case 'reflect-point':
       return [def.point, def.center];
     case 'rim-angle':
@@ -239,6 +273,17 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return { ...def, refs: def.refs.map(map) };
     case 'translate':
       return { ...def, point: map(def.point), a: map(def.a), b: map(def.b) };
+    case 'ray-length':
+      return { ...def, a: map(def.a), b: map(def.b), length: mapLength(def.length, map) };
+    case 'sss-point':
+      return {
+        ...def,
+        a: map(def.a),
+        b: map(def.b),
+        fromA: mapLength(def.fromA, map),
+        fromB: mapLength(def.fromB, map),
+        plane: def.plane.kind === 'face' ? { ...def.plane, refs: def.plane.refs.map(map) } : def.plane,
+      };
     case 'triangle-point':
       return { ...def, refs: [map(def.refs[0]), map(def.refs[1]), map(def.refs[2])] };
     case 'bisector-foot':
@@ -270,7 +315,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
         point: map(def.point),
         refs: def.refs.map(map),
         toward: map(def.toward),
-        length: def.length.kind === 'expr' ? def.length : { kind: 'to-point', from: map(def.length.from), to: map(def.length.to) },
+        length: mapLength(def.length, map),
       };
     case 'reflect-point':
       return { ...def, point: map(def.point), center: map(def.center) };
@@ -317,6 +362,8 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'on-face':
     case 'on-plane':
     case 'translate':
+    case 'ray-length':
+    case 'sss-point':
     case 'tetrahedron-box':
     case 'on-line':
     case 'cross-lines':
@@ -402,6 +449,15 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       );
     case 'translate':
       return b.kind === 'translate' && a.point === b.point && a.a === b.a && a.b === b.b;
+    case 'ray-length':
+      return b.kind === 'ray-length' && a.a === b.a && a.b === b.b && sameLength(a.length, b.length);
+    case 'sss-point':
+      return (
+        b.kind === 'sss-point' &&
+        sameTrianglePlane(a.plane, b.plane) &&
+        ((a.a === b.a && a.b === b.b && a.side === b.side && sameLength(a.fromA, b.fromA) && sameLength(a.fromB, b.fromB)) ||
+          (a.a === b.b && a.b === b.a && a.side !== b.side && sameLength(a.fromA, b.fromB) && sameLength(a.fromB, b.fromA)))
+      );
     case 'tetrahedron-box':
       // The three added terms are a set; the subtracted vertex is the role.
       return b.kind === 'tetrahedron-box' && a.minus === b.minus && sameSet(a.plus, b.plus);
@@ -463,9 +519,7 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         samePlaneOf(a, b) &&
         a.toward === b.toward &&
         (a.opposite === true) === (b.opposite === true) &&
-        (a.length.kind === 'expr'
-          ? b.length.kind === 'expr' && a.length.value === b.length.value
-          : b.length.kind === 'to-point' && samePair(a.length.from, a.length.to, b.length.from, b.length.to))
+        sameLength(a.length, b.length)
       );
     case 'reflect-point':
       // Directed and not symmetric at all: the mirror image of P about C is not the mirror

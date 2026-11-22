@@ -107,6 +107,8 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
       return { kind: 'space', origin: at };
     case 'origin':
     case 'translate':
+    case 'ray-length':
+    case 'sss-point':
     case 'tetrahedron-box':
     case 'cross-circle':
     case 'midpoint':
@@ -177,6 +179,8 @@ export function isDraggable(def: PointDef): boolean {
       return true;
     case 'origin':
     case 'translate':
+    case 'ray-length':
+    case 'sss-point':
     case 'tetrahedron-box':
     case 'cross-circle':
     case 'midpoint':
@@ -278,6 +282,8 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
   switch (def.kind) {
     case 'origin':
     case 'translate':
+    case 'ray-length':
+    case 'sss-point':
     case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':

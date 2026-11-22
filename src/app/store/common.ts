@@ -2,7 +2,7 @@
 import { bodyDefSurface, isBodySurfaceDef } from '../../model/bodySurface';
 import { bodyBodyRefs, bodyRefs } from '../../model/bodies';
 import { computeFigure, topologyEdgeKeys } from '../../model/figure';
-import { definitionBodyId, definitionCircleId, definitionRefs } from '../../model/definitions';
+import { definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { withoutPoint } from '../../model/sceneObjects';
 import { sceneFromTemplate } from '../../model/sceneTemplate';
@@ -48,6 +48,8 @@ export function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
   if (!hasLivePointRefs(scene, definitionRefs(def))) return false;
   const circleId = definitionCircleId(def);
   if (circleId !== null && !scene.circles.some((circle) => circle.id === circleId)) return false;
+  const sectionId = definitionSectionId(def);
+  if (sectionId !== null && !scene.sections.some((section) => section.id === sectionId)) return false;
   const bodyId = definitionBodyId(def);
   if (bodyId === null) return true;
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);

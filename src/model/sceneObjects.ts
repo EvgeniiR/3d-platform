@@ -23,7 +23,7 @@ import {
   type Segment,
   type SceneMark,
 } from './types';
-import { bodyDefinitionKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, sameDefinition } from './definitions';
+import { bodyDefinitionKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, sameDefinition } from './definitions';
 
 /**
  * Point ids are readable and derived from the name: point A gets id `A`, vertex B₁ gets
@@ -243,7 +243,13 @@ export function updateMark(scene: Scene, id: string, patch: Partial<SceneMark>):
 }
 
 export function withoutSection(scene: Scene, id: string): Scene {
-  return { ...scene, sections: scene.sections.filter((section) => section.id !== id) };
+  let next = { ...scene, sections: scene.sections.filter((section) => section.id !== id) };
+  for (const point of scene.points) {
+    if (definitionSectionId(point.def) === id && next.points.some((candidate) => candidate.id === point.id)) {
+      next = withoutPoint(next, point.id);
+    }
+  }
+  return next;
 }
 
 export function updateSection(scene: Scene, id: string, patch: Partial<SceneSection>): Scene {
@@ -281,18 +287,16 @@ export function withoutBody(scene: Scene, id: string): Scene {
       }
     }
   }
-  let after = {
-    ...scene,
-    bodies: scene.bodies.filter((body) => !doomed.has(body.id)),
-    // A section names what it cuts, so a cut of this solid is not a cut of anything once
-    // the solid is gone. Its plane points often outlive it — the axis ends are ordinary
-    // points — so without this the object would stay in the catalogue explaining that the
-    // body it cut had been deleted. The loss is named before the press (`describeRemoval`).
-    sections: scene.sections.filter((section) => section.target === undefined || !doomed.has(section.target)),
-  };
+  let after = { ...scene, bodies: scene.bodies.filter((body) => !doomed.has(body.id)) };
+  // A cut goes with the body it names, and constructions on its plane go with the cut.
+  for (const section of scene.sections) {
+    if (section.target !== undefined && doomed.has(section.target)) after = withoutSection(after, section.id);
+  }
   for (const point of scene.points) {
     const standsOn = definitionBodyId(point.def);
-    if (standsOn !== null && doomed.has(standsOn)) after = withoutPoint(after, point.id);
+    if (standsOn !== null && doomed.has(standsOn) && after.points.some((candidate) => candidate.id === point.id)) {
+      after = withoutPoint(after, point.id);
+    }
   }
   return after;
 }
@@ -550,6 +554,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
   const dependants = new Set<string>([id]);
   const removedBodies = new Set<string>();
   const removedCircles = new Set<string>();
+  const removedSections = new Set<string>();
   let grown = true;
   while (grown) {
     grown = false;
@@ -566,12 +571,21 @@ export function withoutPoint(scene: Scene, id: string): Scene {
         grown = true;
       }
     }
+    for (const section of scene.sections) {
+      if (removedSections.has(section.id)) continue;
+      if (section.plane.some((ref) => dependants.has(ref)) || (section.target !== undefined && removedBodies.has(section.target))) {
+        removedSections.add(section.id);
+        grown = true;
+      }
+    }
     for (const p of scene.points) {
       if (dependants.has(p.id)) continue;
       const refs = definitionRefs(p.def);
       const standsOn = definitionBodyId(p.def);
       const onCircle = definitionCircleId(p.def);
+      const onSection = definitionSectionId(p.def);
       if (
+        (onSection !== null && removedSections.has(onSection)) ||
         (onCircle !== null && removedCircles.has(onCircle)) ||
         refs.some((ref) => dependants.has(ref)) ||
         (standsOn !== null && removedBodies.has(standsOn))
@@ -591,7 +605,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
     polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => !dependants.has(ref))),
     // A section is its cutting plane, and the plane is its construction: take one of its
     // points away and there is no plane left to recompute the polygon from (D-092).
-    sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
+    sections: scene.sections.filter((section) => !removedSections.has(section.id)),
     bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
     edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
     faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),

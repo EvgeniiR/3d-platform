@@ -6,7 +6,7 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
-import { radDiv, radFromRat, radMul, radNeg, radSign, radSqrt } from '../math/rad';
+import { radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSqrt } from '../math/rad';
 import { rat } from '../math/rational';
 import {
   type V3,
@@ -37,10 +37,13 @@ import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { coneSphere, polyhedronSphere } from './sphereCenters';
 import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
-import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneForm } from './planeRef';
-import { type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint } from './types';
+import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneForm } from './planeRef';
+import { SPACE_TARGET, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
 import { definitionPlaneRef, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
+import { rayLengthPosition, squaredLength, triangleVerticesByLengths } from './lengthConstructions';
+import { sectionPlaneRef } from './sceneObjects';
+import { targetSweep, type SectionTarget } from './sections';
 
 /**
  * A definition's plane read into its roles, or why it cannot be read.
@@ -131,6 +134,36 @@ export function resolveScene(scene: Scene): ResolvedScene {
     return bodyLookup(bodyId);
   }
 
+  function trianglePlane(support: TriangleSupportPlane): Plane | string {
+    const section = support.kind === 'section' ? scene.sections.find((item) => item.id === support.id) : undefined;
+    if (support.kind === 'section' && !section) return tr('Плоскость треугольника удалена');
+    const ref =
+      support.kind === 'coordinate'
+        ? { refs: [], form: coordinatePlaneForm(support.plane) }
+        : support.kind === 'face'
+          ? { refs: support.refs }
+          : sectionPlaneRef(section!);
+    const read = readPlaneRef(ref);
+    if (typeof read === 'string') return read;
+    const outcome = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+    if (!outcome.ok) return outcome.reason;
+    if (section?.shift === undefined) return outcome.plane;
+    const share = planeShare(section.shift);
+    if (share === null) return tr('Перенос плоскости записан неверно');
+    const amount = radFromRat(share);
+    if (radIsZero(amount)) return outcome.plane;
+    if (section.target === undefined) return movedPlane(outcome.plane, section.shift);
+    let target: SectionTarget;
+    if (section.target === SPACE_TARGET) target = { kind: 'space', points: [] };
+    else {
+      const geometry = bodyGeometryOf(section.target);
+      if (typeof geometry === 'string') return geometry;
+      target = { kind: 'body', id: section.target, geometry };
+    }
+    const sweep = targetSweep(outcome.plane.normal, target, []);
+    return typeof sweep === 'string' ? sweep : (shiftPlane(outcome.plane, amount, sweep) ?? tr('Перенесённая плоскость не выражается точно'));
+  }
+
   function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
     try {
       switch (def.kind) {
@@ -163,6 +196,27 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const b = dependency(def.b);
           if ('error' in b) return { position: null, error: b.error };
           return { position: vAdd(from.position, vSub(b.position, a.position)), error: null };
+        }
+        case 'ray-length':
+        case 'sss-point': {
+          const a = dependency(def.a);
+          if ('error' in a) return { position: null, error: a.error };
+          const b = dependency(def.b);
+          if ('error' in b) return { position: null, error: b.error };
+          if (def.kind === 'ray-length') {
+            const at = rayLengthPosition(a.position, b.position, def.length, dependency);
+            return typeof at === 'string' ? { position: null, error: at } : { position: at, error: null };
+          }
+          const plane = trianglePlane(def.plane);
+          if (typeof plane === 'string') return { position: null, error: plane };
+          const fromA = squaredLength(def.fromA, dependency);
+          if (typeof fromA === 'string') return { position: null, error: fromA };
+          const fromB = squaredLength(def.fromB, dependency);
+          if (typeof fromB === 'string') return { position: null, error: fromB };
+          const vertices = triangleVerticesByLengths(a.position, b.position, plane, fromA, fromB);
+          return typeof vertices === 'string'
+            ? { position: null, error: vertices }
+            : { position: vertices[def.side === 1 ? 0 : 1], error: null };
         }
         case 'tetrahedron-box': {
           // (x + y + z − w) / 2: the vertex of the parallelepiped on the diagonals of the tetrahedron's faces.
@@ -441,19 +495,8 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const resolvedPlane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
           if (!resolvedPlane.ok) return { position: null, error: resolvedPlane.reason };
           const { plane } = resolvedPlane;
-          // The squared height: a typed value, or the squared distance of two points of the scene.
-          let heightSq;
-          if (def.length.kind === 'expr') {
-            const height = parseExact(def.length.value);
-            heightSq = radSign(height) > 0 ? radMul(height, height) : null;
-          } else {
-            const ends = [dependency(def.length.from), dependency(def.length.to)];
-            for (const end of ends) if ('error' in end) return { position: null, error: end.error };
-            const [first, second] = ends as { position: V3 }[];
-            const squared = vLenSq(vSub(second.position, first.position));
-            heightSq = radSign(squared) > 0 ? squared : null;
-          }
-          if (!heightSq) return { position: null, error: tr('Длина перпендикуляра должна быть положительной') };
+          const heightSq = squaredLength(def.length, dependency, tr('Длина перпендикуляра должна быть положительной'));
+          if (typeof heightSq === 'string') return { position: null, error: heightSq };
           // |h·n/|n|| = h: the step along the normal is k = √(h²/|n|²), which the field may not hold.
           const ratio = radDiv(heightSq, vLenSq(plane.normal));
           const step = ratio && radSqrt(ratio);

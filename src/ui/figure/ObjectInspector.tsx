@@ -20,6 +20,7 @@ import { ObjectActionButtons, AppearanceBlock, ACTION_GROUP_ORDER, inspectorActi
 import { inspectAxis, inspectEdge, inspectSegment } from './LineInspectors';
 import { inspectSection } from './SectionInspector';
 import type { InspectorContext } from './inspectorContext';
+import { LengthConstructionForm, type LengthFormKind } from './LengthConstructionForm';
 import { inspectPoint } from './PointInspector';
 import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
@@ -34,6 +35,7 @@ export function ObjectInspector(
   const { state, selection, backLabel, onBack, dispatch } = props;
   const scene = state.scene;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
+  const [lengthForm, setLengthForm] = useState<LengthFormKind | null>(null);
   // One "?" for the whole inspector, in its header: what the object's actions do, and the
   // sentence about the object itself, are read on request instead of under every button.
   const help = useExplanation();
@@ -60,6 +62,14 @@ export function ObjectInspector(
     // The point walks along its line: the workspace plays it, the document stays as it is.
     if (action.effect.kind === 'command' && action.effect.command === 'play-point' && selection.kind === 'point') {
       props.onPlayPoint?.(selection.id);
+      return;
+    }
+    if (
+      action.effect.kind === 'command' &&
+      (action.effect.command === 'ray-length-form' || action.effect.command === 'ray-length-source-form' || action.effect.command === 'triangle-lengths-form')
+    ) {
+      props.onCancelFormOperand?.();
+      setLengthForm(action.effect.command);
       return;
     }
     // An action short of an object opens its request instead of building: from here a
@@ -200,6 +210,33 @@ export function ObjectInspector(
       </InspectorMeasurementContext>
     </div>
   );
+
+  if (lengthForm) {
+    const close = () => {
+      props.onCancelFormOperand?.();
+      setLengthForm(null);
+    };
+    return (
+      <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
+        <ContextPanelHeader
+          title={lengthForm === 'triangle-lengths-form' ? tr('Треугольник по длинам') : tr('Длина на луче')}
+          backLabel={title}
+          onBack={close}
+          focusTitle
+        />
+        <LengthConstructionForm
+          {...props}
+          kind={lengthForm}
+          active
+          source={selection}
+          dispatch={(action) => {
+            close();
+            dispatch(action);
+          }}
+        />
+      </div>
+    );
+  }
 
   const ctx: InspectorContext = {
     props,

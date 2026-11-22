@@ -10,6 +10,7 @@ import type { ProjectionBase } from '../../geometry/project';
 import type { ResolvedScene } from '../../model/types';
 import type { Action, AppState } from '../../app/store';
 import type { SceneObjectSelection, SceneObjectSelections } from '../../app/selection';
+import type { Cue } from '../../solve/types';
 import type { ObjectAction } from '../../app/objectActions';
 
 export interface FigurePanelProps {
@@ -35,6 +36,8 @@ export interface FigurePanelProps {
    * and is not offered without it.
    */
   sceneShown?: boolean;
+  /** The active construction form can preview exact points and sides on the 3D drawing. */
+  onLengthPreview?: (cues: readonly Cue[]) => void;
   /** Turn the camera of the 3D scene to the school view of a face (its ids as displayed). */
   onTurnToFace?: (ids: readonly string[]) => void;
   /** Play a point along its line (a workspace command, not a document change). */

@@ -34,6 +34,7 @@ import {
   circleId,
   definitionBodyId,
   definitionCircleId,
+  definitionSectionId,
   definitionRefs,
   parseAnglePart,
   parseRationalPart,
@@ -47,7 +48,7 @@ import { sceneFromTemplate } from '../model/sceneTemplate';
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { bodyBodyRefs } from '../model/bodies';
-import { COORDINATE_AXES, type CoordinateAxis } from '../model/coordinateFrame';
+import { COORDINATE_AXES, COORDINATE_PLANES, type CoordinateAxis, type CoordinatePlane } from '../model/coordinateFrame';
 import {
   COORDINATE_PLANE_FORMS,
   PERPENDICULAR_PLANE_TASK,
@@ -61,6 +62,7 @@ import { activeParams, getTemplate, type ParamDef } from '../model/templates';
 import type { RouteCode } from '../solve/routes';
 import type {
   OffsetLength,
+  TriangleSupportPlane,
   BodyRadius,
   EdgeStyleOverride,
   FaceStyleOverride,
@@ -319,8 +321,12 @@ function definitionPlanePart(
   return { refs: list, form: form.form };
 }
 
-/** The height of a `normal-offset`: a positive value that parses, or two points. */
-function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetLength | null {
+function offsetLengthPart(
+  value: unknown,
+  path: string,
+  issues: Issues,
+  zeroReason = tr('Длина должна быть положительной'),
+): OffsetLength | null {
   if (!isRecord(value)) return issues.error(path, tr('нужна длина: значение или две точки'));
   if (value.kind === 'to-point') {
     if (!isString(value.from) || !isString(value.to))
@@ -332,8 +338,23 @@ function offsetLengthPart(value: unknown, path: string, issues: Issues): OffsetL
   const text = canonicalExpression(value.value);
   const parsed = tryParseExact(text);
   if (!parsed.ok) return issues.error(`${path}.value`, tr('«{{0}}» не вычисляется: {{1}}', [value.value, parsed.error]));
-  if (radSign(parsed.value) <= 0) return issues.error(`${path}.value`, tr('Длина перпендикуляра должна быть положительной'));
+  if (radSign(parsed.value) <= 0) return issues.error(`${path}.value`, zeroReason);
   return { kind: 'expr', value: text };
+}
+
+function trianglePlanePart(value: unknown, path: string, issues: Issues): TriangleSupportPlane | null {
+  if (!isRecord(value)) return issues.error(path, tr('нужна плоскость треугольника'));
+  if (value.kind === 'face') {
+    const refs = refsOf(value.refs, `${path}.refs`, 3, issues);
+    if (refs === null) return null;
+    if (new Set(refs).size !== refs.length) return issues.error(`${path}.refs`, tr('точки плоскости должны быть различны'));
+    return { kind: 'face', refs };
+  }
+  if (value.kind === 'section' && isString(value.id)) return { kind: 'section', id: value.id };
+  if (value.kind === 'coordinate' && COORDINATE_PLANES.includes(value.plane as CoordinatePlane)) {
+    return { kind: 'coordinate', plane: value.plane as CoordinatePlane };
+  }
+  return issues.error(path, tr('нужна плоскость треугольника'));
 }
 
 function parsePointDef(value: unknown, path: string, issues: Issues): PointDef | null {
@@ -360,6 +381,19 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
         return issues.error(path, tr('нужны точка и две точки вектора'));
       if (value.a === value.b) return issues.error(path, tr('для вектора нужны две различные точки'));
       return { kind: 'translate', point: value.point, a: value.a, b: value.b };
+    }
+    case 'ray-length': {
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны начало луча и точка его направления'));
+      const length = offsetLengthPart(value.length, `${path}.length`, issues);
+      return length ? { kind: 'ray-length', a: value.a, b: value.b, length } : null;
+    }
+    case 'sss-point': {
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны обе точки основания треугольника'));
+      if (value.side !== 1 && value.side !== -1) return issues.error(`${path}.side`, tr('нужно выбрать сторону от основания'));
+      const plane = trianglePlanePart(value.plane, `${path}.plane`, issues);
+      const fromA = offsetLengthPart(value.fromA, `${path}.fromA`, issues);
+      const fromB = offsetLengthPart(value.fromB, `${path}.fromB`, issues);
+      return plane && fromA && fromB ? { kind: 'sss-point', a: value.a, b: value.b, plane, fromA, fromB, side: value.side } : null;
     }
     case 'tetrahedron-box': {
       const plus = refs(value.plus, `${path}.plus`, 3);
@@ -531,7 +565,7 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       }
       const plane = definitionPlanePart(value, path, issues);
       if (!plane) return null;
-      const length = offsetLengthPart(value.length, `${path}.length`, issues);
+      const length = offsetLengthPart(value.length, `${path}.length`, issues, tr('Длина перпендикуляра должна быть положительной'));
       if (!length) return null;
       return {
         kind: 'normal-offset',
@@ -1495,6 +1529,13 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
   const faceStyles = parseFaceStyles(raw.faceStyles, `${path}.faceStyles`, ids, issues);
   const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
+  const sectionsById = new Set(sections.map((section) => section.id));
+  for (const point of points) {
+    const sectionId = definitionSectionId(point.def);
+    if (sectionId !== null && !sectionsById.has(sectionId)) {
+      issues.error(`${path} → ${point.name}`, tr('определение ссылается на несуществующую плоскость «{{0}}»', [sectionId]));
+    }
+  }
   const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
@@ -2318,6 +2359,12 @@ export function canonicalScene(scene: Scene): Scene {
             t: def.t === undefined ? undefined : canonicalExpression(def.t),
           },
         };
+      case 'sss-point': {
+        const canonicalLength = (length: OffsetLength): OffsetLength =>
+          length.kind === 'expr' ? { ...length, value: canonicalExpression(length.value) } : length;
+        return { ...item, def: { ...def, fromA: canonicalLength(def.fromA), fromB: canonicalLength(def.fromB) } };
+      }
+      case 'ray-length':
       case 'normal-offset':
         return def.length.kind === 'expr'
           ? { ...item, def: { ...def, length: { kind: 'expr', value: canonicalExpression(def.length.value) } } }

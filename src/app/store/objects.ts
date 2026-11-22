@@ -1,6 +1,7 @@
 /** Handlers for the objects drawn over the figure: segments and edges, circles, round bodies, polyhedra on points, hidden constructions. */
 import { tr } from '../../i18n/messages';
 import { planSegment } from '../segmentConstruction';
+import { planRayLength, planTriangleByLengths, type RayLength, type TriangleVertexByLengths } from '../lengthConstructions';
 import { unitVectorsAvailable } from '../../scene/axes';
 import { planParallelLineInSpace, planPerpendicularToPlane, planPlaneIntersection } from '../planeConstructions';
 import { planCoordinateBox, planFrameProjection, planRadiusVector, type CoordinateBoxRequest } from '../coordinateConstructions';
@@ -48,11 +49,13 @@ import {
 import { planBisectorFoot, planCommonPerpendicular, planVectorSum, type VectorEnds } from '../exactConstructions';
 import { lineHeading, lineNoun, MISSING_LINE_NOUN } from '../segmentNames';
 import { builtConstruction, builtObject, builtSectionPair } from './built';
-import { edgesOf, hasLivePointRefs, liveNewBody, orphanedPoints, withoutPoints } from './common';
+import { edgesOf, hasLiveDefinitionRefs, hasLivePointRefs, liveNewBody, orphanedPoints, withoutPoints } from './common';
 import { note, undoable, undoableAs } from './messages';
 import type { AppState, Handlers, RepeatableConstructionKind } from './types';
 
 export type ObjectAction =
+  | { type: 'transfer-length'; def: RayLength }
+  | { type: 'add-triangle-by-lengths'; def: TriangleVertexByLengths }
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[]; reveal?: true }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-polyhedron'; refs: readonly string[] }
@@ -353,6 +356,17 @@ const planConstruction = (
 };
 
 export const objectHandlers: Handlers<ObjectAction> = {
+  'transfer-length': (state, { def }) => {
+    if (!hasLiveDefinitionRefs(state.scene, def)) return state;
+    const plan = planRayLength(state.scene, edgesOf(state.scene), def);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
+  },
+  'add-triangle-by-lengths': (state, { def }) => {
+    if (!hasLiveDefinitionRefs(state.scene, def)) return state;
+    const plan = planTriangleByLengths(state.scene, def);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
+  },
+
   'remember-construction': (state, action) => {
     return state.lastConstruction === action.kind ? state : { ...state, lastConstruction: action.kind };
   },

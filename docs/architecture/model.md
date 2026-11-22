@@ -138,6 +138,8 @@ edge, extended line and vector everywhere, so no panel calls a line by a second 
 definition may be an axis, the origin is a definition of its own, and the vectors i, j, k are a view switch
 drawn with the axes, not scene objects.
 
+**Constructions by lengths** keep a typed exact length or its two source points, the ordered ray or base, and for a triangle the supporting plane and the chosen side of the base (`src/model/lengthConstructions.ts`).
+
 **Continuation.** "Extend the line" is one `ObjectAction` for an edge and a segment (D-072); the
 arrow direction stays an inspector choice. The 3D scene and the orthographic drawing both draw the
 dashed continuation by one rule — far enough to leave the figure, at least half the line's own

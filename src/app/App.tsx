@@ -895,9 +895,10 @@ function ScopedApp({
   });
 
   /** The traces of the played point are marks of the 3D scene only, beside the step's own. */
+  const [lengthPreview, setLengthPreview] = useState<readonly Cue[]>([]);
   const drawnCues = useMemo<readonly Cue[]>(
-    () => (playback.cues.length > 0 ? [...sceneCues, ...playback.cues] : sceneCues),
-    [sceneCues, playback.cues],
+    () => [...sceneCues, ...playback.cues, ...(leftOpen ? lengthPreview : [])],
+    [sceneCues, playback.cues, leftOpen, lengthPreview],
   );
 
   const {
@@ -1651,6 +1652,7 @@ function ScopedApp({
                     projectionBase={standingBase}
                     sceneShown={withFigure}
                     onPlayPoint={playback.start}
+                    onLengthPreview={setLengthPreview}
                     onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
                     edges={topologyEdges}
                     selections={selectedObjects}

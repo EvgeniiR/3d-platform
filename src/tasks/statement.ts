@@ -204,7 +204,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
   );
   // A given length is stated in the answer's magnitude, like a coordinate (`docs/architecture/model.md`, Dimensions).
   const lengthText =
-    def.kind === 'normal-offset' && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
+    (def.kind === 'normal-offset' || def.kind === 'ray-length') && def.length.kind === 'expr' ? dimensionalPlain(def.length.value, 1, state.scale) : undefined;
   const description = describeDefinition(scene, edges, def, point.id, lengthText);
   const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
   if (
@@ -264,6 +264,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     ]);
   }
   if (
+    def.kind === 'sss-point' ||
     def.kind === 'on-circle' ||
     def.kind === 'cross-circle' ||
     def.kind === 'rim-angle' ||

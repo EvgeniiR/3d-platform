@@ -69,7 +69,7 @@ import { planLiquid } from './liquidLevel';
 import { planCutOff } from './cutOffBody';
 import { faceEdges, faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
 import { coordinatePlaneOf } from '../model/planeRef';
-import { findPointByDefinition, sectionPlaneRef, withoutBody, withoutCircle, withoutPoint } from '../model/sceneObjects';
+import { findPointByDefinition, sectionPlaneRef, withoutBody, withoutCircle, withoutPoint, withoutSection } from '../model/sceneObjects';
 import { sceneMarks } from '../model/markDefinition';
 import { bodyWord, bodyWordOf, describeCircle, describeMark, describeRemoval, describeSection } from '../model/sceneWording';
 import { boxAction, frameActions } from './coordinateActions';
@@ -185,6 +185,10 @@ type WorkspaceCommand =
   | 'toggle-fold'
   /** Play the chosen point along its line: workspace state, no document change, no undo step. */
   | 'play-point'
+  /** Open the contextual form with the selected operand already filled. */
+  | 'ray-length-form'
+  | 'ray-length-source-form'
+  | 'triangle-lengths-form'
   /** Fit the flat drawing — the net or the projection. */
   | 'fit-flat';
 
@@ -421,7 +425,7 @@ export function objectActions(context: ObjectActionContext, selection: SceneObje
  * it, a circle its centre and points, a solid its surface points and cuts, a polyhedron the
  * field of a task that held it.
  */
-const CASCADING_REMOVALS = new Set(['remove-point', 'remove-circle', 'remove-body', 'remove-polyhedron']);
+const CASCADING_REMOVALS = new Set(['remove-point', 'remove-circle', 'remove-body', 'remove-polyhedron', 'remove-section']);
 
 /**
  * The question before a removal, attached to every entry whose press would remove something.
@@ -472,6 +476,15 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
       const body = scene.bodies.find((candidate) => candidate.id === first.id);
       return lost && body
         ? { title: tr('Удалить {{0}}?', [bodyWord(body.kind)]), consequence: tr('Вместе с ним исчезнет: {{0}}.', [lost]) }
+        : undefined;
+    }
+    case 'remove-section': {
+      const section = scene.sections.find((candidate) => candidate.id === first.id);
+      return lost && section
+        ? {
+            title: section.target === SPACE_TARGET ? tr('Удалить плоскость?') : tr('Удалить сечение?'),
+            consequence: section.target === SPACE_TARGET ? tr('Вместе с ней исчезнет: {{0}}.', [lost]) : tr('Вместе с ним исчезнет: {{0}}.', [lost]),
+          }
         : undefined;
     }
     case 'remove-polyhedron':
@@ -556,6 +569,30 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
     const box = boxAction(context, { kind: 'pair', a: selection.pointIds[0], b: selection.pointIds[1] });
     if (box) extras.push(box);
   }
+  if (selection.kind === 'point' || selection.kind === 'segment' || selection.kind === 'edge') {
+    extras.push({
+      id: 'ray-length-form',
+      group: 'points',
+      label: tr('Отложить длину на луче…'),
+      effect: command('ray-length-form'),
+    });
+  }
+  if (selection.kind === 'segment' || selection.kind === 'edge') {
+    extras.push({
+      id: 'ray-length-source-form',
+      group: 'points',
+      label: tr('Перенести длину этого отрезка на луч…'),
+      effect: command('ray-length-source-form'),
+    });
+  }
+  if (['point', 'segment', 'edge', 'face', 'section'].includes(selection.kind)) {
+    extras.push({
+      id: 'triangle-lengths-form',
+      group: 'triangle',
+      label: tr('Построить треугольник по длинам…'),
+      effect: command('triangle-lengths-form'),
+    });
+  }
   if (several.length === 0 && extras.length === 0) return own;
   const removals = own.findIndex((action) => action.danger);
   const ownBefore = removals < 0 ? own : own.slice(0, removals);
@@ -570,9 +607,8 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
 function dependents(scene: Scene, ref: HideableRef): string | null {
   if (ref.kind === 'point') return describeRemoval(scene, withoutPoint(scene, ref.id), ref.id);
   if (ref.kind === 'circle') return describeRemoval(scene, withoutCircle(scene, ref.id), ref.id);
-  // Nothing leans on a section yet — it names no points of its own until part 2 — so the
-  // question «что исчезнет вместе с ним» ("what disappears with it") has no answer to give.
-  if (ref.kind === 'section' || ref.kind === 'polyhedron' || ref.kind === 'mark') return null;
+  if (ref.kind === 'section') return describeRemoval(scene, withoutSection(scene, ref.id), ref.id);
+  if (ref.kind === 'polyhedron' || ref.kind === 'mark') return null;
   if (ref.kind === 'body') {
     return describeRemoval(scene, withoutBody(scene, ref.id), ref.id);
   }
