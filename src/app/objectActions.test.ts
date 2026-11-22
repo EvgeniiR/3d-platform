@@ -141,6 +141,8 @@ describe('actions over a point', () => {
       'plane-through-xy',
       'plane-through-yz',
       'plane-through-zx',
+      'ray-length-form',
+      'triangle-lengths-form',
       'section-points',
       'section-pair',
       'section-parallel-line',
@@ -195,6 +197,8 @@ describe('actions over a point', () => {
       'plane-through-xy',
       'plane-through-yz',
       'plane-through-zx',
+      'ray-length-form',
+      'triangle-lengths-form',
       'section-points',
       'section-pair',
       'section-parallel-line',
@@ -276,6 +280,9 @@ describe('actions over lines', () => {
       'extend',
       'bold',
       // An edge of the cube is parallel to an axis: no box, no rectangle, no entry.
+      'ray-length-form',
+      'ray-length-source-form',
+      'triangle-lengths-form',
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -471,6 +478,9 @@ describe('actions over lines', () => {
       'bold',
       'hidden',
       'coordinate-box-diagonal',
+      'ray-length-form',
+      'ray-length-source-form',
+      'triangle-lengths-form',
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -503,6 +513,9 @@ describe('actions over lines', () => {
       'bold',
       'hidden',
       'coordinate-box-diagonal',
+      'ray-length-form',
+      'ray-length-source-form',
+      'triangle-lengths-form',
       'section-pair',
       'section-line-parallel',
       'section-pair-skew',
@@ -541,6 +554,7 @@ describe('actions over a face', () => {
       'inscribe-cylinder',
       'circumscribe-cylinder',
       'view-from-here',
+      'triangle-lengths-form',
       'section-parallel-plane',
       'plane-parallel-plane',
       'foot-plane',
@@ -1336,6 +1350,7 @@ describe('a section leans on the three points of its plane', () => {
       'bold',
       'section-area-task',
       'hidden',
+      'triangle-lengths-form',
       'section-parallel-plane',
       'plane-parallel-plane',
       'project-along',
@@ -1345,7 +1360,7 @@ describe('a section leans on the three points of its plane', () => {
       'remove-section-parts',
       'remove-section',
     ]);
-    // Nothing leans on a section yet, so its own deletion asks nothing.
+    // This section has no dependants, so its own deletion asks nothing.
     expect(actionOf(objectActions(objectContext(state), selection), 'remove-section').confirm).toBeUndefined();
   });
 });
