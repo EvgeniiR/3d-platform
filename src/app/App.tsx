@@ -686,7 +686,7 @@ function ScopedApp({
     return () => clearTimeout(timer);
   }, [state.message]);
 
-  const { hidden, figure, unfolding, solidNetSheet, projectionBodyLabels, netBodyPoints, foldPlan } = useRenderModel({
+  const { hidden, figure, polygons, unfolding, solidNetSheet, projectionBodyLabels, netBodyPoints, foldPlan } = useRenderModel({
     visibility: state,
     scene: drawnScene,
     scale: state.scale,
@@ -718,7 +718,10 @@ function ScopedApp({
       message:
         lost.length === 1
           ? tr('Отметка «{{0}}» снята с чертежа: утверждение перестало быть верным. Она вернётся, когда оно снова станет верным.', [names])
-          : tr('Отметки сняты с чертежа ({{0}}): утверждения перестали быть верными. Они вернутся, когда утверждения снова станут верными.', [names]),
+          : tr(
+              'Отметки сняты с чертежа ({{0}}): утверждения перестали быть верными. Они вернутся, когда утверждения снова станут верными.',
+              [names],
+            ),
     });
   }, [state.scene, resolved]);
 
@@ -783,9 +786,28 @@ function ScopedApp({
   const teacherView = useMemo(
     () =>
       state.walkthroughSource === 'teacher' && state.walkthrough !== null && state.scene.teacherSolution
-        ? teacherSolutionView(state.scene.teacherSolution, { scene: drawnScene, geometry, circles, polyhedra, sections })
+        ? teacherSolutionView(state.scene.teacherSolution, {
+            scene: drawnScene,
+            geometry,
+            circles,
+            polyhedra,
+            polygons,
+            hiddenPolygons: hidden.polygons,
+            sections,
+          })
         : null,
-    [state.walkthroughSource, state.walkthrough, state.scene, drawnScene, geometry, circles, polyhedra, sections],
+    [
+      state.walkthroughSource,
+      state.walkthrough,
+      state.scene,
+      drawnScene,
+      geometry,
+      circles,
+      polyhedra,
+      polygons,
+      hidden.polygons,
+      sections,
+    ],
   );
   const {
     outcome,
@@ -814,16 +836,7 @@ function ScopedApp({
     walkthroughPrepared,
     finishOpening,
     solverAvailable,
-  } = useSolution(
-    state,
-    dispatch,
-    solverModel,
-    selectedArgument,
-    solutionSource,
-    solutionDocumentEpoch,
-    argumentRecheck,
-    teacherView,
-  );
+  } = useSolution(state, dispatch, solverModel, selectedArgument, solutionSource, solutionDocumentEpoch, argumentRecheck, teacherView);
   useEffect(() => {
     if (!selectedArgument || selectedArgument.key === solverRequest?.key) return;
     setSelectedArgument(null);
@@ -881,6 +894,7 @@ function ScopedApp({
     hoveredObject,
     geometry,
     polyhedra,
+    polygons,
     sections,
     circles,
     hidden,
@@ -2030,7 +2044,12 @@ function ScopedApp({
                           dispatch({ type: 'set-presentation', key: 'projectionBase', value: parseBaseKey(value) });
                       }}
                       labels={projectionText}
-                      styles={flatStyles(figure.segments, [...figure.circles, ...figure.sections, ...figure.bodies])}
+                      styles={flatStyles(figure.segments, [
+                        ...figure.circles,
+                        ...figure.sections,
+                        ...(figure.polygons ?? []),
+                        ...figure.bodies,
+                      ])}
                       bodyLabels={projectionBodyLabels}
                       overlay={projectionOverlay}
                       showLengths={state.presentation.projectionLengths}

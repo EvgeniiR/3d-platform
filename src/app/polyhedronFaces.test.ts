@@ -73,6 +73,7 @@ describe('secondary face ownership', () => {
       segments: new Set<string>(),
       circles: new Set<string>(),
       polyhedra: new Set([id]),
+      polygons: new Set<string>(),
       sections: new Set<string>(),
       bodies: new Set<string>(),
       marks: new Set<string>(),

@@ -117,11 +117,11 @@ export interface FlatSurface {
   /** The ghost point for a circle: where a place in space is drawn. */
   circleSpaceToFlat: (circleId: string, at: Vec) => Pt2 | null;
   /** The sides of every drawn section, and the pieces of a round section's contour. */
-  sectionStrokes: readonly { id: string; a: Pt2; b: Pt2 }[];
+  sectionStrokes: readonly { id: string; kind?: 'polygon'; a: Pt2; b: Pt2 }[];
   /** The pieces of every drawn mark of the teacher: a thin target of the select mode, ahead of everything else. */
   markStrokes?: readonly { id: string; a: Pt2; b: Pt2 }[];
   /** The areas a section covers (the fill takes no press of its own); the net has none. */
-  sectionAreas?: readonly { id: string; corners: readonly Pt2[] }[];
+  sectionAreas?: readonly { id: string; kind?: 'polygon'; corners: readonly Pt2[] }[];
   /** The faces of the polyhedra on points drawn filled, one area per face; the net has none (D-001). */
   polyhedronTargetAt?: (spot: Pt2) => { id: string; ids: readonly string[] } | null;
   /** Where the line stands on the drawing, once per place the drawing shows it. */
@@ -217,14 +217,22 @@ export function useFlatDrawingInteraction(
     );
   };
 
-  /** A section is pickable unless a capture that does not take it is waiting. */
-  const sectionsPickable = (): boolean => !((props.taskPickActive && !props.planePickActive) || props.referencePickActive);
+  /** An auxiliary polygon answers object captures; a section can also answer a plane field. */
+  const planarPickable = (target: { kind?: 'polygon' }): boolean => {
+    if (props.referencePickActive || (props.taskPickActive && (!props.planePickActive || target.kind === 'polygon'))) return false;
+    return props.wantedOperands == null || props.wantedOperands.includes(target.kind ?? 'section');
+  };
 
   /** The nearest side of a section under the pointer — the same thin target as a line (D-073). */
   const sectionAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const toScreen = screenMap();
-    if (!toScreen || !sectionsPickable()) return null;
-    return nearestStroke(surface.sectionStrokes, [event.clientX, event.clientY], pickRadiusPx(event.pointerType), toScreen);
+    if (!toScreen) return null;
+    return nearestStroke(
+      surface.sectionStrokes.filter(planarPickable),
+      [event.clientX, event.clientY],
+      pickRadiusPx(event.pointerType),
+      toScreen,
+    );
   };
 
   /**
@@ -239,8 +247,8 @@ export function useFlatDrawingInteraction(
    */
   const sectionAreaAt = (event: Pick<PointerEvent, 'clientX' | 'clientY'>) => {
     const toScreen = screenMap();
-    if (!toScreen || !sectionsPickable()) return null;
-    return areaContaining(surface.sectionAreas ?? [], [event.clientX, event.clientY], toScreen);
+    if (!toScreen) return null;
+    return areaContaining((surface.sectionAreas ?? []).filter(planarPickable), [event.clientX, event.clientY], toScreen);
   };
 
   /** The nearest filled secondary face in the displayed polyhedron layer. */

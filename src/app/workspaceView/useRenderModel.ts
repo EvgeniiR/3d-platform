@@ -3,6 +3,7 @@ import type { MeasureScale } from '../../math/dimension';
 import type { ResolvedBody } from '../../model/bodies';
 import type { ResolvedCircle } from '../../model/circles';
 import type { FigureGeometry } from '../../model/figure';
+import { resolvePolygons } from '../../model/polygons';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import type { ResolvedSection } from '../../model/sections';
 import type { ResolvedScene, Scene } from '../../model/types';
@@ -39,14 +40,15 @@ export function useRenderModel(input: {
     [visibility.scene, visibility.slots, visibility.statement, visibility.walkthrough, visibility.walkthroughSource, visibility.revealed],
   );
 
+  const polygons = useMemo(() => resolvePolygons(scene, resolved), [scene, resolved]);
   const figure = useMemo(
-    () => buildRenderFigure({ scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies, markScale }),
+    () => buildRenderFigure({ scene, scale, resolved, geometry, hidden, polyhedra, polygons, sections, circles, bodies, markScale }),
     // `theme` changes nothing here by itself; it only forces this one place, where a colour
     // name already turns into a number, to run again once `setPaletteTheme` has repainted
     // `PALETTE` — so the scene and both flat drawings pick up the new theme through the same
     // figure every other recolouring already goes through.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bodies, circles, polyhedra, sections, geometry, hidden, scene, scale, theme, markScale],
+    [bodies, circles, polyhedra, polygons, sections, geometry, hidden, scene, scale, theme, markScale],
   );
   const unfolding = useMemo(() => buildUnfolding(geometry, scene.bodies.length), [geometry.faces, geometry.analysis, scene.bodies]);
   const solidNetSheet = useMemo(
@@ -61,5 +63,5 @@ export function useRenderModel(input: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the bodies of the scene are read
     [figure, netBodyPoints, solidNetSheet.nets, scene.bodies, unfolding],
   );
-  return { hidden, figure, unfolding, solidNetSheet, projectionBodyLabels, netBodyPoints, foldPlan };
+  return { hidden, figure, polygons, unfolding, solidNetSheet, projectionBodyLabels, netBodyPoints, foldPlan };
 }

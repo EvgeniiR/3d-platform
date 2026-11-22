@@ -61,7 +61,7 @@ import { CIRCLE_STEPS } from '../geometry/sceneVisibility';
 import { outwardNormal } from '../geometry/visible';
 import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
-import type { PracticeTarget, RenderFigure, RenderSegment } from './renderFigure';
+import type { PracticeTarget, RenderFigure, RenderSection, RenderSegment } from './renderFigure';
 import type { SceneObjectSelection } from '../app/selection';
 import { canvasIsDark, PALETTE } from './palette';
 import { NO_CONTAINMENT } from '../geometry/containment';
@@ -82,7 +82,6 @@ export interface ViewportCallbacks extends PointerCallbacks {
    */
   onUnitVectorsLength?: (long: boolean) => void;
 }
-
 
 const EMPTY_FIGURE: RenderFigure = {
   points: [],
@@ -875,7 +874,11 @@ export class Viewport {
         this.groups.axes.add(this.kit.fatLine([start, end], axis.color, 1.7));
       }
       if (axis.headHeight > 0) this.groups.axes.add(this.kit.arrowHead(end, axis.dir, axis.color, axis.headHeight));
-      const label = makeLabel(this.axisUnit ? `${axis.label}, ${this.axisUnit}` : axis.label, end.clone().addScaledVector(axis.dir, labelGap), 'axis');
+      const label = makeLabel(
+        this.axisUnit ? `${axis.label}, ${this.axisUnit}` : axis.label,
+        end.clone().addScaledVector(axis.dir, labelGap),
+        'axis',
+      );
       label.element.dataset.axisLabel = axis.label;
       this.groups.axes.add(label);
 
@@ -1094,7 +1097,9 @@ export class Viewport {
     // body's opacity, while a section is the teacher's own mark: a wireframe figure with a
     // filled section is exactly how a textbook draws it. What is drawn stays clickable (D-073),
     // so together with the fill its picker stays in place.
-    for (const section of this.figure.sections) {
+    const planar: (RenderSection & { kind?: 'polygon' })[] = [...this.figure.sections, ...(this.figure.polygons ?? [])];
+    for (const section of planar) {
+      const kind = section.kind ?? 'section';
       const width = 3.6 * (section.bold ? 1.85 : 1);
       // A round section arrives as a centre, a normal and a radius — like a face's circle, and
       // for the same reason: a polyline is a way to draw, not what a circle is. It is built here,
@@ -1123,7 +1128,7 @@ export class Viewport {
             ? {}
             : { surface: { solid: section.curve.solid, bodyId: section.curve.bodyId, mid: side.mid } }),
         });
-        this.groups.pick.add(this.sectionPicker(from, to, section.id, section.window === true));
+        this.groups.pick.add(this.sectionPicker(from, to, section.id, section.window === true, kind));
       }
       if (corners.length >= 3) {
         this.groups.sectionFill.add(
@@ -1142,7 +1147,7 @@ export class Viewport {
           ),
         );
         const area = new THREE.Mesh(fanGeometry(corners), new THREE.MeshBasicMaterial({ visible: false, side: THREE.DoubleSide }));
-        area.userData = { kind: 'section', id: section.id, area: true, ...(section.window ? { window: true } : {}) };
+        area.userData = { kind, id: section.id, area: true, ...(section.window ? { window: true } : {}) };
         this.groups.pick.add(area);
       }
     }
@@ -1352,7 +1357,7 @@ export class Viewport {
   }
 
   /** A thin target along a section side — the same as for a line, and with the same priority. */
-  private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string, window = false): THREE.Mesh {
+  private sectionPicker(from: THREE.Vector3, to: THREE.Vector3, id: string, window: boolean, kind: 'section' | 'polygon'): THREE.Mesh {
     const direction = to.clone().sub(from);
     const length = Math.max(direction.length(), 1e-4);
     const mesh = new THREE.Mesh(
@@ -1364,7 +1369,7 @@ export class Viewport {
       mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
     }
     // A window's side is also searched on the screen (`ScenePicker.pickWindowEdge`), where its drawn line is.
-    mesh.userData = { kind: 'section', id, ...(window ? { window: true, span: [toTriple(from), toTriple(to)] } : {}) };
+    mesh.userData = { kind, id, ...(window ? { window: true, span: [toTriple(from), toTriple(to)] } : {}) };
     return mesh;
   }
 

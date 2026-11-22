@@ -31,6 +31,7 @@ export type PickedHit =
   | { kind: 'grid'; at: [number, number, number] }
   | { kind: 'circle'; id: string; at: [number, number, number] }
   | { kind: 'section'; id: string; at: [number, number, number] }
+  | { kind: 'polygon'; id: string; at: [number, number, number] }
   | { kind: 'mark'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron'; id: string; at: [number, number, number] }
   | { kind: 'polyhedron-face'; polyhedronId: string; pointIds: string[]; at: [number, number, number] }
@@ -45,6 +46,7 @@ export const ANY_PICK: readonly PickKind[] = [
   'axis',
   'circle',
   'section',
+  'polygon',
   'polyhedron-face',
   'polyhedron',
   'body',
@@ -57,6 +59,7 @@ export function hoverKey(hit: PickedHit, bodyPreview: BodyPreview | null): HitKe
     case 'point':
     case 'circle':
     case 'section':
+    case 'polygon':
     case 'polyhedron':
     case 'mark':
       return { kind: hit.kind, id: hit.id };
@@ -243,21 +246,22 @@ export class ScenePicker {
         }
         continue;
       }
-      if (kind === 'section' || kind === 'window') {
+      if (kind === 'section' || kind === 'window' || kind === 'polygon') {
+        const target = kind === 'polygon' ? 'polygon' : 'section';
         // The section outline is a thin target with line priority; its fill competes
         // by depth below, together with the faces and the bodies.
         const outline = hits.find(
-          (h) => h.object.userData.kind === 'section' && h.object.userData.area !== true && h.object.userData.window !== true,
+          (h) => h.object.userData.kind === target && h.object.userData.area !== true && h.object.userData.window !== true,
         );
         if (outline) {
           return {
-            kind: 'section',
+            kind: target,
             id: outline.object.userData.id as string,
             at: [outline.point.x, outline.point.y, outline.point.z],
           };
         }
         // The side of a plane's window takes a press only on its drawn line; anywhere else the area under the press decides.
-        const edge = this.pickWindowEdge(event, kinds, WINDOW_EDGE_PX);
+        const edge = target === 'section' ? this.pickWindowEdge(event, kinds, WINDOW_EDGE_PX) : null;
         if (edge) return edge;
         continue;
       }
@@ -330,8 +334,9 @@ export class ScenePicker {
     if (surface.object.userData.kind === 'body') {
       return { kind: 'body', id: surface.object.userData.id as string, at };
     }
-    if (surface.object.userData.kind === 'section') {
-      return { kind: 'section', id: surface.object.userData.id as string, at };
+    const planarKind = surface.object.userData.kind;
+    if (planarKind === 'section' || planarKind === 'polygon') {
+      return { kind: planarKind, id: surface.object.userData.id as string, at };
     }
     if (surface.object.userData.kind === 'polyhedron') {
       if (kinds.includes('polyhedron-face') && surface.object.userData.ids)

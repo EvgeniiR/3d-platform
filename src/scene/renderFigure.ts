@@ -144,6 +144,12 @@ export interface RenderSection {
   };
 }
 
+/** An auxiliary polygon carries its boundary through the same drawing layer as plane cuts. */
+export type RenderPolygon = Pick<RenderSection, 'id' | 'corners' | 'sides' | 'color' | 'bold'> & {
+  kind: 'polygon';
+  refs: string[];
+};
+
 /**
  * A round body in numbers. The shape is the same as the visibility geometry sees it: one record
  * for both uses, so that drawing and occlusion do not diverge in their understanding of the body.
@@ -203,6 +209,7 @@ export interface RenderFigure {
   polyhedra: RenderPolyhedron[];
   circles: RenderCircle[];
   sections: RenderSection[];
+  polygons?: RenderPolygon[];
   bodies: RenderBody[];
   marks: RenderMark[];
   /**
