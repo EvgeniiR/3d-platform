@@ -20,6 +20,7 @@ import { describeSection } from '../model/sceneWording';
 import { vCentroid } from '../math/vec3';
 import { lookAcross } from '../solve/stepViews';
 import { boundaryPlane } from './workspaceView/trueShape';
+import type { HiddenObjects } from './visibility';
 import type { TeacherSolution, TeacherStep, TeacherStepObject } from '../model/teacherSolution';
 import type { Scene } from '../model/types';
 import type { Cue, CueColor, Solution, SolutionStep, StepView } from '../solve/types';
@@ -32,6 +33,7 @@ export interface TeacherSolutionModel {
   polyhedra: readonly ResolvedPolyhedron[];
   polygons?: readonly ResolvedPolygon[];
   hiddenPolygons?: ReadonlySet<string>;
+  staged?: Pick<HiddenObjects, 'circles' | 'polygons' | 'sections'> | null;
   sections: readonly ResolvedSection[];
 }
 
@@ -66,15 +68,17 @@ function cuesOf(object: TeacherStepObject, color: CueColor, model: TeacherSoluti
       return own.length > 0 ? own : model.polyhedra.flatMap((polyhedron) => polygon(polyhedron.faces, object.refs));
     }
     case 'circle': {
+      if (model.staged?.circles.has(object.id)) return [];
       const circle = model.circles.find((candidate) => candidate.id === object.id)?.geometry;
       return circle ? [{ kind: 'circle', center: circle.center, normal: circle.normal, radiusSq: circle.radiusSq, color }] : [];
     }
     case 'polygon': {
-      if (model.hiddenPolygons?.has(object.id)) return [];
+      if (model.hiddenPolygons?.has(object.id) || model.staged?.polygons.has(object.id)) return [];
       const positions = model.polygons?.find((candidate) => candidate.id === object.id)?.positions;
       return positions ? [{ kind: 'polygon', points: positions, color, filled: true }] : [];
     }
     case 'section': {
+      if (model.staged?.sections.has(object.id)) return [];
       const geometry = model.sections.find((candidate) => candidate.id === object.id)?.geometry;
       if (!geometry || geometry.kind === 'window') return [];
       if (geometry.kind === 'circle') {
@@ -102,10 +106,12 @@ function cuesOf(object: TeacherStepObject, color: CueColor, model: TeacherSoluti
  */
 function teacherStepView(step: TeacherStep, model: TeacherSolutionModel, cues: readonly Cue[]): StepView | undefined {
   const subjects = step.show.filter((object) => object.kind === 'section' || object.kind === 'polygon');
-  const outlines = cues.filter((cue) => cue.kind === 'polygon');
-  if (subjects.length !== 1 || outlines.length !== 1) return undefined;
+  if (subjects.length !== 1 || cues.filter((cue) => cue.kind === 'polygon').length !== 1) return undefined;
   const subject = subjects[0];
-  const points = outlines[0].points;
+  // A visible face can also supply a polygon cue. The plane has to come from this subject.
+  const [outline] = cuesOf(subject, ROLES[0], model);
+  if (outline?.kind !== 'polygon') return undefined;
+  const points = outline.points;
   const plane = boundaryPlane(points);
   if (!plane) return undefined;
 

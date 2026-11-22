@@ -202,7 +202,7 @@ export function namedByStatement(input: VisibilityInput, ref: HideableRef): bool
  * The constructions the teacher's steps have not brought in yet: the `appears` of every step beyond the
  * revealed ones, while the teacher's walkthrough is open. Nothing of the figure itself can be held back (D-055).
  */
-function notYetAppeared(input: VisibilityInput): HiddenObjects | null {
+export function notYetAppeared(input: VisibilityInput): HiddenObjects | null {
   const steps = input.scene.teacherSolution?.steps;
   if (input.walkthroughSource !== 'teacher' || !input.walkthrough || !steps) return null;
   const objects = steps.slice(Math.max(0, input.revealed ?? 0)).flatMap((step) => step.appears);

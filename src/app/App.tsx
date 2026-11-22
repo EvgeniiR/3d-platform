@@ -105,6 +105,7 @@ import { useRenderModel } from './workspaceView/useRenderModel';
 import { useSceneInteraction } from './workspaceView/useSceneInteraction';
 import { useSolution } from './workspaceView/useSolution';
 import { teacherSolutionView } from './teacherSolutionView';
+import { notYetAppeared } from './visibility';
 import { sameSceneBesidesTeacherSolution } from '../model/teacherSolution';
 import { TeacherSolutionEditor } from '../ui/teacherSolution/TeacherSolutionEditor';
 import { useSavedSolutionProgress, type SelectedSolution } from './useSavedSolutionProgress';
@@ -793,6 +794,7 @@ function ScopedApp({
             polyhedra,
             polygons,
             hiddenPolygons: hidden.polygons,
+            staged: notYetAppeared(state),
             sections,
           })
         : null,
@@ -807,6 +809,7 @@ function ScopedApp({
       polygons,
       hidden.polygons,
       sections,
+      state.revealed,
     ],
   );
   const {
