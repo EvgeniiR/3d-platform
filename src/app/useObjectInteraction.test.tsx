@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
+import { SPACE_TARGET } from '../model/types';
+import { objectActions, objectMenuActions } from './objectActions';
 import type { SceneController } from '../ui/ScenePanel';
 import type { FigureRoute } from '../ui/figure/types';
 import { createInitialState, reducer, type Action, type AppState } from './store';
@@ -300,5 +302,53 @@ describe('the diagonal of a box collected from one point', () => {
     await act(async () => probe.interaction.selectObject({ kind: 'point', id: idByName('B') }));
     expect(probe.selection.collectingActionId).toBeNull();
     expect(probe.state.message?.text).toContain('Построен прямоугольник с диагональю AB');
+  });
+});
+
+describe.each(['face', 'plane'] as const)('face intersection started at the %s', (start) => {
+  it('uses the inspector action in the menu and stays open after a miss', async () => {
+    await mount();
+    await act(async () => {
+      probe.dispatch({ type: 'set-template', id: 'cube' });
+      probe.dispatch({ type: 'add-derived-point', name: 'M', def: { kind: 'midpoint', a: 'A', b: 'A1' } });
+      probe.dispatch({
+        type: 'add-section',
+        plane: { refs: ['M'], form: 'axis-perpendicular-z' },
+        target: SPACE_TARGET,
+      });
+      probe.dispatch({ type: 'add-derived-point', name: 'P', def: { kind: 'coords', x: '0', y: '0', z: '100' } });
+      probe.dispatch({
+        type: 'add-section',
+        plane: { refs: ['P'], form: 'axis-perpendicular-z' },
+        target: SPACE_TARGET,
+      });
+    });
+    const { state } = probe;
+    const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
+    const context = { state, faces, projectionBase: null };
+    const level = { kind: 'section', id: state.scene.sections[0].id } as const;
+    const highPlane = { kind: 'section', id: state.scene.sections[1].id } as const;
+    const bottom = { kind: 'face', ids: faces.find(({ ids }) => ids.includes('A') && ids.includes('C'))!.ids } as const;
+    const side = { kind: 'face', ids: faces.find(({ ids }) => ids.includes('A') && ids.includes('B1'))!.ids } as const;
+    const [anchor, miss, hit] = start === 'plane' ? [level, bottom, side] : [side, highPlane, level];
+    const action = objectMenuActions(context, anchor).find(({ id }) => id === 'face-plane-trace');
+    expect(action).toEqual(objectActions(context, anchor).find(({ id }) => id === 'face-plane-trace'));
+    if (!action) throw new Error('Missing face intersection in the object menu');
+
+    await act(async () => probe.interaction.openContextMenu('scene', anchor, null, 10, 20));
+    await act(async () => probe.interaction.runMenuAction(action));
+    expect(probe.interaction.contextMenu).toBeNull();
+    await act(async () => probe.interaction.selectObject(miss));
+    expect(probe.state.message?.text).toMatch(/нет общих точек|no points in common/);
+    expect(probe.selection.selectedObjects).toEqual([anchor]);
+    expect(probe.selection.collectingActionId).toBe(action.id);
+    expect(probe.state.scene).toBe(state.scene);
+
+    await act(async () => probe.interaction.selectObject(hit));
+    expect(probe.selection.collectingActionId).toBeNull();
+    expect(probe.state.scene.segments).toHaveLength(1);
+    expect(probe.state.scene.points).toHaveLength(state.scene.points.length + 1);
+    const [segment] = probe.state.scene.segments;
+    expect([segment.a, segment.b]).toContain('M');
   });
 });

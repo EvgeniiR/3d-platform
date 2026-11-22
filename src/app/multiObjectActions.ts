@@ -1859,6 +1859,7 @@ const facePlaneTrace: Entry = ({ all, count }, planner) => {
           kind: 'collect',
           request: { title, total: 2, prompt, refusal: prompt, accepts: ['section'], sectionTarget: SPACE_TARGET },
         },
+        menu: true,
         several: true,
       };
     }
@@ -1868,6 +1869,7 @@ const facePlaneTrace: Entry = ({ all, count }, planner) => {
         id,
         label: tr('Построить пересечение этой плоскости с гранью…'),
         effect: { kind: 'collect', request: { title, total: 2, prompt, refusal: prompt, accepts: ['face', 'polyhedron-face'] } },
+        menu: true,
         several: true,
       };
     }
@@ -1880,6 +1882,7 @@ const facePlaneTrace: Entry = ({ all, count }, planner) => {
     label: plan.ok ? plan.label : tr('Построить пересечение грани и плоскости'),
     effect: dispatch({ type: 'add-face-plane-trace', face, planeId: plane.id }),
     disabled: !plan.ok,
+    ...(!plan.ok ? { refusesOperands: true as const } : {}),
     hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
     several: true,
   };

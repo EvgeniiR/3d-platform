@@ -72,7 +72,7 @@ function placeTraceEnd(
   const b = support.kind === 'edge' ? endpointId(face, support.to) : face.ids[(face.ids.indexOf(a) + 1) % face.ids.length];
   const anchor = anchors.find((id) => {
     if (id === tip) return true;
-    const def = resolved.byId.get(id)?.def;
+    const def = scene.points.find((point) => point.id === id)?.def;
     const position = positionOf(resolved, id);
     return (
       (def?.kind === 'midpoint' || def?.kind === 'ratio') &&

@@ -230,8 +230,11 @@ export function inspectSegment(ctx: InspectorContext, selection: Extract<SceneOb
   const from = positionOf(segment.a);
   const to = positionOf(segment.b);
   const endpointError = [segment.a, segment.b]
-    .map((id) => props.resolved.byId.get(id))
-    .find((point) => point?.error && point.def.kind === 'cross-plane' && point.def.b !== undefined && point.def.bounds)?.error;
+    .map((id) => {
+      const def = scene.points.find((point) => point.id === id)?.def;
+      return def?.kind === 'cross-plane' && def.b !== undefined && def.bounds ? props.resolved.byId.get(id)?.error : null;
+    })
+    .find(Boolean);
   return shell(
     title,
     <>

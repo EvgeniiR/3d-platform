@@ -81,7 +81,7 @@ describe('a press on a flat drawing names only what the waiting request can take
   });
 
   it('accepts a visible derived face when that face is an explicit operand', () => {
-    const main = { kind: 'face', refs: ['A', 'B', 'C'] } as const;
+    const main: StatementReference = { kind: 'face', refs: ['A', 'B', 'C'] };
     const derived = { id: 'inner', ids: ['L', 'M', 'N'] };
     expect(chooseFlatObject(main, null, null, null, ['face', 'polyhedron-face'], null, derived)).toEqual({
       kind: 'polyhedron-face',
