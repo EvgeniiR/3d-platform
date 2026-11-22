@@ -139,13 +139,15 @@ export function resolveScene(scene: Scene): ResolvedScene {
 
   function trianglePlane(support: TriangleSupportPlane): Plane | string {
     const section = support.kind === 'section' ? scene.sections.find((item) => item.id === support.id) : undefined;
-    if (support.kind === 'section' && !section) return tr('Плоскость треугольника удалена');
     const ref =
       support.kind === 'coordinate'
         ? { refs: [], form: coordinatePlaneForm(support.plane) }
         : support.kind === 'face'
           ? { refs: support.refs }
-          : sectionPlaneRef(section!);
+          : section
+            ? sectionPlaneRef(section)
+            : null;
+    if (ref === null) return tr('Плоскость треугольника удалена');
     const read = readPlaneRef(ref);
     if (typeof read === 'string') return read;
     const outcome = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
