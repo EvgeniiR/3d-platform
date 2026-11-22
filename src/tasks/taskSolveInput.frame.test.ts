@@ -85,6 +85,18 @@ describe('the solver never receives the coordinate frame (D-102, D-069)', () => 
     expect(outcome).toMatchObject({ ok: false, error: refusal('M₁') });
   });
 
+  it('refuses a task naming a projection onto an equation plane, while its exact point remains in the scene', () => {
+    const first = build([['O', { kind: 'origin' }]]);
+    const { scene, id } = build(
+      [['F', { kind: 'foot-plane', point: first.id.O, refs: [], form: 'equation', equation: ['1', '1', '1', '3'] }]],
+      first.scene,
+    );
+    expect(resolveScene(scene).errors).toEqual([]);
+    const input = assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: [first.id.O, id.F] } });
+    expect(input.unresolved?.segment).toContain('плоскости, заданной уравнением');
+    expect(input.scene!.points.map((point) => point.name)).toEqual(['O']);
+  });
+
   it('still solves a task over the origin: |OM| for M(1; 2; 2) is 3 by the coordinate method', () => {
     const { scene, id } = frameScene();
     const input = assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: [id.O, id.M] } });

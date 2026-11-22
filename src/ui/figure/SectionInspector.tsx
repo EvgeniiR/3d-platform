@@ -282,16 +282,17 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
   const resolved = props.sections.find((candidate) => candidate.id === selection.id);
   if (!section) return unavailable;
   if (section.target === SPACE_TARGET) {
-    // A plane in space: its letter and its definition, no shift, no task and no area. The equation
-    // waits behind the reveal of the measures (D-059).
+    // An authored equation states the plane's givens. An equation calculated from another
+    // construction waits behind the measure reveal (D-059).
     const window = resolved?.geometry?.kind === 'window' ? resolved.geometry : null;
+    const authoredEquation = section.form === 'equation' && window ? planeEquation(window.plane, state.scale, 'constant').value : null;
     return shell(
       title,
       <>
         {coordinatePlaneOf(sectionPlaneRef(section)) === null ? (
           <>
             <p className="definition-card">
-              {tr('Плоскость {{0}}: {{1}}', [section.name ?? '', describePlane(scene, sectionPlaneRef(section), 'phrase')])}
+              {tr('Плоскость {{0}}: {{1}}', [section.name ?? '', authoredEquation ?? describePlane(scene, sectionPlaneRef(section), 'phrase')])}
             </p>
             <Field label={tr('Буква')}>
               <TextInput
@@ -317,7 +318,7 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         )}
         {removals}
       </>,
-      window ? [planeEquation(window.plane, state.scale)] : [],
+      window && authoredEquation === null ? [planeEquation(window.plane, state.scale)] : [],
       true,
     );
   }

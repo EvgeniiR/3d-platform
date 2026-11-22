@@ -7,7 +7,7 @@ import { tr } from '../i18n/messages';
 import { cosDeg, tryParseExact } from '../math/parse';
 import { radEq, radIsZero } from '../math/rad';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
-import { samePlaneRef, type PointPlaneForm } from './planeRef';
+import { samePlaneRef, type PointPlaneForm, type PointPlaneRef } from './planeRef';
 import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type SceneCircle, type TriangleSupportPlane } from './types';
 
 /**
@@ -152,8 +152,12 @@ export function parseAnglePart(text: string): { ok: true; value: Rat } | { ok: f
 }
 
 /** The plane a point definition writes, in the one shape every plane reader takes (D-097). */
-export function definitionPlaneRef<F extends PointPlaneForm>(def: { refs: readonly string[]; form?: F }): { refs: readonly string[]; form?: F } {
-  return def.form === undefined ? { refs: def.refs } : { refs: def.refs, form: def.form };
+export function definitionPlaneRef<F extends PointPlaneForm>(def: PointPlaneRef<F>): PointPlaneRef<F> {
+  return {
+    refs: def.refs,
+    ...(def.form === undefined ? {} : { form: def.form }),
+    ...(def.equation === undefined ? {} : { equation: def.equation }),
+  };
 }
 
 function lengthRefs(length: OffsetLength): string[] {
@@ -236,6 +240,10 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.a, def.b];
     case 'cross-lines':
       return [def.a, ...(def.b === undefined ? def.along : [def.b]), def.c, def.d];
+    case 'cross-axis-plane':
+      return [...def.plane.refs];
+    case 'cross-planes':
+      return def.planes.flatMap((plane) => plane.refs);
     case 'cross-plane':
       return [def.a, ...(def.b === undefined ? def.along : [def.b, ...(def.bounds?.refs ?? [])]), ...def.refs];
     case 'foot-plane':
@@ -319,6 +327,16 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return def.b === undefined
         ? { ...def, a: map(def.a), along: [map(def.along[0]), map(def.along[1])], c: map(def.c), d: map(def.d) }
         : { ...def, a: map(def.a), b: map(def.b), c: map(def.c), d: map(def.d) };
+    case 'cross-axis-plane':
+      return { ...def, plane: { ...def.plane, refs: def.plane.refs.map(map) } };
+    case 'cross-planes':
+      return {
+        ...def,
+        planes: [
+          { ...def.planes[0], refs: def.planes[0].refs.map(map) },
+          { ...def.planes[1], refs: def.planes[1].refs.map(map) },
+        ],
+      };
     case 'cross-plane':
       return def.b === undefined
         ? { ...def, a: map(def.a), along: [map(def.along[0]), map(def.along[1])], refs: def.refs.map(map) }
@@ -398,6 +416,8 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'on-line':
     case 'cross-lines':
     case 'cross-plane':
+    case 'cross-axis-plane':
+    case 'cross-planes':
     case 'foot-plane':
     case 'foot-line':
     case 'normal-offset':
@@ -533,6 +553,13 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         b.b !== undefined &&
         ((samePair(a.a, a.b, b.a, b.b) && samePair(a.c, a.d, b.c, b.d)) || (samePair(a.a, a.b, b.c, b.d) && samePair(a.c, a.d, b.a, b.b)))
       );
+    case 'cross-axis-plane':
+      return b.kind === 'cross-axis-plane' && a.axis === b.axis && samePlaneRef(a.plane, b.plane);
+    case 'cross-planes':
+      return b.kind === 'cross-planes' && a.offset === b.offset && (
+        (samePlaneRef(a.planes[0], b.planes[0]) && samePlaneRef(a.planes[1], b.planes[1])) ||
+        (samePlaneRef(a.planes[0], b.planes[1]) && samePlaneRef(a.planes[1], b.planes[0]))
+      );
     case 'cross-plane':
       // A moved plane is another plane: the same edge against it is another point.
       if (b.kind !== 'cross-plane' || !samePlaneOf(a, b) || !sameShare(a.shift, b.shift)) return false;
@@ -612,7 +639,7 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
  * never a plane given by points against one given by parallelism — those are two assertions
  * even where they happen to fix one plane (D-097).
  */
-function samePlaneOf(a: { refs: readonly string[]; form?: PointPlaneForm }, b: { refs: readonly string[]; form?: PointPlaneForm }): boolean {
+function samePlaneOf(a: PointPlaneRef, b: PointPlaneRef): boolean {
   if (a.form !== b.form) return false;
   return a.form === undefined ? sameCycle(a.refs, b.refs) : samePlaneRef(definitionPlaneRef(a), definitionPlaneRef(b));
 }

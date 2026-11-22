@@ -10,6 +10,7 @@ import {
   openObjectCatalog,
   openUnavailableEntries,
   pointCentres,
+  waitForSavedDraft,
   waitForScene,
 } from './helpers';
 import { expect, test } from './fixtures';
@@ -370,6 +371,8 @@ test('the Plane route of the construction form builds the plane in space in plan
     'Через 2 точки ∥ прямой',
     'Через точку ∥ двум прямым',
     'Через точку ⟂ прямой',
+    'Серединная плоскость отрезка',
+    'По уравнению',
   ]);
   const build = panel.getByRole('button', { name: 'Построить плоскость', exact: true });
   await expect(build).toBeDisabled();
@@ -395,6 +398,8 @@ test('the Plane route of the construction form builds the plane in space in plan
     'Через точку ∥ двум прямым',
     'Через точку ∥ плоскости',
     'Через точку ⟂ прямой',
+    'Серединная плоскость отрезка',
+    'По уравнению',
   ]);
   await way.selectOption('parallel-plane');
   await panel.getByLabel('Точка плоскости').selectOption({ label: names[3] });
@@ -746,4 +751,46 @@ test('the drawing on each coordinate plane writes the numbers at the coordinates
       expect(new Set(own).size, `${base}, axis ${axis}`).toBeLessThanOrEqual(1);
     }
   }
+});
+
+test('a bisector plane and an equation plane are available in the plane form and survive reload', async ({ page }) => {
+  await chooseBlank(page, 'empty');
+  await addPoints(page, [
+    ['-1', '0', '0'],
+    ['3', '0', '0'],
+  ]);
+  await expect(pointLabels(page)).toHaveCount(2);
+  const names = (await pointLabels(page).allTextContents()).map((name) => name.trim());
+  await openConstructionForm(page, 'section');
+  const panel = page.locator('.add-object-panel');
+  const mode = panel.getByLabel('Как задана плоскость');
+  const build = panel.getByRole('button', { name: 'Построить плоскость', exact: true });
+  await mode.selectOption('bisector');
+  await panel.getByLabel('1-й конец отрезка').selectOption({ label: names[0] });
+  await panel.getByLabel('2-й конец отрезка').selectOption({ label: names[1] });
+  await build.click();
+  await expect(pointLabels(page)).toHaveCount(3);
+
+  await mode.selectOption('equation');
+  const coefficients = ['A', 'B', 'C', 'D'].map((letter) => panel.getByLabel(`Коэффициент ${letter}`));
+  for (const [index, value] of ['0', '0', '0', '2'].entries()) await coefficients[index].fill(value);
+  await expect(panel.getByTestId('section-refusal')).toContainText('нулевой вектор нормали');
+  await expect(build).toBeDisabled();
+  await coefficients[2].fill('1');
+  await build.click();
+  for (const [index, value] of ['0', '0', '-2', '-4'].entries()) await coefficients[index].fill(value);
+  await expect(panel.getByTestId('section-refusal')).toHaveText('Такая плоскость уже построена.');
+  await expect(build).toBeDisabled();
+
+  await waitForSavedDraft(page, '"equation"');
+  await page.reload();
+  await waitForScene(page);
+  await openObjectCatalog(page);
+  await expect(rows(page, 'planes')).toHaveCount(2);
+  await rows(page, 'planes').nth(1).click();
+  await expect(column(page).locator('.definition-card')).toContainText('z = 2');
+  await page.getByRole('button', { name: 'Проекция', exact: true }).click();
+  const base = page.getByLabel('Относительно чего строить чертёж');
+  await base.selectOption({ label: 'β' });
+  await expect(page.getByTestId('projection')).toBeVisible();
 });

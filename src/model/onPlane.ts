@@ -6,11 +6,11 @@
 import { COORDINATE_AXES, type CoordinateAxis } from './coordinateFrame';
 import { LESSON_STEP, snappedCoordinate } from './drag';
 import { decimalString } from './onFace';
-import type { PointPlaneForm } from './planeRef';
+import { copyPlaneRef, type PointPlaneRef } from './planeRef';
 import type { PointDef } from './types';
 
 export function planeClickToDef(
-  plane: { refs: readonly string[]; form?: PointPlaneForm },
+  plane: PointPlaneRef,
   normal: readonly [number, number, number],
   at: readonly [number, number, number],
   snap: { snap: boolean; step?: number },
@@ -19,5 +19,5 @@ export function planeClickToDef(
   const solve: CoordinateAxis = COORDINATE_AXES[steepest];
   const write = (value: number): string => (snap.snap ? snappedCoordinate(value, snap.step ?? LESSON_STEP) : decimalString(value));
   const [first, second] = [0, 1, 2].filter((index) => index !== steepest).map((index) => write(at[index]));
-  return { kind: 'on-plane', refs: [...plane.refs], ...(plane.form === undefined ? {} : { form: plane.form }), solve, first, second };
+  return { kind: 'on-plane', ...copyPlaneRef(plane), solve, first, second };
 }

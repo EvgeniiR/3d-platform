@@ -51,6 +51,8 @@ import {
 import type { FrameTarget } from '../model/coordinateFrame';
 import {
   ALL_COORDINATE_PLANES_STAND,
+  planAxisPlanePoint,
+  planBisectorPlane,
   planCoordinatePlane,
   planCoordinatePlanes,
   planLinePlanePoint,
@@ -785,7 +787,7 @@ const parallelLine: Entry = (operands, planner) => {
 const projectAlong: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
   if (kind !== 'point' && kind !== 'line' && kind !== 'section') return null;
-  if (planner.faces.length === 0) return null;
+  if (planner.faces.length === 0 && !hasPlane(planner, operands.anchor)) return null;
   if (kind === 'section' && isSpacePlane(planner.scene)(operands.anchor as { id: string })) return null;
   const subject =
     kind === 'point'
@@ -816,16 +818,20 @@ const projectAlong: Entry = (operands, planner) => {
     return {
       id: 'project-along',
       label: `${subject.start}…`,
-      effect: collect(subject.title, 3, tr('Укажите грань или сечение — плоскость проекции'), ['face', 'section']),
+      effect: collect(
+        subject.title,
+        3,
+        planner.scene.sections.some(isSpacePlane(planner.scene))
+          ? tr('Укажите плоскость проекции')
+          : tr('Укажите грань или сечение — плоскость проекции'),
+        planner.faces.length > 0 ? ['face', 'section'] : ['section'],
+      ),
       several: true,
       nextStep,
     };
   }
   const target = operands.all[2];
   if (operands.count !== 3 || (target.kind !== 'face' && target.kind !== 'section')) return null;
-  if (operands.sections.some(isSpacePlane(planner.scene))) {
-    return refusedEntry('project-along', subject.start, NOT_A_BODY_SECTION);
-  }
   const projected: ProjectionSubject =
     operands.anchor.kind === 'point'
       ? { kind: 'point', id: operands.anchor.id }
@@ -1619,6 +1625,33 @@ const tangentPlaneAtPoint: Entry = (operands, planner) => {
   };
 };
 
+/** The plane of points equidistant from the ends of a segment. */
+const planeBisector: Entry = (operands, planner) => {
+  if (operands.anchorKind !== 'point' || operands.points.length !== operands.count) return null;
+  const label = tr('Построить серединную плоскость');
+  if (operands.count === 1) {
+    if (!canFill(planner, ['point'], operands.anchor)) return null;
+    return {
+      id: 'plane-bisector',
+      label: `${label}…`,
+      effect: collect(label, 2, tr('Укажите второй конец отрезка'), ['point']),
+      several: true,
+      nextStep: tr('построить серединную плоскость'),
+    };
+  }
+  if (operands.count !== 2) return null;
+  const [a, b] = operands.points.map((point) => point.id);
+  const plan = planBisectorPlane(planner.scene, planner.resolved(), planner.faces, a, b);
+  return {
+    id: 'plane-bisector',
+    label,
+    effect: dispatch({ type: 'add-bisector-plane', a, b }),
+    disabled: !plan.ok || plan.existing,
+    hint: !plan.ok ? plan.reason : plan.existing ? tr('Такая плоскость уже построена.') : undefined,
+    several: true,
+  };
+};
+
 /** The foot of the perpendicular from a point to a plane, with the segment. */
 const planeProjection: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
@@ -1742,9 +1775,9 @@ const pyramidAltitude: Entry = (operands, planner) => {
 /** The point where a line pierces a plane: one in space, the plane of a section or a face. */
 const linePlanePoint: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
-  if (kind !== 'line' && kind !== 'section' && kind !== 'face') return null;
+  if (kind !== 'axis' && kind !== 'line' && kind !== 'section' && kind !== 'face') return null;
   if (operands.count === 1) {
-    if (kind === 'line') {
+    if (kind === 'line' || kind === 'axis') {
       if (!hasPlane(planner, operands.anchor)) return null;
       return {
         id: 'line-plane-point',
@@ -1755,18 +1788,22 @@ const linePlanePoint: Entry = (operands, planner) => {
         nextStep: tr('построить точку пересечения прямой с плоскостью'),
       };
     }
-    if (!canFill(planner, ['line'], operands.anchor)) return null;
+    const directions = (['line', 'axis'] as const).filter((operand) => hasOperand(planner, operand, operands.anchor));
+    if (directions.length === 0) return null;
+    const prompt = directions.includes('axis') ? tr('Укажите прямую или ось координат') : tr('Укажите прямую');
     return {
       id: 'line-plane-point',
       label: tr('Построить точку пересечения с прямой…'),
-      effect: collect(tr('Точка пересечения прямой и плоскости'), 2, tr('Укажите прямую'), ['line']),
+      effect: collect(tr('Точка пересечения прямой и плоскости'), 2, prompt, directions),
       several: true,
       nextStep: tr('построить точку пересечения плоскости с прямой'),
     };
   }
-  if (operands.count !== 2 || operands.lines.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
+  if (operands.count !== 2 || operands.lines.length + operands.axes.length !== 1 || operands.sections.length + operands.faces.length !== 1) return null;
   const [plane] = planeOperands(operands, planner);
-  const plan = planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), plane);
+  const plan = operands.axes.length === 1
+    ? planAxisPlanePoint(planner.scene, planner.resolved(), operands.axes[0].axis, plane)
+    : planLinePlanePoint(planner.scene, planner.resolved(), lineEnds(planner.scene, operands.lines[0]), plane);
   const built = plan.ok ? findPointByDefinition(planner.scene, plan.def) : null;
   return {
     id: 'line-plane-point',
@@ -2113,6 +2150,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [planeByPair, 'planes'],
   [planeParallelPlane, 'planes'],
   [planePerpendicularLine, 'planes'],
+  [planeBisector, 'planes'],
   [planeByAxes, 'planes'],
   [planeFrameAll, 'planes'],
   [tangentPlaneAtPoint, 'planes'],
@@ -2160,6 +2198,7 @@ const PLANE_ENTRIES: ReadonlySet<Entry> = new Set([
   planeByAxes,
   planeParallelPlane,
   planePerpendicularLine,
+  planeBisector,
   planeProjection,
   linePlanePoint,
   planePlaneLine,
@@ -2183,6 +2222,7 @@ const LEADING: ReadonlySet<string> = new Set([
   'plane-pair',
   'plane-parallel-plane',
   'plane-perpendicular-line',
+  'plane-bisector',
   'plane-coordinate',
   'line-plane-point',
   'face-plane-trace',

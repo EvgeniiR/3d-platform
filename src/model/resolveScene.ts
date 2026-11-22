@@ -26,7 +26,7 @@ import {
   vParallel,
 } from '../math/vec3';
 import { convexHullFaces } from '../geometry/hull';
-import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
+import { crossFailureText, crossLines, crossPlane, crossPlanes, crossPlanesFailureText, pointOnCrossing } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { traceEndpoint } from './faceTrace';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
@@ -41,7 +41,7 @@ import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { coneSphere, polyhedronSphere } from './sphereCenters';
 import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
-import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneForm } from './planeRef';
+import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneRef } from './planeRef';
 import { SPACE_TARGET, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
 import { definitionPlaneRef, parseHomothetyFactor, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
@@ -60,7 +60,7 @@ type PointResolution = { position: V3 | null; error: string | null; surfaceRoute
  * plane — read as they always were, so a record written before the forms resolves to the
  * very plane it did. A form is read by `readPlaneRef`, structure first.
  */
-function definitionPlane(def: { refs: readonly string[]; form?: PointPlaneForm }): PlaneDef | string {
+function definitionPlane(def: PointPlaneRef): PlaneDef | string {
   if (def.form === undefined) {
     return def.refs.length < 3 ? tr('Для плоскости нужны три точки') : { form: 'points', points: def.refs };
   }
@@ -510,6 +510,33 @@ export function resolveScene(scene: Scene): ResolvedScene {
             return { position: null, error: tr('Пересечения нет: {{0}}', [crossFailureText(result.why)]) };
           }
           return { position: result.at, error: null };
+        }
+        case 'cross-axis-plane': {
+          const read = definitionPlane(def.plane);
+          if (typeof read === 'string') return { position: null, error: read };
+          const plane = resolvePlaneDef(read, dependency, nameOf, planeNames(scene));
+          if (!plane.ok) return { position: null, error: plane.reason };
+          const outcome = crossPlane(V3_ZERO, axisDirection(def.axis), plane.plane);
+          if (outcome.ok) return { position: outcome.at, error: null };
+          return {
+            position: null,
+            error: outcome.why === 'inexpressible'
+              ? crossFailureText(outcome.why)
+              : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.'),
+          };
+        }
+        case 'cross-planes': {
+          const [first, second] = def.planes.map(definitionPlane);
+          if (typeof first === 'string') return { position: null, error: first };
+          if (typeof second === 'string') return { position: null, error: second };
+          const alpha = resolvePlaneDef(first, dependency, nameOf, planeNames(scene));
+          if (!alpha.ok) return { position: null, error: alpha.reason };
+          const beta = resolvePlaneDef(second, dependency, nameOf, planeNames(scene));
+          if (!beta.ok) return { position: null, error: beta.reason };
+          const outcome = crossPlanes(alpha.plane, beta.plane);
+          return outcome.ok
+            ? { position: pointOnCrossing(outcome, def.offset), error: null }
+            : { position: null, error: crossPlanesFailureText(outcome.why) };
         }
         case 'cross-plane': {
           const read = definitionPlane(def);

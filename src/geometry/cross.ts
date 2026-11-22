@@ -13,7 +13,7 @@ import { tr } from '../i18n/messages';
  * intersect when the platform simply could not tell.
  */
 
-import { radDiv, radIsZero, radMul, radSub } from '../math/rad';
+import { RAD_ONE, radAbs, radCmp, radDiv, radFromInt, radIsZero, radMul, radSub } from '../math/rad';
 import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
 import type { Plane } from './section';
 
@@ -66,6 +66,40 @@ export function crossPlane(p: V3, d: V3, plane: Plane): CrossOutcome {
   const t = radDiv(vDot(plane.normal, vSub(plane.point, p)), denominator);
   if (t === null) return { ok: false, why: 'inexpressible' };
   return { ok: true, at: vAdd(p, vScale(d, t)) };
+}
+
+/** A point and direction of the exact intersection line. Its origin is the foot from O. */
+export function crossPlanes(
+  a: Plane,
+  b: Plane,
+): { ok: true; origin: V3; step: V3 } | { ok: false; why: 'parallel' | 'coincident' | 'inexpressible' } {
+  const direction = vCross(a.normal, b.normal);
+  if (vIsZero(direction)) {
+    const coincident = radIsZero(vDot(a.normal, vSub(b.point, a.point)));
+    return { ok: false, why: coincident ? 'coincident' : 'parallel' };
+  }
+  const constants = vSub(vScale(b.normal, vDot(a.normal, a.point)), vScale(a.normal, vDot(b.normal, b.point)));
+  const nearestFactor = radDiv(RAD_ONE, vDot(direction, direction));
+  const step = [direction.x, direction.y, direction.z].reduce((largest, value) =>
+    radCmp(radAbs(value), radAbs(largest)) > 0 ? value : largest,
+  );
+  const stepFactor = radDiv(RAD_ONE, step);
+  if (nearestFactor === null || stepFactor === null) return { ok: false, why: 'inexpressible' };
+  return {
+    ok: true,
+    origin: vScale(vCross(constants, direction), nearestFactor),
+    step: vScale(direction, stepFactor),
+  };
+}
+
+export function pointOnCrossing(line: { origin: V3; step: V3 }, offset: number): V3 {
+  return vAdd(line.origin, vScale(line.step, radFromInt(offset)));
+}
+
+export function crossPlanesFailureText(why: 'parallel' | 'coincident' | 'inexpressible'): string {
+  if (why === 'coincident') return tr('Плоскости совпадают.');
+  if (why === 'parallel') return tr('Плоскости параллельны: общей прямой у них нет.');
+  return tr('Точки общей прямой не удалось выразить точно.');
 }
 
 /** Why the intersection failed — in words, for the error message. */

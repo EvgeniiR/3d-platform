@@ -557,3 +557,130 @@ describe('«Показать координатные плоскости»', () 
     expect(multiObjectActions(objectContext(hidden), [{ kind: 'axis', axis: 'x' }]).some((action) => action.id === 'plane-coordinate-all')).toBe(false);
   });
 });
+
+describe('perpendicular bisector planes', () => {
+  it('constructs the midpoint and plane together, and keeps equidistance when a cube resizes', () => {
+    const cube = createInitialState();
+    const a = idOf(cube, 'A');
+    const b = idOf(cube, 'B');
+    const formed = run(cube, { type: 'add-bisector-plane', a, b });
+    const plane = newestPlane(formed);
+    const mid = formed.scene.points.find((point) => point.id === plane.plane[0])!;
+    expect(mid.def).toEqual({ kind: 'midpoint', a, b });
+    expect(run(formed, { type: 'undo' }).scene).toBe(cube.scene);
+    expect(run(formed, { type: 'add-bisector-plane', a: b, b: a }).scene).toBe(formed.scene);
+    const probe = { name: 'P', def: { kind: 'on-plane' as const, ...sectionPlaneRef(plane), refs: [...plane.plane], solve: 'x' as const, first: '2', second: '5' } };
+    const placed = run(formed, { type: 'add-derived-point', ...probe });
+    const p = idOf(placed, 'P');
+    for (const length of ['1', '2', '8', '17/3']) {
+      const resized = run(placed, { type: 'set-template-param', key: 'a', value: length });
+      const points = resolved(resized).byId;
+      const between = vSub(points.get(a)!.position!, points.get(b)!.position!);
+      const fromA = vSub(points.get(p)!.position!, points.get(a)!.position!);
+      const fromB = vSub(points.get(p)!.position!, points.get(b)!.position!);
+      expect(radEq(vDot(fromA, fromA), vDot(fromB, fromB)), length).toBe(true);
+      expect(radIsZero(vDot(exactPlane(resized, plane.id).normal, between)), length).toBe(false);
+    }
+    const removed = run(placed, { type: 'remove-point', id: mid.id });
+    expect(planes(removed.scene)).toHaveLength(0);
+    expect(removed.scene.points.some((point) => point.id === p)).toBe(false);
+  });
+
+  it('refuses coincident endpoints without creating a point or a plane', () => {
+    const state = withPoints(['A', -1, 0, 0]);
+    const repeated = run(state, { type: 'add-bisector-plane', a: 'A', b: 'A' });
+    expect(repeated.scene).toBe(state.scene);
+    expect(repeated.message?.text).toContain('Точки совпадают');
+  });
+
+  it('constructs the common line of x = 1 and z = 2 and follows the bisector if an endpoint is moved', () => {
+    let state = withPoints(['A', -1, 0, 0], ['B', 3, 0, 0]);
+    state = run(state, { type: 'add-bisector-plane', a: 'A', b: 'B' });
+    const bisector = newestPlane(state);
+    state = addPlane(state, { refs: [], form: 'equation', equation: ['0', '0', '1', '2'] });
+    const horizontal = newestPlane(state);
+    const result = run(state, { type: 'add-plane-intersection', first: bisector.id, second: horizontal.id });
+    const line = result.scene.segments.at(-1)!;
+    expect(line.extend).toBe(true);
+    for (const [end, x] of [['-1', 1], ['-3', 0], ['1/2', 7 / 4]] as const) {
+      const changed = { ...result, scene: { ...result.scene, points: result.scene.points.map((point) => point.id === 'A'
+        ? { ...point, def: { kind: 'coords' as const, x: end, y: '0', z: '0' } } : point) } };
+      const byId = resolved(changed).byId;
+      const a = byId.get(line.a)!.position!;
+      const b = byId.get(line.b)!.position!;
+      expect(vEq(a, b)).toBe(false);
+      for (const point of [a, b]) {
+        expect(radEq(point.x, radDiv(radFromInt(4 * x), radFromInt(4))!)).toBe(true);
+        expect(radEq(point.z, radFromInt(2))).toBe(true);
+      }
+    }
+    const deletedWindow = run(result, { type: 'remove-section', id: horizontal.id });
+    expect(deletedWindow.scene.segments).toContainEqual(line);
+    expect(resolved(deletedWindow).byId.get(line.a)!.position).not.toBeNull();
+    const removed = run(deletedWindow, { type: 'remove-point', id: 'A' });
+    expect(removed.scene.segments).not.toContainEqual(line);
+  });
+});
+
+describe('an auxiliary plane given by equation', () => {
+  it('normalizes proportional coefficients, including negative and radical multipliers', () => {
+    const initial = withPoints();
+    const once = addPlane(initial, { refs: [], form: 'equation', equation: ['2', '2', '2', '6'] });
+    expect(newestPlane(once).equation).toEqual(['1', '1', '1', '3']);
+    for (const equation of [
+      ['1', '1', '1', '3'], ['-2', '-2', '-2', '-6'], ['√2', '√2', '√2', '3√2'],
+    ] as const) {
+      expect(addPlane(once, { refs: [], form: 'equation', equation }).scene).toBe(once.scene);
+    }
+    const invalid = addPlane(once, { refs: [], form: 'equation', equation: ['0', '0', '0', '3'] });
+    expect(invalid.scene).toBe(once.scene);
+    expect(invalid.message?.text).toContain('нулевой вектор нормали');
+  });
+
+  it('gives a shared line dependent endpoints even when the origin occupies the first candidate', () => {
+    let state = withPoints(['O', 0, 0, 0]);
+    state = addPlane(state, { refs: [], form: 'equation', equation: ['0', '0', '1', '0'] });
+    const first = newestPlane(state);
+    state = addPlane(state, { refs: [], form: 'equation', equation: ['1', '0', '0', '0'] });
+    const second = newestPlane(state);
+    const built = run(state, { type: 'add-plane-intersection', first: first.id, second: second.id });
+    const line = built.scene.segments.at(-1)!;
+    expect([line.a, line.b]).not.toContain('O');
+    for (const point of built.scene.points.slice(1)) {
+      expect(point.def.kind).toBe('cross-planes');
+      const at = resolved(built).byId.get(point.id)!.position!;
+      expect(radIsZero(at.x) && radIsZero(at.z)).toBe(true);
+    }
+    const reused = run(built, { type: 'add-plane-intersection', first: second.id, second: first.id });
+    expect(reused.scene).toBe(built.scene);
+  });
+
+  it('takes ordinary points, axis intercepts, line crossings and orthogonal projections', () => {
+    let state = addPlane(withPoints(['O', 0, 0, 0], ['P', 0, 0, 4]), {
+      refs: [], form: 'equation', equation: ['1', '1', '1', '3'],
+    });
+    const plane = newestPlane(state);
+    for (const axis of ['x', 'y', 'z'] as const) {
+      // The axis inspector and the plane inspector offer the same intersection.
+      const selections = [{ kind: 'axis' as const, axis }, { kind: 'section' as const, id: plane.id }] as const;
+      const entry = multiObjectActions(objectContext(state), selections).find(({ id }) => id === 'line-plane-point')!;
+      expect(entry.disabled).toBeFalsy();
+      if (entry.effect.kind !== 'dispatch') throw new Error('The intersection has no construction action');
+      state = run(state, ...entry.effect.actions);
+      const point = state.scene.points.at(-1)!;
+      const at = resolved(state).byId.get(point.id)!.position!;
+      expect(point.def).toMatchObject({ kind: 'cross-axis-plane', axis });
+      expect(radEq(at[axis], radFromInt(3))).toBe(true);
+    }
+
+    const ordinary = planLinePlanePoint(state.scene, resolved(state), ['O', 'P'], plane.id);
+    expect(ordinary).toMatchObject({ ok: true, def: { form: 'equation', equation: ['1', '1', '1', '3'] } });
+    const projected = planPerpendicularToPlane(state.scene, resolved(state), [], 'O', plane.id);
+    expect(projected.ok).toBe(true);
+    if (!projected.ok) return;
+    const foot = projected.scene.points.at(-1)!;
+    expect(foot.def).toMatchObject({ kind: 'foot-plane', equation: ['1', '1', '1', '3'] });
+    const deleted = run({ ...state, scene: projected.scene }, { type: 'remove-section', id: plane.id });
+    expect(resolveScene(deleted.scene).byId.get(foot.id)!.position).toEqual({ x: radFromInt(1), y: radFromInt(1), z: radFromInt(1) });
+  });
+});

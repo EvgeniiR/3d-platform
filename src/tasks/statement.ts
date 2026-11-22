@@ -269,9 +269,13 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     def.kind === 'cross-circle' ||
     def.kind === 'cross-sphere' ||
     def.kind === 'surface-route-crossing' ||
+    def.kind === 'cross-axis-plane' ||
+    def.kind === 'cross-planes' ||
+    ((def.kind === 'on-plane' || def.kind === 'foot-plane' || def.kind === 'cross-plane') && def.form === 'equation') ||
     def.kind === 'rim-angle' ||
     def.kind === 'side-angle' ||
-    (def.kind === 'cross-plane' && planeShare(def.shift)?.n !== 0n)
+    (def.kind === 'cross-plane' &&
+      (planeShare(def.shift)?.n !== 0n || (def.b !== undefined && def.bounds !== undefined)))
   )
     return null;
   if (def.kind === 'on-body') {

@@ -5,6 +5,7 @@ import { vSub, vTriple } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import {
   NOT_SKEW_PAIR,
+  EQUATION_PLANE_TASK,
   FRAME_PLANE_TASK,
   PERPENDICULAR_PLANE_TASK,
   formatPlane,
@@ -65,6 +66,7 @@ export function givenPlane(
   // The solver's own planes are those of the figure; a plane of the coordinate frame is refused at this boundary.
   if (def.form === 'coordinate' || def.form === 'axis-perpendicular') return FRAME_PLANE_TASK;
   if (def.form === 'tangent-generator') return TANGENT_PLANE_TASK;
+  if (def.form === 'equation') return EQUATION_PLANE_TASK;
   const lost = ref.refs.find((id) => !byId.has(id));
   if (lost !== undefined) return missing?.(lost) ?? tr('Точка {{0}} не найдена', [lost]);
   const at = (id: string) => byId.get(id) as Pt;

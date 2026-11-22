@@ -51,9 +51,11 @@ import { MAX_POLYGON_NAME_LENGTH, MAX_POLYGON_VERTICES, polygonErrorText, polygo
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
 import { bodyBodyRefs } from '../model/bodies';
+import type { PlaneEquation } from '../model/planeEquation';
 import { COORDINATE_AXES, COORDINATE_PLANES, type CoordinateAxis, type CoordinatePlane } from '../model/coordinateFrame';
 import {
   COORDINATE_PLANE_FORMS,
+  EQUATION_PLANE_TASK,
   PERPENDICULAR_PLANE_TASK,
   PLANE_FORMS,
   readPlaneRef,
@@ -217,6 +219,10 @@ function planeFormPart(value: unknown, path: string, issues: Issues): { ok: true
     issues.error(path, tr('плоскость системы координат задаётся только плоскостью в пространстве и построенными на ней точками'));
     return { ok: false };
   }
+  if (value === 'equation') {
+    issues.error(path, tr('Уравнение задаёт вспомогательную плоскость в пространстве.'));
+    return { ok: false };
+  }
   if (!isOneOf(PLANE_FORMS, value)) {
     issues.error(path, tr('неизвестный способ задать плоскость'));
     return { ok: false };
@@ -226,7 +232,7 @@ function planeFormPart(value: unknown, path: string, issues: Issues): { ok: true
 
 /** The same for the plane a point is projected onto, which may also be a frame plane (D-102). */
 function pointPlaneFormPart(value: unknown, path: string, issues: Issues): { ok: true; form: PointPlaneForm | undefined } | { ok: false } {
-  if (isOneOf(COORDINATE_PLANE_FORMS, value) || value === 'tangent-generator') return { ok: true, form: value };
+  if (isOneOf(COORDINATE_PLANE_FORMS, value) || value === 'tangent-generator' || value === 'equation') return { ok: true, form: value };
   return planeFormPart(value, path, issues);
 }
 
@@ -252,6 +258,7 @@ function parsePlaneSlot(
     return issues.error(path, spec.plane ? planeStructureMessage(threePointPlaneOnly(spec)) : tr('нужен список имён точек'));
   }
   if (value.form === undefined) return issues.error(`${path}.form`, tr('плоскость по трём точкам записывается списком'));
+  if (value.form === 'equation') return issues.error(`${path}.form`, planeStructureMessage(EQUATION_PLANE_TASK));
   const form = planeFormPart(value.form, `${path}.form`, issues);
   if (!form.ok || form.form === undefined) return null;
   if (form.form === 'perpendicular-line') return issues.error(`${path}.form`, planeStructureMessage(PERPENDICULAR_PLANE_TASK));
@@ -302,27 +309,48 @@ function lineEndsPart(
  * face or three points — at least three, as always; with one, `readPlaneRef` checks the
  * layout of its roles. Whether the ids exist is checked with every other reference.
  */
-function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues): { refs: string[]; form?: PlaneForm } | null;
-function definitionPlanePart(
-  value: Record<string, unknown>,
-  path: string,
+type ParsedPlane<F extends PointPlaneForm = PointPlaneForm> = PointPlaneRef<F> & { refs: string[] };
+
+function parsePlaneRef(
+  refs: string[],
+  form: PointPlaneForm | undefined,
+  rawEquation: unknown,
+  refsPath: string,
+  equationPath: string,
   issues: Issues,
-  options: { frame: true },
-): { refs: string[]; form?: PointPlaneForm } | null;
+): ParsedPlane | null {
+  let equation: PlaneEquation | undefined;
+  if (form === 'equation') {
+    if (!Array.isArray(rawEquation) || rawEquation.length !== 4 || !rawEquation.every(isString)) {
+      return issues.error(equationPath, tr('Для уравнения плоскости нужны четыре коэффициента'));
+    }
+    equation = [rawEquation[0], rawEquation[1], rawEquation[2], rawEquation[3]];
+  }
+  const read = readPlaneRef({ refs, form, equation });
+  if (typeof read === 'string') return issues.error(equation === undefined ? refsPath : equationPath, planeStructureMessage(read));
+  return {
+    refs,
+    ...(form === undefined ? {} : { form }),
+    ...(read.form === 'equation' ? { equation: read.equation } : {}),
+  };
+}
+
+function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues): ParsedPlane<PlaneForm> | null;
+function definitionPlanePart(value: Record<string, unknown>, path: string, issues: Issues, options: { frame: true }): ParsedPlane | null;
 function definitionPlanePart(
   value: Record<string, unknown>,
   path: string,
   issues: Issues,
   options?: { frame: true },
-): { refs: string[]; form?: PointPlaneForm } | null {
+): ParsedPlane | null {
   const form = options?.frame ? pointPlaneFormPart(value.form, `${path}.form`, issues) : planeFormPart(value.form, `${path}.form`, issues);
-  // A frame plane is given by no point or by one, so the three-point minimum does not apply to it.
-  const list = refsOf(value.refs, `${path}.refs`, form.ok && isOneOf(COORDINATE_PLANE_FORMS, form.form) ? 0 : 3, issues);
-  if (!form.ok || !list) return null;
+  if (!form.ok) return null;
+  const refsPath = `${path}.refs`;
+  const list = refsOf(value.refs, refsPath, form.form === undefined ? 3 : 0, issues);
+  if (!list) return null;
+  // Some existing face-based point definitions store the face's whole cycle as a traversal.
   if (form.form === undefined) return { refs: list };
-  const read = readPlaneRef({ refs: list, form: form.form });
-  if (typeof read === 'string') return issues.error(`${path}.refs`, planeStructureMessage(read));
-  return { refs: list, form: form.form };
+  return parsePlaneRef(list, form.form, value.equation, refsPath, `${path}.equation`, issues);
 }
 
 function offsetLengthPart(
@@ -372,13 +400,12 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const list = refs(value.refs, `${path}.refs`, 0);
       const form = pointPlaneFormPart(value.form, `${path}.form`, issues);
       if (list === null || !form.ok) return null;
-      const structure = readPlaneRef(form.form === undefined ? { refs: list } : { refs: list, form: form.form });
-      if (typeof structure === 'string') return issues.error(`${path}.refs`, planeStructureMessage(structure));
+      const plane = parsePlaneRef(list, form.form, value.equation, `${path}.refs`, `${path}.equation`, issues);
       const solve = axisPart(value.solve, `${path}.solve`, issues);
       const first = expression(value.first, `${path}.first`, issues);
       const second = expression(value.second, `${path}.second`, issues);
-      if (solve === null || first === null || second === null) return null;
-      return { kind: 'on-plane', refs: list, ...(form.form === undefined ? {} : { form: form.form }), solve, first, second };
+      if (!plane || solve === null || first === null || second === null) return null;
+      return { kind: 'on-plane', ...plane, solve, first, second };
     }
     case 'translate': {
       if (!isString(value.point) || !isString(value.a) || !isString(value.b))
@@ -566,6 +593,23 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const first = lineEndsPart(value, path, issues);
       if (!first) return null;
       return { kind: 'cross-lines', a: value.a, ...first, c: value.c, d: value.d };
+    }
+    case 'cross-axis-plane': {
+      const axis = axisPart(value.axis, `${path}.axis`, issues);
+      if (!isRecord(value.plane)) return issues.error(`${path}.plane`, tr('Нужна плоскость'));
+      const plane = definitionPlanePart(value.plane, `${path}.plane`, issues, { frame: true });
+      return axis === null || !plane ? null : { kind: 'cross-axis-plane', axis, plane };
+    }
+    case 'cross-planes': {
+      if (!Array.isArray(value.planes) || value.planes.length !== 2 || !isRecord(value.planes[0]) || !isRecord(value.planes[1])) {
+        return issues.error(`${path}.planes`, tr('Нужны две плоскости'));
+      }
+      if (typeof value.offset !== 'number' || !Number.isSafeInteger(value.offset) || value.offset < 0) {
+        return issues.error(`${path}.offset`, tr('Положение точки на общей прямой должно быть целым неотрицательным числом'));
+      }
+      const first = definitionPlanePart(value.planes[0], `${path}.planes[0]`, issues, { frame: true });
+      const second = definitionPlanePart(value.planes[1], `${path}.planes[1]`, issues, { frame: true });
+      return first && second ? { kind: 'cross-planes', planes: [first, second], offset: value.offset } : null;
     }
     case 'cross-plane': {
       if (!isString(value.a)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
@@ -1201,21 +1245,14 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
       continue;
     }
     const plane = [...item.plane] as string[];
-    const ref: PointPlaneRef = form.form === undefined ? { refs: plane } : { refs: plane, form: form.form };
+    const ref = parsePlaneRef(plane, form.form, item.equation, `${at}.plane`, `${at}.equation`, issues);
+    if (!ref) continue;
     let broken = false;
     for (const id of plane) {
       if (!ids.has(id)) {
         issues.error(`${at}.plane`, tr('точка «{{0}}» в сцене не найдена', [id]));
         broken = true;
       }
-    }
-    const structure = readPlaneRef(ref, { exactlyThree: form.form === undefined });
-    if (typeof structure === 'string') {
-      issues.error(
-        `${at}.plane`,
-        form.form === undefined ? tr('три точки плоскости должны быть различны') : planeStructureMessage(structure),
-      );
-      broken = true;
     }
     // What is cut. An absent field means the polyhedron — exactly like an empty task field —
     // and the name of a round body means that body. There can be no third option: an unknown
@@ -1250,7 +1287,8 @@ function parseSections(raw: unknown, path: string, ids: ReadonlySet<string>, bod
     sections.push({
       id,
       plane,
-      ...(form.form === undefined ? {} : { form: form.form }),
+      ...(ref.form === undefined ? {} : { form: ref.form }),
+      ...(ref.equation === undefined ? {} : { equation: ref.equation }),
       ...(target === undefined ? {} : { target }),
       ...(target === SPACE_TARGET && isString(item.name) && item.name !== '' ? { name: item.name } : {}),
       ...(shift.value === undefined ? {} : { shift: shift.value }),
@@ -2572,6 +2610,8 @@ export function canonicalScene(scene: Scene): Scene {
       case 'face-circumcenter':
       case 'cross-lines':
       case 'cross-plane':
+      case 'cross-axis-plane':
+      case 'cross-planes':
       case 'foot-plane':
       case 'foot-line':
       case 'reflect-point':

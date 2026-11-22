@@ -23,7 +23,6 @@ import {
   readPlaneRef,
   type PlaneDef,
   samePlaneRef,
-  type PointPlaneForm,
   type PointPlaneRef,
 } from './planeRef';
 import {
@@ -124,7 +123,7 @@ export function tangentContact(scene: Scene, def: PlaneDef): { body: SceneBody; 
  * (Oxy, Oyz, Ozx) and any other plane by its letter. A display rule, the records hold codes (D-103); a
  * coordinate plane takes no letter, so the next free one is still α.
  */
-export function spacePlaneLabel(section: Pick<SceneSection, 'plane' | 'form' | 'name'>): string | undefined {
+export function spacePlaneLabel(section: Pick<SceneSection, 'plane' | 'form' | 'equation' | 'name'>): string | undefined {
   const frame = coordinatePlaneOf(sectionPlaneRef(section));
   return frame === null ? section.name : coordinatePlaneLabel(frame);
 }
@@ -142,7 +141,7 @@ export function spacePlaneName(scene: Scene, ref: PointPlaneRef): string {
   return spacePlaneLetter(scene, ref) ?? describePlane(scene, ref, 'field');
 }
 
-export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plane' | 'form'>): string {
+export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plane' | 'form' | 'equation'>): string {
   const letter = spacePlaneLetter(scene, sectionPlaneRef(section));
   if (letter !== null) return letter;
   return section.form === undefined
@@ -162,7 +161,7 @@ export function sectionPlaneName(scene: Scene, section: Pick<SceneSection, 'plan
  */
 export function describeSection(
   scene: Scene,
-  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift' | 'form' | 'name'>>,
+  section: Pick<SceneSection, 'plane'> & Partial<Pick<SceneSection, 'target' | 'shift' | 'form' | 'equation' | 'name'>>,
   /**
    * The case the sentence around it needs. The head noun is the only word that declines —
    * the body stands in the genitive either way, and the letters do not decline at all — so
@@ -173,7 +172,7 @@ export function describeSection(
 ): string {
   if (section.target === SPACE_TARGET) {
     const head = grammaticalCase === 'dative' ? tr('плоскости') : tr('плоскость');
-    return `${head} ${spacePlaneLabel({ plane: section.plane, form: section.form, name: section.name }) ?? sectionPlaneName(scene, { plane: section.plane, form: section.form })}`;
+    return `${head} ${spacePlaneLabel(section) ?? sectionPlaneName(scene, section)}`;
   }
   const body = section.target === undefined ? null : scene.bodies.find((candidate) => candidate.id === section.target);
   const of = body ? `${sectionBodyOf(body.kind)} ` : '';
@@ -186,7 +185,7 @@ export function describeSection(
   // so the two signs cannot be read as one: «сечение ∥ (K, L ∥ SC)».
   const moved = planeShare(section.shift)?.n !== 0n;
   if (section.form !== undefined) {
-    const ref = sectionPlaneRef({ plane: section.plane, form: section.form });
+    const ref = sectionPlaneRef(section);
     return moved ? `${head} ${of}∥ ${describePlane(scene, ref, 'field')}` : `${head} ${of}${describePlane(scene, ref, 'phrase')}`;
   }
   return `${head} ${of}${moved ? '∥ ' : ''}${section.plane.map((id) => pointName(scene, id)).join('')}`;
@@ -471,7 +470,7 @@ function onFaceForDisplay(
  * face traversal — «ABCD», as a statement and a solution name it — and a plane given by
  * parallelism in its bracketed field style, «(K, L ∥ CS)».
  */
-function definitionPlaneName(scene: Scene, def: { refs: readonly string[]; form?: PointPlaneForm }): string {
+function definitionPlaneName(scene: Scene, def: PointPlaneRef): string {
   const letter = spacePlaneLetter(scene, definitionPlaneRef(def));
   if (letter !== null) return letter;
   if (def.form === undefined) return faceName(scene, def.refs);
@@ -689,6 +688,13 @@ export function describeDefinition(
             lineNameForDisplay(scene, def.c, def.d),
           ])
         : tr('пересечение {{0}} и {{1}}', [lineNameForDisplay(scene, def.a, def.b), lineNameForDisplay(scene, def.c, def.d)]);
+    case 'cross-axis-plane':
+      return tr('пересечение оси {{0}} с плоскостью {{1}}', [axisLabel(def.axis), definitionPlaneName(scene, def.plane)]);
+    case 'cross-planes':
+      return tr('на общей прямой плоскостей {{0}} и {{1}}', [
+        definitionPlaneName(scene, def.planes[0]),
+        definitionPlaneName(scene, def.planes[1]),
+      ]);
     case 'cross-plane':
       if (def.b !== undefined && def.bounds) {
         return tr('пересечение ребра {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)]);

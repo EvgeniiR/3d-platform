@@ -4,6 +4,7 @@ import { tr } from '../../i18n/messages';
 
 import { capitalize } from '../../math/format';
 import {
+  EQUATION_PLANE_TASK,
   FRAME_PLANE_TASK,
   PERPENDICULAR_PLANE_TASK,
   TANGENT_PLANE_TASK,
@@ -39,7 +40,7 @@ import {
   staleSectionParts,
   withSectionStyle,
 } from '../sectionConstructions';
-import { ALL_COORDINATE_PLANES_STAND, planCoordinatePlanes } from '../planeConstructions';
+import { ALL_COORDINATE_PLANES_STAND, planBisectorPlane, planCoordinatePlanes } from '../planeConstructions';
 import { shiftAllowed } from '../sectionShift';
 import { planSectionPolyhedra } from '../sectionPolyhedra';
 import { followLiquidLevel, isLevelSection, planLiquid, type LiquidLeftovers, type LiquidTarget } from '../liquidLevel';
@@ -63,6 +64,7 @@ export type SectionAction =
    * or points together with the lines or the plane it is parallel to (`PlaneRef`).
    */
   | { type: 'add-section'; plane: PointPlaneRef; target?: string }
+  | { type: 'add-bisector-plane'; a: string; b: string }
   /**
    * The tangent plane of a round solid at the point a press landed on: the point and the plane are one history
    * step, and nothing at all is built where the plane is not defined (an end of the solid, its axis).
@@ -230,7 +232,7 @@ export const sectionHandlers: Handlers<SectionAction> = {
    * touches it is explained by `resolveSections`, and the object lives in the document with its own reason.
    */
   'add-section': (state, action) => {
-    if (!validSectionPlaneRef(state.scene, action.plane)) return state;
+    if (action.plane.form !== 'equation' && !validSectionPlaneRef(state.scene, action.plane)) return state;
     const resolved = resolveScene(state.scene);
     const faces = computeFigure(state.scene, resolved).faces;
     // The form refuses before the press; the reducer asks the same function again, so a
@@ -244,6 +246,15 @@ export const sectionHandlers: Handlers<SectionAction> = {
       };
     const plane = sectionPlaneRef(plan);
     return builtSection(state, withSection(state.scene, plane, plan.target), sectionId(plane, plan.target));
+  },
+
+  'add-bisector-plane': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const faces = computeFigure(state.scene, resolved).faces;
+    const plan = planBisectorPlane(state.scene, resolved, faces, action.a, action.b);
+    if (!plan.ok) return { ...state, message: note(plan.reason) };
+    if (plan.existing) return { ...state, message: note(tr('Такая плоскость уже построена.')) };
+    return builtSection(state, plan.scene, plan.id);
   },
 
   'add-tangent-plane-at': (state, action) => {
@@ -595,7 +606,10 @@ export const sectionHandlers: Handlers<SectionAction> = {
     if (sectionShifted(section)) return { ...state, message: captureRefusal(key, shiftedSectionReason(state.scene, section)) };
     if (section.form === 'perpendicular-line') return { ...state, message: captureRefusal(key, PERPENDICULAR_PLANE_TASK) };
     if (isSolverBlindForm(section.form)) {
-      return { ...state, message: captureRefusal(key, section.form === 'tangent-generator' ? TANGENT_PLANE_TASK : FRAME_PLANE_TASK) };
+      const reason = section.form === 'equation'
+        ? EQUATION_PLANE_TASK
+        : section.form === 'tangent-generator' ? TANGENT_PLANE_TASK : FRAME_PLANE_TASK;
+      return { ...state, message: captureRefusal(key, reason) };
     }
     if (section.form !== undefined && !spec.planeDefinitions) return { ...state, message: captureRefusal(key, threePointPlaneOnly(spec)) };
     const value = sectionSlotValue(section);

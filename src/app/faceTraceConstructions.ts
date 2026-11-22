@@ -5,7 +5,7 @@ import { sameDefinition } from '../model/definitions';
 import { isFaceBoundaryEdge } from '../model/faceTrace';
 import type { FigureFace } from '../model/figure';
 import { edgeKeys, positionOf } from '../model/parallelPlans';
-import { readPlaneRef, type PointPlaneRef } from '../model/planeRef';
+import { copyPlaneRef, readPlaneRef, type PointPlaneRef } from '../model/planeRef';
 import { resolvePolyhedra } from '../model/polyhedra';
 import { lineNameForDisplay, pointName } from '../model/sceneNames';
 import {
@@ -37,6 +37,7 @@ function anchorsOf(ref: PointPlaneRef): readonly string[] {
     case 'parallel-line':
       return plane.points;
     case 'coordinate':
+    case 'equation':
       return [];
     default:
       return [plane.point];
@@ -85,8 +86,7 @@ function placeTraceEnd(
     kind: 'cross-plane',
     a,
     b,
-    refs: [...ref.refs],
-    ...(ref.form === undefined ? {} : { form: ref.form }),
+    ...copyPlaneRef(ref),
     bounds: { refs: [...face.ids], ...(tip === undefined ? {} : { tip }) },
   };
   const existing =

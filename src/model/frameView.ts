@@ -33,6 +33,9 @@ export function usesFrame(def: PointDef): boolean {
     case 'tetrahedron-box':
       // A completed parallelepiped is an exact construction the solvers have not learned: it stays out of their sight.
       return true;
+    case 'cross-axis-plane':
+    case 'cross-planes':
+      return true;
     case 'cross-plane':
       return def.form === 'perpendicular-line' || isSolverBlindForm(def.form);
     case 'reflect-plane':
@@ -99,19 +102,21 @@ export function solverFrameView(source: Scene): SolverFrameView {
       const reason =
         seed.def.kind === 'tetrahedron-box'
           ? BOX_CONSTRUCTION(name)
-          : seed.def.kind === 'cross-sphere'
-            ? SPHERE_INTERSECTION_CONSTRUCTION(name)
-            : seed.def.kind === 'cross-plane' && seed.def.b !== undefined && seed.def.bounds !== undefined
-              ? FACE_TRACE_CONSTRUCTION(name)
-              : seed.def.kind === 'dihedral-arm'
-                ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
-                  : seed.def.kind === 'ray-length' || seed.def.kind === 'sss-point'
-                    ? LENGTH_CONSTRUCTION(name)
-                      : seed.def.kind === 'surface-route-crossing'
-                        ? tr('Точка {{0}} зависит от маршрута по поверхности, который пока не поддерживается в автоматических решениях', [name])
-            : usesUnreadConstruction(seed.def)
-              ? UNREAD_CONSTRUCTION(name)
-              : FRAME_CONSTRUCTION(name);
+          : equationDependent(seed.def)
+            ? EQUATION_CONSTRUCTION(name)
+            : seed.def.kind === 'cross-sphere'
+              ? SPHERE_INTERSECTION_CONSTRUCTION(name)
+              : seed.def.kind === 'cross-plane' && seed.def.b !== undefined && seed.def.bounds !== undefined
+                ? FACE_TRACE_CONSTRUCTION(name)
+                : seed.def.kind === 'dihedral-arm'
+                  ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
+                    : seed.def.kind === 'ray-length' || seed.def.kind === 'sss-point'
+                      ? LENGTH_CONSTRUCTION(name)
+                        : seed.def.kind === 'surface-route-crossing'
+                          ? tr('Точка {{0}} зависит от маршрута по поверхности, который пока не поддерживается в автоматических решениях', [name])
+              : usesUnreadConstruction(seed.def)
+                ? UNREAD_CONSTRUCTION(name)
+                : FRAME_CONSTRUCTION(name);
       excluded.set(id, reason);
     }
   }
@@ -125,6 +130,24 @@ export function solverFrameView(source: Scene): SolverFrameView {
   }
   return { scene: view, excluded };
 }
+
+function equationDependent(def: PointDef): boolean {
+  switch (def.kind) {
+    case 'on-plane':
+    case 'cross-plane':
+    case 'foot-plane':
+      return def.form === 'equation';
+    case 'cross-axis-plane':
+      return def.plane.form === 'equation';
+    case 'cross-planes':
+      return def.planes.some((plane) => plane.form === 'equation');
+    default:
+      return false;
+  }
+}
+
+const EQUATION_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} построена от плоскости, заданной уравнением; площадка пока не решает задачи с такими построениями', [name]);
 
 const FRAME_CONSTRUCTION = (name: string): string =>
   tr('Точка {{0}} построена от координатных осей или плоскостей; площадка пока не решает задачи с такими построениями', [name]);

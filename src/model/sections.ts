@@ -144,6 +144,7 @@ export interface ResolvedSection {
   plane: string[];
   /** How `plane` fixes the plane, exactly as on the stored object; absent means three points. */
   form?: PointPlaneForm;
+  equation?: SceneSection['equation'];
   /** What is cut; absent means the polyhedron, exactly as on the stored object. */
   target?: string;
   /** The stored share the plane is moved by (`SceneSection.shift`); absent means none. */
@@ -531,7 +532,7 @@ export function sectionShiftRange(
   scene: Scene,
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
-  section: Pick<SceneSection, 'plane' | 'form' | 'target'>,
+  section: Pick<SceneSection, 'plane' | 'form' | 'equation' | 'target'>,
 ): SectionShiftRange | string {
   const unresolved = unresolvedPlanePoint(resolved, section);
   if (unresolved) return unresolved;
@@ -573,7 +574,7 @@ function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSectio
  * definition's own, and it is the normal a stored share is measured along — for three points
  * exactly the (P₂ − P₁) × (P₃ − P₁) every share was written against.
  */
-export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section: Pick<SceneSection, 'plane' | 'form'>): Plane | string {
+export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section: Pick<SceneSection, 'plane' | 'form' | 'equation'>): Plane | string {
   const def = readPlaneRef(sectionPlaneRef(section), { exactlyThree: section.form === undefined });
   if (typeof def === 'string') return def;
   const outcome = resolvePlaneDef(
@@ -618,6 +619,7 @@ export function resolveSections(scene: Scene, resolved: ResolvedScene, faces: re
       id: section.id,
       plane: section.plane,
       ...(section.form === undefined ? {} : { form: section.form }),
+      ...(section.equation === undefined ? {} : { equation: section.equation }),
       ...(section.target === undefined ? {} : { target: section.target }),
       ...(section.shift === undefined ? {} : { shift: section.shift }),
       color: section.color,

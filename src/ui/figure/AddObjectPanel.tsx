@@ -164,11 +164,11 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <PolygonForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
-        <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
+        <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} scale={props.state.scale} />
       </div>
       {planesOnly ? null : (
         <div hidden={kind !== 'plane'} inert={kind !== 'plane'}>
-          <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} plane />
+          <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} scale={props.state.scale} plane />
         </div>
       )}
       <div hidden={kind !== 'body'} inert={kind !== 'body'}>

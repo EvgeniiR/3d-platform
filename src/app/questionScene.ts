@@ -82,7 +82,7 @@ export function definitionShape(def: PointDef): object {
     case 'on-face':
       return { kind: def.kind, refs: def.refs };
     case 'on-plane':
-      return { kind: def.kind, refs: def.refs, form: def.form, solve: def.solve };
+      return { kind: def.kind, refs: def.refs, form: def.form, ...(def.equation === undefined ? {} : { equation: def.equation }), solve: def.solve };
     case 'translate':
       return { kind: def.kind, point: def.point, a: def.a, b: def.b };
     case 'tetrahedron-box':
@@ -103,6 +103,8 @@ export function definitionShape(def: PointDef): object {
     case 'cross-sphere':
     case 'cross-lines':
     case 'cross-plane':
+    case 'cross-axis-plane':
+    case 'cross-planes':
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':

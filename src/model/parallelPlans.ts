@@ -22,7 +22,7 @@ import { capitalize } from '../math/format';
 import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { topologyEdgeKeys, type FigureFace } from './figure';
 import { lineThroughBody, type ChordEnd } from './parallelLine';
-import { readPlaneRef, resolvePlaneDef, type PointPlaneForm } from './planeRef';
+import { copyPlaneRef, readPlaneRef, resolvePlaneDef, type PointPlaneRef } from './planeRef';
 import { resolveScene } from './resolveScene';
 import { faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { addPoint, canonicalEdgeKey, findPointByDefinition, suggestAuxName } from './sceneObjects';
@@ -268,9 +268,7 @@ export type ImagePlan =
     };
 
 /** A plane as a record writes it. */
-export interface PlaneOfRecord {
-  refs: readonly string[];
-  form?: PointPlaneForm;
+export interface PlaneOfRecord extends PointPlaneRef {
   shift?: string;
 }
 
@@ -290,7 +288,7 @@ function planeNormal(scene: Scene, resolved: ResolvedScene, plane: PlaneOfRecord
     }
     return tr('Грань вырождена: все её вершины лежат на одной прямой');
   }
-  const read = readPlaneRef({ refs: plane.refs, form: plane.form });
+  const read = readPlaneRef(plane);
   if (typeof read === 'string') return read;
   const of = resolvePlaneDef(
     read,
@@ -326,15 +324,14 @@ export function planImage(scene: Scene, point: string, along: readonly [string, 
   if (typeof normal === 'string') return fail(normal);
   if (radIsZero(vDot(normal, direction))) {
     const named =
-      plane.form === undefined ? faceName(scene, plane.refs) : describePlane(scene, { refs: plane.refs, form: plane.form }, 'field');
+      plane.form === undefined ? faceName(scene, plane.refs) : describePlane(scene, plane, 'field');
     return fail(tr('Прямая {{0}} параллельна плоскости {{1}}: проекции вдоль неё нет', [alongText, named]));
   }
   const def: PointDef = {
     kind: 'cross-plane',
     a: point,
     along: [along[0], along[1]],
-    refs: [...plane.refs],
-    ...(plane.form === undefined ? {} : { form: plane.form }),
+    ...copyPlaneRef(plane),
     ...(plane.shift === undefined ? {} : { shift: plane.shift }),
   };
   const placed = placePoint(scene, def, null);

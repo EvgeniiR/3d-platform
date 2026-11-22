@@ -29,12 +29,12 @@ import { radIsZero } from '../math/rad';
 import { vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import type { FigureFace } from '../model/figure';
 import { NO_COORDINATES, edgeKeys, planChord, planImage, placePoint, pointStandingAt, positionOf } from '../model/parallelPlans';
-import { formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from '../model/planeRef';
+import { copyPlaneRef, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PlaneForm } from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
 import { faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from '../model/sceneNames';
-import { canonicalEdgeKey, segmentId, withSegment } from '../model/sceneObjects';
+import { canonicalEdgeKey, sectionPlaneRef, segmentId, withSegment } from '../model/sceneObjects';
 import { describePlane, sectionPlaneName } from '../model/sceneWording';
-import type { PointDef, ResolvedScene, Scene } from '../model/types';
+import type { PointDef, ResolvedScene, Scene, SceneSection } from '../model/types';
 import { planSectionParts, sectionShifted } from './sectionConstructions';
 import type { SceneObjectSelection } from './selection';
 
@@ -142,7 +142,7 @@ export const MOVED_ROUND_SECTION_TARGET = tr(
 
 interface TargetPlane {
   /** How a `cross-plane` point is written against this plane. */
-  def: { refs: string[]; form?: Extract<PointDef, { kind: 'cross-plane' }>['form']; shift?: string };
+  def: { refs: string[]; form?: Extract<PointDef, { kind: 'cross-plane' }>['form']; equation?: SceneSection['equation']; shift?: string };
   /** The plane's normal, for parallel tests; the plane's place is asked of the point resolved against it. */
   normal: V3;
   /** «BCC₁B₁», «MNK», «(K, L ∥ BB₁)» — as the class names the plane. */
@@ -189,8 +189,7 @@ function targetPlane(scene: Scene, resolved: ResolvedScene, target: ProjectionTa
   if (typeof base === 'string') return base;
   return {
     def: {
-      refs: [...section.plane],
-      ...(section.form === undefined ? {} : { form: section.form }),
+      ...copyPlaneRef(sectionPlaneRef(section)),
       ...(shifted && section.shift !== undefined ? { shift: section.shift } : {}),
     },
     normal: base.normal,
