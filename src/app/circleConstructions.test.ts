@@ -43,7 +43,9 @@ describe('teacher circle constructions', () => {
     for (const first of ['face-incircle', 'face-circumcircle'] as const) {
       let state = prepared(first);
       const initialCenter = state.scene.points.find((point) => point.role === 'aux')!;
-      const refs = state.scene.circles[0].refs;
+      const circle = state.scene.circles[0];
+      if (circle.kind !== first) throw new Error('Expected a face circle');
+      const { refs } = circle;
       state = reducer(state, { type: 'add-face-circle', kind: first === 'face-incircle' ? 'face-circumcircle' : 'face-incircle', refs });
       const center = state.scene.points.find((point) => point.id === initialCenter.id)!;
       expect(center.def.kind).toBe('face-common-circle-center');
@@ -62,7 +64,9 @@ describe('teacher circle constructions', () => {
 
   it('refuses radii when a former common centre is no longer valid', () => {
     let state = prepared();
-    state = reducer(state, { type: 'add-face-circle', kind: 'face-circumcircle', refs: state.scene.circles[0].refs });
+    const incircle = state.scene.circles[0];
+    if (incircle.kind !== 'face-incircle') throw new Error('Expected a face incircle');
+    state = reducer(state, { type: 'add-face-circle', kind: 'face-circumcircle', refs: incircle.refs });
     let scene = state.scene;
     for (const point of scene.points) {
       if (point.role === 'vertex' && point.def.kind === 'coords' && point.def.x === '4') {
@@ -78,6 +82,7 @@ describe('teacher circle constructions', () => {
   it('identifies an existing opposite vertex without a duplicate or a misleading refusal', () => {
     const state = prepared('face-circumcircle');
     const circle = state.scene.circles[0];
+    if (circle.kind !== 'face-circumcircle') throw new Error('Expected a face circumcircle');
     const outcome = constructCircle(state.scene, circle.id, 'antipode', circle.refs[0]);
     expect(outcome.ok).toBe(false);
     if (outcome.ok) throw new Error('Expected already-existing point notice');
@@ -164,6 +169,7 @@ describe('teacher circle constructions', () => {
     const faces = computeFigure(state.scene, resolveScene(state.scene)).faces;
     const context = { state, faces };
     const direct = objectActions(context, { kind: 'circle', id: circle.id }).find((action) => action.id === 'remove-circle');
+    if (circle.kind !== 'face-incircle') throw new Error('Expected a face incircle');
     const fromFace = objectActions(context, { kind: 'face', ids: circle.refs }).find((action) => action.id === 'face-incircle');
     expect(direct?.confirm?.consequence).toContain('точк');
     expect(fromFace?.confirm).toEqual(direct?.confirm);

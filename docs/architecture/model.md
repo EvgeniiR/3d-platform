@@ -192,9 +192,9 @@ is the teacher's own mark and keeps its group in the scene. Display traversal of
 
 A **surface route** through two adjacent rectangular hull faces is stored as a dependent crossing point whose face and endpoint references determine the folded strokes and exact developed length.
 
-**Face circles** (`Scene.circles`) hold a meaning (which circle, which face); `src/model/faceCircles.ts`
-resolves center, plane and the radius squared, because r² stays exact where r is not and the root and `≈`
-appear only at presentation. A circle is a circle on the net (rigid motion) and an ellipse in the
+**Circles** (`Scene.circles`) are defined by a face, three points, or a center and radius in a named plane.
+`src/model/circles.ts` resolves the center, normal and squared radius, and reads a circular section’s live
+contour from its cutting plane and body. A face circle stays a circle on the net (rigid motion) and an ellipse in the
 orthographic drawing. Points on it use `PointDef.on-circle` (rational stereographic half-chart),
 `cross-circle` records an ordered intersection branch and never jumps to a tangent when the second
 vanishes. Placement is shared by previews, clicks and context placement (`app/circlePlacement.ts`); an

@@ -7,20 +7,21 @@ import { circleClickToPointDef, circlePointFrame, pointOnCircle, type CirclePoin
 import { resolveScene } from './resolveScene';
 import { addPoint, withCircle, withSegment, withoutCircle, withoutPoint } from './sceneObjects';
 import { rebuildFromTemplate, sceneFromTemplate } from './sceneTemplate';
-import type { SceneCircle } from './types';
+import type { FaceCircle, FaceCircleKind } from './types';
 import { cubeScene } from '../test/scenes';
 
-function frameFor(circle: SceneCircle, corners: V3[]): CirclePointFrame {
+function frameFor(circle: FaceCircle, corners: V3[]): CirclePointFrame {
   const frame = circlePointFrame(circle, corners);
   if (typeof frame === 'string') throw new Error(frame);
   return frame;
 }
-function fixture(kind: SceneCircle['kind'] = 'face-incircle') {
+function fixture(kind: FaceCircleKind = 'face-incircle') {
   const initial = cubeScene('4');
   const resolved = resolveScene(initial);
   const face = computeFigure(initial, resolved).faces[0];
   const scene = withCircle(initial, kind, face.ids);
   const circle = scene.circles[0];
+  if (circle.kind !== 'face-incircle' && circle.kind !== 'face-circumcircle') throw new Error('Expected a face circle');
   const frame = frameFor(
     circle,
     circle.refs.map((id) => resolved.byId.get(id)!.position!),
@@ -40,7 +41,7 @@ describe('exact face-circle points', () => {
     const resolved = resolveScene(scene);
     for (const face of computeFigure(scene, resolved).faces) {
       for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
-        const circle: SceneCircle = { id: 'circle', refs: face.ids, kind };
+        const circle: FaceCircle = { id: 'circle', refs: face.ids, kind };
         const frame = frameFor(
           circle,
           face.ids.map((id) => resolved.byId.get(id)!.position!),
@@ -70,7 +71,7 @@ describe('exact face-circle points', () => {
           );
           const transformed = rotated.map((point) => vScale(point, inverse));
           for (const kind of ['face-incircle', 'face-circumcircle'] as const) {
-            const circle: SceneCircle = { id: 'circle', kind, refs: ['a', 'b', 'c', 'd'] };
+            const circle: FaceCircle = { id: 'circle', kind, refs: ['a', 'b', 'c', 'd'] };
             const frame = frameFor(circle, transformed);
             for (const chart of ['positive', 'negative'] as const)
               for (let n = -4; n <= 4; n += 1) {
@@ -86,7 +87,7 @@ describe('exact face-circle points', () => {
     for (const size of ['0.000000001', '0.0001', '1', '10000', '1000000000']) {
       const built = sceneFromTemplate('cube', { a: size });
       if (!built.ok) throw new Error(built.error);
-      const circle: SceneCircle = { id: 'circle', kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] };
+      const circle: FaceCircle = { id: 'circle', kind: 'face-incircle', refs: ['A', 'B', 'C', 'D'] };
       const resolved = resolveScene(built.scene);
       const frame = frameFor(
         circle,
@@ -137,7 +138,7 @@ describe('exact face-circle points', () => {
     const zero = parseExact('0');
     const one = parseExact('1');
     const corners = [v3int(0, 0, 0), v3(width, zero, zero), v3(width, one, zero), v3int(0, 1, 0)];
-    const circle: SceneCircle = { id: 'circle', kind: 'face-circumcircle', refs: ['a', 'b', 'c', 'd'] };
+    const circle: FaceCircle = { id: 'circle', kind: 'face-circumcircle', refs: ['a', 'b', 'c', 'd'] };
     const frame = frameFor(circle, corners);
     expect(radSqrt(frame.radiusSq)).toBeNull();
     for (let n = -4; n <= 4; n += 1) {
@@ -148,7 +149,7 @@ describe('exact face-circle points', () => {
   });
 
   it('refuses an inexpressible plane frame instead of approximating coordinates', () => {
-    const circle: SceneCircle = { id: 'circle', kind: 'face-circumcircle', refs: ['a', 'b', 'c'] };
+    const circle: FaceCircle = { id: 'circle', kind: 'face-circumcircle', refs: ['a', 'b', 'c'] };
     const frame = circlePointFrame(circle, [v3int(0, 0, 0), v3int(1, 0, 0), v3(parseExact('0'), parseExact('1'), parseExact('1+sqrt(2)'))]);
     expect(typeof frame).toBe('string');
     expect(frame).toContain('не выражается точно');

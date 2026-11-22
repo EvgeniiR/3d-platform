@@ -1,12 +1,20 @@
 /** Numeric pointer targeting shared by the spatial and flat drawings. */
 import { circleFrame } from '../geometry/circle';
 import type { Pt2, Vec } from '../geometry/vec';
+import type { RenderSection } from './renderFigure';
 
 export interface PickableCircle {
   id: string;
   center: Vec;
   normal: Vec;
   radius: number;
+}
+
+/** In placement tools a circular disk offers its circumference as a point target. */
+export function sectionBoundaryPickTargets(sections: readonly RenderSection[]): PickableCircle[] {
+  return sections.flatMap(({ id, circle }) =>
+    circle ? [{ id, center: circle.center, normal: circle.normal, radius: circle.radius }] : [],
+  );
 }
 
 /** Find the nearest visible contour in CSS pixels, independently of face containment. */

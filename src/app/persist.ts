@@ -32,7 +32,8 @@ import { computeFigure, describeFacesMismatch } from '../model/figure';
 import {
   bodyDefinitionKey,
   bodyId,
-  circleId,
+  circleDefinitionId,
+  circlePointRefs,
   definitionBodyId,
   definitionCircleId,
   definitionSectionId,
@@ -50,7 +51,7 @@ import { sceneFromTemplate } from '../model/sceneTemplate';
 import { MAX_POLYGON_NAME_LENGTH, MAX_POLYGON_VERTICES, polygonErrorText, polygonId } from '../model/polygons';
 import { polyhedronId } from '../model/polyhedra';
 import { bodyDefSurface, isBodySurfaceDef } from '../model/bodySurface';
-import { bodyBodyRefs } from '../model/bodies';
+import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import type { PlaneEquation } from '../model/planeEquation';
 import { COORDINATE_AXES, COORDINATE_PLANES, type CoordinateAxis, type CoordinatePlane } from '../model/coordinateFrame';
 import {
@@ -69,6 +70,7 @@ import type {
   OffsetLength,
   TriangleSupportPlane,
   BodyRadius,
+  CircleDefinition,
   EdgeStyleOverride,
   FaceStyleOverride,
   NewBody,
@@ -968,7 +970,13 @@ function parseSegments(raw: unknown, path: string, ids: ReadonlySet<string>, iss
   return segments;
 }
 
-function parseCircles(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): SceneCircle[] {
+function parseCircles(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  planeIds: ReadonlySet<string>,
+  issues: Issues,
+): SceneCircle[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     issues.error(path, tr('нужен список окружностей'));
@@ -986,31 +994,123 @@ function parseCircles(raw: unknown, path: string, ids: ReadonlySet<string>, issu
       issues.error(`${at}.kind`, tr('неизвестный вид окружности «{{0}}»', [String(item.kind)]));
       continue;
     }
-    const refs = refsOf(item.refs, `${at}.refs`, 3, issues);
-    if (!refs) continue;
-    for (const ref of refs) {
-      if (!ids.has(ref)) issues.error(`${at}.refs`, tr('точка «{{0}}» в сцене не найдена', [ref]));
+    let definition: CircleDefinition;
+    if (item.kind === 'center-radius') {
+      if (!isString(item.center) || !ids.has(item.center)) {
+        issues.error(`${at}.center`, tr('Центр окружности не найден'));
+        continue;
+      }
+      if (!isString(item.planeId) || !planeIds.has(item.planeId)) {
+        issues.error(`${at}.planeId`, tr('Выбранная плоскость удалена'));
+        continue;
+      }
+      const radius = parseBodyRadius(item.radius, `${at}.radius`, ids, issues);
+      if (radius === null) continue;
+      if (radius.kind !== 'expr' && radius.kind !== 'to-point') {
+        issues.error(`${at}.radius`, tr('Укажите значение радиуса или расстояние между двумя точками'));
+        continue;
+      }
+      definition = { kind: item.kind, center: item.center, planeId: item.planeId, radius };
+    } else {
+      const refs = refsOf(item.refs, `${at}.refs`, 3, issues);
+      if (!refs) continue;
+      for (const ref of refs) {
+        if (!ids.has(ref)) issues.error(`${at}.refs`, tr('точка «{{0}}» в сцене не найдена', [ref]));
+      }
+      if (item.kind === 'three-point') {
+        if (refs.length !== 3 || new Set(refs).size !== 3) {
+          issues.error(`${at}.refs`, tr('Выберите три разные точки окружности'));
+          continue;
+        }
+        definition = { kind: item.kind, refs: [refs[0], refs[1], refs[2]] };
+      } else {
+        definition = { kind: item.kind, refs };
+      }
     }
     if (item.color !== undefined && !isSegmentColor(item.color)) {
       issues.error(`${at}.color`, tr('неизвестный цвет «{{0}}»', [String(item.color)]));
       continue;
     }
-    const id = circleId(item.kind, refs);
+    const id = circleDefinitionId(definition);
     if (seen.has(id)) {
-      issues.error(at, tr('такая окружность у этой грани уже есть'));
+      const face = definition.kind === 'face-incircle' || definition.kind === 'face-circumcircle';
+      issues.error(at, face ? tr('такая окружность у этой грани уже есть') : tr('Эта окружность уже построена'));
       continue;
     }
     seen.add(id);
     circles.push({
+      ...definition,
       id,
-      kind: item.kind,
-      refs,
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
       ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
     });
   }
   return circles;
+}
+
+/** A newly supported circumference must not depend on a point that depends on it. */
+function validateCircleDependencies(
+  points: readonly ScenePoint[],
+  circles: readonly SceneCircle[],
+  sections: readonly SceneSection[],
+  bodies: readonly SceneBody[],
+  path: string,
+  issues: Issues,
+): void {
+  const newCircles = circles.filter((circle) => circle.kind === 'three-point' || circle.kind === 'center-radius');
+  const roundSectionIds = new Set(sections.filter((section) => section.target !== undefined && section.target !== SPACE_TARGET).map((section) => section.id));
+  const usedSections = points.map((point) => definitionCircleId(point.def)).filter((id) => id !== null && roundSectionIds.has(id));
+  if (newCircles.length === 0 && usedSections.length === 0) return;
+
+  const graph = new Map<string, string[]>();
+  const pointKeys = (ids: readonly string[]) => ids.map((id) => `point:${id}`);
+  for (const point of points) {
+    const refs = pointKeys(definitionRefs(point.def));
+    const circle = definitionCircleId(point.def);
+    const body = definitionBodyId(point.def);
+    if (circle !== null) refs.push(roundSectionIds.has(circle) ? `section:${circle}` : `circle:${circle}`);
+    if (body !== null) refs.push(`body:${body}`);
+    graph.set(`point:${point.id}`, refs);
+  }
+  for (const circle of circles) {
+    const refs = pointKeys(circlePointRefs(circle));
+    if (circle.kind === 'center-radius') refs.push(`section:${circle.planeId}`);
+    graph.set(`circle:${circle.id}`, refs);
+  }
+  for (const section of sections) {
+    const refs = pointKeys(section.plane);
+    if (section.target !== undefined && section.target !== SPACE_TARGET) refs.push(`body:${section.target}`);
+    graph.set(`section:${section.id}`, refs);
+  }
+  for (const body of bodies) {
+    graph.set(`body:${body.id}`, [...pointKeys(bodyRefs(body)), ...bodyBodyRefs(body).map((id) => `body:${id}`)]);
+  }
+
+  const checked = new Set<string>();
+  for (const id of [...newCircles.map((circle) => `circle:${circle.id}`), ...usedSections.map((id) => `section:${id}`)]) {
+    const active = new Set<string>();
+    const stack = [{ key: id, children: 0 }];
+    while (stack.length > 0) {
+      const current = stack[stack.length - 1];
+      if (checked.has(current.key)) {
+        stack.pop();
+        continue;
+      }
+      active.add(current.key);
+      const next = graph.get(current.key)?.[current.children++];
+      if (next === undefined) {
+        stack.pop();
+        active.delete(current.key);
+        checked.add(current.key);
+      } else if (active.has(next)) {
+        issues.error(path, tr('Окружность и её опорные построения ссылаются друг на друга по кругу'));
+        return;
+      } else {
+        stack.push({ key: next, children: 0 });
+      }
+    }
+  }
 }
 
 /**
@@ -1691,10 +1791,15 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   // two points or a reference to a nonexistent vertex is the error of whoever wrote the file.
   // Reconciling with the hull costs more and lives on file import (`readDocumentFile`).
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
-  const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
   const polygons = parsePolygons(raw.polygons, `${path}.polygons`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
-  const circleIds = new Set(circles.map((circle) => circle.id));
+  const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
+  const planeIds = new Set(sections.filter((section) => section.target === SPACE_TARGET).map((section) => section.id));
+  const circles = parseCircles(raw.circles, `${path}.circles`, ids, planeIds, issues);
+  const circleIds = new Set([
+    ...circles.map((circle) => circle.id),
+    ...sections.filter((section) => section.target !== undefined && section.target !== SPACE_TARGET).map((section) => section.id),
+  ]);
   for (const point of points) {
     const supportingCircleId = definitionCircleId(point.def);
     if (supportingCircleId !== null && !circleIds.has(supportingCircleId)) {
@@ -1731,7 +1836,6 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   }
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
   const faceStyles = parseFaceStyles(raw.faceStyles, `${path}.faceStyles`, ids, issues);
-  const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
   const sectionsById = new Set(sections.map((section) => section.id));
   for (const point of points) {
     const sectionId = definitionSectionId(point.def);
@@ -1740,6 +1844,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     }
   }
   const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, sections, polygons, issues);
+  if (!issues.failed) validateCircleDependencies(points, circles, sections, bodies, path, issues);
   const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
@@ -2630,6 +2735,11 @@ export function canonicalScene(scene: Scene): Scene {
     ...scene,
     title: scene.title.trim(),
     points: scene.points.map(point),
+    circles: scene.circles.map((circle) =>
+      circle.kind === 'center-radius' && circle.radius.kind === 'expr'
+        ? { ...circle, radius: { ...circle.radius, value: canonicalExpression(circle.radius.value) } }
+        : circle,
+    ),
     template:
       template && definition
         ? {

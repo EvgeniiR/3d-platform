@@ -1,6 +1,6 @@
 /** Handlers for plane sections: building, naming the corners and sides of, shifting and removing them, and a section picked into a task field. */
-import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 import { tr } from '../../i18n/messages';
+import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize } from '../../math/format';
 import {
@@ -490,36 +490,34 @@ export const sectionHandlers: Handlers<SectionAction> = {
     };
   },
 
-  /** A section's separately constructed corners survive; a triangle tied to its named plane goes with it. */
   'remove-section': (state, action) => {
     const section = state.scene.sections.find((candidate) => candidate.id === action.id);
     if (!section) return state;
     const scene = withoutSection(state.scene, action.id);
     const slots = dropMissingFromSlots(state, scene);
     const lost = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
-    const loss = lost ? tr('; вместе с ней: {{0}}', [lost]) : '';
-    if (section.target === SPACE_TARGET) {
-      return {
-        ...state,
-        scene,
-        slots,
-        message: undoable(tr('{{0}} удалена', [capitalize(describeSection(state.scene, section))]) + loss),
-      };
+    const changedTask = Object.entries(state.slots).some(([key, value]) => !sameSlotValue(value, slots[key]));
+    const name = capitalize(describeSection(state.scene, section));
+    const plane = section.target === SPACE_TARGET;
+    let message = plane ? tr('{{0}} удалена', [name]) : tr('{{0}} удалено{{1}}', [name, '']);
+    if (lost) {
+      message += plane ? tr('; вместе с ней: {{0}}', [lost]) : tr('; вместе с ним: {{0}}', [lost]);
+    } else if (!plane) {
+      const resolved = resolveScene(state.scene);
+      const faces = computeFigure(state.scene, resolved).faces;
+      const own = sectionOwnConstructions(state.scene, resolved, faces, action.id);
+      if (own.points.length + own.segments.length > 0) {
+        message = tr('{{0}} удалено{{1}}', [name, tr('; его вершины и стороны остались на чертеже обычными построениями')]);
+      }
     }
-    const resolved = resolveScene(state.scene);
-    const faces = computeFigure(state.scene, resolved).faces;
-    const own = sectionOwnConstructions(state.scene, resolved, faces, action.id);
-    const kept = own.points.length + own.segments.length > 0;
     return {
       ...state,
       scene,
       slots,
-      message: undoable(
-        tr('{{0}} удалено{{1}}', [
-          capitalize(describeSection(state.scene, section)),
-          kept ? tr('; его вершины и стороны остались на чертеже обычными построениями') : '',
-        ]) + (lost ? tr('; вместе с ним: {{0}}', [lost]) : ''),
-      ),
+      solved: changedTask ? false : state.solved,
+      revealed: changedTask ? 0 : state.revealed,
+      activeStepId: changedTask ? null : state.activeStepId,
+      message: undoable(message),
     };
   },
 

@@ -575,13 +575,24 @@ function unresolvedPlanePoint(resolved: ResolvedScene, section: Pick<SceneSectio
  * exactly the (P₂ − P₁) × (P₃ − P₁) every share was written against.
  */
 export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section: Pick<SceneSection, 'plane' | 'form' | 'equation'>): Plane | string {
+  return sectionPlaneDefinedBy(scene, section, (id) => {
+    const point = resolved.byId.get(id);
+    return point?.position ? point.position : tr('Точка {{0}} не вычислена', [displayName(point?.name ?? id)]);
+  });
+}
+
+export function sectionPlaneDefinedBy(
+  scene: Scene,
+  section: Pick<SceneSection, 'plane' | 'form' | 'equation'>,
+  positionOf: (id: string) => V3 | string,
+): Plane | string {
   const def = readPlaneRef(sectionPlaneRef(section), { exactlyThree: section.form === undefined });
   if (typeof def === 'string') return def;
   const outcome = resolvePlaneDef(
     def,
     (id) => {
-      const point = resolved.byId.get(id);
-      return point?.position ? { position: point.position } : { error: tr('Точка {{0}} не вычислена', [displayName(point?.name ?? id)]) };
+      const point = positionOf(id);
+      return typeof point === 'string' ? { error: point } : { position: point };
     },
     (id) => pointName(scene, id),
     planeNames(scene),
@@ -593,7 +604,7 @@ export function sectionBasePlane(scene: Scene, resolved: ResolvedScene, section:
  * The cutting plane a section stands on right now: the plane of its definition, then moved
  * by its share when it has one. The reason instead when there is no such plane.
  */
-function cuttingPlane(plane: Plane, shift: string | undefined, target: SectionTarget, vertices: readonly V3[]): Plane | string {
+export function cuttingPlane(plane: Plane, shift: string | undefined, target: SectionTarget, vertices: readonly V3[]): Plane | string {
   const share = planeShare(shift);
   if (share === null) return tr('Перенос плоскости записан неверно');
   if (ratIsZero(share)) return plane;

@@ -1,6 +1,7 @@
-import { definitionBodyId, definitionCircleId, definitionRefs } from '../model/definitions';
-import { bodyAnchorIds, segmentId } from '../model/sceneObjects';
-import type { Scene } from '../model/types';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs } from '../model/definitions';
+import { bodyBodyRefs, bodyRefs } from '../model/bodies';
+import { segmentId } from '../model/sceneObjects';
+import { SPACE_TARGET, type Scene } from '../model/types';
 import { FIGURE_TARGET, slotIds, type SlotValue, type TaskKind } from '../solve/types';
 import { statementReferences } from '../tasks/statement';
 import type { StatementState } from './document';
@@ -102,57 +103,59 @@ function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, 
   const pointsById = new Map(scene.points.map((point) => [point.id, point]));
   const circlesById = new Map(scene.circles.map((circle) => [circle.id, circle]));
   const polyhedraById = new Map(scene.polyhedra.map((polyhedron) => [polyhedron.id, polyhedron]));
+  const sectionsById = new Map(scene.sections.map((section) => [section.id, section]));
   const bodiesById = new Map(scene.bodies.map((body) => [body.id, body]));
 
   const reached = {
     points: new Set<string>(),
     segments: new Set<string>(),
     circles: new Set<string>(),
+    sections: new Set<string>(),
     polyhedra: new Set<string>(),
     bodies: new Set<string>(),
   };
-  const queue: { kind: 'point' | 'circle' | 'polyhedron' | 'body'; id: string }[] = [];
-  const reach = (kind: 'point' | 'circle' | 'polyhedron' | 'body', id: string): void => {
-    const set =
-      kind === 'point' ? reached.points : kind === 'circle' ? reached.circles : kind === 'polyhedron' ? reached.polyhedra : reached.bodies;
+  type Reachable = 'points' | 'circles' | 'sections' | 'polyhedra' | 'bodies';
+  const queue: { kind: Reachable; id: string }[] = [];
+  const reach = (kind: Reachable, id: string): void => {
+    const set = reached[kind];
     if (set.has(id)) return;
     set.add(id);
     queue.push({ kind, id });
   };
 
   // Seeds: the checkpoint's own objects, the figure's vertices, the task data, the statement.
-  for (const point of scene.points) if (had.points.has(point.id) || point.role === 'vertex') reach('point', point.id);
-  for (const circle of scene.circles) if (had.circles.has(circle.id)) reach('circle', circle.id);
-  for (const polyhedron of scene.polyhedra) if (had.polyhedra.has(polyhedron.id)) reach('polyhedron', polyhedron.id);
-  for (const body of scene.bodies) if (had.bodies.has(body.id)) reach('body', body.id);
+  for (const point of scene.points) if (had.points.has(point.id) || point.role === 'vertex') reach('points', point.id);
+  for (const circle of scene.circles) if (had.circles.has(circle.id)) reach('circles', circle.id);
+  for (const polyhedron of scene.polyhedra) if (had.polyhedra.has(polyhedron.id)) reach('polyhedra', polyhedron.id);
+  for (const body of scene.bodies) if (had.bodies.has(body.id)) reach('bodies', body.id);
 
   // A field holds point ids, or the id of a body or a polyhedron; the figure is no object.
   const named = (id: string): void => {
     if (id === FIGURE_TARGET) return;
-    if (pointsById.has(id)) reach('point', id);
-    else if (bodiesById.has(id)) reach('body', id);
-    else if (polyhedraById.has(id)) reach('polyhedron', id);
-    else if (circlesById.has(id)) reach('circle', id);
+    if (pointsById.has(id)) reach('points', id);
+    else if (bodiesById.has(id)) reach('bodies', id);
+    else if (polyhedraById.has(id)) reach('polyhedra', id);
+    else if (circlesById.has(id)) reach('circles', id);
   };
   for (const value of Object.values(slots)) for (const id of slotIds(value)) named(id);
   for (const reference of statementReferences(statement)) {
     switch (reference.kind) {
       case 'point':
-        reach('point', reference.pointId);
+        reach('points', reference.pointId);
         break;
       case 'line':
-        reach('point', reference.a);
-        reach('point', reference.b);
+        reach('points', reference.a);
+        reach('points', reference.b);
         reached.segments.add(segmentId(reference.a, reference.b));
         break;
       case 'face':
-        for (const id of reference.refs) reach('point', id);
+        for (const id of reference.refs) reach('points', id);
         break;
       case 'body':
-        reach('body', reference.bodyId);
+        reach('bodies', reference.bodyId);
         break;
       case 'polyhedron':
-        reach('polyhedron', reference.polyhedronId);
+        reach('polyhedra', reference.polyhedronId);
         break;
       default:
         break;
@@ -163,25 +166,38 @@ function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, 
   while (queue.length > 0) {
     const { kind, id } = queue.pop()!;
     switch (kind) {
-      case 'point': {
+      case 'points': {
         const point = pointsById.get(id);
         if (!point) break;
-        for (const ref of definitionRefs(point.def)) reach('point', ref);
+        for (const ref of definitionRefs(point.def)) reach('points', ref);
         const circleId = definitionCircleId(point.def);
-        if (circleId !== null) reach('circle', circleId);
+        if (circleId !== null) reach(sectionsById.has(circleId) ? 'sections' : 'circles', circleId);
         const bodyId = definitionBodyId(point.def);
-        if (bodyId !== null) reach('body', bodyId);
+        if (bodyId !== null) reach('bodies', bodyId);
         break;
       }
-      case 'circle':
-        for (const ref of circlesById.get(id)?.refs ?? []) reach('point', ref);
+      case 'circles': {
+        const circle = circlesById.get(id);
+        if (!circle) break;
+        for (const ref of circlePointRefs(circle)) reach('points', ref);
+        if (circle.kind === 'center-radius') reach('sections', circle.planeId);
         break;
-      case 'polyhedron':
-        for (const ref of polyhedraById.get(id)?.refs ?? []) reach('point', ref);
+      }
+      case 'sections': {
+        const section = sectionsById.get(id);
+        if (!section) break;
+        for (const ref of section.plane) reach('points', ref);
+        if (section.target !== undefined && section.target !== SPACE_TARGET) reach('bodies', section.target);
         break;
-      case 'body': {
+      }
+      case 'polyhedra':
+        for (const ref of polyhedraById.get(id)?.refs ?? []) reach('points', ref);
+        break;
+      case 'bodies': {
         const body = bodiesById.get(id);
-        if (body) for (const anchor of bodyAnchorIds(body)) reach('point', anchor);
+        if (!body) break;
+        for (const point of bodyRefs(body)) reach('points', point);
+        for (const source of bodyBodyRefs(body)) reach('bodies', source);
         break;
       }
     }
@@ -195,7 +211,7 @@ function computeExcluded(scene: Scene, checkpoint: Scene, slots: Record<string, 
     circles: new Set(scene.circles.filter((circle) => !reached.circles.has(circle.id)).map((circle) => circle.id)),
     polyhedra: new Set(scene.polyhedra.filter((polyhedron) => !reached.polyhedra.has(polyhedron.id)).map((polyhedron) => polyhedron.id)),
     // No task field holds a section: the plane is what a field names, never the object.
-    sections: new Set(scene.sections.filter((section) => !had.sections.has(section.id)).map((section) => section.id)),
+    sections: new Set(scene.sections.filter((section) => !had.sections.has(section.id) && !reached.sections.has(section.id)).map((section) => section.id)),
     bodies: new Set(scene.bodies.filter((body) => !reached.bodies.has(body.id)).map((body) => body.id)),
   };
   return isEmpty(excluded) ? NONE : excluded;

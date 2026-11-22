@@ -33,7 +33,7 @@ import {
   type PointDef,
   type Scene,
   type SceneBody,
-  type SceneCircle,
+  type CircleDefinition,
   type SceneMark,
   type ScenePolyhedron,
   type SceneSection,
@@ -44,8 +44,17 @@ import { resolveScene } from './resolveScene';
 import { edgeName, faceEdges, faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { canonicalEdgeKey, findPoint, sectionPlaneRef } from './sceneObjects';
 
-/** A readable description of a circle — "the inscribed circle of face ABCD". */
-export function describeCircle(scene: Scene, circle: Pick<SceneCircle, 'kind' | 'refs'>): string {
+export function describeCircle(scene: Scene, circle: CircleDefinition): string {
+  if (circle.kind === 'three-point') {
+    return tr('окружность через точки {{0}}', [circle.refs.map((id) => pointName(scene, id)).join(', ')]);
+  }
+  if (circle.kind === 'center-radius') {
+    const plane = scene.sections.find((section) => section.id === circle.planeId);
+    const center = pointName(scene, circle.center);
+    return plane
+      ? tr('окружность с центром {{0}} в плоскости {{1}}', [center, sectionPlaneName(scene, plane)])
+      : tr('окружность с центром {{0}}', [center]);
+  }
   const face = faceName(scene, circle.refs);
   return tr('{{0}} окружность грани {{1}}', [circle.kind === 'face-incircle' ? tr('вписанная') : tr('описанная'), face]);
 }
@@ -620,16 +629,6 @@ export function describeDefinition(
         ? tr('на прямой {{0}}, {{1}}·{{2}} от {{3}}', [line, def.t, vector, from])
         : tr('на прямой {{0}}, {{1}}{{2}} = {{3}}·{{4}}', [line, from, subject, def.t, vector]);
     }
-    case 'cross-circle': {
-      const circle = scene.circles.find((item) => item.id === def.circleId);
-      const which = circle
-        ? tr('{{0}} окружностью грани {{1}}', [
-            circle.kind === 'face-incircle' ? tr('вписанной') : tr('описанной'),
-            faceName(scene, circle.refs),
-          ])
-        : tr('удалённой окружностью');
-      return tr('пересечение прямой {{0}} с {{1}}', [lineNameForDisplay(scene, def.a, def.b), which]);
-    }
     case 'cross-sphere': {
       const body = scene.bodies.find((item) => item.id === def.bodyId);
       const line = lineNameForDisplay(scene, def.a, def.b);
@@ -640,13 +639,33 @@ export function describeDefinition(
         ? tr('первое пересечение прямой {{0}} со сферой с центром {{1}} в направлении от {{2}} к {{3}}', [line, center, ...direction])
         : tr('второе пересечение прямой {{0}} со сферой с центром {{1}} в направлении от {{2}} к {{3}}', [line, center, ...direction]);
     }
+    case 'cross-circle':
     case 'on-circle': {
       const circle = scene.circles.find((item) => item.id === def.circleId);
-      return circle
-        ? tr('на {{0}} окружности грани {{1}}', [
-            circle.kind === 'face-incircle' ? tr('вписанной') : tr('описанной'),
-            faceName(scene, circle.refs),
-          ])
+      const section = scene.sections.find((item) => item.id === def.circleId);
+      const line = def.kind === 'cross-circle' ? lineNameForDisplay(scene, def.a, def.b) : null;
+      if (circle?.kind === 'face-incircle' || circle?.kind === 'face-circumcircle') {
+        const face = faceName(scene, circle.refs);
+        return line !== null
+          ? tr('пересечение прямой {{0}} с {{1}}', [
+              line,
+              tr('{{0}} окружностью грани {{1}}', [circle.kind === 'face-incircle' ? tr('вписанной') : tr('описанной'), face]),
+            ])
+          : tr('на {{0}} окружности грани {{1}}', [circle.kind === 'face-incircle' ? tr('вписанной') : tr('описанной'), face]);
+      }
+      if (section) {
+        const name = sectionPlaneName(scene, section);
+        return line !== null
+          ? tr('пересечение прямой {{0}} с окружностью сечения {{1}}', [line, name])
+          : tr('на окружности сечения {{0}}', [name]);
+      }
+      if (circle) {
+        return line !== null
+          ? tr('пересечение прямой {{0}} и окружности ({{1}})', [line, describeCircle(scene, circle)])
+          : tr('точка окружности ({{0}})', [describeCircle(scene, circle)]);
+      }
+      return line !== null
+        ? tr('пересечение прямой {{0}} с {{1}}', [line, tr('удалённой окружностью')])
         : tr('на удалённой окружности');
     }
     case 'on-body': {

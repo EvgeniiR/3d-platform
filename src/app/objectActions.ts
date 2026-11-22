@@ -31,7 +31,7 @@ import { polyhedronFaceName } from './polyhedronFaces';
  */
 
 import { capitalize, displayName } from '../math/format';
-import { circlePointFrame } from '../model/onCircle';
+import { resolvedCircleFrame } from '../model/onCircle';
 import type { Measurement } from '../model/measures';
 import {
   constructCircle,
@@ -160,6 +160,8 @@ export interface OperandRequest {
   sectionTarget?: typeof SPACE_TARGET;
   /** When the request names a bounded set, these are its eligible objects. */
   choices?: SceneObjectSelections;
+  /** For an action on circumferences, only the sections that currently have a circular boundary. */
+  allowedSectionIds?: readonly string[];
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -202,7 +204,7 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 
 /** Does this object fit the step now waiting? */
 export function acceptsOperand(
-  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId' | 'sectionTarget' | 'choices'>,
+  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId' | 'sectionTarget' | 'choices' | 'allowedSectionIds'>,
   selection: SceneObjectSelection,
   scene?: Scene,
 ): boolean {
@@ -210,6 +212,7 @@ export function acceptsOperand(
   return (
     kind !== null &&
     request.accepts.includes(kind) &&
+    (selection.kind !== 'section' || request.allowedSectionIds === undefined || request.allowedSectionIds.includes(selection.id)) &&
     (request.choices?.some((choice) => sameSelection(choice, selection)) ?? true) &&
     (request.operandKeys?.includes(selectionKey(selection)) ?? true) &&
     (request.polyhedronId === undefined || (selection.kind === 'polyhedron-face' && request.polyhedronId === selection.polyhedronId)) &&
@@ -522,6 +525,14 @@ function removalConfirmation(state: AppState, steps: readonly Action[]): ActionC
     }
     case 'remove-circle':
       return lost ? { title: tr('Удалить окружность?'), consequence: tr('Вместе с ней исчезнет: {{0}}.', [lost]) } : undefined;
+    case 'remove-section': {
+      const plane = scene.sections.find((section) => section.id === first.id)?.target === SPACE_TARGET;
+      if (!lost) return undefined;
+      return {
+        title: plane ? tr('Удалить плоскость?') : tr('Удалить сечение?'),
+        consequence: plane ? tr('Вместе с ней исчезнет: {{0}}.', [lost]) : tr('Вместе с ним исчезнет: {{0}}.', [lost]),
+      };
+    }
     case 'remove-body': {
       const body = scene.bodies.find((candidate) => candidate.id === first.id);
       return lost && body
@@ -1503,6 +1514,8 @@ function sectionActions(context: ObjectActionContext, id: string, place: ScenePi
             },
           ];
 
+  if (centre !== null) actions.push(circlePointAction(resolvedCircleFrame(scene, resolved, id), section.hidden === true));
+
   if (section.target === undefined && !contact) {
     const solids = planSectionPolyhedra(scene, resolved, context.faces, id);
     actions.push({
@@ -1625,20 +1638,11 @@ function markActions(state: AppState, id: string): ObjectAction[] {
 function circleActions(scene: Scene, id: string, place: ScenePickHit | null): ObjectAction[] {
   const circle = scene.circles.find((candidate) => candidate.id === id);
   if (!circle) return [];
-  /**
-   * The centre appears together with the circle but is deleted separately (D-014): the
-   * point is wanted on its own, as the foot of a height. So it must be restorable too.
-   */
-  const centrePoint = findCircleCenter(scene, circle);
-  const centered = ensureCircleCenter(scene, id);
-  const resolved = resolveScene(scene);
-  const corners = circle.refs.map((ref) => resolved.byId.get(ref)?.position);
-  const frame = corners.every((point): point is V3 => Boolean(point))
-    ? circlePointFrame(circle, corners)
-    : tr('Точки, задающие окружность, не вычислены');
-
-  return [
-    {
+  const actions: ObjectAction[] = [];
+  if (circle.kind !== 'center-radius') {
+    const centrePoint = findCircleCenter(scene, circle);
+    const centered = ensureCircleCenter(scene, id);
+    actions.push({
       id: 'circle-centre',
       label: centrePoint ? tr('Убрать центр ({{0}})', [displayName(centrePoint.name)]) : tr('Добавить центр окружности'),
       effect: dispatch(centrePoint ? { type: 'remove-point', id: centrePoint.id } : { type: 'ensure-circle-center', id }),
@@ -1648,26 +1652,21 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
       menu: true,
       repeatable: centrePoint || !centered.ok ? undefined : { kind: 'circle-center', label: tr('центр окружности') },
       nextStep: centrePoint ? undefined : tr('построить центр окружности'),
-    },
-    ...(circle.kind === 'face-incircle' ? [circleConstructionAction(scene, id, 'contacts', tr('Построить точки касания'))] : []),
-    circleConstructionAction(
-      scene,
-      id,
-      'radii',
-      circle.kind === 'face-incircle' ? tr('Провести радиусы к точкам касания') : tr('Провести радиусы к вершинам'),
-    ),
-    {
-      id: 'circle-point',
-      label: tr('Поставить точку на окружности'),
-      disabled: typeof frame === 'string' || circle.hidden === true,
-      hint: typeof frame === 'string' ? frame : circle.hidden ? tr('Сначала покажите окружность.') : undefined,
-      effect: dispatch(
-        { type: 'set-mode', mode: 'points' },
-        { type: 'set-message', message: tr('Нажмите на окружность, чтобы поставить точку на ней.') },
-      ),
-      menu: true,
-    },
-    ...(place ? [placeHereAction(place)] : []),
+    });
+    if (circle.kind === 'face-incircle') {
+      actions.push(circleConstructionAction(scene, id, 'contacts', tr('Построить точки касания')));
+    }
+    const radii = circle.kind === 'face-incircle'
+      ? tr('Провести радиусы к точкам касания')
+      : circle.kind === 'three-point'
+        ? tr('Провести радиусы к трём точкам')
+        : tr('Провести радиусы к вершинам');
+    actions.push(circleConstructionAction(scene, id, 'radii', radii));
+  }
+  const frame = resolvedCircleFrame(scene, resolveScene(scene), id);
+  actions.push(circlePointAction(frame, circle.hidden === true));
+  if (place) actions.push(placeHereAction(place));
+  actions.push(
     thicknessAction({ one: tr('окружность'), of: tr('окружности'), bold: tr('жирной') }, circle.bold, { type: 'toggle-circle-bold', id }),
     {
       id: 'remove-circle',
@@ -1676,7 +1675,22 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
       danger: true,
       menu: true,
     },
-  ];
+  );
+  return actions;
+}
+
+function circlePointAction(frame: ReturnType<typeof resolvedCircleFrame>, hidden: boolean): ObjectAction {
+  return {
+    id: 'circle-point',
+    label: tr('Поставить точку на окружности'),
+    disabled: typeof frame === 'string' || hidden,
+    hint: typeof frame === 'string' ? frame : hidden ? tr('Сначала покажите окружность.') : undefined,
+    effect: dispatch(
+      { type: 'set-mode', mode: 'points' },
+      { type: 'set-message', message: tr('Нажмите на окружность, чтобы поставить точку на ней.') },
+    ),
+    menu: true,
+  };
 }
 
 function polygonActions(context: ObjectActionContext, id: string): ObjectAction[] {

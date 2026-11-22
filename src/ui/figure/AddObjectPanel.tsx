@@ -29,7 +29,7 @@ function constructionKinds(planesOnly: boolean, hasFaces: boolean): { value: Con
     { value: 'polygon', label: tr('Многоугольник'), purpose: tr('Треугольник или выпуклый многоугольник на выбранных точках') },
     { value: 'length-on-ray', label: tr('Длина на луче'), purpose: tr('Отложить заданную длину от начала луча') },
     { value: 'triangle-by-lengths', label: tr('Треугольник по длинам'), purpose: tr('Найти третью вершину в выбранной плоскости') },
-    { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
+    { value: 'circle', label: tr('Окружность'), purpose: tr('На грани, через три точки или по центру и радиусу') },
     ...(planesOnly
       ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
       : [
@@ -57,6 +57,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
     props.dispatch(
       action.type === 'add-derived-point' ||
         action.type === 'add-face-circle' ||
+        action.type === 'add-auxiliary-circle' ||
         action.type === 'add-body' ||
         action.type === 'add-segment'
         ? { ...action, reveal: true }
@@ -158,7 +159,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <LengthConstructionForm {...props} kind="triangle-lengths-form" active={kind === 'triangle-by-lengths' && props.selections.length === 0} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
-        <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />
+        <CircleForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'polygon'} inert={kind !== 'polygon'}>
         <PolygonForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />

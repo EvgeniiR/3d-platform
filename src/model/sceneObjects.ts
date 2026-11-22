@@ -12,7 +12,9 @@ import { markPoints, newMarkId, sceneMarks, withMarkList, type NewMark } from '.
 import { coordinatePlaneOf, planeRefKey, readPlaneRef, type PointPlaneRef } from './planeRef';
 import { SEGMENT_COLORS, type SegmentColor } from '../scene/palette';
 import {
+  type CircleDefinition,
   type EdgeStyleOverride,
+  type FaceCircleKind,
   type NewBody,
   type PointDef,
   type Scene,
@@ -24,7 +26,7 @@ import {
   type Segment,
   type SceneMark,
 } from './types';
-import { bodyDefinitionKey, circleId, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, sameDefinition } from './definitions';
+import { bodyDefinitionKey, circleDefinitionId, circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId, sameDefinition } from './definitions';
 
 /**
  * Point ids are readable and derived from the name: point A gets id `A`, vertex B₁ gets
@@ -73,21 +75,21 @@ export function segmentId(a: string, b: string): string {
   return `s:${canonicalEdgeKey(a, b)}`;
 }
 
-export function withCircle(scene: Scene, kind: SceneCircle['kind'], refs: readonly string[]): Scene {
-  const id = circleId(kind, refs);
+export function withCircle(scene: Scene, kind: FaceCircleKind, refs: readonly string[]): Scene {
+  return withDefinedCircle(scene, { kind, refs: [...refs] });
+}
+
+export function withDefinedCircle(scene: Scene, definition: CircleDefinition): Scene {
+  const id = circleDefinitionId(definition);
   if (scene.circles.some((circle) => circle.id === id)) return scene;
-  return { ...scene, circles: [...scene.circles, { id, kind, refs: [...refs] }] };
+  return { ...scene, circles: [...scene.circles, { ...definition, id }] };
 }
 
 export function withoutCircle(scene: Scene, id: string): Scene {
-  let next = { ...scene, circles: scene.circles.filter((circle) => circle.id !== id) };
-  for (const point of scene.points) {
-    if (definitionCircleId(point.def) === id) next = withoutPoint(next, point.id);
-  }
-  return next;
+  return removeWithDependants(scene, { circles: [id] });
 }
 
-export function updateCircle(scene: Scene, id: string, patch: Partial<SceneCircle>): Scene {
+export function updateCircle(scene: Scene, id: string, patch: Pick<SceneCircle, 'color' | 'hidden' | 'bold'>): Scene {
   return { ...scene, circles: scene.circles.map((circle) => (circle.id === id ? { ...circle, ...patch } : circle)) };
 }
 
@@ -249,13 +251,7 @@ export function updateMark(scene: Scene, id: string, patch: Partial<SceneMark>):
 }
 
 export function withoutSection(scene: Scene, id: string): Scene {
-  let next = { ...scene, sections: scene.sections.filter((section) => section.id !== id) };
-  for (const point of scene.points) {
-    if (definitionSectionId(point.def) === id && next.points.some((candidate) => candidate.id === point.id)) {
-      next = withoutPoint(next, point.id);
-    }
-  }
-  return withoutLostPyramidBases(next);
+  return removeWithDependants(scene, { sections: [id] });
 }
 
 export function updateSection(scene: Scene, id: string, patch: Partial<SceneSection>): Scene {
@@ -282,29 +278,7 @@ export function withBody(scene: Scene, body: NewBody): Scene {
 }
 
 export function withoutBody(scene: Scene, id: string): Scene {
-  // A body whose radius is taken from this one goes with it, and so does every body that follows that one.
-  const doomed = new Set([id]);
-  for (let grown = true; grown;) {
-    grown = false;
-    for (const body of scene.bodies) {
-      if (!doomed.has(body.id) && bodyBodyRefs(body).some((ref) => doomed.has(ref))) {
-        doomed.add(body.id);
-        grown = true;
-      }
-    }
-  }
-  let after = { ...scene, bodies: scene.bodies.filter((body) => !doomed.has(body.id)) };
-  // A cut goes with the body it names, and constructions on its plane go with the cut.
-  for (const section of scene.sections) {
-    if (section.target !== undefined && doomed.has(section.target)) after = withoutSection(after, section.id);
-  }
-  for (const point of scene.points) {
-    const standsOn = definitionBodyId(point.def);
-    if (standsOn !== null && doomed.has(standsOn) && after.points.some((candidate) => candidate.id === point.id)) {
-      after = withoutPoint(after, point.id);
-    }
-  }
-  return withoutLostPyramidBases(after);
+  return removeWithDependants(scene, { bodies: [id] });
 }
 
 export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>): Scene {
@@ -557,10 +531,17 @@ export function extendedEdgeStyle(style: EdgeStyleOverride): EdgeStyleOverride {
 
 /** Deleting a point together with the segments and derived points that referred to it. */
 export function withoutPoint(scene: Scene, id: string): Scene {
-  const dependants = new Set<string>([id]);
-  const removedBodies = new Set<string>();
-  const removedCircles = new Set<string>();
-  const removedSections = new Set<string>();
+  return removeWithDependants(scene, { points: [id] });
+}
+
+function removeWithDependants(
+  scene: Scene,
+  remove: Partial<Record<'points' | 'bodies' | 'circles' | 'sections', string[]>>,
+): Scene {
+  const dependants = new Set(remove.points);
+  const removedBodies = new Set(remove.bodies);
+  const removedCircles = new Set(remove.circles);
+  const removedSections = new Set(remove.sections);
   let grown = true;
   while (grown) {
     grown = false;
@@ -571,32 +552,35 @@ export function withoutPoint(scene: Scene, id: string): Scene {
         grown = true;
       }
     }
-    for (const circle of scene.circles) {
-      if (!removedCircles.has(circle.id) && circle.refs.some((ref) => dependants.has(ref))) {
-        removedCircles.add(circle.id);
-        grown = true;
-      }
-    }
     for (const section of scene.sections) {
       if (removedSections.has(section.id)) continue;
-      if (section.plane.some((ref) => dependants.has(ref)) || (section.target !== undefined && removedBodies.has(section.target))) {
+      if ((section.target && removedBodies.has(section.target)) || section.plane.some((ref) => dependants.has(ref))) {
         removedSections.add(section.id);
         grown = true;
       }
     }
-    for (const p of scene.points) {
-      if (dependants.has(p.id)) continue;
-      const refs = definitionRefs(p.def);
-      const standsOn = definitionBodyId(p.def);
-      const onCircle = definitionCircleId(p.def);
-      const onSection = definitionSectionId(p.def);
+    for (const circle of scene.circles) {
+      if (removedCircles.has(circle.id)) continue;
+      if (
+        (circle.kind === 'center-radius' && removedSections.has(circle.planeId)) ||
+        circlePointRefs(circle).some((ref) => dependants.has(ref))
+      ) {
+        removedCircles.add(circle.id);
+        grown = true;
+      }
+    }
+    for (const point of scene.points) {
+      if (dependants.has(point.id)) continue;
+      const onBody = definitionBodyId(point.def);
+      const onCircle = definitionCircleId(point.def);
+      const onSection = definitionSectionId(point.def);
       if (
         (onSection !== null && removedSections.has(onSection)) ||
-        (onCircle !== null && removedCircles.has(onCircle)) ||
-        refs.some((ref) => dependants.has(ref)) ||
-        (standsOn !== null && removedBodies.has(standsOn))
+        (onCircle !== null && (removedCircles.has(onCircle) || removedSections.has(onCircle))) ||
+        (onBody !== null && removedBodies.has(onBody)) ||
+        definitionRefs(point.def).some((ref) => dependants.has(ref))
       ) {
-        dependants.add(p.id);
+        dependants.add(point.id);
         grown = true;
       }
     }
@@ -609,7 +593,7 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       ...(polygons?.length ? { polygons } : {}),
       points: scene.points.filter((p) => !dependants.has(p.id)),
       segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
-      circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+      circles: scene.circles.filter((circle) => !removedCircles.has(circle.id)),
       // A polyhedron on chosen points is those points: without one of them it is another set,
       // not the same object with a corner missing (D-039), so it goes with the point.
       polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => !dependants.has(ref))),

@@ -1,6 +1,6 @@
 /** Exact circle placement shared by hover, click, and context actions. */
 import { vApprox, vEq, type V3 } from '../math/vec3';
-import { circleClickToPointDef, circlePointFrame, pointOnCircle } from '../model/onCircle';
+import { circleClickToPointDef, resolvedCircleFrame, pointOnCircle } from '../model/onCircle';
 import type { FaceSpot, Vec } from '../model/onFace';
 import { definitionCircleId } from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
@@ -13,12 +13,8 @@ export function circlePlacement(
   options: { snap: boolean },
   hiddenPointIds: ReadonlySet<string>,
 ): { spot: FaceSpot; position: V3 } | null {
-  const circle = scene.circles.find((item) => item.id === id);
-  if (!circle) return null;
   const resolved = resolveScene(scene);
-  const corners = circle.refs.map((ref) => resolved.byId.get(ref)?.position);
-  if (corners.some((point) => !point)) return null;
-  const frame = circlePointFrame(circle, corners as V3[]);
+  const frame = resolvedCircleFrame(scene, resolved, id);
   if (typeof frame === 'string') return null;
   const def = circleClickToPointDef(id, frame, at, options);
   if (!def) return null;

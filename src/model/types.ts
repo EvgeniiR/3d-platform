@@ -79,7 +79,7 @@ export type PointDef =
    * `refs` are all the vertices of the face around, as in the faces found by the hull.
    */
   | { kind: 'on-face'; refs: string[]; u: string; v: string }
-  /** An exact relative point on an authored face circle. */
+  /** An exact relative point on a circle. */
   | { kind: 'on-circle'; circleId: string; chart: 'positive' | 'negative'; u: string }
   /**
    * A point on the line AB: P = A + t·(B−A). Unlike 'ratio', the coefficient is arbitrary,
@@ -248,28 +248,26 @@ export interface Segment {
   dashed?: true;
 }
 
-/** The closed list of circle kinds a face carries; the document parser and the types read it. */
-export const SCENE_CIRCLE_KINDS = ['face-incircle', 'face-circumcircle'] as const;
-type SceneCircleKind = (typeof SCENE_CIRCLE_KINDS)[number];
+const FACE_CIRCLE_KINDS = ['face-incircle', 'face-circumcircle'] as const;
+export type FaceCircleKind = (typeof FACE_CIRCLE_KINDS)[number];
+export const SCENE_CIRCLE_KINDS = [...FACE_CIRCLE_KINDS, 'three-point', 'center-radius'] as const;
 
-/**
- * A circle drawn on a face of the figure.
- *
- * Like every construction in the scene it is stored by what it means, not by where it
- * ended up: the vertices of its face and which of the two circles it is. Resizing the
- * figure moves the circle with it instead of leaving a ring of stale numbers behind.
- */
-export interface SceneCircle {
+export type CircleRadius = Extract<BodyRadius, { kind: 'expr' | 'to-point' }>;
+
+export type CircleDefinition =
+  | { kind: FaceCircleKind; refs: string[] }
+  | { kind: 'three-point'; refs: [string, string, string] }
+  | { kind: 'center-radius'; center: string; planeId: string; radius: CircleRadius };
+
+export type SceneCircle = CircleDefinition & {
   id: string;
-  kind: SceneCircleKind;
-  /** The vertices of the face in traversal order — as in `on-face` and in the faces found by the hull. */
-  refs: string[];
-  /** The colour name from `SEGMENT_COLORS`; without it, the construction's own colour. */
   color?: SegmentColor;
   bold?: boolean;
   /** Removed from the drawings but kept in the document (D-055). */
   hidden?: true;
-}
+};
+
+export type FaceCircle = Extract<SceneCircle, { kind: FaceCircleKind }>;
 
 /**
  * A convex polyhedron spanned by chosen points of the scene: stored as those points, its

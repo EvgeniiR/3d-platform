@@ -343,7 +343,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
         : [
             {
               id: circle.id,
-              faceIds: circle.refs,
+              faceIds: circle.faceIds ?? [],
               center: vApprox(circle.geometry.center),
               normal: vApprox(circle.geometry.normal),
               radius,

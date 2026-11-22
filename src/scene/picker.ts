@@ -12,7 +12,7 @@ import { pickRadiusPx } from '../input/gesture';
 import type { CoordinateAxis } from '../model/coordinateFrame';
 import { bodyKey, FIGURE_KEY, polyhedronKey, strictlyContains, type Containment } from '../geometry/containment';
 import type { Vec } from '../geometry/vec';
-import { pickCircleOnScreen } from './circlePicking';
+import { pickCircleOnScreen, sectionBoundaryPickTargets } from './circlePicking';
 import type { HitKey } from './highlights';
 import type { RenderBody, RenderFigure, RenderSegment } from './renderFigure';
 import { choosePoint, type ScreenCandidate } from './screenPick';
@@ -220,8 +220,10 @@ export class ScenePicker {
     );
     // (Read field by field: a real PointerEvent keeps its coordinates on the prototype, and a spread would drop them.)
     const lineEvent = overWindow ? { clientX: event.clientX, clientY: event.clientY, pointerType: 'mouse' } : event;
+    const figure = this.host.figure();
+    const circleTargets = kinds.includes('window') ? [...figure.circles, ...sectionBoundaryPickTargets(figure.sections)] : figure.circles;
     const circleHit = kinds.includes('circle')
-      ? pickCircleOnScreen(this.host.figure().circles, [event.clientX, event.clientY], onScreen, pickRadiusPx(lineEvent.pointerType))
+      ? pickCircleOnScreen(circleTargets, [event.clientX, event.clientY], onScreen, pickRadiusPx(lineEvent.pointerType))
       : null;
 
     // First the thin targets, in kind order and at any depth: their place on the screen
@@ -316,7 +318,6 @@ export class ScenePicker {
     const areas = withoutContainers(hits, this.host.figure().containment);
     // Beside a body the area of a plane's window is no cover over it (D-103): every tool reaches the fill only where no area
     // of a body is under the press (a filled surface is a region, D-073), and over a body the window is reached by its drawn side.
-    const figure = this.host.figure();
     const beside = figure.faces.length > 0 || figure.bodies.length > 0 || figure.polyhedra.length > 0;
     const windowArea = (hit: { object: { userData: Record<string, unknown> } }): boolean =>
       hit.object.userData.kind === 'section' && hit.object.userData.window === true && hit.object.userData.area === true;

@@ -4,20 +4,41 @@
  */
 
 import { tr } from '../i18n/messages';
-import { cosDeg, tryParseExact } from '../math/parse';
+import { canonicalExpression, cosDeg, tryParseExact } from '../math/parse';
 import { radEq, radIsZero } from '../math/rad';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
 import { samePlaneRef, type PointPlaneForm, type PointPlaneRef } from './planeRef';
-import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type SceneCircle, type TriangleSupportPlane } from './types';
+import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type TriangleSupportPlane, type FaceCircle, type FaceCircleKind, type CircleDefinition } from './types';
 
 /**
  * A circle's id is derived from what it is: which of the two, and on which face. A face
  * carries at most one inscribed and one circumscribed circle, so a second one like it is
  * the same circle, and the order in which the vertices are traversed does not affect its name.
  */
-export function circleId(kind: SceneCircle['kind'], refs: readonly string[]): string {
+export function circleId(kind: FaceCircleKind, refs: readonly string[]): string {
   const mark = kind === 'face-incircle' ? 'in' : 'out';
   return `c:${mark}:${[...refs].sort().join('|')}`;
+}
+
+export function circleDefinitionId(circle: CircleDefinition): string {
+  switch (circle.kind) {
+    case 'face-incircle':
+    case 'face-circumcircle':
+      return circleId(circle.kind, circle.refs);
+    case 'three-point':
+      return `circle:through:${JSON.stringify([...circle.refs].sort())}`;
+    case 'center-radius': {
+      const radius = circle.radius.kind === 'expr'
+        ? canonicalExpression(circle.radius.value)
+        : [circle.radius.from, circle.radius.to].sort();
+      return `circle:radius:${JSON.stringify([circle.planeId, circle.center, radius])}`;
+    }
+  }
+}
+
+export function circlePointRefs(circle: CircleDefinition): readonly string[] {
+  if (circle.kind !== 'center-radius') return circle.refs;
+  return circle.radius.kind === 'to-point' ? [circle.center, circle.radius.from, circle.radius.to] : [circle.center];
 }
 
 /**
@@ -374,7 +395,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
   }
 }
 
-/** The authored face circle without which this point does not exist. */
+/** The circle or circular section without which this point does not exist. */
 export function definitionCircleId(def: PointDef): string | null {
   return def.kind === 'on-circle' || def.kind === 'cross-circle' ? def.circleId : null;
 }
@@ -645,7 +666,7 @@ function samePlaneOf(a: PointPlaneRef, b: PointPlaneRef): boolean {
 }
 
 /** A stored centre assertion that guarantees this circle's centre whenever it resolves. */
-export function faceCircleCenterDefSupports(def: PointDef, circle: Pick<SceneCircle, 'kind' | 'refs'>): boolean {
+export function faceCircleCenterDefSupports(def: PointDef, circle: Pick<FaceCircle, 'kind' | 'refs'>): boolean {
   if (def.kind !== 'face-incenter' && def.kind !== 'face-circumcenter' && def.kind !== 'face-common-circle-center') return false;
   return (
     sameCycle(def.refs, circle.refs) &&

@@ -16,7 +16,7 @@ import { withTeacherSolution } from './teacherSolution';
 import { markPoints, sceneMarks, withMarkList } from './markDefinition';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
-import { definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId } from './definitions';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs, definitionSectionId } from './definitions';
 import { resolveScene } from './resolveScene';
 import { allocateId } from './sceneObjects';
 import { withoutLostPyramidBases } from './pyramidBases';
@@ -276,19 +276,23 @@ export function rebuildFromTemplate(
         grown = true;
       }
     }
-    for (const circle of scene.circles) {
-      if (!aliveCircles.has(circle.id) && circle.refs.every((ref) => alive.has(ref))) {
-        aliveCircles.add(circle.id);
+    for (const section of scene.sections) {
+      if (
+        !aliveSections.has(section.id) &&
+        (section.target === undefined || section.target === SPACE_TARGET || aliveBodies.has(section.target)) &&
+        section.plane.every((ref) => alive.has(ref))
+      ) {
+        aliveSections.add(section.id);
         grown = true;
       }
     }
-    for (const section of scene.sections) {
-      if (aliveSections.has(section.id)) continue;
+    for (const circle of scene.circles) {
       if (
-        section.plane.every((ref) => alive.has(ref)) &&
-        (section.target === undefined || section.target === SPACE_TARGET || aliveBodies.has(section.target))
+        !aliveCircles.has(circle.id) &&
+        (circle.kind !== 'center-radius' || aliveSections.has(circle.planeId)) &&
+        circlePointRefs(circle).every((ref) => alive.has(ref))
       ) {
-        aliveSections.add(section.id);
+        aliveCircles.add(circle.id);
         grown = true;
       }
     }
@@ -299,7 +303,7 @@ export function rebuildFromTemplate(
       const onSection = definitionSectionId(point.def);
       const ready =
         (onSection === null || aliveSections.has(onSection)) &&
-        (onCircle === null || aliveCircles.has(onCircle)) &&
+        (onCircle === null || aliveCircles.has(onCircle) || aliveSections.has(onCircle)) &&
         (standsOn === null || aliveBodies.has(standsOn)) &&
         definitionRefs(point.def).every((ref) => alive.has(ref));
       if (ready) {
@@ -322,7 +326,7 @@ export function rebuildFromTemplate(
         title: scene.title,
         points: [...anchors, ...extras],
         segments: drawn,
-        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        circles: scene.circles.filter((circle) => aliveCircles.has(circle.id)),
         polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
         ...(polygons?.length ? { polygons } : {}),
         // A section is its plane and its target, not a picture of a polygon (D-092): a resize
