@@ -149,6 +149,7 @@ describe('actions over a point', () => {
       'plane-pair',
       'plane-parallel-plane',
       'plane-perpendicular-line',
+      'plane-bisector',
       'parallel-line',
       'project-along',
       'foot-plane',
@@ -203,6 +204,7 @@ describe('actions over a point', () => {
       'plane-pair',
       'plane-parallel-plane',
       'plane-perpendicular-line',
+      'plane-bisector',
       'parallel-line',
       'project-along',
       'foot-plane',
@@ -1507,7 +1509,7 @@ describe('an axis of the coordinate frame', () => {
     const selection: SceneObjectSelection = { kind: 'axis', axis: 'z' };
     expect(describeSelection(state.scene, [], selection)).toBe('Ось Oz');
     const actions = objectActions(objectContext(state), selection);
-    expect(ids(actions)).toEqual(['plane-coordinate', 'foot-line']);
+    expect(ids(actions)).toEqual(['plane-coordinate', 'foot-line', 'line-plane-point']);
     expect(actions.some((action) => action.danger)).toBe(false);
     // It names nothing a statement could take: the menu has only the door to its inspector.
     expect(ids(objectMenuActions(objectContext(state), selection))).toEqual(['properties']);

@@ -5,12 +5,13 @@ import { tr } from '../i18n/messages';
  * of the drawing, so each press leaves ordinary named points and ordinary segments and nothing hidden.
  */
 
-import { crossPlane } from '../geometry/cross';
-import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
+import { crossFailureText, crossPlane, crossPlanes, crossPlanesFailureText, pointOnCrossing } from '../geometry/cross';
+import { V3_ZERO, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import type { FigureFace } from '../model/figure';
-import { edgeKeys, NO_COORDINATES, placePoint, positionOf } from '../model/parallelPlans';
+import { edgeKeys, NO_COORDINATES, placePoint, pointStandingAt, positionOf } from '../model/parallelPlans';
 import {
+  axisDirection,
   axisLabel,
   COORDINATE_AXES,
   COORDINATE_PLANES,
@@ -21,10 +22,11 @@ import {
   type CoordinateAxis,
   type CoordinatePlane,
 } from '../model/coordinateFrame';
-import { axisPerpendicularForm, coordinatePlaneForm, readPlaneRef, type PointPlaneRef } from '../model/planeRef';
+import { axisPerpendicularForm, coordinatePlaneForm, copyPlaneRef, readPlaneRef, samePlaneRef, type PointPlaneRef } from '../model/planeRef';
 import { sectionBasePlane } from '../model/sections';
 import { pointName } from '../model/sceneNames';
-import { extendedSegment, sectionPlaneRef, segmentId } from '../model/sceneObjects';
+import { resolveScene } from '../model/resolveScene';
+import { extendedSegment, findPointByDefinition, sectionId, sectionPlaneRef, segmentId, withSection } from '../model/sceneObjects';
 import { describeSection } from '../model/sceneWording';
 import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type SceneSection } from '../model/types';
 import type { Plane } from '../geometry/section';
@@ -73,21 +75,76 @@ export function planLinePlanePoint(
   const b = positionOf(resolved, line[1]);
   if (!a || !b) return { ok: false, reason: NO_COORDINATES };
   const meeting = crossPlane(a, vSub(b, a), exact);
-  if (!meeting.ok) return { ok: false, reason: tr('Прямая параллельна плоскости или лежит в ней: одной общей точки нет.') };
+  if (!meeting.ok) {
+    const reason = meeting.why === 'inexpressible'
+      ? crossFailureText(meeting.why)
+      : tr('Прямая параллельна плоскости или лежит в ней: одной общей точки нет.');
+    return { ok: false, reason };
+  }
   return {
     ok: true,
     def: {
       kind: 'cross-plane',
       a: line[0],
       b: line[1],
-      refs: [...plane.ref.refs],
-      ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }),
+      ...copyPlaneRef(plane.ref),
     },
     label: tr('Построить точку пересечения прямой {{0}}{{1}} и {{2}}', [
       pointName(scene, line[0]),
       pointName(scene, line[1]),
       planeWord(scene, plane.section),
     ]),
+  };
+}
+
+export function planAxisPlanePoint(
+  scene: Scene,
+  resolved: ResolvedScene,
+  axis: CoordinateAxis,
+  planeId: string,
+): { ok: true; def: PointDef; label: string } | { ok: false; reason: string } {
+  const plane = operandPlane(scene, planeId);
+  if (typeof plane === 'string') return { ok: false, reason: `${plane}.` };
+  const exact = sectionBasePlane(scene, resolved, plane.section);
+  if (typeof exact === 'string') return { ok: false, reason: `${exact}.` };
+  const hit = crossPlane(V3_ZERO, axisDirection(axis), exact);
+  if (!hit.ok) {
+    const reason = hit.why === 'inexpressible'
+      ? crossFailureText(hit.why)
+      : tr('Ось параллельна плоскости или лежит в ней: одной общей точки нет.');
+    return { ok: false, reason };
+  }
+  return {
+    ok: true,
+    def: { kind: 'cross-axis-plane', axis, plane: copyPlaneRef(plane.ref) },
+    label: tr('Построить точку пересечения оси {{0}} и {{1}}', [axisLabel(axis), planeWord(scene, plane.section)]),
+  };
+}
+
+export function planBisectorPlane(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  a: string,
+  b: string,
+): { ok: true; scene: Scene; id: string; existing: boolean } | { ok: false; reason: string } {
+  const start = positionOf(resolved, a);
+  const end = positionOf(resolved, b);
+  if (!start || !end) return { ok: false, reason: NO_COORDINATES };
+  if (vEq(start, end)) return { ok: false, reason: tr('Точки совпадают: единственной серединной плоскости нет.') };
+  const middle = placePoint(scene, { kind: 'midpoint', a, b }, null);
+  if (typeof middle === 'string') return { ok: false, reason: middle };
+  if (!middle.fresh && !middle.byDefinition) {
+    return { ok: false, reason: tr('В середине отрезка уже стоит точка {{0}}, заданная другим способом.', [pointName(scene, middle.id)]) };
+  }
+  const ref: PointPlaneRef = { refs: [middle.id, a, b], form: 'perpendicular-line' };
+  const plan = planSectionByDefinition(middle.scene, resolveScene(middle.scene), faces, ref, SPACE_TARGET);
+  if (!plan.ok) return plan;
+  return {
+    ok: true,
+    scene: withSection(middle.scene, ref, SPACE_TARGET),
+    id: sectionId(ref, SPACE_TARGET),
+    existing: plan.existing,
   };
 }
 
@@ -153,6 +210,7 @@ function withExtendedLine(scene: Scene, faces: readonly FigureFace[], a: string,
  * The line two planes share, drawn as a school draws it: through two common points, each where a line
  * of one plane meets the other. Named points and an extended segment; no hidden helper (D-097). Two
  * planes of the frame meet in a line whose points are vertices of a box (`frameLineVertices`).
+ * A pair without two such points derives its own from the two exact plane definitions.
  */
 export function planPlaneIntersection(
   scene: Scene,
@@ -214,15 +272,36 @@ export function planPlaneIntersection(
         const meeting = crossPlane(from, vSub(end, start), against);
         if (!meeting.ok || common.some((point) => vEq(point.at, meeting.at))) continue;
         common.push({
-          def: { kind: 'cross-plane', ...line, refs: [...by.refs], ...(by.form === undefined ? {} : { form: by.form }) } as PointDef,
+          def: { kind: 'cross-plane', ...line, ...copyPlaneRef(by) },
           at: meeting.at,
         });
       }
     };
-    collect(linesOf(first.ref), second.ref, beta);
-    collect(linesOf(second.ref), first.ref, alpha);
+    if (first.ref.form !== 'equation' && second.ref.form !== 'equation') {
+      collect(linesOf(first.ref), second.ref, beta);
+      collect(linesOf(second.ref), first.ref, alpha);
+    }
     if (common.length < 2) {
-      return { ok: false, reason: tr('Общую прямую этих плоскостей не найти по их точкам: задайте одну из них тремя точками.') };
+      const crossing = crossPlanes(alpha, beta);
+      if (!crossing.ok) return { ok: false, reason: crossPlanesFailureText(crossing.why) };
+      const planes = [copyPlaneRef(first.ref), copyPlaneRef(second.ref)] as const;
+      common.length = 0;
+      // Keep previously named crossing points even when an edit opens room closer to O.
+      const saved = scene.points.flatMap((point) => {
+        const def = point.def;
+        if (def.kind !== 'cross-planes') return [];
+        const same =
+          (samePlaneRef(planes[0], def.planes[0]) && samePlaneRef(planes[1], def.planes[1])) ||
+          (samePlaneRef(planes[0], def.planes[1]) && samePlaneRef(planes[1], def.planes[0]));
+        return same ? [{ def, at: pointOnCrossing(crossing, def.offset) }] : [];
+      });
+      common.push(...saved.slice(0, 2));
+      for (let offset = 0; offset <= scene.points.length + 1 && common.length < 2; offset++) {
+        const def: PointDef = { kind: 'cross-planes', planes, offset };
+        const at = pointOnCrossing(crossing, offset);
+        // An unrelated named point at this position could leave the line after an edit.
+        if (!findPointByDefinition(scene, def) && !pointStandingAt(scene, resolved, at)) common.push({ def, at });
+      }
     }
     for (const point of common) {
       const placed = placePoint(next, point.def, point.at);
@@ -269,8 +348,7 @@ export function planPerpendicularToPlane(
   const def: PointDef = {
     kind: 'foot-plane',
     point,
-    refs: [...plane.ref.refs],
-    ...(plane.ref.form === undefined ? {} : { form: plane.ref.form }),
+    ...copyPlaneRef(plane.ref),
   };
   const placed = placePoint(scene, def, null);
   if (typeof placed === 'string') return { ok: false, reason: placed };

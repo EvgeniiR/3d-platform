@@ -7,8 +7,8 @@ import { tr } from '../i18n/messages';
  */
 
 import type { MeasureScale } from '../math/dimension';
-import { angleAnswer, preferredAngle, radToPlain, toSmallestIntegers, type AngleFunction } from '../math/format';
-import { radAbs, radDiv, radIsZero, radMul, radNeg, radSqrt, radToNumber, type Rad } from '../math/rad';
+import { angleAnswer, preferredAngle, radToPlain, toSmallestIntegers, valueInContextPlain, type AngleFunction } from '../math/format';
+import { radAbs, radDiv, radFromInt, radIsZero, radMul, radNeg, radSqrt, radToNumber, type Rad } from '../math/rad';
 import { ratToNumber } from '../math/rational';
 import { vCross, vDot, vIsZero, vLenSq, vSub, type V3 } from '../math/vec3';
 import type { Plane } from '../geometry/section';
@@ -142,11 +142,12 @@ export function objectRelation(first: RelationObject, second: RelationObject, sc
   return [];
 }
 
-function term(coefficient: string, letter: string, first: boolean): string {
-  if (coefficient === '0') return '';
-  const negative = coefficient.startsWith('-') || coefficient.startsWith('−');
-  const bare = negative ? coefficient.slice(1) : coefficient;
-  const shown = letter !== '' && bare === '1' ? letter : `${bare}${letter}`;
+function term(coefficient: Rad, letter: string, first: boolean): string {
+  if (radIsZero(coefficient)) return '';
+  const negative = coefficient.terms.every((term) => term.c.n < 0n);
+  const bare = radToPlain(negative ? radNeg(coefficient) : coefficient);
+  const value = letter === '' ? bare : valueInContextPlain(bare, 'factor');
+  const shown = letter !== '' && bare === '1' ? letter : `${value}${letter}`;
   if (first) return negative ? `−${shown}` : shown;
   return negative ? ` − ${shown}` : ` + ${shown}`;
 }
@@ -155,14 +156,15 @@ function term(coefficient: string, letter: string, first: boolean): string {
  * The equation of a plane, in the smallest whole coefficients when it has them. In the common scale the
  * letters are the normalized coordinates X = x/a (D-004).
  */
-export function planeEquation(plane: Plane, scale: MeasureScale): Measurement {
+export function planeEquation(plane: Plane, scale: MeasureScale, form: 'zero' | 'constant' = 'zero'): Measurement {
   const { x, y, z } = plane.normal;
-  const free = radNeg(vDot(plane.normal, plane.point));
-  const whole = toSmallestIntegers([x, y, z, free]);
-  const values = whole ? whole.map(String) : [x, y, z, free].map(radToPlain);
+  const right = vDot(plane.normal, plane.point);
+  const coefficients = [x, y, z, form === 'constant' ? right : radNeg(right)];
+  const whole = toSmallestIntegers(coefficients);
+  const values = whole ? whole.map(radFromInt) : coefficients;
   const letters = scale.kind === 'symbol' ? ['X', 'Y', 'Z'] : ['x', 'y', 'z'];
   let left = '';
   for (const [index, letter] of letters.entries()) left += term(values[index], letter, left === '');
-  left += term(values[3], '', left === '');
-  return { label: tr('Уравнение плоскости'), value: `${left} = 0` };
+  if (form === 'zero') left += term(values[3], '', left === '');
+  return { label: tr('Уравнение плоскости'), value: `${left} = ${form === 'constant' ? radToPlain(values[3]) : '0'}` };
 }

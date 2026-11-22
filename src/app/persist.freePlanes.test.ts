@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { v3int } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
 import { DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
 import { canonicalDocument, parseDocument } from './persist';
@@ -99,6 +100,34 @@ describe('planes in space in a document of the current version', () => {
     expect(resolveScene(document.scene).errors).toEqual([]);
   });
 
+  it('round-trips exact equation planes and their dependent definitions', () => {
+    const form = 'equation';
+    const equation = ['-2', '-2', '-2', '-6'];
+    const plane = { form, equation, refs: [] };
+    const document = reopen(authored(
+      [
+        ...POINTS,
+        { name: 'F', def: { kind: 'foot-plane', point: 'A', ...plane } },
+        { name: 'I', def: { kind: 'cross-axis-plane', axis: 'z', plane } },
+        { name: 'K', def: { kind: 'cross-planes', planes: [plane, { refs: [], form: 'coordinate-xy' }], offset: 0 } },
+        { name: 'N', def: { kind: 'on-plane', ...plane, solve: 'x', first: '2', second: '0' } },
+      ],
+      [{ form, equation, plane: [], target: SPACE, name: 'β' }],
+    ));
+    const positions = resolveScene(document.scene).byId;
+    expect(document.scene.sections[0].equation).toEqual(['1', '1', '1', '3']);
+    expect(positions.get('F')?.position).toEqual(v3int(1, 1, 1));
+    expect(positions.get('I')?.position).toEqual(v3int(0, 0, 3));
+    expect(positions.get('N')?.position).toEqual(v3int(1, 2, 0));
+    expect(positions.get('K')?.position).not.toBeNull();
+  });
+
+  it('treats two proportional equations as a duplicate plane', () => {
+    const equation = (coefficients: string[]) => ({ plane: [], target: SPACE, form: 'equation', equation: coefficients });
+    const errors = findings(authored([], [equation(['2', '2', '2', '6']), equation(['-1', '-1', '-1', '-3'])]));
+    expect(errors.map((issue) => issue.path)).toContain('scene.sections[1]');
+  });
+
   it('keeps a plane in space and the points built on it when the figure beside it is a polyhedron', () => {
     const raw = {
       ...authored([], [{ plane: ['A', 'B', 'C'], target: SPACE, name: 'α' }]),
@@ -122,6 +151,9 @@ describe('a malformed plane record is refused under its path', () => {
     ['a perpendicular-to-axis form with two points', { plane: ['A', 'B'], form: 'axis-perpendicular-z', target: SPACE }, `${path}.plane`],
     ['a point that does not exist', { plane: ['A', 'B', 'Zz'], target: SPACE }, `${path}.plane`],
     ['a coordinate plane that is not a plane in space', { plane: [], form: 'coordinate-xy' }, `${path}.form`],
+    ['an equation plane with a zero normal', { plane: [], form: 'equation', equation: ['0', '0', '0', '2'], target: SPACE }, `${path}.equation`],
+    ['a missing equation', { plane: [], form: 'equation', target: SPACE }, `${path}.equation`],
+    ['a plane equation cutting a body', { plane: [], form: 'equation', equation: ['1', '0', '0', '2'] }, `${path}.form`],
     ['a coordinate plane cutting a body', { plane: ['A'], form: 'axis-perpendicular-x', target: 'no-such-body' }, `${path}.form`],
   ])('refuses %s', (_, record, wanted) => {
     expect(section(record).map((issue) => issue.path)).toContain(wanted);

@@ -238,7 +238,7 @@ means through three points, in the order the teacher named them; `parallel-line`
 way (`cross-plane`, `foot-plane`, `reflect-plane`). Flat ids keep every generic dependency mechanism
 (deletion cascade, renaming, parser reference checks, forced visibility of task-field points) correct
 unchanged; only the readers that interpret a plane go through `planeRef.ts`, which also refuses in words
-a construction that fixes no plane (D-069). A plane in space (and the points built on it) may also name a
+a construction that fixes no plane (D-069). A plane in space (and the points built on it) may also hold normalized equation coefficients or name a
 coordinate plane (no points, `coordinate-xy|yz|zx`) or the plane through one point perpendicular to an axis
 (`axis-perpendicular-x|y|z`); a section of a body, a task field and `reflect-plane`/`normal-offset` cannot hold these
 forms, and the solvers refuse them in words (D-102). The tangent plane of a cylinder or a cone at a lateral point is the same kind of form (`tangent-generator`, normal (u × v) × u: exact, no radius); a sphere's is the plane perpendicular to the radius. The tangent plane starts from the body: a press on its surface places the point and builds the plane in one step (`add-tangent-plane-at`).

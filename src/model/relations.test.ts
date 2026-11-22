@@ -142,6 +142,9 @@ describe('the equation of a plane', () => {
 
   it('writes the capital letters of the normalized coordinates in the common scale', () => {
     expect(planeEquation({ point: v3int(0, 0, 3), normal: v3int(0, 0, 1) }, SYMBOL_SCALE).value).toBe('Z − 3 = 0');
+    const authored = { point: v3int(1, 1, 1), normal: v3int(1, 1, 1) };
+    expect(planeEquation(authored, SYMBOL_SCALE, 'constant').value).toBe('X + Y + Z = 3');
+    expect(planeEquation(authored, unitScale('cm'), 'constant').value).toBe('x + y + z = 3');
   });
 
   it('keeps a root in a coefficient that is not a whole number', () => {

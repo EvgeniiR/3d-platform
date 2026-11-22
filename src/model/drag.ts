@@ -10,12 +10,13 @@
  * become the "midpoint of AB" (snapToNode in onFace.ts), but the point being dragged must
  * remain what it was — otherwise it would change its nature right under the cursor.
  *
- * The module deliberately depends on neither three.js nor React — only numbers.
+ * The module turns exact plane normals into screen numbers and needs neither Three.js nor React.
  */
 
-import type { PointPlaneForm } from './planeRef';
+import { readPlaneRef, type PointPlaneRef } from './planeRef';
 import { COORDINATE_AXES, type CoordinateAxis } from './coordinateFrame';
 import type { PointDef } from './types';
+import { vApprox } from '../math/vec3';
 import { cleanNumber } from '../geometry/gridScale';
 import { cross, dot, sub } from '../geometry/vec';
 import { decimalString, faceParameters, insideFace, niceRatio, quarterString, ratioParts, type Vec } from './onFace';
@@ -88,7 +89,7 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
       return { kind: 'plane', origin: refs[0], normal };
     }
     case 'on-plane': {
-      const normal = planeNormalOf(def.form, refs);
+      const normal = planeNormalOf(def, refs);
       if (normal === null || dot(normal, normal) < 1e-18) return null;
       // A coordinate plane has no points of its own: the plane passes through the point being moved.
       return { kind: 'plane', origin: refs[0] ?? at, normal };
@@ -119,6 +120,8 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
     case 'face-circumcenter':
     case 'cross-lines':
     case 'cross-plane':
+    case 'cross-axis-plane':
+    case 'cross-planes':
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
@@ -132,9 +135,13 @@ export function dragConstraintFor(def: PointDef, at: Vec, refs: readonly Vec[]):
 }
 
 /** The normal of a plane read off the positions of its refs: a screen number for the drag (D-003). */
-function planeNormalOf(form: PointPlaneForm | undefined, refs: readonly Vec[]): Vec | null {
+function planeNormalOf(plane: PointPlaneRef, refs: readonly Vec[]): Vec | null {
   const leg = (from: number, to: number): Vec => sub(refs[to], refs[from]);
-  switch (form) {
+  switch (plane.form) {
+    case 'equation': {
+      const def = readPlaneRef(plane);
+      return typeof def !== 'string' && def.form === 'equation' ? vApprox(def.normal) : null;
+    }
     case undefined:
       return refs.length >= 3 ? cross(leg(0, 1), leg(0, 2)) : null;
     case 'parallel-line':
@@ -189,6 +196,8 @@ export function isDraggable(def: PointDef): boolean {
     case 'face-circumcenter':
     case 'cross-lines':
     case 'cross-plane':
+    case 'cross-axis-plane':
+    case 'cross-planes':
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
@@ -292,6 +301,8 @@ export function dragToDef(def: PointDef, target: Vec, options: DragOptions): Poi
     case 'on-body':
     case 'cross-lines':
     case 'cross-plane':
+    case 'cross-axis-plane':
+    case 'cross-planes':
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':

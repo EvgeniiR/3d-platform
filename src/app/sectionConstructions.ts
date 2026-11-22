@@ -143,6 +143,7 @@ function cornerDefinition(section: SceneSection, a: string, b: string): PointDef
     b,
     refs: [...section.plane],
     ...(section.form === undefined ? {} : { form: section.form }),
+    ...(section.equation === undefined ? {} : { equation: section.equation }),
     ...(sectionShifted(section) && section.shift !== undefined ? { shift: section.shift } : {}),
   };
 }
@@ -930,6 +931,7 @@ export type SectionPlanePlan =
        */
       plane: string[];
       form?: PointPlaneForm;
+      equation?: SceneSection['equation'];
       /** What is cut; absent means the polyhedron, as on the object itself. */
       target?: string;
       /** The button's own words, naming the plane it will build. */
@@ -977,6 +979,9 @@ export function planSectionByDefinition(
   if (isCoordinatePlaneForm(ref.form) && target !== SPACE_TARGET) {
     return { ok: false, reason: tr('Плоскость системы координат — плоскость в пространстве, а не секущая плоскость тела.') };
   }
+  if (ref.form === 'equation' && target !== SPACE_TARGET) {
+    return { ok: false, reason: tr('Уравнение задаёт вспомогательную плоскость в пространстве.') };
+  }
   if (ref.form === 'tangent-generator' && target !== SPACE_TARGET) {
     return { ok: false, reason: tr('Касательная плоскость — плоскость в пространстве, а не секущая плоскость тела.') };
   }
@@ -986,7 +991,11 @@ export function planSectionByDefinition(
   }
   const against = sectionTarget(scene, resolved, faces, target);
   if (typeof against === 'string') return { ok: false, reason: `${against}.` };
-  const stored = { plane: [...ref.refs], ...(ref.form === undefined ? {} : { form: ref.form }) };
+  const stored = {
+    plane: [...ref.refs],
+    ...(ref.form === undefined ? {} : { form: ref.form }),
+    ...(structure.form === 'equation' ? { equation: structure.equation } : {}),
+  };
   const plane = sectionBasePlane(scene, resolved, stored);
   if (typeof plane === 'string') return { ok: false, reason: `${plane}.` };
   const outcome = planeOutcome(scene, plane, against);

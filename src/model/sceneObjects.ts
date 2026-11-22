@@ -122,8 +122,12 @@ function asPlaneRef(plane: SectionPlaneInput): PointPlaneRef {
 }
 
 /** The plane a stored section stands on, in the one shape every plane reader takes. */
-export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form'>): PointPlaneRef {
-  return section.form === undefined ? { refs: section.plane } : { refs: section.plane, form: section.form };
+export function sectionPlaneRef(section: Pick<SceneSection, 'plane' | 'form' | 'equation'>): PointPlaneRef {
+  return {
+    refs: section.plane,
+    ...(section.form === undefined ? {} : { form: section.form }),
+    ...(section.equation === undefined ? {} : { equation: section.equation }),
+  };
 }
 
 /**
@@ -207,6 +211,7 @@ export function withSection(scene: Scene, plane: SectionPlaneInput, target?: str
     id,
     plane: [...ref.refs],
     ...(ref.form === undefined ? {} : { form: ref.form }),
+    ...(ref.equation === undefined ? {} : { equation: ref.equation }),
     ...(target === undefined ? {} : { target }),
     // A coordinate plane is named Oxy, Oyz, Ozx and takes no letter (D-103).
     ...(target === SPACE_TARGET

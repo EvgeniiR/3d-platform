@@ -1,13 +1,16 @@
 import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
 import type { CoordinateAxis } from './coordinateFrame';
-import type { PlaneForm, PointPlaneForm } from './planeRef';
+import type { PlaneForm, PointPlaneForm, PointPlaneRef } from './planeRef';
+import type { PlaneEquation } from './planeEquation';
 import type { TeacherSolution } from './teacherSolution';
 
 /** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
 
-/** The way a point is specified. Everything except 'coords' is computed from other points. */
+type PointPlane = PointPlaneRef & { refs: string[] };
+
+/** The exact definition used to resolve a point. */
 export type PointDef =
   | { kind: 'coords'; x: string; y: string; z: string }
   /**
@@ -19,7 +22,7 @@ export type PointDef =
    * A point of a plane, given by two of its coordinates: the coordinate named by `solve` follows
    * from the plane. The two written ones are the ones a press on the plane reads, in the order x, y, z.
    */
-  | { kind: 'on-plane'; refs: string[]; form?: PointPlaneForm; solve: CoordinateAxis; first: string; second: string }
+  | (PointPlane & { kind: 'on-plane'; solve: CoordinateAxis; first: string; second: string })
   /** The image of a point under the translation by the vector from `a` to `b`. */
   | { kind: 'translate'; point: string; a: string; b: string }
   /**
@@ -101,7 +104,7 @@ export type PointDef =
    * also fall on a coordinate plane, or on the plane through a point perpendicular to an axis
    * (`PointPlaneForm`, D-102).
    */
-  | { kind: 'foot-plane'; point: string; refs: string[]; form?: PointPlaneForm }
+  | (PointPlane & { kind: 'foot-plane'; point: string })
   /** The foot of the perpendicular from a point to the line AB — its projection onto the line. */
   | { kind: 'foot-line'; point: string; a: string; b: string; axis?: undefined }
   /** The same onto a coordinate axis: the other two coordinates become zero (D-102). */
@@ -153,9 +156,13 @@ export type PointDef =
    * across the plane, so a corner built on a moved section is written against the very
    * plane the section draws. Absent means the plane through the three points itself.
    */
-  | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PointPlaneForm; shift?: string }
+  | (PointPlane & { kind: 'cross-plane'; a: string; b: string; along?: undefined; shift?: string })
   /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
-  | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PointPlaneForm; shift?: string }
+  | (PointPlane & { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; shift?: string })
+  /** The unique intersection of an axis and a plane. */
+  | { kind: 'cross-axis-plane'; axis: CoordinateAxis; plane: PointPlaneRef }
+  /** A point at an integral offset from the foot from O to the intersection line. */
+  | { kind: 'cross-planes'; planes: readonly [PointPlaneRef, PointPlaneRef]; offset: number }
   /**
    * A centre of the triangle on any three points of the scene, not only a face (D-013): the point is
    * what its `centre` says, or the definition fails with the reason.
@@ -284,6 +291,7 @@ export interface SceneSection {
    * or the plane through a point perpendicular to an axis) is held only by a plane in space (D-102, D-103).
    */
   form?: PointPlaneForm;
+  equation?: PlaneEquation;
   /**
    * What is cut. Absent means the polyhedron, exactly as an empty task field does.
    *

@@ -294,6 +294,7 @@ describe('the list the inspector and the menu both draw', () => {
       'plane-pair',
       'plane-parallel-plane',
       'plane-perpendicular-line',
+      'plane-bisector',
       'parallel-line',
       'project-along',
       'foot-plane',

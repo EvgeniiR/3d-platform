@@ -1,7 +1,8 @@
 import { tr } from '../i18n/messages';
 import { planeFromPoints, type Plane } from '../geometry/section';
 import { V3_ZERO, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
-import { radIsZero } from '../math/rad';
+import { radIsZero, type Rad } from '../math/rad';
+import { readPlaneEquation, type PlaneEquation } from './planeEquation';
 import {
   COORDINATE_AXES,
   COORDINATE_PLANES,
@@ -67,10 +68,13 @@ export const COORDINATE_PLANE_FORMS: readonly CoordinatePlaneForm[] = [
 export type TangentPlaneForm = 'tangent-generator';
 
 /** The forms a point definition's plane may carry. */
-export type PointPlaneForm = PlaneForm | CoordinatePlaneForm | TangentPlaneForm;
+export type PointPlaneForm = PlaneForm | CoordinatePlaneForm | TangentPlaneForm | 'equation';
 
-/** Whether the form is one no solver has learned: a frame plane or a tangent plane. */
-export const isSolverBlindForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm | TangentPlaneForm => isCoordinatePlaneForm(form) || form === 'tangent-generator';
+/** Whether the plane form is available only for constructions in the scene. */
+export const isSolverBlindForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm | TangentPlaneForm | 'equation' =>
+  isCoordinatePlaneForm(form) || form === 'tangent-generator' || form === 'equation';
+
+export const EQUATION_PLANE_TASK = tr('Плоскость, заданная уравнением, в задаче не поддерживается');
 
 export const isCoordinatePlaneForm = (form: PointPlaneForm | undefined): form is CoordinatePlaneForm =>
   form !== undefined && (COORDINATE_PLANE_FORMS as readonly string[]).includes(form);
@@ -91,10 +95,19 @@ export interface PlaneRef {
   form?: PlaneForm;
 }
 
-/** The same for the plane of a point definition, which may also be a frame plane. */
-export interface PointPlaneRef {
+/** The plane of a space construction, which may also come from an equation or the coordinate frame. */
+export interface PointPlaneRef<F extends PointPlaneForm = PointPlaneForm> {
   refs: readonly string[];
-  form?: PointPlaneForm;
+  form?: F;
+  equation?: PlaneEquation;
+}
+
+export function copyPlaneRef(ref: PointPlaneRef): PointPlaneRef & { refs: string[] } {
+  return {
+    refs: [...ref.refs],
+    ...(ref.form === undefined ? {} : { form: ref.form }),
+    ...(ref.equation === undefined ? {} : { equation: ref.equation }),
+  };
 }
 
 type Pair = readonly [string, string];
@@ -112,6 +125,7 @@ export type PlaneDef =
   | FigurePlaneDef
   | { form: 'coordinate'; plane: CoordinatePlane }
   | { form: 'axis-perpendicular'; axis: CoordinateAxis; point: string }
+  | { form: 'equation'; equation: PlaneEquation; normal: V3; constant: Rad }
   /**
    * The plane through `point` whose normal is (u × v) × u, with u the direction of `along` and v the vector from its
    * first end to `toward`: a cylinder's tangent plane (`along` the axis, `toward` the point itself) and a cone's
@@ -134,7 +148,13 @@ const distinct = (ids: readonly string[]) => new Set(ids).size === ids.length;
 export function readPlaneRef(ref: PlaneRef, options?: { exactlyThree?: boolean }): FigurePlaneDef | string;
 export function readPlaneRef(ref: PointPlaneRef, options?: { exactlyThree?: boolean }): PlaneDef | string;
 export function readPlaneRef(ref: PointPlaneRef, options?: { exactlyThree?: boolean }): PlaneDef | string {
-  const { refs, form } = ref;
+  const { refs, form, equation } = ref;
+  if (form === 'equation') {
+    if (refs.length !== 0) return tr('Плоскость, заданная уравнением, не задаётся точками');
+    if (equation === undefined) return tr('Для уравнения плоскости нужны четыре коэффициента');
+    const exact = readPlaneEquation(equation);
+    return typeof exact === 'string' ? exact : { form, equation: exact.coefficients, normal: exact.normal, constant: exact.constant };
+  }
   if (form === undefined) {
     if (options?.exactlyThree ? refs.length !== 3 : refs.length < 3) {
       return options?.exactlyThree ? tr('Плоскость задаётся тремя точками') : tr('Плоскость задаётся не менее чем тремя точками');
@@ -204,6 +224,10 @@ const sortPair = (a: string, b: string) => [a, b].sort().join('|');
 export function planeRefKey(ref: PointPlaneRef): string {
   const r = ref.refs;
   switch (ref.form) {
+    case 'equation': {
+      const equation = readPlaneRef(ref);
+      return typeof equation !== 'string' && equation.form === 'equation' ? equation.equation.join('|') : '';
+    }
     case undefined:
       return [...r].sort().join('|');
     case 'parallel-line':
@@ -374,6 +398,12 @@ export function resolvePlaneDef(
       }
       return ok(pos(def.point), n);
     }
+    case 'equation': {
+      // The leading nonzero coefficient is 1, so setting the other two coordinates to zero
+      // gives a point on the plane without another division.
+      const axis = COORDINATE_AXES.find((candidate) => !radIsZero(def.normal[candidate]))!;
+      return ok({ ...V3_ZERO, [axis]: def.constant }, def.normal);
+    }
     case 'coordinate':
       return ok(V3_ZERO, axisDirection(planeNormalAxis(def.plane)));
     case 'axis-perpendicular': {
@@ -421,6 +451,8 @@ export function formatPlane(def: PlaneDef, names: PlaneNames, style: 'field' | '
       const m = names.point(def.point);
       return field ? `(${m} ⌒ ${names.line(...def.along)})` : tr('через {{0}} касательно к телу', [m]);
     }
+    case 'equation':
+      return tr('по уравнению');
     case 'coordinate':
       return coordinatePlaneLabel(def.plane);
     case 'axis-perpendicular': {
@@ -462,6 +494,8 @@ export function planeParallelThrough(of: PointPlaneRef, point: string): PointPla
       // Planes perpendicular to one line are parallel to one another.
       result = { refs: [point, ...def.line], form: 'perpendicular-line' };
       break;
+    case 'equation':
+      return tr('Плоскость, параллельную плоскости, заданной уравнением, площадка не строит');
     case 'tangent-generator':
       return tr('Плоскость, параллельную касательной плоскости, площадка не строит');
     // A plane parallel to a coordinate plane is read as perpendicular to the axis (D-102): the second reading
