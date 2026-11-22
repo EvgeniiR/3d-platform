@@ -114,7 +114,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
   const circleRows: CatalogRow[] = circles.map((circle) => ({
     key: `circle:${circle.id}`,
     title: describeCircle(scene, circle),
-    detail: tr('окружность грани'),
+    detail: circle.faceIds ? tr('окружность грани') : tr('окружность'),
     error: circle.error,
     color: cssColor(segmentColor('drawn', circle.color)),
     selection: { kind: 'circle', id: circle.id },

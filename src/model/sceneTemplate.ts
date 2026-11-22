@@ -16,7 +16,7 @@ import { withTeacherSolution } from './teacherSolution';
 import { markPoints, sceneMarks, withMarkList } from './markDefinition';
 import { sceneRemoval, type SceneRemoval } from './removal';
 import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
-import { definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
 import { resolveScene } from './resolveScene';
 import { allocateId } from './sceneObjects';
 
@@ -257,12 +257,13 @@ export function rebuildFromTemplate(
     ? oldExtras.filter((point) => point.role !== 'vertex')
     : oldExtras;
 
-  // Points, circles and bodies form one dependency graph. Iteration keeps every acyclic chain,
+  // Points, circles, sections and bodies form one dependency graph. Iteration keeps every acyclic chain,
   // including a body based on a surface point of another body, while a circular
   // body -> point -> same body definition is dropped instead of becoming stale.
   const alive = new Set(anchors.map((p) => p.id));
   const aliveBodies = new Set<string>();
   const aliveCircles = new Set<string>();
+  const aliveSections = new Set<string>();
   const extras: ScenePoint[] = [];
   let grown = true;
   while (grown) {
@@ -274,8 +275,22 @@ export function rebuildFromTemplate(
         grown = true;
       }
     }
+    for (const section of scene.sections) {
+      if (
+        !aliveSections.has(section.id) &&
+        (section.target === undefined || section.target === SPACE_TARGET || aliveBodies.has(section.target)) &&
+        section.plane.every((ref) => alive.has(ref))
+      ) {
+        aliveSections.add(section.id);
+        grown = true;
+      }
+    }
     for (const circle of scene.circles) {
-      if (!aliveCircles.has(circle.id) && circle.refs.every((ref) => alive.has(ref))) {
+      if (
+        !aliveCircles.has(circle.id) &&
+        (circle.kind !== 'center-radius' || aliveSections.has(circle.planeId)) &&
+        circlePointRefs(circle).every((ref) => alive.has(ref))
+      ) {
         aliveCircles.add(circle.id);
         grown = true;
       }
@@ -285,7 +300,7 @@ export function rebuildFromTemplate(
       const standsOn = definitionBodyId(point.def);
       const onCircle = definitionCircleId(point.def);
       const ready =
-        (onCircle === null || aliveCircles.has(onCircle)) &&
+        (onCircle === null || aliveCircles.has(onCircle) || aliveSections.has(onCircle)) &&
         (standsOn === null || aliveBodies.has(standsOn)) &&
         definitionRefs(point.def).every((ref) => alive.has(ref));
       if (ready) {
@@ -307,17 +322,13 @@ export function rebuildFromTemplate(
         title: scene.title,
         points: [...anchors, ...extras],
         segments: drawn,
-        circles: scene.circles.filter((circle) => circle.refs.every((ref) => alive.has(ref))),
+        circles: scene.circles.filter((circle) => aliveCircles.has(circle.id)),
         polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => alive.has(ref))),
         // A section is its plane and its target, not a picture of a polygon (D-092): a resize
         // moves the vertices and the section follows them. It goes only with a point of its plane
         // or with the solid it cuts. Dropping it here silently, as the figure was redrawn, left a
         // teacher's cut missing after a change of an edge from 4 to 5.
-        sections: scene.sections.filter(
-          (section) =>
-            section.plane.every((ref) => alive.has(ref)) &&
-            (section.target === undefined || section.target === SPACE_TARGET || bodies.some((body) => body.id === section.target)),
-        ),
+        sections: scene.sections.filter((section) => aliveSections.has(section.id)),
         bodies,
         edgeStyles: scene.edgeStyles.filter((style) => {
           const [a, b] = style.key.split('|');

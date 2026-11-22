@@ -65,16 +65,10 @@ interface RenderFace {
   color?: number;
 }
 
-/**
- * A circle on a face, already expanded into a closed polyline.
- *
- * It gets its visibility from the face as a whole: on a convex body everything lying in the
- * plane of a face turned toward the viewer is visible, and everything else is hidden by the
- * body. There is no need to cut the arc into pieces like an arbitrary segment — hence `faceIds`
- * instead of geometry.
- */
+/** A circle in space or in a face, before it is converted to a polyline or ellipse. */
 export interface RenderCircle {
   id: string;
+  /** A hull face supplies facing and unfolding. An auxiliary circle has no face. */
   faceIds: string[];
   center: [number, number, number];
   /** The normal of the circle's plane — both the polyline and the projection ellipse are built from it. */

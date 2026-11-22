@@ -1,9 +1,10 @@
 /** What can be moved with the mouse in the scene: a map of ready constraints, one per point. */
 
-import { vApprox, type V3 } from '../../math/vec3';
+import { vApprox } from '../../math/vec3';
+import { resolvedCirclePositions } from '../../model/circles';
 import { definitionRefs } from '../../model/definitions';
 import { dragConstraintFor, type DragConstraint } from '../../model/drag';
-import { circlePointFrame } from '../../model/onCircle';
+import { circleFrameLookup } from '../../model/onCircle';
 import type { Vec } from '../../model/onFace';
 import type { ResolvedScene, Scene } from '../../model/types';
 
@@ -13,16 +14,12 @@ export function buildDragConstraints(scene: Scene, resolved: ResolvedScene): Rea
     const position = resolved.byId.get(id)?.position;
     return position ? vApprox(position) : null;
   };
+  const frameOf = circleFrameLookup(scene, resolvedCirclePositions(resolved));
   for (const point of scene.points) {
     const self = positionOf(point.id);
     if (!self) continue;
     if (point.def.kind === 'on-circle') {
-      const circleId = point.def.circleId;
-      const circle = scene.circles.find((item) => item.id === circleId);
-      if (!circle) continue;
-      const corners = circle.refs.map((id) => resolved.byId.get(id)?.position);
-      if (corners.some((position) => !position)) continue;
-      const frame = circlePointFrame(circle, corners as V3[]);
+      const frame = frameOf(point.def.circleId);
       if (typeof frame !== 'string')
         map.set(point.id, {
           kind: 'plane',

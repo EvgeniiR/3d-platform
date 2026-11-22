@@ -1,6 +1,7 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { isSolverBlindForm } from './planeRef';
+import { definitionCircleId } from './definitions';
 import { withoutPoint } from './sceneObjects';
 import { SPACE_TARGET, type PointDef, type Scene } from './types';
 
@@ -69,10 +70,18 @@ const BOX_CONSTRUCTION = (name: string): string =>
 
 export function solverFrameView(source: Scene): SolverFrameView {
   const scene = withoutAnnotations(source);
-  const seeds = scene.points.filter((point) => usesFrame(point.def) || usesUnreadConstruction(point.def));
+  const unsupportedCircles = new Set(
+    scene.circles.filter((circle) => circle.kind === 'three-point' || circle.kind === 'center-radius').map((circle) => circle.id),
+  );
+  const sectionIds = new Set(scene.sections.map((section) => section.id));
+  const usesNewCircle = (def: PointDef): boolean => {
+    const id = definitionCircleId(def);
+    return id !== null && (unsupportedCircles.has(id) || sectionIds.has(id));
+  };
+  const seeds = scene.points.filter((point) => usesFrame(point.def) || usesUnreadConstruction(point.def) || usesNewCircle(point.def));
   const origins = scene.points.some((point) => point.def.kind === 'origin');
   const planes = scene.sections.some((section) => section.target === SPACE_TARGET);
-  if (seeds.length === 0 && !origins && !planes) return { scene, excluded: new Map() };
+  if (seeds.length === 0 && !origins && !planes && unsupportedCircles.size === 0) return { scene, excluded: new Map() };
 
   // A plane in space cuts nothing, so no solver has a use for it; a task names planes by their points (D-103).
   let view = planes ? { ...scene, sections: scene.sections.filter((section) => section.target !== SPACE_TARGET) } : scene;
@@ -88,9 +97,11 @@ export function solverFrameView(source: Scene): SolverFrameView {
       const reason =
         seed.def.kind === 'tetrahedron-box'
           ? BOX_CONSTRUCTION(name)
-          : usesUnreadConstruction(seed.def)
-            ? UNREAD_CONSTRUCTION(name)
-            : FRAME_CONSTRUCTION(name);
+          : usesNewCircle(seed.def)
+            ? CIRCLE_CONSTRUCTION(name)
+            : usesUnreadConstruction(seed.def)
+              ? UNREAD_CONSTRUCTION(name)
+              : FRAME_CONSTRUCTION(name);
       excluded.set(id, reason);
     }
   }
@@ -101,6 +112,9 @@ export function solverFrameView(source: Scene): SolverFrameView {
         point.def.kind === 'origin' ? { ...point, def: { kind: 'coords', x: '0', y: '0', z: '0' } } : point,
       ),
     };
+  }
+  if (unsupportedCircles.size > 0) {
+    view = { ...view, circles: view.circles.filter((circle) => !unsupportedCircles.has(circle.id)) };
   }
   return { scene: view, excluded };
 }
@@ -113,3 +127,6 @@ const UNREAD_CONSTRUCTION = (name: string): string =>
     'Точка {{0}} зависит от центра треугольника, основания биссектрисы или общего перпендикуляра; площадка пока не решает задачи с такими построениями',
     [name],
   );
+
+const CIRCLE_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} построена на вспомогательной окружности или окружности сечения. Для неё доступны измерения на чертеже.', [name]);

@@ -23,7 +23,7 @@ function constructionKinds(planesOnly: boolean): { value: ConstructionKind; labe
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
-    { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
+    { value: 'circle', label: tr('Окружность'), purpose: tr('На грани, через три точки или по центру и радиусу') },
     ...(planesOnly
       ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
       : [
@@ -42,6 +42,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
     props.dispatch(
       action.type === 'add-derived-point' ||
         action.type === 'add-face-circle' ||
+        action.type === 'add-auxiliary-circle' ||
         action.type === 'add-body' ||
         action.type === 'add-segment'
         ? { ...action, reveal: true }
@@ -137,7 +138,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <Button onClick={() => startTool('draw')}>{tr('Выбрать концы на чертеже')}</Button>
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
-        <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />
+        <CircleForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'section'} inert={kind !== 'section'}>
         <SectionForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />

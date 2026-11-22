@@ -2,7 +2,8 @@
 import { bodyDefSurface, isBodySurfaceDef } from '../../model/bodySurface';
 import { bodyBodyRefs, bodyRefs } from '../../model/bodies';
 import { computeFigure, topologyEdgeKeys } from '../../model/figure';
-import { definitionBodyId, definitionCircleId, definitionRefs } from '../../model/definitions';
+import { roundSectionOf } from '../../model/circles';
+import { circlePointRefs, definitionBodyId, definitionCircleId, definitionRefs } from '../../model/definitions';
 import { resolveScene } from '../../model/resolveScene';
 import { withoutPoint } from '../../model/sceneObjects';
 import { sceneFromTemplate } from '../../model/sceneTemplate';
@@ -47,7 +48,7 @@ export function hasLiveDefinitionRefs(scene: Scene, def: PointDef): boolean {
   if (!isWellFormedPointDef(def)) return false;
   if (!hasLivePointRefs(scene, definitionRefs(def))) return false;
   const circleId = definitionCircleId(def);
-  if (circleId !== null && !scene.circles.some((circle) => circle.id === circleId)) return false;
+  if (circleId !== null && !scene.circles.some((circle) => circle.id === circleId) && !roundSectionOf(scene, circleId)) return false;
   const bodyId = definitionBodyId(def);
   if (bodyId === null) return true;
   const body = scene.bodies.find((candidate) => candidate.id === bodyId);
@@ -108,7 +109,7 @@ export function orphanedPoints(state: AppState, remaining: readonly Segment[], c
       for (const ref of definitionRefs(point.def)) used.add(ref);
     }
   }
-  for (const circle of state.scene.circles) for (const ref of circle.refs) used.add(ref);
+  for (const circle of state.scene.circles) for (const ref of circlePointRefs(circle)) used.add(ref);
   for (const section of state.scene.sections) for (const ref of section.plane) used.add(ref);
   for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
   for (const polyhedron of state.scene.polyhedra) for (const ref of polyhedron.refs) used.add(ref);

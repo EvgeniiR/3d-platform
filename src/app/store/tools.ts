@@ -2,6 +2,7 @@
 import { tr } from '../../i18n/messages';
 
 import { displayName } from '../../math/format';
+import { roundSectionOf } from '../../model/circles';
 import { circlePlacement } from '../circlePlacement';
 import type { CoordinateAxis } from '../../model/coordinateFrame';
 import { axisClickToDef } from '../../model/onAxis';
@@ -124,8 +125,9 @@ export function pointAtHit(
   const scene = state.scene;
   const snap = { snap: state.faceSnap };
   if (hit.kind === 'circle') {
-    if (hiddenObjects(state).circles.has(hit.id)) return null;
-    const placement = circlePlacement(scene, hit.id, hit.at, snap, hiddenObjects(state).points);
+    const hidden = hiddenObjects(state);
+    if (hidden.circles.has(hit.id) || hidden.sections.has(hit.id)) return null;
+    const placement = circlePlacement(scene, hit.id, hit.at, snap, hidden.points);
     return placement ? pointForSpot(scene, placement.spot, options.origin, { existingChecked: true }) : null;
   }
   if (hit.kind === 'face') {
@@ -200,7 +202,9 @@ function placedPointState(state: AppState, placed: { scene: Scene; id: string; c
 }
 
 export function usableScenePickHit(scene: Scene, hit: ScenePickHit): boolean {
-  if (hit.kind === 'circle') return finiteVec3(hit.at) && scene.circles.some((circle) => circle.id === hit.id);
+  if (hit.kind === 'circle') {
+    return finiteVec3(hit.at) && (scene.circles.some((circle) => circle.id === hit.id) || roundSectionOf(scene, hit.id) !== undefined);
+  }
   if (!finiteVec3(hit.at)) return false;
   if (hit.kind === 'axis') return true;
   if (hit.kind === 'plane') return scene.sections.some((section) => section.id === hit.id);

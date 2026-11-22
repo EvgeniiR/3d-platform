@@ -1,23 +1,23 @@
 import { tr } from '../i18n/messages';
 /** Semantic circle constructions shared by the inspector and the reducer. */
 import { displayName } from '../math/format';
-import { radEq, radSign } from '../math/rad';
+import { radEq, radIsZero } from '../math/rad';
 import { vDot, vEq, vLenSq, vSub, type V3 } from '../math/vec3';
-import { resolveCircles } from '../model/circles';
+import { circleGeometryLookup, definedCircleGeometry, resolvedCirclePositions } from '../model/circles';
 import { faceCircumcircle, faceIncircle, faceSupport, type FaceKind, type FaceSupport } from '../model/faceCircles';
 import { computeFigure, topologyEdgeKeys } from '../model/figure';
-import { circleId, definitionCircleId, faceCircleCenterDefSupports } from '../model/definitions';
+import { circleDefinitionId, circleId, definitionCircleId, faceCircleCenterDefSupports, sameDefinition } from '../model/definitions';
 import { findPointAt, resolveScene } from '../model/resolveScene';
-import { addPoint, findPointByDefinition, suggestAuxName, updatePoint, withSegment } from '../model/sceneObjects';
-import type { PointDef, Scene, SceneCircle, ScenePoint } from '../model/types';
+import { addPoint, findPointByDefinition, suggestAuxName, updatePoint, withDefinedCircle, withSegment } from '../model/sceneObjects';
+import type { CircleDefinition, FaceCircle, FaceCircleKind, PointDef, ResolvedScene, Scene, SceneCircle, ScenePoint } from '../model/types';
 
 /** The centre a circle of a face is built around: an inscribed circle needs the incentre, a circumscribed one the circumcentre. */
-function centreKindOfCircle(kind: SceneCircle['kind']): FaceKind {
+function centreKindOfCircle(kind: FaceCircleKind): FaceKind {
   return kind === 'face-incircle' ? 'face-incenter' : 'face-circumcenter';
 }
 
 /** Whether the face has a circle of this kind, or the reason it has none. */
-export function faceCircleSupport(kind: SceneCircle['kind'], positions: readonly V3[]): FaceSupport {
+export function faceCircleSupport(kind: FaceCircleKind, positions: readonly V3[]): FaceSupport {
   return faceSupport(centreKindOfCircle(kind), positions);
 }
 
@@ -28,12 +28,17 @@ export function faceCircleSupport(kind: SceneCircle['kind'], positions: readonly
  */
 export function faceCircleOffer(
   scene: Scene,
-  kind: SceneCircle['kind'],
+  kind: FaceCircleKind,
   ids: readonly string[],
   positions: readonly V3[],
-): { support: FaceSupport; existing: SceneCircle | undefined } {
+): { support: FaceSupport; existing: FaceCircle | undefined } {
   const id = circleId(kind, ids);
-  return { support: faceCircleSupport(kind, positions), existing: scene.circles.find((circle) => circle.id === id) };
+  return {
+    support: faceCircleSupport(kind, positions),
+    existing: scene.circles.find(
+      (circle): circle is FaceCircle => circle.id === id && (circle.kind === 'face-incircle' || circle.kind === 'face-circumcircle'),
+    ),
+  };
 }
 
 export type CircleConstruction = 'contacts' | 'radii' | 'radius' | 'antipode';
@@ -42,22 +47,58 @@ export type CircleConstructionResult = { ok: true; scene: Scene } | { ok: false;
 /** Membership is checked in the exact plane as well as at the exact radius. */
 export function pointBelongsToCircle(scene: Scene, circleId: string, pointId: string): boolean {
   const resolved = resolveScene(scene);
-  const geometry = resolveCircles(scene, resolved).find((circle) => circle.id === circleId)?.geometry;
+  const geometry = circleGeometryLookup(scene, resolvedCirclePositions(resolved))(circleId);
   const position = resolved.byId.get(pointId)?.position;
-  if (!geometry || !position) return false;
+  if (typeof geometry === 'string' || !position) return false;
   const radial = vSub(position, geometry.center);
-  return radSign(vDot(radial, geometry.normal)) === 0 && radEq(vLenSq(radial), geometry.radiusSq);
+  return radIsZero(vDot(radial, geometry.normal)) && radEq(vLenSq(radial), geometry.radiusSq);
 }
 
-export function findCircleCenter(scene: Scene, circle: Pick<SceneCircle, 'kind' | 'refs'>): ScenePoint | undefined {
+function triangleCircleCenter(circle: Extract<CircleDefinition, { kind: 'three-point' }>): PointDef {
+  return { kind: 'triangle-point', centre: 'circumcentre', refs: circle.refs };
+}
+
+export function findCircleCenter(scene: Scene, circle: CircleDefinition): ScenePoint | undefined {
+  if (circle.kind === 'center-radius') return scene.points.find((point) => point.id === circle.center);
+  if (circle.kind === 'three-point') {
+    return findPointByDefinition(scene, triangleCircleCenter(circle)) ?? undefined;
+  }
   return scene.points.find((point) => faceCircleCenterDefSupports(point.def, circle));
+}
+
+export function auxiliaryCircleOffer(
+  scene: Scene,
+  resolved: ResolvedScene,
+  definition: Exclude<CircleDefinition, { kind: FaceCircleKind }>,
+): { ok: true; id: string } | { ok: false; reason: string } {
+  if (definition.kind === 'three-point' && new Set(definition.refs).size !== 3) {
+    return { ok: false, reason: tr('Выберите три разные точки окружности') };
+  }
+  const id = circleDefinitionId(definition);
+  if (scene.circles.some((circle) => circle.id === id)) return { ok: false, reason: tr('Эта окружность уже построена') };
+  const geometry = definedCircleGeometry(scene, definition, resolvedCirclePositions(resolved));
+  return typeof geometry === 'string' ? { ok: false, reason: geometry } : { ok: true, id };
+}
+
+export function constructAuxiliaryCircle(
+  scene: Scene,
+  definition: Exclude<CircleDefinition, { kind: FaceCircleKind }>,
+): { ok: true; scene: Scene; id: string; centerWarning?: string } | { ok: false; reason: string } {
+  const plan = auxiliaryCircleOffer(scene, resolveScene(scene), definition);
+  if (!plan.ok) return plan;
+  const next = withDefinedCircle(scene, definition);
+  if (definition.kind === 'center-radius') return { ok: true, scene: next, id: plan.id };
+  const centered = ensureCircleCenter(next, plan.id);
+  return centered.ok
+    ? { ok: true, scene: centered.scene, id: plan.id }
+    : { ok: true, scene: next, id: plan.id, centerWarning: centered.reason };
 }
 
 function sameFace(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && [...a].sort().every((id, index) => id === [...b].sort()[index]);
 }
 
-function isCircleSide(circle: SceneCircle, a: string, b: string): boolean {
+function isCircleSide(circle: FaceCircle, a: string, b: string): boolean {
   return circle.refs.some((start, index) => {
     const end = circle.refs[(index + 1) % circle.refs.length];
     return (a === start && b === end) || (a === end && b === start);
@@ -84,14 +125,23 @@ export function pointDefinedOnCircle(scene: Scene, circle: SceneCircle, pointId:
   const point = scene.points.find((item) => item.id === pointId);
   if (!point) return false;
   if (definitionCircleId(point.def) === circle.id) return true;
-  if (circle.kind === 'face-circumcircle' && circle.refs.includes(pointId)) return true;
+  if ((circle.kind === 'face-circumcircle' || circle.kind === 'three-point') && circle.refs.includes(pointId)) return true;
   if (point.def.kind === 'foot-line' && point.def.axis === undefined) {
     return findCircleContact(scene, circle, point.def.a, point.def.b)?.id === point.id;
   }
   if (point.def.kind === 'reflect-point') {
     const def = point.def;
     const center = scene.points.find((item) => item.id === def.center);
-    return Boolean(center && faceCircleCenterDefSupports(center.def, circle) && pointDefinedOnCircle(scene, circle, def.point, visited));
+    const centered =
+      circle.kind === 'center-radius'
+        ? def.center === circle.center
+        : Boolean(
+            center &&
+            (circle.kind === 'three-point'
+              ? sameDefinition(center.def, triangleCircleCenter(circle))
+              : faceCircleCenterDefSupports(center.def, circle)),
+          );
+    return centered && pointDefinedOnCircle(scene, circle, def.point, visited);
   }
   return false;
 }
@@ -102,11 +152,21 @@ export type CircleCenterResult = { ok: true; scene: Scene; center: string } | { 
 export function ensureCircleCenter(source: Scene, circleId: string): CircleCenterResult {
   const circle = source.circles.find((item) => item.id === circleId);
   if (!circle) return { ok: false, reason: tr('Окружность недоступна') };
-  return ensureFaceCircleCenter(source, circle);
+  if (circle.kind === 'face-incircle' || circle.kind === 'face-circumcircle') return ensureFaceCircleCenter(source, circle);
+  const existing = findCircleCenter(source, circle);
+  if (existing) {
+    const resolved = resolveScene(source).byId.get(existing.id);
+    if (!resolved?.position) return { ok: false, reason: resolved?.error ?? tr('Центр окружности недоступен') };
+    return { ok: true, center: existing.id, scene: existing.hidden ? updatePoint(source, existing.id, { hidden: undefined }) : source };
+  }
+  if (circle.kind !== 'three-point') return { ok: false, reason: tr('Центр окружности недоступен') };
+  const def = triangleCircleCenter(circle);
+  const occupant = findPointAt(source, def);
+  return occupant ? occupiedCenter(occupant) : addCircleCenter(source, def);
 }
 
 /** `ensureCircleCenter` without a SceneCircle object: reuse, upgrade to the common centre, or refuse. */
-export function ensureFaceCircleCenter(source: Scene, circle: Pick<SceneCircle, 'kind' | 'refs'>): CircleCenterResult {
+export function ensureFaceCircleCenter(source: Scene, circle: Pick<FaceCircle, 'kind' | 'refs'>): CircleCenterResult {
   const existing = findCircleCenter(source, circle);
   if (existing) {
     const resolved = resolveScene(source).byId.get(existing.id);
@@ -138,11 +198,19 @@ export function ensureFaceCircleCenter(source: Scene, circle: Pick<SceneCircle, 
         }
       }
     }
-    return {
-      ok: false,
-      reason: tr('В центре уже стоит точка {{0}}, заданная другим способом. Её определение не заменено.', [displayName(occupant.name)]),
-    };
+    return occupiedCenter(occupant);
   }
+  return addCircleCenter(source, def);
+}
+
+function occupiedCenter(occupant: ScenePoint): CircleCenterResult {
+  return {
+    ok: false,
+    reason: tr('В центре уже стоит точка {{0}}, заданная другим способом. Её определение не заменено.', [displayName(occupant.name)]),
+  };
+}
+
+function addCircleCenter(source: Scene, def: PointDef): CircleCenterResult {
   const added = addPoint(source, { name: suggestAuxName(source), role: 'aux', def });
   const point = resolveScene(added.scene).byId.get(added.id);
   return point?.position
@@ -159,8 +227,13 @@ export function constructCircle(
 ): CircleConstructionResult {
   const circle = source.circles.find((item) => item.id === circleId);
   const resolved = resolveScene(source);
-  const geometry = resolveCircles(source, resolved).find((item) => item.id === circleId);
-  if (!circle || !geometry?.geometry) return { ok: false, reason: geometry?.error ?? tr('Окружность недоступна') };
+  const geometry = circleGeometryLookup(source, resolvedCirclePositions(resolved))(circleId);
+  if (!circle || typeof geometry === 'string') {
+    return { ok: false, reason: typeof geometry === 'string' ? geometry : tr('Окружность недоступна') };
+  }
+  if (construction === 'radii' && circle.kind === 'center-radius') {
+    return { ok: false, reason: tr('Выберите точку на этой окружности') };
+  }
   if (construction === 'contacts' && circle.kind !== 'face-incircle') {
     return { ok: false, reason: tr('Точки касания со сторонами есть у вписанной окружности') };
   }
@@ -175,7 +248,8 @@ export function constructCircle(
   let failure: string | null = null;
   const ensurePoint = (def: PointDef): string | null => {
     const existing =
-      findPointByDefinition(scene, def) ?? (def.kind === 'foot-line' && def.axis === undefined ? findCircleContact(scene, circle, def.a, def.b) : undefined);
+      findPointByDefinition(scene, def) ??
+      (def.kind === 'foot-line' && def.axis === undefined ? findCircleContact(scene, circle, def.a, def.b) : undefined);
     if (existing) {
       if (existing.hidden)
         scene = { ...scene, points: scene.points.map((point) => (point.id === existing.id ? { ...point, hidden: undefined } : point)) };
@@ -200,8 +274,8 @@ export function constructCircle(
   };
   const targets: string[] = [];
   if (construction === 'radius' || construction === 'antipode') targets.push(pointId!);
-  else if (circle.kind === 'face-circumcircle') targets.push(...circle.refs);
-  else {
+  else if (circle.kind === 'face-circumcircle' || circle.kind === 'three-point') targets.push(...circle.refs);
+  else if (circle.kind === 'face-incircle') {
     for (let i = 0; i < circle.refs.length; i++) {
       const target = ensurePoint({ kind: 'foot-line', point: center, a: circle.refs[i], b: circle.refs[(i + 1) % circle.refs.length] });
       if (!target) return { ok: false, reason: failure ?? tr('Точку касания нельзя построить точно') };

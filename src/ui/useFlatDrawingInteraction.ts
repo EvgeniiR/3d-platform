@@ -16,7 +16,7 @@ import type { OperandKind, SceneObjectSelection } from '../app/selection';
 import type { Pt2, Vec } from '../geometry/vec';
 import { advanceGesture, beginGesture, capturePointer, isTap, pickRadiusPx, type GestureSession } from '../input/gesture';
 import { markTakesPress } from '../scene/segmentPick';
-import { pickCircleOnScreen } from '../scene/circlePicking';
+import { pickCircleOnScreen, sectionBoundaryPickTargets } from '../scene/circlePicking';
 import type { LabelScale } from '../scene/view';
 import type { RenderFigure } from '../scene/renderFigure';
 import { svgScreenPoint } from './flat';
@@ -206,8 +206,11 @@ export function useFlatDrawingInteraction(
   const circleAt = (event: Pick<PointerEvent, 'clientX' | 'clientY' | 'pointerType'>) => {
     const toScreen = screenMap();
     if (!toScreen || props.taskPickActive || props.referencePickActive) return null;
+    const circles = placing && surface.kind === 'projection'
+      ? [...props.figure.circles, ...sectionBoundaryPickTargets(props.figure.sections)]
+      : props.figure.circles;
     return pickCircleOnScreen(
-      props.figure.circles,
+      circles,
       [event.clientX, event.clientY],
       (point, circle) => {
         const flat = surface.circleToFlat(point, circle.id);

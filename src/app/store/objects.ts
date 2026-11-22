@@ -8,8 +8,8 @@ import type { FrameTarget } from '../../model/coordinateFrame';
 import { planRelatedBody, type RelatedBodyRequest } from '../inscribedBodies';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
-import { capitalize, displayName } from '../../math/format';
-import { constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
+import { capitalize } from '../../math/format';
+import { constructAuxiliaryCircle, constructCircle, ensureCircleCenter, type CircleConstruction } from '../circleConstructions';
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { planTetrahedronBox } from '../tetrahedronBox';
@@ -19,6 +19,7 @@ import { resolveScene } from '../../model/resolveScene';
 import { pointName } from '../../model/sceneNames';
 import {
   canonicalFaceKey,
+  segmentId,
   extendedEdgeStyle,
   extendedSegment,
   updateBody,
@@ -30,7 +31,7 @@ import {
 } from '../../model/sceneObjects';
 import { sceneMarks } from '../../model/markDefinition';
 import { bodyWord, describeBody, describeCircle, describeMark, describePolyhedron, describeSection } from '../../model/sceneWording';
-import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type Segment } from '../../model/types';
+import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type CircleDefinition, type FaceCircleKind, type Segment } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { sameSlotValue } from '../../solve/types';
 import { hasHiddenObjects, withEverythingShown, withHidden, type HideableRef } from '../visibility';
@@ -53,7 +54,8 @@ import { note, undoable, undoableAs } from './messages';
 import type { AppState, Handlers, RepeatableConstructionKind } from './types';
 
 export type ObjectAction =
-  | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[]; reveal?: true }
+  | { type: 'add-face-circle'; kind: FaceCircleKind; refs: string[]; reveal?: true }
+  | { type: 'add-auxiliary-circle'; definition: Exclude<CircleDefinition, { kind: FaceCircleKind }>; reveal?: true }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-polyhedron'; refs: readonly string[] }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
@@ -114,7 +116,7 @@ export type ObjectAction =
   /** The sum of two vectors, or their difference: the end, the shifted copy of the second and the arrow of the result. */
   | { type: 'add-vector-sum'; first: VectorEnds; second: VectorEnds; difference?: true }
   | { type: 'add-construction-from-task' }
-  | { type: 'intersect-circle'; id: string; a: string; b: string }
+  | { type: 'intersect-circle'; id: string; a: string; b: string; chord?: true }
   /**
    * The intersection point of two chosen lines. The extensions that have to be switched on for
    * it belong to the same press: it is one construction and one undo step.
@@ -374,18 +376,40 @@ export const objectHandlers: Handlers<ObjectAction> = {
     };
   },
 
+  'add-auxiliary-circle': (state, action) => {
+    const built = constructAuxiliaryCircle(state.scene, action.definition);
+    if (!built.ok) return { ...state, message: note(built.reason) };
+    return {
+      ...state,
+      scene: built.scene,
+      message: built.centerWarning ? note(built.centerWarning) : null,
+      created: action.reveal ? { kind: 'circle', id: built.id } : state.created,
+    };
+  },
+
   'ensure-circle-center': (state, action) => {
     const centered = ensureCircleCenter(state.scene, action.id);
     return centered.ok ? { ...state, scene: centered.scene, message: null } : { ...state, message: note(centered.reason) };
   },
 
   'intersect-circle': (state, action) => {
-    const outcome = constructCircleIntersections(state.scene, action.id, action.a, action.b);
+    const outcome = constructCircleIntersections(state.scene, action.id, action.a, action.b, action.chord);
     if (!outcome.ok) return { ...state, message: note(outcome.reason) };
+    const [first, second] = outcome.pointIds;
+    const firstName = pointName(outcome.scene, first);
+    if (action.chord) {
+      const id = segmentId(first, second);
+      const segment = outcome.scene.segments.find((candidate) => candidate.id === id);
+      const message = tr('Построена хорда {{0}}{{1}}', [firstName, pointName(outcome.scene, second)]);
+      if (segment) return builtObject(state, outcome.scene, { kind: 'segment', id, pointIds: [segment.a, segment.b] }, message);
+      return { ...state, scene: outcome.scene, message: note(message) };
+    }
     return {
       ...state,
       scene: outcome.scene,
-      message: note(tr('Точки пересечения: {{0}}', [outcome.pointIds.map((id) => displayName(pointName(outcome.scene, id))).join(', ')])),
+      message: note(second === undefined
+        ? tr('Точка пересечения: {{0}}', [firstName])
+        : tr('Точки пересечения: {{0}}', [`${firstName}, ${pointName(outcome.scene, second)}`])),
     };
   },
 

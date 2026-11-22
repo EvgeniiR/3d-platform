@@ -6,12 +6,12 @@ import { circleId, definitionRefs, faceCircleCenterDefSupports } from './definit
 import { resolveScene } from './resolveScene';
 import { addPoint, withoutPoint } from './sceneObjects';
 import { sceneFromTemplate } from './sceneTemplate';
-import type { PointDef, SceneCircle } from './types';
+import type { FaceCircle, FaceCircleKind, PointDef } from './types';
 import { cubeScene } from '../test/scenes';
 
 const refs = ['A', 'B', 'C', 'D'];
 const common: PointDef = { kind: 'face-common-circle-center', refs };
-function circle(kind: SceneCircle['kind'], face = refs): SceneCircle {
+function circle(kind: FaceCircleKind, face = refs): FaceCircle {
   return { id: circleId(kind, face), kind, refs: face };
 }
 

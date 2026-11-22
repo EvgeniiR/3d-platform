@@ -28,6 +28,7 @@ import { tr } from '../i18n/messages';
  */
 
 import { displayName } from '../math/format';
+import { circleGeometryLookup, resolvedCirclePositions } from '../model/circles';
 import type { FigureFace } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
@@ -95,7 +96,7 @@ const REFUSALS: Record<OperandKind, string> = {
   point: tr('Нужна точка — вершина фигуры или построенная точка'),
   line: tr('Нужна прямая — ребро фигуры или проведённый отрезок'),
   face: tr('Нужна грань многогранника'),
-  circle: tr('Нужна окружность грани'),
+  circle: tr('Нужна окружность'),
   section: tr('Нужно сечение или плоскость'),
   axis: tr('Нужна координатная ось'),
 };
@@ -178,6 +179,7 @@ interface Planner {
   faces: readonly FigureFace[];
   /** Resolved once, and only when the operands are all there: a start needs no geometry. */
   resolved: () => ResolvedScene;
+  circularSectionIds: () => readonly string[];
   state: ObjectActionContext['state'];
 }
 
@@ -601,48 +603,74 @@ const intersectLines: Entry = (operands, planner) => {
   };
 };
 
-/** Where a line crosses a face circle — both places at once, continuation included. */
-const intersectCircle: Entry = (operands, planner) => {
-  if (operands.count === 1) {
-    if (operands.anchorKind === 'circle') {
-      if (!canFill(planner, ['line'], operands.anchor)) return null;
+/** A section is selectable as a circle only while its current geometry has a circumference. */
+function circularSections(planner: Planner): string[] {
+  const sections = planner.scene.sections.filter((section) =>
+    section.target !== undefined && section.target !== SPACE_TARGET && !section.hidden,
+  );
+  if (sections.length === 0) return [];
+  const geometry = circleGeometryLookup(planner.scene, resolvedCirclePositions(planner.resolved()));
+  return sections.filter((section) => typeof geometry(section.id) !== 'string').map((section) => section.id);
+}
+
+/** Where a line meets a circumference, or the chord between two such points. */
+function circleLineEntry(chord: boolean): Entry {
+  const id = chord ? 'section-chord' : 'intersect-circle';
+  return (operands, planner) => {
+    const { anchor, anchorKind, count, lines, circles, sections } = operands;
+    if (anchorKind !== 'circle' && anchorKind !== 'line' && anchorKind !== 'section') return null;
+    const fromSection = sections.length === 1 && planner.circularSectionIds().includes(sections[0].id);
+    if (count === 1) {
+      if ((anchorKind === 'circle' && !chord) || fromSection) {
+        if (!canFill(planner, ['line'], anchor)) return null;
+        const title = chord ? tr('Построить хорду сечения') : tr('Пересечение окружности и прямой');
+        return {
+          id,
+          label: chord ? tr('Построить хорду сечения по прямой…') : tr('Построить точки пересечения с прямой…'),
+          effect: collect(title, 2, tr('Укажите прямую'), ['line']),
+          menu: true,
+          several: true,
+          nextStep: chord ? tr('построить хорду сечения') : tr('построить точки её пересечения с прямой'),
+        };
+      }
+      if (anchorKind !== 'line') return null;
+      const allowedSectionIds = planner.circularSectionIds();
+      const accepts: OperandKind[] = [];
+      if (!chord && canFill(planner, ['circle'], anchor)) accepts.push('circle');
+      if (allowedSectionIds.length > 0) accepts.push('section');
+      if (accepts.length === 0) return null;
+      const title = chord ? tr('Построить хорду сечения') : tr('Пересечение прямой и окружности');
+      const prompt = chord ? tr('Укажите круговое сечение') : tr('Укажите окружность или круговое сечение');
       return {
-        id: 'intersect-circle',
-        label: tr('Построить точки пересечения с прямой…'),
-        effect: collect(tr('Пересечение окружности и прямой'), 2, tr('Укажите прямую'), ['line']),
-        menu: true,
+        id,
+        label: chord ? tr('Построить хорду сечения по этой прямой…') : tr('Построить точки пересечения с окружностью…'),
+        effect: { kind: 'collect', request: { ...request(title, 2, prompt, accepts), allowedSectionIds, refusal: prompt } },
+        menu: !chord,
         several: true,
-        nextStep: tr('построить точки её пересечения с прямой'),
+        nextStep: chord ? tr('построить хорду сечения') : tr('построить точки её пересечения с окружностью'),
       };
     }
-    if (operands.anchorKind === 'line') {
-      if (!canFill(planner, ['circle'], operands.anchor)) return null;
-      return {
-        id: 'intersect-circle',
-        label: tr('Построить точки пересечения с окружностью…'),
-        effect: collect(tr('Пересечение прямой и окружности'), 2, tr('Укажите окружность грани'), ['circle']),
-        menu: true,
-        several: true,
-        nextStep: tr('построить точки её пересечения с окружностью'),
-      };
-    }
-    return null;
-  }
-  if (operands.count !== 2 || operands.circles.length !== 1 || operands.lines.length !== 1) return null;
-  const circle = operands.circles[0];
-  const [a, b] = lineEnds(planner.scene, operands.lines[0]);
-  const outcome = constructCircleIntersections(planner.scene, circle.id, a, b);
-  const already = outcome.ok && outcome.scene === planner.scene;
-  return {
-    id: 'intersect-circle',
-    label: tr('Построить точки пересечения прямой {{0}} и окружности', [lineName(planner.scene, operands.lines[0])]),
-    effect: dispatch({ type: 'intersect-circle', id: circle.id, a, b }),
-    disabled: !outcome.ok || already,
-    hint: outcome.ok ? (already ? tr('Все точки пересечения уже отмечены.') : undefined) : outcome.reason,
-    menu: true,
-    several: true,
+    const circle = fromSection ? sections[0] : chord ? undefined : circles[0];
+    if (count !== 2 || !circle || lines.length !== 1) return null;
+    const [a, b] = lineEnds(planner.scene, lines[0]);
+    const outcome = constructCircleIntersections(planner.scene, circle.id, a, b, chord);
+    const already = outcome.ok && outcome.scene === planner.scene;
+    const line = lineName(planner.scene, lines[0]);
+    return {
+      id,
+      label: chord ? tr('Построить хорду сечения по прямой {{0}}', [line])
+        : tr('Построить точки пересечения прямой {{0}} и окружности', [line]),
+      effect: dispatch({ type: 'intersect-circle', id: circle.id, a, b, ...(chord ? { chord: true as const } : {}) }),
+      disabled: !outcome.ok || already,
+      hint: outcome.ok ? (already ? chord ? tr('Эта хорда уже проведена.') : tr('Все точки пересечения уже отмечены.') : undefined) : outcome.reason,
+      menu: true,
+      several: true,
+    };
   };
-};
+}
+
+const intersectCircle = circleLineEntry(false);
+const sectionChord = circleLineEntry(true);
 
 /**
  * A line through a point parallel to another line: its chord of the body, drawn as an
@@ -1832,6 +1860,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [tangentPlaneAtPoint, 'planes'],
   [intersectLines, 'points'],
   [intersectCircle, 'points'],
+  [sectionChord, 'lines'],
   [parallelLine, 'lines'],
   [projectAlong, 'points'],
   [segmentAlong, 'lines'],
@@ -1896,6 +1925,7 @@ const LEADING: ReadonlySet<string> = new Set([
   'plane-plane-line',
   'intersect-lines',
   'intersect-circle',
+  'section-chord',
 ]);
 
 /** The first ready construction of the set, or null when only follow-ups are ready. */
@@ -1914,11 +1944,13 @@ export function multiObjectActions(context: ObjectActionContext, selections: Sce
   const operands = sortOperands(selections);
   if (!operands) return [];
   let resolved: ResolvedScene | null = null;
+  let sectionIds: readonly string[] | null = null;
   const planner: Planner = {
     scene: context.state.scene,
     faces: context.faces,
     state: context.state,
     resolved: () => (resolved ??= resolveScene(context.state.scene)),
+    circularSectionIds: () => (sectionIds ??= circularSections(planner)),
   };
   const actions: ObjectAction[] = [];
   for (const [entry, group] of ENTRIES) {

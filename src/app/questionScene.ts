@@ -1,6 +1,7 @@
 import { bodyDefSurface } from '../model/bodySurface';
+import { definitionCircleId } from '../model/definitions';
 import { jsonIdentity } from './jsonIdentity';
-import type { PointDef, Scene, SceneBody } from '../model/types';
+import type { PointDef, Scene, SceneBody, SceneCircle } from '../model/types';
 
 // Scene records are immutable; a weak cache does not retain old lesson history.
 const sceneKeys = new WeakMap<Scene, string>();
@@ -18,6 +19,25 @@ function questionBody(body: SceneBody): object {
     case 'sphere':
       return { id: body.id, kind: body.kind, center: body.center, radius: body.radius };
   }
+}
+
+function questionCircle(circle: SceneCircle): object {
+  return circle.kind === 'center-radius'
+    ? { id: circle.id, kind: circle.kind, center: circle.center, planeId: circle.planeId, radius: circle.radius }
+    : { id: circle.id, kind: circle.kind, refs: circle.refs };
+}
+
+/** A boundary supplies the points built on it; an ordinary section on the drawing leaves the question alone. */
+function supportSections(scene: Scene, includeShift: boolean): object {
+  if (scene.sections.length === 0) return {};
+  const used = new Set(scene.points.map((point) => definitionCircleId(point.def)));
+  for (const circle of scene.circles) {
+    if (circle.kind === 'center-radius') used.add(circle.planeId);
+  }
+  const sections = scene.sections
+    .filter((section) => used.has(section.id))
+    .map(({ id, plane, form, target, shift }) => ({ id, plane, form, target, ...(includeShift ? { shift } : {}) }));
+  return sections.length > 0 ? { sections } : {};
 }
 
 /**
@@ -38,13 +58,10 @@ export function questionScene(scene: Scene): string {
     template: scene.template,
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
-    circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    circles: scene.circles.map(questionCircle),
     // Only when there are any, so the key of a scene without one stays what it always was.
     ...(scene.polyhedra.length > 0 ? { polyhedra: scene.polyhedra.map(({ id, refs }) => ({ id, refs })) } : {}),
-    // `scene.sections` is deliberately absent. Nothing a solver reads can name a section
-    // yet, so adding one is a change to the drawing and not to the mathematical question;
-    // including it here would throw away a prepared solution every time a teacher marks a
-    // cut. The day a task field holds a section, it joins this key with the rest.
+    ...supportSections(scene, true),
     bodies: scene.bodies.map(questionBody),
   });
   sceneKeys.set(scene, key);
@@ -159,9 +176,10 @@ export function questionShape(scene: Scene): string {
     template: scene.template ? scene.template.id : null,
     points: scene.points.map(({ id, name, role, def }) => ({ id, name, role, def: definitionShape(def) })),
     segments: scene.segments.map(({ id, a, b, kind }) => ({ id, a, b, kind })),
-    circles: scene.circles.map(({ id, kind, refs }) => ({ id, kind, refs })),
+    circles: scene.circles.map(questionCircle),
     // Only when there are any, so the key of a scene without one stays what it always was.
     ...(scene.polyhedra.length > 0 ? { polyhedra: scene.polyhedra.map(({ id, refs }) => ({ id, refs })) } : {}),
+    ...supportSections(scene, false),
     bodies: scene.bodies.map(bodyShape),
   });
   shapeKeys.set(scene, key);

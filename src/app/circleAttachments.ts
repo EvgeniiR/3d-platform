@@ -25,11 +25,13 @@ export function circleFaceAttachments(
     const def = points.get(id)?.def;
     if (!def) return undefined;
     const circleId = definitionCircleId(def);
-    const direct = circleId
-      ? circles.get(circleId)?.refs
-      : def.kind === 'face-incenter' || def.kind === 'face-circumcenter' || def.kind === 'face-common-circle-center'
-        ? def.refs
-        : undefined;
+    const circle = circleId === null ? undefined : circles.get(circleId);
+    const direct =
+      circle?.kind === 'face-incircle' || circle?.kind === 'face-circumcircle'
+        ? circle.refs
+        : def.kind === 'face-incenter' || def.kind === 'face-circumcenter' || def.kind === 'face-common-circle-center'
+          ? def.refs
+          : undefined;
     const next = new Set(visiting).add(id);
     // Only inherited circle planes extend past a face polygon. Ordinary free points
     // retain the existing surface-containment rule. Every descendant is checked in

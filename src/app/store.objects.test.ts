@@ -307,8 +307,9 @@ describe('circles of a face', () => {
 
   it('drops a circle whose face lost a vertex', () => {
     const state = withCircle();
-    const face = state.scene.circles[0].refs;
-    const cut = reducer(state, { type: 'remove-point', id: face[0] });
+    const circle = state.scene.circles[0];
+    if (circle.kind !== 'face-incircle') throw new Error('Expected a face incircle');
+    const cut = reducer(state, { type: 'remove-point', id: circle.refs[0] });
     expect(cut.scene.circles).toHaveLength(0);
   });
 

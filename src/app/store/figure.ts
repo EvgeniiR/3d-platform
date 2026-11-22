@@ -3,8 +3,7 @@ import { tr } from '../../i18n/messages';
 import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 
 import { capitalize, displayName } from '../../math/format';
-import { circleClickToPointDef, circlePointFrame } from '../../model/onCircle';
-import type { V3 } from '../../math/vec3';
+import { circleClickToPointDef, resolvedCircleFrame } from '../../model/onCircle';
 import { vApprox } from '../../math/vec3';
 import { dragToDef } from '../../model/drag';
 import { bodyTargetToPointDef, isBodySurfaceDef } from '../../model/bodySurface';
@@ -228,11 +227,7 @@ export const figureHandlers: Handlers<FigureAction> = {
     let def: PointDef | null;
     if (point.def.kind === 'on-circle') {
       const circleId = point.def.circleId;
-      const circle = state.scene.circles.find((item) => item.id === circleId);
-      if (!circle) return state;
-      const corners = circle.refs.map((id) => resolved.byId.get(id)?.position);
-      if (corners.some((position) => !position)) return state;
-      const frame = circlePointFrame(circle, corners as V3[]);
+      const frame = resolvedCircleFrame(state.scene, resolved, circleId);
       def = typeof frame === 'string' ? null : circleClickToPointDef(circleId, frame, action.at, { snap: state.faceSnap });
     } else if (isBodySurfaceDef(point.def)) {
       const surfaceDef = point.def;

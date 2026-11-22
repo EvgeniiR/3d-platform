@@ -205,13 +205,12 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   // There is nothing here for it to pick: the tool moves the sheet next door, it does not
   // build on the figure.
   pan: [],
-  // A section is selected, not built upon: it appears here and nowhere else. Its outline
-  // takes a click like a line; its fill competes with the faces below by depth.
+  // Section outlines take clicks like lines; section fills compete with faces by depth.
   select: ['mark', 'point', 'segment', 'axis', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
   // The grid is the last target of the tools that place a point, and only where the scene has no figure.
-  // A plane in space takes a point as a face does; the cut of a body takes none (D-103).
+  // A plane in space takes a point on its window. A circular cut takes points on its boundary.
   points: ['point', 'segment', 'axis', 'circle', 'window', 'face', 'body', 'grid'],
   draw: ['point', 'segment', 'axis', 'circle', 'window', 'face', 'body', 'grid'],
   move: ['point'],

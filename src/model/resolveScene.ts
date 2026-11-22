@@ -30,9 +30,9 @@ import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Pla
 import { faceCircumcircle, faceIncircle } from './faceCircles';
 import { bisectorFoot, commonPerpendicular, commonPerpendicularFailureText, triangleCentre } from './triangleCentres';
 import { type BodyGeometry, sceneBodyLookup } from './bodies';
-import { circleGeometry } from './circles';
+import { circleGeometryLookup } from './circles';
 import { intersectLineCircle } from './circleIntersection';
-import { circlePointFrame, pointOnCircle } from './onCircle';
+import { circleFrameLookup, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
 import { coneSphere, polyhedronSphere } from './sphereCenters';
@@ -121,10 +121,13 @@ export function resolveScene(scene: Scene): ResolvedScene {
   }
 
   /** Every body resolved once for all surface-point definitions; a body may take its radius from another one. */
-  const bodyLookup = sceneBodyLookup(scene.bodies, (id) => {
+  const positionOf = (id: string): V3 | string => {
     const result = dependency(id);
     return 'error' in result ? result.error : result.position;
-  });
+  };
+  const bodyLookup = sceneBodyLookup(scene.bodies, positionOf);
+  const circleLookup = circleGeometryLookup(scene, positionOf, bodyLookup);
+  const circleFrameOf = circleFrameLookup(scene, positionOf, circleLookup);
 
   function bodyGeometryOf(bodyId: string): BodyGeometry | string {
     if (!scene.bodies.some((item) => item.id === bodyId)) return tr('Тело, на котором стояла точка, удалено');
@@ -299,19 +302,11 @@ export function resolveScene(scene: Scene): ResolvedScene {
             : { position: null, error: commonPerpendicularFailureText(outcome.why) };
         }
         case 'cross-circle': {
-          const circle = scene.circles.find((item) => item.id === def.circleId);
-          if (!circle) return { position: null, error: tr('Окружность, на которой стояла точка, удалена') };
-          const corners: V3[] = [];
-          for (const ref of circle.refs) {
-            const found = dependency(ref);
-            if ('error' in found) return { position: null, error: found.error };
-            corners.push(found.position);
-          }
           const a = dependency(def.a);
           const b = dependency(def.b);
           if ('error' in a) return { position: null, error: a.error };
           if ('error' in b) return { position: null, error: b.error };
-          const geometry = circleGeometry(circle, corners);
+          const geometry = circleLookup(def.circleId);
           if (typeof geometry === 'string') return { position: null, error: geometry };
           const outcome = intersectLineCircle(geometry, a.position, b.position);
           if (!outcome.ok) return { position: null, error: outcome.reason };
@@ -325,15 +320,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
               };
         }
         case 'on-circle': {
-          const circle = scene.circles.find((item) => item.id === def.circleId);
-          if (!circle) return { position: null, error: tr('Окружность, на которой стояла точка, удалена') };
-          const corners: V3[] = [];
-          for (const ref of circle.refs) {
-            const found = dependency(ref);
-            if ('error' in found) return { position: null, error: found.error };
-            corners.push(found.position);
-          }
-          const frame = circlePointFrame(circle, corners);
+          const frame = circleFrameOf(def.circleId);
           if (typeof frame === 'string') return { position: null, error: frame };
           const position = pointOnCircle(frame, def);
           return typeof position === 'string' ? { position: null, error: position } : { position, error: null };

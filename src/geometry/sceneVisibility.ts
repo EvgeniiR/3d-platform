@@ -229,6 +229,9 @@ export function faceCirclePieces(
   visibility: SceneVisibility,
   circle: { center: Vec; normal: Vec; radius: number; faceIds: readonly string[] },
 ): Span[] {
+  if (circle.faceIds.length === 0) {
+    return piecesOf(circle, (from, to) => pointHidden(visibility, arcMidpoint(circle.center, circle.radius, from, to)));
+  }
   const turnedAway = visibility.frontByKey.get(faceKey(circle.faceIds)) === false;
   const others = ownerOccluders(visibility, FIGURE_KEY);
   return piecesOf(circle, (from, to) => {
