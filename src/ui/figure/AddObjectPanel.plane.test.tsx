@@ -117,6 +117,8 @@ describe('the plane route of «Добавить построение» in a scen
       'Через 2 точки ∥ прямой',
       'Через точку ∥ двум прямым',
       'Через точку ⟂ прямой',
+      'Серединная плоскость отрезка',
+      'По уравнению',
     ]);
     expect(button('Построить плоскость')?.disabled).toBe(true);
     const ids = state.scene.points.map((point) => point.id);

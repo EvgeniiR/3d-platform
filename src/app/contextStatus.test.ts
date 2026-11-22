@@ -108,12 +108,13 @@ describe('contextual next-step status', () => {
   });
 
   it('honestly explains a set with no common action while keeping both mathematical names', () => {
-    const state = createInitialState();
-    const faces = objectContext(state).faces;
-    const first: SceneObjectSelection = { kind: 'face', ids: [...faces[0].ids] };
-    const second: SceneObjectSelection = { kind: 'face', ids: [...faces[1].ids] };
-    const status = selectionContextStatus(objectContext(state), [first, second]);
-    expect(status?.message).toContain('грань ');
+    const initial = createInitialState();
+    const [face] = objectContext(initial).faces;
+    const state = run(initial, { type: 'add-face-circle', kind: 'face-incircle', refs: [...face.ids] });
+    const point: SceneObjectSelection = { kind: 'point', id: 'A' };
+    const circle: SceneObjectSelection = { kind: 'circle', id: state.scene.circles[0].id };
+    const status = selectionContextStatus(objectContext(state), [point, circle]);
+    expect(status?.message).toMatch(/вершина A.*вписанная окружность/);
     expect(status?.message).toContain('общего действия для них нет');
   });
 

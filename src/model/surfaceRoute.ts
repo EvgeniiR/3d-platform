@@ -24,7 +24,7 @@ type SurfaceRouteResult = { ok: true; position: V3; geometry: SurfaceRouteGeomet
 
 const arithmeticReason = () => tr('Координаты или длина маршрута не вычисляются в поддерживаемых точных числах');
 
-export function routeRectangle(face: FigureFace): boolean {
+function routeRectangle(face: FigureFace): boolean {
   if (face.ids.length !== 4) return false;
   const { code } = classifyPolygon(face.positions);
   return code === 'rectangle' || code === 'square';

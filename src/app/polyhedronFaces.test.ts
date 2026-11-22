@@ -91,7 +91,7 @@ describe('secondary face ownership', () => {
     ).toEqual([]);
     const state = { ...createInitialState(), scene };
     const actions = objectActions({ state, faces, projectionBase: null }, selection);
-    expect(actions.map((action) => action.id)).toEqual(['polyhedron-face-parent']);
+    expect(actions.map((action) => action.id)).toEqual(['polyhedron-face-parent', 'compare-areas']);
     expect(actions[0].effect).toEqual({ kind: 'select', selection: { kind: 'polyhedron', id } });
     expect(objectMenuActions({ state, faces, projectionBase: null }, selection).some((action) => action.label.includes('условие'))).toBe(
       false,
