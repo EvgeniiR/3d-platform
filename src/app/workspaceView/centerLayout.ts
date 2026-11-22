@@ -23,6 +23,7 @@ export interface CenterLayoutInput {
     /** A scene with no figure that holds points, lines or planes: it is drawn from them. */
     hasSpaceObjects: boolean;
     hasStepFigure: boolean;
+    hasTrueShape?: boolean;
     warning: string | null | undefined;
   };
   /** What the moving fold has to move. */
@@ -69,7 +70,8 @@ export function centerLayout(input: CenterLayoutInput): CenterLayout {
         ? input.projection.hasFaces ||
           input.projection.hasBodies ||
           input.projection.hasSpaceObjects ||
-          input.projection.hasStepFigure
+          input.projection.hasStepFigure ||
+          input.projection.hasTrueShape === true
         : flatPanel === 'sketch';
   const flatUnavailableMessage =
     flatPanel === 'net'

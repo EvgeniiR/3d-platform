@@ -411,7 +411,7 @@ export async function openObjectCatalog(page: Page): Promise<void> {
 }
 
 /** Choose a construction result through the visible chooser, retaining drafts in the other forms. */
-export async function openConstructionForm(page: Page, kind: 'point' | 'segment' | 'circle' | 'section' | 'body'): Promise<void> {
+export async function openConstructionForm(page: Page, kind: 'point' | 'segment' | 'circle' | 'section' | 'body' | 'polygon'): Promise<void> {
   await openFigureRoute(page, 'add');
   const panel = page.locator('.add-object-panel');
   const choice = panel.locator(`[data-add-choice="${kind}"]`);

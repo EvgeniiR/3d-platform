@@ -70,15 +70,16 @@ export type FigureBase =
   | { kind: 'body-axis'; id: string }
   | { kind: 'body-side'; id: string };
 
-/**
- * What a document saves: a base of the figure, or a plane of space the drawing stands on.
- *
- * A plane of space needs the scene to say where it is, so the layout here never sees these two:
- * the workspace resolves each into a `DirectionBase` first (`projectionView.ts`), exactly as it
- * does for a solution step's plane. A coordinate plane is named by its code, a plane of space by
- * the id of its section; the plane is gone when that section is.
- */
-export type ProjectionBase = FigureBase | { kind: 'coordinate-plane'; plane: 'xy' | 'yz' | 'zx' } | { kind: 'plane'; id: string };
+/** A scene object whose exact plane provides a true-shape drawing. */
+export type TrueShapeBase = { kind: 'section' | 'polygon' | 'mark'; id: string };
+
+/** A saved drawing reference. The workspace resolves plane and object references before layout. */
+export type ProjectionBase =
+  FigureBase | { kind: 'coordinate-plane'; plane: 'xy' | 'yz' | 'zx' } | { kind: 'plane'; id: string } | TrueShapeBase;
+
+export function isTrueShapeBase(base: ProjectionBase | null): base is TrueShapeBase {
+  return base?.kind === 'section' || base?.kind === 'polygon' || base?.kind === 'mark';
+}
 
 /**
  * A look along an arbitrary direction: the plane of a solution step (`StepView`).

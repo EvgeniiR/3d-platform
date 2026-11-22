@@ -37,9 +37,10 @@ export function useCues(input: {
   drawingBase: DrawingBase | null;
   /** The cues of the solution step on screen. */
   stepCues: readonly Cue[];
-  /** A focused step plane excludes unrelated overlays and labels. */
+  /** A focused plane excludes unrelated overlays and labels. */
   focusCues?: readonly Cue[] | null;
   projectionFigure?: RenderFigure;
+  trueShape?: boolean;
   /** The introduction compares views before it teaches projection planes and rays. */
   practice: boolean;
   theme: Theme;
@@ -101,7 +102,7 @@ export function useCues(input: {
   );
 
   // The hints go to the scene — computing them when there is no scene beside the drawing is pointless.
-  const raysShown = !input.practice && state.presentation.centerView === 'projection' && state.presentation.withFigure;
+  const raysShown = !input.practice && !input.trueShape && state.presentation.centerView === 'projection' && state.presentation.withFigure;
   const projectionCues = useMemo(
     () => buildProjectionRayCues({ geometry, drawingBase, baseFace: input.projection.baseFace, shown: raysShown }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the face of the projection is what is read of it

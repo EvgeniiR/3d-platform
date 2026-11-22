@@ -54,6 +54,8 @@ export type { ProjectionOverlay };
 
 export interface ProjectionPanelProps extends FlatDrawingProps {
   projection: Projection;
+  trueShape?: boolean;
+  trueShapeNotice?: string | null;
   /** Exact dimensions of the focused cue strokes, replacing ordinary edge dimensions. */
   measurements?: readonly { from: Vec; to: Vec; text: string }[] | null;
   stepFigureChoice?: {
@@ -148,6 +150,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   // A scene with no figure is drawn from what it holds: points, lines and planes.
   const figureless = isFigureless(projection.points, projection.bodies.length);
   const hasContent =
+    props.trueShape ||
     projection.faces.length > 0 ||
     projection.bodies.length > 0 ||
     drawsSpaceObjects(projection) ||
@@ -610,6 +613,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const marking = [
     ...marks.map((point) => boxAround([toSvg(point.at)], font * (point.role === 'vertex' ? 0.26 : 0.3))),
     ...corners.filter((corner) => corner.right).map((corner) => boxAround(rightAnglePoints(corner, mark), font * 0.25)),
+    ...(props.trueShape
+      ? projection.marks.flatMap((mark) =>
+          mark.pieces.filter((piece) => !piece.hidden).map((piece) => boxAround([toSvg(piece.a), toSvg(piece.b)], font * 0.12)),
+        )
+      : []),
   ];
   const obstacles = [
     ...marking,
@@ -661,6 +669,11 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
           {!props.stepFigureChoice.available ? <p>{tr('Для этого шага нет отдельной плоской фигуры. Показана вся проекция.')}</p> : null}
         </div>
       ) : null}
+      {props.trueShapeNotice ? (
+        <p className="proj-warning" role="status">
+          {props.trueShapeNotice}
+        </p>
+      ) : null}
       {projection.warning ? <p className="proj-warning">{projection.warning}</p> : null}
 
       <div className="flat-stage">
@@ -676,6 +689,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
             'Проекция фигуры. Управляется мышью или пальцем; точки и построения доступны также через разделы «Дополнительные точки» и «Линии» справа.',
           )}
           data-testid="projection"
+          data-true-shape={props.trueShape || undefined}
           onWheel={interaction.onWheel}
           onContextMenu={interaction.onContextMenu}
         >

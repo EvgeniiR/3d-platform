@@ -4,13 +4,14 @@ import { segmentLength } from '../../model/measures';
 import type { MeasureScale } from '../../math/dimension';
 import { radEq, radIsZero, radSign, radToNumber } from '../../math/rad';
 import { vApprox, vCross, vDot, vEq, vIsZero, vLen, vSub, type V3 } from '../../math/vec3';
-import type { ResolvedScene } from '../../model/types';
+import type { ResolvedScene, Scene } from '../../model/types';
 import type { ResolvedSection } from '../../model/sections';
 import type { RenderFigure } from '../../scene/renderFigure';
 import type { Cue } from '../../solve/types';
 import type { StepPlane } from './projectionView';
 import { spaceToFlat, type Projection } from '../../geometry/project';
 import { NO_CONTAINMENT } from '../../geometry/containment';
+import { trueShapeMarks } from './trueShape';
 
 export interface StepFigure {
   figure: RenderFigure;
@@ -45,6 +46,7 @@ export function buildStepFigure(
   resolved: ResolvedScene,
   sections: readonly ResolvedSection[],
   plane: StepPlane,
+  authoredScene?: Scene,
 ): StepFigure | null {
   const {
     direction,
@@ -124,15 +126,24 @@ export function buildStepFigure(
       })
       .map((section) => section.id),
   );
+  const drawnPoints = figure.points.filter((point) => {
+    const p = position(point.id);
+    return p && hasPoint(p);
+  });
+  const marks = authoredScene
+    ? trueShapeMarks(
+        figure.marks,
+        authoredScene,
+        new Set(resolved.valid.filter((point) => hasPoint(point.position)).map((point) => point.id)),
+        { point: through, normal: direction },
+      )
+    : [];
   return {
     cues,
     points,
     measurementStrokes,
     figure: {
-      points: figure.points.filter((point) => {
-        const p = position(point.id);
-        return p && hasPoint(p);
-      }),
+      points: drawnPoints,
       segments: figure.segments
         .filter((segment) => {
           const a = position(segment.aId),
@@ -140,8 +151,8 @@ export function buildStepFigure(
           return a && b && strokes.some(([p, q]) => (vEq(a, p) && vEq(b, q)) || (vEq(a, q) && vEq(b, p)));
         })
         .map((segment) => ({ ...segment, extend: false, polyhedron: undefined })),
-      // A step draws what the solution is about; the teacher's marks stay on the figure itself.
-      marks: [],
+      // An authored step can use ordinary marks of its planar figure. Solver steps use their own cues.
+      marks,
       faces: figure.faces.filter((face) => {
         const corners = face.ids.map(position);
         return corners.every((point): point is V3 => !!point) && polygons.some((polygon) => samePolygon(polygon, corners));

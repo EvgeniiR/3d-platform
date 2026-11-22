@@ -3,7 +3,7 @@ import { playbackRefusal } from './pointPlayback';
 import { playbackPlan } from '../model/pointPlayback';
 import { tr } from '../i18n/messages';
 import { triangleActions } from './triangleObjectActions';
-import { describePolygon, scenePolygons } from '../model/polygons';
+import { describePolygon, resolvePolygonBoundary, scenePolygons } from '../model/polygons';
 import { polyhedronFaceName } from './polyhedronFaces';
 /**
  * What can be done to the object the teacher has in front of them.
@@ -75,12 +75,15 @@ import { faceEdges, faceName, faceRefsForDisplay, pointName } from '../model/sce
 import { coordinatePlaneOf } from '../model/planeRef';
 import { findPointByDefinition, sectionPlaneRef, withoutBody, withoutCircle, withoutPoint, withoutSection } from '../model/sceneObjects';
 import { sceneMarks } from '../model/markDefinition';
+import { marksTruth } from '../model/marks';
+import { resolveSections } from '../model/sections';
+import { boundaryPlane, markedAngle } from './workspaceView/trueShape';
 import { bodyWord, bodyWordOf, describeCircle, describeMark, describeRemoval, describeSection } from '../model/sceneWording';
 import { boxAction, frameActions } from './coordinateActions';
 import { tangentPlaneActions } from './tangentPlanes';
 import { axisLabel } from '../model/coordinateFrame';
 import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
-import { sameProjectionBase, type ProjectionBase } from '../geometry/project';
+import { isTrueShapeBase, sameProjectionBase, type ProjectionBase } from '../geometry/project';
 import { computeFigure, type FigureFace } from '../model/figure';
 import { SPACE_TARGET, type EdgeStyleOverride, type PointDef, type Scene, type SceneBody } from '../model/types';
 import type { ScenePickHit } from '../scene/renderFigure';
@@ -90,7 +93,7 @@ import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
 import { operandKind, sameSelection, selectionKey, type OperandKind, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
-import { appearsAtStep, flaggedHidden, hasHiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
+import { appearsAtStep, flaggedHidden, hasHiddenObjects, hiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
 import {
   canUndo,
@@ -743,11 +746,8 @@ export function visibilityAction(state: AppState, selection: SceneObjectSelectio
  * «Смотреть на эту грань» и «Смотреть из этой вершины» — the orthographic drawing rebuilt
  * on the object under the pointer.
  *
- * Nothing new is invented here. The drawing has always been able to stand on a face or on
- * a vertex, and both halves of the entry are ordinary store actions: open the tab, set the
- * base. Only the list in the projection panel could name that base until now, although the
- * very same face and vertex are already chosen by a click in the drawing. The list stays —
- * it stops being the only door.
+ * The entry uses the same preparation settings as the projection panel's base list.
+ * An auxiliary figure opens beside the solid so the teacher can show where it comes from.
  *
  * A round solid is offered nothing: its bases are «вдоль оси» and «поперёк оси», and
  * neither of them is an object anyone can click. An auxiliary point is offered nothing
@@ -762,18 +762,27 @@ function viewFromObjectAction(context: ObjectActionContext, selection: SceneObje
   if (!base) return null;
   const current = context.projectionBase;
   const shown = context.state.presentation.centerView === 'projection';
-  if (shown && current && sameProjectionBase(current, base)) return null;
+  const trueShape = isTrueShapeBase(base);
+  if (shown && current && sameProjectionBase(current, base) && (!trueShape || context.state.presentation.withFigure)) return null;
   const plane = base.kind === 'plane' || base.kind === 'coordinate-plane';
   return {
     id: 'view-from-here',
     group: 'view',
-    label: base.kind === 'face' ? tr('Смотреть на эту грань') : plane ? tr('Смотреть на эту плоскость') : tr('Смотреть из этой вершины'),
+    label: trueShape
+      ? tr('Вынести на плоскость')
+      : base.kind === 'face'
+        ? tr('Смотреть на эту грань')
+        : plane
+          ? tr('Смотреть на эту плоскость')
+          : tr('Смотреть из этой вершины'),
     effect: dispatch(
       { type: 'set-presentation', key: 'centerView', value: 'projection' },
       { type: 'set-presentation', key: 'projectionBase', value: base },
+      ...(trueShape ? [{ type: 'set-presentation', key: 'withFigure', value: true } as const] : []),
     ),
-    hint:
-      base.kind === 'face'
+    hint: trueShape
+      ? tr('Показать этот объект в истинную величину рядом с фигурой.')
+      : base.kind === 'face'
         ? tr('Выносной чертёж в истинную величину: взгляд перпендикулярно этой грани.')
         : plane
           ? tr('Выносной чертёж: ортогональная проекция сцены на эту плоскость.')
@@ -812,12 +821,28 @@ function projectionBaseOf(context: ObjectActionContext, selection: SceneObjectSe
     const point = context.state.scene.points.find((candidate) => candidate.id === selection.id);
     return point?.role === 'vertex' ? { kind: 'vertex', id: point.id } : null;
   }
-  // A plane of space is a base of the drawing; a section of a body is not: it has no plane of its own to look at.
+  const { scene } = context.state;
   if (selection.kind === 'section') {
-    const section = context.state.scene.sections.find((candidate) => candidate.id === selection.id);
-    if (section?.target !== SPACE_TARGET) return null;
-    const frame = coordinatePlaneOf(sectionPlaneRef(section));
-    return frame === null ? { kind: 'plane', id: section.id } : { kind: 'coordinate-plane', plane: frame };
+    const section = scene.sections.find((candidate) => candidate.id === selection.id);
+    if (!section) return null;
+    if (section.target === SPACE_TARGET) {
+      const frame = coordinatePlaneOf(sectionPlaneRef(section));
+      return frame === null ? { kind: 'plane', id: section.id } : { kind: 'coordinate-plane', plane: frame };
+    }
+    if (hiddenObjects(context.state).sections.has(section.id)) return null;
+    const cut = resolveSections(scene, resolveScene(scene), context.faces).find((candidate) => candidate.id === section.id)?.geometry;
+    return cut?.kind === 'polygon' && boundaryPlane(cut.polygon) ? { kind: 'section', id: section.id } : null;
+  }
+  if (selection.kind === 'polygon') {
+    const polygon = scenePolygons(scene).find((candidate) => candidate.id === selection.id);
+    if (!polygon || hiddenObjects(context.state).polygons.has(polygon.id)) return null;
+    return resolvePolygonBoundary(resolveScene(scene), polygon.refs).plane ? { kind: 'polygon', id: polygon.id } : null;
+  }
+  if (selection.kind === 'mark') {
+    const mark = sceneMarks(scene).find((candidate) => candidate.id === selection.id);
+    if (!mark || (mark.kind !== 'angle' && mark.kind !== 'right-angle') || hiddenObjects(context.state).marks.has(mark.id)) return null;
+    const resolved = resolveScene(scene);
+    return markedAngle(mark, resolved) && marksTruth(scene, resolved).get(mark.id)?.state === 'true' ? { kind: 'mark', id: mark.id } : null;
   }
   return null;
 }

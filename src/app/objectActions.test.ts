@@ -1355,6 +1355,7 @@ describe('a section leans on the three points of its plane', () => {
       'bold',
       'section-area-task',
       'hidden',
+      'view-from-here',
       'triangle-lengths-form',
       'section-parallel-plane',
       'plane-parallel-plane',

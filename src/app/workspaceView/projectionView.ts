@@ -12,6 +12,7 @@ import { isFigureless } from '../../geometry/extent';
 import {
   baseExists,
   defaultBase,
+  isTrueShapeBase,
   project,
   sameProjectionBase,
   type DirectionBase,
@@ -42,6 +43,7 @@ import { tr } from '../../i18n/messages';
 import type { Cue, Solution, StepView } from '../../solve/types';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
 import type { RenderFigure } from '../../scene/renderFigure';
+import type { TrueShapeSubject } from './trueShape';
 
 /**
  * The key of a step's plane in the list of bases. It is never parsed back into a base: the
@@ -81,6 +83,11 @@ export function parseBaseKey(value: string): ProjectionBase | null {
     return plane ? { kind: 'coordinate-plane', plane } : null;
   }
   if (value.startsWith('p:')) return { kind: 'plane', id: value.slice(2) };
+  const split = value.indexOf(':');
+  const kind = value.slice(0, split);
+  if ((kind === 'section' || kind === 'polygon' || kind === 'mark') && split < value.length - 1) {
+    return { kind, id: value.slice(split + 1) };
+  }
   return null;
 }
 
@@ -90,9 +97,15 @@ export function parseBaseKey(value: string): ProjectionBase | null {
  * A coordinate plane is always there (the frame belongs to every scene, D-102); a plane of space
  * is there while it is drawn. A scene with no figure opens on Oxy.
  */
-export function standingProjectionBase(figure: RenderFigure, chosen: ProjectionBase | null): ProjectionBase | null {
+export function standingProjectionBase(
+  figure: RenderFigure,
+  chosen: ProjectionBase | null,
+  subject?: TrueShapeSubject | null,
+): ProjectionBase | null {
   if (chosen?.kind === 'coordinate-plane') return chosen;
-  if (chosen?.kind === 'plane') {
+  if (isTrueShapeBase(chosen)) {
+    if (subject) return subject.base;
+  } else if (chosen?.kind === 'plane') {
     const id = chosen.id;
     if (figure.sections.some((section) => section.window && section.id === id)) return chosen;
   } else if (chosen && baseExists(figure, chosen)) {
@@ -122,8 +135,13 @@ function lookOnto(plane: Plane): DirectionBase {
  * of space as the exact look onto it (the same kind a solution step's plane has). Null when the
  * plane no longer has a window.
  */
-export function layoutBaseOf(base: ProjectionBase | null, sections: readonly ResolvedSection[]): DrawingBase | null {
+export function layoutBaseOf(
+  base: ProjectionBase | null,
+  sections: readonly ResolvedSection[],
+  subject?: TrueShapeSubject | null,
+): DrawingBase | null {
   if (!base) return null;
+  if (isTrueShapeBase(base)) return subject ? lookOnto(subject.plane) : null;
   if (base.kind === 'coordinate-plane') {
     return lookOnto({ point: v3int(0, 0, 0), normal: axisDirection(planeNormalAxis(base.plane)) });
   }
@@ -210,6 +228,7 @@ export function buildBaseOptions(input: {
   stepPlaneId: string | null;
   /** The saved base the drawing stands on: a coordinate plane in use stays in the list. */
   projectionBase: ProjectionBase | null;
+  trueShapes?: readonly TrueShapeSubject[];
   /** Whether the axes are drawn: the coordinate planes are rows only where the frame is there to see. */
   axes: boolean;
 }): BaseOption[] {
@@ -235,6 +254,11 @@ export function buildBaseOptions(input: {
           },
         ]
       : []),
+    ...(input.trueShapes ?? []).map(({ base, label }) => ({
+      value: `${base.kind}:${base.id}`,
+      label,
+      group: tr('Истинная величина'),
+    })),
     // A face is called in the list by the same name as in the inspector, in the catalogue and
     // in the menu title: its vertex order is one for the whole platform, otherwise «Грань ABCD»
     // («Face ABCD») would have to be looked for in the list under the name «DCBA».

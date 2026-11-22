@@ -2062,7 +2062,13 @@ function parseProjectionBase(value: unknown, path: string, issues: Issues): Proj
   if (value.kind === 'coordinate-plane' && (value.plane === 'xy' || value.plane === 'yz' || value.plane === 'zx')) {
     return { kind: 'coordinate-plane', plane: value.plane };
   }
-  if (value.kind === 'plane' && isString(value.id) && value.id !== '') return { kind: 'plane', id: value.id };
+  if (
+    (value.kind === 'plane' || value.kind === 'section' || value.kind === 'polygon' || value.kind === 'mark') &&
+    isString(value.id) &&
+    value.id !== ''
+  ) {
+    return { kind: value.kind, id: value.id };
+  }
   if (value.kind === 'face') {
     const ids = Array.isArray(value.ids) ? value.ids.filter(isString) : [];
     if (ids.length >= 3 && new Set(ids).size === ids.length) return { kind: 'face', ids };

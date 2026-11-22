@@ -10,6 +10,7 @@ import {
   findPointSpot,
   nextFrames,
   openCircleForm,
+  openConstructionForm,
   openFigureEditor,
   openObjectCatalog,
   pointDefs,
@@ -19,6 +20,7 @@ import {
   svgTouchDrag,
   viewBoxOf,
   waitForScene,
+  waitForStoredWork,
   SHOWN_NAME_PATTERN,
   openTaskFields,
   openTaskField,
@@ -791,4 +793,71 @@ test('a drawn line that lands on an edge stays on the drawing', async ({ page })
   await expect(page.getByTestId('projection-edge')).toHaveCount(4);
   await expect(page.locator('[data-testid="projection-edge"] .proj-drawn')).toHaveCount(1);
   await expect(page.getByTestId('projection-hidden')).toHaveCount(0);
+});
+
+test('opens a shifted cut in true shape beside the cube and restores the drawing after reload', async ({ page }, testInfo) => {
+  await openConstructionForm(page, 'section');
+  await page.getByLabel('1-я точка секущей плоскости').selectOption('B');
+  await page.getByLabel('2-я точка секущей плоскости').selectOption('D');
+  await page.getByLabel('3-я точка секущей плоскости').selectOption('A1');
+  await page.getByRole('button', { name: 'Построить сечение' }).click();
+  await openObjectCatalog(page);
+  await page.getByTestId('section-row').click();
+  const inspector = page.locator('.column--left .object-inspector');
+  const open = inspector.getByRole('button', { name: 'Вынести на плоскость', exact: true });
+  if (testInfo.project.name === 'board') await open.tap();
+  else await open.click();
+
+  const projection = page.getByTestId('projection');
+  await expect(projection).toHaveAttribute('data-true-shape', 'true');
+  await expect(canvas(page)).toBeVisible();
+  await expect(projection.getByTestId('projection-name')).toHaveCount(3);
+  expect((await projection.getByTestId('projection-name').allTextContents()).sort()).toEqual(['A₁', 'B', 'D']);
+  await expect(projection.getByTestId('projection-face')).toHaveCount(0);
+  await expect(projection.getByTestId('projection-section-side')).toHaveCount(3);
+
+  const movement = inspector.getByRole('button', { name: 'Параллельный перенос', exact: true });
+  if ((await movement.getAttribute('aria-expanded')) !== 'true') await movement.click();
+  const forward = inspector.getByRole('button', { name: 'Перенести плоскость на шаг вперёд' });
+  await forward.click();
+  await forward.click();
+  await expect(projection.getByTestId('projection-section-side')).toHaveCount(6);
+  await expect(projection.getByTestId('projection-name')).toHaveCount(0);
+  await expect(inspector.getByTestId('measure-row')).toHaveCount(0);
+
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await expect(projection).toHaveAttribute('data-true-shape', 'true');
+  await expect(projection.getByTestId('projection-section-side')).toHaveCount(6);
+  const picker = basePicker(page);
+  const face = await picker.locator('option[value^="f:"]').first().getAttribute('value');
+  await picker.selectOption({ value: face! });
+  await expect(projection).not.toHaveAttribute('data-true-shape', 'true');
+  await expect(projection.getByTestId('projection-face')).not.toHaveCount(0);
+});
+
+test('opens one auxiliary triangle and selects its point where the opposite cube vertex would project', async ({ page }, testInfo) => {
+  await openConstructionForm(page, 'polygon');
+  await page.getByLabel('Вершина 1', { exact: true }).selectOption('A');
+  await page.getByLabel('Вершина 2', { exact: true }).selectOption('B');
+  await page.getByLabel('Вершина 3', { exact: true }).selectOption('A1');
+  await page.getByRole('button', { name: 'Построить многоугольник', exact: true }).click();
+  await openObjectCatalog(page);
+  await page.getByTestId('polygon-row').click();
+  const inspector = page.locator('.column--left .object-inspector');
+  const open = inspector.getByRole('button', { name: 'Вынести на плоскость', exact: true });
+  if (testInfo.project.name === 'board') await open.tap();
+  else await open.click();
+
+  const projection = page.getByTestId('projection');
+  await expect(projection).toHaveAttribute('data-true-shape', 'true');
+  await expect(projection.getByTestId('projection-polygon')).toHaveCount(1);
+  await expect(projection.getByTestId('projection-name')).toHaveCount(3);
+  expect((await projection.getByTestId('projection-name').allTextContents()).sort()).toEqual(['A', 'A₁', 'B']);
+  const point = projection.locator('circle[data-point-id="A"]');
+  if (testInfo.project.name === 'board') await point.tap();
+  else await point.click();
+  await expect(inspector).toHaveAttribute('data-inspects', 'point');
+  await expect(inspector.locator('.context-panel__head strong')).toHaveText('Вершина A');
 });

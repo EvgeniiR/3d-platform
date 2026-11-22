@@ -1,13 +1,16 @@
 import type { RevealStage } from '../../solve/steps';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MeasureScale } from '../../math/dimension';
-import { project, type ProjectionBase } from '../../geometry/project';
+import { isTrueShapeBase, project, sameProjectionBase, type ProjectionBase } from '../../geometry/project';
+import { tr } from '../../i18n/messages';
 import type { FigureGeometry } from '../../model/figure';
 import type { ResolvedScene, Scene } from '../../model/types';
 import type { RenderFigure } from '../../scene/renderFigure';
+import type { ResolvedPolygon } from '../../model/polygons';
 import type { ResolvedSection } from '../../model/sections';
 import { buildStepFigure, frameStepFigure, stepFigureMeasurements } from './stepFigure';
 import type { Solution } from '../../solve/types';
+import { buildTrueShapeFigure, frameTrueShape, trueShapeSubjects } from './trueShape';
 import {
   axesOfCoordinatePlane,
   buildBaseOptions,
@@ -30,6 +33,7 @@ import {
 export function useProjectionModel(input: {
   documentKey: string;
   sections: readonly ResolvedSection[];
+  polygons: readonly ResolvedPolygon[];
   figure: RenderFigure;
   geometry: FigureGeometry;
   resolved: ResolvedScene;
@@ -40,6 +44,7 @@ export function useProjectionModel(input: {
   solution: Solution | null;
   stepPlaneId: string | null;
   walkthroughOpen: boolean;
+  authoredWalkthrough?: boolean;
   /** Whether the axes are drawn (`ViewportFlags.axes`). */
   axes: boolean;
   revealed: number;
@@ -62,7 +67,15 @@ export function useProjectionModel(input: {
     revealedStage,
     dragging,
   } = input;
-  const projectionBase = useMemo(() => standingProjectionBase(figure, savedBase), [figure, savedBase]);
+  const trueShapes = useMemo(
+    () => trueShapeSubjects(scene, resolved, input.sections, input.polygons, figure),
+    [scene, resolved, input.sections, input.polygons, figure],
+  );
+  const savedSubject = useMemo(
+    () => (isTrueShapeBase(savedBase) ? (trueShapes.find((subject) => sameProjectionBase(subject.base, savedBase)) ?? null) : null),
+    [savedBase, trueShapes],
+  );
+  const projectionBase = useMemo(() => standingProjectionBase(figure, savedBase, savedSubject), [figure, savedBase, savedSubject]);
 
   // A drag that hides the solution for its duration keeps the plane it started from, instead
   // of flicking to the saved base and back at every frame.
@@ -79,32 +92,38 @@ export function useProjectionModel(input: {
 
   const [choice, setChoice] = useState({ documentKey: input.documentKey, whole: false });
   const whole = choice.documentKey === input.documentKey && choice.whole;
+  const authoredScene = input.authoredWalkthrough ? scene : undefined;
   const subject = useMemo(
-    () => (stepPlane ? buildStepFigure(figure, resolved, input.sections, stepPlane) : null),
-    [figure, resolved, input.sections, stepPlane],
+    () => (stepPlane ? buildStepFigure(figure, resolved, input.sections, stepPlane, authoredScene) : null),
+    [figure, resolved, input.sections, stepPlane, authoredScene],
   );
   const focused = !!subject && !whole;
-  const projectionFigure = focused ? subject.figure : figure;
+  const trueShape = stepPlane ? null : savedSubject;
+  const trueShapeFigure = useMemo(
+    () => (trueShape ? buildTrueShapeFigure(figure, scene, resolved, trueShape) : null),
+    [figure, scene, resolved, trueShape],
+  );
+  const projectionFigure = focused ? subject.figure : (trueShapeFigure?.figure ?? figure);
   const drawingBase = useMemo(
-    () => drawingBaseOf(stepPlane, layoutBaseOf(projectionBase, input.sections)),
-    [projectionBase, stepPlane, input.sections],
+    () => drawingBaseOf(stepPlane, layoutBaseOf(projectionBase, input.sections, savedSubject)),
+    [projectionBase, stepPlane, input.sections, savedSubject],
   );
   const projection = useMemo(
     () => {
       // The exact witness is already certified in its plane; it needs no polyhedron hull
       // (a circular section of a round body has no hull faces at all).
-      return focused && drawingBase
-        ? frameStepFigure(project(projectionFigure, drawingBase), subject)
-        : buildProjection(projectionFigure, geometry, drawingBase);
+      if (focused && drawingBase) return frameStepFigure(project(projectionFigure, drawingBase), subject);
+      if (trueShape && drawingBase) return frameTrueShape(project(projectionFigure, drawingBase), trueShape);
+      return buildProjection(projectionFigure, geometry, drawingBase);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the analysis and the face count are what is read of the geometry
-    [projectionFigure, focused, subject, drawingBase, geometry.analysis, geometry.faces.length],
+    [projectionFigure, focused, subject, trueShape, drawingBase, geometry.analysis, geometry.faces.length],
   );
   const projectionMeasurements = useMemo(() => (focused ? stepFigureMeasurements(subject, scale) : null), [focused, subject, scale]);
   const projectionText = useMemo(() => buildProjectionText(geometry, drawingBase, scale), [geometry, drawingBase, scale]);
   const baseOptions = useMemo(
-    () => buildBaseOptions({ figure, scene, resolved, bodies, stepPlane, stepPlaneId, projectionBase, axes }),
-    [figure, resolved, bodies, scene, stepPlaneId, stepPlane, projectionBase, axes],
+    () => buildBaseOptions({ figure, scene, resolved, bodies, stepPlane, stepPlaneId, projectionBase, axes, trueShapes }),
+    [figure, resolved, bodies, scene, stepPlaneId, stepPlane, projectionBase, axes, trueShapes],
   );
   /**
    * The saved base the drawing stands on right now — none while it stands on a step's plane.
@@ -134,7 +153,12 @@ export function useProjectionModel(input: {
     // This is the validated focused rendering path, not merely an available subject while Whole is chosen.
     hasStepFigure: Boolean(focused && drawingBase),
     projectionMeasurements,
-    focusCues: focused ? subject.cues : null,
+    focusCues: focused ? subject.cues : (trueShapeFigure?.cues ?? null),
+    trueShape: trueShape !== null || (authoredScene !== undefined && focused),
+    trueShapeNotice:
+      !stepPlane && isTrueShapeBase(savedBase) && !trueShape
+        ? tr('Чертёж в истинную величину недоступен для выбранного объекта. Выберите другую основу чертежа.')
+        : null,
     stepFigureChoice: stepPlane
       ? {
           value: focused ? ('step' as const) : ('whole' as const),

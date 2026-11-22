@@ -12,13 +12,17 @@
 import { tr } from '../i18n/messages';
 import { faceBoundaryEdges, type FigureFace, type FigureGeometry } from '../model/figure';
 import type { ResolvedCircle } from '../model/circles';
-import type { ResolvedPolygon } from '../model/polygons';
+import { describePolygon, type ResolvedPolygon } from '../model/polygons';
 import type { ResolvedPolyhedron } from '../model/polyhedra';
 import type { ResolvedSection } from '../model/sections';
 import { canonicalFaceKey } from '../model/sceneObjects';
+import { describeSection } from '../model/sceneWording';
+import { vCentroid } from '../math/vec3';
+import { lookAcross } from '../solve/stepViews';
+import { boundaryPlane } from './workspaceView/trueShape';
 import type { TeacherSolution, TeacherStep, TeacherStepObject } from '../model/teacherSolution';
 import type { Scene } from '../model/types';
-import type { Cue, CueColor, Solution, SolutionStep } from '../solve/types';
+import type { Cue, CueColor, Solution, SolutionStep, StepView } from '../solve/types';
 
 /** What the cues are read from: the same resolved objects the drawings use. */
 export interface TeacherSolutionModel {
@@ -92,6 +96,32 @@ function cuesOf(object: TeacherStepObject, color: CueColor, model: TeacherSoluti
   }
 }
 
+/**
+ * A step that names one auxiliary polygon or polygonal cut can lay out that exact boundary.
+ * A step that names several such figures leaves the choice of drawing to the teacher.
+ */
+function teacherStepView(step: TeacherStep, model: TeacherSolutionModel, cues: readonly Cue[]): StepView | undefined {
+  const subjects = step.show.filter((object) => object.kind === 'section' || object.kind === 'polygon');
+  const outlines = cues.filter((cue) => cue.kind === 'polygon');
+  if (subjects.length !== 1 || outlines.length !== 1) return undefined;
+  const subject = subjects[0];
+  const points = outlines[0].points;
+  const plane = boundaryPlane(points);
+  if (!plane) return undefined;
+
+  const cut = subject.kind === 'section' && model.scene.sections.find((section) => section.id === subject.id);
+  const polygon = subject.kind === 'polygon' && model.polygons?.find((item) => item.id === subject.id);
+  const name = cut ? describeSection(model.scene, cut) : polygon ? describePolygon(model.scene, polygon) : null;
+  if (!name) return undefined;
+  return lookAcross(
+    plane.normal,
+    tr('перпендикулярно плоскости объекта «{{0}}»', [name]),
+    plane.point,
+    { full: name, short: name },
+    vCentroid(points),
+  );
+}
+
 /** The cues of a step: its objects in the order written, taking the colour roles in turn. */
 export function teacherStepCues(step: TeacherStep, model: TeacherSolutionModel): Cue[] {
   return step.show.flatMap((object, index) => cuesOf(object, ROLES[index % ROLES.length], model));
@@ -102,13 +132,18 @@ export function teacherStepCues(step: TeacherStep, model: TeacherSolutionModel):
  * neutral phrase. A step with no title is numbered, so the row of the card is never blank.
  */
 export function teacherSolutionView(solution: TeacherSolution, model: TeacherSolutionModel, question?: string): Solution {
-  const steps = solution.steps.map((step, index): SolutionStep => ({
-    id: step.id,
-    title: step.title.trim() === '' ? tr('Шаг {{0}}', [index + 1]) : step.title,
-    lines: step.lines,
-    ...(step.text === '' ? {} : { note: step.text }),
-    cues: teacherStepCues(step, model),
-  }));
+  const steps = solution.steps.map((step, index): SolutionStep => {
+    const cues = teacherStepCues(step, model);
+    const view = teacherStepView(step, model, cues);
+    return {
+      id: step.id,
+      title: step.title.trim() === '' ? tr('Шаг {{0}}', [index + 1]) : step.title,
+      lines: step.lines,
+      ...(step.text === '' ? {} : { note: step.text }),
+      ...(view ? { view } : {}),
+      cues,
+    };
+  });
   return {
     question: question ?? tr('Решение учителя'),
     steps,

@@ -31,7 +31,8 @@ const SEGMENT_SHARE = 0.4;
 export type MarkStroke = Vec[];
 
 /** A line that is not horizontal has a horizontal normal; a vertical one gets the x axis. */
-function acrossLine(direction: Vec): Vec | null {
+function acrossLine(direction: Vec, planeNormal?: Vec): Vec | null {
+  if (planeNormal) return unit(cross(direction, planeNormal));
   const reference: Vec = Math.abs(unit(direction)?.[2] ?? 1) > 0.9 ? [1, 0, 0] : [0, 0, 1];
   return unit(cross(direction, reference));
 }
@@ -82,11 +83,11 @@ const slotAlong = (slot?: MarkSlot): number => (slot ? (slot.index + 1) / (slot.
 const slotShare = (slot?: MarkSlot): number => (slot ? Math.min(SEGMENT_SHARE, 0.8 / (slot.of + 1)) : SEGMENT_SHARE);
 
 /** Ticks across a segment, `ticks` of them in a row about its middle, or about its `slot` when marks share it. */
-export function tickStrokes(from: Vec, to: Vec, ticks: number, size: number, slot?: MarkSlot): MarkStroke[] {
+export function tickStrokes(from: Vec, to: Vec, ticks: number, size: number, slot?: MarkSlot, planeNormal?: Vec): MarkStroke[] {
   const along = sub(to, from);
   const long = length(along);
   const direction = unit(along);
-  const across = direction ? acrossLine(along) : null;
+  const across = direction ? acrossLine(along, planeNormal) : null;
   if (!direction || !across || !(long > 1e-9)) return [];
   const fit = Math.min(1, (long * slotShare(slot)) / (size * (TICK_HALF + (TICK_STEP * (ticks - 1)) / 2) || 1));
   const half = size * TICK_HALF * fit;
@@ -101,11 +102,19 @@ export function tickStrokes(from: Vec, to: Vec, ticks: number, size: number, slo
 }
 
 /** Chevrons along a line, `arrows` of them in a row about its middle, pointing the way of `heading`. */
-export function chevronStrokes(from: Vec, to: Vec, arrows: number, size: number, heading: Vec, slot?: MarkSlot): MarkStroke[] {
+export function chevronStrokes(
+  from: Vec,
+  to: Vec,
+  arrows: number,
+  size: number,
+  heading: Vec,
+  slot?: MarkSlot,
+  planeNormal?: Vec,
+): MarkStroke[] {
   const along = sub(to, from);
   const long = length(along);
   const direction = unit(along);
-  const across = direction ? acrossLine(along) : null;
+  const across = direction ? acrossLine(along, planeNormal) : null;
   if (!direction || !across || !(long > 1e-9)) return [];
   const forward = dot(direction, heading) < 0 ? scale(direction, -1) : direction;
   const fit = Math.min(1, (long * slotShare(slot)) / (size * (CHEVRON_DEPTH + (CHEVRON_STEP * (arrows - 1)) / 2) || 1));
@@ -132,13 +141,13 @@ export type MarkPart =
   | { kind: 'chevrons'; points: [Vec, Vec]; count: number; heading: Vec; slot?: MarkSlot };
 
 /** The strokes of a piece, scaled by the figure's `size`. */
-export function partStrokes(part: MarkPart, size: number): MarkStroke[] {
+export function partStrokes(part: MarkPart, size: number, planeNormal?: Vec): MarkStroke[] {
   switch (part.kind) {
     case 'angle':
       return angleStrokes(part.points[0], part.points[1], part.points[2], part.arcs, size);
     case 'ticks':
-      return tickStrokes(part.points[0], part.points[1], part.count, size, part.slot);
+      return tickStrokes(part.points[0], part.points[1], part.count, size, part.slot, planeNormal);
     case 'chevrons':
-      return chevronStrokes(part.points[0], part.points[1], part.count, size, part.heading, part.slot);
+      return chevronStrokes(part.points[0], part.points[1], part.count, size, part.heading, part.slot, planeNormal);
   }
 }

@@ -867,11 +867,14 @@ function ScopedApp({
     projectionFigure,
     hasStepFigure,
     projectionMeasurements,
+    trueShape,
+    trueShapeNotice,
     focusCues,
     stepFigureChoice,
   } = useProjectionModel({
     documentKey: `${state.documentId}:${solutionDocumentEpoch}`,
     sections,
+    polygons,
     figure,
     geometry,
     resolved,
@@ -882,6 +885,7 @@ function ScopedApp({
     solution,
     stepPlaneId: state.stepPlaneId,
     walkthroughOpen: state.walkthrough !== null,
+    authoredWalkthrough: state.walkthroughSource === 'teacher',
     axes: state.presentation.flags.axes,
     revealed: state.revealed,
     revealedStage: state.revealedStage,
@@ -904,6 +908,7 @@ function ScopedApp({
     stepCues: cues,
     focusCues,
     projectionFigure,
+    trueShape,
     practice: Boolean(practice),
     theme,
   });
@@ -944,6 +949,7 @@ function ScopedApp({
       hasBodies: projection.bodies.length > 0,
       hasSpaceObjects: drawsSpaceObjects(projection),
       hasStepFigure,
+      hasTrueShape: trueShape,
       warning: projection.warning,
     },
     fold: { hasFaces: foldPlan.unfolding.faces.length > 0, hasCones: foldPlan.cones.length > 0 },
@@ -2038,6 +2044,8 @@ function ScopedApp({
                       {...flatDrawing}
                       projection={projection}
                       stepFigureChoice={stepFigureChoice}
+                      trueShape={trueShape}
+                      trueShapeNotice={trueShapeNotice}
                       measurements={projectionMeasurements}
                       figure={projectionFigure}
                       baseKey={baseKey}

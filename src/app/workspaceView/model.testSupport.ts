@@ -2,6 +2,7 @@
 import { resolveBodies } from '../../model/bodies';
 import { resolveCircles } from '../../model/circles';
 import { computeFigure, topologyEdgeKeys } from '../../model/figure';
+import { resolvePolygons } from '../../model/polygons';
 import { resolvePolyhedra } from '../../model/polyhedra';
 import { resolveScene } from '../../model/resolveScene';
 import { resolveSections } from '../../model/sections';
@@ -16,6 +17,7 @@ export function modelOf(state: AppState) {
   const bodies = resolveBodies(state.scene, resolved);
   const circles = resolveCircles(state.scene, resolved);
   const polyhedra = resolvePolyhedra(state.scene, resolved);
+  const polygons = resolvePolygons(state.scene, resolved);
   const sections = resolveSections(state.scene, resolved, geometry.faces);
   const hidden = hiddenObjects(state);
   const topologyEdges = topologyEdgeKeys(geometry.faces);
@@ -26,11 +28,12 @@ export function modelOf(state: AppState) {
     geometry,
     hidden,
     polyhedra,
+    polygons,
     sections,
     circles,
     bodies,
   });
-  return { resolved, geometry, bodies, circles, polyhedra, sections, hidden, topologyEdges, figure };
+  return { resolved, geometry, bodies, circles, polyhedra, polygons, sections, hidden, topologyEdges, figure };
 }
 
 /** The initial cube with a cylinder standing on its axis through the centre of the bottom face. */
