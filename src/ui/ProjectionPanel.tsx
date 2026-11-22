@@ -301,7 +301,7 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
   const sectionStrokes = useMemo(
     () =>
       projection.sections.flatMap((section) => [
-        ...section.sides.map((side) => ({ id: section.id, a: side.a, b: side.b })),
+        ...section.sides.map((side) => ({ id: section.id, kind: section.kind, a: side.a, b: side.b })),
         ...section.arcs.flatMap((arc) => arc.at.slice(1).map((at, index) => ({ id: section.id, a: arc.at[index], b: at }))),
       ]),
     [projection],
@@ -313,7 +313,10 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
     [projection],
   );
 
-  const sectionAreas = useMemo(() => projection.sections.map((section) => ({ id: section.id, corners: section.at })), [projection]);
+  const sectionAreas = useMemo(
+    () => projection.sections.map((section) => ({ id: section.id, kind: section.kind, corners: section.at })),
+    [projection],
+  );
   const interaction = useFlatDrawingInteraction(svgRef, view, props, {
     kind: 'projection',
     active: hasContent,
@@ -855,9 +858,12 @@ export function ProjectionPanel(props: ProjectionPanelProps): ReactNode {
               return (
                 <g
                   key={section.id}
-                  data-testid="projection-section"
-                  data-section-id={section.id}
-                  data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === section.id)}
+                  data-testid={section.kind === 'polygon' ? 'projection-polygon' : 'projection-section'}
+                  data-section-id={section.kind === undefined ? section.id : undefined}
+                  data-polygon-id={section.kind === 'polygon' ? section.id : undefined}
+                  data-selected={selectedObjects.some(
+                    (selection) => selection.kind === (section.kind ?? 'section') && selection.id === section.id,
+                  )}
                 >
                   {section.at.length >= 3 ? (
                     <polygon

@@ -136,6 +136,7 @@ export interface ProjectionInput {
     /** An oblique section: the sampled conic on the surface of its solid (`RenderSection.curve`); `sides` are its chords. */
     curve?: { bodyId?: string; solid: Solid; spans: readonly { from: Vec; to: Vec; mid: Vec }[] };
   }[];
+  polygons?: readonly (Pick<ProjectionInput['sections'][number], 'id' | 'corners' | 'sides'> & { kind: 'polygon' })[];
   bodies: readonly { id: string; solid: Solid }[];
   /** The teacher's marks as strokes in space (`RenderFigure.marks`); each link is cut by the visibility rule like a drawn segment. */
   marks?: readonly { id: string; color?: number; strokes: readonly (readonly Vec[])[] }[];
@@ -254,6 +255,7 @@ interface ProjectedMark {
 
 interface ProjectedSection {
   id: string;
+  kind?: 'polygon';
   /** The letter of a plane of space, set at its first corner. */
   label?: string;
   /** The vertices in traversal order — the translucent fill is drawn from them. */
@@ -677,7 +679,8 @@ function flatRuns(pieces: readonly Span[], flat: (at: Vec) => Pt2): { at: Pt2[];
  * for a section.
  */
 function projectSections(input: ProjectionInput, visibility: SceneVisibility, flat: (at: Vec) => Pt2): ProjectedSection[] {
-  return input.sections.map((section) => {
+  const drawings: (ProjectionInput['sections'][number] & { kind?: 'polygon' })[] = [...input.sections, ...(input.polygons ?? [])];
+  return drawings.map((section) => {
     if (section.circle) {
       // The circle lies exactly on the surface of its solid, so "inside the solid" is false for
       // its points and the general rule would leave all of it solid: it is asked as a surface circle.
@@ -703,7 +706,14 @@ function projectSections(input: ProjectionInput, visibility: SceneVisibility, fl
         sides.push({ a: flat(piece.from), b: flat(piece.to), hidden: piece.hidden });
       }
     }
-    return { id: section.id, ...(section.label === undefined ? {} : { label: section.label }), at: section.corners.map(flat), sides, arcs };
+    return {
+      id: section.id,
+      ...(section.kind === undefined ? {} : { kind: section.kind }),
+      ...(section.label === undefined ? {} : { label: section.label }),
+      at: section.corners.map(flat),
+      sides,
+      arcs,
+    };
   });
 }
 

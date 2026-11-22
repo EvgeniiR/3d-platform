@@ -285,9 +285,12 @@ export function NetPanel(props: NetPanelProps): ReactNode {
    */
   const sectionChords = useMemo(() => {
     // A plane in space is no section of the figure: the net does not carry its window.
-    const cuts = figure.sections.filter((section) => !section.window);
-    const style = new Map(cuts.map((section) => [section.id, section]));
-    const sides = cuts.flatMap((section) =>
+    const outlines = [
+      ...figure.sections.filter((section) => !section.window).map((section) => ({ ...section, kind: undefined })),
+      ...(figure.polygons ?? []),
+    ];
+    const style = new Map(outlines.map((outline) => [outline.id, outline]));
+    const sides = outlines.flatMap((section) =>
       section.sides.map((side, index) => ({
         id: `${section.id}#${index}`,
         a: side.a as Vec,
@@ -300,7 +303,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
         sectionId: piece.sourceId.slice(0, piece.sourceId.lastIndexOf('#')),
       }))
       .map((piece) => ({ ...piece, style: style.get(piece.sectionId) }));
-  }, [figure.sections, unfolding]);
+  }, [figure.sections, figure.polygons, unfolding]);
 
   /**
    * A round section on the net.
@@ -457,7 +460,7 @@ export function NetPanel(props: NetPanelProps): ReactNode {
   // target: what is drawn must be pickable by a click (D-073).
   const sectionStrokes = useMemo(
     () => [
-      ...sectionChords.map((chord) => ({ id: chord.sectionId, a: chord.a, b: chord.b })),
+      ...sectionChords.map((chord) => ({ id: chord.sectionId, kind: chord.style?.kind, a: chord.a, b: chord.b })),
       ...sectionLevels.flatMap(({ id, level }) => (level.kind === 'line' ? [{ id, a: level.from, b: level.to }] : arcStrokes(id, level))),
     ],
     [sectionChords, sectionLevels],
@@ -804,10 +807,13 @@ export function NetPanel(props: NetPanelProps): ReactNode {
               <line
                 key={chord.id}
                 className={`net-drawn${flatBoldClass(chord.style?.bold)}`}
-                data-testid="net-section"
-                data-section-id={chord.sectionId}
-                data-selected={selectedObjects.some((selection) => selection.kind === 'section' && selection.id === chord.sectionId)}
-                data-hovered={props.hoveredObject?.kind === 'section' && props.hoveredObject.id === chord.sectionId}
+                data-testid={chord.style?.kind === 'polygon' ? 'net-polygon' : 'net-section'}
+                data-section-id={chord.style?.kind === undefined ? chord.sectionId : undefined}
+                data-polygon-id={chord.style?.kind === 'polygon' ? chord.sectionId : undefined}
+                data-selected={selectedObjects.some(
+                  (selection) => selection.kind === (chord.style?.kind ?? 'section') && selection.id === chord.sectionId,
+                )}
+                data-hovered={props.hoveredObject?.kind === (chord.style?.kind ?? 'section') && props.hoveredObject.id === chord.sectionId}
                 x1={toSvg(chord.a)[0]}
                 y1={toSvg(chord.a)[1]}
                 x2={toSvg(chord.b)[0]}

@@ -12,6 +12,7 @@
 import { tr } from '../i18n/messages';
 import { faceBoundaryEdges, type FigureFace, type FigureGeometry } from '../model/figure';
 import type { ResolvedCircle } from '../model/circles';
+import type { ResolvedPolygon } from '../model/polygons';
 import type { ResolvedPolyhedron } from '../model/polyhedra';
 import type { ResolvedSection } from '../model/sections';
 import { canonicalFaceKey } from '../model/sceneObjects';
@@ -25,6 +26,8 @@ export interface TeacherSolutionModel {
   geometry: FigureGeometry;
   circles: readonly ResolvedCircle[];
   polyhedra: readonly ResolvedPolyhedron[];
+  polygons?: readonly ResolvedPolygon[];
+  hiddenPolygons?: ReadonlySet<string>;
   sections: readonly ResolvedSection[];
 }
 
@@ -62,6 +65,11 @@ function cuesOf(object: TeacherStepObject, color: CueColor, model: TeacherSoluti
       const circle = model.circles.find((candidate) => candidate.id === object.id)?.geometry;
       return circle ? [{ kind: 'circle', center: circle.center, normal: circle.normal, radiusSq: circle.radiusSq, color }] : [];
     }
+    case 'polygon': {
+      if (model.hiddenPolygons?.has(object.id)) return [];
+      const positions = model.polygons?.find((candidate) => candidate.id === object.id)?.positions;
+      return positions ? [{ kind: 'polygon', points: positions, color, filled: true }] : [];
+    }
     case 'section': {
       const geometry = model.sections.find((candidate) => candidate.id === object.id)?.geometry;
       if (!geometry || geometry.kind === 'window') return [];
@@ -94,15 +102,13 @@ export function teacherStepCues(step: TeacherStep, model: TeacherSolutionModel):
  * neutral phrase. A step with no title is numbered, so the row of the card is never blank.
  */
 export function teacherSolutionView(solution: TeacherSolution, model: TeacherSolutionModel, question?: string): Solution {
-  const steps = solution.steps.map(
-    (step, index): SolutionStep => ({
-      id: step.id,
-      title: step.title.trim() === '' ? tr('Шаг {{0}}', [index + 1]) : step.title,
-      lines: step.lines,
-      ...(step.text === '' ? {} : { note: step.text }),
-      cues: teacherStepCues(step, model),
-    }),
-  );
+  const steps = solution.steps.map((step, index): SolutionStep => ({
+    id: step.id,
+    title: step.title.trim() === '' ? tr('Шаг {{0}}', [index + 1]) : step.title,
+    lines: step.lines,
+    ...(step.text === '' ? {} : { note: step.text }),
+    cues: teacherStepCues(step, model),
+  }));
   return {
     question: question ?? tr('Решение учителя'),
     steps,

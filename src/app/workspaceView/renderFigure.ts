@@ -15,6 +15,7 @@ import { vApprox, type V3 } from '../../math/vec3';
 import { solidOfBody, type ResolvedBody } from '../../model/bodies';
 import type { ResolvedCircle } from '../../model/circles';
 import { faceBoundaryEdges, type FigureGeometry } from '../../model/figure';
+import { resolvePolygons, type ResolvedPolygon } from '../../model/polygons';
 import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import { spacePlaneLabel } from '../../model/sceneWording';
@@ -22,7 +23,7 @@ import type { ResolvedSection } from '../../model/sections';
 import type { ResolvedScene, Scene, SceneMark } from '../../model/types';
 import { bodyColor, markColor, polyhedronColor, polyhedronFill, segmentColor } from '../../scene/palette';
 // The one import line of the render types; it moves with them (`scene/renderFigure.ts`).
-import type { RenderFigure, RenderMark, RenderPolyhedron, RenderSection } from '../../scene/renderFigure';
+import type { RenderFigure, RenderMark, RenderPolygon, RenderPolyhedron, RenderSection } from '../../scene/renderFigure';
 import { partStrokes, type MarkPart, type MarkSlot } from '../../scene/markShapes';
 import { conicOutline } from '../../geometry/conicOutline';
 import { centroid, dist, sub, type Vec } from '../../geometry/vec';
@@ -41,6 +42,7 @@ export interface RenderFigureInput {
   geometry: FigureGeometry;
   hidden: HiddenObjects;
   polyhedra: readonly ResolvedPolyhedron[];
+  polygons?: readonly ResolvedPolygon[];
   sections: readonly ResolvedSection[];
   circles: readonly ResolvedCircle[];
   bodies: readonly ResolvedBody[];
@@ -117,7 +119,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
    * segment already drawn between the same points, is left to that line — two coincident
    * strokes read as one thicker, unexplained line.
    */
-  const occupied = segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId));
+  const occupied = new Set(segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId)));
   for (const side of polyhedronEdges(scene, polyhedra, hidden.polyhedra, occupied)) {
     segments.push({
       id: side.id,
@@ -142,7 +144,29 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
     return [{ id: body.id, solid: solidOfBody(body.geometry, radiusSq), color: bodyColor(body.color), bold: body.bold }];
   });
 
+  for (const segment of segments) occupied.add(canonicalEdgeKey(segment.aId, segment.bId));
+  const polygons = (input.polygons ?? resolvePolygons(scene, resolved)).flatMap((polygon): RenderPolygon[] => {
+    if (!polygon.positions || hidden.polygons.has(polygon.id)) return [];
+    const corners = polygon.positions.map(vApprox);
+    const sides = corners.flatMap((point, index) => {
+      const next = (index + 1) % corners.length;
+      return occupied.has(canonicalEdgeKey(polygon.refs[index], polygon.refs[next])) ? [] : [{ a: point, b: corners[next] }];
+    });
+    return [
+      {
+        kind: 'polygon',
+        id: polygon.id,
+        refs: polygon.refs,
+        corners,
+        sides,
+        color: segmentColor('drawn', polygon.color),
+        bold: polygon.bold,
+      },
+    ];
+  });
+
   return {
+    ...(polygons.length > 0 ? { polygons } : {}),
     points: geometry.points
       .filter((p) => !hidden.points.has(p.id))
       .map((p) => ({

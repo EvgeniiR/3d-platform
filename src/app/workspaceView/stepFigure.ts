@@ -154,6 +154,12 @@ export function buildStepFigure(
             ? section.sides
             : section.corners.map((a, i) => ({ a, b: section.corners[(i + 1) % section.corners.length] })),
         })),
+      polygons: figure.polygons?.flatMap((outline) => {
+        const corners = outline.refs.map(position);
+        return corners.every((point): point is V3 => !!point) && polygons.some((polygon) => samePolygon(polygon, corners))
+          ? [{ ...outline, sides: outline.corners.map((a, i) => ({ a, b: outline.corners[(i + 1) % outline.corners.length] })) }]
+          : [];
+      }),
       circles: [],
       bodies: [],
       polyhedra: [],

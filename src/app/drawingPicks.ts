@@ -33,6 +33,7 @@ export type ScenePicks = Pick<
   | 'onPickAxis'
   | 'onPickGrid'
   | 'onPickSection'
+  | 'onPickPolygon'
   | 'onPickMark'
   | 'onPickFace'
   | 'onPickBody'
@@ -177,6 +178,10 @@ export function drawingPicks({
         if (!statementPickActive && !taskPickActive && !bodyTargetPickActive) dispatch({ type: 'pick-plane', id, at });
       } else if (planeFieldWaiting) dispatch({ type: 'pick-section', id });
       else if (!taskPickActive) selectObject({ kind: 'section', id }, true, additive);
+    },
+    onPickPolygon: (id, additive) => {
+      if (state.mode === 'select' && state.activeSlot === null && !statementPickActive && !taskPickActive && !bodyTargetPickActive)
+        selectObject({ kind: 'polygon', id }, true, additive);
     },
     onPickMark: (id, additive) => {
       // A mark names nothing a statement, a task field or a body field is waiting for: it is selected.
