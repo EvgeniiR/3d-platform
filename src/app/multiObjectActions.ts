@@ -230,14 +230,14 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
       return resolvedPolyhedraOf(planner.scene).some((body) => body.faces.length > 0);
     case 'circle':
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
-    case 'polygon':
-      return scenePolygons(planner.scene).length > (anchor.kind === 'polygon' ? 1 : 0);
     case 'section':
       // With a polyhedron the operands are its sections; without one, only the planes in space are (a cut of a round body is neither).
       return (
         planner.scene.sections.filter((section) => isSpacePlane(planner.scene)(section) === (planner.faces.length === 0)).length >
         (anchor.kind === 'section' ? 1 : 0)
       );
+    case 'polygon':
+      return scenePolygons(planner.scene).length > (anchor.kind === 'polygon' ? 1 : 0);
     // An axis is an operand only while it is drawn (D-073); the frame itself is always there.
     case 'axis':
       return planner.state.presentation.flags.axes && anchor.kind !== 'axis';
@@ -1658,39 +1658,48 @@ const planeProjection: Entry = (operands, planner) => {
 };
 
 const pyramidOnBase: Entry = (operands, planner) => {
-  const { anchor, count, points, sections } = operands;
+  const { anchor, count, points } = operands;
+  const accepts: OperandKind[] = [];
+  if (planner.scene.sections.some((section) => section.target !== SPACE_TARGET)) accepts.push('section');
+  if (scenePolygons(planner.scene).length > 0) accepts.push('polygon');
+  if (accepts.length === 0) return null;
+
+  const isBase = (item: SceneObjectSelection): item is Extract<SceneObjectSelection, { kind: 'section' | 'polygon' }> =>
+    item.kind === 'polygon' || (item.kind === 'section' && !isSpacePlane(planner.scene)(item));
   const id = 'pyramid-on-base';
   const title = tr('Построить пирамиду');
+  const prompt = tr('Укажите многоугольник или многоугольное сечение для основания');
   if (count === 1) {
-    if (anchor.kind === 'section' && !isSpacePlane(planner.scene)(anchor) && canFill(planner, ['point'], anchor)) {
+    if (isBase(anchor) && canFill(planner, ['point'], anchor)) {
       return {
         id,
-        label: tr('Построить пирамиду на этом сечении…'),
+        label: anchor.kind === 'section'
+          ? tr('Построить пирамиду на этом сечении…')
+          : tr('Построить пирамиду на этом многоугольнике…'),
         effect: collect(title, 2, tr('Укажите вершину пирамиды вне плоскости основания'), ['point']),
         several: true,
         menu: true,
       };
     }
-    if (anchor.kind === 'point' && planner.scene.sections.some((section) => section.target !== SPACE_TARGET)) {
+    if (anchor.kind === 'point') {
       return {
         id,
         label: tr('Построить пирамиду с этой вершиной…'),
-        effect: collect(title, 2, tr('Укажите многоугольное сечение для основания'), ['section']),
+        effect: collect(title, 2, prompt, accepts),
         several: true,
         menu: true,
       };
     }
     return null;
   }
-  if (count !== 2 || points.length !== 1 || sections.length !== 1) return null;
-  if (isSpacePlane(planner.scene)(sections[0])) {
-    if (anchor.kind !== 'point' || !planner.scene.sections.some((section) => section.target !== SPACE_TARGET)) return null;
-    return {
-      ...refusedEntry(id, title, tr('Укажите многоугольное сечение для основания')),
-      refusesOperands: true,
-    };
+  if (count !== 2 || points.length !== 1) return null;
+  const source = operands.all.find(isBase);
+  if (!source) {
+    return anchor.kind === 'point' && accepts.includes('section') && operands.sections.length === 1
+      ? { ...refusedEntry(id, title, prompt), refusesOperands: true }
+      : null;
   }
-  const base = { kind: 'section', id: sections[0].id, apex: points[0].id } as const;
+  const base = { kind: source.kind, id: source.id, apex: points[0].id };
   const plan = planPyramidOnBase(planner.scene, planner.resolved(), planner.faces, base);
   if (!plan.ok) return { ...refusedEntry(id, title, plan.reason), refusesOperands: true };
   return {

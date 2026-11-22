@@ -37,7 +37,7 @@ test('constructs a pyramid from a section and its altitude through the named fac
   await pyramidCapture.getByRole('button', { name: /^M ·/ }).click();
   const inspector = page.locator('.column--left .object-inspector:visible');
   await expect(inspector).toHaveAttribute('data-inspects', 'polyhedron');
-  await expect(inspector.getByText(/^Основание пирамиды:/)).toBeVisible();
+  await expect(inspector.getByText(/^Выбранное основание:/)).toBeVisible();
   await (await inspectorAction(page, 'Построить высоту к выбранной грани…')).click();
   const baseCapture = page.getByRole('region', { name: 'Построить высоту к грани', exact: true });
   await baseCapture.getByRole('button', { name: 'Выбрать по имени' }).click();
@@ -60,5 +60,33 @@ test('constructs a pyramid from a section and its altitude through the named fac
   await waitForScene(page);
   await openObjectCatalog(page);
   await page.getByTestId('polyhedron-row').click();
-  await expect(inspector.getByText(/^Основание пирамиды:/)).toBeVisible();
+  await expect(inspector.getByText(/^Выбранное основание:/)).toBeVisible();
+});
+
+test('constructs a pyramid from an auxiliary polygon in the object catalogue', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  const lesson = {
+    format: DOCUMENT_FORMAT,
+    version: DOCUMENT_VERSION,
+    scene: { template: { id: 'cube', params: { a: '4' } }, polygons: [{ refs: ['A', 'B', 'C', 'D'], name: 'PQRS' }] },
+    taskKind: 'section',
+    slots: {},
+  };
+  await libraryButton(page).click();
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Открыть файл', exact: true }).click();
+  await (await chooser).setFiles({ name: 'polygon-base.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(lesson)) });
+  const replacement = page.getByRole('dialog', { name: 'Открыть другую задачу?', exact: true });
+  if (await replacement.isVisible()) await replacement.getByRole('button', { name: 'Открыть задачу', exact: true }).click();
+  await openObjectCatalog(page);
+  await page.getByTestId('polygon-row').click();
+  await (await inspectorAction(page, 'Построить пирамиду на этом многоугольнике…')).click();
+
+  const capture = page.getByRole('region', { name: 'Построить пирамиду', exact: true });
+  await capture.getByRole('button', { name: 'Выбрать по имени' }).click();
+  await capture.getByRole('button', { name: /^A₁ ·/ }).click();
+  const inspector = page.locator('.column--left .object-inspector:visible');
+  await expect(inspector).toHaveAttribute('data-inspects', 'polyhedron');
+  await expect(inspector.getByText(/^Выбранное основание:.*PQRS/)).toBeVisible();
 });

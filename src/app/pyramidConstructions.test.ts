@@ -3,6 +3,7 @@ import { polygonArea } from '../geometry/section';
 import { parseExact } from '../math/parse';
 import { radEq, radMul } from '../math/rad';
 import { vEq, vLenSq, vSub } from '../math/vec3';
+import { planPolygon, replaceScenePolygons } from '../model/polygons';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { resolvePolyhedra } from '../model/polyhedra';
 import { resolveScene } from '../model/resolveScene';
@@ -16,6 +17,7 @@ import { acceptsOperand, objectActions } from './objectActions';
 import { canonicalDocument, parseDocument } from './persist';
 import { altitudeBase } from './polyhedronFaces';
 import { pyramidBaseNotice } from './pyramidActions';
+import { polyhedronTitle } from './polyhedronConstructions';
 import { planPyramidAltitude } from './pyramidConstructions';
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, toDocumentState, type AppState } from './store';
@@ -90,15 +92,23 @@ describe('a pyramid on a polygonal section', () => {
       const moved = run(built, { type: 'set-section-shift', id, shift });
       expect(moved.scene).not.toBe(built.scene);
       expect(status(moved)).toMatchObject({ error: null, pyramidBase: 'stale' });
-      expect(pyramidBaseNotice(moved.scene, moved.scene.polyhedra[0], status(moved))).toBeTruthy();
-      expect(resolvePolyhedra(reopen(moved), resolveScene(moved.scene))[0].pyramidBase).toBe('stale');
+      const [stored] = moved.scene.polyhedra;
+      expect(pyramidBaseNotice(moved.scene, stored, status(moved))).toBeTruthy();
+      expect(polyhedronTitle(moved.scene, stored, moved)).toEqual(polyhedronTitle(moved.scene, stored));
+      const reopened = reopen(moved);
+      expect(resolvePolyhedra(reopened, resolveScene(reopened))[0].pyramidBase).toBe('stale');
       expect(status(reducer(moved, { type: 'undo' })).pyramidBase).toBe('current');
 
       const cut = resolveSections(moved.scene, resolveScene(moved.scene), facesOf(moved))[0].geometry;
       expect(cut?.kind).toBe('polygon');
       if (shift === '1/3' || shift === '5/12') {
         expect(cut?.kind === 'polygon' && cut.polygon).toHaveLength(3);
-        const rebuilt = run(moved, { type: 'add-pyramid-on-base', base });
+        const rebuild = objectActions(objectContext(moved), { kind: 'polyhedron', id: stored.id }).find(
+          (candidate) => candidate.id === 'pyramid-rebuild',
+        );
+        expect(rebuild?.disabled).toBeUndefined();
+        if (rebuild?.effect.kind !== 'dispatch') throw new Error('Expected a rebuild command');
+        const rebuilt = run(moved, ...rebuild.effect.actions);
         expect(resolvePolyhedra(rebuilt.scene, resolveScene(rebuilt.scene)).map((body) => body.pyramidBase)).toEqual(['stale', 'current']);
       }
     }
@@ -106,6 +116,32 @@ describe('a pyramid on a polygonal section', () => {
     expect(removed.scene.polyhedra[0].refs).toEqual(built.scene.polyhedra[0].refs);
     expect(removed.scene.polyhedra[0].pyramidBase).toBeUndefined();
   });
+});
+
+it('uses the auxiliary polygon as the named base and retains the exact hull if the polygon is removed', () => {
+  const state = createInitialState();
+  const polygon = planPolygon(state.scene, resolveScene(state.scene), ['A', 'B', 'C', 'D'], 'Base');
+  if (!polygon.ok) throw new Error('Expected a square');
+  const withPolygon = { ...state, scene: polygon.scene };
+  const base = { kind: 'polygon', id: polygon.id } as const;
+  const apex = { kind: 'point', id: 'A1' } as const;
+  for (const pair of [
+    [base, apex],
+    [apex, base],
+  ]) {
+    expect(objectActions(objectContext(withPolygon), pair[0]).find((action) => action.id === 'pyramid-on-base')?.effect.kind).toBe(
+      'collect',
+    );
+    const action = multiObjectActions(objectContext(withPolygon), pair).find((candidate) => candidate.id === 'pyramid-on-base');
+    if (action?.effect.kind !== 'dispatch') throw new Error('Expected a pyramid plan');
+    const built = run(withPolygon, ...action.effect.actions);
+    const reopened = reopen(built);
+    expect(reopened.polyhedra[0].pyramidBase).toEqual({ ...base, apex: apex.id });
+    expect(resolvePolyhedra(reopened, resolveScene(reopened))[0]).toMatchObject({ error: null, pyramidBase: 'current' });
+    const removed = replaceScenePolygons(reopened, []);
+    expect(removed.polyhedra[0].refs).toEqual(reopened.polyhedra[0].refs);
+    expect(removed.polyhedra[0].pyramidBase).toBeUndefined();
+  }
 });
 
 describe('the altitude to a chosen hull face', () => {

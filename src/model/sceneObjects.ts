@@ -7,6 +7,7 @@ import { getTemplate } from './templates';
 import { templateNativeSlots } from './templateNativeSlots';
 import { bodyBodyRefs, bodyRefs } from './bodies';
 import { emptySketch } from './sketch';
+import { withoutLostPyramidBases } from './pyramidBases';
 import { markPoints, newMarkId, sceneMarks, withMarkList, type NewMark } from './markDefinition';
 import { coordinatePlaneOf, planeRefKey, readPlaneRef, type PointPlaneRef } from './planeRef';
 import { SEGMENT_COLORS, type SegmentColor } from '../scene/palette';
@@ -250,20 +251,6 @@ export function withoutSection(scene: Scene, id: string): Scene {
     }
   }
   return withoutLostPyramidBases(next);
-}
-
-/** Removing a selected base leaves the hull on its original points. */
-export function withoutLostPyramidBases(scene: Scene): Scene {
-  const lost = scene.polyhedra.filter((body) => body.pyramidBase && !scene.sections.some((section) => section.id === body.pyramidBase?.id));
-  if (lost.length === 0) return scene;
-  return {
-    ...scene,
-    polyhedra: scene.polyhedra.map((body) => {
-      if (!lost.includes(body)) return body;
-      const { pyramidBase: _source, ...hull } = body;
-      return hull;
-    }),
-  };
 }
 
 export function updateSection(scene: Scene, id: string, patch: Partial<SceneSection>): Scene {

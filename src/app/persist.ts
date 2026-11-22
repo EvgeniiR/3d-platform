@@ -981,6 +981,7 @@ function parsePolyhedra(
   path: string,
   ids: ReadonlySet<string>,
   sections: readonly SceneSection[],
+  polygons: readonly ScenePolygon[],
   issues: Issues,
 ): ScenePolyhedron[] {
   if (raw === undefined) return [];
@@ -1027,15 +1028,23 @@ function parsePolyhedra(
     let pyramidBase: ScenePolyhedron['pyramidBase'];
     if (item.pyramidBase !== undefined) {
       const base = item.pyramidBase;
+      const pyramidPath = `${at}.pyramidBase`;
       if (
         !isRecord(base) ||
-        base.kind !== 'section' ||
+        (base.kind !== 'section' && base.kind !== 'polygon') ||
         !isString(base.id) ||
         !isString(base.apex) ||
-        !refs.includes(base.apex) ||
-        !sections.some((section) => section.id === base.id && section.target !== SPACE_TARGET)
+        !refs.includes(base.apex)
       ) {
-        issues.error(`${at}.pyramidBase`, tr('Для пирамиды нужно указать существующее сечение и вершину многогранника'));
+        issues.error(pyramidPath, tr('Укажите многоугольное основание и вершину многогранника'));
+        continue;
+      }
+      const exists =
+        base.kind === 'section'
+          ? sections.some((section) => section.id === base.id && section.target !== SPACE_TARGET)
+          : polygons.some((polygon) => polygon.id === base.id);
+      if (!exists) {
+        issues.error(`${pyramidPath}.id`, tr('Основание пирамиды не найдено'));
         continue;
       }
       pyramidBase = { kind: base.kind, id: base.id, apex: base.apex };
@@ -1692,7 +1701,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
       issues.error(`${path} → ${point.name}`, tr('определение ссылается на несуществующую плоскость «{{0}}»', [sectionId]));
     }
   }
-  const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, sections, issues);
+  const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, sections, polygons, issues);
   const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);
