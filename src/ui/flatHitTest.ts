@@ -29,8 +29,8 @@ export function nearestMark(
   pointer: Pt2,
   reach: number,
   toScreen: ToScreen,
-): { id: string; kind?: 'polygon'; distance: number } | null {
-  let nearest: { id: string; kind?: 'polygon'; distance: number } | null = null;
+): { id: string; distance: number } | null {
+  let nearest: { id: string; distance: number } | null = null;
   for (const mark of marks) {
     const screen = toScreen(mark.at);
     if (!screen) continue;
@@ -64,8 +64,8 @@ export function nearestStroke(
   pointer: Pt2,
   reach: number,
   toScreen: ToScreen,
-): { id: string; distance: number } | null {
-  let nearest: { id: string; distance: number } | null = null;
+): { id: string; kind?: 'polygon'; distance: number } | null {
+  let nearest: { id: string; kind?: 'polygon'; distance: number } | null = null;
   for (const stroke of strokes) {
     const from = toScreen(stroke.a);
     const to = toScreen(stroke.b);

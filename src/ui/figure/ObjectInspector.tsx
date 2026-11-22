@@ -20,6 +20,7 @@ import { ObjectActionButtons, AppearanceBlock, ACTION_GROUP_ORDER, inspectorActi
 import { inspectAxis, inspectEdge, inspectSegment } from './LineInspectors';
 import { inspectSection } from './SectionInspector';
 import type { InspectorContext } from './inspectorContext';
+import { inspectPolygon } from './PolygonInspector';
 import { inspectPoint } from './PointInspector';
 import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
@@ -91,7 +92,9 @@ export function ObjectInspector(
     />
   );
   const main = actionButtons(actions.filter(mainAction));
-  const furtherList = actions.filter((action) => !mainAction(action) && (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)));
+  const furtherList = actions.filter(
+    (action) => !mainAction(action) && (ACTION_GROUP_ORDER as readonly string[]).includes(actionGroup(action)),
+  );
   const furtherActions = actionButtons(furtherList);
   const furtherActionsWith = (lines: ReactNode): ReactNode => actionButtons(furtherList, new Map([['lines', lines]]));
   const appearanceActions = actions.filter((action) => actionGroup(action) === 'appearance');
@@ -230,6 +233,8 @@ export function ObjectInspector(
       return inspectCircle(ctx, selection);
     case 'polyhedron':
       return inspectPolyhedron(ctx, selection);
+    case 'polygon':
+      return later === null ? inspectPolygon(ctx, selection.id) : shell(title, null);
     case 'section':
       return inspectSection(ctx, selection);
     case 'body':
