@@ -1,9 +1,9 @@
 /** An explicit, transient request to fill one construction form field. */
-import type { OperandKind, SceneObjectSelection } from './selection';
+import { isLineSelection, type OperandKind, type SceneObjectSelection } from './selection';
 import { acceptsOperand } from './objectActions';
-import { canonicalFaceKey } from '../model/sceneObjects';
+import { canonicalEdgeKey, canonicalFaceKey } from '../model/sceneObjects';
 
-export type FormOperandKind = 'point' | 'face' | 'body' | 'plane';
+export type FormOperandKind = 'point' | 'line' | 'face' | 'body' | 'plane';
 export interface FormOperandRequest {
   owner: string;
   title: string;
@@ -18,6 +18,10 @@ export const formOperandKinds = (kind: FormOperandKind): readonly OperandKind[] 
 /** Match mathematical identity, preserving the form's own value and allowed-option guards. */
 export function formOperandValue(kind: FormOperandKind, selection: SceneObjectSelection, values: readonly string[]): string | null {
   if (!acceptsOperand({ accepts: formOperandKinds(kind) }, selection)) return null;
+  if (isLineSelection(selection)) {
+    const key = canonicalEdgeKey(...selection.pointIds);
+    return values.includes(key) ? key : null;
+  }
   if (selection.kind === 'face') {
     const key = canonicalFaceKey(selection.ids);
     return values.find((value) => (kind === 'plane' ? value === `face:${key}` : canonicalFaceKey(value.split('|')) === key)) ?? null;

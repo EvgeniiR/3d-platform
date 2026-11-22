@@ -54,6 +54,7 @@ export function usesUnreadConstruction(def: PointDef): boolean {
     def.kind === 'triangle-point' ||
     def.kind === 'bisector-foot' ||
     def.kind === 'common-perpendicular' ||
+    def.kind === 'dihedral-arm' ||
     def.kind === 'cross-sphere' ||
     (def.kind === 'cross-plane' && def.b !== undefined && def.bounds !== undefined)
   );
@@ -98,6 +99,8 @@ export function solverFrameView(source: Scene): SolverFrameView {
             ? SPHERE_INTERSECTION_CONSTRUCTION(name)
             : seed.def.kind === 'cross-plane' && seed.def.b !== undefined && seed.def.bounds !== undefined
               ? FACE_TRACE_CONSTRUCTION(name)
+              : seed.def.kind === 'dihedral-arm'
+                ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
             : usesUnreadConstruction(seed.def)
               ? UNREAD_CONSTRUCTION(name)
               : FRAME_CONSTRUCTION(name);

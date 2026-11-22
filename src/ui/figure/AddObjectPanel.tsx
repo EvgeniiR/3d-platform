@@ -151,7 +151,7 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <BodyForm scene={props.state.scene} resolved={props.resolved} faces={props.faces} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'mark'} inert={kind !== 'mark'}>
-        <MarkForm scene={props.state.scene} resolved={props.resolved} dispatch={formDispatch} />
+        <MarkForm scene={props.state.scene} resolved={props.resolved} edges={props.edges} dispatch={formDispatch} />
       </div>
     </div>
   );

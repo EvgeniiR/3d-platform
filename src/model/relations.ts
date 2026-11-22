@@ -41,6 +41,19 @@ function cosineAngle(dotProduct: Rad, lengthsSq: Rad): string {
   return angleText('arccos', cosine, (Math.acos(Math.min(1, approx)) * 180) / Math.PI);
 }
 
+/** The angle of two chosen rays keeps the sign of their dot product. */
+export function rayAngleMeasures(u: V3, v: V3): Measurement[] {
+  const dot = vDot(u, v);
+  const lengthsSq = radMul(vLenSq(u), vLenSq(v));
+  const lengthProduct = radSqrt(lengthsSq);
+  const cosine = radIsZero(dot) ? dot : lengthProduct && radDiv(dot, lengthProduct);
+  const value = cosine === null ? `(${radToPlain(dot)}) / √(${radToPlain(lengthsSq)})` : radToPlain(cosine);
+  return [
+    { label: tr('Угол'), value: cosine === null ? `arccos(${value})` : angleText('arccos', cosine, 0) },
+    { label: tr('Косинус'), value },
+  ];
+}
+
 function sineAngle(dotProduct: Rad, lengthsSq: Rad): string {
   const sine = cosineOf(dotProduct, lengthsSq);
   const approx = Math.abs(radToNumber(dotProduct)) / Math.sqrt(radToNumber(lengthsSq));

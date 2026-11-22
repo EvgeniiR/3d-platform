@@ -8,7 +8,11 @@ import {
   focusStep,
   nextFrames,
   openDocumentState,
+  openFigureEditor,
+  openFigureRoute,
+  openObjectCatalog,
   openWalkthrough,
+  waitForSavedDraft,
   showAllSteps,
   waitForScene,
   walkthroughCard,
@@ -109,4 +113,46 @@ test('a two-tap section step hides automatic numbers in both drawings and keeps 
   await expect(card.getByTestId('walkthrough-step')).toHaveAttribute('data-step-stage', 'question');
   await expect(numericScene).toHaveCount(0);
   await expect(numericProjection.first()).toBeVisible();
+});
+
+test('a teacher chooses a dihedral angle on an octahedron, with both arms and the mark saved', async ({ page }, info) => {
+  await page.goto('/?lang=ru');
+  await waitForScene(page);
+  await openFigureEditor(page, false);
+  await page.getByLabel('Заготовка фигуры').selectOption('octahedron');
+  await waitForScene(page, true, ['A', 'B', 'C', 'D', 'S', 'S₁']);
+  await openFigureRoute(page, 'add');
+  const form = page.locator('.add-object-panel');
+  const choice = form.locator('[data-add-choice="mark"]');
+  if (info.project.name === 'board') await choice.tap();
+  else await choice.click();
+  await form.getByLabel('Что отметить').selectOption('dihedral');
+  await form.getByLabel('Ребро двугранного угла', { exact: true }).selectOption({ label: 'AB' });
+  const vertex = form.getByLabel('Вершина линейного угла', { exact: true });
+  await expect(vertex).toHaveValue('');
+  await vertex.selectOption({ label: 'A' });
+  await form.getByLabel('Точка первой полуплоскости', { exact: true }).selectOption({ label: 'S' });
+  const second = form.getByLabel('Точка второй полуплоскости', { exact: true });
+  const build = form.getByRole('button', { name: 'Построить линейный угол', exact: true });
+  await second.selectOption({ label: 'B' });
+  await expect(build).toBeDisabled();
+  await expect(form.getByRole('status').filter({ hasText: 'вне прямой ребра' })).toBeVisible();
+  await second.selectOption({ label: 'S₁' });
+  if (info.project.name === 'board') await build.tap();
+  else await build.click();
+  const properties = form.getByRole('button', { name: 'Открыть свойства', exact: true });
+  if (info.project.name === 'board') await properties.tap();
+  else await properties.click();
+  const inspector = page.locator('.object-inspector:visible');
+  await expect(inspector.getByTestId('measure-list')).toHaveCount(0);
+  const reveal = inspector.getByRole('button', { name: 'Показать величину угла', exact: true });
+  if (info.project.name === 'board') await reveal.tap();
+  else await reveal.click();
+  await expect(inspector.getByTestId('measure-row').filter({ hasText: 'Косинус' }).locator('dd')).toHaveText(/^[−-]1\/3$/);
+  await waitForSavedDraft(page, '"kind":"dihedral-arm"');
+  await page.reload();
+  await waitForScene(page, true, ['A', 'B', 'C', 'D', 'S', 'S₁']);
+  await openObjectCatalog(page);
+  await expect(page.locator('[data-catalog-group="drawn"] .object-row')).toHaveCount(2);
+  await expect(page.getByTestId('mark-row')).toHaveCount(1);
 });

@@ -695,6 +695,11 @@ export function describeDefinition(
       return triangleCentreWords(def.centre, faceName(scene, def.refs));
     case 'bisector-foot':
       return tr('основание биссектрисы угла {{0}}', [`${pointName(scene, def.a)}${pointName(scene, def.at)}${pointName(scene, def.b)}`]);
+    case 'dihedral-arm':
+      return tr(
+        'на луче из {{0}}, перпендикулярном ребру {{1}}, в полуплоскости точки {{2}}, на расстоянии от {{0}}, равном {{3}} расстояния от {{2}} до прямой ребра',
+        [pointName(scene, def.at), lineNameForDisplay(scene, ...def.edge), pointName(scene, def.witness), `1/${def.divisor}`],
+      );
     case 'common-perpendicular':
       return tr('основание на прямой {{0}} общего перпендикуляра прямых {{0}} и {{1}}', [
         lineNameForDisplay(scene, def.on[0], def.on[1]),

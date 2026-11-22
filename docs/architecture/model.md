@@ -394,6 +394,8 @@ angle, equal segments or parallel lines. It is checked by the exact model (dot, 
 in `Rad`), refused in words when false at creation, and kept with its reason when an edit later makes it false, in
 which case it is neither drawn nor pickable. Its id comes from its definition, not from its count of arcs, ticks or
 arrows; segments of exactly one length take the same ticks, a longer one the next count. `Scene.marks` is absent when empty, and a mark goes with any point it names. Marks are made from the action lists and from the Mark route of Add construction.
+The plane angle of a dihedral uses two dependent perpendiculars from a point on the common edge,
+oriented by one point in each half-plane.
 
 ## The name of a point
 
