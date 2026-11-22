@@ -1,6 +1,10 @@
 /** Handlers for a teacher's marks on the figure: making a claim, changing its count and colour, and removing it. */
 import { tr } from '../../i18n/messages';
 import { capitalize } from '../../math/format';
+import { computeFigure } from '../../model/figure';
+import { edgeKeys } from '../../model/parallelPlans';
+import { planDihedral, type DihedralRequest } from '../dihedralConstruction';
+import { builtConstruction } from './built';
 import { markCount, markPoints, newMarkId, sceneMarks, type NewMark } from '../../model/markDefinition';
 import { markRefusal } from '../../model/marks';
 import { resolveScene } from '../../model/resolveScene';
@@ -18,6 +22,7 @@ export type MarkAction =
    * words and nothing is stored. The same claim made again with another count changes the count.
    */
   | { type: 'add-mark'; mark: NewMark }
+  | { type: 'add-dihedral-angle'; request: DihedralRequest }
   | { type: 'remove-mark'; id: string }
   | { type: 'set-mark-count'; id: string; count: MarkCount }
   | { type: 'set-mark-color'; id: string; color: SegmentColor };
@@ -33,6 +38,12 @@ export const markHandlers: Handlers<MarkAction> = {
       return { ...state, message: note(tr('Такая отметка уже есть.')) };
     }
     return { ...state, scene: withMark(state.scene, action.mark), message: null };
+  },
+
+  'add-dihedral-angle': (state, action) => {
+    const resolved = resolveScene(state.scene);
+    const plan = planDihedral(state.scene, resolved, edgeKeys(computeFigure(state.scene, resolved).faces), action.request);
+    return plan.ok ? builtConstruction(state, plan) : { ...state, message: note(plan.reason) };
   },
 
   'remove-mark': (state, action) => {

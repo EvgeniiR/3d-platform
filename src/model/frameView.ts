@@ -48,9 +48,14 @@ export function usesFrame(def: PointDef): boolean {
   }
 }
 
-/** The definition is an exact construction no solver has a reading for: a centre of a triangle, the foot of a bisector, a common perpendicular. */
+/** Exact constructions whose additional geometric properties the solver does not read. */
 export function usesUnreadConstruction(def: PointDef): boolean {
-  return def.kind === 'triangle-point' || def.kind === 'bisector-foot' || def.kind === 'common-perpendicular';
+  return (
+    def.kind === 'triangle-point' ||
+    def.kind === 'bisector-foot' ||
+    def.kind === 'common-perpendicular' ||
+    def.kind === 'dihedral-arm'
+  );
 }
 
 /**
@@ -88,9 +93,11 @@ export function solverFrameView(source: Scene): SolverFrameView {
       const reason =
         seed.def.kind === 'tetrahedron-box'
           ? BOX_CONSTRUCTION(name)
-          : usesUnreadConstruction(seed.def)
-            ? UNREAD_CONSTRUCTION(name)
-            : FRAME_CONSTRUCTION(name);
+          : seed.def.kind === 'dihedral-arm'
+            ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
+            : usesUnreadConstruction(seed.def)
+              ? UNREAD_CONSTRUCTION(name)
+              : FRAME_CONSTRUCTION(name);
       excluded.set(id, reason);
     }
   }

@@ -8,8 +8,11 @@ import type { Action } from '../../app/store';
 import type { MarkLine, ResolvedScene, Scene } from '../../model/types';
 import { AddSubmit } from './addSubmit';
 import { OperandSelect } from './OperandSelect';
+import { DihedralForm } from './DihedralForm';
+import { dihedralTitle } from '../../app/dihedralConstruction';
 
 type MarkWay = 'angle' | 'right-angle' | 'equal' | 'parallel';
+type MarkChoice = MarkWay | 'dihedral';
 
 /** The points each way is told by, in the order the fields stand. */
 function fieldLabels(way: MarkWay): string[] {
@@ -38,27 +41,25 @@ function planOf(scene: Scene, resolved: ResolvedScene, way: MarkWay, ids: readon
 export function MarkForm({
   scene,
   resolved,
+  edges,
   dispatch,
 }: {
   scene: Scene;
   resolved: ResolvedScene;
+  edges: ReadonlySet<string>;
   dispatch: (action: Action) => void;
 }) {
-  const [way, setWay] = useState<MarkWay>('angle');
-  const [ids, setIds] = useState<string[]>(['', '', '', '']);
-  const labels = fieldLabels(way);
-  const used = ids.slice(0, labels.length);
-  const options = [{ value: '', label: tr('— точка —') }, ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }))];
-  const plan = planOf(scene, resolved, way, used);
-  const ready = plan?.ok === true && !plan.existing;
+  const [way, setWay] = useState<MarkChoice>('angle');
+  const [ids, setIds] = useState(['', '', '', '']);
   return (
     <div className="derived-form">
       <Field label={tr('Что отметить')}>
-        <Select<MarkWay>
+        <Select<MarkChoice>
           value={way}
           ariaLabel={tr('Что отметить')}
           options={[
             { value: 'angle', label: tr('Угол (дугами)') },
+            { value: 'dihedral', label: dihedralTitle },
             { value: 'right-angle', label: tr('Прямой угол') },
             { value: 'equal', label: tr('Равные отрезки (штрихами)') },
             { value: 'parallel', label: tr('Параллельные прямые (стрелками)') },
@@ -66,6 +67,44 @@ export function MarkForm({
           onChange={setWay}
         />
       </Field>
+      {way === 'dihedral' ? (
+        <DihedralForm scene={scene} resolved={resolved} edges={edges} dispatch={dispatch} />
+      ) : (
+        <MarkOperands
+          scene={scene}
+          resolved={resolved}
+          way={way}
+          ids={ids}
+          onPoint={(index, value) => setIds((current) => current.map((id, at) => (at === index ? value : id)))}
+          dispatch={dispatch}
+        />
+      )}
+    </div>
+  );
+}
+
+function MarkOperands({
+  scene,
+  resolved,
+  way,
+  ids,
+  onPoint,
+  dispatch,
+}: {
+  scene: Scene;
+  resolved: ResolvedScene;
+  way: MarkWay;
+  ids: readonly string[];
+  onPoint: (index: number, id: string) => void;
+  dispatch: (action: Action) => void;
+}) {
+  const labels = fieldLabels(way);
+  const used = ids.slice(0, labels.length);
+  const options = [{ value: '', label: tr('— точка —') }, ...scene.points.map((point) => ({ value: point.id, label: displayName(point.name) }))];
+  const plan = planOf(scene, resolved, way, used);
+  const ready = plan?.ok === true && !plan.existing;
+  return (
+    <>
       {labels.map((label, index) => (
         <Field key={`${way}-${index}`} label={label}>
           <OperandSelect
@@ -73,7 +112,7 @@ export function MarkForm({
             value={used[index]}
             options={options}
             ariaLabel={label}
-            onChange={(next) => setIds((current) => current.map((id, at) => (at === index ? next : id)))}
+            onChange={(next) => onPoint(index, next)}
           />
         </Field>
       ))}
@@ -93,6 +132,6 @@ export function MarkForm({
           {tr('Отметить на чертеже')}
         </Button>
       </AddSubmit>
-    </div>
+    </>
   );
 }

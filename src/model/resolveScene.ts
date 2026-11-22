@@ -28,6 +28,7 @@ import {
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { faceCircumcircle, faceIncircle } from './faceCircles';
+import { dihedralDirection, dihedralTip } from './dihedral';
 import { bisectorFoot, commonPerpendicular, commonPerpendicularFailureText, triangleCentre } from './triangleCentres';
 import { type BodyGeometry, sceneBodyLookup } from './bodies';
 import { circleGeometry } from './circles';
@@ -285,6 +286,19 @@ export function resolveScene(scene: Scene): ResolvedScene {
           if ('error' in b) return { position: null, error: b.error };
           const outcome = bisectorFoot(vertex.position, a.position, b.position);
           return outcome.ok ? { position: outcome.at, error: null } : { position: null, error: outcome.reason };
+        }
+        case 'dihedral-arm': {
+          const positions: V3[] = [];
+          for (const id of [...def.edge, def.at, def.witness]) {
+            const point = dependency(id);
+            if ('error' in point) return { position: null, error: point.error };
+            positions.push(point.position);
+          }
+          const [a, b, vertex, witness] = positions;
+          const direction = dihedralDirection(a, b, vertex, witness);
+          return typeof direction === 'string'
+            ? { position: null, error: direction }
+            : { position: dihedralTip(vertex, direction, def.divisor), error: null };
         }
         case 'common-perpendicular': {
           const ends: V3[] = [];

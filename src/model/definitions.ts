@@ -171,6 +171,8 @@ export function definitionRefs(def: PointDef): string[] {
       return [def.at, def.a, def.b];
     case 'common-perpendicular':
       return [...def.on, ...def.other];
+    case 'dihedral-arm':
+      return [...def.edge, def.at, def.witness];
     case 'on-face':
     case 'on-plane':
       return def.refs;
@@ -245,6 +247,8 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
       return { ...def, at: map(def.at), a: map(def.a), b: map(def.b) };
     case 'common-perpendicular':
       return { ...def, on: [map(def.on[0]), map(def.on[1])], other: [map(def.other[0]), map(def.other[1])] };
+    case 'dihedral-arm':
+      return { ...def, edge: [map(def.edge[0]), map(def.edge[1])], at: map(def.at), witness: map(def.witness) };
     case 'tetrahedron-box':
       return { ...def, plus: [map(def.plus[0]), map(def.plus[1]), map(def.plus[2])], minus: map(def.minus) };
     case 'cross-circle':
@@ -329,6 +333,7 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'dihedral-arm':
       return null;
   }
 }
@@ -483,6 +488,14 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
         b.kind === 'common-perpendicular' &&
         samePair(a.on[0], a.on[1], b.on[0], b.on[1]) &&
         samePair(a.other[0], a.other[1], b.other[0], b.other[1])
+      );
+    case 'dihedral-arm':
+      return (
+        b.kind === 'dihedral-arm' &&
+        a.at === b.at &&
+        a.witness === b.witness &&
+        a.divisor === b.divisor &&
+        samePair(a.edge[0], a.edge[1], b.edge[0], b.edge[1])
       );
     case 'rim-angle':
       return b.kind === 'rim-angle' && a.bodyId === b.bodyId && a.cap === b.cap && a.angle === b.angle;

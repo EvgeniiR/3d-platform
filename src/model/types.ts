@@ -164,7 +164,9 @@ export type PointDef =
   /** The point where the bisector of the angle `a`, `at`, `b` (vertex `at`) meets the line `ab`: it divides `ab` as the adjacent sides do. */
   | { kind: 'bisector-foot'; at: string; a: string; b: string }
   /** The foot, on the line `on`, of the common perpendicular of the skew lines `on` and `other`. */
-  | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] };
+  | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] }
+  /** A point on the perpendicular from `at` into the half-plane through `witness`, at a fixed share of its distance to the edge. */
+  | { kind: 'dihedral-arm'; edge: [string, string]; at: string; witness: string; divisor: number };
 
 /** The four remarkable points of a triangle. */
 export const TRIANGLE_CENTRES = ['centroid', 'incentre', 'circumcentre', 'orthocentre'] as const;

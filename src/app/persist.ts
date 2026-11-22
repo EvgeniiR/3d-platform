@@ -429,6 +429,18 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (!isString(value.at) || !isString(value.a) || !isString(value.b))
         return issues.error(path, tr('нужны вершина угла и две точки его сторон'));
       return { kind: 'bisector-foot', at: value.at, a: value.a, b: value.b };
+    case 'dihedral-arm': {
+      const edge = refs(value.edge, `${path}.edge`, 2);
+      if (edge === null) return null;
+      if (edge.length !== 2 || edge[0] === edge[1])
+        return issues.error(`${path}.edge`, tr('нужны две различные точки ребра'));
+      if (!isString(value.at) || !isString(value.witness))
+        return issues.error(path, tr('нужны вершина линейного угла и точка полуплоскости'));
+      const divisor = value.divisor;
+      if (typeof divisor !== 'number' || !Number.isSafeInteger(divisor) || divisor < 2)
+        return issues.error(`${path}.divisor`, tr('нужно целое число не меньше двух'));
+      return { kind: 'dihedral-arm', edge: [edge[0], edge[1]], at: value.at, witness: value.witness, divisor };
+    }
     case 'common-perpendicular': {
       const on = refs(value.on, `${path}.on`, 2);
       const other = refs(value.other, `${path}.other`, 2);
@@ -2356,6 +2368,7 @@ export function canonicalScene(scene: Scene): Scene {
       case 'triangle-point':
       case 'bisector-foot':
       case 'common-perpendicular':
+      case 'dihedral-arm':
         return item;
     }
   };

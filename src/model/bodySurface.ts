@@ -50,6 +50,7 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'triangle-point':
     case 'bisector-foot':
     case 'common-perpendicular':
+    case 'dihedral-arm':
       return false;
   }
 }

@@ -29,12 +29,14 @@ import { tr } from '../i18n/messages';
 
 import { displayName } from '../math/format';
 import type { FigureFace } from '../model/figure';
+import { edgeKeys } from '../model/parallelPlans';
 import { resolveScene } from '../model/resolveScene';
 import { faceName, faceRefsForDisplay, pointName } from '../model/sceneNames';
 import { findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
 import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type TriangleCentre } from '../model/types';
 import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
+import { dihedralSubmit, dihedralTitle, planDihedral, type DihedralRequest } from './dihedralConstruction';
 import { planLineIntersection } from './lineIntersections';
 import {
   coordinateBoxLabel,
@@ -1698,6 +1700,39 @@ function linesMarkEntry(spec: { id: string; kind: 'equal' | 'parallel'; start: s
 
 const MARK_EXISTS = tr('Эта отметка уже стоит на чертеже.');
 
+/** From the common edge, use its midpoint and take one point in each half-plane. */
+const dihedralAngle: Entry = (operands, planner) => {
+  if (!isLineSelection(operands.anchor) || operands.points.length !== operands.count - 1 || operands.count > 3) return null;
+  if (planner.scene.points.length < 4) return null;
+  if (operands.count < 3) {
+    const prompt =
+      operands.count === 1
+        ? tr('Укажите точку первой полуплоскости вне ребра')
+        : tr('Укажите точку второй полуплоскости вне ребра');
+    return {
+      id: 'dihedral-angle',
+      label: `${tr('Построить линейный угол в середине ребра')}…`,
+      effect: collect(dihedralTitle, 3, prompt, ['point']),
+      several: true,
+    };
+  }
+  const construction: DihedralRequest = {
+    edge: lineEnds(planner.scene, operands.anchor),
+    vertex: null,
+    witnesses: [operands.points[0].id, operands.points[1].id],
+  };
+  const plan = planDihedral(planner.scene, planner.resolved(), edgeKeys(planner.faces), construction);
+  return {
+    id: 'dihedral-angle',
+    label: dihedralSubmit,
+    effect: dispatch({ type: 'add-dihedral-angle', request: construction }),
+    disabled: !plan.ok,
+    hint: plan.ok ? undefined : plan.reason,
+    refusesOperands: !plan.ok,
+    several: true,
+  };
+};
+
 /**
  * An angle marked with arcs or as a right angle, started from a line (the other line of the angle follows) or
  * from a point (the vertex; its two sides follow). The vertex of two lines is their common point.
@@ -1853,6 +1888,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [polyhedronOnPoints, 'bodies'],
   [completeTetrahedron, 'bodies'],
   [boxOnDiagonal, 'coordinates'],
+  [dihedralAngle, 'marks'],
   [markAngle, 'marks'],
   [markRightAngle, 'marks'],
   [markEqualSegments, 'marks'],
