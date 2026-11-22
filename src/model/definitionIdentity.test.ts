@@ -19,6 +19,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { definitionRefs, mapDefinitionRefs, sameDefinition } from './definitions';
+import type { PointPlaneRef } from './planeRef';
 import { addPoint, withBody } from './sceneObjects';
 import { sceneFromTemplate } from './sceneTemplate';
 import type { BodyRadius, PointDef, Scene } from './types';
@@ -69,6 +70,20 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
   const cylinder = scene.bodies.find((body) => body.kind === 'cylinder')?.id ?? '';
   const cone = scene.bodies.find((body) => body.kind === 'cone')?.id ?? '';
   const sphere = scene.bodies.find((body) => body.kind === 'sphere')?.id ?? '';
+  const equation: PointPlaneRef = { refs: [], form: 'equation', equation: ['1', '2', '0', '3'] };
+  const scaledEquation: PointPlaneRef = { refs: [], form: 'equation', equation: ['-1/2', '-1', '0', '-3/2'] };
+  const movedEquation: PointPlaneRef = { refs: [], form: 'equation', equation: ['1', '2', '0', '4'] };
+  const ray = { kind: 'ray-length', a, b, length: { kind: 'to-point', from: c, to: d } } as const;
+  const triangle = {
+    kind: 'sss-point',
+    a,
+    b,
+    plane: { kind: 'face', refs: [a, b, c] },
+    fromA: { kind: 'to-point', from: c, to: d },
+    fromB: { kind: 'expr', value: '3' },
+    side: 1,
+  } satisfies PointDef;
+  const arm: Extract<PointDef, { kind: 'dihedral-arm' }> = { kind: 'dihedral-arm', edge: [a, b], at: a, witness: c, divisor: 2 };
   return {
     coords: {
       base: { kind: 'coords', x: '1', y: '2', z: '3' },
@@ -254,6 +269,32 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'translate', point: a, a: c, b },
       ],
     },
+    'ray-length': {
+      base: ray,
+      // The length of the source segment is undirected. The ray from A through B is directed.
+      same: [{ ...ray, length: { kind: 'to-point', from: d, to: c } }],
+      other: [
+        { ...ray, a: b, b: a },
+        { ...ray, b: e },
+        { ...ray, length: { kind: 'to-point', from: c, to: e } },
+        { ...ray, length: { kind: 'expr', value: '2' } },
+      ],
+    },
+    'sss-point': {
+      base: triangle,
+      // Reversing the base also reverses the side and exchanges the two assigned distances.
+      same: [
+        { ...triangle, fromA: { kind: 'to-point', from: d, to: c } },
+        { ...triangle, a: b, b: a, fromA: triangle.fromB, fromB: triangle.fromA, side: -1 },
+      ],
+      other: [
+        { ...triangle, side: -1 },
+        { ...triangle, fromA: triangle.fromB, fromB: triangle.fromA },
+        { ...triangle, a: b, b: a, fromA: triangle.fromB, fromB: triangle.fromA },
+        { ...triangle, plane: { kind: 'face', refs: [a, c, b] } },
+        { ...triangle, plane: { kind: 'face', refs: [a, b, e] } },
+      ],
+    },
     'tetrahedron-box': {
       base: { kind: 'tetrahedron-box', plus: [a, b, c], minus: d },
       // The three added vertices are a set; the subtracted one is the role.
@@ -273,6 +314,28 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       other: [
         { kind: 'cross-plane', a, b: c, refs: face },
         { kind: 'cross-plane', a, b, refs: otherFace },
+      ],
+    },
+    'cross-axis-plane': {
+      base: { kind: 'cross-axis-plane', axis: 'x', plane: equation },
+      same: [{ kind: 'cross-axis-plane', axis: 'x', plane: scaledEquation }],
+      other: [
+        { kind: 'cross-axis-plane', axis: 'y', plane: equation },
+        { kind: 'cross-axis-plane', axis: 'x', plane: movedEquation },
+        { kind: 'cross-axis-plane', axis: 'x', plane: { refs: face } },
+      ],
+    },
+    'cross-planes': {
+      base: { kind: 'cross-planes', planes: [{ refs: [a, b, c] }, equation], offset: 2 },
+      // The offset is measured on the same canonically oriented line whichever plane comes first.
+      same: [
+        { kind: 'cross-planes', planes: [equation, { refs: [a, b, c] }], offset: 2 },
+        { kind: 'cross-planes', planes: [scaledEquation, { refs: [c, b, a] }], offset: 2 },
+      ],
+      other: [
+        { kind: 'cross-planes', planes: [equation, { refs: [a, b, c] }], offset: -2 },
+        { kind: 'cross-planes', planes: [{ refs: [a, b, c] }, movedEquation], offset: 2 },
+        { kind: 'cross-planes', planes: [{ refs: [a, b, e] }, equation], offset: 2 },
       ],
     },
     'foot-plane': {
@@ -365,6 +428,17 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       base: { kind: 'common-perpendicular', on: [a, b], other: [c, d] },
       same: [{ kind: 'common-perpendicular', on: [b, a], other: [d, c] }],
       other: [{ kind: 'common-perpendicular', on: [c, d], other: [a, b] }],
+    },
+    'dihedral-arm': {
+      base: arm,
+      // The edge line has no direction. The vertex, witness and distance share have roles.
+      same: [{ ...arm, edge: [b, a] }],
+      other: [
+        { ...arm, edge: [a, d] },
+        { ...arm, at: b },
+        { ...arm, witness: d },
+        { ...arm, divisor: 3 },
+      ],
     },
     'surface-route-crossing': {
       base: { kind: 'surface-route-crossing', firstFace: face, secondFace: otherFace, from: a, to: b },

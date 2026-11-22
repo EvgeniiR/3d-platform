@@ -23,11 +23,11 @@ import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
 import { topologyEdgeKeys } from './figure';
 import { resolveScene } from './resolveScene';
-import { faceRefsForDisplay, lineNameForDisplay, pointName } from './sceneNames';
-import { addPoint, withBody } from './sceneObjects';
+import { faceName, faceRefsForDisplay, lineNameForDisplay, pointName } from './sceneNames';
+import { addPoint, withBody, withSection } from './sceneObjects';
 import { sceneFromTemplate } from './sceneTemplate';
 import { describeDefinition } from './sceneWording';
-import type { BodyRadius, PointDef, Scene } from './types';
+import { SPACE_TARGET, type BodyRadius, type PointDef, type Scene } from './types';
 import { facesOf } from '../test/scenes';
 
 /**
@@ -322,11 +322,33 @@ describe('every letter of a definition is a name the figure gave out', () => {
       'cross-lines': [{ kind: 'cross-lines', a, b, c, d }],
       'on-plane': [{ kind: 'on-plane', refs: [a, b, c], solve: 'z', first: '1', second: '2' }],
       translate: [{ kind: 'translate', point: a, a: b, b: c }],
+      'ray-length': [
+        { kind: 'ray-length', a: b, b: a, length: { kind: 'to-point', from: c, to: d } },
+        { kind: 'ray-length', a, b, length: { kind: 'expr', value: '5/2' } },
+      ],
+      'sss-point': [
+        {
+          kind: 'sss-point',
+          a,
+          b,
+          plane: { kind: 'face', refs: face },
+          fromA: { kind: 'to-point', from: c, to: d },
+          fromB: { kind: 'expr', value: '3' },
+          side: 1,
+        },
+      ],
       'tetrahedron-box': [{ kind: 'tetrahedron-box', plus: [a, b, c], minus: d }],
       'cross-plane': [
         { kind: 'cross-plane', a, b, refs: face },
         { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line' },
         { kind: 'cross-plane', a, b, refs: [c, d, a, face[0]], form: 'parallel-line', shift: '1/4' },
+      ],
+      'cross-axis-plane': [
+        { kind: 'cross-axis-plane', axis: 'z', plane: { refs: face } },
+        { kind: 'cross-axis-plane', axis: 'x', plane: { form: 'equation', refs: [], equation: ['1', '2', '0', '3'] } },
+      ],
+      'cross-planes': [
+        { kind: 'cross-planes', planes: [{ refs: face }, { refs: [], form: 'coordinate-xy' }], offset: 2 },
       ],
       'foot-plane': [
         { kind: 'foot-plane', point: c, refs: face },
@@ -356,6 +378,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
       ],
       'bisector-foot': [{ kind: 'bisector-foot', at: a, a: b, b: c }],
       'common-perpendicular': [{ kind: 'common-perpendicular', on: [a, b], other: [c, d] }],
+      'dihedral-arm': [{ kind: 'dihedral-arm', edge: [b, a], at: a, witness: d, divisor: 3 }],
       'surface-route-crossing': [{ kind: 'surface-route-crossing', firstFace: face, secondFace: facesOf(scene)[1].ids, from: a, to: b }],
       'rim-angle': [{ kind: 'rim-angle', bodyId: cylinder, cap: 'top', angle: '30' }],
       'sphere-angle': [
@@ -438,5 +461,71 @@ describe('the sentences of the coordinate frame (D-102)', () => {
     expect(say({ kind: 'foot-plane', point: idOf('M'), refs: [idOf('K')], form: 'axis-perpendicular-x' })).toBe(
       'проекция M на плоскость через K параллельно Oyz',
     );
+  });
+});
+
+describe('the defining roles stay visible in construction names', () => {
+  it('names the start of the ray separately from the segment supplying its length', () => {
+    const scene = figure();
+    const edges = edgesOf(scene);
+    const say = (a: string, b: string, from: string, to: string) =>
+      describeDefinition(scene, edges, { kind: 'ray-length', a, b, length: { kind: 'to-point', from, to } });
+    const forward = say('M', 'K', 'A1', 'B1');
+    expect(forward).toContain('на луче MK');
+    expect(forward).toContain('на расстоянии A₁B₁ от M');
+    expect(say('M', 'K', 'B1', 'A1')).toBe(forward);
+    const backward = say('K', 'M', 'A1', 'B1');
+    expect(backward).toContain('на луче KM');
+    expect(backward).toContain('на расстоянии A₁B₁ от K');
+  });
+
+  it('pairs each distance with its vertex and spells out the selected triangle plane', () => {
+    const scene = figure();
+    const edges = edgesOf(scene);
+    const refs = facesOf(scene).find(({ ids }) => ids.includes('A') && ids.includes('B') && ids.includes('C'))!.ids;
+    const apex: PointDef = {
+      kind: 'sss-point',
+      a: 'A',
+      b: 'B',
+      plane: { kind: 'face', refs },
+      fromA: { kind: 'to-point', from: 'A1', to: 'D1' },
+      fromB: { kind: 'expr', value: '3' },
+      side: 1,
+    };
+    const text = describeDefinition(scene, edges, apex);
+    expect(text).toContain(`в плоскости ${faceName(scene, refs)}`);
+    expect(text).toContain('на расстоянии A₁D₁ от A');
+    expect(text).toContain('3 от B');
+    const reversed = describeDefinition(scene, edges, { ...apex, a: 'B', b: 'A', fromA: apex.fromB, fromB: apex.fromA, side: -1 });
+    expect(reversed).toContain('на расстоянии 3 от B');
+    expect(reversed).toContain('A₁D₁ от A');
+  });
+
+  it('uses the name of an equation plane in both an axis intersection and a plane intersection', () => {
+    const scene = withSection(figure(), { refs: [], form: 'equation', equation: ['1', '0', '0', '2'] }, SPACE_TARGET);
+    const edges = edgesOf(scene);
+    const equation = { refs: [], form: 'equation', equation: ['-3', '0', '0', '-6'] } as const;
+    const axis = describeDefinition(scene, edges, { kind: 'cross-axis-plane', axis: 'x', plane: equation });
+    expect(axis).toContain('оси Ox');
+    expect(axis).toContain('с плоскостью α');
+    const line = describeDefinition(scene, edges, {
+      kind: 'cross-planes',
+      planes: [{ refs: [], form: 'coordinate-xy' }, equation],
+      offset: 2,
+    });
+    expect(line).toContain('общей прямой плоскостей');
+    expect(line).toContain('Oxy и α');
+  });
+
+  it('names the undirected hinge, the vertex, the half-plane witness and the distance share of a dihedral arm', () => {
+    const scene = figure();
+    const edges = edgesOf(scene);
+    const arm: PointDef = { kind: 'dihedral-arm', edge: ['B', 'A'], at: 'A', witness: 'A1', divisor: 3 };
+    const text = describeDefinition(scene, edges, arm);
+    expect(text).toContain('луче из A, перпендикулярном ребру AB');
+    expect(text).toContain('в полуплоскости точки A₁');
+    expect(text).toContain('1/3 расстояния от A₁ до прямой ребра');
+    expect(describeDefinition(scene, edges, { ...arm, edge: ['A', 'B'] })).toBe(text);
+    expect(describeDefinition(scene, edges, { ...arm, witness: 'D1', divisor: 2 })).toContain('1/2 расстояния от D₁');
   });
 });
