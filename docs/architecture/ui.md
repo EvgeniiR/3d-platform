@@ -135,6 +135,9 @@ scene-object id, so a seam never prints a length twice. A hidden endpoint stays 
 figure's own topology folds into "Figure elements"; an object that failed to build is named in its row, so an
 edit cannot silently break an inscribed solid, and a figure warning names the vertex and offers to open it.
 
+An auxiliary polygon uses the common selection, styling, visibility and measurement disclosure,
+and a triangle offers side, centre and altitude actions from its inspector.
+
 **Header and compact shell.** `src/ui/Topbar.tsx` is document-centred: Library (navigation), title, Save and work
 state, global Undo/Redo, then Share, Help and "More ▾" (one disclosure, not an ARIA menu, since it holds a select
 and a segmented control; it carries the device settings, language and theme). Targets are at least 40 px (48 px

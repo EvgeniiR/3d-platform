@@ -10,7 +10,7 @@ import { gridStep, snapStep } from '../geometry/gridScale';
 import type { Vec } from '../geometry/vec';
 import type { RenderFigure } from './renderFigure';
 
-type Drawn = Pick<RenderFigure, 'points' | 'bodies'>;
+type Drawn = Pick<RenderFigure, 'points' | 'polygons' | 'bodies'>;
 
 /** The scene holds no figure: no polyhedron vertex and no round body (`isFigureless`). */
 const drawnFigureless = (figure: Drawn): boolean => isFigureless(figure.points, figure.bodies.length);
@@ -18,7 +18,7 @@ const drawnFigureless = (figure: Drawn): boolean => isFigureless(figure.points, 
 /** The box of the points and round bodies drawn, always holding the origin (and the lesson's room when there is no figure). */
 export function renderedBox(figure: Drawn): Box3Like {
   return figureBox(
-    figure.points.map((point) => point.xyz as Vec),
+    [...figure.points.map((point) => point.xyz as Vec), ...(figure.polygons ?? []).flatMap((polygon) => polygon.corners)],
     figure.bodies.map((body) => body.solid),
     drawnFigureless(figure),
   );
