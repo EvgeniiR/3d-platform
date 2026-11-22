@@ -51,7 +51,9 @@ that intersection as context.
 Polyhedron-plane intersection has an explicit exact dimension: point contact, segment contact or
 a polygon. Contacts have zero area and use point/segment cues; only polygons are triangulated;
 no intersection is a separate refusal. School section proofs require a nondegenerate polygon and
-say so for contacts. Context intersections use the same classification.
+say so for contacts. Context intersections use the same classification. A trace on one convex face stores its new
+endpoints as bounded edge–plane intersections and refuses an endpoint when its original edge
+no longer supplies it.
 
 A **polyhedron on chosen points** (`Scene.polyhedra`, `src/model/polyhedra.ts`) is a second
 polyhedral body beside the figure. It is stored as the ordered point ids that span it, its id is

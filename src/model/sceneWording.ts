@@ -656,6 +656,9 @@ export function describeDefinition(
           ])
         : tr('пересечение {{0}} и {{1}}', [lineNameForDisplay(scene, def.a, def.b), lineNameForDisplay(scene, def.c, def.d)]);
     case 'cross-plane':
+      if (def.b !== undefined && def.bounds) {
+        return tr('пересечение ребра {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)]);
+      }
       // A corner of a moved section lies on a plane parallel to the one the letters name,
       // not on that plane: saying «с плоскостью MNK» of it would be false (D-013).
       if (def.b === undefined) {

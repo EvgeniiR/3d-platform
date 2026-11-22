@@ -250,7 +250,7 @@ export function useObjectInteraction({
       dispatch({ type: 'set-message', message: tr('Этот объект уже выбран — укажите другой') });
       return false;
     }
-    if (!acceptsOperand(collecting.request, selection)) {
+    if (!acceptsOperand(collecting.request, selection, state.scene)) {
       dispatch({ type: 'set-message', message: collecting.request.refusal });
       return false;
     }

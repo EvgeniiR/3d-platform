@@ -35,6 +35,8 @@ import { findPointByDefinition, sectionPlaneRef } from '../model/sceneObjects';
 import { SPACE_TARGET, type PointDef, type ResolvedScene, type Scene, type TriangleCentre } from '../model/types';
 import { sameSlotValue } from '../solve/types';
 import { constructCircleIntersections } from './circleIntersections';
+import { planFaceTrace } from './faceTraceConstructions';
+import { resolvePolyhedra } from '../model/polyhedra';
 import { planLineIntersection } from './lineIntersections';
 import {
   coordinateBoxLabel,
@@ -95,6 +97,7 @@ const REFUSALS: Record<OperandKind, string> = {
   point: tr('Нужна точка — вершина фигуры или построенная точка'),
   line: tr('Нужна прямая — ребро фигуры или проведённый отрезок'),
   face: tr('Нужна грань многогранника'),
+  'polyhedron-face': tr('Нужна грань многогранника'),
   circle: tr('Нужна окружность грани'),
   section: tr('Нужно сечение или плоскость'),
   axis: tr('Нужна координатная ось'),
@@ -205,6 +208,8 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
     }
     case 'face':
       return planner.faces.length > (anchor.kind === 'face' ? 1 : 0);
+    case 'polyhedron-face':
+      return planner.scene.polyhedra.length > 0;
     case 'circle':
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
     case 'section':
@@ -1567,6 +1572,48 @@ const linePlanePoint: Entry = (operands, planner) => {
   };
 };
 
+/** The bounded intersection, available from either named operand. */
+const facePlaneTrace: Entry = ({ all, count }, planner) => {
+  const face = all.find((selection) => selection.kind === 'face' || selection.kind === 'polyhedron-face');
+  const plane = all.find((selection) => selection.kind === 'section' && isSpacePlane(planner.scene)(selection));
+  const id = 'face-plane-trace';
+  const title = tr('Пересечение грани и плоскости');
+  if (count === 1) {
+    if (face && planner.scene.sections.some(isSpacePlane(planner.scene))) {
+      const prompt = tr('Укажите плоскость в пространстве');
+      return {
+        id,
+        label: tr('Построить пересечение этой грани с плоскостью…'),
+        effect: {
+          kind: 'collect',
+          request: { title, total: 2, prompt, refusal: prompt, accepts: ['section'], sectionTarget: SPACE_TARGET },
+        },
+        several: true,
+      };
+    }
+    if (plane && (planner.faces.length > 0 || resolvePolyhedra(planner.scene, planner.resolved()).some((body) => body.faces.length > 0))) {
+      const prompt = tr('Укажите грань многогранника');
+      return {
+        id,
+        label: tr('Построить пересечение этой плоскости с гранью…'),
+        effect: { kind: 'collect', request: { title, total: 2, prompt, refusal: prompt, accepts: ['face', 'polyhedron-face'] } },
+        several: true,
+      };
+    }
+    return null;
+  }
+  if (count !== 2 || !face || plane?.kind !== 'section') return null;
+  const plan = planFaceTrace(planner.scene, planner.resolved(), planner.faces, face, plane.id);
+  return {
+    id,
+    label: plan.ok ? plan.label : tr('Построить пересечение грани и плоскости'),
+    effect: dispatch({ type: 'add-face-plane-trace', face, planeId: plane.id }),
+    disabled: !plan.ok,
+    hint: plan.ok ? (plan.done ? plan.message : undefined) : plan.reason,
+    several: true,
+  };
+};
+
 /** The line two planes share: planes in space, the planes of sections and faces. */
 const planePlaneLine: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
@@ -1841,6 +1888,7 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [reflectInPlane, 'points'],
   [planeProjection, 'points'],
   [linePlanePoint, 'points'],
+  [facePlaneTrace, 'lines'],
   [planePlaneLine, 'lines'],
   [triangleCentroid, 'triangle'],
   [triangleIncentre, 'triangle'],
@@ -1893,6 +1941,7 @@ const LEADING: ReadonlySet<string> = new Set([
   'plane-perpendicular-line',
   'plane-coordinate',
   'line-plane-point',
+  'face-plane-trace',
   'plane-plane-line',
   'intersect-lines',
   'intersect-circle',

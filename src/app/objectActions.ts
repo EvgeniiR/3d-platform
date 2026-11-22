@@ -144,6 +144,8 @@ export interface OperandRequest {
   refusal: string;
   /** What the step now waiting can be filled with — data, so an action stays comparable. */
   accepts: readonly OperandKind[];
+  /** Limit a section operand to the plane in space listed under Planes. */
+  sectionTarget?: typeof SPACE_TARGET;
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -172,9 +174,18 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 }
 
 /** Does this object fit the step now waiting? */
-export function acceptsOperand(request: Pick<OperandRequest, 'accepts'>, selection: SceneObjectSelection): boolean {
+export function acceptsOperand(
+  request: Pick<OperandRequest, 'accepts' | 'sectionTarget'>,
+  selection: SceneObjectSelection,
+  scene?: Scene,
+): boolean {
   const kind = operandKind(selection);
-  return kind !== null && request.accepts.includes(kind);
+  if (kind === null || !request.accepts.includes(kind)) return false;
+  return (
+    selection.kind !== 'section' ||
+    request.sectionTarget === undefined ||
+    scene?.sections.some((section) => section.id === selection.id && section.target === request.sectionTarget) === true
+  );
 }
 
 type WorkspaceCommand =

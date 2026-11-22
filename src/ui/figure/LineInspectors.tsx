@@ -229,18 +229,24 @@ export function inspectSegment(ctx: InspectorContext, selection: Extract<SceneOb
   if (!segment) return unavailable;
   const from = positionOf(segment.a);
   const to = positionOf(segment.b);
+  const endpointError = [segment.a, segment.b]
+    .map((id) => props.resolved.byId.get(id))
+    .find((point) => point?.error && point.def.kind === 'cross-plane' && point.def.b !== undefined && point.def.bounds)?.error;
   return shell(
     title,
-    <SegmentInspector
-      segment={segment}
-      scene={scene}
-      nameOf={nameOf}
-      actions={main}
-      appearance={appearance}
-      furtherActions={furtherActions}
-      dangerActions={removals}
-      dispatch={dispatch}
-    />,
+    <>
+      {endpointError ? <Callout kind="error">{endpointError}</Callout> : null}
+      <SegmentInspector
+        segment={segment}
+        scene={scene}
+        nameOf={nameOf}
+        actions={main}
+        appearance={appearance}
+        furtherActions={furtherActions}
+        dangerActions={removals}
+        dispatch={dispatch}
+      />
+    </>,
     // A vector (an arrow at its end) also gives its coordinates, from the tail to the head.
     from && to ? [...segmentMeasures(from, to, state.scale), ...(segment.arrow ? vectorMeasures(from, to) : [])] : [],
   );

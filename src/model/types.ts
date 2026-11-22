@@ -153,7 +153,17 @@ export type PointDef =
    * across the plane, so a corner built on a moved section is written against the very
    * plane the section draws. Absent means the plane through the three points itself.
    */
-  | { kind: 'cross-plane'; a: string; b: string; along?: undefined; refs: string[]; form?: PointPlaneForm; shift?: string }
+  | {
+      kind: 'cross-plane';
+      a: string;
+      b: string;
+      along?: undefined;
+      refs: string[];
+      form?: PointPlaneForm;
+      shift?: string;
+      /** A trace endpoint stays on this edge of the named convex boundary. */
+      bounds?: { refs: string[]; tip?: string };
+    }
   /** The same, the line being «through A, parallel to the line `along[0]along[1]`»: a projection along it. */
   | { kind: 'cross-plane'; a: string; b?: undefined; along: [string, string]; refs: string[]; form?: PointPlaneForm; shift?: string }
   /**

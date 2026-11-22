@@ -80,6 +80,17 @@ describe('a press on a flat drawing names only what the waiting request can take
     expect(checked).toBeGreaterThan(400);
   });
 
+  it('accepts a visible derived face when that face is an explicit operand', () => {
+    const main = { kind: 'face', refs: ['A', 'B', 'C'] } as const;
+    const derived = { id: 'inner', ids: ['L', 'M', 'N'] };
+    expect(chooseFlatObject(main, null, null, null, ['face', 'polyhedron-face'], null, derived)).toEqual({
+      kind: 'polyhedron-face',
+      polyhedronId: 'inner',
+      ids: derived.ids,
+    });
+    expect(chooseFlatObject(main, null, null, null, ['face'], null, derived)).toEqual({ kind: 'face', refs: main.refs });
+  });
+
   it('leaves ordinary work exactly as it was: the nearest drawn thing wins', () => {
     const line: StatementReference = { kind: 'line', a: 'A', b: 'B' };
     // The contact of an inscribed circle with the side it touches: the contour runs a

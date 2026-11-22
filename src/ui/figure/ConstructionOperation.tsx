@@ -5,6 +5,7 @@ import { OperandNamePicker } from './OperandSelect';
 import { catalogGroups } from '../../app/catalogGroups';
 import type { collectingAction } from '../../app/multiObjectActions';
 import { acceptsOperand, describeSelection } from '../../app/objectActions';
+import { polyhedronFaceKey, polyhedronFaceName } from '../../app/polyhedronFaces';
 import { sameSelection } from '../../app/selection';
 import { Button } from '../atoms';
 import type { FigurePanelProps } from './types';
@@ -27,12 +28,20 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       }),
     [props.state, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges],
   );
-  const rows = groups
-    .flatMap((group) => group.rows)
-    .filter(
-      (row) =>
-        acceptsOperand(operation.request, row.selection) && !props.selections.some((selection) => sameSelection(selection, row.selection)),
-    );
+  const scene = props.state.scene;
+  const derivedFaces = operation.request.accepts.includes('polyhedron-face')
+    ? props.polyhedra.flatMap((polyhedron) =>
+        polyhedron.faces.map((face) => {
+          const selection = { kind: 'polyhedron-face' as const, polyhedronId: polyhedron.id, ids: [...face.ids] };
+          return { key: polyhedronFaceKey(polyhedron.id, face.ids), title: polyhedronFaceName(scene, selection) ?? '', selection };
+        }),
+      )
+    : [];
+  const rows = [...groups.flatMap((group) => group.rows), ...derivedFaces].filter(
+    (row) =>
+      acceptsOperand(operation.request, row.selection, scene) &&
+      !props.selections.some((selection) => sameSelection(selection, row.selection)),
+  );
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
       <div className="construction-operation__head">
@@ -58,7 +67,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       </Button>
       {byName ? (
         <OperandNamePicker
-          options={rows.map((row) => ({ value: row.key, label: `${row.title}${row.detail ? ` · ${row.detail}` : ''}` }))}
+          options={rows.map((row) => ({ value: row.key, label: `${row.title}${'detail' in row && row.detail ? ` · ${row.detail}` : ''}` }))}
           onPick={(key) => {
             const row = rows.find((row) => row.key === key);
             if (row) props.onCollectOperand?.(row.selection);
