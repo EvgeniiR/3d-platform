@@ -19,6 +19,8 @@ import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { TraceBoundaryBuilder } from './traceBoundaryBuilder';
 import { DEFAULT_SECTION_AUXILIARIES, type SectionBoundaryProposal, type SectionBoundaryInput } from './types';
 import { extendParallelFaceTrace } from './sourceParallelFaceClosure';
+import { parallelTriangleReference } from '../claim/trihedralCorner';
+import { trihedralCutBoundary } from './trihedralCutBoundary';
 
 const MAX_BOUNDARY_STATES = 128;
 const MAX_BOUNDARY_PLANS = 3;
@@ -31,6 +33,7 @@ export interface SectionBoundaryGenerationOptions {
   maxTransitionAlternatives?: number;
   maxAuxiliaries?: number;
   spend?: () => boolean;
+  parallelCuts?: boolean;
 }
 export interface SectionBoundaryGeneration {
   readonly plans: readonly SectionBoundaryProposal[];
@@ -91,6 +94,26 @@ export function* sourceTraceSectionBoundaryCursor(
     candidateCapHit = false,
     auxiliaryCapHit = false,
     stopped = false;
+  const reference =
+    options.parallelCuts && limits.transitionAlternatives > 0 && question.kind === 'section' && inventory.slots.length === 6
+      ? parallelTriangleReference(base.planes[question.plane])
+      : null;
+  if (reference && limits.plans > 0 && limits.states > 0) {
+    while (options.spend && !options.spend()) {
+      if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
+    }
+    try {
+      const cut = trihedralCutBoundary(input, inventory, reference);
+      if (cut) {
+        states++;
+        generated++;
+        complete.push(cut);
+        yield { kind: 'proposal', proposal: cut };
+      }
+    } catch {
+      // Unsupported auxiliary definitions leave the ordinary face walk available.
+    }
+  }
   const advance = (g: TraceBoundaryBuilder, known: ReadonlySet<string>, [kind, index]: Transition, candidateInventory = inventory) => {
     switch (kind) {
       case 0:

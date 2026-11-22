@@ -45,6 +45,17 @@ const division = (snapshot: ProofSnapshot, point: string): Division | undefined 
   const definition = snapshot.points[point]?.definition;
   return definition && definitionWitnesses(point, definition).find((claim): claim is Division => claim.kind === 'division');
 };
+const statedCentreFace = (snapshot: ProofSnapshot, point: string): Square | undefined => {
+  const definition = snapshot.points[point]?.definition;
+  return definition?.kind === 'face-center' && definition.definition === 'parallelogram-diagonals' ? definition.refs : undefined;
+};
+const faceDiagonals = (face: Cycle): readonly LineRef[] =>
+  face.length === 4
+    ? [
+        [face[0], face[2]],
+        [face[1], face[3]],
+      ]
+    : [];
 const shareFrom = (claim: Division, apex: string) => (claim.a === apex ? claim.t : claim.b === apex ? radSub(RAD_ONE, claim.t) : undefined);
 
 /** A scalar is only a proposed exact role; its theorem must derive it from concrete division producers. */
@@ -399,6 +410,39 @@ function* parallelDirections(view: IncrementalGeometryView): IncrementalGeometry
   }
 }
 
+/** Each possible face diagonal still needs a checked centre or diagonal-bisection theorem. */
+function* faceCentreMidpoints(
+  view: IncrementalGeometryView,
+  point: string,
+  retain: (division: Division) => void,
+): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const birth = division(snapshot, point);
+  const stated = statedCentreFace(snapshot, point);
+  if (!stated && (!birth || !radEq(birth.t, HALF))) return;
+  const figure = figureStructure(snapshot.figure);
+  for (const face of stated ? [stated] : figure.faces) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    const diagonals = faceDiagonals(face);
+    if (birth && !diagonals.some((line) => sameLine(line, [birth.a, birth.b]))) continue;
+    for (const [a, b] of diagonals) {
+      const role: Division = { kind: 'division', point, a, b, t: HALF };
+      if (!trueAt(snapshot, role)) continue;
+      retain(role);
+      if (!birth || sameLine([birth.a, birth.b], [a, b])) continue;
+      const cycle: Square = [birth.a, a, birth.b, b];
+      const binding = { kind: 'section.diagonal-midpoints', cycle, point } as const;
+      if (figure.rings.some((ring) => ring.square && ring.cycle.length === 4 && face.every((vertex) => ring.cycle.includes(vertex))))
+        yield row(binding, [{ kind: 'square', cycle }, birth]);
+      const rectangle = { kind: 'shape', property: 'rectangle', cycle } as const;
+      if (trueAt(snapshot, rectangle)) {
+        yield row({ kind: 'definition.native-rectangle', cycle }, []);
+        yield row(binding, [rectangle, birth]);
+      }
+    }
+  }
+}
+
 /** Transport retains every checked division role, including shares proved for constructed intersections. */
 function* equalShareTransfer(view: IncrementalGeometryView, first: LineRef, second: LineRef): IncrementalGeometryCursor {
   const snapshot = view.snapshot();
@@ -419,6 +463,10 @@ function* equalShareTransfer(view: IncrementalGeometryView, first: LineRef, seco
     const proposed = division(snapshot, point);
     if (proposed) retain(proposed);
   }
+  const bothGiven = (line: LineRef) => line.every((point) => snapshot.points[point]?.origin === 'given');
+  for (const segment of [first, second])
+    if (bothGiven(segment) && segment.every((point) => divisions.has(point) || statedCentreFace(snapshot, point)))
+      for (const point of segment) yield* faceCentreMidpoints(view, point, retain);
   const seen = new Set<string>();
   for (const [children, reference] of [
     [first, second],
@@ -445,6 +493,13 @@ function* equalShareTransfer(view: IncrementalGeometryView, first: LineRef, seco
               const identity = stableKey([binding, factKey(left), factKey(right)]);
               if (seen.has(identity)) continue;
               seen.add(identity);
+              if (
+                kind === 'parallel.midpoint-transfer' &&
+                bothGiven(children) &&
+                !declaredEqualEdges(snapshot, [a, b], [p, q]) &&
+                declaredEqualEdges(snapshot, [a, p], [b, q])
+              )
+                yield row(binding, [{ kind: 'equal-directed-segments', first: [a, p], second: [b, q] }, left, right]);
               yield row(binding, [equality, left, right]);
             }
 }
@@ -565,6 +620,14 @@ function* diagonalDivision(view: IncrementalGeometryView): IncrementalGeometryCu
   if (goal.kind !== 'division' || !radEq(goal.t, HALF)) return;
   const snapshot = view.snapshot(),
     birth = division(snapshot, goal.point);
+  const cycle = statedCentreFace(snapshot, goal.point);
+  if (cycle) {
+    if (faceDiagonals(cycle).some((line) => sameLine(line, [goal.a, goal.b])))
+      yield row({ kind: 'centre.parallelogram-diagonals', centre: goal.point, cycle }, [
+        { kind: 'parallelogram-centre', point: goal.point, cycle },
+      ]);
+    return;
+  }
   if (!birth || !radEq(birth.t, HALF) || sameLine([goal.a, goal.b], [birth.a, birth.b]) || !trueAt(snapshot, goal)) return;
   for (const [b, d] of [
     [goal.a, goal.b],
@@ -572,11 +635,10 @@ function* diagonalDivision(view: IncrementalGeometryView): IncrementalGeometryCu
   ] as const) {
     if (!view.spend()) return;
     const cycle: Square = [birth.a, b, birth.b, d];
-    if (new Set(cycle).size === 4 && trueAt(snapshot, { kind: 'shape', cycle, property: 'parallelogram' }))
-      yield row({ kind: 'section.diagonal-midpoints', cycle, point: goal.point }, [
-        { kind: 'shape', cycle, property: 'parallelogram' },
-        birth,
-      ]);
+    const parallelogram = { kind: 'shape', cycle, property: 'parallelogram' } as const;
+    if (new Set(cycle).size !== 4 || !trueAt(snapshot, parallelogram)) continue;
+    const binding = { kind: 'section.diagonal-midpoints', cycle, point: goal.point } as const;
+    yield row(binding, [parallelogram, birth]);
   }
 }
 

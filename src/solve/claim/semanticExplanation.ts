@@ -277,14 +277,16 @@ function expressionValues(
         const figure = validateFigureSource(snapshot),
           source = expression.source;
         requireThat(
-          source.kind === 'pyramid-apothem-squared' &&
-            figure?.kind === 'regular-pyramid' &&
-            figure.mode === 'side-apothem' &&
-            figure.apex === source.apex &&
-            same(figure.base, source.cycle),
+          figure?.kind === 'regular-pyramid' && figure.apex === source.apex && same(figure.base, source.cycle),
           'altered intrinsic source quantity',
         );
-        requireThat(expression.value && radEq(expression.value, radSquare(figure.apothem)), 'altered intrinsic source value');
+        const dimension =
+          source.kind === 'pyramid-apothem-squared' && figure.mode === 'side-apothem'
+            ? figure.apothem
+            : source.kind === 'pyramid-height-squared' && figure.mode === 'side-height'
+              ? figure.height
+              : undefined;
+        requireThat(dimension && expression.value && radEq(expression.value, radSquare(dimension)), 'altered intrinsic source value');
       }
       values.set(expression.id, expression.value);
     } else {

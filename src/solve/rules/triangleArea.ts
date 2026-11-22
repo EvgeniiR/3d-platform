@@ -1,4 +1,5 @@
 import { commonAngleAreas, incrementalMeasures } from './incrementalMeasures';
+import { squareFaceDiagonalArea } from './squareFaceDiagonalArea';
 import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
@@ -390,4 +391,12 @@ export const areaEdgeScale = makeRule({
   },
 });
 
-export const TRIANGLE_AREA_RULES = [areaRightTriangle, areaBaseAltitude, areaEquilateral, areaHeron, areaEdgeScale, areaCommonAngle] as const;
+export const TRIANGLE_AREA_RULES = [
+  areaRightTriangle,
+  areaBaseAltitude,
+  areaEquilateral,
+  squareFaceDiagonalArea,
+  areaHeron,
+  areaEdgeScale,
+  areaCommonAngle,
+] as const;

@@ -9,12 +9,14 @@ import { regularCentralAngle, regularChord } from '../rules/regularPolygon';
 import { perpendicularPlanes, perpendicularPlaneSection, perpendicularThree } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
+import { pyramidFaceApothem } from '../rules/pyramidDimensions';
 
 /** Activation is a parent-owned gate after the focused family integration checks. */
 export const POINT_LINE_ACTIVATION_ENABLED: boolean = true;
 
 const composed: RuleRegistry = [
   ...METRIC_RULES,
+  pyramidFaceApothem,
   ...ELEMENTARY_METRIC_RULES,
   parallelOnLine,
   ...TRANSLATION_RULES,

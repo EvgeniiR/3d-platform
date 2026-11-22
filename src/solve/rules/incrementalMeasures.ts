@@ -75,8 +75,13 @@ export function* commonAngleAreas(view: IncrementalGeometryView): IncrementalGeo
   }
 }
 
-const altitudeRow = (triangle: Triple, vertex: string, foot: string, line: LineRef) =>
-  row({ kind: 'area.base-altitude', triangle, vertex, foot }, [on(foot, line), perpendicular([vertex, foot], line), length(line), length([vertex, foot])]);
+export const altitudeRow = (triangle: Triple, vertex: string, foot: string, line: LineRef) =>
+  row({ kind: 'area.base-altitude', triangle, vertex, foot }, [
+    on(foot, line),
+    perpendicular([vertex, foot], line),
+    length(line),
+    length([vertex, foot]),
+  ]);
 /** The altitude of an isosceles triangle on the midpoint of its base, even where the figure already has a point there: the median theorem reads that midpoint. */
 export function* isoscelesAreaAltitudes(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.goal.kind !== 'triangle-area-sq') return;

@@ -58,10 +58,13 @@ describe('parallel and metric transport', () => {
     for (const width of ['1/9', '6', '-6', 'sqrt(2)'])
       for (const height of ['1/7', '4', '-4', 'sqrt(3)']) {
         const snapshot = fixture(width, height);
-        expect(check(parallelMidpointTransfer, snapshot, midpointBinding, midpoints)).toEqual([
+        const expected: Claim[] = [
           { kind: 'equal-directed-segments', first: ['H', 'M'], second: ['A', 'P'] },
           { kind: 'parallel-directions', first: ['H', 'M'], second: ['A', 'P'] },
-        ]);
+        ];
+        expect(check(parallelMidpointTransfer, snapshot, midpointBinding, midpoints)).toEqual(expected);
+        const displacement: Claim = { kind: 'equal-directed-segments', first: ['A', 'P'], second: ['B', 'Q'] };
+        expect(check(parallelMidpointTransfer, snapshot, midpointBinding, [displacement, ...midpoints.slice(1)])).toEqual(expected);
         check(parallelMidpointTransfer, snapshot, { ...midpointBinding, a: 'B', b: 'A', p: 'Q', q: 'P' }, [
           { kind: 'equal-directed-segments', first: ['B', 'A'], second: ['Q', 'P'] },
           midpoints[1],
@@ -78,6 +81,12 @@ describe('parallel and metric transport', () => {
     });
     expect(holds(fixed, { kind: 'equal-directed-segments', first: ['H', 'M'], second: ['A', 'P'] })).toBe(true);
     expect(parallelMidpointTransfer.check(fixed, midpointBinding, [translation, midpoints[2]])).toBeNull();
+    expect(
+      parallelMidpointTransfer.check(snapshot, midpointBinding, [
+        { kind: 'equal-directed-segments', first: ['A', 'P'], second: ['Q', 'B'] },
+        ...midpoints.slice(1),
+      ]),
+    ).toBeNull();
     expect(
       parallelMidpointTransfer.check(snapshot, midpointBinding, [
         { kind: 'equal-directed-segments', first: ['A', 'B'], second: ['Q', 'P'] },

@@ -200,12 +200,6 @@
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "supplement1-pyramid-mn-parallel-sa",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-cube-nm-parallel-ab1",
       "method": "synthetic",
       "tag": "engine-retired",
@@ -297,12 +291,6 @@
     },
     {
       "task": "supplement1-cube-kind-klc1",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-cube-parallel-a1bc1",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."

@@ -280,7 +280,10 @@ export const sectionEqualLength = makeRule({
 export function diagonalMidpointTheoremConclusions({
   cycle,
   point,
-}: Extract<RuleBinding, { kind: 'section.diagonal-midpoints' }>): readonly Extract<Claim, { kind: 'division' }>[] {
+}: {
+  readonly cycle: Square;
+  readonly point: string;
+}): readonly Extract<Claim, { kind: 'division' }>[] {
   const [a, b, c, d] = cycle;
   return [
     { kind: 'division', point, a, b: c, t: HALF },

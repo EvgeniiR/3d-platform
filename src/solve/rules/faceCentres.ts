@@ -4,6 +4,7 @@ import { auxiliaryId, factKey } from '../claim/identity';
 import { holds } from '../claim/truth';
 import type { Claim, RuleRegistry, Triple } from '../claim/types';
 import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
+import { diagonalMidpointTheoremConclusions } from './sectionShapes';
 
 const HALF = radDiv(radFromInt(1), radFromInt(2))!;
 const TWO_THIRDS = radDiv(radFromInt(2), radFromInt(3))!;
@@ -101,11 +102,7 @@ export const parallelogramCentreDiagonals = makeRule({
     if (new Set([...binding.cycle, binding.centre]).size !== 5) return null;
     return [{ kind: 'parallelogram-centre', point: binding.centre, cycle: binding.cycle }];
   },
-  conclude: (_snapshot, binding) =>
-    result(
-      { kind: 'division', point: binding.centre, a: binding.cycle[0], b: binding.cycle[2], t: HALF },
-      { kind: 'division', point: binding.centre, a: binding.cycle[1], b: binding.cycle[3], t: HALF },
-    ),
+  conclude: (_snapshot, { cycle, centre }) => result(...diagonalMidpointTheoremConclusions({ cycle, point: centre })),
 });
 
 /**

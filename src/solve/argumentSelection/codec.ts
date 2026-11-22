@@ -17,6 +17,7 @@ const id: Schema = 'id',
   cycle: Schema = [id, 3, 40];
 const literal: Schema = { terms: [{ r: 'positive', n: 'integer', d: 'positive' }, 0, 16] };
 const division: Schema = { point: id, a: id, b: id };
+const trihedralCut = { apex: id, reference: triple, opposite: triple, cycle: [id, 6, 6] as Schema };
 const carrier = (v: unknown): boolean =>
   record(v) && (v.kind === 'line' ? shape(v, { kind: ['line'], line }) : shape(v, { kind: ['plane'], plane: id }));
 const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
@@ -53,6 +54,7 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'regular.central-angle': { cycle, centre: id, first: id, second: id },
   'regular.inscribed-right-angle': { cycle, vertex: id, diameter: line },
   'pyramid.apothem-height': { apex: id, centre: id, base: id },
+  'pyramid.face-apothem': { apex: id, midpoint: id, side: line },
   'pyramid.stated-apothem': { apex: id, midpoint: id, side: line },
   'angle.cosine': { at: id, a: id, b: id },
   'angle.equilateral': { at: id, a: id, b: id },
@@ -99,6 +101,9 @@ const bindings: Readonly<Record<string, Readonly<Record<string, Schema>>>> = {
   'area.heron': { triangle: triple },
   'area.common-angle': { at: id, a: id, b: id, first: id, second: id },
   'section.area-triangle-cuts': { triangle: triple, outline: cycle, cuts: [{ corner: 'axis', incoming: id, outgoing: id }, 1, 3] },
+  'section.parallel-edge-cuts': { ...trihedralCut, plane: id },
+  'section.area-three-similar-cuts': trihedralCut,
+  'area.square-face-diagonals': { apex: id, reference: triple, opposite: triple },
   'regular.centre': { cycle, centre: id, 'medianMidpoint?': id },
   'pyramid.height-direction': { apex: id, centre: id, base: id },
   'pyramid.stated-height': { apex: id, centre: id, base: id },

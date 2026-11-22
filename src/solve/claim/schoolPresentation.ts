@@ -1,3 +1,4 @@
+import { commonCutIntroductions } from './commonCutIntroductions';
 import { tetrahedronEdges } from './sectionTruth';
 import { deriveExplanationProfileObligations } from './explanationProfileObligations';
 /** School-owned exact scalar continuation. This checks display, never replays mathematics. */
@@ -286,7 +287,7 @@ function checkIntroductions(
     requireThat(introduced.length <= 1, 'one introduction per ungrouped block');
     return;
   }
-  if (introduced.length <= 1) return;
+  if (introduced.length <= 1 || commonCutIntroductions(snapshot, structure.owners).contains(introduced)) return;
   requireThat(snapshot.section, 'multi-introduction grouping requires a section');
   const corners = new Set(snapshot.section.goalCorners.map((role) => role.point));
   const owners = introduced.map((point) => structure.introductions.get(point)!);

@@ -57,6 +57,16 @@ export interface Placement {
   readonly point: PointId;
   readonly edge: LineRef;
 }
+/** Three faces O A U B share the apex O; U lies opposite O between successive reference vertices A and B. */
+export interface TrihedralCorner {
+  readonly apex: PointId;
+  readonly reference: Triple;
+  readonly opposite: Triple;
+}
+/** The first two contour vertices divide AU and BU from A and B. Repeat cyclically around O. */
+export interface TrihedralCut extends TrihedralCorner {
+  readonly cycle: Cycle;
+}
 interface SectionRequest {
   readonly kind: 'section' | 'section-kind';
   readonly plane: PlaneId;
@@ -315,10 +325,14 @@ interface BindingFields {
   'area.regular-hexagon': { readonly cycle: Cycle };
 
   'section.cube-midpoint-chords': { readonly plane: PlaneId; readonly cycle: Cycle };
+  'section.parallel-edge-cuts': TrihedralCut & { readonly plane: PlaneId };
+  'section.area-three-similar-cuts': TrihedralCut;
+  'area.square-face-diagonals': TrihedralCorner;
 
   'angle.area-projection': { readonly first: PlaneId; readonly second: PlaneId; readonly triangle: Triple; readonly projected: Triple };
 
   'pyramid.apothem-height': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
+  'pyramid.face-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
 
   'pyramid.stated-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
 

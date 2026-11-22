@@ -12,6 +12,7 @@ import type {
   SchoolRenderTemplates,
 } from './schoolRenderPlanTypes';
 import { planeReference } from './planes';
+import { commonCutIntroductions } from './commonCutIntroductions';
 import { regularRadiusIntroductionGroup } from './regularIntroductionGroup';
 import { applicationShape, stableKey } from './identity';
 import { applicationCost } from './policy';
@@ -177,13 +178,19 @@ function proofGraph(snapshot: ProofSnapshot, proof: ReplayedProof) {
 }
 
 /** Structural bounds complement the consumer policy's mathematical grouping schemas. */
-function checkedIntroductions(snapshot: ProofSnapshot, graph: Graph, applications: readonly AppId[], grouped: boolean): void {
+function checkedIntroductions(
+  snapshot: ProofSnapshot,
+  graph: Graph,
+  applications: readonly AppId[],
+  grouped: boolean,
+  sameCut: (points: readonly string[]) => boolean,
+): void {
   const introduced = applications.flatMap((id) => graph.applications.get(id)!.introduces);
   if (!grouped) {
     requireRender(introduced.length <= 1, 'one introduction per ungrouped block');
     return;
   }
-  if (introduced.length <= 1) return;
+  if (introduced.length <= 1 || sameCut(introduced)) return;
   if (
     !snapshot.section &&
     regularRadiusIntroductionGroup(
@@ -278,10 +285,11 @@ export function buildRenderPlan(
 }
 
 function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph: Graph): RenderGraph<Application> {
+  const { contains: sameCut } = commonCutIntroductions(snapshot, graph.applications);
   return {
     ...graph,
     cost: proof.cost,
-    checkIntroductions: (applications, grouped) => checkedIntroductions(snapshot, graph, applications, grouped),
+    checkIntroductions: (applications, grouped) => checkedIntroductions(snapshot, graph, applications, grouped, sameCut),
   };
 }
 

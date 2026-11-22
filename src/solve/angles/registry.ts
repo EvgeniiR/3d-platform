@@ -33,6 +33,7 @@ import { positionDivisionOutside, positionNativeOutside, positionPlaneDirections
 import { sectionThalesConverse } from '../rules/sectionRatios';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { definitionNativeRectangle } from '../rules/nativeSolidProperties';
+import { parallelogramCentreDiagonals } from '../rules/faceCentres';
 
 export const ANGLE_ACTIVATION_ENABLED: boolean = true;
 
@@ -58,6 +59,7 @@ const composedRules: RuleRegistry = [
   regularDiameterIncidence,
   ...SECTION_SHAPE_RULES,
   definitionNativeRectangle,
+  parallelogramCentreDiagonals,
   angleDihedralRealization,
   sectionNativeFace,
   incidenceNoncollinear,

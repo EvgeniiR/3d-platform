@@ -47,7 +47,9 @@ import {
 import { areaRegularFan, areaTrianglePolygon } from '../rules/solidMeasures';
 import { SECTION_AREA_RELATION_RULES } from '../rules/sectionAreaRelations';
 import { areaTriangleHomothety } from '../rules/triangleHomothety';
+import { pyramidFaceApothem } from '../rules/pyramidDimensions';
 import { sectionAreaInteriorFan } from '../rules/interiorFanArea';
+import { parallelEdgeCuts, threeSimilarCutsArea } from '../rules/trihedralCut';
 
 export function composeSectionRules(...families: readonly RuleRegistry[]): RuleRegistry {
   const unique = new Map<string, RuleRegistry[number]>();
@@ -71,6 +73,7 @@ export const SECTION_RULES = composeSectionRules(
   PARALLEL_PLANE_TRACE_RULES,
   [
     regularHexagonArea,
+    pyramidFaceApothem,
     cubeMidpointChords,
     regularDiameter,
     regularDiameterIncidence,
@@ -103,6 +106,7 @@ export const SECTION_RULES = composeSectionRules(
     areaTrianglePolygon,
   ],
   [areaTriangleHomothety, sectionAreaInteriorFan],
+  [parallelEdgeCuts, threeSimilarCutsArea],
   [perpendicularOffsetLength],
   SECTION_PARALLELOGRAM_AREA_RULES,
   [sectionAreaTrapezoid, isoscelesTrapezoidAltitude],

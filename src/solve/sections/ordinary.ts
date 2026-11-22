@@ -110,7 +110,7 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
     },
     rootGoals: sectionRootGoals,
     sourceIdentity: sectionSourceIdentity,
-    discoveryProducers: [sectionBoundaryProducer(source)],
+    discoveryProducers: [sectionBoundaryProducer(source, source.question.kind === 'section' ? 'area' : 'boundary')],
     refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
     teaching: { domain: source.question.kind, weights: options.teachingWeights, incomplete: 'measured-first' },
     gaps: presentationGaps,

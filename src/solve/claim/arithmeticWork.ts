@@ -1,7 +1,21 @@
 import { parallelogramTraceCarriers } from '../rules/sectionParallelogramTrace';
 import { exactCubeRoot } from '../../math/cubeRoot';
 /** Audited school arithmetic expressions, separate from renderer packaging and machine work. */
-import { radAbs, radAdd, radSub, radMul, radDiv, radSign, radSquare, radSqrt, radFromInt, type Rad } from '../../math/rad';
+import {
+  radAbs,
+  radAdd,
+  radSub,
+  radMul,
+  radDiv,
+  radEq,
+  radSign,
+  radSquare,
+  radSqrt,
+  radFromInt,
+  radFromRat,
+  type Rad,
+} from '../../math/rad';
+import { rat } from '../../math/rational';
 import { canonicalLine, compare, factKey, stableKey } from './identity';
 import { compoundWork, isScalarReading, needsLengthEvaluation } from './compoundWork';
 import { directedScaleValue } from '../rules/sectionRatios';
@@ -77,15 +91,14 @@ interface Expression {
 export type SchoolArithmeticOperation = 'add' | 'subtract' | 'multiply' | 'divide' | 'square' | 'root' | 'cube-root' | 'absolute';
 type Operation = SchoolArithmeticOperation;
 export interface SchoolArithmeticSource {
-  readonly kind: 'pyramid-apothem-squared';
+  readonly kind: 'pyramid-apothem-squared' | 'pyramid-height-squared';
   readonly apex: string;
   readonly cycle: Cycle;
 }
-export interface SchoolArithmeticNamedIntermediate {
-  readonly role: 'base-inradius-squared';
-  readonly cycle: Cycle;
-  readonly expression: number;
-}
+export type SchoolArithmeticNamedIntermediate =
+  | { readonly role: 'base-inradius-squared'; readonly cycle: Cycle; readonly expression: number }
+  | { readonly role: 'edge-share'; readonly point: string; readonly edge: LineRef; readonly expression: number }
+  | { readonly role: 'diagonal-squared'; readonly segment: LineRef; readonly expression: number };
 /** Exact expression data, shared by teaching work and independently checked explanations. */
 export type SchoolArithmeticExpression =
   | {
@@ -676,6 +689,7 @@ function auditArithmetic(
           case 'section.area-projection':
           case 'section.area-corner-cuts':
           case 'section.area-triangle-cuts':
+          case 'section.area-three-similar-cuts':
           case 'section.area-trapezoid-strip': {
             if (!expanded) {
               unknown.add(app.rule);
@@ -728,6 +742,14 @@ function auditArithmetic(
                 ordinaryByKind('polygon-area-sq'),
                 removed.reduce((sum, area) => operation('add', sum, area)),
               );
+            } else if (b.kind === 'section.area-three-similar-cuts') {
+              const share = premises.find((c) => c.kind === 'division' && c.point === b.cycle[0]);
+              if (!share || share.kind !== 'division') throw Error('Missing initial edge share');
+              const t = share.a === b.reference[0] ? read(share) : operation('subtract', constant(1), read(share));
+              namedIntermediates?.push({ role: 'edge-share', point: b.cycle[0], edge: [b.reference[0], b.opposite[0]], expression: t.key });
+              const whole = operation('square', operation('add', constant(1), t));
+              const removed = operation('multiply', constant(3), operation('square', t));
+              raw = operation('multiply', ordinaryByKind('triangle-area-sq'), operation('subtract', whole, removed));
             } else if (b.kind === 'section.area-triangle-cuts') {
               const [whole, ...removed] = premises.filter((claim) => claim.kind === 'triangle-area-sq').map(ordinaryValue);
               if (!whole || !removed.length) throw Error('Missing checked corner areas');
@@ -746,11 +768,14 @@ function auditArithmetic(
                 ),
                 constant(2),
               );
-            else if (b.kind === 'section.area-homothety')
-              raw = operation('multiply', ordinaryByKind('polygon-area-sq'), operation('square', share(b.first[0], b.apex, b.second[0])));
-            else if (b.kind === 'area.triangle-homothety')
-              raw = operation('multiply', ordinaryByKind('triangle-area-sq'), operation('square', share(b.first[0], b.apex, b.second[0])));
-            else {
+            else if (b.kind === 'section.area-homothety' || b.kind === 'area.triangle-homothety') {
+              // Every checked ray gives the same scale. Read it directly when possible; a midpoint bisects in either direction.
+              const divisions = premises.filter((claim) => claim.kind === 'division');
+              const direct = divisions.find((d) => d.a === b.apex) ?? divisions.find((d) => radEq(d.t, radFromRat(rat(1, 2))));
+              const ratio = direct ? read(direct) : share(b.first[0], b.apex, b.second[0]);
+              const area = ordinaryByKind(b.kind === 'section.area-homothety' ? 'polygon-area-sq' : 'triangle-area-sq');
+              raw = operation('multiply', area, operation('square', ratio));
+            } else {
               const areas = premises.filter((claim) => claim.kind === 'triangle-area-sq' || claim.kind === 'polygon-area-sq');
               const count =
                 b.kind === 'section.area-fan'
@@ -897,6 +922,9 @@ function auditArithmetic(
             result = operation('divide', remainder, operation('subtract', remainder, operation('multiply', m, n)));
             break;
           }
+          case 'section.parallel-edge-cuts':
+            // The six divisions are premises of the converse, which adds only incidence.
+            continue;
           case 'section.thales-converse': {
             if (!expanded) {
               unknown.add(app.rule);
@@ -1013,17 +1041,23 @@ function auditArithmetic(
             } else unknown.add(app.rule);
             break;
           }
-          case 'section.diagonal-midpoints':
+          case 'centre.parallelogram-diagonals':
+          case 'section.diagonal-midpoints': {
             // The midpoint theorem states a defining half, without a numerical computation.
+            const conclusions = diagonalMidpointTheoremConclusions({
+              cycle: b.cycle,
+              point: b.kind === 'section.diagonal-midpoints' ? b.point : b.centre,
+            });
             for (const output of outputs) {
               if (!capture) known.set(scalarKey(output), read(output));
               else {
-                const declaration = diagonalMidpointTheoremConclusions(b).find((claim) => factKey(claim) === factKey(output));
+                const declaration = conclusions.find((claim) => factKey(claim) === factKey(output));
                 if (!declaration) unknown.add(app.rule);
                 else known.set(scalarKey(output), leaf('constant:1/2', declaration.t));
               }
             }
             continue;
+          }
           case 'relation.divided-chords-unequal': {
             const t = share(b.firstChord[0], b.first[0]),
               u = share(b.firstChord[1], b.first[0]);
@@ -1082,19 +1116,23 @@ function auditArithmetic(
               ordinary.set(scalarKey(output), leaf(stableKey(['given-value', scalarKey(output)]), radSqrt(value)!));
             }
             continue;
+          case 'pyramid.face-apothem':
           case 'pyramid.apothem-height': {
             const figure = validateFigureSource(snapshot);
-            if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-apothem' || figure.apex !== b.apex)
-              throw Error('Missing original pyramid apothem source');
+            if (figure?.kind !== 'regular-pyramid' || figure.apex !== b.apex) throw Error('Missing original regular pyramid');
             const factor = pyramidInradiusFactor(figure.base.length);
             if (!factor) throw Error('Unsupported original pyramid inradius');
-            const side = length(figure.base[0], figure.base[1]),
+            const side = b.kind === 'pyramid.face-apothem' ? length(...b.side) : length(figure.base[0], figure.base[1]),
               numerator = factor.n === 1n ? side : operation('multiply', constant(Number(factor.n)), side),
               radius = factor.d === 1n ? numerator : operation('divide', numerator, constant(Number(factor.d)));
             namedIntermediates?.push({ role: 'base-inradius-squared', cycle: figure.base, expression: radius.key });
-            const source: SchoolArithmeticSource = { kind: 'pyramid-apothem-squared', apex: figure.apex, cycle: figure.base },
-              apothem = leaf(stableKey(source), radSquare(figure.apothem), undefined, source);
-            result = operation('subtract', apothem, radius);
+            if (b.kind === 'pyramid.face-apothem' && figure.mode === 'side-height') {
+              const source: SchoolArithmeticSource = { kind: 'pyramid-height-squared', apex: figure.apex, cycle: figure.base };
+              result = operation('add', leaf(stableKey(source), radSquare(figure.height), undefined, source), radius);
+            } else if (b.kind === 'pyramid.apothem-height' && figure.mode === 'side-apothem') {
+              const source: SchoolArithmeticSource = { kind: 'pyramid-apothem-squared', apex: figure.apex, cycle: figure.base };
+              result = operation('subtract', leaf(stableKey(source), radSquare(figure.apothem), undefined, source), radius);
+            } else throw Error('Missing original pyramid dimension');
             break;
           }
           case 'metric.division-length': {
@@ -1359,10 +1397,21 @@ function auditArithmetic(
             else ordinary.set(scalarKey(outputs[0]), raw);
             continue;
           }
-          case 'area.equilateral': {
+          case 'area.equilateral':
+          case 'area.square-face-diagonals': {
+            const squaredSide =
+              b.kind === 'area.equilateral'
+                ? length(b.triangle[0], b.triangle[1])
+                : operation('multiply', constant(2), length(b.apex, b.reference[0]));
+            if (b.kind === 'area.square-face-diagonals')
+              namedIntermediates?.push({
+                role: 'diagonal-squared',
+                segment: [b.reference[0], b.reference[1]],
+                expression: squaredSide.key,
+              });
             const raw = operation(
               'divide',
-              operation('multiply', leaf('constant:sqrt3', radSqrt(radFromInt(3))!), length(b.triangle[0], b.triangle[1])),
+              operation('multiply', leaf('constant:sqrt3', radSqrt(radFromInt(3))!), squaredSide),
               constant(4),
             );
             if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))

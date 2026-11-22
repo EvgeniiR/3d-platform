@@ -88,8 +88,13 @@ export const parallelMidpointTransfer = makeRule({
       ).every((ends) => direction(snapshot, ends))
     )
       return null;
-    const equality: Claim = { kind: 'equal-directed-segments', first: [a, b], second: [p, q] };
-    const admitted = findClaim(facts, 'equal-directed-segments', (claim) => factKey(claim) === factKey(equality));
+    // Either pair of equal directed opposite sides establishes the same translation A→P, B→Q.
+    const translated = factKey({ kind: 'equal-directed-segments', first: [a, b], second: [p, q] });
+    const displacement = factKey({ kind: 'equal-directed-segments', first: [a, p], second: [b, q] });
+    const admitted = findClaim(facts, 'equal-directed-segments', (claim) => {
+      const key = factKey(claim);
+      return key === translated || key === displacement;
+    });
     return admitted ? [admitted, { kind: 'division', point: h, a, b, t: HALF }, { kind: 'division', point: m, a: p, b: q, t: HALF }] : null;
   },
   conclude(_snapshot, { a, p, h, m }) {

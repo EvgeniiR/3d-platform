@@ -366,6 +366,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'metric.pythagoras-leg':
     case 'metric.foot-line-lengths':
     case 'metric.perpendicular-offset-length':
+    case 'pyramid.face-apothem':
     case 'pyramid.apothem-height':
       return tr('по теореме Пифагора');
     case 'metric.pythagoras-converse':
@@ -586,7 +587,10 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по определению разбиения многоугольника');
     case 'section.area-corner-cuts':
     case 'section.area-triangle-cuts':
+    case 'section.area-three-similar-cuts':
       return tr('через вычитание площадей отсечённых углов');
+    case 'section.parallel-edge-cuts':
+      return tr('по теореме, обратной теореме Фалеса');
     case 'section.area-projection':
     case 'angle.area-projection':
       return tr('по формуле площади ортогональной проекции многоугольника');
@@ -719,6 +723,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'area.right-triangle':
       return tr('по формуле площади прямоугольного треугольника');
     case 'area.equilateral':
+    case 'area.square-face-diagonals':
       return tr('по формуле площади равностороннего треугольника');
     case 'area.triangle-polygon':
       return tr('по формуле площади треугольника');

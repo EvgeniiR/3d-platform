@@ -6,6 +6,7 @@ import { boundaryAreaSq, checkedSectionBoundary } from './boundary.testSupport';
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
+import { appLocale, setAppLocale } from '../../i18n/locale';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { rootValue } from '../../math/format';
 import { parseExact as q } from '../../math/parse';
@@ -29,8 +30,8 @@ const RULES = composeSectionRules(
   [positionPlaneDirections, areaRegularFan, areaTrianglePolygon],
   SECTION_AREA_RELATION_RULES,
 );
-type Orbit = 'level4' | 'level6' | 'line' | 'directions' | 'plane';
-function input(orbit: Orbit, a = '4', h = '3', reverse = false) {
+type Orbit = 'level4' | 'level6' | 'line' | 'three' | 'directions' | 'plane';
+function input(orbit: Orbit, a = '4', h = '3', reverse = false, share = '1/2') {
   let scene = templateScene('pyramid', { n: orbit === 'level4' ? '4' : orbit === 'level6' ? '6' : '3', a, h });
   function division(name: string, first: string, second: string, t: string) {
     scene = addPoint(scene, { name, role: 'aux', def: { kind: 'on-line', a: first, b: second, t } }).scene;
@@ -40,10 +41,18 @@ function input(orbit: Orbit, a = '4', h = '3', reverse = false) {
     for (const [i, vertex] of ['A', 'B', 'C'].entries())
       division(`M${i}`, reverse ? vertex : 'S', reverse ? 'S' : vertex, reverse ? '2/3' : '1/3');
     plane = reverse ? ['M2', 'M1', 'M0'] : ['M0', 'M1', 'M2'];
-  } else if (orbit === 'line') {
-    division('M', reverse ? 'S' : 'C', reverse ? 'C' : 'S', '1/2');
-    division('N', reverse ? 'B' : 'C', reverse ? 'C' : 'B', '1/2');
-    plane = { form: 'parallel-line', refs: reverse ? ['N', 'M', 'A', 'S'] : ['M', 'N', 'S', 'A'] };
+  } else if (orbit === 'line' || orbit === 'three') {
+    const points = orbit === 'line' ? ['M', 'N'] : ['M', 'N', 'P'];
+    for (const [at, point] of points.entries()) {
+      const vertex = ['S', 'B', 'A'][at];
+      division(point, reverse ? vertex : 'C', reverse ? 'C' : vertex, reverse ? `1-(${share})` : share);
+    }
+    plane =
+      orbit === 'three'
+        ? reverse
+          ? points.reverse()
+          : points
+        : { form: 'parallel-line', refs: reverse ? ['N', 'M', 'A', 'S'] : ['M', 'N', 'S', 'A'] };
   } else if (orbit === 'directions') {
     division('M', reverse ? 'A' : 'S', reverse ? 'S' : 'A', reverse ? '2/3' : '1/3');
     scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'S', b: 'C' } }).scene;
@@ -92,6 +101,10 @@ describe('homothetic section recipes with original sources and independent repla
         expect(result.recipe.goalCorners).toHaveLength(goals);
         expect(Object.keys(result.recipe.auxiliaries).length - goals).toBeLessThanOrEqual(3);
         expect(result.proof.applications.some((app) => app.rule === 'section.area-homothety')).toBe(true);
+        if (orbit === 'plane') {
+          expect(result.recipe.ruleIds).not.toContain('area.heron');
+          expect(result.solution.steps.length).toBeLessThanOrEqual(5);
+        }
         expect(result.recipe.traceEvents.filter((event) => event.kind === 'parallel')).toHaveLength(goals);
         const sourceFacts = new Set(Object.values(result.snapshot.sources).map((source) => factKey(source.claim)));
         const homothety = result.proof.applications.find((app) => app.rule === 'section.area-homothety')!;
@@ -105,24 +118,51 @@ describe('homothetic section recipes with original sources and independent repla
       }
   });
 
-  /**
-   * The gap: the search finds no school proof of the area of these two orbits, not even at 150,000 to 400,000 units of work (its queue starves
-   * and the route needs the row of the homothety), so the area comes from the coordinates of the checked boundary. A proof that lands here
-   * joins the orbits above.
-   */
-  it.each([
-    ['line', '31/12', 1],
-    ['directions', '91/243', 2],
-  ] as const)('keeps the %s orbit exact over a checked boundary, with the school method proved exact or refused', (orbit, areaSq, goals) => {
+  it.each(['line', 'three'] as const)('chooses and explains the face similarity for the %s construction', (orbit) => {
+    const locale = appLocale();
+    try {
+      for (const [at, share] of ['1/3', '1/2', '2/3'].entries()) {
+        const [a, h, , reverse] = SCALES[at];
+        setAppLocale(at === 1 ? 'en' : 'ru');
+        const source = input(orbit, a, h, reverse, share);
+        const result = run(source, reverse ? 'traces' : 'synthetic');
+        // S(face) = a/2 · sqrt(h² + a²/12), and S(section) = t² · S(face).
+        const expected = q(`(${a})^2/4*((${h})^2+(${a})^2/12)*(${share})^4`);
+        expect(radEq(result.claim.value, expected)).toBe(true);
+        const homothety = result.recipe.demands.find((demand) => demand.binding.kind === 'section.area-homothety');
+        if (homothety?.binding.kind !== 'section.area-homothety') throw Error('Missing checked face similarity');
+        expect(homothety.binding.apex).toBe('C');
+        expect(new Set(homothety.binding.second)).toEqual(new Set(['S', 'A', 'B']));
+        expect(homothety.facts.filter((claim) => claim.kind === 'division')).toHaveLength(3);
+        expect(result.recipe.goalCorners).toHaveLength(orbit === 'line' ? 1 : 0);
+        expect(result.recipe.ruleIds).toContain('pyramid.face-apothem');
+        expect(result.recipe.ruleIds).not.toContain('area.heron');
+        if (orbit === 'line') expect(result.recipe.ruleIds).toContain('section.thales');
+        expect(result.solution.steps.length).toBeLessThanOrEqual(orbit === 'line' ? 4 : 3);
+        const notes = result.solution.steps.map((step) => step.note).join(' ');
+        expect(notes).toContain(at === 1 ? 'dilation centered at C' : 'Гомотетия с центром C');
+        expect(notes).toContain(at === 1 ? 'square of this ratio' : 'квадрат этого отношения');
+        expect(notes).toContain(share);
+        const rows = result.solution.steps.flatMap((step) => step.lines);
+        expect(rows.some((row) => row.includes('S_{') && row.includes(')^2') && row.includes(rootValue(expected).tex))).toBe(true);
+        expect(result.selection?.finalization?.published?.gaps ?? []).toEqual([]);
+        rejectDeletedPremises(result, ['section.area-homothety', 'pyramid.face-apothem']);
+      }
+    } finally {
+      setAppLocale(locale);
+    }
+  });
+
+  it('keeps the two-direction orbit exact over a checked boundary, with the school method proved exact or refused', () => {
     for (const [a, h, scale, reverse] of SCALES) {
-      const source = input(orbit, a, h, reverse);
-      const value = radMul(q(areaSq), radSquare(radSquare(q(scale))));
+      const source = input('directions', a, h, reverse);
+      const value = radMul(q('91/243'), radSquare(radSquare(q(scale))));
       const exact = `S = ${rootValue(value).tex}`;
       const boundary = checkedSectionBoundary({ ...source, method: reverse ? 'traces' : 'synthetic' });
       expect(radEq(boundaryAreaSq(boundary), value)).toBe(true);
-      expect(boundary.recipe.goalCorners).toHaveLength(goals);
-      expect(Object.keys(boundary.recipe.auxiliaries).length - goals).toBeLessThanOrEqual(3);
-      expect(boundary.recipe.traceEvents.filter((event) => event.kind === 'parallel')).toHaveLength(goals);
+      expect(boundary.recipe.goalCorners).toHaveLength(2);
+      expect(Object.keys(boundary.recipe.auxiliaries).length - 2).toBeLessThanOrEqual(3);
+      expect(boundary.recipe.traceEvents.filter((event) => event.kind === 'parallel')).toHaveLength(2);
       const sourceFacts = new Set(Object.values(boundary.snapshot.sources).map((item) => factKey(item.claim)));
       for (const goal of boundary.recipe.goalCorners) {
         const shares = boundary.proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'division' && claim.point === goal.point);
@@ -132,7 +172,7 @@ describe('homothetic section recipes with original sources and independent repla
       const traces = solve('section', { ...source, method: 'traces' });
       const coordinate = solve('section', { ...source, method: 'coordinate' });
       const school = solve('section', { ...source, method: 'synthetic' });
-      if (!traces.ok || !coordinate.ok) throw Error(`${orbit}: an exact method refused`);
+      if (!traces.ok || !coordinate.ok) throw Error('An exact method refused the two-direction section');
       for (const { solution } of [traces, coordinate]) expect(solution.answerTex.split(' \\approx ')[0]).toBe(exact);
       if (school.ok) expect(school.solution.answerTex.split(' \\approx ')[0]).toBe(exact);
       else expect(school.error).toContain('школьное доказательство');

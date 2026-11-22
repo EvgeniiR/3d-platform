@@ -95,6 +95,29 @@ describe('open point-line family programs', () => {
     if (!loaded.ok) throw Error(loaded.error);
     certify(programs(loaded.loaded.scene, (loaded.loaded.slots.point as string[])[0], loaded.loaded.slots.line as [string, string]));
   });
+  it('uses the face altitude for the apex distance to every native base side', () => {
+    for (const [vertices, a, h] of [
+      ['ABC', '3', '2'],
+      ['ABCD', '3/2', '4'],
+      ['ABCDEF', '2', 'sqrt(2)'],
+    ]) {
+      for (let index = 0; index < vertices.length; index++) {
+        const side: LineRef = [vertices[index], vertices[(index + 1) % vertices.length]];
+        const scene = templateScene('pyramid', { n: String(vertices.length), a, h, origin: index % 2 ? 'center' : 'vertex' });
+        if (index % 2) scene.points.push({ id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: side[1], b: side[0] } });
+        const { found } = certify(programs(scene, 'S', [side[1], side[0]]));
+        const altitude = found.proof.applications.find((app) => app.binding.kind === 'pyramid.face-apothem');
+        expect(altitude?.binding.kind).toBe('pyramid.face-apothem');
+        if (index % 2 && altitude?.binding.kind === 'pyramid.face-apothem') expect(altitude.binding.midpoint).toBe('P');
+        expect(found.derivation.gaps).toEqual([]);
+        expect(found.solution.steps.length).toBeLessThanOrEqual(2);
+      }
+    }
+    const square = templateScene('pyramid', { n: '4', a: '6', h: '4' });
+    const { found } = certify(programs(square, 'S', ['A', 'C']));
+    expect(found.value).toEqual(parseExact('16'));
+    expect(found.proof.applications.map((app) => app.rule)).not.toContain('pyramid.face-apothem');
+  }, 60_000);
   it('declares bounded native partitions across admitted source sizes and both origins', () => {
     const worlds: [string, Record<string, string>, string, LineRef][] = [
       ['box', { a: '3/2', b: '4', c: 'sqrt(2)' }, 'A1', ['B', 'D']],

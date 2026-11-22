@@ -2,6 +2,7 @@ import { selectedArgumentLesson } from './selectedArgument';
 import {
   nextFrames,
   openDocumentState,
+  openWalkthrough,
   openWorkPanel,
   readDraft,
   waitForScene,
@@ -11,6 +12,7 @@ import {
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
+import { addPoint } from '../src/model/sceneObjects';
 import { sceneFromTemplate } from '../src/model/sceneTemplate';
 import { parseDocument } from '../src/app/persist';
 
@@ -120,6 +122,57 @@ async function focusStep(page: Page, index: number): Promise<void> {
   await expect(walkthroughCard(page).getByTestId('walkthrough-step')).toHaveAttribute('data-step-stage', 'full');
   await nextFrames(page);
 }
+
+test('a teacher can present the direction between opposite face centres and reveal the zero angle', async ({ page }, info) => {
+  const cube = sceneFromTemplate('cube', { a: '6' });
+  if (!cube.ok) throw Error(cube.error);
+  let scene = addPoint(cube.scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B1' } }).scene;
+  scene = addPoint(scene, { name: 'N', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'D1' } }).scene;
+  const state = reducer(
+    { ...createInitialState(), scene, templateId: 'cube', templateParams: scene.template!.params },
+    {
+      type: 'set-task-kind',
+      kind: 'angle-line-plane',
+    },
+  );
+  await page.goto('/?lang=ru');
+  await waitForScene(page);
+  await openDocumentState(page, {
+    ...state,
+    solutionMethod: 'synthetic',
+    slots: { ...state.slots, line: ['M', 'N'], plane: ['A', 'B', 'C'] },
+  });
+  const card = await openWalkthrough(page, { tap: info.project.name === 'board' });
+  await press(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
+  const count = await card.locator('.steps > li').count();
+  expect(count).toBeGreaterThan(0);
+  expect(count).toBeLessThanOrEqual(2);
+  const step = card.getByTestId('walkthrough-step');
+  const notes: string[] = [],
+    formulas: string[] = [];
+  for (let index = 0; index < count; index++) {
+    await focusStep(page, index);
+    notes.push(await step.locator('.step__note').innerText());
+    formulas.push(...(await step.locator(texSelector).allTextContents()));
+    await expect(step.locator('.katex-error')).toHaveCount(0);
+  }
+  expect(notes.join(' ')).toMatch(/Диагонали параллелограмма .*середина .*Перенос из .*середину [MN]/);
+  expect(notes[count - 1]).toContain('0°');
+  expect(formulas.join(' ')).toContain('\\parallel');
+  expect(formulas.some((formula) => formula.startsWith('\\varphi=\\angle(') && formula.endsWith('=0^\\circ'))).toBe(true);
+  expect(formulas.join(' ')).not.toMatch(/\\(?:sin|cos|tan)/);
+  await press(card.getByRole('button', { name: 'Показать ответ', exact: true }));
+  const answer = card.locator(`.answer__value ${texSelector}`);
+  await expect(answer).toContainText('0^\\circ');
+  await step.locator('.step__note').scrollIntoViewIfNeeded();
+  await info.attach('face-centres-walkthrough', { body: await page.screenshot(), contentType: 'image/png' });
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page, false);
+  await expect(answer).toContainText('0^\\circ');
+  await expect(card.locator('button.step[aria-current="step"]')).toHaveCount(1);
+  await expect(step.locator('.step__note')).toContainText('0°');
+});
 
 async function savedArgumentIntent(page: Page) {
   const rows = JSON.parse(await readDraft(page)) as { key: string; value: { payload: unknown } }[];

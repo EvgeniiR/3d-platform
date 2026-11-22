@@ -21,6 +21,7 @@ import { planeReference } from './planes';
 import { claimPoints } from './truth';
 import { factKey, semanticPlaneId, stableKey } from './identity';
 import { semanticPlaneCue } from './planeCue';
+import { extendedCutTriangle } from './trihedralCorner';
 import { figureFaces } from './sectionTruth';
 import { proofRenderSource, renderProof } from './render';
 import { allocateRenderNames, buildGraphRenderPlan, renderFingerprint, renderTopologicalOrder, validateGraphRenderPlan } from './renderGraph';
@@ -36,6 +37,7 @@ import type { GraphNamingContext } from './renderGraphTypes';
 import type { Application, Claim, LineRef, ProofSnapshot, RenderedProof, RenderPlan, ReplayedProof } from './types';
 import { STEP_ROW_LIMIT, physicalRows } from './stepRows';
 import { planarAreaCompatibility } from './planarAreaParagraph';
+import { commonCutIntroductions } from './commonCutIntroductions';
 
 /**
  * The note of a paragraph says what follows and why, as a teacher would: one sentence per theorem, with the reason
@@ -238,6 +240,7 @@ export function renderSemanticProof(
 ): { readonly rendered: RenderedProof; readonly plan: RenderPlan } {
   const renderSource = proofRenderSource(snapshot, proof);
   const graph = renderSource.graph;
+  const { cuts, contains: sameCut } = commonCutIntroductions(snapshot, graph.applications);
   // Teaching order never authorizes a point, fact or name: the original graph remains the authority below.
   const presentationParents = new Map(graph.order.map((id) => [id, new Set(graph.dependencies.get(id)!)]));
   const anglePremises = (app: (typeof proof.applications)[number]) =>
@@ -635,8 +638,17 @@ export function renderSemanticProof(
     const position = new Map(order.map((id, at) => [id, at]));
     const consumers = new Map<string, string[]>(order.map((id) => [id, []]));
     for (const id of order) for (const parent of graph.dependencies.get(id)!) consumers.get(parent)!.push(id);
-    const introduces = (id: string) => graph.applications.get(id)!.introduces.length;
+    const oneConstruction = (owners: readonly string[]) => {
+      const points = owners.flatMap((id) => graph.applications.get(id)!.introduces);
+      return points.length <= 1 || sameCut(points);
+    };
     let groups: string[][] = order.map((id) => [id]);
+    // Treat repeated marks as one construction before its other consumers can split it over different paragraphs.
+    for (const cut of cuts) {
+      const marks = order.filter((id) => graph.applications.get(id)!.introduces.some((point) => cut.has(point)));
+      const candidate = [...groups.filter((group) => !group.some((id) => marks.includes(id))), marks];
+      if (marks.length > 1 && mergeFits(candidate, marks)) groups = candidate;
+    }
     const groupOf = (id: string) => groups.find((group) => group.includes(id))!;
     for (let at = order.length - 1; at >= 0; at--) {
       const id = order[at];
@@ -646,8 +658,8 @@ export function renderSemanticProof(
       // The first user's paragraph, else the next one that keeps the quotient acyclic and the board within its budget.
       for (const target of [...new Set(users.map(groupOf))]) {
         if (target === source) break;
-        const merged = [...target, id];
-        if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+        const merged = [...target, ...source];
+        if (!oneConstruction(merged)) continue;
         const candidate = [...groups.filter((group) => group !== target && group !== source), merged];
         if (!mergeFits(candidate, merged)) continue;
         groups = candidate;
@@ -673,7 +685,7 @@ export function renderSemanticProof(
         search: for (let i = 0; i < siblings.length; i++)
           for (let j = i + 1; j < siblings.length; j++) {
             const merged = [...siblings[i], ...siblings[j]];
-            if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+            if (!oneConstruction(merged)) continue;
             const candidate = [...groups.filter((group) => group !== siblings[i] && group !== siblings[j]), merged];
             if (mergeFits(candidate, merged)) {
               groups = candidate;
@@ -694,7 +706,7 @@ export function renderSemanticProof(
         for (let next = at + 1; next < ordered.length && figure(ordered[next]); next++) {
           const [first, second] = [ordered[at], ordered[next]];
           const merged = [...first, ...second];
-          if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+          if (!oneConstruction(merged)) continue;
           const candidate = [...groups.filter((group) => group !== first && group !== second), merged];
           if (!mergeFits(candidate, merged)) continue;
           groups = candidate;
@@ -724,7 +736,7 @@ export function renderSemanticProof(
         const nearest = ordered.flatMap((_, other) => (other === at ? [] : [other])).sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || y - x);
         for (const other of nearest) {
           const merged = [...ordered[at], ...ordered[other]];
-          if (merged.reduce((sum, member) => sum + introduces(member), 0) > 1) continue;
+          if (!oneConstruction(merged)) continue;
           const candidate = [...groups.filter((group) => group !== ordered[at] && group !== ordered[other]), merged];
           if (!mergeFits(candidate, merged)) continue;
           groups = candidate;
@@ -849,7 +861,9 @@ export function renderSemanticProof(
       const areas = visible.filter((assertion) => assertion.claim.kind === 'polygon-area-sq').length;
       const chordGroup = block.applications.find((app) => app.binding.kind === 'section.cube-midpoint-chords');
       const groupTitle =
-        chordGroup?.binding.kind === 'section.cube-midpoint-chords'
+        fragment.introducedPoints.length > 1 && sameCut(fragment.introducedPoints)
+          ? tr('Вершины сечения на рёбрах')
+          : chordGroup?.binding.kind === 'section.cube-midpoint-chords'
           ? tr('Равенство сторон и малых диагоналей {{0}}', [goalNames.points(chordGroup.binding.cycle)])
           : undefined;
       const goal =
@@ -922,9 +936,21 @@ export function renderSemanticProof(
           app.binding.kind === 'section.area-projection' ? [...app.binding.cycle, ...app.binding.projected] : [],
         ),
       );
-      // This anonymous center illustrates the checked six-equilateral decomposition.
-      // It is not a named construction or a premise of any arithmetic or theorem check.
+      // Anonymous corners illustrate a replayed area decomposition and never enter the proof as constructions.
       for (const app of block.applications) {
+        const cut = app.binding;
+        if (cut.kind === 'section.area-three-similar-cuts') {
+          const outer = extendedCutTriangle(cut, (point) => proof.points[point]);
+          cues.push({ kind: 'polygon', points: outer, color: 'aux', filled: false });
+          outer.forEach((vertex, at) =>
+            cues.push({
+              kind: 'polygon',
+              color: 'b',
+              filled: true,
+              points: [vertex, proof.points[cut.cycle[(at * 2 + 5) % 6]], proof.points[cut.cycle[at * 2]]],
+            }),
+          );
+        }
         if (app.rule !== 'area.regular-hexagon' || app.binding.kind !== 'area.regular-hexagon' || app.binding.cycle.length !== 6)
           continue;
         const vertices = app.binding.cycle.map((id) => context.point(id).position);

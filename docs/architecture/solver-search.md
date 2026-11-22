@@ -47,8 +47,9 @@ agenda state, constructors and names belong to the job, not to a competing argum
 
 The agenda admits each original source event once, closes relational facts through change-driven
 rules, and makes proved relations available to consumers by canonical fact identity. A structural
-index proposes existing or canonical feet, centres, parallels and other roles without proving their
-hypotheses. An original theorem package declares the facts it reads and proposes its ordered open
+index proposes existing or canonical feet, centres, parallels and other roles. A direction between
+parallelogram centres can use either diagonal once a theorem proves that the centre bisects it.
+An original theorem package declares the facts it reads and proposes its ordered open
 hypotheses; only the original check admits its conclusion. Routine defining memberships serve explicit
 questions or usable original premise tuples, jointly when a criterion needs several defining members;
 a local catalogue limit leaves resident original rows runnable within the shared limits. Unrelated facts
@@ -56,7 +57,11 @@ do not restart every rule.
 
 Metric obligations ask for the quantities needed by the current reduction. Structural reductions
 receive priority before general-purpose calculations: a diameter uses its radius, a midline uses the
-corresponding side, and a right triangle uses its legs. Law of cosines, Heron and other valid school
+corresponding side, a right triangle uses its legs, and the distance from a regular pyramid's apex
+to a base edge uses the face altitude. For a section homothetic to a triangular face,
+each corresponding ray supplies a proved division and the explanation shows the common length ratio
+before squaring it for the area. Equal edge shares in a box can also locate six section vertices
+and give the area by subtracting three similar corner triangles. Law of cosines, Heron and other valid school
 methods remain available within the curriculum. Their teaching price and a bounded structural head
 start are preferences, not mathematical prohibitions.
 

@@ -58,7 +58,7 @@ export function checkedSectionBoundary(input: SolveInput) {
 }
 
 /** The square of the area of a checked boundary, read from the exact corners alone: an independent reference for a published answer. */
-export function boundaryAreaSq({ proof, recipe }: ReturnType<typeof checkedSectionBoundary>): Rad {
+export function boundaryAreaSq({ proof, recipe }: Pick<ReturnType<typeof checkedSectionBoundary>, 'proof' | 'recipe'>): Rad {
   const [first, ...rest] = recipe.cycle.map((id) => proof.points[id]);
   const doubled = rest.slice(1).reduce((sum, corner, at) => vAdd(sum, vCross(vSub(rest[at], first), vSub(corner, first))), V3_ZERO);
   return radDiv(vLenSq(doubled), radFromInt(4))!;

@@ -110,3 +110,31 @@ for (const source of sources) {
     await page.screenshot({ path: test.info().outputPath(`pyramid-${source.mode}-after-reload.png`), fullPage: true });
   });
 }
+
+test('the teacher can show why the distance from the apex to a base side is the slant height', async ({ page }, info) => {
+  const built = sceneFromTemplate('pyramid', { n: '4', a: '6', h: '4', origin: 'center' });
+  if (!built.ok) throw Error(built.error);
+  const state = reducer(
+    { ...createInitialState(), scene: built.scene, templateId: 'pyramid', templateParams: built.scene.template!.params },
+    { type: 'set-task-kind', kind: 'distance-point-line' },
+  );
+  await page.goto('/?lang=ru');
+  await waitForScene(page);
+  await openDocumentState(page, { ...state, slots: { ...state.slots, point: ['S'], line: ['A', 'B'] } });
+  const card = await openWalkthrough(page, { tap: info.project.name === 'board' });
+  await press(card.getByRole('button', { name: 'Показать все шаги', exact: true }));
+  const rows = card.locator('.steps > li');
+  await expect(rows).toHaveCount(2);
+  await press(rows.first().locator('button.step'));
+  const active = card.getByTestId('walkthrough-step');
+  await expect(active.locator('.step__note')).toContainText('апофема пирамиды');
+  await expect(active.locator('.step__note')).toContainText('катеты');
+  const work = (await active.locator(texSelector).allTextContents()).join(' ');
+  expect(work).toContain('9+16=25');
+  expect(work).toContain('SH=5');
+  await expect(active.locator('.katex-error')).toHaveCount(0);
+  await info.attach('slant-height', { body: await page.screenshot(), contentType: 'image/png' });
+  await press(rows.last().locator('button.step'));
+  await press(card.getByRole('button', { name: 'Показать ответ', exact: true }));
+  await expect(card.locator(`.answer__value ${texSelector}`)).toContainText('5');
+});

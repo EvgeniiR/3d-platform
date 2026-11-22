@@ -1140,7 +1140,7 @@ const ENTRIES: BookEntry[] = [
     kind: 'section',
     slots: { plane: { refs: ['M', 'N', 'S', 'A'], form: 'parallel-line' } },
     method: 'traces',
-    methods: ['traces', 'coordinate'],
+    methods: ['traces', 'synthetic', 'coordinate'],
     topic: 'sections',
     focus: tr('Плоскость, параллельная ребру, пересекает содержащие это ребро грани по прямым, параллельным ему.', [], 'ru'),
     expected: 'S = \\dfrac{3\\sqrt{39}}{4} \\approx 4,6837',
@@ -1391,7 +1391,8 @@ const ENTRIES: BookEntry[] = [
     extras: [{ name: 'K', def: { kind: 'ratio', a: 'A', b: 'A1', m: '1', n: '2' } }],
     kind: 'section',
     slots: { plane: { refs: ['K', 'A1', 'B', 'C1'], form: 'parallel-plane' } },
-    methods: ['traces', 'coordinate'],
+    method: 'synthetic',
+    methods: ['synthetic', 'traces', 'coordinate'],
     level: 'exam',
     topic: 'sections',
     focus: tr(

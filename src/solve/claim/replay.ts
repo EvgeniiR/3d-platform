@@ -361,6 +361,17 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.rectangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
     case 'section.area-triangle-cuts':
       return [...binding.triangle, ...binding.outline, ...binding.cuts.flatMap((c) => [c.incoming, c.outgoing])];
+    case 'section.parallel-edge-cuts':
+    case 'section.area-three-similar-cuts':
+      return [
+        binding.apex,
+        ...binding.reference,
+        ...binding.opposite,
+        ...binding.cycle,
+        ...(binding.kind === 'section.parallel-edge-cuts' ? plane(binding.plane) : []),
+      ];
+    case 'area.square-face-diagonals':
+      return [binding.apex, ...binding.reference, ...binding.opposite];
     case 'polygon.projection-convex':
     case 'section.area-projection':
       return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
@@ -512,6 +523,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.line, ...binding.normal, ...plane(binding.plane)];
     case 'square.midpoint-radius':
       return [...binding.square, binding.centre, binding.midpoint];
+    case 'pyramid.face-apothem':
     case 'pyramid.stated-apothem':
       return [binding.apex, binding.midpoint, ...binding.side];
     case 'pyramid.apothem-height':

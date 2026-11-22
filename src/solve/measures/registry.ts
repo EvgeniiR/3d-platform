@@ -29,12 +29,14 @@ import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatio
 import { sectionNativeFace, sectionNoncollinear } from '../rules/sectionIncidence';
 import { perpendicularThree } from '../rules/angleProjection';
 import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
+import { pyramidFaceApothem } from '../rules/pyramidDimensions';
 
 export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of [
   ...METRIC_RULES,
+  pyramidFaceApothem,
   ...PARALLEL_PROJECTION_RULES,
   parallelTransitive,
   positionDivisionOutside,

@@ -307,6 +307,16 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
     anchors = planeAnchors(initial, plane);
   const carriers = new Map<string, LineRef>();
   carriers.set(stableKey(canonicalLine(line)), line);
+  // Corresponding ends of two stated divisions can give the direction in this plane even when its written triple omits an end.
+  const [left, right] = line.map((point) => initial.points[point]?.definition);
+  if ((left?.kind === 'midpoint' || left?.kind === 'division') && (right?.kind === 'midpoint' || right?.kind === 'division'))
+    for (const a of [left.a, left.b])
+      for (const b of [right.a, right.b]) {
+        if (!view.spend()) return;
+        if (a === b) continue;
+        const carrier = canonicalLine([a, b]);
+        carriers.set(stableKey(carrier), carrier);
+      }
   for (let i = 0; i < anchors.length; i++)
     for (let j = i + 1; j < anchors.length; j++) {
       if (!view.spend()) return;

@@ -1,6 +1,7 @@
 import { isoscelesTrapezoidRoles } from '../rules/isoscelesTrapezoidAltitude';
 /** Audited semantic work hidden inside compound school rules, independent of their printed rows. */
 import { vAdd, vDot, vEq, vScale, vSub, type V3 } from '../../math/vec3';
+import { extendedCutTriangle } from './trihedralCorner';
 import { resolvePlane, resolvePoint } from './truth';
 import { radDiv } from '../../math/rad';
 import type { AngleTarget, Application, Claim, ProofSnapshot, RuleId, EvidenceRef } from './types';
@@ -174,6 +175,23 @@ export function compoundWork(
         angles: [{ kind: 'rays', at: b.a, first: b.point, second: b.b }],
         scalarReadings: app.outputs.flatMap((claim, index) => (claim.kind === 'division' ? [index] : [])),
         techniques: height ? ['angle.cosine', 'metric.pythagoras-leg'] : ['angle.cosine'],
+      };
+    }
+    case 'area.square-face-diagonals':
+      return {
+        ...NONE,
+        lengths: [[p(b.reference[0]), p(b.reference[1])]],
+        techniques: ['metric.pythagoras', 'area.equilateral'],
+      };
+    case 'section.parallel-edge-cuts':
+      return { ...NONE, techniques: ['section.thales-converse', 'parallel.transitive'] };
+    case 'section.area-three-similar-cuts': {
+      const outer = extendedCutTriangle(b, p);
+      return {
+        ...NONE,
+        points: outer,
+        lines: outer.map((vertex, at) => [vertex, outer[(at + 1) % 3]]),
+        techniques: ['section.area-homothety', 'section.area-triangle-cuts'],
       };
     }
     case 'section.area-parallelogram':

@@ -13,7 +13,7 @@ import { PILOT_PROOF_CONTEXT } from '../claim/policy';
 import { definitionRegularBase } from './definitionRegular';
 import { constructionMidpoint } from './pilotSquarePyramid';
 import { pyramidStatedHeight } from './pilotSquarePyramid';
-import { pyramidStatedApothem } from './pyramidDimensions';
+import { pyramidFaceApothem, pyramidStatedApothem } from './pyramidDimensions';
 import { metricPythagorasLeg } from './pilotMetric';
 import { regularRadius } from './regularMetric';
 
@@ -149,6 +149,46 @@ describe('original regular-pyramid dimension authority', () => {
       goal: { kind: 'orthogonal-directions', first: ['S', f.midpoint], second: ['A', 'B'] },
       points: Object.keys(f.snapshot.points), spend: () => true,
     })]).toEqual([]);
+  });
+  it('derives a face altitude from the stated height, native side and its midpoint', () => {
+    for (const [n, square] of [
+      ['3', '19'],
+      ['4', '25'],
+      ['6', '43'],
+    ]) {
+      const scene = templateScene('pyramid', { n, a: '6', h: '4' });
+      const definition = { kind: 'midpoint' as const, a: 'B', b: 'A' },
+        midpoint = auxiliaryId(definition);
+      const snapshot = createFigureSnapshot(scene, ['S'], {}, { [midpoint]: { origin: 'auxiliary', definition } })!;
+      if (snapshot.figure?.kind !== 'regular-pyramid') throw Error('Missing regular pyramid');
+      const binding = { kind: 'pyramid.face-apothem', apex: 'S', midpoint, side: ['A', 'B'] } as const;
+      const premises: Claim[] = [
+        { kind: 'regular-polygon', cycle: snapshot.figure.base },
+        { kind: 'division', point: midpoint, a: 'B', b: 'A', t: HALF },
+        { kind: 'length-sq', segment: ['B', 'A'], value: q('36') },
+      ];
+      const outputs = pyramidFaceApothem.check(snapshot, binding, premises)?.outputs;
+      expect(outputs?.map(factKey)).toEqual([
+        factKey({ kind: 'length-sq', segment: ['S', midpoint], value: q(square) }),
+        factKey({ kind: 'orthogonal-directions', first: ['S', midpoint], second: ['A', 'B'] }),
+      ]);
+      for (let at = 0; at < premises.length; at++)
+        expect(
+          pyramidFaceApothem.check(
+            snapshot,
+            binding,
+            premises.filter((_, index) => index !== at),
+          ),
+        ).toBeNull();
+      expect(pyramidFaceApothem.check(snapshot, { ...binding, side: ['B', 'C'] }, premises)).toBeNull();
+      expect(
+        pyramidFaceApothem.check(snapshot, binding, [...premises.slice(0, 2), { kind: 'length-sq', segment: ['A', 'B'], value: q('9') }]),
+      ).toBeNull();
+      for (const mode of ['apothem', 'lateral-edge'] as const) {
+        const inverse = fixture(mode);
+        expect(pyramidFaceApothem.check(inverse.snapshot, binding, premises)).toBeNull();
+      }
+    }
   });
   it('keeps the apothem definition valid on every admitted regular base without identifying diagonal midpoints as side feet', () => {
     for (const n of ['3', '4', '6', '8', '12']) {
