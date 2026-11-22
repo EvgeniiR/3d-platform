@@ -30,6 +30,7 @@ export function segmentScreenHit(pointer: Pt2, from: Pt2, to: Pt2, a: Vec, b: Ve
  * wins, as before (D-073).
  */
 export type FlatPick =
+  | { kind: 'figure' }
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'polygon'; id: string }
@@ -63,7 +64,6 @@ export function chooseFlatObject(
 ): FlatPick | null {
   const wants = (kind: OperandKind): boolean => wanted === null || wanted.includes(kind);
   // Each filled region answers only requests that explicitly accept its mathematical kind.
-  const free = wanted === null;
   /*
    * A point takes the press whether or not it is what was asked for. It is a distinct,
    * visible object: hitting it and being told “a line is required” is honest, while letting the
@@ -92,12 +92,16 @@ export function chooseFlatObject(
   // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
   // the surface comes before the surface.
   if (sectionArea && wants(sectionArea.kind ?? 'section')) return { kind: sectionArea.kind ?? 'section', id: sectionArea.id };
-  if (polyhedronArea?.ids && wants('polyhedron-face')) {
-    return { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] };
+  if (polyhedronArea) {
+    if (polyhedronArea.ids && wants('polyhedron-face'))
+      return { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] };
+    if (wants('polyhedron')) return { kind: 'polyhedron', id: polyhedronArea.id };
   }
-  if (polyhedronArea && free) return { kind: 'polyhedron', id: polyhedronArea.id };
   if (!reference) return null;
   if (reference.kind === 'body') return wants('body') ? { kind: 'body', id: reference.bodyId } : null;
-  if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;
+  if (reference.kind === 'face') {
+    if (wants('face')) return { kind: 'face', refs: reference.refs };
+    if (wants('figure')) return { kind: 'figure' };
+  }
   return null;
 }

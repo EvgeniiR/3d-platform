@@ -256,6 +256,8 @@ export function ObjectInspector(
     unavailable: <UnavailableObjectInspector backLabel={backLabel} onBack={onBack} />,
   };
   switch (selection.kind) {
+    case 'figure':
+      return shell(title, furtherActions);
     case 'edge':
       return inspectEdge(ctx, selection);
     case 'segment':

@@ -589,7 +589,9 @@ export function piValuePlain(value: PiValue): string {
   if (value.factor.sum) return `(${value.factor.plain})π`;
   // A fractional factor: «20/3π» reads as 20/(3π), and that is a different number.
   const fraction = /^(.+)\/(\d+)$/.exec(value.factor.plain);
-  return fraction ? `${fraction[1]}π/${fraction[2]}` : `${value.factor.plain}π`;
+  if (!fraction) return `${value.factor.plain}π`;
+  const [, numerator, denominator] = fraction;
+  return `${numerator === '1' ? '' : numerator}π/${denominator}`;
 }
 
 export function piValueApprox(value: PiValue): number {

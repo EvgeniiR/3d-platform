@@ -194,7 +194,10 @@ export function drawingPicks({
       } else if (bodyTargetPickActive && activeSlotSpec && targetTakes(activeSlotSpec.target, 'figure')) {
         dispatch({ type: 'set-slot-target', key: activeSlotSpec.key, value: FIGURE_TARGET });
       } else {
-        if (state.mode === 'select' && state.activeSlot === null) selectObject({ kind: 'face', ids: [...ids] }, true, additive);
+        if (state.mode === 'select' && state.activeSlot === null) {
+          const capturesFigure = wantedOperands?.includes('figure') && !wantedOperands.includes('face');
+          selectObject(capturesFigure ? { kind: 'figure' } : { kind: 'face', ids: [...ids] }, true, additive);
+        }
         dispatch({ type: 'pick-face', ids, hit });
       }
     },

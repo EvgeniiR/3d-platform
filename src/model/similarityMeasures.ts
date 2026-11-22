@@ -6,30 +6,20 @@ import { tr } from '../i18n/messages';
  * the questions this construction is made for.
  */
 
-import { rootSumValue, exactValue, piValue, type PiValue } from '../math/format';
 import { radMul } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
 import { type BodyHost, figureHull, similaritiesOf, type Similarity } from './bodyRelations';
 import { resolveBodies } from './bodies';
 import { fillingRows } from './liquidFill';
-import { type Measurement, quantityText, ratioText } from './measures';
+import { type Measurement, polyhedronQuantities, quantityText, ratioText, roundSolidQuantities } from './measures';
 import { resolvedPolyhedraOf } from './polyhedra';
 import { resolveScene } from './resolveScene';
-import { measuresOfPolyhedron } from './polyhedronMeasures';
-import { measuresOfSolid } from './solidMeasures';
 import type { Scene } from './types';
 
-interface Quantities {
-  volume: PiValue;
-  surface: PiValue;
-}
-
-function quantitiesOf(scene: Scene, host: BodyHost): Quantities | null {
+function quantitiesOf(scene: Scene, host: BodyHost) {
   if (host.kind === 'body') {
     const geometry = resolveBodies(scene, resolveScene(scene)).find((body) => body.id === host.id)?.geometry;
-    if (!geometry) return null;
-    const measures = measuresOfSolid(geometry);
-    return { volume: piValue(rootSumValue(measures.volumeFactor)), surface: piValue(rootSumValue(measures.surfaceFactor)) };
+    return geometry ? roundSolidQuantities(geometry) : null;
   }
   const faces =
     host.kind === 'figure'
@@ -37,8 +27,7 @@ function quantitiesOf(scene: Scene, host: BodyHost): Quantities | null {
       : resolvedPolyhedraOf(scene)
           .find((found) => found.id === host.id)
           ?.faces.map((face) => face.positions);
-  const measures = faces ? measuresOfPolyhedron(faces) : null;
-  return measures ? { volume: piValue(exactValue(measures.volume), false), surface: piValue(measures.surface, false) } : null;
+  return faces ? polyhedronQuantities(faces) : null;
 }
 
 /** k, k², k³ and the volumes and total surfaces of the part and of the whole; nothing when a body cannot be measured. */

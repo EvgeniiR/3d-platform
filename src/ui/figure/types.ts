@@ -68,7 +68,7 @@ export interface FigurePanelProps {
   onStartFormOperand?: (request: import('../../app/formOperand').FormOperandRequest) => void;
   onCancelFormOperand?: (owner?: string) => void;
   onCorrectCollect?: (index: number) => void;
-  onCollect?: (action: ObjectAction) => void;
+  onCollect?: (action: ObjectAction, anchor?: SceneObjectSelection) => void;
   onCollectOperand?: (selection: SceneObjectSelection) => void;
   onCancelCollect?: () => void;
   onFinishCollect?: () => void;

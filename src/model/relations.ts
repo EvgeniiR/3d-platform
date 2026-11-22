@@ -73,7 +73,7 @@ function distanceRow(lengthSq: Rad | null, scale: MeasureScale): Measurement[] {
 
 const pointLineSq = (at: V3, a: V3, direction: V3): Rad | null => radDiv(vLenSq(vCross(vSub(at, a), direction)), vLenSq(direction));
 
-function pointPlaneSq(at: V3, plane: Plane): Rad | null {
+export function pointPlaneSq(at: V3, plane: Plane): Rad | null {
   const lever = vDot(plane.normal, vSub(at, plane.point));
   return radDiv(radMul(lever, lever), vLenSq(plane.normal));
 }

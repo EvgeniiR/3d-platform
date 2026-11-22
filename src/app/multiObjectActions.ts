@@ -100,9 +100,12 @@ import { taskReplacementConfirmation } from './taskChange';
 import { anglePointsOf, LINES_ARE_ONE, LINES_WITHOUT_VERTEX, markLabel, planAngleMark, planLinesMark } from './markConstructions';
 import type { Action } from './store';
 import { hiddenObjects } from './visibility';
+import { sceneComparisonActions } from './sceneComparison';
 
 /** What a click on an object this step cannot take is answered with. */
 const REFUSALS: Record<OperandKind, string> = {
+  figure: tr('Нужен основной многогранник'),
+  polyhedron: tr('Нужен многогранник'),
   body: tr('Нужно круглое тело'),
   point: tr('Нужна точка — вершина фигуры или построенная точка'),
   line: tr('Нужна прямая — ребро фигуры или проведённый отрезок'),
@@ -207,6 +210,10 @@ type Entry = (operands: Operands, planner: Planner) => ObjectAction | null;
  */
 function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSelection): boolean {
   switch (kind) {
+    case 'figure':
+      return planner.faces.length > 0 && anchor.kind !== 'figure';
+    case 'polyhedron':
+      return planner.scene.polyhedra.length > (anchor.kind === 'polyhedron' ? 1 : 0);
     case 'body':
       return planner.scene.bodies.length > (anchor.kind === 'body' ? 1 : 0);
     case 'point':
@@ -2204,7 +2211,7 @@ export function multiObjectActions(context: ObjectActionContext, selections: Sce
     // Beside a figure the planes stay out of the context menus: a menu taller than the drawing is no menu, and the sections come first there.
     if (action) actions.push({ ...action, group, ...(PLANE_ENTRIES.has(entry) && planner.faces.length > 0 ? { menu: undefined } : {}) });
   }
-  return actions;
+  return [...actions, ...sceneComparisonActions(context, selections, planner.resolved)];
 }
 
 /**

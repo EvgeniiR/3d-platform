@@ -5,7 +5,8 @@ import { OperandNamePicker } from './OperandSelect';
 import { catalogGroups } from '../../app/catalogGroups';
 import type { collectingAction } from '../../app/multiObjectActions';
 import { acceptsOperand, describeSelection } from '../../app/objectActions';
-import { sameSelection, selectionKey } from '../../app/selection';
+import { sameSelection, selectionKey, type SceneObjectSelection } from '../../app/selection';
+import { comparisonBodyName } from '../../app/sceneComparison';
 import { polyhedronFaceName } from '../../app/polyhedronFaces';
 import { hiddenObjects } from '../../app/visibility';
 import { Button } from '../atoms';
@@ -41,11 +42,19 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
         });
       })
     : [];
-  const rows = [...groups.flatMap((group) => group.rows), ...derivedFaces].filter(
-    (row) =>
-      acceptsOperand(operation.request, row.selection, scene) &&
-      !props.selections.some((selection) => sameSelection(selection, row.selection)),
-  );
+  const catalogueRows = [...groups.flatMap((group) => group.rows), ...derivedFaces];
+  const name = (selection: SceneObjectSelection) =>
+    (operation.request.choices ? comparisonBodyName(props.state.scene, selection) : null) ??
+    describeSelection(props.state.scene, props.faces, selection, props.state);
+  const rows = operation.request.choices
+    ? operation.request.choices.map((selection) => ({ key: selectionKey(selection), label: name(selection) ?? '', selection }))
+    : catalogueRows
+        .filter(
+          (row) =>
+            acceptsOperand(operation.request, row.selection, scene) &&
+            !props.selections.some((selection) => sameSelection(selection, row.selection)),
+        )
+        .map((row) => ({ key: row.key, label: `${row.title}${row.detail ? ` · ${row.detail}` : ''}`, selection: row.selection }));
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
       <div className="construction-operation__head">
@@ -57,7 +66,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       <ol className="construction-operation__objects">
         {props.selections.map((selection, index) => (
           <li key={index}>
-            <span>{describeSelection(props.state.scene, props.faces, selection, props.state)}</span>
+            <span>{name(selection)}</span>
             {index > 0 ? (
               <Button size="sm" variant="ghost" onClick={() => props.onCorrectCollect?.(index)}>
                 {tr('Изменить')}
@@ -71,7 +80,7 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       </Button>
       {byName ? (
         <OperandNamePicker
-          options={rows.map((row) => ({ value: row.key, label: `${row.title}${'detail' in row && row.detail ? ` · ${row.detail}` : ''}` }))}
+          options={rows.map((row) => ({ value: row.key, label: row.label }))}
           onPick={(key) => {
             const row = rows.find((row) => row.key === key);
             if (row) props.onCollectOperand?.(row.selection);

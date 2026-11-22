@@ -224,8 +224,9 @@ export function useObjectInteraction({
    * running (D-042), the tool goes back to «Выбрать» because a click has to mean
    * «вот этот объект», and a visible cancel stands in the request bar above the drawing.
    */
-  const startCollecting = (action: ObjectAction): void => {
-    if (action.effect.kind !== 'collect' || !selectedObject) return;
+  const startCollecting = (action: ObjectAction, anchor?: SceneObjectSelection): void => {
+    if (action.effect.kind !== 'collect' || !(anchor ?? selectedObject)) return;
+    if (anchor) setSelectedObjects([anchor]);
     if (state.activeSlot !== null) dispatch({ type: 'set-active-slot', key: null });
     if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
     cancelStatementPick();
@@ -397,6 +398,7 @@ export function useObjectInteraction({
       sceneController.current?.turnToFace(action.effect.face);
       return;
     }
+    if (action.effect.kind !== 'command') return;
     switch (action.effect.command) {
       case 'properties':
         if (contextMenu?.selection) {

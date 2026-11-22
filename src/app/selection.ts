@@ -24,6 +24,7 @@ import { planeFromPoints, type Plane } from '../geometry/section';
 import { getTaskSpec, type SlotValue, type TaskKind } from '../solve/types';
 
 export type SceneObjectSelection =
+  | { kind: 'figure' }
   | { kind: 'point'; id: string }
   | { kind: 'segment'; id: string; pointIds: [string, string] }
   | { kind: 'edge'; key: string; pointIds: [string, string] }
@@ -82,11 +83,26 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * A section of the polyhedron is an operand because its plane is one: a parallel plane
  * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'polyhedron-face' | 'circle' | 'section' | 'polygon' | 'body' | 'axis';
+export type OperandKind =
+  | 'figure'
+  | 'polyhedron'
+  | 'polyhedron-face'
+  | 'point'
+  | 'line'
+  | 'face'
+  | 'circle'
+  | 'section'
+  | 'polygon'
+  | 'body'
+  | 'axis';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
   switch (selection.kind) {
+    case 'figure':
+    case 'polyhedron':
+    case 'polyhedron-face':
+      return selection.kind;
     case 'point':
       return 'point';
     case 'segment':
@@ -121,6 +137,7 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
  * for writing them.
  */
 export function selectionKey(selection: SceneObjectSelection): string {
+  if (selection.kind === 'figure') return 'figure';
   if (selection.kind === 'polyhedron-face') return `polyhedron-face:${polyhedronFaceKey(selection.polyhedronId, selection.ids)}`;
   return selection.kind === 'face'
     ? `face:${selection.ids.join('|')}`
@@ -225,6 +242,8 @@ const samePointPair = (one: readonly [string, string], two: readonly [string, st
 export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelection): boolean {
   if (one.kind !== two.kind) return false;
   switch (one.kind) {
+    case 'figure':
+      return true;
     case 'point':
     case 'segment':
     case 'circle':
@@ -276,6 +295,8 @@ export function liveSelection(
 ): SceneObjectSelection | null {
   if (!selection) return null;
   switch (selection.kind) {
+    case 'figure':
+      return faces.length > 0 ? selection : null;
     case 'point':
       return scene.points.some((point) => point.id === selection.id) ? selection : null;
     case 'segment': {

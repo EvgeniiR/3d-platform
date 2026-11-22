@@ -64,7 +64,7 @@ export function hitKeyText(key: HitKey): string {
 }
 
 /** The object of the drawing an inspector selection stands for. */
-export function selectionKey(selection: SceneObjectSelection): HitKey {
+export function selectionKey(selection: Exclude<SceneObjectSelection, { kind: 'figure' }>): HitKey {
   switch (selection.kind) {
     case 'edge':
       return { kind: 'segment', id: `topology-${selection.key}` };
@@ -473,7 +473,7 @@ export class Highlights {
 
   /** The inspector's selection changed. */
   setSelection(selections: readonly SceneObjectSelection[]): void {
-    this.selected = selections.map(selectionKey);
+    this.selected = selections.flatMap((selection) => selection.kind === 'figure' ? [] : [selectionKey(selection)]);
     this.rebuild();
   }
 

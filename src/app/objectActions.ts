@@ -32,6 +32,7 @@ import { polyhedronFaceName } from './polyhedronFaces';
 
 import { capitalize, displayName } from '../math/format';
 import { circlePointFrame } from '../model/onCircle';
+import type { Measurement } from '../model/measures';
 import {
   constructCircle,
   ensureCircleCenter,
@@ -87,7 +88,7 @@ import { getTaskSpec, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
 import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
-import { operandKind, selectionKey, type OperandKind, type SceneObjectSelection } from './selection';
+import { operandKind, sameSelection, selectionKey, type OperandKind, type SceneObjectSelection, type SceneObjectSelections } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
 import { appearsAtStep, flaggedHidden, hasHiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
@@ -111,6 +112,7 @@ export type ObjectActionEffect =
    * capture; nothing is built until the last object has been named.
    */
   | { kind: 'collect'; request: OperandRequest }
+  | { kind: 'measure'; measurements: readonly Measurement[]; hideLabel: string }
   /**
    * The action moves the selection to another object of the same scene.
    *
@@ -153,6 +155,8 @@ export interface OperandRequest {
   polyhedronId?: string;
   /** Limit a section operand to the plane in space listed under Planes. */
   sectionTarget?: typeof SPACE_TARGET;
+  /** When the request names a bounded set, these are its eligible objects. */
+  choices?: SceneObjectSelections;
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -182,6 +186,7 @@ export type ActionGroup =
   | 'marks'
   | 'bodies'
   | 'view'
+  | 'compare'
   | 'find'
   | 'appearance'
   | 'remove';
@@ -194,7 +199,7 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 
 /** Does this object fit the step now waiting? */
 export function acceptsOperand(
-  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId' | 'sectionTarget'>,
+  request: Pick<OperandRequest, 'accepts' | 'operandKeys' | 'polyhedronId' | 'sectionTarget' | 'choices'>,
   selection: SceneObjectSelection,
   scene?: Scene,
 ): boolean {
@@ -202,6 +207,7 @@ export function acceptsOperand(
   return (
     kind !== null &&
     request.accepts.includes(kind) &&
+    (request.choices?.some((choice) => sameSelection(choice, selection)) ?? true) &&
     (request.operandKeys?.includes(selectionKey(selection)) ?? true) &&
     (request.polyhedronId === undefined || (selection.kind === 'polyhedron-face' && request.polyhedronId === selection.polyhedronId)) &&
     (selection.kind !== 'section' ||
@@ -352,6 +358,8 @@ export function selectionDescription(
   task?: PolyhedronTask,
 ): SelectionDescription | null {
   switch (selection.kind) {
+    case 'figure':
+      return faces.length > 0 ? { label: tr('основной многогранник'), gender: 'masculine' } : null;
     case 'point': {
       const point = scene.points.find((candidate) => candidate.id === selection.id);
       if (!point) return null;
@@ -538,6 +546,8 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
   const place = placeOn(context.hit ?? null, selection);
   const own = ((): ObjectAction[] => {
     switch (selection.kind) {
+      case 'figure':
+        return [];
       case 'point':
         return pointActions(state, selection.id);
       case 'segment':
@@ -1955,6 +1965,7 @@ function statementReferenceFor(selection: SceneObjectSelection): StatementRefere
     case 'section':
     case 'polygon':
     case 'polyhedron-face':
+    case 'figure':
     case 'axis':
     case 'mark':
       return null;

@@ -702,7 +702,7 @@ export class PointerController {
     const rect = this.host.element.getBoundingClientRect();
     const centre = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     const primary = this.host.primarySelection();
-    const anchor = primary ? this.host.highlights.anchorOf(selectionKey(primary)) : null;
+    const anchor = primary && primary.kind !== 'figure' ? this.host.highlights.anchorOf(selectionKey(primary)) : null;
     if (!anchor) {
       this.host.callbacks.onContextObject(null, null, centre.x, centre.y);
       return;

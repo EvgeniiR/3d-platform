@@ -9,6 +9,8 @@ import { eulerMeasures, figureMeasures } from '../../model/measures';
 import { relationRows } from '../../model/similarityMeasures';
 import { Button, Callout, ExplainToggle, Explanation, useExplanation } from '../atoms';
 import { catalogGroups } from '../../app/catalogGroups';
+import { multiObjectActions } from '../../app/multiObjectActions';
+import { MAIN_FIGURE_SELECTION } from '../../app/sceneComparison';
 import { getTemplate } from '../../model/templates';
 import type { FigurePanelProps } from './types';
 import { MeasureReveal, PanelDisclosure } from './panelParts';
@@ -31,6 +33,7 @@ export function FigureOverview({
   edges,
   figureAnalysis,
   onSelect,
+  onCollect,
   onHover,
   onRoute,
   introduction,
@@ -77,6 +80,10 @@ export function FigureOverview({
   const bodyActions = useMemo(() => (vertices >= 4 ? figureBodyActions({ state, faces }) : []), [vertices, state, faces]);
   // Pouring a liquid is a rare demonstration: it stands with the bodies behind a disclosure, not under the dimensions.
   const liquidActions = useMemo(() => figureCompletionActions({ state, faces }), [state, faces]);
+  const comparisons = useMemo(
+    () => (faces.length > 0 ? multiObjectActions({ state, faces }, [MAIN_FIGURE_SELECTION]) : []),
+    [state, faces],
+  );
   const runBodyAction = (action: ObjectAction): void => {
     if (action.effect.kind === 'select') onSelect(action.effect.selection);
     else runObjectAction(action.effect, dispatch, action.repeatable);
@@ -128,6 +135,9 @@ export function FigureOverview({
         {scene.template ? <FigureEditedCallout state={state} dispatch={dispatch} /> : null}
         <FigureIssueList issues={figureAnalysis.issues} scene={scene} onSelect={onSelect} />
         <MeasureReveal measurements={figureSize} />
+        {comparisons.length > 0 ? (
+          <ObjectActionButtons actions={comparisons} onRun={(action) => onCollect?.(action, MAIN_FIGURE_SELECTION)} />
+        ) : null}
         {bodyActions.length + liquidActions.length > 0 ? (
           <PanelDisclosure title={tr('Вписать тело, налить жидкость')}>
             <ObjectActionButtons actions={[...bodyActions, ...liquidActions]} onRun={runBodyAction} />

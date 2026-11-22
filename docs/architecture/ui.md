@@ -61,6 +61,7 @@ inspector and the context menu, which draws the entries marked for it in the sam
 asked about in one voice from the inspector button, the menu and the Delete key; destructive entries sit last
 behind a separator. `ObjectAction.group` (mathematical categories) changes presentation only. Measurements,
 names, definition cards and the colour palette are not actions; thickness is (one press, one result), and a current-style summary opens appearance and visibility controls after the mathematical commands.
+Ordered comparisons use the same contextual collection and measurement disclosure, with staged objects excluded through the authored walkthrough.
 The hide/show action is shared by the list and the catalogue eye. "View this face / from this vertex" are ordinary
 store actions on the projection base (also "Look at this plane" for a plane in space); "Make this the front face" is a `turn` effect (camera only, no undo step,
 only where the 3D scene is on screen). A transient "Repeat: …" accelerator copies only a semantic kind

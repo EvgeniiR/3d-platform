@@ -6,6 +6,7 @@ import { Button, Callout } from '../atoms';
 import { ConfirmModal } from '../Modals';
 import { relationObject, selectionKey, type SceneObjectSelections } from '../../app/selection';
 import { objectRelation } from '../../model/relations';
+import { comparisonBodyName } from '../../app/sceneComparison';
 import { resolveScene } from '../../model/resolveScene';
 import { multiObjectActions, NO_SEVERAL_ACTION_HINT } from '../../app/multiObjectActions';
 import { describeSelection, runObjectAction, type ObjectAction } from '../../app/objectActions';
@@ -33,7 +34,14 @@ export function SeveralObjectsInspector(
   const { state, selections, backLabel, onBack, dispatch } = props;
   const [confirm, setConfirm] = useState<ObjectAction | null>(null);
   const actions = multiObjectActions({ state, faces: props.faces, projectionBase: props.projectionBase }, selections);
-  const names = selections.map((selection) => describeSelection(state.scene, props.faces, selection, state) ?? tr('Недоступный объект'));
+  const readouts = actions.filter((action) => action.effect.kind === 'measure');
+  const commands = actions.filter((action) => action.effect.kind !== 'measure');
+  const names = selections.map(
+    (selection) =>
+      (readouts.length > 0 ? comparisonBodyName(state.scene, selection) : null) ??
+      describeSelection(state.scene, props.faces, selection, state) ??
+      tr('Недоступный объект'),
+  );
   // How the two stand to each other, in any scene: a reveal, closed until asked for (D-059).
   // It is mounted anew with every pair, so a changed selection finds it closed.
   const relation = (): ReactNode => {
@@ -99,22 +107,32 @@ export function SeveralObjectsInspector(
             <li key={selectionKey(selections[index])}>{name}</li>
           ))}
         </ol>
+        {readouts.map((action) =>
+          action.effect.kind === 'measure' ? (
+            <MeasureReveal
+              key={action.id}
+              measurements={action.effect.measurements}
+              showLabel={action.label}
+              hideLabel={action.effect.hideLabel}
+            />
+          ) : null,
+        )}
         {relation()}
         <Button variant="ghost" onClick={() => props.onSelect(null)}>
           {tr('Снять выбор')}
         </Button>
-        {actions.length > 0 ? (
+        {commands.length > 0 ? (
           <ObjectActionButtons
-            actions={actions}
+            actions={commands}
             headed
             /* A request for three objects reaches this panel with two of them named, so
                  the button that opened it stays lit here as well. */
             armedActionId={props.collectingActionId}
             onRun={run}
           />
-        ) : (
+        ) : readouts.length === 0 ? (
           <Callout kind="info">{NO_SEVERAL_ACTION_HINT}</Callout>
-        )}
+        ) : null}
         <p className="hint hint--tight">{tr('«Добавить к выбору» (или Ctrl или Cmd + щелчок) снимает объект или добавляет ещё один.')}</p>
       </div>
     </div>

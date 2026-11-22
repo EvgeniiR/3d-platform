@@ -435,6 +435,7 @@ describe('formatting of the result', () => {
     expect(piValuePlain(piValue(rootSumValue([{ coefficient: rat(20n, 3n), radicand: RAD_ONE }])))).toBe('20π/3');
     expect(piValuePlain(piValue(exactValue(int(4))))).toBe('4π');
     expect(piValuePlain(piValue(exactValue(RAD_ONE)))).toBe('π');
+    expect(piValuePlain(piValue(exactValue(parseExact('1/6'))))).toBe('π/6');
   });
 
   it('formats a plane equation', () => {

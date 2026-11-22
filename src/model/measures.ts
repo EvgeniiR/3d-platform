@@ -85,6 +85,11 @@ export function quantityText(value: PiValue, power: DimensionPower, scale: Measu
   return value.pi ? piText(value, power, scale) : measureText(value.factor, power, scale);
 }
 
+/** Preserve the exact expression when it is an operand in a measurement comparison. */
+export function exactQuantityText(value: PiValue, power: DimensionPower, scale: MeasureScale): string {
+  return dimensionalPlain(piValuePlain(value), power, scale);
+}
+
 /** A dimensionless exact number (a ratio): the exact form with its decimal behind «≈» when irrational or fractional. */
 export function ratioText(value: Rad, scale: MeasureScale): string {
   return measureText(exactValue(value), 0, scale);
@@ -164,9 +169,32 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
     radicand: vLenSq(vSub(positions[(index + 1) % positions.length], position)),
   }));
   return [
-    { label: tr('Площадь'), value: measureText(polygonArea(positions), 2, scale) },
+    { label: tr('Площадь'), value: quantityText(polygonAreaQuantity(positions), 2, scale) },
     { label: tr('Периметр'), value: measureText(rootSumValue(sides), 1, scale) },
   ];
+}
+
+type MeasuredSection =
+  | { kind: 'polygon'; polygon: readonly V3[] }
+  | { kind: 'circle'; radiusSq: Rad }
+  | { kind: 'conic'; area: ConicArea | null }
+  | { kind: 'window' };
+
+export const polygonAreaQuantity = (positions: readonly V3[]): PiValue => piValue(polygonArea(positions), false);
+export const diskAreaQuantity = (radiusSq: Rad): PiValue => piValue(exactValue(radiusSq));
+
+/** An oblique cut contributes an exact area only when its geometry carries one. */
+export function sectionAreaQuantity(geometry: MeasuredSection): PiValue | null {
+  switch (geometry.kind) {
+    case 'polygon':
+      return polygonAreaQuantity(geometry.polygon);
+    case 'circle':
+      return diskAreaQuantity(geometry.radiusSq);
+    case 'conic':
+      return geometry.area?.kind === 'exact' ? diskAreaQuantity(geometry.area.overPi) : null;
+    case 'window':
+      return null;
+  }
 }
 
 /**
@@ -182,11 +210,7 @@ export function faceMeasures(positions: readonly V3[], scale: MeasureScale): Mea
  * would gain nothing.
  */
 export function sectionMeasures(
-  geometry:
-    | { kind: 'polygon'; polygon: readonly V3[] }
-    | { kind: 'circle'; radiusSq: Rad }
-    | { kind: 'conic'; area: ConicArea | null }
-    | { kind: 'window' },
+  geometry: MeasuredSection,
   scale: MeasureScale,
 ): Measurement[] {
   if (geometry.kind === 'window') return [];
@@ -194,14 +218,14 @@ export function sectionMeasures(
   if (geometry.kind === 'conic') {
     if (!geometry.area) return [];
     const value =
-      geometry.area.kind === 'exact'
-        ? piText(piValue(exactValue(geometry.area.overPi)), 2, scale)
-        : `≈ ${dimensionalPlain(formatNumber(geometry.area.overPi * Math.PI), 2, scale)}`;
+      geometry.area.kind === 'approximate'
+        ? `≈ ${dimensionalPlain(formatNumber(geometry.area.overPi * Math.PI), 2, scale)}`
+        : quantityText(diskAreaQuantity(geometry.area.overPi), 2, scale);
     return [{ label: tr('Площадь'), value }];
   }
   if (geometry.kind === 'polygon') return faceMeasures(geometry.polygon, scale);
   return [
-    { label: tr('Площадь'), value: piText(piValue(exactValue(geometry.radiusSq)), 2, scale) },
+    { label: tr('Площадь'), value: piText(diskAreaQuantity(geometry.radiusSq), 2, scale) },
     {
       label: tr('Длина окружности'),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: geometry.radiusSq }])), 1, scale),
@@ -223,7 +247,7 @@ export function circleMeasures(radiusSq: Rad, scale: MeasureScale): Measurement[
       label: tr('Длина окружности'),
       value: piText(piValue(rootSumValue([{ coefficient: rat(2n), radicand: radiusSq }])), 1, scale),
     },
-    { label: tr('Площадь круга'), value: piText(piValue(exactValue(radiusSq)), 2, scale) },
+    { label: tr('Площадь круга'), value: piText(diskAreaQuantity(radiusSq), 2, scale) },
   ];
 }
 
@@ -234,13 +258,34 @@ export function circleMeasures(radiusSq: Rad, scale: MeasureScale): Measurement[
  * figure has a surface at all. An empty list means "nothing to measure" — the card then
  * writes neither a zero nor a dash, but shows the reason it already has.
  */
-export function figureMeasures(faces: readonly (readonly V3[])[], scale: MeasureScale): Measurement[] {
+interface SolidQuantities {
+  volume: PiValue;
+  surface: PiValue;
+}
+
+export function polyhedronQuantities(faces: readonly (readonly V3[])[]): SolidQuantities | null {
   const measures = measuresOfPolyhedron(faces);
-  if (!measures) return [];
+  return measures ? { volume: piValue(exactValue(measures.volume), false), surface: piValue(measures.surface, false) } : null;
+}
+
+function roundQuantities(measures: ReturnType<typeof measuresOfSolid>): SolidQuantities {
+  return { volume: piValue(rootSumValue(measures.volumeFactor)), surface: piValue(rootSumValue(measures.surfaceFactor)) };
+}
+
+export function roundSolidQuantities(geometry: BodyGeometry): SolidQuantities {
+  return roundQuantities(measuresOfSolid(geometry));
+}
+
+function solidMeasureRows(quantities: SolidQuantities, scale: MeasureScale): Measurement[] {
   return [
-    { label: tr('Объём'), value: measureText(exactValue(measures.volume), 3, scale) },
-    { label: tr('Площадь полной поверхности'), value: measureText(measures.surface, 2, scale) },
+    { label: tr('Объём'), value: quantityText(quantities.volume, 3, scale) },
+    { label: tr('Площадь полной поверхности'), value: quantityText(quantities.surface, 2, scale) },
   ];
+}
+
+export function figureMeasures(faces: readonly (readonly V3[])[], scale: MeasureScale): Measurement[] {
+  const quantities = polyhedronQuantities(faces);
+  return quantities ? solidMeasureRows(quantities, scale) : [];
 }
 
 /** The numbers of vertices, edges and faces of the hull and Euler's relation, one row: В − Р + Г in Russian books, V − E + F in English ones. */
@@ -270,10 +315,6 @@ export function bodyMeasures(geometry: BodyGeometry, scale: MeasureScale): Measu
   if (measures.slantSq) {
     list.push({ label: tr('Образующая'), value: measureText(rootValue(measures.slantSq), 1, scale) });
   }
-  list.push({ label: tr('Объём'), value: piText(piValue(rootSumValue(measures.volumeFactor)), 3, scale) });
-  list.push({
-    label: tr('Площадь полной поверхности'),
-    value: piText(piValue(rootSumValue(measures.surfaceFactor)), 2, scale),
-  });
+  list.push(...solidMeasureRows(roundQuantities(measures), scale));
   return list;
 }

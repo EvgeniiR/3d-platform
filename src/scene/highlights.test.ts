@@ -144,7 +144,7 @@ const lifecycleFigure: RenderFigure = {
   bodies: [{ id: 'b1', solid: { kind: 'sphere', center: [0, 0, 0], radius: 1 }, color: 0 }],
 };
 const emptyFigure: RenderFigure = { ...figure, points: [], segments: [], faces: [], circles: [], sections: [], bodies: [] };
-const lifecycleSelections: SceneObjectSelection[] = [
+const lifecycleSelections: Exclude<SceneObjectSelection, { kind: 'figure' }>[] = [
   { kind: 'point', id: 'A' },
   { kind: 'segment', id: 'topology-AB', pointIds: ['A', 'B'] },
   { kind: 'face', ids: ['A', 'B', 'C'] },

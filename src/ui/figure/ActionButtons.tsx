@@ -19,11 +19,13 @@ const ACTION_GROUP_HEADINGS = {
   marks: tr('Отметки на чертеже'),
   bodies: tr('Тела'),
   find: tr('Задать задачу'),
+  compare: tr('Сравнение'),
   view: tr('Показать', [], undefined, 'actions.view'),
 };
 export const ACTION_GROUP_ORDER = [
   'construct',
   'find',
+  'compare',
   'points',
   'coordinates',
   'lines',

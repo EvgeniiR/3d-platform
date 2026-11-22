@@ -233,6 +233,9 @@ const TASK_PLANE_PICK_ORDER: readonly PickKind[] = ['point', 'segment', 'section
 
 /** Which drawn thing answers a request for an operand of this kind. */
 const OPERAND_PICK: Record<OperandKind, PickKind> = {
+  figure: 'face',
+  polyhedron: 'polyhedron',
+  'polyhedron-face': 'polyhedron-face',
   body: 'body',
   point: 'point',
   line: 'segment',

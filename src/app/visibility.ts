@@ -114,6 +114,7 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
       return sceneMarks(scene).some((mark) => mark.id === selection.id) ? { kind: 'mark', id: selection.id } : null;
     case 'edge':
     case 'face':
+    case 'figure':
     case 'polyhedron-face':
     // Whether the axes are drawn is the View menu's switch, not a per-object flag.
     case 'axis':

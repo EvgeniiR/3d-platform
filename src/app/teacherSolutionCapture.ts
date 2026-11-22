@@ -26,6 +26,7 @@ export function teacherObjectOf(selection: SceneObjectSelection): TeacherStepObj
     case 'face':
       return { kind: 'face', refs: [...selection.ids] };
     case 'polyhedron-face':
+    case 'figure':
     case 'axis':
       return null;
   }

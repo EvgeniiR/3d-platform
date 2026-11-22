@@ -32,6 +32,7 @@ const ids = (actions: readonly ObjectAction[]): string[] => actions.map((action)
 function everyObject(state: AppState): SceneObjectSelection[] {
   const faces = facesOf(state);
   return [
+    ...(faces.length > 0 ? [{ kind: 'figure' } as const] : []),
     ...state.scene.points.map((point): SceneObjectSelection => ({ kind: 'point', id: point.id })),
     ...faceBoundaryEdges(faces).map(([a, b]): SceneObjectSelection => ({
       kind: 'edge',
@@ -136,7 +137,7 @@ describe('an action over several objects can always be started from one', () => 
         else expect(chosen.length, `${action.id} from ${anchor.kind}`).toBeGreaterThanOrEqual(atLeast);
         const finished = multiObjectActions(objectContext(state), chosen).find((candidate) => candidate.id === action.id);
         expect(finished, `${action.id} from ${anchor.kind}`).toBeDefined();
-        expect(['dispatch', 'select']).toContain(finished?.effect.kind);
+        expect(['dispatch', 'select', 'measure']).toContain(finished?.effect.kind);
       }
     }
   });
@@ -166,7 +167,7 @@ describe('what is offered, and what is not', () => {
     expect(ids(multiObjectActions(objectContext(withCircle), [edge(withCircle, 'A', 'B')]))).toContain('intersect-circle');
   });
 
-  it('a set that fits no action is answered with an empty list, not a wrong one', () => {
+  it('offers exact area comparison alongside the already constructed line of two faces', () => {
     const state = cube();
     const faces = facesOf(state);
     const two: SceneObjectSelection[] = [
@@ -174,7 +175,7 @@ describe('what is offered, and what is not', () => {
       { kind: 'face', ids: [...faces[1].ids] },
     ];
     // Two faces state no section; they are two planes, and the line they share is already the edge.
-    expect(ids(multiObjectActions(objectContext(state), two))).toEqual(['plane-plane-line']);
+    expect(ids(multiObjectActions(objectContext(state), two))).toEqual(['plane-plane-line', 'compare-areas']);
   });
 
   it('keeps body form operands separate from unsupported contextual actions', () => {
@@ -203,6 +204,7 @@ describe('what is offered, and what is not', () => {
       'line-plane-point',
       'plane-plane-line',
       'pyramid-on-base',
+      'compare-areas',
     ]);
     const action = started[0];
     if (action.effect.kind !== 'collect') throw new Error('a section starts a request');
@@ -1000,7 +1002,7 @@ describe('planes in space take part in the same rule as every other object', () 
         if (atLeast === undefined) expect(chosen, `${action.id} from ${anchor.kind}`).toHaveLength(total);
         const finished = multiObjectActions(objectContext(state), chosen).find((candidate) => candidate.id === action.id);
         expect(finished, `${action.id} from ${anchor.kind}`).toBeDefined();
-        expect(['dispatch', 'select']).toContain(finished?.effect.kind);
+        expect(['dispatch', 'select', 'measure']).toContain(finished?.effect.kind);
       }
     }
   });
