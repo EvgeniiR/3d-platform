@@ -111,7 +111,7 @@ export interface FlatSurface {
   /** Every point mark drawn; a point on a seam may be drawn more than once. */
   marks: readonly { pointId: string; at: Pt2 }[];
   /** The thin line targets that are drawn, named by the ids of the line's ends. */
-  lineTargets: readonly { a: string; b: string; from: Pt2; to: Pt2 }[];
+  lineTargets: readonly { a: string; b: string; from: Pt2; to: Pt2; routePoint?: string }[];
   /** Where a point of a face-bound circle lies on the drawing. */
   circleToFlat: (point: Vec, circleId: string) => Pt2 | null;
   /** The ghost point for a circle: where a place in space is drawn. */
@@ -193,7 +193,9 @@ export function useFlatDrawingInteraction(
     const mark = nearestMark(surface.marks, pointer, reach, toScreen);
     if (mark) return { kind: 'point', pointId: mark.id };
 
-    const line = nearestLineTarget(surface.lineTargets, pointer, reach, toScreen);
+    const pickRoutes = props.mode === 'select' && !props.referencePickActive && !props.taskPickActive && !props.wantedOperands;
+    const targets = pickRoutes ? surface.lineTargets : surface.lineTargets.filter((line) => line.routePoint === undefined);
+    const line = nearestLineTarget(targets, pointer, reach, toScreen);
     if (line) return { kind: 'line', a: line.a, b: line.b };
 
     const bodyId =

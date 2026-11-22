@@ -25,6 +25,7 @@ import {
   vDot,
   vParallel,
 } from '../math/vec3';
+import { convexHullFaces } from '../geometry/hull';
 import { crossFailureText, crossLines, crossPlane } from '../geometry/cross';
 import { footOnLine, footOnPlane, planeSweep, pointOfPlane, shiftPlane, type Plane } from '../geometry/section';
 import { traceEndpoint } from './faceTrace';
@@ -47,6 +48,10 @@ import { planeNames } from './sceneNames';
 import { rayLengthPosition, squaredLength, triangleVerticesByLengths } from './lengthConstructions';
 import { sectionPlaneRef } from './sceneObjects';
 import { targetSweep, type SectionTarget } from './sections';
+import { developSurfaceRoute, type SurfaceRouteGeometry } from './surfaceRoute';
+import type { FigureFace } from './figure';
+
+type PointResolution = { position: V3 | null; error: string | null; surfaceRoute?: SurfaceRouteGeometry };
 
 /**
  * A definition's plane read into its roles, or why it cannot be read.
@@ -67,12 +72,12 @@ export function resolveScene(scene: Scene): ResolvedScene {
   const byId = new Map<string, ScenePoint>();
   for (const p of scene.points) byId.set(p.id, p);
 
-  const cache = new Map<string, { position: V3 | null; error: string | null }>();
+  const cache = new Map<string, PointResolution>();
   const visiting = new Set<string>();
 
   const nameOf = (id: string) => displayName(byId.get(id)?.name ?? '?');
 
-  function resolve(id: string): { position: V3 | null; error: string | null } {
+  function resolve(id: string): PointResolution {
     const cached = cache.get(id);
     if (cached) return cached;
     if (visiting.has(id)) {
@@ -169,7 +174,25 @@ export function resolveScene(scene: Scene): ResolvedScene {
     return typeof sweep === 'string' ? sweep : (shiftPlane(outcome.plane, amount, sweep) ?? tr('Перенесённая плоскость не выражается точно'));
   }
 
-  function computePoint(def: PointDef): { position: V3 | null; error: string | null } {
+  // Wait until a route actually needs the hull. Both the point and its folded path
+  // lose their meaning if either stored face ceases to be a face of the current figure.
+  let routeFaces: FigureFace[] | undefined;
+  function facesForSurfaceRoutes(): FigureFace[] {
+    if (routeFaces) return routeFaces;
+    const vertices = [];
+    const positions = new Map<string, V3>();
+    for (const point of scene.points) {
+      if (point.role !== 'vertex') continue;
+      const result = dependency(point.id);
+      if ('error' in result) return [];
+      positions.set(point.id, result.position);
+      vertices.push({ id: point.id, position: result.position });
+    }
+    routeFaces = convexHullFaces(vertices).faces.map((ids) => ({ ids, positions: ids.map((id) => positions.get(id)!) }));
+    return routeFaces;
+  }
+
+  function computePoint(def: PointDef): PointResolution {
     try {
       switch (def.kind) {
         case 'coords': {
@@ -425,6 +448,16 @@ export function resolveScene(scene: Scene): ResolvedScene {
           const position = pointOnCircle(frame, def);
           return typeof position === 'string' ? { position: null, error: position } : { position, error: null };
         }
+        case 'surface-route-crossing': {
+          const from = dependency(def.from);
+          const to = dependency(def.to);
+          if ('error' in from) return { position: null, error: from.error };
+          if ('error' in to) return { position: null, error: to.error };
+          const route = developSurfaceRoute(def, facesForSurfaceRoutes(), from.position, to.position);
+          return route.ok
+            ? { position: route.position, error: null, surfaceRoute: route.geometry }
+            : { position: null, error: route.reason };
+        }
         case 'on-face': {
           if (def.refs.length < 3) return { position: null, error: tr('Для точки на грани нужны три вершины') };
           // The basis is the two edges leaving the first vertex of the face; the mouse click
@@ -598,7 +631,7 @@ export function resolveScene(scene: Scene): ResolvedScene {
 
   const points: ResolvedPoint[] = scene.points.map((p) => {
     const r = resolve(p.id);
-    return { id: p.id, name: p.name, role: p.role, position: r.position, error: r.error };
+    return { id: p.id, name: p.name, role: p.role, ...r };
   });
 
   const resolvedById = new Map(points.map((p) => [p.id, p]));

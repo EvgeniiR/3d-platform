@@ -220,8 +220,12 @@ const faceOf = (host: HighlightHost, key: string) => host.figure().faces.find((c
 const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> } = {
   point: {
     halo(host, key, mode) {
-      const point = host.figure().points.find((candidate) => candidate.id === key.id);
-      if (!point) return [];
+      const figure = host.figure();
+      const routeHalo = figure.segments
+        .filter((segment) => segment.routePoint === key.id)
+        .map((leg) => lineHalo(host, [new THREE.Vector3(...leg.a), new THREE.Vector3(...leg.b)], leg.bold, mode, 0.36));
+      const point = figure.points.find((candidate) => candidate.id === key.id);
+      if (!point) return routeHalo;
       if (mode === 'hover') {
         const mesh = new THREE.Mesh(
           new THREE.SphereGeometry(host.unit() * 0.032 * host.drawScale(), 20, 14),
@@ -230,7 +234,7 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
         mesh.position.set(...point.xyz);
         // Above the selection and drag markers, which are placed in the same frame.
         mesh.renderOrder = 3;
-        return [mesh];
+        return [...routeHalo, mesh];
       }
       const halo = new THREE.Mesh(
         new THREE.SphereGeometry(host.unit() * 0.045 * host.drawScale(), 20, 14),
@@ -238,11 +242,14 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
       );
       halo.position.set(...point.xyz);
       halo.renderOrder = 12;
-      return [halo];
+      return [...routeHalo, halo];
     },
     anchor(host, key) {
-      const point = host.figure().points.find((candidate) => candidate.id === key.id);
-      return point ? new THREE.Vector3(...point.xyz) : null;
+      const figure = host.figure();
+      const point = figure.points.find((candidate) => candidate.id === key.id);
+      if (point) return new THREE.Vector3(...point.xyz);
+      const leg = figure.segments.find((segment) => segment.routePoint === key.id);
+      return leg ? new THREE.Vector3(...(leg.aId === key.id ? leg.a : leg.b)) : null;
     },
     coveredBySelection: (host, key) => host.pointSelected(key.id),
   },

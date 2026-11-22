@@ -190,6 +190,8 @@ nothing. "Normal" is the absence of a record. It reaches the scene, the projecti
 "Fill surfaces" removes it everywhere except the net (D-005), deliberately unlike a section's fill, which
 is the teacher's own mark and keeps its group in the scene. Display traversal of a face is canonical; older `on-face` definitions convert to the canonical basis on read.
 
+A **surface route** through two adjacent rectangular hull faces is stored as a dependent crossing point whose face and endpoint references determine the folded strokes and exact developed length.
+
 **Face circles** (`Scene.circles`) hold a meaning (which circle, which face); `src/model/faceCircles.ts`
 resolves center, plane and the radius squared, because r² stays exact where r is not and the root and `≈`
 appear only at presentation. A circle is a circle on the net (rigid motion) and an ellipse in the

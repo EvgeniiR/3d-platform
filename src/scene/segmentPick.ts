@@ -21,6 +21,7 @@ export interface PickSpan {
   id: string;
   a: Vec;
   b: Vec;
+  route?: true;
 }
 
 /** Where a scene point lands on screen (CSS pixels of the canvas) and how far it is from the viewer. */

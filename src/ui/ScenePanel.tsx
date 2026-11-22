@@ -457,6 +457,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
               ? operandPickOrder(wanted)
               : PICK_ORDER[props.mode],
       wanted !== null,
+      !transientPick && props.mode === 'select',
     );
     viewportRef.current?.setDragEnabled(!transientPick && props.mode === 'move');
     viewportRef.current?.setPreviewEnabled(!transientPick && (props.mode === 'points' || props.mode === 'draw'));

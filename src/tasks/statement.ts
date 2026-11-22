@@ -268,6 +268,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     def.kind === 'on-circle' ||
     def.kind === 'cross-circle' ||
     def.kind === 'cross-sphere' ||
+    def.kind === 'surface-route-crossing' ||
     def.kind === 'rim-angle' ||
     def.kind === 'side-angle' ||
     (def.kind === 'cross-plane' && planeShare(def.shift)?.n !== 0n)

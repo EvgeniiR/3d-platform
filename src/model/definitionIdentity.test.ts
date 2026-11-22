@@ -358,6 +358,17 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       same: [{ kind: 'common-perpendicular', on: [b, a], other: [d, c] }],
       other: [{ kind: 'common-perpendicular', on: [c, d], other: [a, b] }],
     },
+    'surface-route-crossing': {
+      base: { kind: 'surface-route-crossing', firstFace: face, secondFace: otherFace, from: a, to: b },
+      same: [
+        { kind: 'surface-route-crossing', firstFace: rotated, secondFace: otherFace, from: a, to: b },
+        { kind: 'surface-route-crossing', firstFace: otherFace, secondFace: reversed, from: b, to: a },
+      ],
+      other: [
+        { kind: 'surface-route-crossing', firstFace: face, secondFace: otherFace, from: b, to: a },
+        { kind: 'surface-route-crossing', firstFace: face, secondFace: otherFace, from: a, to: c },
+      ],
+    },
     'rim-angle': {
       base: { kind: 'rim-angle', bodyId: cylinder, cap: 'base', angle: '30' },
       same: [],

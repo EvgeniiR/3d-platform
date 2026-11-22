@@ -180,17 +180,33 @@ export const figureHandlers: Handlers<FigureAction> = {
     // point already standing in the list, whichever order that row wrote its ends in, and
     // the sentence says which point that is. «Здесь уже есть точка» stays for what it
     // really means — a point built some other way that happens to occupy the place.
+    const route = action.def.kind === 'surface-route-crossing';
     const built = findPointByDefinition(state.scene, action.def);
-    if (built) return { ...state, message: note(tr('Эта точка уже построена: {{0}}', [displayName(built.name)])) };
-    const twin = findPointAt(state.scene, action.def);
+    if (built) {
+      return route
+        ? {
+            ...state,
+            created: { kind: 'point', id: built.id },
+            message: note(tr('Этот маршрут уже построен')),
+          }
+        : { ...state, message: note(tr('Эта точка уже построена: {{0}}', [displayName(built.name)])) };
+    }
+    // A route can run along its hinge or start there. Its dependent point may then
+    // coincide with an existing point, while each construction retains its own meaning.
+    const twin = route ? null : findPointAt(state.scene, action.def);
     if (twin) return { ...state, message: note(tr('Здесь уже есть точка {{0}}', [displayName(twin.name)])) };
     const name = requestedName ?? suggestPointName(state.scene, action.def);
     const added = addPoint(state.scene, { name, role: 'aux', def: action.def });
     // A point named a centre of a triangle is that centre or it is not built (D-013).
-    const failure = action.def.kind === 'triangle-point' ? resolveScene(added.scene).byId.get(added.id)?.error : null;
+    const failure = route || action.def.kind === 'triangle-point' ? resolveScene(added.scene).byId.get(added.id)?.error : null;
     if (failure) return { ...state, message: note(capitalize(failure)) };
     return action.reveal
-      ? builtObject(state, added.scene, { kind: 'point', id: added.id }, tr('Точка {{0}} построена', [displayName(name)]))
+      ? builtObject(
+          state,
+          added.scene,
+          { kind: 'point', id: added.id },
+          route ? tr('Маршрут по двум граням построен') : tr('Точка {{0}} построена', [displayName(name)]),
+        )
       : { ...state, scene: added.scene, message: null };
   },
 

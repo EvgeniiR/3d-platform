@@ -1,0 +1,39 @@
+.surface-route-net {
+  display: block;
+  width: 100%;
+  max-height: 14rem;
+  overflow: visible;
+  color: var(--text);
+}
+
+.surface-route-net__face {
+  fill: var(--scene-surface);
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.surface-route-net__hinge {
+  fill: none;
+  stroke: var(--scene-surface);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 4;
+}
+
+.surface-route-net__path {
+  fill: none;
+  stroke: var(--surface-route-ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.surface-route-net__point {
+  fill: var(--surface-route-ink);
+}
+
+.surface-route-net text {
+  fill: currentColor;
+  stroke: var(--scene-surface);
+  stroke-width: 3px;
+  paint-order: stroke;
+  vector-effect: non-scaling-stroke;
+}

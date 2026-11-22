@@ -485,6 +485,16 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (on.length !== 2 || other.length !== 2) return issues.error(path, tr('каждая прямая задаётся двумя точками'));
       return { kind: 'common-perpendicular', on: [on[0], on[1]], other: [other[0], other[1]] };
     }
+    case 'surface-route-crossing': {
+      const first = refs(value.firstFace, `${path}.firstFace`, 4);
+      const second = refs(value.secondFace, `${path}.secondFace`, 4);
+      if (first === null || second === null) return null;
+      if (first.length !== 4 || new Set(first).size !== 4 || second.length !== 4 || new Set(second).size !== 4) {
+        return issues.error(path, tr('Каждая грань маршрута задаётся четырьмя различными вершинами'));
+      }
+      if (!isString(value.from) || !isString(value.to)) return issues.error(path, tr('Нужны два конца маршрута'));
+      return { kind: 'surface-route-crossing', firstFace: first, secondFace: second, from: value.from, to: value.to };
+    }
     case 'on-face': {
       const list = refs(value.refs, `${path}.refs`, 3);
       const u = expression(value.u, `${path}.u`, issues);
@@ -731,6 +741,10 @@ function parsePoints(raw: unknown, path: string, issues: Issues): ScenePoint[] |
     const role = item.role === 'aux' || (item.role === undefined && def.kind !== 'coords') ? 'aux' : 'vertex';
     if (item.role !== undefined && item.role !== 'aux' && item.role !== 'vertex') {
       issues.error(`${at}.role`, tr('точка должна быть вершиной фигуры или дополнительной точкой (vertex или aux)'));
+      continue;
+    }
+    if (role === 'vertex' && def.kind === 'surface-route-crossing') {
+      issues.error(`${at}.role`, tr('Точка маршрута является дополнительной точкой'));
       continue;
     }
     const hidden = parseHidden(item.hidden, `${at}.hidden`, issues);
@@ -2539,6 +2553,7 @@ export function canonicalScene(scene: Scene): Scene {
       case 'bisector-foot':
       case 'common-perpendicular':
       case 'dihedral-arm':
+      case 'surface-route-crossing':
         return item;
     }
   };

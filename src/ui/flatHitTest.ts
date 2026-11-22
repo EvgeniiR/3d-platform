@@ -157,7 +157,11 @@ export function zoomBox(current: ViewBox, factor: number, around?: Pt2): ViewBox
 }
 
 /** The edge or segment between two points as a selection, once the panel knows the line's own id. */
-export function lineSelectionOf(segment: { kind: string; aId: string; bId: string }, segmentId: string): SceneObjectSelection {
+export function lineSelectionOf(
+  segment: { kind: string; aId: string; bId: string; routePoint?: string },
+  segmentId: string,
+): SceneObjectSelection {
+  if (segment.routePoint !== undefined) return { kind: 'point', id: segment.routePoint };
   return segment.kind === 'edge'
     ? { kind: 'edge', key: canonicalEdgeKey(segment.aId, segment.bId), pointIds: [segment.aId, segment.bId] }
     : { kind: 'segment', id: segmentId, pointIds: [segment.aId, segment.bId] };

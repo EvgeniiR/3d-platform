@@ -3,6 +3,7 @@ import type { SegmentColor } from '../scene/palette';
 import type { CoordinateAxis, CoordinatePlane } from './coordinateFrame';
 import type { PlaneForm, PointPlaneForm } from './planeRef';
 import type { TeacherSolution } from './teacherSolution';
+import type { SurfaceRouteDef, SurfaceRouteGeometry } from './surfaceRoute';
 
 /** A typed length or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
@@ -187,7 +188,9 @@ export type PointDef =
   /** The foot, on the line `on`, of the common perpendicular of the skew lines `on` and `other`. */
   | { kind: 'common-perpendicular'; on: [string, string]; other: [string, string] }
   /** A point on the perpendicular from `at` into the half-plane through `witness`, at a fixed share of its distance to the edge. */
-  | { kind: 'dihedral-arm'; edge: [string, string]; at: string; witness: string; divisor: number };
+  | { kind: 'dihedral-arm'; edge: [string, string]; at: string; witness: string; divisor: number }
+  /** The fold point and its surface path through two chosen rectangular faces. */
+  | SurfaceRouteDef;
 
 /** The four remarkable points of a triangle. */
 export const TRIANGLE_CENTRES = ['centroid', 'incentre', 'circumcentre', 'orthocentre'] as const;
@@ -828,6 +831,7 @@ export interface ResolvedPoint {
   /** The exact position, or null if the definition has an error. */
   position: V3 | null;
   error: string | null;
+  surfaceRoute?: SurfaceRouteGeometry;
 }
 
 export interface ResolvedScene {

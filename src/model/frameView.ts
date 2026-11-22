@@ -57,6 +57,7 @@ export function usesUnreadConstruction(def: PointDef): boolean {
     def.kind === 'bisector-foot' ||
     def.kind === 'common-perpendicular' ||
     def.kind === 'dihedral-arm' ||
+    def.kind === 'surface-route-crossing' ||
     def.kind === 'cross-sphere' ||
     (def.kind === 'cross-plane' && def.b !== undefined && def.bounds !== undefined)
   );
@@ -105,6 +106,8 @@ export function solverFrameView(source: Scene): SolverFrameView {
                 ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
                   : seed.def.kind === 'ray-length' || seed.def.kind === 'sss-point'
                     ? LENGTH_CONSTRUCTION(name)
+                      : seed.def.kind === 'surface-route-crossing'
+                        ? tr('Точка {{0}} зависит от маршрута по поверхности, который пока не поддерживается в автоматических решениях', [name])
             : usesUnreadConstruction(seed.def)
               ? UNREAD_CONSTRUCTION(name)
               : FRAME_CONSTRUCTION(name);

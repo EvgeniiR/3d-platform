@@ -116,6 +116,7 @@ export interface ProjectionInput {
     extend?: boolean;
     /** A side of this polyhedron on points: an edge of that body, dashed by its own faces. */
     polyhedron?: string;
+    routePoint?: string;
   }[];
   faces: readonly { ids: readonly string[]; corners: readonly Vec[]; color?: number }[];
   circles: readonly {
@@ -168,6 +169,7 @@ interface ProjectedEdge {
   kind: 'edge' | 'drawn';
   /** A side of this polyhedron on points: drawn as an edge of that body, never as a construction. */
   polyhedron?: string;
+  routePoint?: string;
   a: Pt2;
   b: Pt2;
   /** The edge is hidden by the solid — drawn dashed, as in a technical drawing. */
@@ -839,6 +841,7 @@ function projectEdges(input: ProjectionInput, visibility: SceneVisibility, flat:
         bId: segment.bId,
         kind: segment.kind,
         ...(segment.polyhedron === undefined ? {} : { polyhedron: segment.polyhedron }),
+        ...(segment.routePoint === undefined ? {} : { routePoint: segment.routePoint }),
         a,
         b,
         hidden: piece.hidden,

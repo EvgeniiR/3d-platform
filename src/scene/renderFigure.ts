@@ -49,6 +49,8 @@ export interface RenderSegment {
    * faces. `kind` stays `'drawn'`: `'edge'` means a side of the figure itself.
    */
   polyhedron?: string;
+  /** This stroke represents the route attached to the dependent crossing point. */
+  routePoint?: string;
 }
 
 interface RenderFace {

@@ -111,6 +111,7 @@ export function definitionShape(def: PointDef): object {
     case 'bisector-foot':
     case 'common-perpendicular':
     case 'dihedral-arm':
+    case 'surface-route-crossing':
       return def;
     case 'ray-length':
       return { ...def, length: def.length.kind === 'expr' ? { kind: 'expr' } : def.length };

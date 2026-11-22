@@ -173,6 +173,7 @@ export class PointerController {
   pickOrder: readonly PickKind[] = ['point', 'segment', 'face', 'body'];
   /** Whether a press on an object `pickOrder` ignores is a miss — see `setPickOrder`. */
   private strayIsMiss = false;
+  private pickRoutes = true;
   /**
    * A finger or a pen was used last. Specifically last, not «the device is such»:
    * a mouse is also connected to a board, and a media query will not report a change mid-lesson.
@@ -258,9 +259,10 @@ export class PointerController {
    * an operand it *is* a miss and is answered as one — a miss costs the teacher nothing
    * there, and silence after a press that visibly landed on the drawing reads as a fault.
    */
-  setPickOrder(order: readonly PickKind[], strayIsMiss = false): void {
+  setPickOrder(order: readonly PickKind[], strayIsMiss = false, pickRoutes = true): void {
     this.pickOrder = [...order];
     this.strayIsMiss = strayIsMiss;
+    this.pickRoutes = pickRoutes;
   }
 
   /** Whether point dragging is enabled. In other modes pressing on a point rotates the camera. */
@@ -382,7 +384,7 @@ export class PointerController {
     this.pointerDown = null;
     if (!start || !isTap(start, event)) return;
 
-    const hit = this.host.picker.pick(event, this.pickOrder);
+    const hit = this.host.picker.pick(event, this.pickOrder, this.pickRoutes);
     if (!hit) {
       // A tool does not catch everything: in «Перенести точку» a click is resolved over
       // points alone. A place counts as empty only when nothing at all is under it —
@@ -554,7 +556,7 @@ export class PointerController {
     this.hoverPending = null;
     // A press or a drag owns the pointer; what was collected before it is not about it.
     if (!event || this.drag || this.pointerDown) return;
-    const picked = this.host.picker.pick(event, this.pickOrder);
+    const picked = this.host.picker.pick(event, this.pickOrder, this.pickRoutes);
     const hit = picked && (!this.host.callbacks.allowPracticePick || this.host.callbacks.allowPracticePick(picked)) ? picked : null;
     const bodyPreview = hit?.kind === 'body' ? this.host.callbacks.previewBody(hit.id, { at: hit.at }) : null;
     const id = hit && hit.kind === 'point' ? hit.id : null;
