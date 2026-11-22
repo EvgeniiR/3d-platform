@@ -37,11 +37,11 @@ it('provider navigation waits for draft and undo, including edits committed whil
   publish('First edit');
   const held = deferred();
   const started = deferred();
-  const original = repository.saveDraftHistory.bind(repository);
-  vi.spyOn(repository, 'saveDraftHistory').mockImplementationOnce(async (history) => {
+  const commitDraft = repository.commitDraft.bind(repository);
+  vi.spyOn(repository, 'commitDraft').mockImplementationOnce(async (write) => {
     started.resolve();
     await held.promise;
-    await original(history);
+    return commitDraft(write);
   });
   const navigation = signInWithProvider('google');
   await started.promise;
@@ -57,7 +57,7 @@ it('provider navigation waits for draft and undo, including edits committed whil
 it('a refused local write stops provider navigation and retains exportable work', async () => {
   const { assign, repository, publish, signInWithProvider } = await setup();
   const latest = publish('Keep this work');
-  vi.spyOn(repository, 'saveDraft').mockRejectedValue(new Error('quota'));
+  vi.spyOn(repository, 'commitDraft').mockRejectedValue(new Error('quota'));
   await expect(signInWithProvider('yandex')).rejects.toThrow();
   expect(assign).not.toHaveBeenCalled();
   const { departureBackup } = await import('../app/sessionHandoff');
@@ -69,11 +69,11 @@ it('provider navigation also waits for an explicit replacement requested during 
   const old = publish('Previous board');
   const held = deferred();
   const started = deferred();
-  const original = repository.saveDraftHistory.bind(repository);
-  vi.spyOn(repository, 'saveDraftHistory').mockImplementationOnce(async (history) => {
+  const commitDraft = repository.commitDraft.bind(repository);
+  vi.spyOn(repository, 'commitDraft').mockImplementationOnce(async (write) => {
     started.resolve();
     await held.promise;
-    await original(history);
+    return commitDraft(write);
   });
   const navigation = signInWithProvider('google');
   await started.promise;

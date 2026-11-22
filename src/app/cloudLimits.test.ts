@@ -25,7 +25,7 @@ describe('Cloud payload budget', () => {
     const bytes = utf8ByteSize(JSON.stringify(document));
     // The exact fixture size exposes format changes, including the saved method code and
     // the way solution steps open and the projection.
-    expect(bytes).toBe(147_499);
+    expect(bytes).toBe(147_549);
     // The 1 MiB limit holds such a scene seven times over: a heavy document within the product
     // scope is no longer close to the boundary, and only work outside it can now run into it.
     expect(CLOUD_PAYLOAD_MAX_BYTES / bytes).toBeGreaterThan(7.1);
