@@ -509,6 +509,26 @@ export function onLineEquationParts(
   };
 }
 
+function describeOffsetLength(scene: Scene, length: OffsetLength, typed?: string): string {
+  return length.kind === 'expr' ? (typed ?? length.value) : lineNameForDisplay(scene, length.from, length.to);
+}
+
+function trianglePlaneName(scene: Scene, plane: TriangleSupportPlane): string {
+  switch (plane.kind) {
+    case 'coordinate':
+      return coordinatePlaneLabel(plane.plane);
+    case 'face':
+      return faceName(scene, plane.refs);
+    case 'section': {
+      const section = scene.sections.find((candidate) => candidate.id === plane.id);
+      if (!section) return tr('удалённая плоскость');
+      const label =
+        section.target === SPACE_TARGET ? (spacePlaneLabel(section) ?? sectionPlaneName(scene, section)) : sectionPlaneName(scene, section);
+      return planeShare(section.shift)?.n ? `∥ ${label}` : label;
+    }
+  }
+}
+
 /**
  * A point's definition as one Russian sentence — the catalogue row, the inspector card and
  * the ghost label all read this one.
@@ -518,25 +538,6 @@ export function onLineEquationParts(
  * exist yet; every surface that has a point passes its id, and none of them writes a letter
  * of its own.
  */
-export function describeOffsetLength(scene: Scene, length: OffsetLength, typed?: string): string {
-  return length.kind === 'expr' ? (typed ?? length.value) : lineNameForDisplay(scene, length.from, length.to);
-}
-
-export function trianglePlaneName(scene: Scene, plane: TriangleSupportPlane): string {
-  switch (plane.kind) {
-    case 'coordinate':
-      return coordinatePlaneLabel(plane.plane);
-    case 'face':
-      return faceName(scene, plane.refs);
-    case 'section': {
-      const section = scene.sections.find((candidate) => candidate.id === plane.id);
-      if (!section) return tr('удалённая плоскость');
-      const label = section.target === SPACE_TARGET ? (spacePlaneLabel(section) ?? sectionPlaneName(scene, section)) : sectionPlaneName(scene, section);
-      return planeShare(section.shift)?.n ? `∥ ${label}` : label;
-    }
-  }
-}
-
 export function describeDefinition(
   scene: Scene,
   edges: ReadonlySet<string>,

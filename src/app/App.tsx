@@ -896,7 +896,8 @@ function ScopedApp({
 
   /** The traces of the played point are marks of the 3D scene only, beside the step's own. */
   const [lengthPreview, setLengthPreview] = useState<readonly Cue[]>([]);
-  const showLengthPreview = leftOpen && state.mode === 'select' && collectingActionId === null && state.activeSlot === null;
+  const showLengthPreview =
+    leftOpen && state.mode === 'select' && collectingActionId === null && state.activeSlot === null && playback.session === null;
   const drawnCues = useMemo<readonly Cue[]>(() => {
     if (showLengthPreview && lengthPreview.length > 0) return [...sceneCues, ...playback.cues, ...lengthPreview];
     return playback.cues.length > 0 ? [...sceneCues, ...playback.cues] : sceneCues;

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState } from 'react';
 import type { Cue } from '../../solve/types';
 import { tr } from '../../i18n/messages';
+import { measuredLabel } from '../../math/dimension';
 import { canonicalExpression } from '../../math/parse';
 import { COORDINATE_PLANES, coordinatePlaneLabel, type CoordinatePlane } from '../../model/coordinateFrame';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
@@ -196,6 +197,8 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
     setSide(null);
     setPreviewShown(true);
   };
+  const distanceLabel = (label: string, draft: LengthDraft): string =>
+    draft.mode === 'expr' ? measuredLabel(label, props.state.scale) : label;
   const firstLabel = triangle ? tr('Первая точка основания') : tr('Начало луча');
   const secondLabel = triangle ? tr('Вторая точка основания') : tr('Точка направления луча');
   const ready = preview && 'points' in preview && (!triangle || side !== null);
@@ -262,7 +265,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
         </Field>
       )}
       <LengthField
-        label={triangle ? tr('Расстояние от первой точки') : tr('Длина от начала луча')}
+        label={distanceLabel(triangle ? tr('Расстояние от первой точки') : tr('Длина от начала луча'), left)}
         draft={left}
         onChange={(value) => {
           onCancelFormOperand?.();
@@ -274,7 +277,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
       />
       {triangle ? (
         <LengthField
-          label={tr('Расстояние от второй точки')}
+          label={distanceLabel(tr('Расстояние от второй точки'), right)}
           draft={right}
           onChange={(value) => {
             onCancelFormOperand?.();
