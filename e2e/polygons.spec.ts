@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
-  inspectorAction,
+  openAppearance,
   openConstructionForm,
   openFigureEditor,
   openObjectCatalog,
@@ -61,9 +61,11 @@ test('an interior triangle is selectable in the projection and keeps its area af
   await revealMeasures(inspector);
   await expect(inspector.locator('.measure-list')).toContainText('8√3');
 
-  await (await inspectorAction(page, 'Скрыть треугольник')).click();
+  await openAppearance(inspector);
+  await inspector.getByRole('button', { name: 'Скрыть треугольник', exact: true }).click();
   await expect(polygon).toHaveCount(0);
-  await (await inspectorAction(page, 'Показать треугольник')).click();
+  await openAppearance(inspector);
+  await inspector.getByRole('button', { name: 'Показать треугольник', exact: true }).click();
   await expect(polygon).toBeVisible();
 
   await openFigureEditor(page, false);
