@@ -83,11 +83,16 @@ import {
 } from './selection';
 import { LEAST_POLYHEDRON_POINTS, MOST_POLYHEDRON_POINTS, planPolyhedron } from './polyhedronConstructions';
 import { planTetrahedronBox } from './tetrahedronBox';
+import { planPyramidOnBase } from './pyramidConstructions';
+import { altitudeBase } from './polyhedronFaces';
+import { pyramidAltitudeAction } from './pyramidActions';
+import { resolvedPolyhedraOf } from '../model/polyhedra';
 import { planTangentPlane } from './tangentPlanes';
 import { resolveBodies } from '../model/bodies';
 import { taskReplacementConfirmation } from './taskChange';
 import { anglePointsOf, LINES_ARE_ONE, LINES_WITHOUT_VERTEX, markLabel, planAngleMark, planLinesMark } from './markConstructions';
 import type { Action } from './store';
+import { hiddenObjects } from './visibility';
 
 /** What a click on an object this step cannot take is answered with. */
 const REFUSALS: Record<OperandKind, string> = {
@@ -95,6 +100,7 @@ const REFUSALS: Record<OperandKind, string> = {
   point: tr('Нужна точка — вершина фигуры или построенная точка'),
   line: tr('Нужна прямая — ребро фигуры или проведённый отрезок'),
   face: tr('Нужна грань многогранника'),
+  'polyhedron-face': tr('Укажите грань выбранного многогранника'),
   circle: tr('Нужна окружность грани'),
   section: tr('Нужно сечение или плоскость'),
   axis: tr('Нужна координатная ось'),
@@ -205,6 +211,8 @@ function hasOperand(planner: Planner, kind: OperandKind, anchor: SceneObjectSele
     }
     case 'face':
       return planner.faces.length > (anchor.kind === 'face' ? 1 : 0);
+    case 'polyhedron-face':
+      return resolvedPolyhedraOf(planner.scene).some((body) => body.faces.length > 0);
     case 'circle':
       return planner.scene.circles.length > (anchor.kind === 'circle' ? 1 : 0);
     case 'section':
@@ -1528,6 +1536,79 @@ const planeProjection: Entry = (operands, planner) => {
   };
 };
 
+const pyramidOnBase: Entry = (operands, planner) => {
+  const { anchor, count, points, sections } = operands;
+  const id = 'pyramid-on-base';
+  const title = tr('Построить пирамиду');
+  if (count === 1) {
+    if (anchor.kind === 'section' && !isSpacePlane(planner.scene)(anchor) && canFill(planner, ['point'], anchor)) {
+      return {
+        id,
+        label: tr('Построить пирамиду на этом сечении…'),
+        effect: collect(title, 2, tr('Укажите вершину пирамиды вне плоскости основания'), ['point']),
+        several: true,
+        menu: true,
+      };
+    }
+    if (anchor.kind === 'point' && planner.scene.sections.some((section) => section.target !== SPACE_TARGET)) {
+      return {
+        id,
+        label: tr('Построить пирамиду с этой вершиной…'),
+        effect: collect(title, 2, tr('Укажите многоугольное сечение для основания'), ['section']),
+        several: true,
+        menu: true,
+      };
+    }
+    return null;
+  }
+  if (count !== 2 || points.length !== 1 || sections.length !== 1) return null;
+  if (isSpacePlane(planner.scene)(sections[0])) {
+    if (anchor.kind !== 'point' || !planner.scene.sections.some((section) => section.target !== SPACE_TARGET)) return null;
+    return {
+      ...refusedEntry(id, title, tr('Укажите многоугольное сечение для основания')),
+      refusesOperands: true,
+    };
+  }
+  const base = { kind: 'section', id: sections[0].id, apex: points[0].id } as const;
+  const plan = planPyramidOnBase(planner.scene, planner.resolved(), planner.faces, base);
+  if (!plan.ok) return { ...refusedEntry(id, title, plan.reason), refusesOperands: true };
+  return {
+    id,
+    label: plan.label,
+    effect: dispatch({ type: 'add-pyramid-on-base', base }),
+    hint: plan.done ? plan.message : undefined,
+    several: true,
+  };
+};
+
+const pyramidAltitude: Entry = (operands, planner) => {
+  const { anchor, all, count } = operands;
+  if (anchor.kind !== 'polyhedron' || hiddenObjects(planner.state).polyhedra.has(anchor.id)) return null;
+  const hull = resolvedPolyhedraOf(planner.scene).find((body) => body.id === anchor.id)?.faces;
+  if (!hull?.some((face) => altitudeBase(hull, face.ids))) return null;
+  const id = 'pyramid-altitude';
+  const title = tr('Построить высоту к грани');
+  if (count === 1) {
+    return {
+      id,
+      label: tr('Построить высоту к выбранной грани…'),
+      effect: {
+        kind: 'collect',
+        request: { ...request(title, 2, tr('Укажите грань выбранного многогранника'), ['polyhedron-face']), polyhedronId: anchor.id },
+      },
+      several: true,
+      menu: true,
+    };
+  }
+  const base = all[1];
+  if (count !== 2 || base.kind !== 'polyhedron-face') return null;
+  if (base.polyhedronId !== anchor.id) {
+    return { ...refusedEntry(id, title, tr('Укажите грань выбранного многогранника')), refusesOperands: true };
+  }
+  const action = pyramidAltitudeAction(planner.scene, planner.faces, base, planner.resolved());
+  return action ? { ...action, several: true, ...(action.disabled && { refusesOperands: true }) } : null;
+};
+
 /** The point where a line pierces a plane: one in space, the plane of a section or a face. */
 const linePlanePoint: Entry = (operands, planner) => {
   const kind = operands.anchorKind;
@@ -1851,6 +1932,8 @@ const ENTRIES: readonly [Entry, NonNullable<ObjectAction['group']>][] = [
   [vectorSum, 'lines'],
   [vectorDifference, 'lines'],
   [polyhedronOnPoints, 'bodies'],
+  [pyramidOnBase, 'bodies'],
+  [pyramidAltitude, 'bodies'],
   [completeTetrahedron, 'bodies'],
   [boxOnDiagonal, 'coordinates'],
   [markAngle, 'marks'],

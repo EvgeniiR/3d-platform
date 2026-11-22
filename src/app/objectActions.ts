@@ -49,6 +49,7 @@ import {
   sectionShifted,
   transverseSectionOf,
 } from './sectionConstructions';
+import { pyramidAltitudeAction, pyramidRebuildAction } from './pyramidActions';
 import { multiObjectActions } from './multiObjectActions';
 import {
   bodyBodyRequests,
@@ -144,6 +145,8 @@ export interface OperandRequest {
   refusal: string;
   /** What the step now waiting can be filled with — data, so an action stays comparable. */
   accepts: readonly OperandKind[];
+  /** When choosing a base, the face must belong to the selected solid. */
+  polyhedronId?: string;
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -172,9 +175,13 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 }
 
 /** Does this object fit the step now waiting? */
-export function acceptsOperand(request: Pick<OperandRequest, 'accepts'>, selection: SceneObjectSelection): boolean {
+export function acceptsOperand(request: Pick<OperandRequest, 'accepts' | 'polyhedronId'>, selection: SceneObjectSelection): boolean {
   const kind = operandKind(selection);
-  return kind !== null && request.accepts.includes(kind);
+  return (
+    kind !== null &&
+    request.accepts.includes(kind) &&
+    (request.polyhedronId === undefined || (selection.kind === 'polyhedron-face' && request.polyhedronId === selection.polyhedronId))
+  );
 }
 
 type WorkspaceCommand =
@@ -523,6 +530,10 @@ function listObjectActions(context: ObjectActionContext, selection: SceneObjectS
     }
   })();
 
+  if (selection.kind === 'face' || selection.kind === 'polyhedron-face') {
+    const altitude = pyramidAltitudeAction(scene, context.faces, selection);
+    if (altitude) own.unshift(altitude);
+  }
   /*
    * What this object can do together with another one stands after everything it can do
    * alone. It is not a second list: `multiObjectActions` is asked with this one object,
@@ -1572,7 +1583,9 @@ function polyhedronActions(context: ObjectActionContext, id: string): ObjectActi
     confirm: taskReplacementConfirmation(context.state, kind) ?? undefined,
     menu: true,
   });
+  const rebuild = pyramidRebuildAction(context.state.scene, context.faces, polyhedron);
   return [
+    ...(rebuild ? [rebuild] : []),
     ask('polyhedron-kind-task', tr('Определить вид этого многогранника'), 'polyhedron-kind'),
     ask('polyhedron-volume-task', tr('Найти объём этого многогранника'), 'solid-volume'),
     ask('polyhedron-surface-task', tr('Найти площадь поверхности этого многогранника'), 'solid-surface-area'),

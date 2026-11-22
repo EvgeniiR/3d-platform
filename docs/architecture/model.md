@@ -65,7 +65,7 @@ a rectangular box is built on a rectangle of the scene from "Add construction" �
 `normal-offset` points (one definition, the same planner behind button and reducer, D-072) plus the
 polyhedron. Its kind, volume and surface area are answered from its own inspector
 (see «Solvers and visualization» in [solver.md](solver.md)).
-A transverse section can construct both side polyhedra from the exact section corners and the original hull vertices as one undoable action; a contact or a supporting face does not create a body of zero volume.
+A transverse section can construct both side polyhedra from its exact corners and the original hull vertices as one undoable action. A polygonal base and an apex construct a point-defined pyramid whose selected base is verified against the current geometry; the altitude to a hull face uses the unique corner outside that face and its exact foot.
 
 The model is `src/model/`, exact operations are in `src/geometry/`, and the scene representation
 is built by `src/app/workspaceView/renderFigure.ts`.

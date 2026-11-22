@@ -243,7 +243,21 @@ export function updateMark(scene: Scene, id: string, patch: Partial<SceneMark>):
 }
 
 export function withoutSection(scene: Scene, id: string): Scene {
-  return { ...scene, sections: scene.sections.filter((section) => section.id !== id) };
+  return withoutLostPyramidBases({ ...scene, sections: scene.sections.filter((section) => section.id !== id) });
+}
+
+/** Removing a selected base leaves the hull on its original points. */
+export function withoutLostPyramidBases(scene: Scene): Scene {
+  const lost = scene.polyhedra.filter((body) => body.pyramidBase && !scene.sections.some((section) => section.id === body.pyramidBase?.id));
+  if (lost.length === 0) return scene;
+  return {
+    ...scene,
+    polyhedra: scene.polyhedra.map((body) => {
+      if (!lost.includes(body)) return body;
+      const { pyramidBase: _source, ...hull } = body;
+      return hull;
+    }),
+  };
 }
 
 export function updateSection(scene: Scene, id: string, patch: Partial<SceneSection>): Scene {
@@ -294,7 +308,7 @@ export function withoutBody(scene: Scene, id: string): Scene {
     const standsOn = definitionBodyId(point.def);
     if (standsOn !== null && doomed.has(standsOn)) after = withoutPoint(after, point.id);
   }
-  return after;
+  return withoutLostPyramidBases(after);
 }
 
 export function updateBody(scene: Scene, id: string, patch: Partial<SceneBody>): Scene {
@@ -581,22 +595,23 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       }
     }
   }
-  return withMarkList({
-    ...scene,
-    points: scene.points.filter((p) => !dependants.has(p.id)),
-    segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
-    circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
-    // A polyhedron on chosen points is those points: without one of them it is another set,
-    // not the same object with a corner missing (D-039), so it goes with the point.
-    polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => !dependants.has(ref))),
-    // A section is its cutting plane, and the plane is its construction: take one of its
-    // points away and there is no plane left to recompute the polygon from (D-092).
-    sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
-    bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
-    edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
-    faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),
-    // (a mark is a claim about its points: with one of them gone it claims nothing)
-    },
+  return withMarkList(
+    withoutLostPyramidBases({
+      ...scene,
+      points: scene.points.filter((p) => !dependants.has(p.id)),
+      segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
+      circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),
+      // A polyhedron on chosen points is those points: without one of them it is another set,
+      // not the same object with a corner missing (D-039), so it goes with the point.
+      polyhedra: scene.polyhedra.filter((polyhedron) => polyhedron.refs.every((ref) => !dependants.has(ref))),
+      // A section is its cutting plane, and the plane is its construction: take one of its
+      // points away and there is no plane left to recompute the polygon from (D-092).
+      sections: scene.sections.filter((section) => section.plane.every((ref) => !dependants.has(ref))),
+      bodies: scene.bodies.filter((body) => !removedBodies.has(body.id)),
+      edgeStyles: scene.edgeStyles.filter((style) => style.key.split('|').every((endpoint) => !dependants.has(endpoint))),
+      faceStyles: scene.faceStyles.filter((style) => style.key.split('|').every((corner) => !dependants.has(corner))),
+      // (a mark is a claim about its points: with one of them gone it claims nothing)
+    }),
     sceneMarks(scene).filter((mark) => markPoints(mark).every((ref) => !dependants.has(ref))),
   );
 }

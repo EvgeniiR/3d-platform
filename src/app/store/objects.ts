@@ -13,6 +13,7 @@ import { constructCircle, ensureCircleCenter, type CircleConstruction } from '..
 import { updatePolyhedron, withoutPolyhedron, withPolyhedron } from '../../model/polyhedra';
 import { planBox, planPolyhedron, type BoxRequest } from '../polyhedronConstructions';
 import { planTetrahedronBox } from '../tetrahedronBox';
+import { planPyramidAltitude, planPyramidOnBase } from '../pyramidConstructions';
 import { constructCircleIntersections } from '../circleIntersections';
 import { computeFigure } from '../../model/figure';
 import { resolveScene } from '../../model/resolveScene';
@@ -30,11 +31,11 @@ import {
 } from '../../model/sceneObjects';
 import { sceneMarks } from '../../model/markDefinition';
 import { bodyWord, describeBody, describeCircle, describeMark, describePolyhedron, describeSection } from '../../model/sceneWording';
-import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type Segment } from '../../model/types';
+import { SPACE_TARGET, type EdgeStyleOverride, type NewBody, type Scene, type SceneCircle, type ScenePolyhedron, type Segment } from '../../model/types';
 import type { SegmentColor } from '../../scene/palette';
 import { sameSlotValue } from '../../solve/types';
 import { hasHiddenObjects, withEverythingShown, withHidden, type HideableRef } from '../visibility';
-import { isLineSelection, liveSelections, type SceneObjectSelections } from '../selection';
+import { isLineSelection, liveSelections, type SceneObjectSelection, type SceneObjectSelections } from '../selection';
 import { planLineIntersection } from '../lineIntersections';
 import { planTaskConstruction } from '../taskConstruction';
 import {
@@ -56,6 +57,8 @@ export type ObjectAction =
   | { type: 'add-face-circle'; kind: SceneCircle['kind']; refs: string[]; reveal?: true }
   | { type: 'remove-circle'; id: string }
   | { type: 'add-polyhedron'; refs: readonly string[] }
+  | { type: 'add-pyramid-on-base'; base: NonNullable<ScenePolyhedron['pyramidBase']> }
+  | { type: 'add-pyramid-altitude'; face: Extract<SceneObjectSelection, { kind: 'face' | 'polyhedron-face' }> }
   /** A cube or a cuboid on a rectangle of the scene: four dependent points and the polyhedron on the eight. */
   | { type: 'add-box'; request: BoxRequest }
   /** The parallelepiped that a tetrahedron's edges are face diagonals of: four new points and the polyhedron on the eight. */
@@ -297,7 +300,9 @@ const planConstruction = (
         | 'project-onto-frame'
         | 'complete-coordinate-box'
         | 'add-plane-intersection'
-        | 'add-plane-perpendicular';
+        | 'add-plane-perpendicular'
+        | 'add-pyramid-altitude'
+        | 'add-pyramid-on-base';
     }
   >,
 ): AppState => {
@@ -317,6 +322,10 @@ const planConstruction = (
   } else if (action.type === 'add-plane-perpendicular') {
     if (!known([action.point])) return state;
     plan = planPerpendicularToPlane(state.scene, resolved, faces, action.point, action.plane);
+  } else if (action.type === 'add-pyramid-on-base') {
+    plan = planPyramidOnBase(state.scene, resolved, faces, action.base);
+  } else if (action.type === 'add-pyramid-altitude') {
+    plan = planPyramidAltitude(state.scene, resolved, faces, action.face);
   } else if (action.type === 'add-parallel-line') {
     if (!known([action.point, ...action.line])) return state;
     plan =
@@ -475,6 +484,8 @@ export const objectHandlers: Handlers<ObjectAction> = {
   'add-parallel-line': planConstruction,
   'add-plane-intersection': planConstruction,
   'add-plane-perpendicular': planConstruction,
+  'add-pyramid-altitude': planConstruction,
+  'add-pyramid-on-base': planConstruction,
 
   'project-along': planConstruction,
 

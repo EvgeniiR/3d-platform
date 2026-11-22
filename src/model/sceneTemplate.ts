@@ -18,7 +18,7 @@ import { sceneRemoval, type SceneRemoval } from './removal';
 import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
 import { definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
 import { resolveScene } from './resolveScene';
-import { allocateId } from './sceneObjects';
+import { allocateId, withoutLostPyramidBases } from './sceneObjects';
 
 /** Building a scene from a template: the coordinates are immediately reduced to exact text form. */
 export function sceneFromTemplate(
@@ -301,7 +301,7 @@ export function rebuildFromTemplate(
   const bodies = [...templateBodies, ...extraBodies];
   const rebuilt: Scene = withTeacherSolution(
     withMarkList(
-      {
+      withoutLostPyramidBases({
         ...fresh,
         // The teacher may have edited the scene title for their own task — that is work too.
         title: scene.title,
@@ -329,7 +329,7 @@ export function rebuildFromTemplate(
         // The sketch names no scene point, so resizing or restoring the same figure
         // never touches it — this branch is only reached with `keepWork: true`.
         sketch: scene.sketch,
-      },
+      }),
       // A claim names points only, so it follows the figure and goes only with a point that is gone.
       sceneMarks(scene).filter((mark) => markPoints(mark).every((ref) => alive.has(ref))),
     ),

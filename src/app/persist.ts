@@ -868,7 +868,13 @@ function parseCircles(raw: unknown, path: string, ids: ReadonlySet<string>, issu
  * must still open. What is checked is what does not depend on coordinates: the points exist in
  * the scene and do not repeat, and the derived id matches the recorded one (D-039).
  */
-function parsePolyhedra(raw: unknown, path: string, ids: ReadonlySet<string>, issues: Issues): ScenePolyhedron[] {
+function parsePolyhedra(
+  raw: unknown,
+  path: string,
+  ids: ReadonlySet<string>,
+  sections: readonly SceneSection[],
+  issues: Issues,
+): ScenePolyhedron[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) {
     issues.error(path, tr('нужен список многогранников'));
@@ -910,9 +916,26 @@ function parsePolyhedra(raw: unknown, path: string, ids: ReadonlySet<string>, is
     }
     seen.add(id);
     if (broken) continue;
+    let pyramidBase: ScenePolyhedron['pyramidBase'];
+    if (item.pyramidBase !== undefined) {
+      const base = item.pyramidBase;
+      if (
+        !isRecord(base) ||
+        base.kind !== 'section' ||
+        !isString(base.id) ||
+        !isString(base.apex) ||
+        !refs.includes(base.apex) ||
+        !sections.some((section) => section.id === base.id && section.target !== SPACE_TARGET)
+      ) {
+        issues.error(`${at}.pyramidBase`, tr('Для пирамиды нужно указать существующее сечение и вершину многогранника'));
+        continue;
+      }
+      pyramidBase = { kind: base.kind, id: base.id, apex: base.apex };
+    }
     polyhedra.push({
       id,
       refs,
+      ...(pyramidBase ? { pyramidBase } : {}),
       ...(item.bold === true ? { bold: true } : {}),
       ...(isSegmentColor(item.color) ? { color: item.color } : {}),
       ...(parseHidden(item.hidden, `${at}.hidden`, issues) ? { hidden: true as const } : {}),
@@ -1458,7 +1481,6 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   // Reconciling with the hull costs more and lives on file import (`readDocumentFile`).
   parseFaces(raw.faces, `${path}.faces`, ids, issues);
   const circles = parseCircles(raw.circles, `${path}.circles`, ids, issues);
-  const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, issues);
   const bodies = parseBodies(raw.bodies, `${path}.bodies`, ids, issues);
   const circleIds = new Set(circles.map((circle) => circle.id));
   for (const point of points) {
@@ -1495,6 +1517,7 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
   const edgeStyles = parseEdgeStyles(raw.edgeStyles, `${path}.edgeStyles`, ids, issues);
   const faceStyles = parseFaceStyles(raw.faceStyles, `${path}.faceStyles`, ids, issues);
   const sections = parseSections(raw.sections, `${path}.sections`, ids, new Set(bodies.map((body) => body.id)), issues);
+  const polyhedra = parsePolyhedra(raw.polyhedra, `${path}.polyhedra`, ids, sections, issues);
   const marks = parseMarks(raw.marks, `${path}.marks`, ids, issues);
   const teacherSolution = parseTeacherSolution(raw.teacherSolution, `${path}.teacherSolution`, issues);
   const sketch = parseSketch(raw.sketch, `${path}.sketch`, issues);

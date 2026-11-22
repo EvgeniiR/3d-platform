@@ -12,11 +12,12 @@ import { tr } from '../i18n/messages';
 
 import { convexHullFaces } from '../geometry/hull';
 import { classifyPolyhedron, type PolyhedronKind } from '../geometry/polyhedronKind';
-import { vCross, vIsZero, vSub, type V3 } from '../math/vec3';
-import { faceBoundaryEdges, type FigureFace } from './figure';
+import { vCross, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
+import { computeFigure, faceBoundaryEdges, type FigureFace } from './figure';
 import { pointName } from './sceneNames';
 import { canonicalEdgeKey } from './sceneObjects';
 import { resolveScene } from './resolveScene';
+import { resolveSections, type ResolvedSection } from './sections';
 import { POLYHEDRON_ID_PREFIX } from '../solve/types';
 import type { ResolvedScene, Scene, ScenePolyhedron } from './types';
 
@@ -82,6 +83,8 @@ export interface ResolvedPolyhedron {
   error: string | null;
   /** What the exact classifier calls it on the current coordinates (never the construction request); null with an error. */
   kind: PolyhedronKind | null;
+  /** Whether the fixed corners still realize the selected base of this pyramid. */
+  pyramidBase?: 'current' | 'stale';
 }
 
 export interface PolyhedronEdge {
@@ -133,8 +136,16 @@ const LEAST_POINTS = 4;
  * six vertices made of five.
  */
 export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): ResolvedPolyhedron[] {
+  let sections: ResolvedSection[] | undefined;
   return scene.polyhedra.map((polyhedron) => {
-    const failure = (error: string): ResolvedPolyhedron => ({ id: polyhedron.id, faces: [], error, kind: null });
+    const source = polyhedron.pyramidBase;
+    const failure = (error: string): ResolvedPolyhedron => ({
+      id: polyhedron.id,
+      faces: [],
+      error,
+      kind: null,
+      ...(source ? { pyramidBase: 'stale' as const } : {}),
+    });
     const name = (id: string) => pointName(scene, id);
 
     const positions = new Map<string, V3>();
@@ -167,7 +178,16 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     if (inner !== undefined) {
       return failure(tr('Точка {{0}} лежит внутри многогранника или на его грани: вершиной она не будет', [name(inner)]));
     }
-    return { id: polyhedron.id, faces, error: null, kind: kindOf(faces) };
+    const result: ResolvedPolyhedron = { id: polyhedron.id, faces, error: null, kind: kindOf(faces) };
+    if (!source) return result;
+
+    sections ??= resolveSections(scene, resolved, computeFigure(scene, resolved).faces);
+    const section = sections.find((candidate) => candidate.id === source.id);
+    const base = faces.find((face) => face.ids.length === polyhedron.refs.length - 1 && !face.ids.includes(source.apex));
+    const polygon = section?.geometry?.kind === 'polygon' ? section.geometry.polygon : null;
+    const matches =
+      base && polygon && polygon.length === base.positions.length && polygon.every((point) => base.positions.some((at) => vEq(at, point)));
+    return { ...result, pyramidBase: matches ? 'current' : 'stale' };
   });
 }
 
