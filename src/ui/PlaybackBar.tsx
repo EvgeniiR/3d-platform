@@ -89,12 +89,17 @@ function PlaybackControls({
 }): ReactNode {
   const [exploring, setExploring] = useState(false);
   const canExplore = !hidden.points.has(session.plan.pointId);
+  const measuring = canExplore && exploring;
   const position = placeWording(session);
   const name = displayName(session.scene.points.find((point) => point.id === session.plan.pointId)?.name ?? '?');
   // Motion the teacher did not ask for is not made: with the system asking for less of it, the bar steps and does not play.
   const steppingOnly = reducedMotion();
   return (
-    <section className="overlay-group playback-bar" aria-label={tr('Движение точки {{0}} по прямой', [name])} data-testid="point-playback">
+    <section
+      className={measuring ? 'overlay-group playback-bar playback-bar--exploring' : 'overlay-group playback-bar'}
+      aria-label={tr('Движение точки {{0}} по прямой', [name])}
+      data-testid="point-playback"
+    >
       <div className="playback-bar__row">
         <p className="playback-bar__place" role="status" aria-live="off" data-testid="point-playback-place">
           {position}
@@ -171,7 +176,7 @@ function PlaybackControls({
           ) : null}
         </>
       ) : null}
-      {canExplore && exploring ? (
+      {measuring ? (
         <PointExploration playback={playback} session={session} position={position} scale={scale} hidden={hidden} />
       ) : null}
       {session.traced.length > 0 ? (

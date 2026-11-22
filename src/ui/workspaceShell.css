@@ -549,6 +549,28 @@
   pointer-events: none;
 }
 
+/* Measurement readings occupy their own strip. The viewport resizes above it, with no panel over the geometry. */
+.drawing-surface:has(.playback-bar--exploring) {
+  flex-direction: column;
+}
+
+.drawing-overlays:has(.playback-bar--exploring) {
+  order: 1;
+  position: static;
+  flex: none;
+  align-items: stretch;
+  max-height: min(300px, 38%);
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  pointer-events: auto;
+}
+
+.drawing-overlays:has(.playback-bar--exploring) .step-caption {
+  align-self: center;
+  margin: 0 10px 8px;
+}
+
 /* The controls are the ordinary 40 px presses and the rows wrap on a narrow canvas. */
 .playback-bar {
   align-self: flex-start;
@@ -559,6 +581,13 @@
   padding: 8px 10px;
   background: var(--panel);
 }
+.playback-bar.playback-bar--exploring {
+  align-self: stretch;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .playback-bar .btn {
   min-width: var(--target);
   min-height: var(--target);

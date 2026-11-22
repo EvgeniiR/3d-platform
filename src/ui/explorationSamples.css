@@ -45,3 +45,28 @@
   display: block;
   margin: 2px 0 0;
 }
+
+.playback-bar--exploring .exploration-samples {
+  max-width: none;
+}
+
+.playback-bar--exploring .exploration-samples .select {
+  font-size: inherit;
+}
+
+@container center (min-width: 680px) {
+  .playback-bar--exploring .exploration-samples {
+    grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr);
+    column-gap: 18px;
+  }
+
+  .playback-bar--exploring .exploration-samples > :is(label, .select, .exploration-samples__actions) {
+    grid-column: 1;
+  }
+
+  .playback-bar--exploring .exploration-samples__readings {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    max-height: 8rem;
+  }
+}
