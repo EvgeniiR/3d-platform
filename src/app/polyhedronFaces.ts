@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
 import { vCross, vDot, vIsZero, vSub } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import type { FigureFace } from '../model/figure';
-import { resolvedPolyhedraOf, type ResolvedPolyhedron } from '../model/polyhedra';
+import { polyhedronCornerIds, resolvedPolyhedraOf, type ResolvedPolyhedron } from '../model/polyhedra';
 import { canonicalFaceKey } from '../model/sceneObjects';
 import { faceName, pointName } from '../model/sceneNames';
 import type { Scene } from '../model/types';
@@ -63,4 +63,19 @@ export function coplanarFaceChoices(
     }
   }
   return choices.filter(({ face }) => face.positions.every((point) => radIsZero(vDot(normal, vSub(point, a)))));
+}
+
+/** A bounded hull face is a base precisely when one true corner remains outside it. */
+export function altitudeBase(
+  faces: readonly FigureFace[],
+  ids: readonly string[],
+): { face: FigureFace; apex: string; refs: [string, string, string] } | null {
+  const key = canonicalFaceKey(ids);
+  const face = faces.find((candidate) => canonicalFaceKey(candidate.ids) === key);
+  if (!face) return null;
+  const base = polyhedronCornerIds([face]);
+  const [a, b, c] = base;
+  if (!a || !b || !c) return null;
+  const remaining = [...polyhedronCornerIds(faces)].filter((id) => !base.has(id));
+  return remaining.length === 1 ? { face, apex: remaining[0], refs: [a, b, c] } : null;
 }
