@@ -18,7 +18,8 @@ import { sceneRemoval, type SceneRemoval } from './removal';
 import { SPACE_TARGET, type Scene, type SceneBody, type ScenePoint } from './types';
 import { definitionBodyId, definitionCircleId, definitionRefs } from './definitions';
 import { resolveScene } from './resolveScene';
-import { allocateId, withoutLostPyramidBases } from './sceneObjects';
+import { allocateId } from './sceneObjects';
+import { withoutLostPyramidBases } from './pyramidBases';
 
 /** Building a scene from a template: the coordinates are immediately reduced to exact text form. */
 export function sceneFromTemplate(

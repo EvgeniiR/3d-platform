@@ -18,6 +18,7 @@ import { pointName } from './sceneNames';
 import { canonicalEdgeKey } from './sceneObjects';
 import { resolveScene } from './resolveScene';
 import { resolveSections, type ResolvedSection } from './sections';
+import { resolvePolygonBoundary, scenePolygons } from './polygons';
 import { POLYHEDRON_ID_PREFIX } from '../solve/types';
 import type { ResolvedScene, Scene, ScenePolyhedron } from './types';
 
@@ -181,14 +182,26 @@ export function resolvePolyhedra(scene: Scene, resolved: ResolvedScene): Resolve
     const result: ResolvedPolyhedron = { id: polyhedron.id, faces, error: null, kind: kindOf(faces) };
     if (!source) return result;
 
-    sections ??= resolveSections(scene, resolved, computeFigure(scene, resolved).faces);
-    const section = sections.find((candidate) => candidate.id === source.id);
-    const base = faces.find((face) => face.ids.length === polyhedron.refs.length - 1 && !face.ids.includes(source.apex));
-    const polygon = section?.geometry?.kind === 'polygon' ? section.geometry.polygon : null;
+    let polygon: V3[] | null = null;
+    if (source.kind === 'section') {
+      sections ??= resolveSections(scene, resolved, computeFigure(scene, resolved).faces);
+      const cut = sections.find((candidate) => candidate.id === source.id)?.geometry;
+      if (cut?.kind === 'polygon') polygon = cut.polygon;
+    } else {
+      const stored = scenePolygons(scene).find((candidate) => candidate.id === source.id);
+      if (stored) polygon = resolvePolygonBoundary(resolved, stored.refs).positions;
+    }
+    const base = pyramidBaseFace(polyhedron, faces);
     const matches =
       base && polygon && polygon.length === base.positions.length && polygon.every((point) => base.positions.some((at) => vEq(at, point)));
     return { ...result, pyramidBase: matches ? 'current' : 'stale' };
   });
+}
+
+/** The hull face opposite the apex recorded in the construction. */
+export function pyramidBaseFace(polyhedron: ScenePolyhedron, faces: readonly FigureFace[]): FigureFace | undefined {
+  const source = polyhedron.pyramidBase;
+  return source && faces.find((face) => face.ids.length === polyhedron.refs.length - 1 && !face.ids.includes(source.apex));
 }
 
 const resolvedOfScene = new WeakMap<Scene, readonly ResolvedPolyhedron[]>();

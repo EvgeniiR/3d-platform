@@ -3,6 +3,7 @@ import { tr } from '../i18n/messages';
 import { radIsZero, radSign } from '../math/rad';
 import { vCross, vDot, vEq, vSub, type V3 } from '../math/vec3';
 import { pointName } from './sceneNames';
+import { withoutLostPyramidBases } from './pyramidBases';
 import type { ResolvedScene, Scene, ScenePolygon } from './types';
 
 export const MAX_POLYGON_VERTICES = 40;
@@ -151,8 +152,8 @@ export function planPolygon(scene: Scene, resolved: ResolvedScene, refs: readonl
 }
 
 export function replaceScenePolygons(scene: Scene, polygons: ScenePolygon[]): Scene {
-  if (polygons.length > 0) return { ...scene, polygons };
+  if (polygons.length > 0) return withoutLostPyramidBases({ ...scene, polygons });
   if (scene.polygons === undefined) return scene;
   const { polygons: _previous, ...rest } = scene;
-  return rest;
+  return withoutLostPyramidBases(rest);
 }

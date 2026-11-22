@@ -1,8 +1,9 @@
-import { planeFromPoints } from '../geometry/section';
+import { planeFromPoints, type Plane } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { radIsZero } from '../math/rad';
 import { vDot, vSub } from '../math/vec3';
 import type { FigureFace } from '../model/figure';
+import { polygonErrorText, resolvePolygonBoundary, scenePolygons } from '../model/polygons';
 import { edgeKeys, NO_COORDINATES, positionOf } from '../model/parallelPlans';
 import { resolvedPolyhedraOf, updatePolyhedron, withPolyhedron } from '../model/polyhedra';
 import { resolveScene } from '../model/resolveScene';
@@ -17,6 +18,16 @@ import type { SceneObjectSelection } from './selection';
 import { altitudeBase } from './polyhedronFaces';
 
 type PyramidBase = NonNullable<ScenePolyhedron['pyramidBase']>;
+type PyramidCorners = { ok: true; scene: Scene; corners: readonly string[]; plane?: Plane } | { ok: false; reason: string };
+
+function polygonCorners(scene: Scene, resolved: ResolvedScene, id: string): PyramidCorners {
+  const polygon = scenePolygons(scene).find((candidate) => candidate.id === id);
+  if (!polygon) return { ok: false, reason: tr('Основание пирамиды не найдено') };
+  const result = resolvePolygonBoundary(resolved, polygon.refs);
+  return result.plane
+    ? { ok: true, scene, corners: polygon.refs, plane: result.plane }
+    : { ok: false, reason: polygonErrorText(result.error) };
+}
 
 export function planPyramidOnBase(
   scene: Scene,
@@ -24,14 +35,15 @@ export function planPyramidOnBase(
   faces: readonly FigureFace[],
   source: PyramidBase,
 ): ConstructionPlan {
-  const base = planSectionCorners(scene, resolved, faces, source.id);
+  const base: PyramidCorners =
+    source.kind === 'section' ? planSectionCorners(scene, resolved, faces, source.id) : polygonCorners(scene, resolved, source.id);
   if (!base.ok) return base;
   const appended = base.scene === scene ? resolved : resolveScene(base.scene);
   const { apex } = source;
   const head = positionOf(resolved, apex);
   const [a, b, c] = base.corners.slice(0, 3).map((id) => positionOf(appended, id));
   if (!head || !a || !b || !c) return { ok: false, reason: NO_COORDINATES };
-  const plane = planeFromPoints(a, b, c);
+  const plane = base.plane ?? planeFromPoints(a, b, c);
   if (!plane) return { ok: false, reason: tr('Основание пирамиды должно быть невырожденным многоугольником') };
   if (radIsZero(vDot(plane.normal, vSub(head, plane.point)))) {
     return { ok: false, reason: tr('Вершина пирамиды должна лежать вне плоскости основания') };

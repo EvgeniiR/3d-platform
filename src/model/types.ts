@@ -249,7 +249,7 @@ export interface ScenePolyhedron {
   /** Point ids, in the order the teacher chose them: the order names it, “polyhedron MNKPQR” (a polyhedron MNKPQR). */
   refs: string[];
   /** The selected base and apex of a construction on a bounded planar object. */
-  pyramidBase?: { kind: 'section'; id: string; apex: string };
+  pyramidBase?: { kind: 'section' | 'polygon'; id: string; apex: string };
   /** The colour name from `SEGMENT_COLORS`; without it, the construction's colour. */
   color?: SegmentColor;
   bold?: boolean;

@@ -16,7 +16,7 @@ import { solidOfBody, type ResolvedBody } from '../../model/bodies';
 import type { ResolvedCircle } from '../../model/circles';
 import { faceBoundaryEdges, type FigureGeometry } from '../../model/figure';
 import { resolvePolygons, type ResolvedPolygon } from '../../model/polygons';
-import { polyhedronEdges, type ResolvedPolyhedron } from '../../model/polyhedra';
+import { polyhedronEdges, pyramidBaseFace, type ResolvedPolyhedron } from '../../model/polyhedra';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import { spacePlaneLabel } from '../../model/sceneWording';
 import type { ResolvedSection } from '../../model/sections';
@@ -120,7 +120,18 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
    * strokes read as one thicker, unexplained line.
    */
   const occupied = new Set(segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId)));
-  for (const side of polyhedronEdges(scene, polyhedra, hidden.polyhedra, occupied)) {
+  // The visible base already owns these sides. Keep its outline available for picking.
+  const derivedOccupied = new Set(occupied);
+  for (const body of polyhedra) {
+    if (body.pyramidBase !== 'current' || hidden.polyhedra.has(body.id)) continue;
+    const stored = scene.polyhedra.find((candidate) => candidate.id === body.id);
+    const source = stored?.pyramidBase;
+    if (!stored || !source || (source.kind === 'section' ? hidden.sections : hidden.polygons).has(source.id)) continue;
+    const base = pyramidBaseFace(stored, body.faces);
+    if (!base) continue;
+    for (const [a, b] of faceBoundaryEdges([base])) derivedOccupied.add(canonicalEdgeKey(a, b));
+  }
+  for (const side of polyhedronEdges(scene, polyhedra, hidden.polyhedra, derivedOccupied)) {
     segments.push({
       id: side.id,
       kind: 'drawn' as const,
