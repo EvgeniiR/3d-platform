@@ -235,7 +235,7 @@ test('the bar stands clear of the step caption of a teacher walkthrough, a long 
 });
 
 test('point playback records exact distances only at chosen stops', async ({ page }) => {
-  const definition = await selectPointOnLine(page);
+  const definition = await selectPointOnEdge(page);
   await openPlayback(page);
   await bar(page).getByRole('button', { name: 'Измерения при движении' }).click();
   const samples = bar(page).getByTestId('exploration-samples');
@@ -244,18 +244,21 @@ test('point playback records exact distances only at chosen stops', async ({ pag
   const readings = samples.getByTestId('exploration-reading');
   await expect(readings).toHaveCount(0);
   await sample.click();
-  const initialPosition = await place(page).innerText();
+  const initialPosition = ratioPlace(definition);
   await expect(readings.getByRole('rowheader')).toHaveText(initialPosition);
   await sample.click();
   await expect(readings).toHaveCount(1);
 
-  await bar(page).getByRole('button', { name: 'На шаг назад', exact: true }).click();
+  await bar(page).getByRole('button', { name: 'На шаг вперёд', exact: true }).click();
+  await expect(place(page)).not.toHaveText(initialPosition);
+  const nextPosition = await place(page).innerText();
   await expect(readings).toHaveCount(1);
   await sample.click();
-  await expect(readings).toHaveCount(2);
-  await expect(readings.first().getByRole('cell')).toHaveText(/^\d+(?:\/\d+)?$/);
+  await expect(readings.getByRole('rowheader')).toHaveText([initialPosition, nextPosition]);
+  await expect(readings.last().getByRole('cell')).toHaveText(/^\d+(?:\/\d+)?$/);
 
   await bar(page).getByRole('button', { name: 'Закрыть и вернуть точку' }).click();
   await expect(samples).toHaveCount(0);
-  expect(await definitionNow(page)).toBe(definition);
+  await openObjectCatalog(page);
+  await expect(pointDefs(page).filter({ hasText: definition })).toHaveCount(1);
 });
