@@ -42,6 +42,18 @@ export function planRayLength(scene: Scene, edges: ReadonlySet<string>, def: Ray
   const point = placeDependentPoint(scene, def);
   const resolved = resolveScene(point.scene).byId.get(point.id);
   if (!resolved?.position) return { ok: false, reason: capitalize(resolved?.error ?? tr('Точка не вычислена')) };
+  // Copying the length of AB onto its own ray gives B for every possible position of A and B.
+  const source = def.length;
+  if (source.kind === 'to-point' && ((source.from === def.a && source.to === def.b) || (source.from === def.b && source.to === def.a))) {
+    return {
+      ok: true,
+      scene,
+      done: true,
+      select: { kind: 'point', id: def.b },
+      label: tr('Отложить длину на луче'),
+      message: tr('Здесь уже есть точка {{0}}', [pointName(scene, def.b)]),
+    };
+  }
   const drawn = withDrawnSegment(point.scene, edges, def.a, point.id);
   const name = pointName(drawn.scene, point.id);
   const done = drawn.scene === scene;

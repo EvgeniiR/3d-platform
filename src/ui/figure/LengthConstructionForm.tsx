@@ -45,8 +45,10 @@ function LengthField({
   draft,
   onChange,
   lines,
+  retainSource,
 }: {
   label: string;
+  retainSource?: true;
   draft: LengthDraft;
   onChange: (draft: LengthDraft) => void;
   lines: readonly Choice[];
@@ -73,6 +75,7 @@ function LengthField({
       ) : (
         <OperandSelect
           operand="line"
+          retainSource={retainSource}
           ariaLabel={label}
           value={draft.segment}
           options={[{ value: '', label: tr('— отрезок —') }, ...lines]}
@@ -126,6 +129,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
   const [previewShown, setPreviewShown] = useState(true);
   const [side, setSide] = useState<(typeof SIDES)[number] | null>(null);
   const triangle = kind === 'triangle-lengths-form';
+  const retainSource = props.source ? true : undefined;
 
   const lines = useMemo(
     () =>
@@ -200,6 +204,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
       <Field label={firstLabel}>
         <OperandSelect
           operand="point"
+          retainSource={retainSource}
           ariaLabel={firstLabel}
           value={a}
           options={pointOptions}
@@ -212,6 +217,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
       <Field label={secondLabel}>
         <OperandSelect
           operand="point"
+          retainSource={retainSource}
           ariaLabel={secondLabel}
           value={b}
           options={pointOptions}
@@ -244,6 +250,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
         <Field label={tr('Плоскость треугольника')}>
           <OperandSelect
             operand="plane"
+            retainSource={retainSource}
             ariaLabel={tr('Плоскость треугольника')}
             value={plane}
             options={[{ value: '', label: tr('— выберите плоскость —') }, ...planes]}
@@ -263,6 +270,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
           resetSide();
         }}
         lines={lines}
+        retainSource={retainSource}
       />
       {triangle ? (
         <LengthField
@@ -274,6 +282,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
             resetSide();
           }}
           lines={lines}
+          retainSource={retainSource}
         />
       ) : null}
       {preview && 'reason' in preview ? (

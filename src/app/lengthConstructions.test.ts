@@ -76,6 +76,14 @@ describe('transfer length onto a directed ray', () => {
     );
   });
 
+  it('uses the existing endpoint when the ray itself supplies the length', () => {
+    const initial = createInitialState();
+    const def: RayLength = { ...ray, length: { kind: 'to-point', from: 'B', to: 'A' } };
+    const built = run(initial, { type: 'transfer-length', def });
+    expect(built.scene).toBe(initial.scene);
+    expect(built.created).toEqual({ kind: 'point', id: 'B' });
+  });
+
   it('keeps distinct dependencies through a temporary coincidence and reuses the same definition', () => {
     const initial = createInitialState();
     const def = { ...ray, length: typed('4') };

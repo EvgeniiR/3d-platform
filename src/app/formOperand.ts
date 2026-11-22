@@ -12,6 +12,8 @@ export interface FormOperandRequest {
   pick: (selection: SceneObjectSelection) => boolean;
   /** The capture stays open after an accepted pick, until the teacher ends it: a list that takes several objects. */
   keep?: true;
+  /** Keep the contextual form's selected source while a missing operand is picked. */
+  retainSource?: true;
 }
 export const formOperandKinds = (kind: FormOperandKind): readonly OperandKind[] => (kind === 'plane' ? ['face', 'section'] : [kind]);
 

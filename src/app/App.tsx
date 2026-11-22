@@ -896,10 +896,11 @@ function ScopedApp({
 
   /** The traces of the played point are marks of the 3D scene only, beside the step's own. */
   const [lengthPreview, setLengthPreview] = useState<readonly Cue[]>([]);
-  const drawnCues = useMemo<readonly Cue[]>(
-    () => [...sceneCues, ...playback.cues, ...(leftOpen ? lengthPreview : [])],
-    [sceneCues, playback.cues, leftOpen, lengthPreview],
-  );
+  const showLengthPreview = leftOpen && state.mode === 'select' && collectingActionId === null && state.activeSlot === null;
+  const drawnCues = useMemo<readonly Cue[]>(() => {
+    if (showLengthPreview && lengthPreview.length > 0) return [...sceneCues, ...playback.cues, ...lengthPreview];
+    return playback.cues.length > 0 ? [...sceneCues, ...playback.cues] : sceneCues;
+  }, [sceneCues, playback.cues, showLengthPreview, lengthPreview]);
 
   const {
     flatPanel,
@@ -1243,7 +1244,7 @@ function ScopedApp({
     cancelIncompatibleCapture();
     if (state.mode !== 'select') dispatch({ type: 'set-mode', mode: 'select' });
     dispatch({ type: 'set-message', message: null });
-    setSelectedObjects([]);
+    if (request.retainSource !== true) setSelectedObjects([]);
     setContextMenu(null);
     formOperand.start(request);
   };

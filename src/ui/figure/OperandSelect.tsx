@@ -12,7 +12,11 @@ export const FormOperandContext = createContext<{
   cancel?: (owner?: string) => void;
 }>({ active: null });
 
-export function OperandSelect({ operand, ...props }: ComponentProps<typeof Select<string>> & { operand: FormOperandKind }) {
+export function OperandSelect({
+  operand,
+  retainSource,
+  ...props
+}: ComponentProps<typeof Select<string>> & { operand: FormOperandKind; retainSource?: true }) {
   const capture = useContext(FormOperandContext);
   const owner = useId();
   const latest = useRef({ props, operand });
@@ -54,6 +58,7 @@ export function OperandSelect({ operand, ...props }: ComponentProps<typeof Selec
                 owner,
                 title: props.ariaLabel ?? tr('Объект построения'),
                 accepts: formOperandKinds(operand),
+                retainSource,
                 pick: (selection) => {
                   const current = latest.current;
                   if (current.props.disabled) return false;

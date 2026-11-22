@@ -4,13 +4,20 @@ import { chooseDrawingTool, clickScene, findPointSpot, inspectorAction, openFigu
 test('a ray length starts from the selected point and previews beyond the direction point', async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  await openFigureRoute(page, 'overview');
   await chooseDrawingTool(page, 'Двигать точки');
   const a = await findPointSpot(page, 'A', { preferInterior: true });
+  const b = await findPointSpot(page, 'B', { preferInterior: true });
   await chooseDrawingTool(page, 'Выбор объектов');
   await clickScene(page, a);
   await (await inspectorAction(page, 'Отложить длину на луче…')).click();
   await expect(page.getByLabel('Начало луча', { exact: true })).toHaveValue('A');
-  await page.getByLabel('Точка направления луча', { exact: true }).selectOption('B');
+  const direction = page.getByLabel('Точка направления луча', { exact: true });
+  await direction.locator('..').locator('..').getByRole('button', { name: 'На чертеже', exact: true }).click();
+  await expect(page.locator('.capture-bar')).toContainText('Точка направления луча');
+  await clickScene(page, b);
+  await expect(direction).toHaveValue('B');
+  await expect(page.locator('.capture-bar')).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Длина от начала луча', exact: true }).fill('6');
   await expect(page.getByText('Луч A → B', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Отложить длину на луче', exact: true }).click();
