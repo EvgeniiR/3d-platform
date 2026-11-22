@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { polygonArea } from '../geometry/section';
 import { parseExact } from '../math/parse';
+import { radToPlain } from '../math/format';
 import { radEq, radMul } from '../math/rad';
 import { vEq, vLenSq, vSub } from '../math/vec3';
 import { planPolygon, replaceScenePolygons } from '../model/polygons';
@@ -21,6 +22,7 @@ import { polyhedronTitle } from './polyhedronConstructions';
 import { planPyramidAltitude } from './pyramidConstructions';
 import type { SceneObjectSelection } from './selection';
 import { createInitialState, reducer, toDocumentState, type AppState } from './store';
+import { modelOf } from './workspaceView/model.testSupport';
 
 const point = (scene: Scene, name: string, def: PointDef): Scene => addPoint(scene, { name, role: 'aux', def }).scene;
 function reopen(state: AppState): Scene {
@@ -50,6 +52,7 @@ describe('a pyramid on a polygonal section', () => {
     expect(built.scene.polyhedra).toHaveLength(1);
     expect(built.scene.polyhedra[0]).toMatchObject({ pyramidBase: base });
     expect(built.scene.polyhedra[0].refs).toHaveLength(5);
+    expect(built.scene.polyhedra[0].refs).toEqual(expect.arrayContaining(['K', 'L']));
     expect(built.created).toEqual({ kind: 'polyhedron', id: built.scene.polyhedra[0].id });
     expect(reducer(built, { type: 'undo' }).scene).toEqual(state.scene);
     expect(run(built, action).scene).toBe(built.scene);
@@ -116,6 +119,22 @@ describe('a pyramid on a polygonal section', () => {
     expect(removed.scene.polyhedra[0].refs).toEqual(built.scene.polyhedra[0].refs);
     expect(removed.scene.polyhedra[0].pyramidBase).toBeUndefined();
   });
+  it('keeps a section corner dependent if an independent point first occupies the same position', () => {
+    let state = run(createInitialState(), { type: 'add-section', plane: { refs: ['B', 'D', 'A1'] } });
+    const id = state.scene.sections[0].id;
+    state = run(state, { type: 'set-section-shift', id, shift: '1/6' });
+    const cut = resolveSections(state.scene, resolveScene(state.scene), facesOf(state))[0].geometry;
+    if (cut?.kind !== 'polygon') throw new Error('Expected a hexagonal section');
+    const index = cut.supports.findIndex((support) => support?.kind === 'edge');
+    const at = cut.polygon[index];
+    const scene = point(state.scene, 'G', { kind: 'coords', x: radToPlain(at.x), y: radToPlain(at.y), z: radToPlain(at.z) });
+    const built = run({ ...state, scene }, { type: 'add-pyramid-on-base', base: { kind: 'section', id, apex: 'A' } });
+    const [body] = built.scene.polyhedra;
+    expect(body.refs).not.toContain('G');
+    const moved = run(built, { type: 'set-point-coord', id: 'G', axis: 'z', value: '10' });
+    const after = reopen(moved);
+    expect(resolvePolyhedra(after, resolveScene(after))[0]).toMatchObject({ error: null, pyramidBase: 'current' });
+  });
 });
 
 it('uses the auxiliary polygon as the named base and retains the exact hull if the polygon is removed', () => {
@@ -142,6 +161,20 @@ it('uses the auxiliary polygon as the named base and retains the exact hull if t
     expect(removed.polyhedra[0].refs).toEqual(reopened.polyhedra[0].refs);
     expect(removed.polyhedra[0].pyramidBase).toBeUndefined();
   }
+});
+
+it('retains the first chosen base when a different base yields the same hull', () => {
+  const start = createInitialState();
+  const polygon = planPolygon(start.scene, resolveScene(start.scene), ['A', 'B', 'C', 'D']);
+  if (!polygon.ok) throw new Error('Expected a square');
+  const state = run({ ...start, scene: polygon.scene }, { type: 'add-section', plane: { refs: ['A', 'B', 'C'] } });
+  const original = { kind: 'polygon', id: polygon.id, apex: 'A1' } as const;
+  const first = run(state, { type: 'add-pyramid-on-base', base: original });
+  const again = run(first, { type: 'add-pyramid-on-base', base: { kind: 'section', id: state.scene.sections[0].id, apex: 'A1' } });
+  expect(again.created).toEqual(first.created);
+  expect(again.scene).toBe(first.scene);
+  expect(again.scene.polyhedra[0].pyramidBase).toEqual(original);
+  expect(again.message?.text).toContain('ранее выбранное основание');
 });
 
 describe('the altitude to a chosen hull face', () => {
@@ -180,19 +213,50 @@ describe('the altitude to a chosen hull face', () => {
     }
   });
 
-  it('uses the existing base vertex and main edge and rejects a face with more than one possible apex', () => {
+  it('draws the existing leg at a coincident foot and retains the dependent altitude when the apex moves', () => {
     const start = createInitialState();
-    const scene = {
+    const scene: Scene = {
       ...start.scene,
-      template: undefined,
-      points: start.scene.points.filter((corner) => ['A', 'B', 'D', 'A1'].includes(corner.id)),
+      template: null,
+      points: [
+        ['A', '0', '0', '0'],
+        ['B', '2', '0', '0'],
+        ['C', '0', '2', '0'],
+        ['P', '0', '0', '2'],
+      ].map(([id, x, y, z]) => ({ id, name: id, role: 'vertex', def: { kind: 'coords', x, y, z } })),
     };
     const main = { ...start, scene };
-    const base = { kind: 'face', ids: ['A', 'B', 'D'] } as const;
-    const plan = planPyramidAltitude(main.scene, resolveScene(main.scene), facesOf(main), base);
-    expect(plan).toMatchObject({ ok: true, done: true, select: { kind: 'edge', key: 'A|A1' } });
+    const face = { kind: 'face', ids: ['A', 'B', 'C'] } as const;
+    const built = run(main, { type: 'add-pyramid-altitude', face });
+    expect(built.created).toMatchObject({ kind: 'edge', key: 'A|P' });
+    const foot = built.scene.points.find((point) => point.def.kind === 'foot-plane')!;
+    expect(foot.def).toEqual({ kind: 'foot-plane', point: 'P', refs: ['A', 'B', 'C'] });
+    const [altitude] = built.scene.segments;
+    expect([altitude.a, altitude.b]).toEqual(['P', foot.id]);
+    const initialDrawing = modelOf(built).figure;
+    expect(initialDrawing.points.map((point) => point.id)).not.toContain(foot.id);
+    expect(initialDrawing.segments.filter((segment) => segment.id === 'topology-A|P' || segment.id === altitude.id)).toMatchObject([
+      { id: 'topology-A|P' },
+    ]);
+    expect(reducer(built, { type: 'undo' }).scene).toEqual(main.scene);
+
+    const moved = run(built, { type: 'set-point-coord', id: 'P', axis: 'x', value: '1' });
+    const after = reopen(moved);
+    const position = resolveScene(after).byId.get(foot.id)?.position;
+    expect(position && vEq(position, { x: parseExact('1'), y: parseExact('0'), z: parseExact('0') })).toBe(true);
+    const drawn = modelOf({ ...moved, scene: after }).figure;
+    expect(drawn.points.map((point) => point.id)).toContain(foot.id);
+    expect(drawn.segments.find((segment) => segment.id === altitude.id)).toMatchObject({
+      a: [1, 0, 2],
+      b: [1, 0, 0],
+    });
+    expect(run(moved, { type: 'add-pyramid-altitude', face }).scene).toBe(moved.scene);
+  });
+
+  it('rejects a face with more than one possible apex', () => {
+    const state = createInitialState();
     expect(
-      planPyramidAltitude(start.scene, resolveScene(start.scene), facesOf(start), { kind: 'face', ids: ['A', 'B', 'C', 'D'] }).ok,
+      planPyramidAltitude(state.scene, resolveScene(state.scene), facesOf(state), { kind: 'face', ids: ['A', 'B', 'C', 'D'] }).ok,
     ).toBe(false);
   });
 });

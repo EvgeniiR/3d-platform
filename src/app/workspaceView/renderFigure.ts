@@ -57,6 +57,32 @@ export function pointCoordinateLabel(position: V3, scale: MeasureScale): string 
     : vecToLabel(position);
 }
 
+/** Exact constructions keep their own ids while a visible point already marks the same position. */
+function coincidentPointAliases(scene: Scene, points: FigureGeometry['points'], hidden: ReadonlySet<string>): Map<string, string> {
+  const dependent = new Set(
+    scene.points
+      .filter(
+        ({ role, def, origin }) =>
+          role === 'aux' &&
+          (def.kind === 'triangle-point' ||
+            (origin === 'segment' && ['foot-line', 'foot-plane', 'cross-plane', 'on-body'].includes(def.kind))),
+      )
+      .map((point) => point.id),
+  );
+  const aliases = new Map<string, string>();
+  if (dependent.size === 0) return aliases;
+  const visible = points.filter((point) => !hidden.has(point.id));
+  const established = visible.filter((point) => !dependent.has(point.id));
+  for (const point of visible) {
+    if (!dependent.has(point.id)) continue;
+    const matches = (other: (typeof visible)[number]) => vEq(point.position, other.position);
+    const standing = established.find((other) => other.role === 'vertex' && matches(other)) ?? established.find(matches);
+    if (standing) aliases.set(point.id, standing.id);
+    else established.push(point);
+  }
+  return aliases;
+}
+
 export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   const { scene, scale, resolved, geometry, hidden, polyhedra, sections, circles, bodies } = input;
   const positionById = new Map(geometry.points.map((p) => [p.id, vApprox(p.position)]));
@@ -67,11 +93,14 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   const topologyEdges = faceBoundaryEdges(geometry.faces);
   const topologyKeys = new Set(topologyEdges.map(([a, b]) => canonicalEdgeKey(a, b)));
   const faceColors = new Map(scene.faceStyles.map((style) => [style.key, style.color]));
+  const aliases = coincidentPointAliases(scene, geometry.points, hidden.points);
+  const displayId = (id: string): string => aliases.get(id) ?? id;
+  const drawnKey = (a: string, b: string): string => canonicalEdgeKey(displayId(a), displayId(b));
   const segments: RenderFigure['segments'] = scene.segments
     .filter((segment) => {
       const a = exactPositions.get(segment.a);
       const b = exactPositions.get(segment.b);
-      return a && b && !vEq(a, b) && !topologyKeys.has(canonicalEdgeKey(segment.a, segment.b)) && !hidden.segments.has(segment.id);
+      return a && b && !vEq(a, b) && !topologyKeys.has(drawnKey(segment.a, segment.b)) && !hidden.segments.has(segment.id);
     })
     .map((s) => ({
       id: s.id,
@@ -123,7 +152,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
    * segment already drawn between the same points, is left to that line — two coincident
    * strokes read as one thicker, unexplained line.
    */
-  const occupied = new Set(segments.map((segment) => canonicalEdgeKey(segment.aId, segment.bId)));
+  const occupied = new Set(segments.map((segment) => drawnKey(segment.aId, segment.bId)));
   // The visible base already owns these sides. Keep its outline available for picking.
   const derivedOccupied = new Set(occupied);
   for (const body of polyhedra) {
@@ -193,7 +222,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
     return [{ id: body.id, solid: solidOfBody(body.geometry, radiusSq), color: bodyColor(body.color), bold: body.bold }];
   });
 
-  for (const segment of segments) occupied.add(canonicalEdgeKey(segment.aId, segment.bId));
+  for (const segment of segments) occupied.add(drawnKey(segment.aId, segment.bId));
   const polygons = (input.polygons ?? resolvePolygons(scene, resolved)).flatMap((polygon): RenderPolygon[] => {
     if (!polygon.positions || hidden.polygons.has(polygon.id)) return [];
     const corners = polygon.positions.map(vApprox);
@@ -217,7 +246,7 @@ export function buildRenderFigure(input: RenderFigureInput): RenderFigure {
   return {
     ...(polygons.length > 0 ? { polygons } : {}),
     points: visiblePoints
-      .filter((p) => !coincidentRoutePoints.has(p.id))
+      .filter((p) => !coincidentRoutePoints.has(p.id) && !aliases.has(p.id))
       .map((p) => ({
         id: p.id,
         // The one place a name reaches a drawing: the 3D labels, the net marks and the

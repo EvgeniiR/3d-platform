@@ -25,7 +25,7 @@ import { tr } from '../i18n/messages';
 import { planeFromPoints } from '../geometry/section';
 import { capitalize, radToPlain } from '../math/format';
 import { radIsZero } from '../math/rad';
-import { vCross, vDot, vSub, type V3 } from '../math/vec3';
+import { vCross, vDot, vEq, vSub, type V3 } from '../math/vec3';
 import type { FigureFace } from '../model/figure';
 import { resolveBodies } from '../model/bodies';
 import { transverseSectionPoints } from '../model/transverseSection';
@@ -40,6 +40,7 @@ import {
   type PointPlaneRef,
 } from '../model/planeRef';
 import { planeShare, sameShare, definitionPlaneRef } from '../model/definitions';
+import { placeDependentPoint } from '../model/parallelPlans';
 import { findPointAt } from '../model/resolveScene';
 import { faceRefsForDisplay, pointName, edgeName } from '../model/sceneNames';
 import {
@@ -347,15 +348,30 @@ function resolvedSection(
   return { section, geometry: found.geometry };
 }
 
+/** A point that defines the cut and is also tied to one of its supporting edges. */
+function liesOnDefiningEdge(section: SceneSection, point: Scene['points'][number], a: string, b: string): boolean {
+  if (sectionShifted(section)) return false;
+  const plane = readPlaneRef(sectionPlaneRef(section));
+  if (typeof plane === 'string') return false;
+  const through =
+    plane.form === 'points' || plane.form === 'parallel-line' ? plane.points : 'point' in plane ? [plane.point] : [];
+  if (!through.includes(point.id)) return false;
+  const def = point.def;
+  return (
+    (def.kind === 'ratio' || def.kind === 'midpoint' || (def.kind === 'on-line' && def.axis === undefined)) &&
+    canonicalEdgeKey(def.a, def.b) === canonicalEdgeKey(a, b)
+  );
+}
+
 /** Named exact corners in contour order, shared by the section outline and solids built on it. */
 export function planSectionCorners(
   scene: Scene,
   resolved: ResolvedScene,
   faces: readonly FigureFace[],
   id: string,
-  sectionAndGeometry?: { section: SceneSection; geometry: SectionPolygonGeometry },
+  options?: { found?: { section: SceneSection; geometry: SectionPolygonGeometry }; preserveDependency?: true },
 ): { ok: true; scene: Scene; corners: string[] } | { ok: false; reason: string } {
-  const found = sectionAndGeometry ?? resolvedSection(scene, resolved, faces, id);
+  const found = options?.found ?? resolvedSection(scene, resolved, faces, id);
   if (typeof found === 'string') return { ok: false, reason: found };
   const { section, geometry } = found;
 
@@ -376,9 +392,17 @@ export function planSectionCorners(
       continue;
     }
     const def: PointDef = support.kind === 'surface' ? support.def : cornerDefinition(section, support.a, support.b);
-    // This very definition first, and only then a point that already stands in the place —
-    // a twin would hide the conflict (D-039).
-    const existing = findPointByDefinition(next, def) ?? findPointAt(next, def);
+    const at = geometry.polygon[index];
+    if (!at) return { ok: false, reason: tr('Вершину сечения не удалось вычислить') };
+    const structural =
+      options?.preserveDependency && support.kind === 'edge'
+        ? scene.points.find((point) => {
+            if (!liesOnDefiningEdge(section, point, support.a, support.b)) return false;
+            const position = resolved.byId.get(point.id)?.position;
+            return position !== undefined && position !== null && vEq(position, at);
+          })
+        : undefined;
+    const existing = findPointByDefinition(next, def) ?? structural ?? (options?.preserveDependency ? null : findPointAt(next, def));
     if (existing) {
       corners.push(existing.id);
       if (existing.hidden) {
@@ -386,8 +410,13 @@ export function planSectionCorners(
       }
       continue;
     }
-    const at = geometry.polygon[index];
-    if (!at) return { ok: false, reason: tr('Вершину сечения не удалось вычислить') };
+    if (options?.preserveDependency) {
+      const placed = placeDependentPoint(next, def, at, 'segment');
+      if (typeof placed === 'string') return { ok: false, reason: placed };
+      corners.push(placed.id);
+      next = placed.scene;
+      continue;
+    }
     const added = addPoint(next, {
       name: suggestAuxName(next),
       role: 'aux',
@@ -414,7 +443,7 @@ export function planSectionParts(scene: Scene, resolved: ResolvedScene, faces: r
   const found = resolvedSection(scene, resolved, faces, id);
   if (typeof found === 'string') return { ok: false, reason: found };
   const { section } = found;
-  const named = planSectionCorners(scene, resolved, faces, id, found);
+  const named = planSectionCorners(scene, resolved, faces, id, { found });
   if (!named.ok) return named;
   const { corners } = named;
   let next = named.scene;

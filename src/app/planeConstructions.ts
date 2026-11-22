@@ -9,7 +9,7 @@ import { crossFailureText, crossPlane, crossPlanes, crossPlanesFailureText, poin
 import { V3_ZERO, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../math/vec3';
 import { radIsZero } from '../math/rad';
 import type { FigureFace } from '../model/figure';
-import { edgeKeys, NO_COORDINATES, placePoint, pointStandingAt, positionOf } from '../model/parallelPlans';
+import { edgeKeys, NO_COORDINATES, placeDependentPoint, placePoint, pointStandingAt, positionOf } from '../model/parallelPlans';
 import {
   axisDirection,
   axisLabel,
@@ -326,6 +326,9 @@ export function planPlaneIntersection(
   };
 }
 
+type PerpendicularPlan =
+  Extract<ConstructionPlan, { ok: false }> | (Extract<ConstructionPlan, { ok: true }> & { foot: string; footPosition: V3 });
+
 /** The perpendicular from a point to a plane: its foot and the segment, one history step. */
 export function planPerpendicularToPlane(
   scene: Scene,
@@ -333,7 +336,7 @@ export function planPerpendicularToPlane(
   faces: readonly FigureFace[],
   point: string,
   planeId: string,
-): ConstructionPlan {
+): PerpendicularPlan {
   const plane = operandPlane(scene, planeId);
   if (typeof plane === 'string') return { ok: false, reason: `${plane}.` };
   const exact = sectionBasePlane(scene, resolved, plane.section);
@@ -350,19 +353,23 @@ export function planPerpendicularToPlane(
     point,
     ...copyPlaneRef(plane.ref),
   };
-  const placed = placePoint(scene, def, null);
+  const placed = placeDependentPoint(scene, def, null, 'segment');
   if (typeof placed === 'string') return { ok: false, reason: placed };
   const drawn = withDrawnSegment(placed.scene, edgeKeys(faces), point, placed.id, { dashed: true });
-  if (drawn.scene === scene) {
-    return { ok: true, scene, label, message: tr('Этот перпендикуляр уже построен'), select: { kind: 'point', id: placed.id }, done: true };
-  }
+  const standing = pointStandingAt(scene, resolved, placed.at);
+  const shown = standing && !standing.hidden ? standing.id : placed.id;
+  const done = drawn.scene === scene;
   return {
     ok: true,
     scene: drawn.scene,
     label,
-    message: tr('Перпендикуляр {{0}}{{1}} построен', [source, pointName(drawn.scene, placed.id)]),
-    select: { kind: 'point', id: placed.id },
-    done: false,
+    message: done
+      ? tr('Этот перпендикуляр уже построен')
+      : tr('Перпендикуляр {{0}}{{1}} построен', [source, pointName(drawn.scene, shown)]),
+    select: { kind: 'point', id: shown },
+    foot: placed.id,
+    footPosition: placed.at,
+    done,
   };
 }
 

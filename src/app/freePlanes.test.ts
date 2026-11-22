@@ -439,6 +439,24 @@ describe('the constructions between planes, lines and points refuse in words', (
     expect(outside.ok).toBe(true);
   });
 
+  it.each([
+    { refs: [], form: 'coordinate-xy' },
+    { refs: [], form: 'equation', equation: ['0', '0', '1', '0'] },
+  ] as const)('preserves a perpendicular to $form when an independent point occupies its foot', (planeRef) => {
+    const start = addPlane(withPoints(['P', 1, 1, 3], ['G', 1, 1, 0]), planeRef);
+    const built = run(start, { type: 'add-plane-perpendicular', point: 'P', plane: newestPlane(start).id });
+    const foot = built.scene.points.find((point) => point.def.kind === 'foot-plane')!;
+    expect(built.created).toEqual({ kind: 'point', id: 'G' });
+    expect(foot.def).toEqual({ kind: 'foot-plane', point: 'P', ...planeRef });
+    const [altitude] = built.scene.segments;
+    expect([altitude.a, altitude.b]).toEqual(['P', foot.id]);
+    const moved = run(built, { type: 'set-point-coord', id: 'G', axis: 'x', value: '2' });
+    const { byId } = resolveScene(moved.scene);
+    const actual = byId.get(foot.id)?.position;
+    expect(actual && vEq(actual, { x: radFromInt(1), y: radFromInt(1), z: RAD_ZERO })).toBe(true);
+    expect(actual && vEq(actual, byId.get('G')!.position!)).toBe(false);
+  });
+
   it('finds the point a line meets a plane in, and refuses a line parallel to it or lying in it', () => {
     const current = state();
     const plane = newestPlane(current).id;
