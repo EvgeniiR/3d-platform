@@ -10,6 +10,7 @@ import type { ResolvedPolygon } from '../../model/polygons';
 import type { ResolvedSection } from '../../model/sections';
 import { buildStepFigure, frameStepFigure, stepFigureMeasurements } from './stepFigure';
 import type { Solution } from '../../solve/types';
+import { hideableRef, type HiddenObjects } from '../visibility';
 import { buildTrueShapeFigure, frameTrueShape, trueShapeSubjects } from './trueShape';
 import {
   axesOfCoordinatePlane,
@@ -45,6 +46,7 @@ export function useProjectionModel(input: {
   stepPlaneId: string | null;
   walkthroughOpen: boolean;
   authoredWalkthrough?: boolean;
+  staged?: Pick<HiddenObjects, 'sections' | 'polygons' | 'marks'> | null;
   /** Whether the axes are drawn (`ViewportFlags.axes`). */
   axes: boolean;
   revealed: number;
@@ -76,6 +78,13 @@ export function useProjectionModel(input: {
     [savedBase, trueShapes],
   );
   const projectionBase = useMemo(() => standingProjectionBase(figure, savedBase, savedSubject), [figure, savedBase, savedSubject]);
+  const staged = input.staged;
+  const stagedBase = Boolean(
+    staged &&
+    isTrueShapeBase(savedBase) &&
+    { section: staged.sections, polygon: staged.polygons, mark: staged.marks }[savedBase.kind].has(savedBase.id) &&
+    hideableRef(scene, savedBase),
+  );
 
   // A drag that hides the solution for its duration keeps the plane it started from, instead
   // of flicking to the saved base and back at every frame.
@@ -99,6 +108,9 @@ export function useProjectionModel(input: {
   );
   const focused = !!subject && !whole;
   const trueShape = stepPlane ? null : savedSubject;
+  const authoredFocus = authoredScene !== undefined && stepPlaneId !== null && !whole;
+  // A temporary fallback keeps the measurement policy of the drawing the teacher prepared.
+  const trueShapePreferences = authoredFocus || (!stepPlane && isTrueShapeBase(savedBase));
   const trueShapeFigure = useMemo(
     () => (trueShape ? buildTrueShapeFigure(figure, scene, resolved, trueShape) : null),
     [figure, scene, resolved, trueShape],
@@ -155,8 +167,9 @@ export function useProjectionModel(input: {
     projectionMeasurements,
     focusCues: focused ? subject.cues : (trueShapeFigure?.cues ?? null),
     trueShape: trueShape !== null || (authoredScene !== undefined && focused),
+    trueShapePreferences,
     trueShapeNotice:
-      !stepPlane && isTrueShapeBase(savedBase) && !trueShape
+      !stepPlane && isTrueShapeBase(savedBase) && !trueShape && !stagedBase
         ? tr('Чертёж в истинную величину недоступен для выбранного объекта. Выберите другую основу чертежа.')
         : null,
     stepFigureChoice: stepPlane

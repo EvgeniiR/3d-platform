@@ -815,6 +815,8 @@ test('opens a shifted cut in true shape beside the cube and restores the drawing
   expect((await projection.getByTestId('projection-name').allTextContents()).sort()).toEqual(['A₁', 'B', 'D']);
   await expect(projection.getByTestId('projection-face')).toHaveCount(0);
   await expect(projection.getByTestId('projection-section-side')).toHaveCount(3);
+  await expect(page.locator('.proj-panel').getByRole('checkbox', { name: 'длины', exact: true })).not.toBeChecked();
+  await expect(page.locator('.proj-panel').getByRole('checkbox', { name: 'высоты', exact: true })).not.toBeChecked();
 
   const movement = inspector.getByRole('button', { name: 'Параллельный перенос', exact: true });
   if ((await movement.getAttribute('aria-expanded')) !== 'true') await movement.click();
@@ -837,7 +839,11 @@ test('opens a shifted cut in true shape beside the cube and restores the drawing
   await expect(projection.getByTestId('projection-face')).not.toHaveCount(0);
 });
 
-test('opens one auxiliary triangle and selects its point where the opposite cube vertex would project', async ({ page }, testInfo) => {
+test('an auxiliary triangle isolates its vertices and keeps exact lengths opt-in across views and reload', async ({ page }, testInfo) => {
+  await openConstructionForm(page, 'segment');
+  await page.getByLabel('Первая точка отрезка', { exact: true }).selectOption('B');
+  await page.getByLabel('Вторая точка отрезка', { exact: true }).selectOption('A1');
+  await page.getByRole('button', { name: 'Построить отрезок', exact: true }).click();
   await openConstructionForm(page, 'polygon');
   await page.getByLabel('Вершина 1', { exact: true }).selectOption('A');
   await page.getByLabel('Вершина 2', { exact: true }).selectOption('B');
@@ -860,4 +866,39 @@ test('opens one auxiliary triangle and selects its point where the opposite cube
   else await point.click();
   await expect(inspector).toHaveAttribute('data-inspects', 'point');
   await expect(inspector.locator('.context-panel__head strong')).toHaveText('Вершина A');
+
+  const lengths = page.locator('.proj-panel').getByRole('checkbox', { name: 'длины', exact: true });
+  const heights = page.locator('.proj-panel').getByRole('checkbox', { name: 'высоты', exact: true });
+  const labels = projection.getByTestId('projection-length');
+  const diagonal = labels.filter({ hasText: /^4\s*√2$/ });
+  const picker = basePicker(page);
+  const triangle = await picker.inputValue();
+  const face = await picker.locator('option[value^="f:"]').first().getAttribute('value');
+  await expect(lengths).not.toBeChecked();
+  await expect(heights).not.toBeChecked();
+  await expect(labels).toHaveCount(0);
+  await flatSwitch(page, 'длины', '.proj-panel').click();
+  await expect(diagonal).toHaveCount(1);
+  await flatSwitch(page, 'высоты', '.proj-panel').click();
+
+  await picker.selectOption({ value: face! });
+  await expect(lengths).toBeChecked();
+  await expect(heights).toBeChecked();
+  await flatSwitch(page, 'длины', '.proj-panel').click();
+  await flatSwitch(page, 'высоты', '.proj-panel').click();
+  await picker.selectOption(triangle);
+  await expect(lengths).toBeChecked();
+  await expect(heights).toBeChecked();
+  await expect(diagonal).toHaveCount(1);
+
+  await waitForStoredWork(page);
+  await page.reload();
+  await waitForScene(page);
+  await expect(projection).toHaveAttribute('data-true-shape', 'true');
+  await expect(lengths).toBeChecked();
+  await expect(heights).toBeChecked();
+  await expect(diagonal).toHaveCount(1);
+  await picker.selectOption({ value: face! });
+  await expect(lengths).not.toBeChecked();
+  await expect(heights).not.toBeChecked();
 });

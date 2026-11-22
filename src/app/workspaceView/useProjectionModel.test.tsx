@@ -5,6 +5,8 @@ import { expect, it } from 'vitest';
 import { drawsSpaceObjects } from '../../geometry/project';
 import { v3int } from '../../math/vec3';
 import { createInitialState } from '../store';
+import { notYetAppeared } from '../visibility';
+import { run } from '../../test/storeHarness';
 import type { Solution, StepView } from '../../solve/types';
 import { modelOf } from './model.testSupport';
 import { useProjectionModel } from './useProjectionModel';
@@ -60,6 +62,7 @@ it('retains an explicit whole projection across steps and temporary plane releas
     expect(current.projection.faces).toHaveLength(0);
     expect(current.projection.bodies).toHaveLength(0);
     expect(current.hasStepFigure).toBe(true);
+    expect(current.trueShapePreferences).toBe(false);
     expect(
       centerLayout({
         centerView: 'projection',
@@ -108,11 +111,73 @@ it('retains an explicit whole projection across steps and temporary plane releas
     await act(async () => root.render(<Probe />));
     expect(current.stepFigureChoice?.value).toBe('step');
     expect(current.projection.points).toHaveLength(3);
+    input.authoredWalkthrough = true;
+    await act(async () => root.render(<Probe />));
+    expect(current.trueShapePreferences).toBe(true);
+    await act(async () => current.stepFigureChoice!.onChange('whole'));
+    expect(current.trueShapePreferences).toBe(false);
+    await act(async () => current.stepFigureChoice!.onChange('step'));
     input.solution = { steps: [{ id: 'first', view, cues: [] }] } as unknown as Solution;
     await act(async () => root.render(<Probe />));
     expect(current.stepFigureChoice).toMatchObject({ value: 'whole', available: false });
+    expect(current.trueShapePreferences).toBe(true);
     expect(current.hasStepFigure).toBe(false);
     expect(current.projectionFigure).toBe(model.figure);
+  } finally {
+    await act(async () => root.unmount());
+    Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');
+  }
+});
+
+it('keeps contextual annotation preferences when a saved polygon is staged, with no unavailable warning', async () => {
+  Reflect.set(globalThis, 'IS_REACT_ACT_ENVIRONMENT', true);
+  const built = run(createInitialState(), { type: 'add-polygon', refs: ['A', 'B', 'A1'] }, { type: 'teacher-step-add' });
+  const base = { kind: 'polygon', id: built.scene.polygons![0].id } as const;
+  const waiting = run(
+    built,
+    { type: 'teacher-step-object-add', id: 's1', list: 'appears', object: base },
+    { type: 'enter-walkthrough', solve: false, source: 'teacher' },
+  );
+  const input: Parameters<typeof useProjectionModel>[0] = {
+    documentKey: 'lesson:0',
+    ...modelOf(waiting),
+    scene: waiting.scene,
+    scale: waiting.scale,
+    savedBase: base,
+    bodies: [],
+    solution: null,
+    stepPlaneId: null,
+    walkthroughOpen: true,
+    authoredWalkthrough: true,
+    staged: notYetAppeared(waiting),
+    axes: true,
+    revealed: 0,
+    revealedStage: 'full',
+    dragging: false,
+  };
+  let current!: ReturnType<typeof useProjectionModel>;
+  function Probe() {
+    current = useProjectionModel(input);
+    return null;
+  }
+  const root = createRoot(document.createElement('div'));
+  try {
+    await act(async () => root.render(<Probe />));
+    expect(current.standingBase?.kind).toBe('face');
+    expect(current.trueShape).toBe(false);
+    expect(current.trueShapePreferences).toBe(true);
+    expect(current.trueShapeNotice).toBeNull();
+    expect(current.projection.points.length).toBeGreaterThan(3);
+
+    input.savedBase = { ...base, id: 'missing-polygon' };
+    await act(async () => root.render(<Probe />));
+    expect(current.trueShapePreferences).toBe(true);
+    expect(current.trueShapeNotice).not.toBeNull();
+
+    input.savedBase = { kind: 'face', ids: ['A', 'B', 'C', 'D'] };
+    await act(async () => root.render(<Probe />));
+    expect(current.trueShapePreferences).toBe(false);
+    expect(current.trueShapeNotice).toBeNull();
   } finally {
     await act(async () => root.unmount());
     Reflect.deleteProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT');

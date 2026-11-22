@@ -128,7 +128,7 @@ is keyed by the selection so the next object arrives closed; a point's coordinat
 open). "Lengths and areas" writes one measurement beside the selected object, off by default, prepared state;
 the scene receives the finished string from the same call the inspector uses, so label and row cannot differ
 by a character. The net and projection use `MeasureForm` `exact` for edges (labelling every edge with `≈`
-would drown the drawing), the inspector and the scene use `full`. The net labels one visible copy per
+would drown the drawing), the inspector and the scene use `full`. A contextual true-shape drawing and its fallback keep separate, off-by-default length and height switches. The net labels one visible copy per
 scene-object id, so a seam never prints a length twice. A hidden endpoint stays mapping data (D-055).
 
 **The overview's Objects list** groups the teacher's objects by kind under foldable headings with counts; the

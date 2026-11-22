@@ -153,6 +153,9 @@ export interface PresentationState {
   netLengths: boolean;
   projectionLengths: boolean;
   projectionHeights: boolean;
+  /** Measurement labels for a true-shape drawing of a scene object or authored step, including its fallback. */
+  trueShapeLengths: boolean;
+  trueShapeHeights: boolean;
   /** The axes of a drawing that stands on a coordinate plane, with their numbers. */
   projectionAxes: boolean;
   /**
@@ -186,6 +189,8 @@ export const DEFAULT_PRESENTATION: PresentationState = {
   netLengths: true,
   projectionLengths: true,
   projectionHeights: true,
+  trueShapeLengths: false,
+  trueShapeHeights: false,
   projectionAxes: true,
   labelScale: 'normal',
   projection: 'perspective',

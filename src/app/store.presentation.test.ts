@@ -176,6 +176,70 @@ describe('showing preparation', () => {
     expect(restored.hideAnswer).toBe(true);
   });
 
+  it.each([true, false])('ignores ordinary projection preferences (%s) when contextual preferences are absent', (show) => {
+    const document = toDocumentState(createInitialState());
+    const { trueShapeLengths: _lengths, trueShapeHeights: _heights, ...presentation } = document.presentation;
+    for (const version of new Set([42, document.version])) {
+      const parsed = validateDocumentState({
+        ...document,
+        version,
+        presentation: { ...presentation, projectionLengths: show, projectionHeights: show },
+      });
+      expect(parsed?.presentation).toMatchObject({
+        projectionLengths: show,
+        projectionHeights: show,
+        trueShapeLengths: false,
+        trueShapeHeights: false,
+        netLengths: true,
+      });
+    }
+  });
+
+  it('round-trips either true-shape annotation choice independently of the other drawings', () => {
+    const original = run(createInitialState(), { type: 'add-polygon', refs: ['A', 'B', 'A1'] });
+    const polygon = original.scene.polygons![0];
+    const projectionBase = { kind: 'polygon', id: polygon.id } as const;
+    const opened = run(
+      original,
+      { type: 'set-presentation', key: 'centerView', value: 'projection' },
+      { type: 'set-presentation', key: 'projectionBase', value: projectionBase },
+      { type: 'set-presentation', key: 'trueShapeLengths', value: true },
+      { type: 'set-presentation', key: 'trueShapeHeights', value: true },
+    );
+    const reload = (state: typeof original) => {
+      const document = validateDocumentState(JSON.parse(JSON.stringify(toDocumentState(state))));
+      if (!document) throw new Error('The prepared drawing failed to reload');
+      return applyDocumentState(createInitialState(), document);
+    };
+    const revealed = reload(opened);
+    expect(revealed.presentation).toMatchObject({
+      projectionBase,
+      trueShapeLengths: true,
+      trueShapeHeights: true,
+      projectionLengths: true,
+      projectionHeights: true,
+      netLengths: true,
+    });
+    const hidden = run(
+      revealed,
+      { type: 'set-presentation', key: 'trueShapeLengths', value: false },
+      { type: 'set-presentation', key: 'trueShapeHeights', value: false },
+      { type: 'set-presentation', key: 'projectionBase', value: { kind: 'face', ids: ['A', 'B', 'C', 'D'] } },
+      { type: 'set-presentation', key: 'projectionLengths', value: false },
+      { type: 'set-presentation', key: 'centerView', value: 'net' },
+      { type: 'set-presentation', key: 'centerView', value: 'projection' },
+      { type: 'set-presentation', key: 'projectionBase', value: projectionBase },
+    );
+    expect(reload(hidden).presentation).toMatchObject({
+      projectionBase,
+      trueShapeLengths: false,
+      trueShapeHeights: false,
+      projectionLengths: false,
+      projectionHeights: true,
+      netLengths: true,
+    });
+  });
+
   it('changes the revision, but not the undo history and not the solution', () => {
     const initial = createInitialState();
     const [a, b, c] = initial.scene.points;

@@ -2226,6 +2226,8 @@ function parsePresentation(value: unknown, path: string, issues: Issues): Presen
     netLengths: boolean('netLengths', DEFAULT_PRESENTATION.netLengths),
     projectionLengths: boolean('projectionLengths', DEFAULT_PRESENTATION.projectionLengths),
     projectionHeights: boolean('projectionHeights', DEFAULT_PRESENTATION.projectionHeights),
+    trueShapeLengths: boolean('trueShapeLengths', DEFAULT_PRESENTATION.trueShapeLengths),
+    trueShapeHeights: boolean('trueShapeHeights', DEFAULT_PRESENTATION.trueShapeHeights),
     projectionAxes: boolean('projectionAxes', DEFAULT_PRESENTATION.projectionAxes),
     labelScale: choice('labelScale', LABEL_SCALES, tr('неизвестный размер чертежа — взят обычный')),
     projection: choice('projection', PROJECTIONS, tr('неизвестное изображение фигуры — взята перспектива')),

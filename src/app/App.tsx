@@ -783,6 +783,11 @@ function ScopedApp({
   const ordinaryRecoveryNeeded =
     compatibleProgress?.walkthrough?.selection.kind === 'argument' ||
     (!state.solved && compatibleProgress?.walkthrough?.selection.kind === 'ordinary');
+  const staged = useMemo(
+    () => notYetAppeared(state),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the stage depends only on the current scene and walkthrough reveal
+    [state.scene, state.walkthrough, state.walkthroughSource, state.revealed],
+  );
   // The teacher's own steps as the ordinary solution record; cues are read from the live figure, so they follow it.
   const teacherView = useMemo(
     () =>
@@ -794,7 +799,7 @@ function ScopedApp({
             polyhedra,
             polygons,
             hiddenPolygons: hidden.polygons,
-            staged: notYetAppeared(state),
+            staged,
             sections,
           })
         : null,
@@ -809,7 +814,7 @@ function ScopedApp({
       polygons,
       hidden.polygons,
       sections,
-      state.revealed,
+      staged,
     ],
   );
   const {
@@ -872,6 +877,7 @@ function ScopedApp({
     projectionMeasurements,
     trueShape,
     trueShapeNotice,
+    trueShapePreferences,
     focusCues,
     stepFigureChoice,
   } = useProjectionModel({
@@ -889,11 +895,15 @@ function ScopedApp({
     stepPlaneId: state.stepPlaneId,
     walkthroughOpen: state.walkthrough !== null,
     authoredWalkthrough: state.walkthroughSource === 'teacher',
+    staged,
     axes: state.presentation.flags.axes,
     revealed: state.revealed,
     revealedStage: state.revealedStage,
     dragging: state.dragging,
   });
+
+  const projectionLengthKey = trueShapePreferences ? 'trueShapeLengths' : 'projectionLengths';
+  const projectionHeightKey = trueShapePreferences ? 'trueShapeHeights' : 'projectionHeights';
 
   const { statementReferenceResolved, statementFlatFocus, projectionOverlay, sceneCues } = useCues({
     state,
@@ -2073,14 +2083,14 @@ function ScopedApp({
                       ])}
                       bodyLabels={projectionBodyLabels}
                       overlay={projectionOverlay}
-                      showLengths={state.presentation.projectionLengths}
-                      showHeights={state.presentation.projectionHeights}
+                      showLengths={state.presentation[projectionLengthKey]}
+                      showHeights={state.presentation[projectionHeightKey]}
                       axes={planeAxes}
                       showAxes={state.presentation.projectionAxes}
                       dashed={state.presentation.flags.dashed}
                       filled={state.presentation.flags.faces}
-                      onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionLengths', value: value })}
-                      onHeightsChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionHeights', value: value })}
+                      onLengthsChange={(value) => dispatch({ type: 'set-presentation', key: projectionLengthKey, value })}
+                      onHeightsChange={(value) => dispatch({ type: 'set-presentation', key: projectionHeightKey, value })}
                       onAxesChange={(value) => dispatch({ type: 'set-presentation', key: 'projectionAxes', value: value })}
                       onPickBody={(id, at) => {
                         if (state.mode !== 'points' && state.mode !== 'draw') return;
