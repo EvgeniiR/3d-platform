@@ -1,5 +1,7 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
+import { circleDefinitionId } from '../model/definitions';
+import { auxiliaryCircleOffer } from './circleConstructions';
 import { polygonName } from '../model/polygons';
 import { lineNameForDisplay } from '../model/sceneNames';
 import { TRIANGLE_CENTRES, type ResolvedScene, type ScenePolygon } from '../model/types';
@@ -76,5 +78,22 @@ export function triangleActions(context: ObjectActionContext, polygon: ScenePoly
       menu: true,
     };
   });
-  return [...sides, ...altitudes, ...centres];
+  const [a, b, c] = refs;
+  const definition = { kind: 'three-point' as const, refs: [a, b, c] as [string, string, string] };
+  const circle = scene.circles.find((candidate) => candidate.id === circleDefinitionId(definition));
+  const offer = circle ? null : auxiliaryCircleOffer(scene, resolved, definition);
+  const circumcircle: ObjectAction = {
+    id: 'polygon-circumcircle',
+    group: 'triangle',
+    label: circle
+      ? tr('Выбрать описанную окружность треугольника {{0}}', [name])
+      : tr('Построить описанную окружность треугольника {{0}}', [name]),
+    effect: circle
+      ? { kind: 'select', selection: { kind: 'circle', id: circle.id } }
+      : dispatch({ type: 'add-auxiliary-circle', definition, reveal: true }),
+    disabled: !circle && !offer?.ok,
+    hint: offer?.ok === false ? offer.reason : undefined,
+    menu: true,
+  };
+  return [...sides, ...altitudes, circumcircle, ...centres];
 }

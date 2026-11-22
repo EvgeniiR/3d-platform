@@ -7330,6 +7330,8 @@
   "Построить центр тяжести треугольника {{0}}": "Construct the centroid of triangle {{0}}",
   "Построить центр вписанной окружности треугольника {{0}}": "Construct the incenter of triangle {{0}}",
   "Построить центр описанной окружности треугольника {{0}}": "Construct the circumcenter of triangle {{0}}",
+  "Построить описанную окружность треугольника {{0}}": "Construct the circumcircle of triangle {{0}}",
+  "Выбрать описанную окружность треугольника {{0}}": "Select the circumcircle of triangle {{0}}",
   "Построить ортоцентр треугольника {{0}}": "Construct the orthocenter of triangle {{0}}",
   "Нужны три разные точки: вершина угла и по точке на его сторонах": "Three different points are required: the vertex of the angle and a point on each side",
   "Построить биссектрису угла {{0}} и её основание": "Construct the bisector of angle {{0}} and its foot",

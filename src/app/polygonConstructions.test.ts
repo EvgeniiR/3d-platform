@@ -18,6 +18,24 @@ import { modelOf } from './workspaceView/model.testSupport';
 const insideRefs = ['A', 'C', 'B1'];
 
 describe('stored polygon constructions', () => {
+  it('constructs the circumcircle of the selected triangle and selects it on a repeat', () => {
+    const built = run(createInitialState(), { type: 'add-polygon', refs: insideRefs, name: 'Inside' });
+    const selection = { kind: 'polygon' as const, id: polygonId(insideRefs) };
+    const actionOf = (state: typeof built) =>
+      objectActions({ state, faces: modelOf(state).geometry.faces, projectionBase: null }, selection).find(
+        (action) => action.id === 'polygon-circumcircle',
+      );
+    const create = actionOf(built);
+    expect(create?.disabled).toBe(false);
+    if (create?.effect.kind !== 'dispatch') throw new Error('Expected to construct a circumcircle');
+    const next = run(built, ...create.effect.actions);
+    expect(next.scene.circles).toMatchObject([{ kind: 'three-point', refs: insideRefs }]);
+    const circle = { kind: 'circle', id: next.scene.circles[0].id };
+    expect(next.created).toEqual(circle);
+    expect(actionOf(next)?.effect).toEqual({ kind: 'select', selection: circle });
+    expect(run(next, { type: 'undo' }).scene).toEqual(built.scene);
+  });
+
   it('preserves the exact dependent interior triangle as the cube resizes, and keeps the same selection after a document round trip', () => {
     const start = createInitialState();
     const built = run(start, { type: 'add-polygon', refs: insideRefs, name: 'Inner triangle' });
