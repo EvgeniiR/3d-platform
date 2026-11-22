@@ -5,7 +5,9 @@ import { OperandNamePicker } from './OperandSelect';
 import { catalogGroups } from '../../app/catalogGroups';
 import type { collectingAction } from '../../app/multiObjectActions';
 import { acceptsOperand, describeSelection } from '../../app/objectActions';
-import { sameSelection } from '../../app/selection';
+import { sameSelection, selectionKey } from '../../app/selection';
+import { polyhedronFaceName } from '../../app/polyhedronFaces';
+import { hiddenObjects } from '../../app/visibility';
 import { Button } from '../atoms';
 import type { FigurePanelProps } from './types';
 
@@ -27,12 +29,19 @@ export function ConstructionOperation(props: FigurePanelProps & { operation: Non
       }),
     [props.state, props.resolved, props.circles, props.polyhedra, props.sections, props.bodies, props.faces, props.edges],
   );
-  const rows = groups
-    .flatMap((group) => group.rows)
-    .filter(
-      (row) =>
-        acceptsOperand(operation.request, row.selection) && !props.selections.some((selection) => sameSelection(selection, row.selection)),
-    );
+  const owner = operation.request.polyhedronId;
+  const visibleOwner = owner && !hiddenObjects(props.state).polyhedra.has(owner) ? owner : null;
+  const ownerFaces = visibleOwner ? (props.polyhedra.find((body) => body.id === visibleOwner && body.error === null)?.faces ?? []) : [];
+  const bases = visibleOwner
+    ? ownerFaces.map((face) => {
+        const selection = { kind: 'polyhedron-face' as const, polyhedronId: visibleOwner, ids: [...face.ids] };
+        return { title: polyhedronFaceName(props.state.scene, selection) ?? '', detail: null, selection, key: selectionKey(selection) };
+      })
+    : [];
+  const rows = [...groups.flatMap((group) => group.rows), ...bases].filter(
+    (row) =>
+      acceptsOperand(operation.request, row.selection) && !props.selections.some((selection) => sameSelection(selection, row.selection)),
+  );
   return (
     <section className="construction-operation" aria-label={operation.request.title}>
       <div className="construction-operation__head">

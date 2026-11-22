@@ -133,7 +133,8 @@ export function polyhedronKindLabel(scene: Scene, polyhedron: ScenePolyhedron): 
 function nameOf(scene: Scene, polyhedron: ScenePolyhedron, saidKind: boolean): { label: string; gender: 'masculine' | 'feminine' } {
   // The water of a liquid level is what it is called, not the prism or the polyhedron on its corners.
   if (polyhedron.color === 'water') return { label: tr('жидкость'), gender: 'feminine' };
-  const kind = saidKind ? (resolvedPolyhedraOf(scene).find((found) => found.id === polyhedron.id)?.kind ?? null) : null;
+  const resolved = saidKind ? resolvedPolyhedraOf(scene).find((found) => found.id === polyhedron.id) : undefined;
+  const kind = resolved?.pyramidBase === 'stale' ? null : (resolved?.kind ?? null);
   return { label: describePolyhedron(scene, polyhedron, kind), gender: polyhedronKindGender(kind) };
 }
 

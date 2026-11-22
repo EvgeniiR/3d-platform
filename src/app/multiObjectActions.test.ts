@@ -202,6 +202,7 @@ describe('what is offered, and what is not', () => {
       'plane-projection',
       'line-plane-point',
       'plane-plane-line',
+      'pyramid-on-base',
     ]);
     const action = started[0];
     if (action.effect.kind !== 'collect') throw new Error('a section starts a request');

@@ -275,7 +275,7 @@ export function planPerpendicularToPlane(
   const placed = placePoint(scene, def, null);
   if (typeof placed === 'string') return { ok: false, reason: placed };
   const drawn = withDrawnSegment(placed.scene, edgeKeys(faces), point, placed.id, { dashed: true });
-  if (!placed.fresh && drawn.scene === placed.scene) {
+  if (drawn.scene === scene) {
     return { ok: true, scene, label, message: tr('Этот перпендикуляр уже построен'), select: { kind: 'point', id: placed.id }, done: true };
   }
   return {

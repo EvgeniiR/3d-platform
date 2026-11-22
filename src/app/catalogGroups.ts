@@ -13,6 +13,7 @@ import type { ResolvedBody } from '../model/bodies';
 import type { ResolvedCircle } from '../model/circles';
 import type { FigureFace } from '../model/figure';
 import type { ResolvedPolyhedron } from '../model/polyhedra';
+import { pyramidBaseNotice } from './pyramidActions';
 import { polyhedronTitle, type PolyhedronTask } from './polyhedronConstructions';
 import type { ResolvedSection } from '../model/sections';
 import { faceName, pointName } from '../model/sceneNames';
@@ -125,6 +126,7 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
   const polyhedronRows: CatalogRow[] = polyhedra.flatMap((polyhedron) => {
     const stored = scene.polyhedra.find((candidate) => candidate.id === polyhedron.id);
     if (!stored) return [];
+    const staleBase = polyhedron.pyramidBase === 'stale' ? pyramidBaseNotice(scene, stored, polyhedron) : null;
     return [
       {
         key: `polyhedron:${polyhedron.id}`,
@@ -136,7 +138,8 @@ export function catalogGroups({ scene, resolved, circles, polyhedra, sections, b
             : polyhedron.error === null
               ? tr('многогранник на точках · вершин: {{0}}, граней: {{1}}', [stored.refs.length, polyhedron.faces.length])
               : tr('многогранник на точках'),
-        error: polyhedron.error,
+        error: polyhedron.error ?? staleBase,
+        warning: !polyhedron.error && staleBase !== null,
         color: cssColor(polyhedronColor(stored.color)),
         selection: { kind: 'polyhedron', id: polyhedron.id } as const,
         testId: 'polyhedron-row',

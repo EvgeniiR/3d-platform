@@ -57,8 +57,7 @@ export function chooseFlatObject(
   sectionArea: { id: string; kind?: 'polygon' } | null = null,
   /**
    * The polyhedron on points whose fill the pointer stands inside. It comes right after the
-   * cut and ahead of the face under it, as in the spatial scene (D-073); it answers no request
-   * over several objects.
+   * cut and ahead of the face under it, as in the spatial scene (D-073).
    */
   polyhedronArea: { id: string; ids?: readonly string[] } | null = null,
 ): FlatPick | null {
@@ -93,10 +92,10 @@ export function chooseFlatObject(
   // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
   // the surface comes before the surface.
   if (sectionArea && wants(sectionArea.kind ?? 'section')) return { kind: sectionArea.kind ?? 'section', id: sectionArea.id };
-  if (polyhedronArea && free)
-    return polyhedronArea.ids
-      ? { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] }
-      : { kind: 'polyhedron', id: polyhedronArea.id };
+  if (polyhedronArea?.ids && wants('polyhedron-face')) {
+    return { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] };
+  }
+  if (polyhedronArea && free) return { kind: 'polyhedron', id: polyhedronArea.id };
   if (!reference) return null;
   if (reference.kind === 'body') return wants('body') ? { kind: 'body', id: reference.bodyId } : null;
   if (reference.kind === 'face') return wants('face') ? { kind: 'face', refs: reference.refs } : null;

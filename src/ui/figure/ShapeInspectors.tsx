@@ -11,6 +11,7 @@ import { bodyMeasures, circleMeasures, eulerMeasures, faceMeasures } from '../..
 import { relationRows } from '../../model/similarityMeasures';
 import { bodyColor, polyhedronColor } from '../../scene/palette';
 import { polyhedronTitle } from '../../app/polyhedronConstructions';
+import { pyramidBaseNotice } from '../../app/pyramidActions';
 import { Callout } from '../atoms';
 import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
@@ -84,7 +85,7 @@ export function inspectPolyhedronFace(
   ctx: InspectorContext,
   selection: Extract<SceneObjectSelection, { kind: 'polyhedron-face' }>,
 ): ReactNode {
-  const { props, scene, title, shell, unavailable, furtherActions } = ctx;
+  const { props, scene, title, shell, unavailable, main, furtherActions } = ctx;
   const face = selectedPolyhedronFace(scene, selection, props.polyhedra);
   if (!face) return unavailable;
   const measurements = faceMeasures(face.positions, props.state.scale);
@@ -98,6 +99,7 @@ export function inspectPolyhedronFace(
             .join(', '),
         ])}
       </p>
+      {main}
       <MeasureReveal measurements={measurements} />
       {furtherActions}
       <CoplanarFaceChoices props={props} face={face} selection={selection} />
@@ -141,6 +143,7 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
   const polyhedron = scene.polyhedra.find((candidate) => candidate.id === selection.id);
   const found = props.polyhedra.find((candidate) => candidate.id === selection.id);
   if (!polyhedron) return unavailable;
+  const baseNotice = found ? pyramidBaseNotice(scene, polyhedron, found) : null;
   // The heading names the polyhedron by its kind and its points (the water by its name); it is drawn and measured, never cut (D-001).
   return shell(
     title,
@@ -148,6 +151,7 @@ export function inspectPolyhedron(ctx: InspectorContext, selection: Extract<Scen
       {levelControl(ctx, { kind: 'polyhedron', id: selection.id })}
       <PolyhedronFaceChoices props={props} id={selection.id} />
       {found?.error ? <Callout kind="error">{found.error}</Callout> : null}
+      {baseNotice && (found?.pyramidBase === 'stale' ? <Callout kind="warning">{baseNotice}</Callout> : <p>{baseNotice}</p>)}
       {main}
       {furtherActions}
       {appearance(

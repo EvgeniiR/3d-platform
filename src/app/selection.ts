@@ -82,7 +82,7 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * A section of the polyhedron is an operand because its plane is one: a parallel plane
  * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'polygon' | 'body' | 'axis';
+export type OperandKind = 'point' | 'line' | 'face' | 'polyhedron-face' | 'circle' | 'section' | 'polygon' | 'body' | 'axis';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
@@ -94,6 +94,8 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'line';
     case 'face':
       return 'face';
+    case 'polyhedron-face':
+      return 'polyhedron-face';
     case 'circle':
       return 'circle';
     case 'polygon':

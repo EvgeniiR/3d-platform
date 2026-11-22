@@ -346,21 +346,17 @@ function resolvedSection(
   return { section, geometry: found.geometry };
 }
 
-/**
- * What «Построить вершины и стороны» would leave behind.
- *
- * The corners are added in polygon order, so their names run round the section the way a
- * teacher reads them off the board — and `labelPolygon` prefers an existing point's name
- * to its own `P₁, P₂`, so a presented solution will call them the same.
- */
-export function planSectionParts(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], id: string): SectionPartsPlan {
-  const found = resolvedSection(scene, resolved, faces, id);
+/** Named exact corners in contour order, shared by the section outline and solids built on it. */
+export function planSectionCorners(
+  scene: Scene,
+  resolved: ResolvedScene,
+  faces: readonly FigureFace[],
+  id: string,
+  sectionAndGeometry?: { section: SceneSection; geometry: SectionPolygonGeometry },
+): { ok: true; scene: Scene; corners: string[] } | { ok: false; reason: string } {
+  const found = sectionAndGeometry ?? resolvedSection(scene, resolved, faces, id);
   if (typeof found === 'string') return { ok: false, reason: found };
   const { section, geometry } = found;
-
-  const edges = new Set(
-    faces.flatMap((face) => face.ids.map((point, index) => canonicalEdgeKey(point, face.ids[(index + 1) % face.ids.length]))),
-  );
 
   let next = scene;
   const corners: string[] = [];
@@ -402,6 +398,29 @@ export function planSectionParts(scene: Scene, resolved: ResolvedScene, faces: r
     next = added.scene;
     corners.push(added.id);
   }
+
+  return { ok: true, scene: next, corners };
+}
+
+/**
+ * What «Построить вершины и стороны» would leave behind.
+ *
+ * The corners are added in polygon order, so their names run round the section the way a
+ * teacher reads them off the board — and `labelPolygon` prefers an existing point's name
+ * to its own `P₁, P₂`, so a presented solution will call them the same.
+ */
+export function planSectionParts(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[], id: string): SectionPartsPlan {
+  const found = resolvedSection(scene, resolved, faces, id);
+  if (typeof found === 'string') return { ok: false, reason: found };
+  const { section } = found;
+  const named = planSectionCorners(scene, resolved, faces, id, found);
+  if (!named.ok) return named;
+  const { corners } = named;
+  let next = named.scene;
+
+  const edges = new Set(
+    faces.flatMap((face) => face.ids.map((point, index) => canonicalEdgeKey(point, face.ids[(index + 1) % face.ids.length]))),
+  );
 
   const alongEdges: string[] = [];
   for (let index = 0; index < corners.length; index += 1) {
