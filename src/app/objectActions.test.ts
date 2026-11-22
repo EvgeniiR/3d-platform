@@ -565,6 +565,7 @@ describe('actions over a face', () => {
       'line-plane-point',
       'plane-plane-line',
       'task-distance-point-plane',
+      'compare-areas',
     ]);
   });
 
@@ -620,6 +621,7 @@ describe('actions over a circle', () => {
       'bold',
       'hidden',
       'intersect-circle',
+      'compare-areas',
       'remove-circle',
     ]);
     // The centre arrived with the circle, so the entry offers to remove it right away.
@@ -1360,6 +1362,7 @@ describe('a section leans on the three points of its plane', () => {
       'plane-projection',
       'line-plane-point',
       'plane-plane-line',
+      'compare-areas',
       'remove-section-parts',
       'remove-section',
     ]);
