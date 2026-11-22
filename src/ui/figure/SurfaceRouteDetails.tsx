@@ -5,7 +5,7 @@ import { dimensionalPlain, type MeasureScale } from '../../math/dimension';
 import { rootValue } from '../../math/format';
 import { vApprox, vLenSq, vSub, type V3 } from '../../math/vec3';
 import type { FigureFace } from '../../model/figure';
-import { faceName, pointName } from '../../model/sceneNames';
+import { pointName } from '../../model/sceneNames';
 import { sameSet } from '../../model/definitions';
 import type { SurfaceRouteDef, SurfaceRouteGeometry } from '../../model/surfaceRoute';
 import type { Scene } from '../../model/types';

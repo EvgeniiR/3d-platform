@@ -2433,6 +2433,9 @@ const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string
   // v42 is an identity rewrite: an older client refuses a lesson holding the point definition `tetrahedron-box`
   // (a vertex of the parallelepiped completed from a tetrahedron) instead of dropping the point (D-076).
   41: (raw) => ({ ...raw, version: 42 }),
+  // v43 protects auxiliary figures, new exact construction definitions, live pyramid bases,
+  // true-shape views, and the square pyramid's section-area given from older readers (D-076).
+  42: (raw) => ({ ...raw, version: 43 }),
 };
 
 function migrate(raw: Record<string, unknown>): Record<string, unknown> | null {

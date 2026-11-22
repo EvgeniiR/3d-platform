@@ -28,10 +28,6 @@ export function formOperandValue(kind: FormOperandKind, selection: SceneObjectSe
     const key = canonicalFaceKey(selection.ids);
     return values.find((value) => (kind === 'plane' ? value === `face:${key}` : canonicalFaceKey(value.split('|')) === key)) ?? null;
   }
-  if (selection.kind === 'segment' || selection.kind === 'edge') {
-    const value = canonicalEdgeKey(...selection.pointIds);
-    return values.includes(value) ? value : null;
-  }
   if ('id' in selection) {
     const value = kind === 'plane' ? `section:${selection.id}` : selection.id;
     return values.includes(value) ? value : null;

@@ -239,7 +239,6 @@ const OPERAND_PICK: Record<OperandKind, PickKind> = {
   point: 'point',
   line: 'segment',
   face: 'face',
-  'polyhedron-face': 'polyhedron-face',
   circle: 'circle',
   section: 'section',
   polygon: 'polygon',

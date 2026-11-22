@@ -1992,6 +1992,14 @@ describe('statement', () => {
   });
 });
 
+it('migrates version 42 lessons without rewriting their geometry', () => {
+  const before = parseDocument(authored({ version: 42 }));
+  const current = parseDocument(authored());
+  if (!before.ok || !current.ok) throw new Error('Expected both lesson versions to open');
+  expect(before.document.version).toBe(DOCUMENT_VERSION);
+  expect(before.document.scene).toEqual(current.document.scene);
+});
+
 describe('archive', () => {
   it('is read without the draft key', () => {
     const parsed = parseArchive({

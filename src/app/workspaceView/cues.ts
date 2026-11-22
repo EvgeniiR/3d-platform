@@ -161,7 +161,7 @@ export function buildHoverCues(input: {
   if (hovered.kind === 'section') {
     return sectionCue(sections.find((candidate) => candidate.id === hovered.id)?.geometry);
   }
-  return [{ kind: 'body', id: hovered.id, color: 'focus' }];
+  return hovered.kind === 'body' ? [{ kind: 'body', id: hovered.id, color: 'focus' }] : [];
 }
 
 /**

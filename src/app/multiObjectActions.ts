@@ -2044,7 +2044,7 @@ const dihedralAngle: Entry = (operands, planner) => {
     effect: dispatch({ type: 'add-dihedral-angle', request: construction }),
     disabled: !plan.ok,
     hint: plan.ok ? undefined : plan.reason,
-    refusesOperands: !plan.ok,
+    ...(plan.ok ? {} : { refusesOperands: true as const }),
     several: true,
   };
 };

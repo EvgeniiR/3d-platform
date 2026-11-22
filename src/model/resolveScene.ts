@@ -6,7 +6,7 @@
 import { tr } from '../i18n/messages';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
-import { radDiv, radFromRat, radIsZero, radMul, radNeg, radSign, radSqrt } from '../math/rad';
+import { radDiv, radFromRat, radIsZero, radNeg, radSign, radSqrt } from '../math/rad';
 import { rat } from '../math/rational';
 import {
   type V3,
