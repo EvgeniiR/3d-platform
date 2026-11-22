@@ -595,9 +595,12 @@ export function withoutPoint(scene: Scene, id: string): Scene {
       }
     }
   }
+  const { polygons: oldPolygons, ...rest } = scene;
+  const polygons = oldPolygons?.filter((polygon) => polygon.refs.every((ref) => !dependants.has(ref)));
   return withMarkList(
     withoutLostPyramidBases({
-      ...scene,
+      ...rest,
+      ...(polygons?.length ? { polygons } : {}),
       points: scene.points.filter((p) => !dependants.has(p.id)),
       segments: scene.segments.filter((s) => !dependants.has(s.a) && !dependants.has(s.b)),
       circles: scene.circles.filter((circle) => circle.refs.every((ref) => !dependants.has(ref))),

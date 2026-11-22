@@ -112,6 +112,7 @@ export function orphanedPoints(state: AppState, remaining: readonly Segment[], c
   for (const section of state.scene.sections) for (const ref of section.plane) used.add(ref);
   for (const body of state.scene.bodies) for (const ref of bodyRefs(body)) used.add(ref);
   for (const polyhedron of state.scene.polyhedra) for (const ref of polyhedron.refs) used.add(ref);
+  for (const polygon of state.scene.polygons ?? []) for (const ref of polygon.refs) used.add(ref);
   for (const slot of Object.values(state.slots)) for (const id of slotIds(slot)) used.add(id);
   for (const reference of statementReferences(state.statement)) {
     if (reference.kind === 'point') used.add(reference.pointId);

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { DrawingBase } from '../../geometry/project';
 import type { ResolvedCircle } from '../../model/circles';
 import type { FigureGeometry } from '../../model/figure';
+import type { ResolvedPolygon } from '../../model/polygons';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
 import type { ResolvedSection } from '../../model/sections';
 import type { RenderFigure } from '../../scene/renderFigure';
@@ -27,6 +28,7 @@ export function useCues(input: {
   hoveredObject: SceneObjectSelection | null;
   geometry: FigureGeometry;
   polyhedra: ResolvedPolyhedron[];
+  polygons?: readonly ResolvedPolygon[];
   sections: ResolvedSection[];
   circles: ResolvedCircle[];
   hidden: HiddenObjects;
@@ -52,8 +54,18 @@ export function useCues(input: {
     [state, statementReference, geometry, polyhedra, sections, hidden],
   );
   const hoverCues = useMemo(
-    () => buildHoverCues({ scene: state.scene, hovered: hoveredObject, hidden, geometry, circles, polyhedra, sections }),
-    [circles, polyhedra, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene],
+    () =>
+      buildHoverCues({
+        scene: state.scene,
+        hovered: hoveredObject,
+        hidden,
+        geometry,
+        circles,
+        polyhedra,
+        polygons: input.polygons,
+        sections,
+      }),
+    [circles, polyhedra, input.polygons, sections, geometry.faces, geometry.points, hidden, hoveredObject, state.scene],
   );
   const contactCues = useMemo(
     () => [...buildContactCues(sections, hidden.sections), ...buildTangentCues(state.scene, geometry, hidden.sections)],

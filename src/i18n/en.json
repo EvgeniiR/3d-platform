@@ -7413,5 +7413,8 @@
   "Многогранник сохраняет прежние точки. На текущем основании можно построить новую пирамиду.": "This polyhedron retains its original points. You can construct a new pyramid on the current base.",
   "Построить пирамиду на текущем основании": "Construct a pyramid on the current base",
   "Для пирамиды выберите многоугольное сечение, нажмите «Построить пирамиду на этом сечении…» и укажите вершину вне его плоскости. Если основание изменится, свойства многогранника предложат построить пирамиду на текущем основании. Для высоты выберите грань пирамиды как основание и нажмите «Построить высоту к грани»: площадка построит перпендикуляр к её плоскости, даже если его основание окажется вне грани.": "To construct a pyramid, select a polygonal section, choose “Construct a pyramid on this section…”, and select an apex outside its plane. If the base changes, the polyhedron properties offer to construct a pyramid on the current base. To construct an altitude, select a face as the base and choose the altitude action. The perpendicular can reach the plane outside the face.",
-  "Основание пирамиды: {{0}}": "Pyramid base: {{0}}"
+  "Основание пирамиды: {{0}}": "Pyramid base: {{0}}",
+  "нужен список многоугольников": "a list of polygons is required",
+  "идентификатор многоугольника не совпадает с порядком его вершин": "the polygon identifier does not match the order of its vertices",
+  "многоугольник с таким контуром уже есть": "a polygon with this boundary already exists"
 }

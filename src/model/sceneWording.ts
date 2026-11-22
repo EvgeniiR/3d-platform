@@ -3,6 +3,7 @@
  * descriptions of sections, bodies, circles, removals and point definitions.
  */
 
+import { describePolygon } from './polygons';
 import { tr } from '../i18n/messages';
 import { displayName, radToPlain } from '../math/format';
 import { tryParseExact } from '../math/parse';
@@ -364,6 +365,7 @@ export function describeSceneRemoval(before: Scene, removal: SceneRemoval): stri
   const circles = removal.circles.length;
   if (circles > 0) parts.push(circles === 1 ? tr('окружность') : tr('окружностей: {{0}}', [circles]));
   for (const section of removal.sections) parts.push(describeSection(before, section));
+  for (const polygon of removal.polygons) parts.push(describePolygon(before, polygon));
   for (const polyhedron of removal.polyhedra) parts.push(describePolyhedron(before, polyhedron));
   for (const body of removal.bodies) parts.push(bodyWord(body.kind));
   for (const mark of removal.marks) parts.push(describeMark(before, mark));

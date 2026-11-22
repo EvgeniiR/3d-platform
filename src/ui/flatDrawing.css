@@ -162,10 +162,12 @@
 .net-drawn.is-selected,
 .net-svg [data-circle-id][data-selected='true'],
 .net-svg [data-section-id][data-selected='true'],
+.net-svg [data-polygon-id][data-selected='true'],
 .proj-svg [data-line-a][data-selected='true'] .proj-edge,
 .proj-svg [data-line-a][data-selected='true'] .proj-drawn,
 .proj-svg g[data-section-id][data-selected='true'] .proj-drawn,
 .proj-svg g[data-section-id][data-selected='true'] .proj-hidden,
+.proj-svg g[data-polygon-id][data-selected='true'] .proj-section-fill,
 .proj-svg g[data-mark-id][data-selected='true'] .proj-drawn,
 .proj-svg g[data-mark-id][data-selected='true'] .proj-hidden,
 .net-svg g[data-mark-id][data-selected='true'] .net-drawn,
@@ -203,6 +205,7 @@
 .net-fold[data-hovered='true'],
 .net-svg [data-circle-id][data-hovered='true'],
 .net-svg [data-section-id][data-hovered='true'],
+.net-svg [data-polygon-id][data-hovered='true'],
 .net-svg g[data-hovered='true'] > circle[data-point-id],
 .net-svg g[data-body-id][data-hovered='true'] .net-drawn {
   stroke: var(--cue-focus);

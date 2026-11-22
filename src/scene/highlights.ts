@@ -39,6 +39,7 @@ export type HitKey =
   | { kind: 'polyhedron-face'; polyhedronId: string; key: string }
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
+  | { kind: 'polygon'; id: string }
   | { kind: 'mark'; id: string }
   /** Without a surface the whole body; with one, the part of its surface a press would take. */
   | { kind: 'body'; id: string; surface?: BodySurface };
@@ -356,6 +357,23 @@ const KINDS: { [K in HitKey['kind']]: Descriptor<Extract<HitKey, { kind: K }>> }
     anchor(host, key) {
       const circle = host.figure().circles.find((candidate) => candidate.id === key.id);
       return circle ? new THREE.Vector3(...circle.center) : null;
+    },
+    coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
+  },
+
+  polygon: {
+    halo(host, key, mode) {
+      const polygon = host.figure().polygons?.find((candidate) => candidate.id === key.id);
+      if (!polygon) return [];
+      const corners = vectors(polygon.corners);
+      return [
+        fillHalo(fanGeometry(polygon.corners), mode, 0.16, 0.22),
+        lineHalo(host, [...corners, corners[0]], polygon.bold, mode, mode === 'selection' ? null : 0.4),
+      ];
+    },
+    anchor(host, key) {
+      const polygon = host.figure().polygons?.find((candidate) => candidate.id === key.id);
+      return polygon ? centreOf(polygon.corners) : null;
     },
     coveredBySelection: (_host, key, selected) => selected.has(hitKeyText(key)),
   },

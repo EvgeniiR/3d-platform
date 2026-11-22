@@ -32,6 +32,7 @@ export function segmentScreenHit(pointer: Pt2, from: Pt2, to: Pt2, a: Vec, b: Ve
 export type FlatPick =
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
+  | { kind: 'polygon'; id: string }
   | { kind: 'polyhedron'; id: string }
   | { kind: 'polyhedron-face'; polyhedronId: string; ids: string[] }
   | { kind: 'point'; id: string }
@@ -42,7 +43,7 @@ export type FlatPick =
 export function chooseFlatObject(
   reference: StatementReference | null,
   circle: { id: string; distance: number } | null,
-  section: { id: string; distance: number } | null,
+  section: { id: string; kind?: 'polygon'; distance: number } | null,
   line: { distance: number } | null,
   wanted: readonly OperandKind[] | null,
   /**
@@ -53,7 +54,7 @@ export function chooseFlatObject(
    * comes before the face it is drawn over, because that is what the teacher is looking
    * at — the rule the spatial scene applies among its fills (D-092).
    */
-  sectionArea: { id: string } | null = null,
+  sectionArea: { id: string; kind?: 'polygon' } | null = null,
   /**
    * The polyhedron on points whose fill the pointer stands inside. It comes right after the
    * cut and ahead of the face under it, as in the spatial scene (D-073).
@@ -71,7 +72,7 @@ export function chooseFlatObject(
    */
   const point = reference?.kind === 'point' ? reference : null;
   const circleHit = wants('circle') ? circle : null;
-  const sectionHit = wants('section') ? section : null;
+  const sectionHit = section && wants(section.kind ?? 'section') ? section : null;
   const lineRef = reference?.kind === 'line' && wants('line') ? reference : null;
   const lineHit = lineRef ? line : null;
 
@@ -84,13 +85,13 @@ export function chooseFlatObject(
     (!lineHit || sectionHit.distance + 0.01 < lineHit.distance) &&
     (!circleHit || sectionHit.distance + 0.01 < circleHit.distance)
   ) {
-    return { kind: 'section', id: sectionHit.id };
+    return { kind: sectionHit.kind ?? 'section', id: sectionHit.id };
   }
   if (point) return { kind: 'point', id: point.pointId };
   if (lineRef) return { kind: 'line', a: lineRef.a, b: lineRef.b };
   // Nothing thin was hit: the press names the region it landed in, and the cut drawn over
   // the surface comes before the surface.
-  if (sectionArea && wants('section')) return { kind: 'section', id: sectionArea.id };
+  if (sectionArea && wants(sectionArea.kind ?? 'section')) return { kind: sectionArea.kind ?? 'section', id: sectionArea.id };
   if (polyhedronArea?.ids && wants('polyhedron-face')) {
     return { kind: 'polyhedron-face', polyhedronId: polyhedronArea.id, ids: [...polyhedronArea.ids] };
   }

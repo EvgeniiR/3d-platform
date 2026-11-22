@@ -12,6 +12,7 @@ import type { ResolvedCircle } from '../../model/circles';
 import { faceBoundaryEdges, topologyEdgeKeys, type FigureGeometry } from '../../model/figure';
 import { projectionPlaneOf } from '../../model/projection';
 import type { ResolvedPolyhedron } from '../../model/polyhedra';
+import type { ResolvedPolygon } from '../../model/polygons';
 import type { ResolvedSection } from '../../model/sections';
 import { readPlaneRef } from '../../model/planeRef';
 import { sectionPlaneRef } from '../../model/sceneObjects';
@@ -84,6 +85,8 @@ function hiddenNow(scene: Scene, object: SceneObjectSelection, hidden: HiddenObj
       return hidden.circles.has(ref.id);
     case 'polyhedron':
       return hidden.polyhedra.has(ref.id);
+    case 'polygon':
+      return hidden.polygons.has(ref.id);
     case 'section':
       return hidden.sections.has(ref.id);
     case 'body':
@@ -107,6 +110,7 @@ export function buildHoverCues(input: {
   geometry: FigureGeometry;
   circles: readonly ResolvedCircle[];
   polyhedra: readonly ResolvedPolyhedron[];
+  polygons?: readonly ResolvedPolygon[];
   sections: readonly ResolvedSection[];
 }): Cue[] {
   const { scene, hovered, hidden, geometry, circles, polyhedra, sections } = input;
@@ -149,6 +153,10 @@ export function buildHoverCues(input: {
       const to = positionOf(b);
       return from && to ? [{ kind: 'segment', from, to, color: 'focus' }] : [];
     });
+  }
+  if (hovered.kind === 'polygon') {
+    const positions = input.polygons?.find((candidate) => candidate.id === hovered.id)?.positions;
+    return positions ? [{ kind: 'polygon', points: positions, color: 'focus', filled: true }] : [];
   }
   if (hovered.kind === 'section') {
     return sectionCue(sections.find((candidate) => candidate.id === hovered.id)?.geometry);

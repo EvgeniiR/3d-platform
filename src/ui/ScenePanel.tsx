@@ -157,6 +157,7 @@ export interface ScenePanelProps {
   onPickAxis: (axis: CoordinateAxis, at: [number, number, number], additive: boolean) => void;
   onPickGrid: (at: [number, number, number]) => void;
   onPickSection: (id: string, at: [number, number, number], additive: boolean) => void;
+  onPickPolygon?: (id: string, additive: boolean) => void;
   onPickMark: (id: string, additive: boolean) => void;
   onPickFace: (ids: string[], hit: FacePickHit, additive: boolean) => void;
   onPickBody: (id: string, hit: BodyPickHit, additive: boolean) => void;
@@ -207,7 +208,7 @@ const PICK_ORDER: Record<InteractionMode, readonly PickKind[]> = {
   pan: [],
   // A section is selected, not built upon: it appears here and nowhere else. Its outline
   // takes a click like a line; its fill competes with the faces below by depth.
-  select: ['mark', 'point', 'segment', 'axis', 'circle', 'section', 'polyhedron-face', 'polyhedron', 'body', 'face'],
+  select: ['mark', 'point', 'segment', 'axis', 'circle', 'section', 'polygon', 'polyhedron-face', 'polyhedron', 'body', 'face'],
   // Existing points and straight lines keep priority at shared locations. A circle
   // contour precedes the face beneath it, including beyond the face polygon.
   // The grid is the last target of the tools that place a point, and only where the scene has no figure.
@@ -239,6 +240,7 @@ const OPERAND_PICK: Record<OperandKind, PickKind> = {
   'polyhedron-face': 'polyhedron-face',
   circle: 'circle',
   section: 'section',
+  polygon: 'polygon',
   axis: 'axis',
 };
 
@@ -290,6 +292,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
       onPickAxis: (axis, at, additive) => latest.current.onPickAxis(axis, at, additive),
       onPickGrid: (at) => latest.current.onPickGrid(at),
       onPickSection: (id, at, additive) => latest.current.onPickSection(id, at, additive),
+      onPickPolygon: (id, additive) => latest.current.onPickPolygon?.(id, additive),
       onPickMark: (id, additive) => latest.current.onPickMark(id, additive),
       onPickPolyhedron: (id, additive) => latest.current.onPickPolyhedron(id, additive),
       onPickPolyhedronFace: (id, ids, additive) => latest.current.onPickPolyhedronFace?.(id, ids, additive),

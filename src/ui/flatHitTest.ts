@@ -29,8 +29,8 @@ export function nearestMark(
   pointer: Pt2,
   reach: number,
   toScreen: ToScreen,
-): { id: string; distance: number } | null {
-  let nearest: { id: string; distance: number } | null = null;
+): { id: string; kind?: 'polygon'; distance: number } | null {
+  let nearest: { id: string; kind?: 'polygon'; distance: number } | null = null;
   for (const mark of marks) {
     const screen = toScreen(mark.at);
     if (!screen) continue;
@@ -60,7 +60,7 @@ export function nearestLineTarget(
 
 /** The nearest stroke of a labelled set (a section's sides, the pieces of its arc) within reach. */
 export function nearestStroke(
-  strokes: readonly { id: string; a: Pt2; b: Pt2 }[],
+  strokes: readonly { id: string; kind?: 'polygon'; a: Pt2; b: Pt2 }[],
   pointer: Pt2,
   reach: number,
   toScreen: ToScreen,
@@ -71,22 +71,23 @@ export function nearestStroke(
     const to = toScreen(stroke.b);
     if (!from || !to) continue;
     const distance = screenSegmentDistance(pointer, from, to);
-    if (distance <= reach && (!nearest || distance < nearest.distance)) nearest = { id: stroke.id, distance };
+    if (distance <= reach && (!nearest || distance < nearest.distance))
+      nearest = { id: stroke.id, ...(stroke.kind ? { kind: stroke.kind } : {}), distance };
   }
   return nearest;
 }
 
 /** The first area the pointer stands inside. An area with a corner off the screen is skipped whole. */
 export function areaContaining(
-  areas: readonly { id: string; corners: readonly Pt2[] }[],
+  areas: readonly { id: string; kind?: 'polygon'; corners: readonly Pt2[] }[],
   pointer: Pt2,
   toScreen: ToScreen,
-): { id: string } | null {
+): { id: string; kind?: 'polygon' } | null {
   for (const area of areas) {
     if (area.corners.length < 3) continue;
     const corners = area.corners.map(toScreen).filter((point): point is Pt2 => point !== null);
     if (corners.length !== area.corners.length) continue;
-    if (pointInPolygon(pointer, corners)) return { id: area.id };
+    if (pointInPolygon(pointer, corners)) return { id: area.id, ...(area.kind ? { kind: area.kind } : {}) };
   }
   return null;
 }
