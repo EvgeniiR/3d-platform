@@ -1345,6 +1345,7 @@ describe('a section leans on the three points of its plane', () => {
       'plane-projection',
       'line-plane-point',
       'plane-plane-line',
+      'pyramid-on-base',
       'remove-section-parts',
       'remove-section',
     ]);
