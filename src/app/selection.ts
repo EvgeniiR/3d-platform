@@ -1,3 +1,4 @@
+import { resolvePolygonBoundary, scenePolygons } from '../model/polygons';
 import { tr } from '../i18n/messages';
 import { polyhedronFaceKey, selectedPolyhedronFace, type PolyhedronFaceSelection } from './polyhedronFaces';
 /**
@@ -30,6 +31,7 @@ export type SceneObjectSelection =
   | PolyhedronFaceSelection
   | { kind: 'circle'; id: string }
   | { kind: 'polyhedron'; id: string }
+  | { kind: 'polygon'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'body'; id: string }
   /** A teacher's mark on the figure: an angle, a right angle, equal segments, parallel lines. */
@@ -80,7 +82,7 @@ export function selectionLimit(selections: SceneObjectSelections): number {
  * A section of the polyhedron is an operand because its plane is one: a parallel plane
  * through a point is built from it. Round solids also answer explicit construction-form fields.
  */
-export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'body' | 'axis';
+export type OperandKind = 'point' | 'line' | 'face' | 'circle' | 'section' | 'polygon' | 'body' | 'axis';
 
 /** Which operand this object can be, or null when no action takes it as one. */
 export function operandKind(selection: SceneObjectSelection): OperandKind | null {
@@ -94,6 +96,8 @@ export function operandKind(selection: SceneObjectSelection): OperandKind | null
       return 'face';
     case 'circle':
       return 'circle';
+    case 'polygon':
+      return 'polygon';
     case 'section':
       return 'section';
     case 'body':
@@ -191,6 +195,10 @@ export function relationObject(
     }
     case 'polyhedron-face':
       return planeOf(planeOfPoints(selectedPolyhedronFace(scene, selection)?.positions ?? []));
+    case 'polygon': {
+      const polygon = scenePolygons(scene).find((candidate) => candidate.id === selection.id);
+      return polygon ? planeOf(resolvePolygonBoundary(resolved, polygon.refs).plane) : null;
+    }
     case 'section':
       return planeOf(sectionStandingPlane(scene, resolved, faces, selection.id));
     default:
@@ -219,6 +227,7 @@ export function sameSelection(one: SceneObjectSelection, two: SceneObjectSelecti
     case 'segment':
     case 'circle':
     case 'polyhedron':
+    case 'polygon':
     case 'section':
     case 'body':
     case 'mark':
@@ -280,6 +289,8 @@ export function liveSelection(
     }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? selection : null;
+    case 'polygon':
+      return scenePolygons(scene).some((polygon) => polygon.id === selection.id) ? selection : null;
     case 'polyhedron':
       return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id) ? selection : null;
     case 'section':

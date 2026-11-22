@@ -7392,5 +7392,8 @@
   "Эти вершины образуют невыпуклый многоугольник": "These vertices form a non-convex polygon",
   "Не удалось точно проверить выпуклость многоугольника": "The exact convexity test could not be completed",
   "Название многоугольника должно содержать не больше {{0}} символов": "The polygon name can have up to {{0}} characters",
-  "многоугольник {{0}}": "polygon {{0}}"
+  "многоугольник {{0}}": "polygon {{0}}",
+  "нужен список многоугольников": "a list of polygons is required",
+  "идентификатор многоугольника не совпадает с порядком его вершин": "the polygon identifier does not match the order of its vertices",
+  "многоугольник с таким контуром уже есть": "a polygon with this boundary already exists"
 }

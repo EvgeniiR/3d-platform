@@ -28,6 +28,7 @@
  * names: the teacher staged the drawing, and a statement token still names the object.
  */
 
+import { scenePolygons } from '../model/polygons';
 import { segmentId } from '../model/sceneObjects';
 import { sceneMarks } from '../model/markDefinition';
 import { mayAppear, type TeacherStepObject } from '../model/teacherSolution';
@@ -42,6 +43,7 @@ export type HideableRef =
   | { kind: 'segment'; id: string }
   | { kind: 'circle'; id: string }
   | { kind: 'polyhedron'; id: string }
+  | { kind: 'polygon'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'body'; id: string }
   | { kind: 'mark'; id: string };
@@ -52,6 +54,7 @@ export interface HiddenObjects {
   segments: ReadonlySet<string>;
   circles: ReadonlySet<string>;
   polyhedra: ReadonlySet<string>;
+  polygons: ReadonlySet<string>;
   sections: ReadonlySet<string>;
   bodies: ReadonlySet<string>;
   marks: ReadonlySet<string>;
@@ -73,6 +76,7 @@ const NOTHING_HIDDEN: HiddenObjects = {
   segments: new Set(),
   circles: new Set(),
   polyhedra: new Set(),
+  polygons: new Set(),
   sections: new Set(),
   bodies: new Set(),
   marks: new Set(),
@@ -98,6 +102,8 @@ export function hideableRef(scene: Scene, selection: SceneObjectSelection): Hide
     }
     case 'circle':
       return scene.circles.some((circle) => circle.id === selection.id) ? { kind: 'circle', id: selection.id } : null;
+    case 'polygon':
+      return scenePolygons(scene).some((polygon) => polygon.id === selection.id) ? { kind: 'polygon', id: selection.id } : null;
     case 'polyhedron':
       return scene.polyhedra.some((polyhedron) => polyhedron.id === selection.id) ? { kind: 'polyhedron', id: selection.id } : null;
     case 'section':
@@ -124,6 +130,8 @@ export function flaggedHidden(scene: Scene, ref: HideableRef): boolean {
       return scene.segments.some((segment) => segment.id === ref.id && segment.hidden === true);
     case 'circle':
       return scene.circles.some((circle) => circle.id === ref.id && circle.hidden === true);
+    case 'polygon':
+      return scenePolygons(scene).some((polygon) => polygon.id === ref.id && polygon.hidden === true);
     case 'polyhedron':
       return scene.polyhedra.some((polyhedron) => polyhedron.id === ref.id && polyhedron.hidden === true);
     case 'section':
@@ -203,6 +211,7 @@ function notYetAppeared(input: VisibilityInput): HiddenObjects | null {
     segments: new Set<string>(),
     circles: new Set<string>(),
     polyhedra: new Set<string>(),
+    polygons: new Set<string>(),
     sections: new Set<string>(),
     bodies: new Set<string>(),
     marks: new Set<string>(),
@@ -221,6 +230,9 @@ function notYetAppeared(input: VisibilityInput): HiddenObjects | null {
         break;
       case 'polyhedron':
         held.polyhedra.add(object.id);
+        break;
+      case 'polygon':
+        held.polygons.add(object.id);
         break;
       case 'section':
         held.sections.add(object.id);
@@ -269,6 +281,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
     scene.segments.some((segment) => segment.hidden) ||
     scene.circles.some((circle) => circle.hidden) ||
     scene.polyhedra.some((polyhedron) => polyhedron.hidden) ||
+    scenePolygons(scene).some((polygon) => polygon.hidden) ||
     scene.sections.some((section) => section.hidden) ||
     scene.bodies.some((body) => body.hidden) ||
     sceneMarks(scene).some((mark) => mark.hidden);
@@ -282,6 +295,7 @@ export function hiddenObjects(input: VisibilityInput): HiddenObjects {
     segments: take(scene.segments, staged?.segments),
     circles: take(scene.circles, staged?.circles),
     polyhedra: take(scene.polyhedra, staged?.polyhedra),
+    polygons: take(scenePolygons(scene), staged?.polygons),
     /*
      * A section stays hidden even while the task speaks about its plane — on purpose.
      *
@@ -315,6 +329,7 @@ export function hasHiddenObjects(input: VisibilityInput): boolean {
     hidden.segments.size > 0 ||
     hidden.circles.size > 0 ||
     hidden.polyhedra.size > 0 ||
+    hidden.polygons.size > 0 ||
     hidden.sections.size > 0 ||
     hidden.bodies.size > 0 ||
     hidden.marks.size > 0
@@ -335,6 +350,7 @@ export function withEverythingShown(scene: Scene): Scene {
     segments: scene.segments.map(show),
     circles: scene.circles.map(show),
     polyhedra: scene.polyhedra.map(show),
+    ...(scene.polygons === undefined ? {} : { polygons: scene.polygons.map(show) }),
     sections: scene.sections.map(show),
     // The cast is the one `updateBody` already uses: spreading a discriminated union
     // loses the tag for the compiler, though not for the value.
@@ -374,6 +390,10 @@ export function withHidden(scene: Scene, ref: HideableRef, hidden: boolean): Sce
     case 'circle': {
       const circles = replace(scene.circles, (circle) => change(circle, true));
       return circles ? { ...scene, circles } : scene;
+    }
+    case 'polygon': {
+      const polygons = replace(scenePolygons(scene), (polygon) => change(polygon, true));
+      return polygons ? { ...scene, polygons } : scene;
     }
     case 'polyhedron': {
       const polyhedra = replace(scene.polyhedra, (polyhedron) => change(polyhedron, true));

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer, toDocumentState, type Action, type AppState } from './store';
 import { canonicalDocument, parseArchive, parseDocument, readDocumentFile, validateDocumentState } from './persist';
 import { DEFAULT_PRESENTATION, DOCUMENT_FORMAT, DOCUMENT_VERSION } from './document';
+import { polygonId, resolvePolygons } from '../model/polygons';
 import { emptySketch } from '../model/sketch';
 import { resolveScene } from '../model/resolveScene';
 import { sectionId } from '../model/sceneObjects';
@@ -144,6 +145,37 @@ describe('short document form', () => {
     expect(errorPaths(doc(['многогранник']))).toEqual(['scene.polyhedra[0]']);
     expect(errorPaths(doc('нет'))).toEqual(['scene.polyhedra']);
     expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'D1'], color: 'нет' }]))).toEqual(['scene.polyhedra[0].color']);
+  });
+
+  it('round-trips named cyclic polygons and a teacher step that reveals one', () => {
+    const refs = ['C', 'D', 'A', 'B'];
+    const id = polygonId(refs);
+    const object = { kind: 'polygon', id };
+    const scene = {
+      template: { id: 'cube', params: { a: '4' } },
+      polygons: [{ refs, name: '  Основание  ', color: 'red', bold: true, hidden: true }],
+      teacherSolution: { steps: [{ id: 's1', title: 'Reveal', show: [object], appears: [object] }] },
+    };
+    const parsed = parseDocument(authored({ scene }));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const polygon = parsed.document.scene.polygons?.[0];
+    expect(polygon).toEqual({ id, ...scene.polygons[0] });
+    expect(resolvePolygons(parsed.document.scene, resolveScene(parsed.document.scene))[0].error).toBeUndefined();
+    const again = parseDocument(canonicalDocument(parsed.document));
+    expect(again.ok && again.document.scene.polygons?.[0]).toEqual(polygon);
+    expect(again.ok && again.document.scene.teacherSolution?.steps[0].appears).toEqual([object]);
+  });
+
+  it('rejects broken polygon refs and equivalent boundaries but keeps a polygon that becomes geometrically invalid', () => {
+    const doc = (polygons: unknown) => authored({ scene: { template: { id: 'cube', params: { a: '4' } }, polygons } });
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'Z'] }]))).toEqual(['scene.polygons[0].refs']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'A'] }]))).toEqual(['scene.polygons[0].refs']);
+    expect(errorPaths(doc([{ id: 'broken', refs: ['A', 'B', 'C'] }]))).toEqual(['scene.polygons[0].id']);
+    expect(errorPaths(doc([{ refs: ['A', 'B', 'C', 'D'] }, { refs: ['D', 'C', 'B', 'A'] }]))).toEqual(['scene.polygons[1]']);
+    const parsed = parseDocument(doc([{ refs: ['A', 'B', 'C', 'D1'] }]));
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(resolvePolygons(parsed.document.scene, resolveScene(parsed.document.scene))[0].error).toBe('nonplanar');
   });
 
   it('survives a round trip through the document text', () => {

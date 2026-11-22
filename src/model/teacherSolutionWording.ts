@@ -2,6 +2,7 @@
  * The objects of a teacher's step in words, for the editor's lists: what each reference names now, or `null`
  * when the object is no longer in the scene (D-104). Display text only; nothing here is stored.
  */
+import { describePolygon, scenePolygons } from './polygons';
 import { describeBody, describeCircle, describeMark, describePolyhedron, describeSection } from './sceneWording';
 import { edgeName, faceName, lineNameForDisplay, pointName } from './sceneNames';
 import { teacherObjectExists, type TeacherStepObject } from './teacherSolution';
@@ -28,6 +29,10 @@ export function describeTeacherObject(scene: Scene, object: TeacherStepObject): 
     case 'section': {
       const section = scene.sections.find((candidate) => candidate.id === object.id);
       return section ? describeSection(scene, section) : null;
+    }
+    case 'polygon': {
+      const polygon = scenePolygons(scene).find((candidate) => candidate.id === object.id);
+      return polygon ? describePolygon(scene, polygon) : null;
     }
     case 'polyhedron': {
       const polyhedron = scene.polyhedra.find((candidate) => candidate.id === object.id);

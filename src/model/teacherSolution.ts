@@ -20,10 +20,22 @@ export type TeacherStepObject =
   | { kind: 'circle'; id: string }
   | { kind: 'section'; id: string }
   | { kind: 'polyhedron'; id: string }
+  | { kind: 'polygon'; id: string }
   | { kind: 'body'; id: string }
   | { kind: 'mark'; id: string };
 
-export const TEACHER_STEP_OBJECT_KINDS = ['point', 'segment', 'edge', 'face', 'circle', 'section', 'polyhedron', 'body', 'mark'] as const;
+export const TEACHER_STEP_OBJECT_KINDS = [
+  'point',
+  'segment',
+  'edge',
+  'face',
+  'circle',
+  'section',
+  'polyhedron',
+  'polygon',
+  'body',
+  'mark',
+] as const;
 
 export interface TeacherStep {
   /** Stable and generated: the reveal and the active step are tracked by it. */
@@ -118,6 +130,7 @@ export function mayAppear(scene: Scene, object: TeacherStepObject): boolean {
     case 'circle':
     case 'section':
     case 'polyhedron':
+    case 'polygon':
     case 'body':
     case 'mark':
       return true;
@@ -142,6 +155,8 @@ export function teacherObjectExists(scene: Scene, object: TeacherStepObject): bo
       return scene.circles.some((circle) => circle.id === object.id);
     case 'section':
       return scene.sections.some((section) => section.id === object.id);
+    case 'polygon':
+      return scene.polygons?.some((polygon) => polygon.id === object.id) ?? false;
     case 'polyhedron':
       return scene.polyhedra.some((polyhedron) => polyhedron.id === object.id);
     case 'body':
