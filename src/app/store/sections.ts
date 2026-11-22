@@ -1,6 +1,6 @@
 /** Handlers for plane sections: building, naming the corners and sides of, shifting and removing them, and a section picked into a task field. */
+import { describeRemovalOf, dropMissingFromSlots, removalOf } from '../removal';
 import { tr } from '../../i18n/messages';
-import { dropMissingFromSlots } from '../removal';
 
 import { capitalize } from '../../math/format';
 import {
@@ -479,23 +479,20 @@ export const sectionHandlers: Handlers<SectionAction> = {
     };
   },
 
-  /**
-   * Deleting a section takes the object, not the letters.
-   *
-   * Its corners are ordinary points and its sides ordinary segments, written against the
-   * three points of the plane rather than against this object, so nothing cascades —
-   * D-047 asks only where an operation takes more than it was given, and here it takes
-   * exactly what was named. Saying nothing about that reads as «удалилось не всё», so the
-   * status line names what stayed.
-   */
+  /** A section's separately constructed corners survive; a triangle tied to its named plane goes with it. */
   'remove-section': (state, action) => {
     const section = state.scene.sections.find((candidate) => candidate.id === action.id);
     if (!section) return state;
+    const scene = withoutSection(state.scene, action.id);
+    const slots = dropMissingFromSlots(state, scene);
+    const lost = describeRemovalOf(removalOf(state, scene, { targets: [action.id] }));
+    const loss = lost ? tr('; вместе с ней: {{0}}', [lost]) : '';
     if (section.target === SPACE_TARGET) {
       return {
         ...state,
-        scene: withoutSection(state.scene, action.id),
-        message: undoable(tr('{{0}} удалена', [capitalize(describeSection(state.scene, section))])),
+        scene,
+        slots,
+        message: undoable(tr('{{0}} удалена', [capitalize(describeSection(state.scene, section))]) + loss),
       };
     }
     const resolved = resolveScene(state.scene);
@@ -504,12 +501,13 @@ export const sectionHandlers: Handlers<SectionAction> = {
     const kept = own.points.length + own.segments.length > 0;
     return {
       ...state,
-      scene: withoutSection(state.scene, action.id),
+      scene,
+      slots,
       message: undoable(
         tr('{{0}} удалено{{1}}', [
           capitalize(describeSection(state.scene, section)),
           kept ? tr('; его вершины и стороны остались на чертеже обычными построениями') : '',
-        ]),
+        ]) + (lost ? tr('; вместе с ним: {{0}}', [lost]) : ''),
       ),
     };
   },

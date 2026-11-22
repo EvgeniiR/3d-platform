@@ -1,11 +1,16 @@
 import type { V3 } from '../math/vec3';
 import type { SegmentColor } from '../scene/palette';
-import type { CoordinateAxis } from './coordinateFrame';
+import type { CoordinateAxis, CoordinatePlane } from './coordinateFrame';
 import type { PlaneForm, PointPlaneForm } from './planeRef';
 import type { TeacherSolution } from './teacherSolution';
 
-/** How far `normal-offset` raises a point: a typed value, or the distance between two points of the scene. */
+/** A typed length or the distance between two points of the scene. */
 export type OffsetLength = { kind: 'expr'; value: string } | { kind: 'to-point'; from: string; to: string };
+
+export type TriangleSupportPlane =
+  | { kind: 'face'; refs: string[] }
+  | { kind: 'section'; id: string }
+  | { kind: 'coordinate'; plane: CoordinatePlane };
 
 /** The way a point is specified. Everything except 'coords' is computed from other points. */
 export type PointDef =
@@ -22,6 +27,10 @@ export type PointDef =
   | { kind: 'on-plane'; refs: string[]; form?: PointPlaneForm; solve: CoordinateAxis; first: string; second: string }
   /** The image of a point under the translation by the vector from `a` to `b`. */
   | { kind: 'translate'; point: string; a: string; b: string }
+  /** A point on the ray from A through B, at the given distance from A. */
+  | { kind: 'ray-length'; a: string; b: string; length: OffsetLength }
+  /** The third vertex by two distances, on the chosen side of the directed base in its plane. */
+  | { kind: 'sss-point'; a: string; b: string; plane: TriangleSupportPlane; fromA: OffsetLength; fromB: OffsetLength; side: 1 | -1 }
   /**
    * A vertex of the parallelepiped that has a tetrahedron's four vertices for the ends of its face
    * diagonals: (x + y + z − w) / 2 over the tetrahedron's vertices, where `minus` is the one taken

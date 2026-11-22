@@ -51,6 +51,8 @@ export function usesFrame(def: PointDef): boolean {
 /** Exact constructions with no solver reading. */
 export function usesUnreadConstruction(def: PointDef): boolean {
   return (
+    def.kind === 'ray-length' ||
+    def.kind === 'sss-point' ||
     def.kind === 'triangle-point' ||
     def.kind === 'bisector-foot' ||
     def.kind === 'common-perpendicular' ||
@@ -101,6 +103,8 @@ export function solverFrameView(source: Scene): SolverFrameView {
               ? FACE_TRACE_CONSTRUCTION(name)
               : seed.def.kind === 'dihedral-arm'
                 ? tr('Точка {{0}} зависит от построения линейного угла. Площадка пока не решает задачи с такими построениями.', [name])
+                  : seed.def.kind === 'ray-length' || seed.def.kind === 'sss-point'
+                    ? LENGTH_CONSTRUCTION(name)
             : usesUnreadConstruction(seed.def)
               ? UNREAD_CONSTRUCTION(name)
               : FRAME_CONSTRUCTION(name);
@@ -132,3 +136,6 @@ const UNREAD_CONSTRUCTION = (name: string): string =>
 
 const SPHERE_INTERSECTION_CONSTRUCTION = (name: string): string =>
   tr('Точка {{0}} зависит от пересечения прямой со сферой; площадка пока не решает задачи с такими построениями', [name]);
+
+const LENGTH_CONSTRUCTION = (name: string): string =>
+  tr('Точка {{0}} зависит от построения по длинам; площадка пока не решает задачи с такими построениями', [name]);

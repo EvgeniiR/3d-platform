@@ -29,6 +29,8 @@ import {
 import {
   type BodyRadius,
   type InscriptionKind,
+  type OffsetLength,
+  type TriangleSupportPlane,
   type PointDef,
   type Scene,
   type SceneBody,
@@ -516,6 +518,25 @@ export function onLineEquationParts(
  * exist yet; every surface that has a point passes its id, and none of them writes a letter
  * of its own.
  */
+export function describeOffsetLength(scene: Scene, length: OffsetLength, typed?: string): string {
+  return length.kind === 'expr' ? (typed ?? length.value) : lineNameForDisplay(scene, length.from, length.to);
+}
+
+export function trianglePlaneName(scene: Scene, plane: TriangleSupportPlane): string {
+  switch (plane.kind) {
+    case 'coordinate':
+      return coordinatePlaneLabel(plane.plane);
+    case 'face':
+      return faceName(scene, plane.refs);
+    case 'section': {
+      const section = scene.sections.find((candidate) => candidate.id === plane.id);
+      if (!section) return tr('удалённая плоскость');
+      const label = section.target === SPACE_TARGET ? (spacePlaneLabel(section) ?? sectionPlaneName(scene, section)) : sectionPlaneName(scene, section);
+      return planeShare(section.shift)?.n ? `∥ ${label}` : label;
+    }
+  }
+}
+
 export function describeDefinition(
   scene: Scene,
   edges: ReadonlySet<string>,
@@ -705,9 +726,22 @@ export function describeDefinition(
         lineNameForDisplay(scene, def.on[0], def.on[1]),
         lineNameForDisplay(scene, def.other[0], def.other[1]),
       ]);
+    case 'ray-length':
+      return tr('на луче {{0}}{{1}} на расстоянии {{2}} от {{0}}', [
+        pointName(scene, def.a),
+        pointName(scene, def.b),
+        describeOffsetLength(scene, def.length, lengthText),
+      ]);
+    case 'sss-point':
+      return tr('в плоскости {{0}} на расстоянии {{1}} от {{2}} и {{3}} от {{4}}', [
+        trianglePlaneName(scene, def.plane),
+        describeOffsetLength(scene, def.fromA),
+        pointName(scene, def.a),
+        describeOffsetLength(scene, def.fromB),
+        pointName(scene, def.b),
+      ]);
     case 'normal-offset': {
-      const length =
-        def.length.kind === 'expr' ? (lengthText ?? def.length.value) : lineNameForDisplay(scene, def.length.from, def.length.to);
+      const length = describeOffsetLength(scene, def.length, lengthText);
       const args = [definitionPlaneName(scene, def), pointName(scene, def.point), length, pointName(scene, def.toward)];
       return def.opposite === true
         ? tr(

@@ -112,6 +112,14 @@ export function definitionShape(def: PointDef): object {
     case 'common-perpendicular':
     case 'dihedral-arm':
       return def;
+    case 'ray-length':
+      return { ...def, length: def.length.kind === 'expr' ? { kind: 'expr' } : def.length };
+    case 'sss-point':
+      return {
+        ...def,
+        fromA: def.fromA.kind === 'expr' ? { kind: 'expr' } : def.fromA,
+        fromB: def.fromB.kind === 'expr' ? { kind: 'expr' } : def.fromB,
+      };
     case 'normal-offset':
       // The height typed is a value, and a value is not part of the question (D-024); a height taken
       // from two points keeps them, as they are part of the construction.

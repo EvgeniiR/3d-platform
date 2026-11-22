@@ -26,6 +26,8 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'origin':
     case 'on-plane':
     case 'translate':
+    case 'ray-length':
+    case 'sss-point':
     case 'tetrahedron-box':
     case 'on-circle':
     case 'cross-circle':

@@ -10,10 +10,11 @@ import { CircleForm } from './CircleForm';
 import { SectionForm } from './SectionForm';
 import { BodyForm } from './BodyForm';
 import { DerivedPointForm } from './DerivedPointForm';
+import { LengthConstructionForm } from './LengthConstructionForm';
 import { MarkForm } from './MarkForm';
 import '../authoring.css';
 
-type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark';
+type ConstructionKind = 'point' | 'segment' | 'circle' | 'section' | 'plane' | 'body' | 'mark' | 'length-on-ray' | 'triangle-by-lengths';
 
 /**
  * The results the panel offers. Where there is neither a polyhedron nor a body there is nothing to cut,
@@ -23,6 +24,9 @@ function constructionKinds(planesOnly: boolean): { value: ConstructionKind; labe
   return [
     { value: 'point', label: tr('Точка'), purpose: tr('Координаты, середина, отношение, центр или проекция') },
     { value: 'segment', label: tr('Отрезок'), purpose: tr('Соединить две точки на чертеже') },
+    { value: 'length-on-ray', label: tr('Длина на луче'), purpose: tr('Отложить заданную длину от начала луча') },
+    { value: 'triangle-by-lengths', label: tr('Треугольник по длинам'), purpose: tr('Найти третью вершину в выбранной плоскости') },
+
     { value: 'circle', label: tr('Окружность'), purpose: tr('Вписанная в грань или описанная около грани') },
     ...(planesOnly
       ? [{ value: 'section' as const, label: tr('Плоскость'), purpose: tr('Задать плоскость в пространстве') }]
@@ -135,6 +139,12 @@ export function AddObjectPanel(props: FigurePanelProps): ReactNode {
         <SegmentForm {...props} dispatch={formDispatch} />
         <p className="hint">{tr('Укажите два конца отрезка на чертеже: существующие точки или места на поверхности фигуры.')}</p>
         <Button onClick={() => startTool('draw')}>{tr('Выбрать концы на чертеже')}</Button>
+      </div>
+      <div hidden={kind !== 'length-on-ray'} inert={kind !== 'length-on-ray'}>
+        <LengthConstructionForm {...props} kind="ray-length-form" active={kind === 'length-on-ray' && props.selections.length === 0} dispatch={formDispatch} />
+      </div>
+      <div hidden={kind !== 'triangle-by-lengths'} inert={kind !== 'triangle-by-lengths'}>
+        <LengthConstructionForm {...props} kind="triangle-lengths-form" active={kind === 'triangle-by-lengths' && props.selections.length === 0} dispatch={formDispatch} />
       </div>
       <div hidden={kind !== 'circle'} inert={kind !== 'circle'}>
         <CircleForm scene={props.state.scene} faces={props.faces} dispatch={formDispatch} />

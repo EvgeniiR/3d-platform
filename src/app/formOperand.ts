@@ -12,6 +12,8 @@ export interface FormOperandRequest {
   pick: (selection: SceneObjectSelection) => boolean;
   /** The capture stays open after an accepted pick, until the teacher ends it: a list that takes several objects. */
   keep?: true;
+  /** Keep the contextual form's selected source while a missing operand is picked. */
+  retainSource?: true;
 }
 export const formOperandKinds = (kind: FormOperandKind): readonly OperandKind[] => (kind === 'plane' ? ['face', 'section'] : [kind]);
 
@@ -25,6 +27,10 @@ export function formOperandValue(kind: FormOperandKind, selection: SceneObjectSe
   if (selection.kind === 'face') {
     const key = canonicalFaceKey(selection.ids);
     return values.find((value) => (kind === 'plane' ? value === `face:${key}` : canonicalFaceKey(value.split('|')) === key)) ?? null;
+  }
+  if (selection.kind === 'segment' || selection.kind === 'edge') {
+    const value = canonicalEdgeKey(...selection.pointIds);
+    return values.includes(value) ? value : null;
   }
   if ('id' in selection) {
     const value = kind === 'plane' ? `section:${selection.id}` : selection.id;
