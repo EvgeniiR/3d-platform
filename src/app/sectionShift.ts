@@ -119,6 +119,8 @@ export type SectionShiftPlan =
       shifted: boolean;
       share: Rat;
       stops: Rat[];
+      /** The slider goes opposite the plane's normal so that horizontal sections rise to the right. */
+      reversed: boolean;
       /** The stop the slider stands at. */
       index: number;
       /** Where «−» and «+» go; `null` at the end of the range. */
@@ -161,6 +163,7 @@ export function planSectionShift(
     shifted,
     share,
     stops,
+    reversed: flipped,
     index: nearestStop(stops, share),
     lower: stepShift(increasing, share, flipped ? 1 : -1),
     higher: stepShift(increasing, share, flipped ? -1 : 1),

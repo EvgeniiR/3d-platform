@@ -1896,7 +1896,7 @@ function ScopedApp({
                 the notes' own tools, which take that corner, and from a drawer, whose panel already
                 shows the step in full. */}
                 <div className="drawing-overlays">
-                  {withFigure ? <PlaybackBar playback={playback} /> : null}
+                  {withFigure ? <PlaybackBar playback={playback} scale={state.scale} hidden={hidden} /> : null}
                   {stepRemoteShown && readSolution && !sceneNotes.editing ? <StepCaption state={state} solution={readSolution} /> : null}
                 </div>
                 <div className={`center-views center-views--${layout}`}>

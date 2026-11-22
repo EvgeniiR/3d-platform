@@ -7,6 +7,7 @@ import type { ResolvedSection } from '../../model/sections';
 import { sectionShifted, taskFieldOfSection } from '../../app/sectionConstructions';
 import { planSectionShift } from '../../app/sectionShift';
 import { isLevelSection } from '../../app/liquidLevel';
+import { appearsAtStep } from '../../app/visibility';
 import { shareText } from '../../model/definitions';
 import { sectionPlaneRef } from '../../model/sceneObjects';
 import { coordinatePlaneOf } from '../../model/planeRef';
@@ -21,6 +22,7 @@ import { planeEquation } from '../../model/relations';
 import type { SceneObjectSelection } from '../../app/selection';
 import { ObjectStyleEditor } from './ObjectStyleEditor';
 import type { InspectorContext } from './inspectorContext';
+import { SectionExploration } from './SectionExploration';
 
 /**
  * What a section is, in the words its definition gives it.
@@ -94,25 +96,27 @@ export function SectionShiftControl({
   resolved,
   faces,
   section,
-  drawn,
+  cut,
   scale,
   dispatch,
   openAtStart = false,
+  allowExploration,
 }: {
   scene: Scene;
   resolved: ResolvedScene;
   faces: readonly FigureFace[];
   section: SceneSection;
-  /** The section resolved to a shape; if not, its own reason already explains the rest. */
-  drawn: boolean;
+  cut: ResolvedSection | undefined;
   scale: MeasureScale;
   dispatch: (action: Action) => void;
   /** The water of a liquid level shows the control at once: it is the way to move the level. */
   openAtStart?: boolean;
+  allowExploration: boolean;
 }): ReactNode {
   const legendId = useId();
   const controlsId = useId();
   const [expanded, setExpanded] = useState(() => openAtStart || sectionShifted(section));
+  const [exploring, setExploring] = useState(false);
   const plan = useMemo(() => planSectionShift(scene, resolved, faces, section, scale), [scene, resolved, faces, section, scale]);
   // One gesture, one key. A new key starts on arrival (focus) and whenever a pointer goes
   // down; the pointer's release starts another, so arrow keys pressed after a drag are an
@@ -138,7 +142,7 @@ export function SectionShiftControl({
     };
   }, []);
 
-  if (!plan.offered && !plan.shifted && !drawn) return null;
+  if (!plan.offered && !plan.shifted && !cut?.geometry) return null;
   const move = (share: string, withGesture: boolean): void => {
     if (withGesture && gesture.current.key === '') nextGesture();
     dispatch({
@@ -237,6 +241,25 @@ export function SectionShiftControl({
               </div>
             ) : null}
             {status}
+            {plan.offered && allowExploration ? (
+              <>
+                <Button variant="ghost" className="btn--row" ariaExpanded={exploring} onClick={() => setExploring(!exploring)}>
+                  {tr('Измерения при движении')}
+                </Button>
+                {exploring ? (
+                  <SectionExploration
+                    scene={scene}
+                    resolved={resolved}
+                    faces={faces}
+                    section={section}
+                    cut={cut}
+                    scale={scale}
+                    share={plan.share}
+                    reversed={plan.reversed}
+                  />
+                ) : null}
+              </>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -315,7 +338,8 @@ export function inspectSection(ctx: InspectorContext, selection: Extract<SceneOb
         resolved={props.resolved}
         faces={props.faces}
         section={section}
-        drawn={Boolean(resolved?.geometry)}
+        cut={resolved}
+        allowExploration={!section.hidden && appearsAtStep(state, { kind: 'section', id: section.id }) === null}
         scale={state.scale}
         dispatch={dispatch}
       />
