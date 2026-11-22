@@ -3,7 +3,7 @@ import { playbackRefusal } from './pointPlayback';
 import { playbackPlan } from '../model/pointPlayback';
 import { tr } from '../i18n/messages';
 import { triangleActions } from './triangleObjectActions';
-import { describePolygon, resolvePolygonBoundary, scenePolygons } from '../model/polygons';
+import { describePolygon, polygonErrorText, resolvePolygonBoundary, scenePolygons } from '../model/polygons';
 import { polyhedronFaceName } from './polyhedronFaces';
 /**
  * What can be done to the object the teacher has in front of them.
@@ -231,6 +231,8 @@ type WorkspaceCommand =
   | 'ray-length-form'
   | 'ray-length-source-form'
   | 'triangle-lengths-form'
+  /** Open the selected polygon's transformation form. */
+  | 'transform-polygon'
   /** Fit the flat drawing — the net or the projection. */
   | 'fit-flat';
 
@@ -1678,12 +1680,23 @@ function circleActions(scene: Scene, id: string, place: ScenePickHit | null): Ob
 }
 
 function polygonActions(context: ObjectActionContext, id: string): ObjectAction[] {
-  const polygon = scenePolygons(context.state.scene).find((candidate) => candidate.id === id);
+  const scene = context.state.scene;
+  const polygon = scenePolygons(scene).find((candidate) => candidate.id === id);
   if (!polygon) return [];
+  const resolved = resolveScene(scene);
+  const boundary = resolvePolygonBoundary(resolved, polygon.refs);
   const triangle = polygon.refs.length === 3;
   const noun = triangle ? tr('треугольник') : tr('многоугольник');
   return [
-    ...(triangle ? triangleActions(context, polygon) : []),
+    {
+      id: 'transform-polygon',
+      label: tr('Построить образ…'),
+      effect: command('transform-polygon'),
+      disabled: boundary.error !== undefined,
+      hint: boundary.error === undefined ? undefined : polygonErrorText(boundary.error),
+      menu: true,
+    },
+    ...(triangle && boundary.positions ? triangleActions(context, polygon, resolved) : []),
     thicknessAction({ one: noun, of: triangle ? tr('треугольника') : tr('многоугольника'), bold: tr('жирным') }, polygon.bold, {
       type: 'toggle-polygon-bold',
       id,

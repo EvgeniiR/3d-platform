@@ -320,6 +320,14 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
       same: [],
       other: [{ kind: 'reflect-point', point: d, center: c }],
     },
+    homothety: {
+      base: { kind: 'homothety', point: c, center: d, factor: '-2' },
+      same: [{ kind: 'homothety', point: c, center: d, factor: '-4/2' }],
+      other: [
+        { kind: 'homothety', point: d, center: c, factor: '-2' },
+        { kind: 'homothety', point: c, center: d, factor: '2' },
+      ],
+    },
     'reflect-plane': {
       base: { kind: 'reflect-plane', point: c, refs: face },
       same: [

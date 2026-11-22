@@ -42,6 +42,9 @@ export interface FigurePanelProps {
   onTurnToFace?: (ids: readonly string[]) => void;
   /** Play a point along its line (a workspace command, not a document change). */
   onPlayPoint?: (pointId: string) => void;
+  polygonTransformId?: string | null;
+  onOpenPolygonTransform?: (id: string) => void;
+  onClosePolygonTransform?: () => void;
   /** The polyhedron's edges: the labels use them to tell an edge from a drawn segment. */
   edges: ReadonlySet<string>;
   /**

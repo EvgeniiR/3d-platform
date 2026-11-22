@@ -106,6 +106,7 @@ export function definitionShape(def: PointDef): object {
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
+    case 'homothety':
     case 'reflect-plane':
     case 'triangle-point':
     case 'bisector-foot':

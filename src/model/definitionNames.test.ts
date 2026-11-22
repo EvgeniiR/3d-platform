@@ -343,6 +343,7 @@ describe('every letter of a definition is a name the figure gave out', () => {
         { kind: 'normal-offset', point: c, refs: face, length: { kind: 'to-point', from: a, to: b }, toward: d, opposite: true },
       ],
       'reflect-point': [{ kind: 'reflect-point', point: c, center: d }],
+      homothety: [{ kind: 'homothety', point: c, center: d, factor: '-2' }],
       'reflect-plane': [
         { kind: 'reflect-plane', point: c, refs: face },
         { kind: 'reflect-plane', point: c, refs: [d, ...face], form: 'parallel-plane' },

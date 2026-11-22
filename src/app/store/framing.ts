@@ -1,5 +1,5 @@
 /**
- * The camera follows a coordinate construction: the points it created are named in a request the
+ * The camera follows certain constructions: the points it created are named in a request the
  * scene answers by fitting the figure when some of them are off the canvas (`Viewport.fitToShow`).
  */
 
@@ -25,13 +25,14 @@ export function withFitRequest(before: AppState, after: AppState): AppState {
 
 /**
  * The actions after which the camera follows what they built: the point of the first-point card,
- * the rectangular box (or rectangle) and the radius vector's legs. Every other change of the scene
- * leaves the view where the teacher put it.
+ * the rectangular box (or rectangle), the radius vector's legs and the image of a polygon.
+ * Other scene edits leave the view where the teacher put it.
  */
 export function followsConstruction(action: Action): boolean {
   return (
     action.type === 'complete-coordinate-box' ||
     action.type === 'decompose-radius-vector' ||
+    action.type === 'transform-polygon' ||
     (action.type === 'add-derived-point' && action.reveal === true && action.def.kind === 'coords')
   );
 }

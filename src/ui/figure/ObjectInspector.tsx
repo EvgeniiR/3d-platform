@@ -23,6 +23,7 @@ import type { InspectorContext } from './inspectorContext';
 import { LengthConstructionForm, type LengthFormKind } from './LengthConstructionForm';
 import { inspectPolygon } from './PolygonInspector';
 import { inspectPoint } from './PointInspector';
+import { PolygonTransformForm } from './PolygonTransformForm';
 import { inspectFace, inspectPolyhedronFace, inspectCircle, inspectPolyhedron, inspectBody } from './ShapeInspectors';
 
 export function ObjectInspector(
@@ -71,6 +72,10 @@ export function ObjectInspector(
     ) {
       props.onCancelFormOperand?.();
       setLengthForm(action.effect.command);
+      return;
+    }
+    if (action.effect.kind === 'command' && action.effect.command === 'transform-polygon' && selection.kind === 'polygon') {
+      props.onOpenPolygonTransform?.(selection.id);
       return;
     }
     // An action short of an object opens its request instead of building: from here a
@@ -181,6 +186,7 @@ export function ObjectInspector(
   const nameOf = (id: string) => pointName(scene, id);
   const positionOf = (id: string) => props.resolved.byId.get(id)?.position ?? null;
   const title = describeSelection(scene, props.faces, selection, props.state) ?? tr('Объект');
+  const transformOpen = selection.kind === 'polygon' && props.polygonTransformId === selection.id;
 
   const shell = (heading: string, body: ReactNode, measure: readonly Measurement[] = [], reserveMeasureSlot = false): ReactNode => (
     <div className="context-panel object-inspector" data-figure-route="inspector" data-inspects={selection.kind}>
@@ -194,6 +200,7 @@ export function ObjectInspector(
         />
       ) : null}
       <ContextPanelHeader
+        key={transformOpen ? 'transform' : 'inspect'}
         title={heading}
         backLabel={backLabel}
         onBack={onBack}
@@ -214,7 +221,7 @@ export function ObjectInspector(
     </div>
   );
 
-  if (lengthForm) {
+  if (later === null && lengthForm) {
     const close = () => {
       props.onCancelFormOperand?.();
       setLengthForm(null);
@@ -238,6 +245,19 @@ export function ObjectInspector(
           }}
         />
       </div>
+    );
+  }
+
+  if (later === null && transformOpen && props.onClosePolygonTransform) {
+    return shell(
+      title,
+      <PolygonTransformForm
+        scene={scene}
+        resolved={props.resolved}
+        id={selection.id}
+        onClose={props.onClosePolygonTransform}
+        dispatch={dispatch}
+      />,
     );
   }
 

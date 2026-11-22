@@ -1149,6 +1149,9 @@ function ScopedApp({
     clearSelectionOnMiss,
     openContextMenu,
     runMenuAction,
+    polygonTransformId,
+    openPolygonTransform,
+    closePolygonTransform,
   } = useObjectInteraction({
     state,
     dispatch,
@@ -1675,6 +1678,9 @@ function ScopedApp({
                     sceneShown={withFigure}
                     onPlayPoint={playback.start}
                     onLengthPreview={setLengthPreview}
+                    polygonTransformId={polygonTransformId}
+                    onOpenPolygonTransform={openPolygonTransform}
+                    onClosePolygonTransform={closePolygonTransform}
                     onTurnToFace={(ids) => sceneController.current?.turnToFace(ids)}
                     edges={topologyEdges}
                     selections={selectedObjects}

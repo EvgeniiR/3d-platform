@@ -5,6 +5,7 @@
 
 import { tr } from '../i18n/messages';
 import { cosDeg, tryParseExact } from '../math/parse';
+import { radEq, radIsZero } from '../math/rad';
 import { rat, ratEq, ratIsZero, ratSign, type Rat } from '../math/rational';
 import { samePlaneRef, type PointPlaneForm } from './planeRef';
 import { type BodyRadius, type NewBody, type OffsetLength, type PointDef, type SceneCircle, type TriangleSupportPlane } from './types';
@@ -67,6 +68,15 @@ export function parseRatioPart(text: string): { ok: true; value: Rat } | { ok: f
   const parsed = parseRationalPart(text);
   if (!parsed.ok) return parsed;
   if (ratSign(parsed.value) < 0) return { ok: false, error: tr('Часть отношения не может быть отрицательной') };
+  return parsed;
+}
+
+/** The nonzero, dimensionless factor of a homothety. */
+export function parseHomothetyFactor(text: string): ReturnType<typeof tryParseExact> {
+  const parsed = tryParseExact(text);
+  if (parsed.ok && radIsZero(parsed.value)) {
+    return { ok: false, error: tr('При коэффициенте 0 все вершины совпадут с центром.') };
+  }
   return parsed;
 }
 
@@ -236,6 +246,7 @@ export function definitionRefs(def: PointDef): string[] {
     case 'normal-offset':
       return [def.point, ...def.refs, def.toward, ...lengthRefs(def.length)];
     case 'reflect-point':
+    case 'homothety':
       return [def.point, def.center];
     case 'rim-angle':
     case 'sphere-angle':
@@ -336,6 +347,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
         length: mapLength(def.length, map),
       };
     case 'reflect-point':
+    case 'homothety':
       return { ...def, point: map(def.point), center: map(def.center) };
     default: {
       const unhandled: never = def;
@@ -390,6 +402,7 @@ export function definitionBodyId(def: PointDef): string | null {
     case 'foot-line':
     case 'normal-offset':
     case 'reflect-point':
+    case 'homothety':
     case 'reflect-plane':
     case 'triangle-point':
     case 'bisector-foot':
@@ -549,6 +562,13 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       // Directed and not symmetric at all: the mirror image of P about C is not the mirror
       // image of C about P, and swapping the two names another point entirely.
       return b.kind === 'reflect-point' && a.point === b.point && a.center === b.center;
+    case 'homothety': {
+      if (b.kind !== 'homothety' || a.point !== b.point || a.center !== b.center) return false;
+      if (a.factor === b.factor) return true;
+      const first = parseHomothetyFactor(a.factor);
+      const second = parseHomothetyFactor(b.factor);
+      return first.ok && second.ok && radEq(first.value, second.value);
+    }
     case 'triangle-point':
       // The triangle has no first vertex: any order of the three names the same centre.
       return b.kind === 'triangle-point' && a.centre === b.centre && sameSet(a.refs, b.refs);

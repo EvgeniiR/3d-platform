@@ -120,6 +120,8 @@ export type PointDef =
   | { kind: 'foot-line'; point: string; a?: undefined; b?: undefined; axis: CoordinateAxis }
   /** The point symmetric to the given one about a point: the diametrically opposite one. */
   | { kind: 'reflect-point'; point: string; center: string }
+  /** The image of a point under homothety about center, even when the point lies at center. */
+  | { kind: 'homothety'; point: string; center: string; factor: string }
   /** The point symmetric to the given one about the plane of a face; the plane is as in `foot-plane`. */
   | { kind: 'reflect-plane'; point: string; refs: string[]; form?: PlaneForm }
   /**

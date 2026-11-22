@@ -59,6 +59,7 @@ export function usesUnreadConstruction(def: PointDef): boolean {
     def.kind === 'dihedral-arm' ||
     def.kind === 'surface-route-crossing' ||
     def.kind === 'cross-sphere' ||
+    def.kind === 'homothety' ||
     (def.kind === 'cross-plane' && def.b !== undefined && def.bounds !== undefined)
   );
 }

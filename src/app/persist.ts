@@ -38,6 +38,7 @@ import {
   definitionSectionId,
   definitionRefs,
   parseAnglePart,
+  parseHomothetyFactor,
   parseRationalPart,
   parseRatioPart,
   shareText,
@@ -642,6 +643,15 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       }
       if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
       return { kind: 'foot-line', point: value.point, a: value.a, b: value.b };
+    }
+    case 'homothety': {
+      if (!isString(value.point) || !isString(value.center)) return issues.error(path, tr('нужны точка и центр гомотетии'));
+      if (!isString(value.factor)) return issues.error(`${path}.factor`, tr('нужно выражение, записанное текстом'));
+      const factor = canonicalExpression(value.factor);
+      const parsed = parseHomothetyFactor(factor);
+      return parsed.ok
+        ? { kind: 'homothety', point: value.point, center: value.center, factor }
+        : issues.error(`${path}.factor`, parsed.error);
     }
     case 'reflect-point': {
       if (!isString(value.point) || !isString(value.center)) {
@@ -2523,6 +2533,8 @@ export function canonicalScene(scene: Scene): Scene {
         return def.length.kind === 'expr'
           ? { ...item, def: { ...def, length: { kind: 'expr', value: canonicalExpression(def.length.value) } } }
           : item;
+      case 'homothety':
+        return { ...item, def: { ...def, factor: canonicalExpression(def.factor) } };
       case 'rim-angle':
         return { ...item, def: { ...def, angle: canonicalExpression(def.angle) } };
       case 'sphere-angle':

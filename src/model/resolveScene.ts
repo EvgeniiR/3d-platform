@@ -43,7 +43,7 @@ import { coneSphere, polyhedronSphere } from './sphereCenters';
 import { axisDirection, axisFoot, axisLabel } from './coordinateFrame';
 import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type PlaneDef, type PointPlaneForm } from './planeRef';
 import { SPACE_TARGET, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
-import { definitionPlaneRef, parseRatioParts, planeShare } from './definitions';
+import { definitionPlaneRef, parseHomothetyFactor, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
 import { rayLengthPosition, squaredLength, triangleVerticesByLengths } from './lengthConstructions';
 import { sectionPlaneRef } from './sceneObjects';
@@ -612,6 +612,18 @@ export function resolveScene(scene: Scene): ResolvedScene {
             return { position: null, error: tr('Проекции нет: прямая вырождена или значение не выражается') };
           }
           return { position: foot, error: null };
+        }
+        case 'homothety': {
+          const point = dependency(def.point);
+          const center = dependency(def.center);
+          if ('error' in point) return { position: null, error: point.error };
+          if ('error' in center) return { position: null, error: center.error };
+          const factor = parseHomothetyFactor(def.factor);
+          if (!factor.ok) return { position: null, error: factor.error };
+          return {
+            position: vAdd(center.position, vScale(vSub(point.position, center.position), factor.value)),
+            error: null,
+          };
         }
         case 'reflect-point': {
           const from = dependency(def.point);

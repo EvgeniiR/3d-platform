@@ -48,6 +48,7 @@ export function isBodySurfaceDef(def: PointDef): def is BodySurfaceDef {
     case 'foot-plane':
     case 'foot-line':
     case 'reflect-point':
+    case 'homothety':
     case 'normal-offset':
     case 'reflect-plane':
     case 'triangle-point':
