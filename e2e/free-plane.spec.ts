@@ -782,9 +782,10 @@ test('a bisector plane and an equation plane are available in the plane form and
   await expect(panel.getByTestId('section-refusal')).toHaveText('Такая плоскость уже построена.');
   await expect(build).toBeDisabled();
 
+  const savedPointNames = (await pointLabels(page).allTextContents()).map((name) => name.trim());
   await waitForSavedDraft(page, '"equation"');
   await page.reload();
-  await waitForScene(page);
+  await waitForScene(page, true, savedPointNames);
   await openObjectCatalog(page);
   await expect(rows(page, 'planes')).toHaveCount(2);
   await rows(page, 'planes').nth(1).click();
