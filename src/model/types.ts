@@ -87,6 +87,8 @@ export type PointDef =
     }
   /** An exact line-circle intersection, ordered along the directed line A → B. */
   | { kind: 'cross-circle'; circleId: string; a: string; b: string; branch: 'first' | 'second' }
+  /** A line–sphere intersection, ordered along the directed line A → B. */
+  | { kind: 'cross-sphere'; bodyId: string; a: string; b: string; branch: 'first' | 'second' }
   /** The intersection point of lines AB and CD. */
   | { kind: 'cross-lines'; a: string; b: string; along?: undefined; c: string; d: string }
   /** The same, the first line being «through A, parallel to the line `along[0]along[1]`». */

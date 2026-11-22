@@ -42,6 +42,7 @@ function linesOf(def: PointDef): [string, string][] {
   // A line «through A, parallel to SC» is not a drawn line: it names no pair of ends.
   // A coordinate axis is a reference, not a line the figure names by its ends.
   if (def.kind === 'on-line') return def.axis === undefined ? [[def.a, def.b]] : [];
+  if (def.kind === 'cross-sphere') return [[def.a, def.b]];
   if (def.kind === 'cross-plane') return def.b === undefined ? [] : [[def.a, def.b]];
   // The foot of the common perpendicular lies on the first line, and may lie past the end of a segment.
   if (def.kind === 'common-perpendicular') return [[def.on[0], def.on[1]]];

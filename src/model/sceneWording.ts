@@ -609,6 +609,16 @@ export function describeDefinition(
         : tr('удалённой окружностью');
       return tr('пересечение прямой {{0}} с {{1}}', [lineNameForDisplay(scene, def.a, def.b), which]);
     }
+    case 'cross-sphere': {
+      const body = scene.bodies.find((item) => item.id === def.bodyId);
+      const line = lineNameForDisplay(scene, def.a, def.b);
+      const center = body?.kind === 'sphere' ? pointName(scene, body.center) : null;
+      if (center === null) return tr('пересечение прямой {{0}} с удалённой сферой', [line]);
+      const direction = [pointName(scene, def.a), pointName(scene, def.b)];
+      return def.branch === 'first'
+        ? tr('первое пересечение прямой {{0}} со сферой с центром {{1}} в направлении от {{2}} к {{3}}', [line, center, ...direction])
+        : tr('второе пересечение прямой {{0}} со сферой с центром {{1}} в направлении от {{2}} к {{3}}', [line, center, ...direction]);
+    }
     case 'on-circle': {
       const circle = scene.circles.find((item) => item.id === def.circleId);
       return circle

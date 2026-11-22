@@ -464,6 +464,13 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       if (value.branch !== 'first' && value.branch !== 'second') return issues.error(`${path}.branch`, tr('неизвестная точка пересечения'));
       return { kind: 'cross-circle', circleId: value.circleId, a: value.a, b: value.b, branch: value.branch };
     }
+    case 'cross-sphere': {
+      if (!isString(value.bodyId) || value.bodyId === '') return issues.error(`${path}.bodyId`, tr('нужно имя круглого тела'));
+      if (!isString(value.a) || !isString(value.b)) return issues.error(path, tr('нужны две точки прямой (a и b)'));
+      if (value.a === value.b) return issues.error(path, tr('для прямой нужны две различные точки'));
+      if (value.branch !== 'first' && value.branch !== 'second') return issues.error(`${path}.branch`, tr('неизвестная точка пересечения'));
+      return { kind: 'cross-sphere', bodyId: value.bodyId, a: value.a, b: value.b, branch: value.branch };
+    }
     case 'on-circle': {
       if (!isString(value.circleId) || value.circleId === '') return issues.error(`${path}.circleId`, tr('нужно имя окружности'));
       if (value.chart !== 'positive' && value.chart !== 'negative')
@@ -1544,6 +1551,9 @@ function parseScene(raw: unknown, path: string, issues: Issues): Scene | null {
     if (point.def.kind === 'cone-sphere-center' && body.kind !== 'cone') {
       issues.error(`${path} → ${point.name}`, tr('центр шара конуса ссылается не на конус'));
     }
+    if (point.def.kind === 'cross-sphere' && body.kind !== 'sphere') {
+      issues.error(`${path} → ${point.name}`, tr('точка пересечения со сферой ссылается на другое круглое тело'));
+    }
     // `definitionBodyId` and this guard are both exhaustive; the latter narrows the union
     // for surface compatibility without duplicating the list of body-dependent kinds.
     if (!isBodySurfaceDef(point.def)) continue;
@@ -2403,6 +2413,7 @@ export function canonicalScene(scene: Scene): Scene {
       case 'translate':
       case 'tetrahedron-box':
       case 'cross-circle':
+      case 'cross-sphere':
       case 'midpoint':
       case 'polyhedron-center':
       case 'polyhedron-sphere-center':

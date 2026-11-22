@@ -84,7 +84,7 @@ import { getTaskSpec, slotIds } from '../solve/types';
 import type { StatementReference } from './document';
 import { questionFieldFilled } from './taskReadiness';
 import { fillSlotActions, slotAcceptsReference } from './slotFill';
-import { operandKind, type OperandKind, type SceneObjectSelection } from './selection';
+import { operandKind, selectionKey, type OperandKind, type SceneObjectSelection } from './selection';
 import { edgeLine, lineLabel, lineNoun, MISSING_LINE_NOUN, type LineFacts } from './segmentNames';
 import { flaggedHidden, hasHiddenObjects, hideableRef, namedByStatement, type HideableRef } from './visibility';
 import { describeRemovalOf, removalBetween } from './removal';
@@ -144,6 +144,8 @@ export interface OperandRequest {
   refusal: string;
   /** What the step now waiting can be filled with — data, so an action stays comparable. */
   accepts: readonly OperandKind[];
+  /** When only some objects of an accepted kind can answer the request. */
+  operandKeys?: readonly string[];
   /**
    * An open-ended request: `total` is then the most it takes, and the action can be finished
    * as soon as this many are named. The request bar shows “Done” from that moment; the
@@ -172,9 +174,9 @@ export function actionGroup(action: ObjectAction): ActionGroup {
 }
 
 /** Does this object fit the step now waiting? */
-export function acceptsOperand(request: Pick<OperandRequest, 'accepts'>, selection: SceneObjectSelection): boolean {
+export function acceptsOperand(request: Pick<OperandRequest, 'accepts' | 'operandKeys'>, selection: SceneObjectSelection): boolean {
   const kind = operandKind(selection);
-  return kind !== null && request.accepts.includes(kind);
+  return kind !== null && request.accepts.includes(kind) && (request.operandKeys?.includes(selectionKey(selection)) ?? true);
 }
 
 type WorkspaceCommand =

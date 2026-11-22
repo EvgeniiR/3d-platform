@@ -186,6 +186,15 @@ function samples(scene: Scene): Record<PointDef['kind'], Sample> {
         { kind: 'on-line', axis: 'x', t: '5/4' },
       ],
     },
+    'cross-sphere': {
+      base: { kind: 'cross-sphere', bodyId: 'body-a', a, b, branch: 'first' },
+      same: [],
+      other: [
+        { kind: 'cross-sphere', bodyId: 'body-a', a, b, branch: 'second' },
+        { kind: 'cross-sphere', bodyId: 'body-a', a: b, b: a, branch: 'first' },
+        { kind: 'cross-sphere', bodyId: 'body-b', a, b, branch: 'first' },
+      ],
+    },
     'cross-circle': {
       base: { kind: 'cross-circle', circleId: 'circle-a', a, b, branch: 'first' },
       same: [],

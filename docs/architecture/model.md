@@ -207,10 +207,10 @@ or another body's radius times an exact factor, so bodies form one graph and a c
 polyhedron (linear for the circumscribed one, face areas in the field for the inscribed one) and of a cone are
 point definitions (`src/model/sphereCenters.ts`); "inscribed in / circumscribed about" is recognized exactly from
 the current geometry (`src/model/bodyRelations.ts`) and drops from the name when an edit breaks it (D-013).
-Surface points and bodies are one dependency graph with stable `body-N` ids; rebuild and deletion propagate through both, so
-no surface point survives the body it names, and
-the same chart maps every such point to the cylinder, cone or frustum net (the radius of a frustum's circle is
-linear in the height share). The sphere's silhouette is a conceptual
+Surface points and bodies are one dependency graph with stable `body-N` ids. Rebuild and deletion propagate
+through both, and a placement chart maps each surface point to the cylinder, cone or frustum net (a frustum's
+circle radius is linear in the height share). Line–sphere intersections keep their branch along the defining
+line and share the circle's exact quadratic. The sphere's silhouette is a conceptual
 outline that polyhedron faces do not dash; the equator (D-083) is omitted when the view runs nearly along
 its axis. The axial section of a cylinder or cone is one exact undoable plan (`on-body` points at u = ±1
 plus the apex); there is none for a sphere (no distinguished plane, D-083). A round template has no

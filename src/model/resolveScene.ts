@@ -32,6 +32,7 @@ import { bisectorFoot, commonPerpendicular, commonPerpendicularFailureText, tria
 import { type BodyGeometry, sceneBodyLookup } from './bodies';
 import { circleGeometry } from './circles';
 import { intersectLineCircle } from './circleIntersection';
+import { intersectLineSphere, SPHERE_INTERSECTION_MISS } from './sphereIntersection';
 import { circlePointFrame, pointOnCircle } from './onCircle';
 import { bodySurfacePoint } from './bodySurface';
 import { recognizePolyhedronCenter } from './polyhedronCenter';
@@ -323,6 +324,21 @@ export function resolveScene(scene: Scene): ResolvedScene {
                 error:
                   def.branch === 'second' ? tr('Второй точки пересечения прямой с окружностью нет') : tr('Прямая не пересекает окружность'),
               };
+        }
+        case 'cross-sphere': {
+          const sphere = bodyGeometryOf(def.bodyId);
+          if (typeof sphere === 'string') return { position: null, error: sphere };
+          if (sphere.kind !== 'sphere') return { position: null, error: tr('Укажите сферу') };
+          const a = dependency(def.a);
+          const b = dependency(def.b);
+          if ('error' in a) return { position: null, error: a.error };
+          if ('error' in b) return { position: null, error: b.error };
+          const outcome = intersectLineSphere(sphere, a.position, b.position);
+          if (!outcome.ok) return { position: null, error: outcome.reason };
+          const hit = outcome.intersections.find((item) => item.branch === def.branch);
+          if (hit) return { position: hit.position, error: null };
+          const reason = outcome.intersections.length === 0 ? SPHERE_INTERSECTION_MISS : tr('Второй точки пересечения прямой со сферой нет');
+          return { position: null, error: reason };
         }
         case 'on-circle': {
           const circle = scene.circles.find((item) => item.id === def.circleId);
