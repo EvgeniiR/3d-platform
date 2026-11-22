@@ -60,7 +60,7 @@ test('the triangle form shows both mirror positions and constructs the one chose
   await submit.click();
   await expect(previewLabels.filter({ hasText: /^[12]$/ })).toHaveCount(0);
   const notice = panel.locator('.created-object-notice');
-  await expect(notice).toContainText('треугольник AB');
+  await expect(notice).toContainText('Треугольник ABM');
   await notice.getByRole('button', { name: 'Открыть свойства', exact: true }).click();
   await expect(page.locator('[data-inspects="polygon"]:visible')).toBeVisible();
 });

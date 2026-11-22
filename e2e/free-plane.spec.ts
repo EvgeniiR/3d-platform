@@ -763,16 +763,16 @@ test('a bisector plane and an equation plane are available in the plane form and
   const names = (await pointLabels(page).allTextContents()).map((name) => name.trim());
   await openConstructionForm(page, 'section');
   const panel = page.locator('.add-object-panel');
-  const mode = panel.getByLabel('Как задана плоскость');
+  const mode = panel.getByLabel('Как задана плоскость', { exact: true });
   const build = panel.getByRole('button', { name: 'Построить плоскость', exact: true });
   await mode.selectOption('bisector');
-  await panel.getByLabel('1-й конец отрезка').selectOption({ label: names[0] });
-  await panel.getByLabel('2-й конец отрезка').selectOption({ label: names[1] });
+  await panel.getByLabel('1-й конец отрезка', { exact: true }).selectOption({ label: names[0] });
+  await panel.getByLabel('2-й конец отрезка', { exact: true }).selectOption({ label: names[1] });
   await build.click();
   await expect(pointLabels(page)).toHaveCount(3);
 
   await mode.selectOption('equation');
-  const coefficients = ['A', 'B', 'C', 'D'].map((letter) => panel.getByLabel(`Коэффициент ${letter}`));
+  const coefficients = ['A', 'B', 'C', 'D'].map((letter) => panel.getByLabel(`Коэффициент ${letter}`, { exact: true }));
   for (const [index, value] of ['0', '0', '0', '2'].entries()) await coefficients[index].fill(value);
   await expect(panel.getByTestId('section-refusal')).toContainText('нулевой вектор нормали');
   await expect(build).toBeDisabled();
@@ -790,7 +790,7 @@ test('a bisector plane and an equation plane are available in the plane form and
   await rows(page, 'planes').nth(1).click();
   await expect(column(page).locator('.definition-card')).toContainText('z = 2');
   await page.getByRole('button', { name: 'Проекция', exact: true }).click();
-  const base = page.getByLabel('Относительно чего строить чертёж');
+  const base = page.getByLabel('Относительно чего строить чертёж', { exact: true });
   await base.selectOption({ label: 'β' });
   await expect(page.getByTestId('projection')).toBeVisible();
 });

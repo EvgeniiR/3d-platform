@@ -17,11 +17,14 @@ test('a teacher sizes a square pyramid from the perpendicular section area and r
   await page.getByLabel('Единица длины', { exact: true }).selectOption('unit:cm');
   await page.getByLabel('Сторона основания, см', { exact: true }).fill('1');
   const area = page.getByLabel('Площадь сечения через центр основания перпендикулярно ребру SC, см²', { exact: true });
-  await expect(page.getByText('Площадь этого сечения должна быть меньше половины площади основания.')).toBeVisible();
+  const invalidArea = page
+    .getByRole('tabpanel', { name: 'Построение', exact: true })
+    .getByText('Площадь этого сечения должна быть меньше половины площади основания.', { exact: true });
+  await expect(invalidArea).toBeVisible();
   await expect(page.getByLabel('z вершины S', { exact: true })).toHaveValue('4');
   await area.fill('sqrt(2)/3');
   await expect(page.getByLabel('z вершины S', { exact: true })).toHaveValue('2');
-  await expect(page.getByText('Площадь этого сечения должна быть меньше половины площади основания.')).toHaveCount(0);
+  await expect(invalidArea).toHaveCount(0);
   await expect(page.getByLabel('Высота, см', { exact: true })).toHaveCount(0);
 
   await openFigureRoute(page, 'overview');
