@@ -39,7 +39,7 @@ import {
   type SceneSection,
 } from './types';
 import { SPACE_TARGET, type TriangleCentre } from './types';
-import { definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs, sameSet } from './definitions';
+import { canonicalTrianglePoint, definitionPlaneRef, parseRationalPart, parseRatioPart, planeShare, sameRefs, sameSet } from './definitions';
 import { resolveScene } from './resolveScene';
 import { edgeName, faceEdges, faceName, faceRefsForDisplay, lineNameForDisplay, planeNames, pointName } from './sceneNames';
 import { canonicalEdgeKey, findPoint, sectionPlaneRef } from './sceneObjects';
@@ -765,14 +765,17 @@ export function describeDefinition(
         pointName(scene, def.b),
         describeOffsetLength(scene, def.length, lengthText),
       ]);
-    case 'sss-point':
-      return tr('в плоскости {{0}} на расстоянии {{1}} от {{2}} и {{3}} от {{4}}', [
-        trianglePlaneName(scene, def.plane),
-        describeOffsetLength(scene, def.fromA),
-        pointName(scene, def.a),
-        describeOffsetLength(scene, def.fromB),
-        pointName(scene, def.b),
+    case 'sss-point': {
+      const vertex = canonicalTrianglePoint(def);
+      return tr('в плоскости {{0}}, на стороне {{1}} от основания {{2}} → {{3}}, на расстоянии {{4}} от {{2}} и {{5}} от {{3}}', [
+        trianglePlaneName(scene, vertex.plane),
+        vertex.side === 1 ? 1 : 2,
+        pointName(scene, vertex.a),
+        pointName(scene, vertex.b),
+        describeOffsetLength(scene, vertex.fromA),
+        describeOffsetLength(scene, vertex.fromB),
       ]);
+    }
     case 'normal-offset': {
       const length = describeOffsetLength(scene, def.length, lengthText);
       const args = [definitionPlaneName(scene, def), pointName(scene, def.point), length, pointName(scene, def.toward)];

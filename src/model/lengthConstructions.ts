@@ -2,7 +2,7 @@ import type { Plane } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { parseExact } from '../math/parse';
 import { radAdd, radDiv, radFromInt, radIsZero, radMul, radNeg, radSign, radSqrt, radSub, type Rad } from '../math/rad';
-import { vAdd, vCross, vDot, vLenSq, vParallel, vScale, vSub, type V3 } from '../math/vec3';
+import { vAdd, vCross, vDot, vIsZero, vLenSq, vParallel, vScale, vSub, V3_ZERO, type V3 } from '../math/vec3';
 import type { OffsetLength } from './types';
 
 const positiveLength = () => tr('Длина должна быть положительной');
@@ -56,6 +56,27 @@ export function rayLengthPosition(a: V3, b: V3, length: OffsetLength, point: Poi
   const quotient = radDiv(lengthSq, square);
   const share = quotient === null ? null : radSqrt(quotient);
   return share === null ? tr('Положение точки на луче не выражается точно') : vAdd(a, vScale(direction, share));
+}
+
+/** The face's oriented area vector keeps its direction under cyclic shifts and negates under reversal. */
+export function triangleFacePlane(refs: readonly string[], point: PointLookup): Plane | string {
+  const positions: V3[] = [];
+  for (const ref of refs) {
+    const found = point(ref);
+    if ('error' in found) return found.error;
+    positions.push(found.position);
+  }
+  const [first, ...rest] = positions;
+  const offsets = rest.map((position) => vSub(position, first));
+  let normal = V3_ZERO;
+  for (let i = 1; i < offsets.length; i += 1) {
+    normal = vAdd(normal, vCross(offsets[i - 1], offsets[i]));
+  }
+  if (vIsZero(normal)) return tr('Обход грани не задаёт ориентированную плоскость');
+  if (offsets.some((offset) => !radIsZero(vDot(offset, normal)))) {
+    return tr('Точки выбранной грани не лежат в одной плоскости');
+  }
+  return { point: first, normal };
 }
 
 /** Two exact intersections of the distance circles, ordered by the direction normal × AB. */

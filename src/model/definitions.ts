@@ -195,10 +195,31 @@ function sameLength(a: OffsetLength, b: OffsetLength): boolean {
     : b.kind === 'to-point' && samePair(a.from, a.to, b.from, b.to);
 }
 
+/** Use point ids so renaming a vertex cannot change a face's reference direction. */
+export function canonicalTriangleFace(refs: readonly string[]): { refs: string[]; reversed: boolean } {
+  let first = 0;
+  for (let i = 1; i < refs.length; i += 1) {
+    if (refs[i] < refs[first]) first = i;
+  }
+  const forward = [...refs.slice(first), ...refs.slice(0, first)];
+  if (refs.length < 3 || forward[1] <= forward[forward.length - 1]) return { refs: forward, reversed: false };
+  return { refs: [forward[0], ...forward.slice(1).reverse()], reversed: true };
+}
+
+type SssPoint = Extract<PointDef, { kind: 'sss-point' }>;
+
+/** A reversed face traversal flips its normal. Flip the side code along with it. */
+export function canonicalTrianglePoint(def: SssPoint): SssPoint {
+  if (def.plane.kind !== 'face') return def;
+  const face = canonicalTriangleFace(def.plane.refs);
+  const side = face.reversed ? (def.side === 1 ? -1 : 1) : def.side;
+  return { ...def, plane: { kind: 'face', refs: face.refs }, side };
+}
+
 function sameTrianglePlane(a: TriangleSupportPlane, b: TriangleSupportPlane): boolean {
   switch (a.kind) {
     case 'face':
-      // The order fixes the normal and therefore the side of the triangle.
+      // The point definitions already use the same canonical winding.
       return b.kind === 'face' && sameRefs(a.refs, b.refs);
     case 'coordinate':
       return b.kind === 'coordinate' && a.plane === b.plane;
@@ -525,13 +546,24 @@ export function sameDefinition(a: PointDef, b: PointDef): boolean {
       return b.kind === 'translate' && a.point === b.point && a.a === b.a && a.b === b.b;
     case 'ray-length':
       return b.kind === 'ray-length' && a.a === b.a && a.b === b.b && sameLength(a.length, b.length);
-    case 'sss-point':
+    case 'sss-point': {
+      if (b.kind !== 'sss-point') return false;
+      const one = canonicalTrianglePoint(a);
+      const other = canonicalTrianglePoint(b);
+      if (!sameTrianglePlane(one.plane, other.plane)) return false;
       return (
-        b.kind === 'sss-point' &&
-        sameTrianglePlane(a.plane, b.plane) &&
-        ((a.a === b.a && a.b === b.b && a.side === b.side && sameLength(a.fromA, b.fromA) && sameLength(a.fromB, b.fromB)) ||
-          (a.a === b.b && a.b === b.a && a.side !== b.side && sameLength(a.fromA, b.fromB) && sameLength(a.fromB, b.fromA)))
+        (one.a === other.a &&
+          one.b === other.b &&
+          one.side === other.side &&
+          sameLength(one.fromA, other.fromA) &&
+          sameLength(one.fromB, other.fromB)) ||
+        (one.a === other.b &&
+          one.b === other.a &&
+          one.side !== other.side &&
+          sameLength(one.fromA, other.fromB) &&
+          sameLength(one.fromB, other.fromA))
       );
+    }
     case 'tetrahedron-box':
       // The three added terms are a set; the subtracted vertex is the role.
       return b.kind === 'tetrahedron-box' && a.minus === b.minus && sameSet(a.plus, b.plus);

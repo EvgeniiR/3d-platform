@@ -45,7 +45,7 @@ import { coordinatePlaneForm, formatPlane, readPlaneRef, resolvePlaneDef, type P
 import { SPACE_TARGET, type FaceTraceSource, type PointDef, type ResolvedPoint, type ResolvedScene, type Scene, type ScenePoint, type TriangleSupportPlane } from './types';
 import { definitionPlaneRef, parseHomothetyFactor, parseRatioParts, planeShare } from './definitions';
 import { planeNames } from './sceneNames';
-import { rayLengthPosition, squaredLength, triangleVerticesByLengths } from './lengthConstructions';
+import { rayLengthPosition, squaredLength, triangleFacePlane, triangleVerticesByLengths } from './lengthConstructions';
 import { sectionPlaneRef } from './sceneObjects';
 import { targetSweep, type SectionTarget } from './sections';
 import { developSurfaceRoute, type SurfaceRouteGeometry } from './surfaceRoute';
@@ -146,15 +146,14 @@ export function resolveScene(scene: Scene): ResolvedScene {
   }
 
   function trianglePlane(support: TriangleSupportPlane): Plane | string {
+    if (support.kind === 'face') return triangleFacePlane(support.refs, dependency);
     const section = support.kind === 'section' ? scene.sections.find((item) => item.id === support.id) : undefined;
     const ref =
       support.kind === 'coordinate'
         ? { refs: [], form: coordinatePlaneForm(support.plane) }
-        : support.kind === 'face'
-          ? { refs: support.refs }
-          : section
-            ? sectionPlaneRef(section)
-            : null;
+        : section
+          ? sectionPlaneRef(section)
+          : null;
     if (ref === null) return tr('Плоскость треугольника удалена');
     const read = readPlaneRef(ref);
     if (typeof read === 'string') return read;

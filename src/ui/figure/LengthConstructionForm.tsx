@@ -5,6 +5,7 @@ import { measuredLabel } from '../../math/dimension';
 import { canonicalExpression } from '../../math/parse';
 import { vEq } from '../../math/vec3';
 import { COORDINATE_PLANES, coordinatePlaneLabel, type CoordinatePlane } from '../../model/coordinateFrame';
+import { canonicalTriangleFace } from '../../model/definitions';
 import { canonicalEdgeKey, canonicalFaceKey } from '../../model/sceneObjects';
 import { faceName, lineEndsForDisplay, lineNameForDisplay, pointName } from '../../model/sceneNames';
 import { describeSection } from '../../model/sceneWording';
@@ -35,9 +36,10 @@ function lengthDefinition(length: LengthDraft, lineChoices: readonly Choice[]): 
   return { kind: 'to-point', from, to };
 }
 
-function planeDefinition(value: string, choices: readonly Choice[]): TriangleSupportPlane | null {
-  if (!choices.some((option) => option.value === value)) return null;
-  if (value.startsWith('face:')) return { kind: 'face', refs: value.slice('face:'.length).split('|') };
+function planeDefinition(value: string, choices: readonly (Choice & { refs?: readonly string[] })[]): TriangleSupportPlane | null {
+  const choice = choices.find((option) => option.value === value);
+  if (!choice) return null;
+  if (choice.refs) return { kind: 'face', refs: canonicalTriangleFace(choice.refs).refs };
   if (value.startsWith('section:')) return { kind: 'section', id: value.slice('section:'.length) };
   return { kind: 'coordinate', plane: value as CoordinatePlane };
 }
@@ -144,7 +146,7 @@ export function LengthConstructionForm(props: FigurePanelProps & { kind: LengthF
   const planes = useMemo(
     () => [
       ...COORDINATE_PLANES.map((value) => ({ value, label: coordinatePlaneLabel(value) })),
-      ...faces.map((face) => ({ value: `face:${canonicalFaceKey(face.ids)}`, label: faceName(scene, face.ids) })),
+      ...faces.map((face) => ({ value: `face:${canonicalFaceKey(face.ids)}`, label: faceName(scene, face.ids), refs: face.ids })),
       ...scene.sections.map((section) => ({ value: `section:${section.id}`, label: describeSection(scene, section) })),
     ],
     [faces, scene],

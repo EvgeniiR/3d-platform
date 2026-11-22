@@ -6,6 +6,7 @@ import { solverFrameView } from '../model/frameView';
 import { scenePolygons } from '../model/polygons';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint, sectionId, withSection } from '../model/sceneObjects';
+import { describeDefinition } from '../model/sceneWording';
 import { SPACE_TARGET, type Scene } from '../model/types';
 import { objectContext, run } from '../test/storeHarness';
 import { excludedLessonAdditions } from './lessonAdditions';
@@ -179,6 +180,45 @@ describe('construct a triangle from lengths in its plane', () => {
     expect(sameDefinition(triangle, reversed)).toBe(true);
     const built = run(before, { type: 'add-triangle-by-lengths', def: triangle });
     expect(planTriangleByLengths(built.scene, reversed)).toMatchObject({ ok: true, done: true });
+  });
+
+  it('reuses the same oriented face side across rotated and reversed imports', () => {
+    const initial = createInitialState();
+    const forward: TriangleVertexByLengths = { ...triangle, plane: { kind: 'face', refs: ['A', 'B', 'C', 'D'] } };
+    const built = run(initial, { type: 'add-triangle-by-lengths', def: forward });
+    const corner = scenePolygons(built.scene)[0].refs[2];
+    const saved = canonicalDocument(toDocumentState(built));
+    const boundary = ['A', 'B', 'C', 'D'];
+
+    for (const reversed of [false, true]) {
+      const order = reversed ? [...boundary].reverse() : boundary;
+      for (let start = 0; start < order.length; start += 1) {
+        const refs = [...order.slice(start), ...order.slice(0, start)];
+        const def: TriangleVertexByLengths = { ...forward, plane: { kind: 'face', refs }, side: reversed ? -1 : 1 };
+        expect(sameDefinition(forward, def)).toBe(true);
+        expect(planTriangleByLengths(built.scene, def)).toMatchObject({ ok: true, done: true });
+
+        const points = saved.scene.points.map((point) => (point.id === corner ? { ...point, def } : point));
+        const imported = parseDocument({ ...saved, scene: { ...saved.scene, points } });
+        if (!imported.ok) throw new Error(JSON.stringify(imported.errors));
+        const normalized = imported.document.scene.points.find((point) => point.id === corner)?.def;
+        expect(normalized).toEqual(forward);
+        expect(vEq(at(imported.document.scene, corner), v3int(0, 3, 0))).toBe(true);
+        expect(describeDefinition(initial.scene, new Set(), def)).toContain('на стороне 1 от основания A → B');
+
+        const opposite: TriangleVertexByLengths = { ...def, side: def.side === 1 ? -1 : 1 };
+        expect(sameDefinition(forward, opposite)).toBe(false);
+        expect(describeDefinition(initial.scene, new Set(), opposite)).toContain('на стороне 2 от основания A → B');
+      }
+    }
+  });
+
+  it('checks all the points of an imported supporting face for coplanarity', () => {
+    const scene = createInitialState().scene;
+    expect(planTriangleByLengths(scene, { ...triangle, plane: { kind: 'face', refs: ['A', 'B', 'C', 'D1'] } })).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('грани не лежат в одной плоскости'),
+    });
   });
 
   it.each([

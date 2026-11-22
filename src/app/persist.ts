@@ -33,6 +33,7 @@ import { computeFigure, describeFacesMismatch } from '../model/figure';
 import {
   bodyDefinitionKey,
   bodyId,
+  canonicalTrianglePoint,
   circleDefinitionId,
   circlePointRefs,
   definitionBodyId,
@@ -441,7 +442,9 @@ function parsePointDef(value: unknown, path: string, issues: Issues): PointDef |
       const plane = trianglePlanePart(value.plane, `${path}.plane`, issues);
       const fromA = offsetLengthPart(value.fromA, `${path}.fromA`, issues);
       const fromB = offsetLengthPart(value.fromB, `${path}.fromB`, issues);
-      return plane && fromA && fromB ? { kind: 'sss-point', a: value.a, b: value.b, plane, fromA, fromB, side: value.side } : null;
+      return plane && fromA && fromB
+        ? canonicalTrianglePoint({ kind: 'sss-point', a: value.a, b: value.b, plane, fromA, fromB, side: value.side })
+        : null;
     }
     case 'tetrahedron-box': {
       const plus = refs(value.plus, `${path}.plus`, 3);
@@ -2709,7 +2712,7 @@ export function canonicalScene(scene: Scene): Scene {
       case 'sss-point': {
         const canonicalLength = (length: OffsetLength): OffsetLength =>
           length.kind === 'expr' ? { ...length, value: canonicalExpression(length.value) } : length;
-        return { ...item, def: { ...def, fromA: canonicalLength(def.fromA), fromB: canonicalLength(def.fromB) } };
+        return { ...item, def: canonicalTrianglePoint({ ...def, fromA: canonicalLength(def.fromA), fromB: canonicalLength(def.fromB) }) };
       }
       case 'ray-length':
       case 'normal-offset':
