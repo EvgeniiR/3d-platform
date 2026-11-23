@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { RULES } from '../ui/themeTokens.testSupport';
 import { parseSource, productFiles, sourceFilesIn } from './sourceFiles';
 
 const SRC = resolve('src');
@@ -46,7 +47,8 @@ describe('the presentations module stands apart', () => {
           continue;
         }
         const target = resolve(dirname(file), specifier);
-        if (!within(target, PRESENT) && !ALLOWED_LAYERS.some((layer) => within(target, layer))) offenders.push(`${name(file)} → ${specifier}`);
+        if (!within(target, PRESENT) && !ALLOWED_LAYERS.some((layer) => within(target, layer)))
+          offenders.push(`${name(file)} → ${specifier}`);
       }
     }
     expect(offenders).toEqual([]);
@@ -56,21 +58,24 @@ describe('the presentations module stands apart', () => {
     const reaches: string[] = [];
     // A test may read a show: the address at its end is checked against the application's own parser.
     const product = new Set(productFiles());
-    const outside = sourceFilesIn(SRC).filter((file) => product.has(file) && !within(file, PRESENT) && readFileSync(file, 'utf8').includes('present'));
+    const outside = sourceFilesIn(SRC).filter(
+      (file) => product.has(file) && !within(file, PRESENT) && readFileSync(file, 'utf8').includes('present'),
+    );
     for (const file of outside) {
       for (const { specifier, dynamic } of dependenciesOf(file)) {
-        if (specifier.startsWith('.') && within(resolve(dirname(file), specifier), PRESENT)) reaches.push(`${name(file)} ${dynamic ? 'dynamic' : 'static'}`);
+        if (specifier.startsWith('.') && within(resolve(dirname(file), specifier), PRESENT))
+          reaches.push(`${name(file)} ${dynamic ? 'dynamic' : 'static'}`);
       }
     }
     expect(reaches).toEqual(['main.tsx dynamic']);
   });
 
   it('hangs every rule of its stylesheet under its root class, because the build merges all CSS into one file', () => {
-    const css = readFileSync(resolve(PRESENT, 'ui/present.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    const selectors = [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap((rule) => rule[1].split(',').map((selector) => selector.trim()));
+    const rules = RULES.filter((rule) => rule.file.startsWith('present/'));
+    const selectors = rules.flatMap((rule) => rule.selector.split(',').map((selector) => selector.trim()));
     expect(selectors.length).toBeGreaterThan(10);
     expect(selectors.filter((selector) => !/^\.present(?![\w-])/.test(selector))).toEqual([]);
-    // A block inside a block (a media query, say) would slip past the reading above.
-    expect(css.replace(/\{[^{}]*\}/g, '')).not.toMatch(/[{}]/);
+    // Responsive rules are plain selectors too. CSS nesting would reach the browser unlowered.
+    expect(rules.flatMap((rule) => rule.context).filter((parent) => !parent.startsWith('@media '))).toEqual([]);
   });
 });

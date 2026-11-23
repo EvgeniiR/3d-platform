@@ -32,6 +32,9 @@ export interface Show {
 }
 
 interface BranchPlay {
+  /** Index of the next hold the teacher has yet to release, even at the end of the timeline. */
+  readonly nextHold: number;
+  readonly guard: number;
   readonly id: string;
   readonly timeline: Timeline;
   readonly time: number;
@@ -57,6 +60,8 @@ export interface Position {
   readonly carried: Carried | null;
   /** What is left of the moments after a press that finished a step. */
   readonly finishHold?: number;
+  /** A genuine prediction may share its time with the finished step. Opening and Back land on the finished side. */
+  readonly terminalHold?: true;
 }
 
 export function compileShow(topic: Topic): Show {
@@ -82,40 +87,62 @@ export function opening(show: Show): Position {
 const SAME_MOMENT = 1e-9;
 
 /** Where forward play stops next: at the next hold of the step, or at its end. */
-function nextStop(timeline: Timeline, time: number): number {
-  return timeline.holds.find((hold) => hold.at > time + SAME_MOMENT)?.at ?? timeline.duration;
+function nextStop(timeline: Timeline, time: number): { time: number; terminalHold?: true } {
+  const hold = timeline.holds.find((candidate) => candidate.at > time + SAME_MOMENT);
+  return { time: hold?.at ?? timeline.duration, terminalHold: hold?.at === timeline.duration ? true : undefined };
+}
+
+function mainHoldAt(timeline: Timeline, position: Position) {
+  if (position.rate || (position.time >= timeline.duration - SAME_MOMENT && !position.terminalHold)) return undefined;
+  return timeline.holds.find((hold) => Math.abs(hold.at - position.time) < SAME_MOMENT);
+}
+
+function pendingHoldAt(branch: BranchPlay) {
+  const hold = branch.timeline.holds[branch.nextHold];
+  return hold && Math.abs(hold.at - branch.time) < SAME_MOMENT ? hold : undefined;
 }
 
 /** The show stands at a hold, waiting for the class. Nothing moves, and it is not a rest: the step has more to say. */
 export function isHolding(show: Show, position: Position): boolean {
-  return !position.branch && !position.rate && show.timelines[position.step].holds.some((hold) => Math.abs(hold.at - position.time) < SAME_MOMENT);
+  if (position.branch) return !position.branch.rate && Boolean(pendingHoldAt(position.branch));
+  return Boolean(mainHoldAt(show.timelines[position.step], position));
 }
 
 /** The same position, the very same object, when nothing moves: a resting show draws nothing. */
 export function advance(show: Show, position: Position, seconds: number): Position {
+  if (position.branch) return playBranch(position, position.branch, seconds);
   const moved = play(show, position, seconds);
   if (!position.finishHold) return moved;
   const left = position.finishHold - seconds;
   return { ...moved, finishHold: left > 0 ? left : undefined };
 }
 
-function play(show: Show, position: Position, seconds: number): Position {
-  const { branch } = position;
-  if (branch) {
-    if (!branch.rate) return position;
-    const time = Math.min(branch.timeline.duration, Math.max(0, branch.time + seconds * branch.rate));
-    if (time <= 0 && branch.rate < 0) return { ...position, branch: null };
-    return { ...position, branch: { ...branch, time, rate: time >= branch.timeline.duration ? 0 : branch.rate } };
+function playBranch(position: Position, branch: BranchPlay, seconds: number): Position {
+  const guard = Math.max(0, branch.guard - seconds);
+  if (!branch.rate) return guard === branch.guard ? position : { ...position, branch: { ...branch, guard } };
+  const time = branch.time + seconds * branch.rate;
+  if (branch.rate < 0) {
+    return time <= 0 ? { ...position, branch: null } : { ...position, branch: { ...branch, time, guard } };
   }
+  const hold = branch.timeline.holds[branch.nextHold];
+  if (hold && time >= hold.at - SAME_MOMENT) {
+    // Discard overshoot: time spent in a slow frame cannot answer the next question for the class.
+    return { ...position, branch: { ...branch, time: hold.at, rate: 0, guard: Math.max(guard, FINISH_GUARD_SECONDS) } };
+  }
+  if (time >= branch.timeline.duration) return { ...position, branch: { ...branch, time: branch.timeline.duration, rate: 0, guard: 0 } };
+  return { ...position, branch: { ...branch, time, guard } };
+}
+
+function play(show: Show, position: Position, seconds: number): Position {
   if (!position.rate) return position;
   const time = position.time + seconds * position.rate;
   const timeline = show.timelines[position.step];
   if (position.rate > 0) {
     const stop = nextStop(timeline, position.time);
-    if (time >= stop - SAME_MOMENT) {
+    if (time >= stop.time - SAME_MOMENT) {
       // A press on its way to end the wait for the hold must not land on the hold and play the demonstration before anyone has guessed.
-      const held = stop < timeline.duration ? { finishHold: FINISH_GUARD_SECONDS } : {};
-      return { ...position, time: stop, rate: 0, carried: null, ...held };
+      const held = stop.time < timeline.duration || stop.terminalHold ? { finishHold: FINISH_GUARD_SECONDS } : {};
+      return { ...position, ...stop, rate: 0, carried: null, ...held };
     }
   }
   if (time <= 0 && position.rate < 0) {
@@ -126,34 +153,58 @@ function play(show: Show, position: Position, seconds: number): Position {
 }
 
 export function isAtRest(show: Show, position: Position): boolean {
-  return !position.branch && !position.rate && position.time >= show.timelines[position.step].duration - 1e-9;
+  return (
+    !position.branch && !position.rate && !position.terminalHold && position.time >= show.timelines[position.step].duration - SAME_MOMENT
+  );
 }
 
 /** The hand lets go: its values leave with the step instead of jumping back. */
-function letGo(position: Position, step: number, time: number): Position {
-  const carried = position.held ? { step, time, values: position.held } : position.carried;
-  return { ...position, held: null, heldAnswer: null, carried };
+function letGo(show: Show, position: Position, step: number, time: number): Position {
+  let carried = position.carried;
+  if (position.held) {
+    // A grip can settle a whole frame. Only its actual departures from the authored rest
+    // travel with the hand; the next step may switch the geometric construction instantly.
+    const scripted = show.timelines[position.step].end;
+    const changes = Object.entries(position.held).filter(([key, value]) => value !== scripted[key]);
+    carried = changes.length ? { step, time, values: Object.fromEntries(changes) } : null;
+  }
+  return { ...position, held: null, heldAnswer: null, carried, terminalHold: undefined };
 }
 
-const isGuarded = (position: Position): boolean => Boolean(position.finishHold) || (position.rate > 0 && !position.branch && position.time < FINISH_GUARD_SECONDS);
+const isGuarded = (position: Position): boolean =>
+  Boolean(position.finishHold) || (position.rate > 0 && !position.branch && position.time < FINISH_GUARD_SECONDS);
 
 /**
  * Starts the next step. A press in the middle of a step takes it to its next stop, a hold or its end, and a press at a hold plays on
  * from there: the guess was asked for so that the demonstration could answer it, and no press may skip that. One during Back turns it forward again.
  */
 export function pressNext(show: Show, position: Position): Position {
-  if (position.branch) return position;
+  const { branch } = position;
+  if (branch) {
+    if (branch.rate || !pendingHoldAt(branch) || branch.guard > 0) return position;
+    const rate = branch.time < branch.timeline.duration ? FORWARD : 0;
+    return { ...position, branch: { ...branch, rate, nextHold: branch.nextHold + 1, guard: rate ? RELEASE_GUARD_SECONDS : 0 } };
+  }
   if (isGuarded(position)) return position;
-  if (position.rate > 0) return { ...position, time: nextStop(show.timelines[position.step], position.time), rate: 0, carried: null, finishHold: FINISH_GUARD_SECONDS };
+  if (position.rate > 0)
+    return {
+      ...position,
+      ...nextStop(show.timelines[position.step], position.time),
+      rate: 0,
+      carried: null,
+      finishHold: FINISH_GUARD_SECONDS,
+    };
   if (position.rate < 0) return { ...position, rate: FORWARD };
-  if (isHolding(show, position)) return { ...position, rate: FORWARD, finishHold: RELEASE_GUARD_SECONDS };
+  if (isHolding(show, position)) {
+    return { ...position, rate: position.terminalHold ? 0 : FORWARD, terminalHold: undefined, finishHold: RELEASE_GUARD_SECONDS };
+  }
   if (position.step >= show.timelines.length - 1) return position;
-  return { ...letGo(position, position.step + 1, 0), step: position.step + 1, time: 0, rate: FORWARD };
+  return { ...letGo(show, position, position.step + 1, 0), step: position.step + 1, time: 0, rate: FORWARD };
 }
 
-export function pressBack(_show: Show, position: Position): Position {
+export function pressBack(show: Show, position: Position): Position {
   if (position.branch || position.step === 0) return position;
-  return { ...letGo(position, position.step, position.time), rate: BACK };
+  return { ...letGo(show, position, position.step, position.time), rate: BACK };
 }
 
 export function canHold(show: Show, position: Position): boolean {
@@ -162,27 +213,46 @@ export function canHold(show: Show, position: Position): boolean {
 
 /** The hand moves: the frame follows it, the words do not. */
 export function hold(show: Show, position: Position, held: State): Position {
-  return canHold(show, position) ? { ...position, held } : position;
+  return canHold(show, position) ? { ...position, held: { ...position.held, ...held } } : position;
 }
 
 /** The hand has stopped: the frame stands where it stopped, and the answer is asked again. */
 export function settle(show: Show, position: Position, held: State, answer: string | null): Position {
-  return canHold(show, position) ? { ...position, held, heldAnswer: answer } : position;
+  return canHold(show, position) ? { ...position, held: { ...position.held, ...held }, heldAnswer: answer } : position;
 }
 
 export function openBranch(show: Show, position: Position, id: string): Position {
   if (!isAtRest(show, position) || !show.topic.steps[position.step].branches?.includes(id)) return position;
   const timeline = compile(show.topic.branches[id].actions, stateOf(show, position));
-  return { ...position, branch: { id, timeline, time: 0, rate: FORWARD } };
+  const first = timeline.holds[0];
+  const waiting = first?.from === 0;
+  return {
+    ...position,
+    branch: {
+      id,
+      timeline,
+      nextHold: 0,
+      time: waiting ? first.at : 0,
+      rate: waiting ? 0 : FORWARD,
+      guard: waiting ? FINISH_GUARD_SECONDS : 0,
+    },
+  };
 }
 
-export function closeBranch(_show: Show, position: Position): Position {
-  return position.branch ? { ...position, branch: { ...position.branch, rate: BRANCH_RETURN } } : position;
+export function closeBranch(show: Show, position: Position): Position {
+  const { branch } = position;
+  if (!branch) return position;
+  return show.topic.branches[branch.id].returnMode === 'direct'
+    ? { ...position, branch: null }
+    : { ...position, branch: { ...branch, rate: BRANCH_RETURN, guard: 0 } };
 }
 
 export function stateOf(show: Show, position: Position): State {
-  if (position.branch) return stateAt(position.branch.timeline, position.branch.time);
-  const state = stateAt(show.timelines[position.step], position.time);
+  if (position.branch) return pendingHoldAt(position.branch)?.state ?? stateAt(position.branch.timeline, position.branch.time);
+  const timeline = show.timelines[position.step];
+  const stop = mainHoldAt(timeline, position);
+  if (stop) return stop.state;
+  const state = stateAt(timeline, position.time);
   if (position.held) return { ...state, ...position.held };
   const { carried } = position;
   if (!carried || carried.step !== position.step) return state;
@@ -204,6 +274,8 @@ export interface ShellView {
   readonly answer: string | null;
   readonly answerOpacity: number;
   readonly atRest: boolean;
+  /** The stage can rebuild without interrupting either timeline. */
+  readonly canChangeTier: boolean;
   readonly canGoBack: boolean;
   readonly canGoNext: boolean;
   /** Next is there, but takes no press for a moment. */
@@ -233,7 +305,7 @@ export type NextPress = 'next' | 'skip' | 'check' | 'forward';
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 
 function nextPress(show: Show, position: Position): NextPress {
-  if (position.branch) return 'next';
+  if (position.branch) return isHolding(show, position) ? 'check' : 'next';
   if (position.rate > 0) return 'skip';
   if (position.rate < 0) return 'forward';
   return isHolding(show, position) ? 'check' : 'next';
@@ -249,7 +321,7 @@ function played(show: Show, position: Position): number | null {
   const { time } = position;
   if (position.rate < 0) return through(time, timeline.duration);
   const from = timeline.holds.filter((hold) => hold.at <= time + SAME_MOMENT).at(-1)?.at ?? 0;
-  return through(time - from, nextStop(timeline, time) - from);
+  return through(time - from, nextStop(timeline, time).time - from);
 }
 
 export function shellOf(show: Show, position: Position): ShellView {
@@ -257,10 +329,16 @@ export function shellOf(show: Show, position: Position): ShellView {
   const step = topic.steps[position.step];
   const atRest = isAtRest(show, position);
   const { branch, heldAnswer } = position;
-  const words = branch
-    ? wordsAt(branch.timeline, topic.branches[branch.id].question, branch.time)
-    : wordsAt(timelines[position.step], step.question, position.time);
-  const time = branch ? branch.time : position.time;
+  const timeline = branch?.timeline ?? timelines[position.step];
+  const time = branch?.time ?? position.time;
+  const stop = branch ? pendingHoldAt(branch) : mainHoldAt(timeline, position);
+  const holding = isHolding(show, position);
+  const branchFinished = branch && !branch.rate && !stop && time >= timeline.duration;
+  // Rewinding a worked investigation is not asking the class to solve its earlier exercises again.
+  const words =
+    branch && branch.rate < 0 && timeline.holds.length
+      ? { question: topic.branches[branch.id].label, questionAt: 0, answer: null, answerAt: 0, waiting: null, waitingOpacity: 0 }
+      : wordsAt(timeline, branch ? topic.branches[branch.id].question : step.question, time, stop);
   // The first frame stands finished: it is what the class sees before anything is played.
   const first = !branch && position.step === 0;
   const done = (index: number) => index < position.step || (index === position.step && position.time >= timelines[index].duration);
@@ -276,12 +354,13 @@ export function shellOf(show: Show, position: Position): ShellView {
     answer: atRest && heldAnswer !== null ? heldAnswer : words.answer,
     answerOpacity: first ? 1 : words.answer === null ? 0 : unit((time - words.answerAt) / ANSWER_SECONDS),
     atRest,
+    canChangeTier: branch ? !branch.rate : atRest || holding,
     canGoBack: !branch && position.step > 0,
-    canGoNext: !branch && !(position.step === topic.steps.length - 1 && atRest),
-    nextHeld: isGuarded(position),
-    holding: isHolding(show, position),
-    waiting: words.waiting,
-    waitingOpacity: words.waitingOpacity,
+    canGoNext: branch ? holding : !(position.step === topic.steps.length - 1 && atRest),
+    nextHeld: branch ? branch.guard > 0 : isGuarded(position),
+    holding,
+    waiting: atRest || branchFinished ? null : words.waiting,
+    waitingOpacity: atRest || branchFinished ? 0 : words.waitingOpacity,
     inBranch: branch !== null,
     branches: atRest ? (step.branches ?? []) : [],
     nextPress: nextPress(show, position),

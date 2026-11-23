@@ -6,9 +6,24 @@ import { PRESENTATIONS } from './presentations';
 const catalog: Record<string, string> = english;
 
 describe('the presentations the library offers', () => {
+  it('lists the seven authored lessons', () => {
+    expect(PRESENTATIONS.map(({ id }) => id)).toEqual(['projection', 'sections', 'angles', 'distances', 'volume', 'paths', 'coordinates']);
+  });
+
   it.each(PRESENTATIONS)('leads to a show that exists, under its own title: $id', async ({ id, title, summary }) => {
     const topic = await loadTopic(id);
     expect(topic?.title).toBe(title);
-    expect(catalog[summary]).toBeTruthy();
+    if (!topic) throw new Error(`Missing presentation: ${id}`);
+    const labels = [title, summary, ...topic.parts, topic.table.condition];
+    for (const column of topic.table.columns) {
+      labels.push(column.title);
+      for (const row of column.rows) labels.push(row.name, ...(row.note ? [row.note] : []));
+    }
+    for (const scene of [...topic.steps, ...Object.values(topic.branches)]) {
+      labels.push(scene.question);
+      if ('label' in scene) labels.push(scene.label);
+      for (const action of scene.actions) if ('text' in action && action.text) labels.push(action.text);
+    }
+    for (const label of labels.filter((word) => /[А-Яа-яЁё]/.test(word))) expect(catalog[label], label).toBeTruthy();
   });
 });

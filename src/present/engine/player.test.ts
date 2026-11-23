@@ -43,11 +43,7 @@ const topic: Topic = {
       id: 'three',
       part: 1,
       question: 'Три?',
-      actions: [
-        { kind: 'tween', rhythm: 'fade', set: { x: 1, y: 2 }, duration: 2 },
-        { kind: 'ask' },
-        { kind: 'say', text: 'Да, три.' },
-      ],
+      actions: [{ kind: 'tween', rhythm: 'fade', set: { x: 1, y: 2 }, duration: 2 }, { kind: 'ask' }, { kind: 'say', text: 'Да, три.' }],
     },
   ],
   branches: {
@@ -84,7 +80,15 @@ const guessing = compileShow({
   ],
 });
 const STOP = guessing.timelines[1].holds[0].at;
-const atRest = (step: number): Position => ({ step, time: guessing.timelines[step].duration, rate: 0, branch: null, held: null, heldAnswer: null, carried: null });
+const atRest = (step: number): Position => ({
+  step,
+  time: guessing.timelines[step].duration,
+  rate: 0,
+  branch: null,
+  held: null,
+  heldAnswer: null,
+  carried: null,
+});
 const entered = pressNext(guessing, atRest(0));
 const waiting = advance(guessing, advance(guessing, entered, STOP + 0.1), 1);
 
@@ -103,7 +107,15 @@ function play(start: Position, until: (position: Position) => boolean, limit = 1
   }
   return passed;
 }
-const rest = (step: number): Position => ({ step, time: show.timelines[step].duration, rate: 0, branch: null, held: null, heldAnswer: null, carried: null });
+const rest = (step: number): Position => ({
+  step,
+  time: show.timelines[step].duration,
+  rate: 0,
+  branch: null,
+  held: null,
+  heldAnswer: null,
+  carried: null,
+});
 const resting = (position: Position) => isAtRest(show, position);
 
 describe('the first frame', () => {
@@ -144,7 +156,14 @@ describe('a hold', () => {
     expect(advance(guessing, waiting, 1)).toBe(waiting);
     expect(isHolding(guessing, waiting)).toBe(true);
     expect(isAtRest(guessing, waiting)).toBe(false);
-    expect(shellOf(guessing, waiting)).toMatchObject({ question: 'Как?', answer: null, waiting: 'Ждём.', waitingOpacity: 1, holding: true, atRest: false });
+    expect(shellOf(guessing, waiting)).toMatchObject({
+      question: 'Как?',
+      answer: null,
+      waiting: 'Ждём.',
+      waitingOpacity: 1,
+      holding: true,
+      atRest: false,
+    });
   });
 
   it('is a function of the time: its words come up before it and go after it, on the way back too', () => {
@@ -210,6 +229,67 @@ describe('a hold', () => {
   it('takes no hand and opens no branch, whatever the rest of the step allows', () => {
     expect(canHold(guessing, waiting)).toBe(false);
     expect(hold(guessing, waiting, { x: 1 })).toBe(waiting);
+  });
+});
+
+describe('the frame on the two sides of a prediction', () => {
+  it('keeps the drawing and question before a simultaneous put, ask and answer until Check', () => {
+    const sequence = compileShow({
+      ...topic,
+      steps: [
+        topic.steps[0],
+        {
+          ...topic.steps[1],
+          question: 'Где точка?',
+          actions: [
+            { kind: 'ask' },
+            { kind: 'hold', text: 'Выберите место.' },
+            { kind: 'put', set: { x: 9 } },
+            { kind: 'ask', text: 'Где оказалась точка?' },
+            { kind: 'say', text: 'На оси.' },
+          ],
+        },
+      ],
+    });
+    const going = pressNext(sequence, opening(sequence));
+    const stop = advance(sequence, going, 20);
+    expect(stateOf(sequence, stop).x).toBe(0);
+    expect(shellOf(sequence, stop)).toMatchObject({ question: 'Где точка?', answer: null, waiting: 'Выберите место.', holding: true });
+    const checked = pressNext(sequence, advance(sequence, stop, 1));
+    expect(stateOf(sequence, checked).x).toBe(9);
+    expect(shellOf(sequence, advance(sequence, checked, 0.3))).toMatchObject({
+      question: 'Где оказалась точка?',
+      answer: 'На оси.',
+      holding: false,
+      waiting: null,
+    });
+  });
+
+  it('distinguishes a genuine final prediction from a finished opening, a released rest and a return by Back', () => {
+    const sequence = compileShow({
+      ...topic,
+      steps: [1, 2].map((value) => ({
+        id: String(value),
+        part: 0,
+        drag: true,
+        question: 'Сколько?',
+        actions: [{ kind: 'ask' }, { kind: 'hold', text: 'Предскажите.' }, { kind: 'put', set: { x: value } }],
+      })),
+    });
+    const first = opening(sequence);
+    expect(shellOf(sequence, first)).toMatchObject({ atRest: true, holding: false, waiting: null });
+    expect(stateOf(sequence, first).x).toBe(1);
+    const moving = pressNext(sequence, first);
+    const end = advance(sequence, moving, 4);
+    expect(shellOf(sequence, end)).toMatchObject({ atRest: false, holding: true, canGoNext: true, waiting: 'Предскажите.' });
+    expect(canHold(sequence, end)).toBe(false);
+    expect(stateOf(sequence, end).x).toBe(1);
+    const released = pressNext(sequence, advance(sequence, end, 1));
+    expect(shellOf(sequence, released)).toMatchObject({ atRest: true, holding: false, canGoNext: false, waiting: null });
+    expect(stateOf(sequence, released).x).toBe(2);
+    const back = advance(sequence, pressBack(sequence, released), 5);
+    expect(shellOf(sequence, back)).toMatchObject({ stepId: '1', atRest: true, holding: false, waiting: null });
+    expect(stateOf(sequence, back).x).toBe(1);
   });
 });
 
@@ -379,7 +459,10 @@ describe('what Next says, and how far the show has played', () => {
     for (let index = 1; index < shells.length; index++) expect(shells[index].played!).toBeLessThanOrEqual(shells[index - 1].played!);
     expect(shells[0].played).toBeGreaterThan(0.9);
     expect(shellOf(show, going.at(-1)!)).toMatchObject({ nextPress: 'next', played: null });
-    expect(shellOf(guessing, advance(guessing, pressBack(guessing, waiting), 0.1)).played).toBeCloseTo((STOP - 0.3) / guessing.timelines[1].duration, 2);
+    expect(shellOf(guessing, advance(guessing, pressBack(guessing, waiting), 0.1)).played).toBeCloseTo(
+      (STOP - 0.3) / guessing.timelines[1].duration,
+      2,
+    );
   });
 
   it('neither says nor fills anything of its own in a branch, where it is not offered', () => {
@@ -404,7 +487,13 @@ describe('a branch', () => {
     expect(stateOf(show, opened)).toEqual(stateOf(show, before));
     const played = play(opened, (position) => position.branch?.rate === 0).at(-1)!;
     expect(stateOf(show, played).y).toBe(9);
-    expect(shellOf(show, played)).toMatchObject({ inBranch: true, question: 'В сторону?', answer: 'Да.', canGoBack: false, canGoNext: false });
+    expect(shellOf(show, played)).toMatchObject({
+      inBranch: true,
+      question: 'В сторону?',
+      answer: 'Да.',
+      canGoBack: false,
+      canGoNext: false,
+    });
     expect(pressNext(show, played)).toBe(played);
     expect(pressBack(show, played)).toBe(played);
     const returned = play(closeBranch(show, played), (position) => position.branch === null).at(-1)!;
@@ -451,6 +540,29 @@ describe('the hand', () => {
     const stopped = settle(show, moving, { x: 0.3 }, 'Другой ответ.');
     expect(stateOf(show, stopped).x).toBe(0.3);
     expect(shellOf(show, stopped).answer).toBe('Другой ответ.');
+  });
+
+  it('retains each hand adjustment when another handle moves or snaps', () => {
+    const first = settle(show, rest(1), { x: 0.2 }, null);
+    const moving = hold(show, first, { y: 3 });
+    expect(stateOf(show, moving)).toMatchObject({ x: 0.2, y: 3 });
+    const second = settle(show, moving, { y: 4 }, null);
+    expect(stateOf(show, second)).toMatchObject({ x: 0.2, y: 4 });
+  });
+
+  it('carries only actual hand adjustments across an authored change of construction', () => {
+    const sequence = compileShow({
+      ...topic,
+      base: { x: 0, world: 0 },
+      steps: [
+        { ...topic.steps[0], drag: true },
+        { ...topic.steps[1], actions: [{ kind: 'put', set: { world: 1 }, world: true }, { kind: 'ask' }] },
+      ],
+    });
+    const first = opening(sequence);
+    const fullSnapshot = { ...stateOf(sequence, first), x: 0.25 };
+    const next = pressNext(sequence, settle(sequence, first, fullSnapshot, null));
+    expect(stateOf(sequence, next)).toEqual({ x: 0.25, world: 1 });
   });
 
   it('touches no timeline: the same step played again has its own values', () => {

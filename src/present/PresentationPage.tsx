@@ -7,114 +7,27 @@ import {
   canHold,
   closeBranch,
   compileShow,
-  hold,
   openBranch,
   opening,
   pressBack,
   pressNext,
-  settle,
   shellOf,
   stateOf,
   type Position,
   type Show,
 } from './engine/player';
-import { follow, type Point } from './engine/hand';
 import { FrameProbe, settledTier, storeTier, type Tier } from './engine/tier';
-import type { Grip, Stage, Theme, Topic } from './engine/topic';
+import type { Theme, Topic } from './engine/topic';
 import { ErrorBoundary } from './ui/ErrorBoundary';
 import { loadFonts } from './ui/fonts';
 import { Shell } from './ui/Shell';
+import { attachHand, type Hand } from './ui/stageHand';
 import { readTheme, ROOMS, storeTheme } from './ui/theme';
 import './ui/present.css';
 
 loadFonts();
 
 type Move = (show: Show, position: Position) => Position;
-
-/** After this long without moving, a hand that has stopped counts as stopped. */
-const HAND_STILL_MS = 450;
-
-interface Hand {
-  /** One frame of what the hand holds following it; true if the picture moved. */
-  tick(seconds: number): boolean;
-  release(): void;
-}
-
-/**
- * The hand on the scene: what it takes, how that follows it, and where it stops. The answer is asked
- * again only once the hand has come to rest, when it lets go or stays still.
- */
-function attachHand(canvas: HTMLCanvasElement, stage: Stage, show: Show, position: { current: Position }, changed: () => void): Hand {
-  let grip: Grip | null = null;
-  let at: Point = [0, 0];
-  let target: Point = [0, 0];
-  let lifted = false;
-  let still = 0;
-  const local = (event: PointerEvent): Point => {
-    const box = canvas.getBoundingClientRect();
-    return [event.clientX - box.left, event.clientY - box.top];
-  };
-  const gripAt = (event: PointerEvent) => {
-    if (!canHold(show, position.current)) return null;
-    const [x, y] = local(event);
-    return stage.grab(x, y, show.topic.steps[position.current.step].id, stateOf(show, position.current));
-  };
-  const rest = () => {
-    const { held } = position.current;
-    if (!grip || !held) return;
-    const stopped = grip.settle(held);
-    position.current = settle(show, position.current, stopped.held, stopped.answer);
-    changed();
-  };
-  const onDown = (event: PointerEvent) => {
-    grip = gripAt(event);
-    if (!grip) return;
-    at = target = local(event);
-    lifted = false;
-    canvas.setPointerCapture(event.pointerId);
-    stage.hand(true);
-    changed();
-  };
-  const onMove = (event: PointerEvent) => {
-    if (!grip) {
-      canvas.classList.toggle('present__view--grab', gripAt(event) !== null);
-      return;
-    }
-    target = local(event);
-    window.clearTimeout(still);
-    still = window.setTimeout(rest, HAND_STILL_MS);
-  };
-  const onUp = () => {
-    if (grip) lifted = true;
-  };
-  // A finger taken off at speed would leave a gesture running, and the browser spends the next tap, on Next, on stopping it.
-  const onTouch = (event: TouchEvent) => {
-    if (grip) event.preventDefault();
-  };
-  canvas.addEventListener('pointerdown', onDown);
-  canvas.addEventListener('touchstart', onTouch, { passive: false });
-  canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerup', onUp);
-  canvas.addEventListener('pointercancel', onUp);
-  return {
-    tick(seconds) {
-      if (!grip) return false;
-      if (at !== target) {
-        at = follow(at, target, seconds, canvas.clientHeight);
-        position.current = hold(show, position.current, grip.move(...at));
-        return true;
-      }
-      if (!lifted) return false;
-      // What the hand let go of has caught up with it: only now is the place where it stopped known.
-      window.clearTimeout(still);
-      stage.hand(false);
-      rest();
-      grip = null;
-      return true;
-    },
-    release: () => window.clearTimeout(still),
-  };
-}
 
 /**
  * The position outlives the stage, which a change of room rebuilds on a canvas of its own: the
@@ -160,7 +73,7 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
         return changed || held;
       },
       () => {
-        stage.draw(stateOf(show, position.current));
+        stage.draw(stateOf(show, position.current), show.topic.steps[position.current.step].id, canHold(show, position.current));
         const next = shellOf(show, position.current);
         // Most frames of a step change nothing in the shell, and those must not render it.
         setView((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
@@ -187,8 +100,8 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
 
   // The clock calls no one at a rest, so the show itself says when it has come to one.
   useEffect(() => {
-    if (wanted !== tier && (view.atRest || view.holding)) setTier(wanted);
-  }, [wanted, tier, view.atRest, view.holding]);
+    if (wanted !== tier && view.canChangeTier) setTier(wanted);
+  }, [wanted, tier, view.canChangeTier]);
 
   const switchTier = () => {
     const next = wanted === 'low' ? 'full' : 'low';
@@ -245,7 +158,9 @@ function Unknown() {
   return (
     <div className="present__notice">
       <h1 className="present__notice-title">{tr('Такой презентации нет')}</h1>
-      <p className="present__notice-text">{tr('Возможно, в адресе опечатка или эта презентация больше не доступна. Рабочая область работает как обычно.')}</p>
+      <p className="present__notice-text">
+        {tr('Возможно, в адресе опечатка или эта презентация больше не доступна. Рабочая область работает как обычно.')}
+      </p>
       {/* Leaving the route reloads the page (`src/main.tsx`). */}
       <a className="present__button present__button--next present__exit" href="#">
         {tr('Открыть рабочую область')}

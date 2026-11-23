@@ -6,13 +6,43 @@ interface PresentationEntry {
 }
 
 /**
- * The shows the library offers. Only what the library prints stands here: their code is a chunk the
- * application never loads (`docs/architecture/presentations.md`).
+ * The shows the library offers. Only what the library prints stands here: each show loads only on its
+ * own route (`docs/architecture/presentations.md`).
  */
 export const PRESENTATIONS: readonly PresentationEntry[] = [
   {
     id: 'projection',
     title: 'Как пространство ложится на плоскость',
     summary: 'Откуда берётся чертёж, что он искажает, что сохраняет и как им пользоваться.',
+  },
+  {
+    id: 'sections',
+    title: 'Сколько сторон может быть у сечения куба?',
+    summary: 'Сечения многогранников. Проследите разрез по граням куба и найдите, когда меняется число сторон.',
+  },
+  {
+    id: 'angles',
+    title: 'Как измерить угол между страницами раскрытой книги?',
+    summary: 'Углы в пространстве. Выберите сечение, в котором виден двугранный угол, и перенесите построение на многогранник.',
+  },
+  {
+    id: 'distances',
+    title: 'Где скрещивающиеся прямые ближе всего друг к другу?',
+    summary: 'Расстояния в пространстве. Передвиньте концы отрезка на двух прямых и найдите их общий перпендикуляр.',
+  },
+  {
+    id: 'volume',
+    title: 'Где разрезать пирамиду, чтобы получить половину объёма?',
+    summary: 'Объём пирамиды. Перемещайте плоскость параллельно основанию и сравнивайте высоты, площади и объёмы двух частей.',
+  },
+  {
+    id: 'paths',
+    title: 'Почему путь по пяти граням бывает короче пути по трём?',
+    summary: 'Развёртки многогранников. Сравните маршруты по стенам, потолку и полу комнаты на разных развёртках.',
+  },
+  {
+    id: 'coordinates',
+    title: 'Всегда ли можно направить оси координат вдоль рёбер?',
+    summary: 'Координаты и векторы. Постройте прямоугольную систему координат в призме и найдите расстояние до плоскости.',
   },
 ];

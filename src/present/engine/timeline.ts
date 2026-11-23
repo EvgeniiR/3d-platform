@@ -81,6 +81,9 @@ interface Asked {
 
 /** A stop of the show: its words come up from `from`, and it stands at `at`. */
 interface Hold {
+  /** The authored frame and question before an immediately following put, ask or answer. */
+  readonly state: State;
+  readonly question?: Asked;
   readonly from: number;
   readonly at: number;
   readonly text: string;
@@ -127,7 +130,7 @@ export function compile(actions: readonly Action[], start: State): Timeline {
         if (action.text !== null) time += ANSWER_SECONDS;
         break;
       case 'hold':
-        holds.push({ from: time, at: time + ANSWER_SECONDS, text: action.text });
+        holds.push({ from: time, at: time + ANSWER_SECONDS, text: action.text, state: { ...state }, question: questions.at(-1) });
         time += ANSWER_SECONDS;
         break;
       case 'put':
@@ -149,7 +152,10 @@ export function compile(actions: readonly Action[], start: State): Timeline {
         const begin = time - (action.lead ?? 0);
         const end = begin + action.duration;
         for (const [key, to] of Object.entries(action.set)) {
-          const moving = segments.some((segment) => (('key' in segment && segment.key === key) || ('keys' in segment && segment.keys.includes(key))) && segment.end > begin);
+          const moving = segments.some(
+            (segment) =>
+              (('key' in segment && segment.key === key) || ('keys' in segment && segment.keys.includes(key))) && segment.end > begin,
+          );
           if (begin < 0 || moving) throw new Error(`A lead reaches back over ${key}`);
           segments.push({ key: known(key), start: begin, end, from: state[key], to, ease: RHYTHMS[action.rhythm] });
           state[key] = to;
@@ -193,7 +199,9 @@ export function stateAt(timeline: Timeline, time: number): State {
       [state[segment.keys[0]], state[segment.keys[1]]] =
         p >= 1 ? segment.points[segment.points.length - 1] : along(segment.points, p * p * (3 - 2 * p));
     } else if (time >= segment.end) state[segment.key] = segment.to;
-    else state[segment.key] = segment.from + (segment.to - segment.from) * segment.ease((time - segment.start) / (segment.end - segment.start));
+    else
+      state[segment.key] =
+        segment.from + (segment.to - segment.from) * segment.ease((time - segment.start) / (segment.end - segment.start));
   }
   return state;
 }
@@ -209,7 +217,17 @@ export interface Words {
 }
 
 /** The words at a moment. Neither the question nor the answer exists before its moment. */
-export function wordsAt(timeline: Timeline, stepQuestion: string, time: number): Words {
+export function wordsAt(timeline: Timeline, stepQuestion: string, time: number, before?: Hold): Words {
+  if (before) {
+    return {
+      question: before.question?.text ?? stepQuestion,
+      questionAt: before.question?.time ?? 0,
+      answer: null,
+      answerAt: 0,
+      waiting: before.text,
+      waitingOpacity: 1,
+    };
+  }
   const reached = (moment: number) => time >= moment - 1e-9;
   let answer: string | null = null;
   let answerAt = 0;

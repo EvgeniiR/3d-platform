@@ -78,6 +78,8 @@ function runtimeChunk(id: string): string | undefined {
   // Reached only by the dynamic import of the presentation route (`src/main.tsx`), so the application never loads it.
   // A chunk assigned by name takes the dependencies nothing else claims: React and the preload helper need a name of
   // their own, or they fall into this one and the whole application imports it, the 3D library behind it included.
+  const topic = /\/src\/present\/topics\/([^/]+)\//.exec(id);
+  if (topic) return `present-topic-${topic[1]}`;
   if (id.includes('/src/present/')) return 'present';
   if (id.includes('/node_modules/react/') || id.includes('vite/preload-helper')) return 'react';
   // Keep the exact model below both solver chunks. Its plane adapter and runtime task
@@ -126,7 +128,7 @@ function boundedRuntimeAssets(): Plugin {
   };
 }
 
-/** The application must not load a presentation: nothing but a dynamic import may reach that chunk. */
+/** Only the route may load the player, and each topic loads independently of all the others. */
 function isolatedPresentChunk(): Plugin {
   return {
     name: 'isolated-present-chunk',
@@ -136,10 +138,11 @@ function isolatedPresentChunk(): Plugin {
       order: 'post',
       handler(_options, bundle) {
         const chunks = Object.values(bundle).filter((file) => file.type === 'chunk');
-        const present = new Set(chunks.filter((chunk) => chunk.name === 'present').map((chunk) => chunk.fileName));
+        const player = chunks.find((chunk) => chunk.name === 'present')?.fileName;
+        const topics = new Set(chunks.filter((chunk) => chunk.name.startsWith('present-topic-')).map((chunk) => chunk.fileName));
         for (const chunk of chunks) {
-          const reached = chunk.imports.find((name) => present.has(name));
-          if (reached && !present.has(chunk.fileName)) this.error(`${chunk.fileName} statically imports ${reached}, the presentation chunk`);
+          const reached = chunk.imports.find((name) => topics.has(name) || (name === player && !topics.has(chunk.fileName)));
+          if (reached) this.error(`${chunk.fileName} statically imports ${reached} across the presentation boundary`);
         }
       },
     },

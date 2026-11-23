@@ -1,4 +1,4 @@
-import { memo, type Ref } from 'react';
+import { memo, useEffect, type MouseEvent, type Ref } from 'react';
 import { appLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import type { NextPress, ShellView } from '../engine/player';
@@ -15,7 +15,13 @@ function Parts({ parts, view }: { parts: readonly string[]; view: ShellView }) {
       {parts.map((part, index) => (
         <li
           key={part}
-          className={index === view.part ? 'present__part present__part--now' : index < view.part ? 'present__part present__part--done' : 'present__part'}
+          className={
+            index === view.part
+              ? 'present__part present__part--now'
+              : index < view.part
+                ? 'present__part present__part--done'
+                : 'present__part'
+          }
           aria-current={index === view.part ? 'step' : undefined}
         >
           {tr(part)}
@@ -119,9 +125,46 @@ interface Actions {
   onTier(): void;
 }
 
-function Controls({ topic, theme, wanted, view, actions }: { topic: Topic; theme: Theme; wanted: Tier; view: ShellView; actions: Actions }) {
+function LeaveShow() {
+  useEffect(() => {
+    const address = new URL(location.href);
+    address.hash = '';
+    const visit = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    // Only a fresh navigation from this application's library opens a separate show tab.
+    // The entry keeps its origin across reloads without giving the tab access to its opener.
+    if (visit?.type === 'navigate' && document.referrer === address.href && history.state?.libraryShow !== location.hash) {
+      history.replaceState({ ...history.state, libraryShow: location.hash }, '');
+    }
+  }, []);
+
+  const leave = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (history.state?.libraryShow === location.hash) window.close();
+    // The link also works in a direct visit or when the browser keeps this tab open.
+  };
+  return (
+    <a className="present__button present__leave" href="#" onClick={leave}>
+      {tr('Выйти из показа')}
+    </a>
+  );
+}
+
+function Controls({
+  topic,
+  theme,
+  wanted,
+  view,
+  actions,
+}: {
+  topic: Topic;
+  theme: Theme;
+  wanted: Tier;
+  view: ShellView;
+  actions: Actions;
+}) {
   return (
     <nav className="present__nav">
+      <LeaveShow />
       <button type="button" className="present__button" hidden={!view.canGoBack} onClick={actions.onBack}>
         {tr('Назад')}
       </button>

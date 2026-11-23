@@ -7,5 +7,17 @@ it('finds a presentation by its id', async () => {
 });
 
 it('takes an id from the address as just a string', () => {
-  for (const id of ['', 'unknown', 'PROJECTION', '__proto__', 'constructor', 'toString']) expect(loadTopic(id)).toBeNull();
+  for (const id of [
+    '',
+    'unknown',
+    'methods',
+    'PROJECTION',
+    '__proto__',
+    'constructor',
+    'toString',
+    '../projection',
+    'topics/projection',
+    'projection/topic.ts',
+  ])
+    expect(loadTopic(id)).toBeNull();
 });

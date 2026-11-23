@@ -25,19 +25,18 @@ export interface Grip {
 }
 
 /**
- * What draws a topic. `draw` depends on the state alone, so that going back and jumping need no
- * second path, and the player calls it only when the state has changed or the picture was lost.
+ * A stage reconstructs the picture from the current frame and step. The player exposes hands only
+ * at an interactive rest and redraws when the frame changes or the picture is invalidated.
  */
 export interface Stage {
   resize(width: number, height: number, pixelRatio: number): void;
-  draw(state: State): void;
+  draw(state: State, step: string, canDrag: boolean): void;
   /** What the hand would take at this pixel of this state, in a step that allows it. */
   grab(x: number, y: number, step: string, state: State): Grip | null;
   /** The hand is on what it took, which shows it. */
   hand(on: boolean): void;
   dispose(): void;
 }
-
 
 export interface Step {
   readonly id: string;
@@ -51,8 +50,10 @@ export interface Step {
   readonly branches?: readonly string[];
 }
 
-/** A side path, played over the resting frame of its step and back along the same timeline. */
+/** A side path played over the resting frame of its step. */
 export interface Branch {
+  /** A symbolic explanation can return at once. A geometric demonstration normally rewinds. */
+  readonly returnMode?: 'direct';
   readonly label: string;
   readonly question: string;
   readonly actions: readonly Action[];

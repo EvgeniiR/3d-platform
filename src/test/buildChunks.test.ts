@@ -36,8 +36,11 @@ test('the main thread and worker share the same chunk boundaries and keep locale
     expect(select(resolve(`src/solve/${file}.ts`), api)).toBe('solve-presentation');
   expect(select(resolve('src/solve/sections/solve.ts'), api)).toBe('solve-sections');
   expect(select(resolve('src/solve/solvers.ts'), api)).toBe('solve');
-  for (const file of ['PresentationPage.tsx', 'engine/timeline.ts', 'stage/threeStage.ts', 'topics/projection/story.ts'])
+  for (const file of ['PresentationPage.tsx', 'engine/timeline.ts', 'stage/threeStage.ts', 'stage/diagram.ts'])
     expect(select(resolve(`src/present/${file}`), api)).toBe('present');
+  for (const id of ['projection', 'sections', 'angles', 'distances', 'volume', 'paths', 'coordinates']) {
+    expect(select(resolve(`src/present/topics/${id}/topic.ts`), api)).toBe(`present-topic-${id}`);
+  }
   // Shared with the application: inside `present` they would make the application import that chunk.
   expect(select(resolve('node_modules/react/jsx-runtime.js'), api)).toBe('react');
   expect(select('\0vite/preload-helper.js', api)).toBe('react');
@@ -91,13 +94,18 @@ test('the build refuses a presentation chunk that anything but a dynamic import 
     },
   };
   const chunk = (fileName: string, name: string, imports: string[] = []) => ({ type: 'chunk', fileName, name, imports });
-  const bundle = (entryImports: string[]) => ({
+  const bundle = (entryImports: string[], playerImports = ['three.js'], topicImports = ['present.js']) => ({
     'index.js': chunk('index.js', 'index', entryImports),
-    'present.js': chunk('present.js', 'present', ['three.js']),
+    'present.js': chunk('present.js', 'present', playerImports),
+    'first.js': chunk('first.js', 'present-topic-first', topicImports),
+    'second.js': chunk('second.js', 'present-topic-second', ['present.js']),
     'three.js': chunk('three.js', 'three'),
   });
   expect(() => gate.call(context, {}, bundle(['three.js']), false)).not.toThrow();
   expect(() => gate.call(context, {}, bundle(['present.js']), false)).toThrow('index.js statically imports present.js');
+  expect(() => gate.call(context, {}, bundle(['first.js']), false)).toThrow('index.js statically imports first.js');
+  expect(() => gate.call(context, {}, bundle([], ['first.js']), false)).toThrow('present.js statically imports first.js');
+  expect(() => gate.call(context, {}, bundle([], [], ['second.js']), false)).toThrow('first.js statically imports second.js');
 });
 
 test('the runtime source graph has no circular dependencies between named chunks', () => {

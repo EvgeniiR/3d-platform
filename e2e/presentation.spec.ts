@@ -1,12 +1,21 @@
+import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import english from '../src/i18n/en.json' with { type: 'json' };
 import { compile, type State } from '../src/present/engine/timeline';
+import type { Branch } from '../src/present/engine/topic';
+import { BRANCHES as anglesBranches } from '../src/present/topics/angles/story';
+import { BRANCHES as coordinateBranches } from '../src/present/topics/coordinates/story';
+import { BRANCHES as distanceBranches } from '../src/present/topics/distances/story';
+import { BRANCHES as pathBranches } from '../src/present/topics/paths/story';
+import { BRANCHES as sectionBranches, TITLE as sectionTitle } from '../src/present/topics/sections/story';
+import { story as volumeStory } from '../src/present/topics/volume/story';
 import { discAt, project, stageRect, viewOf } from '../src/present/topics/projection/model';
 import { BASE, BRANCHES, HOME, STEPS, WORKSPACE } from '../src/present/topics/projection/story';
 import { expect, test } from './fixtures';
+import { dragDiagramHandle, expectDiagramCaptionsToFit, handOf, loadedScripts, press, type Hand } from './presentationHelpers';
 import { libraryButton, libraryDialog, nextFrames, waitForSavedDraft, waitForScene } from './helpers';
 
 /**
@@ -25,12 +34,6 @@ const FIRST_ANSWER = 'Это куб. Но квадраты здесь тольк
 /** Long enough for a step to play by itself on a loaded machine. */
 const WHOLE_STEP = { timeout: 30_000 };
 
-/** The press of the project: a finger on the board, the mouse at the PC. */
-async function press(target: Locator): Promise<void> {
-  if (test.info().project.name === 'board') await target.tap();
-  else await target.click();
-}
-
 function shell(page: Page, word: (source: string) => string = (source) => source) {
   return {
     state: page.locator('.present__title'),
@@ -39,6 +42,8 @@ function shell(page: Page, word: (source: string) => string = (source) => source
     // One element under every word: «Дальше»; «Пропустить» while a step plays; «Проверить» at a hold; «Вперёд» during Back.
     next: page.locator('button.present__button--next'),
     back: page.getByRole('button', { name: word('Назад'), exact: true }),
+    leave: page.getByRole('link', { name: word('Выйти из показа'), exact: true }),
+    workspace: page.getByRole('link', { name: word('Открыть в рабочей области'), exact: true }),
   };
 }
 
@@ -151,31 +156,6 @@ function sunPixel(page: Page, step: string, u: number, v: number): { x: number; 
   return { x, y };
 }
 
-interface Hand {
-  down(x: number, y: number): Promise<void>;
-  move(x: number, y: number): Promise<void>;
-  up(): Promise<void>;
-}
-
-/** The hand of the project: a finger on the board, led through CDP as Playwright can only tap, and the mouse at the PC. */
-async function handOf(page: Page): Promise<Hand> {
-  if (test.info().project.name !== 'board') {
-    return {
-      down: async (x, y) => {
-        await page.mouse.move(x, y);
-        await page.mouse.down();
-      },
-      move: (x, y) => page.mouse.move(x, y),
-      up: () => page.mouse.up(),
-    };
-  }
-  const cdp = await page.context().newCDPSession(page);
-  const send = async (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) => {
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((point) => ({ ...point, id: 1 })) });
-  };
-  return { down: (x, y) => send('touchStart', [{ x, y }]), move: (x, y) => send('touchMove', [{ x, y }]), up: () => send('touchEnd', []) };
-}
-
 /** Takes the disc by what shows of it: it may stand partly behind the table. The result is the offset of the hand from its centre. */
 async function takeSun(page: Page, hand: Hand, at: { x: number; y: number }): Promise<number> {
   const { width, height } = page.viewportSize()!;
@@ -183,15 +163,6 @@ async function takeSun(page: Page, hand: Hand, at: { x: number; y: number }): Pr
   const reach = Math.min(at.x, x + w - 8);
   await hand.down(reach, at.y);
   return reach - at.x;
-}
-
-async function loadedScripts(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    performance
-      .getEntriesByType('resource')
-      .map((entry) => new URL(entry.name).pathname)
-      .filter((path) => path.endsWith('.js')),
-  );
 }
 
 test('opens on its first frame in a page of its own, and again after a reload @smoke', async ({ page }) => {
@@ -223,6 +194,8 @@ test('opens on its first frame in a page of its own, and again after a reload @s
   await expect(page.locator('.viewport')).toHaveCount(0);
   const scripts = await loadedScripts(page);
   expect(scripts.some((path) => path.includes('/present-'))).toBe(true);
+  expect(scripts.filter((path) => path.includes('/present-topic-'))).toHaveLength(1);
+  expect(scripts.some((path) => path.includes('/present-topic-projection-'))).toBe(true);
   expect(scripts.filter((path) => /\/(App|useAuth|CrashScreen|AnalyticsPage|katex|solve[\w-]*)-/.test(path))).toEqual([]);
   expect(api).toEqual([]);
 
@@ -240,9 +213,12 @@ test('the application does not load a presentation', async ({ page }) => {
   expect(fonts).toBe(0);
 });
 
-test('the library opens a presentation in a tab of its own, and the board stays as it was', async ({ page }) => {
+test('the library opens a presentation in its own tab and exiting returns to the library and its document', async ({ page }) => {
   await page.goto('/');
   await waitForScene(page);
+  const title = page.getByLabel('Название задачи', { exact: true });
+  await title.fill('Урок о призме');
+  await waitForSavedDraft(page, 'Урок о призме');
   await press(page.getByRole('button', { name: 'Справка', exact: true }));
   const help = page.getByRole('dialog', { name: 'Как работать с площадкой' });
   await expect(help).toContainText('«Библиотека» → «Презентации»');
@@ -250,8 +226,18 @@ test('the library opens a presentation in a tab of its own, and the board stays 
 
   await press(libraryButton(page));
   await press(libraryDialog(page).getByRole('tab', { name: 'Презентации', exact: true }));
-  const open = libraryDialog(page).getByRole('link', { name: 'Открыть в новой вкладке', exact: true });
-  await expect(libraryDialog(page)).toContainText('Как пространство ложится на плоскость');
+  const cards = libraryDialog(page).getByRole('listitem');
+  const links = cards.getByRole('link', { name: 'Открыть в новой вкладке', exact: true });
+  expect(await links.evaluateAll((items) => items.map((item) => (item as HTMLAnchorElement).hash))).toEqual([
+    '#presentation=projection',
+    '#presentation=sections',
+    '#presentation=angles',
+    '#presentation=distances',
+    '#presentation=volume',
+    '#presentation=paths',
+    '#presentation=coordinates',
+  ]);
+  const open = cards.filter({ hasText: 'Как пространство ложится на плоскость' }).getByRole('link');
   expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   const address = page.url();
   const [tab] = await Promise.all([page.context().waitForEvent('page'), press(open)]);
@@ -259,20 +245,56 @@ test('the library opens a presentation in a tab of its own, and the board stays 
   expect(new URL(tab.url()).hash).toBe('#presentation=projection');
   expect(page.url()).toBe(address);
   await expect(libraryDialog(page)).toBeVisible();
-  await tab.close();
+  const { leave } = shell(tab);
+  await expect(leave).toBeVisible();
+  expect((await leave.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await tab.reload();
+  await expectFirstFrame(tab);
+  await Promise.all([tab.waitForEvent('close'), press(leave)]);
+  expect(page.url()).toBe(address);
+  await expect(libraryDialog(page).getByRole('tabpanel', { name: 'Презентации', exact: true })).toBeVisible();
+  await press(libraryDialog(page).getByRole('button', { name: 'К чертежу', exact: true }));
+  await expect(title).toHaveValue('Урок о призме');
+});
+
+test('exiting a direct presentation during a prediction restores the current workspace', async ({ page, context }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  const title = 'Черновик для урока';
+  await page.getByLabel('Название задачи', { exact: true }).fill(title);
+  await waitForSavedDraft(page, title);
+
+  const direct = await context.newPage();
+  await direct.goto('/?low=1#presentation=sections');
+  await expect(direct).toHaveTitle(sectionTitle);
+  const { leave, next, workspace } = shell(direct);
+  await press(next);
+  await expectHolding(direct, 'triangle');
+  await expect(leave).toBeInViewport();
+  await expect(workspace).toHaveCount(0);
+  if (test.info().project.name === 'board') await press(leave);
+  else await leave.press('Enter');
+
+  await waitForScene(direct);
+  await expect(direct.locator('.present')).toHaveCount(0);
+  await expect(direct.getByRole('dialog', { name: 'Открыть задачу из ссылки?' })).toHaveCount(0);
+  await expect(direct.getByLabel('Название задачи', { exact: true })).toHaveValue(title);
+  await direct.close();
 });
 
 test('the last step leads to the workspace, which opens the pyramid', async ({ page }) => {
   test.slow();
   const failures = failuresOf(page);
   await page.goto(ROUTE);
-  const { next } = shell(page);
-  const exit = page.getByRole('link', { name: 'Открыть в рабочей области', exact: true });
-  await expect(exit).toHaveCount(0);
+  const { next, leave, workspace } = shell(page);
+  await expect(leave).toBeVisible();
+  await expect(workspace).toHaveCount(0);
   for (const step of STEPS.slice(1)) await finishNext(page, step.id, next);
   await expect(next).toBeHidden();
-  expect((await exit.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-  await press(exit);
+  await expect(leave).toBeVisible();
+  await expect(workspace).toHaveAttribute('href', WORKSPACE);
+  expect((await workspace.boundingBox())!.height).toBeGreaterThanOrEqual(40);
+  await press(workspace);
   await waitForScene(page, true, ['S', 'A', 'B', 'C']);
   await expect(page.locator('.present')).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Открыть задачу из ссылки?' })).toHaveCount(0);
@@ -299,7 +321,11 @@ for (const [lang, say] of [
   ['en', (source: string) => (english as Record<string, string>)[source]],
 ] as const) {
   test(`every answer stands in the band at one size, and the table's heading inside its column: ${lang}`, async ({ page }) => {
-    const answers = STEPS.flatMap((step) => step.actions.flatMap((action) => ((action.kind === 'say' || action.kind === 'hold') && action.text !== null ? [say(action.text)] : [])));
+    const answers = STEPS.flatMap((step) =>
+      step.actions.flatMap((action) =>
+        (action.kind === 'say' || action.kind === 'hold') && action.text !== null ? [say(action.text)] : [],
+      ),
+    );
     const questions = [...STEPS, ...Object.values(BRANCHES)].map((item) => say(item.question));
     for (const [width, height] of [
       [1920, 1080],
@@ -312,29 +338,32 @@ for (const [lang, say] of [
       await page.goto(`/?low=0&lang=${lang}#presentation=projection`);
       await expectAtRest(page, 'open');
       await page.evaluate(() => document.fonts.ready);
-      const fit = await page.evaluate(({ texts, asked }) => {
-        const answer = document.querySelector<HTMLElement>('.present__answer')!;
-        const band = document.querySelector('.present__title')!.getBoundingClientRect();
-        const sizes = new Set<string>();
-        let below = 0;
-        for (const text of texts) {
-          answer.textContent = text;
-          sizes.add(getComputedStyle(answer).fontSize);
-          below = Math.max(below, answer.getBoundingClientRect().bottom - band.bottom);
-        }
-        const title = document.querySelector('.present__title')!;
-        const question = document.querySelector<HTMLElement>('.present__question')!;
-        let wide = 0;
-        for (const text of asked) {
-          question.textContent = text;
-          wide = Math.max(wide, title.scrollWidth - title.clientWidth);
-        }
-        const rail = document.querySelector('.present__rail')!;
-        const words = document.createRange();
-        words.selectNodeContents(document.querySelector('.present__condition')!);
-        const edge = rail.getBoundingClientRect().right - parseFloat(getComputedStyle(rail).paddingRight);
-        return { sizes: sizes.size, below, wide, beyond: words.getBoundingClientRect().right - edge };
-      }, { texts: answers, asked: questions });
+      const fit = await page.evaluate(
+        ({ texts, asked }) => {
+          const answer = document.querySelector<HTMLElement>('.present__answer')!;
+          const band = document.querySelector('.present__title')!.getBoundingClientRect();
+          const sizes = new Set<string>();
+          let below = 0;
+          for (const text of texts) {
+            answer.textContent = text;
+            sizes.add(getComputedStyle(answer).fontSize);
+            below = Math.max(below, answer.getBoundingClientRect().bottom - band.bottom);
+          }
+          const title = document.querySelector('.present__title')!;
+          const question = document.querySelector<HTMLElement>('.present__question')!;
+          let wide = 0;
+          for (const text of asked) {
+            question.textContent = text;
+            wide = Math.max(wide, title.scrollWidth - title.clientWidth);
+          }
+          const rail = document.querySelector('.present__rail')!;
+          const words = document.createRange();
+          words.selectNodeContents(document.querySelector('.present__condition')!);
+          const edge = rail.getBoundingClientRect().right - parseFloat(getComputedStyle(rail).paddingRight);
+          return { sizes: sizes.size, below, wide, beyond: words.getBoundingClientRect().right - edge };
+        },
+        { texts: answers, asked: questions },
+      );
       expect(fit.sizes).toBe(1);
       expect(fit.wide).toBe(0);
       expect(fit.below).toBeLessThanOrEqual(0);
@@ -347,7 +376,9 @@ for (const [language, lang, word] of [
   ['Russian', 'ru', (source: string) => source],
   ['English', 'en', (source: string) => catalog[source]],
 ] as const) {
-  test(`every control, the sun and its name stand inside the screen at every rest, on every shape of screen: ${language}`, async ({ page }) => {
+  test(`every control, the sun and its name stand inside the screen at every rest, on every shape of screen: ${language}`, async ({
+    page,
+  }) => {
     test.slow();
     await page.goto(`/?low=1&lang=${lang}#presentation=projection`);
     const { next } = shell(page, word);
@@ -385,7 +416,12 @@ for (const [language, lang, word] of [
           const shown = word.textContent;
           const fits = words.map((text) => {
             word.textContent = text;
-            return { text, fits: button.getBoundingClientRect().width <= parseFloat(getComputedStyle(button).minWidth) + 0.5 && button.scrollWidth <= button.clientWidth };
+            return {
+              text,
+              fits:
+                button.getBoundingClientRect().width <= parseFloat(getComputedStyle(button).minWidth) + 0.5 &&
+                button.scrollWidth <= button.clientWidth,
+            };
           });
           word.textContent = shown;
           return fits;
@@ -413,7 +449,9 @@ for (const [language, lang, word] of [
             return { left, right, top, bottom };
           };
           return {
-            buttons: [...document.querySelectorAll('.present__nav .present__button')].filter((button) => !(button as HTMLElement).hidden).map(box),
+            buttons: [...document.querySelectorAll('.present__nav .present__button')]
+              .filter((button) => !(button as HTMLElement).hidden)
+              .map(box),
             rail: box(document.querySelector('.present__rail')!),
             label: [...document.querySelectorAll('.present__sun-label')].map(box),
           };
@@ -437,10 +475,14 @@ for (const [language, lang, word] of [
         expect(x - radius >= 0 && x + radius <= rect.w && y + radius <= height, where).toBe(true);
         for (const { left, right } of seen.label) expect(left >= 0 && right <= rect.w, where).toBe(true);
         // What a hand finds there is the picture, not the table.
-        const taken = await page.evaluate(
-          ({ points }) => points.map(([px, py]) => document.elementFromPoint(px, py)?.className ?? ''),
-          { points: [[x, y], [x + radius * 0.9, y], [x - radius * 0.9, y], [x, y + radius * 0.9]] },
-        );
+        const taken = await page.evaluate(({ points }) => points.map(([px, py]) => document.elementFromPoint(px, py)?.className ?? ''), {
+          points: [
+            [x, y],
+            [x + radius * 0.9, y],
+            [x - radius * 0.9, y],
+            [x, y + radius * 0.9],
+          ],
+        });
         for (const name of taken) expect(name, where).toContain('present__view');
       }
     }
@@ -656,7 +698,9 @@ test('the cheap tier opens and plays', async ({ page }) => {
   expect(failures).toEqual([]);
 });
 
-test('a machine that cannot hold the pace takes the cheap tier at the next rest, never in the middle of a step, and for good', async ({ page }) => {
+test('a machine that cannot hold the pace takes the cheap tier at the next rest, never in the middle of a step, and for good', async ({
+  page,
+}) => {
   test.slow();
   await page.addInitScript(() => {
     const frame = window.requestAnimationFrame.bind(window);
@@ -817,7 +861,7 @@ for (const [language, locale, size] of [
   });
 }
 
-for (const id of ['nothing-here', '__proto__', '']) {
+for (const id of ['nothing-here', 'methods', '__proto__', '']) {
   test(`an unknown address «${id}» says so and leads to the workspace`, async ({ page }) => {
     const failures: string[] = [];
     page.on('pageerror', (error) => failures.push(error.message));
@@ -866,10 +910,9 @@ test.describe('without the network', () => {
   let host: Server;
   let base: string;
 
-  test.skip(!existsSync(resolve(DIST, 'index.html')), `no ${DIST}/index.html — build the project`);
-
   // The layout of production: nothing under `assets/` may be kept by the browser, so that only the worker's store can serve it.
   test.beforeAll(async () => {
+    expect(existsSync(resolve(DIST, 'index.html')), 'the production bundle for this browser run').toBe(true);
     host = createServer((request, response) => {
       const { pathname } = new URL(request.url ?? '/', 'http://127.0.0.1');
       const file = pathname.slice(APP_PATH.length) || 'index.html';
@@ -909,5 +952,330 @@ test.describe('without the network', () => {
     await expectFirstFrame(offline);
     await press(shell(offline).next);
     await expect(shell(offline).state).toHaveAttribute('data-step', 'shadow');
+    // The worker also stores the diagram and argument of a lesson that has never been opened online.
+    await offline.goto(`${base}#presentation=sections`);
+    await expect(shell(offline).question).toHaveText(sectionTitle);
+    await expect(offline.locator('.present__diagram-annotations').getByText('P', { exact: true })).toBeVisible();
+    await press(shell(offline).next);
+    await expectHolding(offline, 'triangle');
+    await press(shell(offline).next);
+    await expectAtRest(offline, 'triangle');
+    await expect(shell(offline).answer).not.toBeEmpty();
   });
 });
+
+const classroomLessons = [
+  { id: 'sections', step: 'open-cut', drag: [-90, 90], figures: ['P', 'Q', 'R'] },
+  { id: 'angles', step: 'oblique-cut', drag: [90, -80], figures: ['S', 'M', 'O'] },
+  { id: 'distances', step: 'seek', drag: [100, 40], figures: ['A', 'D', 'M'] },
+  { id: 'volume', step: 'opening-cut', drag: [10, 75], figures: ['S', 'M', 'N'] },
+  { id: 'paths', step: 'fold-back', drag: [100, 0], figures: ['P', 'Q', 'M'] },
+  { id: 'coordinates', step: 'try-rulers', drag: [75, 15], figures: ['M', 'A', 'C'] },
+] as const;
+
+/** Check the classroom evidence on both sides of the public Check button. */
+async function expectMainPrediction(page: Page, topic: string, step: string, revealed: boolean): Promise<void> {
+  const labels = page.locator('.present__diagram-annotations');
+  if (topic === 'paths' && step === 'five-faces') {
+    const five = page.locator('[data-row="five"]');
+    if (revealed) await expect(five.locator('.present__diagram-reading')).toHaveText('40');
+    else await expect(five).toBeHidden();
+  }
+  if (topic === 'distances' && step === 'construct') {
+    await expect(labels.getByText('b′', { exact: true }).first()).toBeVisible();
+    for (const point of ['M', 'N']) {
+      const mark = labels.getByText(point, { exact: true }).first();
+      if (revealed) await expect(mark).toBeVisible();
+      else await expect(mark).toBeHidden();
+    }
+  }
+  if (topic === 'angles' && step === 'skew-lines') {
+    await expect(labels.getByText('45°', { exact: true })).toHaveCount(revealed ? 2 : 0);
+  }
+  if (topic === 'coordinates' && step === 'restore-frame') {
+    const pair = page.locator('[data-row="pair"]');
+    const point = page.locator('[data-row="pointC"]');
+    await expect(page.locator('[data-row="targetPlane"] .present__diagram-reading')).toHaveText('(ABC′)');
+    if (revealed) {
+      await expect(labels.getByText('O = M', { exact: true }).first()).toBeVisible();
+      await expect(pair.locator('.present__diagram-reading')).toHaveText(/Ox.*AB.*Oy.*MC/u);
+      await expect(point).toBeVisible();
+    } else {
+      await expect(labels.getByText('ABC′', { exact: true })).toBeVisible();
+      await expect(page.locator('.present__rail [data-row]:not([hidden])')).toHaveCount(1);
+      await expect(labels.getByText(/^(?:[xyzO]|O = M)$/u)).toHaveCount(0);
+      await expect(pair).toBeHidden();
+      await expect(point).toBeHidden();
+    }
+  }
+}
+
+async function playDiagramStep(page: Page, releaseWord: string, topic: string): Promise<boolean> {
+  const { state, next } = shell(page);
+  const previous = await state.getAttribute('data-step');
+  await press(next);
+  await expect(state).not.toHaveAttribute('data-step', previous!);
+  const step = (await state.getAttribute('data-step'))!;
+  let released = false;
+  for (let beat = 0; beat < 8; beat++) {
+    // Let the released demonstration play to its next prediction or rest. A Skip pressed
+    // as the animation naturally ends becomes Next and can carry the class into another step.
+    await page.waitForFunction(() => {
+      const header = document.querySelector<HTMLElement>('.present__title')!;
+      return header.dataset.rest === 'true' || header.dataset.holding === 'true';
+    });
+    await expect(state).toHaveAttribute('data-step', step);
+    if ((await state.getAttribute('data-rest')) === 'true') {
+      await expectMainPrediction(page, topic, step, true);
+      return released;
+    }
+    await expect(next).toHaveText(releaseWord);
+    await expect(page.locator('.present__diagram-handle')).toHaveCount(0);
+    await expectMainPrediction(page, topic, step, false);
+    released = true;
+    await press(next);
+    await expect(state).toHaveAttribute('data-holding', 'false');
+  }
+  throw new Error(`The step after ${previous} did not come to rest`);
+}
+
+/** The displayed result of a hand choice, including paint, labels and readings. */
+async function diagramRest(page: Page) {
+  const root = page.locator('.present');
+  const ink = await root.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  return {
+    bitmap: createHash('sha256').update(ink).digest('hex'),
+    question: await shell(page).question.innerText(),
+    answer: await shell(page).answer.innerText(),
+    annotations: await root.locator('.present__diagram-annotations').innerText(),
+    measurements: await root.locator('.present__rail').innerText(),
+  };
+}
+
+const classroomBranches = {
+  angles: anglesBranches,
+  coordinates: coordinateBranches,
+  distances: distanceBranches,
+  paths: pathBranches,
+  sections: sectionBranches,
+  volume: volumeStory.branches,
+};
+
+const localWords = (source: string, board: boolean) => (board ? catalog[source] : source);
+
+async function expectLastBranchAnswer(page: Page, branch: Branch, board: boolean) {
+  const last = branch.actions.flatMap((action) => (action.kind === 'say' && action.text ? [action.text] : [])).at(-1);
+  if (!last) throw new Error(`No concluding answer in ${branch.label}`);
+  await expect(shell(page).answer).toHaveText(localWords(last, board), WHOLE_STEP);
+  await expect(shell(page).answer).toHaveCSS('opacity', '1', WHOLE_STEP);
+  await expect(shell(page).next).toBeHidden();
+  await expectDiagramCaptionsToFit(page);
+}
+
+function sidePath(page: Page, board: boolean) {
+  const { state, question, next } = shell(page);
+  const root = page.locator('.present');
+  const back = root.getByRole('button', { name: board ? 'Return' : 'Вернуться', exact: true });
+  const branch = root.locator('.present__branches button').first();
+  const check = async () => {
+    await expect(state).toHaveAttribute('data-holding', 'true', WHOLE_STEP);
+    await expect(state).toHaveAttribute('data-rest', 'false');
+    await expect(question).not.toBeEmpty();
+    await expect(question).toHaveCSS('opacity', '1');
+    await expect(root.locator('.present__answer--waiting')).not.toBeEmpty();
+    await expect(next).toHaveText(board ? 'Check' : 'Проверить');
+    await expect(back).toBeVisible();
+    await expect(root.locator('.present__diagram-handle')).toHaveCount(0);
+    await expectDiagramCaptionsToFit(page);
+  };
+  return { root, branch, back, next, check };
+}
+
+async function exercisePathProof(page: Page, parent: string, board: boolean) {
+  const { root, branch, back, next, check } = sidePath(page, board);
+  const labels = root.locator('.present__diagram-annotations');
+  if (parent === 'compare') {
+    await press(branch);
+    await check();
+    await expect(labels).not.toContainText('1600', { useInnerText: true });
+    await press(next);
+    await expect(labels).toContainText('1600', { useInnerText: true });
+    await expectLastBranchAnswer(page, pathBranches.count, board);
+    await press(back);
+    await expectAtRest(page, parent);
+    return;
+  }
+
+  // The parent must survive both exits at a height chosen by hand.
+  const height = root.locator('[data-row="height"] .present__diagram-reading');
+  const before = await height.innerText();
+  await dragDiagramHandle(page, root.locator('.present__diagram-handle').first(), 0, -65);
+  await expect(height).not.toHaveText(before);
+  const held = await diagramRest(page);
+  const fractions = [/78\s*[\/⁄]\s*49/, /78\s*[\/⁄]\s*25/];
+  await press(branch);
+  await check();
+  for (const fraction of fractions) await expect(root).not.toContainText(fraction, { useInnerText: true });
+  const tier = root.getByRole('button', { name: /^(Simple graphics|Full graphics|Простая графика|Полная графика)$/ });
+  for (const wanted of ['low', 'full']) {
+    await press(tier);
+    await expect(shell(page).state).toHaveAttribute('data-tier', wanted);
+    await check();
+    for (const fraction of fractions) await expect(root).not.toContainText(fraction, { useInnerText: true });
+  }
+  // The animated reveal has begun, and the next equation has not yet been offered.
+  await press(next);
+  await expect(shell(page).state).toHaveAttribute('data-holding', 'false');
+  await press(back);
+  await expectAtRest(page, parent);
+  await expect.poll(() => diagramRest(page)).toEqual(held);
+
+  await press(branch);
+  await check();
+  // A quick second tap on Check cannot release the second question as well.
+  await expect(next).toBeEnabled();
+  const hit = (await next.boundingBox())!;
+  const x = hit.x + hit.width / 2,
+    y = hit.y + hit.height / 2;
+  if (board) {
+    await page.touchscreen.tap(x, y);
+    await page.touchscreen.tap(x, y);
+  } else await page.mouse.dblclick(x, y);
+  await expect(root).toContainText(fractions[0], { useInnerText: true });
+  await check();
+  await expect(root).not.toContainText(fractions[1], { useInnerText: true });
+  await press(next);
+  for (const fraction of fractions) await expect(root).toContainText(fraction, { useInnerText: true });
+  await expectLastBranchAnswer(page, pathBranches.thresholds, board);
+  await press(back);
+  await expectAtRest(page, parent);
+  await expect.poll(() => diagramRest(page)).toEqual(held);
+}
+
+async function exerciseSectionProof(page: Page, parent: string, board: boolean) {
+  const { root, branch, back, next, check } = sidePath(page, board);
+  const shape = root.locator('[data-row="shape"] .present__diagram-reading');
+  const sides = root.locator('[data-row="sides"]');
+  const before = await diagramRest(page);
+  const neutral = await branch.innerText();
+  await press(branch);
+  if (parent === 'maximum') {
+    for (const word of board ? ['Point', 'Segment', 'Square'] : ['Точка', 'Отрезок', 'Квадрат']) {
+      await expect(shape).toHaveText(word, WHOLE_STEP);
+      await check();
+      await press(next);
+    }
+  } else {
+    await check();
+    await expect(sides).toBeHidden();
+    await expect(shape).not.toBeVisible();
+    await press(next);
+    await expect(shape).toHaveText(board ? 'Triangle' : 'Треугольник', WHOLE_STEP);
+    await expect(sides.locator('.present__diagram-reading')).toHaveText('3');
+  }
+  await expectLastBranchAnswer(page, sectionBranches[parent === 'maximum' ? 'contacts' : 'corner'], board);
+  await press(back);
+  // An animated return may cross earlier hold times, but never re-asks those questions.
+  await expect(shell(page).question).toHaveText(neutral);
+  await expect(root.locator('.present__answer--waiting')).toHaveCount(0);
+  await expectAtRest(page, parent);
+  await expect.poll(() => diagramRest(page)).toEqual(before);
+}
+
+for (const lesson of classroomLessons) {
+  test(`the ${lesson.id} lesson can be taught through its draggable diagram, side path and workspace`, async ({ page }) => {
+    test.setTimeout(Math.max(test.info().timeout, 180_000));
+    const board = test.info().project.name === 'board';
+    const language = board ? 'en' : 'ru';
+    await page.setViewportSize(board ? { width: 1280, height: 960 } : { width: 1680, height: 1000 });
+    await page.goto(`/?lang=${language}&low=0#presentation=${lesson.id}`);
+    const { state, next, question, leave, workspace } = shell(page, (source) => localWords(source, board));
+    await expect(state).toHaveAttribute('data-rest', 'true');
+    await expect(leave).toBeInViewport();
+    const scripts = await loadedScripts(page);
+    expect(scripts.filter((path) => path.includes('/present-topic-'))).toHaveLength(1);
+    expect(scripts.some((path) => path.includes(`/present-topic-${lesson.id}-`))).toBe(true);
+
+    const root = page.locator('.present');
+    const initialTheme = await root.getAttribute('class');
+    const switchRoom = root.getByRole('button', { name: /^(?:Светлый класс|Тёмный класс|Lit room|Dark room)$/ });
+    await press(switchRoom);
+    await expect(root).not.toHaveAttribute('class', initialTheme!);
+    let triedGrip = false;
+    const visitedBranches = new Set<string>();
+    let released = false;
+    for (let stop = 0; stop < 35; stop++) {
+      const here = await state.getAttribute('data-step');
+      await expectDiagramCaptionsToFit(page);
+      if (board) await expect(root).not.toContainText(/[А-Яа-яЁё]/);
+      if (here === lesson.step) {
+        const handles = root.locator('.present__diagram-handle');
+        await expect(handles).toHaveCount(lesson.id === 'distances' ? 2 : 1);
+        await expect(root.locator('.present__diagram-instruction')).toBeVisible();
+        await dragDiagramHandle(page, handles.first(), lesson.drag[0], lesson.drag[1]);
+        if (lesson.id === 'distances') await dragDiagramHandle(page, handles.nth(1), -75, 18);
+        triedGrip = true;
+      }
+      if (lesson.id === 'coordinates' && here === 'try-rulers') {
+        const direction = root.locator('[data-row="axisDirection"]');
+        await expect(direction.locator('.present__row-name')).toHaveText(localWords('Направление оси z', board));
+        await expect(direction.locator('.present__diagram-reading')).toHaveText('z ∥ CC′, CC′ ⟂ (ABC)');
+      }
+      if (lesson.id === 'coordinates' && here === 'rotate') {
+        const grips = root.locator('.present__diagram-handle');
+        await expect(grips).toHaveCount(2);
+        const point = root.locator('[data-row="pointC"] .present__diagram-reading');
+        const original = await point.innerText();
+        await dragDiagramHandle(page, grips.first(), 52, 35);
+        await expect(point).not.toHaveText(original);
+        const vector = root.locator('[data-row="difference"] .present__diagram-reading');
+        const parallelFrame = await vector.innerText();
+        await dragDiagramHandle(page, grips.nth(1), -48, -55);
+        await expect(vector).not.toHaveText(parallelFrame);
+      }
+      const branch = root.locator('.present__branches button').first();
+      if (lesson.id === 'paths' && (here === 'compare' || here === 'move-fly')) {
+        await exercisePathProof(page, here, board);
+        visitedBranches.add(here === 'compare' ? 'count' : 'thresholds');
+      } else if (lesson.id === 'sections' && (here === 'maximum' || here === 'finish')) {
+        await exerciseSectionProof(page, here, board);
+        visitedBranches.add(here === 'maximum' ? 'contacts' : 'corner');
+      } else if (await branch.isVisible()) {
+        const before = await diagramRest(page);
+        const label = await branch.innerText();
+        const normalize = (words: string) => words.replace(/\s+/gu, ' ').trim();
+        const entry = Object.entries(classroomBranches[lesson.id]).find(
+          ([, candidate]) => normalize(localWords(candidate.label, board)) === normalize(label),
+        );
+        if (!entry) throw new Error(`Unrecognized branch: ${label}`);
+        const [branchId, side] = entry;
+        await press(branch);
+        const back = root.getByRole('button', { name: board ? 'Return' : 'Вернуться', exact: true });
+        await expect(back).toBeVisible();
+        await expect(question).not.toHaveText(before.question);
+        await expect(root.locator('.present__diagram-handle')).toHaveCount(0);
+        for (const action of side.actions) {
+          if (action.kind !== 'hold') continue;
+          await sidePath(page, board).check();
+          await expect(root.locator('.present__answer--waiting')).toHaveText(localWords(action.text, board));
+          await press(next);
+        }
+        await expectLastBranchAnswer(page, side, board);
+        await press(back);
+        await expectAtRest(page, here!);
+        await expect.poll(() => diagramRest(page)).toEqual(before);
+        visitedBranches.add(branchId);
+      }
+      if (await workspace.isVisible()) break;
+      await expect(next).toBeVisible();
+      released = (await playDiagramStep(page, board ? 'Check' : 'Проверить', lesson.id)) || released;
+    }
+    expect({ triedGrip, released }).toEqual({ triedGrip: true, released: true });
+    expect([...visitedBranches].sort()).toEqual(Object.keys(classroomBranches[lesson.id]).sort());
+    await expect(leave).toBeVisible();
+    await expect(workspace).toHaveAttribute('href', /^#s=/);
+    await press(workspace);
+    await waitForScene(page, true, lesson.figures);
+    await expect(root).toHaveCount(0);
+  });
+}
