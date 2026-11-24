@@ -4,6 +4,7 @@ import type { State } from '../../engine/timeline';
 import {
   arc,
   rightAngle,
+  type DiagramChoiceGroup,
   type DiagramFace,
   type DiagramFrame,
   type DiagramHandle,
@@ -25,11 +26,75 @@ function orbit(radius: number, vertical: boolean): Vec[] {
   });
 }
 
+function sideProfile(a: Vec, foot: Vec, lift: number, visibility: number): DiagramView {
+  const flat = a[2] < 1e-7;
+  const upright = foot[0] < 1e-7;
+  const lifted = lift > 0.0001;
+  const aTop = add(a, [0, 0, lift]);
+  const oTop: Vec = [0, 0, lift];
+  const base: Vec = [-0.4, 0, 0];
+  const guide: Vec = [0.85, 0, 0];
+  const lines: DiagramLine[] = [{ ...stroke(base, [2.56, 0, 0], 'blue', 2.1), dashed: true }, stroke(oTop, aTop, 'copper', 3.6)];
+  const labels: DiagramLabel[] = [
+    { ...tag([1.08, 0, 2.65], 'Вид сбоку', 'ink', [0, 0]), size: 22 },
+    tag(O, upright ? 'O = H' : 'O', 'ink', [-9, 15]),
+    tag(aTop, lifted ? 'A′' : flat ? 'A = H' : 'A', 'copper', [9, -14]),
+  ];
+  const faces: DiagramFace[] = [];
+  if (!upright && (!flat || lifted)) {
+    lines.push(stroke(O, foot, 'teal', 3.1), { ...stroke(foot, aTop, 'gold', 2.1), dashed: true });
+    labels.push(tag(foot, 'H', 'teal', [9, 15]));
+    const markSize = Math.min(0.17, 0.42 * foot[0], 0.42 * aTop[2]);
+    if (markSize > 0.023) lines.push(rightAngle(foot, O, aTop, markSize, 'gold'));
+  }
+  if (!flat && !upright) {
+    faces.push({ points: [O, foot, a], tone: 'teal', opacity: 0.16 * visibility });
+    lines.push(arc(O, foot, a, 0.47, 'teal'));
+  }
+  if (upright) lines.push(rightAngle(O, guide, aTop, 0.22, 'gold'));
+  if (lifted) {
+    lines.push({ ...stroke(O, oTop, 'gold', 2.1), dashed: true });
+    labels.push(tag(oTop, 'O′', 'copper', [-9, -13]));
+  }
+  return {
+    rect: [0.52, 0.07, 0.47, 0.86],
+    target: [1.08, 0, 1.1],
+    eye: [0, -1, 0],
+    radius: 1.76,
+    faces,
+    lines: lines.map((line) => ({ ...line, opacity: (line.opacity ?? 1) * visibility })),
+    labels: labels.map((label) => ({ ...label, opacity: visibility })),
+  };
+}
+
+function rayChoices(bearing: number): DiagramChoiceGroup {
+  return {
+    label: 'Направление луча OQ',
+    options: [
+      { id: 'ray-along', label: 'Вдоль OH', set: { bearing: 0 }, selected: bearing === 0 },
+      { id: 'ray-across', label: 'Поперёк OH', set: { bearing: 90 }, selected: Math.abs(bearing) === 90 },
+      { id: 'ray-opposite', label: 'Против OH', set: { bearing: 180 }, selected: Math.abs(bearing) === 180 },
+    ],
+  };
+}
+
+function elevationChoices(elevation: number): DiagramChoiceGroup {
+  return {
+    label: 'Положение прямой OA',
+    options: [
+      { id: 'elevation-flat', label: 'В плоскости', set: { elevation: 0 }, selected: elevation === 0 },
+      { id: 'elevation-inclined', label: 'Наклонная OA', set: { elevation: 45 }, selected: elevation === 45 },
+      { id: 'elevation-upright', label: 'Перпендикуляр', set: { elevation: 90 }, selected: elevation === 90 },
+    ],
+  };
+}
+
 export function inclinationFrame(s: State, step: string): DiagramFrame {
   const { a, foot, q, projected, comparison } = inclination(s.elevation, s.bearing);
-  const comparisonEnd = scale(unit(q)!, 2.38 + (projected - 2.38) * s.equalRadii);
   const flat = s.elevation < 1e-7;
   const upright = s.elevation > 90 - 1e-7;
+  const comparisonRadius = upright ? 2.38 : 2.38 + (projected - 2.38) * s.equalRadii;
+  const comparisonEnd = scale(unit(q)!, comparisonRadius);
   const faces: DiagramFace[] = [
     {
       points: [
@@ -87,7 +152,7 @@ export function inclinationFrame(s: State, step: string): DiagramFrame {
   if (s.compare > 0.005) {
     const v = s.compare;
     lines.push(
-      { points: orbit(2.38 + (projected - 2.38) * s.equalRadii, false), tone: 'gold', dashed: true, opacity: v * 0.48 },
+      { points: orbit(comparisonRadius, false), tone: 'gold', dashed: true, opacity: v * 0.48 },
       { ...stroke(O, comparisonEnd, 'gold', 2.6, v), arrow: true },
     );
     labels.push({ ...tag(comparisonEnd, 'Q', 'gold', [11, -12]), opacity: v });
@@ -125,9 +190,9 @@ export function inclinationFrame(s: State, step: string): DiagramFrame {
   }
   const instruction =
     step === 'choose-ray'
-      ? 'Вращайте луч OQ по плоскости и найдите наименьший угол с OA.'
+      ? 'Потяните за Q, чтобы повернуть луч в плоскости.'
       : step === 'vertical'
-        ? 'Поднимайте или опускайте конец A. Проследите за его проекцией H.'
+        ? 'Поднимайте или опускайте A.'
         : undefined;
   const focus = s.proofView;
   const planeBack = unit(sub(comparisonEnd, foot));
@@ -155,7 +220,7 @@ export function inclinationFrame(s: State, step: string): DiagramFrame {
     }
   }
   const main: DiagramView = {
-    rect: [0, 0, 1 - 0.505 * s.compare, 1],
+    rect: [0, 0, 1 - Math.max(0.505 * s.compare, 0.5 * s.projectionProfile), 1],
     target: mix([0.16, 0, 0.69], centre, focus),
     eye: mix([3, -6.4, 3.3], scale(squareEye, 7), focus),
     radius: 2.72 - 1.03 * focus,
@@ -166,8 +231,15 @@ export function inclinationFrame(s: State, step: string): DiagramFrame {
     handles,
   };
   const views: DiagramView[] = [main];
+  if (s.projectionProfile > 0.005) views.push(sideProfile(a, foot, s.parallelLift, s.projectionProfile));
   if (s.compare > 0.005 && dist(O, comparisonEnd) > 1e-7) {
     views.push(comparisonPlate(a, foot, comparisonEnd, s.elevation, comparison, s.compare, s.equalRadii, s.oppositeSides, showMeasures));
   }
-  return { views, rows, instruction };
+  const choices =
+    step === 'choose-ray' && s.proofActive < 0.005
+      ? [rayChoices(s.bearing)]
+      : step === 'vertical' && s.verticalLab > 0.99
+        ? [elevationChoices(s.elevation)]
+        : undefined;
+  return { views, rows, instruction, choices };
 }

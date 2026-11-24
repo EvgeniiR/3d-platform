@@ -2,6 +2,8 @@ import { add, dot, length, scale, sub, type Vec } from '../../../geometry/vec';
 
 export const ALTITUDE = 2 * Math.sqrt(3);
 export const HEIGHT = 2;
+export const TRANSFER_HEIGHT = 6;
+export const HEIGHT_RANGE = [0.75, 6.18] as const;
 export const A: Vec = [-2, 0, 0];
 export const B: Vec = [2, 0, 0];
 export const C: Vec = [0, ALTITUDE, 0];
@@ -68,17 +70,36 @@ export function pointCoordinates(point: Vec, frame: CartesianFrame): Vec {
   return vectorComponents(sub(point, frame.origin), frame);
 }
 
+export const IN_PLANE_DIRECTIONS = [
+  { id: 'edge', label: 'Вдоль AB', x: 1.25, t: 0 },
+  { id: 'trace', label: 'Вдоль MC′', x: 0, t: 0.75 },
+  { id: 'mixed', label: 'Наискось', x: 0.5, t: 0.5 },
+] as const;
+
+/** A point in the triangular patch ABC′. Its x-abscissa and fraction along the trace are independent. */
+export function sampleInPlane(x: number, t: number, height: number): Vec {
+  return [x, ALTITUDE * t, height * t];
+}
+
+export function constrainInPlane(point: Vec, height: number): { planeX: number; planeT: number } {
+  const t = clamp(point[2] / height, 0, 1);
+  const bound = B[0] * (1 - t);
+  return { planeX: clamp(point[0], -bound, bound), planeT: t };
+}
+
 /** The tilted plane contains AB and the point vertically above C at the given height. */
 export function planeSection(height: number) {
   const peak = top(C, height);
   const diagonal = length(peak);
   // The nearest point in the vertical section MCC′ is the orthogonal projection onto MC′.
   const foot = scale(peak, dot(C, peak) / dot(peak, peak));
-  const normal: Vec = [0, height / diagonal, -ALTITUDE / diagonal];
+  const coefficients: Vec = [0, height, -ALTITUDE];
+  const normal = scale(coefficients, 1 / diagonal);
   return {
     peak,
     foot,
     normal,
+    coefficients,
     diagonal,
     byNormal: Math.abs(dot(C, normal)),
     byArea: (ALTITUDE * height) / diagonal,

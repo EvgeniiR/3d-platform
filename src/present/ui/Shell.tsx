@@ -1,4 +1,4 @@
-import { memo, useEffect, type MouseEvent, type Ref } from 'react';
+import { memo, useEffect, useId, useRef, useState, type MouseEvent, type Ref } from 'react';
 import { appLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import type { NextPress, ShellView } from '../engine/player';
@@ -9,26 +9,49 @@ import { typeset } from './typeset';
 /** A sentence as the class reads it: translated, then set. */
 const shown = (source: string) => typeset(tr(source), appLocale());
 
-function Parts({ parts, view }: { parts: readonly string[]; view: ShellView }) {
-  return (
+function Parts({
+  parts,
+  entries,
+  view,
+  onPart,
+}: {
+  parts: readonly string[];
+  entries: readonly (number | undefined)[];
+  view: ShellView;
+  onPart(part: number): void;
+}) {
+  const list = (
     <ol className="present__parts">
-      {parts.map((part, index) => (
-        <li
-          key={part}
-          className={
-            index === view.part
-              ? 'present__part present__part--now'
-              : index < view.part
-                ? 'present__part present__part--done'
-                : 'present__part'
-          }
-          aria-current={index === view.part ? 'step' : undefined}
-        >
-          {tr(part)}
-          <i className="present__part-bar" style={{ width: `${view.progress[index] * 100}%` }} />
-        </li>
-      ))}
+      {parts.map((part, index) => {
+        const clickable = entries[index] !== undefined;
+        const current = index === view.part ? 'step' : undefined;
+        const status = current ? ' present__part--now' : view.progress[index] === 1 ? ' present__part--done' : '';
+        return (
+          <li key={part} className={`present__part${status}`} aria-current={clickable ? undefined : current}>
+            {clickable ? (
+              <button
+                type="button"
+                className="present__part-button"
+                disabled={!view.canGoToPart}
+                aria-current={current}
+                onClick={() => onPart(index)}
+              >
+                {tr(part)}
+              </button>
+            ) : (
+              tr(part)
+            )}
+            <i aria-hidden="true" className="present__part-bar" style={{ width: `${view.progress[index] * 100}%` }} />
+          </li>
+        );
+      })}
     </ol>
+  );
+  if (!entries.some((index) => index !== undefined)) return list;
+  return (
+    <nav className="present__part-navigation" aria-label={tr('Части презентации')}>
+      {list}
+    </nav>
   );
 }
 
@@ -121,6 +144,7 @@ interface Actions {
   onNext(): void;
   onReturn(): void;
   onBranch(id: string): void;
+  onPart(part: number): void;
   onTheme(): void;
   onTier(): void;
 }
@@ -162,6 +186,7 @@ function Controls({
   view: ShellView;
   actions: Actions;
 }) {
+  const workspace = !view.canGoNext && view.atRest && !view.inBranch ? topic.workspace : undefined;
   return (
     <nav className="present__nav">
       <LeaveShow />
@@ -186,26 +211,27 @@ function Controls({
       <button type="button" className="present__button present__button--quiet" onClick={actions.onTheme}>
         {tr(theme === 'dark' ? 'Светлый класс' : 'Тёмный класс')}
       </button>
-      <button
-        type="button"
-        className={`present__button present__button--next${view.played === null ? '' : ' present__button--playing'}`}
-        hidden={!view.canGoNext}
-        aria-disabled={view.nextHeld}
-        onClick={actions.onNext}
-      >
-        {/*
-          One element under every word: the focus, the keyboard and a finger stay on it. The fill is drawn on the frames the show draws
-          anyway, so nothing moves at a rest or a hold. It is hidden from assistive technology: the children of a button are not read as
-          roles of their own, and the word already says that the step is still playing.
-        */}
-        <i className="present__next-fill" aria-hidden="true" style={{ transform: `scaleX(${view.played ?? 0})` }} />
-        <span className="present__next-word">{tr(NEXT_WORDS[view.nextPress])}</span>
-      </button>
-      {/* Leaving the route reloads the page (`src/main.tsx`), and the workspace takes it from there. */}
-      {topic.workspace && !view.canGoNext && view.atRest && !view.inBranch && (
-        <a className="present__button present__button--next present__exit" href={topic.workspace}>
-          {tr('Открыть в рабочей области')}
+      {workspace ? (
+        // Leaving the route reloads the page (`src/main.tsx`), and the workspace takes it from there.
+        <a className="present__button present__button--next present__exit" href={workspace}>
+          {tr('Открыть пример в рабочей области')}
         </a>
+      ) : (
+        <button
+          type="button"
+          className={`present__button present__button--next${view.played === null ? '' : ' present__button--playing'}`}
+          hidden={!view.canGoNext}
+          aria-disabled={view.nextHeld}
+          onClick={actions.onNext}
+        >
+          {/*
+            One element under every word: the focus, the keyboard and a finger stay on it. The fill is drawn on the frames the show draws
+            anyway, so nothing moves at a rest or a hold. It is hidden from assistive technology: the children of a button are not read as
+            roles of their own, and the word already says that the step is still playing.
+          */}
+          <i className="present__next-fill" aria-hidden="true" style={{ transform: `scaleX(${view.played ?? 0})` }} />
+          <span className="present__next-word">{tr(NEXT_WORDS[view.nextPress])}</span>
+        </button>
       )}
     </nav>
   );
@@ -213,6 +239,7 @@ function Controls({
 
 interface ShellProps {
   topic: Topic;
+  partEntries: readonly (number | undefined)[];
   theme: Theme;
   view: ShellView;
   tier: Tier;
@@ -221,13 +248,77 @@ interface ShellProps {
   rail: Ref<HTMLElement>;
 }
 
-export function Shell({ topic, theme, view, tier, wanted, actions, rail }: ShellProps) {
+export function Shell({ topic, partEntries, theme, view, tier, wanted, actions, rail }: ShellProps) {
+  const [guideOpen, setGuideOpen] = useState(false);
+  const guideId = useId();
+  const guideButton = useRef<HTMLButtonElement>(null);
+  const hasNavigation = partEntries.some((index) => index !== undefined);
+  useEffect(() => {
+    if (!guideOpen) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setGuideOpen(false);
+      guideButton.current?.focus();
+    };
+    const dismissOutside = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.present__guide-toggle, .present__guide')) return;
+      setGuideOpen(false);
+    };
+    window.addEventListener('keydown', close);
+    window.addEventListener('pointerdown', dismissOutside);
+    window.addEventListener('focusin', dismissOutside);
+    return () => {
+      window.removeEventListener('keydown', close);
+      window.removeEventListener('pointerdown', dismissOutside);
+      window.removeEventListener('focusin', dismissOutside);
+    };
+  }, [guideOpen]);
+
   return (
     <>
-      <header className="present__title" data-step={view.stepId} data-rest={view.atRest} data-holding={view.holding} data-tier={tier}>
-        <Parts parts={topic.parts} view={view} />
+      <header
+        className={`present__title${hasNavigation || topic.guide ? ' present__title--navigable' : ''}`}
+        data-step={view.stepId}
+        data-entry={view.entering}
+        data-rest={view.atRest}
+        data-holding={view.holding}
+        data-tier={tier}
+      >
+        <div className="present__heading">
+          <Parts
+            parts={topic.parts}
+            entries={partEntries}
+            view={view}
+            onPart={(part) => {
+              setGuideOpen(false);
+              actions.onPart(part);
+            }}
+          />
+          {topic.guide && (
+            <button
+              ref={guideButton}
+              type="button"
+              className="present__guide-toggle"
+              aria-expanded={guideOpen}
+              aria-controls={guideId}
+              onClick={() => setGuideOpen((open) => !open)}
+            >
+              {tr('О занятии')}
+            </button>
+          )}
+        </div>
         <Title view={view} />
       </header>
+      {topic.guide && (
+        <section className="present__guide" id={guideId} aria-label={tr('О занятии')} hidden={!guideOpen}>
+          <dl>
+            <dt>{tr('Что нужно знать')}</dt>
+            <dd>{shown(topic.guide.prerequisites)}</dd>
+            <dt>{tr('Чему научимся')}</dt>
+            <dd>{shown(topic.guide.outcomes)}</dd>
+          </dl>
+        </section>
+      )}
       <Rail rail={rail} table={topic.table} />
       <Controls topic={topic} theme={theme} wanted={wanted} view={view} actions={actions} />
     </>

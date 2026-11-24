@@ -1,16 +1,17 @@
-import { cross, dot, unit, type Vec } from '../../../geometry/vec';
+import { add, cross, dot, sub, unit, type Vec } from '../../../geometry/vec';
 import type { State } from '../../engine/timeline';
 import { clamp01, mix } from '../../fx/geo';
 import { drawn } from '../../fx/read';
-import type {
-  DiagramFace,
-  DiagramFrame,
-  DiagramHandle,
-  DiagramLabel,
-  DiagramLine,
-  DiagramPoint,
-  DiagramSolid,
-  DiagramView,
+import {
+  arc,
+  type DiagramFace,
+  type DiagramFrame,
+  type DiagramHandle,
+  type DiagramLabel,
+  type DiagramLine,
+  type DiagramPoint,
+  type DiagramSolid,
+  type DiagramView,
 } from '../../stage/diagram';
 import { CENTRE, CUBE, DIAGONAL, FACES, HEX, LOWER, P, Q, Q0, R, R0, U, UPPER, V, W, X, openedHalf } from './model';
 import { OPEN_CUT_ANSWER } from './story';
@@ -19,6 +20,8 @@ const HOME: Vec = [4, -3, 4];
 // From this side X is beyond the cube's silhouette as well as beyond its bottom face.
 const BOTTOM_VIEW: Vec = [4.2, 3.1, 3.5];
 const UNIT_DIAGONAL = unit(DIAGONAL)!;
+const VERTICAL: Vec = [0, 0, 1];
+const PROJECTION_EYE = cross(sub(Q0, R0), VERTICAL);
 // The diagonal projects horizontally, so the cap centre tracks a hand moving left or right.
 const HERO_UP = unit(cross(HOME, DIAGONAL))!;
 const GIVEN = [P, Q, R];
@@ -37,6 +40,54 @@ const TRACES = [
   [V, R],
 ] as const;
 
+function projectionView(s: State): DiagramView {
+  const opacity = s.project;
+  const labels: DiagramLabel[] = [
+    { at: add(mix(R0, X, 0.5), [0, 0, 1.38]), text: 'В плоскости проецирования', size: 22, opacity },
+    { at: R, text: 'R', tone: 'gold', offset: [-8, -17], opacity },
+    { at: Q, text: 'Q', tone: 'gold', offset: [-9, -16], opacity },
+  ];
+  const lines: DiagramLine[] = [
+    { points: [R, Q], tone: 'gold', width: 3.4, opacity },
+    { points: [mix(R0, Q0, -0.2), mix(R0, X, 1.12)], tone: 'blue', width: 1.6, opacity: opacity * 0.47 },
+  ];
+  const points: DiagramPoint[] = [R, Q].map((at) => ({ at, tone: 'gold', radius: 5, opacity }));
+  if (s.drops > 0) {
+    for (const [from, to, text, dx] of [
+      [Q, Q0, 'Q₀', -9],
+      [R, R0, 'R₀', 4],
+    ] as const) {
+      lines.push({ points: [from, mix(from, to, s.drops)], tone: 'blue', dashed: true, width: 2.1, opacity });
+      if (s.drops > 0.98) {
+        points.push({ at: to, tone: 'blue', opacity });
+        labels.push({ at: to, text, tone: 'blue', offset: [dx, 20], opacity });
+      }
+    }
+    lines.push({ points: [R0, mix(R0, Q0, s.drops)], tone: 'blue', width: 3, opacity });
+  }
+  if (s.extension > 0) {
+    lines.push(
+      { points: [Q, mix(Q, X, s.extension)], tone: 'gold', width: 2.4, dashed: true, opacity },
+      { points: [Q0, mix(Q0, X, s.extension)], tone: 'blue', width: 2.4, dashed: true, opacity },
+    );
+    if (s.extension > 0.98) {
+      points.push({ at: X, tone: 'teal', radius: 5.5, opacity });
+      labels.push({ at: X, text: 'X', tone: 'teal', offset: [7, 21], opacity });
+    }
+  }
+  return {
+    rect: [0.65, 0.04, 0.35, 0.92],
+    target: add(mix(R0, X, 0.5), [0, 0, 0.43]),
+    eye: PROJECTION_EYE,
+    up: VERTICAL,
+    radius: 1.13,
+    minWidth: 3,
+    lines,
+    points,
+    labels,
+  };
+}
+
 export function cubeFrame(s: State, step: string): DiagramFrame {
   const solids: DiagramSolid[] = [],
     faces: DiagramFace[] = [],
@@ -44,7 +95,7 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
   const points: DiagramPoint[] = [],
     labels: DiagramLabel[] = [],
     handles: DiagramHandle[] = [];
-  const rows: Record<string, string> = { given: 'P, Q, R' };
+  const rows: Record<string, string> = { given: 'P, Q и R — середины рёбер' };
   const lowerHalf = openedHalf(-1, s.split, s.flat);
   const upperHalf = openedHalf(1, s.split);
   const lower = lowerHalf.place;
@@ -213,7 +264,13 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
   if (s.spokes > 0) {
     const centre = lower(CENTRE);
     for (const tip of cap) lines.push({ points: [centre, mix(centre, tip, s.spokes)], tone: 'blue', width: 3.1 });
-    faces.push({ points: [centre, cap[0], cap[1]], tone: 'gold', opacity: 0.58 * s.spokes, outline: false });
+    const wedge = [centre, cap[0], cap[1]];
+    faces.push({ points: wedge, tone: 'gold', opacity: 0.58 * s.spokes, outline: false });
+    if (s.spokes > 0.82) {
+      lines.push(arc(centre, cap[0], cap[1], 0.15, 'gold'));
+      labels.push({ at: mix(centre, mix(cap[0], cap[1], 0.5), 0.51), text: '60°', tone: 'ink', size: 24 });
+      rows.length = 'OP = PU = a/√2';
+    }
     points.push({ at: centre, tone: 'ink', opacity: s.spokes, radius: 4 });
     labels.push({ at: centre, text: 'O', tone: 'ink', offset: [9, -13], opacity: s.spokes });
   }
@@ -236,6 +293,23 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
     });
   }
   const minWidth = hero ? 3.9 - 2.1 * overhead : 1.85 + 1.77 * s.project;
-  const view: DiagramView = { target, radius, minWidth, up, eye, solids, faces, lines, points, labels, handles };
-  return { views: [view], rows, instruction: 'Двигайте кольцо по горизонтали, чтобы раскрыть или сомкнуть куб.' };
+  const view: DiagramView = {
+    rect: [0, 0, 1 - 0.35 * s.project, 1],
+    target,
+    radius,
+    minWidth,
+    up,
+    eye,
+    solids,
+    faces,
+    lines,
+    points,
+    labels,
+    handles,
+  };
+  return {
+    views: s.project > 0 ? [view, projectionView(s)] : [view],
+    rows,
+    instruction: 'Двигайте кольцо по горизонтали, чтобы раскрыть или сомкнуть куб.',
+  };
 }

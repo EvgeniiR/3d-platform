@@ -6,14 +6,20 @@ import {
   FRUSTUM_FACES,
   HALF_VOLUME,
   HEIGHT,
+  LAYER_COUNTS,
   PRISM,
+  PRISM_FACES,
   PRISM_HEIGHT,
+  QUARTER_VOLUME,
   SHEAR_LIMIT,
   SQUARE,
+  firstPairPyramid,
   prismCell,
   pyramid,
+  pyramidBand,
   shares,
   sideFoot,
+  squarePyramid,
 } from './model';
 
 function tetraVolume(a: Vec, b: Vec, c: Vec, d: Vec) {
@@ -27,10 +33,10 @@ function polygonArea(poly: readonly Vec[]) {
 }
 
 /** Tile the actual lower cell with tetrahedra from its interior to its boundary. */
-function frustumVolume(vertices: readonly Vec[]) {
+function cellVolume(vertices: readonly Vec[], faces: readonly (readonly number[])[] = FRUSTUM_FACES) {
   const inside = centroid(vertices);
   let volume = 0;
-  for (const face of FRUSTUM_FACES) {
+  for (const face of faces) {
     for (let i = 1; i + 1 < face.length; i++) {
       volume += tetraVolume(inside, vertices[face[0]], vertices[face[i]], vertices[face[i + 1]]);
     }
@@ -44,11 +50,11 @@ describe('the moving parallel section', () => {
     let largestError = 0;
     for (let shiftStep = -25; shiftStep <= 25; shiftStep++) {
       const shift = (SHEAR_LIMIT * shiftStep) / 25;
-      for (const k of [...Array.from({ length: 81 }, (_, i) => i / 80), HALF_VOLUME]) {
+      for (const k of [...Array.from({ length: 81 }, (_, i) => i / 80), HALF_VOLUME, QUARTER_VOLUME]) {
         const { apex, foot, section } = pyramid(k, shift);
         const whole = tetraVolume(apex, SQUARE[0], SQUARE[1], SQUARE[2]) + tetraVolume(apex, SQUARE[2], SQUARE[3], SQUARE[0]);
         const upper = tetraVolume(apex, section[0], section[1], section[2]) + tetraVolume(apex, section[2], section[3], section[0]);
-        const lower = frustumVolume([...SQUARE, ...section]);
+        const lower = cellVolume([...SQUARE, ...section]);
         const reported = shares(k);
         largestError = Math.max(
           largestError,
@@ -69,6 +75,133 @@ describe('the moving parallel section', () => {
     }
     expect(largestError).toBeLessThan(1e-10);
     expect(SHEAR_LIMIT).toBeGreaterThan(BASE_HALF);
+  });
+});
+
+describe('the prism bounds for a pyramid', () => {
+  it('contains each band between its two prism sections even when the altitude falls outside the base', () => {
+    for (let i = -24; i <= 24; i++) {
+      const shift = (SHEAR_LIMIT * i) / 24;
+      for (const n of LAYER_COUNTS) {
+        for (let j = 0; j < n; j++) {
+          const lower = pyramidBand(squarePyramid(shift), j, n, false);
+          const upper = pyramidBand(squarePyramid(shift), j, n, true);
+          for (let step = 0; step <= 12; step++) {
+            const t = step / 12;
+            const { section } = pyramid((j + t) / n, shift);
+            for (let vertex = 0; vertex < 4; vertex++) {
+              const cornerAt = ([bottom, top]: readonly Vec[]) => add(scale(top, 1 - t), scale(bottom, t));
+              const inner = cornerAt([lower[vertex], lower[vertex + 4]]);
+              const outer = cornerAt([upper[vertex], upper[vertex + 4]]);
+              const ray = section[vertex];
+              for (let axis = 0; axis < 2; axis++) {
+                const sign = Math.sign(SQUARE[vertex][axis]);
+                if ((ray[axis] - inner[axis]) * sign < -1e-12 || (outer[axis] - ray[axis]) * sign < -1e-12) {
+                  throw new Error(`Band ${j}/${n} failed at shift ${shift}, level ${t}, corner ${vertex}`);
+                }
+              }
+              if (Math.abs(ray[2] - inner[2]) > 1e-12 || Math.abs(ray[2] - outer[2]) > 1e-12) {
+                throw new Error('The compared points must lie in one horizontal plane');
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('gives the same bounds under shear, gaps Sh/n, and cubic ratios under similarity', () => {
+    const moments = (n: number, shift: number, factor: number) =>
+      [false, true].map((outside) =>
+        Array.from({ length: n }, (_, i) => cellVolume(pyramidBand(squarePyramid(shift, factor), i, n, outside))).reduce(
+          (sum, volume) => sum + volume,
+          0,
+        ),
+      );
+    const wholeBase = polygonArea(SQUARE);
+    for (const n of LAYER_COUNTS) {
+      const [lower, upper] = moments(n, 0, 1);
+      expect(upper - lower).toBeCloseTo((wholeBase * HEIGHT) / n, 12);
+      for (let i = -12; i <= 12; i++) {
+        const shear = (SHEAR_LIMIT * i) / 12;
+        const { apex } = pyramid(1, shear);
+        const pyramidVolume = tetraVolume(apex, SQUARE[0], SQUARE[1], SQUARE[2]) + tetraVolume(apex, SQUARE[2], SQUARE[3], SQUARE[0]);
+        expect(lower).toBeLessThan(pyramidVolume);
+        expect(upper).toBeGreaterThan(pyramidVolume);
+        for (const k of [0.17, 0.5, QUARTER_VOLUME, 0.75, HALF_VOLUME, 1]) {
+          const [smallLower, smallUpper] = moments(n, shear, k);
+          expect(smallLower / lower).toBeCloseTo(k ** 3, 12);
+          expect(smallUpper / upper).toBeCloseTo(k ** 3, 12);
+        }
+      }
+    }
+  });
+});
+
+describe('prism bounds for tetrahedra I and II', () => {
+  const bodies = [firstPairPyramid(0), firstPairPyramid(1)];
+  const original = [
+    [PRISM[1], PRISM[2], PRISM[5], PRISM[0]],
+    [PRISM[1], PRISM[5], PRISM[4], PRISM[0]],
+  ];
+
+  it('reorients both solids without changing their edges, shared altitude or common supporting plane', () => {
+    const signedVolume = ([p, q, r, tip]: readonly Vec[]) => dot(sub(tip, p), cross(sub(q, p), sub(r, p))) / 6;
+    for (const [i, { base, apex }] of bodies.entries()) {
+      const after = [...base, apex];
+      original[i].forEach((p, j) =>
+        original[i].forEach((q, k) => {
+          expect(dist(p, q)).toBeCloseTo(dist(after[j], after[k]), 12);
+        }),
+      );
+      expect(signedVolume(after)).toBeCloseTo(signedVolume(original[i]), 12);
+      expect(base.every((p) => p[2] === 0)).toBe(true);
+    }
+    expect(bodies[0].apex).toEqual(bodies[1].apex);
+    expect(bodies[0].base[0]).toEqual(bodies[1].base[0]);
+    expect(bodies[0].base[2]).toEqual(bodies[1].base[1]);
+    expect(polygonArea(bodies[0].base)).toBeCloseTo(polygonArea(bodies[1].base), 12);
+    const [b, c, , a] = original[0];
+    expect(bodies[0].apex[2]).toBeCloseTo(dist(a, sideFoot(a, b, c)), 12);
+  });
+
+  it('bounds each solid with matching estimates and the gap S₁h₁/n at every offered resolution', () => {
+    const inTriangle = (p: Vec, triangle: readonly Vec[]) => {
+      const total = polygonArea(triangle);
+      if (total < 1e-14) return dist(p, triangle[0]) < 1e-11;
+      const pieces = triangle.reduce((sum, q, i) => sum + polygonArea([q, triangle[(i + 1) % 3], p]), 0);
+      return Math.abs(pieces - total) < 1e-11;
+    };
+    for (const n of LAYER_COUNTS) {
+      const estimates = bodies.map((body) => {
+        const { base, apex } = body;
+        const area = polygonArea(base);
+        const actual = tetraVolume(base[0], base[1], base[2], apex);
+        let inside = 0;
+        let outside = 0;
+        for (let i = 0; i < n; i++) {
+          const inner = pyramidBand(body, i, n, false);
+          const outer = pyramidBand(body, i, n, true);
+          inside += cellVolume(inner, PRISM_FACES);
+          outside += cellVolume(outer, PRISM_FACES);
+          for (let j = 0; j <= 12; j++) {
+            const u = j / 12;
+            const sectionAt = (vertices: readonly Vec[]) =>
+              vertices.slice(0, 3).map((p, corner) => add(scale(vertices[corner + 3], 1 - u), scale(p, u)));
+            const t = (i + u) / n;
+            const cut = base.map((p) => add(scale(apex, 1 - t), scale(p, t)));
+            expect(sectionAt(inner).every((point) => inTriangle(point, cut))).toBe(true);
+            expect(cut.every((point) => inTriangle(point, sectionAt(outer)))).toBe(true);
+          }
+        }
+        expect(inside).toBeLessThan(actual);
+        expect(outside).toBeGreaterThan(actual);
+        expect(outside - inside).toBeCloseTo((area * apex[2]) / n, 12);
+        return [inside, outside];
+      });
+      expect(estimates[0][0]).toBeCloseTo(estimates[1][0], 12);
+      expect(estimates[0][1]).toBeCloseTo(estimates[1][1], 12);
+    }
   });
 });
 

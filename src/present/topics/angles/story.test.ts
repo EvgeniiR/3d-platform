@@ -5,13 +5,13 @@ import type { DiagramHand, DiagramView } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
 import { angleAt } from '../../fx/geo';
 import { anglesFrame } from './frame';
-import { book, CUBE, inclination, PYRAMID_HALF_SIDE, SQUARE_CUT } from './model';
+import { book, CUBE, inclination, pyramid, PYRAMID_HALF_SIDE, SQUARE_CUT, TRANSFER_NARROW, TRANSFER_WIDE } from './model';
 import { BASE, BRANCHES, STEPS } from './story';
 
 const rest = new Map<string, State>();
 const timelines = STEPS.map((step) => {
   const start = Array.from(rest.values()).at(-1) ?? BASE;
-  const timeline = compile(step.actions, start);
+  const timeline = compile(step.actions, step.entry ?? start);
   rest.set(step.id, timeline.end);
   return timeline;
 });
@@ -73,7 +73,7 @@ describe('the opening prediction and the reversible angles show', () => {
     }
   });
 
-  it('keeps the skew segments visibly apart and the two pyramid sections in distinct views', () => {
+  it('keeps the skew segments apart and aligns both pyramid profiles on their common altitude', () => {
     const skew = restingFrame('skew-lines').views[0];
     const front = skew.lines!.find((l) => l.tone === 'copper')!;
     const rear = skew.lines!.find((l) => l.dashed && l.points[0] === CUBE.D && l.points[1] === CUBE.C)!;
@@ -88,11 +88,15 @@ describe('the opening prediction and the reversible angles show', () => {
     const signedDistances = rear.points.map(project).map(([x, y]) => ((x - e[0]) * dy - (y - e[1]) * dx) / Math.hypot(dx, dy));
     expect(signedDistances[0] * signedDistances[1]).toBeGreaterThan(0);
     expect(Math.min(...signedDistances.map(Math.abs))).toBeGreaterThan(0.55);
-    const [, edge, face] = restingFrame('pyramid-face').views;
-    expect(edge.radius).toBe(face.radius);
-    expect(edge.rect![1] + edge.rect![3]).toBeLessThan(face.rect![1]);
-    expect(edge.labels!.map((l) => l.text)).toContain('A');
-    expect(face.labels!.map((l) => l.text)).toContain('M');
+    const [solid, profile] = restingFrame('pyramid-face').views;
+    expect(solid.rect![0] + solid.rect![2]).toBeLessThan(profile.rect![0]);
+    const paper = inPixels(profile);
+    const a = paper(graphVertex(profile, 'A'));
+    const m = paper(graphVertex(profile, 'M'));
+    const o = paper(graphVertex(profile, 'O'));
+    const s = paper(graphVertex(profile, 'S'));
+    expect(dist(o, a) / dist(o, m)).toBeCloseTo(Math.SQRT2, 9);
+    expect(angleAt(m, o, s)).toBeGreaterThan(angleAt(a, o, s)!);
   });
 
   it('places finite geometry through every step and branch, including camera changes', () => {
@@ -258,5 +262,122 @@ describe('constructions the class can read with the measurements covered', () =>
     expect(angleAt(b, p(CUBE.E), p(CUBE.F))).toBeCloseTo(45, 8);
     expect(paper.labels!.some((l) => l.text === '45°')).toBe(false);
     expect(restingFrame('skew-lines').views[1].labels!.filter((l) => l.text === '45°')).toHaveLength(2);
+  });
+});
+
+describe('choosing constructions and transferring the comparison', () => {
+  it('holds the pages still when cutting or extending the supporting planes', () => {
+    const cut = restingFrame('oblique-cut');
+    const oblique = cut.choices![0].options.find((option) => option.id === 'cut-oblique')!;
+    const changedCut = restingFrame('oblique-cut', oblique.set);
+    expect(changedCut.views[0].solids).toEqual(cut.views[0].solids);
+    expect(changedCut.rows).toEqual({ section: '90°', opening: '120°' });
+    const opening = restingFrame('book-opening');
+    expect(opening.rows?.planes).toBe('60°');
+    const wider = opening.choices![0].options.find((option) => option.id === 'opening-150')!;
+    const changedOpening = restingFrame('book-opening', wider.set);
+    expect(changedOpening.rows?.opening).toBe('150°');
+    expect(changedOpening.rows?.planes).toBe('30°');
+  });
+
+  it('shows the selected square-pyramid construction in both views after the height changes', () => {
+    for (let i = 0; i <= 30; i++) {
+      const height = 0.48 + (1.82 * i) / 30;
+      const both = restingFrame('pyramid-face', { height });
+      const choices = both.choices![0].options;
+      for (const [id, name, selected, hidden] of [
+        ['profile-edge', 'A', 'edgeBase', 'faceBase'],
+        ['profile-face', 'M', 'faceBase', 'edgeBase'],
+      ]) {
+        const option = choices.find((item) => item.id === id)!;
+        const isolated = restingFrame('pyramid-face', { height, ...option.set });
+        const [solid, paper] = isolated.views;
+        expect(graphVertex(solid, 'S')).toEqual([0, 0, height]);
+        expect(graphVertex(paper, 'S')).toEqual([0, 0, height]);
+        expect(paper.labels!.some((label) => label.text === name)).toBe(true);
+        expect(isolated.rows?.[selected]).toBe(both.rows?.[selected]);
+        expect(isolated.rows?.[hidden]).toBeUndefined();
+      }
+    }
+  });
+
+  it('permits a face prediction while withholding the two perpendicular sections', () => {
+    const i = STEPS.findIndex((s) => s.id === 'rectangular-pyramid');
+    const timeline = timelines[i];
+    const hold = timeline.holds[0];
+    const start = stateAt(timeline, hold.at);
+    expect(hold.interactive).toBe(true);
+    const frame = anglesFrame(start, 'rectangular-pyramid');
+    expect(frame.views).toHaveLength(1);
+    expect(frame.rows).toEqual({});
+    expect(frame.views[0].handles?.length).toBe(0);
+    expect(frame.instruction).toBeUndefined();
+    expect(frame.views[0].labels?.some((label) => label.text === 'M' || label.text === 'N')).toBe(false);
+    const predictBC = frame.choices![0].options.find((option) => option.id === 'predict-bc')!;
+    const prediction = anglesFrame({ ...start, ...predictBC.set }, 'rectangular-pyramid');
+    expect(prediction.rows).toEqual({});
+    expect(prediction.views[0].faces![1].opacity).toBeGreaterThan(prediction.views[0].faces![0].opacity!);
+    expect(wordsAt(timeline, STEPS[i].question, hold.at).answer).toBeNull();
+  });
+
+  it('keeps the apex separated from the base silhouette while reserving arcs for the true-angle profiles', () => {
+    for (let i = 0; i <= 32; i++) {
+      const height = 0.48 + (1.82 * i) / 32;
+      for (let j = 0; j <= 24; j++) {
+        const stretch = TRANSFER_NARROW + ((TRANSFER_WIDE - TRANSFER_NARROW) * j) / 24;
+        const { views } = restingFrame('rectangular-pyramid', { stretch, height });
+        const [main, profile] = views;
+        const camera = viewCamera({ x: 0, y: 0, width: 940, height: 600 }, main);
+        const [A, B, C, D, S] = main.solids![0].vertices.map(camera.project);
+        for (const [x, y] of [A, B, C, D, S]) {
+          expect(x - camera.rect.x).toBeGreaterThan(10);
+          expect(y - camera.rect.y).toBeGreaterThan(10);
+          expect(camera.rect.x + camera.rect.width - x).toBeGreaterThan(10);
+          expect(camera.rect.y + camera.rect.height - y).toBeGreaterThan(10);
+        }
+        for (const [a, b] of [
+          [A, B],
+          [B, C],
+          [C, D],
+          [D, A],
+        ]) {
+          const t = (S[0] - a[0]) / (b[0] - a[0]);
+          if (t >= 0 && t <= 1) expect(a[1] + t * (b[1] - a[1]) - S[1]).toBeGreaterThan(12);
+        }
+        expect(dist([...S, 0], [...D, 0])).toBeGreaterThan(30);
+        expect(main.lines?.filter((line) => line.points.length === 3)).toHaveLength(4);
+        expect(main.lines?.some((line) => line.points.length > 3)).toBe(false);
+        expect(profile.lines?.filter((line) => line.points.length > 3)).toHaveLength(stretch === 1 ? 1 : 2);
+      }
+    }
+  });
+
+  it('maps both rectangular profiles isometrically and compares them for both orientations and the square', () => {
+    for (let i = 0; i <= 20; i++) {
+      const height = 0.48 + (1.82 * i) / 20;
+      for (const stretch of [TRANSFER_NARROW, 1, TRANSFER_WIDE]) {
+        const frame = restingFrame('rectangular-pyramid', { stretch, height });
+        const [solid, paper] = frame.views;
+        const px = inPixels(paper);
+        const o = px(graphVertex(paper, 'O'));
+        const s = px(graphVertex(paper, 'S'));
+        const relation = stretch === 1 ? '=' : stretch > 1 ? '>' : '<';
+        const geometry = pyramid(height, stretch);
+        expect(paper.labels?.some((label) => label.text === `∠SMO ${relation} ∠SNO`)).toBe(true);
+        expect(solid.labels?.some((label) => label.text === 'M')).toBe(true);
+        expect(solid.labels?.some((label) => label.text === 'N')).toBe(true);
+        if (stretch === 1) {
+          expect(frame.rows?.faceBase).toBe(frame.rows?.adjacentBase);
+          const shared = paper.labels!.find((label) => label.text === 'M, N')!;
+          expect(angleAt(px(shared.at), o, s)).toBeCloseTo(geometry.faceAngle, 9);
+        } else {
+          const m = px(graphVertex(paper, 'M'));
+          const n = px(graphVertex(paper, 'N'));
+          expect(dist(o, n) / dist(o, m)).toBeCloseTo(stretch, 9);
+          expect(angleAt(m, o, s)).toBeCloseTo(geometry.faceAngle, 9);
+          expect(angleAt(n, o, s)).toBeCloseTo(geometry.adjacentAngle, 9);
+        }
+      }
+    }
   });
 });

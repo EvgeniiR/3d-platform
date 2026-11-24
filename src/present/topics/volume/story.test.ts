@@ -1,15 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { cross, dist, dot, length, mid, sub } from '../../../geometry/vec';
-import { advance, closeBranch, compileShow, openBranch, opening, pressNext, settle, stateOf } from '../../engine/player';
+import {
+  advance,
+  choose,
+  closeBranch,
+  compileShow,
+  goToPart,
+  openBranch,
+  opening,
+  pressNext,
+  settle,
+  shellOf,
+  stateOf,
+} from '../../engine/player';
 import { compile, stateAt } from '../../engine/timeline';
 import { viewCamera } from '../../stage/diagramGeometry';
 import type { DiagramHand, DiagramView } from '../../stage/diagram';
 import { cutNumbers } from './cut';
 import { volumeFrame } from './frame';
-import { BASE_HALF, HALF_VOLUME, HEIGHT, PRISM, PRISM_HEIGHT, SHEAR_LIMIT, TETRA_FACES, pyramid, snapCut, snapShear } from './model';
+import {
+  BASE_HALF,
+  HALF_VOLUME,
+  HEIGHT,
+  PRISM,
+  PRISM_HEIGHT,
+  QUARTER_VOLUME,
+  SHEAR_LIMIT,
+  TETRA_FACES,
+  pyramid,
+  snapCut,
+  snapShear,
+} from './model';
 import { topic } from './topic';
 
 const show = compileShow(topic);
+const openRest = advance(show, pressNext(show, opening(show)), 10);
 const index = (step: string) => topic.steps.findIndex(({ id }) => id === step);
 const rest = (step: string) => show.timelines[index(step)].end;
 const hand = (delta: number): DiagramHand => ({ dx: 0, dy: 0, along: () => delta, deltaAlong: () => delta, onPlane: () => null });
@@ -17,7 +42,7 @@ const fractionValue = (s: string) => Number(s.replace(/[≈\s]/g, '').replace(',
 
 describe('the classroom sequence', () => {
   it('checks the teacher’s actual opening cut and returns to its original handle and unmarked state', () => {
-    const start = opening(show);
+    const start = openRest;
     const base = stateOf(show, start);
     const open = volumeFrame(base, 'opening-cut');
     expect(open.rows).toEqual({});
@@ -47,9 +72,11 @@ describe('the classroom sequence', () => {
     for (const [step, key] of [
       ['half-height', 'heightRow'],
       ['four-squares', 'tiles'],
-      ['similar-volumes', 'tiles'],
+      ['similar-volumes', 'layerInk'],
       ['move-apex', 'shear'],
-      ['equal-layers', 'sliceStack'],
+      ['equal-layers', 'layerInk'],
+      ['whole-prism', 'prismTargetInk'],
+      ['quarter-cut', 'volumeRows'],
       ['three-pieces', 'cells'],
       ['first-pair', 'proof'],
       ['second-pair', 'proof'],
@@ -88,20 +115,20 @@ describe('the classroom sequence', () => {
     expect(bracket.points[1][2]).toBe(0);
   });
 
-  it('keeps both controls meaningful over the full interaction range, including an external altitude foot', () => {
+  it('keeps the cut and apex controls meaningful across their ranges, including an external altitude foot', () => {
     const shiftState = rest('move-apex');
     const shiftGrip = volumeFrame(shiftState, 'move-apex').views[0].handles![0];
     expect(shiftGrip.move(hand(100), shiftState).shear).toBe(SHEAR_LIMIT);
     expect(shiftGrip.move(hand(-100), shiftState).shear).toBe(-SHEAR_LIMIT);
     expect(snapShear(BASE_HALF + 0.02)).toBe(BASE_HALF);
     expect(pyramid(0.5, -SHEAR_LIMIT).foot[0]).toBeLessThan(-BASE_HALF);
-    const initial = { ...rest('return-cut'), cut: 0, shear: 0.87 };
-    const view = volumeFrame(initial, 'return-cut').views[0];
-    const [cut, shift] = view.handles!;
-    expect(cut.at).not.toEqual(shift.at);
+    const initial = { ...rest('compare-slices'), cut: 0, shear: 0.87 };
+    const [straight, shifted] = volumeFrame(initial, 'compare-slices').views;
+    expect(straight.handles).toEqual([]);
+    const [cut] = shifted.handles!;
     expect(cut.move(hand(-10), initial)).toEqual({ cut: 0 });
     expect(cut.move(hand(10), initial)).toEqual({ cut: 1 });
-    expect(shift.move(hand(0.1), initial).shear).toBeCloseTo(0.97, 12);
+    expect(shiftGrip.move(hand(0.1), initial).shear).toBeCloseTo(0.97, 12);
   });
 
   it.each(['first-pair', 'second-pair'])('places the common apex above the base in the spatial view of %s', (id) => {
@@ -196,9 +223,12 @@ describe('the geometric evidence visible to the class', () => {
       }
   });
 
-  it('preserves the solved cut for the horizontal apex move and aligns the levels in both pictures', () => {
+  it('shows a clean direct entry for the apex move and aligns levels in the synchronized pictures', () => {
     const shift = show.timelines[index('move-apex')];
-    expect(stateAt(shift, shift.holds[0].at).cut).toBe(rest('half-proof').cut);
+    const entry = goToPart(show, openRest, 1);
+    expect(shellOf(show, entry)).toMatchObject({ stepId: 'move-apex', entering: true, answer: null });
+    expect(stateOf(show, entry)).toEqual(shift.holds[0].state);
+    expect(volumeFrame(stateOf(show, entry), 'move-apex').rows).toEqual({});
     const plate = { x: 0, y: 0, width: 940, height: 610 };
     for (const shear of [-SHEAR_LIMIT, 0.84, SHEAR_LIMIT])
       for (let i = 0; i <= 25; i++) {
@@ -217,7 +247,7 @@ describe('the geometric evidence visible to the class', () => {
 
   it('only writes half height after the plane from the actual opening trial reaches the midpoint', () => {
     for (const cut of [0, 0.25, 0.6, 0.9, 1]) {
-      const parent = settle(show, opening(show), { cut }, null);
+      const parent = settle(show, openRest, { cut }, null);
       const transition = pressNext(show, parent);
       for (let i = 0; i < 95; i++) {
         const real = stateOf(show, advance(show, transition, i / 70));
@@ -269,9 +299,169 @@ describe('the geometric evidence visible to the class', () => {
       expect(sub(line.points[0], line.points[1])).toEqual([0, 0, PRISM_HEIGHT]);
       expect(line.points[1][2]).toBe(0);
     }
-    const branch = compile(topic.branches['through-apex'].actions, rest('return-cut')).end;
-    const v = volumeFrame(branch, 'return-cut').views[0];
+    const branch = compile(topic.branches['through-apex'].actions, rest('any-base')).end;
+    const v = volumeFrame(branch, 'any-base').views[0];
     expect(v.labels!.filter((l) => l.text === 'S/2')).toHaveLength(2);
     expect(branch.baseSplit).toBe(0);
+  });
+});
+
+function classroomRest(step: string) {
+  const i = index(step);
+  return { ...openRest, step: i, time: show.timelines[i].duration };
+}
+
+describe('reasoning with prism bounds', () => {
+  it('links the first cubic result to prisms with the same scale as the two displayed pyramids', () => {
+    const start = classroomRest('similar-volumes');
+    for (const [k, area, volume] of [
+      [0.5, '1/4', '1/8'],
+      [0.75, '9/16', '27/64'],
+    ] as const) {
+      const selected = choose(show, start, { scaleFactor: k });
+      const frame = volumeFrame(stateOf(show, selected), 'similar-volumes');
+      expect(frame.rows).toMatchObject({ area, volumeLaw: `k³ = ${volume}`, wholeGap: 'Sh/3' });
+      const bands = frame.views.map((v) => v.solids!.find((solid) => solid.tone === 'gold')!);
+      expect(bands[0].vertices).toHaveLength(8);
+      bands[0].vertices.forEach((p, i) =>
+        p.forEach((coordinate, axis) => {
+          expect(bands[1].vertices[i][axis]).toBeCloseTo(k * coordinate, 12);
+        }),
+      );
+      const inspection = advance(show, openBranch(show, selected, 'scale-bounds'), 10);
+      const chosen = choose(show, inspection, { layers: 12, enclosing: 0 });
+      expect(volumeFrame(stateOf(show, chosen), 'similar-volumes').views[0].solids).toHaveLength(11);
+      expect(volumeFrame(stateOf(show, chosen), 'similar-volumes').rows).toEqual({});
+      expect(closeBranch(show, chosen)).toEqual(selected);
+    }
+  });
+
+  it('compares tetrahedra I and II within the bounding proof when the dissection is entered directly', () => {
+    const visit = goToPart(show, opening(show), 2);
+    let position = visit;
+    for (const step of ['whole-prism', 'three-pieces', 'first-pair']) {
+      position = advance(show, pressNext(show, position), 10);
+      expect(shellOf(show, position)).toMatchObject({ stepId: step, holding: true, answer: null });
+      position = advance(show, pressNext(show, advance(show, position, 1)), 10);
+      expect(shellOf(show, position)).toMatchObject({ stepId: step, atRest: true });
+    }
+    expect(shellOf(show, position).branches).toEqual(['tetrahedron-bounds']);
+    const opened = advance(show, openBranch(show, position, 'tetrahedron-bounds'), 10);
+    const waiting = volumeFrame(stateOf(show, opened), 'first-pair');
+    expect(waiting.rows).toEqual({});
+    expect(waiting.views[0].labels?.map(({ text }) => text)).toEqual(expect.arrayContaining(['A', 'B', 'C', 'C′', 'h₁/n']));
+    const selected = choose(show, opened, { layers: 12, enclosing: 0, boundTetrahedron: 1 });
+    const precheck = volumeFrame(stateOf(show, selected), 'first-pair');
+    expect(precheck.rows).toEqual({});
+    expect(precheck.views[0].solids).toHaveLength(11);
+    expect(precheck.views[0].labels?.map(({ text }) => text)).toEqual(expect.arrayContaining(['A', 'B', 'B′', 'C′', 'h₁/n']));
+    const answered = advance(show, pressNext(show, advance(show, selected, 1)), 10);
+    expect(stateOf(show, answered)).toMatchObject({ layers: 12, enclosing: 0, gapInk: 1, boundTetrahedron: 1 });
+    const proof = volumeFrame(stateOf(show, answered), 'first-pair');
+    expect(proof.rows).toEqual({ volumeGap: 'S₁h₁/12' });
+    expect(proof.views[0].solids).toHaveLength(11);
+    expect(proof.views[0].solids?.every(({ vertices }) => vertices.length === 6)).toBe(true);
+    expect(proof.views[1].faces).toHaveLength(36);
+    const bottom = choose(show, answered, { bandFocus: 2 });
+    const switched = choose(show, bottom, { boundTetrahedron: 0 });
+    const second = volumeFrame(stateOf(show, bottom), 'first-pair');
+    const first = volumeFrame(stateOf(show, switched), 'first-pair');
+    expect(stateOf(show, switched)).toMatchObject({ layers: 12, enclosing: 0, gapInk: 1, bandFocus: 2 });
+    expect(first.rows).toEqual(second.rows);
+    expect(first.views[0]).toMatchObject({ eye: second.views[0].eye, target: second.views[0].target, radius: second.views[0].radius });
+    expect(first.views[0].solids).not.toEqual(second.views[0].solids);
+    expect(closeBranch(show, switched)).toEqual(position);
+  });
+
+  it('partitions the base into exactly the differences of the end-section areas at every offered refinement', () => {
+    const opened = openBranch(show, classroomRest('equal-layers'), 'shear-bounds');
+    const ready = advance(show, advance(show, opened, 10), 1);
+    const explanation = advance(show, pressNext(show, ready), 10);
+    for (const layers of [3, 6, 12]) {
+      const refined = choose(show, explanation, { layers });
+      const frame = volumeFrame(stateOf(show, refined), 'equal-layers');
+      expect(frame.rows).toEqual({ volumeGap: `Sh/${layers}` });
+      const faces = frame.views[1].faces!;
+      expect(faces).toHaveLength(4 * layers);
+      const measures = faces.map(
+        ({ points }) =>
+          Math.abs(
+            points.reduce((area, [x, y], i) => {
+              const [x2, y2] = points[(i + 1) % points.length];
+              return area + x * y2 - y * x2;
+            }, 0),
+          ) / 2,
+      );
+      expect(measures.reduce((a, b) => a + b, 0)).toBeCloseTo((2 * BASE_HALF) ** 2, 12);
+      for (let i = 0; i < layers; i++) {
+        expect(measures.slice(4 * i, 4 * i + 4).reduce((a, b) => a + b, 0)).toBeCloseTo(
+          (2 * BASE_HALF) ** 2 * ((2 * i + 1) / layers ** 2),
+          12,
+        );
+      }
+    }
+  });
+
+  it('links the chosen area difference and both spatial end sections throughout refinement and shear', () => {
+    const opened = openBranch(show, classroomRest('equal-layers'), 'shear-bounds');
+    const ready = advance(show, advance(show, opened, 10), 1);
+    const answer = advance(show, pressNext(show, ready), 10);
+    const offeredBands = [
+      [0, 1, 2],
+      [1, 3, 5],
+      [2, 6, 10],
+    ];
+    for (const [level, layers] of [3, 6, 12].entries()) {
+      const selected = choose(show, answer, { layers });
+      for (const [bandFocus, band] of offeredBands[level].entries()) {
+        const state = stateOf(show, choose(show, selected, { bandFocus }));
+        for (const enclosing of [0, 1]) {
+          for (let i = -10; i <= 10; i++) {
+            const shear = (SHEAR_LIMIT * i) / 10;
+            const [body, plan] = volumeFrame({ ...state, enclosing, shear }, 'equal-layers').views;
+            const ends = [pyramid(band / layers, shear), pyramid((band + 1) / layers, shear)].filter(
+              ({ sectionCentre }) => sectionCentre[2] < HEIGHT,
+            );
+            const rings = body.lines!.filter((line) => line.tone === 'gold' && line.points.length === 5);
+            expect(rings.map((line) => line.points.slice(0, 4))).toEqual(ends.map(({ section }) => section));
+            const outline = body.lines!.filter((line) => line.tone === 'ink');
+            expect(outline).toHaveLength(8);
+            expect(outline.some((line) => line.opacity === 1 && !line.dashed)).toBe(true);
+            const goldBand = body.solids!.filter((solid) => solid.tone === 'gold');
+            expect(goldBand).toHaveLength(enclosing || band > 0 ? 1 : 0);
+            if (goldBand[0]) {
+              const z = goldBand[0].vertices.map((point) => point[2]);
+              expect(Math.max(...z) - Math.min(...z)).toBeCloseTo(HEIGHT / layers, 12);
+            }
+            const goldArea = plan.faces!.filter((face) => face.tone === 'gold');
+            expect(goldArea).toEqual(plan.faces!.slice(4 * band, 4 * (band + 1)));
+            expect(plan.lines!.filter((line) => line.tone === 'gold')).toHaveLength(ends.length);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('transfer from a prescribed volume to a height from the base', () => {
+  it('shows the proposed quarter-height cut before checking and then places the exact quarter-volume cut', () => {
+    const i = index('quarter-cut');
+    const timeline = show.timelines[i];
+    const prediction = timeline.holds[0].state;
+    expect(prediction.cut).toBe(0.75);
+    expect(volumeFrame(prediction, 'quarter-cut').rows).toEqual({});
+    expect(timeline.end.cut).toBe(QUARTER_VOLUME);
+    const [body, bar] = volumeFrame(timeline.end, 'quarter-cut').views;
+    const bracket = body.lines!.find((line) => line.tone === 'gold' && line.width === 3)!;
+    expect(bracket.points[0][2]).toBeCloseTo(HEIGHT * (1 - QUARTER_VOLUME), 12);
+    expect(bracket.points[1][2]).toBe(0);
+    expect(bar.faces![0].points[0][1]).toBeCloseTo(0.5, 12);
+    expect(volumeFrame(timeline.end, 'quarter-cut').rows).toEqual({ upper: '1/4', lower: '3/4', baseHeight: '1 − ∛(1/4)' });
+    expect(shellOf(show, classroomRest('quarter-cut')).canGoNext).toBe(false);
+    expect(shellOf(show, goToPart(show, classroomRest('quarter-cut'), 2))).toMatchObject({
+      stepId: 'whole-prism',
+      entering: true,
+      answer: null,
+    });
   });
 });

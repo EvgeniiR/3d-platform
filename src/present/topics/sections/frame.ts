@@ -19,14 +19,14 @@ function fadedView(view: DiagramView, alpha: number): DiagramView {
   };
 }
 
-export function sectionFrame(state: State, step: string): DiagramFrame {
+export function sectionFrame(state: State, step: string, branch?: string): DiagramFrame {
   const frame =
     state.scene === 0
       ? state.proof
         ? proofFrame(state)
         : cubeFrame(state, step)
       : state.scene === 1
-        ? sweepFrame(state, step)
+        ? sweepFrame(state, step, branch)
         : tetraFrame(state, step);
   return state.visible >= 1
     ? frame

@@ -4,6 +4,7 @@ import { clamp01, mix } from '../../fx/geo';
 import { rightAngle, type DiagramAuthor, type DiagramFrame, type DiagramLine } from '../../stage/diagram';
 import { CUT_EYE, cutFrame, cutNumbers, triangulatedFrame } from './cut';
 import { PRISM_EYE, prismFrame } from './dissection';
+import { boundsFrame, equalStacks, firstPairBoundsFrame, similarStacks } from './layers';
 import { BASE_HALF, HEIGHT, PRISM, PRISM_HEIGHT, SQUARE, PYRAMID_FACES, TETRA_FACES } from './model';
 
 /** A and B are midpoints of opposite sides of the base, so PAB contains the perpendicular PH. */
@@ -114,6 +115,14 @@ export const volumeFrame: DiagramAuthor = (state, step) => {
       return profileFrame(state);
     case 4:
       return triangularShift(state);
+    case 5:
+      return similarStacks(state);
+    case 6:
+      return boundsFrame(state);
+    case 7:
+      return equalStacks(state);
+    case 8:
+      return firstPairBoundsFrame(state);
     default:
       return cutFrame(state, step);
   }

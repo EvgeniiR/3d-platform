@@ -1,10 +1,11 @@
-import { add, dot, scale, sub, type Vec } from '../../../geometry/vec';
+import { add, centroid, dot, scale, sub, unit, type Vec } from '../../../geometry/vec';
 import { clamp01, mix } from '../../fx/geo';
 
 export const HEIGHT = 2.45;
 export const BASE_HALF = 1.22;
 export const SHEAR_LIMIT = 1.86;
 export const HALF_VOLUME = Math.cbrt(0.5);
+export const QUARTER_VOLUME = Math.cbrt(0.25);
 
 export const SQUARE: readonly Vec[] = [
   [-BASE_HALF, -BASE_HALF, 0],
@@ -42,6 +43,32 @@ export function pyramid(k: number, shift: number) {
   const level = clamp01(k);
   const section = SQUARE.map((point) => mix(apex, point, level));
   return { apex, foot, section, sectionCentre: mix(apex, [0, 0, 0], level) };
+}
+
+export const LAYER_COUNTS = [3, 6, 12] as const;
+
+export interface LayeredPyramid {
+  readonly base: readonly Vec[];
+  readonly apex: Vec;
+}
+
+export function squarePyramid(shift: number, factor = 1): LayeredPyramid {
+  return { base: SQUARE.map((p) => scale(p, factor)), apex: [shift * factor, 0, HEIGHT * factor] };
+}
+
+/** At both ends of a band, project the chosen end section along the apex-to-centre line.
+ * The resulting (possibly oblique) prism fits inside the band for the smaller end,
+ * and encloses it for the larger end. */
+export function pyramidBand({ base, apex }: LayeredPyramid, index: number, layers: number, larger: boolean) {
+  const from = index / layers;
+  const to = (index + 1) / layers;
+  const ratio = larger ? to : from;
+  const centre = centroid(base);
+  const ring = base.map((p) => scale(sub(p, centre), ratio));
+  return [to, from].flatMap((level) => {
+    const at = mix(apex, centre, level);
+    return ring.map((p) => add(at, p));
+  });
 }
 
 export function shares(k: number) {
@@ -97,4 +124,28 @@ export function sideFoot(apex: Vec, first: Vec, second: Vec): Vec {
   const t = dot(sub(apex, first), horizontal) / dot(horizontal, horizontal);
   const point = add(first, scale(horizontal, t));
   return [point[0], point[1], apex[2]];
+}
+
+// Prism vertices 0–2 are ABC and 3–5 are their upper translates.
+export const FIRST_PAIR = { apex: 0, side: [1, 2, 5, 4], left: 0, right: 1 };
+
+/** Reorient either tetrahedron with their common supporting plane horizontal and apex above it. */
+export function firstPairPyramid(member: 0 | 1): LayeredPyramid {
+  const [b, c, upperC, upperB] = FIRST_PAIR.side.map((index) => PRISM[index]);
+  const apex = PRISM[FIRST_PAIR.apex];
+  const origin = centroid([b, c, upperC]);
+  const along = unit(sub(b, c))!;
+  const vertical = unit(sub(upperC, c))!;
+  const normal = unit(sub(apex, sideFoot(apex, b, c)))!;
+  const coordinates = (p: Vec): Vec => {
+    const delta = sub(p, origin);
+    return [dot(delta, along), dot(delta, vertical), dot(delta, normal)];
+  };
+  return {
+    base: (member === 0 ? [b, c, upperC] : [b, upperC, upperB]).map((p) => {
+      const [x, y] = coordinates(p);
+      return [x, y, 0];
+    }),
+    apex: coordinates(apex),
+  };
 }

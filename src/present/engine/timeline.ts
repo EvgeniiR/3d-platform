@@ -44,9 +44,16 @@ export type Action =
   | { readonly kind: 'say'; readonly text: string | null }
   /**
    * The show stops here until the teacher presses Next: a guess has to come before what it is about. The world stands
-   * still, the step is not at rest, and `text` says that the show is waiting for the class. It holds no answer.
+   * still, the step is not at rest, and `text` says that the show is waiting for the class. An interactive
+   * hold can take temporary scene changes while the class explores the question.
    */
-  | { readonly kind: 'hold'; readonly text: string };
+  | {
+      readonly kind: 'hold';
+      readonly text: string;
+      readonly interactive?: boolean;
+      /** Keep discrete choices through the reveal for keys the timeline leaves alone. */
+      readonly keepChoices?: true;
+    };
 
 /** The answer takes this long to come up; the step is not at rest before it has. */
 const ANSWER_SECONDS = 0.45;
@@ -87,6 +94,8 @@ interface Hold {
   readonly from: number;
   readonly at: number;
   readonly text: string;
+  readonly interactive?: boolean;
+  readonly keepChoices?: true;
 }
 
 export interface Timeline {
@@ -130,7 +139,15 @@ export function compile(actions: readonly Action[], start: State): Timeline {
         if (action.text !== null) time += ANSWER_SECONDS;
         break;
       case 'hold':
-        holds.push({ from: time, at: time + ANSWER_SECONDS, text: action.text, state: { ...state }, question: questions.at(-1) });
+        holds.push({
+          from: time,
+          at: time + ANSWER_SECONDS,
+          text: action.text,
+          state: { ...state },
+          question: questions.at(-1),
+          interactive: action.interactive,
+          keepChoices: action.keepChoices,
+        });
         time += ANSWER_SECONDS;
         break;
       case 'put':

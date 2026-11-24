@@ -6,7 +6,7 @@ import { BASE, BRANCHES, OPEN_CUT_ANSWER, STEPS } from './story';
 it('keeps the completed cut and the external trace behind their class predictions', () => {
   let state = BASE;
   for (const step of STEPS) {
-    const timeline = compile(step.actions, state);
+    const timeline = compile(step.actions, step.entry ?? state);
     if (step.id === 'open-cut') {
       const prediction = stateAt(timeline, timeline.holds[0].at);
       expect(prediction.guess).toBe(1);

@@ -37,7 +37,7 @@ export function comparisonPlate(
   const labels: DiagramLabel[] = [
     tag(O, hasFoot ? 'O' : 'O = H', 'ink', [-10, 15]),
     tag(A, flat ? (samePoint ? 'A = H = Q' : 'A = H') : 'A', 'copper', [9, 13]),
-    tag([0.23, 2.92, 0], 'Углы в натуральную величину', 'ink', [0, 0]),
+    tag([0.23, 2.92, 0], 'Углы с общей стороной OA', 'ink', [0, 0]),
     { ...tag([1.3, -0.71, 0], showMeasures ? angleReading('∠AOQ', comparison) : '∠AOQ', 'gold', [0, 0]), size: 22 },
   ];
   const points = [point(O, 'ink'), point(A, 'copper'), point(Q, 'gold')];

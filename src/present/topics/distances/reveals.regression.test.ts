@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { dist, dot, sub } from '../../../geometry/vec';
-import { compile, stateAt, type State } from '../../engine/timeline';
+import { compile, stateAt, wordsAt, type State } from '../../engine/timeline';
 import { reading } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
 import { frame } from './frame';
-import { lower, M, N, trackPair } from './model';
+import { HEIGHT, lower, M, N, TILTED_PLANE, trackPair } from './model';
 import { BASE, BRANCHES, STEPS } from './story';
 
 let base = BASE;
 const route = Object.fromEntries(
   STEPS.map((step) => {
-    const timeline = compile(step.actions, base);
+    const timeline = compile(step.actions, step.entry ?? base);
     base = timeline.end;
     return [step.id, timeline];
   }),
@@ -85,23 +85,80 @@ describe('The distance lesson gives the class the evidence before naming the ans
     expect(labels(atHold('one-right'), 'one-right')).not.toContain('Q′');
   });
 
-  it('waits for the class before revealing M, its normal to the plane and N', () => {
+  it('rests on the proof of intersection before asking for the common perpendicular', () => {
     const leavingHand = { ...route['plane-through-a'].start, s: 0, t: 0 };
-    expect(frame(leavingHand, 'plane-through-a').rows).toEqual({});
+    expect(frame(leavingHand, 'plane-through-a').rows?.chosen).toBeUndefined();
     const prediction = atHold('construct');
     const waiting = frame(prediction, 'construct');
     expect(labels(prediction, 'construct')).toContain('b′');
     expect(labels(prediction, 'construct')).not.toContain('M');
+    expect(labels(prediction, 'construct')).not.toContain('N');
+    expect(waiting.views[1].eye).toEqual([0, 0, 1]);
+    expect(waiting.views[1].points?.every((p) => (p.opacity ?? 1) === 0)).toBe(true);
     expect(waiting.views[0].points?.some((p) => (p.opacity ?? 1) > 0 && dist(p.at, M) < 1e-8)).toBe(false);
     expect(waiting.rows?.chosen).toBeUndefined();
-    const after = frame(route.construct.end, 'construct');
-    expect(labels(route.construct.end, 'construct')).toEqual(expect.arrayContaining(['M', 'N']));
+    const intersection = route.construct;
+    expect(labels(intersection.end, 'construct')).toContain('M');
+    expect(labels(intersection.end, 'construct')).not.toContain('N');
+    expect(wordsAt(intersection, '', intersection.duration).answer).toContain('Они не параллельны');
+    const normalPrediction = atHold('common-perpendicular');
+    expect(labels(normalPrediction, 'common-perpendicular')).toContain('M');
+    expect(labels(normalPrediction, 'common-perpendicular')).not.toContain('N');
+    const normal = route['common-perpendicular'];
+    const after = frame(normal.end, 'common-perpendicular');
+    expect(labels(normal.end, 'common-perpendicular')).toEqual(expect.arrayContaining(['M', 'N']));
+    expect(wordsAt(normal, '', normal.duration).answer).toContain('MN ⟂ b');
     expect(
       after.views[0].lines?.some(
         (l) => l.tone === 'gold' && !l.dashed && l.points.length === 2 && dist(l.points[0], M) < 1e-8 && dist(l.points[1], N) < 1e-8,
       ),
     ).toBe(true);
     expect(frame(atHold('equal'), 'equal').rows?.identity).toBe('PQ² = MN² + PQ′²');
+  });
+
+  it('offers both positions of the hinged plane without requiring another part', () => {
+    const prediction = atHold('plane-through-a');
+    expect(prediction.tilt).toBe(TILTED_PLANE);
+    const waiting = frame(prediction, 'plane-through-a');
+    const [inclined, parallel] = waiting.choices![0].options;
+    expect(inclined.selected).toBe(true);
+    expect(waiting.rows?.distanceC).not.toEqual(waiting.rows?.distanceD);
+    const flat = frame({ ...prediction, ...parallel.set }, 'plane-through-a');
+    expect(flat.choices![0].options[1].selected).toBe(true);
+    expect(flat.rows?.distanceC).toEqual({ source: '{{0}} см', values: [reading(HEIGHT)] });
+    expect(flat.rows?.distanceC).toEqual(flat.rows?.distanceD);
+    expect(labels({ ...prediction, ...parallel.set }, 'plane-through-a')).toContain('α');
+    expect(labels(atHold('project-b'), 'project-b')).not.toContain('b′');
+    expect(labels(route['project-b'].end, 'project-b')).toContain('b′');
+  });
+
+  it('keeps the auxiliary plane outline inside its view through both authored moves', () => {
+    const plates = [
+      { x: 0, y: 0, width: 1460, height: 605 },
+      { x: 0, y: 0, width: 980, height: 455 },
+      { x: 0, y: 0, width: 620, height: 410 },
+    ];
+    for (const id of ['plane-through-a', 'project-b']) {
+      const timeline = route[id];
+      for (let i = 0; i <= 40; i++) {
+        const state = stateAt(timeline, (i * timeline.duration) / 40);
+        for (const plate of plates) {
+          for (const view of frame(state, id).views) {
+            const camera = viewCamera(plate, view);
+            const { x, y, width, height } = camera.rect;
+            const margin = 0.035 * Math.min(width, height);
+            const marks = [...(view.faces ?? []).flatMap((face) => face.points), ...(view.lines ?? []).flatMap((line) => line.points)];
+            for (const mark of marks) {
+              const [sx, sy] = camera.project(mark);
+              expect(sx).toBeGreaterThanOrEqual(x + margin);
+              expect(sx).toBeLessThanOrEqual(x + width - margin);
+              expect(sy).toBeGreaterThanOrEqual(y + margin);
+              expect(sy).toBeLessThanOrEqual(y + height - margin);
+            }
+          }
+        }
+      }
+    }
   });
 
   it('draws the dimensions of MK and MP separately and projects P onto the actual line b′', () => {
@@ -137,6 +194,20 @@ describe('The distance lesson gives the class the evidence before naming the ans
     for (const width of [2.9, 3.1, 4.65]) {
       expect(labels({ ...square, width }, 'rectangle')).toEqual(expect.arrayContaining(['M', 'O']));
     }
+  });
+
+  it('gives the 3 by 4 face dimensions before showing the area and exact result', () => {
+    const prediction = atHold('rectangle-proof');
+    expect(prediction.width).toBe(4);
+    const waiting = frame(prediction, 'rectangle-proof');
+    expect(waiting.rows?.area).toBeUndefined();
+    expect(waiting.rows?.bound).toBeUndefined();
+    const evidence = labels(prediction, 'rectangle-proof');
+    expect(evidence).toEqual(expect.arrayContaining(['AD = 4', 'AA₁ = 3']));
+    expect(evidence).not.toContain('DA₁ = 5');
+    const done = frame(route['rectangle-proof'].end, 'rectangle-proof');
+    expect(done.rows?.area).toBe('6 см²');
+    expect(done.rows?.bound).toEqual({ source: '{{0}} см', values: ['12/5'] });
   });
 
   it('labels P and Q′ on their own sides for arbitrary hand positions and the constrained endpoint', () => {

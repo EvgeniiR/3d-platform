@@ -15,6 +15,8 @@ import {
   radians,
   ROD_LENGTH,
   SQUARE_CUT,
+  TRANSFER_NARROW,
+  TRANSFER_WIDE,
   unfoldLeft,
 } from './model';
 
@@ -123,6 +125,29 @@ describe('orthogonal projection and the two inclinations of a regular pyramid', 
       expect(Math.tan(radians(p.edgeAngle))).toBeCloseTo(h / (Math.SQRT2 * PYRAMID_HALF_SIDE), 9);
       expect(Math.tan(radians(p.faceAngle))).toBeCloseTo(h / PYRAMID_HALF_SIDE, 9);
       expect(p.faceAngle).toBeGreaterThan(p.edgeAngle);
+    }
+  });
+
+  it('constructs perpendicular face profiles and reverses their order when the long side changes', () => {
+    for (let i = 0; i <= 32; i++) {
+      const height = 0.48 + (1.82 * i) / 32;
+      for (const stretch of [1, ...Array.from({ length: 33 }, (_, j) => TRANSFER_NARROW + ((TRANSFER_WIDE - TRANSFER_NARROW) * j) / 32)]) {
+        const { A, B, C, M, N, S, faceAngle, adjacentAngle } = pyramid(height, stretch);
+        for (const [end1, end2, midpoint] of [
+          [A, B, M],
+          [B, C, N],
+        ]) {
+          const hinge = sub(end2, end1);
+          expect(dist(end1, midpoint)).toBeCloseTo(dist(end2, midpoint), 10);
+          expect(dot(hinge, sub(S, midpoint))).toBeCloseTo(0, 10);
+          expect(dot(hinge, sub(O, midpoint))).toBeCloseTo(0, 10);
+        }
+        expect(dist(O, M)).toBeCloseTo(dist(B, C) / 2, 10);
+        expect(dist(O, N)).toBeCloseTo(dist(A, B) / 2, 10);
+        expect(Math.tan(radians(faceAngle))).toBeCloseTo(height / dist(O, M), 9);
+        expect(Math.tan(radians(adjacentAngle))).toBeCloseTo(height / dist(O, N), 9);
+        expect(Math.sign(faceAngle - adjacentAngle)).toBe(Math.sign(stretch - 1));
+      }
     }
   });
 });

@@ -20,6 +20,7 @@ import {
   HALF_VOLUME,
   HEIGHT,
   PYRAMID_FACES,
+  QUARTER_VOLUME,
   SHEAR_LIMIT,
   SQUARE,
   TETRA_FACES,
@@ -29,11 +30,11 @@ import {
   snapShear,
 } from './model';
 
-const CUT_STEPS = new Set(['opening-cut', 'split-volumes', 'find-half', 'compare-slices', 'return-cut']);
-const SHIFT_STEPS = new Set(['move-apex', 'return-cut']);
+const CUT_STEPS = new Set(['opening-cut', 'split-volumes', 'compare-slices']);
 export const CUT_EYE: Vec = [3.5, -6.8, 3.5];
 
 export function cutNumbers(k: number) {
+  if (k === QUARTER_VOLUME) return { height: '∛(1/4)', area: '∛(1/16)', upper: '1/4', lower: '3/4' };
   if (k === HALF_VOLUME) return { height: '∛(1/2)', area: '∛(1/4)', upper: '1/2', lower: '1/2' };
   if (k === 0.5) return { height: '1/2', area: '1/4', upper: '1/8', lower: '7/8' };
   if (k === 0.25) return { height: '1/4', area: '1/16', upper: '1/64', lower: '63/64' };
@@ -49,9 +50,9 @@ export function cutNumbers(k: number) {
 
 function cutAnswer(k: number, step: string): string {
   if (step === 'opening-cut') return 'Проверьте выбранный разрез, когда класс сделает свой прогноз.';
+  if (step === 'compare-slices') return 'На одном уровне сечения обеих пирамид равны по площади.';
   if (k === 0) return 'Плоскость проходит через вершину. Объём верхней части равен нулю.';
   if (k === 1) return 'Плоскость совпадает с основанием. Вся пирамида лежит над ней.';
-  if (step === 'compare-slices') return 'На одном уровне сечения обеих пирамид равны по площади.';
   if (k === 0.5) return 'Половине высоты соответствует восьмая часть объёма сверху.';
   if (k === HALF_VOLUME) return 'Объёмы равны. Высота верхней пирамиды составляет ∛(1/2) полной высоты.';
   return k < HALF_VOLUME
@@ -59,8 +60,7 @@ function cutAnswer(k: number, step: string): string {
     : 'Верхняя часть больше половины. Чтобы уменьшить её, поднимите сечение.';
 }
 
-function shiftAnswer(shift: number, step: string) {
-  if (step === 'return-cut') return 'При той же высоте разреза смещение вершины сохраняет обе доли объёма.';
+function shiftAnswer(shift: number) {
   if (Math.abs(shift) > BASE_HALF) return 'H за пределами квадрата. Расстояние от P до плоскости основания по-прежнему равно h.';
   if (Math.abs(shift) === BASE_HALF) return 'H лежит на стороне квадрата. Отрезок PH по-прежнему перпендикулярен основанию и равен h.';
   return 'P движется параллельно основанию. Длина перпендикуляра PH остаётся равной h.';
@@ -78,16 +78,16 @@ function cutHandle(apex: Vec, corner: Vec, at: Vec, step: string): DiagramHandle
   };
 }
 
-function shiftHandle(apex: Vec, at: Vec, step: string): DiagramHandle {
+function shiftHandle(apex: Vec): DiagramHandle {
   return {
-    at,
+    at: apex,
     tone: 'gold',
     move: (hand, initial) => ({
       shear: Math.max(-SHEAR_LIMIT, Math.min(SHEAR_LIMIT, initial.shear + hand.deltaAlong(apex, add(apex, [1, 0, 0])))),
     }),
     settle: (state) => {
       const shear = snapShear(state.shear);
-      return { held: { shear }, answer: shiftAnswer(shear, step) };
+      return { held: { shear }, answer: shiftAnswer(shear) };
     },
   };
 }
@@ -125,11 +125,17 @@ function bodyView(state: State, step: string, shear: number, active: boolean): D
     faces.push({ points: blade, tone: 'gold', opacity: 0.09 * state.blade });
     lines.push({ points: [blade[0], blade[1], blade[2]], tone: 'gold', opacity: 0.57 * state.blade, width: 1.35 });
   }
-  if (state.sliceStack > 0) {
-    for (const ratio of [0.23, 0.47, 0.71, 0.9]) {
-      const ring = pyramid(ratio, shear).section;
-      lines.push({ points: [...ring, ring[0]], tone: 'ink', dashed: true, opacity: 0.84 * state.sliceStack, width: 2.15 });
-    }
+  if (state.twins) {
+    lines.push({
+      points: [
+        [-2.2, sectionCentre[1], sectionCentre[2]],
+        [2.2, sectionCentre[1], sectionCentre[2]],
+      ],
+      tone: 'muted',
+      dashed: true,
+      width: 1.3,
+      opacity: 0.64,
+    });
   }
   if (altitude > 0) {
     if (step === 'move-apex') {
@@ -162,8 +168,15 @@ function bodyView(state: State, step: string, shear: number, active: boolean): D
     lines.push({ points: bracket, tone: 'gold', width: 3.0, opacity: heightMark });
     for (const p of [level, upper, ground])
       lines.push({ points: [add(p, [-0.075, 0, 0]), add(p, [0.075, 0, 0])], tone: 'ink', opacity: heightMark });
-    if (state.fromBase) labels.push({ at: mid(level, ground), text: '(1 − k)h', offset: [-68, 0], tone: 'gold', opacity: heightMark });
-    else if (k > 0.14 && (step !== 'half-height' || k === 0.5))
+    if (state.fromBase) {
+      labels.push({
+        at: mid(level, ground),
+        text: step === 'quarter-cut' ? 'd' : '(1 − k)h',
+        offset: [-40, 0],
+        tone: 'gold',
+        opacity: heightMark,
+      });
+    } else if (k > 0.14 && (step !== 'half-height' || k === 0.5))
       labels.push({
         at: mid(upper, level),
         text: (step === 'half-height' || step === 'four-squares') && k === 0.5 ? 'h/2' : 'kh',
@@ -200,11 +213,7 @@ function bodyView(state: State, step: string, shear: number, active: boolean): D
   if (altitude > 0) labels.push({ at: [0.65, -0.68, 0], text: 'S', tone: 'teal', opacity: altitude });
   for (const j of [0, 1, 2, 3]) points.push({ at: section[j], tone: 'copper', radius: 3.4 });
   if (active && CUT_STEPS.has(step)) handles.push(cutHandle(apex, SQUARE[1], section[1], step));
-  if (active && SHIFT_STEPS.has(step)) {
-    const at = step === 'return-cut' ? add(apex, [-0.55, 0, 0.2]) : apex;
-    if (at !== apex) lines.push({ points: [apex, at], tone: 'gold', width: 1.5 });
-    handles.push(shiftHandle(apex, at, step));
-  }
+  if (active && step === 'move-apex') handles.push(shiftHandle(apex));
   return {
     target: [0.1, -0.02, 1.18 + 0.16 * split],
     eye: state.twins ? [0, -6.8, 3.5] : CUT_EYE,
@@ -253,60 +262,8 @@ function areaInset(tiles: number): DiagramView {
   };
 }
 
-function scaleInset(octants: number): DiagramView {
-  const solids: DiagramSolid[] = [];
-  for (const x of [-1, 0])
-    for (const y of [-1, 0])
-      for (const z of [-1, 0]) {
-        const vertices = [z, z + 1].flatMap((h) => square(x + 0.5, y + 0.5, 0.5).map((p) => add(p, [0, 0, h])));
-        const selected = x === 0 && y === -1 && z === 0;
-        solids.push({
-          vertices,
-          faces: FRUSTUM_FACES,
-          tone: selected ? 'copper' : 'teal',
-          opacity: selected ? 0.96 : 0.9 * octants,
-          fillOpacity: selected ? 0.75 : 0.22,
-        });
-      }
-  // The two midlines of each visible outer face distinguish both layers and all four columns.
-  const grid: readonly (readonly Vec[])[] = [
-    [
-      [1, -1, 0],
-      [1, 1, 0],
-    ],
-    [
-      [1, 0, -1],
-      [1, 0, 1],
-    ],
-    [
-      [-1, -1, 0],
-      [1, -1, 0],
-    ],
-    [
-      [0, -1, -1],
-      [0, -1, 1],
-    ],
-    [
-      [-1, 0, 1],
-      [1, 0, 1],
-    ],
-    [
-      [0, -1, 1],
-      [0, 1, 1],
-    ],
-  ];
-  const lines: DiagramLine[] = grid.map((points) => ({ points, tone: 'ink', width: 2.2, opacity: octants }));
-  return {
-    rect: INSET,
-    eye: CUT_EYE,
-    radius: 1.95,
-    solids,
-    lines,
-    labels: [{ at: [0, 0, 1.75], text: octants > 0.9 ? 'Два слоя по четыре кубика' : 'Масштаб объёма', size: 25 }],
-  };
-}
-
-function volumeInset(k: number): DiagramView {
+function volumeInset(k: number, goal: number): DiagramView {
+  const goalLevel = 1 - 2 * goal;
   const boundary = 1 - 2 * shares(k).upper;
   const x = 0.38;
   const slab = (bottom: number, top: number): Vec[] => [
@@ -321,8 +278,8 @@ function volumeInset(k: number): DiagramView {
   const lines: DiagramLine[] = [
     {
       points: [
-        [-0.55, 0, 0],
-        [0.57, 0, 0],
+        [-0.55, goalLevel, 0],
+        [0.57, goalLevel, 0],
       ],
       tone: 'ink',
       width: 1.5,
@@ -344,8 +301,8 @@ function volumeInset(k: number): DiagramView {
     faces,
     lines,
     labels: [
-      { at: [0, 1.31, 0], text: 'Доли объёма', size: 15 },
-      { at: [0.76, 0, 0], text: '1/2', size: 16 },
+      { at: [0, 1.31, 0], text: 'Доли объёма', size: 22 },
+      { at: [0.73, goalLevel, 0], text: goal === 0.5 ? '1/2' : '1/4', size: 20 },
     ],
   };
 }
@@ -362,8 +319,7 @@ export function cutFrame(state: State, step: string): DiagramFrame {
     const view = bodyView(state, step, state.shear, true);
     views.push(inset ? { ...view, rect: [0, 0, 0.68, 1] } : view);
     if (inset === 1) views.push(areaInset(state.tiles));
-    if (inset === 2) views.push(scaleInset(state.tiles));
-    if (inset === 3) views.push(volumeInset(k));
+    if (inset === 3) views.push(volumeInset(k, step === 'quarter-cut' ? 0.25 : 0.5));
   }
   const rows: Record<string, DiagramText> = {};
   const numbers = cutNumbers(k);
@@ -373,13 +329,13 @@ export function cutFrame(state: State, step: string): DiagramFrame {
     rows.upper = numbers.upper;
     rows.lower = numbers.lower;
   }
-  if (state.formula) rows.onePart = 'Sh/3';
-  if (step === 'return-cut' && state.formula) rows.volumeLaw = 'k² · k = k³';
+  if (state.fromBase && state.volumeRows) {
+    rows.baseHeight = step === 'quarter-cut' ? '1 − ∛(1/4)' : '1 − ∛(1/2)';
+  }
   if (state.twins && state.areaRow) rows.area = { source: '{{0}} для обеих', values: [numbers.area] };
   let instruction: string | undefined;
   if (CUT_STEPS.has(step)) instruction = 'Тяните точку сечения вдоль бокового ребра.';
   if (step === 'move-apex') instruction = 'Потяните вершину в сторону, сохраняя её высоту.';
-  if (step === 'return-cut') instruction = 'Меняйте высоту разреза и положение вершины двумя отмеченными точками.';
   return { views, rows, instruction };
 }
 

@@ -1,9 +1,15 @@
 import type { Action, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
-import { HALF_VOLUME } from './model';
+import { HALF_VOLUME, QUARTER_VOLUME } from './model';
 
 const TITLE = 'Где разрезать пирамиду, чтобы получить половину объёма?';
 const parts = ['Параллельный разрез', 'Сдвиг вершины', 'Пирамида и призма'];
+const guide = {
+  prerequisites:
+    'Подобие треугольников, площади многоугольников, объём прямой и наклонной призмы, сравнение объёмов по включению, кубический корень.',
+  outcomes:
+    'Найдите положение разреза для заданной доли объёма. В дополнительных частях объясните, почему сдвиг вершины сохраняет объём и откуда берётся формула Sh/3.',
+};
 const base: State = {
   scene: 0,
   cut: 0.75,
@@ -12,7 +18,6 @@ const base: State = {
   split: 0,
   heightMark: 0,
   altitude: 0,
-  sliceStack: 0,
   inset: 0,
   tiles: 0,
   twins: 0,
@@ -31,8 +36,16 @@ const base: State = {
   profileInk: 0,
   equalBases: 0,
   prismResult: 0,
+  prismTargetInk: 0,
   baseSplit: 0,
   formula: 0,
+  scaleFactor: 0.5,
+  layers: 3,
+  enclosing: 1,
+  layerInk: 0,
+  gapInk: 0,
+  bandFocus: 1,
+  boundTetrahedron: 0,
 };
 const table: Table = {
   condition: 'Как связаны величины',
@@ -42,6 +55,7 @@ const table: Table = {
       title: 'При выбранном разрезе',
       rows: [
         { id: 'height', name: 'высота сверху / полная высота', marked: true },
+        { id: 'baseHeight', name: 'расстояние от основания / полная высота', marked: true },
         { id: 'area', name: 'площадь сечения / площадь основания', marked: true },
         { id: 'upper', name: 'объём сверху / весь объём', marked: true },
         { id: 'lower', name: 'объём снизу / весь объём', marked: true },
@@ -56,6 +70,9 @@ const table: Table = {
         { id: 'onePart', name: 'пирамида', marked: true },
         { id: 'volumeLaw', name: 'доля объёма сверху', marked: true },
         { id: 'sum', name: 'сумма объёмов', marked: true },
+        { id: 'wholeGap', name: 'разность оценок для целой пирамиды', marked: true },
+        { id: 'volumeGap', name: 'разность внешней и внутренней оценок', marked: true },
+        { id: 'matchingStacks', name: 'объёмы двух стопок призм', marked: true },
       ],
     },
   ],
@@ -65,6 +82,7 @@ const ask = (): Action => ({ kind: 'ask' });
 const say = (text: string): Action => ({ kind: 'say', text });
 const look: Action = { kind: 'wait', duration: 0.18 };
 const predict = (text = 'Сначала выскажите предположение.'): Action[] => [{ kind: 'hold', text }, look];
+const investigate = (text: string): Action[] => [{ kind: 'hold', text, interactive: true, keepChoices: true }, look];
 const set = (values: State): Action => ({ kind: 'put', set: values, world: true });
 const move = (values: State, duration: number): Action => ({ kind: 'tween', set: values, duration, rhythm: 'body' });
 const reveal = (values: State, duration: number): Action => ({ kind: 'tween', set: values, duration, rhythm: 'ink' });
@@ -73,6 +91,7 @@ const steps: readonly Step[] = [
   {
     id: 'opening-cut',
     part: 0,
+    entry: base,
     question: TITLE,
     drag: true,
     branches: ['check-cut'],
@@ -88,7 +107,9 @@ const steps: readonly Step[] = [
       move({ cut: 0.5, heightMark: 1 }, 1.05),
       ...predict(),
       set({ heightRow: 1 }),
-      say('Если сторона основания равна a, на половине высоты сторона сечения равна a/2.'),
+      say(
+        'Сечение через высоту даёт два подобных треугольника. Их высоты относятся как 1/2, поэтому стороне основания a соответствует отрезок a/2.',
+      ),
     ],
   },
   {
@@ -107,36 +128,29 @@ const steps: readonly Step[] = [
   {
     id: 'similar-volumes',
     part: 0,
-    question: 'Как относятся объёмы двух подобных пирамид?',
+    question: 'Почему объём меняется как куб масштаба?',
+    drag: true,
+    branches: ['scale-bounds'],
     actions: [
       ask(),
-      set({ inset: 2, tiles: 0 }),
-      ...predict('Площадь уменьшилась в четыре раза. Как повлияет уменьшение высоты вдвое?'),
-      reveal({ tiles: 1 }, 1.35),
-      say('У верхней и исходной пирамид все длины относятся как k, а объёмы — как k³. При k = 1/2 верхняя занимает 1/8 целой.'),
+      set({ scene: 5 }),
+      ...predict('Справа верхняя пирамида. Разделим обе высоты на n слоёв. Как соотносятся площади оснований призм и толщины слоёв?'),
+      reveal({ layerInk: 1 }, 0.9),
+      say(
+        'Площадь основания призмы ×k², толщина ×k. Обе оценки ×k³. Зазор Sh/n для целой пирамиды стремится к нулю, поэтому и объёмы относятся как k³.',
+      ),
     ],
   },
   {
     id: 'split-volumes',
     part: 0,
-    question: 'Сколько объёма по обе стороны разреза?',
-    drag: true,
-    actions: [
-      ask(),
-      set({ inset: 3, volumeRows: 1, heightMark: 0, blade: 0 }),
-      move({ split: 1 }, 1.15),
-      say('Над серединой высоты остаётся 1/8 объёма, под ней 7/8. Шкала рядом показывает доли объёма.'),
-    ],
-  },
-  {
-    id: 'find-half',
-    part: 0,
     question: 'Куда сдвинуть разрез, чтобы объёмы сравнялись?',
     drag: true,
     actions: [
       ask(),
-      move({ split: 0, blade: 1 }, 0.7),
-      say('Совместите границу двух цветов с половиной шкалы объёма. Отсчитывайте высоту от вершины.'),
+      set({ scene: 0, inset: 3, volumeRows: 1, heightMark: 0, blade: 0 }),
+      move({ split: 1 }, 1.05),
+      say('На середине высоты доли объёма 1/8 и 7/8. Передвиньте разрез, чтобы две части шкалы стали равными.'),
     ],
   },
   {
@@ -146,22 +160,37 @@ const steps: readonly Step[] = [
     branches: ['from-base'],
     actions: [
       ask(),
-      set({ inset: 0, heightRow: 0, areaRow: 0, volumeRows: 0, heightMark: 1 }),
+      set({ inset: 0, heightRow: 0, areaRow: 0, volumeRows: 0, heightMark: 1, blade: 1, split: 0 }),
       ...predict('Запишите уравнение для доли высоты k.'),
-      move({ cut: HALF_VOLUME }, 1.2),
+      move({ cut: HALF_VOLUME }, 1.05),
       set({ inset: 3, heightRow: 1, areaRow: 1, volumeRows: 1 }),
       say('Условие равенства объёмов даёт k³ = 1/2. От вершины до плоскости h · ∛(1/2), приблизительно 0,794h.'),
     ],
   },
   {
+    id: 'quarter-cut',
+    part: 0,
+    end: true,
+    question: 'Как оставить сверху четверть объёма, отсчитывая от основания?',
+    actions: [
+      ask(),
+      set({ cut: 0.75, inset: 0, fromBase: 1, heightRow: 0, areaRow: 0, volumeRows: 0 }),
+      ...predict('На рисунке d = h/4. Будет ли объём сверху равен 1/4? Запишите уравнение для d.'),
+      move({ cut: QUARTER_VOLUME }, 1.15),
+      set({ inset: 3, volumeRows: 1 }),
+      say(
+        'От вершины до плоскости h − d, поэтому (1 − d/h)³ = 1/4. От основания нужно отложить d = h · (1 − ∛(1/4)), приблизительно 0,370h.',
+      ),
+    ],
+  },
+  {
     id: 'move-apex',
     part: 1,
+    entry: { ...base, cut: 0.58, altitude: 1 },
     question: 'Изменится ли объём всей пирамиды при сдвиге вершины?',
     drag: true,
     actions: [
       ask(),
-      set({ inset: 0, heightRow: 0, areaRow: 0, volumeRows: 0, heightMark: 0 }),
-      move({ altitude: 1 }, 0.8),
       ...predict('Основание закреплено. P движется параллельно основанию на высоте h.'),
       move({ shear: 1.64 }, 1.35),
       say('P и H сдвинулись, длина PH сохранилась. Сравним сечения прямой и наклонной пирамид.'),
@@ -176,29 +205,36 @@ const steps: readonly Step[] = [
       ask(),
       set({ twins: 1, altitude: 1, heightRow: 1, areaRow: 1 }),
       move({ cut: 0.67 }, 1),
-      say('На одной глубине kh от вершин площадь обоих сечений равна k²S. Передвиньте плоскость в обеих пирамидах.'),
+      say(
+        'На общей глубине kh сечения получаются из основания с коэффициентом k. Одно сечение — параллельный перенос другого, площадь обоих равна k²S.',
+      ),
     ],
   },
   {
     id: 'equal-layers',
     part: 1,
     question: 'Почему у этих пирамид одинаковый объём?',
+    drag: true,
+    branches: ['shear-bounds'],
     actions: [
       ask(),
-      ...predict(),
-      move({ cut: 0.25 }, 0.65),
-      move({ cut: 0.83, sliceStack: 1 }, 1.55),
-      say('У пирамид с равными S и h на каждом уровне равны площади сечений. По принципу Кавальери равны и объёмы.'),
+      set({ scene: 7 }),
+      ...predict('На всех уровнях площади равны. Что можно сказать об объёмах призм одинаковой толщины?'),
+      reveal({ layerInk: 1 }, 0.9),
+      say(
+        'У двух пирамид одинаковые внутренние оценки и одинаковые внешние. Разность этих оценок Sh/n можно сделать сколь угодно малой. Равенство объёмов по равным площадям сечений называют принципом Кавальери.',
+      ),
     ],
   },
   {
     id: 'whole-prism',
     part: 2,
+    entry: { ...base, scene: 1 },
     question: 'Какую часть призмы занимает пирамида C′ABC?',
     actions: [
       ask(),
-      set({ scene: 1, twins: 0, sliceStack: 0, heightRow: 0, areaRow: 0 }),
-      ...predict('Какая у выделенной пирамиды высота? Какое у неё основание?'),
+      ...predict('Укажите основание ABC и высоту пирамиды C′ABC к этому основанию.'),
+      reveal({ prismTargetInk: 1 }, 0.65),
       say('У призмы и пирамиды C′ABC общие основание ABC и высота h. Объём призмы равен Sh.'),
     ],
   },
@@ -219,6 +255,7 @@ const steps: readonly Step[] = [
   {
     id: 'first-pair',
     part: 2,
+    branches: ['tetrahedron-bounds'],
     question: 'Почему равны объёмы тетраэдров I и II?',
     actions: [
       ask(),
@@ -227,13 +264,15 @@ const steps: readonly Step[] = [
       ...predict('Найдите основания I и II в грани BCC′B′.'),
       move({ pairTurn: 1 }, 1.55),
       reveal({ proof: 1 }, 0.8),
-      say('Диагональ BC′ делит грань BCC′B′ пополам. У I и II одна высота из A к плоскости этих оснований.'),
+      say(
+        'Диагональ BC′ даёт равные основания, высота h₁ общая. Площади сечений k²S₁ и k²S₂ совпадают на каждой глубине. Поэтому совпадают и обе оценки объёма стопками призм. Зазор S₁h₁/n стремится к нулю.',
+      ),
     ],
   },
   {
     id: 'second-pair',
     part: 2,
-    question: 'Откуда опустить высоту к грани ABB′A′?',
+    question: 'Откуда провести высоту к ABB′A′?',
     actions: [
       ask(),
       move({ pairTurn: 0, proof: 0 }, 0.95),
@@ -242,7 +281,7 @@ const steps: readonly Step[] = [
       ...predict('Выберите основания II и III в этой грани и назовите противоположную им вершину.'),
       move({ pairTurn: 1 }, 1.55),
       reveal({ proof: 1 }, 0.8),
-      say('Диагональ AB′ делит грань пополам. Высота II и III — одно и то же расстояние от C′ до плоскости оснований.'),
+      say('Диагональ AB′ делит грань пополам. Высота из C′ общая. Площади сечений совпадают на каждом уровне, значит V₂ = V₃.'),
     ],
   },
   {
@@ -262,18 +301,19 @@ const steps: readonly Step[] = [
   {
     id: 'same-base',
     part: 2,
-    question: 'А если вершина треугольной пирамиды находится в другом месте?',
+    question: 'А если сдвинуть вершину?',
     actions: [
       ask(),
       set({ scene: 4, shear: 0 }),
       move({ shear: 1.45 }, 1.05),
-      say('У любой треугольной пирамиды с той же площадью основания S и высотой h по принципу Кавальери тот же объём Sh/3.'),
+      say('На любой глубине kh от вершины площадь сечения k²S. При тех же S и h она та же, что у C′ABC, поэтому объём Sh/3.'),
     ],
   },
   {
     id: 'any-base',
     part: 2,
     question: 'А если в основании многоугольник?',
+    branches: ['through-apex'],
     actions: [
       ask(),
       set({ scene: 2, baseSplit: 0, shear: 0.65, formula: 0 }),
@@ -285,20 +325,18 @@ const steps: readonly Step[] = [
       say('Разбейте основание на треугольники. У всех полученных пирамид одна высота h. Сумма их объёмов равна Sh/3.'),
     ],
   },
-  {
-    id: 'return-cut',
-    part: 2,
-    question: 'Какую долю объёма занимает верхняя пирамида?',
-    drag: true,
-    branches: ['through-apex'],
-    actions: [
-      ask(),
-      set({ scene: 0, cut: HALF_VOLUME, inset: 3, blade: 1, altitude: 0, heightMark: 0, heightRow: 1, areaRow: 1, volumeRows: 1 }),
-      say(
-        'При k = ∛(1/2) объёмы равны. В рабочей области плоскость проходит через середины боковых рёбер. Какую долю она отсечёт у вершины?',
-      ),
-    ],
-  },
+];
+
+const bounds = (
+  introduction: string,
+  scene = 6,
+  conclusion = 'Площадь золотой области × h/n даёт зазор слоя. Такие области заполняют основание S. Общий зазор Sh/n стремится к нулю.',
+): Action[] => [
+  ask(),
+  set({ scene, layers: 3, enclosing: 1, layerInk: 1, bandFocus: 1 }),
+  ...investigate(introduction),
+  reveal({ gapInk: 1 }, 0.8),
+  say(conclusion),
 ];
 
 const branches: Readonly<Record<string, Branch>> = {
@@ -326,6 +364,31 @@ const branches: Readonly<Record<string, Branch>> = {
       say('MN параллельно AB, поэтому треугольники PMN и PAB подобны. Отношение MN/AB равно отношению высот kh/h = k.'),
     ],
   },
+  'scale-bounds': {
+    label: 'Почему работают стопки призм?',
+    question: 'Как оценить объём пирамиды?',
+    returnMode: 'direct',
+    drag: true,
+    actions: bounds('Переключайте стопки. Меньшие сечения дают нижнюю оценку, большие — верхнюю. Как влияет число слоёв n?'),
+  },
+  'shear-bounds': {
+    label: 'Как строятся наклонные призмы?',
+    question: 'Как построить наклонные стопки?',
+    returnMode: 'direct',
+    drag: true,
+    actions: bounds('Боковые рёбра параллельны PO, где O — центр основания. Какая стопка внутри пирамиды, а какая вмещает её?'),
+  },
+  'tetrahedron-bounds': {
+    label: 'Доказать равенство через слои',
+    question: 'Почему объёмы I и II равны?',
+    returnMode: 'direct',
+    drag: true,
+    actions: bounds(
+      'Переключайте I и II. Меньшие сечения дают нижнюю оценку, большие — верхнюю. Совпадают ли эти оценки у I и II?',
+      8,
+      'Нижние оценки I и II равны, верхние тоже. Разности площадей дают S₁. Умножаем на h₁/n. Зазор S₁h₁/n стремится к нулю, поэтому V₁ = V₂.',
+    ),
+  },
   'from-base': {
     label: 'Отсчитать от основания',
     question: 'Как далеко плоскость от основания?',
@@ -346,4 +409,4 @@ const branches: Readonly<Record<string, Branch>> = {
   },
 };
 
-export const story = { title: TITLE, parts, base, table, steps, branches };
+export const story = { title: TITLE, guide, parts, base, table, steps, branches };

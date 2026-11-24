@@ -1,8 +1,15 @@
 import type { Action, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
+import { EVENT_SHARE, EVENT_STOPS, SWEEP_EXAMPLES } from './model';
 
 export const TITLE = 'Сколько сторон может быть у сечения куба?';
-export const PARTS = ['Три точки', 'Следы на гранях', 'Движение плоскости', 'Тетраэдр'];
+export const PARTS = ['Разрез куба', 'Число сторон', 'Построение по следам', 'Правильный шестиугольник', 'Тетраэдр'];
+export const GUIDE = {
+  prerequisites:
+    'В основном показе достаточно знать грани и рёбра куба. Для построений пригодится прямая пересечения плоскостей, для доказательства правильности — средняя линия треугольника.',
+  outcomes:
+    'Получите сечения с 3, 4, 5 и 6 сторонами и выясните, почему седьмой стороны быть не может. Отдельно можно построить сечение по трём точкам, доказать правильность шестиугольника и применить метод следов в тетраэдре.',
+};
 export const BASE: State = {
   scene: 0,
   visible: 1,
@@ -16,6 +23,7 @@ export const BASE: State = {
   facePair: 0,
   proof: 0,
   witness: 0,
+  radiusPoint: 0,
   otherTrace: 0,
   extension: 0,
   bottom: 0,
@@ -23,6 +31,7 @@ export const BASE: State = {
   spokes: 0,
   tilt: 0,
   share: 0.5,
+  gallery: 0,
   support: 0,
   r: 0.5,
   q: 0.25,
@@ -30,6 +39,7 @@ export const BASE: State = {
   tetraExtension: 0,
   tetraAcross: 0,
   tetraFill: 0,
+  transfer: 0,
   parallel: 0,
   corner: 0,
   cornerHeight: 0,
@@ -38,19 +48,19 @@ export const BASE: State = {
 const ask = (): Action => ({ kind: 'ask' });
 const say = (text: string): Action => ({ kind: 'say', text });
 const hold = (text = 'Как вы думаете?'): Action => ({ kind: 'hold', text });
-const wait = (duration: number): Action => ({ kind: 'wait', duration });
 const put = (set: State): Action => ({ kind: 'put', set });
 const move = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'body', set, duration });
 const draw = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'ink', set, duration });
 const fade = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'fade', set, duration });
 
-export const OPEN_CUT_ANSWER = 'На обеих частях виден шестиугольник. Это и есть сечение куба.';
+export const OPEN_CUT_ANSWER = 'Сечение — весь шестиугольник вместе с внутренними точками. Он виден на обеих половинах куба.';
 export const STEPS: readonly Step[] = [
   {
     id: 'open',
     part: 0,
+    entry: BASE,
     question: TITLE,
-    actions: [ask(), say('P, Q и R — середины трёх рёбер. Какую фигуру вы ожидаете увидеть на срезе через эти точки?')],
+    actions: [ask(), say('Три точки, не лежащие на одной прямой, задают плоскость. Её общая часть с кубом называется сечением.')],
   },
   {
     id: 'triangle',
@@ -88,24 +98,76 @@ export const STEPS: readonly Step[] = [
     ],
   },
   {
-    id: 'projection',
+    id: 'tilt',
     part: 1,
-    question: 'Как построить след плоскости PQR на основании?',
+    entry: { ...BASE, scene: 1 },
+    question: 'Все ли шестиугольные сечения правильные?',
     actions: [
       ask(),
-      move({ flat: 0, split: 0, cut: 0, guess: 0, project: 1 }, 1.35),
-      fade({ throughP: 1 }, 0.45),
-      hold('P лежит в обеих плоскостях. Где найти вторую точку их общей прямой?'),
-      draw({ drops: 1 }, 0.9),
-      draw({ extension: 1 }, 1.1),
+      hold(),
+      move({ tilt: 1 }, 1.5),
+      say('Плоскость повернулась вокруг центра куба. Сторон всё ещё шесть, но теперь не все стороны равны.'),
+    ],
+  },
+  {
+    id: 'sweep',
+    part: 1,
+    question: 'Как меняется сечение, если сохранить наклон плоскости?',
+    drag: true,
+    actions: [
+      ask(),
+      move({ share: SWEEP_EXAMPLES[0].share }, 1.4),
+      say('Справа сечение показано без искажения формы. Выберите число сторон или двигайте плоскость за кольцо.'),
+    ],
+  },
+  {
+    id: 'vertex-event',
+    part: 1,
+    question: 'Откуда берётся пятая сторона?',
+    drag: true,
+    actions: [
+      ask(),
+      move({ share: EVENT_STOPS[0].share }, 0.72),
+      hold('Выделена грань, которой плоскость ещё не достигла. Где они встретятся?'),
+      move({ share: EVENT_SHARE }, 0.95),
+      hold('Плоскость встретила грань только в точке D. Что появится на этой грани при дальнейшем движении?'),
+      move({ share: EVENT_STOPS[2].share }, 1.12),
+      say('За вершиной D общая точка сменяется отрезком на выделенной грани. Этот отрезок становится пятой стороной.'),
+    ],
+  },
+  {
+    id: 'maximum',
+    part: 1,
+    question: 'Может ли появиться седьмая сторона?',
+    drag: true,
+    end: true,
+    branches: ['contacts'],
+    actions: [
+      ask(),
+      hold('Плоскость проходит через внутренность куба. Сколько сторон сечения может дать одна грань?'),
+      move({ share: SWEEP_EXAMPLES[3].share, gallery: 1 }, 0.85),
       say(
-        'Прямая QR лежит в плоскости сечения, а её проекция Q₀R₀ — в плоскости основания. Их общая точка X принадлежит обеим плоскостям.',
+        'Каждая сторона лежит на грани. Прямая пересечения плоскостей даёт в выпуклой грани не более одной стороны. Граней шесть, а у многоугольника не меньше трёх сторон. Справа — все четыре случая.',
       ),
     ],
   },
   {
+    id: 'projection',
+    part: 2,
+    entry: { ...BASE, project: 1, throughP: 1 },
+    question: 'Как построить след плоскости PQR на основании?',
+    actions: [
+      ask(),
+      hold('P лежит в обеих плоскостях. Где найти вторую точку их общей прямой?'),
+      draw({ drops: 1 }, 0.85),
+      hold('Возьмём прямую QR в секущей плоскости и спроецируем её на основание. Где у прямой и её проекции окажется общая точка?'),
+      draw({ extension: 1 }, 1.1),
+      say('Точка X на QR совпадает со своей проекцией. Она лежит и в секущей плоскости, и в плоскости основания.'),
+    ],
+  },
+  {
     id: 'bottom-trace',
-    part: 1,
+    part: 2,
     question: 'Как использовать точку X за пределами куба?',
     actions: [
       ask(),
@@ -116,7 +178,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'parallel-faces',
-    part: 1,
+    part: 2,
     question: 'Как перенести след на противоположную грань?',
     actions: [
       ask(),
@@ -129,7 +191,8 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'closed-contour',
-    part: 1,
+    part: 2,
+    end: true,
     question: 'Где находится последняя вершина?',
     branches: ['other-trace'],
     actions: [
@@ -138,18 +201,18 @@ export const STEPS: readonly Step[] = [
       hold('W и P лежат на одной грани. Как использовать PW на противоположной грани?'),
       draw({ trace: 6 }, 1.2),
       fade({ cut: 1 }, 0.55),
-      say('На грани напротив той, что содержит отрезок PW, проводим через Q параллельную ему прямую. Находим V и соединяем её с R.'),
+      say(
+        'На противоположной грани проводим через Q прямую, параллельную PW. Она даёт V. Соединяем V с R на верхней грани и получаем замкнутое сечение PUQVRW.',
+      ),
     ],
   },
   {
     id: 'midpoints',
-    part: 1,
+    part: 3,
+    entry: { ...BASE, proof: 1 },
     question: 'Почему P одинаково удалена от вершин A и C₁?',
     actions: [
       ask(),
-      fade({ visible: 0 }, 0.3),
-      put({ proof: 1 }),
-      fade({ visible: 1 }, 0.4),
       hold('Сравните катеты двух прямоугольных треугольников с общей вершиной P.'),
       draw({ witness: 1 }, 0.65),
       say('В треугольниках ABP и C₁CP катеты равны ребру куба и его половине. Равны и гипотенузы AP и C₁P.'),
@@ -157,7 +220,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'midplane',
-    part: 1,
+    part: 3,
     question: 'Почему U, V и W тоже середины рёбер?',
     actions: [
       ask(),
@@ -167,13 +230,13 @@ export const STEPS: readonly Step[] = [
       hold('Для каждой отмеченной середины повторяются те же два треугольника. Где лежат точки, равноудалённые от A и C₁?'),
       draw({ witness: 1 }, 0.8),
       say(
-        'Середины равноудалены от A и C₁ и лежат в плоскости, перпендикулярной AC₁ в её середине O. Это плоскость PQR. Она даёт U, V и W на остальных трёх рёбрах.',
+        'Для каждой отмеченной середины M верно AM = C₁M. Медиана MO равнобедренного треугольника перпендикулярна AC₁. Все шесть середин лежат в плоскости через O, перпендикулярной AC₁. Это плоскость PQR.',
       ),
     ],
   },
   {
     id: 'side',
-    part: 1,
+    part: 3,
     question: 'Как длина стороны PU связана с диагональю грани?',
     actions: [
       ask(),
@@ -182,13 +245,16 @@ export const STEPS: readonly Step[] = [
       fade({ visible: 1 }, 0.35),
       hold('P и U — середины двух сторон треугольника BCD. Найдите его третью сторону.'),
       draw({ witness: 1 }, 0.68),
-      say('PU — средняя линия треугольника BCD. Она параллельна диагонали грани BD и вдвое короче её.'),
+      say(
+        'PU — средняя линия треугольника BCD и равна половине BD. Любая сторона сечения соединяет середины соседних рёбер одной грани, поэтому равна её полудиагонали.',
+      ),
     ],
   },
   {
     id: 'radius',
-    part: 1,
-    question: 'Почему расстояние OP равно стороне сечения?',
+    part: 3,
+    drag: true,
+    question: 'Почему отрезки из O равны сторонам?',
     actions: [
       ask(),
       fade({ visible: 0 }, 0.24),
@@ -196,91 +262,34 @@ export const STEPS: readonly Step[] = [
       fade({ visible: 1 }, 0.35),
       hold('P и O — середины CB и CA₁. С какой диагональю грани сравнить OP и как связаны их длины?'),
       draw({ witness: 1 }, 0.68),
-      say('OP — средняя линия треугольника BCA₁ и равна половине BA₁. Диагонали квадратных граней BA₁ и BD равны, поэтому OP = PU.'),
-    ],
-  },
-  {
-    id: 'regular',
-    part: 1,
-    question: 'Почему этот шестиугольник правильный?',
-    actions: [
-      ask(),
-      fade({ visible: 0 }, 0.25),
-      put({ proof: 0, flat: 1 }),
-      fade({ visible: 1 }, 0.35),
-      draw({ spokes: 1 }, 0.85),
       say(
-        'Для каждой стороны и каждого радиуса получается такая же средняя линия длиной в полдиагонали грани. Поэтому вокруг O лежат шесть равносторонних треугольников.',
+        'Из конца ребра проведём диагональ куба. Её середина O и середина ребра задают среднюю линию. Третья сторона треугольника — диагональ грани.',
       ),
     ],
   },
   {
-    id: 'tilt',
-    part: 2,
-    question: 'Все ли шестиугольные сечения правильные?',
+    id: 'regular',
+    part: 3,
+    end: true,
+    question: 'Почему этот шестиугольник правильный?',
     actions: [
       ask(),
-      fade({ visible: 0 }, 0.38),
-      put({ scene: 1 }),
-      fade({ visible: 1 }, 0.45),
-      hold(),
-      move({ tilt: 1 }, 1.5),
-      say('Поворачиваем плоскость вокруг центра куба. У шестиугольника теперь есть стороны разной длины.'),
-    ],
-  },
-  {
-    id: 'sweep',
-    part: 2,
-    question: 'Какие сечения даст плоскость при таком наклоне?',
-    drag: true,
-    actions: [
-      ask(),
-      move({ share: 0.39 }, 0.65),
-      wait(0.85),
-      move({ share: 0.28 }, 0.65),
-      wait(0.85),
-      move({ share: 0.17 }, 0.65),
-      say('Двигайте плоскость и считайте стороны. На рисунке справа мы смотрим на срез под прямым углом.'),
-    ],
-  },
-  {
-    id: 'vertex-event',
-    part: 2,
-    question: 'В какой момент добавляется сторона?',
-    drag: true,
-    actions: [
-      ask(),
-      move({ share: 0.305 }, 0.7),
-      hold('Найдите вершину куба, к которой подходит плоскость.'),
-      move({ share: 1 / 3 }, 1),
-      hold('Плоскость дошла до вершины. Справа ещё четыре стороны. Где появится пятая?'),
-      move({ share: 0.39 }, 1),
-      say('В момент встречи с вершиной куба сечение ещё четырёхугольное. За вершиной появляется новая сторона, и получается пятиугольник.'),
-    ],
-  },
-  {
-    id: 'maximum',
-    part: 2,
-    question: 'Может ли появиться седьмая сторона?',
-    branches: ['contacts'],
-    actions: [
-      ask(),
-      hold(),
-      move({ share: 0.5 }, 0.85),
+      fade({ visible: 0 }, 0.25),
+      put({ proof: 0, flat: 1, cut: 1, trace: 6 }),
+      fade({ visible: 1 }, 0.35),
+      draw({ spokes: 1 }, 0.85),
       say(
-        'У многоугольника не меньше трёх сторон. Плоскость, проходящая через внутренность куба, вырезает из каждой из шести граней не более одного отрезка.',
+        'Стороны и отрезки из O к вершинам равны полудиагонали грани. Значит, все шесть треугольников с вершиной O равносторонние. Стороны шестиугольника равны, а каждый его угол равен 120°.',
       ),
     ],
   },
   {
     id: 'tetrahedron',
-    part: 3,
+    part: 4,
+    entry: { ...BASE, scene: 2 },
     question: 'Будет ли треугольником сечение тетраэдра плоскостью PQR?',
     actions: [
       ask(),
-      fade({ visible: 0 }, 0.35),
-      put({ scene: 2 }),
-      fade({ visible: 1 }, 0.42),
       hold(),
       draw({ tetraLines: 1 }, 0.95),
       say('PQ лежит на грани ABC, PR — на ABD. Точка R общая для плоскостей PQR и BCD. Где найти вторую?'),
@@ -288,17 +297,18 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'outside',
-    part: 3,
+    part: 4,
     question: 'Зачем продолжать ребро BC?',
     actions: [
       ask(),
+      hold('Выберите прямую, которая лежит в плоскости PQR и пересекает плоскость грани BCD.'),
       draw({ tetraExtension: 1 }, 1.08),
       say('Продолжения PQ и BC пересекаются в X вне тетраэдра. X принадлежит и секущей плоскости, и плоскости BCD.'),
     ],
   },
   {
     id: 'fourth',
-    part: 3,
+    part: 4,
     question: 'Как найдётся четвёртая вершина T?',
     drag: true,
     branches: ['parallel'],
@@ -311,14 +321,31 @@ export const STEPS: readonly Step[] = [
     ],
   },
   {
-    id: 'finish',
-    part: 3,
+    id: 'closed-tetra',
+    part: 4,
     question: 'Как проверить, что сечение построено целиком?',
-    branches: ['corner'],
     actions: [
       ask(),
       fade({ tetraExtension: 0, tetraAcross: 0 }, 0.75),
-      say('PQ, QT, TR и RP замыкают контур на четырёх гранях. Срез у одной вершины пересекает три ребра и даёт треугольник.'),
+      say('PQ, QT, TR и RP замыкают контур на четырёх гранях тетраэдра. Каждая из них уже дала одну сторону.'),
+    ],
+  },
+  {
+    id: 'finish',
+    part: 4,
+    question: 'А если R взять на ребре AD?',
+    end: true,
+    branches: ['corner'],
+    actions: [
+      ask(),
+      fade({ tetraFill: 0, tetraLines: 0 }, 0.4),
+      fade({ visible: 0 }, 0.25),
+      put({ transfer: 1 }),
+      fade({ visible: 1 }, 0.35),
+      hold('Теперь на трёх рёбрах из A по одной точке. Какие пары лежат на одной грани?'),
+      draw({ tetraLines: 1 }, 1.3),
+      fade({ tetraFill: 1 }, 0.45),
+      say('PQ лежит на ABC, QR — на ACD, RP — на ABD. Три стороны замкнулись, поэтому сечение — треугольник.'),
     ],
   },
 ];
@@ -343,13 +370,13 @@ export const BRANCHES: Readonly<Record<string, Branch>> = {
     question: 'Как плоскость может касаться куба, не проходя внутрь?',
     actions: [
       ask(),
-      move({ share: 0 }, 0.8),
+      move({ gallery: 0, share: 0 }, 0.8),
       hold('Общая часть — одна вершина. Что изменится, если повернуть плоскость до ближайшего ребра?'),
       move({ support: 1 }, 0.85),
       hold('Сейчас общая часть — ребро. Каким будет пересечение, когда плоскость пройдёт через всю грань?'),
       move({ support: 2 }, 0.85),
       hold('Сколько общих точек у куба и плоскости теперь?'),
-      say('Общих точек бесконечно много. Это вся квадратная грань, включая её внутренние точки.'),
+      say('Общих точек бесконечно много. Они заполняют всю квадратную грань. При касании в вершине или по ребру площадь равна нулю.'),
     ],
   },
   parallel: {
@@ -362,7 +389,9 @@ export const BRANCHES: Readonly<Record<string, Branch>> = {
       move({ q: 0.5 }, 1),
       hold('Теперь PQ — средняя линия треугольника ABC. Какое направление имеет след через R?'),
       draw({ parallel: 1, tetraFill: 1 }, 1),
-      say('Плоскость PQR содержит PQ, параллельную BC. Её след на грани BCD тоже параллелен BC и проходит через R. Так находим T.'),
+      say(
+        'Обе плоскости содержат прямые одного направления, PQ и BC. Их общая прямая через R имеет то же направление и пересекает CD в точке T.',
+      ),
     ],
   },
   corner: {
@@ -393,6 +422,7 @@ export const TABLE: Table = {
         { id: 'point', name: 'Точка X', marked: true },
         { id: 'meet', name: 'След', marked: true },
         { id: 'sides', name: 'Сторон', marked: true },
+        { id: 'faceContact', name: 'Пересечение с выделенной гранью', marked: true },
         { id: 'shape', name: 'Пересечение', marked: true },
         { id: 'br', name: 'BR / BD', marked: true },
         { id: 'ct', name: 'CT / CD', marked: true },

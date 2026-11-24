@@ -2,6 +2,7 @@ import { add, dist, dot, scale, sub, type Vec } from '../../../geometry/vec';
 import type { State } from '../../engine/timeline';
 
 export const HEIGHT = 3;
+export const TILTED_PLANE = 0.48;
 const COS = 3 / 5;
 const SIN = 4 / 5;
 export const LOWER: Vec = [1, 0, 0];
@@ -37,6 +38,27 @@ export function trackPair(state: State) {
     squareP: Math.abs(dot(direction, LOWER)) < 1e-10,
     squareQ: Math.abs(dot(direction, UPPER)) < 1e-10,
   };
+}
+
+/** The plane hinges about a. Its normal stays unit length, so the signed gap is a dot product. */
+export function auxiliaryPlane(angle: number) {
+  const normal: Vec = [0, -Math.sin(angle), Math.cos(angle)];
+  const across: Vec = [0, Math.cos(angle), Math.sin(angle)];
+  const onPlane = (x: number, y: number): Vec => add(lower(x), scale(across, y));
+  const foot = (point: Vec): Vec => sub(point, scale(normal, dot(point, normal)));
+  return { normal, onPlane, foot };
+}
+
+export function projectedWitness(angle: number) {
+  const plane = auxiliaryPlane(angle);
+  const c = upper(-3.4);
+  const d = upper(3.4);
+  return { ...plane, c, d, cFoot: plane.foot(c), dFoot: plane.foot(d) };
+}
+
+export function segmentPair(s: number): State {
+  const position = snap(clamp(s, 2, 5), [2, 5]);
+  return { s: position, t: COS * position };
 }
 
 export function dragLower(s: number, t: number): number {

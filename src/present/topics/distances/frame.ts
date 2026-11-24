@@ -1,5 +1,6 @@
 import type { State } from '../../engine/timeline';
 import type { DiagramFrame, DiagramView } from '../../stage/diagram';
+import { auxiliary } from './auxiliary';
 import { box } from './box';
 import { finiteFace, pointPlane } from './plane';
 import { tracks } from './tracks';
@@ -20,7 +21,9 @@ function dissolve(view: DiagramView, strength: number): DiagramView {
 export function frame(state: State, step: string): DiagramFrame {
   const picture =
     state.scene === 0
-      ? tracks(state, step)
+      ? state.auxiliary > 0
+        ? auxiliary(state, step)
+        : tracks(state, step)
       : state.scene === 1
         ? pointPlane(state)
         : state.scene === 2
@@ -28,5 +31,9 @@ export function frame(state: State, step: string): DiagramFrame {
           : box(state, step);
   return state.ink >= 1
     ? picture
-    : { ...picture, views: picture.views.map((v) => dissolve(v, state.ink)), rows: state.ink < 0.5 ? {} : picture.rows };
+    : {
+        ...picture,
+        views: picture.views.map((v) => ({ ...dissolve(v, state.ink), handles: [] })),
+        rows: state.ink < 0.5 ? {} : picture.rows,
+      };
 }

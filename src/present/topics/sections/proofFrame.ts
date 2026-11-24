@@ -109,10 +109,10 @@ function midpointFrame(s: State): DiagramFrame {
         { points: cuttingSheet(DIAGONAL, 1.5), tone: 'blue', opacity: 0.12 * s.witness },
         { points: HEX, tone: 'teal', opacity: 0.33 * s.witness },
       );
-      leftLines.push(
-        { ...outline(HEX, 'teal', 3.8), opacity: s.witness },
-        { ...rightAngle(CENTRE, C1, P, 0.1, 'blue'), opacity: s.witness },
-      );
+      leftLines.push({ ...outline(HEX, 'teal', 3.8), opacity: s.witness }, line(U, CENTRE, 'blue', 3, s.witness), {
+        ...rightAngle(CENTRE, C1, U, 0.1, 'blue'),
+        opacity: s.witness,
+      });
       leftPoints.push({ at: CENTRE, radius: 5, tone: 'blue', opacity: s.witness });
       names.push({ ...mark(CENTRE, 'O', [10, -15], 'blue'), opacity: s.witness });
     }
@@ -143,25 +143,30 @@ function halfMarks(a: Vec, b: Vec, normal: Vec, double: boolean): DiagramLine[] 
 }
 
 function midlineFrame(s: State): DiagramFrame {
-  const radius = s.proof === 4,
-    far = radius ? A1 : D,
-    second = radius ? CENTRE : U;
-  const farName = radius ? 'A₁' : 'D',
-    secondName = radius ? 'O' : 'U';
-  const triangle = [B, C, far];
-  const normal = unit(cross(sub(B, C), sub(far, C)))!;
-  const up = reject(sub(C, B), unit(sub(far, B))!);
+  const radius = s.proof === 4;
+  const useU = radius && s.radiusPoint === 1;
+  const base = useU ? D : B;
+  const first = useU ? U : P;
+  const far = radius ? A1 : D;
+  const second = radius ? CENTRE : U;
+  const baseName = useU ? 'D' : 'B';
+  const firstName = useU ? 'U' : 'P';
+  const farName = radius ? 'A₁' : 'D';
+  const secondName = radius ? 'O' : 'U';
+  const triangle = [base, C, far];
+  const normal = unit(cross(sub(base, C), sub(far, C)))!;
+  const up = reject(sub(C, base), unit(sub(far, base))!);
   const faces: DiagramFace[] = [{ points: triangle, tone: 'blue', opacity: 0.18, outline: false }];
-  const lines: DiagramLine[] = [outline(triangle, 'blue', 3), line(B, far, 'gold', 4.5, s.witness), line(P, second, 'teal', 4.8)];
+  const lines: DiagramLine[] = [outline(triangle, 'blue', 3), line(base, far, 'gold', 4.5, s.witness), line(first, second, 'teal', 4.8)];
   const points: DiagramPoint[] = [
-    { at: P, tone: 'teal', radius: 6 },
+    { at: first, tone: 'teal', radius: 6 },
     { at: second, tone: 'teal', radius: 6 },
   ];
   const labels: DiagramLabel[] = [
     mark(C, 'C', [2, -17]),
-    mark(B, 'B', [-12, 14]),
+    mark(base, baseName, [-12, 14]),
     mark(far, farName, [12, 15]),
-    mark(P, 'P', [-14, 6], 'teal'),
+    mark(first, firstName, [-14, 6], 'teal'),
     mark(second, secondName, [13, -12], 'teal'),
   ];
   const plate: DiagramView = {
@@ -172,20 +177,40 @@ function midlineFrame(s: State): DiagramFrame {
     eye: normal,
     up,
     faces,
-    lines: [...lines, ...halfMarks(C, B, normal, false), ...halfMarks(C, far, normal, true)],
+    lines: [...lines, ...halfMarks(C, base, normal, false), ...halfMarks(C, far, normal, true)],
     points,
     labels,
   };
   const spatialLabels = [
     mark(C, 'C', [14, 10]),
-    mark(B, 'B', [12, 15]),
+    mark(base, baseName, [12, 15]),
     mark(far, farName, [-12, -13]),
-    mark(P, 'P', [12, 14], 'teal'),
+    mark(first, firstName, [12, 14], 'teal'),
     mark(second, secondName, [-12, -14], 'teal'),
   ];
+  const equality = radius ? `O${firstName} = ${baseName}A₁/2` : 'PU = BD/2';
+  const square = FACES.map((face) => face.map((i) => CUBE[i])).find((face) => face.includes(base) && face.includes(far))!;
+  const spatial: DiagramView = {
+    ...LEFT,
+    faces: [{ points: square, tone: 'gold', opacity: 0.18 * s.witness, outline: false }, ...faces],
+    lines,
+    points,
+    labels: spatialLabels,
+  };
   return {
-    views: [{ ...LEFT, faces, lines, points, labels: spatialLabels }, plate],
-    rows: s.witness > 0.98 ? { length: radius ? 'OP = BA₁/2' : 'PU = BD/2' } : {},
+    views: [spatial, plate],
+    rows: s.witness > 0.98 ? { length: equality } : {},
+    choices: radius
+      ? [
+          {
+            label: 'Из центра O',
+            options: [
+              { id: 'op', label: 'OP', set: { radiusPoint: 0 }, selected: !useU },
+              { id: 'ou', label: 'OU', set: { radiusPoint: 1 }, selected: useU },
+            ],
+          },
+        ]
+      : undefined,
   };
 }
 

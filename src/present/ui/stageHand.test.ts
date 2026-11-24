@@ -1,10 +1,15 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from 'vitest';
-import { compileShow, opening, stateOf } from '../engine/player';
+import { advance, closeBranch, compileShow, openBranch, opening, stateOf } from '../engine/player';
 import type { Stage, Topic } from '../engine/topic';
 import { attachHand } from './stageHand';
 
-it.each(['mouse', 'touch'])('admits the next %s press before the old object has finished easing', (pointerType) => {
+it.each([
+  ['mouse', false],
+  ['touch', false],
+  ['mouse', true],
+  ['touch', true],
+] as const)('admits the next %s press before easing finishes (branch: %s)', (pointerType, inBranch) => {
   const canvas = document.createElement('canvas');
   Object.defineProperty(canvas, 'clientHeight', { value: 900 });
   const captured = new Set<number>();
@@ -35,12 +40,13 @@ it.each(['mouse', 'touch'])('admits the next %s press before the old object has 
     parts: [''],
     base: { x: 0, y: 0 },
     table: { condition: '', columns: [] },
-    steps: [{ id: 'two handles', part: 0, question: '', drag: true, actions: [{ kind: 'ask' }] }],
-    branches: {},
+    steps: [{ id: 'two handles', part: 0, question: '', drag: true, branches: ['controls'], actions: [{ kind: 'ask' }] }],
+    branches: { controls: { label: 'Controls', question: 'Try it?', drag: true, actions: [], returnMode: 'direct' } },
     createStage: () => stage,
   };
-  const show = compileShow(topic),
-    position = { current: opening(show) };
+  const show = compileShow(topic);
+  const parent = opening(show);
+  const position = { current: inBranch ? advance(show, openBranch(show, parent, 'controls'), 1) : parent };
   const hand = attachHand(canvas, stage, show, position, () => {});
   const event = (type: string, id: number, x: number, y: number) => {
     canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType, isPrimary: true, button: 0, clientX: x, clientY: y }));
@@ -59,7 +65,7 @@ it.each(['mouse', 'touch'])('admits the next %s press before the old object has 
   const nextId = pointerType === 'mouse' ? 1 : 3;
   event('pointerdown', nextId, 140, 45);
   expect(grabbed).toEqual([20, 140]);
-  expect(stage.draw).toHaveBeenLastCalledWith({ x: 60, y: 0 }, 'two handles', true);
+  expect(stage.draw).toHaveBeenLastCalledWith({ x: 60, y: 0 }, 'two handles', true, inBranch ? 'controls' : undefined);
   // A capture notification for the old gesture may arrive after a mouse id has been reused.
   event('lostpointercapture', 1, 80, 25);
   event('pointermove', nextId, 140, 73);
@@ -68,6 +74,16 @@ it.each(['mouse', 'touch'])('admits the next %s press before the old object has 
     if (!hand.tick(1 / 60)) break;
   }
   expect(stateOf(show, position.current)).toEqual({ x: 60, y: 32 });
-  expect(position.current.heldAnswer).toBe('92');
+  expect((position.current.branch ?? position.current).heldAnswer).toBe('92');
+
+  event('pointerdown', nextId, 20, 25);
+  event('pointermove', nextId, 50, 50);
+  expect(captured.has(nextId)).toBe(true);
+  hand.cancel();
+  expect(captured.has(nextId)).toBe(false);
+  event('pointerup', nextId, 50, 50);
+  expect(hand.tick(1 / 60)).toBe(false);
+  expect(stateOf(show, position.current)).toEqual({ x: 60, y: 32 });
+  if (inBranch) expect(closeBranch(show, position.current)).toEqual(parent);
   hand.release();
 });

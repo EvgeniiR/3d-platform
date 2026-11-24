@@ -9,11 +9,11 @@ import {
   type DiagramView,
 } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
+import { RAIL, TRACK_EYE } from './auxiliary';
 import { cm, dashed, label, line, point, profile } from './drawing';
 import { dragLower, dragUpper, HEIGHT, lower, LOWER, M, N, project, trackPair, upper, UPPER } from './model';
 import { segmentPlan } from './segmentPlan';
-
-const RAIL = 6.55;
+import { trackPlan } from './trackPlan';
 const ALPHA: readonly Vec[] = [
   [-5.4, -4.4, 0],
   [5.4, -4.4, 0],
@@ -42,6 +42,15 @@ function outwardOffset(eye: Vec, p: Vec, foot: Vec): readonly [number, number] {
 function response(state: State) {
   const pair = trackPair(state);
   const held = { s: pair.s, t: pair.t };
+  if (state.bound > 0) {
+    return {
+      held,
+      answer:
+        pair.shadow < 1e-9
+          ? 'P и Q′ совпали в M. Поэтому PQ = MN = 3 см.'
+          : 'Высота QQ′ осталась равной MN. Пока PQ′ больше нуля, PQ длиннее MN.',
+    };
+  }
   if (pair.squareP && pair.squareQ) return { held, answer: 'PQ перпендикулярен обеим прямым. Его длина равна 3 см.' };
   if (state.lockP === 1)
     return { held, answer: 'Условие PQ ⟂ a сохраняется. Передвигайте Q вдоль b, пока PQ не станет перпендикулярен и b.' };
@@ -81,10 +90,12 @@ export function tracks(state: State, step: string): DiagramFrame {
   const witness = state.witness;
   const gap = state.common;
   const showPair = state.pairVisible;
-  const eye: Vec = [5.2, -7.6, 3.2 + state.plan * 8];
+  const eye = TRACK_EYE;
   const outward = gap && (partial || witness) && shadow > 1e-9 ? outwardOffset(eye, p, foot) : null;
-  const levels = 1 - Math.max(plane, state.parallel, trace);
-  const inset = state.profile > 0.5 || state.segments > 0.5;
+  const levels = 1 - Math.max(plane, trace);
+  const usePlan = state.planInset > 0;
+  const useProfile = state.profile > 0;
+  const inset = usePlan || useProfile || partial;
   const opacity = partial ? 0.3 : 1;
   const connector = squareP && squareQ ? 'gold' : 'red';
   const lines = [
@@ -110,33 +121,20 @@ export function tracks(state: State, step: string): DiagramFrame {
     label(q, gap && t === 0 ? 'Q = N' : 'Q', 'copper', -11, -23, showPair),
   ];
   if (plane > 0) labels.push(label(ALPHA[0], 'α', 'muted', -2, -12, plane));
-  if (state.parallel > 0) {
-    const r = lower(-1.5),
-      onC = (k: number) => add(r, scale(UPPER, k));
-    lines.push(
-      line(onC(-4.25), onC(4.6), 'copper', 2.5, state.parallel),
-      { ...line(onC(3.2), onC(4.15), 'copper', 4.3, state.parallel), arrow: true },
-      { ...line(upper(3.2), upper(4.15), 'copper', 4.3, state.parallel), arrow: true },
-    );
-    points.push(point(r, 'gold', 4.3, state.parallel));
-    labels.push(label(r, 'R', 'gold', -8, 19, state.parallel), label(onC(4.6), 'c', 'copper', 11, 8, state.parallel));
-  }
   if (trace > 0) {
     lines.push(dashed(project(upper(-RAIL)), project(upper(RAIL)), trace, 'copper'));
-    if (step === 'construct') {
-      for (const k of [-3.5, 3.5]) lines.push(dashed(upper(k), project(upper(k)), trace * 0.62, 'copper'));
-    }
     labels.push(label(project(upper(RAIL)), 'b′', 'copper', 14, 5, trace));
   }
+  if (state.meeting > 0 && (!showPair || Math.abs(s) > 1e-9)) {
+    points.push(point(M, 'gold', 4.8, state.meeting));
+    labels.push(label(M, 'M', 'gold', -12, 16, state.meeting));
+  }
   if (gap > 0) {
-    lines.push(line(M, scale(N, gap), 'gold', partial ? 2.2 : 4.3, partial ? 0.48 : 1));
-    if (!showPair || Math.abs(s) > 1e-9) {
-      points.push(point(M, 'gold', 4.8, gap));
-      labels.push(label(M, 'M', 'gold', -12, 16, gap));
-    }
-    if (gap === 1 && (!showPair || Math.abs(t) > 1e-9)) {
-      points.push(point(N, 'gold', 4, gap));
-      labels.push(label(N, 'N', 'gold', -10, -17, gap));
+    const rising = scale(N, gap);
+    lines.push(line(M, rising, 'gold', partial ? 2.2 : 4.3, partial ? 0.48 : 1));
+    if (gap < 1 || !showPair || Math.abs(t) > 1e-9) {
+      points.push(point(rising, 'gold', 4, gap));
+      if (gap === 1) labels.push(label(N, 'N', 'gold', -10, -17));
     }
     lines.push({ ...rightAngle(M, lower(-1), N, Math.min(0.47, (HEIGHT * gap) / 2), 'gold'), opacity: gap });
     if (gap === 1) lines.push(rightAngle(N, upper(-1), M, 0.47, 'gold'));
@@ -173,10 +171,11 @@ export function tracks(state: State, step: string): DiagramFrame {
     for (const position of [-1, 4]) points.push(point(upper(position), 'copper', 5, state.segments));
   }
   const main: DiagramView = {
-    rect: partial ? [0, 0, 0.51, 1] : inset ? [0, 0, 0.69, 1] : undefined,
+    rect: partial ? [0, 0, 0.51, 1] : usePlan ? [0, 0, 0.61, 1] : useProfile ? [0, 0, 0.69, 1] : undefined,
     eye,
     target: [0, 0, 1.45],
-    radius: inset ? 5.8 : 4.55,
+    radius: inset ? 5.5 : 4.55,
+    minWidth: inset ? 12 : undefined,
     faces,
     lines,
     points,
@@ -186,14 +185,35 @@ export function tracks(state: State, step: string): DiagramFrame {
   const measuring = showPair > 0.5 && step !== 'plane-through-a' && step !== 'construct';
   const rows: Record<string, DiagramText> = measuring ? { chosen: cm(pair.length) } : {};
   if (measuring && witness > 0.5) rows.shadow = cm(shadow);
-  if (partial && state.segmentFoot > 0.5) rows.height = cm(HEIGHT);
+  if (witness > 0.5 && (usePlan || partial)) rows.height = cm(HEIGHT);
   if (state.bound > 0.5 && (!partial || state.segmentDone > 0.5)) rows.bound = cm(partial ? 17 / 5 : HEIGHT);
   if (state.bound > 0.5 && !partial) rows.identity = 'PQ² = MN² + PQ′²';
+  const views = [main];
+  if (partial) views.push(segmentPlan(state));
+  else {
+    if (usePlan) views.push(trackPlan(state));
+    if (useProfile) {
+      const triangle = profile(HEIGHT, shadow, ['Q', 'Q′', 'P']);
+      if (usePlan) {
+        views.push({
+          ...triangle,
+          rect: [0.63, 1 - 0.5 * state.profile, 0.365, 0.5 * state.profile],
+          radius: 2.85,
+          minWidth: 12.2,
+          labels: [
+            ...triangle.labels.map((mark) => ({ ...mark, opacity: state.profile })),
+            { ...label([shadow / 2, 3.72, 0], 'Треугольник PQQ′', 'ink', 0, 0, state.profile), size: 21 },
+          ],
+        });
+      } else views.push(triangle);
+    }
+  }
   return {
-    views: inset ? [main, partial ? segmentPlan(state) : profile(HEIGHT, shadow, ['Q', 'Q′', 'P'])] : [main],
+    views,
     rows,
-    instruction:
-      step === 'one-right'
+    instruction: partial
+      ? 'Передвигайте P на плоском чертеже. Отрезок PQ′ остаётся перпендикулярным b′.'
+      : step === 'one-right'
         ? 'Двигайте Q по прямой b. Точка P следует за основанием перпендикуляра.'
         : 'Двигайте P по бирюзовой прямой a и Q по медной прямой b.',
   };

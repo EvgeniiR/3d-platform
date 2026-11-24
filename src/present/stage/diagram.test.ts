@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
+import type { State } from '../engine/timeline';
 import { diagramStage, type DiagramAuthor } from './diagram';
 
 afterEach(() => document.body.replaceChildren());
 
-function board(author: DiagramAuthor) {
+function board(author: DiagramAuthor, choose?: (values: State) => void) {
   const root = document.createElement('div');
   root.className = 'present';
   root.innerHTML =
@@ -31,7 +32,7 @@ function board(author: DiagramAuthor) {
       measureText: (text: string) => ({ width: text.length * 10 }),
     }),
   });
-  const stage = diagramStage({ canvas, labels, rail, top: root, invalidate() {} }, 'dark', 'low', author);
+  const stage = diagramStage({ canvas, labels, rail, top: root, invalidate() {}, choose }, 'dark', 'low', author);
   stage.resize(1200, 800, 1);
   return { stage, root, labels, rail };
 }
@@ -90,4 +91,57 @@ it('exposes only the current hands and instructs at an interactive rest; returni
   stage.dispose();
   expect(labels.childElementCount).toBe(0);
   expect(rail.querySelector('.present__diagram-reading')).toBeNull();
+});
+
+it('renders labeled choice groups as live buttons only for the active interactive frame', () => {
+  const choose = vi.fn();
+  const { stage, labels } = board(
+    (state, _step, branch) => ({
+      views: [{ radius: 1, labels: [{ at: [0, 0, 0], text: 'A' }] }],
+      instruction: 'Choose a construction.',
+      choices: [
+        {
+          label: branch ? 'Investigation' : 'Construction',
+          options: [
+            { id: 'edge', label: 'Edge', set: { mode: 0 }, selected: state.mode === 0 },
+            { id: 'face', label: 'Face', set: { mode: 1 }, selected: state.mode === 1 },
+          ],
+        },
+        { label: 'View', options: [{ id: 'reset', label: 'Reset view', set: { rotation: 0 } }] },
+      ],
+    }),
+    choose,
+  );
+  const buttons = () => Array.from(labels.querySelectorAll<HTMLButtonElement>('button'));
+  const anchor = () => {
+    const label = labels.querySelector<HTMLElement>('.present__diagram-label')!;
+    return [label.style.left, label.style.top];
+  };
+  stage.draw({ mode: 0 }, 'test', true);
+  const initialAnchor = anchor();
+  expect(Array.from(labels.querySelectorAll('[role="group"]'), (group) => group.getAttribute('aria-label'))).toEqual([
+    'Construction',
+    'View',
+  ]);
+  const [edge, face, reset] = buttons();
+  expect(edge.getAttribute('aria-pressed')).toBe('true');
+  expect(face.getAttribute('aria-pressed')).toBe('false');
+  expect(reset.hasAttribute('aria-pressed')).toBe(false);
+  face.click();
+  expect(choose).toHaveBeenLastCalledWith({ mode: 1 });
+  stage.draw({ mode: 1 }, 'test', true, 'branch');
+  expect(buttons()[1]).toBe(face);
+  expect(face.getAttribute('aria-pressed')).toBe('true');
+  expect(labels.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('Investigation');
+  expect(anchor()).toEqual(initialAnchor);
+  reset.click();
+  expect(choose).toHaveBeenLastCalledWith({ rotation: 0 });
+  stage.draw({ mode: 1 }, 'test', false);
+  expect(buttons()).toEqual([]);
+  expect(anchor()).toEqual(initialAnchor);
+  expect(labels.querySelector('.present__choice-panel')?.hasAttribute('hidden')).toBe(true);
+  face.click();
+  expect(choose).toHaveBeenCalledTimes(2);
+  stage.dispose();
+  expect(labels.childElementCount).toBe(0);
 });

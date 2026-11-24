@@ -38,7 +38,7 @@ export function cubeView(s: State, step: string): DiagramView {
   const up: Vec = [0, s.open, 1 - s.open];
   const lines: DiagramLine[] = [edge([left[1], left[2]], 'teal', 2.2), edge(drawn([a, c, b], s.trace), 'copper', 4)];
   // Both ends and the shared edge belong to the material; a ruler only lives on a flat sheet.
-  if (step === 'crossing' && s.open === 1 && Math.abs(s.seam - 3) > 0.03)
+  if ((step === 'crossing' || (step === 'turning' && s.reveal > 0)) && s.open === 1 && Math.abs(s.seam - 3) > 0.03)
     lines.unshift({ points: [a, b], tone: 'blue', width: 3, dashed: true });
   for (let v = 0; v <= 6; v++) lines.push(edge([at(-0.13, v), at(0.13, v)], 'teal', 1.5));
   return {
@@ -137,33 +137,6 @@ export function vertexView(s: State): DiagramView {
       { at: point(1.65, -2.48), text: 'Две копии ребра OR', tone: 'muted', size: 21 },
     ],
   };
-}
-
-export function comparisonView(s: State): DiagramView {
-  const start = point(0, 0);
-  // Superpose the three developed start points and the direction of the long wall.
-  const candidates = [
-    { at: point(42, 0), name: 'B₃', tone: 'blue' },
-    { at: point(37, 17), name: 'B₄', tone: 'teal' },
-    { at: point(32, 24), name: 'B₅', tone: 'copper' },
-  ] as const;
-  const lines: DiagramLine[] = [];
-  const circle = Array.from({ length: 31 }, (_, i) => point(40 * Math.cos(i * 0.022), 40 * Math.sin(i * 0.022)));
-  lines.push({ points: circle, tone: 'muted', width: 1.7, dashed: true });
-  const points = [mark(start, 'ink')];
-  const labels: DiagramLabel[] = [
-    name(start, 'A', 'ink', [-15, 16]),
-    { at: point(12, 22), text: 'B₃, B₄, B₅ — положения мухи на развёртках', tone: 'ink', size: 21 },
-  ];
-  for (const item of candidates) {
-    lines.push(edge(drawn([start, item.at], s.reveal), item.tone, 3.5));
-    if (s.reveal > 0.97) {
-      points.push(mark(item.at, item.tone));
-      labels.push(name(item.at, item.name, item.tone, [19, -13]));
-    }
-  }
-  labels.push({ at: circle[8], text: 'R = 40', tone: 'muted', offset: [24, 10], size: 21 });
-  return { ...fit([start, ...candidates.map((c) => c.at), ...circle], top, north, 1.25), lines, points, labels };
 }
 
 export function beltView(): DiagramView {

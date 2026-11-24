@@ -5,8 +5,10 @@ import { FrameClock } from './engine/clock';
 import {
   advance,
   canHold,
+  choose,
   closeBranch,
   compileShow,
+  goToPart,
   openBranch,
   opening,
   pressBack,
@@ -42,11 +44,23 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
   const top = useRef<HTMLDivElement>(null);
   const rail = useRef<HTMLElement>(null);
   const clock = useRef<FrameClock | null>(null);
+  const activeHand = useRef<Hand | null>(null);
   // What is drawn changes only at a rest, whoever asked: a picture that changes its kind in mid-step reads as a fault.
   const settled = useMemo(() => settledTier(location.search), []);
   const [tier, setTier] = useState<Tier>(settled ?? 'full');
   const [wanted, setWanted] = useState(tier);
   const probe = useRef(settled ? null : new FrameProbe());
+
+  const move = useCallback(
+    (change: Move) => {
+      const next = change(show, position.current);
+      if (next === position.current) return;
+      activeHand.current?.cancel();
+      position.current = next;
+      clock.current?.invalidate();
+    },
+    [show],
+  );
 
   useEffect(() => {
     const canvas = document.createElement('canvas');
@@ -54,7 +68,21 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
     canvas.setAttribute('aria-hidden', 'true');
     scene.current!.append(canvas);
     const invalidate = () => clock.current?.invalidate();
-    const stage = topic.createStage({ canvas, labels: labels.current!, rail: rail.current!, top: top.current!, invalidate }, theme, tier);
+    let drawn: Position | null = null;
+    const stage = topic.createStage(
+      {
+        canvas,
+        labels: labels.current!,
+        rail: rail.current!,
+        top: top.current!,
+        invalidate,
+        choose: (values) => {
+          if (position.current === drawn) move((compiled, current) => choose(compiled, current, values));
+        },
+      },
+      theme,
+      tier,
+    );
     let hand: Hand | null = null;
     const running = new FrameClock(
       (seconds) => {
@@ -73,8 +101,9 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
         return changed || held;
       },
       () => {
-        stage.draw(stateOf(show, position.current), show.topic.steps[position.current.step].id, canHold(show, position.current));
-        const next = shellOf(show, position.current);
+        drawn = position.current;
+        stage.draw(stateOf(show, drawn), show.topic.steps[drawn.step].id, canHold(show, drawn), drawn.branch?.id);
+        const next = shellOf(show, drawn);
         // Most frames of a step change nothing in the shell, and those must not render it.
         setView((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
       },
@@ -85,18 +114,20 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
       running.invalidate();
     };
     hand = attachHand(canvas, stage, show, position, invalidate);
+    activeHand.current = hand;
     fit();
     running.start();
     window.addEventListener('resize', fit);
     return () => {
       window.removeEventListener('resize', fit);
+      activeHand.current = null;
       hand?.release();
       running.stop();
       clock.current = null;
       stage.dispose();
       canvas.remove();
     };
-  }, [show, topic, theme, tier]);
+  }, [move, show, topic, theme, tier]);
 
   // The clock calls no one at a rest, so the show itself says when it has come to one.
   useEffect(() => {
@@ -110,20 +141,18 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
     setWanted(next);
   };
 
-  const move = useCallback(
-    (change: Move) => {
-      position.current = change(show, position.current);
-      clock.current?.invalidate();
-    },
-    [show],
-  );
-
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const onControl = event.target instanceof Element && event.target.closest('button, a') !== null;
-      if (event.key === 'ArrowRight' || (event.key === ' ' && !onControl)) move(pressNext);
-      else if (event.key === 'ArrowLeft') move(pressBack);
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('.present__part-navigation, .present__choice-panel, .present__guide-toggle, .present__guide')) return;
+      if (event.key === 'ArrowRight' || (event.key === ' ' && !target?.closest('button, a'))) {
+        event.preventDefault();
+        move(pressNext);
+      } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        move(pressBack);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -135,6 +164,7 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
       <div ref={labels} className="present__labels" />
       <Shell
         topic={topic}
+        partEntries={show.partEntries}
         theme={theme}
         view={view}
         tier={tier}
@@ -144,6 +174,7 @@ function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme
           onNext: () => move(pressNext),
           onReturn: () => move(closeBranch),
           onBranch: (id) => move((compiled, current) => openBranch(compiled, current, id)),
+          onPart: (part) => move((compiled, current) => goToPart(compiled, current, part)),
           onTheme,
           onTier: switchTier,
         }}

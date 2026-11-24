@@ -1,6 +1,5 @@
-import type { State } from '../../engine/timeline';
 import { drawn } from '../../fx/read';
-import { reading, type DiagramFrame, type DiagramText } from '../../stage/diagram';
+import { reading, type DiagramAuthor, type DiagramFrame, type DiagramText } from '../../stage/diagram';
 import {
   CEILING,
   FOUR,
@@ -16,17 +15,20 @@ import {
   stripFor,
   winningFaceCounts,
 } from './model';
-import { auditView, thresholdView } from './proofDiagrams';
-import { foldControl, roomView, stripView } from './roomDiagram';
-import { beltView, comparisonView, cubeView, revisitView, vertexView } from './teachingDiagrams';
+import { familyProofView, heightBand } from './heightDiagrams';
+import { auditCandidate, auditPaperView, auditView, STRIP_HEADERS, thresholdView, WALL_NAMES } from './proofDiagrams';
+import { FAMILY_TONES, foldControl, roomView, stripView } from './roomDiagram';
+import { beltView, cubeView, revisitView, vertexView } from './teachingDiagrams';
 
 const rowIds = ['three', 'four', 'five', 'six'];
-function routeLengths(height: number, all: boolean): Record<string, DiagramText> {
+const originalLengths = { three: '42', four: '√1658', five: '40' };
+const familyNames = ['три грани', 'четыре грани', 'пять граней', 'шесть граней'];
+function routeLengths(height: number): Record<string, DiagramText> {
+  if (height === 1) return { ...originalLengths, six: 'нет отрезка' };
   const values: Record<string, DiagramText> = {};
   const choices = families(height);
   choices.forEach((choice, i) => {
-    if (choice) values[rowIds[i]] = reading(Math.sqrt(choice.length2), 2);
-    else if (all) values[rowIds[i]] = 'нет отрезка';
+    values[rowIds[i]] = choice ? reading(Math.sqrt(choice.length2), 2) : 'нет отрезка';
   });
   return values;
 }
@@ -37,8 +39,8 @@ function heightReading(h: number): string {
   return reading(h, 2);
 }
 
-export const frame = (s: State, step: string): DiagramFrame => {
-  if (s.alternate === 1 && step === 'chord') {
+export const frame: DiagramAuthor = (s, step, branch): DiagramFrame => {
+  if (branch === 'diagonal') {
     const vertices = roomCorners();
     const normal = roomView({ ...s, trace: 0 }, 'chord');
     return {
@@ -50,14 +52,62 @@ export const frame = (s: State, step: string): DiagramFrame => {
       ],
     };
   }
-  if (s.alternate === 2 && step === 'fold-back')
+  if (branch === 'mirror')
     return {
-      views: [roomView(s, step, [develop(stripFor(FIVE), 1), develop(stripFor(MIRROR), 1)])],
+      views: [roomView(s, 'mirror', [develop(stripFor(FIVE), 1), develop(stripFor(MIRROR), 1)])],
       rows: { five: '40' },
     };
-  if (s.alternate === 3 && step === 'simple-chains') return { views: [vertexView(s)] };
-  if (s.alternate === 4 && step === 'compare') return { views: [s.reveal > 0 ? auditView(s.reveal) : beltView()] };
-  if (s.alternate === 5 && step === 'move-fly')
+  if (branch === 'vertex' || step === 'vertex-rule') return { views: [vertexView(s)] };
+  if (branch === 'count') {
+    const first = Math.round(s.firstWall);
+    const continuation = Math.round(s.continuation);
+    const selected = auditCandidate(first, continuation);
+    const room = roomView({ ...s, trace: s.reveal }, 'count', selected.valid ? [selected] : [], selected);
+    const [a, b] = [selected.points[0], selected.points.at(-1)!];
+    return {
+      views: [
+        { ...room, rect: [0.017, 0.025, 0.477, 0.73] },
+        { ...auditPaperView(selected, s.reveal, { leaders: true }), rect: [0.498, 0.025, 0.485, 0.73] },
+        { ...auditView(s.reveal, [first, continuation]), rect: [0.015, 0.773, 0.97, 0.21] },
+      ],
+      instruction:
+        s.reveal < 1
+          ? undefined
+          : selected.valid
+            ? 'Найдите на комнате и развёртке те же точки A, B и переходы через рёбра.'
+            : 'Найдите X на комнате и развёртке. До X путь идёт по граням. Красный штриховой участок выходит за край полосы.',
+      choices: [
+        {
+          label: 'Первая грань',
+          options: WALL_NAMES.map((label, firstWall) => ({
+            id: `wall-${firstWall}`,
+            label,
+            set: { firstWall },
+            selected: first === firstWall,
+          })),
+        },
+        {
+          label: 'Грани и направление',
+          options: STRIP_HEADERS.map((label, i) => ({
+            id: `strip-${i}`,
+            label,
+            set: { continuation: i },
+            selected: continuation === i,
+          })),
+        },
+      ],
+      rows:
+        s.reveal < 1
+          ? {}
+          : {
+              status: selected.valid ? 'Переходы по порядку' : 'Выход за край',
+              deltaU: String(b[0] - a[0]),
+              deltaV: String(Math.abs(b[1] - a[1])),
+              square: String(selected.length2),
+            },
+    };
+  }
+  if (branch === 'thresholds')
     return {
       views: [thresholdView(s.height, s.proof)],
       rows: {
@@ -68,7 +118,7 @@ export const frame = (s: State, step: string): DiagramFrame => {
       },
     };
   if (step === 'room' || step === 'chord') return { views: [roomView(s, step)] };
-  if (['two-faces', 'crossing', 'straighten'].includes(step))
+  if (['two-faces', 'crossing', 'straighten', 'turning'].includes(step))
     return {
       views: [cubeView(s, step)],
       rows: s.trace === 1 ? { strand: s.seam === 3 ? '3√5' : reading(cubeLeg(s.seam), 2) } : {},
@@ -76,7 +126,11 @@ export const frame = (s: State, step: string): DiagramFrame => {
     };
   if (step === 'simple-chains') return { views: [revisitView(s)] };
   if (step === 'bad-net') return { views: [stripView(s, step, SIX)] };
-  if (step === 'compare') return { views: [comparisonView(s)], rows: s.reveal === 1 ? { ...routeLengths(1, true), winner: '40' } : {} };
+  if (step === 'compare')
+    return {
+      views: [s.reveal > 0 ? auditView(s.reveal) : beltView()],
+      rows: s.reveal === 1 ? { ...routeLengths(1), winner: '40' } : {},
+    };
   if (step === 'move-fly') {
     const winning = winningFaceCounts(s.height);
     // From the viewing side, show the symmetric representative on the near long wall.
@@ -89,20 +143,54 @@ export const frame = (s: State, step: string): DiagramFrame => {
       '3,4': '3 и 4 грани',
     };
     return {
-      views: [roomView(s, step, routes)],
-      rows: { height: heightReading(s.height), ...routeLengths(s.height, true), winner: summaries[winning.join(',')] },
+      views: [
+        { ...roomView(s, step, routes), rect: [0, 0, 0.49, 0.76] },
+        ...routes.map((route, i) => ({
+          ...auditPaperView(route, 1, { tone: FAMILY_TONES[route.strip.chain.count - 1] }),
+          rect: [0.49, (0.76 * i) / routes.length, 0.51, 0.76 / routes.length] as const,
+        })),
+        { ...heightBand(s.height), rect: [0.03, 0.76, 0.94, 0.24] },
+      ],
+      rows: { height: heightReading(s.height), ...routeLengths(s.height), winner: summaries[winning.join(',')] },
       instruction: 'Тяните муху вверх или вниз вдоль торцевой стены.',
+      choices: [
+        {
+          label: 'Высота h',
+          options: [1, FIRST_TIE, SECOND_TIE, 6].map((height, i) => ({
+            id: `height-${i}`,
+            label: heightReading(height),
+            set: { height },
+            selected: s.height === height,
+          })),
+        },
+      ],
     };
   }
-  if (step === 'workspace') return { views: [stripView(s, step, FIVE)], rows: { five: '40' } };
+  if (step === 'height-bounds') {
+    const family = Math.round(s.proofFamily);
+    return {
+      views: [familyProofView(family)],
+      choices: [
+        {
+          label: 'Число граней',
+          options: familyNames.map((label, proofFamily) => ({
+            id: `family-${proofFamily}`,
+            label,
+            set: { proofFamily },
+            selected: family === proofFamily,
+          })),
+        },
+      ],
+    };
+  }
+  if (step === 'workspace')
+    return {
+      views: [stripView(s, step, FIVE)],
+      rows: { five: '40', ...(branch === 'dimensions' && s.proof >= 1 ? { ceilingLength: '35/4' } : {}) },
+    };
   const strips = { ceiling: CEILING, 'four-faces': FOUR, 'five-faces': FIVE, 'fold-back': FIVE, finish: FIVE };
   const chain = strips[step as keyof typeof strips];
   if (!chain) return { views: [] };
-  // The fly returns from a held height while the final strip starts opening.
-  if (step === 'finish' && s.height !== 1) {
-    const { three, four, five } = routeLengths(s.height, false);
-    return { views: [stripView(s, step, chain)], rows: { height: heightReading(s.height), three, four, five } };
-  }
   const lengths: Record<string, DiagramText> = {};
   if (step === 'ceiling' && s.legs === 1) lengths.three = '42';
   if (step === 'four-faces') {

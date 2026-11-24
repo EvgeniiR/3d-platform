@@ -8,12 +8,14 @@ import {
   develop,
   endDrawing,
   fly,
+  foldedPrefix,
   foldedRoute,
   roomCorners,
   ROOM_FACES,
   snapHeight,
   SPIDER,
   stripFor,
+  wrap,
   type Chain,
   type Development,
 } from './model';
@@ -23,7 +25,8 @@ const FOLD_EYE: Vec = [1.25, -1, 0.46];
 const FLAT: Vec = [0, 0, 1];
 const VERTICAL: Vec = [0, 0, 1];
 const NORTH: Vec = [0, 1, 0];
-const palette: Tone[] = ['blue', 'teal', 'gold', 'muted'];
+export const WALL_TONES: readonly Tone[] = ['blue', 'teal', 'gold', 'muted'];
+export const FAMILY_TONES: readonly Tone[] = ['blue', 'teal', 'copper'];
 const faces = ['потолок', 'боковая стена', 'пол', 'боковая стена'];
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const blend = (a: Vec, b: Vec, t: number): Vec => add(scale(a, 1 - t), scale(b, t));
@@ -55,14 +58,14 @@ const endpointMarks = (a: Vec, b: Vec): DiagramPoint[] => [
 ];
 
 /** Place a name outside its endpoint. The leader goes to the side, clear of the short edge crossing. */
-function nameLeaders(labels: DiagramLabel[], lines: DiagramLine[], a: Vec, b: Vec, right: Vec): void {
+export function endpointLeaders(labels: DiagramLabel[], lines: DiagramLine[], a: Vec, b: Vec, right: Vec, short = false): void {
   for (const [index, source, side, tone] of [
     [0, a, -1, 'copper'],
     [1, b, 1, 'teal'],
   ] as const) {
-    const tip = add(source, scale(right, side * 2.1));
-    lines.push({ points: [source, tip], tone, width: 1.8 });
-    labels[index] = { ...labels[index], at: tip, offset: [side * 43, 0] };
+    const tip = add(source, scale(right, side * (short ? 3.3 : 2.1)));
+    lines.push({ points: [source, tip], tone, width: short ? 1.5 : 1.8 });
+    labels[index] = { ...labels[index], at: tip, offset: [side * (short ? 13 : 43), 0] };
   }
 }
 
@@ -71,20 +74,31 @@ function traced(route: readonly Vec[], progress: number, tone: Tone, hiddenBySol
   return [{ points: drawn(route, progress), tone, width: 4.3, hiddenBySolid }];
 }
 
-export function roomView(state: State, step: string, routes: readonly Development[] = []): DiagramView {
+export function roomView(state: State, step: string, routes: readonly Development[] = [], selection?: Development): DiagramView {
+  const strip = selection?.strip;
   const vertices = roomCorners();
   const b = fly(state.height);
-  const labels = ends(SPIDER, b);
+  const labels = ends(SPIDER, b, Boolean(selection));
   const lines: DiagramLine[] = [];
   const points = endpointMarks(SPIDER, b);
-  const mirror = step === 'fold-back' && state.alternate === 2;
+  const mirror = step === 'mirror';
   const eye = mirror ? FOLD_EYE : FRONT;
   const right = unit(cross(VERTICAL, eye))!;
-  nameLeaders(labels, lines, SPIDER, b, right);
+  endpointLeaders(labels, lines, SPIDER, b, right, Boolean(selection));
   for (const east of [false, true])
     for (const shape of endDrawing(east)) {
       lines.push({ points: shape, tone: east ? 'teal' : 'copper', width: 2 });
     }
+  if (strip) {
+    for (const [end, wall] of [
+      [0, strip.walls[0]],
+      [1, strip.walls.at(-1)!],
+    ]) {
+      const belt = ROOM_FACES[2 + wrap(wall)];
+      const hinge = ROOM_FACES[end].filter((corner) => belt.includes(corner)).map((corner) => vertices[corner]);
+      lines.push({ points: hinge, tone: 'gold', width: 2.5, hiddenBySolid: true });
+    }
+  }
   if (step === 'room' || step === 'chord') {
     labels.push(
       { at: mid(vertices[3], vertices[7]), text: '30', offset: [0, 22], tone: 'ink', size: 25 },
@@ -121,12 +135,28 @@ export function roomView(state: State, step: string, routes: readonly Developmen
   }
   routes.forEach((item, i) => {
     const { route } = foldedRoute(item, 0);
-    const tone = i === 0 ? 'copper' : 'blue';
+    const tone = step === 'move-fly' ? FAMILY_TONES[item.strip.chain.count - 1] : i === 0 ? 'copper' : 'blue';
     if (mirror && state.trace > 0) lines.push({ points: drawn(route, state.trace), tone, width: 3.7, dashed: i === 1 });
     else lines.push(...traced(route, state.trace, tone, true));
     if (state.trace >= 1)
-      for (const at of route.slice(1, -1)) points.push({ at, tone: i === 0 ? 'copper' : 'blue', radius: mirror ? 4.7 : 3.5 });
+      for (const [j, at] of route.slice(1, -1).entries()) {
+        points.push({ at, tone, radius: mirror ? 4.7 : selection ? 4 : 3.5 });
+        if (selection) labels.push(crossingLabel(at, j));
+      }
   });
+  if (selection && !selection.valid && state.trace > 0) {
+    const prefix = foldedPrefix(selection);
+    if (prefix) {
+      lines.push(...traced(prefix.route, clamp(state.trace / prefix.until), 'copper', true));
+      if (state.trace > prefix.until) {
+        const at = prefix.route.at(-1)!;
+        lines.push(...prefix.edges.map((edge): DiagramLine => ({ points: edge, tone: 'red', width: 3.1, hiddenBySolid: true })));
+        points.push({ at, tone: 'red', radius: 5.5 });
+        const up = cross(eye, right);
+        labels.push(exitLabel(at, [16, dot(b, up) >= dot(at, up) ? 22 : -22]));
+      }
+    }
+  }
   const handles: DiagramHandle[] = [];
   if (step === 'move-fly') {
     lines.push({ points: [fly(1), fly(6)], tone: 'teal', width: 2.6 });
@@ -148,6 +178,12 @@ export function roomView(state: State, step: string, routes: readonly Developmen
     faces: [
       { points: ROOM_FACES[0].map((i) => vertices[i]), tone: 'copper', opacity: 0.1 },
       { points: ROOM_FACES[1].map((i) => vertices[i]), tone: 'teal', opacity: 0.1 },
+      ...(strip?.walls.map((wall): DiagramFace => ({
+        points: ROOM_FACES[2 + wrap(wall)].map((i) => vertices[i]),
+        tone: WALL_TONES[wrap(wall)],
+        opacity: 0.16,
+        outline: true,
+      })) ?? []),
     ],
     lines,
     points,
@@ -155,6 +191,22 @@ export function roomView(state: State, step: string, routes: readonly Developmen
     handles,
   };
 }
+
+export const crossingLabel = (at: Vec, index: number): DiagramLabel => ({
+  at,
+  text: ['C₁', 'C₂', 'C₃', 'C₄', 'C₅'][index],
+  tone: 'copper',
+  offset: [0, -15],
+  size: 20,
+});
+
+export const exitLabel = (at: Vec, offset: DiagramLabel['offset'] = [16, -18]): DiagramLabel => ({
+  at,
+  text: 'X',
+  tone: 'red',
+  size: 22,
+  offset,
+});
 
 export function stripView(state: State, step: string, chain: Chain): DiagramView {
   const strip = stripFor(chain);
@@ -170,10 +222,10 @@ export function stripView(state: State, step: string, chain: Chain): DiagramView
   const viewEye = folding ? add(eye, [0.6 * Math.sin(Math.PI * opening), 0, 0]) : eye;
   const up = blend(VERTICAL, NORTH, opening);
   const right = unit(cross(up, viewEye))!;
-  const selectedWalls = strip.walls.map((n) => ((n % 4) + 4) % 4);
+  const selectedWalls = strip.walls.map(wrap);
   const facets: DiagramFace[] = panels.map((points, i) => ({
     points,
-    tone: i === 0 ? 'copper' : i === last ? 'teal' : palette[selectedWalls[i - 1]],
+    tone: i === 0 ? 'copper' : i === last ? 'teal' : WALL_TONES[selectedWalls[i - 1]],
     opacity: i === 0 || i === last ? 0.14 : 0.19,
     outline: true,
   }));
@@ -186,7 +238,7 @@ export function stripView(state: State, step: string, chain: Chain): DiagramView
       : ends(a, b, step === 'bad-net');
   const points = endpointMarks(a, b);
   const lines: DiagramLine[] = [];
-  if (folding || step === 'five-faces' || step === 'finish') nameLeaders(labels, lines, a, b, right);
+  if (folding || step === 'five-faces' || step === 'finish') endpointLeaders(labels, lines, a, b, right);
   for (const i of [0, last]) {
     for (const line of endDrawing(i === last)) {
       const marks = line.map((p) => placeAt(placements[i], chartPoint(strip.net.faces[i], p)));
@@ -268,6 +320,38 @@ export function stripView(state: State, step: string, chain: Chain): DiagramView
       });
     }
     lines.push({ points: drawn(route.slice(1, 3), state.reveal), tone: 'blue', width: 5.6 });
+    if (state.reveal > 0) {
+      const at = (u: number, v: number) => placeAt(placements[1], [u, v]);
+      labels.push(
+        { at: at(0, 3), text: 'u = 0', tone: 'muted', size: 20, offset: [0, 13], opacity: state.reveal },
+        { at: at(23, 12), text: 'v = 12', tone: 'muted', size: 20, offset: [0, 15], opacity: state.reveal },
+        { at: a, text: 'v = 6', tone: 'muted', size: 20, offset: [-22, -17], opacity: state.reveal },
+      );
+      if (state.proof > 0) {
+        const projection = at(7, 6);
+        lines.push({ points: [a, projection, route[2]], tone: 'teal', width: 2.6, dashed: true, opacity: state.proof });
+        labels.push(
+          { at: mid(a, projection), text: '8', tone: 'teal', size: 22, offset: [0, 15], opacity: state.proof },
+          { at: mid(projection, route[2]), text: '6', tone: 'teal', size: 22, offset: [17, 0], opacity: state.proof },
+        );
+      }
+    }
+  }
+  if (step === 'ceiling' && opening < 0.8) {
+    const ceiling = panels[1];
+    const opacity = clamp(1 - opening / 0.8);
+    labels.push(
+      { at: mid(ceiling[0], ceiling[1]), text: '30', tone: 'ink', size: 22, offset: [0, 18], opacity },
+      { at: mid(ceiling[1], ceiling[2]), text: '12', tone: 'ink', size: 22, offset: [20, 5], opacity },
+    );
+    const ends = [
+      [a, placeAt(placements[1], [0, 6]), '1'],
+      [b, placeAt(placements[1], [30, 6]), '11'],
+    ] as const;
+    for (const [point, seam, text] of ends) {
+      lines.push({ points: [point, seam], tone: 'gold', width: 2.1, opacity });
+      labels.push({ at: mid(point, seam), text, tone: 'gold', size: 22, offset: [13, 2], opacity });
+    }
   }
   const showLegs = state.legs > 0 && opening >= 0.99999 && step !== 'bad-net';
   if (showLegs) {

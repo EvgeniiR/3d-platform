@@ -1,4 +1,4 @@
-import { foldTransforms, placeAt, type UnfoldFace, type Unfolding } from '../../../geometry/unfold';
+import { flatToSpace, foldTransforms, placeAt, type UnfoldFace, type Unfolding } from '../../../geometry/unfold';
 import { add, dot, scale, sub, type Frame, type Pt2, type Vec } from '../../../geometry/vec';
 
 const LONG = 30;
@@ -6,6 +6,8 @@ const SIDE = 12;
 export const SPIDER: Vec = [0, 6, 11];
 export const FIRST_TIE = 78 / 49;
 export const SECOND_TIE = 78 / 25;
+export const SIX_FACE_MIN_SPAN = [37, 31] as const;
+export const SIX_FACE_LOWER_SQUARE = SIX_FACE_MIN_SPAN[0] ** 2 + SIX_FACE_MIN_SPAN[1] ** 2;
 export const fly = (height: number): Vec => [LONG, SIDE / 2, height];
 
 export interface Chain {
@@ -19,7 +21,7 @@ export const FIVE: Chain = { first: 0, turn: 1, count: 3 };
 export const SIX: Chain = { first: 0, turn: 1, count: 4 };
 export const MIRROR: Chain = { first: 0, turn: -1, count: 3 };
 
-const wrap = (n: number) => ((n % 4) + 4) % 4;
+export const wrap = (n: number) => ((n % 4) + 4) % 4;
 const startOfBelt: readonly Vec[] = [
   [0, 0, 12],
   [0, 12, 12],
@@ -98,13 +100,17 @@ function makeStrip(chain: Chain): Strip {
   return { chain, walls, net: { faces, bounds, overlaps: [], warning: null } };
 }
 
-const STRIPS: Strip[] = [];
-for (let face = 0; face < 4; face++) {
-  for (let count = 1; count <= 4; count++) {
-    STRIPS.push(makeStrip({ first: face, turn: 1, count }));
-    if (count > 1) STRIPS.push(makeStrip({ first: face, turn: -1, count }));
-  }
-}
+export const CONTINUATIONS = [
+  { count: 1, turn: 1 },
+  { count: 2, turn: 1 },
+  { count: 2, turn: -1 },
+  { count: 3, turn: 1 },
+  { count: 3, turn: -1 },
+  { count: 4, turn: 1 },
+  { count: 4, turn: -1 },
+] as const;
+
+const STRIPS = [0, 1, 2, 3].flatMap((first) => CONTINUATIONS.map((continuation) => makeStrip({ first, ...continuation })));
 
 export const stripFor = (chain: Chain): Strip =>
   STRIPS.find(({ chain: c }) => c.first === chain.first && c.turn === chain.turn && c.count === chain.count)!;
@@ -151,6 +157,75 @@ export function develop(strip: Strip, height: number): Development {
   return { strip, points, length2: du * du + dv * dv, valid };
 }
 
+export function chordPoint({ points }: Development, fraction: number): Pt2 {
+  const a = points[0];
+  const b = points.at(-1)!;
+  return [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction];
+}
+
+type ChordPiece = { from: number; to: number } & ({ onPaper: true; face: UnfoldFace } | { onPaper: false });
+
+/** Clip the ruler against the actual rectangles, retaining the material face of each covered interval. */
+export function chordPieces({ strip, points }: Development): ChordPiece[] {
+  const start = points[0];
+  const end = points.at(-1)!;
+  const pieces: ChordPiece[] = [];
+  const covered: { from: number; to: number; face: UnfoldFace }[] = [];
+  for (const face of strip.net.faces) {
+    const { flat } = face;
+    // The lower-left and upper-right corners bound every rectangle in this chart.
+    let from = 0;
+    let to = 1;
+    for (const axis of [0, 1] as const) {
+      const lo = flat[0][axis];
+      const hi = flat[2][axis];
+      const delta = end[axis] - start[axis];
+      if (delta === 0) {
+        if (!within(start[axis], lo, hi)) to = -1;
+        continue;
+      }
+      const a = (lo - start[axis]) / delta;
+      const b = (hi - start[axis]) / delta;
+      from = Math.max(from, Math.min(a, b));
+      to = Math.min(to, Math.max(a, b));
+    }
+    if (from < to) covered.push({ from, to, face });
+  }
+  let cursor = 0;
+  for (const { from, to, face } of covered.sort((a, b) => a.from - b.from)) {
+    // Consecutive faces on the strip meet at the same parameter, within rounding error.
+    if (from > cursor + 1e-9) pieces.push({ from: cursor, to: from, onPaper: false });
+    if (to > cursor) pieces.push({ from: Math.max(cursor, from), to, face, onPaper: true });
+    cursor = Math.max(cursor, to);
+  }
+  if (cursor < 1 - 1e-9) pieces.push({ from: cursor, to: 1, onPaper: false });
+  return pieces;
+}
+
+/** Carry the segment from A as far as the first cut edge, using only the facets it actually meets. */
+export function foldedPrefix(development: Development) {
+  const pieces = chordPieces(development);
+  const firstGap = pieces.findIndex((piece) => !piece.onPaper);
+  if (firstGap < 1) return undefined;
+  const until = pieces[firstGap].from;
+  const exit = chordPoint(development, until);
+  const last = pieces[firstGap - 1];
+  if (!last.onPaper) return undefined;
+  const { face } = last;
+  const edges: Vec[][] = [];
+  for (const [i, a] of face.flat.entries()) {
+    const b = face.flat[(i + 1) % face.flat.length];
+    if (within(exit[0], Math.min(a[0], b[0]), Math.max(a[0], b[0])) && within(exit[1], Math.min(a[1], b[1]), Math.max(a[1], b[1]))) {
+      edges.push([flatToSpace(face, a), flatToSpace(face, b)]);
+    }
+  }
+  const route = [
+    SPIDER,
+    ...pieces.slice(0, firstGap).flatMap((piece) => (piece.onPaper ? [flatToSpace(piece.face, chordPoint(development, piece.to))] : [])),
+  ];
+  return { route, edges, until };
+}
+
 /** Every simple face sequence between the opposite end walls uses a contiguous part of the four-wall cycle. */
 export function families(height: number): (Development | undefined)[] {
   const best: (Development | undefined)[] = Array(4).fill(undefined);
@@ -164,7 +239,7 @@ export function families(height: number): (Development | undefined)[] {
 
 export function winningFaceCounts(height: number): number[] {
   // On 1 ≤ h ≤ 6 the minima for three, four and five faces have squared lengths
-  // (43−h)², 37²+(18−h)² and (31+h)²+24². Across six faces |Δu|≥32, |Δv|≥26.
+  // (43−h)², 37²+(18−h)² and (31+h)²+24². Across six faces |Δu|≥37, |Δv|≥31.
   // The two differences are linear; comparing h itself also resolves adjacent floating-point
   // values at which rounding the squared distances could manufacture a tie.
   if (height < FIRST_TIE) return [5];

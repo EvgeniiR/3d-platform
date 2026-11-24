@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { dist, dot, sub, type Vec } from '../../../geometry/vec';
+import { add, dist, dot, scale, sub, type Vec } from '../../../geometry/vec';
 import { compile, stateAt, type State } from '../../engine/timeline';
 import { reading, type DiagramFrame, type DiagramHand, type DiagramText } from '../../stage/diagram';
+import { RAIL } from './auxiliary';
 import { frame } from './frame';
-import { boxModel, faceModel, pointModel, trackPair } from './model';
+import {
+  auxiliaryPlane,
+  boxModel,
+  faceModel,
+  HEIGHT,
+  lower,
+  M,
+  pointModel,
+  project,
+  projectedWitness,
+  TILTED_PLANE,
+  trackPair,
+  UPPER,
+  upper,
+} from './model';
 import { BASE, BRANCHES, STEPS } from './story';
 
 const span = (lo: number, hi: number, intervals: number) =>
@@ -16,7 +31,7 @@ function hand(delta: number, position: Vec = [0, 0, 0]): DiagramHand {
 const ends: Record<string, State> = {};
 let rest = BASE;
 for (const step of STEPS) {
-  rest = compile(step.actions, rest).end;
+  rest = compile(step.actions, step.entry ?? rest).end;
   ends[step.id] = rest;
 }
 
@@ -89,6 +104,48 @@ describe('Distance constructions over their draggable domains', () => {
     expect(grip.settle!(snapped).held).toEqual({ s: 0, t: 0 });
   });
 
+  it('uses actual orthogonal projections as the plane turns about a', () => {
+    for (const angle of span(0, TILTED_PLANE, 50)) {
+      const { c, d, cFoot, dFoot, foot, normal, onPlane } = projectedWitness(angle);
+      for (const s of span(-5.5, 5.5, 21)) {
+        expect(dist(foot(lower(s)), lower(s))).toBeLessThan(1e-12);
+        expect(dot(onPlane(s, 4.5), normal)).toBeCloseTo(0, 12);
+      }
+      expect(dist(c, cFoot) - dist(d, dFoot)).toBeCloseTo(6.8 * UPPER[1] * Math.sin(angle), 12);
+      for (const t of span(-5.5, 5.5, 30)) {
+        const q = upper(t);
+        const projected = foot(q);
+        expect(dot(projected, normal)).toBeCloseTo(0, 12);
+        expect(dist(sub(q, projected), scale(normal, dot(q, normal)))).toBeLessThan(1e-11);
+        if (angle === 0) {
+          expect(dist(projected, project(q))).toBeLessThan(1e-12);
+          expect(dist(q, projected)).toBe(HEIGHT);
+          expect(dist(projected, add(cFoot, scale(UPPER, t + 3.4)))).toBeLessThan(1e-11);
+          expect(projected[1] === 0).toBe(t === 0);
+        }
+      }
+    }
+  });
+
+  it('translates an intact copy of b to its projection without changing its direction or length', () => {
+    const step = STEPS.find((item) => item.id === 'project-b')!;
+    const timeline = compile(step.actions, ends['plane-through-a']);
+    const vertices = [upper(-RAIL), upper(RAIL)] as const;
+    const foot = auxiliaryPlane(0).foot;
+    for (const time of span(0, timeline.duration, 95)) {
+      const state = stateAt(timeline, time);
+      if (state.translation === 0) continue;
+      const shift = scale(sub(foot(vertices[0]), vertices[0]), state.translation);
+      const [start, end] = vertices.map((point) => add(point, shift));
+      const picture = frame(state, 'project-b');
+      expect(isSegment(picture, start, end)).toBe(true);
+      expect(dist(start, end)).toBeCloseTo(2 * RAIL, 12);
+      expect(sub(end, start)).toEqual(sub(vertices[1], vertices[0]));
+      expect(start[2]).toBeCloseTo(HEIGHT * (1 - state.translation), 12);
+    }
+    expect(foot(upper(0))).toEqual(M);
+  });
+
   it('keeps the proof triangle and its readings attached to the independently chosen endpoints', () => {
     for (const s of span(-5.5, 5.5, 12)) {
       for (const t of span(-5.5, 5.5, 12)) {
@@ -104,6 +161,14 @@ describe('Distance constructions over their draggable domains', () => {
         expect(shown(picture, 'shadow')).toBe(reading(shadow, 2));
         expect(shown(picture, 'chosen')).toBe(reading(length, 2));
         expect(shown(picture, 'bound')).toBe(reading(3, 2));
+        expect(picture.views).toHaveLength(3);
+        const [, plan, triangle] = picture.views;
+        expect(plan.lines?.flatMap((line) => line.points).every((mark) => mark[2] === 0)).toBe(true);
+        expect(plan.lines?.some((line) => dist(line.points[0], p) < 1e-9 && dist(line.points[1], foot) < 1e-9)).toBe(shadow > 1e-9);
+        const [vertical, horizontal, hypotenuse] = triangle.lines!.slice(0, 3).map((line) => dist(line.points[0], line.points.at(-1)!));
+        expect(vertical).toBeCloseTo(HEIGHT, 12);
+        expect(horizontal).toBeCloseTo(shadow, 12);
+        expect(hypotenuse).toBeCloseTo(length, 12);
       }
     }
   });
@@ -129,6 +194,18 @@ describe('Distance constructions over their draggable domains', () => {
         expect(state.t).toBeGreaterThanOrEqual(-1);
         expect(state.t).toBeLessThanOrEqual(4);
       }
+    }
+    const search = stateAt(branch, branch.holds[1].at);
+    const grip = frame(search, 'equal').views[1].handles![0];
+    for (const s of span(-3, 8, 47)) {
+      const moved = { ...search, ...grip.move(hand(s - search.s), search) };
+      const pair = trackPair(moved);
+      expect(pair.s).toBeGreaterThanOrEqual(2);
+      expect(pair.s).toBeLessThanOrEqual(5);
+      expect(pair.t).toBeCloseTo(0.6 * pair.s, 12);
+      expect(dot(sub(pair.foot, pair.p), UPPER)).toBeCloseTo(0, 12);
+      expect(pair.shadow).toBeCloseTo(0.8 * pair.s, 12);
+      expect(pair.length).toBeGreaterThanOrEqual(17 / 5 - 1e-12);
     }
     const constrained = branch.end;
     const pair = trackPair(constrained);

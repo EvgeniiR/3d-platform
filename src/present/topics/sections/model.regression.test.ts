@@ -8,6 +8,10 @@ import {
   CUBE,
   D,
   DIAGONAL,
+  EVENT_FACE,
+  EVENT_LEVEL,
+  EVENT_VERTEX,
+  FACES,
   HEX,
   LOWER,
   P,
@@ -23,6 +27,7 @@ import {
   V,
   W,
   X,
+  cubeFaceContact,
   cubeSection,
   openedHalf,
   tetraSection,
@@ -103,6 +108,39 @@ describe('the cube on the cutting table', () => {
     }
     expect(length(cross(sub(U, Q), sub(R, W)))).toBe(0);
     expect(length(cross(sub(W, P), sub(V, Q)))).toBe(0);
+  });
+
+  it('assigns every positive-length side to one face throughout the sweep, including vertex levels', () => {
+    const levels = [...SWEEP_LEVELS, ...Array.from({ length: 359 }, (_, i) => (i + 1) / 40)];
+    for (const level of levels) {
+      const contour = cubeSection(SWEEP_NORMAL, level);
+      const contacts = FACES.map((face) => cubeFaceContact(contour, face));
+      const segments = contacts.filter((points) => points.length === 2);
+      if (contour.length < 3) {
+        expect(segments).toHaveLength(0);
+        continue;
+      }
+      expect(contacts.every((points) => points.length <= 2)).toBe(true);
+      expect(segments).toHaveLength(contour.length);
+      for (const [i, point] of contour.entries()) {
+        const next = contour[(i + 1) % contour.length];
+        expect(segments.filter((segment) => segment.includes(point) && segment.includes(next))).toHaveLength(1);
+      }
+    }
+  });
+
+  it('grows the fifth side continuously from zero length as the plane passes D', () => {
+    for (let i = -60; i <= 60; i++) {
+      const delta = i / 100;
+      const contour = cubeSection(SWEEP_NORMAL, EVENT_LEVEL + delta);
+      const contact = cubeFaceContact(contour, EVENT_FACE);
+      if (i < 0) expect(contact).toEqual([]);
+      else if (i === 0) expect(contact).toEqual([EVENT_VERTEX]);
+      else {
+        expect(contact).toHaveLength(2);
+        expect(dist(contact[0], contact[1])).toBeCloseTo((delta * Math.sqrt(5)) / 4, 12);
+      }
+    }
   });
 
   it('has the analytic side count throughout the sweep and exactly at every vertex event', () => {

@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { placeAt } from '../../../geometry/unfold';
+import { foldTransforms, placeAt } from '../../../geometry/unfold';
 import { dist, type Pt2 } from '../../../geometry/vec';
 import {
   CEILING,
   FIVE,
   FOUR,
   MIRROR,
-  SIX,
   FIRST_TIE,
   SECOND_TIE,
+  SIX_FACE_LOWER_SQUARE,
+  SIX_FACE_MIN_SPAN,
   SPIDER,
+  chordPieces,
+  chordPoint,
   cubeLeg,
   develop,
   families,
   fly,
+  foldedPrefix,
   foldedRoute,
   hinged,
   snapHeight,
@@ -56,6 +60,26 @@ function reachesEveryFace(strip: Strip, a: Pt2, b: Pt2): boolean {
   return Math.abs(1 - previousExit) < 1e-9;
 }
 
+/** Independent integer check. Unwrap a square perimeter, keeping coordinates scaled by d.
+ * A candidate is admissible exactly when it crosses both end seams inside their rectangles. */
+function integerCandidate({ first, count, turn }: Chain, n: bigint, d: bigint) {
+  const last = first + (count - 1) * turn;
+  const end = (last + 4) % 4;
+  const wrap = BigInt((last - end) / 4);
+  const a = [6n, 13n, 30n, 47n][first] * d;
+  const b = [6n * d, 24n * d - n, 30n * d, 36n * d + n][end] + 48n * d * wrap;
+  const west = [1n, 6n, 11n, 6n][first] * d;
+  const east = [12n * d - n, 6n * d, n, 6n * d][end];
+  const du = 30n * d + west + east;
+  const dv = b - a;
+  const onSeam = (slot: number, u: bigint) => {
+    const v = du * a + u * dv;
+    const lower = BigInt(slot) * 12n * d * du;
+    return lower <= v && v <= lower + 12n * d * du;
+  };
+  return { du, dv, squared: du * du + dv * dv, valid: onSeam(first, west) && onSeam(last, west + 30n * d) };
+}
+
 describe('paths on folded and unfolded room faces', () => {
   it('attaches the two classic lengths to the original walls and the same four edge crossings', () => {
     const three = develop(stripFor(CEILING), 1),
@@ -79,8 +103,8 @@ describe('paths on folded and unfolded room faces', () => {
 
   it('keeps all rectangular faces rigid, every marked seam joined, and the complete path length unchanged throughout the fold', () => {
     let error = 0;
-    for (const strip of [CEILING, FOUR, FIVE, MIRROR, SIX].map(stripFor))
-      for (const height of [1, 2, 4, 6]) {
+    for (const strip of chains.map(stripFor))
+      for (const height of Array.from({ length: 21 }, (_, i) => 1 + i / 4)) {
         const dev = develop(strip, height);
         if (!dev.valid) continue;
         for (let k = 0; k <= 30; k++) {
@@ -109,10 +133,75 @@ describe('paths on folded and unfolded room faces', () => {
       for (let n = 0; n <= 100; n++) {
         const result = develop(strip, 1 + n / 20);
         expect(result.valid).toBe(reachesEveryFace(strip, result.points[0], result.points.at(-1)!));
+        expect(chordPieces(result).some((piece) => !piece.onPaper)).toBe(!result.valid);
       }
     }
     expect(families(1)[3]).toBeUndefined();
     expect(families(6)[3]?.length2).toBe(2665);
+  });
+
+  it('folds only the continuous prefix of a rejected strip and stops at the corresponding room edge', () => {
+    for (const chain of chains) {
+      const strip = stripFor(chain);
+      const placements = foldTransforms(strip.net, 0);
+      for (let n = 0; n <= 50; n++) {
+        const result = develop(strip, 1 + n / 10);
+        if (result.valid) continue;
+        const pieces = chordPieces(result);
+        const gap = pieces.findIndex((piece) => !piece.onPaper);
+        const prefix = foldedPrefix(result)!;
+        expect(prefix.until).toBe(pieces[gap].from);
+        expect(prefix.route).toHaveLength(gap + 1);
+        expect(prefix.route[0]).toEqual(SPIDER);
+        expect(prefix.edges.length).toBeGreaterThan(0);
+        let length = 0;
+        for (const [i, piece] of pieces.slice(0, gap).entries()) {
+          if (!piece.onPaper) throw new Error('The prefix contains an off-paper part.');
+          const placement = placements[strip.net.faces.indexOf(piece.face)];
+          const a = placeAt(placement, chordPoint(result, piece.from));
+          const b = placeAt(placement, chordPoint(result, piece.to));
+          expect(dist(a, prefix.route[i])).toBeLessThan(1e-9);
+          expect(dist(b, prefix.route[i + 1])).toBeLessThan(1e-9);
+          length += dist(a, b);
+        }
+        expect(length).toBeCloseTo(Math.sqrt(result.length2) * prefix.until, 9);
+        const exit = prefix.route.at(-1)!;
+        for (const [a, b] of prefix.edges) {
+          expect([0, 1, 2].filter((axis) => a[axis] === b[axis] && [0, axis === 0 ? 30 : 12].includes(a[axis]))).toHaveLength(2);
+          expect(dist(a, exit) + dist(exit, b)).toBeCloseTo(dist(a, b), 9);
+        }
+      }
+    }
+  });
+
+  it('certifies the complete audit, the height switches and the six-face lower bound with integer arithmetic', () => {
+    const heights: [bigint, bigint][] = Array.from({ length: 501 }, (_, i) => [BigInt(100 + i), 100n]);
+    for (const d of [49n, 25n]) {
+      for (const side of [-1n, 0n, 1n]) heights.push([78n * 10n ** 7n + side, d * 10n ** 7n]);
+    }
+    for (const [n, d] of heights) {
+      const bestByCount: (bigint | undefined)[] = Array(4).fill(undefined);
+      const h = Number(n) / Number(d);
+      for (const chain of chains) {
+        const candidate = integerCandidate(chain, n, d);
+        const actual = develop(stripFor(chain), h);
+        expect(actual.valid).toBe(candidate.valid);
+        expect(actual.length2).toBeCloseTo(Number(candidate.squared) / Number(d * d), 8);
+        if (chain.count === 4) {
+          const [minU, minV] = SIX_FACE_MIN_SPAN.map(BigInt);
+          expect(candidate.du).toBeGreaterThanOrEqual(minU * d);
+          expect(candidate.dv < 0 ? -candidate.dv : candidate.dv).toBeGreaterThanOrEqual(minV * d);
+          expect(candidate.squared).toBeGreaterThanOrEqual(BigInt(SIX_FACE_LOWER_SQUARE) * d * d);
+        }
+        const previous = bestByCount[chain.count - 1];
+        if (candidate.valid && (previous === undefined || candidate.squared < previous)) bestByCount[chain.count - 1] = candidate.squared;
+      }
+      const [ceiling, side, floor] = [CEILING, FOUR, FIVE].map((chain) => integerCandidate(chain, n, d));
+      expect([ceiling.valid, side.valid, floor.valid]).toEqual([true, true, true]);
+      expect(bestByCount.slice(0, 3)).toEqual([ceiling.squared, side.squared, floor.squared]);
+      const least = bestByCount.reduce<bigint>((small, value) => (value !== undefined && value < small ? value : small), ceiling.squared);
+      expect(winningFaceCounts(h)).toEqual(bestByCount.flatMap((value, i) => (value === least ? [i + 3] : [])));
+    }
   });
 
   it('selects the true family at every fly height and distinguishes the two exact ties from nearby rounded readings', () => {

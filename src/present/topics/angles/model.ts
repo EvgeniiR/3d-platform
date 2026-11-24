@@ -96,15 +96,20 @@ export function inclination(elevation: number, bearing: number) {
 }
 
 export const PYRAMID_HALF_SIDE = 1.18;
-export function pyramid(height: number) {
-  const a = PYRAMID_HALF_SIDE;
-  const A: Vec = [-a, -a, 0],
-    B: Vec = [a, -a, 0],
-    C: Vec = [a, a, 0],
-    D: Vec = [-a, a, 0];
-  const M: Vec = [0, -a, 0],
+export const TRANSFER_WIDE = 1.5;
+export const TRANSFER_NARROW = 1 / TRANSFER_WIDE;
+
+export function pyramid(height: number, stretch = 1) {
+  const y = PYRAMID_HALF_SIDE;
+  const x = y * stretch;
+  const A: Vec = [-x, -y, 0],
+    B: Vec = [x, -y, 0],
+    C: Vec = [x, y, 0],
+    D: Vec = [-x, y, 0];
+  const M: Vec = [0, -y, 0],
+    N: Vec = [x, 0, 0],
     S: Vec = [0, 0, height];
-  return { A, B, C, D, M, S, edgeAngle: angleAt(A, O, S)!, faceAngle: angleAt(M, O, S)! };
+  return { A, B, C, D, M, N, S, edgeAngle: angleAt(A, O, S)!, faceAngle: angleAt(M, O, S)!, adjacentAngle: angleAt(N, O, S)! };
 }
 
 export function snap(v: number, stops: readonly number[], radius: number) {

@@ -1,14 +1,17 @@
 import { appLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
+import type { State } from '../engine/timeline';
 import type { Grip, Stage, StageMounts, Theme } from '../engine/topic';
 import type { Tier } from '../engine/tier';
 import { typeset } from '../ui/typeset';
 import { viewCamera, type Camera, type Pixel, type Rect } from './diagramGeometry';
 import { INKS, paintView, paper } from './diagramPaint';
-import type { DiagramAuthor, DiagramHandle, DiagramLabel, DiagramText, Tone } from './diagramTypes';
+import type { DiagramAuthor, DiagramChoiceGroup, DiagramHandle, DiagramLabel, DiagramText, Tone } from './diagramTypes';
 
 export type {
   DiagramAuthor,
+  DiagramChoice,
+  DiagramChoiceGroup,
   DiagramFace,
   DiagramFrame,
   DiagramHand,
@@ -112,13 +115,74 @@ function writing(el: HTMLElement, text: string): void {
   if (el.textContent !== text) el.textContent = text;
 }
 
+function choicePanel(host: HTMLElement, choose: ((values: State) => void) | undefined) {
+  const panel = document.createElement('div');
+  panel.className = 'present__choice-panel';
+  panel.hidden = true;
+  host.append(panel);
+  const groups: { element: HTMLDivElement; title: HTMLSpanElement; buttons: Map<string, HTMLButtonElement> }[] = [];
+
+  return {
+    panel,
+    draw(choices: readonly DiagramChoiceGroup[]) {
+      const active = choose ? choices.filter(({ options }) => options.length > 0) : [];
+      if (!active.length && panel.hidden) return;
+      panel.hidden = active.length === 0;
+      while (groups.length > active.length) groups.pop()!.element.remove();
+      active.forEach(({ label, options }, index) => {
+        let group = groups[index];
+        if (!group) {
+          const element = document.createElement('div');
+          element.className = 'present__choice-group';
+          element.setAttribute('role', 'group');
+          const title = document.createElement('span');
+          title.className = 'present__choice-label';
+          title.setAttribute('aria-hidden', 'true');
+          element.append(title);
+          panel.append(element);
+          group = { element, title, buttons: new Map() };
+          groups.push(group);
+        }
+        const { element, title, buttons } = group;
+        const text = typeset(words(label), appLocale());
+        element.setAttribute('aria-label', text);
+        writing(title, text);
+        const ids = new Set(options.map(({ id }) => id));
+        for (const [id, button] of buttons) {
+          if (ids.has(id)) continue;
+          button.remove();
+          buttons.delete(id);
+        }
+        options.forEach((option, order) => {
+          let button = buttons.get(option.id);
+          if (!button) {
+            button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'present__choice';
+            button.dataset.choice = option.id;
+            buttons.set(option.id, button);
+          }
+          const at = element.children[order + 1];
+          if (at !== button) element.insertBefore(button, at ?? null);
+          const target = button;
+          button.onclick = () => {
+            if (!panel.hidden && panel.isConnected && panel.contains(target)) choose?.(option.set);
+          };
+          if (option.selected === undefined) button.removeAttribute('aria-pressed');
+          else button.setAttribute('aria-pressed', String(option.selected));
+          writing(button, typeset(words(option.label), appLocale()));
+        });
+      });
+    },
+  };
+}
+
 interface OutputRow {
   row: HTMLElement;
   output: HTMLElement;
 }
 
-/** Geometry occupies the part of the canvas left by the real shell bands. The reserved instruction
- * strip keeps the camera still when a hand becomes available, or a branch starts. */
+/** Geometry occupies the part of the canvas left by the shell and interaction bands. */
 export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, author: DiagramAuthor): Stage {
   const { canvas, rail, labels } = mounts;
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -130,9 +194,13 @@ export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, auth
   const nav = root.querySelector<HTMLElement>('.present__nav')!;
   const annotation = document.createElement('div');
   annotation.className = 'present__diagram-annotations';
+  const controls = document.createElement('div');
+  controls.className = 'present__diagram-controls';
   const instruction = document.createElement('div');
   instruction.className = 'present__diagram-instruction';
-  labels.append(annotation, instruction);
+  controls.append(instruction);
+  const choices = choicePanel(controls, mounts.choose);
+  labels.append(annotation, controls);
   const rows = new Map<string, OutputRow>();
   for (const row of rail.querySelectorAll<HTMLElement>('[data-row]')) {
     const output = document.createElement('span');
@@ -152,7 +220,6 @@ export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, auth
   let plot = available;
   let pen = 1;
   let ratio = 1;
-  let instructionHeight = 0;
   // Some face labels use glyphs that arrive after the first picture.
   void document.fonts?.ready.then(() => {
     if (alive) mounts.invalidate();
@@ -188,23 +255,26 @@ export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, auth
       const right = side.top - canvasBox.top >= bottom ? canvasBox.width : side.left - canvasBox.left;
       available = { x: 0, y: top, width: Math.max(1, right), height: Math.max(1, bottom - top) };
       pen = limit(Math.min(width / 1680, height / 950), 0.64, 1.55);
-      instructionHeight = limit(70 * pen, 43, 92);
+      const controlsHeight = limit(115 * pen, 110, 150);
       const margin = Math.min(available.width, available.height) * 0.027;
       plot = {
         x: margin,
         y: top + margin,
         width: Math.max(1, available.width - 2 * margin),
-        height: Math.max(1, available.height - 2 * margin - instructionHeight),
+        height: Math.max(1, available.height - 2 * margin - controlsHeight),
       };
       ratio = Math.max(1, Math.min(pixelRatio, tier === 'full' ? 2 : 1.25));
       canvas.width = Math.max(1, Math.round(width * ratio));
       canvas.height = Math.max(1, Math.round(height * ratio));
-      instruction.style.left = `${available.width / 2}px`;
-      instruction.style.top = `${bottom - instructionHeight * 0.52}px`;
-      instruction.style.maxWidth = `${Math.max(1, available.width - 30)}px`;
+      controls.style.left = `${margin}px`;
+      controls.style.bottom = `${canvasBox.height - bottom + margin * 0.45}px`;
+      controls.style.width = `${plot.width}px`;
+      controls.style.maxHeight = `${controlsHeight}px`;
     },
-    draw(state, step, canDrag) {
-      const frame = author(state, step);
+    draw(state, step, canDrag, branch) {
+      const frame = author(state, step, branch);
+      choices.draw(canDrag ? (frame.choices ?? []) : []);
+      controls.toggleAttribute('data-choices', !choices.panel.hidden);
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.fillStyle = ink.ground;
       ctx.fillRect(0, 0, canvas.width / ratio, canvas.height / ratio);
@@ -243,7 +313,7 @@ export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, auth
       trim(grips, targets.length);
       captions.forEach((note, i) => labelAt(note, i, obstacles));
       trim(notes, captions.length);
-      const prompt = targets.length && frame.instruction ? words(frame.instruction) : '';
+      const prompt = (targets.length || !choices.panel.hidden) && frame.instruction ? words(frame.instruction) : '';
       writing(instruction, typeset(prompt, appLocale()));
       instruction.hidden = !prompt;
       readTable(frame.rows ?? {});
@@ -286,7 +356,7 @@ export function diagramStage(mounts: StageMounts, theme: Theme, tier: Tier, auth
       rail.removeAttribute('aria-hidden');
       rail.style.removeProperty('--table');
       annotation.remove();
-      instruction.remove();
+      controls.remove();
     },
   };
 }

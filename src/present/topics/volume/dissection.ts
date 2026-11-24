@@ -11,7 +11,7 @@ import {
   type DiagramView,
   type Tone,
 } from '../../stage/diagram';
-import { PRISM, PRISM_FACES, PRISM_HEIGHT, TETRA_FACES, UNPACK, prismCell, sideFoot } from './model';
+import { FIRST_PAIR, PRISM, PRISM_FACES, PRISM_HEIGHT, TETRA_FACES, UNPACK, prismCell, sideFoot } from './model';
 
 const TONES: readonly Tone[] = ['copper', 'teal', 'blue'];
 const ROMAN = ['I', 'II', 'III'];
@@ -22,10 +22,7 @@ const VERTEX = ['A', 'B', 'C', 'A′', 'B′', 'C′'];
 
 // For each comparison, two tetrahedra stand on equal-area triangles cut from ONE side face.
 // Prism vertices 0–2 are ABC and 3–5 are their upper translates.
-const COMPARISONS = [
-  { apex: 0, side: [1, 2, 5, 4], left: 0, right: 1 },
-  { apex: 5, side: [0, 1, 4, 3], left: 1, right: 2 },
-];
+const COMPARISONS = [FIRST_PAIR, { apex: 5, side: [0, 1, 4, 3], left: 1, right: 2 }];
 
 function prismOutline(opacity: number): DiagramLine[] {
   return [
@@ -207,13 +204,14 @@ export function prismFrame(state: State, step: string): DiagramFrame {
         opacity: state.prismResult,
       });
   }
-  if (step === 'whole-prism' || state.prismResult) {
+  if ((state.prismTargetInk && step === 'whole-prism') || state.prismResult) {
+    const ink = step === 'whole-prism' ? state.prismTargetInk : 1;
     const [a, b, c, tip] = prismCell(0, state.cells ? spread : 0);
-    faces.push({ points: [a, b, c], tone: 'copper', opacity: 0.36, outline: true });
-    lines.push({ points: [c, tip], tone: 'gold', width: 2.5 }, rightAngle(c, tip, a, 0.14, 'gold'));
+    faces.push({ points: [a, b, c], tone: 'copper', opacity: 0.36 * ink, outline: true });
+    lines.push({ points: [c, tip], tone: 'gold', width: 2.5, opacity: ink }, { ...rightAngle(c, tip, a, 0.14, 'gold'), opacity: ink });
     labels.push(
-      { at: mix(centroid([a, b, c]), c, 0.28 * state.prismResult), text: 'S', tone: 'copper', size: 20 },
-      { at: mid(tip, c), text: 'h', offset: [12, 0], tone: 'gold', size: 20 },
+      { at: mix(centroid([a, b, c]), c, 0.28 * state.prismResult), text: 'S', tone: 'copper', size: 20, opacity: ink },
+      { at: mid(tip, c), text: 'h', offset: [12, 0], tone: 'gold', size: 20, opacity: ink },
     );
   }
   const interactive = step === 'three-pieces';
@@ -240,7 +238,11 @@ export function prismFrame(state: State, step: string): DiagramFrame {
   return {
     views: [view],
     rows:
-      state.prismResult > 0.9 ? { equality: 'V₁ = V₂ = V₃', whole: 'Sh', onePart: 'Sh/3' } : step === 'whole-prism' ? { whole: 'Sh' } : {},
+      state.prismResult > 0.9
+        ? { equality: 'V₁ = V₂ = V₃', whole: 'Sh', onePart: 'Sh/3' }
+        : step === 'whole-prism' && state.prismTargetInk > 0.98
+          ? { whole: 'Sh' }
+          : {},
     instruction: interactive ? 'Потяните отмеченную вершину, чтобы собрать или раздвинуть три части.' : undefined,
   };
 }

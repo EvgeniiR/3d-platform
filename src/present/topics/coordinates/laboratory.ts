@@ -3,6 +3,7 @@ import type { State } from '../../engine/timeline';
 import type { DiagramFrame, DiagramHandle, DiagramLine, DiagramText, DiagramView } from '../../stage/diagram';
 import {
   A,
+  ALTITUDE,
   B,
   C,
   HEIGHT,
@@ -107,7 +108,7 @@ function fixedPrismView(flat: boolean, drawing: Pick<DiagramView, 'faces' | 'lin
 function labView(s: State, step: string, frame: CartesianFrame, flat: boolean): DiagramView {
   const { origin, x, y } = frame;
   const handsOn = step === 'translate' || step === 'rotate';
-  const axes = rulers(origin, x, y, [flat ? 2.22 : 2.55, 2.12, 2.45], flat);
+  const axes = rulers(origin, x, y, [flat ? 2.22 : 2.55, step === 'address' ? 3.86 : 2.12, 2.62], flat);
   const address = componentWalk(origin, x, PEAK, s.walk, flat).map((segment) => ({
     ...segment,
     width: 4.5 - 2.8 * s.vectorRead,
@@ -127,6 +128,19 @@ function labView(s: State, step: string, frame: CartesianFrame, flat: boolean): 
         label(mid(afterX, C), componentLabel('Δy', dy), [-49, -2], 'teal', 19),
       );
     else labels.push(label(mid(C, PEAK), componentLabel('Δz', dz), [36, 1], 'blue', 19));
+  }
+  const faces = [];
+  if (step === 'length' && s.lengthRead > 0) {
+    const base = s.lengthRead;
+    const rising = Math.max(0, (base - 0.35) / 0.65);
+    faces.push(polygon([A, M, C], 'gold', base * 0.32));
+    lines.push({ ...stroke(A, C, 'gold', flat ? 3.4 : 2.5), opacity: base });
+    if (flat) labels.push({ ...label(mid(A, C), 'AC = 4', [-34, -10], 'gold'), opacity: base });
+    if (!flat && rising > 0) {
+      faces.push(polygon([A, C, PEAK], 'blue', rising * 0.29));
+      lines.push({ ...angleMark(C, sub(A, C), UP, true, 0.46), opacity: rising });
+      labels.push({ ...label(mid(A, PEAK), 'AC′ = 2√5', [-27, -23], 'gold', 24), opacity: rising });
+    }
   }
   const points = [dotMark(A), dotMark(flat ? C : PEAK, 'teal', 4), dotMark(origin, 'gold')];
   const atMidpoint = s.ox === 0 && s.oy === 0;
@@ -150,28 +164,34 @@ function labView(s: State, step: string, frame: CartesianFrame, flat: boolean): 
       handles.push(turnHandle(frame));
     }
   }
-  return fixedPrismView(flat, { lines, labels, points, handles });
+  return fixedPrismView(flat, { lines, labels, points, handles, faces });
 }
 
-/** A new coordinate system is chosen from the physical target, independently of the frame the teacher last moved. */
-function targetPlaneView(focus: number, axesProgress: number, flat: boolean): DiagramView {
+/** The physical givens are present even when this is the first view of the lesson. */
+function targetPlaneView(axesProgress: number, flat: boolean): DiagramView {
   const lines: DiagramLine[] = [];
-  const labels = [label(A, 'A', [-13, 14]), label(B, 'B', [10, 15]), label(flat ? C : PEAK, flat ? 'C' : 'C′', [3, -17])];
-  const points = [dotMark(A), dotMark(B), dotMark(flat ? C : PEAK)];
-  const faces = flat ? [] : [polygon([A, B, PEAK], 'teal', 0.38 * focus)];
-  if (flat) labels.push(label([0.05, 4.14, 0], 'Основание ABC · вид сверху', [0, -11], 'muted', 19));
-  else {
-    const border: DiagramLine = { points: [A, B, PEAK, A], tone: 'teal', width: 2.9, opacity: focus };
-    lines.push(border);
-    labels.push({ ...label(scale(PEAK, 0.42), 'ABC′', [11, -13], 'teal', 22), opacity: focus });
+  const labels = [label(A, 'A', [-14, 15]), label(B, 'B', [12, 15]), label(C, 'C', flat ? [9, -12] : [9, 13])];
+  const points = [dotMark(A), dotMark(B), dotMark(C)];
+  const faces = flat ? [] : [polygon([A, B, PEAK], 'teal', 0.41)];
+  if (flat) {
+    labels.push(label([0.05, 4.11, 0], 'Основание ABC · вид сверху', [0, -13], 'muted', 19));
+    if (axesProgress === 0) labels.push(label(mid(A, B), 'AB = 4', [0, 24], 'copper', 20));
+  } else {
+    lines.push({ points: [A, B, PEAK, A], tone: 'teal', width: 3.1 });
+    lines.push(stroke(C, PEAK, 'blue', 3.2));
+    points.push(dotMark(PEAK, 'teal', 5));
+    labels.push(label(PEAK, 'C′', [7, -16], 'teal'), label(scale(PEAK, 0.52), 'ABC′', [-19, -18], 'teal', 23));
+    labels.push(label(mid(C, PEAK), 'CC′ = 2', [44, 0], 'blue', 20));
   }
   if (axesProgress > 0) {
-    const axes = rulers(M, [1, 0, 0], [0, 1, 0], [2.56 * axesProgress, 3.84 * axesProgress, 2.45 * axesProgress], flat);
-    lines.push({ ...stroke(A, B, 'copper', 3.3), opacity: axesProgress }, ...axes.lines);
-    lines.push({ ...angleMark(M, [1, 0, 0], [0, 1, 0], true, 0.42), opacity: axesProgress });
-    points.push(dotMark(M, 'gold'));
-    labels.push(label(M, 'O = M', flat ? [-43, 34] : [-38, 30], 'gold'));
-    if (axesProgress > 0.68) labels.push(...axes.labels);
+    const axes = rulers(M, [1, 0, 0], [0, 1, 0], [2.74, 3.89, 2.58], flat);
+    lines.push({ ...stroke(A, B, 'copper', 3.4), opacity: axesProgress });
+    lines.push(...axes.lines.map((line) => ({ ...line, opacity: axesProgress })));
+    lines.push({ ...angleMark(M, [1, 0, 0], [0, 1, 0], true, 0.49), opacity: axesProgress });
+    points.push({ ...dotMark(M, 'gold'), opacity: axesProgress });
+    labels.push({ ...label(M, 'O = M', flat ? [-34, 30] : [-41, 29], 'gold'), opacity: axesProgress });
+    if (flat && axesProgress > 0.68) labels.push(label(mid(M, C), 'CM = 2√3', [54, -3], 'teal', 20));
+    labels.push(...axes.labels.map((item) => ({ ...item, opacity: axesProgress })));
   }
   return fixedPrismView(flat, { lines, labels, points, faces });
 }
@@ -181,9 +201,13 @@ export function laboratory(s: State, step: string): DiagramFrame {
     const rows: Record<string, DiagramText> = { targetPlane: '(ABC′)' };
     if (s.planeAxes === 1) {
       rows.pair = 'Ox вдоль AB, Oy вдоль MC';
-      rows.pointC = triple(PEAK);
+      rows.altitude = 'CM = √(4² − 2²) = 2√3';
+      rows.pointC = triple([0, ALTITUDE, HEIGHT]);
+    } else {
+      rows.sides = 'AB = BC = CA = 4';
+      rows.upright = 'CC′ = 2, CC′ ⟂ (ABC)';
     }
-    return { views: [targetPlaneView(s.goal, s.planeAxes, false), targetPlaneView(s.goal, s.planeAxes, true)], rows };
+    return { views: [targetPlaneView(s.planeAxes, false), targetPlaneView(s.planeAxes, true)], rows };
   }
   const basis = cartesianFrame([s.ox, s.oy, 0], s.turn);
   const rows: Record<string, DiagramText> = {};
@@ -192,12 +216,12 @@ export function laboratory(s: State, step: string): DiagramFrame {
     rows.pointA = triple(pointCoordinates(A, basis));
     rows.difference = triple(vectorComponents(VECTOR, basis));
     if (step === 'displacement') rows.xChange = '0 − (−2) = 2';
-    if (s.lengthRead > 0) rows.norm = '2√5';
+    if (s.lengthRead > 0.99) rows.norm = '2√5';
   }
   if (step === 'length') {
     delete rows.pointA;
     delete rows.pointC;
-    if (s.lengthRead > 0) rows.squares = '2² + (2√3)² + 2² = 20';
+    if (s.lengthRead > 0.99) rows.squares = 'AC² = 4 + 12 = 16\nAC′² = 16 + 4 = 20';
   }
   if (step === 'translate' && s.trail > 0) {
     delete rows.norm;

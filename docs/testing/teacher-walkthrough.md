@@ -380,7 +380,8 @@ for the workspace without losing the lesson in progress.
    stands with the world still and no answer in the frame; the button reads Check, and its press plays the demonstration.
 3. At the step of the angle take the sun by hand, by mouse and then by touch: the disc stays under
    the hand, a small movement moves the shadow gently, and the words change only where it stops.
-4. Switch the room and the graphics; the place in the show is kept.
+4. Switch the room and the graphics; the place in the show is kept. In a lesson with selectable parts,
+   read the lesson guide and open a later part at its question.
 5. Reach the last step and open the workspace. Read the question about the lesson in progress as a
    teacher would, keep it once and accept once, and find it under recent replacements.
 

@@ -721,12 +721,12 @@
   font-weight: 700;
   line-height: 1.28;
   font-variant-numeric: tabular-nums;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 
 .present .present__diagram-label,
-.present .present__diagram-handle,
-.present .present__diagram-instruction {
+.present .present__diagram-handle {
   position: absolute;
   transform: translate(-50%, -50%);
   pointer-events: none;
@@ -768,7 +768,9 @@
 }
 
 .present .present__diagram-instruction {
-  width: max-content;
+  width: fit-content;
+  margin: 0 auto;
+  max-width: 100%;
   color: var(--ink-soft);
   padding: calc(3 * var(--s)) calc(12 * var(--s));
   border-left: 3px solid var(--amber);
@@ -776,4 +778,166 @@
   line-height: 1.24;
   text-align: left;
   text-wrap: balance;
+}
+
+.present .present__title--navigable .present__heading {
+  display: flex;
+  align-items: flex-start;
+  gap: max(6px, calc(14 * var(--t)));
+  margin-bottom: max(4px, calc(10 * var(--u)));
+}
+
+.present .present__part-navigation {
+  flex: 1;
+  min-width: 0;
+}
+
+.present .present__part-navigation .present__parts {
+  align-items: stretch;
+  gap: max(4px, calc(9 * var(--t)));
+  margin: 0;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.present .present__part-navigation .present__part {
+  flex: 1 1 auto;
+  min-width: 40px;
+  padding: 0;
+  text-align: center;
+}
+
+.present .present__part-button,
+.present .present__guide-toggle,
+.present .present__choice {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 4px max(8px, calc(12 * var(--t)));
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--band);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: max(14px, calc(19 * var(--t)));
+  line-height: 1.22;
+  cursor: pointer;
+}
+
+.present .present__part-button {
+  width: 100%;
+  height: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.present .present__guide-toggle {
+  flex: none;
+}
+
+.present .present__part-button[aria-current='step'],
+.present .present__choice[aria-pressed='true'],
+.present .present__guide-toggle[aria-expanded='true'] {
+  border-color: var(--amber);
+  color: var(--ink);
+}
+
+.present .present__choice[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--amber) 18%, var(--band));
+}
+
+.present .present__part-button:disabled {
+  cursor: default;
+}
+
+.present .present__part-button:focus-visible,
+.present .present__guide-toggle:focus-visible,
+.present .present__choice:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 1px;
+}
+
+.present .present__guide {
+  position: absolute;
+  z-index: 2;
+  top: calc(max(45px, 48 * var(--t)) + 12 * var(--u));
+  right: calc(var(--rail) + 44 * var(--t));
+  width: min(38rem, calc(100vw - var(--rail) - 88 * var(--t)));
+  max-height: min(50vh, 32rem);
+  overflow: auto;
+  padding: max(16px, calc(20 * var(--u)));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--band);
+  box-shadow: 0 8px 28px var(--band-edge);
+  font-size: max(16px, calc(22 * var(--t)));
+  line-height: 1.4;
+}
+
+.present .present__guide dl {
+  margin: 0;
+}
+
+.present .present__guide dt {
+  font-weight: 700;
+  color: var(--amber);
+}
+
+.present .present__guide dd {
+  margin: 0.3em 0 0;
+}
+
+.present .present__guide dd + dt {
+  margin-top: 0.8em;
+}
+
+.present[data-diagram] .present__title--navigable {
+  height: max(calc(262 * var(--t)), calc(224 * var(--u)), calc(54px + 152 * var(--u)));
+}
+
+.present .present__diagram-controls {
+  position: absolute;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.present .present__diagram-controls[data-choices] {
+  pointer-events: auto;
+}
+
+.present .present__choice-panel {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding: 3px;
+}
+
+.present .present__choice-panel[hidden] {
+  display: none;
+}
+
+.present .present__choice-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--band);
+}
+
+.present .present__choice-label {
+  max-width: 100%;
+  padding: 2px 8px;
+  color: var(--ink-soft);
+  font-size: max(14px, calc(19 * var(--t)));
+  font-weight: 700;
+}
+
+.present .present__choice {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }

@@ -41,19 +41,39 @@ export async function loadedScripts(page: Page): Promise<string[]> {
   );
 }
 
-/** Read ink bounds: a fixed-size title can report no scroll overflow while actually clipping its last line. */
+/** The text can overflow a fixed band even when scroll dimensions report that it fits. */
 export async function expectDiagramCaptionsToFit(page: Page): Promise<void> {
-  const cropped = await page.locator('.present__title').evaluate((title) => {
-    const box = title.getBoundingClientRect();
-    return [...title.querySelectorAll('.present__part, .present__question, .present__answer')].flatMap((element) => {
-      if (!element.textContent?.trim() || Number(getComputedStyle(element).opacity) < 0.05) return [];
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      const ink = range.getBoundingClientRect();
-      return ink.bottom > box.bottom + 2 || ink.right > box.right + 2 || ink.left < box.left - 2 ? [element.textContent] : [];
-    });
+  const cropped = await page.locator('.present').evaluate((room) => {
+    const title = room.querySelector('.present__title')!;
+    const titleBox = title.getBoundingClientRect();
+    const rail = room.querySelector('.present__rail')!;
+    const railBox = rail.getBoundingClientRect();
+    const railStyle = getComputedStyle(rail);
+    const textOutside = (elements: NodeListOf<Element>, left: number, right: number, bottom: number) =>
+      [...elements].flatMap((element) => {
+        const style = getComputedStyle(element);
+        if (!element.textContent?.trim() || element.closest('[hidden]') || Number(style.opacity) < 0.05) return [];
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const outside = [...range.getClientRects()].some((ink) => ink.bottom > bottom + 2 || ink.right > right + 2 || ink.left < left - 2);
+        return outside ? [element.textContent] : [];
+      });
+    return {
+      title: textOutside(
+        title.querySelectorAll('.present__part, .present__question, .present__answer'),
+        titleBox.left,
+        titleBox.right,
+        titleBox.bottom,
+      ),
+      rail: textOutside(
+        rail.querySelectorAll('.present__condition, .present__column-title, .present__row-name, .present__diagram-reading'),
+        railBox.left + parseFloat(railStyle.paddingLeft),
+        railBox.right - parseFloat(railStyle.paddingRight),
+        /auto|scroll/.test(railStyle.overflowY) ? Infinity : railBox.bottom,
+      ),
+    };
   });
-  expect(cropped).toEqual([]);
+  expect(cropped).toEqual({ title: [], rail: [] });
 }
 
 export async function dragDiagramHandle(page: Page, handle: Locator, dx: number, dy: number): Promise<void> {

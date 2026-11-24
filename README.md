@@ -128,7 +128,9 @@ along the edge of a dihedral angle, face on to a triangle.
 - **Interactive presentations.** The library opens each lesson in its own tab. The teacher can
   move a cutting plane through a cube or a pyramid, measure an angle, shorten a segment between
   two lines, unfold a route, or place coordinate axes. Each lesson pauses for predictions.
-  The teacher can exit at any step or open the figure in the workspace at the end of the lesson.
+  Lessons with selectable parts list prerequisites and outcomes in a guide and open each part
+  at its first question. The teacher can exit at any step or open a prepared example in the
+  workspace at the end of a teaching route.
   Presentations work offline once cached.
 
 ![The spatial figure and its net in the authoring workspace](docs/assets/readme-net.png)

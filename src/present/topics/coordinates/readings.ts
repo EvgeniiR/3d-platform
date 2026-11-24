@@ -6,6 +6,7 @@ import { ALTITUDE } from './model';
 const RADICALS: readonly (readonly [number, string])[] = [
   [Math.sqrt(3), '√3'],
   [ALTITUDE, '2√3'],
+  [2 * ALTITUDE, '4√3'],
   [Math.sqrt(3) / 2, '√3/2'],
   [2 * Math.sqrt(5), '2√5'],
 ];

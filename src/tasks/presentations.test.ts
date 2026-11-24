@@ -15,6 +15,7 @@ describe('the presentations the library offers', () => {
     expect(topic?.title).toBe(title);
     if (!topic) throw new Error(`Missing presentation: ${id}`);
     const labels = [title, summary, ...topic.parts, topic.table.condition];
+    if (topic.guide) labels.push(topic.guide.prerequisites, topic.guide.outcomes);
     for (const column of topic.table.columns) {
       labels.push(column.title);
       for (const row of column.rows) labels.push(row.name, ...(row.note ? [row.note] : []));

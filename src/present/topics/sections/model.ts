@@ -37,6 +37,23 @@ export const CENTRE: Vec = [0.5, 0.5, 0.5];
 export const DIAGONAL: Vec = [1, 1, 1];
 export const SWEEP_NORMAL: Vec = [2, 3, 4];
 export const SWEEP_LEVELS = [0, 2, 3, 4, 5, 6, 7, 9] as const;
+const SWEEP_EXTENT = dot(SWEEP_NORMAL, CUBE[7]);
+export const SWEEP_EXAMPLES = [
+  { sides: 3, share: 1.55 / SWEEP_EXTENT },
+  { sides: 4, share: 2.72 / SWEEP_EXTENT },
+  { sides: 5, share: 3.74 / SWEEP_EXTENT },
+  { sides: 6, share: 0.5 },
+] as const;
+
+export const EVENT_VERTEX = CUBE[2];
+export const EVENT_FACE = FACES[3];
+export const EVENT_LEVEL = dot(SWEEP_NORMAL, EVENT_VERTEX);
+export const EVENT_SHARE = EVENT_LEVEL / SWEEP_EXTENT;
+export const EVENT_STOPS = [
+  { id: 'before', label: 'До вершины D', share: (EVENT_LEVEL - 0.38) / SWEEP_EXTENT },
+  { id: 'at', label: 'Через вершину D', share: EVENT_SHARE },
+  { id: 'after', label: 'За вершиной D', share: (EVENT_LEVEL + 0.67) / SWEEP_EXTENT },
+] as const;
 
 // The letters name the walk around the hexagon. P, Q and R are the only given points.
 export const P: Vec = [1, 0.5, 0];
@@ -66,6 +83,13 @@ export function cubeSection(normal: Vec, level: number): Vec[] {
     return Math.atan2(dot(d, other), dot(d, axis));
   };
   return cut.sort((a, b) => angle(a) - angle(b));
+}
+
+/** Intersect a cube face with an already clipped section, keeping the section's actual vertices. */
+export function cubeFaceContact(contour: readonly Vec[], face: readonly number[]): Vec[] {
+  const corner = CUBE[face[0]];
+  const axis = corner.findIndex((coordinate, i) => face.every((index) => CUBE[index][i] === coordinate));
+  return contour.filter((point) => point[axis] === corner[axis]);
 }
 
 // Vertex order and face winding stay fixed as the two solid halves move apart. Both carry the true cut face.

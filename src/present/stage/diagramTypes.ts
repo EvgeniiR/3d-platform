@@ -89,11 +89,26 @@ export interface DiagramView {
   handles?: readonly DiagramHandle[];
 }
 
+export interface DiagramChoice {
+  id: string;
+  label: DiagramText;
+  /** Partial state consisting of keys declared in the topic's base. */
+  set: State;
+  /** Read from the current frame state, for options that have a persistent selection. */
+  selected?: boolean;
+}
+
+export interface DiagramChoiceGroup {
+  label: DiagramText;
+  options: readonly DiagramChoice[];
+}
+
 export interface DiagramFrame {
   views: readonly DiagramView[];
   /** Current readings, keyed by a row of the topic's table. Missing rows have no current reading. */
   rows?: Readonly<Record<string, DiagramText>>;
   instruction?: DiagramText;
+  choices?: readonly DiagramChoiceGroup[];
 }
 
-export type DiagramAuthor = (state: State, step: string) => DiagramFrame;
+export type DiagramAuthor = (state: State, step: string, branch?: string) => DiagramFrame;

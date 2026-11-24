@@ -1,6 +1,6 @@
-import { centroid, type Vec } from '../../../geometry/vec';
+import { add, centroid, cross, reject, scale, sub, unit, type Vec } from '../../../geometry/vec';
 import type { State } from '../../engine/timeline';
-import { mix } from '../../fx/geo';
+import { clamp01, mix } from '../../fx/geo';
 import { drawn } from '../../fx/read';
 import {
   reading,
@@ -10,6 +10,7 @@ import {
   type DiagramLabel,
   type DiagramLine,
   type DiagramPoint,
+  type DiagramView,
 } from '../../stage/diagram';
 import { A, B, C, D, TETRA, TETRA_P, tetraSection } from './model';
 
@@ -70,7 +71,11 @@ export function tetraFrame(s: State, step: string): DiagramFrame {
   }
   const p = TETRA_P;
   const marks = tetraSection(s.r, s.q);
-  const { q, r, t, x } = marks;
+  const { q, t, x } = marks;
+  const transfer = s.transfer > 0;
+  const r = transfer ? mix(A, D, s.r) : marks.r;
+  const contour = transfer ? [p, q, r] : [p, q, t, r];
+  const ring = [...contour, p];
   const gold = 'gold' as const,
     teal = 'teal' as const;
   const lines: DiagramLine[] = [],
@@ -83,11 +88,26 @@ export function tetraFrame(s: State, step: string): DiagramFrame {
     { at: D, text: 'D', offset: [0, -17] },
     { at: p, text: 'P', tone: gold, offset: [0, 17] },
     { at: q, text: 'Q', tone: gold, offset: [-15, 8] },
-    { at: r, text: 'R', tone: gold, offset: [17, -4] },
+    { at: r, text: 'R', tone: gold, offset: transfer ? [-16, -9] : [17, -4] },
   ];
   const rows: Record<string, string> = { given: 'P, Q, R' };
   const handles: DiagramHandle[] = [];
-  if (s.tetraLines > 0) {
+  const transferSides: DiagramLine[] = [];
+  if (transfer) {
+    for (const [i, face] of [
+      [A, B, C],
+      [A, C, D],
+      [A, D, B],
+    ].entries()) {
+      const portion = clamp01(s.tetraLines * 3 - i);
+      if (!portion) continue;
+      const tone = (['teal', 'gold', 'blue'] as const)[i];
+      faces.push({ points: face, tone, outline: false, opacity: 0.17 * portion });
+      const end = portion === 1 ? ring[i + 1] : mix(ring[i], ring[i + 1], portion);
+      transferSides.push({ points: [ring[i], end], tone, width: 4.4 });
+    }
+    lines.push(...transferSides);
+  } else if (s.tetraLines > 0) {
     lines.push({ points: drawn([q, p, r], s.tetraLines), tone: teal, width: 3.8 });
   }
   if (x && s.tetraExtension > 0) {
@@ -111,15 +131,44 @@ export function tetraFrame(s: State, step: string): DiagramFrame {
       { points: [B, C], tone: 'blue', width: 2, opacity: s.parallel },
     );
   }
+  let plate: DiagramView | undefined;
   if (s.tetraFill > 0) {
-    faces.push({ points: [p, r, t, q], tone: teal, opacity: 0.36 * s.tetraFill, outline: false });
-    lines.push({ points: [r, t, q, p, r], tone: teal, width: 3.8, opacity: s.tetraFill });
-    points.push({ at: t, tone: teal, radius: 5, opacity: s.tetraFill });
-    labels.push({ at: t, text: 'T', tone: teal, offset: [-14, -8], opacity: s.tetraFill });
-    rows.sides = '4';
-    rows.br = fraction(s.r);
-    rows.ct = fraction(marks.fraction);
-    if (s.parallel > 0) rows.meet = 'RT ∥ BC';
+    const wash: DiagramFace = { points: contour, tone: teal, opacity: 0.36 * s.tetraFill, outline: false };
+    const outline: DiagramLine = { points: ring, tone: teal, width: 3.8, opacity: s.tetraFill };
+    faces.push(wash);
+    if (!transfer) {
+      lines.push(outline);
+      points.push({ at: t, tone: teal, radius: 5, opacity: s.tetraFill });
+      labels.push({ at: t, text: 'T', tone: teal, offset: [-14, -8], opacity: s.tetraFill });
+      rows.br = fraction(s.r);
+      rows.ct = fraction(marks.fraction);
+      if (s.parallel > 0) rows.meet = 'RT ∥ BC';
+    }
+    rows.sides = String(contour.length);
+    const centre = centroid(contour);
+    const normal = unit(cross(sub(q, p), sub(r, p)))!;
+    const up: Vec = [0, 0, 1];
+    const north = unit(reject(up, normal))!;
+    plate = {
+      rect: [0.66, 0.07, 0.34, 0.86],
+      radius: 0.96,
+      target: centre,
+      eye: normal,
+      up,
+      faces: [wash],
+      lines: transfer ? transferSides.map((line) => ({ ...line, opacity: s.tetraFill })) : [outline],
+      points: contour.map((at) => ({ at, tone: teal, radius: 4.5, opacity: s.tetraFill })),
+      labels: [
+        { at: add(centre, scale(north, 0.86)), text: 'Вид прямо на сечение', size: 22, opacity: s.tetraFill },
+        ...contour.map((at, i): DiagramLabel => ({
+          at,
+          text: (transfer ? ['P', 'Q', 'R'] : ['P', 'Q', 'T', 'R'])[i],
+          offset: [i % 3 === 0 ? 13 : -15, i % 2 === 0 ? 15 : -15],
+          tone: at === t ? teal : gold,
+          opacity: s.tetraFill,
+        })),
+      ],
+    };
   }
   if (step === 'fourth') {
     handles.push({
@@ -136,6 +185,7 @@ export function tetraFrame(s: State, step: string): DiagramFrame {
   return {
     views: [
       {
+        rect: [0, 0, 1 - 0.34 * s.tetraFill, 1],
         target,
         eye: TETRA_EYE,
         radius: 1.01 + 0.025 * s.tetraExtension,
@@ -147,8 +197,9 @@ export function tetraFrame(s: State, step: string): DiagramFrame {
         labels,
         handles,
       },
+      ...(plate ? [plate] : []),
     ],
-    rows: step === 'finish' ? { cubeCounts: '3, 4, 5, 6', tetraCounts: '3, 4' } : rows,
+    rows: step === 'finish' && s.tetraFill === 1 ? { ...rows, tetraCounts: '3, 4' } : rows,
     instruction: 'Передвиньте точку R по ребру BD.',
   };
 }

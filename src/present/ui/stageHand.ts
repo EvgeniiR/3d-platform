@@ -7,6 +7,7 @@ const HAND_STILL_MS = 450;
 export interface Hand {
   /** One frame of the object following the hand. Returns true when the picture changes. */
   tick(seconds: number): boolean;
+  cancel(): void;
   release(): void;
 }
 
@@ -32,11 +33,11 @@ export function attachHand(
     const [x, y] = local(event);
     const step = show.topic.steps[position.current.step].id;
     const state = stateOf(show, position.current);
-    if (redraw) stage.draw(state, step, true);
+    if (redraw) stage.draw(state, step, true, position.current.branch?.id);
     return stage.grab(x, y, step, state);
   };
   const rest = () => {
-    const { held } = position.current;
+    const { held } = position.current.branch ?? position.current;
     if (!grip || !held) return;
     const stopped = grip.settle(held);
     position.current = settle(show, position.current, stopped.held, stopped.answer);
@@ -49,6 +50,7 @@ export function attachHand(
     grip = null;
     if (id !== null && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     stage.hand(false);
+    canvas.classList.remove('present__view--grab');
   };
   const finish = () => {
     if (grip && canHold(show, position.current)) {
@@ -114,6 +116,7 @@ export function attachHand(
       finish();
       return true;
     },
+    cancel: release,
     release() {
       release();
       canvas.removeEventListener('pointerdown', onDown);

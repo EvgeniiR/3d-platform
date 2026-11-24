@@ -14,6 +14,8 @@ export interface StageMounts {
   readonly top: HTMLElement;
   /** The picture no longer matches and must be drawn again. */
   invalidate(): void;
+  /** Apply a discrete selection to the interactive frame. */
+  choose?(set: State): void;
 }
 
 /** Something of the scene the hand can take. */
@@ -30,7 +32,7 @@ export interface Grip {
  */
 export interface Stage {
   resize(width: number, height: number, pixelRatio: number): void;
-  draw(state: State, step: string, canDrag: boolean): void;
+  draw(state: State, step: string, canDrag: boolean, branch?: string): void;
   /** What the hand would take at this pixel of this state, in a step that allows it. */
   grab(x: number, y: number, step: string, state: State): Grip | null;
   /** The hand is on what it took, which shows it. */
@@ -44,6 +46,10 @@ export interface Step {
   readonly part: number;
   readonly question: string;
   readonly actions: readonly Action[];
+  /** Complete initial frame for a first step that can be entered from the part navigation. */
+  readonly entry?: State;
+  /** This step completes the route. Its following steps are reached through their part buttons. */
+  readonly end?: boolean;
   /** At rest the teacher may take the scene by hand. */
   readonly drag?: boolean;
   /** Ids of `Topic.branches` offered once this step is at rest. */
@@ -57,6 +63,8 @@ export interface Branch {
   readonly label: string;
   readonly question: string;
   readonly actions: readonly Action[];
+  /** At the end of the investigation the teacher may interact with its frame. */
+  readonly drag?: boolean;
 }
 
 /** A row is a property, which arrives in the table during the show. */
@@ -89,6 +97,10 @@ export interface Table {
 export interface Topic {
   readonly title: string;
   readonly parts: readonly string[];
+  readonly guide?: {
+    readonly prerequisites: string;
+    readonly outcomes: string;
+  };
   /** The state before the first step: every value any action may set. */
   readonly base: State;
   readonly steps: readonly Step[];

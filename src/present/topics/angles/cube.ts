@@ -92,14 +92,14 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
   }
   const baseEye: Vec = [-3.5, -5.2, 3.1];
   // The higher right-hand view keeps the complete rear edge DC clear of the front diagonal EB.
-  const foldedEye = mix(mix(baseEye, [-1, -1, -1], s.faceOn), [2, -3.5, 6], s.skewVis);
+  const foldedEye = mix(baseEye, [2, -3.5, 6], s.skewVis);
   const eye = mix(foldedEye, [0.1, -5.3, 2.1], s.unfold);
-  const centre = mix([0, 0, 1.1], [-0.377, -0.377, 0.753], s.faceOn);
-  const opacity = (0.23 - 0.19 * s.faceOn) * (1 - s.bookAside);
-  const radius = 2.54 - 0.34 * s.faceOn + 0.15 * s.unfold;
+  const centre: Vec = [0, 0, 1.1];
+  const opacity = (0.23 - 0.07 * s.faceOn) * (1 - s.bookAside);
+  const radius = 2.4 - 0.22 * s.faceOn + 0.15 * s.unfold;
   const views: DiagramView[] = [
     {
-      rect: [0, 0, 1 - 0.41 * s.squareRule, 1],
+      rect: [0, 0, 1 - 0.46 * s.faceOn - 0.41 * s.squareRule, 1],
       radius,
       target: add(centre, [-s.unfold, -0.65 * s.unfold, 0]),
       eye,
@@ -111,6 +111,35 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
       handles,
     },
   ];
+  if (s.faceOn > 0.005) {
+    const t = s.faceOn;
+    const triangleCentre = scale(add(add(E, B), D), 1 / 3);
+    const up = unit([-1, -1, 2])!;
+    views.push({
+      rect: [0.56, 0.06, 0.43, 0.88],
+      target: triangleCentre,
+      eye: [-1, -1, -1],
+      up,
+      radius: 2.24,
+      faces: [{ points: [E, B, D], tone: 'gold', opacity: 0.17 * t }],
+      lines: [
+        stroke(E, B, 'copper', 3.6),
+        stroke(E, D, 'teal', 3.6),
+        stroke(B, D, 'gold', 3.6),
+        equalityMark(E, B, 1),
+        equalityMark(E, D, 1),
+        equalityMark(B, D, 1),
+        arc(E, B, D, 0.52, 'gold'),
+      ].map((line) => ({ ...line, opacity: t })),
+      labels: [
+        tag(E, 'E', 'ink', [0, -16]),
+        tag(B, 'B', 'copper', [10, 13]),
+        tag(D, 'D', 'teal', [-10, 13]),
+        tag(add(E, scale(up, -0.88)), '60°', 'gold', [0, 0]),
+        { ...tag(add(triangleCentre, scale(up, -1.57)), 'Треугольник BED', 'ink', [0, 0]), size: 22 },
+      ].map((label) => ({ ...label, opacity: t })),
+    });
+  }
   if (s.squareRule > 0.005) {
     const t = s.squareRule;
     const strokes = [
@@ -149,6 +178,6 @@ export function cubeFrame(s: State, step: string): DiagramFrame {
   return {
     views,
     rows,
-    instruction: step === 'skew-lines' ? 'Ведите точку P по диагонали EB. Прямая через P сохраняет направление DC.' : undefined,
+    instruction: step === 'skew-lines' ? 'Перемещайте P по диагонали EB.' : undefined,
   };
 }

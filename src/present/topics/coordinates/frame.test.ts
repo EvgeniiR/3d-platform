@@ -11,7 +11,10 @@ import {
   B,
   C,
   HEIGHT,
+  HEIGHT_RANGE,
+  IN_PLANE_DIRECTIONS,
   M,
+  TRANSFER_HEIGHT,
   UP,
   bearing,
   cartesianFrame,
@@ -19,11 +22,12 @@ import {
   planeSection,
   pointCoordinates,
   prismVertices,
+  sampleInPlane,
   top,
   vectorComponents,
 } from './model';
 import { triple } from './readings';
-import { BASE, BRANCHES, STEPS } from './story';
+import { BASE, BRANCHES, RIGHT_AXES, STEPS } from './story';
 
 const initialLocale = appLocale();
 afterEach(() => setAppLocale(initialLocale));
@@ -31,7 +35,7 @@ afterEach(() => setAppLocale(initialLocale));
 function resting(id: string): State {
   let state: State = BASE;
   for (const step of STEPS) {
-    state = compile(step.actions, state).end;
+    state = compile(step.actions, step.entry ?? state).end;
     if (step.id === id) return state;
   }
   throw new Error('Unknown step ' + id);
@@ -65,9 +69,7 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
     });
     const trial = STEPS.find((step) => step.id === 'try-rulers')!;
     const timeline = compile(trial.actions, resting('prism'));
-    expect(wordsAt(timeline, trial.question, timeline.duration).answer).toBe(
-      'Оси x и y перпендикулярны при угле 90°. Ось z перпендикулярна основанию при любом повороте y.',
-    );
+    expect(wordsAt(timeline, trial.question, timeline.duration).answer).toBe(RIGHT_AXES);
     const initial = resting('try-rulers');
     const view = frame(initial, 'try-rulers').views[1];
     for (const [angle, snapped] of [
@@ -84,7 +86,7 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
       expect(state.angle).toBeCloseTo(snapped);
       expect(handle.settle?.(state).answer).toBe(
         snapped === 90
-          ? 'Оси x и y перпендикулярны при угле 90°. Ось z перпендикулярна основанию при любом повороте y.'
+          ? RIGHT_AXES
           : snapped < 90
             ? 'Острый угол между x и y станет прямым, если увеличить его до 90°. Ось z перпендикулярна основанию.'
             : 'Тупой угол между x и y станет прямым, если уменьшить его до 90°. Ось z перпендикулярна основанию.',
@@ -173,7 +175,13 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
         }
       }
     }
-    for (const height of [0.75, 1, 2, 3, 4, 4.2]) {
+    const direction = resting('normal');
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      for (const x of [-2 * (1 - t), 0, 2 * (1 - t)]) {
+        views.push(frame({ ...direction, planeX: x, planeT: t }, 'normal').views[0]);
+      }
+    }
+    for (const height of [0.75, 1, 2, 3, 4, 6, 6.18]) {
       views.push(frame({ ...samples[2], height }, 'height').views[1]);
     }
     for (const [width, height] of [
@@ -218,10 +226,10 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
       step = STEPS.find((s) => s.id === 'restore-frame')!,
       timeline = compile(step.actions, initial);
     const hold = timeline.holds[0];
-    for (const time of [0, 0.016, 0.36, 0.79, hold.at]) {
+    for (const time of [0, 0.016, 0.36, hold.at]) {
       const state = stateAt(timeline, time),
         ordinary = frame(state, step.id);
-      expect(ordinary.rows).toEqual({ targetPlane: '(ABC′)' });
+      expect(ordinary.rows).toEqual({ targetPlane: '(ABC′)', sides: 'AB = BC = CA = 4', upright: 'CC′ = 2, CC′ ⟂ (ABC)' });
       for (const view of ordinary.views) {
         expect(view.lines?.some((l) => l.arrow)).toBe(false);
         expect(view.labels?.some((l) => ['O', 'O = M', 'x', 'y', 'z'].includes(String(l.text)))).toBe(false);
@@ -245,66 +253,77 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
   it('projects onto the plane and agrees with the area construction over the entire height rail', () => {
     const initial = resting('height');
     const view = frame(initial, 'height').views[1];
-    const heights = [0.75, 1, 1.99, 2, 2.01, Math.PI, 4, 4.2];
-    for (let i = 0; i <= 20; i++) heights.push(0.75 + (3.45 * i) / 20);
-    for (const h of heights) {
-      const { peak, foot, normal, byNormal, byArea } = planeSection(h);
-      const ab = sub(B, A),
-        direction = sub(peak, M);
+    const [lo, hi] = HEIGHT_RANGE;
+    for (let i = 0; i <= 70; i++) {
+      const h = lo + ((hi - lo) * i) / 70;
+      const { peak, foot, normal, coefficients, byNormal, byArea } = planeSection(h);
+      const ab = sub(B, A);
+      const trace = sub(peak, M);
       const areaNormal = cross(ab, sub(peak, A));
       const distanceFromDeterminant = Math.abs(dot(sub(C, A), areaNormal)) / length(areaNormal);
       expect(dot(sub(foot, A), areaNormal)).toBeCloseTo(0, 11);
       expect(dot(sub(C, foot), ab)).toBeCloseTo(0, 11);
-      expect(dot(sub(C, foot), direction)).toBeCloseTo(0, 11);
+      expect(dot(sub(C, foot), trace)).toBeCloseTo(0, 11);
+      expect(dot(coefficients, trace)).toBeCloseTo(0, 11);
       expect(length(normal)).toBeCloseTo(1, 12);
       expect(byArea).toBeCloseTo(distanceFromDeterminant, 12);
       expect(byNormal).toBeCloseTo(dist(C, foot), 12);
       expect(byNormal).toBeCloseTo(byArea, 12);
-      const rows = frame({ ...initial, height: h }, 'height').rows!;
-      expect(rows.plane).toBe('hy − 2√3z = 0');
-      expect(rows.projected).toBe(rows.area);
+      const shown = frame({ ...initial, height: h }, 'height');
+      expect(shown.rows?.plane).toBe('hy − 2√3z = 0');
+      expect(shown.rows?.projected).toBe(shown.rows?.area);
+      const reference = planeSection(HEIGHT);
+      const arrows = shown.views[1].lines!.filter((line) => line.arrow);
+      expect(arrows.find((line) => line.tone === 'red')?.points).toEqual([M, normal]);
+      const referenceArrow = arrows.find((line) => line.tone === 'muted');
+      if (referenceArrow) {
+        expect(referenceArrow.points).toEqual([M, reference.normal]);
+        expect(referenceArrow.dashed).toBe(true);
+        expect(shown.views[1].labels?.some((mark) => mark.text === 'e₀')).toBe(true);
+      }
     }
-    expect(planeSection(2).byArea).toBeCloseTo(Math.sqrt(3), 12);
-    expect(planeSection(2).diagonal).toBeCloseTo(4, 12);
+    expect(planeSection(HEIGHT).byArea).toBeCloseTo(Math.sqrt(3), 12);
+    expect(planeSection(HEIGHT).diagonal).toBeCloseTo(4, 12);
+    expect(planeSection(TRANSFER_HEIGHT).diagonal).toBeCloseTo(4 * Math.sqrt(3), 12);
+    expect(planeSection(TRANSFER_HEIGHT).byNormal).toBeCloseTo(3, 12);
+    expect(planeSection(TRANSFER_HEIGHT).byArea).toBeCloseTo(3, 12);
     for (const [requested, h] of [
-      [0.21, 0.75],
+      [0.21, lo],
       [1.98, 2],
       [Math.PI, Math.PI],
-      [5.2, 4.2],
+      [5.99, 6],
+      [7.2, hi],
     ]) {
       expect(dragTo(view, 'C′', top(C, requested), initial).state.height).toBeCloseTo(h, 12);
     }
     const standard = resting('normal');
     const reversed = compile(BRANCHES.opposite.actions, standard).end;
-    expect(frame(reversed, 'normal').rows?.plane).toBe('−y + √3z = 0');
-    expect(frame(reversed, 'normal').rows?.normal).toBe(triple([0, -1, Math.sqrt(3)]));
+    expect(frame(reversed, 'normal', 'opposite').rows?.plane).toBe('−y + √3z = 0');
+    expect(frame(reversed, 'normal', 'opposite').rows?.normal).toBe(triple([0, -1, Math.sqrt(3)]));
+    expect(frame(reversed, 'normal', 'opposite').choices).toBeUndefined();
   });
 
-  it('highlights the requested cube pair without marking it as checked at either classroom pause', () => {
-    const step = STEPS.find((s) => s.id === 'cube-pairs')!,
-      timeline = compile(step.actions, resting('cube'));
-    const snapshots = timeline.holds.map((h) => frame(stateAt(timeline, h.at), step.id));
-    expect(snapshots.map((f) => f.rows)).toEqual([
-      { candidatePair: 'x, z', checkedPairs: 'x ⟂ y' },
-      { candidatePair: 'y, z', checkedPairs: 'x ⟂ y, x ⟂ z' },
-    ]);
-    for (const [index, picture] of snapshots.entries()) {
-      const lines = picture.views[0].lines!;
-      expect(lines.some((l) => l.points.length === 3)).toBe(false);
-      const highlighted = lines.filter((l) => l.tone === 'gold' && l.points.length === 2);
-      expect(highlighted.map((l) => sub(l.points[1], l.points[0]))).toEqual(
-        index === 0
-          ? [
-              [3.8, 0, 0],
-              [0, 0, 3.8],
-            ]
-          : [
-              [0, 3.8, 0],
-              [0, 0, 3.8],
-            ],
-      );
+  it('compares the true base angles before supplying the verdict and uses the same ruler unit for each axis', () => {
+    const step = STEPS[0];
+    const timeline = compile(step.actions, step.entry!);
+    const prediction = frame(stateAt(timeline, timeline.holds[0].at), step.id);
+    expect(prediction.views.map((view) => view.radius)).toEqual([3.37, 3.37, 2.83, 2.83]);
+    expect(prediction.views.slice(0, 2).map((view) => view.solids?.[0].vertices.length)).toEqual([8, 6]);
+    for (const view of prediction.views) {
+      expect(view.labels?.some((item) => /°/u.test(String(item.text)) && item.opacity !== 0)).toBe(false);
+      expect(view.handles).toBeUndefined();
     }
-    expect(frame(timeline.end, step.id).rows?.checkedPairs).toBe('x ⟂ y, x ⟂ z, y ⟂ z');
+    expect(prediction.rows).toEqual({ sides: 'AB = BC = CA' });
+    const result = frame(timeline.end, step.id);
+    expect(result.views.slice(2).map((view) => view.labels!.find((item) => /°/u.test(String(item.text)))?.text)).toEqual(['90°', '60°']);
+    for (const view of result.views.slice(0, 2)) {
+      const ticks = view.lines!.filter((line) => line.width === 1.8);
+      for (const tone of ['copper', 'teal', 'blue']) {
+        const matching = ticks.filter((tick) => tick.tone === tone);
+        expect(matching.length).toBeGreaterThanOrEqual(2);
+        matching.forEach((tick, i) => expect(dist(A, midpoint(tick.points[0], tick.points[1]))).toBeCloseTo(i + 1, 11));
+      }
+    }
   });
 
   it('places the right angle inside the triangle AMC on the altitude calculation', () => {
@@ -340,12 +359,12 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
   });
 
   it('derives the coefficient from the true yz section before extending the plane in x', () => {
-    const side = frame(resting('slice'), 'slice').views[1];
+    const side = frame(resting('plane'), 'plane').views[1];
     expect(side.eye).toEqual([1, 0, 0]);
     expect(side.up).toEqual(UP);
     expect(side.faces?.some((f) => f.points.some((p) => dist(p, top(M, HEIGHT)) < 1e-10))).toBe(true);
     const step = STEPS.find((s) => s.id === 'plane')!,
-      timeline = compile(step.actions, resting('slice'));
+      timeline = compile(step.actions, resting('restore-frame'));
     const prediction = frame(stateAt(timeline, timeline.holds[0].at), 'plane');
     expect(prediction.rows?.slope).toBe('Δy = 2√3, Δz = 2');
     expect(prediction.rows?.plane).toBeUndefined();
@@ -353,57 +372,162 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
     expect(finished.rows?.plane).toBe('y = √3z');
     const line = finished.views[0].lines?.find((l) => l.tone === 'gold' && l.arrow)!;
     for (const point of line.points) expect(point[1] - Math.sqrt(3) * point[2]).toBeCloseTo(0, 12);
-    expect(sub(line.points[1], line.points[0])).toEqual([0.86, 0, 0]);
+    expect(dot(sub(line.points[1], line.points[0]), UP)).toBe(0);
+    expect(line.points[1][0]).toBeGreaterThan(line.points[0][0]);
   });
 
-  it('keeps norm and height calculations off the board until the teacher checks the prediction', () => {
-    const unitStep = STEPS.find((s) => s.id === 'unit-normal')!;
-    const unitTime = compile(unitStep.actions, resting('normal'));
-    const normPrediction = frame(stateAt(unitTime, unitTime.holds[0].at), unitStep.id);
-    expect(normPrediction.rows?.normal).toBe(triple([0, 1, -Math.sqrt(3)]));
-    expect(normPrediction.rows?.normalLength).toBeUndefined();
-    expect(frame(unitTime.end, unitStep.id).rows?.normalLength).toBeDefined();
-    const heightStep = STEPS.find((s) => s.id === 'height-law')!;
-    const heightTime = compile(heightStep.actions, resting('section')),
-      example = stateAt(heightTime, heightTime.holds[0].at);
-    const heightPrediction = frame(example, heightStep.id);
-    expect(example.height).not.toBe(HEIGHT);
-    expect(heightPrediction.rows?.slope).toBeUndefined();
-    expect(heightPrediction.rows?.plane).toBeUndefined();
-    const labels = heightPrediction.views[1].labels!.map((label) => label.text);
-    expect(labels).toContain('CC′ = h');
-    expect(labels.some((s) => typeof s === 'string' && s.startsWith('MC′ ='))).toBe(false);
-    expect(frame(heightTime.end, heightStep.id).rows?.specialHeight).toBe('2y − 2√3z = 0 ⇒ y − √3z = 0');
-    const verification = frame(resting('normal'), 'normal').rows?.verify;
-    expect(verification).toContain('(M→C′)');
-    expect(frame(resting('normal-distance'), 'normal-distance').rows?.sumVectors).toBe('(M→C) = (M→F) + (F→C)');
+  it('checks the dot product for every reachable in-plane vector, offering two independent directions', () => {
+    const initial = resting('normal');
+    const picture = frame(initial, 'normal');
+    const spatial = picture.views[0];
+    const handle = spatial.handles!.find((h) => h.label === 'P')!;
+    const camera = viewCamera({ x: 30, y: 120, width: 1400, height: 600 }, spatial);
+    const press = camera.project(handle.at);
+    const first = picture.choices![0].options[0];
+    const second = picture.choices![0].options[1];
+    const directions = [first, second].map(({ set }) => sampleInPlane(set.planeX, set.planeT, HEIGHT));
+    const candidate: Vec = [0, 1, -Math.sqrt(3)];
+    expect(length(cross(directions[0], directions[1]))).toBeGreaterThan(1);
+    for (const v of directions) expect(dot(v, candidate)).toBeCloseTo(0, 12);
+    for (let i = -15; i <= 15; i++) {
+      for (let j = -2; j <= 13; j++) {
+        const t = j / 10;
+        const x = i / 6;
+        const destination = camera.project(sampleInPlane(x, t, HEIGHT));
+        const state = { ...initial, ...handle.move(camera.hand(handle.at, press, destination), initial) };
+        const v = sampleInPlane(state.planeX, state.planeT, HEIGHT);
+        expect(state.planeT).toBeGreaterThanOrEqual(0);
+        expect(state.planeT).toBeLessThanOrEqual(1);
+        expect(Math.abs(state.planeX)).toBeLessThanOrEqual(B[0] * (1 - state.planeT) + 1e-10);
+        expect(dot(v, candidate)).toBeCloseTo(0, 12);
+        const after = frame(state, 'normal');
+        expect(after.rows?.planeVector).toBe(triple(v));
+        expect(after.rows?.verify).toBe('n · (M→P)\n= Δy − √3Δz = 0');
+        expect(after.views[0].handles![0].at).toEqual(v);
+        const key = after.views[0].labels!.find((mark) => mark.text === 'Пунктир · Δx');
+        if (key) {
+          // Clear the upward point label and the grip even at the highest reachable positions.
+          for (const [width, height] of [
+            [745, 405],
+            [1420, 635],
+          ]) {
+            const view = viewCamera({ x: 15, y: 110, width, height }, after.views[0]);
+            expect(view.project(v)[1] - view.project(key.at)[1]).toBeGreaterThan(54);
+          }
+        }
+      }
+    }
+    for (const { set, id } of picture.choices![0].options) {
+      const selected = frame({ ...initial, ...set }, 'normal').choices![0].options.find((option) => option.selected);
+      expect(selected?.id).toBe(id);
+    }
+    expect(picture.choices![0].options).toHaveLength(IN_PLANE_DIRECTIONS.length);
+  });
+
+  it('labels the projection as M only when the displacement has no y or z component', () => {
+    const initial = resting('normal');
+    const spatial = frame(initial, 'normal').views[0];
+    const grip = spatial.handles!.find((handle) => handle.label === 'P')!;
+    const camera = viewCamera({ x: 30, y: 120, width: 1400, height: 600 }, spatial);
+    const press = camera.project(grip.at);
+    for (const planeX of [-1, 0, 1]) {
+      const atOrigin = frame({ ...initial, planeX, planeT: 0 }, 'normal');
+      expect(atOrigin.views[1].labels?.some((mark) => mark.text === 'P₀ = M')).toBe(true);
+      for (const t of [0.000001, 0.001, 0.008, 0.01, 0.011, 0.02]) {
+        const destination = camera.project(sampleInPlane(planeX, t, HEIGHT));
+        const state = { ...initial, ...grip.move(camera.hand(grip.at, press, destination), initial) };
+        expect(state.planeT).toBeCloseTo(t, 12);
+        expect(state.planeT).toBeGreaterThan(0);
+        const view = frame(state, 'normal').views[1];
+        expect(view.labels?.some((mark) => mark.text === 'P₀ = M')).toBe(false);
+        if (t > 0.01) {
+          const gold = view.lines?.find((line) => line.arrow && line.tone === 'gold')!;
+          expect(dist(gold.points[1], sampleInPlane(0, t, HEIGHT))).toBeLessThan(1e-10);
+        }
+      }
+    }
+  });
+
+  it('keeps the normal, projection result and transfer result out of their respective class predictions', () => {
+    const prediction = (id: string, before: string) => {
+      const step = STEPS.find((candidate) => candidate.id === id)!;
+      const timeline = compile(step.actions, resting(before));
+      return frame(stateAt(timeline, timeline.holds[0].at), id);
+    };
+    const normal = prediction('normal', 'plane');
+    expect(normal.rows).toMatchObject({ plane: 'y − √3z = 0' });
+    expect(normal.rows?.normal).toBeUndefined();
+    expect(normal.rows?.verify).toBeUndefined();
+    expect(normal.views[0].handles).toHaveLength(0);
+    const projection = prediction('normal-distance', 'foot');
+    expect(projection.rows?.unitVector).toBeUndefined();
+    expect(projection.rows?.projected).toBeUndefined();
+    expect(projection.rows?.sumVectors).toBe('(M→C) = (M→F) + (F→C)');
+    const transfer = prediction('height', 'section');
+    expect(transfer.rows).toEqual({});
+    expect(transfer.views[1].labels?.map((label) => label.text)).toEqual(expect.arrayContaining(['CC′ = 6', 'Исходная высота · 2']));
+    expect(transfer.views[1].handles).toHaveLength(0);
+    expect(transfer.views[1].labels?.map((label) => label.text)).not.toContain('F');
+    const checked = frame(resting('height'), 'height');
+    expect(checked.rows).toMatchObject({
+      slope: 'y/(2√3) = z/h',
+      plane: '6y − 2√3z = 0',
+      projected: '|6 · 2√3| / (4√3) = 3',
+      area: '2√3 · 6 / (4√3) = 3',
+    });
+    const reference = planeSection(HEIGHT).normal;
+    const current = planeSection(TRANSFER_HEIGHT).normal;
+    const arrows = checked.views[1].lines!.filter((line) => line.arrow);
+    expect(arrows.map((line) => line.points)).toEqual([
+      [M, reference],
+      [M, current],
+    ]);
+    expect(dot(reference, current)).toBeCloseTo(Math.sqrt(3) / 2, 12);
+    const initial = frame({ ...resting('height'), height: HEIGHT }, 'height');
+    expect(initial.views[1].lines?.filter((line) => line.arrow)).toHaveLength(1);
   });
 
   it('shows the full normal, its normalization, the two intersecting perpendiculars and the projected vector', () => {
-    const original = frame(resting('normal'), 'normal'),
-      normal = original.views[1].lines!.find((l) => l.tone === 'red' && l.arrow)!;
-    const unitFrame = frame(resting('unit-normal'), 'unit-normal');
-    const e = unitFrame.views[1].lines!.find((l) => l.tone === 'red' && l.arrow)!;
-    expect(dist(...(normal.points as [Vec, Vec]))).toBeCloseTo(2, 12);
-    expect(dist(...(e.points as [Vec, Vec]))).toBeCloseTo(1, 12);
+    const original = frame(resting('normal'), 'normal');
+    const normal = original.views[1].lines!.find((l) => l.tone === 'red' && l.arrow)!;
     const { foot, peak, normal: direction, byNormal } = planeSection(HEIGHT);
+    expect(dist(...(normal.points as [Vec, Vec]))).toBeCloseTo(2, 12);
+    const projection = resting('normal-distance');
+    const unitFrame = frame({ ...projection, project: 0 }, 'normal-distance');
+    const e = unitFrame.views[1].lines!.find((l) => l.tone === 'red' && l.arrow)!;
+    expect(dist(...(e.points as [Vec, Vec]))).toBeCloseTo(1, 12);
     const proof = frame(resting('foot'), 'foot');
     const across = proof.views[0].lines!.find((l) => l.tone === 'gold' && l.dashed)!;
     expect(dist(midpoint(across.points[0], across.points[1]), foot)).toBeLessThan(1e-12);
     for (const inPlane of [sub(across.points[1], across.points[0]), sub(peak, M)]) expect(dot(sub(C, foot), inPlane)).toBeCloseTo(0, 12);
-    const project = frame(resting('normal-distance'), 'normal-distance');
+    const projected = frame(projection, 'normal-distance');
     const g = scale(direction, byNormal);
     expect(
-      project.views[1].lines?.some((l) => l.tone === 'red' && l.arrow && dist(l.points[0], M) < 1e-12 && dist(l.points[1], g) < 1e-12),
+      projected.views[1].lines?.some((l) => l.tone === 'red' && l.arrow && dist(l.points[0], M) < 1e-12 && dist(l.points[1], g) < 1e-12),
     ).toBe(true);
     expect(dot(sub(C, g), direction)).toBeCloseTo(0, 12);
   });
 
+  it('switches between the two bases of the same triangle and keeps the area equation', () => {
+    const initial = resting('section');
+    const { foot, peak } = planeSection(HEIGHT);
+    for (const [areaBase, expected] of [
+      [0, peak],
+      [1, foot],
+    ] as const) {
+      const shown = frame({ ...initial, areaBase }, 'section');
+      expect(shown.views[1].faces?.some((face) => face.points.every((at, i) => dist(at, [M, C, peak][i]) < 1e-12))).toBe(true);
+      const altitude = shown.views[1].lines!.find((line) => line.width === 4.5 && line.tone === 'copper' && line.opacity === 1)!;
+      expect(altitude.points).toEqual([C, expected]);
+      expect(shown.rows?.twiceArea).toBe('MC · CC′ = MC′ · CF');
+    }
+  });
+
   it('waits for predictions and localizes the measured coordinate tuples', () => {
     const step = STEPS.find((item) => item.id === 'prism')!;
-    const timeline = compile(step.actions, resting('cube'));
+    const timeline = compile(step.actions, BASE);
     const unseen = stateAt(timeline, timeline.holds[0].at);
-    expect(frame(unseen, step.id).rows?.axisangle).toBeUndefined();
+    expect(frame(unseen, step.id).rows?.unitRule).toBeUndefined();
     expect(wordsAt(timeline, step.question, timeline.holds[0].at).answer).toBeNull();
     setAppLocale('ru');
     expect(triple([0, ALTITUDE, 2])).toBe('(0; 2√3; 2)');

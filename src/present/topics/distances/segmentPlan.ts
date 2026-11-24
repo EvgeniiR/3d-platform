@@ -2,7 +2,7 @@ import type { Vec } from '../../../geometry/vec';
 import type { State } from '../../engine/timeline';
 import { arc, reading, rightAngle, type DiagramLine, type DiagramView } from '../../stage/diagram';
 import { dashed, label, line, point } from './drawing';
-import { lower, M, project, trackPair, upper } from './model';
+import { lower, M, project, segmentPair, trackPair, upper } from './model';
 
 const K = lower(3);
 const T = project(upper(5));
@@ -71,5 +71,15 @@ export function segmentPlan(state: State): DiagramView {
     lines,
     points,
     labels,
+    handles:
+      reveal === 1 && state.segmentDone === 0
+        ? [
+            {
+              at: p,
+              tone: 'teal',
+              move: (hand, initial) => segmentPair(initial.s + hand.deltaAlong(lower(0), lower(1))),
+            },
+          ]
+        : [],
   };
 }
