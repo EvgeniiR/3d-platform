@@ -4,11 +4,11 @@ import { vApprox, vDot, vLenSq, vSub } from '../math/vec3';
 import { computeFigure } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { resolveSections } from '../model/sections';
-import { loadTopic } from '../present/catalog';
+import { loadPresentation } from '../present/catalog';
 import { readShare } from './share';
 
 async function openFigure(id: string) {
-  const topic = await loadTopic(id);
+  const topic = (await loadPresentation(id))?.topic;
   const incoming = topic?.workspace && readShare(topic.workspace);
   if (!incoming || incoming.kind !== 'embedded') throw new Error(`No readable workspace figure for ${id}`);
   const { scene, slots } = incoming.document;

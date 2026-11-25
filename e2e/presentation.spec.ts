@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import english from '../src/i18n/en.json' with { type: 'json' };
-import { loadTopic } from '../src/present/catalog';
+import { loadPresentation } from '../src/present/catalog';
 import { compile, type State } from '../src/present/engine/timeline';
 import type { Branch, Step } from '../src/present/engine/topic';
 import { TITLE as sectionTitle } from '../src/present/topics/sections/story';
@@ -184,7 +184,7 @@ test('opens on its first frame in a page of its own, and again after a reload @s
 
   const parts = page.locator('.present__part');
   await expect(parts).toHaveText(['Откуда берётся чертёж', 'Что он искажает, а что сохраняет', 'Как им пользоваться']);
-  await expect(parts.first()).toHaveAttribute('aria-current', 'step');
+  await expect(parts.first().getByRole('button')).toHaveAttribute('aria-current', 'step');
 
   await expect(page.locator('.present__condition')).toHaveText('При параллельной проекции');
   await expect(page.locator('.present__column-title')).toHaveText(['Может меняться', 'Сохраняется']);
@@ -207,6 +207,46 @@ test('opens on its first frame in a page of its own, and again after a reload @s
   await finishNext(page, 'shadow', next);
   await page.reload();
   await expectFirstFrame(page);
+});
+
+test('all projection headings open their question directly and Back returns to that entry', async ({ page }) => {
+  await page.goto(ROUTE);
+  await expectFirstFrame(page);
+  const nav = page.getByRole('navigation', { name: 'Части презентации' });
+  const { state, question, answer, next, back } = shell(page);
+  const jump = async (label: string, step: string, text: string) => {
+    const heading = nav.getByRole('button', { name: label, exact: true });
+    await press(heading);
+    await expect(heading).toHaveAttribute('aria-current', 'step');
+    await expect(state).toHaveAttribute('data-step', step);
+    await expect(state).toHaveAttribute('data-entry', 'true');
+    await expect(question).toHaveText(text);
+    await expect(answer).toBeEmpty();
+    await expect(back).toBeHidden();
+  };
+  await jump('Как им пользоваться', 'trap', 'На листе прямые пересекаются. А на самом деле?');
+  await expect(page.locator('[data-row="cross"] .present__row-name')).toHaveCSS('opacity', '0');
+  await expect(page.locator('[data-row="ratio"] .present__row-name')).toHaveCSS('opacity', '1');
+  await press(next);
+  await expectHolding(page, 'trap');
+  await expect(question).toHaveText('На листе прямые пересекаются. А на самом деле?');
+  await expect(answer).toHaveText(HOLD_WORDS);
+  await press(back);
+  await expect(state).toHaveAttribute('data-entry', 'true');
+  await expect(answer).toBeEmpty();
+
+  await jump('Что он искажает, а что сохраняет', 'len', 'Тень ребра такой же длины, как ребро?');
+  await expect(page.locator('[data-row="len"] .present__row-name')).toHaveCSS('opacity', '0');
+  await press(next);
+  await press(next);
+  await expectAtRest(page, 'len');
+  await expect(page.locator('[data-row="len"] .present__row-name')).toHaveCSS('opacity', '1');
+
+  await jump('Откуда берётся чертёж', 'open', FIRST_QUESTION);
+  await press(next);
+  await expectAtRest(page, 'open');
+  await expect(answer).toHaveText(FIRST_ANSWER);
+  await finishNext(page, 'shadow', next);
 });
 
 test('the application does not load a presentation', async ({ page }) => {
@@ -235,6 +275,7 @@ test('the library opens a presentation in its own tab and exiting returns to the
   expect(await links.evaluateAll((items) => items.map((item) => (item as HTMLAnchorElement).hash))).toEqual([
     '#presentation=projection',
     '#presentation=sections',
+    '#presentation=sections-by-traces',
     '#presentation=angles',
     '#presentation=distances',
     '#presentation=volume',
@@ -257,6 +298,22 @@ test('the library opens a presentation in its own tab and exiting returns to the
   await Promise.all([tab.waitForEvent('close'), press(leave)]);
   expect(page.url()).toBe(address);
   await expect(libraryDialog(page).getByRole('tabpanel', { name: 'Презентации', exact: true })).toBeVisible();
+  const tracesLink = cards.filter({ hasText: 'Как построить сечение методом следов?' }).getByRole('link');
+  const [traces] = await Promise.all([page.context().waitForEvent('page'), press(tracesLink)]);
+  const entry = shell(traces);
+  const expectTracesEntry = async () => {
+    await expect(entry.state).toHaveAttribute('data-step', 'projection');
+    await expect(entry.state).toHaveAttribute('data-entry', 'true');
+    await expect(entry.question).toHaveText('Как построить след плоскости PQR на основании?');
+    await expect(entry.back).toBeHidden();
+  };
+  await expectTracesEntry();
+  expect(new URL(traces.url()).hash).toBe('#presentation=sections-by-traces');
+  await press(entry.next);
+  await expectHolding(traces, 'projection');
+  await traces.reload();
+  await expectTracesEntry();
+  await Promise.all([traces.waitForEvent('close'), press(entry.leave)]);
   await press(libraryDialog(page).getByRole('button', { name: 'К чертежу', exact: true }));
   await expect(title).toHaveValue('Урок о призме');
 });
@@ -338,6 +395,7 @@ for (const [lang, say] of [
       [1280, 720],
       [1024, 768],
       [1280, 1024],
+      [1400, 1050],
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`/?low=0&lang=${lang}#presentation=projection`);
@@ -371,7 +429,7 @@ for (const [lang, say] of [
       );
       expect(fit.sizes).toBe(1);
       expect(fit.wide).toBe(0);
-      expect(fit.below).toBeLessThanOrEqual(0);
+      expect(fit.below, `Answer band at ${width} × ${height} in ${lang}`).toBeLessThanOrEqual(0);
       expect(fit.beyond).toBeLessThanOrEqual(0);
     }
   });
@@ -861,7 +919,7 @@ for (const [language, locale, size] of [
         if (locale === 'en-GB') await expect(root).not.toContainText(/[А-Яа-яЁё]/);
       }
       await expect(next).toBeHidden();
-      await expect(page.locator('.present__part').last()).toHaveAttribute('aria-current', 'step');
+      await expect(page.locator('.present__part').last().getByRole('button')).toHaveAttribute('aria-current', 'step');
     });
   });
 }
@@ -973,7 +1031,7 @@ test.describe('without the network', () => {
 const classroomLessons = [
   { id: 'sections', step: 'open-cut', drag: [-90, 90], figures: ['P', 'Q', 'R'] },
   { id: 'angles', step: 'oblique-cut', drag: [90, -80], figures: ['S', 'M', 'O'] },
-  { id: 'distances', step: 'seek', drag: [100, 40], figures: ['A', 'D', 'M'] },
+  { id: 'distances', step: 'open', drag: [100, 40], figures: ['A', 'D', 'M'] },
   { id: 'volume', step: 'opening-cut', drag: [10, 75], figures: ['S', 'M', 'N'] },
   { id: 'paths', step: 'fold-back', drag: [100, 0], figures: ['P', 'Q', 'M'] },
   { id: 'coordinates', step: 'try-rulers', drag: [75, 15], figures: ['M', 'A', 'C'] },
@@ -1226,7 +1284,7 @@ async function expectDiagramEntry(page: Page, step: Step, button: Locator, board
 for (const lesson of classroomLessons) {
   test(`the ${lesson.id} lesson can be taught through its draggable diagram, parts, side paths and workspace`, async ({ page }) => {
     test.setTimeout(Math.max(test.info().timeout, 240_000));
-    const topic = await loadTopic(lesson.id);
+    const topic = (await loadPresentation(lesson.id))?.topic;
     if (!topic) throw new Error(`Missing presentation: ${lesson.id}`);
     const board = test.info().project.name === 'board';
     const language = board ? 'en' : 'ru';

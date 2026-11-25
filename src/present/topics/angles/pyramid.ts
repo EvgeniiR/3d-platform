@@ -60,6 +60,40 @@ function profiles(S: Vec, triangles: readonly Triangle[], visibility: number): D
   };
 }
 
+const FACE_RAY_PAIRS = [
+  {
+    id: 'face-rays-edge',
+    label: 'AS и AO',
+    rays: ['A', 'S', 'O'],
+    feedback: 'Лучи AS и AO задают угол ребра SA с основанием. Ни один из этих лучей не перпендикулярен AB.',
+  },
+  {
+    id: 'face-rays-hinge',
+    label: 'MS и MB',
+    rays: ['M', 'S', 'B'],
+    feedback:
+      'Луч MS перпендикулярен AB, а луч MB идёт вдоль AB. Для угла между гранью и основанием оба луча должны быть перпендикулярны AB.',
+  },
+  {
+    id: 'face-rays-section',
+    label: 'MS и MO',
+    rays: ['M', 'S', 'O'],
+    feedback: 'Верно. Луч MS лежит в грани SAB, луч MO — в основании. Оба перпендикулярны AB.',
+  },
+] as const;
+
+function faceRayChoices(selected: number): DiagramChoiceGroup {
+  return {
+    label: 'Пара лучей',
+    options: FACE_RAY_PAIRS.map(({ id, label }, index) => ({
+      id,
+      label,
+      set: { faceRayChoice: index + 1 },
+      selected: selected === index + 1,
+    })),
+  };
+}
+
 function comparisonChoices(s: State): DiagramChoiceGroup {
   return {
     label: 'Построения углов',
@@ -96,6 +130,8 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
   const { A, B, C, D, M, N, S, edgeAngle, faceAngle, adjacentAngle } = pyramid(s.height, s.stretch);
   const transfer = step === 'rectangular-pyramid';
   const sideFace = step === 'pyramid-face';
+  const choosingRays = sideFace && s.faceTriangle < 0.99;
+  const rayPair = sideFace ? FACE_RAY_PAIRS[s.faceRayChoice - 1] : undefined;
   const showFirst = !sideFace || s.profileChoice !== 2;
   const showSecond = !sideFace || s.profileChoice !== 1;
   const edgeVis = !transfer && showFirst ? s.edgeTriangle : 0;
@@ -111,6 +147,18 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
     tag(O, 'O', 'ink', [13, -8]),
     tag(S, 'S', 'gold', [0, -16]),
   ];
+  if (choosingRays) {
+    labels.push(tag(M, 'M', 'ink', [0, 17]));
+    if (rayPair) {
+      const points = { A, B, M, O, S };
+      const [origin, first, second] = rayPair.rays.map((name) => points[name]);
+      // Preview the class's pair with the same emphasis for all choices.
+      lines.push(
+        { ...stroke(origin, first, 'gold', 4.5, 1 - s.faceTriangle), arrow: true },
+        { ...stroke(origin, second, 'gold', 4.5, 1 - s.faceTriangle), arrow: true },
+      );
+    }
+  }
   if (transfer) labels.push(tag(C, 'C', 'ink', [12, 0]));
   const faces: DiagramFace[] = [];
   const rows: Record<string, DiagramText> = {};
@@ -139,7 +187,7 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
       { ...rightAngle(at, hinge1, O, 0.21, tone), opacity: faceVis },
       { ...rightAngle(at, hinge2, S, 0.18, tone), opacity: faceVis },
     );
-    labels.push({ ...tag(at, vertex, tone, offset), opacity: faceVis });
+    if (transfer || !choosingRays) labels.push({ ...tag(at, vertex, tone, offset), opacity: faceVis });
   };
   if (faceVis > 0.01) {
     section(M, A, B, 'M', 'teal', [0, 17]);
@@ -151,7 +199,7 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
   }
 
   const handles: DiagramHandle[] =
-    (sideFace || transfer) && split > 0.99
+    ((sideFace && !choosingRays) || transfer) && split > 0.99
       ? [
           {
             at: S,
@@ -172,7 +220,7 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
     faces,
     lines,
     labels,
-    points: [point(S, 'gold'), point(O, 'ink')],
+    points: [point(S, 'gold'), point(O, 'ink'), ...(choosingRays ? [point(M, 'ink')] : [])],
     handles,
   };
   const views: DiagramView[] = [main];
@@ -186,6 +234,11 @@ export function pyramidFrame(s: State, step: string): DiagramFrame {
       });
     } else views.push(profile);
   }
-  const choices = sideFace && split > 0.99 ? [comparisonChoices(s)] : transfer ? [transferChoices(s)] : undefined;
-  return { views, rows, choices, instruction: handles.length ? 'Потяните S вверх или вниз.' : undefined };
+  const choices = sideFace
+    ? [choosingRays ? faceRayChoices(s.faceRayChoice) : comparisonChoices(s)]
+    : transfer
+      ? [transferChoices(s)]
+      : undefined;
+  const instruction = handles.length ? (rayPair?.feedback ?? 'Потяните S вверх или вниз.') : undefined;
+  return { views, rows, choices, instruction };
 }

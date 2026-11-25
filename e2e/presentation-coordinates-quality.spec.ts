@@ -21,6 +21,36 @@ async function check(page: Page) {
   await expectDiagramCaptionsToFit(page);
 }
 
+test('the class can try the y-axis before the demonstration and the search for an origin', async ({ page }) => {
+  await page.goto('/?lang=en&low=1#presentation=coordinates');
+  await expect(position(page)).toHaveAttribute('data-entry', 'true');
+  await prediction(page, 'prism');
+  await check(page);
+
+  await prediction(page, 'try-rulers');
+  const angle = reading(page, 'axisangle');
+  await expect(angle).toHaveText('60°');
+  await expect(row(page, 'pair')).toBeHidden();
+  await expect(next(page)).toHaveAccessibleName(/check/i);
+  const grip = page.locator('.present__diagram-handle');
+  await expect(grip).toBeVisible();
+  await dragDiagramHandle(page, grip, -32, -8);
+  await expect(angle).not.toHaveText('60°');
+  await expect(position(page)).toHaveAttribute('data-holding', 'true');
+  const directions = page.getByRole('group', { name: 'Direction of the y-axis' });
+  await press(directions.getByRole('button', { name: '90°', exact: true }));
+  await expect(angle).toHaveText('90°');
+  await expect(reading(page, 'pair')).toHaveText('x ⟂ y');
+  await expect(position(page)).toHaveAttribute('data-holding', 'true');
+
+  await check(page);
+  await expect(angle).toHaveText('90°');
+  await prediction(page, 'base-height');
+  await expect(row(page, 'altitude')).toBeHidden();
+  await check(page);
+  await expect(reading(page, 'altitude')).toHaveText('√(4² − 2²) = 2√3');
+});
+
 test('the independent plane route connects a moving vector, a projection and a changed height', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 95_000));
   const board = test.info().project.name === 'board';

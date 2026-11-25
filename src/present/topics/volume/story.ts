@@ -126,6 +126,19 @@ const steps: readonly Step[] = [
     ],
   },
   {
+    id: 'split-volumes',
+    part: 0,
+    question: 'Какую долю объёма отсекает плоскость на половине высоты?',
+    drag: true,
+    actions: [
+      ask(),
+      ...predict(),
+      set({ inset: 3, heightRow: 0, areaRow: 0, volumeRows: 1, heightMark: 0, blade: 0 }),
+      move({ split: 1 }, 1.05),
+      say('На середине высоты шкала показывает 1/8 сверху и 7/8 снизу. Передвиньте разрез, чтобы две части шкалы стали равными.'),
+    ],
+  },
+  {
     id: 'similar-volumes',
     part: 0,
     question: 'Почему объём меняется как куб масштаба?',
@@ -137,20 +150,8 @@ const steps: readonly Step[] = [
       ...predict('Справа верхняя пирамида. Разделим обе высоты на n слоёв. Как соотносятся площади оснований призм и толщины слоёв?'),
       reveal({ layerInk: 1 }, 0.9),
       say(
-        'Площадь основания призмы ×k², толщина ×k. Обе оценки ×k³. Зазор Sh/n для целой пирамиды стремится к нулю, поэтому и объёмы относятся как k³.',
+        'Площади оснований призм меняются в k² раз, толщины — в k раз. Обе оценки объёма меняются в k³ раз. Зазор Sh/n стремится к нулю, поэтому объём верхней пирамиды составляет k³ от объёма всей пирамиды.',
       ),
-    ],
-  },
-  {
-    id: 'split-volumes',
-    part: 0,
-    question: 'Куда сдвинуть разрез, чтобы объёмы сравнялись?',
-    drag: true,
-    actions: [
-      ask(),
-      set({ scene: 0, inset: 3, volumeRows: 1, heightMark: 0, blade: 0 }),
-      move({ split: 1 }, 1.05),
-      say('На середине высоты доли объёма 1/8 и 7/8. Передвиньте разрез, чтобы две части шкалы стали равными.'),
     ],
   },
   {
@@ -160,7 +161,7 @@ const steps: readonly Step[] = [
     branches: ['from-base'],
     actions: [
       ask(),
-      set({ inset: 0, heightRow: 0, areaRow: 0, volumeRows: 0, heightMark: 1, blade: 1, split: 0 }),
+      set({ scene: 0, inset: 0, heightRow: 0, areaRow: 0, volumeRows: 0, heightMark: 1, blade: 1, split: 0 }),
       ...predict('Запишите уравнение для доли высоты k.'),
       move({ cut: HALF_VOLUME }, 1.05),
       set({ inset: 3, heightRow: 1, areaRow: 1, volumeRows: 1 }),

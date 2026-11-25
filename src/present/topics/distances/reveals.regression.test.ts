@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { dist, dot, sub } from '../../../geometry/vec';
+import { advance, compileShow, goToPart, opening, pressNext, settle, shellOf, stateOf } from '../../engine/player';
 import { compile, stateAt, wordsAt, type State } from '../../engine/timeline';
 import { reading } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
 import { frame } from './frame';
 import { HEIGHT, lower, M, N, TILTED_PLANE, trackPair } from './model';
 import { BASE, BRANCHES, STEPS } from './story';
+import { topic } from './topic';
 
 let base = BASE;
 const route = Object.fromEntries(
@@ -21,6 +23,53 @@ const labels = (state: State, id: string) =>
   frame(state, id).views.flatMap((v) => v.labels?.filter((l) => (l.opacity ?? 1) > 0).map((l) => l.text) ?? []);
 
 describe('The distance lesson gives the class the evidence before naming the answer', () => {
+  it('carries both ends from the opening attempt into the fixed-Q example on the main route', () => {
+    const show = compileShow(topic);
+    const preview = opening(show);
+    const open = advance(show, pressNext(show, preview), 10);
+    expect(shellOf(show, open)).toMatchObject({ stepId: 'open', atRest: true });
+    for (const s of [-5, -1, 0, 2, 5]) {
+      for (const t of [-5, -1, 0, 2, 5]) {
+        const attempt = settle(show, open, { s, t }, null);
+        const fixed = pressNext(show, attempt);
+        expect(shellOf(show, fixed).stepId).toBe('fixed-q');
+        expect(stateOf(show, fixed)).toEqual(stateOf(show, attempt));
+        const prediction = advance(show, fixed, 10);
+        expect(shellOf(show, prediction).holding).toBe(true);
+        expect(stateOf(show, prediction)).toMatchObject({ s: -0.4, t: 5 });
+      }
+    }
+
+    const visited = new Set<string>();
+    let position = open;
+    for (let i = 0; i < 60; i++) {
+      const view = shellOf(show, position);
+      visited.add(view.stepId);
+      if (!view.canGoNext) break;
+      position = advance(show, advance(show, pressNext(show, position), 10), 10);
+    }
+    expect([...visited]).toEqual([
+      'open',
+      'fixed-q',
+      'one-right',
+      'plane-through-a',
+      'project-b',
+      'construct',
+      'common-perpendicular',
+      'minimum',
+      'equal',
+      'cube',
+      'cube-foot',
+      'rectangle',
+      'rectangle-proof',
+      'return-cube',
+    ]);
+    expect(shellOf(show, position)).toMatchObject({ canGoNext: false, atRest: true });
+    const plane = goToPart(show, position, 3);
+    expect(shellOf(show, plane)).toMatchObject({ stepId: 'plane-foot', entering: true, answer: null });
+    expect(stateOf(show, plane)).toEqual({ ...BASE, scene: 1 });
+  });
+
   it('places S visibly above the whole plane patch during the prediction, without giving away H', () => {
     const s = atHold('plane-foot');
     const scene = frame(s, 'plane-foot').views[0];
@@ -57,11 +106,11 @@ describe('The distance lesson gives the class the evidence before naming the ans
   });
 
   it('separates the perpendicular to line a from the perpendicular to the lower plane', () => {
-    const seek = route.seek;
-    const asked = seek.questions[0].time;
+    const fixed = route['fixed-q'];
+    const firstHold = fixed.holds[0].at;
     let previous = Number.POSITIVE_INFINITY;
     for (let i = 0; i <= 36; i++) {
-      const length = trackPair(stateAt(seek, asked + ((seek.duration - asked) * i) / 36)).length;
+      const length = trackPair(stateAt(fixed, (firstHold * i) / 36)).length;
       expect(length).toBeLessThanOrEqual(previous + 1e-10);
       previous = length;
     }

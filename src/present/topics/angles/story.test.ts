@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { cross, dist, dot, unit, type Vec } from '../../../geometry/vec';
+import { cross, dist, dot, sub, unit, type Vec } from '../../../geometry/vec';
+import { advance, choose, compileShow, goToPart, opening, pressNext, stateOf } from '../../engine/player';
 import { compile, stateAt, wordsAt, type State } from '../../engine/timeline';
 import type { DiagramHand, DiagramView } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
 import { angleAt } from '../../fx/geo';
 import { anglesFrame } from './frame';
-import { book, CUBE, inclination, pyramid, PYRAMID_HALF_SIDE, SQUARE_CUT, TRANSFER_NARROW, TRANSFER_WIDE } from './model';
+import { book, CUBE, inclination, O, pyramid, PYRAMID_HALF_SIDE, SQUARE_CUT, TRANSFER_NARROW, TRANSFER_WIDE } from './model';
 import { BASE, BRANCHES, STEPS } from './story';
+import { topic } from './topic';
 
 const rest = new Map<string, State>();
 const timelines = STEPS.map((step) => {
@@ -278,6 +280,45 @@ describe('choosing constructions and transferring the comparison', () => {
     const changedOpening = restingFrame('book-opening', wider.set);
     expect(changedOpening.rows?.opening).toBe('150°');
     expect(changedOpening.rows?.planes).toBe('30°');
+  });
+
+  it('previews each pair of rays, checks it against AB and clears the prediction on the next step', () => {
+    const show = compileShow(topic);
+    const start = goToPart(show, opening(show), 3);
+    const nextStop = (position: ReturnType<typeof opening>) => advance(show, advance(show, pressNext(show, position), 10), 2);
+    const waitingForRays = nextStop(nextStop(nextStop(start)));
+    const waitingState = stateOf(show, waitingForRays);
+    const holding = anglesFrame(waitingState, 'pyramid-face');
+    const { A, B, M, S } = pyramid(waitingState.height);
+    const hinge = sub(B, A);
+    const choices = holding.choices![0].options;
+    expect(choices.every((option) => !option.selected)).toBe(true);
+    expect(graphVertex(holding.views[0], 'M')).toEqual(M);
+    for (const [id, origin, first, second, perpendicular, feedback] of [
+      ['face-rays-edge', A, S, O, [false, false], 'угол ребра SA'],
+      ['face-rays-hinge', M, S, B, [true, false], 'луч MB идёт вдоль AB'],
+      ['face-rays-section', M, S, O, [true, true], 'Оба перпендикулярны AB'],
+    ] as const) {
+      const selected = choices.find((option) => option.id === id)!;
+      const guess = choose(show, waitingForRays, selected.set);
+      const preview = anglesFrame(stateOf(show, guess), 'pyramid-face');
+      expect(preview.choices![0].options.filter((option) => option.selected).map((option) => option.id)).toEqual([id]);
+      const arrows = preview.views[0].lines!.filter((line) => line.arrow);
+      expect(arrows.map((line) => line.points)).toEqual([
+        [origin, first],
+        [origin, second],
+      ]);
+      expect([first, second].map((point) => dot(hinge, sub(point, origin)) === 0)).toEqual(perpendicular);
+      expect(preview.rows?.faceBase).toBeUndefined();
+      expect(preview.instruction).toBeUndefined();
+      expect(preview.views[0].handles).toHaveLength(0);
+      const checked = nextStop(guess);
+      const revealed = anglesFrame(stateOf(show, checked), 'pyramid-face');
+      expect(revealed.instruction).toContain(feedback);
+      expect(revealed.rows?.faceBase).toBe('45°');
+      expect(revealed.views[0].lines!.some((line) => line.arrow)).toBe(false);
+      expect(stateOf(show, nextStop(checked)).faceRayChoice).toBe(0);
+    }
   });
 
   it('shows the selected square-pyramid construction in both views after the height changes', () => {

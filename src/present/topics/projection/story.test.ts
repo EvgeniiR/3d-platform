@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import english from '../../../i18n/en.json';
 import { compile, stateAt, type Timeline } from '../../engine/timeline';
-import { compileShow, opening } from '../../engine/player';
+import { advance, compileShow, goToPart, opening, pressBack, pressNext, settle, shellOf, stateOf } from '../../engine/player';
 import { caption, rangeOf } from './claims';
 import { sunNameRoom } from './model';
 import { HOME, PYRAMID_SUN } from './story';
@@ -25,6 +25,51 @@ describe('the projection story', () => {
     expect(parts).toEqual([...parts].sort((a, b) => a - b));
     expect(new Set(parts)).toEqual(new Set(topic.parts.keys()));
     expect(topic.steps.at(-1)!.question).toBe(topic.steps[0].question);
+  });
+
+  it('opens each heading on its own prepared question and rewinds to that frame', () => {
+    const openingRest = opening(show);
+    const entries = [
+      { id: 'open', question: topic.steps[0].question, setup: { ink: 1, sunVis: 0, table: 0 } },
+      { id: 'len', question: 'Тень ребра такой же длины, как ребро?', setup: { fLen: 1, sunVis: 1, table: 0, grip: 0 } },
+      {
+        id: 'trap',
+        question: 'На листе прямые пересекаются. А на самом деле?',
+        setup: { fTrap: 1, trapRay: 0, real: 0, row_cross: 0, row_ratio: 1, grip: 0 },
+      },
+    ];
+    const dirty = settle(show, { ...openingRest, step: 3, time: show.timelines[3].duration }, { u: 0.5, v: 0.2 }, 'A dragged answer.');
+    entries.forEach(({ id, question, setup }, part) => {
+      const start = goToPart(show, openingRest, part);
+      expect(goToPart(show, dirty, part)).toEqual(start);
+      expect(shellOf(show, start)).toMatchObject({
+        stepId: id,
+        part,
+        entering: true,
+        question,
+        questionOpacity: 1,
+        answer: null,
+        progress: [0, 0, 0],
+        canGoBack: false,
+      });
+      expect(stateOf(show, start)).toMatchObject(setup);
+      const playing = pressNext(show, start);
+      expect(stateOf(show, playing)).toEqual(stateOf(show, start));
+      expect(pressNext(show, playing)).toBe(playing);
+      const stop = advance(show, playing, 100);
+      expect(advance(show, pressBack(show, stop), 100)).toEqual(start);
+    });
+  });
+
+  it('keeps the linear transitions before the prepared questions', () => {
+    for (const part of [1, 2]) {
+      const entry = goToPart(show, opening(show), part);
+      const previous = { ...opening(show), step: entry.step - 1, time: show.timelines[entry.step - 1].duration };
+      const playing = pressNext(show, previous);
+      expect(playing.time).toBe(0);
+      expect(entry.time).toBeGreaterThan(playing.time);
+      expect(advance(show, pressBack(show, advance(show, playing, 100)), 100).step).toBe(previous.step);
+    }
   });
 
   it('gives every step an id of its own and an answer at its end', () => {

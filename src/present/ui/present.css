@@ -787,6 +787,17 @@
   margin-bottom: max(4px, calc(10 * var(--u)));
 }
 
+/* The part buttons have a fixed 40px minimum, so the original projection band needs a
+   smaller gap below them and a type-size ceiling that leaves room for a multiline answer. */
+.present:not([data-diagram]) .present__title--navigable .present__heading {
+  margin-bottom: calc(4 * var(--u));
+}
+
+.present:not([data-diagram]) .present__title--navigable .present__answer {
+  font-size: min(calc(38 * var(--a)), max(calc(var(--words) / 40), calc(28 * var(--u))), max(12px, calc(46 * var(--u) - 10px)));
+  line-height: 1.08;
+}
+
 .present .present__part-navigation {
   flex: 1;
   min-width: 0;

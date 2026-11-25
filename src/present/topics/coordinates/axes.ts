@@ -120,6 +120,7 @@ export function axesFrame(s: State, step: string): DiagramFrame {
     rows.unitRule = '1 по x = 1 по y = 1 по z';
     rows.axisDirection = 'z ∥ CC′, CC′ ⟂ (ABC)';
     rows.axisangle = bearingLabel(s.angle);
+    if (s.angle === 90) rows.pair = 'x ⟂ y';
   }
   if (s.gram > 0) {
     rows.axisangle = '60°';
@@ -142,8 +143,8 @@ export function axesFrame(s: State, step: string): DiagramFrame {
             {
               label: 'Направление оси y',
               options: [
-                { id: 'edge', label: 'Вдоль AC', set: { angle: 60 }, selected: s.angle === 60 },
-                { id: 'perpendicular', label: 'Перпендикулярно AB', set: { angle: 90 }, selected: s.angle === 90 },
+                { id: 'edge', label: '60°', set: { angle: 60 }, selected: s.angle === 60 },
+                { id: 'perpendicular', label: '90°', set: { angle: 90 }, selected: s.angle === 90 },
               ],
             },
           ]

@@ -77,6 +77,7 @@ export const BASE: State = {
   stretch: 1,
   edgeTriangle: 0,
   faceTriangle: 0,
+  faceRayChoice: 0,
   profiles: 0,
   profileChoice: 0,
   transferReveal: 0,
@@ -255,7 +256,12 @@ export const STEPS: readonly Step[] = [
     question: 'Что круче — грань SAB или ребро SA?',
     actions: [
       ask(),
-      hold('Грань и основание сходятся вдоль AB, как страницы у корешка. В какой точке AB провести лучи поперёк этого ребра?'),
+      {
+        kind: 'hold',
+        text: 'Грань SAB и основание сходятся вдоль AB. Точка M — середина AB. Выберите пару лучей для измерения угла между гранью и основанием.',
+        interactive: true,
+        keepChoices: true,
+      },
       move({ faceTriangle: 1 }, 0.85, 'ink'),
       say(
         'В середине M ребра AB высота SM грани и отрезок OM в квадрате перпендикулярны AB. При общей высоте SO и OM < OA получаем SO/OM > SO/OA. Поэтому ∠SMO > ∠SAO.',

@@ -2,7 +2,7 @@ import type { Action, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
 import { FIRST_TIE, SECOND_TIE } from './model';
 
-export const TITLE = 'Почему путь по пяти граням бывает короче пути по трём?';
+export const TITLE = 'Как пауку найти кратчайший путь по поверхности комнаты?';
 export const PARTS = ['Путь на поверхности', 'Комната Дьюдени', 'Как сравнить все пути'];
 export const GUIDE = {
   prerequisites: 'Неравенство треугольника, теорема Пифагора, подобие треугольников.',
@@ -81,7 +81,7 @@ export const STEPS: Step[] = [
     id: 'room',
     part: 0,
     entry: { ...BASE },
-    question: 'Как пауку найти кратчайший путь по поверхности комнаты?',
+    question: TITLE,
     actions: [
       ask,
       say('Комната 30 × 12 × 12. На средних вертикалях противоположных торцов сидят паук в единице от потолка и муха в единице от пола.'),

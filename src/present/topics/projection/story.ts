@@ -240,7 +240,7 @@ const aim = (x: number, y: number, z: number, u: number, v: number, height: numb
 });
 
 const AUTHORED: readonly Step[] = [
-  { id: 'open', part: 0, question: TRUST, actions: [ask(), say('Это куб. Но квадраты здесь только две грани из шести.')] },
+  { id: 'open', part: 0, entryAtQuestion: true, question: TRUST, actions: [ask(), say('Это куб. Но квадраты здесь только две грани из шести.')] },
   {
     id: 'shadow',
     part: 0,
@@ -293,6 +293,7 @@ const AUTHORED: readonly Step[] = [
   },
   {
     id: 'len',
+    entryAtQuestion: true,
     drag: true,
     part: 1,
     question: 'Тень ребра такой же длины, как ребро?',
@@ -445,6 +446,7 @@ const AUTHORED: readonly Step[] = [
   },
   {
     id: 'trap',
+    entryAtQuestion: true,
     part: 2,
     question: 'А если прямые лежат в одной плоскости?',
     actions: [

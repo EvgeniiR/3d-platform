@@ -72,6 +72,7 @@ describe('the classroom sequence', () => {
     for (const [step, key] of [
       ['half-height', 'heightRow'],
       ['four-squares', 'tiles'],
+      ['split-volumes', 'volumeRows'],
       ['similar-volumes', 'layerInk'],
       ['move-apex', 'shear'],
       ['equal-layers', 'layerInk'],
@@ -92,6 +93,29 @@ describe('the classroom sequence', () => {
     const proof = show.timelines[index('half-proof')];
     expect(stateAt(proof, proof.holds[0].at).cut).not.toBe(HALF_VOLUME);
     expect(proof.end.cut).toBe(HALF_VOLUME);
+  });
+
+  it('reveals the volume fractions after the area and lets the class find equal shares before proving the scale law', () => {
+    const area = classroomRest('four-squares');
+    const question = advance(show, pressNext(show, area), 10);
+    expect(shellOf(show, question)).toMatchObject({ stepId: 'split-volumes', holding: true, answer: null });
+    expect(volumeFrame(stateOf(show, question), 'split-volumes').rows).toEqual({ height: '1/2', area: '1/4' });
+
+    const observation = advance(show, pressNext(show, advance(show, question, 1)), 10);
+    const midpoint = stateOf(show, observation);
+    const pictured = volumeFrame(midpoint, 'split-volumes');
+    expect(pictured.rows).toEqual({ upper: '1/8', lower: '7/8' });
+
+    const grip = pictured.views[0].handles![0];
+    const moved = grip.move(hand(HALF_VOLUME - midpoint.cut), midpoint);
+    const landed = grip.settle!({ ...midpoint, ...moved });
+    const balanced = settle(show, observation, landed.held, landed.answer);
+    expect(volumeFrame(stateOf(show, balanced), 'split-volumes').rows).toEqual({ upper: '1/2', lower: '1/2' });
+    expect(shellOf(show, balanced).answer).not.toContain('∛');
+
+    const prismQuestion = advance(show, pressNext(show, balanced), 10);
+    expect(shellOf(show, prismQuestion)).toMatchObject({ stepId: 'similar-volumes', holding: true, answer: null });
+    expect(volumeFrame(stateOf(show, prismQuestion), 'similar-volumes').rows).toEqual({ height: '1/2' });
   });
 
   it('renders special cuts exactly, distinguishes close readings and measures the complementary height from the base', () => {

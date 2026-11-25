@@ -48,6 +48,8 @@ export interface Step {
   readonly actions: readonly Action[];
   /** Complete initial frame for a first step that can be entered from the part navigation. */
   readonly entry?: State;
+  /** A part starts at its first question when selected. Linear playback includes the setup. */
+  readonly entryAtQuestion?: true;
   /** This step completes the route. Its following steps are reached through their part buttons. */
   readonly end?: boolean;
   /** At rest the teacher may take the scene by hand. */

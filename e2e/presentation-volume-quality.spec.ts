@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { expectDiagramCaptionsToFit, press } from './presentationHelpers';
+import { dragDiagramHandle, expectDiagramCaptionsToFit, press } from './presentationHelpers';
 
 test('prism bounds support the first cubic result and the short route ends with an exact transfer', async ({ page }) => {
   const board = test.info().project.name === 'board';
@@ -31,6 +31,16 @@ test('prism bounds support the first cubic result and the short route ends with 
   await start('four-squares', true);
   await check();
   await rest();
+  await start('split-volumes', true);
+  await expect(reading('area')).toHaveText('1/4');
+  await expect(row('upper')).toBeHidden();
+  await expect(row('lower')).toBeHidden();
+  await check();
+  await rest();
+  await expect(reading('upper')).toHaveText('1/8');
+  await expect(reading('lower')).toHaveText('7/8');
+  await dragDiagramHandle(page, root.locator('.present__diagram-handle'), 0, 72);
+  await expect(reading('upper')).not.toHaveText('1/8');
   await start('similar-volumes', true);
   await expect(row('volumeLaw')).toBeHidden();
   await expect(choice('three-quarter-height')).toBeHidden();
@@ -71,8 +81,6 @@ test('prism bounds support the first cubic result and the short route ends with 
   await expect(ratio).toHaveAttribute('aria-pressed', 'true');
   await expect(reading('volumeLaw')).toHaveText('k³ = 27/64');
 
-  await start('split-volumes');
-  await expect(reading('upper')).toHaveText('1/8');
   await start('half-proof', true);
   await check();
   await rest();

@@ -3,7 +3,7 @@ import type { Branch, Step, Table } from '../../engine/topic';
 import { TILTED_PLANE } from './model';
 
 export const TITLE = 'Где скрещивающиеся прямые ближе всего друг к другу?';
-export const PARTS = ['Точка и плоскость', 'Два подвижных конца', 'Общий перпендикуляр', 'Куб и прямоугольный параллелепипед'];
+export const PARTS = ['Два подвижных конца', 'Общий перпендикуляр', 'Куб и прямоугольный параллелепипед', 'Точка и плоскость'];
 export const GUIDE = {
   prerequisites: 'Теорема Пифагора, параллельность и перпендикулярность в пространстве, площадь треугольника, синус острого угла.',
   outcomes: 'Построить общий перпендикуляр, доказать, что он кратчайший, и найти его длину в кубе и прямоугольном параллелепипеде.',
@@ -71,7 +71,6 @@ export const BASE: State = {
 const ask = (): Action => ({ kind: 'ask' });
 const say = (text: string): Action => ({ kind: 'say', text });
 const hold = (text: string, interactive = false): Action => ({ kind: 'hold', text, interactive });
-const wait = (duration: number): Action => ({ kind: 'wait', duration });
 const put = (set: State): Action => ({ kind: 'put', set, world: true });
 const move = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'body', set, duration });
 const fade = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'fade', set, duration });
@@ -88,69 +87,16 @@ export const STEPS: readonly Step[] = [
     entry: BASE,
     question: TITLE,
     drag: true,
-    actions: [ask(), say('Выберите на каждой прямой по точке. Соедините их и попробуйте укоротить отрезок PQ.')],
-  },
-  {
-    id: 'plane-foot',
-    part: 0,
-    question: 'Точка S вне плоскости α. Какая точка плоскости ближе всего к S?',
-    drag: true,
-    actions: [
-      ...scene(1),
-      ask(),
-      hold('Куда по плоскости α передвинуть точку X?'),
-      fade({ footShow: 1 }, 0.9),
-      move({ x: 0, y: 0 }, 1.4),
-      say('В основании перпендикуляра H отрезок SX достигает наименьшей длины. Здесь SH = 3 см.'),
-    ],
-  },
-  {
-    id: 'slope',
-    part: 0,
-    question: 'Как сравнить все наклонные с перпендикуляром?',
-    drag: true,
-    branches: ['circle'],
-    actions: [
-      ask(),
-      move({ x: 2.4, y: 3.2 }, 1.15),
-      fade({ witness: 1, profile: 1 }, 0.65),
-      say('SX² = SH² + HX² по теореме Пифагора. При HX > 0 наклонная SX длиннее SH.'),
-    ],
-  },
-  {
-    id: 'outside',
-    part: 0,
-    question: 'Что меняется, когда S проходит над краем грани?',
-    drag: true,
-    actions: [
-      ...scene(2),
-      ask(),
-      hold('Передвиньте S за край квадрата. Что произойдёт с расстояниями до грани и до плоскости?', true),
-      move({ faceX: 4 }, 1.75),
-      put({ faceKnown: 1 }),
-      say('Для любой точки X грани SX² = SH² + HX². Значит, ищем ближайшую к H точку грани. Если H за краем, это E, и SE > SH = 3 см.'),
-    ],
-  },
-  {
-    id: 'seek',
-    part: 1,
-    entry: BASE,
-    question: 'Как движутся P и Q, пока PQ укорачивается?',
-    drag: true,
-    actions: [
-      ask(),
-      move({ s: -0.4, t: 5 }, 1.2),
-      say('Каждая точка свободно движется по своей прямой. Можно сначала закрепить одну из них.'),
-    ],
+    actions: [ask(), say('Передвигайте P и Q вдоль их прямых. Попробуйте укоротить отрезок PQ.')],
   },
   {
     id: 'fixed-q',
-    part: 1,
-    question: 'Для численного примера закрепим Q в показанном положении. Где на a поставить P?',
+    part: 0,
+    question: 'Если закрепить Q, где на прямой a поставить P?',
     actions: [
       ask(),
-      wait(0.85),
-      hold('Укажите ближайшее положение точки P.'),
+      move({ s: -0.4, t: 5 }, 1.2),
+      hold('Закрепим Q в показанном положении. Обсудите, как найти ближайшую к Q точку на прямой a.'),
       move({ s: 3 }, 1.45),
       fade({ testAngles: 1 }, 0.55),
       hold('T — другая точка прямой a. Сравните QT и QP, пользуясь прямым углом при P.'),
@@ -162,7 +108,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'one-right',
-    part: 1,
+    part: 0,
     question: 'PQ перпендикулярен прямой a. Достаточно ли этого для минимума?',
     drag: true,
     actions: [
@@ -177,7 +123,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'plane-through-a',
-    part: 2,
+    part: 1,
     entry: { ...BASE, auxiliary: 1, tilt: TILTED_PLANE, pairVisible: 0, plane: 1 },
     question: 'Как уравнять высоты точек прямой b?',
     actions: [
@@ -191,7 +137,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'project-b',
-    part: 2,
+    part: 1,
     question: 'Почему проекция b′ сохраняет направление b?',
     actions: [
       ask(),
@@ -205,7 +151,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'construct',
-    part: 2,
+    part: 1,
     question: 'Почему a и b′ обязательно встретятся?',
     actions: [
       ask(),
@@ -219,7 +165,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'common-perpendicular',
-    part: 2,
+    part: 1,
     question: 'Как провести общий перпендикуляр через M?',
     actions: [
       ask(),
@@ -232,7 +178,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'minimum',
-    part: 2,
+    part: 1,
     question: 'Почему PQ ≥ MN?',
     drag: true,
     actions: [
@@ -245,7 +191,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'equal',
-    part: 2,
+    part: 1,
     question: 'Сколько пар точек дают эту наименьшую длину?',
     drag: true,
     branches: ['segments'],
@@ -260,7 +206,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'cube',
-    part: 3,
+    part: 2,
     entry: { ...BASE, scene: 3 },
     question: 'Как найти расстояние между прямыми AB и DA₁ в кубе?',
     actions: [
@@ -274,7 +220,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'cube-foot',
-    part: 3,
+    part: 2,
     question: 'Где этот перпендикуляр в квадрате ADD₁A₁?',
     actions: [
       ask(),
@@ -286,7 +232,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'rectangle',
-    part: 3,
+    part: 2,
     question: 'А если растянуть квадратную грань в прямоугольник?',
     drag: true,
     actions: [
@@ -300,7 +246,7 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'rectangle-proof',
-    part: 3,
+    part: 2,
     question: 'Как вычислить AM при AD = 4 см и AA₁ = 3 см?',
     actions: [
       ask(),
@@ -312,13 +258,55 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'return-cube',
-    part: 3,
+    part: 2,
+    end: true,
     question: 'Как проверить ответ для куба с ребром 3 см?',
     actions: [
       ask(),
       fade({ area: 0 }, 0.4),
       move({ width: 3 }, 1.15),
       say('M — середина DA₁. Отрезок AM перпендикулярен AB и DA₁, а его длина равна 3√2/2 см. Проверьте построение в рабочей области.'),
+    ],
+  },
+  {
+    id: 'plane-foot',
+    part: 3,
+    entry: { ...BASE, scene: 1 },
+    question: 'Точка S вне плоскости α. Какая точка плоскости ближе всего к S?',
+    drag: true,
+    actions: [
+      ask(),
+      hold('Куда по плоскости α передвинуть точку X?'),
+      fade({ footShow: 1 }, 0.9),
+      move({ x: 0, y: 0 }, 1.4),
+      say('В основании перпендикуляра H отрезок SX достигает наименьшей длины. Здесь SH = 3 см.'),
+    ],
+  },
+  {
+    id: 'slope',
+    part: 3,
+    question: 'Как сравнить все наклонные с перпендикуляром?',
+    drag: true,
+    branches: ['circle'],
+    actions: [
+      ask(),
+      move({ x: 2.4, y: 3.2 }, 1.15),
+      fade({ witness: 1, profile: 1 }, 0.65),
+      say('SX² = SH² + HX² по теореме Пифагора. При HX > 0 наклонная SX длиннее SH.'),
+    ],
+  },
+  {
+    id: 'outside',
+    part: 3,
+    question: 'Что меняется, когда S проходит над краем грани?',
+    drag: true,
+    actions: [
+      ...scene(2),
+      ask(),
+      hold('Передвиньте S за край квадрата. Что произойдёт с расстояниями до грани и до плоскости?', true),
+      move({ faceX: 4 }, 1.75),
+      put({ faceKnown: 1 }),
+      say('Для любой точки X грани SX² = SH² + HX². Значит, ищем ближайшую к H точку грани. Если H за краем, это E, и SE > SH = 3 см.'),
     ],
   },
 ];

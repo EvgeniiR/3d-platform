@@ -6,6 +6,7 @@ test('paths can predict a strip crossing, inspect the complete audit and select 
   const board = test.info().project.name === 'board';
   await page.setViewportSize(board ? { width: 1280, height: 960 } : { width: 1920, height: 1080 });
   await page.goto('/?lang=en&low=0#presentation=paths');
+  await expect(page).toHaveTitle('How can the spider find the shortest path along the room’s surface?');
   const root = page.locator('.present');
   const state = root.locator('.present__title');
   const labels = root.locator('.present__diagram-annotations');

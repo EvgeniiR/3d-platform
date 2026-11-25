@@ -1,16 +1,26 @@
 import type { Topic } from './engine/topic';
 
-const topics: Readonly<Record<string, () => Promise<{ topic: Topic }>>> = {
-  projection: () => import('./topics/projection/topic'),
-  sections: () => import('./topics/sections/topic'),
-  angles: () => import('./topics/angles/topic'),
-  distances: () => import('./topics/distances/topic'),
-  volume: () => import('./topics/volume/topic'),
-  paths: () => import('./topics/paths/topic'),
-  coordinates: () => import('./topics/coordinates/topic'),
+interface PresentationRoute {
+  readonly load: () => Promise<{ topic: Topic }>;
+  readonly entryStep?: string;
+}
+
+const loadSections = () => import('./topics/sections/topic');
+
+const routes: Readonly<Record<string, PresentationRoute>> = {
+  projection: { load: () => import('./topics/projection/topic') },
+  sections: { load: loadSections },
+  'sections-by-traces': { load: loadSections, entryStep: 'projection' },
+  angles: { load: () => import('./topics/angles/topic') },
+  distances: { load: () => import('./topics/distances/topic') },
+  volume: { load: () => import('./topics/volume/topic') },
+  paths: { load: () => import('./topics/paths/topic') },
+  coordinates: { load: () => import('./topics/coordinates/topic') },
 };
 
 /** A URL selects one published show. Unknown ids, including inherited property names, stay unknown. */
-export function loadTopic(id: string): Promise<Topic> | null {
-  return Object.hasOwn(topics, id) ? topics[id]().then((module) => module.topic) : null;
+export function loadPresentation(id: string): Promise<{ topic: Topic; entryStep?: string }> | null {
+  if (!Object.hasOwn(routes, id)) return null;
+  const { load, entryStep } = routes[id];
+  return load().then(({ topic }) => ({ topic, entryStep }));
 }

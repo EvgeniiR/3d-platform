@@ -63,7 +63,7 @@ export interface Position extends HandValues {
   readonly time: number;
   readonly rate: number;
   readonly branch: BranchPlay | null;
-  /** The preview of an authored entry, before any actions play. */
+  /** The preview of an authored part before playback starts. */
   readonly entering?: true;
   /** The earliest step of this visit, reached by opening a part directly. */
   readonly visitStart?: number;
@@ -80,20 +80,32 @@ export function compileShow(topic: Topic): Show {
   const baseKeys = Object.keys(topic.base);
   let state = topic.base;
   const timelines = topic.steps.map((step, index) => {
-    const { entry } = step;
-    if (entry) {
+    const { entry, entryAtQuestion } = step;
+    if (entry || entryAtQuestion) {
       if (seenParts.has(step.part)) throw new Error(`Only the first step in a part may have an entry: ${step.id}`);
+      partEntries[step.part] = index;
+    }
+    if (entry) {
       if (
         Object.keys(entry).length !== baseKeys.length ||
         baseKeys.some((key) => !Object.hasOwn(entry, key) || !Number.isFinite(entry[key]))
       ) {
         throw new Error(`A part entry needs a complete initial state: ${step.id}`);
       }
-      partEntries[step.part] = index;
       state = entry;
     }
     seenParts.add(step.part);
     const timeline = compile(step.actions, state);
+    if (entryAtQuestion) {
+      const question = timeline.questions[0];
+      if (
+        !question ||
+        timeline.holds.some((hold) => hold.at <= question.time) ||
+        timeline.answers.some((answer) => answer.time < question.time && answer.text !== null)
+      ) {
+        throw new Error(`A question entry must have a question before any prediction or answer: ${step.id}`);
+      }
+    }
     state = timeline.end;
     return timeline;
   });
@@ -104,13 +116,22 @@ function atTime(step: number, time: number): Position {
   return { step, time, rate: 0, branch: null, held: null, heldAnswer: null, carried: null };
 }
 
-function atEntry(step: number): Position {
-  return { ...atTime(step, 0), entering: true, visitStart: step };
+function entryTime(show: Show, step: number): number {
+  return show.topic.steps[step].entryAtQuestion ? show.timelines[step].questions[0].time : 0;
+}
+
+function atEntry(show: Show, step: number): Position {
+  return { ...atTime(step, entryTime(show, step)), entering: true, visitStart: step };
 }
 
 /** Nothing plays before the teacher asks. */
-export function opening(show: Show): Position {
-  return show.topic.steps[0].entry ? atEntry(0) : atTime(0, show.timelines[0].duration);
+export function opening(show: Show, entryStep?: string): Position {
+  if (entryStep !== undefined) {
+    const step = show.topic.steps.findIndex(({ id }) => id === entryStep);
+    if (!show.partEntries.includes(step)) throw new Error(`Unknown presentation entry: ${entryStep}`);
+    return atEntry(show, step);
+  }
+  return show.topic.steps[0].entry ? atEntry(show, 0) : atTime(0, show.timelines[0].duration);
 }
 
 function canGoToPart(show: Show, position: Position): boolean {
@@ -120,7 +141,7 @@ function canGoToPart(show: Show, position: Position): boolean {
 export function goToPart(show: Show, position: Position, part: number): Position {
   const step = show.partEntries[part];
   if (step === undefined || !canGoToPart(show, position) || (position.entering && position.step === step)) return position;
-  return atEntry(step);
+  return atEntry(show, step);
 }
 
 /**
@@ -189,8 +210,9 @@ function play(show: Show, position: Position, seconds: number): Position {
       return { ...position, ...stop, rate: 0, carried: null, ...held };
     }
   }
-  if (time <= 0 && position.rate < 0) {
-    if (position.step === (position.visitStart ?? 0)) return atEntry(position.step);
+  const visitEntry = position.step === position.visitStart;
+  if (position.rate < 0 && time <= (visitEntry ? entryTime(show, position.step) : 0)) {
+    if (visitEntry) return atEntry(show, position.step);
     return { ...position, step: position.step - 1, time: show.timelines[position.step - 1].duration, rate: 0, carried: null };
   }
   const { carried } = position;
@@ -258,7 +280,9 @@ export function pressNext(show: Show, position: Position): Position {
     };
   }
   if (isGuarded(position)) return position;
-  if (position.entering) return { ...position, entering: undefined, rate: FORWARD };
+  if (position.entering) {
+    return { ...position, entering: undefined, rate: FORWARD, finishHold: position.time > 0 ? FINISH_GUARD_SECONDS : undefined };
+  }
   if (position.rate > 0)
     return {
       ...position,
@@ -290,14 +314,12 @@ function endsRoute(show: Show, position: Position): boolean {
   return position.step >= show.timelines.length - 1 || show.topic.steps[position.step].end === true;
 }
 
-function canGoBack(show: Show, position: Position): boolean {
-  return (
-    !position.branch && !position.entering && (position.step > (position.visitStart ?? 0) || Boolean(show.topic.steps[position.step].entry))
-  );
+function canGoBack(position: Position): boolean {
+  return !position.branch && !position.entering && (position.step > 0 || position.visitStart === 0);
 }
 
 export function pressBack(show: Show, position: Position): Position {
-  if (!canGoBack(show, position)) return position;
+  if (!canGoBack(position)) return position;
   const stop = mainHoldAt(show.timelines[position.step], position);
   const moving = letGo(show, position, position.step, position.time);
   // The exact hold timestamp may also contain the first action of the reveal.
@@ -381,7 +403,9 @@ export function stateOf(show: Show, position: Position): State {
     return branch.held ? { ...state, ...branch.held } : state;
   }
   const timeline = show.timelines[position.step];
-  if (position.entering) return timeline.start;
+  if (position.entering) {
+    return show.topic.steps[position.step].entryAtQuestion ? stateAt(timeline, position.time) : timeline.start;
+  }
   const stop = mainHoldAt(timeline, position);
   const state = stop?.state ?? stateAt(timeline, position.time);
   if (position.held) return { ...state, ...position.held };
@@ -451,9 +475,10 @@ const through = (done: number, whole: number) => (whole > 0 ? Math.round(unit(do
 function played(show: Show, position: Position): number | null {
   if (position.branch || !position.rate) return null;
   const timeline = show.timelines[position.step];
-  const { time } = position;
-  if (position.rate < 0) return through(time, timeline.duration);
-  const from = timeline.holds.filter((hold) => hold.at <= time + SAME_MOMENT).at(-1)?.at ?? 0;
+  const { step, time } = position;
+  const start = step === position.visitStart ? entryTime(show, step) : 0;
+  if (position.rate < 0) return through(time - start, timeline.duration - start);
+  const from = timeline.holds.filter((hold) => hold.at <= time + SAME_MOMENT).at(-1)?.at ?? start;
   return through(time - from, nextStop(timeline, time).time - from);
 }
 
@@ -474,7 +499,11 @@ export function shellOf(show: Show, position: Position): ShellView {
       ? { question: topic.branches[branch.id].label, questionAt: 0, answer: null, answerAt: 0, waiting: null, waitingOpacity: 0 }
       : wordsAt(timeline, branch ? topic.branches[branch.id].question : step.question, time, stop);
   const first = atRest && position.step === 0;
-  const sameQuestion = position.step === position.visitStart && words.question === step.question && words.questionAt === 0;
+  const atQuestionEntry = step.entryAtQuestion === true;
+  const sameQuestion =
+    position.step === position.visitStart &&
+    words.questionAt === entryTime(show, position.step) &&
+    (atQuestionEntry || words.question === step.question);
   const answer = entering ? null : (atRest || branchFinished) && heldAnswer !== null ? heldAnswer : words.answer;
   const done = (index: number) =>
     index >= (position.visitStart ?? 0) && (index < position.step || (index === position.step && (atRest || branch !== null)));
@@ -487,13 +516,13 @@ export function shellOf(show: Show, position: Position): ShellView {
     }),
     entering,
     canGoToPart: canGoToPart(show, position),
-    question: entering ? step.question : words.question,
+    question: entering && !atQuestionEntry ? step.question : words.question,
     questionOpacity: branch || first || entering || sameQuestion ? 1 : unit((time - words.questionAt) / QUESTION_SECONDS),
     answer,
     answerOpacity: answer === null ? 0 : first || heldAnswer !== null ? 1 : unit((time - words.answerAt) / ANSWER_SECONDS),
     atRest,
     canChangeTier: canGoToPart(show, position),
-    canGoBack: canGoBack(show, position),
+    canGoBack: canGoBack(position),
     canGoNext: branch ? holding : !(endsRoute(show, position) && atRest),
     nextHeld: branch ? branch.guard > 0 : isGuarded(position),
     holding,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { tr } from '../i18n/messages';
-import { loadTopic } from './catalog';
+import { loadPresentation } from './catalog';
 import { FrameClock } from './engine/clock';
 import {
   advance,
@@ -35,9 +35,9 @@ type Move = (show: Show, position: Position) => Position;
  * The position outlives the stage, which a change of room rebuilds on a canvas of its own: the
  * effects compile their shaders for one room. A frame is not a React render.
  */
-function Player({ topic, theme, onTheme }: { topic: Topic; theme: Theme; onTheme(): void }) {
+function Player({ topic, entryStep, theme, onTheme }: { topic: Topic; entryStep?: string; theme: Theme; onTheme(): void }) {
   const show = useMemo(() => compileShow(topic), [topic]);
-  const position = useRef(opening(show));
+  const position = useRef(opening(show, entryStep));
   const [view, setView] = useState(() => shellOf(show, position.current));
   const scene = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
@@ -201,8 +201,8 @@ function Unknown() {
 }
 
 function Page({ id }: { id: string }) {
-  const loading = useMemo(() => loadTopic(id), [id]);
-  const [topic, setTopic] = useState<Topic | null>(null);
+  const loading = useMemo(() => loadPresentation(id), [id]);
+  const [presentation, setPresentation] = useState<Awaited<typeof loading>>(null);
   const [theme, setTheme] = useState(readTheme);
 
   useEffect(() => {
@@ -210,10 +210,10 @@ function Page({ id }: { id: string }) {
     // A failure reaches the boundary through a render, like any other failure of the page.
     loading?.then(
       (loaded) => {
-        if (current) setTopic(loaded);
+        if (current) setPresentation(loaded);
       },
       (error: unknown) =>
-        setTopic(() => {
+        setPresentation(() => {
           throw error;
         }),
     );
@@ -224,8 +224,8 @@ function Page({ id }: { id: string }) {
 
   useEffect(() => {
     if (!loading) document.title = tr('Такой презентации нет');
-    else if (topic) document.title = tr(topic.title);
-  }, [loading, topic]);
+    else if (presentation) document.title = tr(presentation.topic.title);
+  }, [loading, presentation]);
 
   const switchTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
@@ -235,7 +235,7 @@ function Page({ id }: { id: string }) {
 
   return (
     <main className={`present present--${theme}`} style={ROOMS[theme] as CSSProperties}>
-      {!loading ? <Unknown /> : topic && <Player topic={topic} theme={theme} onTheme={switchTheme} />}
+      {!loading ? <Unknown /> : presentation && <Player {...presentation} theme={theme} onTheme={switchTheme} />}
     </main>
   );
 }

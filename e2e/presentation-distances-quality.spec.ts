@@ -1,6 +1,40 @@
 import { expect, test } from './fixtures';
 import { dragDiagramHandle, expectDiagramCaptionsToFit, press } from './presentationHelpers';
 
+test('takes the opening attempt straight to fixing Q and keeps the point and plane independent', async ({ page }) => {
+  await page.goto('/?lang=en&low=0#presentation=distances');
+  const title = page.locator('.present__title');
+  const next = page.locator('.present__button--next');
+  const grips = page.locator('.present__diagram-handle');
+  const answer = page.locator('.present__answer');
+
+  await expect(title).toHaveAttribute('data-step', 'open');
+  await press(next);
+  await expect(title).toHaveAttribute('data-rest', 'true');
+  await expect(answer).toHaveText('Move P and Q along their lines. Try to shorten segment PQ.');
+  await expect(grips).toHaveCount(2);
+  const reading = page.locator('[data-row="chosen"] .present__diagram-reading');
+  const length = await reading.innerText();
+  await dragDiagramHandle(page, grips.first(), 68, 0);
+  await expect(reading).not.toHaveText(length);
+  await press(next);
+  await expect(title).toHaveAttribute('data-step', 'fixed-q');
+  await expect(title).toHaveAttribute('data-holding', 'true');
+  await expect(page.locator('.present__question')).toContainText('If Q stays fixed');
+  await expect(answer).toHaveText('Fix Q in the position shown. Discuss how to find the point on line a closest to Q.');
+  await expect(grips).toHaveCount(0);
+
+  await press(page.locator('.present__parts').getByRole('button', { name: 'A point and a plane', exact: true }));
+  await expect(title).toHaveAttribute('data-step', 'plane-foot');
+  await expect(answer).toBeEmpty();
+  const marks = page.locator('.present__diagram-annotations');
+  await expect(marks.getByText('S', { exact: true })).toBeVisible();
+  await expect(marks.getByText('H', { exact: true })).toHaveCount(0);
+  await press(next);
+  await expect(title).toHaveAttribute('data-holding', 'true');
+  await expectDiagramCaptionsToFit(page);
+});
+
 test('compares the auxiliary planes and follows the same projection in all three views', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 70_000));
   await page.goto('/?lang=ru&low=0#presentation=distances');

@@ -63,14 +63,14 @@ describe('Distance constructions over their draggable domains', () => {
   });
 
   it('renders both grips on their own lines and preserves the other endpoint when a hand settles', () => {
-    const initial = ends.seek;
-    const grips = frame(initial, 'seek').views[0].handles!;
+    const initial = ends.open;
+    const grips = frame(initial, 'open').views[0].handles!;
     const first = grips[0].move(hand(0.82), initial);
     const second = grips[1].move(hand(-0.64), { ...initial, ...first });
     expect(Object.keys(first)).toEqual(['s']);
     expect(Object.keys(second)).toEqual(['t']);
     const moved = { ...initial, ...first, ...second };
-    const drawn = frame(moved, 'seek');
+    const drawn = frame(moved, 'open');
     const pair = trackPair(moved);
     expect(drawn.views[0].handles!.map((h) => h.at)).toEqual([pair.p, pair.q]);
     expect(isSegment(drawn, pair.p, pair.q)).toBe(true);
@@ -174,7 +174,7 @@ describe('Distance constructions over their draggable domains', () => {
   });
 
   it('separates the projected line endpoints in both the initial view and the completed proof', () => {
-    for (const step of ['open', 'seek', 'fixed-q', 'construct', 'minimum']) {
+    for (const step of ['open', 'fixed-q', 'construct', 'minimum']) {
       const view = frame(ends[step], step).views[0];
       const [ex, ey, ez] = view.eye!;
       // An apparent crossing requires Q - P to be parallel to the eye. The visible rails end at ±6.55.

@@ -26,7 +26,7 @@ Authored lessons that explain an idea, played by the teacher to a class, on thei
 
 `#presentation=<id>` is a hash address of the ordinary page, so hosting, the three documents and offline opening need nothing of their own: the player, independently loaded topics and fonts are in `precache.json` like every asset (D-089). The fonts are declared by the chunk (`ui/fonts.ts`), not in the stylesheet every page loads. The inline script of the page head paints the room of the address before the first frame. `src/main.tsx` reads the hash before anything else. On the route it waits for the language and loads the page alone; it starts no account check, counts no page start and does not import `app/App`. No state is shared with the workspace, so a `hashchange` that changes the presentation or crosses the route reloads the page. An unknown id gets a sentence and a link to the workspace.
 
-The library opens each lesson in its own tab. Exiting at any step returns to the open library, or opens the current workspace in the same tab after a direct visit. At the end of a teaching route, `Topic.workspace` offers the teaching figure through an `#s=` address, which the workspace handles like any incoming link, asking before replacing work and keeping the previous document in recent replacements (`docs/architecture/tasks.md`). `src/app/presentationExit.test.ts` reads the address with the application's own parser.
+The library opens each lesson in its own tab, with `#presentation=sections-by-traces` opening the authored traces part of the sections lesson. Exiting at any step returns to the open library, or opens the current workspace in the same tab after a direct visit. At the end of a teaching route, `Topic.workspace` offers the teaching figure through an `#s=` address, which the workspace handles like any incoming link, asking before replacing work and keeping the previous document in recent replacements (`docs/architecture/tasks.md`). `src/app/presentationExit.test.ts` reads the address with the application's own parser.
 
 A failure of the page ends in `ui/ErrorBoundary.tsx`, not in the workspace's `ui/CrashScreen.tsx`: there is no work to rescue here, and that screen reaches `app/persist`, which would bring the proof chunks to this route. Of the exact layers the route loads only what `geometry/` sits in, for the rule of hidden edges and the vector helpers.
 
@@ -43,7 +43,7 @@ Topic (steps as lists of actions)
 
 ## The frame contract
 
-The picture and the words are pure functions of the playback position, including which side of a prediction the class has reached. Each independently selectable part opens on its authored question and state, so earlier answers and interactions cannot carry across a jump.
+The picture and the words are pure functions of the playback position, including which side of a prediction the class has reached. Each independently selectable part opens on its authored question and state, either from a declared initial frame or at the first question after its linear setup.
 
 - Next starts the following step; in the middle of a step it finishes it; during Back it turns the same frame forward again. It says which, and while the show moves it fills, as a function of the position, towards where a press would take it, since a frame between two actions looks finished. A press in the first moments of a step, or right after the press that finished one, is the second tap of a double and does nothing.
 - A hold stops forward play after a question, until the teacher presses: a guess has to come before what it is about. The world stands still until an authored interactive hold accepts a hand movement or a choice, with branch buttons hidden and the tier and room switches available. A press on the way to a hold takes the show to it, the press at it, which says what it does, plays the demonstration, and a press never skips one; for a second after that press Next takes no other, so that a second tap does not skip what the class waited for. The words of a hold are a function of the time, like any others.
@@ -53,7 +53,7 @@ The picture and the words are pure functions of the playback position, including
 - A question or an answer does not exist before its moment. An answer that only adds to the one on screen keeps that answer's moment and does not fade again.
 - Rest draws nothing, as in D-094: `advance` returns the same position, and the clock draws only when it changed or `invalidate` was called (a press, the hand, a resize, the fonts arriving). A frame is not a React render: the shell renders only when what it shows changes.
 - The tier changes only at a rest or a hold. The first frames of a playing step are measured once, a slow machine takes the cheap tier for good, and a choice by hand ends the measuring; `?low=1` and `?low=0` pin it for a run. The stage is rebuilt on a new canvas, as for a change of room.
-- A reload returns to the topic’s first frame: the position is not saved, and the room and the tier are the only things kept, as device preferences.
+- A reload returns to the entry frame selected by the address, or to the topic’s first frame at its ordinary address; the room and tier are kept as device preferences.
 
 ## What a topic supplies
 

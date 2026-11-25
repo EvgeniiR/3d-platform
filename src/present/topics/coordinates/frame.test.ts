@@ -69,6 +69,14 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
     });
     const trial = STEPS.find((step) => step.id === 'try-rulers')!;
     const timeline = compile(trial.actions, resting('prism'));
+    const prediction = timeline.holds[0];
+    expect(prediction.interactive).toBe(true);
+    const startingTrial = stateAt(timeline, prediction.at);
+    expect(startingTrial.angle).toBe(60);
+    expect(frame(startingTrial, trial.id).views[1].handles).toHaveLength(1);
+    expect(frame(startingTrial, trial.id).rows?.pair).toBeUndefined();
+    expect(wordsAt(timeline, trial.question, prediction.at, prediction).answer).toBeNull();
+    expect(frame(timeline.end, trial.id).rows?.pair).toBe('x ⟂ y');
     expect(wordsAt(timeline, trial.question, timeline.duration).answer).toBe(RIGHT_AXES);
     const initial = resting('try-rulers');
     const view = frame(initial, 'try-rulers').views[1];

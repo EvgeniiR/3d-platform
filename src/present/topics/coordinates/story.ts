@@ -71,7 +71,13 @@ export const STEPS: readonly Step[] = [
     id: 'try-rulers',
     part: 0,
     question: 'Куда направить вторую ось?',
-    actions: [cut({ plate: 1 }), ask, move({ angle: 90 }, 1.2), say(RIGHT_AXES)],
+    actions: [
+      cut({ plate: 1 }),
+      ask,
+      { kind: 'hold', text: 'Поверните ось y на виде сверху. При каком угле оси x и y перпендикулярны?', interactive: true },
+      move({ angle: 90 }, 1.2),
+      say(RIGHT_AXES),
+    ],
     drag: true,
   },
   {
