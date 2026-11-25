@@ -34,7 +34,10 @@ export function auditView(reveal: number, selected?: readonly [number, number]):
     labels: DiagramLabel[] = [],
     lines: DiagramLine[] = [];
   labels.push({ at: cell(-1.4, selected ? -1 : -1.9), text: 'Первая грань', tone: 'muted', size: 22 });
-  if (!selected) labels.push({ at: cell(3, -1.9), text: 'Число граней и направление обхода', tone: 'muted', size: 22 });
+  if (!selected) {
+    labels.push({ at: cell(2.1, -2.75), text: 'В ячейках — квадраты длин путей', tone: 'ink', size: 24 });
+    labels.push({ at: cell(3, -1.9), text: 'Число граней и направление обхода', tone: 'muted', size: 22 });
+  }
   STRIP_HEADERS.forEach((heading, j) => labels.push({ at: cell(j, -1), text: heading, tone: 'ink', size: 26 }));
   for (const [i, first] of (selected ? [selected[0]] : [0, 1, 2, 3]).entries()) {
     labels.push({ at: cell(-1.4, i), text: WALL_NAMES[first], tone: 'ink', size: 22 });
@@ -72,7 +75,7 @@ export function auditView(reveal: number, selected?: readonly [number, number]):
       lines.push({ points: [cell(j, -1.4), cell(j, 0.48)], tone: 'muted', width: 0.8, opacity: 0.55 });
     }
   }
-  const fitBox = [cell(selected ? -2.12 : -2.45, selected ? -1.6 : -2.27), cell(6.59, selected ? 0.65 : 5.05)];
+  const fitBox = [cell(selected ? -2.12 : -2.45, selected ? -1.6 : -3.12), cell(6.59, selected ? 0.65 : 5.05)];
   return { ...fit(fitBox, above, north, 1.03), faces, lines, labels };
 }
 

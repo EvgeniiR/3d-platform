@@ -1,6 +1,8 @@
 import type { Action, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
-import { EVENT_SHARE, EVENT_STOPS, SWEEP_EXAMPLES } from './model';
+import { cubeSection, SWEEP_EXTENT, SWEEP_NORMAL, EVENT_SHARE, EVENT_STOPS, SWEEP_EXAMPLES } from './model';
+
+const EVENT_AFTER = 'За вершиной D общая точка сменяется отрезком на выделенной грани. Этот отрезок становится пятой стороной.';
 
 export const TITLE = 'Сколько сторон может быть у сечения куба?';
 export const PARTS = ['Разрез куба', 'Число сторон', 'Построение по следам', 'Правильный шестиугольник', 'Тетраэдр'];
@@ -47,7 +49,7 @@ export const BASE: State = {
 
 const ask = (): Action => ({ kind: 'ask' });
 const say = (text: string): Action => ({ kind: 'say', text });
-const hold = (text = 'Как вы думаете?'): Action => ({ kind: 'hold', text });
+const hold = (text: string): Action => ({ kind: 'hold', text });
 const put = (set: State): Action => ({ kind: 'put', set });
 const move = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'body', set, duration });
 const draw = (set: State, duration: number): Action => ({ kind: 'tween', rhythm: 'ink', set, duration });
@@ -69,9 +71,11 @@ export const STEPS: readonly Step[] = [
     actions: [
       ask(),
       draw({ guess: 1 }, 1.1),
-      hold(),
+      hold('Назовите грани, на которых лежит P. Есть ли на одной из них точка Q или R?'),
       fade({ facePair: 1 }, 0.65),
-      say('На двух гранях, сходящихся у P, нет ни Q, ни R. Так же проверяются остальные пары. Стороны треугольника проходят внутри куба.'),
+      say(
+        'Каждая сторона сечения лежит на грани куба. Ни у одной пары из P, Q и R нет общей грани, поэтому отрезки PQ, QR и RP проходят внутри куба, кроме концов.',
+      ),
     ],
   },
   {
@@ -104,13 +108,19 @@ export const STEPS: readonly Step[] = [
     question: 'Все ли шестиугольные сечения правильные?',
     actions: [
       ask(),
-      hold(),
+      hold('Повернём плоскость вокруг центра куба. Что может измениться у шестиугольника при таком повороте?'),
       move({ tilt: 1 }, 1.5),
       say('Плоскость повернулась вокруг центра куба. Сторон всё ещё шесть, но теперь не все стороны равны.'),
     ],
   },
   {
     id: 'sweep',
+    selectedAnswer: ({ share }) => {
+      const count = cubeSection(SWEEP_NORMAL, share * SWEEP_EXTENT).length;
+      if (!count) return 'Плоскость прошла мимо куба. У неё нет общих точек с кубом.';
+      if (count === 1) return 'Плоскость касается куба в одной вершине. Здесь ещё нет стороны многоугольника.';
+      return { source: 'Число сторон сечения — {{0}}. Найдите для каждой стороны грань куба, на которой она лежит.', values: [count] };
+    },
     part: 1,
     question: 'Как меняется сечение, если сохранить наклон плоскости?',
     drag: true,
@@ -122,6 +132,13 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'vertex-event',
+    selectedAnswer: ({ share }) => {
+      if (share < EVENT_SHARE)
+        return 'Сечение — четырёхугольник. Прямая на виде справа проходит мимо выделенной грани, поэтому эта грань ещё не даёт стороны.';
+      if (share === EVENT_SHARE)
+        return 'Плоскость касается выделенной грани только в D. Одна точка не образует стороны, поэтому у сечения по-прежнему четыре стороны.';
+      return EVENT_AFTER;
+    },
     part: 1,
     question: 'Откуда берётся пятая сторона?',
     drag: true,
@@ -132,7 +149,7 @@ export const STEPS: readonly Step[] = [
       move({ share: EVENT_SHARE }, 0.95),
       hold('Плоскость встретила грань только в точке D. Что появится на этой грани при дальнейшем движении?'),
       move({ share: EVENT_STOPS[2].share }, 1.12),
-      say('За вершиной D общая точка сменяется отрезком на выделенной грани. Этот отрезок становится пятой стороной.'),
+      say(EVENT_AFTER),
     ],
   },
   {
@@ -158,7 +175,7 @@ export const STEPS: readonly Step[] = [
     question: 'Как построить след плоскости PQR на основании?',
     actions: [
       ask(),
-      hold('P лежит в обеих плоскостях. Где найти вторую точку их общей прямой?'),
+      hold('След на основании — прямая пересечения плоскости PQR с плоскостью основания. Точка P уже на ней. Как найти ещё одну точку?'),
       draw({ drops: 1 }, 0.85),
       hold('Возьмём прямую QR в секущей плоскости и спроецируем её на основание. Где у прямой и её проекции окажется общая точка?'),
       draw({ extension: 1 }, 1.1),
@@ -171,7 +188,7 @@ export const STEPS: readonly Step[] = [
     question: 'Как использовать точку X за пределами куба?',
     actions: [
       ask(),
-      hold(),
+      hold('Какие две построенные точки лежат сразу в обеих плоскостях? Проведите через них прямую мысленно.'),
       draw({ bottom: 1, trace: 1 }, 1.2),
       say('И X, и P лежат в плоскости PQR и в плоскости основания. Прямая XP — их след. Внутри нижней грани остаётся сторона PU.'),
     ],
@@ -199,11 +216,11 @@ export const STEPS: readonly Step[] = [
       ask(),
       draw({ trace: 4 }, 0.65),
       hold('W и P лежат на одной грани. Как использовать PW на противоположной грани?'),
-      draw({ trace: 6 }, 1.2),
+      draw({ trace: 5 }, 0.7),
+      hold('Через Q провели прямую, параллельную PW, и нашли V. С какой точкой на верхней грани нужно соединить V?'),
+      draw({ trace: 6 }, 0.7),
       fade({ cut: 1 }, 0.55),
-      say(
-        'На противоположной грани проводим через Q прямую, параллельную PW. Она даёт V. Соединяем V с R на верхней грани и получаем замкнутое сечение PUQVRW.',
-      ),
+      say('Соединяем V и R на верхней грани. Контур PUQVRW замкнулся.'),
     ],
   },
   {
@@ -252,6 +269,10 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'radius',
+    selectedAnswer: ({ radiusPoint }) =>
+      radiusPoint === 0
+        ? 'В треугольнике CBA₁ точки P и O — середины CB и CA₁. Значит, OP = BA₁/2. Отрезок BA₁ — диагональ грани.'
+        : 'В треугольнике CDA₁ точки U и O — середины CD и CA₁. Значит, OU = DA₁/2. Диагонали квадратных граней равны, поэтому OU = OP.',
     part: 3,
     drag: true,
     question: 'Почему отрезки из O равны сторонам?',
@@ -290,7 +311,7 @@ export const STEPS: readonly Step[] = [
     question: 'Будет ли треугольником сечение тетраэдра плоскостью PQR?',
     actions: [
       ask(),
-      hold(),
+      hold('Какие пары из P, Q и R лежат на одной грани? Какие отрезки уже можно провести?'),
       draw({ tetraLines: 1 }, 0.95),
       say('PQ лежит на грани ABC, PR — на ABD. Точка R общая для плоскостей PQR и BCD. Где найти вторую?'),
     ],
@@ -314,7 +335,7 @@ export const STEPS: readonly Step[] = [
     branches: ['parallel'],
     actions: [
       ask(),
-      hold(),
+      hold('X и R лежат в плоскости сечения и в плоскости BCD. Какой прямой нужно пересечь ребро CD?'),
       draw({ tetraAcross: 1 }, 1.05),
       fade({ tetraFill: 1 }, 0.5),
       say('Прямая XR пересекает CD в точке T. Двигайте R по ребру BD и следите, как за ней движется T.'),

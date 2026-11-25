@@ -71,14 +71,15 @@ test('moves the same cutting plane through four section shapes and isolates the 
   await rest('vertex-event');
   await expect(row('faceContact')).toHaveText('Fifth side');
   await expect(row('sides')).toHaveText('5');
-  for (const [label, intersection, sides] of [
-    ['Before vertex D', 'No common points', '4'],
-    ['At vertex D', 'Point D', '4'],
-    ['Past vertex D', 'Fifth side', '5'],
+  for (const [label, intersection, sides, explanation] of [
+    ['Before vertex D', 'No common points', '4', 'line misses'],
+    ['At vertex D', 'Point D', '4', 'only at D'],
+    ['Past vertex D', 'Fifth side', '5', 'fifth side'],
   ]) {
     await press(positions.getByRole('button', { name: label, exact: true }));
     await expect(row('faceContact')).toHaveText(intersection);
     await expect(row('sides')).toHaveText(sides);
+    await expect(page.locator('.present__title .present__answer')).toContainText(explanation);
   }
 
   await press(next);

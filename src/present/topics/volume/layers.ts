@@ -166,7 +166,14 @@ function focusedBandChoice(active: number): DiagramChoiceGroup {
   };
 }
 
-function planOfGaps(base: readonly Vec[], n: number, focus: number, ink: number): DiagramView {
+function planOfGaps(base: readonly Vec[], n: number, focus: number, ink: number, area: string): DiagramView {
+  const areaTerm = (numerator: number) => {
+    if (numerator === 0) return '0';
+    if (numerator === n ** 2) return area;
+    return `${numerator === 1 ? '' : numerator}${area}/${n ** 2}`;
+  };
+  const inner = focus ** 2;
+  const outer = (focus + 1) ** 2;
   const centre = centroid(base);
   const aligned = base.map((p) => sub(p, centre));
   const sections = Array.from({ length: n + 1 }, (_, i) => aligned.map((p) => scale(p, i / n)));
@@ -198,7 +205,17 @@ function planOfGaps(base: readonly Vec[], n: number, focus: number, ink: number)
     up: [0, 1, 0],
     faces: rings,
     lines,
-    labels: [{ at: [0, 1.51, 0], text: ink > 0.98 ? 'Разности площадей' : 'Совмещённые сечения', size: 21 }],
+    labels: [
+      ...(ink > 0.98
+        ? [{
+            at: [0, -1.51, 0] as Vec,
+            text: `ΔS = ${areaTerm(outer)} − ${areaTerm(inner)} = ${areaTerm(outer - inner)}`,
+            tone: 'gold' as const,
+            size: 22,
+          }]
+        : []),
+      { at: [0, 1.51, 0], text: ink > 0.98 ? 'Разности площадей' : 'Совмещённые сечения', size: 21 },
+    ],
   };
 }
 
@@ -239,7 +256,7 @@ function pyramidBounds(state: State, body: LayeredPyramid, pair?: (typeof PAIR_P
   const { base, apex } = body;
   const h = apex[2];
   const centre = centroid(base);
-  const focus = Math.floor(((bandFocus + 0.5) * layers) / 3);
+  const focus = Math.round((bandFocus * (layers - 1)) / 2);
   const [truePyramid, ...prisms] = stackSolids(state, body, 'teal', focus);
   const mode = enclosing ? 'Внешние призмы' : 'Внутренние призмы';
   const ends = [focus / layers, (focus + 1) / layers];
@@ -275,7 +292,7 @@ function pyramidBounds(state: State, body: LayeredPyramid, pair?: (typeof PAIR_P
         lines,
         labels,
       },
-      planOfGaps(base, layers, focus, gapInk),
+      planOfGaps(base, layers, focus, gapInk, pair ? 'S₁' : 'S'),
     ],
     rows: gapInk > 0.98 ? { volumeGap: `${pair ? 'S₁h₁' : 'Sh'}/${layers}` } : {},
     choices: [...layerChoices(state), ...(gapInk > 0.98 ? [focusedBandChoice(bandFocus)] : [])],

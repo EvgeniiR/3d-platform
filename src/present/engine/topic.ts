@@ -40,7 +40,14 @@ export interface Stage {
   dispose(): void;
 }
 
-export interface Step {
+export type PresentationText = string | { source: string; values: readonly (string | number)[] };
+
+interface InteractiveExplanation {
+  /** The conclusion for the configuration the teacher has chosen or finished dragging. */
+  selectedAnswer?(state: State): PresentationText;
+}
+
+export interface Step extends InteractiveExplanation {
   readonly id: string;
   /** Index into `Topic.parts`. */
   readonly part: number;
@@ -59,7 +66,7 @@ export interface Step {
 }
 
 /** A side path played over the resting frame of its step. */
-export interface Branch {
+export interface Branch extends InteractiveExplanation {
   /** A symbolic explanation can return at once. A geometric demonstration normally rewinds. */
   readonly returnMode?: 'direct';
   readonly label: string;

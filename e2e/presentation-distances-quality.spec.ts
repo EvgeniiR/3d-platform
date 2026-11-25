@@ -11,7 +11,7 @@ test('takes the opening attempt straight to fixing Q and keeps the point and pla
   await expect(title).toHaveAttribute('data-step', 'open');
   await press(next);
   await expect(title).toHaveAttribute('data-rest', 'true');
-  await expect(answer).toHaveText('Move P and Q along their lines. Try to shorten segment PQ.');
+  await expect(answer).toHaveText('Lines a and b are skew: no plane contains both. Move P along a and Q along b. How can you shorten PQ?');
   await expect(grips).toHaveCount(2);
   const reading = page.locator('[data-row="chosen"] .present__diagram-reading');
   const length = await reading.innerText();
@@ -74,6 +74,11 @@ test('compares the auxiliary planes and follows the same projection in all three
   await holding('plane-through-a');
   await press(inclined);
   await expect(reading('distanceC')).toHaveText(differentHeight);
+  await press(next);
+  await expect(page.locator('.present__answer')).toContainText('Какие две пересекающиеся прямые');
+  await holding('plane-through-a');
+  await expect(next).toHaveText('Проверить');
+  await expect(mark('c')).toBeVisible();
   await press(next);
   await rest('plane-through-a');
   await expect(mark('α')).toBeVisible();

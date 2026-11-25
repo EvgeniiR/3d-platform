@@ -341,7 +341,9 @@ describe('the rules of the story', () => {
 
   it('claims in the last words what the table keeps, and no converse of parallelism', () => {
     const last = JSON.stringify(topic.steps.at(-1));
-    for (const word of ['прямые', 'параллельность', 'отношения на прямой', 'середины', 'фор']) expect(last).toContain(word);
+    for (const word of ['вдоль лучей', 'точку', 'отношения отрезков', 'параллельных прямых', 'совпасть']) expect(last).toContain(word);
+    const table = topic.table.columns.flatMap((column) => column.rows.map((row) => row.name));
+    expect(table).toEqual(expect.arrayContaining(['форма', 'прямые остаются прямыми', 'параллельны или совпадают', 'отношения на прямой']));
     expect(last).not.toMatch(/параллельны в пространстве/);
   });
 

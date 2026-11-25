@@ -66,8 +66,8 @@ const PROOFS: readonly FamilyProof[] = [
   },
   {
     rows: [
-      ['потолок → пол', '31 + h', '24', '0'],
-      ['пол → потолок', '53 − h', '24', '> 0'],
+      ['потолок → стена → пол', '31 + h', '24', '0'],
+      ['пол → стена → потолок', '53 − h', '24', '> 0'],
       ['стена → пол → стена', '42', '23 + h', '≥ 180'],
       ['стена → потолок → стена', '42', '25 − h', '≥ 180'],
     ],
@@ -87,7 +87,7 @@ const PROOFS: readonly FamilyProof[] = [
 
 export function familyProofView(family: number): DiagramView {
   const { rows, rule, crossings } = PROOFS[family];
-  const labels: DiagramLabel[] = [{ at: at(0, 18.7), text: 'u вдоль комнаты · v вокруг пояса', tone: 'ink', size: 23 }];
+  const labels: DiagramLabel[] = [{ at: at(0, 18.7), text: '1 ≤ h ≤ 6 · u вдоль комнаты · v вокруг пояса', tone: 'ink', size: 23 }];
   const lines: DiagramLine[] = [];
   const faces: DiagramFace[] = [];
   const row = (items: readonly DiagramText[], height: number, tone: Tone, size: number) => {

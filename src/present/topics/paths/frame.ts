@@ -132,6 +132,7 @@ export const frame: DiagramAuthor = (s, step, branch): DiagramFrame => {
       rows: s.reveal === 1 ? { ...routeLengths(1), winner: '40' } : {},
     };
   if (step === 'move-fly') {
+    if (s.reveal === 0) return { views: [roomView(s, step, [develop(stripFor(FIVE), 1)])], rows: { height: '1', five: '40' } };
     const winning = winningFaceCounts(s.height);
     // From the viewing side, show the symmetric representative on the near long wall.
     const routes = winning.map((n) => develop(stripFor({ first: 0, turn: n === 3 ? 1 : -1, count: n - 2 }), s.height));
@@ -167,6 +168,7 @@ export const frame: DiagramAuthor = (s, step, branch): DiagramFrame => {
     };
   }
   if (step === 'height-bounds') {
+    if (s.reveal === 0) return { views: [stripView(s, 'four-faces', FOUR)] };
     const family = Math.round(s.proofFamily);
     return {
       views: [familyProofView(family)],

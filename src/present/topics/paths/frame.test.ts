@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advance, choose, closeBranch, compileShow, hold, openBranch, opening, pressNext, stateOf } from '../../engine/player';
+import { advance, choose, closeBranch, compileShow, hold, openBranch, opening, pressNext, shellOf, stateOf } from '../../engine/player';
 import { reading } from '../../stage/diagram';
 import { topic } from './topic';
 import { compile, stateAt } from '../../engine/timeline';
@@ -39,6 +39,7 @@ describe('what a class can read before checking a shortest-path answer', () => {
     let pos = advance(show, openBranch(show, parent, 'count'), 2);
     pos = choose(show, pos, { firstWall: 2 });
     pos = choose(show, pos, { continuation: 5 });
+    expect(shellOf(show, pos).answer).toBeNull();
     const heldState = stateOf(show, pos);
     expect(heldState).toMatchObject({ firstWall: 2, continuation: 5, reveal: 0 });
     const held = frame(heldState, 'compare', 'count');
@@ -54,6 +55,7 @@ describe('what a class can read before checking a shortest-path answer', () => {
         const selected = choose(show, choose(show, pos, { firstWall }), { continuation });
         const picture = frame(stateOf(show, selected), 'compare', 'count');
         const candidate = auditCandidate(firstWall, continuation);
+        const verdict = shellOf(show, selected).answer;
         const [room, paper, row] = picture.views;
         const cross = (view: typeof room) => view.labels?.filter((label) => String(label.text).startsWith('C')) ?? [];
         const exit = paper.labels?.find(({ text }) => text === 'X');
@@ -65,12 +67,14 @@ describe('what a class can read before checking a shortest-path answer', () => {
         ]);
         expect(cross(room).map((label) => label.text)).toEqual(cross(paper).map((label) => label.text));
         if (candidate.valid) {
+          expect(verdict).toMatchObject({ values: [candidate.length2] });
           expect(exit).toBeUndefined();
           expect(gap).toBeUndefined();
           expect(picture.instruction).toBe('Найдите на комнате и развёртке те же точки A, B и переходы через рёбра.');
           expect(cross(room).map((label) => label.at)).toEqual(foldedRoute(candidate, 0).route.slice(1, -1));
           expect(cross(paper).map((label) => label.at)).toEqual(candidate.points.slice(1, -1).map(([u, v]) => [u, v, 0]));
         } else {
+          expect(verdict).toContain('X');
           const prefix = foldedPrefix(candidate)!;
           expect(cross(room)).toHaveLength(0);
           expect(gap?.dashed).toBe(true);
@@ -97,7 +101,7 @@ describe('what a class can read before checking a shortest-path answer', () => {
       [FIRST_TIE, 4, 5],
       [SECOND_TIE, 3, 4],
     ]) {
-      const picture = frame({ ...BASE, height, trace: 1 }, 'move-fly');
+      const picture = frame({ ...BASE, height, trace: 1, reveal: 1 }, 'move-fly');
       expect(picture.views.slice(1, -1).map((view) => view.faces?.length)).toEqual([first, second]);
       expect(picture.choices?.[0].options.filter((option) => option.selected)).toHaveLength(1);
     }

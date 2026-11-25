@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cross, dist, dot, sub, unit, type Vec } from '../../../geometry/vec';
-import { advance, choose, compileShow, goToPart, opening, pressNext, stateOf } from '../../engine/player';
+import { advance, choose, compileShow, goToPart, opening, pressNext, settle, shellOf, stateOf } from '../../engine/player';
 import { compile, stateAt, wordsAt, type State } from '../../engine/timeline';
 import type { DiagramHand, DiagramView } from '../../stage/diagram';
 import { viewCamera } from '../../stage/diagramGeometry';
@@ -143,6 +143,20 @@ describe('hands on the constructed objects', () => {
     expect(restingFrame('book-opening', heldPage).rows?.planes).toBe('60°');
   });
 
+  it('gives choices and settled drags the same plane angle across the whole opening range', () => {
+    const show = compileShow(topic);
+    const index = STEPS.findIndex((step) => step.id === 'book-opening');
+    const position = { ...opening(show), step: index, time: timelines[index].duration, entering: undefined };
+    for (let opening = 30; opening <= 150; opening += 0.25) {
+      const values = { opening };
+      const chosen = shellOf(show, choose(show, position, values)).answer;
+      expect(shellOf(show, settle(show, position, values, null)).answer).toEqual(chosen);
+      const rows = restingFrame('book-opening', values).rows!;
+      if (opening === 90) expect(chosen).toContain('90°');
+      else expect(chosen).toMatchObject({ values: [rows.opening, rows.planes] });
+    }
+  });
+
   it('reads the elevation and full azimuth off their actual motion planes', () => {
     const orbit = restingFrame('choose-ray').views[0].handles![0];
     for (const bearing of [-180, -130, -90, -25, 0, 60, 90, 125, 180]) {
@@ -153,7 +167,9 @@ describe('hands on the constructed objects', () => {
     for (const elevation of [0, 15, 30, 45, 60, 72, 90]) {
       const held = lift.move(hand(inclination(elevation, 0).a), rest.get('vertical')!);
       expect(held.elevation).toBeCloseTo(elevation, 9);
-      expect(lift.settle!({ ...rest.get('vertical')!, ...held }).held).toEqual(held);
+      const verdict = STEPS.find((step) => step.id === 'vertical')!.selectedAnswer!(held);
+      if (typeof verdict === 'string') expect(verdict).toContain(elevation + '°');
+      else expect(verdict.values).toEqual([elevation + '°']);
       const frame = restingFrame('vertical', held);
       if (elevation === 90) expect(frame.views[0].labels?.some((l) => l.text === 'O = H')).toBe(true);
       if (elevation === 0) expect(frame.views[0].labels?.some((l) => l.text === 'A = H')).toBe(true);

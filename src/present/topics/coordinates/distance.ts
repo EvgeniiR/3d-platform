@@ -31,7 +31,7 @@ import {
   top,
 } from './model';
 import { directionChoices, drawPlaneDirection } from './planeDirection';
-import { triple, valueOf } from './readings';
+import { namedLength, triple, valueOf } from './readings';
 import { arrow, dotMark, label, polygon, rulers, stroke } from './rulers';
 
 const [MIN_H, MAX_H] = HEIGHT_RANGE;
@@ -68,11 +68,6 @@ function liftHandle(peak: Vec): DiagramHandle {
       return { height: detent(clamp(initial.height + change, MIN_H, MAX_H), [1, 2, 3, 4, 5, 6], 0.055) };
     },
   };
-}
-
-function namedLength(name: string, magnitude: number): string {
-  const value = valueOf(magnitude);
-  return name + (value.startsWith('≈') ? ' ' : ' = ') + value;
 }
 
 function drawSection(s: State, step: string, side: boolean, drawing: Drawing) {
@@ -336,13 +331,17 @@ export function distanceFrame(s: State, step: string, branch?: string): DiagramF
   } else if (step === 'normal') {
     rows.plane = s.flip > 0 ? 'y − √3z = 0' : '−y + √3z = 0';
     rows.planeVector = triple(sampleInPlane(s.planeX, s.planeT, s.height));
-    if (s.normal > 0.99) {
-      rows.normal = triple([0, s.flip, -Math.sqrt(3) * s.flip]);
+    const coefficients = triple([0, s.flip, -Math.sqrt(3) * s.flip]);
+    if (s.normal > 0.99 || branch === 'opposite') {
+      rows.normal = coefficients;
       rows.verify = s.flip > 0 ? 'n · (M→P)\n= Δy − √3Δz = 0' : '(−n) · (M→P)\n= −Δy + √3Δz = 0';
       if (!branch) {
         instruction = 'Перетащите P в треугольнике ABC′ или выберите направление.';
         choices = directionChoices(s);
       }
+    } else if (s.normalTrial === 1) {
+      rows.coefficients = coefficients;
+      rows.verify = '√3 − √3 · 1 = 0';
     }
   } else if (step === 'foot') {
     rows.sectionPlane = 'AB ⟂ (MCC′)';

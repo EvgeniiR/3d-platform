@@ -3,11 +3,12 @@ import { appLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import type { NextPress, ShellView } from '../engine/player';
 import type { Tier } from '../engine/tier';
-import type { Table, TableRow, Theme, Topic } from '../engine/topic';
+import type { PresentationText, Table, TableRow, Theme, Topic } from '../engine/topic';
 import { typeset } from './typeset';
 
 /** A sentence as the class reads it: translated, then set. */
-const shown = (source: string) => typeset(tr(source), appLocale());
+const shown = (message: PresentationText) =>
+  typeset(typeof message === 'string' ? tr(message) : tr(message.source, message.values), appLocale());
 
 function Parts({
   parts,

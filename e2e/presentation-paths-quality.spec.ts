@@ -38,6 +38,14 @@ test('paths can predict a strip crossing, inspect the complete audit and select 
   await step('compare');
   await expect(caption('1600')).toHaveCount(2);
   await expect(row('winner')).toHaveText('40');
+  await expect(caption('Cells show squared path lengths')).toBeVisible();
+  const previousSize = page.viewportSize()!;
+  for (const width of [1024, 1280, 1366]) {
+    await page.setViewportSize({ width, height: 768 });
+    await expect(root.locator('.present__exit')).toBeInViewport({ ratio: 1 });
+    await expectDiagramCaptionsToFit(page);
+  }
+  await page.setViewportSize(previousSize);
 
   await press(root.getByRole('button', { name: 'Check all 28 strips' }));
   await expect(state).toHaveAttribute('data-holding', 'true');
@@ -87,6 +95,10 @@ test('paths can predict a strip crossing, inspect the complete audit and select 
   await expect(row('winner')).toHaveText('40');
   await expect(caption('1600')).toHaveCount(2);
   await expect(reject).toBeHidden();
+  await expect(next).toBeHidden();
+  await press(root.getByRole('button', { name: 'If the fly moves up', exact: true }));
+  await step('move-fly', 'hold');
+  await expect(root.locator('[data-row="winner"]')).toBeHidden();
   await step('move-fly');
   await dragDiagramHandle(page, root.locator('.present__diagram-handle'), 0, -38);
   await expect(row('height')).not.toHaveText('1');
@@ -101,4 +113,15 @@ test('paths can predict a strip crossing, inspect the complete audit and select 
     await expect(row('winner')).toHaveText(winner);
     await expect(caption('B')).toHaveCount(2);
   }
+  await step('height-bounds', 'hold');
+  const family = root.getByRole('group', { name: 'Face count' });
+  await expect(family).toBeHidden();
+  await expect(caption('30')).toBeVisible();
+  await expect(root.locator('.present__answer')).toContainText('h = 1');
+  await step('height-bounds');
+  await expect(root.locator('.present__answer')).toContainText('37² + 17² = 1658');
+  await expect(caption('AB² − L²')).toBeVisible();
+  await expect(family.locator('[data-choice="family-1"]')).toHaveAttribute('aria-pressed', 'true');
+  await press(family.locator('[data-choice="family-3"]'));
+  await expect(root.locator('.present__answer')).toContainText('37² + 31²');
 });

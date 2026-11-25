@@ -85,7 +85,7 @@ export const TABLE: Table = {
       rows: [
         { id: 'flat', name: 'фигуры, параллельные листу' },
         { id: 'line', name: 'прямые остаются прямыми', note: 'кроме прямых вдоль лучей' },
-        { id: 'par', name: 'параллельные — параллельными' },
+        { id: 'par', name: 'параллельны или совпадают' },
         { id: 'ratio', name: 'отношения на прямой', marked: true, ratio: true },
       ],
     },
@@ -240,7 +240,7 @@ const aim = (x: number, y: number, z: number, u: number, v: number, height: numb
 });
 
 const AUTHORED: readonly Step[] = [
-  { id: 'open', part: 0, entryAtQuestion: true, question: TRUST, actions: [ask(), say('Это куб. Но квадраты здесь только две грани из шести.')] },
+  { id: 'open', part: 0, entryAtQuestion: true, question: TRUST, actions: [ask(), say('Все шесть граней куба — квадраты. На этом чертеже квадратами выглядят только две.')] },
   {
     id: 'shadow',
     part: 0,
@@ -259,7 +259,7 @@ const AUTHORED: readonly Step[] = [
       put({ pre: 0 }),
       fade({ flow: FLOW_REST }, 0.7),
       fade({ ink: 0 }, 0.9),
-      say('Это тень куба.'),
+      say('Такую тень отбрасывает каркас куба.'),
     ],
   },
   // Before the sun's rays are named: a near light is what makes "very far away" matter.
@@ -273,7 +273,7 @@ const AUTHORED: readonly Step[] = [
       cam({ pull: 0.8, reach: 1.8 }, 1.2),
       fade({ inv: LAMP }, 3.0),
       wait(0.2),
-      say('Лампа близко: лучи расходятся, тень больше куба. Поэтому важно, что солнце очень далеко.'),
+      say('Лучи лампы расходятся. Поэтому тень грани, параллельной листу, шире самой грани.'),
     ],
   },
   {
@@ -621,7 +621,7 @@ const AUTHORED: readonly Step[] = [
       put({ lit: 0 }),
       fade({ changeDim: 1, keepGlow: 1, lit_flat: 1, lit_line: 1, lit_par: 1, lit_ratio: 1 }, 0.9),
       say(
-        'Длины, углы, форма могут меняться; прямые, параллельность, отношения на прямой (и середины) — нет. По ним и строим.',
+        'Прямая вдоль лучей даёт точку. На остальных сохраняются отношения отрезков. Образы параллельных прямых могут совпасть.',
       ),
     ],
   },
@@ -659,7 +659,7 @@ export const BRANCHES: Readonly<Record<string, Branch>> = {
       // What each edge became, marked: the shadows of the rods alone are small dark joints at the corners of the square. With the
       // rays along the edges, which the words name.
       fade({ parPoints: 1, parRays: 1 }, 0.5),
-      say('Лучи вдоль рёбер: каждое ребро стало точкой.'),
+      say('Четыре ребра, параллельные лучам, проецируются в четыре точки. Тени остальных рёбер образуют квадрат.'),
     ],
   },
   solid: {

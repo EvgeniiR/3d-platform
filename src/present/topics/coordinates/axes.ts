@@ -4,7 +4,6 @@ import type { DiagramFrame, DiagramHandle, DiagramLine, DiagramText, DiagramView
 import { A, B, C, HEIGHT, M, PRISM_EYE, UP, bearing, bearingAt, onRay, prismFaces, prismVertices, top } from './model';
 import { bearingLabel } from './readings';
 import { angleMark, arrow, dotMark, label, polygon, rulers, stroke, sweep } from './rulers';
-import { RIGHT_AXES } from './story';
 
 const X = bearing(0);
 const Y = bearing(90);
@@ -21,15 +20,6 @@ function candidateHandle(origin: Vec, angle: number): DiagramHandle {
       const dy = hand.deltaAlong(origin, onRay(origin, Y, 1));
       return { angle: bearingAt(add(tip, [dx, dy, 0]), origin, 35, 125, STOPS) };
     },
-    settle: (state) => ({
-      held: { angle: state.angle },
-      answer:
-        state.angle === 90
-          ? RIGHT_AXES
-          : state.angle < 90
-            ? 'Острый угол между x и y станет прямым, если увеличить его до 90°. Ось z перпендикулярна основанию.'
-            : 'Тупой угол между x и y станет прямым, если уменьшить его до 90°. Ось z перпендикулярна основанию.',
-    }),
   };
 }
 

@@ -37,7 +37,7 @@ export const CENTRE: Vec = [0.5, 0.5, 0.5];
 export const DIAGONAL: Vec = [1, 1, 1];
 export const SWEEP_NORMAL: Vec = [2, 3, 4];
 export const SWEEP_LEVELS = [0, 2, 3, 4, 5, 6, 7, 9] as const;
-const SWEEP_EXTENT = dot(SWEEP_NORMAL, CUBE[7]);
+export const SWEEP_EXTENT = dot(SWEEP_NORMAL, CUBE[7]);
 export const SWEEP_EXAMPLES = [
   { sides: 3, share: 1.55 / SWEEP_EXTENT },
   { sides: 4, share: 2.72 / SWEEP_EXTENT },

@@ -14,6 +14,10 @@ it('keeps the completed cut and the external trace behind their class prediction
       expect(prediction.cut).toBe(0);
       expect(timeline.end.split).toBeGreaterThan(0.5);
     }
+    if (step.id === 'closed-contour') {
+      expect(timeline.holds.map(({ at }) => stateAt(timeline, at).trace)).toEqual([4, 5]);
+      expect(timeline.end.trace).toBe(6);
+    }
     if (step.id === 'bottom-trace') {
       const prediction = stateAt(timeline, timeline.holds[0].at);
       expect(prediction.extension).toBe(1);

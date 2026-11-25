@@ -1,5 +1,5 @@
 import { compile, stateAt, wordsAt, type State, type Timeline } from './timeline';
-import type { Topic } from './topic';
+import type { PresentationText, Topic } from './topic';
 
 /**
  * Where the show stands, and every way that can change. Pure functions over an immutable position:
@@ -36,7 +36,7 @@ interface HandValues {
   /** Local changes layered over the compiled frame. */
   readonly held: State | null;
   /** The answer at the last settled grip, if it supplies one. */
-  readonly heldAnswer: string | null;
+  readonly heldAnswer: PresentationText | null;
   /** Discrete choices restore their authored values without interpolating through other choices. */
   readonly choiceKeys?: readonly string[];
 }
@@ -347,10 +347,19 @@ export function hold(show: Show, position: Position, held: State): Position {
   return canHold(show, position) ? withHand(position, { held: { ...(position.branch ?? position).held, ...held } }) : position;
 }
 
+function selectedAnswer(show: Show, position: Position, values: State, fallback: string | null): PresentationText | null {
+  const scene = position.branch ? show.topic.branches[position.branch.id] : show.topic.steps[position.step];
+  if (!scene.selectedAnswer || isHolding(show, position)) return fallback;
+  return scene.selectedAnswer({ ...stateOf(show, position), ...values });
+}
+
 /** The hand has stopped: the frame stands where it stopped, and the answer is asked again. */
 export function settle(show: Show, position: Position, held: State, answer: string | null): Position {
   return canHold(show, position)
-    ? withHand(position, { held: { ...(position.branch ?? position).held, ...held }, heldAnswer: answer })
+    ? withHand(position, {
+        held: { ...(position.branch ?? position).held, ...held },
+        heldAnswer: selectedAnswer(show, position, held, answer),
+      })
     : position;
 }
 
@@ -363,7 +372,7 @@ export function choose(show: Show, position: Position, values: State): Position 
   const { held, choiceKeys } = position.branch ?? position;
   return withHand(position, {
     held: { ...held, ...values },
-    heldAnswer: null,
+    heldAnswer: selectedAnswer(show, position, values, null),
     choiceKeys: [...new Set([...(choiceKeys ?? []), ...Object.keys(values)])],
   });
 }
@@ -428,7 +437,7 @@ export interface ShellView {
   readonly canGoToPart: boolean;
   readonly question: string | null;
   readonly questionOpacity: number;
-  readonly answer: string | null;
+  readonly answer: PresentationText | null;
   readonly answerOpacity: number;
   readonly atRest: boolean;
   /** The stage can rebuild without interrupting either timeline. */

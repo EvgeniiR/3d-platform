@@ -113,7 +113,15 @@ describe('the classroom sequence', () => {
     expect(volumeFrame(stateOf(show, balanced), 'split-volumes').rows).toEqual({ upper: '1/2', lower: '1/2' });
     expect(shellOf(show, balanced).answer).not.toContain('∛');
 
-    const prismQuestion = advance(show, pressNext(show, balanced), 10);
+    const layerQuestion = advance(show, pressNext(show, balanced), 10);
+    expect(shellOf(show, layerQuestion)).toMatchObject({ stepId: 'bound-layer', holding: true });
+    expect(stateOf(show, layerQuestion)).toMatchObject({ enclosing: 0, bandFocus: 1, layerInk: 1, gapInk: 0 });
+    const checked = advance(show, pressNext(show, advance(show, layerQuestion, 1)), 10);
+    expect(shellOf(show, checked).holding).toBe(true);
+    expect(stateOf(show, checked)).toMatchObject({ enclosing: 1, gapInk: 0 });
+    const bounds = advance(show, pressNext(show, advance(show, checked, 1)), 10);
+    expect(volumeFrame(stateOf(show, bounds), 'bound-layer').rows).toEqual({ volumeGap: 'Sh/3' });
+    const prismQuestion = advance(show, pressNext(show, bounds), 10);
     expect(shellOf(show, prismQuestion)).toMatchObject({ stepId: 'similar-volumes', holding: true, answer: null });
     expect(volumeFrame(stateOf(show, prismQuestion), 'similar-volumes').rows).toEqual({ height: '1/2' });
   });
@@ -367,6 +375,11 @@ describe('reasoning with prism bounds', () => {
       position = advance(show, pressNext(show, position), 10);
       expect(shellOf(show, position)).toMatchObject({ stepId: step, holding: true, answer: null });
       position = advance(show, pressNext(show, advance(show, position, 1)), 10);
+      if (step === 'first-pair') {
+        expect(shellOf(show, position)).toMatchObject({ holding: true, answer: null });
+        expect(stateOf(show, position)).toMatchObject({ pairTurn: 1, proof: 0 });
+        position = advance(show, pressNext(show, advance(show, position, 1)), 10);
+      }
       expect(shellOf(show, position)).toMatchObject({ stepId: step, atRest: true });
     }
     expect(shellOf(show, position).branches).toEqual(['tetrahedron-bounds']);
@@ -432,8 +445,13 @@ describe('reasoning with prism bounds', () => {
     const answer = advance(show, pressNext(show, ready), 10);
     const offeredBands = [
       [0, 1, 2],
-      [1, 3, 5],
-      [2, 6, 10],
+      [0, 3, 5],
+      [0, 6, 11],
+    ];
+    const differences = [
+      ['S/9 − 0 = S/9', '4S/9 − S/9 = 3S/9', 'S − 4S/9 = 5S/9'],
+      ['S/36 − 0 = S/36', '16S/36 − 9S/36 = 7S/36', 'S − 25S/36 = 11S/36'],
+      ['S/144 − 0 = S/144', '49S/144 − 36S/144 = 13S/144', 'S − 121S/144 = 23S/144'],
     ];
     for (const [level, layers] of [3, 6, 12].entries()) {
       const selected = choose(show, answer, { layers });
@@ -457,6 +475,7 @@ describe('reasoning with prism bounds', () => {
               const z = goldBand[0].vertices.map((point) => point[2]);
               expect(Math.max(...z) - Math.min(...z)).toBeCloseTo(HEIGHT / layers, 12);
             }
+            expect(plan.labels?.map(({ text }) => text)).toContain(`ΔS = ${differences[level][bandFocus]}`);
             const goldArea = plan.faces!.filter((face) => face.tone === 'gold');
             expect(goldArea).toEqual(plan.faces!.slice(4 * band, 4 * (band + 1)));
             expect(plan.lines!.filter((line) => line.tone === 'gold')).toHaveLength(ends.length);

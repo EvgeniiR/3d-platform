@@ -16,6 +16,11 @@ function sunAtEndOf(id: string): readonly [number, number] {
 export const topic: Topic = {
   title: TITLE,
   parts: PARTS,
+  guide: {
+    prerequisites: 'Рёбра и грани куба, параллельные прямые, середина отрезка и медианы треугольника.',
+    outcomes:
+      'Направьте лучи на каркас куба. По его тени класс выяснит, каким свойствам чертежа можно доверять, а затем применит их при построении пирамиды.',
+  },
   base: BASE,
   steps: STEPS,
   branches: BRANCHES,

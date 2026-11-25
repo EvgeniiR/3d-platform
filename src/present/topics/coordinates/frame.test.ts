@@ -26,7 +26,7 @@ import {
   top,
   vectorComponents,
 } from './model';
-import { triple } from './readings';
+import { namedLength, triple } from './readings';
 import { BASE, BRANCHES, RIGHT_AXES, STEPS } from './story';
 
 const initialLocale = appLocale();
@@ -90,9 +90,9 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
       [140, 125],
     ]) {
       const target = onRay(A, bearing(angle), 2.35);
-      const { state, handle } = dragTo(view, 'y', target, initial);
+      const { state } = dragTo(view, 'y', target, initial);
       expect(state.angle).toBeCloseTo(snapped);
-      expect(handle.settle?.(state).answer).toBe(
+      expect(trial.selectedAnswer!(state)).toBe(
         snapped === 90
           ? RIGHT_AXES
           : snapped < 90
@@ -262,6 +262,7 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
     const initial = resting('height');
     const view = frame(initial, 'height').views[1];
     const [lo, hi] = HEIGHT_RANGE;
+    const conclusion = STEPS.find(({ id }) => id === 'height')!.selectedAnswer!;
     for (let i = 0; i <= 70; i++) {
       const h = lo + ((hi - lo) * i) / 70;
       const { peak, foot, normal, coefficients, byNormal, byArea } = planeSection(h);
@@ -277,7 +278,9 @@ describe('choosing a coordinate frame in a right triangular prism', () => {
       expect(byArea).toBeCloseTo(distanceFromDeterminant, 12);
       expect(byNormal).toBeCloseTo(dist(C, foot), 12);
       expect(byNormal).toBeCloseTo(byArea, 12);
-      const shown = frame({ ...initial, height: h }, 'height');
+      const state = { ...initial, height: h };
+      expect(conclusion(state)).toMatchObject({ values: [namedLength('CC′', h), namedLength('CF', distanceFromDeterminant)] });
+      const shown = frame(state, 'height');
       expect(shown.rows?.plane).toBe('hy − 2√3z = 0');
       expect(shown.rows?.projected).toBe(shown.rows?.area);
       const reference = planeSection(HEIGHT);

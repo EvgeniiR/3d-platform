@@ -67,6 +67,7 @@ test('angle profiles preserve a dragged height and the rectangular transfer wait
   await look('rectangular-pyramid', 'rest');
   await expect(labels.getByText('∠SMO > ∠SNO', { exact: true })).toBeVisible();
   await press(choice('base-square'));
+  await expect(page.locator('.present__title .present__answer')).toContainText('equal inclinations');
   await expect(labels.getByText('∠SMO = ∠SNO', { exact: true })).toBeVisible();
   await expect(reading('faceBase')).toHaveText(await reading('adjacentBase').innerText());
   await press(choice('base-narrow'));

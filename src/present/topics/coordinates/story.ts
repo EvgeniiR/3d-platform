@@ -1,6 +1,7 @@
 import type { Action, Rhythm, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
-import { A, HEIGHT, IN_PLANE_DIRECTIONS, TRANSFER_HEIGHT } from './model';
+import { namedLength } from './readings';
+import { planeSection, A, HEIGHT, IN_PLANE_DIRECTIONS, TRANSFER_HEIGHT } from './model';
 
 export const TITLE = 'Всегда ли можно направить оси координат вдоль рёбер?';
 export const PARTS = ['Оси, вектор и длина', 'Плоскость и расстояние'];
@@ -31,6 +32,7 @@ export const BASE = {
   extend: 0,
   planeX: IN_PLANE_DIRECTIONS[2].x,
   planeT: IN_PLANE_DIRECTIONS[2].t,
+  normalTrial: 0,
   normal: 0,
   unit: 0,
   ghost: 0,
@@ -63,12 +65,18 @@ export const STEPS: readonly Step[] = [
       ask,
       hold('Боковые рёбра перпендикулярны основаниям. Сравните углы между рёбрами в основаниях.'),
       move({ angleMark: 1 }, 0.65, 'ink'),
-      say('У куба три прямых угла. У призмы одна пара образует 60°: для прямоугольных осей нужно новое направление.'),
+      say('В кубе три ребра из A попарно перпендикулярны. В этой призме угол между рёбрами основания при A равен 60°.'),
     ],
     branches: ['oblique'],
   },
   {
     id: 'try-rulers',
+    selectedAnswer: ({ angle }) =>
+      angle === 90
+        ? RIGHT_AXES
+        : angle < 90
+          ? 'Острый угол между x и y станет прямым, если увеличить его до 90°. Ось z перпендикулярна основанию.'
+          : 'Тупой угол между x и y станет прямым, если уменьшить его до 90°. Ось z перпендикулярна основанию.',
     part: 0,
     question: 'Куда направить вторую ось?',
     actions: [
@@ -183,9 +191,16 @@ export const STEPS: readonly Step[] = [
     question: 'Почему коэффициенты уравнения дают нормаль?',
     actions: [
       ask,
-      hold('Точка P лежит в плоскости. Что получится, если вычесть уравнения для P и M?'),
+      hold('Нормаль — ненулевой вектор, перпендикулярный плоскости. На виде вдоль x найдите Δy и Δz. По компонентам MP вычислите Δy − √3Δz.'),
+      { kind: 'wait', duration: 0.25 },
+      cut({ normalTrial: 1 }),
+      hold(
+        'Для выбранной точки n · MP = 0. Запишите y − √3z = 0 для произвольной точки P плоскости и для M. Что даст вычитание второго равенства из первого?',
+      ),
       move({ normal: 1 }, 0.85, 'ink'),
-      say('Ненулевой вектор n даёт n · MP = Δy − √3Δz = 0 для любого MP, в том числе в независимых направлениях AB и MC′.'),
+      say(
+        'Вычитая уравнения для P и M, получаем Δy − √3Δz = 0 для любого MP. Вектор n перпендикулярен и AB, и MC′. Эти прямые пересекаются, значит n — нормаль к плоскости.',
+      ),
     ],
     drag: true,
     branches: ['opposite'],
@@ -221,6 +236,10 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'section',
+    selectedAnswer: ({ areaBase }) =>
+      areaBase === 0
+        ? 'Основание MC, высота CC′. Их произведение 2√3 · 2 даёт удвоенную площадь треугольника MCC′.'
+        : 'Основание MC′ = 4, высота CF. Площадь та же, поэтому 4 · CF = 2√3 · 2 и CF = √3.',
     part: 1,
     question: 'Как проверить расстояние без координат?',
     actions: [
@@ -233,6 +252,10 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'height',
+    selectedAnswer: ({ height }) => ({
+      source: '{{0}}, {{1}}. Из равенства площадей CF = MC · CC′ / MC′. При изменении высоты меняются и катет CC′, и гипотенуза MC′.',
+      values: [namedLength('CC′', height), namedLength('CF', planeSection(height).byArea)],
+    }),
     part: 1,
     question: 'Если высота призмы утроится, утроится ли расстояние?',
     actions: [
@@ -306,6 +329,7 @@ export const TABLE: Table = {
         ['slope', 'Наклон следа MC′'],
         ['plane', 'Уравнение плоскости'],
         ['planeVector', 'Вектор (M→P)'],
+        ['coefficients', 'Вектор коэффициентов'],
         ['normal', 'Нормаль'],
         ['verify', 'Проверка перпендикулярности'],
         ['directions', 'Прямые через F'],

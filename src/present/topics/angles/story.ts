@@ -1,6 +1,7 @@
 import type { Action, Rhythm, State } from '../../engine/timeline';
 import type { Branch, Step, Table } from '../../engine/topic';
-import { CUT_STATION, PYRAMID_HALF_SIDE, SQUARE_CUT, TRANSFER_WIDE } from './model';
+import { degreeText } from './drawing';
+import { book, inclination, CUT_STATION, PYRAMID_HALF_SIDE, SQUARE_CUT, TRANSFER_WIDE } from './model';
 
 export const TITLE = 'Какие два луча задают угол в пространстве?';
 export const PARTS = ['Страницы книги', 'Прямые в кубе', 'Прямая и плоскость', 'Грани пирамиды'];
@@ -99,6 +100,13 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'oblique-cut',
+    selectedAnswer: ({ opening, shear, station }) =>
+      shear === 0
+        ? 'Срез перпендикулярен корешку. Оба его луча перпендикулярны корешку, поэтому угол среза равен раскрытию книги.'
+        : {
+            source: 'Косой срез даёт угол {{0}}. Страницы остались на месте, и раскрытие книги по-прежнему 120°.',
+            values: [degreeText(book(opening, shear, station).traceAngle)],
+          },
     part: 0,
     drag: true,
     question: 'Косой срез дал 90°. Так ли раскрыта книга?',
@@ -144,16 +152,27 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'book-opening',
+    selectedAnswer: ({ opening, shear, station }) => {
+      if (opening === 90) return 'Срез перпендикулярен корешку. Оба смежных угла прямые, поэтому и угол между плоскостями равен 90°.';
+      const plane = book(opening, shear, station).planeAngle;
+      return {
+        source:
+          opening < 90
+            ? 'На срезе поперёк корешка раскрытие книги {{0}} уже даёт меньший угол. Это и есть угол между плоскостями.'
+            : 'На срезе поперёк корешка раскрытие книги {{0}} даёт тупой угол. Угол между плоскостями — смежный с ним острый угол {{1}}.',
+        values: [degreeText(opening), degreeText(plane)],
+      };
+    },
     part: 0,
     drag: true,
     question: 'Равны ли раскрытие книги и угол между плоскостями?',
     actions: [
       move({ station: 0, slideRef: 0 }, 0.62),
       ask(),
-      hold('Мысленно продолжите страницы за корешок. Какой ещё угол появится в срезе?'),
+      hold('Книга раскрыта на 120°. Мысленно продолжите один луч за O. Чему равен смежный угол?'),
       move({ planes: 1 }, 0.62, 'ink'),
       say(
-        'Две плоскости продолжаются по обе стороны от ℓ. Их угол равен меньшему из смежных углов в перпендикулярном срезе. При равенстве оба прямые.',
+        'Срез перпендикулярен корешку. Меньший из смежных углов даёт угол между плоскостями. При раскрытии на 120° это 60°, при 90° оба угла прямые.',
       ),
     ],
   },
@@ -206,6 +225,14 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'choose-ray',
+    selectedAnswer: ({ elevation, bearing }) =>
+      bearing === 0
+        ? { source: 'Q совпала с H. Луч OQ идёт вдоль проекции OA, поэтому угол {{0}} наименьший.', values: [degreeText(elevation)] }
+        : {
+            source:
+              'Угол с выбранным лучом {{0}}, а с проекцией {{1}}. При равных OQ и OH большему углу противолежит более длинная сторона AQ.',
+            values: [degreeText(inclination(elevation, bearing).comparison), degreeText(elevation)],
+          },
     part: 2,
     drag: true,
     branches: ['same-radius'],
@@ -221,6 +248,15 @@ export const STEPS: readonly Step[] = [
   },
   {
     id: 'vertical',
+    selectedAnswer: ({ elevation }) =>
+      elevation === 90
+        ? 'Перпендикуляр проектируется в точку O. Его угол с плоскостью равен 90°.'
+        : elevation === 0
+          ? 'Прямая лежит в плоскости. Её угол с этой плоскостью равен 0°.'
+          : {
+              source: 'Отрезок OH — проекция OA. Угол между OA и OH на виде сбоку равен {{0}}. Это наклон OA к плоскости.',
+              values: [degreeText(elevation)],
+            },
     part: 2,
     drag: true,
     branches: ['lay-flat'],
@@ -264,12 +300,19 @@ export const STEPS: readonly Step[] = [
       },
       move({ faceTriangle: 1 }, 0.85, 'ink'),
       say(
-        'В середине M ребра AB высота SM грани и отрезок OM в квадрате перпендикулярны AB. При общей высоте SO и OM < OA получаем SO/OM > SO/OA. Поэтому ∠SMO > ∠SAO.',
+        'SM и OM перпендикулярны AB, поэтому ∠SMO измеряет наклон грани. Подъём SO один и тот же. Поскольку OM < OA, тангенс угла при M больше, чем при A. Грань круче ребра.',
       ),
     ],
   },
   {
     id: 'rectangular-pyramid',
+    selectedAnswer: ({ stretch }) => {
+      if (stretch === 1)
+        return 'У квадратного основания OM = ON. Прямоугольные треугольники SOM и SON равны по двум катетам, поэтому наклоны граней равны.';
+      return stretch > 1
+        ? 'OM < ON. При общем подъёме SO тангенс SO/OM больше, чем SO/ON. Поэтому грань SAB круче грани SBC.'
+        : 'ON < OM. При общем подъёме SO тангенс SO/ON больше, чем SO/OM. Поэтому грань SBC круче грани SAB.';
+    },
     part: 3,
     drag: true,
     question: 'Какая боковая грань круче, если основание — прямоугольник?',

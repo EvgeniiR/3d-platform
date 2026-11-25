@@ -41,6 +41,28 @@ test('prism bounds support the first cubic result and the short route ends with 
   await expect(reading('lower')).toHaveText('7/8');
   await dragDiagramHandle(page, root.locator('.present__diagram-handle'), 0, 72);
   await expect(reading('upper')).not.toHaveText('1/8');
+  await start('bound-layer', true);
+  await expect(choice('inner-stack')).toHaveAttribute('aria-pressed', 'true');
+  await press(choice('outer-stack'));
+  await expect(choice('outer-stack')).toHaveAttribute('aria-pressed', 'true');
+  await check();
+  await expect(answer).toHaveText(wording(
+    'У обеих призм одна высота. Как по двум квадратам справа найти разность объёмов этих призм?',
+    'Both prisms have the same height. How can the two squares on the right help us find the difference between their volumes?',
+  ));
+  await expect(row('volumeGap')).toBeHidden();
+  await expect(root.getByText(/^ΔS =/)).toHaveCount(0);
+  await expectDiagramCaptionsToFit(page);
+  await check();
+  await rest();
+  await expect(reading('volumeGap')).toHaveText('Sh/3');
+  await expect(root.getByText('ΔS = 4S/9 − S/9 = 3S/9', { exact: true })).toBeVisible();
+  await press(choice('focus-band-0'));
+  await expect(answer).toContainText(wording('верхнее сечение — точка', 'upper section is a point'));
+  await expect(root.getByText('ΔS = S/9 − 0 = S/9', { exact: true })).toBeVisible();
+  await press(choice('layers-12'));
+  await expect(root.getByText('ΔS = S/144 − 0 = S/144', { exact: true })).toBeVisible();
+  await expect(answer).toContainText('Sh/12');
   await start('similar-volumes', true);
   await expect(row('volumeLaw')).toBeHidden();
   await expect(choice('three-quarter-height')).toBeHidden();

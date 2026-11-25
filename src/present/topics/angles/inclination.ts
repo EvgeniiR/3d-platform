@@ -177,15 +177,6 @@ export function inclinationFrame(s: State, step: string): DiagramFrame {
         const p = hand.onPlane(O, [0, 1, 0]);
         return { elevation: p ? snap(clamp(degrees(Math.atan2(p[2], p[0])), 0, 90), [0, 30, 45, 60, 90], 2.25) : initial.elevation };
       },
-      settle: (held) => ({
-        held: { elevation: held.elevation },
-        answer:
-          held.elevation === 90
-            ? 'Перпендикуляр проектируется в точку O. Его угол с плоскостью равен 90°.'
-            : held.elevation === 0
-              ? 'Прямая лежит в плоскости. Её угол с этой плоскостью равен 0°.'
-              : 'У наклонной есть ненулевая проекция. Угол между OA и OH измеряет её наклон к плоскости.',
-      }),
     });
   }
   const instruction =

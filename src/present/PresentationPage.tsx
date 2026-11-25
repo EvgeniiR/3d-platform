@@ -145,7 +145,7 @@ function Player({ topic, entryStep, theme, onTheme }: { topic: Topic; entryStep?
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('.present__part-navigation, .present__choice-panel, .present__guide-toggle, .present__guide')) return;
+      if (target?.closest('.present__choice-panel, .present__guide-toggle, .present__guide')) return;
       if (event.key === 'ArrowRight' || (event.key === ' ' && !target?.closest('button, a'))) {
         event.preventDefault();
         move(pressNext);

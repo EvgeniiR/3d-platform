@@ -26,7 +26,7 @@ import { libraryButton, libraryDialog, nextFrames, waitForSavedDraft, waitForSce
 const ROUTE = '/?low=0#presentation=projection';
 const catalog: Record<string, string> = english;
 const FIRST_QUESTION = 'Чему на этом рисунке можно верить?';
-const FIRST_ANSWER = 'Это куб. Но квадраты здесь только две грани из шести.';
+const FIRST_ANSWER = 'Все шесть граней куба — квадраты. На этом чертеже квадратами выглядят только две.';
 /** Long enough for a step to play by itself on a loaded machine. */
 const WHOLE_STEP = { timeout: 30_000 };
 
@@ -573,7 +573,7 @@ test('Next plays a step by itself and a second press finishes it; Back runs it i
   expect(await controlsOf(page)).toEqual(resting);
   await press(next);
   await expectAtRest(page, 'shadow');
-  await expect(answer).toHaveText('Это тень куба.');
+  await expect(answer).toHaveText('Такую тень отбрасывает каркас куба.');
   await expect(next).toHaveText('Дальше');
   expect(await fillOf(next)).toBeNull();
 
@@ -589,7 +589,7 @@ test('Next plays a step by itself and a second press finishes it; Back runs it i
   await expectAtRest(page, 'shadow');
   await expect(next).toHaveText('Дальше');
   await expect(question).toHaveText('Откуда взялся такой рисунок?');
-  await expect(answer).toHaveText('Это тень куба.');
+  await expect(answer).toHaveText('Такую тень отбрасывает каркас куба.');
 
   await press(back);
   await expectFirstFrame(page);
@@ -834,6 +834,17 @@ test('the keyboard follows the same two buttons, and a focused button takes one 
   await expectAtRest(page, 'shadow');
   await page.keyboard.press('ArrowLeft');
   await expectFirstFrame(page);
+
+  const part = page.getByRole('button', { name: 'Как им пользоваться', exact: true });
+  await part.click();
+  await expect(part).toBeFocused();
+  await expect(state).toHaveAttribute('data-step', 'trap');
+  await expect(state).toHaveAttribute('data-entry', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expectHolding(page, 'trap');
+  await page.keyboard.press('ArrowLeft');
+  await expect(state).toHaveAttribute('data-entry', 'true');
+  await expect(state).toHaveAttribute('data-step', 'trap');
 });
 
 test('a branch opens at the rest of its step and returns exactly there', async ({ page }) => {

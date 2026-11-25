@@ -25,3 +25,8 @@ export function triple(vector: Vec): string {
 }
 
 export const bearingLabel = (angle: number): string => reading(angle, 1) + '°';
+
+export function namedLength(name: string, magnitude: number): string {
+  const value = valueOf(magnitude);
+  return name + (value.startsWith('≈') ? ' ' : ' = ') + value;
+}

@@ -1,9 +1,10 @@
 import type { Vec } from '../../geometry/vec';
+import type { PresentationText } from '../engine/topic';
 import type { State } from '../engine/timeline';
 
 /** A topic chooses semantic colours. Each has its own contrast in the two rooms. */
 export type Tone = 'ink' | 'muted' | 'copper' | 'teal' | 'red' | 'blue' | 'gold';
-export type DiagramText = string | { source: string; values: readonly (string | number)[] };
+export type DiagramText = PresentationText;
 
 /** A closed convex shell; each face lists its vertices in boundary order. */
 export interface DiagramSolid {
