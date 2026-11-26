@@ -1,5 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
 import { waitForScene } from './helpers';
@@ -36,6 +37,7 @@ const CONTENT_TYPES: Record<string, string> = {
 /** Answers as the deployed host does, and can start failing on demand. */
 let server: Server;
 let base: string;
+let servedDirectory = DIST;
 let failing = false;
 /** The host accepts the page request and then says nothing: a network that is up but leads nowhere. */
 let hanging = false;
@@ -72,7 +74,8 @@ test.beforeAll(async () => {
       response.end('<!doctype html><title>Bad gateway</title>the deploy is broken');
       return;
     }
-    if (!existsSync(resolve(DIST, file))) {
+    const servedFile = resolve(servedDirectory, file);
+    if (!existsSync(servedFile)) {
       response.writeHead(404, { 'Content-Type': 'text/plain' });
       response.end('not found');
       return;
@@ -87,9 +90,7 @@ test.beforeAll(async () => {
         // The worker lies in the application folder and serves the whole domain.
         ...(file === 'sw.js' ? { 'Service-Worker-Allowed': '/' } : {}),
       });
-      response.end(
-        file === 'index.html' ? `${readFileSync(resolve(DIST, file), 'utf8')}<!--build:${build}-->` : readFileSync(resolve(DIST, file)),
-      );
+      response.end(file === 'index.html' ? `${readFileSync(servedFile, 'utf8')}<!--build:${build}-->` : readFileSync(servedFile));
     };
     if (hanging && file === 'index.html') {
       held.push(() => {
@@ -110,6 +111,7 @@ test.beforeEach(() => {
   failing = false;
   hanging = false;
   build = 'one';
+  servedDirectory = DIST;
 });
 
 test.afterEach(() => {
@@ -143,6 +145,35 @@ test('the stored page opens after the network is gone', async ({ page }) => {
 
   // The scene is drawn by the scripts and the stylesheet under `assets/`, which the host
   // above allows nobody but the worker to keep: this fails when they were not stored.
+  await waitForScene(page);
+});
+
+test('a restored page still opens from the outgoing assets after a deploy', async ({ page }, testInfo) => {
+  const previous = testInfo.outputPath('outgoing-build');
+  servedDirectory = testInfo.outputPath('published');
+  cpSync(DIST, previous, { recursive: true });
+  const index = readFileSync(resolve(previous, 'index.html'), 'utf8');
+  const entry = index.match(/src="\.\/(assets\/index-[^"]+)"/)?.[1];
+  if (!entry) throw new Error('The built page must reference its entry module');
+  const outgoingEntry = 'assets/previous-entry.js';
+  renameSync(resolve(previous, entry), resolve(previous, outgoingEntry));
+  const manifest = resolve(previous, 'precache.json');
+  writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(entry, outgoingEntry));
+  const previousPage = index.replace(entry, outgoingEntry);
+  for (const html of ['index.html', 'index.ru.html', 'index.en.html']) {
+    const file = resolve(previous, html);
+    writeFileSync(file, readFileSync(file, 'utf8').replace(entry, outgoingEntry));
+  }
+
+  for (const release of [previous, DIST]) {
+    execFileSync(process.execPath, ['infra/publish-static.mjs', release, servedDirectory]);
+  }
+  // The browser restores HTML from before the deploy, while every file request goes to the now-current host.
+  const address = `${base}${APP_PATH}`;
+  await page.route(address, (route) => route.fulfill({ contentType: 'text/html', body: previousPage }), { times: 1 });
+  const restoredEntry = page.waitForResponse(`${address}${outgoingEntry}`);
+  await page.goto(address);
+  expect((await restoredEntry).status()).toBe(200);
   await waitForScene(page);
 });
 

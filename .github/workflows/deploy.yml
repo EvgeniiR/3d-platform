@@ -77,12 +77,17 @@ jobs:
           ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts 2>/dev/null || {
             mkdir -p ~/.ssh && ssh-keyscan -H "$HOST" >> ~/.ssh/known_hosts
           }
-          ssh -i key "$USER@$HOST" bash -euo pipefail <<'REMOTE'
+          staging=$(ssh -i key "$USER@$HOST" 'mktemp -d /opt/mathplatform/.deploy-XXXXXX')
+          scp -i key infra/docker-compose.yml infra/publish-static.mjs "$USER@$HOST:$staging/"
+          ssh -i key "$USER@$HOST" bash -euo pipefail -s -- "$staging" <<'REMOTE'
             cd /opt/mathplatform
+            staging=$1
+            trap 'rm -f -- "$staging/publish-static.mjs" "$staging/docker-compose.yml"; rmdir -- "$staging"' EXIT
+            mv "$staging/publish-static.mjs" "$staging/docker-compose.yml" .
             # Sign-in to the registry with a short-lived token from the machine's metadata: there
             # is no registry password on disk at all (`cr-login` is set up by `infra/bootstrap.sh`).
             cr-login >/dev/null
-            docker compose pull api
+            docker compose pull api static-sync
             docker compose up -d
             # We wait for the server to answer: a deploy that leaves a crashed container must
             # end red, not green.

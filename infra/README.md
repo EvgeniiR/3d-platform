@@ -26,7 +26,8 @@ live in `.env` on the machine itself and in the owner's working notes.
 | `yc-provision.sh` | Creating the cloud resources: address, machine, registry, bucket, DNS zone, service accounts |
 | `bootstrap.sh` | Initial setup of the machine: `deploy`, `ufw`, `fail2ban`, automatic updates, journal retention, Docker, swap, `cr-login` |
 | `Dockerfile` | The image: the client and the server are built together and ship as one artifact |
-| `entrypoint.sh` | Puts the image's static files into the shared volume, then starts the server |
+| `entrypoint.sh` | Starts the API |
+| `publish-static.mjs` | Publishes assets before HTML and retains retired asset URLs for 30 days |
 | `docker-compose.yml` | Caddy + api + PostgreSQL |
 | `Caddyfile` | TLS, static files at `/stereometry/` (the language pages by `?lang=`), crawler files at the domain root, proxying of `/api`, service worker scope |
 | `env.example` | A template of `.env`; the filled-in file lives only on the machine |
@@ -35,7 +36,8 @@ live in `.env` on the machine itself and in the owner's working notes.
 | `backup.service`, `backup.timer` | Daily backup at 03:00 UTC |
 
 The deploy is `.github/workflows/deploy.yml`: checks, building the image and pushing it to
-Yandex Container Registry, `docker compose pull && up -d` over SSH, waiting for a live
+Yandex Container Registry, installing the Compose file and static publisher over SSH, running
+`docker compose pull && up -d`, and waiting for a live
 `/api/health`.
 
 There is no registry password on the machine: `cr-login` takes a short-lived token from the
@@ -67,7 +69,7 @@ Next, on the machine:
 ```sh
 sudo install -d -o deploy -g deploy /opt/mathplatform
 cd /opt/mathplatform
-# from the repository: docker-compose.yml, Caddyfile, backup.sh, restore.sh
+# from the repository: docker-compose.yml, Caddyfile, publish-static.mjs, backup.sh, restore.sh
 cp env.example .env && chmod 600 .env
 $EDITOR .env          # database password, PUBLIC_ORIGIN, domain, ACME email, provider keys
 ```

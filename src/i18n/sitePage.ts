@@ -46,6 +46,8 @@ export interface SitePageTexts {
   lead: string;
   features: readonly string[];
   loading: string;
+  startFailed: string;
+  reload: string;
   noscript: string;
   /** The preview picture's text alternative. */
   imageAlt: string;
@@ -67,6 +69,8 @@ export const SITE_PAGE: Record<AppLocale, SitePageTexts> = {
       'Работает в браузере без установки; интерфейс на русском и английском.',
     ],
     loading: 'Загрузка площадки…',
+    startFailed: 'Не удалось открыть площадку.',
+    reload: 'Обновить страницу',
     noscript: 'Для работы площадки нужен JavaScript.',
     imageAlt: 'Чертёж многогранника с сечением и пошаговое решение задачи по стереометрии',
   },
@@ -85,6 +89,8 @@ export const SITE_PAGE: Record<AppLocale, SitePageTexts> = {
       'Runs in the browser with nothing to install; Russian and English interface.',
     ],
     loading: 'Loading the platform…',
+    startFailed: 'The platform couldn’t open.',
+    reload: 'Reload page',
     noscript: 'The platform needs JavaScript.',
     imageAlt: 'A drawing of a polyhedron with a section and the step-by-step solution of a solid geometry problem',
   },
@@ -128,9 +134,9 @@ function jsonForScript(value: unknown): string {
  * of that, and a page flashing a brochure for a few frames before the board is worse than
  * nothing. When the application has failed to start — no JavaScript, a crashed bundle, a
  * script that never arrives — the animation reveals the text after those three seconds, so
- * that person still gets a page that explains what this is. It is not cloaking: nothing is
- * removed from the document, no crawler is shown anything a visitor could not eventually
- * see, and the text is the same for both. A crawler that renders scripts, such as Google's,
+ * that person still gets a page that explains what this is. When scripts do run, the inline
+ * startup handler can also offer a reload. The same introduction is available to visitors
+ * and crawlers. A crawler that renders scripts, such as Google's,
  * reads the application; the raw text is for those that do not, such as Yandex's indexer.
  *
  * It follows the theme tokens of the application stylesheet, which is linked from the same
@@ -144,7 +150,12 @@ const INTRO_CSS = `
 .site-intro p { margin: 0 0 16px; }
 .site-intro ul { margin: 0 0 24px; padding-left: 1.25rem; }
 .site-intro li { margin-bottom: 8px; }
-.site-intro .site-intro__loading { margin: 0; color: var(--text-secondary, #475569); font-size: 0.9rem; }`;
+.site-intro .site-intro__loading { margin: 0; color: var(--text-secondary, #475569); font-size: 0.9rem; }
+html:not(.site-starting) .site-intro__loading { display: none; }
+.site-intro button { min-height: 40px; padding: 0 14px; border: 1px solid currentColor; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+html[data-theme="dark"] body { background: var(--bg, #0b1220); }
+html[data-theme="dark"] .site-intro { color: var(--text, #e6ebf5); }
+html[data-theme="dark"] .site-intro__loading { color: var(--text-secondary, #a9b6c9); }`;
 
 /** The head block of one variant: title, description, canonical, alternates, previews, data. */
 /** `pages` is a parameter only so that a test can feed hostile text through the escaping. */
@@ -210,7 +221,8 @@ export function renderSiteIntro(locale: AppLocale, pages: Record<AppLocale, Site
     `<ul>`,
     ...text.features.map((feature) => `<li>${e(feature)}</li>`),
     `</ul>`,
-    `<p class="site-intro__loading">${e(text.loading)}</p>`,
+    `<p id="site-loading" class="site-intro__loading" role="status">${e(text.loading)}</p>`,
+    `<div id="site-retry" hidden><p role="alert">${e(text.startFailed)}</p><button id="site-reload" type="button">${e(text.reload)}</button></div>`,
     `<noscript><p>${e(text.noscript)}</p></noscript>`,
     `</main>`,
     INTRO_FENCE.close,

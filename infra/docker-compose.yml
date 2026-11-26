@@ -43,10 +43,11 @@ services:
   static-sync:
     image: ${API_IMAGE:-cr.yandex/crphk6jus4jbm4bcia2l/3d-platform:latest}
     user: root
-    entrypoint: ['/bin/sh', '-c', 'find /export -mindepth 1 -delete; cp -a /app/static/. /export/']
+    entrypoint: ['node', '/publish-static.mjs']
     restart: 'no'
     logging: *bounded-logs
     volumes:
+      - ./publish-static.mjs:/publish-static.mjs:ro
       - static:/export
 
   api:

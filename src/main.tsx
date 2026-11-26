@@ -68,7 +68,12 @@ async function startPresentation(id: string) {
   );
 }
 
-if (presentation !== null) void startPresentation(presentation);
+function reportStartupFailure(error: unknown): void {
+  console.error('The platform failed to start', error);
+  window.dispatchEvent(new Event('platform-start-failed'));
+}
+
+if (presentation !== null) void startPresentation(presentation).catch(reportStartupFailure);
 else {
   // Before anything renders: a crash on this page is measured from here (`crashRecovery.ts`).
   notePageStart(sessionStore(), Date.now());
@@ -78,7 +83,7 @@ else {
   // trips overlap, and `useAuth` finds the answer waiting (`authRequest.ts`).
   startAuthCheck();
 
-  void start();
+  void start().catch(reportStartupFailure);
 }
 
 /*

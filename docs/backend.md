@@ -42,7 +42,8 @@ teacher keeps the build they first opened until a hard reload — the service wo
 rescue them, because its own network-first `fetch` reads through the same HTTP cache. The
 hashed files are the opposite case: a year-long `immutable` lifetime, and an unknown name
 under `assets/` is a `404`, never the page, so that a stale page cannot receive HTML as a
-script. Opening without a network is unaffected: the page and the files listed in
+script. The publisher installs assets before the HTML and keeps retired hashes for 30 days so
+restored tabs can finish loading across deployments. The page and the files listed in
 `precache.json` live in Cache Storage (`public/sw.js`), which no cache header governs. The
 worker gives the network three seconds and then serves the stored page, if there is one,
 while the request keeps running to refresh it (D-089).

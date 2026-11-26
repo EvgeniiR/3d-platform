@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from './fixtures';
-import { waitForScene } from './helpers';
+import { nextFrames, waitForScene } from './helpers';
 
 /**
  * What a search crawler, a link preview and a first-time visitor from a search result get.
@@ -124,6 +124,85 @@ test.describe('the introduction without an application', () => {
     // Playwright retries until the animation has run its three-second delay.
     await expect(intro).toHaveCSS('opacity', '1', { timeout: 15_000 });
     await expect(intro.getByRole('heading', { level: 1 })).toHaveText('Стереометрия: чертёж и решение задач');
+    await expect(intro.getByText('Загрузка площадки…')).toBeHidden();
+  });
+});
+
+test.describe('startup recovery', () => {
+  test.use({ serviceWorkers: 'block' });
+
+  for (const script of ['index', 'App']) {
+    test(`a missing ${script} script offers a reload that opens the workspace`, async ({ page }) => {
+      await page.route(`**/assets/${script}-*.js`, (route) => route.fulfill({ status: 404 }), { times: 1 });
+      const address = '/?lang=ru#workspace';
+      await page.goto(address);
+
+      await expect(page.getByRole('alert')).toHaveText('Не удалось открыть площадку.');
+      await expect(page.getByText('Загрузка площадки…')).toBeHidden();
+      await page.getByRole('button', { name: 'Обновить страницу' }).click();
+
+      await waitForScene(page);
+      await expect(page).toHaveURL(address);
+      await expect(page.locator('.site-intro')).toHaveCount(0);
+    });
+  }
+
+  test('a pending entry script stops showing the loading message', async ({ page }) => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await page.clock.install();
+    await page.route('**/assets/index-*.js', async (route) => {
+      await pending;
+      await route.continue();
+    });
+    try {
+      await page.goto('/', { waitUntil: 'commit' });
+      await expect(page.getByRole('status')).toHaveText('Загрузка площадки…');
+      await page.clock.fastForward(12_000);
+      await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
+      await expect(page.getByText('Загрузка площадки…')).toBeHidden();
+    } finally {
+      finish();
+    }
+    await waitForScene(page);
+    await expect(page.locator('.site-intro')).toHaveCount(0);
+  });
+
+  test('an older page whose entry has expired opens the deployed build automatically', async ({ page }) => {
+    const html = readFileSync(resolve(BUILD_DIR, 'index.html'), 'utf8');
+    const old = html
+      .replace(/(<meta name="site-build" content=")[^"]+/, '$1previous-build')
+      .replace(/(src="\.\/assets\/)index-[^"]+/, '$1expired-entry.js');
+    expect(old).toContain('content="previous-build"');
+    expect(old).toContain('src="./assets/expired-entry.js"');
+    const address = '/?lang=ru#workspace';
+    await page.route('**/?lang=ru', (route) => route.fulfill({ contentType: 'text/html', body: old }), { times: 1 });
+    await page.route('**/assets/expired-entry.js', (route) => route.fulfill({ status: 404 }));
+
+    await page.goto(address);
+    await waitForScene(page);
+    await expect(page).toHaveURL(address);
+    await expect(page.locator('.site-intro')).toHaveCount(0);
+  });
+
+  test('the same stale HTML can only trigger one automatic reload', async ({ page }) => {
+    const html = readFileSync(resolve(BUILD_DIR, 'index.html'), 'utf8');
+    const old = html.replace(/(<meta name="site-build" content=")[^"]+/, '$1previous-build');
+    let navigations = 0;
+    await page.route('**/?lang=ru', (route) => {
+      navigations += 1;
+      return route.fulfill({ contentType: 'text/html', body: old });
+    });
+    await page.route('**/assets/index-*.js', (route) => route.fulfill({ status: 404 }));
+
+    const secondCheck = page.waitForResponse((response) => response.url().endsWith('/version.json') && navigations === 2);
+    await page.goto('/?lang=ru');
+    await (await secondCheck).finished();
+    await expect(page.getByRole('button', { name: 'Обновить страницу' })).toBeVisible();
+    await nextFrames(page);
+    expect(navigations).toBe(2);
   });
 });
 

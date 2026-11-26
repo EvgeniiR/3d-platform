@@ -5,6 +5,57 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!--theme-boot-->
     <!--site-head-->
+    <!--site-build-->
+    <script>
+      // This must also run when the entry module fails to load or never settles.
+      (() => {
+        document.documentElement.classList.add('site-starting');
+        let checkedVersion = false;
+
+        function showRetry() {
+          const loading = document.getElementById('site-loading');
+          const retry = document.getElementById('site-retry');
+          if (!loading || !retry) return;
+          loading.hidden = true;
+          retry.hidden = false;
+        }
+
+        async function failed() {
+          showRetry();
+          const build = document.querySelector('meta[name="site-build"]')?.content;
+          if (!build || checkedVersion) return;
+          checkedVersion = true;
+          try {
+            const response = await fetch('./version.json', { cache: 'no-store', signal: AbortSignal.timeout(2000) });
+            if (!response.ok) return;
+            const { buildId } = await response.json();
+            if (typeof buildId !== 'string' || !/^[\w-]{1,128}$/.test(buildId) || buildId === build) return;
+            const retryKey = 'stereometry.startup-reload';
+            // The introduction is removed on mount. Never reload a running workspace.
+            if (!document.getElementById('site-retry') || sessionStorage.getItem(retryKey) === build) return;
+            sessionStorage.setItem(retryKey, build);
+            location.reload();
+          } catch {
+            // The manual retry is already visible if the version or session storage is unavailable.
+          }
+        }
+
+        window.addEventListener(
+          'error',
+          (event) => {
+            if (!(event.target instanceof HTMLScriptElement) || event.target.type !== 'module') return;
+            if (document.getElementById('site-retry')) void failed();
+            else document.addEventListener('DOMContentLoaded', failed, { once: true });
+          },
+          true,
+        );
+        window.addEventListener('platform-start-failed', failed, { once: true });
+        window.setTimeout(showRetry, 12000);
+        document.addEventListener('click', (event) => {
+          if (event.target === document.getElementById('site-reload')) location.reload();
+        });
+      })();
+    </script>
   </head>
   <body>
     <div id="root"><!--site-intro--></div>

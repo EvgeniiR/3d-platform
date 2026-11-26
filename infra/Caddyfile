@@ -33,8 +33,8 @@
 	header /stereometry/sw.js Service-Worker-Allowed "/"
 
 	# handle_path strips the prefix, so the volume holds an ordinary build: /srv/index.html and
-	# /srv/assets/*. Every deploy replaces the whole volume (`infra/docker-compose.yml`), so a
-	# hashed file never changes its content under the same name.
+	# /srv/assets/*. The publisher retains old hashed files at the same URLs for tabs that
+	# still reference them after a deploy (`infra/publish-static.mjs`).
 	handle_path /stereometry/* {
 		root * /srv
 

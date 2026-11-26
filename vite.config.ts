@@ -18,7 +18,7 @@ const buildId = randomUUID();
 /**
  * Search and link-preview metadata of the page, from one source (`src/i18n/sitePage.ts`).
  *
- * `index.html` holds three placeholders; the first hook fills them — the head block and the
+ * `index.html` holds placeholders; the first hook fills them — the head block and the
  * introduction with the bare address's variant, and the stored-theme script (`themeStorage.ts`) —
  * in `npm run dev` too. The second hook takes the finished page and emits the two
  * explicit-language documents from it, by swapping the fenced head block, the fenced introduction and the
@@ -31,8 +31,9 @@ function sitePages(): Plugin {
     enforce: 'post',
     transformIndexHtml: {
       order: 'post',
-      handler(html) {
-        for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER]) {
+      handler(html, context) {
+        const buildPlaceholder = '<!--site-build-->';
+        for (const placeholder of [THEME_BOOT_PLACEHOLDER, HEAD_PLACEHOLDER, INTRO_PLACEHOLDER, buildPlaceholder]) {
           if (html.split(placeholder).length !== 2) throw new Error(`index.html must hold ${placeholder} exactly once`);
         }
         // The theme script stays outside the fenced head block: the language variants swap
@@ -40,7 +41,8 @@ function sitePages(): Plugin {
         return html
           .replace(THEME_BOOT_PLACEHOLDER, () => renderThemeBoot())
           .replace(HEAD_PLACEHOLDER, () => renderSiteHead('bare'))
-          .replace(INTRO_PLACEHOLDER, () => renderSiteIntro('ru'));
+          .replace(INTRO_PLACEHOLDER, () => renderSiteIntro('ru'))
+          .replace(buildPlaceholder, context.bundle ? `<meta name="site-build" content="${buildId}" />` : '');
       },
     },
     generateBundle(_options, bundle) {
