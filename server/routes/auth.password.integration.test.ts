@@ -505,6 +505,61 @@ describe('password email return subjects', () => {
     expect(await countRows(database.db, 'users')).toBe(1);
   });
 
+  it('keeps sign-in available when mail delivery is unconfigured and issues no email tokens', async () => {
+    const setup = await appWithMail(database.db);
+    await post(setup.app, '/api/auth/send-link', { email });
+    const token = tokenFrom(setup.mail, '#reset=', email);
+    expect((await post(setup.app, '/api/auth/reset', { token, password })).statusCode).toBe(204);
+
+    const logged: string[] = [];
+    const app = await createTestApp(database.db, {
+      config: { nodeEnv: 'production' },
+      logger: { level: 'info', stream: { write: (line: string) => void logged.push(line) } },
+    });
+    const capabilities = await app.inject({ method: 'GET', url: '/api/auth/capabilities' });
+    expect(capabilities.json()).toEqual({
+      emailReturnSubjects: [],
+      providers: ['google', 'yandex'],
+      passwordAccountScope: true,
+      authAccountResponse: true,
+    });
+    const freshEmail = 'colleague@example.com';
+    for (const subject of [undefined, 'motion']) {
+      for (const route of ['register', 'send-link']) {
+        const response = await post(app, `/api/auth/${route}`, { email: freshEmail, password, subject });
+        expect(response.statusCode).toBe(503);
+        expect(response.json().error.code).toBe('email-unavailable');
+        expect(response.headers['set-cookie']).toBeUndefined();
+      }
+    }
+    expect(await countRows(database.db, 'users')).toBe(1);
+    expect((await database.db.query('select 1 from email_tokens')).rows).toHaveLength(0);
+    expect((await post(app, '/api/auth/login', { email, password })).statusCode).toBe(204);
+    expect(logged.join('')).not.toContain(freshEmail);
+    expect(logged.join('')).not.toContain(password);
+    expect(logged.join('')).not.toContain(token);
+  });
+
+  it('keeps a delivery failure neutral and logs neither the email address nor the link', async () => {
+    const logged: string[] = [];
+    let link = '';
+    const app = await createTestApp(database.db, {
+      mailer: {
+        async send(letter) {
+          link = /https?:\/\/\S+/.exec(letter.text)?.[0] ?? '';
+          throw new Error(`Delivery failed for ${letter.to} with link ${link}`);
+        },
+      },
+      logger: { level: 'error', stream: { write: (line: string) => void logged.push(line) } },
+    });
+    const response = await post(app, '/api/auth/register', { email, password, subject: 'motion' });
+    expect(response.statusCode).toBe(204);
+    expect(link).toContain('/motion/#confirm=');
+    expect(logged.join('')).toContain('authentication email delivery failed');
+    expect(logged.join('')).not.toContain(email);
+    expect(logged.join('')).not.toContain(new URL(link).hash);
+  });
+
   it.each(['register', 'send-link'])('rejects unsupported %s subjects before creating an account or sending an email', async (route) => {
     const { app, mail } = await appWithMail(database.db);
 
@@ -616,7 +671,7 @@ describe('sign-in attempt limits', () => {
   });
 
   it("the common ceiling by request address stops guessing across a list of other people's addresses", async () => {
-    const app = await createTestApp(database.db);
+    const { app } = await appWithMail(database.db);
     const codes: number[] = [];
     // Each time a new address — the per-account limit does not see such guessing by construction.
     // It is checked on `/forgot`: it is under the same ceiling but does not compute `scrypt`, so

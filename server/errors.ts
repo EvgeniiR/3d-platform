@@ -31,6 +31,7 @@ export type ApiErrorCode =
   | 'missing-precondition'
   | 'unknown-provider'
   | 'unknown-auth-subject'
+  | 'email-unavailable'
   | 'oauth-state'
   // Password sign-in. `bad-credentials` is deliberately one code for every reason for refusal:
   // a wrong password, a nonexistent address and an account without a password are
@@ -82,6 +83,7 @@ const ENGLISH_ERROR_FALLBACKS: Record<ApiErrorCode, string> = {
   'missing-precondition': 'The lesson version could not be checked. Refresh the library before saving again.',
   'unknown-provider': 'This sign-in method is not available. Use another sign-in method.',
   'unknown-auth-subject': 'Sign-in from this page is not supported.',
+  'email-unavailable': 'Email registration and recovery are unavailable. Try another sign-in method.',
   'oauth-state': 'Sign-in could not be completed. Try signing in again.',
   'bad-credentials': 'The email address or password is incorrect.',
   'bad-email': 'Enter a valid email address.',

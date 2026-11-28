@@ -23,7 +23,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     db: Database;
     config: ServerConfig;
-    mailer: Mailer;
+    mailer: Mailer | null;
     locate: Locator;
   }
 }
@@ -44,6 +44,7 @@ export interface AppOptions {
  * line. The journal is kept for weeks (`docs/backend.md`), and D-095 says the address is not
  * retained, so an ordinary request line carries only the method and the path. The rare
  * security events that need the address log it as an explicit `ip` field (`routes/auth.ts`).
+ * Omitting the query also keeps OAuth codes and state out of request logs.
  * Merged into an object option so that a test's own stream or level keeps this rule; `false`
  * stays `false`, and a ready-made pino instance is the caller's own decision.
  */
@@ -53,7 +54,7 @@ function withoutClientAddress(logger: AppOptions['logger']): AppOptions['logger'
     ...logger,
     serializers: {
       ...logger.serializers,
-      req: (request: { method?: string; url?: string }) => ({ method: request.method, url: request.url }),
+      req: (request: { method?: string; url?: string }) => ({ method: request.method, url: request.url?.split('?', 1)[0] }),
     },
   };
 }
@@ -83,7 +84,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.decorate('db', options.db);
   app.decorate('config', options.config);
-  app.decorate('mailer', options.mailer ?? createMailer(options.config.mail, app.log));
+  app.decorate('mailer', options.mailer ?? (options.config.mail === null ? null : createMailer(options.config.mail)));
   app.decorate('locate', options.locate ?? noLocation);
 
   registerErrorHandling(app);

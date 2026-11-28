@@ -31,12 +31,7 @@ export interface ServerConfig {
   readonly adminEmail: string | null;
   /** City database in MMDB format for the visitors' country and region, or null to skip location. */
   readonly geoDatabase: string | null;
-  /**
-   * Sending of letters. `null` means mail is not configured: letters go to the log, not to the
-   * network. That is a working state for development but not for a production machine, where
-   * without letters one can neither confirm an address nor recover a password; the server says
-   * so at startup.
-   */
+  /** SMTP configuration for the password email service, or `null` when delivery is unavailable. */
   readonly mail: MailConfig | null;
 }
 

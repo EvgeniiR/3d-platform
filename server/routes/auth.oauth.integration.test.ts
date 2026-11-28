@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { SAME_ORIGIN, TEACHER_EMAIL, cookieMap, countRows, signIn, startLogin, useFakeProviders } from '../testing/authFlow';
+import { SAME_ORIGIN, TEACHER_EMAIL, appWithMail, cookieMap, countRows, signIn, startLogin, useFakeProviders } from '../testing/authFlow';
 import { collectingMailer, createTestApp, useTestDatabase } from '../testing/harness';
 import { oauthProviders, setOAuthProviders } from '../auth/oauthProviders';
 
@@ -20,7 +20,7 @@ useFakeProviders();
 
 describe('start of sign-in', () => {
   it('advertises email return subjects and only the configured providers without a session', async () => {
-    const app = await createTestApp(database.db);
+    const { app } = await appWithMail(database.db);
     const google = oauthProviders().get('google');
     setOAuthProviders({ get: (name) => (name === 'google' ? google : null) });
 
@@ -167,6 +167,26 @@ describe('return from the provider', () => {
     expect(cookieMap(response).get('oauth_state')?.value).toBe('');
     expect(cookieMap(response).has('session')).toBe(false);
     expect(await countRows(database.db, 'users')).toBe(0);
+  });
+
+  it('records provider failures without logging codes, state, or provider error text', async () => {
+    const logged: string[] = [];
+    const app = await createTestApp(database.db, {
+      logger: { level: 'info', stream: { write: (line: string) => void logged.push(line) } },
+    });
+    const started = await startLogin(app, 'google', '?next=%2Fmotion%2F');
+    const callback = `/api/auth/google/callback?state=${encodeURIComponent(started.state)}`;
+    const code = 'provider-code-placeholder';
+    const error = 'provider-error-placeholder';
+    const failedExchange = await app.inject({ method: 'GET', url: `${callback}&code=${code}`, cookies: started.cookies });
+    const failedProvider = await app.inject({ method: 'GET', url: `${callback}&error=${error}`, cookies: started.cookies });
+
+    expect(failedExchange.headers.location).toBe('/motion/?auth=failed');
+    expect(failedProvider.headers.location).toBe('/motion/?auth=failed');
+    expect(logged.join('')).toContain('/api/auth/google/callback');
+    expect(logged.join('')).not.toContain(started.state);
+    expect(logged.join('')).not.toContain(code);
+    expect(logged.join('')).not.toContain(error);
   });
 
   it('rejects a forged state and leaves nothing behind', async () => {
@@ -447,7 +467,7 @@ describe("linking a provider to one's own account", () => {
  */
 describe('scope of the common ceiling', () => {
   it('the sign-in check does not spend the guessing counter and does not refuse', async () => {
-    const app = await createTestApp(database.db);
+    const { app } = await appWithMail(database.db);
     const codes: number[] = [];
     for (let i = 0; i < 70; i += 1) {
       codes.push((await app.inject({ method: 'GET', url: '/api/auth/me' })).statusCode);

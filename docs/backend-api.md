@@ -175,14 +175,16 @@ verified by both sides lead into the same account.
 
 ### `GET /api/auth/capabilities`
 
-An anonymous `200` with `Cache-Control: no-store` and these fields:
+An anonymous `200` response carries `Cache-Control: no-store` and the following JSON object.
 
 ```json
 { "emailReturnSubjects": ["stereometry", "motion"], "providers": ["google", "yandex"], "passwordAccountScope": true, "authAccountResponse": true }
 ```
 
-`emailReturnSubjects` lists the supported email subjects and `providers` lists only configured
-providers. `passwordAccountScope` advertises password changes scoped by `X-Expected-Account`.
+`emailReturnSubjects` lists the supported email subjects when delivery is configured and is empty
+otherwise. `providers` lists configured external providers independently of email delivery. Password
+sign-in for an existing password is also independent of delivery. `passwordAccountScope` advertises
+password changes scoped by `X-Expected-Account`.
 `authAccountResponse` advertises the `X-Auth-Account` success response header described below.
 
 ### `GET /api/auth/:provider`
@@ -292,13 +294,12 @@ letter, a familiar one receives a recovery link.
 A password is not accepted at `send-link`: whoever filled in the form could otherwise get the real owner to
 legitimize someone else's password (D-065); `register` takes one only because of the browser binding above.
 
-**The response of `send-link` and `register` is always `204`** — whatever the address's
-state. Otherwise the form turns into a way to find out whether a given person has an account
-here. The difference travels in the email, seen only by the mailbox owner. The optional
-`subject` selects localized email branding and the link's fixed path: `stereometry`
-(the default) uses `/stereometry/`, and `motion` uses `/motion/`. The request language
-determines whether the link includes `?lang=en`. Any other subject gets `400 unknown-auth-subject`
-before the server issues a token.
+**With email delivery configured, `send-link` and `register` respond `204`** for valid requests.
+Only the mailbox owner learns the account's state from the email. The optional `subject`
+selects localized branding and a fixed path. The default `stereometry` uses `/stereometry/`,
+and `motion` uses `/motion/`. English requests add `?lang=en`. An unsupported subject gets
+`400 unknown-auth-subject`. An unconfigured delivery service gets `503 email-unavailable`.
+The server checks both before issuing a token.
 
 **`reset` is one link for every letter that carries `#reset=`** — recovery, the first
 password of an account created by `send-link`, and registration opened outside the browser

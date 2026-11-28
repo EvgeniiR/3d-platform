@@ -19,7 +19,7 @@ describe('loadConfig', () => {
       publicOrigin: COMPLETE.PUBLIC_ORIGIN,
       adminEmail: null,
       geoDatabase: null,
-      // Mail is not configured — letters will go to the log; that must not be the case on a production machine.
+      // Without SMTP, password email is unavailable.
       mail: null,
     });
   });

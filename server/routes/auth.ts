@@ -25,7 +25,7 @@ import { dummyPasswordHash, hashPassword, passwordProblem, verifyPassword } from
 import { clearRegistrationBinding, readRegistrationBinding, setRegistrationBinding } from '../auth/registrationBinding';
 import { accountExistsLetter, registrationLetter, setPasswordLetter } from '../mail/letters';
 import { requestLocale } from '../requestLocale';
-import type { Letter } from '../mail/mailer';
+import type { Letter, Mailer } from '../mail/mailer';
 import { beginLogin, clearLoginCookies, readLoginCookies, safeNextPath } from '../auth/loginState';
 import {
   PROVIDER_TITLES,
@@ -122,7 +122,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.get('/capabilities', async (_request, reply) => {
     reply.header('Cache-Control', 'no-store');
     return {
-      emailReturnSubjects: authSubjects,
+      emailReturnSubjects: app.mailer === null ? [] : authSubjects,
       providers: configuredProviderNames(),
       passwordAccountScope: true,
       authAccountResponse: true,
@@ -153,6 +153,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const email = readEmail(request.body?.email);
     const password = readPassword(request.body?.password);
     const subject = readAuthSubject(request.body?.subject);
+    const mailer = requireMailer(app);
     const account = await findByEmail(app.db, email);
 
     // Hashed before the branch for the reason above: `scrypt` takes tens of milliseconds.
@@ -162,7 +163,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     if (account?.emailVerified) {
       const token = await issueEmailToken(app.db, account.id);
-      await sendQuietly(app, accountExistsLetter(email, app.config.publicOrigin, token, locale, subject), request);
+      await sendQuietly(mailer, accountExistsLetter(email, app.config.publicOrigin, token, locale, subject), request);
     } else {
       // An unknown address is the creation of an account; a taken but unverified one is no
       // obstacle: such a record has no rights to the address, and the letter simply goes to
@@ -170,7 +171,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const userId = account?.id ?? (await createPasswordAccount(app.db, email));
       if (userId !== null) {
         const token = await issueRegistrationToken(app.db, userId, passwordHash, bindingSecret);
-        await sendQuietly(app, registrationLetter(email, app.config.publicOrigin, token, locale, subject), request);
+        await sendQuietly(mailer, registrationLetter(email, app.config.publicOrigin, token, locale, subject), request);
       }
     }
     // In the verified case the secret matches no token: it only makes the response look alike.
@@ -243,6 +244,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Body: { email?: unknown; subject?: unknown } }>('/send-link', passwordLimit, async (request, reply) => {
     const email = readEmail(request.body?.email);
     const subject = readAuthSubject(request.body?.subject);
+    const mailer = requireMailer(app);
     const account = await findByEmail(app.db, email);
 
     // An unknown address is the creation of an account; a taken but unverified one is no
@@ -251,7 +253,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (userId !== null) {
       const token = await issueEmailToken(app.db, userId);
       const isNew = !account?.emailVerified;
-      await sendQuietly(app, setPasswordLetter(email, app.config.publicOrigin, token, isNew, requestLocale(request), subject), request);
+      await sendQuietly(mailer, setPasswordLetter(email, app.config.publicOrigin, token, isNew, requestLocale(request), subject), request);
     }
     return reply.status(204).send();
   });
@@ -413,7 +415,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         // A refusal of consent is the teacher's decision, not a breakdown: on `cancelled` the
         // interface simply returns to its ordinary state.
         if (error === 'access_denied') return redirectTo(reply, oauthOutcomePath(login.next, 'cancelled'));
-        request.log.warn({ provider: provider.name, error }, 'provider returned an error instead of a code');
+        request.log.warn({ provider: provider.name }, 'provider returned an error instead of a code');
         return redirectTo(reply, failed);
       }
 
@@ -436,11 +438,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         // If the request came with a valid session, this is adding a way to sign in to one's own
         // account, not a sign-in: see `findOrCreateOAuthUser`.
         userId = await findOrCreateOAuthUser(app.db, provider.name, profile, await readSession(app.db, request));
-      } catch (cause) {
+      } catch {
         // This covers both the provider's refusal of the exchange (a reused code is the
         // ordinary case), and an incomplete profile, and a database failure. For the teacher it
         // is one and the same outcome: signing in failed, the work is in place, one can retry.
-        request.log.error({ err: cause, provider: provider.name }, 'code-to-profile exchange failed');
+        request.log.error({ provider: provider.name }, 'code-to-profile exchange failed');
         return redirectTo(reply, failed);
       }
 
@@ -538,19 +540,19 @@ function readPassword(raw: unknown, options: { checkStrength?: boolean } = {}): 
   return value;
 }
 
-/**
- * Sends a letter without bringing the request down.
- *
- * A mail failure must not turn into a `500` on the registration form: the account is already
- * created, and reporting that by a refusal is pointless — a retry would create exactly the
- * same situation. It goes to the log as an error, because for the platform's owner it is one:
- * the teacher is waiting for a letter that will not come.
- */
-async function sendQuietly(app: FastifyInstance, letter: Letter, request: FastifyRequest): Promise<void> {
+function requireMailer(app: FastifyInstance): Mailer {
+  if (app.mailer === null) {
+    throw new ApiError(503, 'email-unavailable', 'Регистрация и восстановление по почте недоступны. Выберите другой способ входа.');
+  }
+  return app.mailer;
+}
+
+/** Keep the form response neutral. Transport errors can contain the recipient or the letter. */
+async function sendQuietly(mailer: Mailer, letter: Letter, request: FastifyRequest): Promise<void> {
   try {
-    await app.mailer.send(letter);
-  } catch (cause) {
-    request.log.error({ err: cause, subject: letter.subject }, 'the letter was not sent and a person is waiting for it');
+    await mailer.send(letter);
+  } catch {
+    request.log.error('authentication email delivery failed');
   }
 }
 

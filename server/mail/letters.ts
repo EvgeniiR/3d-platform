@@ -41,8 +41,8 @@ export function setPasswordLetter(
   origin: string,
   token: string,
   isNew: boolean,
-  locale: AppLocale,
-  subject: AuthSubject,
+  locale: AppLocale = 'ru',
+  subject: AuthSubject = 'stereometry',
 ): Letter {
   const { prefix, workspaceRu, link } = letterContent(origin, token, subject, locale, 'reset');
   if (locale === 'en') {

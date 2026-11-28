@@ -32,6 +32,7 @@ if (config.geoDatabase !== null) {
 }
 
 const app = await createApp({ db, config, locate });
+if (app.mailer === null) app.log.warn('SMTP is not configured; registration and password recovery by email are disabled');
 if (locationProblem !== null) {
   app.log.warn(
     { err: locationProblem, path: config.geoDatabase },
