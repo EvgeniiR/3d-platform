@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { SAME_ORIGIN, TEACHER_EMAIL, cookieMap, countRows, signIn, startLogin, useFakeProviders } from '../testing/authFlow';
 import { collectingMailer, createTestApp, useTestDatabase } from '../testing/harness';
-import { setOAuthProviders } from '../auth/oauthProviders';
+import { oauthProviders, setOAuthProviders } from '../auth/oauthProviders';
 
 /**
  * Sign-in through an identity provider as a whole, without a single call to the network.
@@ -19,6 +19,23 @@ const database = useTestDatabase();
 useFakeProviders();
 
 describe('start of sign-in', () => {
+  it('advertises email return subjects and only the configured providers without a session', async () => {
+    const app = await createTestApp(database.db);
+    const google = oauthProviders().get('google');
+    setOAuthProviders({ get: (name) => (name === 'google' ? google : null) });
+
+    const response = await app.inject({ method: 'GET', url: '/api/auth/capabilities' });
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(response.json()).toEqual({
+      emailReturnSubjects: ['stereometry', 'motion'],
+      providers: ['google'],
+      passwordAccountScope: true,
+      authAccountResponse: true,
+    });
+  });
+
   it('leads to the provider and leaves one-time state and PKCE cookies', async () => {
     const app = await createTestApp(database.db);
     const started = await startLogin(app);
@@ -127,9 +144,34 @@ describe('return from the provider', () => {
     }
   });
 
+  it.each([
+    ['/motion/', 'error=access_denied', '/motion/?auth=cancelled'],
+    ['/motion/?lang=en', 'error=temporarily_unavailable', '/motion/?lang=en&auth=failed'],
+    ['/motion/', 'code=unknown', '/motion/?auth=failed'],
+    ['/motion/', '', '/motion/?auth=failed'],
+    ['/stereometry/?lang=en', 'error=access_denied', '/stereometry/?auth=cancelled'],
+    ['/motion/?return=https://example.com/', 'error=access_denied', '/stereometry/?auth=cancelled'],
+    ['//example.com/', 'error=access_denied', '/stereometry/?auth=cancelled'],
+  ])('returns from a verified provider error or cancellation for %s and %s', async (next, providerQuery, location) => {
+    const app = await createTestApp(database.db);
+    const started = await startLogin(app, 'google', `?next=${encodeURIComponent(next)}`);
+    const query = new URLSearchParams(providerQuery);
+    query.set('state', started.state);
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/auth/google/callback?${query}`,
+      cookies: started.cookies,
+    });
+    expect(response.statusCode).toBe(302);
+    expect(response.headers.location).toBe(location);
+    expect(cookieMap(response).get('oauth_state')?.value).toBe('');
+    expect(cookieMap(response).has('session')).toBe(false);
+    expect(await countRows(database.db, 'users')).toBe(0);
+  });
+
   it('rejects a forged state and leaves nothing behind', async () => {
     const app = await createTestApp(database.db);
-    const started = await startLogin(app);
+    const started = await startLogin(app, 'google', '?next=%2Fmotion%2F');
     const response = await app.inject({
       method: 'GET',
       url: '/api/auth/google/callback?code=code-g&state=подделка',

@@ -173,6 +173,18 @@ the code-for-token exchange happening only on the server.
 Account identity is a verified email address (D-065): methods that share an address
 verified by both sides lead into the same account.
 
+### `GET /api/auth/capabilities`
+
+An anonymous `200` with `Cache-Control: no-store` and these fields:
+
+```json
+{ "emailReturnSubjects": ["stereometry", "motion"], "providers": ["google", "yandex"], "passwordAccountScope": true, "authAccountResponse": true }
+```
+
+`emailReturnSubjects` lists the supported email subjects and `providers` lists only configured
+providers. `passwordAccountScope` advertises password changes scoped by `X-Expected-Account`.
+`authAccountResponse` advertises the `X-Auth-Account` success response header described below.
+
 ### `GET /api/auth/:provider`
 
 The start of sign-in. Response: `302` to the provider's consent page. Before the redirect,
@@ -199,16 +211,12 @@ Parameters from the provider: `code`, `state`, or `error`. Handling:
 1. The `state` from the address is compared against the `oauth_state` cookie in constant
    time. A mismatch, absence, or expired cookie means the session **is not created**, the
    sign-in cookies are deleted, and the event is logged (provider, IP, reason). Response:
-   `302` to `/?auth=failed`, or, with `Accept: application/json`, `400 oauth-state` (this
-   branch exists for integration tests). A forged `state` leaves no partial state behind;
-   the navigation lands on `/stereometry/?auth=failed`.
+   `302` to `/stereometry/?auth=failed`, or, with `Accept: application/json`, `400 oauth-state`.
 2. `?error=access_denied` — the teacher declined consent. This is not an error: the sign-in
-   cookies are deleted, the response is `302` to `/stereometry/?auth=cancelled`, and nothing
-   alarming is logged. The client opens the account window and shows “Sign-in canceled” as plain text, not as a failure. Any other `error` from the provider gets
-   `302` to `/stereometry/?auth=failed`.
+   cookies are deleted and the response is `302` to the return page with `auth=cancelled`.
+   Any other provider error gets `auth=failed`.
 3. `code` is exchanged for the provider's token on the server, with the `code_verifier` from
-   the cookie. A failed exchange or a response with no identifier gets `302` to
-   `/stereometry/?auth=failed`, with `500` logged.
+   the cookie. Failure gets `302` to the return page with `auth=failed`.
 4. The `identities` row is looked up by identifier, as the pair `(provider,
    provider_user_id)`. If found — sign-in to that account. If it is free but the request
    arrived with a working session, this is adding a sign-in method to the current account:
@@ -223,11 +231,10 @@ Parameters from the provider: `code`, `state`, or `error`. Handling:
 5. The session is rotated: if a `session` cookie is presented, its row is deleted; a new one
    is created with a new token. This closes session fixation.
 6. `302` to `/stereometry/` or to the saved `next`; `Set-Cookie: session=…`; the sign-in
-   cookies are deleted. A failed return lands on `/stereometry/?auth=failed` (or
-   `?auth=cancelled` on a declined consent) — the client shows this in the account window: a
-   failure in red, a cancellation as plain text. It is the full path, not `/`, because Caddy
-   redirects the root with a static address and the query string would be lost there
-   (`server/appPath.ts`).
+   cookies are deleted. For a failed or canceled return with valid state, the default return
+   page is `/stereometry/`. A saved `next` of exactly `/motion/` or `/motion/?lang=en`
+   returns to that page with the `auth` outcome appended to the query. The client displays
+   the outcome in the account window.
 
 There is nothing to update on a repeat sign-in: besides the address, the `users` row carries
 no field coming from the provider. The narrowest scope that still yields an identifier and
@@ -238,9 +245,9 @@ avatar is requested. The address is needed because it is the account's identity.
 
 | Route | Body | Response |
 |---|---|---|
-| `POST /api/auth/register` | `{ email, password }` | `204` + `register_binding` cookie |
+| `POST /api/auth/register` | `{ email, password, subject? }` | `204` + `register_binding` cookie |
 | `POST /api/auth/confirm` | `{ token }` | `204` + session cookie, or `409 confirm-elsewhere` |
-| `POST /api/auth/send-link` | `{ email }` | `204` |
+| `POST /api/auth/send-link` | `{ email, subject? }` | `204` |
 | `POST /api/auth/login` | `{ email, password }` | `204` + session cookie |
 | `POST /api/auth/reset` | `{ token, password }` | `204` + session cookie |
 | `POST /api/auth/password` | `{ current, next }` | `204` |
@@ -287,10 +294,11 @@ legitimize someone else's password (D-065); `register` takes one only because of
 
 **The response of `send-link` and `register` is always `204`** — whatever the address's
 state. Otherwise the form turns into a way to find out whether a given person has an account
-here. The difference travels in the email, seen only by the mailbox owner: the subject line,
-after the fixed brand prefix `MathPlatform · Solid geometry:`, is “set your password”,
-“recover your account” (`send-link`), “confirm your email address” or “you already have an
-account” (`register`).
+here. The difference travels in the email, seen only by the mailbox owner. The optional
+`subject` selects localized email branding and the link's fixed path: `stereometry`
+(the default) uses `/stereometry/`, and `motion` uses `/motion/`. The request language
+determines whether the link includes `?lang=en`. Any other subject gets `400 unknown-auth-subject`
+before the server issues a token.
 
 **`reset` is one link for every letter that carries `#reset=`** — recovery, the first
 password of an account created by `send-link`, and registration opened outside the browser
@@ -310,7 +318,13 @@ someone else's library.
 
 **`password`** likewise invalidates every session and issues a new one in its place: a
 password change is usually started because someone else has gained access. An account
-created through a provider has no password — `current` is not asked there.
+created through a provider has no password — `current` is not asked there. If supplied,
+`X-Expected-Account` must equal the session's UID. A mismatch gets `409 account-mismatch`
+before the password can change. The header is optional for existing clients.
+
+Successful `login`, `confirm`, `reset`, and `password` responses carry `X-Auth-Account`
+with the UID for the newly issued session. The client can compare it to the UID from `/me`
+to verify that the browser is using the new session.
 
 **Failure codes.** `401 bad-credentials` covers every cause: a wrong password, a nonexistent
 address, no password set, an unverified address. Telling them apart would tell an attacker

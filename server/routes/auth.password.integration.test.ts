@@ -76,6 +76,48 @@ describe('password sign-in', () => {
     expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
   });
 
+  it('changes the password only for the account selected by the tab when its UID is supplied', async () => {
+    const { app, mail } = await appWithMail(database.db);
+    const firstSession = await register(app, mail);
+    const secondEmail = 'colleague@example.com';
+    const secondSession = await register(app, mail, secondEmail);
+    const account = async (session: string) => (await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).json();
+    const firstUid = (await account(firstSession)).uid;
+    const secondUid = (await account(secondSession)).uid;
+    const next = 'a new password';
+
+    const refused = await post(
+      app,
+      '/api/auth/password',
+      { current: PASSWORD, next },
+      { session: secondSession },
+      {
+        'x-expected-account': firstUid,
+      },
+    );
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('account-mismatch');
+    expect(refused.headers['x-auth-account']).toBeUndefined();
+    expect((await post(app, '/api/auth/login', { email: secondEmail, password: PASSWORD })).statusCode).toBe(204);
+    expect((await post(app, '/api/auth/login', { email: secondEmail, password: next })).statusCode).toBe(401);
+
+    const changed = await post(
+      app,
+      '/api/auth/password',
+      { current: PASSWORD, next },
+      { session: secondSession },
+      {
+        'x-expected-account': secondUid,
+      },
+    );
+    expect(changed.statusCode).toBe(204);
+    expect(changed.body).toBe('');
+    expect(changed.headers['x-auth-account']).toBe(secondUid);
+    expect((await account(cookieMap(changed).get('session')!.value)).uid).toBe(secondUid);
+    expect((await post(app, '/api/auth/login', { email: EMAIL, password: PASSWORD })).statusCode).toBe(204);
+    expect((await post(app, '/api/auth/login', { email: secondEmail, password: next })).statusCode).toBe(204);
+  });
+
   it('a wrong password and a nonexistent address answer the same', async () => {
     const { app, mail } = await appWithMail(database.db);
     await register(app, mail);
@@ -379,6 +421,101 @@ describe('registration', () => {
     const refused = await post(app, '/api/auth/confirm', { token: 'unknown' });
     expect([refused.statusCode, refused.json().error.code]).toEqual([429, 'rate-limited']);
     expect(refused.json().error.message).toBe('Слишком много попыток входа. Попробуйте через несколько минут.');
+  });
+});
+
+describe('password email return subjects', () => {
+  const email = 'teacher@example.com';
+  const password = 'original password';
+  const newPassword = 'updated password';
+
+  it.each([
+    {
+      locale: 'ru',
+      search: '',
+      title: 'Движение',
+      newPasswordTitle: 'задайте пароль',
+      confirm: 'подтвердите адрес',
+      exists: 'аккаунт уже существует',
+      recover: 'восстановление доступа',
+    },
+    {
+      locale: 'en',
+      search: '?lang=en',
+      title: 'Motion',
+      newPasswordTitle: 'set your password',
+      confirm: 'confirm your email address',
+      exists: 'you already have an account',
+      recover: 'reset your password',
+    },
+  ])('keeps the one shared account when the $locale emails return to Motion', async (copy) => {
+    const { app, mail } = await appWithMail(database.db);
+    const headers = { 'accept-language': copy.locale };
+    const send = (route: 'register' | 'send-link', form: object) =>
+      post(app, `/api/auth/${route}`, { email, subject: 'motion', ...form }, {}, headers);
+
+    function readLetter(action: '#confirm=' | '#reset=', title: string): string {
+      expect(mail.lastTo(email)?.subject).toBe(`MathPlatform · ${copy.title}: ${title}`);
+      const link = new URL(mail.linkTo(email)!);
+      expect(link.origin).toBe(SAME_ORIGIN.origin);
+      expect(link.pathname).toBe('/motion/');
+      expect(link.search).toBe(copy.search);
+      expect(link.hash).toMatch(new RegExp(`^${action}[A-Za-z0-9_-]+$`));
+      return tokenFrom(mail, action, email);
+    }
+
+    expect((await send('send-link', {})).statusCode).toBe(204);
+    const setup = readLetter('#reset=', copy.newPasswordTitle);
+
+    const registered = await send('register', { password, next: 'https://example.com/' });
+    expect(registered.statusCode).toBe(204);
+    const token = readLetter('#confirm=', copy.confirm);
+    const elsewhere = await post(app, '/api/auth/confirm', { token });
+    expect(elsewhere.json().error.code).toBe('confirm-elsewhere');
+    expect(elsewhere.headers['x-auth-account']).toBeUndefined();
+    const confirm = await post(
+      app,
+      '/api/auth/confirm',
+      { token },
+      {
+        register_binding: cookieMap(registered).get('register_binding')!.value,
+      },
+    );
+    expect(confirm.statusCode).toBe(204);
+    const session = cookieMap(confirm).get('session')!.value;
+    const me = await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } });
+    const uid: string = me.json().uid;
+    expect(confirm.headers['x-auth-account']).toBe(uid);
+    expect((await post(app, '/api/auth/reset', { token: setup, password: newPassword })).statusCode).toBe(400);
+
+    expect((await send('register', { password: newPassword })).statusCode).toBe(204);
+    const existing = readLetter('#reset=', copy.exists);
+    expect((await post(app, '/api/auth/login', { email, password: newPassword })).statusCode).toBe(401);
+    const login = await post(app, '/api/auth/login', { email, password });
+    expect(login.statusCode).toBe(204);
+    expect(login.headers['x-auth-account']).toBe(uid);
+    const recovered = await post(app, '/api/auth/reset', { token: existing, password: newPassword });
+    expect(recovered.statusCode).toBe(204);
+    expect(recovered.headers['x-auth-account']).toBe(uid);
+    expect((await app.inject({ method: 'GET', url: '/api/auth/me', cookies: { session } })).statusCode).toBe(401);
+    expect((await post(app, '/api/auth/login', { email, password: newPassword })).statusCode).toBe(204);
+
+    expect((await send('send-link', {})).statusCode).toBe(204);
+    readLetter('#reset=', copy.recover);
+    expect(await countRows(database.db, 'users')).toBe(1);
+  });
+
+  it.each(['register', 'send-link'])('rejects unsupported %s subjects before creating an account or sending an email', async (route) => {
+    const { app, mail } = await appWithMail(database.db);
+
+    for (const subject of ['unknown', 'https://example.com/', '/motion/', '__proto__', null, { name: 'motion' }]) {
+      const response = await post(app, `/api/auth/${route}`, { email, password, subject });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('unknown-auth-subject');
+      expect(response.headers['set-cookie']).toBeUndefined();
+    }
+    expect(mail.letters).toHaveLength(0);
+    expect(await countRows(database.db, 'users')).toBe(0);
   });
 });
 

@@ -114,24 +114,28 @@ export function registerSessionRefresh(app: FastifyInstance, secure: boolean): v
   });
 }
 
-/** The same, but the absence of a session is a `401`, not an empty result. */
-export async function requireSession(db: Queryable, request: FastifyRequest): Promise<string> {
+/** The cookie authorizes the request; the optional check binds it to the account selected in the tab. */
+export async function requireSession(
+  db: Queryable,
+  request: FastifyRequest,
+  scope: 'ignore' | 'if-supplied' | 'required' = 'ignore',
+): Promise<string> {
   const userId = await readSession(db, request);
   if (userId === null) throw unauthenticated();
-  return userId;
-}
+  if (scope === 'ignore') return userId;
 
-/** The cookie authorizes the request; the header binds it to the tab's local storage scope. */
-export async function requireStorageSession(db: Queryable, request: FastifyRequest): Promise<string> {
-  const userId = await requireSession(db, request);
   const expected = request.headers['x-expected-account'];
-  if (expected === undefined) {
+  if (expected === undefined && scope === 'required') {
     throw new ApiError(428, 'account-scope-required', 'Обновите страницу, чтобы продолжить обмен с облаком.');
   }
-  if (expected !== userId) {
+  if (expected !== undefined && expected !== userId) {
     throw new ApiError(409, 'account-mismatch', 'Аккаунт в этой вкладке изменился. Работа сохранена на устройстве.');
   }
   return userId;
+}
+
+export function requireStorageSession(db: Queryable, request: FastifyRequest): Promise<string> {
+  return requireSession(db, request, 'required');
 }
 
 /**

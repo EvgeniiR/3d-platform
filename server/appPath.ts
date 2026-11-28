@@ -7,8 +7,7 @@
  * It is kept here, rather than in two places, because of a non-obvious property of how the
  * root is served: Caddy answers the root with `redir * /stereometry/ 308`, that is with a
  * static address, and the query string is lost in such a redirect. So a server that sends a
- * person to `/?auth=failed` sends them nowhere: the flag never reaches the application. Every
- * return after sign-in is built from here, with the full path from the start.
+ * person to `/?auth=failed` loses the outcome. The default return uses this path directly.
  */
 export const APP_PATH = '/stereometry/';
 

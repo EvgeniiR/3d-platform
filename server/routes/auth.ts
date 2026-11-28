@@ -27,7 +27,15 @@ import { accountExistsLetter, registrationLetter, setPasswordLetter } from '../m
 import { requestLocale } from '../requestLocale';
 import type { Letter } from '../mail/mailer';
 import { beginLogin, clearLoginCookies, readLoginCookies, safeNextPath } from '../auth/loginState';
-import { PROVIDER_TITLES, isProviderName, oauthProviders, type OAuthProvider, type ProviderName } from '../auth/oauthProviders';
+import {
+  PROVIDER_TITLES,
+  configuredProviderNames,
+  isProviderName,
+  oauthProviders,
+  type OAuthProvider,
+  type ProviderName,
+} from '../auth/oauthProviders';
+import { authSubjectPath, authSubjects, readAuthSubject } from '../auth/subjects';
 import { missingEnvNames } from '../auth/providerEnv';
 import { destroyAllSessions, destroySession, readSession, requireSession, rotateSession, safeEqual } from '../auth/session';
 import { ApiError, unauthenticated } from '../errors';
@@ -111,6 +119,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.get('/capabilities', async (_request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    return {
+      emailReturnSubjects: authSubjects,
+      providers: configuredProviderNames(),
+      passwordAccountScope: true,
+      authAccountResponse: true,
+    };
+  });
+
   /**
    * Registration: an address and the password the person chose.
    *
@@ -131,9 +149,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * password is hashed and the cookie is set in this case too — the response time and headers
    * must not give away that the account exists.
    */
-  app.post<{ Body: { email?: unknown; password?: unknown } }>('/register', passwordLimit, async (request, reply) => {
+  app.post<{ Body: { email?: unknown; password?: unknown; subject?: unknown } }>('/register', passwordLimit, async (request, reply) => {
     const email = readEmail(request.body?.email);
     const password = readPassword(request.body?.password);
+    const subject = readAuthSubject(request.body?.subject);
     const account = await findByEmail(app.db, email);
 
     // Hashed before the branch for the reason above: `scrypt` takes tens of milliseconds.
@@ -143,7 +162,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     if (account?.emailVerified) {
       const token = await issueEmailToken(app.db, account.id);
-      await sendQuietly(app, accountExistsLetter(email, app.config.publicOrigin, token, locale), request);
+      await sendQuietly(app, accountExistsLetter(email, app.config.publicOrigin, token, locale, subject), request);
     } else {
       // An unknown address is the creation of an account; a taken but unverified one is no
       // obstacle: such a record has no rights to the address, and the letter simply goes to
@@ -151,7 +170,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const userId = account?.id ?? (await createPasswordAccount(app.db, email));
       if (userId !== null) {
         const token = await issueRegistrationToken(app.db, userId, passwordHash, bindingSecret);
-        await sendQuietly(app, registrationLetter(email, app.config.publicOrigin, token, locale), request);
+        await sendQuietly(app, registrationLetter(email, app.config.publicOrigin, token, locale, subject), request);
       }
     }
     // In the verified case the secret matches no token: it only makes the response look alike.
@@ -204,7 +223,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     await destroyAllSessions(app.db, userId);
     await rotateSession(app.db, request, reply, userId, secureCookies);
     clearRegistrationBinding(reply);
-    return reply.status(204).send();
+    return sessionResponse(reply, userId);
   });
 
   /**
@@ -221,8 +240,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * The response is **the same** for any state of the address: `204` and silence. The
    * difference goes into the letter, which only the mailbox owner sees.
    */
-  app.post<{ Body: { email?: unknown } }>('/send-link', passwordLimit, async (request, reply) => {
+  app.post<{ Body: { email?: unknown; subject?: unknown } }>('/send-link', passwordLimit, async (request, reply) => {
     const email = readEmail(request.body?.email);
+    const subject = readAuthSubject(request.body?.subject);
     const account = await findByEmail(app.db, email);
 
     // An unknown address is the creation of an account; a taken but unverified one is no
@@ -231,7 +251,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (userId !== null) {
       const token = await issueEmailToken(app.db, userId);
       const isNew = !account?.emailVerified;
-      await sendQuietly(app, setPasswordLetter(email, app.config.publicOrigin, token, isNew, requestLocale(request)), request);
+      await sendQuietly(app, setPasswordLetter(email, app.config.publicOrigin, token, isNew, requestLocale(request), subject), request);
     }
     return reply.status(204).send();
   });
@@ -258,7 +278,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
 
     await rotateSession(app.db, request, reply, account.id, secureCookies);
-    return reply.status(204).send();
+    return sessionResponse(reply, account.id);
   });
 
   /**
@@ -294,7 +314,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     });
     await destroyAllSessions(app.db, userId);
     await rotateSession(app.db, request, reply, userId, secureCookies);
-    return reply.status(204).send();
+    return sessionResponse(reply, userId);
   });
 
   /**
@@ -307,7 +327,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
    * because someone else has taken over access.
    */
   app.post<{ Body: { current?: unknown; next?: unknown } }>('/password', sessionLimit, async (request, reply) => {
-    const userId = await requireSession(app.db, request);
+    const userId = await requireSession(app.db, request, 'if-supplied');
     const account = await findById(app.db, userId);
     if (!account) throw unauthenticated();
 
@@ -324,7 +344,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     // because it is issued again right away.
     await destroyAllSessions(app.db, userId);
     await rotateSession(app.db, request, reply, userId, secureCookies);
-    return reply.status(204).send();
+    return sessionResponse(reply, userId);
   });
 
   /**
@@ -387,13 +407,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         return redirectTo(reply, appPath('?auth=failed'));
       }
 
+      const failed = oauthOutcomePath(login.next, 'failed');
       const error = request.query.error;
       if (error) {
         // A refusal of consent is the teacher's decision, not a breakdown: on `cancelled` the
         // interface simply returns to its ordinary state.
-        if (error === 'access_denied') return redirectTo(reply, appPath('?auth=cancelled'));
+        if (error === 'access_denied') return redirectTo(reply, oauthOutcomePath(login.next, 'cancelled'));
         request.log.warn({ provider: provider.name, error }, 'provider returned an error instead of a code');
-        return redirectTo(reply, appPath('?auth=failed'));
+        return redirectTo(reply, failed);
       }
 
       const code = request.query.code;
@@ -402,7 +423,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
           { provider: provider.name, hasCode: Boolean(code) },
           'return from the provider without a code or without the PKCE verifier',
         );
-        return redirectTo(reply, appPath('?auth=failed'));
+        return redirectTo(reply, failed);
       }
 
       let userId: string;
@@ -420,7 +441,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         // ordinary case), and an incomplete profile, and a database failure. For the teacher it
         // is one and the same outcome: signing in failed, the work is in place, one can retry.
         request.log.error({ err: cause, provider: provider.name }, 'code-to-profile exchange failed');
-        return redirectTo(reply, appPath('?auth=failed'));
+        return redirectTo(reply, failed);
       }
 
       // Rotation, not issuing a second session: a cookie planted on the victim in advance must
@@ -446,6 +467,18 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     return user;
   });
 };
+
+/** The client can verify that the browser accepted the new session cookie via `/me`. */
+function sessionResponse(reply: FastifyReply, userId: string): FastifyReply {
+  return reply.header('X-Auth-Account', userId).status(204).send();
+}
+
+/** Each supported workspace can display provider outcomes on its own account form. */
+function oauthOutcomePath(next: string | null, outcome: 'cancelled' | 'failed'): string {
+  if (next === authSubjectPath('motion', 'ru')) return `${next}?auth=${outcome}`;
+  if (next === authSubjectPath('motion', 'en')) return `${next}&auth=${outcome}`;
+  return appPath(`?auth=${outcome}`);
+}
 
 /**
  * The provider by the name from the address — or a refusal per the contract.

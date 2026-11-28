@@ -12,9 +12,23 @@
  * `Referer` nor to the server log, and the form is drawn by the client anyway.
  */
 
-import { APP_PATH } from '../appPath';
+import { authSubjectPath, type AuthSubject } from '../auth/subjects';
 import type { Letter } from './mailer';
 import type { AppLocale } from '../../src/i18n/locale';
+
+const subjectNames = {
+  stereometry: { en: 'Solid geometry', ru: 'Стереометрия', workspaceRu: 'площадке для стереометрии' },
+  motion: { en: 'Motion', ru: 'Движение', workspaceRu: 'площадке «Движение»' },
+} satisfies Record<AuthSubject, Record<AppLocale | 'workspaceRu', string>>;
+
+function letterContent(origin: string, token: string, subject: AuthSubject, locale: AppLocale, action: 'confirm' | 'reset') {
+  const names = subjectNames[subject];
+  return {
+    prefix: `MathPlatform · ${names[locale]}:`,
+    workspaceRu: names.workspaceRu,
+    link: `${origin}${authSubjectPath(subject, locale)}#${action}=${encodeURIComponent(token)}`,
+  };
+}
 
 /**
  * “Set your password” — the letter of `send-link`, the entry point of password recovery.
@@ -22,12 +36,19 @@ import type { AppLocale } from '../../src/i18n/locale';
  * The same text for an unknown address and a known one except for the occasion line: the
  * password is set by whoever received the letter, and nobody else.
  */
-export function setPasswordLetter(to: string, origin: string, token: string, isNew: boolean, locale: AppLocale = 'ru'): Letter {
+export function setPasswordLetter(
+  to: string,
+  origin: string,
+  token: string,
+  isNew: boolean,
+  locale: AppLocale,
+  subject: AuthSubject,
+): Letter {
+  const { prefix, workspaceRu, link } = letterContent(origin, token, subject, locale, 'reset');
   if (locale === 'en') {
-    const link = `${origin}${APP_PATH}?lang=en#reset=${encodeURIComponent(token)}`;
     return {
       to,
-      subject: isNew ? 'MathPlatform · Solid geometry: set your password' : 'MathPlatform · Solid geometry: reset your password',
+      subject: isNew ? `${prefix} set your password` : `${prefix} reset your password`,
       text: [
         'Hello,',
         '',
@@ -45,16 +66,13 @@ export function setPasswordLetter(to: string, origin: string, token: string, isN
       ].join('\n'),
     };
   }
-  const link = `${origin}${APP_PATH}#reset=${encodeURIComponent(token)}`;
   return {
     to,
-    subject: isNew ? 'MathPlatform · Стереометрия: задайте пароль' : 'MathPlatform · Стереометрия: восстановление доступа',
+    subject: isNew ? `${prefix} задайте пароль` : `${prefix} восстановление доступа`,
     text: [
       'Здравствуйте!',
       '',
-      isNew
-        ? 'Этот адрес указали при регистрации на площадке для стереометрии.'
-        : 'Кто-то попросил восстановить доступ к аккаунту с этим адресом.',
+      isNew ? `Этот адрес указали при регистрации на ${workspaceRu}.` : 'Кто-то попросил восстановить доступ к аккаунту с этим адресом.',
       'Чтобы войти, задайте пароль:',
       '',
       link,
@@ -75,12 +93,12 @@ export function setPasswordLetter(to: string, origin: string, token: string, isN
  * The text says only what is certain for the reader: someone registered with this address,
  * and nothing changes without the link.
  */
-export function registrationLetter(to: string, origin: string, token: string, locale: AppLocale = 'ru'): Letter {
+export function registrationLetter(to: string, origin: string, token: string, locale: AppLocale, subject: AuthSubject): Letter {
+  const { prefix, workspaceRu, link } = letterContent(origin, token, subject, locale, 'confirm');
   if (locale === 'en') {
-    const link = `${origin}${APP_PATH}?lang=en#confirm=${encodeURIComponent(token)}`;
     return {
       to,
-      subject: 'MathPlatform · Solid geometry: confirm your email address',
+      subject: `${prefix} confirm your email address`,
       text: [
         'Hello,',
         '',
@@ -96,14 +114,13 @@ export function registrationLetter(to: string, origin: string, token: string, lo
       ].join('\n'),
     };
   }
-  const link = `${origin}${APP_PATH}#confirm=${encodeURIComponent(token)}`;
   return {
     to,
-    subject: 'MathPlatform · Стереометрия: подтвердите адрес',
+    subject: `${prefix} подтвердите адрес`,
     text: [
       'Здравствуйте!',
       '',
-      'Кто-то зарегистрировался на площадке для стереометрии с этим адресом почты.',
+      `Кто-то зарегистрировался на ${workspaceRu} с этим адресом почты.`,
       'Чтобы подтвердить адрес и войти, откройте ссылку:',
       '',
       link,
@@ -122,12 +139,12 @@ export function registrationLetter(to: string, origin: string, token: string, lo
  * The password typed in the registration form was not stored and is not applied; the only way
  * in offered here is to set a new one by the link, which is the ordinary recovery.
  */
-export function accountExistsLetter(to: string, origin: string, token: string, locale: AppLocale = 'ru'): Letter {
+export function accountExistsLetter(to: string, origin: string, token: string, locale: AppLocale, subject: AuthSubject): Letter {
+  const { prefix, workspaceRu, link } = letterContent(origin, token, subject, locale, 'reset');
   if (locale === 'en') {
-    const link = `${origin}${APP_PATH}?lang=en#reset=${encodeURIComponent(token)}`;
     return {
       to,
-      subject: 'MathPlatform · Solid geometry: you already have an account',
+      subject: `${prefix} you already have an account`,
       text: [
         'Hello,',
         '',
@@ -142,14 +159,13 @@ export function accountExistsLetter(to: string, origin: string, token: string, l
       ].join('\n'),
     };
   }
-  const link = `${origin}${APP_PATH}#reset=${encodeURIComponent(token)}`;
   return {
     to,
-    subject: 'MathPlatform · Стереометрия: аккаунт уже существует',
+    subject: `${prefix} аккаунт уже существует`,
     text: [
       'Здравствуйте!',
       '',
-      'Кто-то пытался зарегистрироваться на площадке для стереометрии с этим адресом, но аккаунт с ним уже есть.',
+      `Кто-то пытался зарегистрироваться на ${workspaceRu} с этим адресом, но аккаунт с ним уже есть.`,
       'Если вы забыли пароль, задайте новый по ссылке:',
       '',
       link,

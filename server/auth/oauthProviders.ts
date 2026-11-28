@@ -24,6 +24,11 @@ const OAUTH_PROVIDERS = ['google', 'yandex'] as const;
 
 export type ProviderName = (typeof OAUTH_PROVIDERS)[number];
 
+export function configuredProviderNames(): ProviderName[] {
+  const registry = oauthProviders();
+  return OAUTH_PROVIDERS.filter((name) => registry.get(name) !== null);
+}
+
 export function isProviderName(value: string): value is ProviderName {
   return (OAUTH_PROVIDERS as readonly string[]).includes(value);
 }

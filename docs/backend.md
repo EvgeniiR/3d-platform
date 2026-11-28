@@ -127,7 +127,8 @@ classes) is shared with the form (`src/auth/passwordRule.ts`) and never checked 
 lock anyone out. Exact shapes: [the contract](backend-api.md#authentication).
 
 **There are three emails** ("Set your password", "Confirm your email address", "You already have an account";
-`server/mail/`), with the sender name `MathPlatform` and a subject in the request language. One-time links live in
+`server/mail/`), with the sender name `MathPlatform`, request-language text, and branding and return paths
+selected from the fixed subject list in the [auth contract](backend-api.md#password-sign-in). One-time links live in
 `email_tokens`, which stores only the token's `sha256` (a database dump must not yield a working link); a link is
 valid for an hour and an account has at most one valid token.
 
