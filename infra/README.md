@@ -4,11 +4,10 @@ One virtual machine in Yandex Cloud (`ru-central1-e`, 2 vCPU with a 100% share a
 Ubuntu 26.04 LTS, running under an unprivileged user. The application is served at the path
 `/stereometry/`; the root is left for a showcase.
 
-A page that has been opened once opens without the internet too: the service worker keeps the
-last successfully loaded copy (D-089), and serves it after three seconds when the network
-neither answers nor fails. It needs the `Service-Worker-Allowed` header from the
-`Caddyfile` — without it the worker's scope narrows to `/stereometry/`, and at the root address
-without a network the browser shows its own error page again.
+The service worker keeps the stereometry page and its assets (D-089). The bare domain and
+stereometry entry addresses use the saved page when the network fails or hangs for three seconds.
+The `Service-Worker-Allowed` header in the `Caddyfile` extends the registration to the bare
+domain. Other applications on the origin retain their own network and cache behavior.
 
 The platform is hosted in Russia not for speed: it processes the personal data of Russian
 teachers, and the law requires the database to be located in the country. The rest of this

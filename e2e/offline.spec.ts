@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { cpSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { waitForScene } from './helpers';
 
@@ -41,6 +42,8 @@ let servedDirectory = DIST;
 let failing = false;
 /** The host accepts the page request and then says nothing: a network that is up but leads nowhere. */
 let hanging = false;
+/** Simulate a neighbor whose first byte takes longer than the stereometry worker's fallback. */
+let slowMotion = false;
 /** Marks the copy of the build the host serves, so that the test can tell a refreshed copy from the old one. */
 let build = 'one';
 /** Answers the host is still holding back; they are let go when the test is over. */
@@ -61,6 +64,31 @@ test.beforeAll(async () => {
     if (pathname === '/privacy') {
       response.writeHead(200, { 'Content-Type': 'text/html' });
       response.end('<!doctype html><title>Privacy</title><p>the privacy policy</p>');
+      return;
+    }
+    if (pathname === '/motion') {
+      response.writeHead(308, { Location: '/motion/' });
+      response.end();
+      return;
+    }
+    if (pathname === '/motion/assets/entry.js') {
+      response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
+      response.end('document.body.dataset.product = "motion";');
+      return;
+    }
+    if (pathname === '/motion/api/health') {
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end('{"ok":true}');
+      return;
+    }
+    if (pathname === '/motion/' || pathname === '/motion/lesson') {
+      const serve = () => {
+        if (response.destroyed) return;
+        response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+        response.end('<!doctype html><body><h1>Motion</h1><script src="/motion/assets/entry.js"></script>');
+      };
+      if (slowMotion) setTimeout(serve, 3500);
+      else serve();
       return;
     }
     if (!pathname.startsWith(APP_PATH)) {
@@ -110,6 +138,7 @@ test.beforeAll(async () => {
 test.beforeEach(() => {
   failing = false;
   hanging = false;
+  slowMotion = false;
   build = 'one';
   servedDirectory = DIST;
 });
@@ -127,14 +156,16 @@ test.afterAll(async () => {
   await new Promise<void>((closed) => server.close(() => closed()));
 });
 
+/** A controlled client proves that activation and its cache cleanup finished. */
+async function waitForWorker(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+}
+
 /** Opens the platform once, so that the worker is active and the page is stored. */
-async function visitAndStore(page: import('@playwright/test').Page): Promise<void> {
+async function visitAndStore(page: Page): Promise<void> {
   await page.goto(`${base}${APP_PATH}`);
   await waitForScene(page);
-  // Active, not merely registered: the page is stored by the worker's install step.
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-  });
+  await waitForWorker(page);
 }
 
 test('the stored page opens after the network is gone', async ({ page }) => {
@@ -237,6 +268,82 @@ test('the bare domain still redirects to the platform while online', async ({ pa
 
   await waitForScene(page);
   expect(new URL(page.url()).pathname).toBe(APP_PATH);
+});
+
+test('offline stereometry entry addresses preserve the presentation and language', async ({ page }) => {
+  await visitAndStore(page);
+  await page.context().setOffline(true);
+
+  const deepLink = '?lang=en#presentation=projection';
+  for (const entry of ['/', APP_PATH.slice(0, -1), `${APP_PATH}index.en.html`, APP_PATH]) {
+    await page.goto(`${base}${entry}${deepLink}`);
+    await expect(page).toHaveURL(`${base}${APP_PATH}${deepLink}`);
+    await expect(page.locator('.present__title')).toHaveAttribute('data-step', 'open');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  }
+});
+
+test('the root-based preview also opens an offline presentation', async ({ page }) => {
+  await page.goto('/');
+  await waitForScene(page);
+  await waitForWorker(page);
+  await page.context().setOffline(true);
+
+  await page.goto('/?lang=en#presentation=projection');
+  await expect(page.locator('.present__title')).toHaveAttribute('data-step', 'open');
+});
+
+test('motion and legal pages follow the network beside an installed stereometry worker', async ({ page }) => {
+  await visitAndStore(page);
+
+  await page.goto(`${base}/motion`);
+  await expect(page).toHaveURL(`${base}/motion/`);
+  await expect(page.locator('body')).toHaveAttribute('data-product', 'motion');
+  expect(await page.evaluate(async () => (await fetch('/motion/api/health')).json())).toEqual({ ok: true });
+
+  slowMotion = true;
+  await page.goto(`${base}/motion/lesson`);
+  await expect(page).toHaveURL(`${base}/motion/lesson`);
+  await expect(page.getByRole('heading', { name: 'Motion' })).toBeVisible();
+
+  await page.context().setOffline(true);
+  for (const path of ['/motion', '/motion/', '/motion/lesson', '/motion/api/health', '/privacy']) {
+    await expect(page.goto(`${base}${path}`)).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
+  }
+});
+
+test('activation retires only the old stereometry cache and offline lookups use the active cache', async ({ page }) => {
+  const retired = 'stereometry-shell-v1';
+  const neighboring = ['motion-app-v1', 'stereometry-app-preview'];
+  const manifest = JSON.parse(readFileSync(resolve(DIST, 'precache.json'), 'utf8')) as { assets: string[] };
+  const entry = manifest.assets.find((asset) => asset.startsWith('assets/index-') && asset.endsWith('.js'));
+  if (!entry) throw new Error('The built page must have an entry module');
+
+  await page.goto(`${base}/privacy`);
+  await page.evaluate(async ({ neighboring, retired, appPath, entry }) => {
+    for (const name of [retired, ...neighboring]) {
+      const cache = await caches.open(name);
+      await cache.put(appPath, new Response('<h1>Other cache</h1>', { headers: { 'Content-Type': 'text/html' } }));
+      await cache.put(appPath + entry, new Response('throw Error("Other cache");', {
+        headers: { 'Content-Type': 'text/javascript' },
+      }));
+    }
+  }, { neighboring, retired, appPath: APP_PATH, entry });
+
+  await visitAndStore(page);
+  const names = await page.evaluate(() => caches.keys());
+  expect(names).toEqual(expect.arrayContaining([...neighboring, CACHE_NAME]));
+  expect(names).not.toContain(retired);
+  for (const name of neighboring) {
+    expect(await page.evaluate(async ({ name, appPath }) => {
+      const stored = await (await caches.open(name)).match(appPath);
+      return stored?.text();
+    }, { name, appPath: APP_PATH })).toBe('<h1>Other cache</h1>');
+  }
+
+  await page.context().setOffline(true);
+  await page.reload();
+  await waitForScene(page);
 });
 
 /**

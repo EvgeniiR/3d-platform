@@ -985,7 +985,8 @@ serves them whenever the network does not answer, and it is registered for the w
 served from (`public/sw.js`, `infra/Caddyfile`). The bare domain answers with a redirect
 to `/stereometry/`, and a browser with no network cannot follow a redirect: a worker
 scoped to its own folder would still leave the teacher at an error page at the address
-they actually type. Only an answer that arrived whole replaces the stored copy, so a
+they actually type. Within that scope, only the bare domain and stereometry entry addresses
+use the offline page. Only an answer that arrived whole replaces the stored copy, so a
 deploy in progress does not overwrite the page that still works.
 
 A network that neither answers nor fails counts as no network. The worker waits three
