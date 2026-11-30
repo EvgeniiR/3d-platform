@@ -95,17 +95,26 @@ describe('maintenance run', () => {
     expect(log.errors).toEqual([]);
   });
 
-  it('keeps visitor hashes for the report horizon and removes older rows', async () => {
+  it('expires visitor and action hashes and preserves the daily totals', async () => {
     await database.db.query(
       'insert into telemetry_visitors (day, browser_hash) values (current_date - $1::integer, $2), (current_date - $3::integer, $4)',
       [VISITOR_RETENTION_DAYS - 1, randomBytes(32), VISITOR_RETENTION_DAYS, randomBytes(32)],
     );
+    await database.db.exec(`
+      insert into telemetry_daily (project, day, event, count)
+      select 'motion', day, 'playback-started', 1 from telemetry_visitors;
+      insert into telemetry_action_browsers (project, day, event, browser_hash)
+      select 'motion', day, 'playback-started', browser_hash from telemetry_visitors;
+    `);
 
     const report = await runMaintenance({ db: database.db, log: SILENT });
 
-    expect(report.visitors).toBe(1);
-    const remaining = await database.db.query<{ count: number }>('select count(*) as count from telemetry_visitors');
-    expect(remaining.rows[0]?.count).toBe(1);
+    expect(report.visitors).toBe(2);
+    const remaining = await database.db.query(`select
+      (select count(*) from telemetry_visitors) as visitors,
+      (select count(*) from telemetry_action_browsers) as actions,
+      (select count(*) from telemetry_daily) as totals`);
+    expect(remaining.rows).toEqual([{ visitors: 1, actions: 1, totals: 2 }]);
   });
 
   it('survives the failure of one part: the other runs, the failure goes to the log', async () => {
@@ -137,7 +146,7 @@ describe('maintenance run', () => {
       'cleanup of expired sessions failed',
       'cleanup of abandoned account stubs failed',
       'Publication view receipt collection failed',
-      'Visitor hash collection failed',
+      'Telemetry hash collection failed',
     ]);
   });
 });

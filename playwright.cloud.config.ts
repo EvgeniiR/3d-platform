@@ -10,7 +10,7 @@ const { config, port, buildDir, baseURL } = suiteBase('-cloud', '4175', 1);
 
 export default defineConfig({
   ...config,
-  testMatch: ['cloud.spec.ts', 'tasks.spec.ts'],
+  testMatch: ['analytics.spec.ts', 'cloud.spec.ts', 'tasks.spec.ts'],
   projects: [{ name: 'cloud-chromium', use: desktopChromium() }],
   webServer: previewServer(`E2E_BUILD_DIR=${buildDir} npm run build:cloud-e2e`, buildDir, port, baseURL),
 });

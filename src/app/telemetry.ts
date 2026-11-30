@@ -1,9 +1,7 @@
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
+import type { PROJECT_EVENTS } from '../analytics/contract';
 
-/** Event names are closed: analytics never accepts a task, scene, account, or free-form value. */
-const TELEMETRY_EVENTS = ['application-opened', 'scene-edited', 'solution-prepared', 'share-created'] as const;
-
-export type TelemetryEvent = (typeof TELEMETRY_EVENTS)[number];
+type TelemetryEvent = (typeof PROJECT_EVENTS)['stereometry'][number];
 
 // The key predates counting every visitor; renaming it would count each returning browser twice.
 const VISITOR_ID_KEY = 'stereometry-active-browser-v1';
@@ -67,8 +65,8 @@ export interface TelemetryReporterOptions {
 }
 
 /**
- * A page reports each event once per UTC day, so a board left open overnight still counts as
- * a visitor on the day it is used again. Failures never affect the lesson.
+ * Visits and editing activity are sampled once per page per UTC day. Confirmed workflow
+ * actions count each time. Failures never affect the lesson.
  */
 export function createTelemetryReporter({
   enabled,
@@ -77,22 +75,29 @@ export function createTelemetryReporter({
   now = () => new Date(),
   silenced = () => isAutomatedBrowser() || isOperatorBrowser(),
 }: TelemetryReporterOptions) {
-  const sent = new Set<string>();
+  const sent = new Set<TelemetryEvent>();
+  let day = '';
 
   return (event: TelemetryEvent): void => {
-    if (!enabled) return;
-    const key = `${now().toISOString().slice(0, 10)} ${event}`;
-    if (sent.has(key)) return;
-    sent.add(key);
-    if (silenced()) return;
+    if (!enabled || silenced()) return;
+    if (event === 'application-opened' || event === 'scene-edited') {
+      const today = now().toISOString().slice(0, 10);
+      if (today !== day) {
+        day = today;
+        sent.clear();
+      }
+      if (sent.has(event)) return;
+      sent.add(event);
+    }
     const id = browserId();
     const body = id === null ? { event } : { event, browserId: id };
-    void request(`${CLOUD_API_BASE}/telemetry`, {
+    void request(`${CLOUD_API_BASE}/telemetry/stereometry`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       cache: 'no-store',
       credentials: 'omit',
+      referrerPolicy: 'no-referrer',
       keepalive: true,
     }).catch(() => {});
   };

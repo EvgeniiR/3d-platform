@@ -118,9 +118,9 @@ export async function runMaintenance(options: MaintenanceOptions): Promise<Maint
   let visitors: number | null = null;
   try {
     visitors = await deleteExpiredVisitors(db);
-    if (visitors > 0) log.info({ visitors }, 'Collected expired visitor hashes');
+    if (visitors > 0) log.info({ visitors }, 'Collected expired telemetry hashes');
   } catch (error) {
-    log.error({ err: error }, 'Visitor hash collection failed');
+    log.error({ err: error }, 'Telemetry hash collection failed');
   }
 
   return { tombstones, sessions, abandoned, viewReceipts, visitors };

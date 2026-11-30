@@ -37,7 +37,7 @@ stored data holds codes, never language (D-021).
 | `src/input/` | The one click-versus-drag decision (`gesture.ts`) |
 | `src/i18n/` | Message catalog (Russian source, reviewed English), locale selection, plural and number rules, the pre-application page text (`sitePage.ts`) |
 | `src/cloud/`, `src/auth/` | Client side of the account and cloud: HTTP backend, sign-in service, remembered auth outcome |
-| `src/admin/` | The operator's analytics page |
+| `src/admin/`, `src/analytics/` | The shared operator dashboard and analytics contract |
 | `src/present/` | Authored presentations, outside the exact model and the document: engine, shell, stage, effects, topics and their catalog ([presentations.md](architecture/presentations.md)) |
 | `src/testing/` | Test doubles of the contract: in-memory cloud and catalog backends, the cloud-e2e seam |
 | `server/` | Fastify API: `routes/`, `auth/`, `documents/`, `shares/`, `catalog/`, `db/` (SQL migrations), `maintenance/`, `mail/`, `testing/` (PGlite harness); see [backend.md](backend.md) |

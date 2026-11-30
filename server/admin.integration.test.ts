@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import type { AnalyticsReport } from '../src/analytics/contract';
 import { recordTelemetry } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
 
@@ -113,7 +114,7 @@ describe('private analytics report', () => {
       [1, 'application-opened', 5],
       [7, 'application-opened', 3],
       [8, 'application-opened', 4],
-      [14, 'scene-edited', 2],
+      [14, 'legacy-scene-edited', 2],
       [15, 'application-opened', 50],
     ] as const) {
       await database.db.query('insert into telemetry_daily (day, event, count) values (current_date - $1::integer, $2, $3)', [
@@ -189,5 +190,64 @@ describe('private analytics report', () => {
     const response = await app.inject({ method: 'GET', url: '/api/admin/telemetry?days=31', cookies: { session } });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toMatchObject({ error: { code: 'invalid-telemetry' } });
+  });
+
+  it('reports genuine action totals and period-wide browser counts for each project', async () => {
+    const browser = { browserId: BROWSER_ID, location: { country: 'RU', region: 'Moscow' } };
+    await recordTelemetry(database.db, 'solution-prepared', browser);
+    await recordTelemetry(database.db, 'guide-started', browser, 'stereometry');
+    await recordTelemetry(database.db, 'guide-started', browser, 'stereometry');
+    await recordTelemetry(database.db, 'guide-completed', browser, 'stereometry');
+    await recordTelemetry(database.db, 'solution-prepared', browser, 'motion');
+    await recordTelemetry(database.db, 'solution-prepared', null, 'motion');
+    await recordTelemetry(database.db, 'solution-prepared', { ...browser, browserId: crypto.randomUUID() }, 'motion');
+    // Put the same browser and event seven days earlier, outside the 7-day selection.
+    await database.db.query(`
+      insert into telemetry_daily (project, day, event, count) values ('motion', current_date - 7, 'solution-prepared', 1)
+    `);
+    await database.db.query(`
+      insert into telemetry_action_browsers (project, day, event, browser_hash)
+      select project, day - 7, event, browser_hash from telemetry_action_browsers
+       where project = 'motion' and event = 'solution-prepared' and day = current_date
+       order by browser_hash limit 1
+    `);
+    await database.db.query("update telemetry_project_started set day = current_date - 7 where project = 'motion'");
+
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const session = await signedIn('admin@example.test');
+    const read = (days: 7 | 30) => app.inject({ url: `/api/admin/telemetry/projects?days=${days}`, cookies: { session } });
+    const month = await read(30);
+    expect(month.statusCode).toBe(200);
+    expect(month.headers['cache-control']).toBe('private, no-store');
+    expect(month.body).not.toContain(BROWSER_ID);
+    expect(month.body).not.toContain('browser_hash');
+    const [stereometry, motion] = month.json<AnalyticsReport>().projects;
+    expect(stereometry.project).toBe('stereometry');
+    expect(stereometry.actions).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: 'solution-prepared', count: 0, browsers: 0 }),
+      expect.objectContaining({ event: 'guide-started', count: 2, browsers: 1 }),
+      expect.objectContaining({ event: 'guide-completed', count: 1, browsers: 1 }),
+    ]));
+    expect(stereometry.historical).toEqual({ edits: 0, solutions: 1, shares: 0 });
+    expect(motion.project).toBe('motion');
+    expect(motion.actions.find(({ event }) => event === 'solution-prepared')).toMatchObject({ count: 4, browsers: 2 });
+    expect(motion.actions.map(({ event }) => event)).not.toContain('guide-completed');
+    expect(motion.visitorWindows.find(({ days }) => days === 30)?.visitors).toBe(2);
+    const week = (await read(7)).json<AnalyticsReport>().projects[1];
+    expect(week.actions.find(({ event }) => event === 'solution-prepared')).toMatchObject({ count: 3, browsers: 2 });
+    expect(week.comparison.values.every(({ previous }) => previous === null)).toBe(true);
+  });
+
+  it('distinguishes an unlaunched project from observed zero activity and keeps the report private', async () => {
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const url = '/api/admin/telemetry/projects';
+    const admin = await signedIn('admin@example.test');
+    const guest = await signedIn('other@example.test');
+    expect((await app.inject({ url })).statusCode).toBe(401);
+    expect((await app.inject({ url, cookies: { session: guest } })).statusCode).toBe(404);
+    const response = await app.inject({ url, cookies: { session: admin } });
+    const [, motion] = response.json<AnalyticsReport>().projects;
+    expect(motion.visitorsFrom).toBeNull();
+    expect(motion.actions.every(({ count, browsers, countsFrom }) => count === 0 && browsers === null && countsFrom === null)).toBe(true);
   });
 });

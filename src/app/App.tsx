@@ -15,6 +15,7 @@ import {
   practiceWait,
   PRACTICE_CLEAN,
   PRACTICE_SOLVE,
+  PRACTICE_STEPS,
   PRACTICE_TASKBOOK,
 } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
@@ -78,7 +79,8 @@ import { useWorkspaceKeys } from './useWorkspaceKeys';
 import { isAuthoringField, isQuestionOperandAction } from './workspaceIntent';
 import { useShellLayout, type WorkPanelTab } from './useShellLayout';
 import { useStatementPick } from './useStatementPick';
-import { useUsageTelemetry } from './useUsageTelemetry';
+import { usePracticeTelemetry, useUsageTelemetry } from './useUsageTelemetry';
+import { reportTelemetry } from './telemetry';
 import { useDocumentSession, type AdoptedDocument, type PersistenceModal } from './useDocumentSession';
 import { rememberTaskbookReturn, consumeTaskbookReturn } from './taskbookNavigation';
 import { TasksModal, initialTasksView, type TasksViewState } from '../ui/TasksModal';
@@ -433,7 +435,8 @@ function ScopedApp({
         }
       : undefined,
   );
-  useUsageTelemetry({ practice: Boolean(practice), hydrated, revision: state.revision, solved: state.solved });
+  useUsageTelemetry({ practice: Boolean(practice), hydrated, state, documentEpoch: solutionDocumentEpoch });
+  usePracticeTelemetry(Boolean(practice) && active && hydrated, lessonStep >= PRACTICE_STEPS);
   /*
    * «Варианты задачи» is drawn here, above the columns, not inside the task column: that column is
    * folded away (and inert) on a narrow window and by its own «Скрыть» button, and a dialog kept in it
@@ -1337,6 +1340,7 @@ function ScopedApp({
     finishOpening();
     prepareExplanationSurface();
     dispatch({ type: 'enter-walkthrough', solve: !state.solved });
+    if (!practice) reportTelemetry('solution-prepared');
     // Opening is an intent for the exact current computation, not any later task.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [walkthroughPrepared, state.walkthrough]);

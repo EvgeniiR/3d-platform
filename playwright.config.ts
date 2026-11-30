@@ -13,7 +13,7 @@ export default defineConfig({
   ...config,
   // The cloud UI is checked by a separate build, `playwright.cloud.config.ts`; the ordinary
   // offline build deliberately has no cloud.
-  testIgnore: ['cloud.spec.ts', 'tasks.spec.ts', 'solver-runtime.spec.ts', 'presentation-performance.spec.ts'],
+  testIgnore: ['analytics.spec.ts', 'cloud.spec.ts', 'tasks.spec.ts', 'solver-runtime.spec.ts', 'presentation-performance.spec.ts'],
   projects: [
     {
       name: 'chromium',

@@ -130,10 +130,10 @@ other until tests time out for no fault of their own.
   proceeds with Playwright's defaults. In an agent environment do not use `npm run test:e2e` or
   `npm run check`: the nested preview server falls into the network sandbox and triggers an
   extra permission request, which the direct `npm exec` prefix does not.
-- The cloud suite (`e2e/cloud.spec.ts`, `e2e/tasks.spec.ts`) has its own configuration:
+- The cloud suite (`e2e/cloud.spec.ts`, `e2e/tasks.spec.ts`, `e2e/analytics.spec.ts`) has its own configuration:
   `npm exec -- playwright test -c playwright.cloud.config.ts`. The ordinary run ignores
-  these two specs, and ordinary CI uses the browser smoke, so run the cloud one after changing the
-  account, sharing or taskbook interface.
+  these specs, and ordinary CI uses the browser smoke, so run the cloud one after changing the
+  account, sharing, taskbook or analytics interface.
 - The first line of a run says whether a graphics card or the processor draws the scene and
   how many browsers run at once (see below).
 - A one-off manual check of a scenario outside the suite: the Chromium from

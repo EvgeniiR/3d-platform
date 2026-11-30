@@ -404,21 +404,25 @@ devices. Exceeding it returns `429` with `Retry-After`.
 
 ## Anonymous service metrics
 
-`POST /api/telemetry` accepts four fixed event codes and increments one daily aggregate in `telemetry_daily`, with no
-cookie and no session. With each event the client also sends a random browser token; the server hashes it at once and
-stores only `(day, browser_hash, country, region)` in `telemetry_visitors` (one row per browser per day, expiring after
-90 days through the in-process maintenance). The place comes in memory from `request.ip` through `server/geo.ts`, which
-reads the MMDB city database named by `GEOIP_DATABASE` (DB-IP Lite, CC BY 4.0, downloaded by the image build; about
-130 MB in memory); only the country code and the first-level region are kept, without the setting or the file the
-server starts, warns and stores an unknown place, and no geolocation request ever leaves the machine. The anonymous
-`GET /api/locale` shares that locator and returns only the country code (see
-[backend-api.md](backend-api.md#anonymous-language-bootstrap)). The endpoint is best effort: the server answers `204`
-and records nothing for a missing or crawler/preview/headless user agent, and allows 600 requests a minute per address
-because a school shares one. A private dashboard at `#analytics` reads `GET /api/admin/telemetry` (daily totals,
-visitors for 7, 30 or 90 days, visitors by place, the last whole days against the days before); the earlier half
-counts only when the recording migration ran before it began, and visitors are compared for 7 and 30 days only,
-because the hashes' retention is shorter than both halves of 90 days. It requires the ordinary session of the one
-normalized address in `ADMIN_EMAIL` (empty disables the route); every other account gets `404`. D-095, D-096.
+The shared API receives credential-free reports from both projects at the project paths under
+`/api/telemetry`. `server/telemetry.ts` checks the fixed event vocabulary, filters automated
+user agents and writes project-scoped daily totals, visitor hashes with coarse location and
+independently scoped action hashes in one transaction. The in-process maintenance expires both
+kinds of hash after 90 days. Older Stereometry clients keep their original endpoint and their
+edit, solution and link totals remain in historical series. D-095.
+
+`server/geo.ts` resolves country and region in memory from `request.ip` using `GEOIP_DATABASE`
+(DB-IP Lite, CC BY 4.0, downloaded by the image build, about 130 MB in memory). The same
+locator answers `GET /api/locale`. With no readable database the server logs a startup warning
+and records an unknown place. See the [API contract](backend-api.md#anonymous-telemetry).
+
+`server/telemetryReport.ts` reads one database snapshot for the two projects' daily totals,
+rolling distinct browsers, participation by action, geography and complete-day comparisons.
+The dashboard at `#analytics` reads those aggregates via `GET /api/admin/telemetry/projects`.
+The single `ADMIN_EMAIL` operator uses the ordinary account session. D-096. Release this shared
+API and its startup migration before the hosted clients. `/api/telemetry/motion` uses the
+existing `/api/*` proxy to the shared Stereometry service. A static rollback can keep using
+the updated API through the legacy endpoints. The database migration is forward-only.
 
 ## Logs
 

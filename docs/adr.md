@@ -453,38 +453,30 @@ making the rule uniform (every public method), by a test that reads the source a
 offender, and by `ScenePanel` repeating the request after its own commits (see «The frame loop» in
 `architecture/scene.md`).
 
-## D-095. Service metrics count workflows and unique visitors without accounts
+## D-095. Service metrics count workflows and distinct browsers per project without accounts
 
-The hosted application counts four fixed events: opening the application, the first saved
-workspace change, preparing a solution, and creating a share. Event totals contain only a
-UTC day, an event code, and an increment. With every event the web client also sends one
-random browser token from local storage, without credentials. The server immediately
-stores only its SHA-256 hash in `telemetry_visitors`, paired with the UTC day and the
-country and first-level region resolved from the request address by a local city database.
-Nothing else about the request is retained, and the rows are removed after 90 days.  The dashboard reports
-distinct visitors per day, over rolling 7-, 30-, and 90-day windows, and by place, where
-each visitor of a period counts once at the latest place known for them. Automated browsers,
-crawlers, and the browser the operator reads the dashboard in are not counted, because each
-would inflate a small audience without being a teacher.
+The shared host counts fixed workflow events for Stereometry and Motion. Daily totals
+hold a project, UTC day and event code. Each client sends a random project-specific browser
+token from local storage without credentials. The server hashes it on receipt and retains
+one daily visit per project and browser, with country and first-level region resolved from
+the request address in memory. Distinct participation in a workflow uses a separate hash
+namespace for each action, so the stored data cannot form a visitor's activity profile or
+link a workflow to their place. Both kinds of hashes expire after 90 days. This extends the
+single-project visitor record with project-scoped audience and action counts. Crawlers,
+automated browsers and the operator's dashboard browser are excluded from collection.
 
+User-level analytics would join addresses, account identities or browser activity into
+teacher profiles. Traffic logs would mistake HTTP requests for product actions. Sending
+the address to a location service would share it with a third party and add a network
+dependency. Country and region from a local database provide the needed precision. Expanding
+the fixed event vocabulary, location precision or retention requires a product and privacy
+decision and a schema migration.
 
-
-The rejected alternative is user-level analytics: joining addresses, account identities, or
-browser activity creates profiles and changes a geometry workspace into a system that
-tracks teachers. Counting raw requests in access logs is rejected too: it mistakes reloads
-and retries for product use. A geolocation web service is rejected because it would send
-every teacher's address to a third party, usually abroad, and make a request depend on a
-foreign service; a stored address or city-level place is rejected as more precise than the
-question needs. A new event code, a finer place, or a longer retention period requires an
-explicit product and privacy decision and a schema migration; adding arbitrary payload
-properties is not permitted.
-
-The accepted cost is an estimate of devices, not people: clearing browser storage, changing
-browser, or using another device creates another visitor, and several people sharing a
-browser count once. Place is only as good as the address: a VPN shows its server's country,
-mobile networks often resolve to a distant regional centre, and the free database is
-refreshed only when the image is built. The retained hash is pseudonymous technical data, so
-it is visible only in the private operator report and has a fixed, short retention period.
+Distinct browsers estimate device use. Clearing browser storage, changing browsers or using
+another device creates a new token. Several people sharing a browser count once. VPNs and
+mobile networks may report their network location. Counts by action start with the first
+day of collection, and comparison requires a complete previous period. The earlier Stereometry
+edit, solution and share totals retain their original counting rules in historical series.
 
 ## D-096. The aggregate dashboard belongs to one configured operator account
 

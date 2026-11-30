@@ -95,74 +95,69 @@ startup timeout falls back to browser preferences. The country-selection rule li
 
 ## Anonymous telemetry
 
-### `POST /api/telemetry`
+### `POST /api/telemetry/stereometry` and `POST /api/telemetry/motion`
 
-The cloud build may send a best-effort aggregate increment. The credential-free body names
-one of the four events and one random UUID from browser local storage:
+The path selects the project. The credential-free body contains an event code and an
+optional random local browser UUID. It accepts exactly these fields.
 
 ```json
 { "event": "application-opened", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f" }
 ```
 
-`browserId` may be omitted — by an old client, or by a browser that keeps no local
-storage; the event then counts in its total but adds no visitor. The server accepts no other
-keys. It increments the event total, hashes the browser id, and inserts its daily visitor
-row with the country and region resolved from the request address. A raw browser id,
-account, session, IP address, cookie, task or scene identifier, timestamp, and free text are
-neither stored nor returned. The visitor row expires after 90 days.
+| Event | When the hosted client reports it | Projects |
+| --- | --- | --- |
+| `application-opened` | First visible use of a page during a UTC day | Both |
+| `scene-edited` | First committed workspace edit on a page during a UTC day | Both |
+| `solution-prepared` | An explicit request opens a successful automatic walkthrough | Both |
+| `share-created` | A requested sharing link is successfully created | Both |
+| `guide-started` | A new practical introduction is opened, including a restart | Stereometry |
+| `guide-completed` | That introduction reaches its final milestone | Stereometry |
+| `playback-started` | An explicit playback command starts or changes the direction of playback | Motion |
 
-A request whose `User-Agent` is missing or names a crawler, link preview, or headless
-browser receives the same `204` and changes nothing.
+The server increments a project and event's UTC daily total and records participation once
+per browser, action and day. The visitor hash with country and region uses a different
+namespace from each action hash. Both kinds of hash expire after 90 days. Omitting the UUID
+adds to the event total alone. The request address is used in memory for country and region.
+The stored records carry only the fields needed for these aggregates.
 
-The route requires the same-origin headers required by every mutation. It returns `204` on
-acceptance and does not expose the resulting aggregate. `400 invalid-telemetry` means the
-body was not exactly allowed. `403 forbidden-origin` and `429 rate-limited` follow the
-general rules. The client ignores every failure and never retries in a way that delays
-teacher work.
+Acceptance returns `204`. Missing or automated user agents also get `204` and are dropped.
+Malformed bodies and unavailable event codes get `400 invalid-telemetry`. Same-origin and
+rate-limit errors follow the general rules. The clients use best-effort delivery without retries.
 
-### `GET /api/admin/telemetry?days=7|30|90`
+`POST /api/telemetry` remains available to installed Stereometry clients. Their original
+application opens feed the same daily series. Their page-sampled revisions, solutions and
+shares feed the historical totals. `GET /api/admin/telemetry` still serves the original
+Stereometry report shape to those clients.
 
-This private read route is enabled only when the server has `ADMIN_EMAIL`. It requires a
-normal session for that exact normalized address; all other callers receive `404`. The
-client returns those visitors to the ordinary application without rendering the dashboard,
-so the route does not become an account feature or a public statistics API. Its response is
-`private, no-store` and has this shape:
+### `GET /api/admin/telemetry/projects?days=7|30|90`
 
-```json
-{
-  "days": 30,
-  "rows": [{ "day": "2026-09-22", "event": "application-opened", "count": "41" }],
-  "visitorWindows": [{ "days": 7, "visitors": 84 }, { "days": 30, "visitors": 212 }, { "days": 90, "visitors": 468 }],
-  "dailyVisitors": [{ "day": "2026-09-22", "visitors": 23 }],
-  "places": [{ "country": "RU", "region": "Tatarstan Republic", "visitors": 12 }, { "country": null, "region": null, "visitors": 1 }],
-  "comparison": {
-    "current": { "from": "2026-08-23", "to": "2026-09-21" },
-    "previous": { "from": "2026-07-24", "to": "2026-08-22" },
-    "values": [
-      { "metric": "visitors", "current": 197, "previous": 164 },
-      { "metric": "application-opened", "current": 1022, "previous": null }
-    ]
-  }
-}
-```
+A private read for the configured `ADMIN_EMAIL` operator. Missing sessions get `401`,
+and other accounts or disabled analytics get `404`. The response is `private, no-store`.
+Omitting `days` selects 30 days. Unsupported values get `400 invalid-telemetry`.
 
-`rows` are the event totals of the requested period; `count` is a decimal string.
-`visitorWindows` always holds the distinct hashed browser tokens of the last 7, 30, and 90
-UTC days including today, whatever `days` is. `dailyVisitors` and `places` cover the
-requested period: `places` counts each visitor once, at the latest place known for them, so
-its sum equals the period's distinct visitors. `country` is an ISO 3166-1 alpha-2 code and
-`region` is the location database's English name; either may be `null` when unknown, and
-`region` is `null` whenever `country` is. No raw identifier, hash, account, session, IP, or
-request timestamp is returned.
+The response contains `days`, the inclusive UTC `range: {from, to}` through today, and two
+`projects` entries keyed by their `project` field (`stereometry` and `motion`). Each entry has:
 
-`comparison` sets the last `days` whole UTC days, ending yesterday, against the `days` days
-before them; both ranges are inclusive. `values` holds `visitors` (distinct browsers in each
-range) when both ranges lie within the 90 retained days — for 7 and 30 — and then every
-event code in the fixed order. `previous` is `null` when the record did not cover the whole
-earlier range.
+- `visitorsFrom`, the first UTC date of audience coverage, or `null` before collection starts.
+- `visitorWindows: [{days, visitors}]` for 7, 30 and 90 UTC days through today, plus
+  `dailyVisitors: [{day, visitors}]` for the requested period.
+- `actions: [{event, count, browsers, countsFrom, browsersFrom}]` with each supported action's
+  total and distinct browsers across the requested period. `countsFrom` and `browsersFrom`
+  identify the coverage starts. `null` indicates unavailable coverage. A recorded value of zero
+  indicates no observed activity.
+- `rows: [{day, event, count}]` with daily event totals, where `count` is a decimal string.
+- `places: [{country, region, visitors}]`, counting a browser once at its latest known place in
+  the period. `country` is an ISO 3166-1 alpha-2 code or `null`. `region` is the location database's
+  first-level subdivision name or `null`.
+- `comparison: {current, previous, values}`, where each range is inclusive and contains `days`
+  complete UTC days. The current range ends yesterday. `values: [{metric, current, previous}]`
+  compares event totals, plus distinct visitors for 7 and 30 days. A `null` previous value means
+  collection did not cover the complete previous period.
+- `historical: {edits, solutions, shares}` for Stereometry's original page-sampled counts in the period,
+  or `null` for Motion.
 
-Omitting `days` selects 30 days; other values receive
-`400 invalid-telemetry`.
+The report contains aggregated counts only. A browser using both projects contributes to
+both project reports, each through its own analytics token.
 
 ## Authentication
 

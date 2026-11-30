@@ -1,6 +1,8 @@
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { checkedCloudDocumentId, checkedCloudShareId } from '../../src/app/cloudLimits';
 import { createTestDatabase, createUser, useTestDatabase } from '../testing/harness';
+import { PgliteDatabase } from '../testing/pgliteDatabase';
 import { migrate } from './migrate';
 
 /**
@@ -72,6 +74,7 @@ describe('migrations', () => {
       '0009_active_browsers.sql',
       '0010_telemetry_visitors.sql',
       '0011_registration_tokens.sql',
+      '0012_project_analytics.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });
@@ -98,7 +101,9 @@ describe('migrations', () => {
         'taskbook_favorites',
         'taskbook_targets',
         'taskbook_votes',
+        'telemetry_action_browsers',
         'telemetry_daily',
+        'telemetry_project_started',
         'telemetry_visitors',
         'users',
       ]);
@@ -126,11 +131,41 @@ describe('email tokens', () => {
 });
 
 describe('anonymous telemetry schema', () => {
+  it('preserves Stereometry totals and audience when upgrading the existing recording', async () => {
+    const original = await PgliteDatabase.createInMemory();
+    const apply = async (migration: string) => original.exec(await readFile(new URL(`./migrations/${migration}`, import.meta.url), 'utf8'));
+    try {
+      await apply('0008_telemetry.sql');
+      await apply('0009_active_browsers.sql');
+      await apply('0010_telemetry_visitors.sql');
+      await original.exec(`
+        insert into telemetry_daily (day, event, count) values
+          (current_date - 2, 'application-opened', 70), (current_date - 2, 'scene-edited', 30),
+          (current_date - 2, 'solution-prepared', 12),
+          (current_date - 1, 'share-created', 5);
+        insert into telemetry_visitors (day, browser_hash, country, region)
+          values (current_date - 2, sha256('returning'::bytea), 'RU', 'Moscow');
+      `);
+      await apply('0012_project_analytics.sql');
+      expect((await original.query('select project, event, count from telemetry_daily order by day, event')).rows).toEqual([
+        { project: 'stereometry', event: 'application-opened', count: 70 },
+        { project: 'stereometry', event: 'legacy-scene-edited', count: 30 },
+        { project: 'stereometry', event: 'legacy-solution-prepared', count: 12 },
+        { project: 'stereometry', event: 'legacy-share-created', count: 5 },
+      ]);
+      expect((await original.query(`select project, country, region, browser_hash = sha256('returning'::bytea) as retained from telemetry_visitors`)).rows)
+        .toEqual([{ project: 'stereometry', country: 'RU', region: 'Moscow', retained: true }]);
+      expect((await original.query('select * from telemetry_action_browsers')).rows).toEqual([]);
+    } finally {
+      await original.close();
+    }
+  });
+
   it('stores only daily event totals and refuses an unrecognised event', async () => {
     const columns = await database.db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name = 'telemetry_daily' order by ordinal_position",
     );
-    expect(columns.rows.map((row) => row.column_name)).toEqual(['day', 'event', 'count']);
+    expect(columns.rows.map((row) => row.column_name)).toEqual(['day', 'event', 'count', 'project']);
 
     await expect(
       database.db.query("insert into telemetry_daily (day, event, count) values (current_date, 'unrecognised', 1)"),
@@ -141,7 +176,7 @@ describe('anonymous telemetry schema', () => {
     const columns = await database.db.query<{ column_name: string }>(
       "select column_name from information_schema.columns where table_name = 'telemetry_visitors' order by ordinal_position",
     );
-    expect(columns.rows.map((row) => row.column_name)).toEqual(['day', 'browser_hash', 'country', 'region']);
+    expect(columns.rows.map((row) => row.column_name)).toEqual(['day', 'browser_hash', 'country', 'region', 'project']);
     const hash = `'\\x${'00'.repeat(32)}'::bytea`;
     for (const values of [
       "current_date, '\\x00'::bytea, null, null",

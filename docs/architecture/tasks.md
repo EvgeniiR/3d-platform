@@ -112,11 +112,7 @@ paginated comments; a signed-in user with a public name keeps one vote (-1/+1, r
 comments with client-generated retry-stable ids. Profile, vote and comment writes are online-only and edit
 no lesson.
 
-**Anonymous metrics** (D-095, D-096): `src/app/telemetry.ts` reports four event codes once per page and UTC
-day, with a random browser UUID, no credentials and silence in a build without the cloud, in `navigator.webdriver`
-browsers and in the operator's dashboard browser; failures are ignored, so nothing waits for analytics. The
-server side and the operator dashboard (`src/admin/`, `#analytics`) are in [backend.md](../backend.md). What is
-collected is also stated in built-in help and `public/legal/privacy.html`, which change together.
+**Anonymous metrics** (D-095, D-096): `src/app/telemetry.ts` sends credential-free, best-effort events from hosted workflows to the [shared analytics API](../backend.md#anonymous-service-metrics), with fixed event codes in `src/analytics/contract.ts` and separate counts for visits, edits, completed actions and the guided lesson.
 
 **Favourites** are one teacher's private mark on a taskbook address, the same `TaskbookTarget` that carries
 votes and comments. They are not document state (not in `DocumentState`, history, snapshots or shares) and

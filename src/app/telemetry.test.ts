@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe('anonymous telemetry reporter', () => {
-  it('sends each fixed event once per day with the random browser token', async () => {
+  it('samples visits and edits once per day and sends each confirmed action', async () => {
     const request = vi.fn(async () => new Response(null, { status: 204 }));
     const browserId = vi.fn(() => BROWSER_ID);
     const report = createTelemetryReporter({
@@ -33,28 +33,37 @@ describe('anonymous telemetry reporter', () => {
     report('application-opened');
     report('application-opened');
     report('scene-edited');
+    report('scene-edited');
+    report('solution-prepared');
+    report('solution-prepared');
     await Promise.resolve();
 
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(4);
     expect(request).toHaveBeenNthCalledWith(
       1,
-      '/api/telemetry',
+      '/api/telemetry/stereometry',
       expect.objectContaining({
         method: 'POST',
         body: `{"event":"application-opened","browserId":"${BROWSER_ID}"}`,
         credentials: 'omit',
+        referrerPolicy: 'no-referrer',
         keepalive: true,
       }),
     );
     expect(request).toHaveBeenNthCalledWith(
       2,
-      '/api/telemetry',
+      '/api/telemetry/stereometry',
       expect.objectContaining({
         body: `{"event":"scene-edited","browserId":"${BROWSER_ID}"}`,
         credentials: 'omit',
         keepalive: true,
       }),
     );
+    for (const call of request.mock.calls.slice(2)) {
+      expect(call).toEqual(['/api/telemetry/stereometry', expect.objectContaining({
+        body: `{"event":"solution-prepared","browserId":"${BROWSER_ID}"}`,
+      })]);
+    }
   });
 
   it('reports again after UTC midnight from a page left open', async () => {
@@ -77,7 +86,7 @@ describe('anonymous telemetry reporter', () => {
     createTelemetryReporter({ enabled: true, request, browserId: () => null, silenced: () => false })('application-opened');
     await Promise.resolve();
 
-    expect(request).toHaveBeenCalledWith('/api/telemetry', expect.objectContaining({ body: '{"event":"application-opened"}' }));
+    expect(request).toHaveBeenCalledWith('/api/telemetry/stereometry', expect.objectContaining({ body: '{"event":"application-opened"}' }));
   });
 
   it('does nothing in an offline build and ignores a failed best-effort request', async () => {
@@ -106,7 +115,7 @@ describe('anonymous telemetry reporter', () => {
 
     expect(request).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
-      '/api/telemetry',
+      '/api/telemetry/stereometry',
       expect.objectContaining({ body: expect.stringContaining('application-opened') }),
     );
   });

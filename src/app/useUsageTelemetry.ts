@@ -1,20 +1,19 @@
-/** The three usage events the workspace reports (`telemetry.ts` sends each at most once a day). */
-
 import { useEffect, useRef } from 'react';
+import type { AppState } from './store';
 import { reportTelemetry } from './telemetry';
 
 export function useUsageTelemetry({
   practice,
   hydrated,
-  revision,
-  solved,
+  state,
+  documentEpoch,
 }: {
   practice: boolean;
   hydrated: boolean;
-  revision: number;
-  solved: boolean;
+  state: AppState;
+  documentEpoch: number;
 }): void {
-  const reportedRevision = useRef<number | null>(null);
+  const previous = useRef<{ state: AppState; documentEpoch: number } | null>(null);
   useEffect(() => {
     if (practice) return;
     // A board kept open for days, shown and turned but not edited, is still used each day.
@@ -33,15 +32,31 @@ export function useUsageTelemetry({
     };
   }, [practice]);
   useEffect(() => {
-    if (!hydrated || practice) return;
-    if (reportedRevision.current === null) {
-      reportedRevision.current = revision;
-      return;
+    if (!hydrated || practice || state.dragging) return;
+    const before = previous.current;
+    previous.current = { state, documentEpoch };
+    if (!before || before.documentEpoch !== documentEpoch || before.state.documentId !== state.documentId || before.state.revision === state.revision) return;
+    // Restoring a solution or changing a display preference can advance the revision too.
+    const old = before.state;
+    if (old.scene !== state.scene || old.statement !== state.statement || old.taskKind !== state.taskKind ||
+      old.slots !== state.slots || old.scale !== state.scale || old.classVariants !== state.classVariants) {
+      reportTelemetry('scene-edited');
     }
-    if (reportedRevision.current !== revision) reportTelemetry('scene-edited');
-    reportedRevision.current = revision;
-  }, [hydrated, practice, revision]);
+  }, [hydrated, practice, state, documentEpoch]);
+}
+
+/** The practice workspace survives leaving and resuming, and is remounted only for a new run. */
+export function usePracticeTelemetry(active: boolean, complete: boolean): void {
+  const stage = useRef<'idle' | 'started' | 'completed'>('idle');
   useEffect(() => {
-    if (!practice && solved) reportTelemetry('solution-prepared');
-  }, [practice, solved]);
+    if (!active) return;
+    if (stage.current === 'idle') {
+      stage.current = 'started';
+      reportTelemetry('guide-started');
+    }
+    if (complete && stage.current === 'started') {
+      stage.current = 'completed';
+      reportTelemetry('guide-completed');
+    }
+  }, [active, complete]);
 }

@@ -8,10 +8,10 @@ const SAME_ORIGIN = { origin: 'http://localhost:5173' };
 const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
 
-function send(app: Awaited<ReturnType<typeof createTestApp>>, payload: unknown, address = '85.140.1.1', userAgent = CHROME) {
+function send(app: Awaited<ReturnType<typeof createTestApp>>, payload: unknown, address = '85.140.1.1', userAgent = CHROME, url = '/api/telemetry') {
   return app.inject({
     method: 'POST',
-    url: '/api/telemetry',
+    url,
     headers: { ...SAME_ORIGIN, 'content-type': 'application/json', 'x-forwarded-for': address, 'user-agent': userAgent },
     payload: payload as Record<string, unknown>,
   });
@@ -47,8 +47,8 @@ describe('anonymous telemetry', () => {
 
     expect(await totals()).toEqual([
       { event: 'application-opened', count: 1 },
-      { event: 'scene-edited', count: 2 },
-      { event: 'solution-prepared', count: 1 },
+      { event: 'legacy-scene-edited', count: 2 },
+      { event: 'legacy-solution-prepared', count: 1 },
     ]);
     expect(await visitors()).toEqual([{ bytes: 32, country: 'RU', region: 'Tatarstan Republic' }]);
     expect(locate).toHaveBeenCalledWith('85.140.1.1');
@@ -129,5 +129,31 @@ describe('anonymous telemetry', () => {
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('forbidden-origin');
+  });
+
+  it('isolates projects and action hashes while repeated requests increase the aggregate', async () => {
+    const app = await createTestApp(database.db);
+    for (const [project, event, id] of [
+      ['motion', 'solution-prepared', BROWSER_ID],
+      ['motion', 'solution-prepared', BROWSER_ID.toUpperCase()],
+      ['motion', 'playback-started', BROWSER_ID],
+      ['stereometry', 'solution-prepared', BROWSER_ID],
+    ]) {
+      expect((await send(app, { event, browserId: id }, undefined, undefined, `/api/telemetry/${project}`)).statusCode).toBe(204);
+    }
+    const { rows } = await database.db.query('select project, event, count from telemetry_daily order by project, event');
+    expect(rows).toEqual([
+      { project: 'motion', event: 'playback-started', count: 1 },
+      { project: 'motion', event: 'solution-prepared', count: 2 },
+      { project: 'stereometry', event: 'solution-prepared', count: 1 },
+    ]);
+    const hashes = await database.db.query<{ hashes: number; unique: number }>(
+      `select count(*) as hashes, count(distinct browser_hash) as "unique"
+         from (select browser_hash from telemetry_visitors union all select browser_hash from telemetry_action_browsers) recorded`,
+    );
+    expect(hashes.rows).toEqual([{ hashes: 5, unique: 5 }]);
+    expect((await send(app, { event: 'guide-completed' }, undefined, undefined, '/api/telemetry/motion')).statusCode).toBe(400);
+    expect((await send(app, { event: 'playback-started' }, undefined, undefined, '/api/telemetry/stereometry')).statusCode).toBe(400);
+    expect((await send(app, { event: 'playback-started', project: 'motion' }, undefined, undefined, '/api/telemetry/motion')).statusCode).toBe(400);
   });
 });
