@@ -1499,23 +1499,18 @@ function ScopedApp({
       <div className="app-heading">
         {practice ? (
           <header className="topbar practice-topbar" ref={practiceHeader}>
-            {/* The lesson ends in the collection, and the button it teaches is the button the
-            teacher will look for afterwards: same icon, same size, same first place in the
-            bar. The window opens on the taskbook, ready to be browsed. */}
-            <div className="topbar__navigation">
-              <Button
-                className="topbar__library"
-                variant="ghost"
-                practiceTarget="library"
-                onClick={() => {
-                  setTasksView(initialTasksView(false));
-                  setPersistenceModal({ kind: 'scenes' });
-                }}
-              >
-                <Icon kind="library" />
-                {tr('Библиотека')}
-              </Button>
-            </div>
+            <Button
+              className="practice-topbar__library"
+              variant="ghost"
+              practiceTarget="library"
+              onClick={() => {
+                setTasksView(initialTasksView(false));
+                setPersistenceModal({ kind: 'scenes' });
+              }}
+            >
+              <Icon kind="library" />
+              {tr('Библиотека')}
+            </Button>
             <div className="practice-topbar__identity">
               <strong>{tr('Учебный пример')}</strong>
               <span>{tr('Хранится до перезагрузки страницы')}</span>

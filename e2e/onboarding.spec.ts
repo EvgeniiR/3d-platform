@@ -48,6 +48,7 @@ async function drawDiagonal(page: Page, touch = false) {
 const library = (page: Page) => libraryDialog(page);
 /** The closing chapter: the collection, one exercise of the teacher's choosing, the board. */
 async function openLibraryTask(page: Page, touch = false): Promise<{ title: string; kind: string }> {
+  await expectLibraryInHeader(page, touch);
   await click(page, 'Библиотека', touch);
   await expect(library(page).locator('.practice-window-note')).toContainText('Нажмите любую карточку');
   const card = library(page).locator('.tasks-results .library-item').first();
@@ -287,40 +288,38 @@ test('the coach replaces unrelated task controls and keeps the actual drawing ac
   await click(page, 'Справка');
   await expect(page.getByRole('dialog', { name: 'Как работать с площадкой' })).toBeVisible();
 });
-const libraryButton = (page: Page, bar: string) =>
-  page
-    .locator(bar)
-    .getByRole('button', { name: 'Библиотека', exact: true })
-    .evaluate((el) => {
-      const box = el.getBoundingClientRect();
-      return {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        width: Math.round(box.width),
-        height: Math.round(box.height),
-        icon: Boolean(el.querySelector('.button-icon')),
-      };
-    });
+async function expectLibraryInHeader(page: Page, coarse: boolean) {
+  const header = page.locator('.practice-topbar');
+  const button = header.getByRole('button', { name: 'Библиотека', exact: true });
+  await expect(button.locator('.button-icon')).toBeVisible();
+  const bounds = (await button.boundingBox())!;
+  const bar = (await header.boundingBox())!;
+  const instructions = (await guide(page).boundingBox())!;
+  expect(bounds.height).toBeGreaterThanOrEqual(coarse ? 48 : 40);
+  expect(bounds.y).toBeGreaterThanOrEqual(bar.y);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(bar.y + bar.height);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(instructions.y);
+}
 for (const { width, height, coarse } of [
   { width: 1920, height: 1080, coarse: false },
+  { width: 1920, height: 1080, coarse: true },
   { width: 1024, height: 768, coarse: true },
   { width: 1280, height: 1080, coarse: true },
   { width: 1366, height: 768, coarse: true },
+  { width: 768, height: 900, coarse: true },
+  { width: 600, height: 850, coarse: false },
 ])
-  test.describe(`taskbook corner ${width}×${height}, coarse=${coarse}`, () => {
+  test.describe(`practice header ${width}×${height}, coarse=${coarse}`, () => {
     test.use({ hasTouch: coarse });
-    test(`the lesson keeps the ordinary taskbook corner at ${width}×${height}, coarse=${coarse}`, async ({ page }) => {
+    test('the library button stays above the progress and instructions', async ({ page }) => {
       if (coarse) await useCoarsePointer(page);
       await page.setViewportSize({ width, height });
       await page.goto('/');
       await waitForScene(page, false);
-      const ordinary = await libraryButton(page, '.topbar');
-      expect(ordinary.icon).toBe(true);
       await click(page, 'Начать знакомство', coarse);
       await expect(guide(page)).toBeVisible();
-      await expect.poll(() => libraryButton(page, '.practice-topbar')).toEqual(ordinary);
-      const button = page.locator('.practice-topbar').getByRole('button', { name: 'Библиотека', exact: true });
-      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(coarse ? 48 : 40);
+      await expectLibraryInHeader(page, coarse);
+      await expectCardFits(page);
     });
   });
 test('a step offering a list marks the one option it accepts and clears the mark afterwards', async ({ page }) => {
@@ -522,16 +521,6 @@ test.describe('coarse touch interface practice', () => {
     await start(page);
     await drawDiagonal(page, true);
     await finishPractice(page, true);
-  });
-  test('the taskbook button keeps the ordinary top bar geometry on a board', async ({ page }) => {
-    await useCoarsePointer(page);
-    await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/');
-    await waitForScene(page, false);
-    const ordinary = await libraryButton(page, '.topbar');
-    await click(page, 'Начать знакомство', true);
-    await expect(guide(page)).toBeVisible();
-    await expect.poll(() => libraryButton(page, '.practice-topbar')).toEqual(ordinary);
   });
   test('all scene, view and list choices are made by touch alone', async ({ page }) => {
     await useCoarsePointer(page);

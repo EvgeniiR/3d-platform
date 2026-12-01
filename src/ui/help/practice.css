@@ -37,34 +37,25 @@
 .workspace-session[hidden] {
   display: none;
 }
-/* The same metrics as `.topbar`: the taskbook button the lesson teaches has to sit where
-   the teacher will later reach for it, not merely somewhere in a similar bar. */
-.practice-topbar {
-  display: grid;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px 10px 0;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
+/* The guide occupies the row below the header, so Library stays inside the top bar. */
+.app .topbar.practice-topbar {
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  column-gap: 16px;
+  padding: 8px 16px 8px 8px;
 }
-/* The one-row profile shares the ordinary title/status stack's height and padding. */
-@media (min-width: 601px) and (max-width: 1279px) {
-  .practice-topbar {
-    min-height: calc(var(--compact-header-content-height) + 2 * var(--compact-header-padding-block) + 1px);
-  }
-  .practice-topbar__identity {
-    min-height: var(--compact-header-content-height);
-  }
+.practice-topbar .practice-topbar__library {
+  padding-inline: 8px;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
 }
 .practice-topbar__identity {
   min-width: 0;
-  margin-right: auto;
   display: flex;
-  gap: 14px;
+  flex-wrap: wrap;
+  gap: 2px 14px;
   align-items: baseline;
 }
 .practice-topbar__actions {
-  grid-column: 3 / -1;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -478,19 +469,17 @@ option[data-practice-wanted] {
      chapter the card shares the grid with two real columns standing below it. */
   grid-column: 1 / -1;
   grid-row: 1;
+  --practice-progress-width: 204px;
   padding: 16px 20px;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) 116px;
+  grid-template-columns: var(--practice-progress-width) minmax(0, 1fr) 116px;
   gap: 20px;
   align-items: center;
 }
 .workspace--practice-row .practice-guide__progress {
   padding-top: 4px;
 }
-/* Seven circles in one line and no words: in this column a chapter's name has nowhere to
-   go, and the line above already says which of them the lesson is on. The two-column map
-   of the wide card is undone here — with seven chapters it would run four rows deep and
-   the row has no such height. */
+/* The chapter numbers share one line; the heading already names the current chapter. */
 .workspace--practice-row .practice-guide__chapters {
   margin-top: 12px;
   display: flex;
@@ -499,8 +488,6 @@ option[data-practice-wanted] {
 .workspace--practice-row .practice-guide__chapters li {
   flex: 1 1 auto;
 }
-/* Seven of them stand in the width of one chapter's name, so the circles are smaller here
-   than in the column card — they mark a place in the lesson, they are not read. */
 .workspace--practice-row .practice-guide__chapters li > span:first-child {
   width: 22px;
   height: 22px;
@@ -597,32 +584,13 @@ option[data-practice-wanted] {
   .practice-guide__completion h2 {
     font-size: 17px;
   }
-  .practice-topbar__identity {
-    display: block;
-  }
-  .practice-topbar__identity span {
-    display: block;
-  }
 }
 @media (max-width: 600px) {
   .app .topbar.practice-topbar {
-    gap: 8px;
-    grid-template-columns: var(--workspace-rail) minmax(0, 1fr) auto;
-  }
-  .practice-topbar__identity {
-    grid-column: 2 / -1;
-    width: 100%;
+    grid-template-columns: max-content minmax(0, 1fr);
   }
   .practice-topbar__actions {
-    grid-row: 2;
-    grid-column: 2 / -1;
-  }
-  .practice-topbar__identity span {
-    display: inline;
-    margin-left: 8px;
-  }
-  .practice-guide {
-    grid-template-columns: 1fr;
+    grid-column: 1 / -1;
   }
   .practice-guide__progress,
   .practice-guide__footer {
@@ -704,6 +672,9 @@ option[data-practice-wanted] {
   }
 }
 @media (max-width: 900px) {
+  .workspace--practice-row .practice-guide {
+    grid-template-columns: var(--practice-progress-width) minmax(0, 1fr);
+  }
   .practice-guide {
     grid-template-rows: auto minmax(0, 1fr);
     row-gap: 4px;
@@ -724,6 +695,9 @@ option[data-practice-wanted] {
   }
 }
 @media (max-width: 600px) {
+  .workspace--practice-row .practice-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .practice-guide {
     grid-template-rows: 1fr;
   }
@@ -787,7 +761,7 @@ option[data-practice-wanted] {
 }
 /* Named selection replaces the footer hint, keeping the existing instruction rows. */
 .workspace--practice-row .practice-guide[data-named-choice='true'] {
-  grid-template-columns: 145px minmax(0, 1fr) 210px;
+  grid-template-columns: var(--practice-progress-width) minmax(0, 1fr) 210px;
   gap: 16px;
 }
 .practice-guide[data-named-choice='true'] .practice-guide__footer .btn {

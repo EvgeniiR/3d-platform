@@ -273,7 +273,8 @@ returns to it, and taking the chosen exercise into it goes through the ordinary 
 **The guided lesson** is a bounded sequence of real states observed in the document (`src/app/practice.ts`), not a tour of buttons: milestones the document cannot report (an open window, an
 unfolded figure) are passed in as `PracticeStage`; no timer or acknowledgement button advances it. It is
 one school construction (a section by trace) ending in a library exercise's solution walkthrough, and it
-does not prescribe the exercise. The command guard gates only the temporary session's user commands
+does not prescribe the exercise. The practice header keeps a compact Library button above the instruction strip.
+The command guard gates only the temporary session's user commands
 (construction commands only over the lesson's own operands), `PracticeGuide` makes other controls inert and
 rings the live target, and one function is the single answer to "what to press next" for the card, the panel and the drawing. Action buttons carry their action id as the practice target, so copy names a
 construction rather than a selector. The lesson starts with a clean display; ordinary display defaults stay

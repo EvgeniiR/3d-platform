@@ -139,7 +139,7 @@
   /* The visible height of a control. */
   --control-h: 40px;
   --control-h-sm: 40px;
-  /* Shared one-row document and guided-work headers include the compact status line. */
+  /* The compact document header includes its status line. */
   --compact-header-padding-inline: 8px;
   --compact-header-padding-block: 6px;
   --compact-header-status-line-height: 1.3;
