@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { LANGUAGE_CHANGE_EVENT } from '../src/analytics/contract';
 import type { Locator } from './geo';
 import { recordTelemetry } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
@@ -86,9 +87,14 @@ describe('anonymous telemetry', () => {
     ]) {
       const response = await send(app, { event: 'application-opened', browserId: BROWSER_ID }, '85.140.1.1', agent);
       expect(response.statusCode, agent).toBe(204);
+      const withLocale = await send(app, { event: 'application-opened', locale: 'ru' }, '85.140.1.1', agent, '/api/telemetry/stereometry');
+      expect(withLocale.statusCode, agent).toBe(204);
+      const change = await send(app, { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }, '85.140.1.1', agent, '/api/telemetry/stereometry');
+      expect(change.statusCode, agent).toBe(204);
     }
     expect(await totals()).toEqual([]);
     expect(await visitors()).toEqual([]);
+    expect((await database.db.query('select * from telemetry_language_change_browsers')).rows).toEqual([]);
   });
 
   it('counts ordinary browsers whose agent only resembles a crawler', async () => {
@@ -129,6 +135,27 @@ describe('anonymous telemetry', () => {
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().error.code).toBe('forbidden-origin');
+  });
+
+  it('accepts a locale only for Stereometry openings and only as a supported app locale', async () => {
+    const app = await createTestApp(database.db);
+    for (const [path, payload] of [
+      ['stereometry', { event: 'application-opened', locale: 'en-US' }],
+      ['stereometry', { event: 'application-opened', locale: null }],
+      ['stereometry', { event: 'application-opened', locale: 'en', account: 'extra' }],
+      ['stereometry', { event: 'scene-edited', locale: 'en' }],
+      ['stereometry', { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID, locale: 'en' }],
+      ['motion', { event: 'application-opened', locale: 'en' }],
+      ['motion', { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }],
+      ['', { event: 'application-opened', locale: 'en' }],
+      ['', { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }],
+    ] as const) {
+      const url = path ? `/api/telemetry/${path}` : '/api/telemetry';
+      const response = await send(app, payload, undefined, undefined, url);
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe('invalid-telemetry');
+    }
+    expect(await totals()).toEqual([]);
   });
 
   it('isolates projects and action hashes while repeated requests increase the aggregate', async () => {

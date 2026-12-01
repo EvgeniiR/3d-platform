@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { appLocale, defaultLocale, resolveLocale, setAppLocale, unitLabel } from './locale';
+import { appLocale, changeLocale, defaultLocale, resolveLocale, setAppLocale, unitLabel } from './locale';
 
-afterEach(() => setAppLocale('ru'));
+afterEach(() => {
+  setAppLocale('ru');
+  vi.unstubAllGlobals();
+});
 
 describe('automatic interface language', () => {
   it('defaults every former Soviet republic to Russian, regardless of browser language', () => {
@@ -125,4 +128,17 @@ describe('automatic interface language', () => {
     expect(unitLabel('cm')).toBe('cm');
     expect(unitLabel('cm', 'ru')).toBe('см');
   });
+});
+
+it('reports a manual switch before navigating and skips choosing the current language', () => {
+  const steps: string[] = [];
+  vi.stubGlobal('location', {
+    href: 'https://example.test/stereometry/?lang=ru',
+    assign: (url: string) => steps.push(url),
+  });
+  const report = () => steps.push('reported');
+  changeLocale('ru', report);
+  expect(steps).toEqual([]);
+  changeLocale('en', report);
+  expect(steps).toEqual(['reported', 'https://example.test/stereometry/?lang=en']);
 });

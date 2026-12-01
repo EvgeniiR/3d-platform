@@ -1,3 +1,5 @@
+import type { AppLocale } from '../i18n/locale';
+
 export const ANALYTICS_PROJECTS = ['stereometry', 'motion'] as const;
 export type AnalyticsProject = (typeof ANALYTICS_PROJECTS)[number];
 
@@ -9,6 +11,8 @@ export const PROJECT_EVENTS = {
 } as const;
 
 export type UsageEvent = (typeof PROJECT_EVENTS)[AnalyticsProject][number];
+
+export const LANGUAGE_CHANGE_EVENT = 'interface-language-changed';
 
 export const ANALYTICS_PERIODS = [7, 30, 90] as const;
 export type AnalyticsDays = (typeof ANALYTICS_PERIODS)[number];
@@ -48,6 +52,16 @@ export interface VisitorPlace {
   readonly visitors: number;
 }
 
+export interface BrowsersByLanguage {
+  readonly locale: AppLocale | null;
+  readonly browsers: number;
+}
+
+export interface LanguageAnalytics {
+  readonly openings: readonly BrowsersByLanguage[];
+  readonly changedBrowsers: number;
+}
+
 export interface ComparedValue<Metric> {
   readonly metric: Metric;
   readonly current: number;
@@ -67,6 +81,7 @@ export interface ProjectReport {
   readonly dailyVisitors: readonly DailyVisitors[];
   readonly places: readonly VisitorPlace[];
   readonly actions: readonly ActionTotal[];
+  readonly languages?: LanguageAnalytics;
   readonly rows: readonly DailyEvent[];
   readonly comparison: PeriodComparison<'visitors' | UsageEvent>;
   readonly historical: Readonly<{ edits: number; solutions: number; shares: number }> | null;

@@ -98,10 +98,12 @@ startup timeout falls back to browser preferences. The country-selection rule li
 ### `POST /api/telemetry/stereometry` and `POST /api/telemetry/motion`
 
 The path selects the project. The credential-free body contains an event code and an
-optional random local browser UUID. It accepts exactly these fields.
+optional random local browser UUID. Stereometry's `application-opened` event also accepts
+an optional `locale` field (`ru` or `en`) for the resolved interface language. Other fields
+are rejected.
 
 ```json
-{ "event": "application-opened", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f" }
+{ "event": "application-opened", "browserId": "96311f90-8d5f-4f16-afc2-fd0269db5c3f", "locale": "en" }
 ```
 
 | Event | When the hosted client reports it | Projects |
@@ -113,12 +115,17 @@ optional random local browser UUID. It accepts exactly these fields.
 | `guide-started` | A new practical introduction is opened, including a restart | Stereometry |
 | `guide-completed` | That introduction reaches its final milestone | Stereometry |
 | `playback-started` | An explicit playback command starts or changes the direction of playback | Motion |
+| `interface-language-changed` | A confirmed manual language change is about to reload the workspace | Stereometry |
 
-The server increments a project and event's UTC daily total and records participation once
+For regular events, the server increments the UTC daily total and records participation once
 per browser, action and day. The visitor hash with country and region uses a different
-namespace from each action hash. Both kinds of hash expire after 90 days. Omitting the UUID
-adds to the event total alone. The request address is used in memory for country and region.
+namespace from each action hash. All analytics hashes expire after 90 days. Regular events
+still contribute to daily totals when the UUID is omitted. The request address is used in memory for country and region.
 The stored records carry only the fields needed for these aggregates.
+
+The opening language updates the same day's opening record for the browser when present.
+A manual language change records only distinct participation using its own hash namespace.
+Both language metrics require a browser UUID.
 
 Acceptance returns `204`. Missing or automated user agents also get `204` and are dropped.
 Malformed bodies and unavailable event codes get `400 invalid-telemetry`. Same-origin and
@@ -149,6 +156,10 @@ The response contains `days`, the inclusive UTC `range: {from, to}` through toda
 - `places: [{country, region, visitors}]`, counting a browser once at its latest known place in
   the period. `country` is an ISO 3166-1 alpha-2 code or `null`. `region` is the location database's
   first-level subdivision name or `null`.
+- `languages: {openings: [{locale, browsers}], changedBrowsers}` for Stereometry. Each opening
+  browser is counted once at its latest known interface language in the period, or under a
+  `null` locale while its language is unknown. `changedBrowsers` counts browsers with at least
+  one manual change in the period.
 - `comparison: {current, previous, values}`, where each range is inclusive and contains `days`
   complete UTC days. The current range ends yesterday. `values: [{metric, current, previous}]`
   compares event totals, plus distinct visitors for 7 and 30 days. A `null` previous value means

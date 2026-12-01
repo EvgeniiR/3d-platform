@@ -1,5 +1,6 @@
 import { variantSetPayloadSize } from './classVariantDocument';
 import { argumentSelectionKey } from '../solve/argumentSelection/codec';
+import { LANGUAGE_CHANGE_EVENT } from '../analytics/contract';
 import { changeLocale, type AppLocale } from '../i18n/locale';
 import { tr } from '../i18n/messages';
 /** Assembly of the persistent drawing, work panel, shared state and autosave. */
@@ -147,6 +148,10 @@ const APP_TAGLINE = tr('профильная математика, 10–11 кл�
  * knows which grades they teach, and on the first screen it was one more line to read
  * past before the figure.
  */
+function changeWorkspaceLanguage(locale: AppLocale): void {
+  changeLocale(locale, () => reportTelemetry(LANGUAGE_CHANGE_EVENT));
+}
+
 function AppBrand(): ReactNode {
   return <div className="app-brand">{APP_NAME}</div>;
 }
@@ -1449,7 +1454,7 @@ function ScopedApp({
           consequence={tr('Задача откроется на выбранном языке. Временные пометки и открытые шаги решения сбросятся.')}
           confirmLabel={tr('Сменить язык')}
           onConfirm={() => {
-            if (workStored || (hydrated && !meaningfulWork())) changeLocale(pendingLanguage);
+            if (workStored || (hydrated && !meaningfulWork())) changeWorkspaceLanguage(pendingLanguage);
             setPendingLanguage(null);
           }}
           onClose={() => setPendingLanguage(null)}
@@ -1558,7 +1563,7 @@ function ScopedApp({
               // Reloading is destructive only when the teacher has temporary annotations.
               if ([sceneNotes.history.present, ...sceneNotes.history.past, ...sceneNotes.history.future].some((items) => items.length))
                 setPendingLanguage(locale);
-              else changeLocale(locale);
+              else changeWorkspaceLanguage(locale);
             }}
           />
         )}

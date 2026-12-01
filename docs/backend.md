@@ -407,9 +407,10 @@ devices. Exceeding it returns `429` with `Retry-After`.
 The shared API receives credential-free reports from both projects at the project paths under
 `/api/telemetry`. `server/telemetry.ts` checks the fixed event vocabulary, filters automated
 user agents and writes project-scoped daily totals, visitor hashes with coarse location and
-independently scoped action hashes in one transaction. The in-process maintenance expires both
-kinds of hash after 90 days. Older Stereometry clients keep their original endpoint and their
-edit, solution and link totals remain in historical series. D-095.
+independently scoped action hashes in one transaction. Stereometry stores the opening language
+with its opening action hash and counts manual language changes in a separate hash namespace.
+The in-process maintenance expires all analytics hashes after 90 days. Older Stereometry clients keep their
+original endpoint and their edit, solution and link totals remain in historical series. D-095.
 
 `server/geo.ts` resolves country and region in memory from `request.ip` using `GEOIP_DATABASE`
 (DB-IP Lite, CC BY 4.0, downloaded by the image build, about 130 MB in memory). The same
@@ -417,7 +418,8 @@ locator answers `GET /api/locale`. With no readable database the server logs a s
 and records an unknown place. See the [API contract](backend-api.md#anonymous-telemetry).
 
 `server/telemetryReport.ts` reads one database snapshot for the two projects' daily totals,
-rolling distinct browsers, participation by action, geography and complete-day comparisons.
+rolling distinct browsers, participation by action, geography, Stereometry language metrics
+and complete-day comparisons.
 The dashboard at `#analytics` reads those aggregates via `GET /api/admin/telemetry/projects`.
 The single `ADMIN_EMAIL` operator uses the ordinary account session. D-096. Release this shared
 API and its startup migration before the hosted clients. `/api/telemetry/motion` uses the

@@ -95,7 +95,7 @@ describe('maintenance run', () => {
     expect(log.errors).toEqual([]);
   });
 
-  it('expires visitor and action hashes and preserves the daily totals', async () => {
+  it('expires visitor, action and language change hashes and preserves the daily totals', async () => {
     await database.db.query(
       'insert into telemetry_visitors (day, browser_hash) values (current_date - $1::integer, $2), (current_date - $3::integer, $4)',
       [VISITOR_RETENTION_DAYS - 1, randomBytes(32), VISITOR_RETENTION_DAYS, randomBytes(32)],
@@ -105,16 +105,19 @@ describe('maintenance run', () => {
       select 'motion', day, 'playback-started', 1 from telemetry_visitors;
       insert into telemetry_action_browsers (project, day, event, browser_hash)
       select 'motion', day, 'playback-started', browser_hash from telemetry_visitors;
+      insert into telemetry_language_change_browsers (day, browser_hash)
+      select day, browser_hash from telemetry_visitors;
     `);
 
     const report = await runMaintenance({ db: database.db, log: SILENT });
 
-    expect(report.visitors).toBe(2);
+    expect(report.visitors).toBe(3);
     const remaining = await database.db.query(`select
       (select count(*) from telemetry_visitors) as visitors,
       (select count(*) from telemetry_action_browsers) as actions,
+      (select count(*) from telemetry_language_change_browsers) as language_changes,
       (select count(*) from telemetry_daily) as totals`);
-    expect(remaining.rows).toEqual([{ visitors: 1, actions: 1, totals: 2 }]);
+    expect(remaining.rows).toEqual([{ visitors: 1, actions: 1, language_changes: 1, totals: 2 }]);
   });
 
   it('survives the failure of one part: the other runs, the failure goes to the log', async () => {

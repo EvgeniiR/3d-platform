@@ -1,7 +1,8 @@
 import { CLOUD_API_BASE, cloudConfigured } from '../cloud/config';
-import type { PROJECT_EVENTS } from '../analytics/contract';
+import { LANGUAGE_CHANGE_EVENT, type PROJECT_EVENTS } from '../analytics/contract';
+import { appLocale } from '../i18n/locale';
 
-type TelemetryEvent = (typeof PROJECT_EVENTS)['stereometry'][number];
+type TelemetryEvent = (typeof PROJECT_EVENTS)['stereometry'][number] | typeof LANGUAGE_CHANGE_EVENT;
 
 // The key predates counting every visitor; renaming it would count each returning browser twice.
 const VISITOR_ID_KEY = 'stereometry-active-browser-v1';
@@ -66,7 +67,7 @@ export interface TelemetryReporterOptions {
 
 /**
  * Visits and editing activity are sampled once per page per UTC day. Confirmed workflow
- * actions count each time. Failures never affect the lesson.
+ * actions are sent each time. Failures never affect the lesson.
  */
 export function createTelemetryReporter({
   enabled,
@@ -90,7 +91,12 @@ export function createTelemetryReporter({
       sent.add(event);
     }
     const id = browserId();
-    const body = id === null ? { event } : { event, browserId: id };
+    if (event === LANGUAGE_CHANGE_EVENT && id === null) return;
+    const body = {
+      event,
+      browserId: id ?? undefined,
+      locale: event === 'application-opened' && id !== null ? appLocale() : undefined,
+    };
     void request(`${CLOUD_API_BASE}/telemetry/stereometry`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

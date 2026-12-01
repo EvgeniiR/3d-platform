@@ -9,16 +9,24 @@ function exampleReport(days: AnalyticsDays): AnalyticsReport {
     projects: ANALYTICS_PROJECTS.map((project) => ({
       project,
       visitorsFrom: '2026-11-13',
-      visitorWindows: ANALYTICS_PERIODS.map((period) => ({ days: period, visitors: project === 'motion' ? 3 : 9 })),
+      visitorWindows: ANALYTICS_PERIODS.map((period) => ({ days: period, visitors: project === 'motion' ? 3 : 12 })),
       dailyVisitors: [{ day: today, visitors: project === 'motion' ? 2 : 4 }],
       rows: [{ day: today, event: 'solution-prepared', count: '2' }],
       actions: PROJECT_EVENTS[project].map((event) => ({
         event,
-        count: event === 'solution-prepared' ? (days === 7 ? 4 : 12) : event === 'guide-completed' ? 3 : 0,
-        browsers: event === 'solution-prepared' ? 2 : event === 'guide-completed' ? 1 : 0,
+        count: event === 'solution-prepared' ? (days === 7 ? 4 : 12) : event === 'guide-completed' ? 3 : event === 'application-opened' ? 27 : 0,
+        browsers: event === 'solution-prepared' ? 2 : event === 'guide-completed' ? 1 : event === 'application-opened' ? 10 : 0,
         countsFrom: '2026-11-13',
         browsersFrom: '2026-11-13',
       })),
+      languages: project === 'stereometry' ? {
+        openings: [
+          { locale: 'ru', browsers: 6 },
+          { locale: 'en', browsers: 3 },
+          { locale: null, browsers: 1 },
+        ],
+        changedBrowsers: days === 7 ? 1 : 3,
+      } : undefined,
       places: [{ country: 'RU', region: 'Moscow', visitors: project === 'motion' ? 3 : 9 }],
       comparison: {
         current: { from: '2026-10-31', to: '2026-11-29' },
@@ -43,6 +51,19 @@ test('the operator switches projects and periods and sees both measures for each
   await expect(projects.getByRole('button', { name: /^Стереометрия/ })).toHaveAttribute('aria-pressed', 'true');
   const actions = page.getByRole('table', { name: 'Действия за выбранный период' });
   await expect(actions.getByRole('row', { name: /Полное прохождение знакомства/ }).getByRole('cell').first()).toHaveText('3');
+  const languageSection = page.locator('summary').filter({ hasText: /^Язык интерфейса$/ });
+  await languageSection.click();
+  const languages = page.getByRole('table', { name: 'Язык при открытии' });
+  await expect(languages.getByRole('columnheader', { name: 'Уникальные браузеры' })).toBeVisible();
+  await expect(languages.getByRole('row', { name: /^Русский/ }).getByRole('cell')).toHaveText(['6', /60\s*%/]);
+  await expect(languages.getByRole('row', { name: /^Английский/ }).getByRole('cell')).toHaveText(['3', /30\s*%/]);
+  await expect(languages.getByRole('row', { name: /^Язык не записан/ }).getByRole('cell')).toHaveText(['1', /10\s*%/]);
+  const changedBrowsers = page.getByText('Браузеры, сменившие язык вручную', { exact: true }).locator('..').locator('dd');
+  await expect(changedBrowsers).toHaveText('3');
+  await page.getByRole('button', { name: '7 дней', exact: true }).click();
+  await expect(changedBrowsers).toHaveText('1');
+  await page.getByRole('button', { name: '30 дней', exact: true }).click();
+  await expect(changedBrowsers).toHaveText('3');
   await page.getByText('Исторические счётчики', { exact: true }).click();
   await expect(page.getByText('Исторические счётчики', { exact: true }).locator('..')).toContainText('7');
 
@@ -50,6 +71,7 @@ test('the operator switches projects and periods and sees both measures for each
   await expect(projects.getByRole('button', { name: /^Движение и работа/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(actions.getByRole('row', { name: /Запуск анимации/ })).toBeVisible();
   await expect(actions.getByRole('row', { name: /Полное прохождение знакомства/ })).toHaveCount(0);
+  await expect(languageSection).toHaveCount(0);
   const solutions = actions.getByRole('row', { name: /Подготовка разборов/ }).getByRole('cell');
   await expect(solutions.first()).toHaveText('12');
   await expect(solutions.last()).toContainText('2');

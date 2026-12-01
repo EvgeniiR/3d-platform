@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import type { AnalyticsReport } from '../src/analytics/contract';
-import { recordTelemetry } from './telemetry';
+import { LANGUAGE_CHANGE_EVENT, type AnalyticsReport } from '../src/analytics/contract';
+import { recordTelemetry, UTC_DAY } from './telemetry';
 import { createTestApp, useTestDatabase } from './testing/harness';
 
 const database = useTestDatabase();
@@ -249,5 +249,77 @@ describe('private analytics report', () => {
     const [, motion] = response.json<AnalyticsReport>().projects;
     expect(motion.visitorsFrom).toBeNull();
     expect(motion.actions.every(({ count, browsers, countsFrom }) => count === 0 && browsers === null && countsFrom === null)).toBe(true);
+  });
+
+  it('counts distinct browsers by latest opening language and counts manual switches independently', async () => {
+    const app = await createTestApp(database.db, { config: { adminEmail: 'admin@example.test' } });
+    const send = async (payload: object, path = '/api/telemetry/stereometry') => {
+      const response = await app.inject({
+        method: 'POST',
+        url: path,
+        headers: { origin: 'http://localhost:5173', 'user-agent': 'Mozilla/5.0' },
+        payload,
+      });
+      expect(response.statusCode).toBe(204);
+    };
+    const returning = crypto.randomUUID();
+    const unknown = crypto.randomUUID();
+    const older = crypto.randomUUID();
+    const hash = (event: string, id: string) => createHash('sha256').update(`stereometry:action:${event}:${id}`).digest();
+    for (const locale of ['en', 'ru', 'ru', undefined]) {
+      await send({ event: 'application-opened', browserId: BROWSER_ID, locale });
+    }
+    await send({ event: 'application-opened', browserId: returning }, '/api/telemetry');
+    await send({ event: 'application-opened', browserId: unknown });
+    await send({ event: 'application-opened', locale: 'en' });
+    await send({ event: 'application-opened', browserId: BROWSER_ID }, '/api/telemetry/motion');
+    await send({ event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID });
+    await send({ event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID });
+    await send({ event: LANGUAGE_CHANGE_EVENT });
+
+    await database.db.exec(`
+      insert into telemetry_daily (project, day, event, count)
+      values ('stereometry', ${UTC_DAY} - 1, 'application-opened', 2),
+             ('stereometry', ${UTC_DAY} - 7, 'application-opened', 1);
+    `);
+    await database.db.query(
+      `insert into telemetry_action_browsers (project, day, event, browser_hash, locale)
+       values ('stereometry', ${UTC_DAY} - 1, 'application-opened', $1, 'en'),
+              ('stereometry', ${UTC_DAY} - 1, 'application-opened', $2, 'en'),
+              ('stereometry', ${UTC_DAY} - 7, 'application-opened', $3, 'en')`,
+      [BROWSER_ID, returning, older].map((id) => hash('application-opened', id)),
+    );
+    await database.db.query(
+      `insert into telemetry_language_change_browsers (day, browser_hash)
+       values (${UTC_DAY} - 1, $1), (${UTC_DAY} - 7, $2)`,
+      [BROWSER_ID, older].map((id) => hash(LANGUAGE_CHANGE_EVENT, id)),
+    );
+    const session = await signedIn('admin@example.test');
+    const read = async (days: 7 | 30) => {
+      const response = await app.inject({ url: `/api/admin/telemetry/projects?days=${days}`, cookies: { session } });
+      expect(response.statusCode).toBe(200);
+      return response.json<AnalyticsReport>().projects;
+    };
+
+    const [week, motion] = await read(7);
+    expect(week.languages).toEqual({
+      openings: [
+        { locale: 'en', browsers: 1 },
+        { locale: 'ru', browsers: 1 },
+        { locale: null, browsers: 1 },
+      ],
+      changedBrowsers: 1,
+    });
+    expect(week.actions.find(({ event }) => event === 'application-opened')).toMatchObject({ count: 9, browsers: 3 });
+    expect(motion.languages).toBeUndefined();
+    const [month] = await read(30);
+    expect(month.languages).toEqual({
+      openings: [
+        { locale: 'en', browsers: 2 },
+        { locale: 'ru', browsers: 1 },
+        { locale: null, browsers: 1 },
+      ],
+      changedBrowsers: 2,
+    });
   });
 });

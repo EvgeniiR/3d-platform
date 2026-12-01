@@ -6,6 +6,7 @@ import {
   type AnalyticsDays,
   type AnalyticsProject,
   type AnalyticsReport,
+  type BrowsersByLanguage,
   type ComparedValue,
   type DayRange,
   type ProjectReport,
@@ -33,6 +34,8 @@ const EVENT_LABEL: Record<UsageEvent, string> = {
   'guide-completed': tr('Полное прохождение знакомства'),
   'playback-started': tr('Запуск анимации'),
 };
+
+const LANGUAGE_LABEL = { ru: tr('Русский'), en: tr('Английский') };
 
 const locale = appLocale();
 const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
@@ -238,8 +241,30 @@ function PlacesTable({ report }: { report: ProjectReport }): ReactNode {
   );
 }
 
+function OpeningLanguagesTable({ rows }: { rows: readonly BrowsersByLanguage[] }) {
+  if (rows.length === 0) return <p className="analytics-note">{tr('За этот период нет данных о языке при открытии.')}</p>;
+  const browsers = rows.reduce((total, row) => total + row.browsers, 0);
+  return (
+    <div className="analytics-table-wrap">
+      <table>
+        <caption>{tr('Язык при открытии')}</caption>
+        <thead><tr><th scope="col">{tr('Язык интерфейса')}</th><th scope="col">{tr('Уникальные браузеры')}</th><th scope="col">{tr('Доля')}</th></tr></thead>
+        <tbody>
+          {rows.map(({ locale, browsers: total }) => (
+            <tr key={locale ?? 'unrecorded'}>
+              <th scope="row">{locale === null ? tr('Язык не записан') : LANGUAGE_LABEL[locale]}</th>
+              <td>{count(total)}</td><td>{percent.format(total / browsers)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="analytics-note">{tr('Каждый браузер учитывается один раз по последнему записанному языку открытия за выбранный период.')}</p>
+    </div>
+  );
+}
+
 function ProjectDetails({ report, range, days }: { report: ProjectReport; range: DayRange; days: AnalyticsDays }) {
-  const historical = report.historical;
+  const { historical, languages } = report;
   return (
     <section id="analytics-project-detail" className="analytics-detail" data-project={report.project} aria-labelledby="analytics-project-title">
       <h2 id="analytics-project-title" className="sr-only">{PROJECT_LABEL[report.project]}</h2>
@@ -248,6 +273,15 @@ function ProjectDetails({ report, range, days }: { report: ProjectReport; range:
       )}
       <details><summary>{tr('Сравнение с предыдущим периодом')}</summary><ComparisonTable report={report} /></details>
       <details><summary>{tr('Ежедневные итоги')}</summary><DailyTable report={report} /></details>
+      {languages && (
+        <details>
+          <summary>{tr('Язык интерфейса')}</summary>
+          <OpeningLanguagesTable rows={languages.openings} />
+          <dl className="analytics-history">
+            <div><dt>{tr('Браузеры, сменившие язык вручную')}</dt><dd>{count(languages.changedBrowsers)}</dd></div>
+          </dl>
+        </details>
+      )}
       <details><summary>{tr('География браузеров')}</summary><PlacesTable report={report} /></details>
       {historical && (historical.edits > 0 || historical.solutions > 0 || historical.shares > 0) && (
         <details><summary>{tr('Исторические счётчики')}</summary>

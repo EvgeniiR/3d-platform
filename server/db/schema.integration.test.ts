@@ -75,6 +75,7 @@ describe('migrations', () => {
       '0010_telemetry_visitors.sql',
       '0011_registration_tokens.sql',
       '0012_project_analytics.sql',
+      '0013_language_analytics.sql',
     ]);
     expect(await migrate(database.db)).toEqual([]);
   });
@@ -103,6 +104,7 @@ describe('migrations', () => {
         'taskbook_votes',
         'telemetry_action_browsers',
         'telemetry_daily',
+        'telemetry_language_change_browsers',
         'telemetry_project_started',
         'telemetry_visitors',
         'users',

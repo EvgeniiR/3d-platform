@@ -153,11 +153,12 @@ async function initializeLocale(cloudEnabled: boolean): Promise<void> {
   document.querySelector('meta[name="description"]')?.setAttribute('content', SITE_PAGE[locale].description);
 }
 /** Called only once the ordinary workspace has confirmed its local save. */
-export function changeLocale(locale: AppLocale): void {
+export function changeLocale(locale: AppLocale, beforeReload?: () => void): void {
   if (locale === current) return;
   const persisted = storeLocale(locale);
   const url = new URL(location.href);
   if (!persisted || url.searchParams.has('lang')) url.searchParams.set('lang', locale);
+  beforeReload?.();
   if (url.href === location.href) location.reload();
   else location.assign(url.href);
 }

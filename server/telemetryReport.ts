@@ -6,10 +6,12 @@ import {
   type AnalyticsDays,
   type AnalyticsProject,
   type AnalyticsReport,
+  type BrowsersByLanguage,
   type ComparedValue,
   type DailyEvent,
   type DailyVisitors,
   type DayRange,
+  type LanguageAnalytics,
   type ProjectReport,
   type UsageEvent,
   type VisitorPlace,
@@ -145,6 +147,24 @@ function compareSeries<Metric>(metric: Metric, series: Series, rows: readonly Se
   }, since, calendar);
 }
 
+async function readLanguageAnalytics(db: Queryable, range: DayRange): Promise<LanguageAnalytics> {
+  const { rows: openings } = await db.query<BrowsersByLanguage>(
+    `select locale, count(*) as browsers
+       from (select distinct on (browser_hash) locale
+               from telemetry_action_browsers
+              where project = 'stereometry' and event = 'application-opened' and day between $1 and $2
+              order by browser_hash, locale is null, day desc) latest
+      group by locale order by locale is null, browsers desc, locale`,
+    [range.from, range.to],
+  );
+  const { rows: [changes] } = await db.query<{ browsers: number }>(
+    `select count(distinct browser_hash) as browsers
+       from telemetry_language_change_browsers where day between $1 and $2`,
+    [range.from, range.to],
+  );
+  return { openings, changedBrowsers: changes.browsers };
+}
+
 async function currentReport(db: Queryable, project: AnalyticsProject, days: AnalyticsDays, calendar: Calendar, coverage: Coverage): Promise<ProjectReport> {
   const stereometry = project === 'stereometry';
   const started = coverage.currentClientFrom.get(project) ?? null;
@@ -177,6 +197,7 @@ async function currentReport(db: Queryable, project: AnalyticsProject, days: Ana
     dailyVisitors,
     places,
     actions,
+    languages: stereometry ? await readLanguageAnalytics(db, calendar.range) : undefined,
     rows: rows.filter((row): row is DailyEvent => events.has(row.event) && inRange(row.day, calendar.range)),
     comparison: { current: calendar.current, previous: calendar.previous, values },
     historical: stereometry ? {
