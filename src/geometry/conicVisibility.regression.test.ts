@@ -40,7 +40,11 @@ describe('the visibility of the curve of an oblique section', () => {
             if (x === 0 && y === 0 && z === 0) continue;
             const direction: Vec = [x, y, z];
             const containment = containmentOf([{ key: bodyKey('b'), kind: 'round', solid }], 1e-7);
-            const visibility = sceneVisibility({ faces: [], centre: [0, 0, 3], solids: [solid] }, { kind: 'parallel', direction }, { bodyIds: ['b'], containment });
+            const visibility = sceneVisibility(
+              { faces: [], centre: [0, 0, 3], solids: [solid] },
+              { kind: 'parallel', direction },
+              { bodyIds: ['b'], containment },
+            );
             const pieces = surfaceSpanPieces(visibility, solid, outline.spans, 'b');
             const toEye = unit(scale(direction, -1)) as Vec;
             pieces.forEach((piece, index) => {

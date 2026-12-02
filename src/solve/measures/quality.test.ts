@@ -59,11 +59,21 @@ describe('cheaper native base-height measure arguments', () => {
     const measured = outcome.proof.applications.find((app) => app.outputs.some((claim) => claim.kind === 'length-sq'))!;
     const altered = {
       ...measured,
-      outputs: measured.outputs.map((claim) => claim.kind === 'length-sq'
-        ? { ...claim, value: radMul(claim.value, radFromInt(2)) } : claim),
+      outputs: measured.outputs.map((claim) =>
+        claim.kind === 'length-sq' ? { ...claim, value: radMul(claim.value, radFromInt(2)) } : claim,
+      ),
     };
-    expect(replay(outcome.snapshot, outcome.candidate, { ...outcome.store, [measured.id]: altered },
-      MEASURE_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
+    expect(
+      replay(
+        outcome.snapshot,
+        outcome.candidate,
+        { ...outcome.store, [measured.id]: altered },
+        MEASURE_RULES,
+        undefined,
+        FIGURE_AUTHORITY,
+        options,
+      ).ok,
+    ).toBe(false);
     for (const app of outcome.proof.applications) {
       const archive = { ...outcome.store };
       delete archive[app.id];

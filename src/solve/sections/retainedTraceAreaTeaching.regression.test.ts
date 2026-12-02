@@ -33,7 +33,15 @@ function openDivisors(line: string): string[] {
     else
       while (at < line.length) {
         if (line[at] === '{') at = skipGroup(at, '{', '}');
-        else if (/[ =+\-:,&)]/.test(line[at]) || line.startsWith('\\cdot', at) || line.startsWith('\\right', at) || line.startsWith('\\\\', at) || line.startsWith('\\quad', at) || line.startsWith('\\end', at)) break;
+        else if (
+          /[ =+\-:,&)]/.test(line[at]) ||
+          line.startsWith('\\cdot', at) ||
+          line.startsWith('\\right', at) ||
+          line.startsWith('\\\\', at) ||
+          line.startsWith('\\quad', at) ||
+          line.startsWith('\\end', at)
+        )
+          break;
         else at++;
       }
     const rest = line.slice(at).trimStart();

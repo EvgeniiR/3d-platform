@@ -2,7 +2,13 @@
 import { auxiliaryId, compare, immutable, planeId, stableKey } from '../claim/identity';
 import { figureVertices, tetrahedronEdges } from '../claim/sectionTruth';
 import type { ClaimPattern, PlaneRecord, PointDefinition, PointRecord, ProofSnapshot, RuleBinding, Triple } from '../claim/types';
-import { definitionDeclarations, definitionPlanes, definitionWitnesses, generatedDefinitionEligible, sameDefinition } from '../definitions/declarations';
+import {
+  definitionDeclarations,
+  definitionPlanes,
+  definitionWitnesses,
+  generatedDefinitionEligible,
+  sameDefinition,
+} from '../definitions/declarations';
 import { tetrahedronRegularityPremises } from '../rules/figureCapabilities';
 import { sourceDeclarationBindings } from './structure/metricSourceCapabilities';
 import type { RuleDemand } from './demandTypes';
@@ -31,19 +37,22 @@ export class ConstructionProgram {
       facts = tetrahedronEdges(binding.vertices).map((segment) => ({ kind: 'length-sq', segment }));
     if (binding.kind === 'definition.regular-base' || binding.kind === 'pyramid.height-direction')
       facts = [...facts, ...tetrahedronRegularityPremises(this.base)];
-    const key = stableKey(binding), at = this.requests.get(key);
+    const key = stableKey(binding),
+      at = this.requests.get(key);
     if (at === undefined) {
       this.requests.set(key, this.demands.length);
       this.demands.push(immutable({ binding, facts }));
     } else {
       const previous = this.demands[at];
-      this.demands[at] = immutable({ binding: previous.binding,
+      this.demands[at] = immutable({
+        binding: previous.binding,
         facts: [...new Map([...previous.facts, ...facts].map((claim) => [stableKey(claim), claim])).values()],
       });
     }
   }
   addAux(definition: PointDefinition, preferredName = 'H'): string {
-    const existing = Object.entries(this.snapshot.points).sort(([a], [b]) => compare(a, b))
+    const existing = Object.entries(this.snapshot.points)
+      .sort(([a], [b]) => compare(a, b))
       .find(([, record]) => sameDefinition(record.definition, definition));
     if (existing) return existing[0];
     if (!generatedDefinitionEligible(definition)) throw Error('Unsupported auxiliary definition');
@@ -64,7 +73,9 @@ export class ConstructionProgram {
     const registered = this.divisions.get(point);
     if (registered) return registered;
     const definition = this.snapshot.points[point]?.definition;
-    return definition ? definitionWitnesses(point, definition).find((claim): claim is Division => claim.kind === 'division') ?? null : null;
+    return definition
+      ? (definitionWitnesses(point, definition).find((claim): claim is Division => claim.kind === 'division') ?? null)
+      : null;
   }
   evidence(points: readonly string[]): ClaimPattern[] {
     return [...new Set(points)].flatMap((point) => {
@@ -76,12 +87,14 @@ export class ConstructionProgram {
     if (this.constructed.has(point)) return true;
     const record = this.snapshot.points[point];
     if (!record || active.has(point)) return false;
-    if (record.origin === 'auxiliary' && this.divisions.has(point) || record.origin === 'given' && this.native.has(point)) {
+    if ((record.origin === 'auxiliary' && this.divisions.has(point)) || (record.origin === 'given' && this.native.has(point))) {
       this.constructed.add(point);
       return true;
     }
     if (record.origin === 'given') {
-      const source = Object.entries(this.base.sources).find(([, source]) => source.origin.kind === 'point-definition' && source.origin.point === point);
+      const source = Object.entries(this.base.sources).find(
+        ([, source]) => source.origin.kind === 'point-definition' && source.origin.point === point,
+      );
       if (source) {
         this.add({ kind: 'source.admit', source: source[0] });
         this.constructed.add(point);

@@ -49,8 +49,28 @@ interface SunColors {
   readonly axis: number;
 }
 const COLORS: Readonly<Record<Theme, SunColors>> = {
-  dark: { ray: 0xffcf8a, core: [1.0, 0.7, 0.2], rim: [1.0, 0.3, 0.02], glow: [1.0, 0.5, 0.12], air: [1.0, 0.72, 0.42], ring: [1, 0.84, 0.6], bulb: [1, 0.98, 0.93], metal: [0.46, 0.47, 0.5], axis: 0xfff0d0 },
-  light: { ray: 0xb84400, core: [1.0, 0.6, 0.06], rim: [0.8, 0.2, 0.0], glow: [1.0, 0.56, 0.06], air: [1.0, 0.82, 0.52], ring: [0.5, 0.16, 0.0], bulb: [1, 0.99, 0.9], metal: [0.27, 0.27, 0.3], axis: 0x7a3000 },
+  dark: {
+    ray: 0xffcf8a,
+    core: [1.0, 0.7, 0.2],
+    rim: [1.0, 0.3, 0.02],
+    glow: [1.0, 0.5, 0.12],
+    air: [1.0, 0.72, 0.42],
+    ring: [1, 0.84, 0.6],
+    bulb: [1, 0.98, 0.93],
+    metal: [0.46, 0.47, 0.5],
+    axis: 0xfff0d0,
+  },
+  light: {
+    ray: 0xb84400,
+    core: [1.0, 0.6, 0.06],
+    rim: [0.8, 0.2, 0.0],
+    glow: [1.0, 0.56, 0.06],
+    air: [1.0, 0.82, 0.52],
+    ring: [0.5, 0.16, 0.0],
+    bulb: [1, 0.99, 0.9],
+    metal: [0.27, 0.27, 0.3],
+    axis: 0x7a3000,
+  },
 };
 
 const beamFrag = /* glsl */ `

@@ -56,8 +56,7 @@ export function circlePointRefs(circle: CircleDefinition): readonly string[] {
  * is the same body, not a second identical one.
  */
 export function bodyDefinitionKey(body: NewBody): string {
-  const anchors =
-    body.kind === 'sphere' ? body.center : body.kind === 'cone' ? `${body.base}|${body.apex}` : `${body.base}|${body.top}`;
+  const anchors = body.kind === 'sphere' ? body.center : body.kind === 'cone' ? `${body.base}|${body.apex}` : `${body.base}|${body.top}`;
   // A frustum is told from a cylinder on the same axis by its second radius.
   return `b:${body.kind}:${anchors}:${radiusKey(body.radius)}${body.kind === 'frustum' ? `:${radiusKey(body.topRadius)}` : ''}`;
 }
@@ -407,9 +406,7 @@ export function mapDefinitionRefs(def: PointDef, map: (ref: string) => string): 
     case 'reflect-plane':
       return { ...def, point: map(def.point), refs: def.refs.map(map) };
     case 'foot-line':
-      return def.axis === undefined
-        ? { ...def, point: map(def.point), a: map(def.a), b: map(def.b) }
-        : { ...def, point: map(def.point) };
+      return def.axis === undefined ? { ...def, point: map(def.point), a: map(def.a), b: map(def.b) } : { ...def, point: map(def.point) };
     case 'normal-offset':
       return {
         ...def,

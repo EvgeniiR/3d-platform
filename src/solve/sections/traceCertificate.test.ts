@@ -167,8 +167,12 @@ describe('zero-introduction native trace certificates', () => {
         applications: checked.proof.applications.filter((a) => a.rule !== 'section.plane-definition'),
       }),
     ).toBeNull();
-    expect(sectionTraceProofCertificate(snapshot, { ...checked.proof, root: { ...checked.proof.root,
-      fact: factKey({ kind: 'section-boundary', plane, cycle: ['A1', 'B', 'C'] }) } })).toBeNull();
+    expect(
+      sectionTraceProofCertificate(snapshot, {
+        ...checked.proof,
+        root: { ...checked.proof.root, fact: factKey({ kind: 'section-boundary', plane, cycle: ['A1', 'B', 'C'] }) },
+      }),
+    ).toBeNull();
   });
 });
 

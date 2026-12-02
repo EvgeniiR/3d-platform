@@ -14,7 +14,6 @@ import {
   waitForScene,
 } from './helpers';
 
-
 // A full-size classroom frame, retaining each project's mouse or coarse touch pointer.
 test.use({ viewport: { width: 1920, height: 1080 } });
 

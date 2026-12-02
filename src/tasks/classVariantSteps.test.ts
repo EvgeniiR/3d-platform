@@ -118,7 +118,11 @@ describe('comparing the steps of two solutions', () => {
     // Letters on both sides are not a value, and are not a gap either.
     expect(compareSolutionSteps([step('a', 'AB=BC')], [step('a', 'AB=BC')])).toEqual({ heavier: false, compared: 0, skipped: 0 });
     // A relation holds no value, so it is no gap in a step that could not be aligned; a row with a value in that step is.
-    expect(compareSolutionSteps([step('a', 'AM\\perp BM', 'x=3')], [step('b', 'y=4')])).toEqual({ heavier: false, compared: 0, skipped: 1 });
+    expect(compareSolutionSteps([step('a', 'AM\\perp BM', 'x=3')], [step('b', 'y=4')])).toEqual({
+      heavier: false,
+      compared: 0,
+      skipped: 1,
+    });
   });
 
   it('finds nothing heavier in a solution compared with itself', () => {

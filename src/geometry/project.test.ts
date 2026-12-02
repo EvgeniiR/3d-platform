@@ -633,7 +633,12 @@ describe('the saved bases that name a plane of space', () => {
         {
           id: 'plane',
           label: 'α',
-          corners: [[-5, -5, 0], [5, -5, 0], [5, 5, 0], [-5, 5, 0]],
+          corners: [
+            [-5, -5, 0],
+            [5, -5, 0],
+            [5, 5, 0],
+            [-5, 5, 0],
+          ],
           sides: [],
         },
       ],

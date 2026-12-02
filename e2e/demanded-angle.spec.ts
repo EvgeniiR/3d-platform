@@ -1,13 +1,5 @@
 import { selectedArgumentLesson } from './selectedArgument';
-import {
-  methodChange,
-  nextFrames,
-  openDocumentState,
-  openWorkPanel,
-  waitForScene,
-  waitForStoredWork,
-  walkthroughCard,
-} from './helpers';
+import { methodChange, nextFrames, openDocumentState, openWorkPanel, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { createInitialState, reducer } from '../src/app/store';
@@ -144,7 +136,9 @@ async function inspectProof(page: Page, locale: 'ru' | 'en', foot: ReturnType<ty
     expect(overflow).toBe(0);
   }
   expect(introduced).toBe(true);
-  expect(proof.some((line) => /(?:MN\\parallel DC|\\overrightarrow\{MN\}\\parallel\s*\\overrightarrow\{(?:CD|DC)\})/.test(line))).toBe(true);
+  expect(proof.some((line) => /(?:MN\\parallel DC|\\overrightarrow\{MN\}\\parallel\s*\\overrightarrow\{(?:CD|DC)\})/.test(line))).toBe(
+    true,
+  );
   expect(proof.some((line) => line.replace(/\s|[()]/g, '').includes(`C${foot.tex}\\perpKDD_{1}`))).toBe(true);
   expect(proof.some((line) => line.includes(exactAnswer))).toBe(true);
 }

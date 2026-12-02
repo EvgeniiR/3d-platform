@@ -169,8 +169,8 @@ it('admits the original authored measure source without completed scalar program
 it('keeps authenticated authored source available when ordinary proof work is stopped', () => {
   const scene = templateScene('box', { a: '4', b: '5', c: '6' });
   scene.points.push(
-  { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
-  { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'midpoint', a: 'P', b: 'B' } },
+    { id: 'P', name: 'P', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } },
+    { id: 'Q', name: 'Q', role: 'aux', def: { kind: 'midpoint', a: 'P', b: 'B' } },
   );
   const task = prepareMeasure(
     'segment-length',
@@ -186,5 +186,4 @@ it('keeps authenticated authored source available when ordinary proof work is st
   const limited = solvePreparedMeasure(task, { limits: { proposals: 0 } });
   expect(limited.status).toBe('not-found');
   expect('solution' in limited).toBe(false);
-
 });

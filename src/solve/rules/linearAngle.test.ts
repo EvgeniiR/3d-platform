@@ -183,10 +183,17 @@ describe('signed linear dihedral rules', () => {
 });
 
 describe('a dihedral angle through another point of its half-plane', () => {
-  const firstPlane = planeId(['A', 'B', 'D']), secondPlane = planeId(['A', 'B', 'C1']);
-  const snapshot = createFigureSnapshot(templateScene('cube', { a: '3' }), [], {
-    [firstPlane]: { triple: ['A', 'B', 'D'] }, [secondPlane]: { triple: ['A', 'B', 'C1'] },
-  }, {})!;
+  const firstPlane = planeId(['A', 'B', 'D']),
+    secondPlane = planeId(['A', 'B', 'C1']);
+  const snapshot = createFigureSnapshot(
+    templateScene('cube', { a: '3' }),
+    [],
+    {
+      [firstPlane]: { triple: ['A', 'B', 'D'] },
+      [secondPlane]: { triple: ['A', 'B', 'C1'] },
+    },
+    {},
+  )!;
   // The base ABCD and the plane ABC₁D₁ meet along AB at 45 degrees.
   const value = { cosSquared: n('1/2'), cosSign: 1 as const };
   const measured = (first: string, second: string): Claim => ({
@@ -203,10 +210,14 @@ describe('a dihedral angle through another point of its half-plane', () => {
     secondSame: 'C1',
   };
   it('transfers the value between points of one half-plane of the edge', () => {
-    const found = angleDihedralHalfPlane.check(snapshot, binding, [measured('D', 'C1'), { kind: 'in-plane', point: 'C', plane: firstPlane }]);
+    const found = angleDihedralHalfPlane.check(snapshot, binding, [
+      measured('D', 'C1'),
+      { kind: 'in-plane', point: 'C', plane: firstPlane },
+    ]);
     expect(found?.outputs).toEqual([measured('C', 'C1')]);
     const second = angleDihedralHalfPlane.check(snapshot, { ...binding, first: 'D', second: 'D1', firstSame: 'D', secondSame: 'C1' }, [
-      measured('D', 'C1'), { kind: 'in-plane', point: 'D1', plane: secondPlane },
+      measured('D', 'C1'),
+      { kind: 'in-plane', point: 'D1', plane: secondPlane },
     ]);
     expect(second?.outputs).toEqual([measured('D', 'D1')]);
   });
@@ -219,7 +230,6 @@ describe('a dihedral angle through another point of its half-plane', () => {
   });
 });
 
-
 it('requires proved carrier membership for admitted midpoint half-plane replacements', () => {
   const scene = templateScene('cube', { a: '1' });
   scene.points.push(
@@ -227,19 +237,34 @@ it('requires proved carrier membership for admitted midpoint half-plane replacem
     { id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'B1', b: 'C1' } },
   );
   const carrier = planeId(['A', 'A1', 'N']);
-  const snapshot = createFigureSnapshot(scene, ['M', 'N'], {
-    [carrier]: { triple: ['A', 'A1', 'N'] },
-  }, {})!;
+  const snapshot = createFigureSnapshot(
+    scene,
+    ['M', 'N'],
+    {
+      [carrier]: { triple: ['A', 'A1', 'N'] },
+    },
+    {},
+  )!;
   expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
-  const binding = { kind: 'angle.dihedral-half-plane' as const, edge: ['A', 'A1'] as LineRef,
-    first: 'M', second: 'D', firstSame: 'N', secondSame: 'D' };
-  const measured: Claim = { kind: 'angle', target: { kind: 'dihedral', edge: binding.edge, first: 'N', second: 'D' },
-    value: { cosSquared: n('1/5'), cosSign: 1 } };
+  const binding = {
+    kind: 'angle.dihedral-half-plane' as const,
+    edge: ['A', 'A1'] as LineRef,
+    first: 'M',
+    second: 'D',
+    firstSame: 'N',
+    secondSame: 'D',
+  };
+  const measured: Claim = {
+    kind: 'angle',
+    target: { kind: 'dihedral', edge: binding.edge, first: 'N', second: 'D' },
+    value: { cosSquared: n('1/5'), cosSign: 1 },
+  };
   const membership: Claim = { kind: 'in-plane', point: 'M', plane: carrier };
   expect(angleDihedralHalfPlane.revision).toBe(2);
   expect(angleDihedralHalfPlane.check(snapshot, binding, [measured])).toBeNull();
   expect(angleDihedralHalfPlane.check(snapshot, binding, [measured, membership])?.outputs[0]).toMatchObject({
-    target: { kind: 'dihedral', first: 'M', second: 'D' }, value: measured.value,
+    target: { kind: 'dihedral', first: 'M', second: 'D' },
+    value: measured.value,
   });
   expect(angleDihedralHalfPlane.check(snapshot, binding, [membership, measured])).toBeNull();
   expect(angleDihedralHalfPlane.check(snapshot, binding, [measured, { ...membership, point: 'N' }])).toBeNull();
@@ -247,16 +272,28 @@ it('requires proved carrier membership for admitted midpoint half-plane replacem
   expect(angleDihedralHalfPlane.check({ ...snapshot, planes: {} }, binding, [measured, membership])).toBeNull();
 });
 
-
 it('rejects the opposite half-plane even when its exact carrier membership is supplied', () => {
   const carrier = planeId(['A', 'C', 'B']);
-  const snapshot = createFigureSnapshot(templateScene('cube', { a: '3' }), [], {
-    [carrier]: { triple: ['A', 'C', 'B'] },
-  }, {})!;
-  const binding = { kind: 'angle.dihedral-half-plane' as const, edge: ['A', 'C'] as LineRef,
-    first: 'D', second: 'A1', firstSame: 'B', secondSame: 'A1' };
-  const measured: Claim = { kind: 'angle', target: { kind: 'dihedral', edge: binding.edge, first: 'B', second: 'A1' },
-    value: { cosSquared: n('1/2'), cosSign: 1 } };
-  expect(angleDihedralHalfPlane.check(snapshot, binding, [measured,
-    { kind: 'in-plane', point: 'D', plane: carrier }])).toBeNull();
+  const snapshot = createFigureSnapshot(
+    templateScene('cube', { a: '3' }),
+    [],
+    {
+      [carrier]: { triple: ['A', 'C', 'B'] },
+    },
+    {},
+  )!;
+  const binding = {
+    kind: 'angle.dihedral-half-plane' as const,
+    edge: ['A', 'C'] as LineRef,
+    first: 'D',
+    second: 'A1',
+    firstSame: 'B',
+    secondSame: 'A1',
+  };
+  const measured: Claim = {
+    kind: 'angle',
+    target: { kind: 'dihedral', edge: binding.edge, first: 'B', second: 'A1' },
+    value: { cosSquared: n('1/2'), cosSign: 1 },
+  };
+  expect(angleDihedralHalfPlane.check(snapshot, binding, [measured, { kind: 'in-plane', point: 'D', plane: carrier }])).toBeNull();
 });

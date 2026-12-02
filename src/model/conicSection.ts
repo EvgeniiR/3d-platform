@@ -16,18 +16,7 @@ import { tr } from '../i18n/messages';
  */
 
 import type { Plane } from '../geometry/section';
-import {
-  type Rad,
-  RAD_ONE,
-  radAdd,
-  radDiv,
-  radMul,
-  radNeg,
-  radSign,
-  radSqrt,
-  radSub,
-  radToNumber,
-} from '../math/rad';
+import { type Rad, RAD_ONE, radAdd, radDiv, radMul, radNeg, radSign, radSqrt, radSub, radToNumber } from '../math/rad';
 import { type V3, vAdd, vDot, vLenSq, vScale, vSub } from '../math/vec3';
 import type { BodyGeometry } from './bodies';
 
@@ -98,12 +87,18 @@ export function conicSection(body: ConicBody, plane: Plane): ConicCut {
     area: null,
     note:
       sign > 0
-        ? tr('Угол плоскости с осью конуса больше угла образующей с осью: сечение конуса — эллипс (или его часть, ограниченная основанием).')
+        ? tr(
+            'Угол плоскости с осью конуса больше угла образующей с осью: сечение конуса — эллипс (или его часть, ограниченная основанием).',
+          )
         : sign === 0
-          ? tr('Угол плоскости с осью конуса равен углу образующей с осью, плоскость параллельна одной образующей: сечение — парабола, ограниченная хордой основания.')
+          ? tr(
+              'Угол плоскости с осью конуса равен углу образующей с осью, плоскость параллельна одной образующей: сечение — парабола, ограниченная хордой основания.',
+            )
           : parallelToAxis
             ? tr('Плоскость параллельна оси конуса и не содержит её: сечение — ветвь гиперболы, ограниченная хордой основания.')
-            : tr('Угол плоскости с осью конуса меньше угла образующей с осью: сечение конуса — ветвь гиперболы, ограниченная хордой основания.'),
+            : tr(
+                'Угол плоскости с осью конуса меньше угла образующей с осью: сечение конуса — ветвь гиперболы, ограниченная хордой основания.',
+              ),
   };
 }
 
@@ -143,13 +138,7 @@ function touchOrMiss(
 }
 
 /** The touched point of the rim: the cap centre moved against the in-base part of the normal by r/|n_b|. */
-function rimTouch(
-  body: ConicBody,
-  plane: Plane,
-  atBase: boolean,
-  side: 1 | -1,
-  normalAcrossSq: Rad,
-): { contact?: V3[] } {
+function rimTouch(body: ConicBody, plane: Plane, atBase: boolean, side: 1 | -1, normalAcrossSq: Rad): { contact?: V3[] } {
   const end = body.kind === 'cone' ? body.apex : body.top;
   const axis = vSub(end, body.base);
   const along = radDiv(vDot(plane.normal, axis), vLenSq(axis));
@@ -186,7 +175,8 @@ function cylinderEllipseArea(
   const product = radSqrt(radMul(normalSq, axisSq));
   const exact = product === null ? null : radDiv(radMul(body.radiusSq, product), absolute(alongAxis));
   if (exact !== null) return { kind: 'exact', overPi: exact };
-  const approximate = (radToNumber(body.radiusSq) * Math.sqrt(radToNumber(normalSq) * radToNumber(axisSq))) / Math.abs(radToNumber(alongAxis));
+  const approximate =
+    (radToNumber(body.radiusSq) * Math.sqrt(radToNumber(normalSq) * radToNumber(axisSq))) / Math.abs(radToNumber(alongAxis));
   return Number.isFinite(approximate) ? { kind: 'approximate', overPi: approximate } : null;
 }
 

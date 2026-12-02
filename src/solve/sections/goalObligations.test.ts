@@ -18,11 +18,15 @@ it.each(cases)('discharges an object-specific area obligation in a $shape sectio
   const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: [...c.refs] } }), method: 'synthetic' as const };
   const admitted = prepareSectionSource(input, 'section');
   if (admitted.status !== 'ready') throw Error(admitted.reason);
-  const { base: snapshot, context } = admitted, goal: ClaimPattern = { kind: 'triangle-area-sq', triangle: c.triangle };
+  const { base: snapshot, context } = admitted,
+    goal: ClaimPattern = { kind: 'triangle-area-sq', triangle: c.triangle };
   // This intermediate goal runs under the default allowance and never supplies derived metric premises.
   const goalPolicy = { id: 'section-area-obligation-test', accept: () => true };
-  const session = createOrdinaryFamilySession({ task: { owner: 'section-area-obligation-test', source: snapshot, context, goal },
-    rules: SECTION_RULES, authority: SECTION_AUTHORITY });
+  const session = createOrdinaryFamilySession({
+    task: { owner: 'section-area-obligation-test', source: snapshot, context, goal },
+    rules: SECTION_RULES,
+    authority: SECTION_AUTHORITY,
+  });
   while (!session.supports.length) {
     session.advance(16);
     const diagnostics = session.diagnostics();
@@ -30,13 +34,17 @@ it.each(cases)('discharges an object-specific area obligation in a $shape sectio
   }
   expect(session.supports.length, JSON.stringify(session.diagnostics().agenda.caps)).toBeGreaterThan(0);
   const found = session.workspace.materialize(session.supports[0]);
-  const checked = replay(session.workspace.snapshot, found.candidate, found.store, SECTION_RULES,
-    { proposals: 1024 }, SECTION_AUTHORITY, { context, goalPolicy });
+  const checked = replay(session.workspace.snapshot, found.candidate, found.store, SECTION_RULES, { proposals: 1024 }, SECTION_AUTHORITY, {
+    context,
+    goalPolicy,
+  });
   expect(checked.ok).toBe(true);
   if (!checked.ok) throw Error(checked.error);
   const root = found.store[found.candidate.root.app].outputs[found.candidate.root.output];
   expect(root.kind === 'triangle-area-sq' && radEq(root.value, parseExact(c.expected))).toBe(true);
-  expect(replay(session.workspace.snapshot, found.candidate, found.store, SECTION_RULES, {}, SECTION_AUTHORITY, { context, goalPolicy }).ok).toBe(true);
+  expect(
+    replay(session.workspace.snapshot, found.candidate, found.store, SECTION_RULES, {}, SECTION_AUTHORITY, { context, goalPolicy }).ok,
+  ).toBe(true);
   expect(checked.proof.applications.some((app) => app.rule === 'source.admit')).toBe(true);
   expect(
     checked.proof.applications.some((app) => app.rule !== 'source.admit' && app.outputs.some((output) => output.kind === 'length-sq')),

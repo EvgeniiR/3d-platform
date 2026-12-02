@@ -100,10 +100,18 @@ function strokes(plate: MarkPlate): Strokes {
   return { list, c: [(x0 + x1) / 2, (y0 + y1) / 2], w: x1 - x0, h: y1 - y0 };
 }
 
-const pathOf = (points: readonly Point[], close?: boolean) => points.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join('') + (close ? 'Z' : '');
+const pathOf = (points: readonly Point[], close?: boolean) =>
+  points.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(2)} ${p[1].toFixed(2)}`).join('') + (close ? 'Z' : '');
 
 /** Paints strokes through a map to pixels. `k`: pixels of stroke per pixel at 1080. */
-function paint(svg: SVGElement, pool: SVGPathElement[], st: Strokes, map: (x: number, y: number) => Point, color: Rgba | readonly [number, number, number], k: number): void {
+function paint(
+  svg: SVGElement,
+  pool: SVGPathElement[],
+  st: Strokes,
+  map: (x: number, y: number) => Point,
+  color: Rgba | readonly [number, number, number],
+  k: number,
+): void {
   while (pool.length < st.list.length) {
     const path = document.createElementNS(SVG, 'path');
     path.setAttribute('stroke-linecap', 'round');
@@ -117,7 +125,13 @@ function paint(svg: SVGElement, pool: SVGPathElement[], st: Strokes, map: (x: nu
       path.setAttribute('d', '');
       return;
     }
-    path.setAttribute('d', pathOf(stroke.d.map(([x, y]) => map(x, y)), stroke.close));
+    path.setAttribute(
+      'd',
+      pathOf(
+        stroke.d.map(([x, y]) => map(x, y)),
+        stroke.close,
+      ),
+    );
     if (stroke.fill) {
       path.setAttribute('fill', cssColor(color, stroke.fill));
       path.setAttribute('stroke', 'none');
@@ -152,7 +166,11 @@ const byGrey = (a: Rgba, b: Rgba, t: number): readonly [number, number, number] 
   const grey: Rgba = [g, g, g, 1];
   return t < 0.5 ? mixColor(a, grey, t * 2) : mixColor(grey, b, t * 2 - 1);
 };
-const mixColor = (a: Rgba, b: Rgba, t: number): readonly [number, number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const mixColor = (a: Rgba, b: Rgba, t: number): readonly [number, number, number] => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
 const bezier = (a: number, m: number, z: number, e: number) => (1 - e) * (1 - e) * a + 2 * (1 - e) * e * m + e * e * z;
 
 /** The table in the rail of the shell: rows are its elements, and only their contents change here. */
@@ -218,7 +236,8 @@ export class TableFx {
   private rowScale(view: RowView, st: readonly Strokes[]): number {
     const box = view.boxes[0];
     // Short of the height of its slot: at full height the glyph touches the name above it.
-    if (view.row.id === 'ang') return 0.84 * Math.min(box.width / Math.max(...st.map((x) => x.w)), box.height / Math.max(...st.map((x) => x.h)));
+    if (view.row.id === 'ang')
+      return 0.84 * Math.min(box.width / Math.max(...st.map((x) => x.w)), box.height / Math.max(...st.map((x) => x.h)));
     return box.width / Math.max(...st.map((x) => x.w), 1e-6);
   }
 
@@ -250,7 +269,14 @@ export class TableFx {
         const cx = box.width / 2;
         const cy = box.height / 2;
         view.slots[i].setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-        paint(view.slots[i], view.pools[i], shape, (x, y) => [cx + (x - shape.c[0]) * rowScale, cy - (y - shape.c[1]) * rowScale], rowColor, k);
+        paint(
+          view.slots[i],
+          view.pools[i],
+          shape,
+          (x, y) => [cx + (x - shape.c[0]) * rowScale, cy - (y - shape.c[1]) * rowScale],
+          rowColor,
+          k,
+        );
       });
       view.flying.forEach((g) => {
         g.style.display = moving ? '' : 'none';
@@ -309,7 +335,10 @@ export class TableFx {
     };
     const ax = mixPoint(image(rotated(plate.ex)), [rowScale, 0], go);
     const bx = mixPoint(image(rotated(plate.ey)), [0, -rowScale], go);
-    const map = (x: number, y: number): Point => [at.x + (x - c[0]) * ax[0] + (y - c[1]) * bx[0], at.y + (x - c[0]) * ax[1] + (y - c[1]) * bx[1]];
+    const map = (x: number, y: number): Point => [
+      at.x + (x - c[0]) * ax[0] + (y - c[1]) * bx[0],
+      at.y + (x - c[0]) * ax[1] + (y - c[1]) * bx[1],
+    ];
     const color = (view.row.ratio ? byGrey : mixColor)(plate.color, rowColor, go);
     if (low) view.flying[i].style.display = 'none';
     else paint(view.flying[i], view.flyingPools[i], shape, map, color, k);

@@ -48,8 +48,7 @@ export const sectionParallelogram = makeRule({
     const [a, b, c, d] = cycle;
     // A single directed side relation already supplies the whole parallelogram; do not open two direction chains first.
     const equality = directed([a, b], [d, c]);
-    if (holds(view.snapshot, equality))
-      yield { binding: { kind: 'section.parallelogram', cycle }, conditions: [], premises: [equality] };
+    if (holds(view.snapshot, equality)) yield { binding: { kind: 'section.parallelogram', cycle }, conditions: [], premises: [equality] };
     if (!view.spend()) return;
     const unit = { kind: 'directed-scale' as const, first: [a, b] as LineRef, second: [d, c] as LineRef, scale: RAD_ONE };
     if (holds(view.snapshot, unit)) yield { binding: { kind: 'section.parallelogram', cycle }, conditions: [], premises: [unit] };

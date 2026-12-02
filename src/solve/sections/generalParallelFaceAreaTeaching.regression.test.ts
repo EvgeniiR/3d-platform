@@ -55,7 +55,8 @@ describe('the area of a section of a general solid by the methods the task book 
         const geometric = solve(task.kind, { ...source, method: 'synthetic' });
         if (!traces.ok || !coordinate.ok) throw Error(`${id}: an advertised method refused`);
         expect(traces.solution.argument).toBe('traces-coordinate');
-        for (const { solution } of [traces, coordinate]) expect(solution.answerTex.split(' \\approx ')[0]).toBe(`S = ${rootValue(areaSq).tex}`);
+        for (const { solution } of [traces, coordinate])
+          expect(solution.answerTex.split(' \\approx ')[0]).toBe(`S = ${rootValue(areaSq).tex}`);
         expect(geometric.ok).toBe(false);
         if (geometric.ok) continue;
         expect(geometric.error).toBe(options.find((option) => option.method === 'synthetic')!.reason);

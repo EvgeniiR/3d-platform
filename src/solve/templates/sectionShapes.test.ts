@@ -229,9 +229,9 @@ describe('checked section-shape semantic publication', () => {
     expect(words(english)).not.toMatch(/[А-Яа-яЁё]/);
     expect(russian.lines).toContain('ABC_{1}D_{1}\\text{ — параллелограмм}');
     expect(english.lines).toContain('ABC_{1}D_{1}\\text{ — parallelogram}');
-    expect(english.lines).toEqual(russian.lines.map((line) =>
-      line === 'ABC_{1}D_{1}\\text{ — параллелограмм}' ? 'ABC_{1}D_{1}\\text{ — parallelogram}' : line,
-    ));
+    expect(english.lines).toEqual(
+      russian.lines.map((line) => (line === 'ABC_{1}D_{1}\\text{ — параллелограмм}' ? 'ABC_{1}D_{1}\\text{ — parallelogram}' : line)),
+    );
     const checked = semantic(snapshot, proof);
     expect(() => renderSemanticExplanationNode({ ...checked }, root.id, names(snapshot, proof))).toThrow(/not been independently checked/);
     expect(() =>

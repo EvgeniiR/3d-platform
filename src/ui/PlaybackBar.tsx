@@ -176,9 +176,7 @@ function PlaybackControls({
           ) : null}
         </>
       ) : null}
-      {measuring ? (
-        <PointExploration playback={playback} session={session} position={position} scale={scale} hidden={hidden} />
-      ) : null}
+      {measuring ? <PointExploration playback={playback} session={session} position={position} scale={scale} hidden={hidden} /> : null}
       {session.traced.length > 0 ? (
         <p className="playback-bar__note hint hint--tight">
           {tr('След соединяет положения через 1/{{0}} пути; между ними кривая не строится.', [PLAYBACK_STEPS])}

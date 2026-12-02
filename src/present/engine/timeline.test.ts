@@ -7,7 +7,16 @@ const ACTIONS: readonly Action[] = [
   { kind: 'wait', duration: 0.5 },
   { kind: 'tween', rhythm: 'camera', set: { a: 1 }, duration: 2 },
   { kind: 'put', set: { b: 5 } },
-  { kind: 'walk', keys: ['u', 'v'], points: [[0.6, 0.1], [0.2, 0.4], [0.4, 0.3]], duration: 3 },
+  {
+    kind: 'walk',
+    keys: ['u', 'v'],
+    points: [
+      [0.6, 0.1],
+      [0.2, 0.4],
+      [0.4, 0.3],
+    ],
+    duration: 3,
+  },
   { kind: 'say', text: 'Первая часть.' },
   { kind: 'tween', rhythm: 'fade', set: { a: 0, b: 2 }, duration: 1 },
   { kind: 'say', text: 'Первая часть. И вторая.' },
@@ -73,7 +82,15 @@ describe('the timeline', () => {
     expect(stateAt(led, 1.3).u).toBeGreaterThan(START.u);
     expect(stateAt(led, 1.3).a).toBeLessThan(1);
     expect(stateAt(led, led.duration)).toEqual(led.end);
-    expect(() => compile([{ kind: 'tween', rhythm: 'rise', set: { a: 1 }, duration: 1 }, { kind: 'tween', rhythm: 'fade', set: { a: 0 }, duration: 1, lead: 0.5 }], START)).toThrow('lead');
+    expect(() =>
+      compile(
+        [
+          { kind: 'tween', rhythm: 'rise', set: { a: 1 }, duration: 1 },
+          { kind: 'tween', rhythm: 'fade', set: { a: 0 }, duration: 1, lead: 0.5 },
+        ],
+        START,
+      ),
+    ).toThrow('lead');
     expect(() => compile([{ kind: 'tween', rhythm: 'fade', set: { a: 1 }, duration: 1, lead: 0.5 }], START)).toThrow('lead');
   });
 
@@ -88,17 +105,17 @@ describe('the words of a timeline', () => {
   const words = (time: number) => wordsAt(timeline, 'Вопрос шага?', time);
 
   it('holds nothing back and shows nothing early', () => {
-    const silent = compile([{ kind: 'wait', duration: 1 }, { kind: 'ask' }, { kind: 'wait', duration: 1 }, { kind: 'say', text: 'Ответ.' }], {});
+    const silent = compile(
+      [{ kind: 'wait', duration: 1 }, { kind: 'ask' }, { kind: 'wait', duration: 1 }, { kind: 'say', text: 'Ответ.' }],
+      {},
+    );
     expect(wordsAt(silent, 'Вопрос?', 0.99)).toMatchObject({ question: null, answer: null });
     expect(wordsAt(silent, 'Вопрос?', 1)).toMatchObject({ question: 'Вопрос?', questionAt: 1, answer: null });
     expect(wordsAt(silent, 'Вопрос?', 2)).toMatchObject({ answer: 'Ответ.', answerAt: 2 });
   });
 
   it('takes the text of an ask when it has one, the question of the step otherwise', () => {
-    const asked = compile(
-      [{ kind: 'ask', text: 'Объявление' }, { kind: 'wait', duration: 1 }, { kind: 'ask' }],
-      {},
-    );
+    const asked = compile([{ kind: 'ask', text: 'Объявление' }, { kind: 'wait', duration: 1 }, { kind: 'ask' }], {});
     expect(wordsAt(asked, 'Вопрос?', 0.5).question).toBe('Объявление');
     expect(wordsAt(asked, 'Вопрос?', 1).question).toBe('Вопрос?');
   });
@@ -113,7 +130,13 @@ describe('the words of a timeline', () => {
 
   it('counts a new moment for a different answer, and takes an answer away with null', () => {
     const replaced = compile(
-      [{ kind: 'say', text: 'Один.' }, { kind: 'wait', duration: 1 }, { kind: 'say', text: null }, { kind: 'wait', duration: 1 }, { kind: 'say', text: 'Два.' }],
+      [
+        { kind: 'say', text: 'Один.' },
+        { kind: 'wait', duration: 1 },
+        { kind: 'say', text: null },
+        { kind: 'wait', duration: 1 },
+        { kind: 'say', text: 'Два.' },
+      ],
       {},
     );
     expect(wordsAt(replaced, '', 1.45)).toMatchObject({ answer: null });

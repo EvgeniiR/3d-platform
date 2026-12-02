@@ -63,7 +63,9 @@ describe('school height-share arguments', () => {
       expect(selected.status).toBe('proved');
       if (selected.status !== 'proved') throw Error(selected.status);
       // The objective ranks the textbook similarity against its packaged scaling (`b.cost` above is one more, its arithmetic may be less).
-      expect(selected.checkedProof.applications.some((app) => ['similarity.parallel-division', 'distance.share-scale'].includes(app.rule))).toBe(true);
+      expect(
+        selected.checkedProof.applications.some((app) => ['similarity.parallel-division', 'distance.share-scale'].includes(app.rule)),
+      ).toBe(true);
     },
   );
 

@@ -225,10 +225,7 @@ export const BASE: State = {
 };
 
 /** Under the middle of the pyramid, at the sun of the drawing. */
-const PYRAMID_SUN_FOOT = [
-  PYR_C[0] - PYRAMID_SUN[0] * PYR_C[2],
-  PYR_C[1] - PYRAMID_SUN[1] * PYR_C[2],
-] as const;
+const PYRAMID_SUN_FOOT = [PYR_C[0] - PYRAMID_SUN[0] * PYR_C[2], PYR_C[1] - PYRAMID_SUN[1] * PYR_C[2]] as const;
 /** Where the second cube stands: the middle of its shadow under the mirror sun is that of the first. */
 const TWIN = [-2 * HOME[0] * CUBE_C[2], -2 * HOME[1] * CUBE_C[2]] as const;
 const TRUST = 'Чему на этом рисунке можно верить?';
@@ -240,7 +237,13 @@ const aim = (x: number, y: number, z: number, u: number, v: number, height: numb
 });
 
 const AUTHORED: readonly Step[] = [
-  { id: 'open', part: 0, entryAtQuestion: true, question: TRUST, actions: [ask(), say('Все шесть граней куба — квадраты. На этом чертеже квадратами выглядят только две.')] },
+  {
+    id: 'open',
+    part: 0,
+    entryAtQuestion: true,
+    question: TRUST,
+    actions: [ask(), say('Все шесть граней куба — квадраты. На этом чертеже квадратами выглядят только две.')],
+  },
   {
     id: 'shadow',
     part: 0,
@@ -388,7 +391,10 @@ const AUTHORED: readonly Step[] = [
       // Still along the rays, which go back to the sun of the rest with the cube: the body stays on its shadow all the way, and the shadow on
       // the sheet. So the cube is in its place before the camera leaves it, and one move takes that to the view of this step. From there
       // the place the turned cube stood in lies below the stage.
-      body({ turn: 0, offX: 0, offY: 0, offZ: 0, u: HOME[0], v: HOME[1], ...aim(CUBE_C[0], CUBE_C[1], CUBE_C[2], HOME[0], HOME[1], 3.4) }, 1.6),
+      body(
+        { turn: 0, offX: 0, offY: 0, offZ: 0, u: HOME[0], v: HOME[1], ...aim(CUBE_C[0], CUBE_C[1], CUBE_C[2], HOME[0], HOME[1], 3.4) },
+        1.6,
+      ),
       cam({ eye: 0, fan: 1, reach: FAN_REACH }, 1.7),
       light({ sunVis: 1 }, 0.3),
       say(null),
@@ -620,9 +626,7 @@ const AUTHORED: readonly Step[] = [
       body({ eye: 0 }, 2.4, SINK_LEAD),
       put({ lit: 0 }),
       fade({ changeDim: 1, keepGlow: 1, lit_flat: 1, lit_line: 1, lit_par: 1, lit_ratio: 1 }, 0.9),
-      say(
-        'Прямая вдоль лучей даёт точку. На остальных сохраняются отношения отрезков. Образы параллельных прямых могут совпасть.',
-      ),
+      say('Прямая вдоль лучей даёт точку. На остальных сохраняются отношения отрезков. Образы параллельных прямых могут совпасть.'),
     ],
   },
 ];
@@ -634,7 +638,11 @@ const AUTHORED: readonly Step[] = [
 const FIRST_HAND = AUTHORED.find((step) => step.drag)?.id;
 export const STEPS: readonly Step[] = AUTHORED.map((step) => ({
   ...step,
-  actions: [put({ grip: 0 }), ...step.actions, ...(step.drag ? [step.id === FIRST_HAND ? fade({ grip: 1, gripPulse: 1 }, 1.2) : fade({ grip: 1 }, 0.3)] : [])],
+  actions: [
+    put({ grip: 0 }),
+    ...step.actions,
+    ...(step.drag ? [step.id === FIRST_HAND ? fade({ grip: 1, gripPulse: 1 }, 1.2) : fade({ grip: 1 }, 0.3)] : []),
+  ],
 }));
 
 // Played on top of the resting frame and back along the same path, so the return is exact. The main
@@ -665,7 +673,13 @@ export const BRANCHES: Readonly<Record<string, Branch>> = {
   solid: {
     label: 'Сплошной куб',
     question: 'А если куб сплошной?',
-    actions: [ask(), fade({ rays: 0, grip: 0 }, 0.4), fade({ solid: 1 }, 1.0), wait(0.2), say('Тень сплошного куба — пятно: рёбер не видно.')],
+    actions: [
+      ask(),
+      fade({ rays: 0, grip: 0 }, 0.4),
+      fade({ solid: 1 }, 1.0),
+      wait(0.2),
+      say('Тень сплошного куба — пятно: рёбер не видно.'),
+    ],
   },
   twoSuns: {
     label: 'Два солнца, одна тень',

@@ -131,7 +131,8 @@ describe('incidence.translation-direction', () => {
         [f.parallel, ...f.members].filter((_, at) => at !== missing),
       );
       expect(
-        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root }).status,
+        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root })
+          .status,
       ).not.toBe('proved');
     }
   });
@@ -195,7 +196,8 @@ describe('projection.common-foot', () => {
         f.premises.filter((_, at) => at !== missing),
       );
       expect(
-        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root }).status,
+        solveOrdinaryFixture({ snapshot: incomplete, rules, authority: { validate: (s) => s.id === incomplete.id }, context, goal, root })
+          .status,
       ).not.toBe('proved');
     }
     expect(factKey(f.premises[0])).toBeTruthy();

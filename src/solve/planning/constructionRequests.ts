@@ -155,7 +155,12 @@ export function* constructionCandidates(
   // A perpendicular to a plane exists even when its foot lies on none of the named carrier lines.
   // Its original construction rule supplies the incidence and normal; the model only places the candidate.
   const triple = planeTriple(snapshot, request.plane);
-  if (!onCarrier && request.carriers === undefined && triple && !holds(snapshot, { kind: 'in-plane', point: request.point, plane: request.plane })) {
+  if (
+    !onCarrier &&
+    request.carriers === undefined &&
+    triple &&
+    !holds(snapshot, { kind: 'in-plane', point: request.point, plane: request.plane })
+  ) {
     if (!work.spend()) return;
     const proposed = candidate({ kind: 'foot-plane', point: request.point, plane: triple }, 'H');
     if (proposed && !degenerateInModel(snapshot, proposed)) yield proposed;
@@ -215,12 +220,15 @@ export function admitConstructionContext(
       return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
     planes[id] ??= plane;
   }
-  if (context.goalCorners?.length && !source.section)
-    return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
+  if (context.goalCorners?.length && !source.section) return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
   const placements = new Map((source.section?.goalCorners ?? []).map((placement) => [placement.point, placement]));
-  const edges = new Map((source.section?.goalCorners ?? []).map((placement) => [stableKey(canonicalLine(placement.edge)), placement.point]));
+  const edges = new Map(
+    (source.section?.goalCorners ?? []).map((placement) => [stableKey(canonicalLine(placement.edge)), placement.point]),
+  );
   for (const placement of context.goalCorners ?? []) {
-    const edge = canonicalLine(placement.edge), key = stableKey(edge), existing = placements.get(placement.point);
+    const edge = canonicalLine(placement.edge),
+      key = stableKey(edge),
+      existing = placements.get(placement.point);
     if ((existing && stableKey(canonicalLine(existing.edge)) !== key) || (edges.has(key) && edges.get(key) !== placement.point))
       return { ok: false as const, reason: 'source-mismatch' as const, examined: 0 };
     placements.set(placement.point, { ...placement, edge });

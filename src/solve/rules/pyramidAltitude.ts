@@ -33,19 +33,33 @@ export const pyramidApothemHeight = makeRule({
     dependencies: (binding) => ({ points: [binding.apex, binding.centre], planes: [binding.base] }),
     reads: ['regular-polygon', 'polygon-centre', 'line-perp-plane', 'length-sq'],
     *inverse(view) {
-      const snapshot = view.snapshot(), f = snapshot.figure, goal = view.goal;
-      if (goal.kind !== 'length-sq' || f?.kind !== 'regular-pyramid' || f.mode !== 'side-apothem' || !goal.segment.includes(f.apex) || !pyramidInradiusFactor(f.base.length)) return;
+      const snapshot = view.snapshot(),
+        f = snapshot.figure,
+        goal = view.goal;
+      if (
+        goal.kind !== 'length-sq' ||
+        f?.kind !== 'regular-pyramid' ||
+        f.mode !== 'side-apothem' ||
+        !goal.segment.includes(f.apex) ||
+        !pyramidInradiusFactor(f.base.length)
+      )
+        return;
       const centre = goal.segment.find((point) => point !== f.apex);
       if (!centre || !holds(snapshot, { kind: 'polygon-centre', point: centre, cycle: f.base })) return;
       while (!view.spend()) yield { kind: 'checkpoint' };
-      yield { kind: 'row', obligation: {
-        binding: { kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane },
-        premises: [
-          { kind: 'regular-polygon', cycle: f.base }, { kind: 'polygon-centre', point: centre, cycle: f.base },
-          { kind: 'line-perp-plane', line: line(f.apex, centre), plane: f.basePlane },
-          { kind: 'length-sq', segment: line(f.base[0], f.base[1]) },
-        ], conditions: [],
-      } };
+      yield {
+        kind: 'row',
+        obligation: {
+          binding: { kind: 'pyramid.apothem-height', apex: f.apex, centre, base: f.basePlane },
+          premises: [
+            { kind: 'regular-polygon', cycle: f.base },
+            { kind: 'polygon-centre', point: centre, cycle: f.base },
+            { kind: 'line-perp-plane', line: line(f.apex, centre), plane: f.basePlane },
+            { kind: 'length-sq', segment: line(f.base[0], f.base[1]) },
+          ],
+          conditions: [],
+        },
+      };
     },
   },
   family: 'planimetry',

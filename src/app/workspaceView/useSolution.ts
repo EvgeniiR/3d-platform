@@ -100,9 +100,7 @@ export function useSolution(
     selectionKey === argumentRecheck.selection &&
     argumentRecheck.source === solutionSourceFingerprint(state, sourceScene),
   );
-  const explanationKey = argument
-    ? JSON.stringify([sourceKey, selectionKey, recheck ? argumentRecheck!.attempt : null])
-    : sourceKey;
+  const explanationKey = argument ? JSON.stringify([sourceKey, selectionKey, recheck ? argumentRecheck!.attempt : null]) : sourceKey;
   const taskReady = taskIsReady(state);
   // One authority feeds the card, answer, cues, projection, names and reveal reconciliation.
   // A selected checked argument is usable only for its exact current source and locale.
@@ -119,11 +117,7 @@ export function useSolution(
           : {}),
       }
     : null;
-  const computation = useTaskComputation(
-    solverRequest,
-    state.dragging && !state.followAnswer,
-    state.followAnswer && state.dragging,
-  );
+  const computation = useTaskComputation(solverRequest, state.dragging && !state.followAnswer, state.followAnswer && state.dragging);
   // A refusal may recommend alternatives only after their availability is known.
   const workerOutcome = computation.outcome;
   const currentOutcome: SolveOutcome | null =
@@ -135,8 +129,7 @@ export function useSolution(
           ? null
           : computation.outcome;
   const computationPending =
-    !selectedSolution &&
-    (computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null));
+    !selectedSolution && (computation.pending || (!computation.error && computation.outcome?.ok === false && computation.methods === null));
   const [openingKey, setOpeningKey] = useState<string | null>(null);
   const opening = openingKey === explanationKey;
   // An opening request belongs to the exact task that was pressed, including its method.
@@ -297,11 +290,16 @@ export function useSolution(
     shownSteps.current = nextSteps;
     if (previousIds.length === 0 || nextIds.length === 0) return;
 
-    const next = reconcileLiveProgress(previousIds, nextIds, {
-      revealed: state.revealed,
-      activeStepId: state.activeStepId,
-      stage: state.revealedStage,
-    }, state.followAnswer);
+    const next = reconcileLiveProgress(
+      previousIds,
+      nextIds,
+      {
+        revealed: state.revealed,
+        activeStepId: state.activeStepId,
+        stage: state.revealedStage,
+      },
+      state.followAnswer,
+    );
     const stepPlaneId = reconcileLiveStepPlane(previousSteps, nextSteps, state.stepPlaneId, next.revealed, state.followAnswer);
     dispatch({ type: 'sync-step-progress', revealed: next.revealed, activeStepId: next.activeStepId, stage: next.stage, stepPlaneId });
     if (next.dropped) {

@@ -90,7 +90,8 @@ function makeEnvironment(renderer: WebGLRenderer, theme: Theme): Texture {
       new SphereGeometry(40, 32, 16),
       new ShaderMaterial({
         side: BackSide,
-        vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        vertexShader:
+          'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
         fragmentShader: `varying vec3 d; void main(){ float h = d.z*.5+.5;
         vec3 c = ${dark ? 'mix(vec3(.5,.46,.4), vec3(.03,.035,.06), smoothstep(.0,.34,h))' : 'mix(vec3(.62,.6,.55), vec3(.1,.11,.14), smoothstep(.0,.5,h))'};
         gl_FragColor = vec4(c,1.); }`,
@@ -98,7 +99,10 @@ function makeEnvironment(renderer: WebGLRenderer, theme: Theme): Texture {
     ),
   );
   const box = (w: number, h: number, x: number, y: number, z: number, color: number, intensity: number) => {
-    const mesh = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(color).multiplyScalar(intensity), side: DoubleSide }));
+    const mesh = new Mesh(
+      new PlaneGeometry(w, h),
+      new MeshBasicMaterial({ color: new Color(color).multiplyScalar(intensity), side: DoubleSide }),
+    );
     mesh.position.set(x, y, z);
     mesh.lookAt(0, 0, 0);
     room.add(mesh);
@@ -245,7 +249,10 @@ export class SheetStage implements Host {
       cLead: { value: new Vector3() },
       uMarginX: { value: marginX },
     };
-    const wall = new Mesh(new PlaneGeometry(400, 400), new ShaderMaterial({ uniforms: this.wall, vertexShader: wallVert, fragmentShader: wallFrag, toneMapped: false }));
+    const wall = new Mesh(
+      new PlaneGeometry(400, 400),
+      new ShaderMaterial({ uniforms: this.wall, vertexShader: wallVert, fragmentShader: wallFrag, toneMapped: false }),
+    );
     wall.frustumCulled = false;
     this.scene.add(wall);
 
@@ -257,7 +264,14 @@ export class SheetStage implements Host {
     this.plateGeometry.setAttribute('aCol', new BufferAttribute(new Float32Array(MAX_PLATES * 6 * 4), 4).setUsage(DynamicDrawUsage));
     const plates = new Mesh(
       this.plateGeometry,
-      new ShaderMaterial({ vertexShader: sheetVert, fragmentShader: sheetFrag, transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false }),
+      new ShaderMaterial({
+        vertexShader: sheetVert,
+        fragmentShader: sheetFrag,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        toneMapped: false,
+      }),
     );
     plates.frustumCulled = false;
     plates.renderOrder = 2;
@@ -268,7 +282,10 @@ export class SheetStage implements Host {
     for (let i = 0; i < MAX_RIBBONS; i++) indices.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3], i * 6);
     this.ribbonGeometry.setIndex(new BufferAttribute(indices, 1));
     const attribute = (name: string, size: number) =>
-      this.ribbonGeometry.setAttribute(name, new BufferAttribute(new Float32Array(MAX_RIBBONS * 4 * size), size).setUsage(DynamicDrawUsage));
+      this.ribbonGeometry.setAttribute(
+        name,
+        new BufferAttribute(new Float32Array(MAX_RIBBONS * 4 * size), size).setUsage(DynamicDrawUsage),
+      );
     attribute('position', 3);
     attribute('aA', 3);
     attribute('aB', 3);

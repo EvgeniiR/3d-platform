@@ -3,17 +3,28 @@ import { parseDocument } from './persist';
 import { progressTask, initialProgress } from './solutionProgress.testSupport';
 import { applyDocumentState, createInitialState, toDocumentState } from './store';
 
-const native = { version: 'guided-solution-exploration-v1', profile: 'native-section-area-exploration-v1', actions: 'native-section-school-actions-v1', method: 'synthetic', history: [] };
+const native = {
+  version: 'guided-solution-exploration-v1',
+  profile: 'native-section-area-exploration-v1',
+  actions: 'native-section-school-actions-v1',
+  method: 'synthetic',
+  history: [],
+};
 
 describe('retired native progress document migration', () => {
   it('keeps teacher geometry and text while reopening history-only native selections with hidden results', () => {
     const state = progressTask();
     const ordinary = initialProgress(state);
     const document = toDocumentState(state);
-    const parsed = parseDocument({ ...document, version: 35, solutionProgress: {
-      ...ordinary, exploration: native,
-      walkthrough: { ...ordinary.walkthrough, selection: { kind: 'exploration', exploration: native } },
-    } });
+    const parsed = parseDocument({
+      ...document,
+      version: 35,
+      solutionProgress: {
+        ...ordinary,
+        exploration: native,
+        walkthrough: { ...ordinary.walkthrough, selection: { kind: 'exploration', exploration: native } },
+      },
+    });
     if (!parsed.ok) throw Error(JSON.stringify(parsed.errors));
     expect(parsed.document.scene).toEqual(document.scene);
     expect(parsed.document.statement).toEqual(document.statement);

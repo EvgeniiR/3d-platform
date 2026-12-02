@@ -28,5 +28,6 @@ it('walks a parallelepiped section whose trace direction is native only through 
   };
   for (const demand of plan.demands)
     for (const claim of demand.facts)
-      if (!['triangle-area-sq', 'length-sq'].includes(claim.kind)) expect(holds(snapshot, claim as Claim), factKey(claim as Claim)).toBe(true);
+      if (!['triangle-area-sq', 'length-sq'].includes(claim.kind))
+        expect(holds(snapshot, claim as Claim), factKey(claim as Claim)).toBe(true);
 });

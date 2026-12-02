@@ -83,9 +83,9 @@ describe('school polygon partition and area sum rules', () => {
     if (found.status !== 'proved') return;
     expect(found.proof.applications.some((app) => app.rule === 'section.polygon-partition')).toBe(true);
     expect(found.proof.applications.at(-1)?.rule).toBe('section.area-partition');
-    expect(replay(found.snapshot, found.candidate, found.store, rules, {}, { validate: () => true }, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
-      true,
-    );
+    expect(
+      replay(found.snapshot, found.candidate, found.store, rules, {}, { validate: () => true }, { context: PILOT_PROOF_CONTEXT }).ok,
+    ).toBe(true);
   });
 
   it('accepts general multi-chord subdivisions and triangle metrics, and rejects forged certificates', () => {

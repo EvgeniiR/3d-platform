@@ -16,7 +16,10 @@ function rows(snapshot: ProofSnapshot, goal: ClaimPattern, spend = () => true) {
   const cursor = incidenceDefinition.theorem!.inverse!(view);
   const events: IncrementalGeometryEvent[] = [];
   let step = cursor.next();
-  while (!step.done) { events.push(step.value); step = cursor.next(null); }
+  while (!step.done) {
+    events.push(step.value);
+    step = cursor.next(null);
+  }
   return events;
 }
 it('checks native endpoint incidence without a source catalogue or any fabricated existence premise', () => {
@@ -31,16 +34,18 @@ it('checks native endpoint incidence without a source catalogue or any fabricate
   expect(checked?.outputs).toEqual([goal]);
   const app = application(snapshot, event.obligation.binding, [], checked!.outputs);
   const graph = candidate([app]);
-  expect(replay(snapshot, graph.candidate, graph.store, [incidenceDefinition], {}, fixtureAuthority,
-    { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+  expect(
+    replay(snapshot, graph.candidate, graph.store, [incidenceDefinition], {}, fixtureAuthority, { context: PILOT_PROOF_CONTEXT }).ok,
+  ).toBe(true);
   expect(rows(snapshot, { ...goal, point: 'C' })).toEqual([]);
 });
 it('keeps exact auxiliary existence ports across work pauses and rejects their removal or a changed definition', () => {
   const base = world();
   const M = auxiliaryId({ kind: 'midpoint', a: 'A', b: 'B' });
-  const snapshot = freezeSnapshot({ ...base, points: { ...base.points,
-    [M]: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } },
-  } });
+  const snapshot = freezeSnapshot({
+    ...base,
+    points: { ...base.points, [M]: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'B' } } },
+  });
   const goal: ClaimPattern = { kind: 'on-line', point: M, line: [M, 'C'] };
   let ticks = 0;
   const paused = rows(snapshot, goal, () => ++ticks % 2 !== 0);
@@ -56,25 +61,38 @@ it('keeps exact auxiliary existence ports across work pauses and rejects their r
   const checked = incidenceDefinition.check(snapshot, row.binding, premises)!;
   const app = application(snapshot, row.binding, [ref(constructor)], checked.outputs);
   const graph = candidate([constructor, app]);
-  expect(replay(snapshot, graph.candidate, graph.store, [constructionMidpoint, incidenceDefinition], {}, fixtureAuthority,
-    { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+  expect(
+    replay(snapshot, graph.candidate, graph.store, [constructionMidpoint, incidenceDefinition], {}, fixtureAuthority, {
+      context: PILOT_PROOF_CONTEXT,
+    }).ok,
+  ).toBe(true);
   expect(incidenceDefinition.check(snapshot, row.binding, [])).toBeNull();
-  const changed = freezeSnapshot({ ...snapshot, points: { ...snapshot.points,
-    [M]: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'D' } },
-  } });
+  const changed = freezeSnapshot({
+    ...snapshot,
+    points: { ...snapshot.points, [M]: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'D' } } },
+  });
   expect(constructionMidpoint.check(changed, binding, [])).toBeNull();
   const forged = { ...graph.store, [app.id]: { ...app, premises: [] } };
-  expect(replay(snapshot, graph.candidate, forged, [constructionMidpoint, incidenceDefinition], {}, fixtureAuthority,
-    { context: PILOT_PROOF_CONTEXT }).ok).toBe(false);
+  expect(
+    replay(snapshot, graph.candidate, forged, [constructionMidpoint, incidenceDefinition], {}, fixtureAuthority, {
+      context: PILOT_PROOF_CONTEXT,
+    }).ok,
+  ).toBe(false);
 });
 
 it('keeps an explicitly requested native endpoint available without a consuming theorem', () => {
   const snapshot = world();
   const registry = [incidenceDefinition];
   const workspace = createExtensibleInferenceWorkspace(snapshot, PILOT_PROOF_CONTEXT, registry, fixtureAuthority);
-  const search = createIncrementalSearch({ workspace, registry, authority: fixtureAuthority,
-    context: PILOT_PROOF_CONTEXT, roots: [{ kind: 'on-line', point: 'A', line: ['A', 'B'] }],
-    *discover() {}, limits: { work: 1024 } });
+  const search = createIncrementalSearch({
+    workspace,
+    registry,
+    authority: fixtureAuthority,
+    context: PILOT_PROOF_CONTEXT,
+    roots: [{ kind: 'on-line', point: 'A', line: ['A', 'B'] }],
+    *discover() {},
+    limits: { work: 1024 },
+  });
   while (search.state() === 'running' && !search.roots().length) search.resume(8);
   expect(search.roots()).toHaveLength(1);
   expect(workspace.edges.some((edge) => edge.rule === 'incidence.definition')).toBe(true);

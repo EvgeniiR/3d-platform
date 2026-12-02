@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
 import type { FastifyPluginAsync } from 'fastify';
 
-import { ANALYTICS_PROJECTS, LANGUAGE_CHANGE_EVENT, PROJECT_EVENTS, type AnalyticsProject, type UsageEvent } from '../src/analytics/contract';
+import {
+  ANALYTICS_PROJECTS,
+  LANGUAGE_CHANGE_EVENT,
+  PROJECT_EVENTS,
+  type AnalyticsProject,
+  type UsageEvent,
+} from '../src/analytics/contract';
 import type { AppLocale } from '../src/i18n/locale';
 import type { Database, Queryable } from './db/database';
 import { ApiError } from './errors';
@@ -120,7 +126,9 @@ export async function recordTelemetry(
 /** Keep the daily totals after the hashes used for distinct counts expire. */
 export async function deleteExpiredVisitors(db: Queryable): Promise<number> {
   const oldest = `${UTC_DAY} - ($1::integer - 1)`;
-  const { rows: [result] } = await db.query<{ removed: number }>(
+  const {
+    rows: [result],
+  } = await db.query<{ removed: number }>(
     `with actions as (delete from telemetry_action_browsers where day < ${oldest} returning 1),
           visitors as (delete from telemetry_visitors where day < ${oldest} returning 1),
           language_changes as (delete from telemetry_language_change_browsers where day < ${oldest} returning 1)

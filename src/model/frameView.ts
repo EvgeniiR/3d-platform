@@ -79,7 +79,10 @@ function withoutAnnotations(scene: Scene): Scene {
 }
 
 const BOX_CONSTRUCTION = (name: string): string =>
-  tr('Точка {{0}} построена от вершины параллелепипеда, до которого достроен тетраэдр; площадка пока не решает задачи с такими построениями', [name]);
+  tr(
+    'Точка {{0}} построена от вершины параллелепипеда, до которого достроен тетраэдр; площадка пока не решает задачи с такими построениями',
+    [name],
+  );
 
 export function solverFrameView(source: Scene): SolverFrameView {
   const scene = withoutAnnotations(source);

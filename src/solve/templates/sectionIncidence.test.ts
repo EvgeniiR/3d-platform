@@ -107,7 +107,10 @@ afterEach(() => setAppLocale('ru'));
 describe('all registered section incidence rules and fragments', () => {
   it('replays the routine noncollinearity guard with native or original construction-existence evidence', () => {
     const native = cube();
-    for (const triangle of [['A', 'B', 'C'], ['A', 'B1', 'D1']] as const) {
+    for (const triangle of [
+      ['A', 'B', 'C'],
+      ['A', 'B1', 'D1'],
+    ] as const) {
       const binding = { kind: 'incidence.noncollinear' as const, triangle };
       const checked = check(native, R.incidenceNoncollinear, binding, []);
       expect(checked.outputs).toEqual([nc(triangle)]);
@@ -120,7 +123,8 @@ describe('all registered section incidence rules and fragments', () => {
       expect(answer.proof.applications.map((step) => step.rule)).toEqual(['incidence.noncollinear']);
       covered.add(app.rule);
     }
-    const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' }, point = auxiliaryId(definition);
+    const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' },
+      point = auxiliaryId(definition);
     const snapshot = cube({ [point]: { origin: 'auxiliary', definition, preferredName: 'M' } });
     const midpointBinding = { kind: 'construction.midpoint' as const, point, a: 'A', b: 'B' };
     const midpointResult = check(snapshot, constructionMidpoint, midpointBinding, []);
@@ -133,9 +137,13 @@ describe('all registered section incidence rules and fragments', () => {
     const graph = candidate([midpoint, guard]);
     const rules = [constructionMidpoint, R.incidenceNoncollinear];
     expect(replay(snapshot, graph.candidate, graph.store, rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(true);
-    expect(replay(snapshot, { ...graph.candidate, applications: [guard.id] }, graph.store,
-      rules, {}, FIGURE_AUTHORITY, { context }).ok).toBe(false);
-    for (const triangle of [[point, 'A', 'B'], ['A', 'A', 'B']] as const)
+    expect(
+      replay(snapshot, { ...graph.candidate, applications: [guard.id] }, graph.store, rules, {}, FIGURE_AUTHORITY, { context }).ok,
+    ).toBe(false);
+    for (const triangle of [
+      [point, 'A', 'B'],
+      ['A', 'A', 'B'],
+    ] as const)
       expect(R.incidenceNoncollinear.check(snapshot, { kind: 'incidence.noncollinear', triangle }, midpoint.outputs)).toBeNull();
   });
   it('renders native face, noncollinearity, contained and transferred directions with their actual evidence', () => {

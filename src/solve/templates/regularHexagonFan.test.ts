@@ -17,10 +17,15 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
   const snapshot = createFigureSnapshot(templateScene('prism', { n: '6', a: side, h: '3' }), [], {}, {})!;
   if (snapshot.figure?.kind !== 'regular-prism') throw Error('Missing admitted regular source');
   for (const cycle of [snapshot.figure.bottom, [...snapshot.figure.bottom].reverse()]) {
-    const f = fragmentFixture(snapshot, [
-      { kind: 'regular-polygon', cycle },
-      { kind: 'length-sq', segment: [cycle[0], cycle[1]], value: radSquare(parseExact(side)) },
-    ], { kind: 'area.regular-hexagon', cycle }, regularHexagonArea);
+    const f = fragmentFixture(
+      snapshot,
+      [
+        { kind: 'regular-polygon', cycle },
+        { kind: 'length-sq', segment: [cycle[0], cycle[1]], value: radSquare(parseExact(side)) },
+      ],
+      { kind: 'area.regular-hexagon', cycle },
+      regularHexagonArea,
+    );
     const before = stableKey(f.proof);
     const rendered = renderSemanticProof(f.snapshot, f.proof, buildRenderPlan(f.snapshot, f.proof, f.rules)).rendered;
     const root = rendered.steps.find((step) => rendered.diagnostics[step.id].includes(f.root.id))!;
@@ -28,8 +33,9 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
     expect(triangles).toHaveLength(6);
     const first = triangles[0];
     if (first.kind !== 'polygon') throw Error('Missing triangular illustration');
-    const common = first.points.filter((point) => triangles.every((triangle) =>
-      triangle.kind === 'polygon' && triangle.points.some((other) => vEq(point, other))));
+    const common = first.points.filter((point) =>
+      triangles.every((triangle) => triangle.kind === 'polygon' && triangle.points.some((other) => vEq(point, other))),
+    );
     expect(common).toHaveLength(1);
     const vertices = cycle.map((id) => f.proof.points[id]);
     expect(vertices.some((point) => vEq(point, common[0]))).toBe(false);
@@ -62,11 +68,26 @@ it.each([6, 8, 12])('does not infer an area fan from an unconsumed regular %s-go
 
 it('rejects a nonregular six-point premise before any illustrative fan can be issued', () => {
   const snapshot = freezeSnapshot({
-    points: Object.fromEntries(Object.entries({ A: [0, 0], B: [3, 0], C: [5, 1], D: [4, 4], E: [1, 5], F: [-1, 2] })
-      .map(([name, [x, y]]) => [name, { ...fixed(x, y, 0), name }])), planes: {}, sources: {}, reservedNames: [],
+    points: Object.fromEntries(
+      Object.entries({ A: [0, 0], B: [3, 0], C: [5, 1], D: [4, 4], E: [1, 5], F: [-1, 2] }).map(([name, [x, y]]) => [
+        name,
+        { ...fixed(x, y, 0), name },
+      ]),
+    ),
+    planes: {},
+    sources: {},
+    reservedNames: [],
   });
   const cycle = ['A', 'B', 'C', 'D', 'E', 'F'];
-  expect(() => fragmentFixture(snapshot, [
-    { kind: 'regular-polygon', cycle }, { kind: 'length-sq', segment: ['A', 'B'], value: parseExact('9') },
-  ], { kind: 'area.regular-hexagon', cycle }, regularHexagonArea)).toThrow();
+  expect(() =>
+    fragmentFixture(
+      snapshot,
+      [
+        { kind: 'regular-polygon', cycle },
+        { kind: 'length-sq', segment: ['A', 'B'], value: parseExact('9') },
+      ],
+      { kind: 'area.regular-hexagon', cycle },
+      regularHexagonArea,
+    ),
+  ).toThrow();
 });

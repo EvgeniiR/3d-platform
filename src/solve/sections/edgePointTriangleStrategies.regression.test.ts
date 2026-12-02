@@ -80,10 +80,18 @@ describe('authored box edge-point triangular sections', () => {
       expect(result.proof.applications.some((app) => app.rule === 'metric.pythagoras')).toBe(true);
       expect(result.proof.applications.some((app) => app.rule === 'incidence.noncollinear')).toBe(true);
       expect(
-        replay(result.snapshot, result.candidate, result.store, SECTION_RULES, { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length }, SECTION_AUTHORITY, {
-          context: prepared.context,
-          goalPolicy: sectionGoalPolicy(result.snapshot, prepared.context),
-        }).ok,
+        replay(
+          result.snapshot,
+          result.candidate,
+          result.store,
+          SECTION_RULES,
+          { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length },
+          SECTION_AUTHORITY,
+          {
+            context: prepared.context,
+            goalPolicy: sectionGoalPolicy(result.snapshot, prepared.context),
+          },
+        ).ok,
       ).toBe(true);
       expect(result.visibleSteps).toBeLessThanOrEqual(kind === 'section' ? 9 : 8);
       for (const locale of localesFor(localeTurn++)) {
@@ -132,8 +140,7 @@ describe('authored box edge-point triangular sections', () => {
       const boundary = result.proof.applications.find((app) => app.rule === 'section.boundary')!;
       expect(
         boundary.outputs.some(
-          (claim) =>
-            factKey(claim) === factKey({ kind: 'section-boundary', plane: prepared.question.plane, cycle: frame.cycle }),
+          (claim) => factKey(claim) === factKey({ kind: 'section-boundary', plane: prepared.question.plane, cycle: frame.cycle }),
         ),
       ).toBe(true);
     }
@@ -228,7 +235,9 @@ describe('authored box edge-point triangular sections', () => {
             equalities.some(
               (claim) =>
                 claim.kind === 'equal-length' &&
-                [claim.first, claim.second].some((side) => factKey({ kind: 'length-sq', segment: [side[0], side[1]], value: square }) === key),
+                [claim.first, claim.second].some(
+                  (side) => factKey({ kind: 'length-sq', segment: [side[0], side[1]], value: square }) === key,
+                ),
             )
           );
         });

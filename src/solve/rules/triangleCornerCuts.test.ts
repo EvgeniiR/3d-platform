@@ -15,7 +15,10 @@ import { triangleCutsOutline } from './triangleCornerCutsInverse';
 function tetrahedron() {
   const loaded = loadLibraryTask(GENERAL_BOOK_FIXTURES[3]);
   if (!loaded.ok) throw Error(loaded.error);
-  const base = sectionBase({ ...assembleSolveInput({ scene: loaded.loaded.scene, taskKind: 'section', slots: loaded.loaded.slots }), method: 'synthetic' });
+  const base = sectionBase({
+    ...assembleSolveInput({ scene: loaded.loaded.scene, taskKind: 'section', slots: loaded.loaded.slots }),
+    method: 'synthetic',
+  });
   return rebuild(base, {
     points: {
       ...base.points,
@@ -26,7 +29,11 @@ function tetrahedron() {
 }
 const snapshot = tetrahedron();
 const division = (point: string, a: string, b: string, t: string): Claim => ({ kind: 'division', point, a, b, t: q(t) });
-const area = (triangle: readonly [string, string, string], value: string): Claim => ({ kind: 'triangle-area-sq', triangle, value: q(value) });
+const area = (triangle: readonly [string, string, string], value: string): Claim => ({
+  kind: 'triangle-area-sq',
+  triangle,
+  value: q(value),
+});
 
 describe('triangles with a common angle', () => {
   const binding: RuleBinding = { kind: 'area.common-angle', at: 'B', a: 'A', b: 'C', first: 'M', second: 'N' };
@@ -41,7 +48,13 @@ describe('triangles with a common angle', () => {
 
   it('refuses without any premise and for a point beyond the vertex', () => {
     for (let at = 0; at < premises.length; at++)
-      expect(areaCommonAngle.check(snapshot, binding, premises.filter((_claim, index) => index !== at))).toBeNull();
+      expect(
+        areaCommonAngle.check(
+          snapshot,
+          binding,
+          premises.filter((_claim, index) => index !== at),
+        ),
+      ).toBeNull();
     expect(areaCommonAngle.check(snapshot, binding, [division('M', 'B', 'A', '-1/2'), premises[1], premises[2]])).toBeNull();
   });
 });
@@ -73,13 +86,35 @@ describe('corner cuts of a triangle', () => {
   });
 
   it('refuses a missing premise, a foreign outline and cuts that overlap on a side', () => {
-    for (const at of [0, 1, 2, 4, 5, 6]) expect(sectionAreaTriangleCuts.check(snapshot, binding, premises.filter((_claim, index) => index !== at))).toBeNull();
+    for (const at of [0, 1, 2, 4, 5, 6])
+      expect(
+        sectionAreaTriangleCuts.check(
+          snapshot,
+          binding,
+          premises.filter((_claim, index) => index !== at),
+        ),
+      ).toBeNull();
     expect(sectionAreaTriangleCuts.check(snapshot, { ...binding, outline: ['A', 'M', 'H'] }, premises)).toBeNull();
     expect(
       sectionAreaTriangleCuts.check(
         snapshot,
-        { ...binding, outline: ['A', 'M', 'Q', 'N', 'H'], cuts: [{ corner: 1, incoming: 'M', outgoing: 'Q' }, { corner: 2, incoming: 'N', outgoing: 'H' }] },
-        [premises[0], premises[1], division('Q', 'B', 'C', '2/3'), premises[2], premises[4], area(['B', 'M', 'Q'], '16'), area(['C', 'N', 'H'], '16')],
+        {
+          ...binding,
+          outline: ['A', 'M', 'Q', 'N', 'H'],
+          cuts: [
+            { corner: 1, incoming: 'M', outgoing: 'Q' },
+            { corner: 2, incoming: 'N', outgoing: 'H' },
+          ],
+        },
+        [
+          premises[0],
+          premises[1],
+          division('Q', 'B', 'C', '2/3'),
+          premises[2],
+          premises[4],
+          area(['B', 'M', 'Q'], '16'),
+          area(['C', 'N', 'H'], '16'),
+        ],
       ),
     ).toBeNull();
   });

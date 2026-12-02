@@ -20,7 +20,6 @@ import { solvePreparedSkew } from '../skew/solve';
 import { skewMethodPolicy } from '../skew/methodPolicy';
 import { SKEW_RULES } from '../skew/registry';
 
-
 const limits = { proposals: 50000, combinations: 50000, applications: 512, facts: 512, depth: 40, auxiliaries: 3 };
 const scene = () => templateScene('box', { a: '2', b: '3', c: '4' });
 
@@ -33,7 +32,10 @@ describe('preparation independent of specialized planners', () => {
     expect(solvePreparedAngle(task, { rules: ANGLE_RULES, limits }).status).toBe('proved');
   });
   it('proves native perpendicular directions without the perpendicular recipe planner', () => {
-    const task = preparePerpendicular('prove-lines-perpendicular', assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'A1'], l2: ['A', 'B'] } }));
+    const task = preparePerpendicular(
+      'prove-lines-perpendicular',
+      assembleSolveInput({ scene: scene(), slots: { l1: ['A', 'A1'], l2: ['A', 'B'] } }),
+    );
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
     expect(FIGURE_AUTHORITY.validate(task.source)).toBe(true);
@@ -81,12 +83,12 @@ describe('preparation independent of specialized planners', () => {
     ['tetrahedron-volume', { tetra: ['A', 'B', 'D', 'A1'] }],
   ] as const)('proves %s without the measure recipe selector', (kind, slots) => {
     const task = prepareMeasure(
-        kind,
-        assembleSolveInput({
-          scene: scene(),
-          slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
-        }),
-      );
+      kind,
+      assembleSolveInput({
+        scene: scene(),
+        slots: Object.fromEntries(Object.entries(slots).map(([field, points]) => [field, [...points]])),
+      }),
+    );
     expect(task.status).toBe('ready');
     if (task.status !== 'ready') return;
     expect(task.source).toBeDefined();

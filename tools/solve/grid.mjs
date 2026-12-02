@@ -111,9 +111,7 @@ async function runChild(options) {
         constructed: grid.gridConstructed(options.tier),
         kinds: options.kind ?? undefined,
       });
-      todo = cases
-        .filter((_, at) => at % options.stride === 0)
-        .map((c) => ({ key: c.key, run: () => record.measureGridCase(c) }));
+      todo = cases.filter((_, at) => at % options.stride === 0).map((c) => ({ key: c.key, run: () => record.measureGridCase(c) }));
     }
     const pending = todo.filter((item) => !done.has(item.key));
     for (const item of pending.slice(0, options.batch)) {

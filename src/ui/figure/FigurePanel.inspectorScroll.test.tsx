@@ -65,7 +65,9 @@ it('uses one mathematical inspector title and one labelled way back to the figur
   await render(state, [{ kind: 'point', id: state.scene.points[0].id }]);
   expect(container!.querySelectorAll('.context-panel__head strong')).toHaveLength(1);
   expect(container!.querySelector('.figure-identity')).toBeNull();
-  const back = [...container!.querySelectorAll<HTMLButtonElement>('.context-panel__head .btn')].find((b) => b.textContent?.includes('Обзор фигуры'));
+  const back = [...container!.querySelectorAll<HTMLButtonElement>('.context-panel__head .btn')].find((b) =>
+    b.textContent?.includes('Обзор фигуры'),
+  );
   expect(back).toBeDefined();
   const choose = container!.querySelector<HTMLButtonElement>('.context-panel__head .popover__button')!;
   expect(choose.textContent).toContain('Другой объект');

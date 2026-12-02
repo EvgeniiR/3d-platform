@@ -2,7 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { add, cross, dot, length, scale, sub, type Vec } from '../../../geometry/vec';
 import { mix, shadow } from '../../fx/geo';
 import { trapCross } from './claims';
-import { CUBE_V, HALF, PAGE, R_DIAG, cubePoints, letterAt, project, pyramidPoints, stageRect, turned, viewOf, type CubeVertex, type PyramidPoint } from './model';
+import {
+  CUBE_V,
+  HALF,
+  PAGE,
+  R_DIAG,
+  cubePoints,
+  letterAt,
+  project,
+  pyramidPoints,
+  stageRect,
+  turned,
+  viewOf,
+  type CubeVertex,
+  type PyramidPoint,
+} from './model';
 import { BASE, HOME, OFF_HEX, PYRAMID_SUN, STEPS } from './story';
 import { compile } from '../../engine/timeline';
 
@@ -266,7 +280,9 @@ describe('the final drawing, on the frame it is read on', () => {
   });
 
   it('keeps a point off a line at least 20 px from it', () => {
-    const gaps = names.flatMap((name) => lines.filter((line) => !onLine(name, line)).map((line) => toSegment(px[name], px[line[0]], px[line[1]])));
+    const gaps = names.flatMap((name) =>
+      lines.filter((line) => !onLine(name, line)).map((line) => toSegment(px[name], px[line[0]], px[line[1]])),
+    );
     expect(Math.min(...gaps)).toBeGreaterThanOrEqual(20);
   });
 

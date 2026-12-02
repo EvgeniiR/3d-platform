@@ -91,7 +91,6 @@ export function useSavedSolutionProgress(options: Options) {
       const progress = state.solutionProgress;
       restoreLock.current = token;
       setPending({ token, progress, requestKey: request?.key });
-
     } else if (compatibility !== 'absent') {
       rejectedInitial.current = true;
       setNotice(tr('Сохранённый прогресс разбора не подходит к текущей задаче. Откройте новый разбор.'));
@@ -249,16 +248,7 @@ export function useSavedSolutionProgress(options: Options) {
     // Published proof identity is checked before adopting reveal. The snapshot changes on
     // each completed worker command; callbacks are workspace wiring, not mathematical inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    currentPending,
-    request?.key,
-    solution,
-    diagnostics,
-    ordinaryError,
-    argumentResult,
-    argumentIntent,
-    state,
-  ]);
+  }, [currentPending, request?.key, solution, diagnostics, ordinaryError, argumentResult, argumentIntent, state]);
 
   useEffect(() => {
     if (!hydrated || initialized.current !== token || restoreLock.current === token || currentPending || state.dragging) return;
@@ -280,9 +270,7 @@ export function useSavedSolutionProgress(options: Options) {
             walkthrough: captureWalkthroughProgress(
               state,
               solution,
-              selected && selected.key === request?.key
-                ? { kind: 'argument', argument: selected.intent }
-                : { kind: 'ordinary' },
+              selected && selected.key === request?.key ? { kind: 'argument', argument: selected.intent } : { kind: 'ordinary' },
               diagnostics,
             ),
           }
@@ -306,18 +294,7 @@ export function useSavedSolutionProgress(options: Options) {
       dispatch({ type: 'set-solution-progress', documentId: state.documentId, progress: checked.progress });
     // The captures are whitelist projections. Current document state is intentionally read
     // here: the reducer owns durable disclosure updates after each real reveal action.
-  }, [
-    hydrated,
-    token,
-    currentPending,
-    state,
-    source,
-    selected,
-    request?.key,
-    solution,
-    diagnostics,
-    dispatch,
-  ]);
+  }, [hydrated, token, currentPending, state, source, selected, request?.key, solution, diagnostics, dispatch]);
 
   return {
     notice,

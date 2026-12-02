@@ -52,8 +52,9 @@ export function sectionTraceProofCertificate(snapshot: ProofSnapshot, proof: Rep
     ancestors.add(id);
     queue.push(...app.premises.map((ref) => ref.app));
   }
-  const nativeEdges = snapshot.figure ? sectionNativeFaces(snapshot.figure).flatMap((face) =>
-    face.map((point, at): LineRef => [point, face[(at + 1) % face.length]])) : [];
+  const nativeEdges = snapshot.figure
+    ? sectionNativeFaces(snapshot.figure).flatMap((face) => face.map((point, at): LineRef => [point, face[(at + 1) % face.length]]))
+    : [];
   const events: { event: SectionTraceEvent; application: string }[] = [];
   for (const app of proof.applications) {
     if (!ancestors.has(app.id)) continue;
@@ -71,15 +72,12 @@ export function sectionTraceProofCertificate(snapshot: ProofSnapshot, proof: Rep
         },
       });
     else if (binding.kind === 'construction.line-intersection') {
-      const edge = boundary.binding.placements.find((role) => role.point === binding.point)?.edge ??
+      const edge =
+        boundary.binding.placements.find((role) => role.point === binding.point)?.edge ??
         [binding.first, binding.second].find((line) => nativeEdges.some((native) => edgeKey(native) === edgeKey(line)));
       if (!edge) continue;
       const through =
-        edgeKey(binding.first) === edgeKey(edge)
-          ? binding.second
-          : edgeKey(binding.second) === edgeKey(edge)
-            ? binding.first
-            : null;
+        edgeKey(binding.first) === edgeKey(edge) ? binding.second : edgeKey(binding.second) === edgeKey(edge) ? binding.first : null;
       if (through)
         events.push({
           application: app.id,

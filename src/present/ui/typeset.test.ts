@@ -27,7 +27,10 @@ describe('the typesetter', () => {
   ])('ties %s in English', (source, set) => expect(typeset(source, 'en')).toBe(tie(set)));
 
   it('leaves the words themselves alone, whatever it ties', () => {
-    for (const text of ['Не всегда: ребро вглубь меняется, а ребро, параллельное листу, — нет.', 'то и на самом деле (и середины): по ним и строим.']) {
+    for (const text of [
+      'Не всегда: ребро вглубь меняется, а ребро, параллельное листу, — нет.',
+      'то и на самом деле (и середины): по ним и строим.',
+    ]) {
       expect(typeset(text, 'ru').replaceAll(' ', ' ')).toBe(text);
     }
   });

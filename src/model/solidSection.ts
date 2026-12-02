@@ -278,7 +278,9 @@ function parallelCut(
       shape: 'parallel-to-axis',
       polygon: [left, right, vAdd(right, axis.direction), vAdd(left, axis.direction)],
     },
-    note: tr('Плоскость параллельна оси цилиндра: сечение — прямоугольник, высота которого равна высоте цилиндра, а ширина — хорде основания.'),
+    note: tr(
+      'Плоскость параллельна оси цилиндра: сечение — прямоугольник, высота которого равна высоте цилиндра, а ширина — хорде основания.',
+    ),
   };
 }
 
@@ -289,11 +291,7 @@ function parallelCut(
  * With n_b the part of the normal inside the base plane and c = n·(A − P), the plane meets the base
  * plane in a line at distance |c|/|n_b| from the base centre; |n_b|² = |n|² − (n·d)²/|d|².
  */
-function apexCut(
-  body: Extract<BodyGeometry, { kind: 'cone' }>,
-  axis: { from: V3; to: V3; direction: V3 },
-  plane: Plane,
-): SolidSection {
+function apexCut(body: Extract<BodyGeometry, { kind: 'cone' }>, axis: { from: V3; to: V3; direction: V3 }, plane: Plane): SolidSection {
   const level = vDot(plane.normal, vSub(axis.from, plane.point));
   const alongAxis = radDiv(vDot(plane.normal, axis.direction), vLenSq(axis.direction));
   if (alongAxis === null) return { ok: false, kind: 'inexact', reason: tr('положение плоскости не выражается точно') };

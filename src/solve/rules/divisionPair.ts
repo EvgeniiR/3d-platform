@@ -37,9 +37,11 @@ export const metricDivisionPair = makeRule({
           // Only the facts about this endpoint are examined; the others are not charged.
           if (!('point' in claim) || claim.point !== point) continue;
           if (!view.spend()) return;
-          if (carrier.includes(point)
-            ? claim.kind === 'on-line' && sameLine(claim.line, carrier)
-            : claim.kind === 'division' && sameLine([claim.a, claim.b], carrier))
+          if (
+            carrier.includes(point)
+              ? claim.kind === 'on-line' && sameLine(claim.line, carrier)
+              : claim.kind === 'division' && sameLine([claim.a, claim.b], carrier)
+          )
             witnesses[at].push(claim);
         }
       }

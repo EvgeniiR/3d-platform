@@ -342,32 +342,63 @@ it('runs a structural quantity join before a general fact-driven enumerator', as
   const { templateScene } = await import('../../test/scenes');
   const visits: string[] = [];
   const registry = [
-    { ...metricPythagoras, backward: undefined, theorem: { ...metricPythagoras.theorem!, *inverse() { visits.push('structural'); } } },
-    { ...metricPythagorasLeg, theorem: { ...metricPythagorasLeg.theorem!, backwardEarly: undefined,
-      inverse: undefined, reads: undefined, backwardFacts: true as const },
+    {
+      ...metricPythagoras,
+      backward: undefined,
+      theorem: {
+        ...metricPythagoras.theorem!,
+        *inverse() {
+          visits.push('structural');
+        },
+      },
+    },
+    {
+      ...metricPythagorasLeg,
+      theorem: {
+        ...metricPythagorasLeg.theorem!,
+        backwardEarly: undefined,
+        inverse: undefined,
+        reads: undefined,
+        backwardFacts: true as const,
+      },
       *backward(view: Parameters<NonNullable<typeof metricPythagorasLeg.backward>>[0]) {
         visits.push('general');
-        while (view.spend()) { /* A large original role enumeration consumes this slice. */ }
-      } },
+        while (view.spend()) {
+          /* A large original role enumeration consumes this slice. */
+        }
+      },
+    },
   ];
   const snapshot = ordinaryConstructorFrame(createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {}, 'definition-arena-v1')!)!;
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }], limits: { work: 128 } });
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }],
+    limits: { work: 128 },
+  });
   while (search.diagnostics().state === 'running') search.resume(16);
   expect(visits[0]).toBe('structural');
 });
-
 
 it('offers original relational roles before generic geometry and preserves the requested target hint', async () => {
   const { metricPythagoras } = await import('../rules/pilotMetric');
   const { templateScene } = await import('../../test/scenes');
   const visits: string[] = [];
   const root: ClaimPattern = { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] };
-  const registry = [{ ...metricPythagoras, theorem: undefined,
-    backwardKinds: ['orthogonal-directions' as const],
-    *backward() { visits.push('original-role'); } }];
+  const registry = [
+    {
+      ...metricPythagoras,
+      theorem: undefined,
+      backwardKinds: ['orthogonal-directions' as const],
+      *backward() {
+        visits.push('original-role');
+      },
+    },
+  ];
   const snapshot = ordinaryConstructorFrame(createFigureSnapshot(templateScene('cube', { a: '4' }), [], {}, {}, 'definition-arena-v1')!)!;
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
@@ -376,12 +407,18 @@ it('offers original relational roles before generic geometry and preserves the r
     visits.push('generic');
     while (!view.spend()) yield { kind: 'checkpoint' };
   }
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-    roots: [root], discover, limits: { work: 128 } });
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [root],
+    discover,
+    limits: { work: 128 },
+  });
   while (search.diagnostics().state === 'running') search.resume(16);
   expect(visits.slice(0, 2)).toEqual(['original-role', 'generic']);
 });
-
 
 it('does not wake an inverse which has not inspected checked facts', async () => {
   const { metricPythagoras, metricPythagorasLeg } = await import('../rules/pilotMetric');
@@ -396,14 +433,32 @@ it('does not wake an inverse which has not inspected checked facts', async () =>
       yield { kind: 'row', obligation: { binding: { kind: 'source.admit', source }, premises: [], conditions: [] } };
     }
   }
-  function* unread(): IncrementalGeometryCursor { unrelatedVisits++; }
-  const registry = [ANGLE_RULES.find((rule) => rule.id === 'source.admit')!,
-    { ...metricPythagoras, backward: undefined, theorem: { ...metricPythagoras.theorem!, inverse: reading, reads: ['length-sq'] as const } },
-    { ...metricPythagorasLeg, backward: undefined, theorem: { ...metricPythagorasLeg.theorem!, inverse: unread, reads: ['length-sq'] as const } }];
+  function* unread(): IncrementalGeometryCursor {
+    unrelatedVisits++;
+  }
+  const registry = [
+    ANGLE_RULES.find((rule) => rule.id === 'source.admit')!,
+    {
+      ...metricPythagoras,
+      backward: undefined,
+      theorem: { ...metricPythagoras.theorem!, inverse: reading, reads: ['length-sq'] as const },
+    },
+    {
+      ...metricPythagorasLeg,
+      backward: undefined,
+      theorem: { ...metricPythagorasLeg.theorem!, inverse: unread, reads: ['length-sq'] as const },
+    },
+  ];
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }], limits: { work: 256 } });
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [{ kind: 'length-sq', segment: ['B', 'C1'] }],
+    limits: { work: 256 },
+  });
   while (search.diagnostics().state === 'running') search.resume(16);
   expect(workspace.facts.some((claim) => claim.kind === 'length-sq')).toBe(true);
   expect(search.diagnostics().factDispatches).toBeGreaterThan(0);

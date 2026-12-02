@@ -155,9 +155,7 @@ describe('native point-plane open goal programs', () => {
     if (!volume || volume.binding.kind !== 'volume.base-height') throw Error('Missing independent given-height volume');
     const binding = volume.binding;
     expect([...binding.base].sort()).toEqual(['A', 'B', 'C']);
-    expect(['A', 'B', 'C'].every((point) => holds(found.snapshot, { kind: 'in-plane', point, plane: binding.basePlane }))).toBe(
-      true,
-    );
+    expect(['A', 'B', 'C'].every((point) => holds(found.snapshot, { kind: 'in-plane', point, plane: binding.basePlane }))).toBe(true);
     const areaPort = volume.premises[0],
       area = found.store[areaPort.app].outputs[areaPort.output],
       heightPort = volume.premises.at(-1)!,

@@ -166,7 +166,12 @@ describe('a malformed plane record is refused under its path', () => {
   });
 
   it('refuses the same plane written twice', () => {
-    const errors = findings(authored(POINTS, [{ plane: [], form: 'coordinate-xy', target: SPACE }, { plane: [], form: 'coordinate-xy', target: SPACE }]));
+    const errors = findings(
+      authored(POINTS, [
+        { plane: [], form: 'coordinate-xy', target: SPACE },
+        { plane: [], form: 'coordinate-xy', target: SPACE },
+      ]),
+    );
     expect(errors.map((issue) => issue.path)).toContain('scene.sections[1]');
   });
 
@@ -175,8 +180,16 @@ describe('a malformed plane record is refused under its path', () => {
   it.each([
     ['a point on a plane with no solved axis', { kind: 'on-plane', refs: ['A', 'B', 'C'], first: '1', second: '2' }, 'solve'],
     ['a point on a plane with an unknown axis', { kind: 'on-plane', refs: ['A', 'B', 'C'], solve: 'w', first: '1', second: '2' }, 'solve'],
-    ['a point on a plane with a coordinate that is not a number', { kind: 'on-plane', refs: ['A', 'B', 'C'], solve: 'z', first: 7, second: '2' }, 'first'],
-    ['a point on a coordinate plane with a point listed', { kind: 'on-plane', refs: ['A'], form: 'coordinate-xy', solve: 'z', first: '1', second: '2' }, 'refs'],
+    [
+      'a point on a plane with a coordinate that is not a number',
+      { kind: 'on-plane', refs: ['A', 'B', 'C'], solve: 'z', first: 7, second: '2' },
+      'first',
+    ],
+    [
+      'a point on a coordinate plane with a point listed',
+      { kind: 'on-plane', refs: ['A'], form: 'coordinate-xy', solve: 'z', first: '1', second: '2' },
+      'refs',
+    ],
   ])('refuses %s', (_, def, field) => {
     const errors = point(def);
     expect(errors.length).toBeGreaterThan(0);
@@ -184,7 +197,9 @@ describe('a malformed plane record is refused under its path', () => {
   });
 
   it('keeps a point on a plane whose coordinate does not evaluate, and says so', () => {
-    const parsed = parseDocument(authored([...POINTS, { name: 'E', def: { kind: 'on-plane', refs: ['A', 'B', 'C'], solve: 'z', first: 'x+', second: '2' } }], []));
+    const parsed = parseDocument(
+      authored([...POINTS, { name: 'E', def: { kind: 'on-plane', refs: ['A', 'B', 'C'], solve: 'z', first: 'x+', second: '2' } }], []),
+    );
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.warnings.some((issue) => issue.path.includes('first'))).toBe(true);
   });
@@ -196,7 +211,8 @@ describe('a malformed plane record is refused under its path', () => {
 });
 
 describe('the base of the offset drawing', () => {
-  const withBase = (projectionBase: unknown) => authored(POINTS, [{ plane: ['A', 'B', 'C'], target: SPACE, name: 'α' }], { presentation: { projectionBase } });
+  const withBase = (projectionBase: unknown) =>
+    authored(POINTS, [{ plane: ['A', 'B', 'C'], target: SPACE, name: 'α' }], { presentation: { projectionBase } });
 
   it.each([
     [{ kind: 'coordinate-plane', plane: 'xy' }],

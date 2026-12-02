@@ -184,13 +184,15 @@ it('classifies nested declared subcarriers without granting incidence to coordin
   });
   expect(definitionOnLine(nested, 'T', ['A', 'B'])).toBe(true);
   expect(definitionOnLine(nested, 'X', ['A', 'B'])).toBe(true);
-  const changed = freezeSnapshot({ ...nested, points: { ...nested.points,
-    K: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'C' } },
-  } });
+  const changed = freezeSnapshot({
+    ...nested,
+    points: { ...nested.points, K: { origin: 'auxiliary', definition: { kind: 'midpoint', a: 'A', b: 'C' } } },
+  });
   expect(definitionOnLine(changed, 'T', ['A', 'B'])).toBe(false);
-  const circular = { ...nested, points: { ...nested.points,
-    K: { origin: 'auxiliary' as const, definition: { kind: 'midpoint' as const, a: 'A', b: 'T' } },
-  } };
+  const circular = {
+    ...nested,
+    points: { ...nested.points, K: { origin: 'auxiliary' as const, definition: { kind: 'midpoint' as const, a: 'A', b: 'T' } } },
+  };
   expect(definitionOnLine(circular, 'T', ['A', 'B'])).toBe(false);
   const alias = { ...nested, points: { ...nested.points, Q: { ...nested.points.A } } };
   expect(definitionOnLine(alias, 'Q', ['A', 'B'])).toBe(false);

@@ -332,10 +332,12 @@ export function similarities(scene: Scene): Similarity[] {
   const shapes: Shape[] = [];
   if (facts.hull) shapes.push({ host: { kind: 'figure' }, corners: cornersOf(facts.hull.faces) });
   for (const found of resolvedPolyhedraOf(scene)) {
-    if (found.error === null && found.faces.length > 0) shapes.push({ host: { kind: 'polyhedron', id: found.id }, corners: cornersOf(found.faces) });
+    if (found.error === null && found.faces.length > 0)
+      shapes.push({ host: { kind: 'polyhedron', id: found.id }, corners: cornersOf(found.faces) });
   }
   for (const [id, geometry] of facts.geometries) {
-    if (geometry.kind === 'cone') shapes.push({ host: { kind: 'body', id }, cone: { apex: geometry.apex, base: geometry.base, radiusSq: geometry.radiusSq } });
+    if (geometry.kind === 'cone')
+      shapes.push({ host: { kind: 'body', id }, cone: { apex: geometry.apex, base: geometry.base, radiusSq: geometry.radiusSq } });
   }
   const found: Similarity[] = [];
   for (let i = 0; i < shapes.length; i += 1) {

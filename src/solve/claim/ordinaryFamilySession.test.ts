@@ -200,12 +200,19 @@ it('continues original discovery when a matched fact has no permitted root produ
   expect(owner.supports).toHaveLength(0);
 });
 
-
 it('replaces a source job when its original proposer changes', () => {
   const options = { task: task('proposer-cache-contract'), rules: METRIC_RULES, authority: FIGURE_AUTHORITY };
   const original = ordinaryFamilySession(options);
   const first = METRIC_RULES[0];
-  const rules = [{ ...first, *propose() { return; } }, ...METRIC_RULES.slice(1)];
+  const rules = [
+    {
+      ...first,
+      *propose() {
+        return;
+      },
+    },
+    ...METRIC_RULES.slice(1),
+  ];
   const changed = ordinaryFamilySession({ ...options, rules });
   expect(changed.id).not.toBe(original.id);
   expect(original.diagnostics().cancelled).toBe(true);
@@ -225,7 +232,12 @@ it('keeps the primary source job when rival slots fill and evicts old source gro
 });
 
 it('reports slice progress that equals the full diagnostics after every advance', () => {
-  const owner = createOrdinaryFamilySession({ task: task('progress-contract'), rules: METRIC_RULES, authority: FIGURE_AUTHORITY, limits: { proposals: 64, depth: 2 } });
+  const owner = createOrdinaryFamilySession({
+    task: task('progress-contract'),
+    rules: METRIC_RULES,
+    authority: FIGURE_AUTHORITY,
+    limits: { proposals: 64, depth: 2 },
+  });
   for (let slice = 0; slice < 24; slice++) {
     const returned = owner.advance(3);
     const full = owner.diagnostics();

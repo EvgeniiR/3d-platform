@@ -62,7 +62,10 @@ export class TraceBoundaryBuilder {
     const share = this.shares.get(point),
       end = share && divisionEnd(share);
     if (!share || !end || !this.native.some((face) => face.includes(end)) || !this.s.construct(end)) return null;
-    this.s.add({ kind: 'position.endpoint-identification', point, endpoint: end, plane: this.question.plane }, [share, member(point, this.question.plane)]);
+    this.s.add({ kind: 'position.endpoint-identification', point, endpoint: end, plane: this.question.plane }, [
+      share,
+      member(point, this.question.plane),
+    ]);
     return end;
   }
   register(d: Division) {

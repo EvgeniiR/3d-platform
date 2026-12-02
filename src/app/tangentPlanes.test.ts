@@ -272,9 +272,10 @@ describe('the tangent plane that starts from the body', () => {
     const state = solid('sphere', '5', { O: ['0', '0', '0'], P: ['3', '4', '0'], Q: ['1', '1', '1'] });
     const id = (name: string) => state.scene.points.find((point) => point.name === name)!.id;
     const pair = (name: string) =>
-      multiObjectActions(objectContext(state), [{ kind: 'body', id: bodyOf(state).id }, { kind: 'point', id: id(name) }]).find(
-        (action) => action.id === 'tangent-plane-at',
-      );
+      multiObjectActions(objectContext(state), [
+        { kind: 'body', id: bodyOf(state).id },
+        { kind: 'point', id: id(name) },
+      ]).find((action) => action.id === 'tangent-plane-at');
     expect(pair('P')?.disabled).toBeFalsy();
     expect(pair('Q')?.disabled).toBe(true);
     expect(pair('Q')?.hint).toMatch(/не лежит/);

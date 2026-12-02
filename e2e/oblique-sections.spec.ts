@@ -14,17 +14,14 @@ import { libraryButton, libraryDialog, openObjectCatalog, revealMeasures, waitFo
 type Page = import('@playwright/test').Page;
 
 /** A round body with a section through three points of its own, loaded as a document. */
-async function openCut(
-  page: Page,
-  body: 'cylinder' | 'cone',
-  points: readonly (readonly [string, string, string])[],
-): Promise<void> {
+async function openCut(page: Page, body: 'cylinder' | 'cone', points: readonly (readonly [string, string, string])[]): Promise<void> {
   let state = reducer(createInitialState(), { type: 'set-template', id: body });
   state = reducer(state, { type: 'set-template-param', key: 'r', value: body === 'cylinder' ? '2' : '3' });
   state = reducer(state, { type: 'set-template-param', key: 'h', value: '6' });
   let scene = state.scene;
   const names = ['P', 'Q', 'R'];
-  for (const [index, [x, y, z]] of points.entries()) scene = addPoint(scene, { name: names[index], role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+  for (const [index, [x, y, z]] of points.entries())
+    scene = addPoint(scene, { name: names[index], role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
   const target = scene.bodies[0].id;
   scene = withSection(scene, { refs: scene.points.filter((point) => names.includes(point.name)).map((point) => point.id) }, target);
   state = { ...state, scene };
@@ -52,7 +49,11 @@ test('an ellipse whole inside a cylinder is drawn, has an exact area and no vert
   ]);
   await openObjectCatalog(page);
   await page.getByTestId('section-row').click();
-  await expect(inspector(page).getByText(/Эллипс/).first()).toBeVisible();
+  await expect(
+    inspector(page)
+      .getByText(/Эллипс/)
+      .first(),
+  ).toBeVisible();
   await revealMeasures(inspector(page));
   // π r² |n||d| / |n·d| = π · 4 · 6√2 / 6 = 4√2 π, written exactly with its decimal behind ≈.
   await expect(inspector(page).getByText(/4√2π/)).toBeVisible();
@@ -78,7 +79,11 @@ test('a branch of a hyperbola on a cone says the platform does not compute its a
   ]);
   await openObjectCatalog(page);
   await page.getByTestId('section-row').click();
-  await expect(inspector(page).getByText(/Гипербола/).first()).toBeVisible();
+  await expect(
+    inspector(page)
+      .getByText(/Гипербола/)
+      .first(),
+  ).toBeVisible();
   await expect(inspector(page).getByText(/Площадь этого сечения площадка не вычисляет/)).toBeVisible();
   // The net says, beside the sheet, that it does not carry this section.
   await page.locator('.center-tabs').getByRole('button', { name: 'Развёртка', exact: true }).click();

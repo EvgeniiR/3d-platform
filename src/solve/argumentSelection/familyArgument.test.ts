@@ -254,7 +254,12 @@ it('reopens the exact selected section through current replay and publication wi
   vi.spyOn(incrementalSearch, 'createIncrementalSearch').mockImplementation(() => {
     throw Error('No selected theorem rediscovery');
   });
-  const restored = reconstructArgument('section-kind', structuredClone(input), JSON.parse(JSON.stringify(captured.intent)), createArgumentOperation());
+  const restored = reconstructArgument(
+    'section-kind',
+    structuredClone(input),
+    JSON.parse(JSON.stringify(captured.intent)),
+    createArgumentOperation(),
+  );
   expect(restored.status).toBe('published');
   if (restored.status !== 'published') throw Error(JSON.stringify(restored));
   expect(selectedSolution(restored.solution)).toEqual(selectedSolution(published.solution));

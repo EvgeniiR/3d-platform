@@ -2,9 +2,27 @@
 import type { TeachingDomain } from './teachingEnrollment';
 import type { TeachingObjectiveSetup } from './teachingObjective';
 import type { TeachingWeights } from './teachingQuality';
-import type { ApplicationStore, Candidate, EvidenceRef, Claim, Chapter, CompleteProofObjective, GoalProofPolicy,
-  IncompleteMeasurementPolicy, ProofContext, ProofSnapshot, RenderPlan, RenderPolicy, ReplayedProof,
-  RuleRegistry, SearchExecution, SearchLimits, SearchResult, SearchStats, SourceAuthority } from './types';
+import type {
+  ApplicationStore,
+  Candidate,
+  EvidenceRef,
+  Claim,
+  Chapter,
+  CompleteProofObjective,
+  GoalProofPolicy,
+  IncompleteMeasurementPolicy,
+  ProofContext,
+  ProofSnapshot,
+  RenderPlan,
+  RenderPolicy,
+  ReplayedProof,
+  RuleRegistry,
+  SearchExecution,
+  SearchLimits,
+  SearchResult,
+  SearchStats,
+  SourceAuthority,
+} from './types';
 
 export interface CandidateAccounting {
   readonly available: number;
@@ -86,10 +104,7 @@ export interface CompetitionWitnessRank {
   readonly cost: number;
   readonly signature: string;
 }
-export interface CompetitionRequest<
-  Value,
-  Plan extends RenderPlan = RenderPlan,
-> {
+export interface CompetitionRequest<Value, Plan extends RenderPlan = RenderPlan> {
   /** Stable family/question namespace when the admitted plan inventory grows; never proof authority. */
   readonly identity?: string;
   /** Explicit engineering harness observer; absent in the production SolveInput path. */
@@ -174,4 +189,3 @@ export type CompetitionResult<Value, Plan extends RenderPlan = RenderPlan> = {
       readonly stats: SearchStats;
     }
 );
-

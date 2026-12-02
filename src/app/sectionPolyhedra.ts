@@ -107,9 +107,7 @@ export function planSectionPolyhedra(
   };
 }
 
-export type CutOffPyramidPlan =
-  | { ok: false; reason: string }
-  | { ok: true; scene: Scene; id: string; done: boolean; message: string };
+export type CutOffPyramidPlan = { ok: false; reason: string } | { ok: true; scene: Scene; id: string; done: boolean; message: string };
 
 /**
  * The pyramid cut off the figure by a section parallel to its base: the side polyhedron that holds the apex,
@@ -140,13 +138,13 @@ export function planCutOffPyramid(scene: Scene, resolved: ResolvedScene, faces: 
     scene: part.existing ? cut.corners.scene : withPolyhedron(cut.corners.scene, refs),
     id: part.id,
     done,
-    message: done ? tr('Отсечённая пирамида уже построена') : tr('Построена отсечённая пирамида: она гомотетична данной с центром гомотетии в вершине'),
+    message: done
+      ? tr('Отсечённая пирамида уже построена')
+      : tr('Построена отсечённая пирамида: она гомотетична данной с центром гомотетии в вершине'),
   };
 }
 
-export type LowerPolyhedronPlan =
-  | { ok: false; reason: string }
-  | { ok: true; scene: Scene; id: string; refs: string[]; done: boolean };
+export type LowerPolyhedronPlan = { ok: false; reason: string } | { ok: true; scene: Scene; id: string; refs: string[]; done: boolean };
 
 /**
  * The polyhedron on the lower side of a horizontal section: the one whose own vertices (those not in the plane)

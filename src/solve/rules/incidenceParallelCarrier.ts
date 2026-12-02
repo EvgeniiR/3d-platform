@@ -49,7 +49,9 @@ export const incidenceParallelCarrier = makeRule({
   },
   *bindings(view) {
     const kinds = (...wanted: Claim['kind'][]) =>
-      view.byKind ? wanted.flatMap((kind) => (view.byKind!.get(kind) ?? []).map((entry) => entry.claim)) : view.facts.map((entry) => entry.claim);
+      view.byKind
+        ? wanted.flatMap((kind) => (view.byKind!.get(kind) ?? []).map((entry) => entry.claim))
+        : view.facts.map((entry) => entry.claim);
     // A demand-scoped proposer joins only for the memberships that are open goals; without a demand every membership is a candidate.
     const demanded = view.demandedOutputs?.flatMap((goal) => (goal.kind === 'in-plane' ? [goal] : []));
     if (demanded && !demanded.length) return;

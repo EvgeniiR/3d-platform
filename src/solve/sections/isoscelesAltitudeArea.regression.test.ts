@@ -65,10 +65,16 @@ describe('the area of an isosceles section triangle is half the base times the m
 it('builds one altitude of a trapezoid section and keeps the auxiliaries for its lengths', () => {
   let scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
   scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'on-line', a: 'S', b: 'C', t: '1/2' } }).scene;
-  const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['A', 'B', 'K'] } }), method: 'synthetic' as const, chapter: 'polyhedra' as const };
+  const input = {
+    ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['A', 'B', 'K'] } }),
+    method: 'synthetic' as const,
+    chapter: 'polyhedra' as const,
+  };
   const prepared = prepareOrdinarySection(input, 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
   const outcome = solveOrdinarySection(prepared);
-  const feet = new Set(outcome.ordinary.agenda.acquisitions.flatMap((entry) => (entry.request.kind === 'foot-line' && entry.point ? [entry.point] : [])));
+  const feet = new Set(
+    outcome.ordinary.agenda.acquisitions.flatMap((entry) => (entry.request.kind === 'foot-line' && entry.point ? [entry.point] : [])),
+  );
   expect(feet.size).toBe(1);
 });

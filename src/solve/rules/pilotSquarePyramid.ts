@@ -247,12 +247,17 @@ export const pyramidStatedHeight = makeRule({
     dependencies: (binding) => ({ points: [binding.apex, binding.centre], planes: [binding.base] }),
     reads: ['centre', 'polygon-centre'],
     *inverse(view) {
-      const snapshot = view.snapshot(), f = snapshot.figure, goal = view.goal;
+      const snapshot = view.snapshot(),
+        f = snapshot.figure,
+        goal = view.goal;
       if (goal.kind !== 'length-sq' || f?.kind !== 'regular-pyramid' || f.mode !== 'side-height' || !goal.segment.includes(f.apex)) return;
       const centre = goal.segment.find((point) => point !== f.apex);
       if (!centre || !holds(snapshot, { kind: 'polygon-centre', point: centre, cycle: f.base })) return;
       const binding = { kind: 'pyramid.stated-height' as const, apex: f.apex, centre, base: f.basePlane };
-      const centres: Claim[] = [{ kind: 'polygon-centre', point: centre, cycle: f.base }, ...(f.base.length === 4 ? [{ kind: 'centre' as const, point: centre, square: f.base as Square }] : [])];
+      const centres: Claim[] = [
+        { kind: 'polygon-centre', point: centre, cycle: f.base },
+        ...(f.base.length === 4 ? [{ kind: 'centre' as const, point: centre, square: f.base as Square }] : []),
+      ];
       for (const premise of centres) {
         while (!view.spend()) yield { kind: 'checkpoint' };
         yield { kind: 'row', obligation: { binding, premises: [premise], conditions: [] } };

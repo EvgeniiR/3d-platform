@@ -35,11 +35,23 @@ export function useUsageTelemetry({
     if (!hydrated || practice || state.dragging) return;
     const before = previous.current;
     previous.current = { state, documentEpoch };
-    if (!before || before.documentEpoch !== documentEpoch || before.state.documentId !== state.documentId || before.state.revision === state.revision) return;
+    if (
+      !before ||
+      before.documentEpoch !== documentEpoch ||
+      before.state.documentId !== state.documentId ||
+      before.state.revision === state.revision
+    )
+      return;
     // Restoring a solution or changing a display preference can advance the revision too.
     const old = before.state;
-    if (old.scene !== state.scene || old.statement !== state.statement || old.taskKind !== state.taskKind ||
-      old.slots !== state.slots || old.scale !== state.scale || old.classVariants !== state.classVariants) {
+    if (
+      old.scene !== state.scene ||
+      old.statement !== state.statement ||
+      old.taskKind !== state.taskKind ||
+      old.slots !== state.slots ||
+      old.scale !== state.scale ||
+      old.classVariants !== state.classVariants
+    ) {
       reportTelemetry('scene-edited');
     }
   }, [hydrated, practice, state, documentEpoch]);

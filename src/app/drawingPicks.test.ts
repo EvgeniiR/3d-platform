@@ -10,7 +10,17 @@ function setup(overrides: Partial<Parameters<typeof drawingPicks>[0]> = {}) {
     state: createInitialState(),
     dispatch: calls.dispatch,
     practice: false,
-    figure: { points: [], segments: [], faces: [], sections: [], circles: [], bodies: [], marks: [], polyhedra: [], containment: NO_CONTAINMENT },
+    figure: {
+      points: [],
+      segments: [],
+      faces: [],
+      sections: [],
+      circles: [],
+      bodies: [],
+      marks: [],
+      polyhedra: [],
+      containment: NO_CONTAINMENT,
+    },
     bodies: [],
     topologyEdges: new Set(['A|B']),
     lookups: {

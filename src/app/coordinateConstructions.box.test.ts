@@ -34,7 +34,8 @@ describe('the rectangular box of a point and the origin', () => {
     expect(violations).toEqual([]);
     // Created in the order of the box's corners, named by what each is: feet on Ox, Oy, Oz are M₁, M₂, M₃.
     expect(names(after)).toEqual(['M', 'O', 'M1', 'M2', 'M4', 'M3', 'M6', 'M5']);
-    const footOn = (axis: 'x' | 'y' | 'z') => after.scene.points.find((point) => point.def.kind === 'foot-line' && point.def.axis === axis)?.name;
+    const footOn = (axis: 'x' | 'y' | 'z') =>
+      after.scene.points.find((point) => point.def.kind === 'foot-line' && point.def.axis === axis)?.name;
     expect([footOn('x'), footOn('y'), footOn('z')]).toEqual(['M1', 'M2', 'M3']);
     expect(after.scene.segments).toHaveLength(12);
     expect(after.scene.points.find((point) => point.name === 'O')?.def).toEqual({ kind: 'origin' });
@@ -67,7 +68,9 @@ describe('the rectangular box of a point and the origin', () => {
     expect(after.scene.points).toHaveLength(4);
     expect(after.scene.segments).toHaveLength(4);
     expect(after.scene.segments.every((segment) => segment.dashed === true)).toBe(true);
-    expect(after.message?.text).toBe('Построен прямоугольник с диагональю OM; новые вершины: O, M₂, M₃; стороны проведены штриховыми линиями');
+    expect(after.message?.text).toBe(
+      'Построен прямоугольник с диагональю OM; новые вершины: O, M₂, M₃; стороны проведены штриховыми линиями',
+    );
     const entry = frameActions(objectContext(before), idOf(before, 'M')).find((action) => action.id === 'coordinate-box')!;
     expect(entry.label).toBe('Достроить прямоугольник с диагональю OM');
     expect(entry.disabled).toBeFalsy();
@@ -134,7 +137,10 @@ describe('the rectangular box of a point and the origin', () => {
   });
 
   it('takes a point already standing at the origin for the origin vertex and makes no twin', () => {
-    const start = lesson([['K', ['0', '0', '0']], ['M', ['3', '4', '0']]]);
+    const start = lesson([
+      ['K', ['0', '0', '0']],
+      ['M', ['3', '4', '0']],
+    ]);
     const after = run(start, { type: 'complete-coordinate-box', box: { kind: 'point', point: idOf(start, 'M') } });
     expect(after.scene.points.filter((point) => point.def.kind === 'origin')).toHaveLength(0);
     expect(after.scene.points).toHaveLength(4);

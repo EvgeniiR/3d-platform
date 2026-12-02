@@ -13,7 +13,11 @@ export const nativeFaceAreaProducer: OrdinaryDiscoveryProducer = {
   *acquire(view) {
     const figure = view.source.figure;
     if (figure?.kind !== 'box') return;
-    const faces = [figure.bottom, figure.top, ...figure.bottom.map((a, i) => [a, figure.bottom[(i + 1) % 4], figure.top[(i + 1) % 4], figure.top[i]])];
+    const faces = [
+      figure.bottom,
+      figure.top,
+      ...figure.bottom.map((a, i) => [a, figure.bottom[(i + 1) % 4], figure.top[(i + 1) % 4], figure.top[i]]),
+    ];
     for (const face of faces) {
       if (!view.spend()) return;
       const cycle = face as Square;
@@ -22,7 +26,8 @@ export const nativeFaceAreaProducer: OrdinaryDiscoveryProducer = {
         .find((claim) => holds(view.source, claim));
       if (!shape) continue;
       // A face of the box that is not a square is a rectangle by the definition of the box, without premises.
-      if (shape.kind === 'shape') yield { kind: 'row', obligation: { binding: { kind: 'definition.native-rectangle', cycle }, premises: [], conditions: [] } };
+      if (shape.kind === 'shape')
+        yield { kind: 'row', obligation: { binding: { kind: 'definition.native-rectangle', cycle }, premises: [], conditions: [] } };
       const obligation: BackwardObligation = {
         binding: { kind: 'section.area-rectangle', cycle },
         premises: [

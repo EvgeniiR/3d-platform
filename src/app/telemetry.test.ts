@@ -65,9 +65,12 @@ describe('anonymous telemetry reporter', () => {
       }),
     );
     for (const call of request.mock.calls.slice(2)) {
-      expect(call).toEqual(['/api/telemetry/stereometry', expect.objectContaining({
-        body: `{"event":"solution-prepared","browserId":"${BROWSER_ID}"}`,
-      })]);
+      expect(call).toEqual([
+        '/api/telemetry/stereometry',
+        expect.objectContaining({
+          body: `{"event":"solution-prepared","browserId":"${BROWSER_ID}"}`,
+        }),
+      ]);
     }
   });
 
@@ -114,11 +117,14 @@ describe('anonymous telemetry reporter', () => {
     createTelemetryReporter({ ...options, browserId: () => BROWSER_ID })(LANGUAGE_CHANGE_EVENT);
     createTelemetryReporter({ ...options, browserId: () => null })(LANGUAGE_CHANGE_EVENT);
 
-    expect(request).toHaveBeenCalledExactlyOnceWith('/api/telemetry/stereometry', expect.objectContaining({
-      body: JSON.stringify({ event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }),
-      keepalive: true,
-      credentials: 'omit',
-    }));
+    expect(request).toHaveBeenCalledExactlyOnceWith(
+      '/api/telemetry/stereometry',
+      expect.objectContaining({
+        body: JSON.stringify({ event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }),
+        keepalive: true,
+        credentials: 'omit',
+      }),
+    );
   });
 
   it('stays silent in the operator browser from the moment the dashboard marks it', async () => {

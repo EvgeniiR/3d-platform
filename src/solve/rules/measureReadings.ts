@@ -55,10 +55,16 @@ export const measureRatioLengths = makeRule({
 });
 
 /** The scale of the segment between two authored shares of one apex and the chord of their ends: the converse of Thales reads it. */
-function equalSharesScale(snapshot: ProofSnapshot, inner: LineRef, outer: LineRef): Extract<ClaimPattern, { kind: 'directed-scale' }> | null {
+function equalSharesScale(
+  snapshot: ProofSnapshot,
+  inner: LineRef,
+  outer: LineRef,
+): Extract<ClaimPattern, { kind: 'directed-scale' }> | null {
   const shares = (point: string) => {
     const record = snapshot.points[point];
-    return record ? definitionWitnesses(point, record.definition).filter((claim) => claim.kind === 'division' && claim.point === point) : [];
+    return record
+      ? definitionWitnesses(point, record.definition).filter((claim) => claim.kind === 'division' && claim.point === point)
+      : [];
   };
   for (const left of shares(inner[0]) as Extract<Claim, { kind: 'division' }>[])
     for (const right of shares(inner[1]) as Extract<Claim, { kind: 'division' }>[]) {
@@ -66,7 +72,8 @@ function equalSharesScale(snapshot: ProofSnapshot, inner: LineRef, outer: LineRe
       if (!apex) continue;
       const [a, t] = left.a === apex ? [left.b, left.t] : [left.a, radSub(RAD_ONE, left.t)],
         [b, u] = right.a === apex ? [right.b, right.t] : [right.a, radSub(RAD_ONE, right.t)];
-      if (a !== b && sameLine([a, b], outer) && radEq(t, u) && !radIsZero(t)) return { kind: 'directed-scale', first: inner, second: [a, b], scale: t };
+      if (a !== b && sameLine([a, b], outer) && radEq(t, u) && !radIsZero(t))
+        return { kind: 'directed-scale', first: inner, second: [a, b], scale: t };
     }
   return null;
 }
@@ -79,7 +86,8 @@ export const measureRatioScale = makeRule({
     if (!view.early || view.goal.kind !== 'length-ratio-sq') return;
     const { numerator, denominator } = view.goal;
     const scale = equalSharesScale(view.snapshot, numerator, denominator) ?? equalSharesScale(view.snapshot, denominator, numerator);
-    if (scale && view.spend()) yield { binding: { kind: 'measure.ratio-scale', numerator, denominator }, premises: [scale], conditions: [] };
+    if (scale && view.spend())
+      yield { binding: { kind: 'measure.ratio-scale', numerator, denominator }, premises: [scale], conditions: [] };
   },
   theorem: {
     backwardEarly: true,

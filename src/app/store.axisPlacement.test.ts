@@ -29,7 +29,11 @@ describe('a point on a coordinate axis', () => {
     expect(again.scene.points).toHaveLength(1);
     expect(again.message?.text).toBe('Здесь уже есть точка M');
     // A point standing there by another definition takes the place as well.
-    const free = run(figureless(), { type: 'add-derived-point', def: { kind: 'coords', x: '0', y: '0', z: '4' }, name: 'K' }, { type: 'set-mode', mode: 'points' });
+    const free = run(
+      figureless(),
+      { type: 'add-derived-point', def: { kind: 'coords', x: '0', y: '0', z: '4' }, name: 'K' },
+      { type: 'set-mode', mode: 'points' },
+    );
     const onZ = run(free, { type: 'pick-axis', axis: 'z', at: [0, 0, 4.05] });
     expect(onZ.scene.points).toHaveLength(1);
     expect(onZ.message?.text).toBe('Здесь уже есть точка K');
@@ -98,7 +102,12 @@ describe('the snapping step of a point on an axis', () => {
   });
 
   it('keeps the press as typed when snapping is off', () => {
-    const state = run(figureless(), { type: 'set-mode', mode: 'points' }, { type: 'set-face-snap', value: false }, { type: 'pick-axis', axis: 'x', at: [2.37, 0, 0] });
+    const state = run(
+      figureless(),
+      { type: 'set-mode', mode: 'points' },
+      { type: 'set-face-snap', value: false },
+      { type: 'pick-axis', axis: 'x', at: [2.37, 0, 0] },
+    );
     expect(state.scene.points[0].def).toEqual({ kind: 'on-line', axis: 'x', t: '2.37' });
   });
 });

@@ -4,7 +4,25 @@ import type { State } from '../../engine/timeline';
 import { clamp01, direction, mix, shadow } from '../../fx/geo';
 import type { Ball, Ink, Palette, Plate, Ribbon, Rod, ShadowGroup, SheetFrame } from '../../stage/sheetFrame';
 import { trapCross } from './claims';
-import { CUBE_C, CUBE_E, CUBE_F, CUBE_NAMES, CUBE_V, HALF, HOME, PAGE, SUN_H, cubeCentre, discAt, lampOf, pyramidPoints, shadowPt, turned, type CubeVertex, type PyramidPoint } from './model';
+import {
+  CUBE_C,
+  CUBE_E,
+  CUBE_F,
+  CUBE_NAMES,
+  CUBE_V,
+  HALF,
+  HOME,
+  PAGE,
+  SUN_H,
+  cubeCentre,
+  discAt,
+  lampOf,
+  pyramidPoints,
+  shadowPt,
+  turned,
+  type CubeVertex,
+  type PyramidPoint,
+} from './model';
 
 /**
  * The frame: everything on the stage as a pure function of the state. Nothing here keeps a value
@@ -172,7 +190,9 @@ function drawCube(f: Draft, c0: Vec): void {
   const seen = visibleEdgeKeys(faces, frontFaces(faces, c0, { kind: 'parallel', direction: scale(s, -1) }));
 
   // Strokes of the drawing: the visible edges first, the three hidden ones last, as a hand would.
-  const order = CUBE_E.map(([a, b], edge) => ({ a, b, edge, hidden: !seen.has(edgeKey(a, b)) })).sort((p, q) => Number(p.hidden) - Number(q.hidden));
+  const order = CUBE_E.map(([a, b], edge) => ({ a, b, edge, hidden: !seen.has(edgeKey(a, b)) })).sort(
+    (p, q) => Number(p.hidden) - Number(q.hidden),
+  );
   const plain: BodyRod[] = [];
   order.forEach(({ a, b, edge, hidden }, i) => {
     const grown = unitPart(S.inkGrow - i);
@@ -274,7 +294,8 @@ function drawCube(f: Draft, c0: Vec): void {
     const along = sub(shadowOf(l1), shadowOf(l0));
     const m = shadowOf(middle(l0, l1));
     const span = S.lineTrace > VISIBLE && length(along) > 1e-6 ? acrossPage(m, direction(along)) : null;
-    if (span) f.ink.push({ a: mix(m, span[0], S.lineTrace), b: mix(m, span[1], S.lineTrace), w: PAR_LINE, alpha: 0.9 * S.fLine, color: C.teal });
+    if (span)
+      f.ink.push({ a: mix(m, span[0], S.lineTrace), b: mix(m, span[1], S.lineTrace), w: PAR_LINE, alpha: 0.9 * S.fLine, color: C.teal });
   }
   if (S.fPar > VISIBLE) {
     for (const [a, b] of DEPTH_EDGES) over(W[a], W[b], C.tealRod, 2, S.fPar);
@@ -391,7 +412,10 @@ function drawCube(f: Draft, c0: Vec): void {
       f.ribbon(f.sourceOf(high), high, [C.ray, 0.1 * k], [C.ray, k], 2.2);
       f.ribbon(high, Z, [C.ray, k], [C.rayLow, k], 2.2);
       const beat = (from: number) => 0.09 * Math.sin(Math.PI * clamp01(S.fBeat - from));
-      f.balls.push({ c: X, r: 0.1 + beat(0), color: C.redRod, alpha: k, shadow: 0 }, { c: Y, r: 0.1 + beat(1), color: C.tealRod, alpha: k, shadow: 0 });
+      f.balls.push(
+        { c: X, r: 0.1 + beat(0), color: C.redRod, alpha: k, shadow: 0 },
+        { c: Y, r: 0.1 + beat(1), color: C.tealRod, alpha: k, shadow: 0 },
+      );
     }
   }
   // Two diagonals that truly cross: the point stays whatever the sun does.
@@ -456,13 +480,42 @@ function drawFronts(f: Draft, W: Record<CubeVertex, Vec>): void {
     return add([x * HALF, y * HALF, z * HALF], CUBE_C);
   };
   if (S.ghost > VISIBLE) {
-    for (const [a, b] of CUBE_E) f.rods.push({ a: first(a), b: first(b), r: 0.034, sr: 0.03, color: C.copper, alpha: 0.5 * S.ghost, shadow: 0, group: 0, cue: 0, ao: 0 });
+    for (const [a, b] of CUBE_E)
+      f.rods.push({
+        a: first(a),
+        b: first(b),
+        r: 0.034,
+        sr: 0.03,
+        color: C.copper,
+        alpha: 0.5 * S.ghost,
+        shadow: 0,
+        group: 0,
+        cue: 0,
+        ao: 0,
+      });
   }
   FRONT.forEach((name, i) => {
     const next = FRONT[(i + 1) % FRONT.length];
     if (S.frontA > VISIBLE) {
-      f.rods.push({ a: first(name), b: first(next), r: 0.06, sr: 0.03, color: C.tealRod, alpha: S.frontA, shadow: 0, group: 0, cue: 0, ao: 0 });
-      f.ink.push({ a: shadow(first(name), HOME[0], HOME[1]), b: shadow(first(next), HOME[0], HOME[1]), w: 0.05, alpha: S.frontA, color: C.teal });
+      f.rods.push({
+        a: first(name),
+        b: first(next),
+        r: 0.06,
+        sr: 0.03,
+        color: C.tealRod,
+        alpha: S.frontA,
+        shadow: 0,
+        group: 0,
+        cue: 0,
+        ao: 0,
+      });
+      f.ink.push({
+        a: shadow(first(name), HOME[0], HOME[1]),
+        b: shadow(first(next), HOME[0], HOME[1]),
+        w: 0.05,
+        alpha: S.frontA,
+        color: C.teal,
+      });
     }
     over(W[name], W[next], C.redRod, 1, S.frontB);
   });
@@ -532,7 +585,8 @@ function drawPyramid(f: Draft): void {
   edge('S', 'B', lateral[1]);
   edge('S', 'C', lateral[2]);
   const thin = (a: PyramidPoint, b: PyramidPoint, g: number) => {
-    if (g * inner > VISIBLE) f.rods.push({ a: W[a], b: W[b], r: 0.03, sr: 0.03, color: C.tealRod, alpha: S.pyr * g * inner, shadow: 0, group: 0, cue: 0, ao: 0 });
+    if (g * inner > VISIBLE)
+      f.rods.push({ a: W[a], b: W[b], r: 0.03, sr: 0.03, color: C.tealRod, alpha: S.pyr * g * inner, shadow: 0, group: 0, cue: 0, ao: 0 });
   };
   thin('B', 'M', medians[0]);
   thin('A', 'N', medians[1]);

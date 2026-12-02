@@ -223,11 +223,13 @@ describe('private analytics report', () => {
     expect(month.body).not.toContain('browser_hash');
     const [stereometry, motion] = month.json<AnalyticsReport>().projects;
     expect(stereometry.project).toBe('stereometry');
-    expect(stereometry.actions).toEqual(expect.arrayContaining([
-      expect.objectContaining({ event: 'solution-prepared', count: 0, browsers: 0 }),
-      expect.objectContaining({ event: 'guide-started', count: 2, browsers: 1 }),
-      expect.objectContaining({ event: 'guide-completed', count: 1, browsers: 1 }),
-    ]));
+    expect(stereometry.actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ event: 'solution-prepared', count: 0, browsers: 0 }),
+        expect.objectContaining({ event: 'guide-started', count: 2, browsers: 1 }),
+        expect.objectContaining({ event: 'guide-completed', count: 1, browsers: 1 }),
+      ]),
+    );
     expect(stereometry.historical).toEqual({ edits: 0, solutions: 1, shares: 0 });
     expect(motion.project).toBe('motion');
     expect(motion.actions.find(({ event }) => event === 'solution-prepared')).toMatchObject({ count: 4, browsers: 2 });

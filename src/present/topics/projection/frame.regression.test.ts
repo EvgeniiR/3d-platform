@@ -7,7 +7,23 @@ import { direction, mix, shadow } from '../../fx/geo';
 import { PALETTES, type Rect } from '../../stage/sheetFrame';
 import { caption, rangeOf, snapSun, type Claim } from './claims';
 import { PAR_LINE, describe as frameOf } from './frame';
-import { CUBE_E, CUBE_NAMES, HALF, PAGE, cubePoints, letterAt, project, pyramidPoints, stageRect, discAt, sunAnchor, sunFromHand, sunFromLine, sunPos, viewOf } from './model';
+import {
+  CUBE_E,
+  CUBE_NAMES,
+  HALF,
+  PAGE,
+  cubePoints,
+  letterAt,
+  project,
+  pyramidPoints,
+  stageRect,
+  discAt,
+  sunAnchor,
+  sunFromHand,
+  sunFromLine,
+  sunPos,
+  viewOf,
+} from './model';
 import { BASE, HOME, STEPS } from './story';
 import { topic } from './topic';
 
@@ -50,7 +66,9 @@ const CLAIMS: Readonly<Record<Claim, (u: number, v: number) => boolean>> = {
   flatEdgeKept: (u, v) => near(length(sub(P(K.A, u, v), P(K.B, u, v))), EDGE),
   faceKept: (u, v) => {
     const [p, q, r, t] = (['D', 'C', 'C1', 'D1'] as const).map((name) => P(K[name], u, v));
-    return near(length(sub(p, q)), EDGE) && near(length(sub(q, r)), EDGE) && near(length(sub(r, t)), EDGE) && near(dot(sub(q, p), sub(t, p)), 0);
+    return (
+      near(length(sub(p, q)), EDGE) && near(length(sub(q, r)), EDGE) && near(length(sub(r, t)), EDGE) && near(dot(sub(q, p), sub(t, p)), 0)
+    );
   },
   angleRight: (u, v) => near(angleOnSheet(u, v), 90, 1e-7),
   angleNotRight: (u, v) => !near(angleOnSheet(u, v), 90, 1e-7),
@@ -106,7 +124,8 @@ describe('the captions, over the whole range of the hand', () => {
         if (!said) throw new Error(`No caption for ${id}`);
         keys.add(said.key);
         if (su < range.u0 - 1e-9 || su > range.u1 + 1e-9 || sv < range.v0 - 1e-9 || sv > range.v1 + 1e-9) failures.add('outside the range');
-        for (const claim of said.checks) if (!CLAIMS[claim](su, sv)) failures.add(`${said.key}:${claim} at (${su.toFixed(3)}, ${sv.toFixed(3)})`);
+        for (const claim of said.checks)
+          if (!CLAIMS[claim](su, sv)) failures.add(`${said.key}:${claim} at (${su.toFixed(3)}, ${sv.toFixed(3)})`);
       }
     }
     expect([...failures]).toEqual([]);
@@ -150,14 +169,16 @@ describe('the frame, for the fixed camera over the range of the sun', () => {
         for (let v = range.v0; v <= range.v1 + 1e-9; v += STEP) {
           const shadows = points.map((p) => P(p, u, v));
           const b = box(shadows, view);
-          if (shadows.some((p) => p[0] < PAGE.x0 || p[0] > PAGE.x1 || p[1] < PAGE.y0 || p[1] > PAGE.y1)) problems.add(`${id}: shadow off the sheet`);
+          if (shadows.some((p) => p[0] < PAGE.x0 || p[0] > PAGE.x1 || p[1] < PAGE.y0 || p[1] > PAGE.y1))
+            problems.add(`${id}: shadow off the sheet`);
           // The view of the ladder goes in on it: what has to stay on the stage there is its rail on the sheet.
           if (!inside(id === 'ratio' ? box([P(K.B, u, v), P(K.C1, u, v)], view) : b)) problems.add(`${id}: shadow out of the stage`);
           if (!(b[2] < body[0] || b[0] > body[2] || b[3] < body[1] || b[1] > body[3])) problems.add(`${id}: the body covers its shadow`);
           const q = sunPos(u, v, sunAnchor(state), state.reach, state.swing);
           const s = project(q, view, rect);
           // The disc (radius 52) is never cut by the table. Only the far corner of the range may tuck it under the title a little.
-          if (s[0] < rect.x + 60 || s[0] + 52 > rect.x + rect.w || rect.y - (s[1] - 52) > 74 || s[1] > rect.y + rect.h - 60) problems.add(`${id}: the sun out of the frame`);
+          if (s[0] < rect.x + 60 || s[0] + 52 > rect.x + rect.w || rect.y - (s[1] - 52) > 74 || s[1] > rect.y + rect.h - 60)
+            problems.add(`${id}: the sun out of the frame`);
           if (s[0] - 52 < body[2] && s[1] + 52 > body[1] && s[1] - 52 < body[3]) problems.add(`${id}: the disc on the body`);
           const c = sunAnchor(state);
           const t = q[2] - c[2];
@@ -175,7 +196,8 @@ describe('the frame, for the fixed camera over the range of the sun', () => {
     const view = viewOf(state);
     const [a, b] = [mix(K.B, K.B1, 0.5), mix(K.D, K.D1, 0.5)];
     const [p, q] = [project(a, view, rect), project(b, view, rect)];
-    const off = (x: readonly [number, number]) => Math.abs((q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const off = (x: readonly [number, number]) =>
+      Math.abs((q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0])) / Math.hypot(q[0] - p[0], q[1] - p[1]);
     for (const point of [a, b]) expect(off(project(P(point, state.u, state.v), view, rect))).toBeLessThan(2);
   });
 
@@ -270,9 +292,11 @@ describe('the trace of `line` at its rest', () => {
         const [{ a, b }] = lines;
         const marks = frame.ink.filter((stroke) => stroke.a === stroke.b);
         if (marks.length !== 3 || marks.some((mark) => !collinear(a, b, mark.a))) problems.add(`off the marks at ${at}`);
-        for (const end of [a, b]) if (end[0] < PAGE.x0 || end[0] > PAGE.x1 || end[1] < PAGE.y0 || end[1] > PAGE.y1) problems.add('off the page');
+        for (const end of [a, b])
+          if (end[0] < PAGE.x0 || end[0] > PAGE.x1 || end[1] < PAGE.y0 || end[1] > PAGE.y1) problems.add('off the page');
         const [p, q] = [project(a, view, rect), project(b, view, rect)];
-        for (const [x, y] of [p, q]) if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) problems.add('off the stage');
+        for (const [x, y] of [p, q])
+          if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) problems.add('off the stage');
         // Much longer than the shadow of the segment, which is a dash of about 60 px at 1024 x 768.
         if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.35 * tall) problems.add(`short at ${at}`);
       }
@@ -286,53 +310,61 @@ describe('the traces of `par` at its rest', () => {
     [1920, 1080],
     [1366, 768],
     [1024, 768],
-  ])('stay long, parallel on the screen and apart, well inside the page and on the stage, at every sun of the hand, on %i x %i', (width, height) => {
-    const rect = stageRect(width, height);
-    const rest = show.timelines[STEPS.findIndex((step) => step.id === 'par')].end;
-    const view = viewOf(rest, rect);
-    const range = rangeOf('par');
-    const page = [PAGE.y0, PAGE.y1].map((y) => project([PAGE.x0, y, 0], view, rect)[1]);
-    const tall = Math.abs(page[1] - page[0]);
-    const problems = new Set<string>();
-    for (let u = range.u0; u <= range.u1 + 1e-9; u += STEP) {
-      for (let v = range.v0; v <= range.v1 + 1e-9; v += STEP) {
-        const [su, sv] = snapSun('par', u, v);
-        const frame = frameOf({ ...rest, u: su, v: sv }, PALETTES.dark);
-        const lines = frame.ink.filter((stroke) => stroke.w === PAR_LINE);
-        if (lines.length !== 4) problems.add(`${lines.length} lines at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
-        // The traces themselves stand well inside the page, clear of its corners.
-        for (const [a, b] of DEPTH) {
-          for (const p of [P(K[a], su, sv), P(K[b], su, sv)]) {
-            if (Math.min(p[0] - PAGE.x0, PAGE.x1 - p[0], p[1] - PAGE.y0, PAGE.y1 - p[1]) < 0.5) problems.add(`a trace near the edge at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
+  ])(
+    'stay long, parallel on the screen and apart, well inside the page and on the stage, at every sun of the hand, on %i x %i',
+    (width, height) => {
+      const rect = stageRect(width, height);
+      const rest = show.timelines[STEPS.findIndex((step) => step.id === 'par')].end;
+      const view = viewOf(rest, rect);
+      const range = rangeOf('par');
+      const page = [PAGE.y0, PAGE.y1].map((y) => project([PAGE.x0, y, 0], view, rect)[1]);
+      const tall = Math.abs(page[1] - page[0]);
+      const problems = new Set<string>();
+      for (let u = range.u0; u <= range.u1 + 1e-9; u += STEP) {
+        for (let v = range.v0; v <= range.v1 + 1e-9; v += STEP) {
+          const [su, sv] = snapSun('par', u, v);
+          const frame = frameOf({ ...rest, u: su, v: sv }, PALETTES.dark);
+          const lines = frame.ink.filter((stroke) => stroke.w === PAR_LINE);
+          if (lines.length !== 4) problems.add(`${lines.length} lines at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
+          // The traces themselves stand well inside the page, clear of its corners.
+          for (const [a, b] of DEPTH) {
+            for (const p of [P(K[a], su, sv), P(K[b], su, sv)]) {
+              if (Math.min(p[0] - PAGE.x0, PAGE.x1 - p[0], p[1] - PAGE.y0, PAGE.y1 - p[1]) < 0.5)
+                problems.add(`a trace near the edge at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
+            }
+          }
+          const merged = caption('par', su, sv)!.key === 'par.merge';
+          const onScreen = lines.map((line) => [project(line.a, view, rect), project(line.b, view, rect)] as const);
+          const angle = ([p, q]: (typeof onScreen)[number]) => Math.atan2(q[1] - p[1], q[0] - p[0]);
+          for (const line of lines) {
+            for (const end of [line.a, line.b])
+              if (end[0] < PAGE.x0 || end[0] > PAGE.x1 || end[1] < PAGE.y0 || end[1] > PAGE.y1) problems.add('off the page');
+          }
+          // Every line long enough to be compared by eye: a good part of the height of the page on the screen.
+          if (onScreen.some(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.35 * tall))
+            problems.add(`short at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
+          for (const [p, q] of onScreen) {
+            for (const [x, y] of [p, q])
+              if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) problems.add('off the stage');
+          }
+          for (const line of onScreen) {
+            const turn = Math.abs(Math.sin(angle(line) - angle(onScreen[0])));
+            if (turn > Math.sin((0.5 * Math.PI) / 180)) problems.add(`not parallel at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
+          }
+          // Clearly apart on the screen, a few widths of a line, unless the caption says that edges have merged.
+          if (!merged) {
+            const [p, q] = onScreen[0];
+            const n = [-(q[1] - p[1]), q[0] - p[0]];
+            const l = Math.hypot(n[0], n[1]);
+            const offsets = onScreen.map(([a]) => (n[0] * (a[0] - p[0]) + n[1] * (a[1] - p[1])) / l).sort((x, y) => x - y);
+            if (offsets.slice(1).some((x, i) => x - offsets[i] < 0.022 * tall))
+              problems.add(`too close on the screen at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
           }
         }
-        const merged = caption('par', su, sv)!.key === 'par.merge';
-        const onScreen = lines.map((line) => [project(line.a, view, rect), project(line.b, view, rect)] as const);
-        const angle = ([p, q]: (typeof onScreen)[number]) => Math.atan2(q[1] - p[1], q[0] - p[0]);
-        for (const line of lines) {
-          for (const end of [line.a, line.b]) if (end[0] < PAGE.x0 || end[0] > PAGE.x1 || end[1] < PAGE.y0 || end[1] > PAGE.y1) problems.add('off the page');
-        }
-        // Every line long enough to be compared by eye: a good part of the height of the page on the screen.
-        if (onScreen.some(([p, q]) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.35 * tall)) problems.add(`short at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
-        for (const [p, q] of onScreen) {
-          for (const [x, y] of [p, q]) if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) problems.add('off the stage');
-        }
-        for (const line of onScreen) {
-          const turn = Math.abs(Math.sin(angle(line) - angle(onScreen[0])));
-          if (turn > Math.sin((0.5 * Math.PI) / 180)) problems.add(`not parallel at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
-        }
-        // Clearly apart on the screen, a few widths of a line, unless the caption says that edges have merged.
-        if (!merged) {
-          const [p, q] = onScreen[0];
-          const n = [-(q[1] - p[1]), q[0] - p[0]];
-          const l = Math.hypot(n[0], n[1]);
-          const offsets = onScreen.map(([a]) => (n[0] * (a[0] - p[0]) + n[1] * (a[1] - p[1])) / l).sort((x, y) => x - y);
-          if (offsets.slice(1).some((x, i) => x - offsets[i] < 0.022 * tall)) problems.add(`too close on the screen at (${su.toFixed(2)}, ${sv.toFixed(2)})`);
-        }
       }
-    }
-    expect([...problems]).toEqual([]);
-  });
+      expect([...problems]).toEqual([]);
+    },
+  );
 });
 
 describe('the sun in the hand, over its whole range', () => {
@@ -421,7 +453,8 @@ describe('the sun under a hand that goes anywhere', () => {
       return [eye, add(eye, add(scale(d, -1), add(scale(r, p), scale(up, q))))];
     };
     const range = rangeOf(id);
-    const sun = (x: number, y: number) => sunFromHand(x, y, range, state.reach, state.swing, lineAt, (p) => project(p, view, rect), sunAnchor(state));
+    const sun = (x: number, y: number) =>
+      sunFromHand(x, y, range, state.reach, state.swing, lineAt, (p) => project(p, view, rect), sunAnchor(state));
     const disc = (u: number, v: number) => project(sunPos(u, v, sunAnchor(state), state.reach, state.swing), view, rect);
     return { range, sun, disc };
   };
@@ -432,7 +465,11 @@ describe('the sun under a hand that goes anywhere', () => {
     const { range, sun } = handOf(id);
     const [mx, my] = [rect.x + rect.w / 2, rect.y + rect.h / 2];
     for (const line of [0, 200, -200, 500, -500, 2000, -2000]) {
-      for (const along of [(k: number) => [mx + k, my + line], (k: number) => [mx + line, my + k], (k: number) => [mx + k, my + k * 0.6 + line]]) {
+      for (const along of [
+        (k: number) => [mx + k, my + line],
+        (k: number) => [mx + line, my + k],
+        (k: number) => [mx + k, my + k * 0.6 + line],
+      ]) {
         let last: readonly [number, number] | null = null;
         for (let k = -FAR; k <= FAR; k += 1) {
           const [x, y] = along(k);
@@ -496,58 +533,64 @@ describe('the frame on a screen of any shape', () => {
     [1366, 768],
     [1920, 1080],
     [2560, 1080],
-  ])('holds the body, its shadow and the disc at every sun of the hand, and the whole sheet in the main view, close or not, on %i x %i', (width, height) => {
-    const rect = stageRect(width, height);
-    const within = ([x, y]: readonly [number, number], margin = 0) =>
-      x - margin >= rect.x && x + margin <= rect.x + rect.w && y - margin >= rect.y - 74 * rect.k && y + margin <= rect.y + rect.h;
-    for (const id of dragSteps) {
-      const state = rest(id);
-      const view = viewOf(state, rect);
-      const body = id === 'edges' ? [PY.A, PY.B, PY.C, PY.S] : Object.values(K);
-      const corners: readonly Vec[] = [
-        [PAGE.x0, PAGE.y0, 0],
-        [PAGE.x1, PAGE.y0, 0],
-        [PAGE.x1, PAGE.y1, 0],
-        [PAGE.x0, PAGE.y1, 0],
-      ];
-      for (const p of body) expect(within(project(p, view, rect))).toBe(true);
-      // Strictly inside the stage, with no allowance for the band: cut by a few pixels the sheet reads as a sheet of another shape.
-      // The high close view goes in on the drawing, and the views of the ribbons and the ladder on what stands before the sheet: they let
-      // it run under the bands on purpose, by far more than a few pixels.
-      if (state.high === 0 && state.ribbons === 0 && state.ladder === 0) {
-        for (const p of corners) {
-          const [x, y] = project(p, view, rect);
-          expect(x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h).toBe(true);
+  ])(
+    'holds the body, its shadow and the disc at every sun of the hand, and the whole sheet in the main view, close or not, on %i x %i',
+    (width, height) => {
+      const rect = stageRect(width, height);
+      const within = ([x, y]: readonly [number, number], margin = 0) =>
+        x - margin >= rect.x && x + margin <= rect.x + rect.w && y - margin >= rect.y - 74 * rect.k && y + margin <= rect.y + rect.h;
+      for (const id of dragSteps) {
+        const state = rest(id);
+        const view = viewOf(state, rect);
+        const body = id === 'edges' ? [PY.A, PY.B, PY.C, PY.S] : Object.values(K);
+        const corners: readonly Vec[] = [
+          [PAGE.x0, PAGE.y0, 0],
+          [PAGE.x1, PAGE.y0, 0],
+          [PAGE.x1, PAGE.y1, 0],
+          [PAGE.x0, PAGE.y1, 0],
+        ];
+        for (const p of body) expect(within(project(p, view, rect))).toBe(true);
+        // Strictly inside the stage, with no allowance for the band: cut by a few pixels the sheet reads as a sheet of another shape.
+        // The high close view goes in on the drawing, and the views of the ribbons and the ladder on what stands before the sheet: they let
+        // it run under the bands on purpose, by far more than a few pixels.
+        if (state.high === 0 && state.ribbons === 0 && state.ladder === 0) {
+          for (const p of corners) {
+            const [x, y] = project(p, view, rect);
+            expect(x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h).toBe(true);
+          }
+        }
+        const range = rangeOf(id);
+        for (const u of [range.u0, range.u1]) {
+          for (const v of [range.v0, range.v1]) {
+            expect(within(project(sunPos(u, v, sunAnchor(state), state.reach, state.swing), view, rect), 52 * rect.k)).toBe(true);
+            for (const p of id === 'ratio' ? [K.B, K.C1] : body) expect(within(project(P(p, u, v), view, rect))).toBe(true);
+          }
         }
       }
-      const range = rangeOf(id);
-      for (const u of [range.u0, range.u1]) {
-        for (const v of [range.v0, range.v1]) {
-          expect(within(project(sunPos(u, v, sunAnchor(state), state.reach, state.swing), view, rect), 52 * rect.k)).toBe(true);
-          for (const p of id === 'ratio' ? [K.B, K.C1] : body) expect(within(project(P(p, u, v), view, rect))).toBe(true);
-        }
-      }
-    }
-  });
+    },
+  );
 
   it.each([
     [1024, 768],
     [1280, 1024],
     [1400, 1050],
     [1920, 1080],
-  ])('never has the disc under the table, at any moment of the show, and the camera does not care for the table, on %i x %i', (width, height) => {
-    const rect = stageRect(width, height);
-    show.timelines.forEach((timeline, index) => {
-      for (let time = 0; time <= timeline.duration; time += 0.1) {
-        const state = stateAt(timeline, time);
-        const view = viewOf(state, rect);
-        expect(viewOf({ ...state, table: 1 - state.table }, rect)).toEqual(view);
-        if (state.table === 0 || state.sunVis < 0.05) continue;
-        const [x] = project(discAt(state), view, rect);
-        expect(x + 52 * rect.k, `${STEPS[index].id} at ${time}`).toBeLessThanOrEqual(rect.x + rect.w);
-      }
-    });
-  });
+  ])(
+    'never has the disc under the table, at any moment of the show, and the camera does not care for the table, on %i x %i',
+    (width, height) => {
+      const rect = stageRect(width, height);
+      show.timelines.forEach((timeline, index) => {
+        for (let time = 0; time <= timeline.duration; time += 0.1) {
+          const state = stateAt(timeline, time);
+          const view = viewOf(state, rect);
+          expect(viewOf({ ...state, table: 1 - state.table }, rect)).toEqual(view);
+          if (state.table === 0 || state.sunVis < 0.05) continue;
+          const [x] = project(discAt(state), view, rect);
+          expect(x + 52 * rect.k, `${STEPS[index].id} at ${time}`).toBeLessThanOrEqual(rect.x + rect.w);
+        }
+      });
+    },
+  );
 
   it('does not move the picture of a 16:9 screen', () => {
     const rect = stageRect(1920, 1080);
@@ -679,7 +722,18 @@ describe('the second sun', () => {
     const shadows = (list: readonly Vec[], u: number, v: number) => list.map((p) => P(p, u, v));
     const cube = CUBE_NAMES.map((name) => K[name]);
     const near = front(cube);
-    const [was, now] = [shadows(near.map((i) => cube[i]), start.u, start.v), shadows(near.map((i) => moved(cube[i])), end.u, end.v)];
+    const [was, now] = [
+      shadows(
+        near.map((i) => cube[i]),
+        start.u,
+        start.v,
+      ),
+      shadows(
+        near.map((i) => moved(cube[i])),
+        end.u,
+        end.v,
+      ),
+    ];
     for (const p of was) expect(now.every((q) => length(sub(p, q)) > 0.1)).toBe(true);
   });
 });

@@ -16,14 +16,23 @@ import { positionNativeOutside } from '../rules/positions';
 import { createIncrementalSearch } from './incrementalSearch';
 
 const context = proofContext({ chapter: 'parallelism', method: 'synthetic', allowBeyondSyllabus: false });
-it.each([['K', 'A1'], ['A1', 'K']] as const)('closes the actual source endpoint A on carrier %s/%s with original evidence', (a, b) => {
+it.each([
+  ['K', 'A1'],
+  ['A1', 'K'],
+] as const)('closes the actual source endpoint A on carrier %s/%s with original evidence', (a, b) => {
   const scene = templateScene('cube', { a: '6' });
   scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'A1', m: '1', n: '2' } });
   const snapshot = createFigureSnapshot(scene, ['A', 'K', 'A1'], {}, {}, 'definition-arena-v1')!;
   const goal: Claim = { kind: 'on-line', point: 'A', line: [a, b] };
   const rules = [sourceAdmit, incidenceDefinition, incidenceAffine, sectionDivisionSolve, positionNativeOutside];
-  const found = solveOrdinaryFixture({ snapshot, rules, authority: FIGURE_AUTHORITY, context, root: goal,
-    goal: (claim) => factKey(claim) === factKey(goal) });
+  const found = solveOrdinaryFixture({
+    snapshot,
+    rules,
+    authority: FIGURE_AUTHORITY,
+    context,
+    root: goal,
+    goal: (claim) => factKey(claim) === factKey(goal),
+  });
   expect(found.status).toBe('proved');
   if (found.status !== 'proved') throw Error(found.reason);
   expect(found.value).toEqual(goal);
@@ -31,11 +40,15 @@ it.each([['K', 'A1'], ['A1', 'K']] as const)('closes the actual source endpoint 
   expect(found.proof.applications.flatMap((app) => app.outputs).some((claim) => factKey(claim) === factKey(expectedDivision))).toBe(true);
   const affine = found.proof.applications.find((app) => app.rule === 'incidence.affine' && factKey(app.outputs[0]) === factKey(goal))!;
   expect(affine.premises).toHaveLength(3);
-  expect(replayOrdinaryAcyclicProgram(found.snapshot, found.candidate, found.store, rules, undefined, FIGURE_AUTHORITY, { context }).ok).toBe(true);
+  expect(
+    replayOrdinaryAcyclicProgram(found.snapshot, found.candidate, found.store, rules, undefined, FIGURE_AUTHORITY, { context }).ok,
+  ).toBe(true);
   for (const port of affine.premises) {
     const missing = { ...found.store };
     delete missing[port.app];
-    expect(replayOrdinaryAcyclicProgram(found.snapshot, found.candidate, missing, rules, undefined, FIGURE_AUTHORITY, { context }).ok).toBe(false);
+    expect(replayOrdinaryAcyclicProgram(found.snapshot, found.candidate, missing, rules, undefined, FIGURE_AUTHORITY, { context }).ok).toBe(
+      false,
+    );
   }
 });
 
@@ -52,18 +65,25 @@ it('does not open unrelated defining carriers from an untrusted mixed-carrier tu
   const binding = { kind: 'incidence.affine', point: 'O', carrier: { kind: 'line', line: ['B', 'D'] } } as const;
   // Proposal rows are untrusted: these true memberships are not the original affine hypothesis roles.
   expect(incidenceAffine.check(snapshot, binding, [birth, ...unrelated])).toBeNull();
-  const rules: RuleRegistry = [sourceAdmit,
+  const rules: RuleRegistry = [
+    sourceAdmit,
     { ...incidenceDefinition, theorem: { ...incidenceDefinition.theorem!, forwardFacts: undefined } },
-    { ...incidenceAffine, theorem: { ...incidenceAffine.theorem!, forwardFacts: undefined } }];
+    { ...incidenceAffine, theorem: { ...incidenceAffine.theorem!, forwardFacts: undefined } },
+  ];
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, rules, FIGURE_AUTHORITY);
-  const agenda = createIncrementalSearch({ workspace, context, registry: rules, authority: FIGURE_AUTHORITY, roots: [goal],
+  const agenda = createIncrementalSearch({
+    workspace,
+    context,
+    registry: rules,
+    authority: FIGURE_AUTHORITY,
+    roots: [goal],
     *discover(view) {
       if (factKey(view.goal as Claim) === factKey(goal))
         yield { kind: 'row', obligation: { binding, premises: [birth, ...unrelated], conditions: [] } };
-    } });
+    },
+  });
   while (agenda.state() === 'running') agenda.resume(16);
   expect(agenda.state()).toBe('closed');
   expect(agenda.roots()).toEqual([]);
-  for (const membership of unrelated)
-    expect(workspace.facts.some((claim) => factKey(claim) === factKey(membership))).toBe(false);
+  for (const membership of unrelated) expect(workspace.facts.some((claim) => factKey(claim) === factKey(membership))).toBe(false);
 });

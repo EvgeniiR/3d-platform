@@ -98,7 +98,9 @@ describe('the strokes of a mark', () => {
       for (const of of [2, 3]) {
         for (const ticks of [1, 2, 3]) {
           const spans = Array.from({ length: of }, (_, index) => {
-            const positions = tickStrokes(from, to, ticks, 6, { index, of }).flatMap((stroke) => stroke.map((p) => dot(sub(p, from), unitAlong)));
+            const positions = tickStrokes(from, to, ticks, 6, { index, of }).flatMap((stroke) =>
+              stroke.map((p) => dot(sub(p, from), unitAlong)),
+            );
             return [Math.min(...positions), Math.max(...positions)];
           });
           for (const [low, high] of spans) {

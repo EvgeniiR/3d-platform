@@ -37,9 +37,9 @@ describe('theorem closure from figure definitions', () => {
           value: radAdd(radSquare(parseExact(a)), radSquare(parseExact(b))),
         });
         expect(found.proof.applications.some((app) => app.rule === 'definition.box')).toBe(true);
-        expect(replay(found.snapshot, found.candidate, found.store, registry, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
-          true,
-        );
+        expect(
+          replay(found.snapshot, found.candidate, found.store, registry, {}, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+        ).toBe(true);
       }
   });
 });

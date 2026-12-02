@@ -245,9 +245,15 @@ export const anglePlanes = makeRule({
 });
 
 /** The old angle fixes its carrier by these three declared points; membership of a new point is evidence. */
-function halfPlaneMemberships(snapshot: ProofSnapshot, binding: Extract<RuleBinding, { kind: 'angle.dihedral-half-plane' }>): Claim[] | null {
+function halfPlaneMemberships(
+  snapshot: ProofSnapshot,
+  binding: Extract<RuleBinding, { kind: 'angle.dihedral-half-plane' }>,
+): Claim[] | null {
   const required: Claim[] = [];
-  for (const [point, reference] of [[binding.first, binding.firstSame], [binding.second, binding.secondSame]]) {
+  for (const [point, reference] of [
+    [binding.first, binding.firstSame],
+    [binding.second, binding.secondSame],
+  ]) {
     if (point === reference) continue;
     const id = planeId([binding.edge[0], binding.edge[1], reference]);
     const declared = snapshot.planes[id];

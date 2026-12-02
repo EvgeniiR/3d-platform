@@ -89,7 +89,8 @@ export function sourceParallel(
         facts.some(
           (right) =>
             right.kind === 'parallel-directions' &&
-            ((sameLine(right.first, via) && sameLine(right.second, second)) || (sameLine(right.second, via) && sameLine(right.first, second))),
+            ((sameLine(right.first, via) && sameLine(right.second, second)) ||
+              (sameLine(right.second, via) && sameLine(right.first, second))),
         )
       ) {
         g.transitive(first, via, second);
@@ -112,7 +113,8 @@ export function sourceParallel(
         const cycle = [a, b, c, d] as const;
         if (new Set(cycle).size !== 4) continue;
         const binding = { kind: 'section.parallelogram' as const, cycle };
-        for (const equality of equalitiesByKey(facts).get(factKey({ kind: 'equal-directed-segments', first: [a, b], second: [d, c] })) ?? []) {
+        for (const equality of equalitiesByKey(facts).get(factKey({ kind: 'equal-directed-segments', first: [a, b], second: [d, c] })) ??
+          []) {
           const checked = sectionParallelogram.check(g.s.snapshot, binding, [equality]);
           if (
             !checked ||
@@ -156,7 +158,9 @@ function thalesParallel(g: TraceBoundaryBuilder, line: LineRef, chord: LineRef, 
     const d = g.shares.get(point);
     return edge.includes(point) || (!!d && sameLine([d.a, d.b], edge));
   };
-  const edge = g.native.flatMap((cycle) => cycle.map((p, at) => [p, cycle[(at + 1) % cycle.length]] as LineRef)).find((e) => line.every((p) => onEdge(p, e)));
+  const edge = g.native
+    .flatMap((cycle) => cycle.map((p, at) => [p, cycle[(at + 1) % cycle.length]] as LineRef))
+    .find((e) => line.every((p) => onEdge(p, e)));
   const first = g.shares.get(chord[0]),
     second = g.shares.get(chord[1]);
   if (!edge || !first || !second) return false;

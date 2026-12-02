@@ -108,9 +108,15 @@ it('keeps authenticated source admission separate from bounded proof completion'
   const { freezeSnapshot } = await import('../claim/identity');
   const { solveOrdinaryFixture } = await import('../claim/ordinaryFixture.testSupport');
   const snapshot = createFigureSnapshot(templateScene('cube', { a: '6' }), ['A', 'B'], {}, {}, 'definition-arena-v1')!;
-  const request = { snapshot, rules: METRIC_RULES, authority: FIGURE_AUTHORITY, context: PILOT_PROOF_CONTEXT,
+  const request = {
+    snapshot,
+    rules: METRIC_RULES,
+    authority: FIGURE_AUTHORITY,
+    context: PILOT_PROOF_CONTEXT,
     root: { kind: 'length-sq' as const, segment: ['A', 'B'] as const },
-    goal: (claim: import('../claim/types').Claim) => claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B') };
+    goal: (claim: import('../claim/types').Claim) =>
+      claim.kind === 'length-sq' && claim.segment.includes('A') && claim.segment.includes('B'),
+  };
   expect(FIGURE_AUTHORITY.validate(snapshot)).toBe(true);
   const stopped = solveOrdinaryFixture({ ...request, limits: { proposals: 0 } });
   expect(stopped).toMatchObject({ status: 'not-found', reason: 'budget' });
@@ -118,8 +124,9 @@ it('keeps authenticated source admission separate from bounded proof completion'
   expect(found.status).toBe('proved');
   if (found.status !== 'proved') throw Error(found.status);
   expect(found.value).toMatchObject({ kind: 'length-sq', value: parseExact('36') });
-  expect(replay(found.snapshot, found.candidate, found.store, METRIC_RULES, undefined, FIGURE_AUTHORITY,
-    { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+  expect(
+    replay(found.snapshot, found.candidate, found.store, METRIC_RULES, undefined, FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok,
+  ).toBe(true);
   const { id: _id, figure: _figure, ...data } = snapshot;
   expect(FIGURE_AUTHORITY.validate(freezeSnapshot(data))).toBe(false);
 });

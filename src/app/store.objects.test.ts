@@ -416,7 +416,10 @@ describe('segment styling', () => {
     const document = JSON.parse(JSON.stringify(toDocumentState(dashed)));
     expect(validateDocumentState(document)?.scene.segments.find((s) => s.id === id)?.dashed).toBe(true);
 
-    const parsed = parseDocument({ ...document, scene: { ...document.scene, segments: document.scene.segments.map((s: object) => ({ ...s, dashed: 'yes' })) } });
+    const parsed = parseDocument({
+      ...document,
+      scene: { ...document.scene, segments: document.scene.segments.map((s: object) => ({ ...s, dashed: 'yes' })) },
+    });
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.errors.map((issue) => issue.path)).toContain('scene.segments[0].dashed');
   });

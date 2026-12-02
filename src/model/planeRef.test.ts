@@ -609,7 +609,11 @@ describe('the planes of the coordinate frame', () => {
     expect(formatPlane(perpendicular, names, 'field')).toBe('(A ∥ Oxy)');
     expect(formatPlane(perpendicular, names, 'phrase')).toBe('через A параллельно Oxy');
     expect(formatPlane(perpendicular, names, 'field', '\\parallel ')).toBe('(A \\parallel Oxy)');
-    for (const [axis, plane] of [['x', 'Oyz'], ['y', 'Ozx'], ['z', 'Oxy']] as const) {
+    for (const [axis, plane] of [
+      ['x', 'Oyz'],
+      ['y', 'Ozx'],
+      ['z', 'Oxy'],
+    ] as const) {
       const def = readPlaneRef({ refs: ['A'], form: `axis-perpendicular-${axis}` }) as PlaneDef;
       expect(formatPlane(def, names, 'phrase')).toBe(`через A параллельно ${plane}`);
     }

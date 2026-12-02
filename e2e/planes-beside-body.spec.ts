@@ -31,7 +31,9 @@ test('three vertices offer the section first and the plane after it, in a group 
   const inspector = severalInspector(page);
   await expect(inspector).toBeVisible();
   // The section through the chosen points is the first construction of the list, not an entry of a folded group.
-  const section = inspector.locator('[data-action-group="construct"] .object-action-entry').filter({ hasText: /^Построить сечение плоскостью/ });
+  const section = inspector
+    .locator('[data-action-group="construct"] .object-action-entry')
+    .filter({ hasText: /^Построить сечение плоскостью/ });
   await expect(section).toHaveCount(1);
   const plane = inspector.locator('[data-action-group="planes"] .object-action-entry').filter({ hasText: 'Построить плоскость' });
   await expect(plane).toHaveCount(1);

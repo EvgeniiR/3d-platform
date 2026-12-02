@@ -141,11 +141,22 @@ export function pointAtHit(
     if (section?.target !== SPACE_TARGET || hiddenObjects(state).sections.has(section.id)) return null;
     const plane = sectionBasePlane(scene, resolveScene(scene), section);
     if (typeof plane === 'string') return null;
-    return pointForSpot(scene, { kind: 'new', def: planeClickToDef(sectionPlaneRef(section), vApprox(plane.normal), hit.at, { ...snap, step: sceneSnapSteps(scene).cell }) }, options.origin);
+    return pointForSpot(
+      scene,
+      {
+        kind: 'new',
+        def: planeClickToDef(sectionPlaneRef(section), vApprox(plane.normal), hit.at, { ...snap, step: sceneSnapSteps(scene).cell }),
+      },
+      options.origin,
+    );
   }
   if (hit.kind === 'axis') {
     // An axis has no construction to snap to: the press gives `on-line` with an exact coordinate.
-    return pointForSpot(scene, { kind: 'new', def: axisClickToDef(hit.axis, hit.at, { ...snap, step: sceneSnapSteps(scene).free }) }, options.origin);
+    return pointForSpot(
+      scene,
+      { kind: 'new', def: axisClickToDef(hit.axis, hit.at, { ...snap, step: sceneSnapSteps(scene).free }) },
+      options.origin,
+    );
   }
   if (hit.kind === 'line') {
     const resolved = resolveScene(scene);

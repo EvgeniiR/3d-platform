@@ -53,13 +53,13 @@ export interface PlaybackSession {
 }
 
 /** Why the playback is not offered while a solution is on the screen; `null` when it is. */
-export function playbackRefusal(
-  state: Pick<AppState, 'walkthrough' | 'walkthroughSource' | 'solved' | 'hideAnswer'>,
-): string | null {
+export function playbackRefusal(state: Pick<AppState, 'walkthrough' | 'walkthroughSource' | 'solved' | 'hideAnswer'>): string | null {
   // A teacher's own walkthrough depends on no question: the point may move under it.
   if (state.walkthrough !== null && state.walkthroughSource === 'teacher') return null;
   if (state.walkthrough !== null || (state.solved && !state.hideAnswer)) {
-    return tr('Пока на экране разбор или ответ задачи, точку по прямой не провести: решение относится к положению точки в условии. Скройте ответ и закройте разбор.');
+    return tr(
+      'Пока на экране разбор или ответ задачи, точку по прямой не провести: решение относится к положению точки в условии. Скройте ответ и закройте разбор.',
+    );
   }
   return null;
 }

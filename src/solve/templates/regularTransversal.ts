@@ -28,7 +28,12 @@ export function createRegularTransversalTemplate(snapshot: ProofSnapshot, proof:
     const first = g.segment(binding.first),
       second = g.segment(binding.second);
     const finish = () =>
-      g.finish(tr('Пересечение прямых, содержащих хорды {{0}} и {{1}}', [g.names.plainLine(...binding.first), g.names.plainLine(...binding.second)]));
+      g.finish(
+        tr('Пересечение прямых, содержащих хорды {{0}} и {{1}}', [
+          g.names.plainLine(...binding.first),
+          g.names.plainLine(...binding.second),
+        ]),
+      );
     const arrow = (segment: string) => `\\overrightarrow{${segment}}`;
     const directedAngle = (a: string, b: string) => `\\angle(${arrow(a)},${arrow(b)})`;
     if (binding.kind === 'regular.transversal-direction') {

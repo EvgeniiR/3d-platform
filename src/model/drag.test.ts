@@ -204,7 +204,11 @@ describe('the coordinate frame in a drag (D-102)', () => {
 
   it('constrains a point on an axis to that axis, and drags it by its coordinate', () => {
     expect(dragConstraintFor(onAxis, [0, 0, 2], [])).toEqual({ kind: 'line', from: [0, 0, 0], to: [0, 0, 1] });
-    expect(dragConstraintFor({ kind: 'on-line', axis: 'x', t: '1' }, [1, 0, 0], [])).toEqual({ kind: 'line', from: [0, 0, 0], to: [1, 0, 0] });
+    expect(dragConstraintFor({ kind: 'on-line', axis: 'x', t: '1' }, [1, 0, 0], [])).toEqual({
+      kind: 'line',
+      from: [0, 0, 0],
+      to: [1, 0, 0],
+    });
     expect(isDraggable(onAxis)).toBe(true);
     expect(dragToDef(onAxis, [0, 0, 3], { refs: [], snap: true })).toEqual({ kind: 'on-line', axis: 'z', t: '3' });
   });
@@ -228,7 +232,15 @@ describe('the coordinate frame in a drag (D-102)', () => {
         expect(Object.is(t, -0)).toBe(false);
       }
       // Without the snap the coordinate is the plain decimal of the projection.
-      expect(asNumber((dragToDef(def, axis === 'x' ? [1.37, 9, 9] : axis === 'y' ? [9, 1.37, 9] : [9, 9, 1.37], { refs: [], snap: false }) as { t: string }).t)).toBeCloseTo(1.37, 9);
+      expect(
+        asNumber(
+          (
+            dragToDef(def, axis === 'x' ? [1.37, 9, 9] : axis === 'y' ? [9, 1.37, 9] : [9, 9, 1.37], { refs: [], snap: false }) as {
+              t: string;
+            }
+          ).t,
+        ),
+      ).toBeCloseTo(1.37, 9);
     }
   });
 });

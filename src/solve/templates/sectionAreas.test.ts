@@ -334,9 +334,9 @@ describe('checked section area semantic publication', () => {
     const en = bounded(f);
     expect(ru.steps.flatMap((step) => step.lines)).toContain('ABCD\\text{ — квадрат}');
     expect(en.steps.flatMap((step) => step.lines)).toContain('ABCD\\text{ — square}');
-    expect(en.steps.map((step) => step.lines)).toEqual(ru.steps.map((step) => step.lines.map((line) =>
-      line === 'ABCD\\text{ — квадрат}' ? 'ABCD\\text{ — square}' : line,
-    )));
+    expect(en.steps.map((step) => step.lines)).toEqual(
+      ru.steps.map((step) => step.lines.map((line) => (line === 'ABCD\\text{ — квадрат}' ? 'ABCD\\text{ — square}' : line))),
+    );
     expect(en.steps.map((step) => step.cues)).toEqual(ru.steps.map((step) => step.cues));
     expect(en.names).toEqual(ru.names);
     expect(en.steps.map((step) => step.note).join(' ')).not.toMatch(/[А-Яа-яЁё]/);

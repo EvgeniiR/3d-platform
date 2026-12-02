@@ -14,19 +14,23 @@ function exampleReport(days: AnalyticsDays): AnalyticsReport {
       rows: [{ day: today, event: 'solution-prepared', count: '2' }],
       actions: PROJECT_EVENTS[project].map((event) => ({
         event,
-        count: event === 'solution-prepared' ? (days === 7 ? 4 : 12) : event === 'guide-completed' ? 3 : event === 'application-opened' ? 27 : 0,
+        count:
+          event === 'solution-prepared' ? (days === 7 ? 4 : 12) : event === 'guide-completed' ? 3 : event === 'application-opened' ? 27 : 0,
         browsers: event === 'solution-prepared' ? 2 : event === 'guide-completed' ? 1 : event === 'application-opened' ? 10 : 0,
         countsFrom: '2026-11-13',
         browsersFrom: '2026-11-13',
       })),
-      languages: project === 'stereometry' ? {
-        openings: [
-          { locale: 'ru', browsers: 6 },
-          { locale: 'en', browsers: 3 },
-          { locale: null, browsers: 1 },
-        ],
-        changedBrowsers: days === 7 ? 1 : 3,
-      } : undefined,
+      languages:
+        project === 'stereometry'
+          ? {
+              openings: [
+                { locale: 'ru', browsers: 6 },
+                { locale: 'en', browsers: 3 },
+                { locale: null, browsers: 1 },
+              ],
+              changedBrowsers: days === 7 ? 1 : 3,
+            }
+          : undefined,
       places: [{ country: 'RU', region: 'Moscow', visitors: project === 'motion' ? 3 : 9 }],
       comparison: {
         current: { from: '2026-10-31', to: '2026-11-29' },
@@ -50,7 +54,12 @@ test('the operator switches projects and periods and sees both measures for each
   const projects = page.getByRole('group', { name: 'Проекты' });
   await expect(projects.getByRole('button', { name: /^Стереометрия/ })).toHaveAttribute('aria-pressed', 'true');
   const actions = page.getByRole('table', { name: 'Действия за выбранный период' });
-  await expect(actions.getByRole('row', { name: /Полное прохождение знакомства/ }).getByRole('cell').first()).toHaveText('3');
+  await expect(
+    actions
+      .getByRole('row', { name: /Полное прохождение знакомства/ })
+      .getByRole('cell')
+      .first(),
+  ).toHaveText('3');
   const languageSection = page.locator('summary').filter({ hasText: /^Язык интерфейса$/ });
   await languageSection.click();
   const languages = page.getByRole('table', { name: 'Язык при открытии' });

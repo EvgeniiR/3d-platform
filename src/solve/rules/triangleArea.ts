@@ -285,7 +285,11 @@ export const areaHeron = makeRule({
 });
 type CommonAngle = Extract<RuleBinding, { kind: 'area.common-angle' }>;
 const commonAngleDivision = (facts: readonly Claim[], point: string, at: string, end: string) =>
-  findClaim(facts, 'division', (claim) => claim.point === point && ((claim.a === at && claim.b === end) || (claim.a === end && claim.b === at)));
+  findClaim(
+    facts,
+    'division',
+    (claim) => claim.point === point && ((claim.a === at && claim.b === end) || (claim.a === end && claim.b === at)),
+  );
 const shareFrom = (claim: Extract<Claim, { kind: 'division' }>, at: string) => (claim.a === at ? claim.t : radSub(RAD_ONE, claim.t));
 /** Triangles with a common angle have areas in the ratio of the products of the sides of that angle. */
 export const areaCommonAngle = makeRule({
@@ -314,7 +318,11 @@ export const areaCommonAngle = makeRule({
     if (!validTriangle(triangle) || new Set([at, a, b, first, second]).size !== 5) return null;
     const near = commonAngleDivision(facts, first, at, a),
       far = commonAngleDivision(facts, second, at, b);
-    const metric = findClaim(facts, 'triangle-area-sq', (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey(area(triangle, claim.value)));
+    const metric = findClaim(
+      facts,
+      'triangle-area-sq',
+      (claim) => radSign(claim.value) > 0 && factKey(claim) === factKey(area(triangle, claim.value)),
+    );
     if (!near || !far || !metric || radSign(shareFrom(near, at)) <= 0 || radSign(shareFrom(far, at)) <= 0) return null;
     return [near, far, metric];
   },

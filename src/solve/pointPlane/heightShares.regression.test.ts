@@ -50,7 +50,9 @@ describe('rational interior height shares across native source variations', () =
       if (outcome.status !== 'proved') throw Error(outcome.status);
       expect(outcome.squared).toEqual(expected);
       expect(outcome.argumentPlan).toBe(method === 'synthetic' ? 'geometry' : 'volume');
-      expect(outcome.solution.steps.length).toBeLessThanOrEqual(method === 'synthetic' ? (FOUR_STEP.has(`${height}/${numerator}/${denominator}`) ? 4 : 3) : 5);
+      expect(outcome.solution.steps.length).toBeLessThanOrEqual(
+        method === 'synthetic' ? (FOUR_STEP.has(`${height}/${numerator}/${denominator}`) ? 4 : 3) : 5,
+      );
       const apps = outcome.checkedProof.applications;
       expect(apps.some((app) => SHARE_RULES.has(app.rule))).toBe(method === 'synthetic');
       expect(apps.some((app) => app.rule === 'distance.from-volume')).toBe(method === 'volume');

@@ -47,7 +47,13 @@ async function costOf(page: Page, query: string): Promise<Cost> {
             .slice(1)
             .map((time, i) => time - times[i])
             .sort((a, b) => a - b);
-          done({ renderer, mean: (times[times.length - 1] - times[0]) / gaps.length, median: gaps[Math.floor(gaps.length / 2)], p95: gaps[Math.floor(gaps.length * 0.95)], frames: gaps.length });
+          done({
+            renderer,
+            mean: (times[times.length - 1] - times[0]) / gaps.length,
+            median: gaps[Math.floor(gaps.length / 2)],
+            p95: gaps[Math.floor(gaps.length * 0.95)],
+            frames: gaps.length,
+          });
         };
         setTimeout(() => requestAnimationFrame(tick), after);
       }),

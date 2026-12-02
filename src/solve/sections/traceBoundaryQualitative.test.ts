@@ -24,9 +24,7 @@ it('proves trace noncollinearity across an opposite parallel edge without metric
     builder.noncollinearTriangle(['K', 'L', 'M']);
     const demands = builder.s.demands;
     // Noncollinearity is the routine existence guard on the authored definitions, not a structural or metric derivation.
-    expect(
-      demands.some(({ binding }) => binding.kind === 'incidence.noncollinear' && binding.triangle.join() === 'K,L,M'),
-    ).toBe(true);
+    expect(demands.some(({ binding }) => binding.kind === 'incidence.noncollinear' && binding.triangle.join() === 'K,L,M')).toBe(true);
     expect(demands.some(({ binding }) => /^(metric\.|length\.|area\.)/.test(binding.kind))).toBe(false);
     expect(demands.flatMap(({ facts }) => facts).some((claim) => claim.kind === 'length-sq' || claim.kind === 'triangle-area-sq')).toBe(
       false,

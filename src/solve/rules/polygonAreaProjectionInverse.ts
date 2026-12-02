@@ -22,17 +22,22 @@ function* projectionRoute(view: IncrementalGeometryView, deferred: boolean): Inc
   if (goal.kind !== 'polygon-area-sq' || goal.cycle.length < 4 || goal.cycle.length > 40) return;
   const initial = view.snapshot();
   // These elementary shapes have direct area reductions; this screen supplies no classification premise.
-  if (holds(initial, { kind: 'regular-polygon', cycle: goal.cycle }) ||
-    holds(initial, { kind: 'shape', cycle: goal.cycle, property: 'rectangle' })) return;
+  if (
+    holds(initial, { kind: 'regular-polygon', cycle: goal.cycle }) ||
+    holds(initial, { kind: 'shape', cycle: goal.cycle, property: 'rectangle' })
+  )
+    return;
   // Perpendicular diagonals give the area of a quadrilateral from its diagonals alone, without any auxiliary projection:
   // that route opens first, and the projection waits for the late scan of the goal.
   const [a, b, c, d] = goal.cycle;
   const diagonals = goal.cycle.length === 4 && holds(initial, { kind: 'orthogonal-directions', first: [a, c], second: [b, d] });
   if (diagonals !== deferred) return;
   const facts = view.factsOfKinds?.('convex-polygon', 'in-plane', 'foot-plane') ?? view.facts?.() ?? [];
-  if (!facts.some((claim) => claim.kind === 'convex-polygon' && factKey(claim) === factKey({ kind: 'convex-polygon', cycle: goal.cycle }))) return;
+  if (!facts.some((claim) => claim.kind === 'convex-polygon' && factKey(claim) === factKey({ kind: 'convex-polygon', cycle: goal.cycle })))
+    return;
   const member = (point: string, plane: string): ClaimPattern => ({ kind: 'in-plane', point, plane });
-  const on = (point: string, plane: string) => facts.some((claim) => claim.kind === 'in-plane' && claim.point === point && claim.plane === plane);
+  const on = (point: string, plane: string) =>
+    facts.some((claim) => claim.kind === 'in-plane' && claim.point === point && claim.plane === plane);
   const first = Object.keys(initial.planes).find((plane) => goal.cycle.every((point) => on(point, plane)));
   const normal = first && planeNormal(initial, first);
   if (!first || !normal) return;
@@ -44,11 +49,17 @@ function* projectionRoute(view: IncrementalGeometryView, deferred: boolean): Inc
     if (!target || radIsZero(vDot(normal, target))) continue;
     const images: (string | null)[] = [];
     for (const point of goal.cycle) {
-      if (holds(initial, { kind: 'in-plane', point, plane })) { images.push(point); continue; }
+      if (holds(initial, { kind: 'in-plane', point, plane })) {
+        images.push(point);
+        continue;
+      }
       let image: string | null = null;
       for (const foot of Object.keys(initial.points)) {
         while (!view.spend()) yield { kind: 'checkpoint' };
-        if (foot !== point && holds(initial, { kind: 'foot-plane', point, foot, plane })) { image = foot; break; }
+        if (foot !== point && holds(initial, { kind: 'foot-plane', point, foot, plane })) {
+          image = foot;
+          break;
+        }
       }
       images.push(image);
     }
@@ -78,13 +89,15 @@ function* projectionRoute(view: IncrementalGeometryView, deferred: boolean): Inc
     }
   if (!carriers.length) {
     const points = planeAnchors(initial, second);
-    for (let at = 0; at < points.length; at++)
-      for (const point of points.slice(at + 1)) carriers.push([points[at], point]);
+    for (let at = 0; at < points.length; at++) for (const point of points.slice(at + 1)) carriers.push([points[at], point]);
   }
   for (let at = 0; at < images.length; at++) {
     while (!view.spend()) yield { kind: 'checkpoint' };
     if (images[at]) continue;
-    images[at] = yield { kind: 'acquire', request: { kind: 'plane-projection', point: goal.cycle[at], plane: second, carriers, preferredName: 'H' } };
+    images[at] = yield {
+      kind: 'acquire',
+      request: { kind: 'plane-projection', point: goal.cycle[at], plane: second, carriers, preferredName: 'H' },
+    };
     if (!images[at]) return;
   }
   const projected = images as string[];
@@ -97,8 +110,26 @@ function* projectionRoute(view: IncrementalGeometryView, deferred: boolean): Inc
   }
   support.push(...feet);
   const angle: ClaimPattern = { kind: 'angle', target: { kind: 'planes', first, second } };
-  yield { kind: 'row', obligation: { binding: { kind: 'polygon.projection-convex', cycle: goal.cycle, projected, first, second },
-    premises: [...support, angle], conditions: [] } };
-  yield { kind: 'row', obligation: { binding: { kind: 'section.area-projection', cycle: goal.cycle, projected, first, second },
-    premises: [support[0], { kind: 'convex-polygon', cycle: projected }, ...support.slice(1), { kind: 'polygon-area-sq', cycle: projected }, angle], conditions: [] } };
+  yield {
+    kind: 'row',
+    obligation: {
+      binding: { kind: 'polygon.projection-convex', cycle: goal.cycle, projected, first, second },
+      premises: [...support, angle],
+      conditions: [],
+    },
+  };
+  yield {
+    kind: 'row',
+    obligation: {
+      binding: { kind: 'section.area-projection', cycle: goal.cycle, projected, first, second },
+      premises: [
+        support[0],
+        { kind: 'convex-polygon', cycle: projected },
+        ...support.slice(1),
+        { kind: 'polygon-area-sq', cycle: projected },
+        angle,
+      ],
+      conditions: [],
+    },
+  };
 }

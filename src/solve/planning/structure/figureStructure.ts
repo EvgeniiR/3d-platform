@@ -160,11 +160,7 @@ function build(figure: FigureSource): FigureStructure {
               [line(cycle[1], cycle[2]), line(cycle[3]!, cycle[0])],
             ]
           : [];
-      const edgeClasses = classes(
-        ...(f.kind === 'general-prism' ? [lateral(cycle, f.top)] : []),
-        ...corresponding,
-        ...opposite,
-      );
+      const edgeClasses = classes(...(f.kind === 'general-prism' ? [lateral(cycle, f.top)] : []), ...corresponding, ...opposite);
       return {
         faces,
         rings: [base],

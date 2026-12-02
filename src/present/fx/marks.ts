@@ -85,7 +85,17 @@ interface SegmentPlate extends PlateBase {
 }
 export type MarkPlate = AnglePlate | SegmentPlate;
 
-function anglePlate(o: Vec, armA: Vec, armB: Vec, R: number, mark: AnglePlate['mark'], color: Rgba, label: Pixel, text: string, eye: Vec): AnglePlate {
+function anglePlate(
+  o: Vec,
+  armA: Vec,
+  armB: Vec,
+  R: number,
+  mark: AnglePlate['mark'],
+  color: Rgba,
+  label: Pixel,
+  text: string,
+  eye: Vec,
+): AnglePlate {
   let [a, b] = [armA, armB];
   let n = cross(sub(a, o), sub(b, o));
   if (dot(n, eye) < 0) {
@@ -209,7 +219,12 @@ export function tagSpots({ u, v, focus, flight, locale, unit, page, k, px, size 
   // Far suns throw a shadow to the rim of the sheet, and its word is written for paper: half of it over the room would be lost.
   const onPaper = (at: Pixel, box: readonly [number, number]): Pixel => {
     const [x0, y0, x1, y1] = page;
-    const rim = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => px([x, y, 0]));
+    const rim = [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+    ].map(([x, y]) => px([x, y, 0]));
     const middle = px([(x0 + x1) / 2, (y0 + y1) / 2, 0]);
     const [w, h2] = [box[0] / 2 + 8 * k, box[1] / 2 + 8 * k];
     let { x, y } = at;
@@ -238,7 +253,8 @@ export function tagSpots({ u, v, focus, flight, locale, unit, page, k, px, size 
     };
     // Each word stands on the side of its edge away from the body, far enough for its own width. There is no
     // comparison stroke on the sheet: the two numbers already compare, and a stroke with no word is one more thing to explain.
-    const room = (n: readonly [number, number], box: readonly [number, number]) => 22 * k + (Math.abs(n[0]) * box[0] + Math.abs(n[1]) * box[1]) / 2;
+    const room = (n: readonly [number, number], box: readonly [number, number]) =>
+      22 * k + (Math.abs(n[0]) * box[0] + Math.abs(n[1]) * box[1]) / 2;
     const m0 = away(normal(px(a), px(b), -1), q0, px(c));
     const m1 = away(normal(px(S(a)), px(S(b)), 1), q1, px(S(c)));
     const edgeTag = text.edgeTag ?? '';
@@ -329,7 +345,8 @@ export class Marks {
         depthTest: false,
         toneMapped: false,
         side: DoubleSide,
-        vertexShader: 'attribute vec4 aC; varying vec4 vC; void main() { vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+        vertexShader:
+          'attribute vec4 aC; varying vec4 vC; void main() { vC = aC; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
         fragmentShader: 'varying vec4 vC; void main() { gl_FragColor = vC;\n#include <colorspace_fragment>\n}',
       }),
     );
@@ -446,7 +463,10 @@ export class Marks {
         const sb = S(b);
         const Rs = Math.min(R, Math.min(length(sub(sa, so)), length(sub(sb, so))) * 0.62);
         wedge(so, sa, sb, Rs, a2, C.redPage, Math.abs(shadowOfAngle - 90) < 0.05);
-        plates.ang = [anglePlate(o, a, b, Rb, 'square', C.red, spotAt('a0'), trueAngle, eye), anglePlate(so, sa, sb, Rs, 'arc', C.redPage, spotAt('a1'), shadowAngle, eye)];
+        plates.ang = [
+          anglePlate(o, a, b, Rb, 'square', C.red, spotAt('a0'), trueAngle, eye),
+          anglePlate(so, sa, sb, Rs, 'arc', C.redPage, spotAt('a1'), shadowAngle, eye),
+        ];
       }
     }
 
@@ -454,7 +474,10 @@ export class Marks {
     if (focus.len && focus.len.k > 0.004) {
       const { a, b } = focus.len;
       const text = printed(readings({ len: focus.len }, u, v, unit), locale);
-      plates.len = [segmentPlate(a, b, C.red, spotAt('l0'), text.edge ?? '', eye), segmentPlate(S(a), S(b), C.redPage, spotAt('l1'), text.shade ?? '', eye)];
+      plates.len = [
+        segmentPlate(a, b, C.red, spotAt('l0'), text.edge ?? '', eye),
+        segmentPlate(S(a), S(b), C.redPage, spotAt('l1'), text.shade ?? '', eye),
+      ];
     }
 
     // ---- The midpoint: a bead on the segment and a bead on its shadow. The scene draws the rays that cut the edge.
@@ -488,7 +511,10 @@ export class Marks {
       const text = printed(readings({ ang: at }, ku, kv, unit), locale);
       const [so, sa, sb] = [at.v, at.a, at.b].map((p) => shadow(p, ku, kv));
       const Rs = Math.min(0.62, Math.min(length(sub(sa, so)), length(sub(sb, so))) * 0.62);
-      plates.ang = [anglePlate(at.v, at.a, at.b, 0.84, 'square', C.red, NOWHERE, text.trueAngle ?? '', eye), anglePlate(so, sa, sb, Rs, 'arc', C.redPage, NOWHERE, text.shadowAngle ?? '', eye)];
+      plates.ang = [
+        anglePlate(at.v, at.a, at.b, 0.84, 'square', C.red, NOWHERE, text.trueAngle ?? '', eye),
+        anglePlate(so, sa, sb, Rs, 'arc', C.redPage, NOWHERE, text.shadowAngle ?? '', eye),
+      ];
     }
     if (keep.len && !(focus.len && focus.len.k > 0.004)) {
       const { at, u: ku, v: kv } = keep.len;
@@ -502,7 +528,10 @@ export class Marks {
       const { at, u: ku, v: kv, two } = keep.ratio;
       const sa = shadow(at.a, ku, kv);
       const sb = shadow(at.b, ku, kv);
-      plates.ratio = [segmentPlate(sa, sb, C.amberPage, NOWHERE, '1 : 1', eye, 0.5), ...(two ? [segmentPlate(sa, sb, C.amberPage, NOWHERE, '2 : 1', eye, 2 / 3)] : [])];
+      plates.ratio = [
+        segmentPlate(sa, sb, C.amberPage, NOWHERE, '1 : 1', eye, 0.5),
+        ...(two ? [segmentPlate(sa, sb, C.amberPage, NOWHERE, '2 : 1', eye, 2 / 3)] : []),
+      ];
     }
     this.plates = plates;
 

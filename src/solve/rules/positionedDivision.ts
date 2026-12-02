@@ -5,7 +5,12 @@ import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, ProofSnapshot } from '../claim/types';
 
 /** The division of `point` strictly inside the segment `a`-`b`, or null when it lies elsewhere. */
-export function positionedDivision(snapshot: ProofSnapshot, point: string, a: string, b: string): Extract<Claim, { kind: 'division' }> | null {
+export function positionedDivision(
+  snapshot: ProofSnapshot,
+  point: string,
+  a: string,
+  b: string,
+): Extract<Claim, { kind: 'division' }> | null {
   if (!holds(snapshot, { kind: 'on-line', point, line: [a, b] })) return null;
   const start = resolvePoint(snapshot, a),
     end = resolvePoint(snapshot, b),

@@ -6,7 +6,8 @@ import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incre
 import { positionedDivision } from './positionedDivision';
 
 type Cut = Extract<RuleBinding, { kind: 'section.area-triangle-cuts' }>['cuts'][number];
-const same = (first: Cycle, second: Cycle) => factKey({ kind: 'convex-polygon', cycle: first }) === factKey({ kind: 'convex-polygon', cycle: second });
+const same = (first: Cycle, second: Cycle) =>
+  factKey({ kind: 'convex-polygon', cycle: first }) === factKey({ kind: 'convex-polygon', cycle: second });
 
 /** The polygon left of a triangle by its cuts: two cuts of one side may meet in a point of it. */
 export function triangleCutsOutline(triangle: Triple, cuts: readonly Cut[]): Cycle {
@@ -49,6 +50,9 @@ export function* triangleCornerCutsInverse(view: IncrementalGeometryView): Incre
           ...placements,
           ...cuts.map((cut): ClaimPattern => ({ kind: 'triangle-area-sq', triangle: [triangle[cut.corner], cut.incoming, cut.outgoing] })),
         ];
-        yield { kind: 'row', obligation: { binding: { kind: 'section.area-triangle-cuts', triangle, outline: goal.cycle, cuts }, premises, conditions: [] } };
+        yield {
+          kind: 'row',
+          obligation: { binding: { kind: 'section.area-triangle-cuts', triangle, outline: goal.cycle, cuts }, premises, conditions: [] },
+        };
       }
 }

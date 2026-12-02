@@ -56,7 +56,7 @@ function fixture() {
     plans: [plan],
     context,
     attempts: [attempt],
-    candidates: { available: 1, attempted: 1, completed: 1, capHit: false, },
+    candidates: { available: 1, attempted: 1, completed: 1, capHit: false },
   };
   return { request, state, attempt, plan };
 }
@@ -143,9 +143,13 @@ it('rejects a retained pool whose exact requested values disagree', () => {
 });
 
 it('reports the actual ranked teacher pool without changing the selected proof or retaining an observer', () => {
-  const f = fixture(), pools: CompetitionPool[] = [];
+  const f = fixture(),
+    pools: CompetitionPool[] = [];
   const control = finalizeCompetition(f.request, f.state);
-  const observed = observeRankedPools((pool) => pools.push(pool), () => finalizeCompetition(f.request, f.state));
+  const observed = observeRankedPools(
+    (pool) => pools.push(pool),
+    () => finalizeCompetition(f.request, f.state),
+  );
   expect(observed).toEqual(control);
   expect(pools).toHaveLength(1);
   expect(pools[0].candidates[0].rank?.cost).toBe(observed.status === 'proved' ? observed.selection?.score : undefined);

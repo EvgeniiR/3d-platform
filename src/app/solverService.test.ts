@@ -321,26 +321,38 @@ it('refines refusal wording without turning late discovery into a silently publi
 
 it('terminates background continuation immediately on an edit and rejects its late result', () => {
   const { service, workers } = harness();
-  const original = request(); original.input.method = 'synthetic';
+  const original = request();
+  original.input.method = 'synthetic';
   service.request(original);
-  const old = workers[0], queued = old.onmessage!, binding = old.commands[0];
+  const old = workers[0],
+    queued = old.onmessage!,
+    binding = old.commands[0];
   old.respond({ type: 'selected', outcome: { ok: false, error: 'First allowance' } });
   old.respond({ type: 'methods', methods: [], continuing: true });
   expect(service.getSnapshot().continuing).toBe(true);
   service.request({ ...request('Edited'), input: { ...request('Edited').input, method: 'synthetic' } }, 'latest');
   expect(old.terminate).toHaveBeenCalledOnce();
   expect(workers).toHaveLength(2);
-  queued(new MessageEvent<SolverResponse>('message', { data: {
-    id: binding.id, key: binding.request.key, type: 'continued', outcome: {
-      ok: true, solution: { question: 'Old source', answerTex: '1', steps: [], cues: [], warnings: [] },
-    },
-  } }));
+  queued(
+    new MessageEvent<SolverResponse>('message', {
+      data: {
+        id: binding.id,
+        key: binding.request.key,
+        type: 'continued',
+        outcome: {
+          ok: true,
+          solution: { question: 'Old source', answerTex: '1', steps: [], cues: [], warnings: [] },
+        },
+      },
+    }),
+  );
   expect(service.getSnapshot()).toMatchObject({ key: 'Edited', outcome: null, status: 'pending' });
 });
 
 it('adopts continued ordinary proof once and never replaces it with a later result', () => {
   const { service, workers } = harness();
-  const asked = request(); asked.input.method = 'synthetic';
+  const asked = request();
+  asked.input.method = 'synthetic';
   service.request(asked);
   const worker = workers[0];
   worker.respond({ type: 'selected', outcome: { ok: false, error: 'First allowance' } });
@@ -368,7 +380,8 @@ it('keeps a published proof, not pending, while its list of methods is decided, 
 
 it('clears continuation activity on a transport fault before retrying its detached source', () => {
   const { service, workers } = harness();
-  const asked = request(); asked.input.method = 'synthetic';
+  const asked = request();
+  asked.input.method = 'synthetic';
   service.request(asked);
   workers[0].respond({ type: 'selected', outcome: { ok: false, error: 'First allowance' } });
   workers[0].respond({ type: 'methods', methods: [], continuing: true });

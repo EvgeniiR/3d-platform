@@ -50,7 +50,9 @@ export function getMethodOptions(
       selected?.method === method
         ? selected.outcome
         : decided(() =>
-            selected ? solveAmong(kind, { ...input, method, scale: null }, [selected.method]) : solve(kind, { ...input, method, scale: null }),
+            selected
+              ? solveAmong(kind, { ...input, method, scale: null }, [selected.method])
+              : solve(kind, { ...input, method, scale: null }),
           ),
   }));
   // A refusal ends by sending the teacher to another method; it may only send them to one that

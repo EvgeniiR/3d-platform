@@ -76,9 +76,10 @@ describe('the true outline of an oblique section of a cylinder and a cone', () =
           if (!onPlane(point, normal, at) || !onLateralSurface(solid, at)) off += 1;
         }
       }
-      for (const [from, to] of outline.chords) for (const at of [from, to]) {
-        if (!onPlane(point, normal, at) || !onBase(solid, at)) off += 1;
-      }
+      for (const [from, to] of outline.chords)
+        for (const at of [from, to]) {
+          if (!onPlane(point, normal, at) || !onBase(solid, at)) off += 1;
+        }
       if (outline.chords.length === 0) closed += 1;
       else open += 1;
       expect(outline.loop.length).toBeGreaterThanOrEqual(3);

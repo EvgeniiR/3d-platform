@@ -89,7 +89,11 @@ describe('the planes in space the solver never sees (D-103)', () => {
   const free = () => {
     let scene = templateScene('empty');
     const ids: string[] = [];
-    for (const [name, x, y, z] of [['A', 0, 0, 0], ['B', 4, 0, 0], ['C', 0, 3, 0]] as const) {
+    for (const [name, x, y, z] of [
+      ['A', 0, 0, 0],
+      ['B', 4, 0, 0],
+      ['C', 0, 3, 0],
+    ] as const) {
       const added = plus(scene, name, { kind: 'coords', x: String(x), y: String(y), z: String(z) });
       scene = added.scene;
       ids.push(added.id);

@@ -233,10 +233,13 @@ function reduceCompetition<Value, Plan extends RenderPlan>(
         },
       ) || compare(a.id, b.id),
   );
-  activeRankedPoolObserver()?.(poolOf(proved, (attempt) => ({
-    objective: completeObjective && !controlFallback ? completeObjective.id : 'checked-dag-quality-v1',
-    cost: score(attempt), signature: signatureOf(attempt),
-  })));
+  activeRankedPoolObserver()?.(
+    poolOf(proved, (attempt) => ({
+      objective: completeObjective && !controlFallback ? completeObjective.id : 'checked-dag-quality-v1',
+      cost: score(attempt),
+      signature: signatureOf(attempt),
+    })),
+  );
   let finalizationAttempts = 0;
   const incomplete: { plan: string; gaps: readonly string[] }[] = [];
   let publishedGaps: { plan: string; gaps: readonly string[] } | undefined;

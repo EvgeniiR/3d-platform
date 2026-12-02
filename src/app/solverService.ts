@@ -27,7 +27,9 @@ export interface SolverWorker {
 const idle = (): SolverSnapshot => ({ status: 'idle', key: null, outcome: null, methods: null, error: null });
 
 /** Owns transport lifetime only: exact mathematics stays in the worker and synchronous core. */
-export function createSolverService(createWorker: () => SolverWorker = () => new Worker(new URL('./solverWorker.ts', import.meta.url), { type: 'module' })) {
+export function createSolverService(
+  createWorker: () => SolverWorker = () => new Worker(new URL('./solverWorker.ts', import.meta.url), { type: 'module' }),
+) {
   let snapshot = idle();
   let worker: SolverWorker | null = null;
   let workerLocale: SolverRequest['locale'] | null = null;
@@ -131,7 +133,10 @@ export function createSolverService(createWorker: () => SolverWorker = () => new
             break;
           case 'continued':
             if (!selectedReady || request.selection?.kind === 'argument' || !snapshot.outcome || snapshot.outcome.ok) return;
-            if (pending) { promote(); return; }
+            if (pending) {
+              promote();
+              return;
+            }
             // Availability follows: what the methods list said while the selected solve ran does not describe its result.
             publish({ ...snapshot, status: 'ready', outcome: data.outcome, methods: null, error: null, continuing: false });
             break;

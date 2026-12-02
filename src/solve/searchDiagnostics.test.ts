@@ -99,7 +99,7 @@ describe('transient search execution evidence', () => {
 
 it('retains partial cap, generation, candidate and replay evidence without inventing an executed search', () => {
   const generation = [{ id: 'construction', examined: 8, generated: 2, capHit: true, limits: { states: 8 } }];
-  const candidates = { available: 2, attempted: 0, completed: 0, capHit: true, };
+  const candidates = { available: 2, attempted: 0, completed: 0, capHit: true };
   const summary = searchDiagnostics('fixture', { status: 'invalid-input', reason: 'replay', stats, generation, candidates });
   expect(summary).toMatchObject({
     status: 'unavailable',
@@ -196,7 +196,7 @@ it('preserves invalid source or proof status even when execution also reaches a 
       reason: 'replay',
       stats,
       attempts: [],
-      candidates: { available: 2, attempted: 1, completed: 1, capHit: true, },
+      candidates: { available: 2, attempted: 1, completed: 1, capHit: true },
     }),
   ).toBe('invalid-input');
 });

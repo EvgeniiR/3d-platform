@@ -739,7 +739,7 @@ export const sectionDivisionSolve = makeRule({
     // Only divisions that share at least two of the requested points can take part in a two-equation composition.
     const near = new Map<string, Division>();
     for (const claim of view.factsOfKind?.('division') ?? view.facts ?? []) {
-      if (claim.kind !== 'division' || claim.point === target.point && sameLine([claim.a, claim.b], [target.a, target.b])) continue;
+      if (claim.kind !== 'division' || (claim.point === target.point && sameLine([claim.a, claim.b], [target.a, target.b]))) continue;
       if (idsOf(claim).filter((id) => wanted.has(id)).length < 2) continue;
       if (!view.spend()) return;
       const key = divisionEquationKey(claim);
@@ -755,7 +755,11 @@ export const sectionDivisionSolve = makeRule({
         const t = solveDivisions(view.snapshot, oriented, target);
         if (!t || !radEq(t, goal.t)) continue;
         yield {
-          binding: { kind: 'section.division-solve', equations: pair.length === 1 ? [divisionRef(pair[0])] : [divisionRef(pair[0]), divisionRef(pair[1])], target },
+          binding: {
+            kind: 'section.division-solve',
+            equations: pair.length === 1 ? [divisionRef(pair[0])] : [divisionRef(pair[0]), divisionRef(pair[1])],
+            target,
+          },
           premises: pair,
           conditions: [],
         };

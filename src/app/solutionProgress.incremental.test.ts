@@ -18,7 +18,7 @@ it('keeps bounded argument choices through the document migration and rejects ma
   expect(decoded.status).toBe('ready');
   if (decoded.status !== 'ready') throw Error(decoded.reason);
   expect(decoded.intent).toEqual(captured.intent);
-  const changed = { ...captured.intent, nodes: captured.intent.nodes.map((node, index) => index ? node : { ...node, revision: -1 }) };
+  const changed = { ...captured.intent, nodes: captured.intent.nodes.map((node, index) => (index ? node : { ...node, revision: -1 })) };
   expect(parseArgumentIntent(changed).status).toBe('invalid');
   const document = toDocumentState({ ...createInitialState(), scene: input.scene! });
   expect(document.version).toBe(DOCUMENT_VERSION);

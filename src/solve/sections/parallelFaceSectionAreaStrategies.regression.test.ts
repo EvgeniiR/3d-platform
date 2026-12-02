@@ -160,16 +160,19 @@ describe('parallel-face recipes through actual SOURCE and original proposers', (
     [['A', 'B', 'C', 'D'], ['A1', 'B1', 'C1', 'D1'], 3, 4, 5],
     [['A', 'B', 'B1', 'A1'], ['D', 'C', 'C1', 'D1'], 3, 5, 4],
     [['A', 'D', 'D1', 'A1'], ['B', 'C', 'C1', 'B1'], 4, 5, 3],
-  ] as const)('keeps the box proof under the native axis with base %j and all four boundary rotations', (bottom, top, width, depth, height) => {
-    const labels = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
-    for (const turn of [0, 1, 2, 3]) {
-      const frame = Object.fromEntries(labels.map((p, i) => [p, (i < 4 ? bottom : top)[(i + turn) % 4]]));
-      const result = run(input('box', '1', turn % 2 === 1, '1/2', '3/4', frame));
-      const [along, across] = turn % 2 === 0 ? [width, depth] : [depth, width];
-      expect(radEq(result.claim.value, q(`${across}^2*(${along}^2+${height}^2/16)`))).toBe(true);
-      expect(Object.keys(result.recipe.auxiliaries)).toHaveLength(1);
-    }
-  });
+  ] as const)(
+    'keeps the box proof under the native axis with base %j and all four boundary rotations',
+    (bottom, top, width, depth, height) => {
+      const labels = ['A', 'B', 'C', 'D', 'A1', 'B1', 'C1', 'D1'];
+      for (const turn of [0, 1, 2, 3]) {
+        const frame = Object.fromEntries(labels.map((p, i) => [p, (i < 4 ? bottom : top)[(i + turn) % 4]]));
+        const result = run(input('box', '1', turn % 2 === 1, '1/2', '3/4', frame));
+        const [along, across] = turn % 2 === 0 ? [width, depth] : [depth, width];
+        expect(radEq(result.claim.value, q(`${across}^2*(${along}^2+${height}^2/16)`))).toBe(true);
+        expect(Object.keys(result.recipe.auxiliaries)).toHaveLength(1);
+      }
+    },
+  );
   it('retains an independently varied interior anchor without adding it to the boundary', () => {
     for (const u of ['1/5', '2/3']) {
       const result = run(input('interior', '1', false, u));

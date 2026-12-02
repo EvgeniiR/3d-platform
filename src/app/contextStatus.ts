@@ -67,7 +67,12 @@ export function selectionContextStatus(
       action.effect.kind === 'collect' && action.effect.request.atLeast !== undefined;
     const refused = actions.find((action) => action.disabled && action.hint);
     const continuing = actions.find((action) => !action.disabled);
-    const mode = selections.length === 3 ? tr('Три объекта') : selections.length > 3 ? tr('Выбрано объектов: {{0}}', [selections.length]) : tr('Два объекта');
+    const mode =
+      selections.length === 3
+        ? tr('Три объекта')
+        : selections.length > 3
+          ? tr('Выбрано объектов: {{0}}', [selections.length])
+          : tr('Два объекта');
     const leading = leadingAction(actions);
     if (leading) return { mode, message: tr('Выбраны: {{0}} — {{1}}', [names, inColumn(leading.label)]) };
     if (actions.some((action) => !action.disabled && !openEnded(action))) {

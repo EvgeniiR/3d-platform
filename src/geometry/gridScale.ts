@@ -81,6 +81,7 @@ export function gridLinePositions(half: number, step: number): number[] {
 /** The values marked on an axis that runs `backward` behind the origin and `forward` past it: multiples of the step, but not the origin. */
 export function tickMarks(backward: number, forward: number, step: number): number[] {
   const values: number[] = [];
-  for (let k = Math.ceil(-backward / step - 1e-9); k * step <= forward + step * 1e-9; k += 1) if (k !== 0) values.push(cleanNumber(k * step));
+  for (let k = Math.ceil(-backward / step - 1e-9); k * step <= forward + step * 1e-9; k += 1)
+    if (k !== 0) values.push(cleanNumber(k * step));
   return values;
 }

@@ -77,7 +77,10 @@ describe('finite homothetic section corner declarations', () => {
     const wrong = structuredClone(original.scene!);
     wrong.points = wrong.points.map((p) => (p.id === 'M2' ? { ...p, def: { kind: 'on-line', a: 'S', b: 'D', t: '1/3' } } : p));
     for (const scene of [unequal, wrong]) {
-      const input = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra' as const };
+      const input = {
+        ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }),
+        chapter: 'polyhedra' as const,
+      };
       expect(sectionCapability(sectionBase(input))?.family).not.toBe('homothetic-section');
       const school = solve('section', { ...input, method: 'synthetic' }),
         exact = solve('section', { ...input, method: 'coordinate' });

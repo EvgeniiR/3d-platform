@@ -19,17 +19,26 @@ export function* polygonCornerCutsInverse(view: IncrementalGeometryView): Increm
     const key = factKey({ kind: 'convex-polygon', cycle: shape.cycle });
     if (seen.has(key)) continue;
     seen.add(key);
-    const rectangle = shape.cycle as Square, snapshot = view.snapshot();
-    const cuts: Cut[] = [], placements: Claim[] = [];
+    const rectangle = shape.cycle as Square,
+      snapshot = view.snapshot();
+    const cuts: Cut[] = [],
+      placements: Claim[] = [];
     let supported = true;
     for (let corner = 0; corner < 4; corner++) {
-      const at = rectangle[corner], previous = rectangle[(corner + 3) % 4], next = rectangle[(corner + 1) % 4];
+      const at = rectangle[corner],
+        previous = rectangle[(corner + 3) % 4],
+        next = rectangle[(corner + 1) % 4];
       if (goal.cycle.includes(at)) continue;
       const choices: Extract<Claim, { kind: 'division' }>[][] = [[], []];
-      for (const [index, [a, b]] of [[previous, at], [at, next]].entries()) {
-        const start = resolvePoint(snapshot, a), end = resolvePoint(snapshot, b);
+      for (const [index, [a, b]] of [
+        [previous, at],
+        [at, next],
+      ].entries()) {
+        const start = resolvePoint(snapshot, a),
+          end = resolvePoint(snapshot, b);
         if (!start || !end) continue;
-        const axis = vSub(end, start), norm = vDot(axis, axis);
+        const axis = vSub(end, start),
+          norm = vDot(axis, axis);
         for (const point of goal.cycle) {
           while (!view.spend()) yield { kind: 'checkpoint' };
           if (rectangle.includes(point) || !holds(snapshot, { kind: 'on-line', point, line: [a, b] })) continue;
@@ -40,7 +49,10 @@ export function* polygonCornerCutsInverse(view: IncrementalGeometryView): Increm
       }
       const incoming = choices[0].sort((a, b) => -radCmp(a.t, b.t))[0];
       const outgoing = choices[1].sort((a, b) => radCmp(a.t, b.t))[0];
-      if (!incoming || !outgoing) { supported = false; break; }
+      if (!incoming || !outgoing) {
+        supported = false;
+        break;
+      }
       cuts.push({ corner: corner as 0 | 1 | 2 | 3, incoming: incoming.point, outgoing: outgoing.point });
       placements.push(incoming, outgoing);
     }
@@ -50,8 +62,15 @@ export function* polygonCornerCutsInverse(view: IncrementalGeometryView): Increm
       return cut ? [cut.incoming, cut.outgoing] : [point];
     });
     if (factKey({ kind: 'convex-polygon', cycle: outline }) !== factKey({ kind: 'convex-polygon', cycle: goal.cycle })) continue;
-    const premises: ClaimPattern[] = [shape, { kind: 'polygon-area-sq', cycle: rectangle }, ...placements,
-      ...cuts.map((cut): ClaimPattern => ({ kind: 'triangle-area-sq', triangle: [cut.incoming, rectangle[cut.corner], cut.outgoing] }))];
-    yield { kind: 'row', obligation: { binding: { kind: 'section.area-corner-cuts', rectangle, outline: goal.cycle, cuts }, premises, conditions: [] } };
+    const premises: ClaimPattern[] = [
+      shape,
+      { kind: 'polygon-area-sq', cycle: rectangle },
+      ...placements,
+      ...cuts.map((cut): ClaimPattern => ({ kind: 'triangle-area-sq', triangle: [cut.incoming, rectangle[cut.corner], cut.outgoing] })),
+    ];
+    yield {
+      kind: 'row',
+      obligation: { binding: { kind: 'section.area-corner-cuts', rectangle, outline: goal.cycle, cuts }, premises, conditions: [] },
+    };
   }
 }

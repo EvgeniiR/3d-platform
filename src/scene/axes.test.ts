@@ -467,7 +467,15 @@ describe('the grid and the axes while a point is dragged out of a figure of any 
     for (let frame = 0; frame <= frames; frame += 1) {
       // A free point dragged from the middle of the figure out to three edges away, one step per frame.
       const reach = edge * (0.5 + (2.5 * frame) / frames);
-      const box = figureBox([[0, 0, 0], [edge, edge, edge], [reach, reach * 0.6, edge]], [], false);
+      const box = figureBox(
+        [
+          [0, 0, 0],
+          [edge, edge, edge],
+          [reach, reach * 0.6, edge],
+        ],
+        [],
+        false,
+      );
       const radius = boxRadius(box);
       const step = gridStep(radius, false);
       const plan = gridPlan(box, step);

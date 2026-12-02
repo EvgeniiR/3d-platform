@@ -62,8 +62,14 @@ describe('direct octahedron source and central squares', () => {
       ]) {
         const [p, q, r, t] = cycle;
         for (const [first, second] of [
-          [[p, q], [t, r]],
-          [[p, t], [q, r]],
+          [
+            [p, q],
+            [t, r],
+          ],
+          [
+            [p, t],
+            [q, r],
+          ],
         ])
           for (const kind of ['equal-directed-segments', 'parallel-directions'] as const)
             expect(result.outputs).toContainEqual({ kind, first, second });

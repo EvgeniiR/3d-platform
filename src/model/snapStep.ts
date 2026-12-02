@@ -31,7 +31,9 @@ export function sceneSnapSteps(scene: Scene, resolved: ResolvedScene = resolveSc
     return position ? [vApprox(position)] : [];
   });
   const solids = resolveBodies(scene, resolved).flatMap((body) =>
-    body.geometry && !scene.bodies.find((item) => item.id === body.id)?.hidden ? [solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq))] : [],
+    body.geometry && !scene.bodies.find((item) => item.id === body.id)?.hidden
+      ? [solidOfBody(body.geometry, radToNumber(body.geometry.radiusSq))]
+      : [],
   );
   const cell = gridStep(boxRadius(figureBox(points, solids, figureless)), figureless);
   return { cell, free: snapStep(cell, figureless) };

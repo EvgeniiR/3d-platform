@@ -320,25 +320,36 @@ test('activation retires only the old stereometry cache and offline lookups use 
   if (!entry) throw new Error('The built page must have an entry module');
 
   await page.goto(`${base}/privacy`);
-  await page.evaluate(async ({ neighboring, retired, appPath, entry }) => {
-    for (const name of [retired, ...neighboring]) {
-      const cache = await caches.open(name);
-      await cache.put(appPath, new Response('<h1>Other cache</h1>', { headers: { 'Content-Type': 'text/html' } }));
-      await cache.put(appPath + entry, new Response('throw Error("Other cache");', {
-        headers: { 'Content-Type': 'text/javascript' },
-      }));
-    }
-  }, { neighboring, retired, appPath: APP_PATH, entry });
+  await page.evaluate(
+    async ({ neighboring, retired, appPath, entry }) => {
+      for (const name of [retired, ...neighboring]) {
+        const cache = await caches.open(name);
+        await cache.put(appPath, new Response('<h1>Other cache</h1>', { headers: { 'Content-Type': 'text/html' } }));
+        await cache.put(
+          appPath + entry,
+          new Response('throw Error("Other cache");', {
+            headers: { 'Content-Type': 'text/javascript' },
+          }),
+        );
+      }
+    },
+    { neighboring, retired, appPath: APP_PATH, entry },
+  );
 
   await visitAndStore(page);
   const names = await page.evaluate(() => caches.keys());
   expect(names).toEqual(expect.arrayContaining([...neighboring, CACHE_NAME]));
   expect(names).not.toContain(retired);
   for (const name of neighboring) {
-    expect(await page.evaluate(async ({ name, appPath }) => {
-      const stored = await (await caches.open(name)).match(appPath);
-      return stored?.text();
-    }, { name, appPath: APP_PATH })).toBe('<h1>Other cache</h1>');
+    expect(
+      await page.evaluate(
+        async ({ name, appPath }) => {
+          const stored = await (await caches.open(name)).match(appPath);
+          return stored?.text();
+        },
+        { name, appPath: APP_PATH },
+      ),
+    ).toBe('<h1>Other cache</h1>');
   }
 
   await page.context().setOffline(true);

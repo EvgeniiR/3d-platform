@@ -14,14 +14,21 @@ import { createIncrementalSearch } from './incrementalSearch';
 function relationSession(affine = true) {
   const scene = templateScene('box', { a: '6', b: '4', c: '3' });
   scene.points.push({ id: 'M', name: 'Teacher M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
-  const triple = ['A', 'B', 'C'] as const, plane = planeId(triple);
+  const triple = ['A', 'B', 'C'] as const,
+    plane = planeId(triple);
   const snapshot = createFigureSnapshot(scene, ['M'], { [plane]: { triple } }, {}, 'definition-arena-v1')!;
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const registry = [sourceAdmit, definitionBox, incidenceDefinition, incidenceLineInPlane, ...(affine ? [incidenceAffine] : [])];
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
   const search = createIncrementalSearch({
-    workspace, context, registry, authority: FIGURE_AUTHORITY,
-    roots: [{ kind: 'in-plane', point: 'M', plane }, { kind: 'line-in-plane', line: ['A', 'B'], plane }],
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [
+      { kind: 'in-plane', point: 'M', plane },
+      { kind: 'line-in-plane', line: ['A', 'B'], plane },
+    ],
     *discover() {},
   });
   while (search.state() === 'running') search.resume(16);
@@ -49,15 +56,39 @@ it.each(['inverse', 'backward'] as const)('opens declared early relational %s ro
   const snapshot = createFigureSnapshot(templateScene('cube', { a: '2' }), [], { base: { triple: ['A', 'B', 'C'] } }, {})!;
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const order: string[] = [];
-  const early: RuleSpec = { ...definitionBox, theorem: { ...definitionBox.theorem, backwardEarly: true,
-    outputKinds: ['in-plane'],
-    ...(kind === 'inverse' ? { *inverse() { order.push('early'); } } : {}),
-  }, ...(kind === 'backward' ? { *backward(view) { if (view.early) order.push('early'); } } : {}) };
+  const early: RuleSpec = {
+    ...definitionBox,
+    theorem: {
+      ...definitionBox.theorem,
+      backwardEarly: true,
+      outputKinds: ['in-plane'],
+      ...(kind === 'inverse'
+        ? {
+            *inverse() {
+              order.push('early');
+            },
+          }
+        : {}),
+    },
+    ...(kind === 'backward'
+      ? {
+          *backward(view) {
+            if (view.early) order.push('early');
+          },
+        }
+      : {}),
+  };
   const registry = [sourceAdmit, early];
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const agenda = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
+  const agenda = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
     roots: [{ kind: 'in-plane', point: 'A', plane: 'base' }],
-    *discover() { order.push('generic'); },
+    *discover() {
+      order.push('generic');
+    },
   });
   while (agenda.state() === 'running') agenda.resume(16);
   expect(order.slice(0, 2)).toEqual(['early', 'generic']);
@@ -68,19 +99,30 @@ it('retains yielded inverse rows and cooperative checkpoints across every short 
   const run = (work: number) => {
     const snapshot = createFigureSnapshot(templateScene('cube', { a: '2' }), [], {}, {})!;
     const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-    const registry = [incidenceDefinition], workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+    const registry = [incidenceDefinition],
+      workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
     let entered = 0;
-    const agenda = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-      inheritedDiscovery: false, limits: { work }, roots: [{ kind: 'on-line', point: 'A', line: ['A', 'B'] }],
+    const agenda = createIncrementalSearch({
+      workspace,
+      context,
+      registry,
+      authority: FIGURE_AUTHORITY,
+      inheritedDiscovery: false,
+      limits: { work },
+      roots: [{ kind: 'on-line', point: 'A', line: ['A', 'B'] }],
       *discover(view) {
         if (entered++) return;
         for (let at = 0; at < 3; at++) while (!view.spend()) yield { kind: 'checkpoint' as const };
         // A ready original row remains a proposal even if the final accounting check pauses its delivery.
         view.spend();
-        yield { kind: 'row' as const, obligation: {
-          binding: { kind: 'incidence.definition' as const, point: 'A', carrier: { kind: 'line' as const, line: ['A', 'B'] as const } },
-          premises: [], conditions: [],
-        } };
+        yield {
+          kind: 'row' as const,
+          obligation: {
+            binding: { kind: 'incidence.definition' as const, point: 'A', carrier: { kind: 'line' as const, line: ['A', 'B'] as const } },
+            premises: [],
+            conditions: [],
+          },
+        };
       },
     });
     while (agenda.state() === 'running') agenda.resume(1);
@@ -96,10 +138,18 @@ it('retains yielded inverse rows and cooperative checkpoints across every short 
 it('checks a native noncollinearity guard before opening any structural search', () => {
   const snapshot = createFigureSnapshot(templateScene('cube', { a: '2' }), [], {}, {})!;
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-  const registry = [incidenceNoncollinear], workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  const registry = [incidenceNoncollinear],
+    workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
   let broadScans = 0;
-  const agenda = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-    roots: [{ kind: 'noncollinear', triangle: ['C', 'B', 'C1'] }], *discover() { broadScans++; },
+  const agenda = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [{ kind: 'noncollinear', triangle: ['C', 'B', 'C1'] }],
+    *discover() {
+      broadScans++;
+    },
   });
   while (agenda.state() === 'running') agenda.resume(16);
   expect(agenda.roots()).toHaveLength(1);

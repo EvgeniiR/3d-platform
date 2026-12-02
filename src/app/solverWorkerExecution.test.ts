@@ -4,8 +4,10 @@ import type { SolverExecutionOptions } from './solverExecution';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
 import { createSolverWorkerExecution } from './solverWorkerExecution';
 
-const command = (key = 'A'): SolverCommand => ({ id: key === 'A' ? 1 : 2,
-  request: { key, locale: 'ru', kind: 'segment-length', input: { slots: {}, faces: [], method: 'synthetic' } } });
+const command = (key = 'A'): SolverCommand => ({
+  id: key === 'A' ? 1 : 2,
+  request: { key, locale: 'ru', kind: 'segment-length', input: { slots: {}, faces: [], method: 'synthetic' } },
+});
 const searching: SolveOutcome = { ok: false, error: 'Still searching' };
 const proved: SolveOutcome = { ok: true, solution: { question: 'Checked result', answerTex: '1', steps: [], cues: [], warnings: [] } };
 
@@ -15,7 +17,9 @@ function harness(outcomes: SolveOutcome[]) {
   const posts: SolverResponse[] = [];
   const calls: { command: SolverCommand; options?: SolverExecutionOptions }[] = [];
   let timer = 0;
-  const cancel = vi.fn((id: unknown) => { pending.delete(id as number); });
+  const cancel = vi.fn((id: unknown) => {
+    pending.delete(id as number);
+  });
   const owner = createSolverWorkerExecution({
     execute(asked, publish, options) {
       calls.push({ command: asked, options });
@@ -25,7 +29,11 @@ function harness(outcomes: SolveOutcome[]) {
       publish({ ...binding, type: 'methods', methods: [], ...(outcome === searching ? { continuing: true } : {}) });
     },
     post: (response) => posts.push(response),
-    schedule(callback) { const id = ++timer; pending.set(id, callback); return id; },
+    schedule(callback) {
+      const id = ++timer;
+      pending.set(id, callback);
+      return id;
+    },
     cancel,
   });
   const next = () => {
@@ -43,9 +51,15 @@ describe('worker continuation', () => {
     h.owner.handle(asked);
     expect(h.posts.at(-1)).toMatchObject({ type: 'methods', continuing: true });
     h.next();
-    expect(h.posts.slice(-2)).toMatchObject([{ id: 1, key: 'A', type: 'continued', outcome: proved }, { type: 'methods', methods: [] }]);
+    expect(h.posts.slice(-2)).toMatchObject([
+      { id: 1, key: 'A', type: 'continued', outcome: proved },
+      { type: 'methods', methods: [] },
+    ]);
     expect(h.pending.size).toBe(0);
-    expect(h.calls).toEqual([{ command: asked, options: undefined }, { command: asked, options: { resume: true } }]);
+    expect(h.calls).toEqual([
+      { command: asked, options: undefined },
+      { command: asked, options: { resume: true } },
+    ]);
   });
 
   it('resumes nothing after a finished solve, a refusal included', () => {
@@ -62,7 +76,8 @@ describe('worker continuation', () => {
       const h = harness([searching, proved]);
       h.owner.handle(command());
       const stale = h.pending.values().next().value!;
-      const next = command('B'); next.request.locale = locale;
+      const next = command('B');
+      next.request.locale = locale;
       h.owner.handle(next);
       expect(h.cancel).toHaveBeenCalledOnce();
       const published = h.posts.length;
@@ -77,7 +92,9 @@ describe('worker continuation', () => {
     const h = harness([searching]);
     h.owner.handle(command());
     const stale = h.pending.values().next().value!;
-    h.owner.dispose(); stale(); h.owner.handle(command('B'));
+    h.owner.dispose();
+    stale();
+    h.owner.handle(command('B'));
     expect(h.calls).toHaveLength(1);
     expect(h.pending.size).toBe(0);
   });

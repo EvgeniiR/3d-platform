@@ -60,7 +60,9 @@ it.each(incrementalGeometryFixtures)('discovers the edge foot only when the line
     { kind: 'line-perp-plane', line: binding.line, plane: binding.plane },
   ]);
   for (let missing = 0; missing < premises.length; missing++)
-    expect(perpendicularTwoDirections.check(snapshot, binding, premises.filter((_premise, index) => index !== missing) as Claim[])).toBeNull();
+    expect(
+      perpendicularTwoDirections.check(snapshot, binding, premises.filter((_premise, index) => index !== missing) as Claim[]),
+    ).toBeNull();
   const dihedral = root.premises.find((premise) => premise.kind === 'angle')!;
   const linear = acquire(open(dihedral));
   expect(linear.binding.kind).toBe('angle.linear-dihedral');

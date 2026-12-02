@@ -54,7 +54,10 @@ describe('finite parallel-face corner inventories', () => {
   });
   it('identifies an endpoint share with the native vertex, and rejects exterior topology without inventing a boundary point', () => {
     // K = S at share 0 gives the lateral face ABS (2*sqrt 13); K = C at share 1 gives the base ABCD (16).
-    for (const [t, squared] of [['0', '52'], ['1', '256']] as const) {
+    for (const [t, squared] of [
+      ['0', '52'],
+      ['1', '256'],
+    ] as const) {
       const solved = solveSection(pyramid(t), 'section');
       expect(solved.status, t).toBe('proved');
       if (solved.status !== 'proved' || solved.kind !== 'section') throw Error(`Expected a face at share ${t}`);

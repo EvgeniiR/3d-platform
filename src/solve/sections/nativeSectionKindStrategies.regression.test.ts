@@ -72,10 +72,18 @@ describe('native section classification source, search, replay and final present
       expect(result.proof.root.fact).toBe(
         factKey({ kind: 'section-kind', plane: task.question.plane, cycle: frame.cycle, value: c.value }),
       );
-      const checked = replay(result.snapshot, result.candidate, result.store, SECTION_RULES, { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length }, SECTION_AUTHORITY, {
-        context: task.context,
-        goalPolicy: sectionGoalPolicy(result.snapshot, task.context),
-      });
+      const checked = replay(
+        result.snapshot,
+        result.candidate,
+        result.store,
+        SECTION_RULES,
+        { auxiliaries: 8, goalCorners: result.snapshot.section!.goalCorners.length },
+        SECTION_AUTHORITY,
+        {
+          context: task.context,
+          goalPolicy: sectionGoalPolicy(result.snapshot, task.context),
+        },
+      );
       expect(checked.ok).toBe(true);
       expect(result.visibleSteps).toBeLessThanOrEqual(c.ceiling);
       expect(result.solution.answerText).toBeTruthy();

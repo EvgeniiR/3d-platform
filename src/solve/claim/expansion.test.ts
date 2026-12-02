@@ -173,7 +173,14 @@ describe('curriculum and method policy at independent replay', () => {
     const late: RuleSpec = { ...graphRule(binding, [], [GOAL], 0), family: 'formula', chapter: 'volumes' };
     const step = graphRule(goalBinding, [R], [GOAL], 0, 'step');
     const rules = [late, graphRule({ kind: 'source.admit', source: 'edge' }, [], [R], 0, 'step'), step];
-    const result = solveOrdinaryFixture({ snapshot, root: GOAL, rules, context, authority: fixtureAuthority, goal: (c) => factKey(c) === factKey(GOAL) });
+    const result = solveOrdinaryFixture({
+      snapshot,
+      root: GOAL,
+      rules,
+      context,
+      authority: fixtureAuthority,
+      goal: (c) => factKey(c) === factKey(GOAL),
+    });
     expect(result.status).toBe('proved');
     if (result.status === 'proved') {
       expect(result.proof.cost).toBe(0);
@@ -194,7 +201,9 @@ describe('curriculum and method policy at independent replay', () => {
     }
     const forbidden: RuleSpec = { ...late, family: 'beyond-syllabus' };
     expect(replay(snapshot, graph.candidate, graph.store, [forbidden], undefined, fixtureAuthority, { context }).ok).toBe(false);
-    expect(solveOrdinaryFixture({ snapshot, root: GOAL, rules: [forbidden], context, authority: fixtureAuthority, goal: () => true })).toMatchObject({
+    expect(
+      solveOrdinaryFixture({ snapshot, root: GOAL, rules: [forbidden], context, authority: fixtureAuthority, goal: () => true }),
+    ).toMatchObject({
       status: 'not-found',
       stats: { applications: 0 },
     });
@@ -240,6 +249,5 @@ describe('curriculum and method policy at independent replay', () => {
     expect(
       replay(snapshot, graph.candidate, graph.store, rules, undefined, fixtureAuthority, { context: volumeContext, goalPolicy }),
     ).toMatchObject({ ok: false, error: 'Goal proof policy rejected candidate' });
-
   });
 });

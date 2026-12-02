@@ -9,6 +9,10 @@ import { availableParallelism } from 'node:os';
 export const ISOLATED = [
   // Reimports sweep support after resetModules while preserving the runner's live reporting bridge.
   'src/test/taskAcknowledgements.test.ts',
+  // Reimport auth with a stubbed build flag that would otherwise stay cached in the shared worker.
+  'src/auth/authRequest.test.ts',
+  'src/auth/authService.test.ts',
+  'src/auth/providerNavigation.test.ts',
   // Proxies real WASM factories for initialization, proof-corruption and trap controls.
   'src/solve/runtime/browserSatModule.test.ts',
   // Sets the interface language to English before importing, to check what module-level `tr()`

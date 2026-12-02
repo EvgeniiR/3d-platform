@@ -90,7 +90,7 @@ export interface DiagramView {
   handles?: readonly DiagramHandle[];
 }
 
-export interface DiagramChoice {
+interface DiagramChoice {
   id: string;
   label: DiagramText;
   /** Partial state consisting of keys declared in the topic's base. */

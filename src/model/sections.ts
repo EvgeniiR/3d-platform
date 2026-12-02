@@ -214,7 +214,10 @@ export function sectionTarget(
   if (target === undefined) return { kind: 'polyhedron', faces };
   if (target === SPACE_TARGET) {
     const stood = resolved.valid.map((point) => vApprox(point.position));
-    return { kind: 'space', points: [...stood, ...(bodies ?? resolveBodies(scene, resolved)).flatMap((body) => roundExtent(body.geometry))] };
+    return {
+      kind: 'space',
+      points: [...stood, ...(bodies ?? resolveBodies(scene, resolved)).flatMap((body) => roundExtent(body.geometry))],
+    };
   }
   const body = (bodies ?? resolveBodies(scene, resolved)).find((candidate) => candidate.id === target);
   if (!body) return tr('Тело, которое рассекала эта плоскость, удалено');
@@ -499,9 +502,7 @@ export function targetSweep(normal: V3, target: SectionTarget, vertices: readonl
   }
   const end = geometry.kind === 'cone' ? geometry.apex : geometry.top;
   if (!vParallel(normal, vSub(end, geometry.base))) {
-    return tr(
-      'Параллельный перенос есть только у сечения, перпендикулярного оси: другие плоскости круглого тела площадка не переносит',
-    );
+    return tr('Параллельный перенос есть только у сечения, перпендикулярного оси: другие плоскости круглого тела площадка не переносит');
   }
   return planeSweep(normal, [geometry.base, end]) as PlaneSweep;
 }
@@ -627,7 +628,9 @@ export function cuttingPlane(plane: Plane, shift: string | undefined, target: Se
  */
 export function resolveSections(scene: Scene, resolved: ResolvedScene, faces: readonly FigureFace[]): ResolvedSection[] {
   // Resolved once for the whole list: see `sectionTarget`.
-  const bodies = scene.sections.some((section) => section.target !== undefined && section.target !== SPACE_TARGET) ? resolveBodies(scene, resolved) : [];
+  const bodies = scene.sections.some((section) => section.target !== undefined && section.target !== SPACE_TARGET)
+    ? resolveBodies(scene, resolved)
+    : [];
   const vertices = scene.sections.some((section) => section.shift !== undefined) ? polyhedronVertices(resolved) : [];
   return scene.sections.map((section) => {
     const base = {

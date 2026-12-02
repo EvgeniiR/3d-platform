@@ -169,10 +169,12 @@ describe('the projection of a point onto the coordinate frame', () => {
       expect(built.scene.segments).toHaveLength(1);
       expect(built.scene.segments[0]).toMatchObject({ kind: 'drawn', dashed: true });
       expect([built.scene.segments[0].a, built.scene.segments[0].b].sort()).toEqual([id, origin[0].id].sort());
-      const where = (target.kind === 'axis' ? `на ось O${target.axis}` : `на плоскость O${target.plane}`);
+      const where = target.kind === 'axis' ? `на ось O${target.axis}` : `на плоскость O${target.plane}`;
       expect(built.message?.text).toBe(`Проекция точки M ${where} — начало координат O; перпендикуляр проведён штриховой линией`);
       // Built, the entry is disabled and says the segment stands; undo is one step.
-      const entry = frameActions(objectContext(built), id).find((action) => action.id === `project-${target.kind === 'axis' ? target.axis : target.plane}`)!;
+      const entry = frameActions(objectContext(built), id).find(
+        (action) => action.id === `project-${target.kind === 'axis' ? target.axis : target.plane}`,
+      )!;
       expect(entry.disabled).toBe(true);
       expect(entry.hint).toBe('Отрезок MO уже проведён');
       expect(reducer(built, { type: 'undo' }).scene).toBe(state.scene);
@@ -180,7 +182,11 @@ describe('the projection of a point onto the coordinate frame', () => {
   });
 
   it('takes the origin that already stands, however it was made, and draws only the perpendicular', () => {
-    const { state, id } = withPoint('3', '0', '0', { type: 'add-derived-point', def: { kind: 'coords', x: '0', y: '0', z: '0' }, name: 'K' });
+    const { state, id } = withPoint('3', '0', '0', {
+      type: 'add-derived-point',
+      def: { kind: 'coords', x: '0', y: '0', z: '0' },
+      name: 'K',
+    });
     const built = run(state, { type: 'project-onto-frame', point: id, onto: { kind: 'axis', axis: 'y' } });
     expect(built.scene.points).toHaveLength(state.scene.points.length);
     expect(built.scene.segments).toHaveLength(1);

@@ -151,7 +151,10 @@ it('bypasses incompatible exports and preserves malformed selected-proof data fo
     ...document,
     solutionProgress: {
       ...document.solutionProgress!,
-      walkthrough: { ...document.solutionProgress!.walkthrough!, selection: { kind: 'argument' as const, argument: { invalid: true } as never } },
+      walkthrough: {
+        ...document.solutionProgress!.walkthrough!,
+        selection: { kind: 'argument' as const, argument: { invalid: true } as never },
+      },
     },
   };
   const repository = new MemorySceneRepository();

@@ -86,7 +86,12 @@ export const regularCentralAngle = makeRule({
 function* regularChordInverse(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal,
     figure = view.snapshot().figure;
-  if (goal.kind !== 'length-sq' || !figure || !view.requestedGoals?.().some((root) => root.kind === 'length-sq' && sameLine(root.segment, goal.segment))) return;
+  if (
+    goal.kind !== 'length-sq' ||
+    !figure ||
+    !view.requestedGoals?.().some((root) => root.kind === 'length-sq' && sameLine(root.segment, goal.segment))
+  )
+    return;
   const [first, second] = goal.segment;
   for (const { cycle, regular } of figureStructure(figure).rings) {
     if (!view.spend()) return;
@@ -97,8 +102,14 @@ function* regularChordInverse(view: IncrementalGeometryView): IncrementalGeometr
     const centre = yield { kind: 'acquire', request: { kind: 'midpoint', a: cycle[0], b: opposite, preferredName: 'O', structural: true } };
     if (!centre) continue;
     const polygon: ClaimPattern = { kind: 'regular-polygon', cycle };
-    const row = (binding: RuleBinding, premises: readonly ClaimPattern[]) => ({ kind: 'row' as const, obligation: { binding, premises, conditions: [] } });
-    yield row({ kind: 'regular.centre', cycle, centre }, [polygon, { kind: 'division', point: centre, a: cycle[0], b: opposite, t: parseExact('1/2') }]);
+    const row = (binding: RuleBinding, premises: readonly ClaimPattern[]) => ({
+      kind: 'row' as const,
+      obligation: { binding, premises, conditions: [] },
+    });
+    yield row({ kind: 'regular.centre', cycle, centre }, [
+      polygon,
+      { kind: 'division', point: centre, a: cycle[0], b: opposite, t: parseExact('1/2') },
+    ]);
     yield row({ kind: 'regular.chord', cycle, centre, first, second }, [
       polygon,
       { kind: 'polygon-centre', point: centre, cycle },

@@ -258,22 +258,24 @@ test('point playback records exact distances only at chosen stops', async ({ pag
   await expect(readings.last().getByRole('cell')).toHaveText(/^\d+(?:\/\d+)?$/);
 
   // Opening the readings leaves the whole drawing clear, including the measured points.
-  await expect.poll(async () => {
-    const [viewport, playbackBar, a, m] = await Promise.all([
-      page.locator('.scene-panel .viewport').boundingBox(),
-      bar(page).boundingBox(),
-      page.locator('[data-point-label="A"]').boundingBox(),
-      page.locator('[data-point-label="M"]').boundingBox(),
-    ]);
-    return Boolean(
-      viewport &&
+  await expect
+    .poll(async () => {
+      const [viewport, playbackBar, a, m] = await Promise.all([
+        page.locator('.scene-panel .viewport').boundingBox(),
+        bar(page).boundingBox(),
+        page.locator('[data-point-label="A"]').boundingBox(),
+        page.locator('[data-point-label="M"]').boundingBox(),
+      ]);
+      return Boolean(
+        viewport &&
         playbackBar &&
         a &&
         m &&
         viewport.y + viewport.height <= playbackBar.y + 0.5 &&
         [a, m].every((point) => point.y >= viewport.y && point.y + point.height <= viewport.y + viewport.height),
-    );
-  }).toBe(true);
+      );
+    })
+    .toBe(true);
 
   await bar(page).getByRole('button', { name: 'Закрыть и вернуть точку' }).click();
   await expect(samples).toHaveCount(0);

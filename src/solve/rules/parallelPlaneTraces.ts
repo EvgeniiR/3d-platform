@@ -28,7 +28,8 @@ function parallelepipedFaces(bottom: readonly string[], top: readonly string[]):
 /** The pairs of opposite faces a prism or a box has by its definition. */
 function oppositeFaces(snapshot: ProofSnapshot): FacePairs {
   const figure = validateFigureSource(snapshot);
-  if (figure?.kind === 'regular-prism') return figure.bottom.length === 4 ? parallelepipedFaces(figure.bottom, figure.top) : [[figure.bottom, figure.top]];
+  if (figure?.kind === 'regular-prism')
+    return figure.bottom.length === 4 ? parallelepipedFaces(figure.bottom, figure.top) : [[figure.bottom, figure.top]];
   if (figure?.kind === 'box') return parallelepipedFaces(figure.bottom, figure.top);
   if (figure?.kind !== 'general-prism') return [];
   return figure.base.kind === 'parallelogram' ? parallelepipedFaces(figure.base.cycle, figure.top) : [[figure.base.cycle, figure.top]];
@@ -71,7 +72,8 @@ const positionParallelPlaneTraces = makeRule({
     const goal = view.goal,
       cutting = view.snapshot.section?.plane;
     if (!view.early || goal.kind !== 'parallel-directions' || !cutting) return;
-    const carries = (line: LineRef, plane: string) => holds(view.snapshot, contained(line, plane) as Extract<Claim, { kind: 'line-in-plane' }>);
+    const carries = (line: LineRef, plane: string) =>
+      holds(view.snapshot, contained(line, plane) as Extract<Claim, { kind: 'line-in-plane' }>);
     if (!carries(goal.first, cutting) || !carries(goal.second, cutting)) return;
     const planes = Object.keys(view.snapshot.planes).filter((plane) => plane !== cutting);
     for (const firstPlane of planes.filter((plane) => carries(goal.first, plane)))
@@ -80,7 +82,14 @@ const positionParallelPlaneTraces = makeRule({
           other = planeNormal(view.snapshot, secondPlane);
         if (firstPlane === secondPlane || !one || !other || !vIsZero(vCross(one, other)) || carries(goal.first, secondPlane)) continue;
         if (!view.spend()) return;
-        const binding: Binding = { kind: 'position.parallel-plane-traces', first: goal.first, second: goal.second, firstPlane, secondPlane, cutting };
+        const binding: Binding = {
+          kind: 'position.parallel-plane-traces',
+          first: goal.first,
+          second: goal.second,
+          firstPlane,
+          secondPlane,
+          cutting,
+        };
         yield { binding, premises: premises(view.snapshot, binding), conditions: [] };
       }
   },

@@ -155,8 +155,13 @@ describe('anonymous telemetry schema', () => {
         { project: 'stereometry', event: 'legacy-solution-prepared', count: 12 },
         { project: 'stereometry', event: 'legacy-share-created', count: 5 },
       ]);
-      expect((await original.query(`select project, country, region, browser_hash = sha256('returning'::bytea) as retained from telemetry_visitors`)).rows)
-        .toEqual([{ project: 'stereometry', country: 'RU', region: 'Moscow', retained: true }]);
+      expect(
+        (
+          await original.query(
+            `select project, country, region, browser_hash = sha256('returning'::bytea) as retained from telemetry_visitors`,
+          )
+        ).rows,
+      ).toEqual([{ project: 'stereometry', country: 'RU', region: 'Moscow', retained: true }]);
       expect((await original.query('select * from telemetry_action_browsers')).rows).toEqual([]);
     } finally {
       await original.close();

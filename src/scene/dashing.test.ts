@@ -41,7 +41,13 @@ describe('which pieces of a line are solid and which are dashed', () => {
   });
 
   it('a line wholly visible or wholly hidden goes whole to one copy', () => {
-    expect(routeLinePieces({ from, to, dashed: false }, true, () => [{ from, to, hidden: false }])).toEqual({ solid: [[from, to]], dashed: [] });
-    expect(routeLinePieces({ from, to, dashed: false }, true, () => [{ from, to, hidden: true }])).toEqual({ solid: [], dashed: [[from, to]] });
+    expect(routeLinePieces({ from, to, dashed: false }, true, () => [{ from, to, hidden: false }])).toEqual({
+      solid: [[from, to]],
+      dashed: [],
+    });
+    expect(routeLinePieces({ from, to, dashed: false }, true, () => [{ from, to, hidden: true }])).toEqual({
+      solid: [],
+      dashed: [[from, to]],
+    });
   });
 });

@@ -72,7 +72,9 @@ describe('configuration-independent polygon area inference', () => {
         expect(root.outputs[found.candidate.root.output]).toEqual({ kind: 'polygon-area-sq', cycle: f.cycle, value: f.expected });
         expect(found.proof.applications.filter((app) => app.rule === 'area.heron')).toHaveLength(size - 2);
         expect(found.snapshot.sources).toEqual(f.snapshot.sources);
-        expect(replay(found.snapshot, found.candidate, found.store, registry, {}, authority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+        expect(replay(found.snapshot, found.candidate, found.store, registry, {}, authority, { context: PILOT_PROOF_CONTEXT }).ok).toBe(
+          true,
+        );
         // A polygon is an enumeration hint; no missing side length becomes evidence.
         const triangle: Triple = [f.cycle[0], f.cycle[1], f.cycle[2]];
         expect(areaHeron.check(f.snapshot, { kind: 'area.heron', triangle }, [])).toBeNull();

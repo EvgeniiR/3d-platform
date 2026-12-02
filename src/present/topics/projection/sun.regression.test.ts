@@ -121,9 +121,17 @@ function look(S: State, rect: Rect, width: number): Seen {
     ...Object.values(spots)
       .filter((spot) => spot.alpha > 0.3)
       .map((spot) => box(spot.x, spot.y, [spot.text.length * TAG[0] * k, TAG[1] * k])),
-    ...frame.chips.filter((chip) => chip.alpha > 0.05).map((chip) => box(...px(chip.at), [chip.text.length * CHIP[0] * k + 28 * k, CHIP[1] * k])),
-    ...(middleOfDrawing ? frame.labels.filter((label) => frame.points[label.at]).map((label) => box(...letterAt(label.text, px(frame.points[label.at]), middleOfDrawing, k), [LETTER[0] * k, LETTER[1] * k])) : []),
-    ...(frame.realAt && frame.realAt.k > 0.05 ? [box(px(frame.realAt.p)[0] + 30 * k, px(frame.realAt.p)[1] - 30 * k, [LETTER[0] * k, LETTER[1] * k])] : []),
+    ...frame.chips
+      .filter((chip) => chip.alpha > 0.05)
+      .map((chip) => box(...px(chip.at), [chip.text.length * CHIP[0] * k + 28 * k, CHIP[1] * k])),
+    ...(middleOfDrawing
+      ? frame.labels
+          .filter((label) => frame.points[label.at])
+          .map((label) => box(...letterAt(label.text, px(frame.points[label.at]), middleOfDrawing, k), [LETTER[0] * k, LETTER[1] * k]))
+      : []),
+    ...(frame.realAt && frame.realAt.k > 0.05
+      ? [box(px(frame.realAt.p)[0] + 30 * k, px(frame.realAt.p)[1] - 30 * k, [LETTER[0] * k, LETTER[1] * k])]
+      : []),
   ];
   const drawn = drawnOf(frame, px, boxes);
   const underName = drawnOf(frame, px, boxes, true);
@@ -160,50 +168,59 @@ describe('the sun on the screen', () => {
       return [-1, 0, 1].flatMap((from) => {
         const i = settled(seen.places, k, from);
         if (pickSunName(i, seen.places, k) !== i) return [`${at}: the name does not settle`];
-        if (i < 0) return seen.places.some((place) => place.inside >= NAME_KEEP[0] * k && place.clear >= NAME_KEEP[1] * k) ? [`${at}: no name although a place fits`] : [];
+        if (i < 0)
+          return seen.places.some((place) => place.inside >= NAME_KEEP[0] * k && place.clear >= NAME_KEEP[1] * k)
+            ? [`${at}: no name although a place fits`]
+            : [];
         const place = seen.places[i];
         return place.inside < 0 || place.clear < NAME_KEEP[1] * k ? [`${at}: the name in a place that does not fit`] : [];
       });
     };
 
-    it.each(RUNS.map(([id, timeline]) => [id, timeline] as const))('stands on the line of light through the body, inside the stage, its name whole and clear, in %s', (id, timeline) => {
-      const failures: string[] = [];
-      for (let time = 0; time <= timeline.duration + 1e-9; time += 0.1) {
-        const S = stateAt(timeline, time);
-        if (S.sunVis < 0.05) continue;
-        const seen = look(S, rect, width);
-        const at = `${id} at ${time.toFixed(1)}`;
-        if (seen.line > ON_LINE) failures.push(`${at}: ${seen.line.toFixed(2)} px off the line`);
-        if (seen.inside < 0) failures.push(`${at}: the disc ${seen.inside.toFixed(1)} px past the margin`);
-        failures.push(...nameProblems(seen, at));
-      }
-      expect(failures.slice(0, 6).join('\n')).toBe('');
-    });
+    it.each(RUNS.map(([id, timeline]) => [id, timeline] as const))(
+      'stands on the line of light through the body, inside the stage, its name whole and clear, in %s',
+      (id, timeline) => {
+        const failures: string[] = [];
+        for (let time = 0; time <= timeline.duration + 1e-9; time += 0.1) {
+          const S = stateAt(timeline, time);
+          if (S.sunVis < 0.05) continue;
+          const seen = look(S, rect, width);
+          const at = `${id} at ${time.toFixed(1)}`;
+          if (seen.line > ON_LINE) failures.push(`${at}: ${seen.line.toFixed(2)} px off the line`);
+          if (seen.inside < 0) failures.push(`${at}: the disc ${seen.inside.toFixed(1)} px past the margin`);
+          failures.push(...nameProblems(seen, at));
+        }
+        expect(failures.slice(0, 6).join('\n')).toBe('');
+      },
+    );
 
-    it.each(RUNS.map(([id, timeline]) => [id, timeline] as const))('moves its name from place to place no faster than it fades, and not as it comes to rest, in %s', (id, timeline) => {
-      // The stage as it is: one place remembered from frame to frame, at 60 a second, and forgotten while the name is out. A move
-      // of a shown name fades; one in the last moment of the step would still be fading at rest, where nothing may change.
-      let at = -1;
-      let changed = -Infinity;
-      const flicker: string[] = [];
-      for (let frame = 0; frame <= timeline.duration * 60; frame++) {
-        const time = frame / 60;
-        const S = stateAt(timeline, time);
-        const seen = S.sunVis < 0.004 ? null : look(S, rect, width);
-        if (!seen || seen.shown < 0.004) {
-          at = -1;
-          continue;
+    it.each(RUNS.map(([id, timeline]) => [id, timeline] as const))(
+      'moves its name from place to place no faster than it fades, and not as it comes to rest, in %s',
+      (id, timeline) => {
+        // The stage as it is: one place remembered from frame to frame, at 60 a second, and forgotten while the name is out. A move
+        // of a shown name fades; one in the last moment of the step would still be fading at rest, where nothing may change.
+        let at = -1;
+        let changed = -Infinity;
+        const flicker: string[] = [];
+        for (let frame = 0; frame <= timeline.duration * 60; frame++) {
+          const time = frame / 60;
+          const S = stateAt(timeline, time);
+          const seen = S.sunVis < 0.004 ? null : look(S, rect, width);
+          if (!seen || seen.shown < 0.004) {
+            at = -1;
+            continue;
+          }
+          const next = pickSunName(at, seen.places, k);
+          if (next !== at && at >= 0) {
+            if (time - changed < NAME_FADE) flicker.push(`${id} at ${time.toFixed(2)}: again within the fade`);
+            if (time > timeline.duration - NAME_FADE) flicker.push(`${id} at ${time.toFixed(2)}: still fading at rest`);
+            changed = time;
+          }
+          at = next;
         }
-        const next = pickSunName(at, seen.places, k);
-        if (next !== at && at >= 0) {
-          if (time - changed < NAME_FADE) flicker.push(`${id} at ${time.toFixed(2)}: again within the fade`);
-          if (time > timeline.duration - NAME_FADE) flicker.push(`${id} at ${time.toFixed(2)}: still fading at rest`);
-          changed = time;
-        }
-        at = next;
-      }
-      expect(flicker.slice(0, 4)).toEqual([]);
-    });
+        expect(flicker.slice(0, 4)).toEqual([]);
+      },
+    );
 
     it('holds its name back from the border between the two places: a hand that trembles there does not move it', () => {
       // Down the whole stage and back up, in steps of under a pixel, each step trembling by two pixels: the name keeps its place while
@@ -211,7 +228,10 @@ describe('the sun on the screen', () => {
       const below = (y: number) => sunNamePlaces([rect.x + rect.w / 2, y], rect, [NAME[0] * k, NAME[1] * k], () => Infinity);
       let at = 0;
       let switches = 0;
-      const path = [...Array.from({ length: 1500 }, (_, i) => rect.y + (rect.h * i) / 1500), ...Array.from({ length: 1500 }, (_, i) => rect.y + rect.h * (1 - i / 1500))];
+      const path = [
+        ...Array.from({ length: 1500 }, (_, i) => rect.y + (rect.h * i) / 1500),
+        ...Array.from({ length: 1500 }, (_, i) => rect.y + rect.h * (1 - i / 1500)),
+      ];
       for (const y of path) {
         for (const tremble of [0, 2 * k, -2 * k, 0]) {
           const next = pickSunName(at, below(y + tremble), k);
@@ -229,23 +249,26 @@ describe('the sun on the screen', () => {
       expect(missing).toEqual([]);
     });
 
-    it.each(STEPS.filter((step) => step.drag).map((step) => step.id))('stays so, and clear of all else drawn, wherever the hand leaves it at the rest of %s', (id) => {
-      const rest = show.timelines[STEPS.findIndex((step) => step.id === id)].end;
-      const range = rangeOf(id);
-      const failures: string[] = [];
-      for (let i = 0; i <= 16; i++) {
-        for (let j = 0; j <= 16; j++) {
-          const u = range.u0 + ((range.u1 - range.u0) * i) / 16;
-          const v = range.v0 + ((range.v1 - range.v0) * j) / 16;
-          const seen = look({ ...rest, u, v }, rect, width);
-          const at = `${id} at (${u.toFixed(3)}, ${v.toFixed(3)})`;
-          if (seen.line > ON_LINE) failures.push(`${at}: ${seen.line.toFixed(2)} px off the line`);
-          if (seen.inside < 0) failures.push(`${at}: the ring ${seen.inside.toFixed(1)} px past the margin`);
-          if (seen.clear < CLEAR_OF_BODY) failures.push(`${at}: the ring ${seen.clear.toFixed(1)} px from what is drawn`);
-          failures.push(...nameProblems(seen, at));
+    it.each(STEPS.filter((step) => step.drag).map((step) => step.id))(
+      'stays so, and clear of all else drawn, wherever the hand leaves it at the rest of %s',
+      (id) => {
+        const rest = show.timelines[STEPS.findIndex((step) => step.id === id)].end;
+        const range = rangeOf(id);
+        const failures: string[] = [];
+        for (let i = 0; i <= 16; i++) {
+          for (let j = 0; j <= 16; j++) {
+            const u = range.u0 + ((range.u1 - range.u0) * i) / 16;
+            const v = range.v0 + ((range.v1 - range.v0) * j) / 16;
+            const seen = look({ ...rest, u, v }, rect, width);
+            const at = `${id} at (${u.toFixed(3)}, ${v.toFixed(3)})`;
+            if (seen.line > ON_LINE) failures.push(`${at}: ${seen.line.toFixed(2)} px off the line`);
+            if (seen.inside < 0) failures.push(`${at}: the ring ${seen.inside.toFixed(1)} px past the margin`);
+            if (seen.clear < CLEAR_OF_BODY) failures.push(`${at}: the ring ${seen.clear.toFixed(1)} px from what is drawn`);
+            failures.push(...nameProblems(seen, at));
+          }
         }
-      }
-      expect(failures.slice(0, 6).join('\n')).toBe('');
-    });
+        expect(failures.slice(0, 6).join('\n')).toBe('');
+      },
+    );
   });
 });

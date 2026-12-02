@@ -62,7 +62,9 @@ describe('triangle area projection angle source acceptance', () => {
     if (outcome.status !== 'proved') throw Error(outcome.status);
     expect(outcome.proof.applications.some((application) => application.rule === 'angle.area-projection')).toBe(true);
     expect(radEq(outcome.value.cosSquared, parseExact('4/17'))).toBe(true);
-    const polygons = outcome.solution.steps.at(-1)!.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.label ? [[cue.label, cue.color]] : []));
+    const polygons = outcome.solution.steps
+      .at(-1)!
+      .cues.flatMap((cue) => (cue.kind === 'polygon' && cue.label ? [[cue.label, cue.color]] : []));
     expect(polygons).toEqual(
       expect.arrayContaining([
         ['MNP', 'a'],

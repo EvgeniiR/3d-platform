@@ -59,6 +59,12 @@ describe('a line parallel to a line of a plane through a point of the plane', ()
     // Every ordering of the premise facts gives the same proposal.
     for (const order of [[...facts].reverse(), [facts[1], facts[0], facts[3], facts[2]]])
       expect(found(order, [goal]).map((proposal) => proposal.binding)).toEqual([binding]);
-    for (let i = 0; i < facts.length; i++) expect(found(facts.filter((_, at) => at !== i), [goal])).toEqual([]);
+    for (let i = 0; i < facts.length; i++)
+      expect(
+        found(
+          facts.filter((_, at) => at !== i),
+          [goal],
+        ),
+      ).toEqual([]);
   });
 });

@@ -151,9 +151,18 @@ export function continuesPendingConstruction(state: AppState, action: Action): b
     pending = true;
     if (
       !statementEdit &&
-      !['pick-point', 'pick-segment', 'pick-face', 'pick-body-surface', 'pick-circle', 'pick-axis', 'pick-grid', 'pick-plane', 'finish-segment-at', 'cancel-segment'].includes(
-        action.type,
-      )
+      ![
+        'pick-point',
+        'pick-segment',
+        'pick-face',
+        'pick-body-surface',
+        'pick-circle',
+        'pick-axis',
+        'pick-grid',
+        'pick-plane',
+        'finish-segment-at',
+        'cancel-segment',
+      ].includes(action.type)
     )
       return false;
   }

@@ -7,8 +7,10 @@ import { memoized } from '../solve/solveMemo';
 import { createSolverExecutor, executeSolverCommand } from './solverExecution';
 import type { SolverCommand, SolverResponse } from './solverProtocol';
 
-const command = (): SolverCommand => ({ id: 1, request: { key: 'clock-fixture', kind: 'segment-length', locale: 'ru',
-  input: { slots: {}, faces: [], method: 'synthetic' } } });
+const command = (): SolverCommand => ({
+  id: 1,
+  request: { key: 'clock-fixture', kind: 'segment-length', locale: 'ru', input: { slots: {}, faces: [], method: 'synthetic' } },
+});
 const refusal = { ok: false as const, error: 'Controlled refusal' };
 afterEach(() => vi.restoreAllMocks());
 
@@ -16,7 +18,11 @@ it('shares one command clock between selected search, availability and refusal a
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
   const allowances: ReturnType<typeof activeSearchAllowance>[] = [];
-  vi.spyOn(solvers, 'solve').mockImplementation(() => { allowances.push(activeSearchAllowance()); now = 2600; return refusal; });
+  vi.spyOn(solvers, 'solve').mockImplementation(() => {
+    allowances.push(activeSearchAllowance());
+    now = 2600;
+    return refusal;
+  });
   vi.spyOn(methods, 'getMethodOptions').mockImplementation(() => {
     allowances.push(activeSearchAllowance());
     expect(activeSearchAllowance()?.exhausted()).toBe(true);
@@ -36,7 +42,8 @@ it('shares one command clock between selected search, availability and refusal a
 
 it('leaves nothing of a handed-back solve in the memo, and a resume runs with no clock', () => {
   const clocks: boolean[] = [];
-  let selected = 0, alternative = 0;
+  let selected = 0,
+    alternative = 0;
   vi.spyOn(solvers, 'solve').mockImplementation((kind, input) => {
     clocks.push(activeSearchAllowance() !== null);
     memoized('solve', kind, { ...input, method: 'coordinate' }, () => ++alternative);

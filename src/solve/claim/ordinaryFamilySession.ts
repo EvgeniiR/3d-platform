@@ -21,14 +21,20 @@ export const FOCUSED_VARIANT = 'focused';
  * A rival that follows a search starts from what that search has checked: every application of a rule the rival keeps, in order, whose
  * premises it holds. A fact reachable only through a forbidden rule is not carried over, and each application is checked again by its rule.
  */
-function seedWorkspace(workspace: ExtensibleInferenceWorkspace, from: ExtensibleInferenceWorkspace, kept: ReadonlySet<string>, limits: { readonly facts: number; readonly applications: number }) {
+function seedWorkspace(
+  workspace: ExtensibleInferenceWorkspace,
+  from: ExtensibleInferenceWorkspace,
+  kept: ReadonlySet<string>,
+  limits: { readonly facts: number; readonly applications: number },
+) {
   if (workspace.snapshot.id !== from.snapshot.id && !workspace.extend(from.snapshot).ok) return false;
   const held = new Map<number, number>();
   for (const edge of from.edges) {
     const premises = edge.premises.map((fact) => held.get(fact));
     if (!kept.has(edge.rule) || premises.some((fact) => fact === undefined)) continue;
     try {
-      if (!workspace.intern(edge.binding, premises as number[], undefined, { facts: limits.facts, applications: limits.applications })) continue;
+      if (!workspace.intern(edge.binding, premises as number[], undefined, { facts: limits.facts, applications: limits.applications }))
+        continue;
     } catch {
       return true; // The store is full: the rival starts from what fits.
     }
@@ -45,10 +51,18 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   let source = task.source;
   let limits = searchLimits(options.limits);
   const newWorkspace = () =>
-    createExtensibleInferenceWorkspace(source, task.context, options.rules, options.authority, undefined, options.stableChecks ?? ordinarySourceChecks(options.rules));
+    createExtensibleInferenceWorkspace(
+      source,
+      task.context,
+      options.rules,
+      options.authority,
+      undefined,
+      options.stableChecks ?? ordinarySourceChecks(options.rules),
+    );
   let workspace = newWorkspace();
   // A refused extension invalidates its workspace: the search then starts fresh.
-  if (options.seed && !seedWorkspace(workspace, options.seed, new Set(options.rules.map((rule) => rule.id)), limits)) workspace = newWorkspace();
+  if (options.seed && !seedWorkspace(workspace, options.seed, new Set(options.rules.map((rule) => rule.id)), limits))
+    workspace = newWorkspace();
   const agenda = createIncrementalSearch({
     workspace,
     roots: task.goals ?? (task.goal ? [task.goal] : []),
@@ -142,7 +156,8 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
     return state === 'bounded' ? ('bounded' as const) : state === 'running' ? ('running' as const) : ('closed' as const);
   };
   const diagnostics = () => {
-    const search = agenda.diagnostics(), extracted = extraction.diagnostics();
+    const search = agenda.diagnostics(),
+      extracted = extraction.diagnostics();
     return immutable({
       id,
       turns,
@@ -161,7 +176,8 @@ export function createOrdinaryFamilySession(options: OrdinarySessionRequest) {
   };
   /** The counters a slice loop compares and stops on; `diagnostics` copies every goal, row and acquisition. */
   const progress = () => {
-    const search = agenda.progress(), extracted = extraction.progress();
+    const search = agenda.progress(),
+      extracted = extraction.progress();
     return {
       work: search.work + extracted.work,
       agendaWork: search.work,
@@ -401,7 +417,8 @@ export function ordinaryFamilySession(options: OrdinarySessionRequest): Ordinary
       discovery: options.discovery,
       rootGoals: options.rootGoals,
       stableChecks: Object.freeze([...(options.stableChecks ?? ordinarySourceChecks(options.rules))]),
-      discoveryProducers: options.discoveryProducers && Object.freeze(options.discoveryProducers.map((producer) => Object.freeze({ ...producer }))),
+      discoveryProducers:
+        options.discoveryProducers && Object.freeze(options.discoveryProducers.map((producer) => Object.freeze({ ...producer }))),
       bytes,
       group,
       primary: options.variant === undefined,

@@ -1080,9 +1080,7 @@ export function TasksModal(props: TasksModalProps): ReactNode {
                 .
               </p>
               {view.libraryMethod ? (
-                <p>
-                  {tr('На доске будет выбран способ «{{0}}».', [libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))])}
-                </p>
+                <p>{tr('На доске будет выбран способ «{{0}}».', [libraryMethodLabel(builtin, libraryMethodCode(view.libraryMethod))])}</p>
               ) : null}
             </div>
             <Button ariaExpanded={discussionOpen} onClick={() => setDiscussionOpen(!discussionOpen)}>

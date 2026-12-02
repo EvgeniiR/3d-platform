@@ -14,7 +14,11 @@ import { templateScene } from '../test/scenes';
 function sceneWithPlane(): { scene: Scene; ids: Record<string, string> } {
   let scene = templateScene('empty', {});
   const ids: Record<string, string> = {};
-  for (const [name, x, y, z] of [['A', 0, 0, 0], ['B', 4, 0, 0], ['D', 1, 1, 5]] as const) {
+  for (const [name, x, y, z] of [
+    ['A', 0, 0, 0],
+    ['B', 4, 0, 0],
+    ['D', 1, 1, 5],
+  ] as const) {
     const added = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x: String(x), y: String(y), z: String(z) } });
     scene = added.scene;
     ids[name] = added.id;
@@ -44,7 +48,11 @@ describe('a point on a plane in space', () => {
   it('reports a plane parallel to the solved axis instead of dividing by zero', () => {
     const { scene, ids } = sceneWithPlane();
     // The plane z = 5y contains the direction of Ox: x cannot be solved from it.
-    const placed = addPoint(scene, { name: 'E', role: 'aux', def: { kind: 'on-plane', refs: [ids.A, ids.B, ids.D], solve: 'x', first: '1', second: '1' } });
+    const placed = addPoint(scene, {
+      name: 'E',
+      role: 'aux',
+      def: { kind: 'on-plane', refs: [ids.A, ids.B, ids.D], solve: 'x', first: '1', second: '1' },
+    });
     const resolved = resolveScene(placed.scene).byId.get(placed.id)!;
     expect(resolved.position).toBeNull();
     expect(resolved.error).toContain('параллельна оси');
@@ -90,7 +98,15 @@ describe('dragging a point on a plane', () => {
 
   it('can be moved, and is constrained to the plane of its points', () => {
     expect(isDraggable(onPlane(['a', 'b', 'c']))).toBe(true);
-    const constraint = dragConstraintFor(onPlane(['a', 'b', 'c']), [1, 1, 0], [[0, 0, 0], [4, 0, 0], [0, 3, 0]]);
+    const constraint = dragConstraintFor(
+      onPlane(['a', 'b', 'c']),
+      [1, 1, 0],
+      [
+        [0, 0, 0],
+        [4, 0, 0],
+        [0, 3, 0],
+      ],
+    );
     expect(constraint).toEqual({ kind: 'plane', origin: [0, 0, 0], normal: [0, 0, 12] });
   });
 
@@ -103,14 +119,37 @@ describe('dragging a point on a plane', () => {
   });
 
   it('has nothing to drag along for a plane its points do not fix', () => {
-    expect(dragConstraintFor(onPlane(['a', 'b']), [0, 0, 0], [[0, 0, 0], [1, 0, 0]])).toBeNull();
-    expect(dragConstraintFor(onPlane(['a', 'b', 'c']), [0, 0, 0], [[0, 0, 0], [1, 0, 0], [2, 0, 0]])).toBeNull();
+    expect(
+      dragConstraintFor(
+        onPlane(['a', 'b']),
+        [0, 0, 0],
+        [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+      ),
+    ).toBeNull();
+    expect(
+      dragConstraintFor(
+        onPlane(['a', 'b', 'c']),
+        [0, 0, 0],
+        [
+          [0, 0, 0],
+          [1, 0, 0],
+          [2, 0, 0],
+        ],
+      ),
+    ).toBeNull();
   });
 
   it('writes the two coordinates it follows and leaves the solved one to the plane', () => {
     const def = onPlane(['a', 'b', 'c']);
     expect(dragToDef(def, [2.4, -1.6, 9], { refs: [], snap: true, whole: true })).toMatchObject({ solve: 'z', first: '2', second: '-2' });
-    expect(dragToDef({ ...def, solve: 'x' } as PointDef, [9, 0.5, 3.5], { refs: [], snap: true })).toMatchObject({ solve: 'x', first: '1/2', second: '7/2' });
+    expect(dragToDef({ ...def, solve: 'x' } as PointDef, [9, 0.5, 3.5], { refs: [], snap: true })).toMatchObject({
+      solve: 'x',
+      first: '1/2',
+      second: '7/2',
+    });
     // The kind, the refs and the form stay: it is the same point on the same plane.
     expect(dragToDef(onPlane(['p'], 'axis-perpendicular-x'), [0, 1, 2], { refs: [], snap: true })).toMatchObject({
       kind: 'on-plane',

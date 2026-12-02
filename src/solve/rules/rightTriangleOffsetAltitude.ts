@@ -12,7 +12,9 @@ const geometric = (b: Binding): readonly Claim[] => [
   { kind: 'on-line', point: b.point, line: [b.a, b.right] },
   { kind: 'orthogonal-directions', first: [b.right, b.a], second: [b.right, b.b] },
   { kind: 'foot-line', point: b.point, line: b.carrier ?? [b.a, b.b], foot: b.foot },
-  ...(b.carrier ? [b.a, b.b].filter((end) => !b.carrier!.includes(end)).map((end): Claim => ({ kind: 'on-line', point: end, line: b.carrier! })) : []),
+  ...(b.carrier
+    ? [b.a, b.b].filter((end) => !b.carrier!.includes(end)).map((end): Claim => ({ kind: 'on-line', point: end, line: b.carrier! }))
+    : []),
 ];
 function* offsetAltitudeRoles(view: BackwardView): Iterable<BackwardObligation> {
   if (view.goal.kind !== 'length-sq') return;
@@ -23,15 +25,25 @@ function* offsetAltitudeRoles(view: BackwardView): Iterable<BackwardObligation> 
     const point = view.goal.segment.find((end) => end !== foot);
     if (definition?.kind !== 'foot-line' || definition.point !== point) continue;
     // In a section the trace point extends the side that names the foot: the hypotenuse may be longer than that segment.
-    const carrier = snapshot.section ? [...index.domain].filter((candidate) => holds(snapshot, { kind: 'on-line', point: candidate, line: definition.line })) : definition.line;
+    const carrier = snapshot.section
+      ? [...index.domain].filter((candidate) => holds(snapshot, { kind: 'on-line', point: candidate, line: definition.line }))
+      : definition.line;
     const ends = carrier.flatMap((a) => carrier.filter((b) => b !== a).map((b): [string, string] => [a, b]));
     for (const [a, b] of ends) {
       for (const right of index.domain) {
         if (!view.spend()) return;
         // At the vertex of the right angle this is the altitude of the right triangle itself, which has its own theorem.
         if (right === point) continue;
-        const named = a !== definition.line[0] && a !== definition.line[1] || b !== definition.line[0] && b !== definition.line[1];
-        const binding = { kind: 'metric.right-triangle-offset-altitude' as const, point, a, b, right, foot, ...(named ? { carrier: definition.line } : {}) };
+        const named = (a !== definition.line[0] && a !== definition.line[1]) || (b !== definition.line[0] && b !== definition.line[1]);
+        const binding = {
+          kind: 'metric.right-triangle-offset-altitude' as const,
+          point,
+          a,
+          b,
+          right,
+          foot,
+          ...(named ? { carrier: definition.line } : {}),
+        };
         if (!geometric(binding).every((claim) => holds(snapshot, claim))) continue;
         yield {
           binding,
@@ -56,7 +68,10 @@ export const rightTriangleOffsetAltitude = makeRule({
     backwardEarly: true,
     outputKinds: ['length-sq'],
     outputs: (binding) => [theoremLength(binding.point, binding.foot)],
-    dependencies: (binding) => ({ points: [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? [])], planes: [] }),
+    dependencies: (binding) => ({
+      points: [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? [])],
+      planes: [],
+    }),
   },
   family: 'planimetry',
   chapter: 'planimetry',

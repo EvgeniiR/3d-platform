@@ -6,7 +6,10 @@ export interface CoordinateC2Fixture {
   readonly id: string;
   readonly historicalTask?: string;
   readonly template: { readonly id: 'cube' | 'box' | 'prism' | 'pyramid'; readonly params: Readonly<Record<string, string>> };
-  readonly extras: readonly { readonly name: string; readonly def: Extract<PointDef, { kind: 'midpoint' | 'ratio' | 'on-line'; axis?: undefined }> }[];
+  readonly extras: readonly {
+    readonly name: string;
+    readonly def: Extract<PointDef, { kind: 'midpoint' | 'ratio' | 'on-line'; axis?: undefined }>;
+  }[];
   readonly plane: PlaneRef;
 }
 type Extra = CoordinateC2Fixture['extras'][number];

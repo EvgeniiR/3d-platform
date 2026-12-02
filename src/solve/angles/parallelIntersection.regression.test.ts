@@ -140,7 +140,9 @@ function assertSource(source: ReturnType<typeof input>, width: string, height: s
   const boxRight = (app: (typeof outcome.proof.applications)[number]) =>
     app.premises.flatMap((ref, at) => {
       const source = byId.get(ref.app)!;
-      return source.rule === 'definition.box' && ['line-perp-plane', 'orthogonal-directions'].includes(source.outputs[ref.output].kind) ? [at] : [];
+      return source.rule === 'definition.box' && ['line-perp-plane', 'orthogonal-directions'].includes(source.outputs[ref.output].kind)
+        ? [at]
+        : [];
     });
   const readers = outcome.proof.applications.filter((app) => boxRight(app).length > 0);
   expect(readers.map((app) => app.rule)).toContain('projection.foot-plane');

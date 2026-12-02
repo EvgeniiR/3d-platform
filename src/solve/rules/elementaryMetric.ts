@@ -170,8 +170,11 @@ export const metricAffineLength = makeRule({
         if (!vertex) continue;
         const triangle = sides(metrics, vertex, d.a, d.b);
         if (!triangle || !noncollinear(triangle)) continue;
-        yield { binding: { kind: 'metric.affine-length' as const, point: d.point, a: d.a, b: d.b, vertex },
-          premises: [d, ...triangle], conditions: [] };
+        yield {
+          binding: { kind: 'metric.affine-length' as const, point: d.point, a: d.a, b: d.b, vertex },
+          premises: [d, ...triangle],
+          conditions: [],
+        };
       }
     }
     if (view.early) return;

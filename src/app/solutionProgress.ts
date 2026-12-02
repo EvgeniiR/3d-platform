@@ -24,10 +24,7 @@ export type {
   StoredWalkthroughProgress,
   SolutionProgressCaptureResult,
 } from './solutionProgressTypes';
-export {
-  SOLUTION_PROGRESS_LIMITS,
-  SOLUTION_PROGRESS_VERSION,
-} from './solutionProgressTypes';
+export { SOLUTION_PROGRESS_LIMITS, SOLUTION_PROGRESS_VERSION } from './solutionProgressTypes';
 
 export type SolutionProgressSource = Pick<
   AppState,
@@ -250,7 +247,8 @@ export function solutionProgressCompatibility(
     'exploration' in progress ||
     (progress.surface !== null && progress.surface !== 'walkthrough') ||
     (progress.walkthrough?.selection.kind !== 'ordinary' && progress.walkthrough?.selection.kind !== 'argument')
-  ) return 'unsupported';
+  )
+    return 'unsupported';
   return legacyTaskSlotSpellings(state.taskKind, state.slots).some((slots) => progress.basis === fingerprintWithSlots(state, scene, slots))
     ? 'ready'
     : 'stale';

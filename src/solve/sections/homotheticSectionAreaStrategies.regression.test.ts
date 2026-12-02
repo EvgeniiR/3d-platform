@@ -165,7 +165,9 @@ describe('homothetic section recipes with original sources and independent repla
       expect(boundary.recipe.traceEvents.filter((event) => event.kind === 'parallel')).toHaveLength(2);
       const sourceFacts = new Set(Object.values(boundary.snapshot.sources).map((item) => factKey(item.claim)));
       for (const goal of boundary.recipe.goalCorners) {
-        const shares = boundary.proof.applications.flatMap((app) => app.outputs).filter((claim) => claim.kind === 'division' && claim.point === goal.point);
+        const shares = boundary.proof.applications
+          .flatMap((app) => app.outputs)
+          .filter((claim) => claim.kind === 'division' && claim.point === goal.point);
         expect(shares.length).toBeGreaterThan(0);
         for (const share of shares) expect(sourceFacts.has(factKey(share))).toBe(false);
       }

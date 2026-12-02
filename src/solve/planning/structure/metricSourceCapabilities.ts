@@ -9,35 +9,41 @@ import { figureStructure } from './figureStructure';
 import type { MetricGoalCapability } from './metricGoalCapabilities';
 
 /** Original source declaration bindings shared by admission closure and quantity discovery. */
-export function sourceDeclarationBindings(snapshot: Pick<ProofSnapshot, 'figure'> & Partial<Pick<ProofSnapshot, 'planes'>>): readonly RuleBinding[] {
+export function sourceDeclarationBindings(
+  snapshot: Pick<ProofSnapshot, 'figure'> & Partial<Pick<ProofSnapshot, 'planes'>>,
+): readonly RuleBinding[] {
   const figure = figureCapabilities(snapshot.figure);
   if (!figure) return [];
   const declarations: RuleBinding[] = [];
-    if (snapshot.figure?.kind === 'six-edge-tetrahedron' && figure.kind === 'regular-tetrahedron')
-      declarations.push({ kind: 'recognition.regular-tetrahedron', vertices: snapshot.figure.vertices });
-    if (figure.kind === 'box') declarations.push({ kind: 'definition.box', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'regular-prism')
-      declarations.push({ kind: 'definition.prism', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'regular-octahedron')
-      declarations.push({ kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
-    if (figure.kind === 'general-prism') declarations.push({ kind: 'definition.general-extrusion', source: 'figure' });
-    if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.vertical.mode === 'height' && figure.vertical.foot.kind === 'base-vertex')
+  if (snapshot.figure?.kind === 'six-edge-tetrahedron' && figure.kind === 'regular-tetrahedron')
+    declarations.push({ kind: 'recognition.regular-tetrahedron', vertices: snapshot.figure.vertices });
+  if (figure.kind === 'box') declarations.push({ kind: 'definition.box', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+  if (figure.kind === 'regular-prism')
+    declarations.push({ kind: 'definition.prism', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+  if (figure.kind === 'regular-octahedron')
+    declarations.push({ kind: 'definition.octahedron', source: 'figure', planes: sourceDeclarationPlanes(snapshot) });
+  if (figure.kind === 'general-prism') declarations.push({ kind: 'definition.general-extrusion', source: 'figure' });
+  if (
+    (figure.kind === 'general-prism' || figure.kind === 'general-pyramid') &&
+    figure.vertical.mode === 'height' &&
+    figure.vertical.foot.kind === 'base-vertex'
+  )
+    declarations.push({
+      kind: 'definition.general-height',
+      apex: figure.kind === 'general-prism' ? figure.top[0] : figure.apex,
+      foot: figure.vertical.foot.point,
+      base: figure.basePlane,
+    });
+  if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
+    declarations.push({ kind: 'definition.general-base', source: 'figure' });
+  for (const ring of figureStructure(figure).rings)
+    if (ring.stated)
       declarations.push({
-        kind: 'definition.general-height',
-        apex: figure.kind === 'general-prism' ? figure.top[0] : figure.apex,
-        foot: figure.vertical.foot.point,
-        base: figure.basePlane,
+        kind: 'definition.regular-base',
+        source: 'figure',
+        cycle: ring.cycle,
+        planes: sourceDeclarationPlanes(snapshot),
       });
-    if ((figure.kind === 'general-prism' || figure.kind === 'general-pyramid') && figure.base.kind === 'parallelogram')
-      declarations.push({ kind: 'definition.general-base', source: 'figure' });
-    for (const ring of figureStructure(figure).rings)
-      if (ring.stated)
-        declarations.push({
-          kind: 'definition.regular-base',
-          source: 'figure',
-          cycle: ring.cycle,
-          planes: sourceDeclarationPlanes(snapshot),
-        });
   return declarations;
 }
 

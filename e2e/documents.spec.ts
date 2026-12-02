@@ -348,7 +348,10 @@ test('opening an older exported lesson as a copy preserves the updated original'
   await libraryButton(page).click();
   const cards = libraryDialog(page).locator('.scene-card');
   await expect(cards).toHaveCount(2);
-  await cards.filter({ has: page.getByText('Куб', { exact: true }) }).getByRole('button', { name: 'Открыть', exact: true }).click();
+  await cards
+    .filter({ has: page.getByText('Куб', { exact: true }) })
+    .getByRole('button', { name: 'Открыть', exact: true })
+    .click();
   await page.getByRole('dialog', { name: 'Открыть другую задачу?' }).getByRole('button', { name: 'Открыть задачу' }).click();
   await expect(page.locator('.save-status')).toHaveAttribute('data-document', originalId!);
   await openFigureEditor(page);

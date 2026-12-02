@@ -1,13 +1,13 @@
 import katex from 'katex';
-import { afterEach,describe,expect,it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { radEq,radMul } from '../../math/rad';
+import { radEq, radMul } from '../../math/rad';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
 import { checkPrintedProof } from '../claim/presentationFinalize';
 import { replay } from '../claim/replay';
-import { STEP_ROW_LIMIT,physicalRows } from '../claim/stepRows';
+import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { renderDistanceSolution } from '../templates/distanceMath';

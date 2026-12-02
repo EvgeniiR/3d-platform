@@ -31,7 +31,10 @@ const port = option('port', '4191');
 const REST = 3.5;
 const LAST_REST = 5;
 
-const preview = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--outDir', directory, '--port', port, '--strictPort'], { stdio: 'ignore', detached: true });
+const preview = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--outDir', directory, '--port', port, '--strictPort'], {
+  stdio: 'ignore',
+  detached: true,
+});
 const stopPreview = () => {
   try {
     process.kill(-preview.pid);
@@ -80,7 +83,10 @@ const tick = async () => {
   await page.clock.runFor(Math.round((ticks * 1000) / fps) - Math.round(((ticks - 1) * 1000) / fps));
   await settled();
 };
-const shell = () => page.locator('.present__title').evaluate((title) => ({ step: title.dataset.step, rest: title.dataset.rest === 'true', holding: title.dataset.holding === 'true' }));
+const shell = () =>
+  page
+    .locator('.present__title')
+    .evaluate((title) => ({ step: title.dataset.step, rest: title.dataset.rest === 'true', holding: title.dataset.holding === 'true' }));
 // Next takes no press for a moment around another one, and those moments pass only by the clock of this film.
 const next = async () => {
   const button = page.locator('.present__button--next');
@@ -91,7 +97,28 @@ const next = async () => {
 mkdirSync(dirname(out), { recursive: true });
 const ffmpeg = spawn(
   'ffmpeg',
-  ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-crf', '17', '-movflags', '+faststart', out],
+  [
+    '-y',
+    '-loglevel',
+    'error',
+    '-f',
+    'image2pipe',
+    '-framerate',
+    String(fps),
+    '-i',
+    '-',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'medium',
+    '-pix_fmt',
+    'yuv420p',
+    '-crf',
+    '17',
+    '-movflags',
+    '+faststart',
+    out,
+  ],
   { stdio: ['pipe', 'inherit', 'inherit'] },
 );
 let frames = 0;

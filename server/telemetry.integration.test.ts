@@ -9,7 +9,13 @@ const SAME_ORIGIN = { origin: 'http://localhost:5173' };
 const BROWSER_ID = '96311f90-8d5f-4f16-afc2-fd0269db5c3f';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36';
 
-function send(app: Awaited<ReturnType<typeof createTestApp>>, payload: unknown, address = '85.140.1.1', userAgent = CHROME, url = '/api/telemetry') {
+function send(
+  app: Awaited<ReturnType<typeof createTestApp>>,
+  payload: unknown,
+  address = '85.140.1.1',
+  userAgent = CHROME,
+  url = '/api/telemetry',
+) {
   return app.inject({
     method: 'POST',
     url,
@@ -89,7 +95,13 @@ describe('anonymous telemetry', () => {
       expect(response.statusCode, agent).toBe(204);
       const withLocale = await send(app, { event: 'application-opened', locale: 'ru' }, '85.140.1.1', agent, '/api/telemetry/stereometry');
       expect(withLocale.statusCode, agent).toBe(204);
-      const change = await send(app, { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID }, '85.140.1.1', agent, '/api/telemetry/stereometry');
+      const change = await send(
+        app,
+        { event: LANGUAGE_CHANGE_EVENT, browserId: BROWSER_ID },
+        '85.140.1.1',
+        agent,
+        '/api/telemetry/stereometry',
+      );
       expect(change.statusCode, agent).toBe(204);
     }
     expect(await totals()).toEqual([]);
@@ -181,6 +193,8 @@ describe('anonymous telemetry', () => {
     expect(hashes.rows).toEqual([{ hashes: 5, unique: 5 }]);
     expect((await send(app, { event: 'guide-completed' }, undefined, undefined, '/api/telemetry/motion')).statusCode).toBe(400);
     expect((await send(app, { event: 'playback-started' }, undefined, undefined, '/api/telemetry/stereometry')).statusCode).toBe(400);
-    expect((await send(app, { event: 'playback-started', project: 'motion' }, undefined, undefined, '/api/telemetry/motion')).statusCode).toBe(400);
+    expect(
+      (await send(app, { event: 'playback-started', project: 'motion' }, undefined, undefined, '/api/telemetry/motion')).statusCode,
+    ).toBe(400);
   });
 });

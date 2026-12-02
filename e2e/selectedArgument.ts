@@ -16,10 +16,30 @@ export function selectedArgumentLesson(state: AppState, locale: 'ru' | 'en'): Ap
     if (!kind) throw Error('The fixture requires a supported whole-proof kind');
     const captured = captureArgument(kind, input, solve(state.taskKind, input), createArgumentOperation());
     if (captured.status !== 'ready') throw Error(captured.reason);
-    const hidden = { ...state, revealed: 0, revealedStage: 'full' as const, activeStepId: null, hideAnswer: true, walkthrough: 'card' as const };
-    return { ...state, solutionProgress: {
-      version: 1, basis: solutionSourceFingerprint(state), source: captureSolutionSource(state), surface: 'walkthrough',
-      walkthrough: captureWalkthroughProgress(hidden, captured.publication.solution, { kind: 'argument', argument: captured.intent }, captured.publication.diagnostics),
-    } };
-  } finally { setAppLocale(previous); }
+    const hidden = {
+      ...state,
+      revealed: 0,
+      revealedStage: 'full' as const,
+      activeStepId: null,
+      hideAnswer: true,
+      walkthrough: 'card' as const,
+    };
+    return {
+      ...state,
+      solutionProgress: {
+        version: 1,
+        basis: solutionSourceFingerprint(state),
+        source: captureSolutionSource(state),
+        surface: 'walkthrough',
+        walkthrough: captureWalkthroughProgress(
+          hidden,
+          captured.publication.solution,
+          { kind: 'argument', argument: captured.intent },
+          captured.publication.diagnostics,
+        ),
+      },
+    };
+  } finally {
+    setAppLocale(previous);
+  }
 }

@@ -73,7 +73,11 @@ describe('source-owned native perpendicular certificates without prepared proof 
       );
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
-        const { solution, rendered, plan: publishedPlan } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question, plan);
+        const {
+          solution,
+          rendered,
+          plan: publishedPlan,
+        } = renderPerpendicularSolution(snapshot, proof, PERPENDICULAR_RULES, task.question, plan);
         // Physical bilingual semantic publication, not the temporary application partition, owns the public paragraph bound.
         expect(publishedPlan.blocks).toHaveLength(1);
         expect(publishedPlan.blocks.length).toBeLessThanOrEqual(reference.cost.visibleBlockEnvelope);
@@ -133,7 +137,10 @@ describe('source-owned native perpendicular certificates without prepared proof 
         expect(replay(snapshot, goal, store, PERPENDICULAR_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(true);
         if (kind === 'prove-planes-perpendicular') {
           expect(proof.applications.map((app) => app.rule).sort()).toEqual([
-            'definition.box', 'incidence.definition', 'incidence.line-in-plane', 'perpendicular.planes',
+            'definition.box',
+            'incidence.definition',
+            'incidence.line-in-plane',
+            'perpendicular.planes',
           ]);
           expect(proof.applications.flatMap((app) => app.introduces)).toEqual([]);
           expect(proof.quality!.computations).toBe(0);

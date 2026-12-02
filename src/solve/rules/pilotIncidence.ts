@@ -451,15 +451,22 @@ export const incidenceDefinition = makeRule({
       if (!defining.includes(goal.point) || !carrierValid(snapshot, carrier)) return;
       if (view.definitionDemandReady && !view.definitionDemandReady()) return;
       const points = carrier.kind === 'line' ? carrier.line : planeDependencies(snapshot, carrier.plane);
-      let observed = 0, charged = 0;
-      const requests = definitionExistence(snapshot, points, () => { observed++; return true; });
+      let observed = 0,
+        charged = 0;
+      const requests = definitionExistence(snapshot, points, () => {
+        observed++;
+        return true;
+      });
       for (const premises of requests) {
         // The shared declaration iterator stays suspended at this exact witness tuple during a work pause.
         while (charged < observed) {
           while (!view.spend()) yield { kind: 'checkpoint' };
           charged++;
         }
-        yield { kind: 'row', obligation: { binding: { kind: 'incidence.definition', point: goal.point, carrier }, premises, conditions: [] } };
+        yield {
+          kind: 'row',
+          obligation: { binding: { kind: 'incidence.definition', point: goal.point, carrier }, premises, conditions: [] },
+        };
       }
       while (charged < observed) {
         while (!view.spend()) yield { kind: 'checkpoint' };
@@ -772,7 +779,9 @@ export const incidencePointOnContainedLine = makeRule({
  * parallel classes of the two directions of an open `orthogonal-directions` goal, because parallel transfer carries
  * it on to the goal through any number of steps.
  */
-export function demandedPerpendicularPairs(view: Pick<RuleView, 'facts' | 'demandedOutputs'>): (first: LineRef, second: LineRef) => boolean {
+export function demandedPerpendicularPairs(
+  view: Pick<RuleView, 'facts' | 'demandedOutputs'>,
+): (first: LineRef, second: LineRef) => boolean {
   const parent = new Map<string, string>();
   const find = (key: string): string => {
     let root = key;
@@ -797,7 +806,8 @@ export function demandedPerpendicularPairs(view: Pick<RuleView, 'facts' | 'deman
     // A line-perpendicular-to-plane goal is joined from perpendiculars of its line with directions of the plane.
     if (goal.kind === 'line-perp-plane') normals.add(classes(goal.line));
   }
-  return (first, second) => demanded.has(pair(classes(first), classes(second))) || normals.has(classes(first)) || normals.has(classes(second));
+  return (first, second) =>
+    demanded.has(pair(classes(first), classes(second))) || normals.has(classes(first)) || normals.has(classes(second));
 }
 export const perpendicularPlaneDirection = makeRule({
   id: 'perpendicular.plane-direction',

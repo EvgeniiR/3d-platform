@@ -92,7 +92,9 @@ export function referencePlaneTraces(ctx: TraceContext, carrier: Face, ends: rea
           },
         };
         const line: [Pt, Pt] = [point, far.point];
-        traces.push(trace(line, [...known, far, { point: meeting, how: { kind: 'join', through: line, on: [ends[0], ends[1]], carrier: ref } }]));
+        traces.push(
+          trace(line, [...known, far, { point: meeting, how: { kind: 'join', through: line, on: [ends[0], ends[1]], carrier: ref } }]),
+        );
       }
     }
   return traces;

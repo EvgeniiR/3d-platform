@@ -114,7 +114,8 @@ describe('the checkpoint follows the reveal while the question is the start’s 
     expect(back.walkthrough).toBe('card');
     expect(back.followAnswer).toBe(false);
     expect(back.stepPlaneId).toBeNull();
-    const restored = explain(back), original = explain(state);
+    const restored = explain(back),
+      original = explain(state);
     expect(restored.ok).toBe(true);
     expect(original.ok).toBe(true);
     if (!restored.ok || !original.ok) throw new Error('The original question must still have its proof');

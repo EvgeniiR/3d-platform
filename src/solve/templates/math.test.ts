@@ -182,7 +182,8 @@ describe('goal-independent checked mathematical fragments', () => {
       setAppLocale(locale);
       const printed = finalizePresentation(
         renderMeasureSolution(f.snapshot, f.proof, f.rules, { kind: 'segment-length', segment: ['B', 'D'] }),
-        f.proof, f.snapshot,
+        f.proof,
+        f.snapshot,
       );
       expect(printed.solution.answerTex).toBe('BD = 5');
       expect(printed.solution.steps.flatMap((step) => step.lines).join(' ')).toContain('BD');

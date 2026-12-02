@@ -329,13 +329,14 @@ describe('activated measure and skew public seams', () => {
       const semantic = outcome.solution.steps.filter((step) => certificate.rendered.diagnostics[step.id]);
       // The public finish labels a measurement cue with its length in the stated scale ("AB = 3a"); the certificate's own cue
       // names the segment ("AB"). Everything else about the cue is the certificate's, and the label extends its name.
-      const unlabelled = (cues: typeof certificate.solution.steps[number]['cues']) =>
+      const unlabelled = (cues: (typeof certificate.solution.steps)[number]['cues']) =>
         cues.map((cue) => ('labelKind' in cue && cue.labelKind === 'measurement' ? { ...cue, label: cue.measurementName } : cue));
       expect(semantic.map(({ id, defines, dependsOn, cues }) => ({ id, defines, dependsOn, cues: unlabelled(cues) }))).toEqual(
         certificate.solution.steps.map(({ id, defines, dependsOn, cues }) => ({ id, defines, dependsOn, cues: unlabelled(cues) })),
       );
       for (const cue of semantic.flatMap((step) => step.cues))
-        if ('labelKind' in cue && cue.labelKind === 'measurement') expect(cue.label).toMatch(new RegExp(`^${cue.measurementName}( = .+)?$`));
+        if ('labelKind' in cue && cue.labelKind === 'measurement')
+          expect(cue.label).toMatch(new RegExp(`^${cue.measurementName}( = .+)?$`));
       expect(outcome.solution.answerTex).toContain(kind === 'triangle-area' ? 'a^{2}' : 'a^{3}');
       for (const id of ['scale-normalization', 'scale-restore']) {
         expect(outcome.solution.steps.filter((step) => step.id === id)).toHaveLength(1);

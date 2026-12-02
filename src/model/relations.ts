@@ -119,7 +119,8 @@ function lineAndPlane(a: V3, b: V3, plane: Plane, scale: MeasureScale): Measurem
     if (radIsZero(vDot(plane.normal, vSub(a, plane.point)))) return [position(tr('прямая лежит в плоскости'))];
     return [position(tr('прямая параллельна плоскости')), ...distanceRow(pointPlaneSq(a, plane), scale)];
   }
-  if (vIsZero(vCross(direction, plane.normal))) return [position(tr('прямая перпендикулярна плоскости')), { label: tr('Угол'), value: '90°' }];
+  if (vIsZero(vCross(direction, plane.normal)))
+    return [position(tr('прямая перпендикулярна плоскости')), { label: tr('Угол'), value: '90°' }];
   return [
     position(tr('прямая пересекает плоскость')),
     { label: tr('Угол'), value: sineAngle(along, radMul(vLenSq(direction), vLenSq(plane.normal))) },

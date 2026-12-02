@@ -13,7 +13,10 @@ import * as framework from '../pointPlane/solve';
 import { solve } from '../solvers';
 import type { SolveInput } from '../types';
 
-afterEach(() => { vi.restoreAllMocks(); setAppLocale('ru'); });
+afterEach(() => {
+  vi.restoreAllMocks();
+  setAppLocale('ru');
+});
 
 it.each([
   { a: '6', h: '8', squared: '27', reverse: false, rename: false, locale: 'ru' as const },
@@ -46,7 +49,13 @@ it.each([
   const altitudePremises = altitude.premises.map((ref) => raw.applications[ref.app].outputs[ref.output]);
   expect(altitudeRule.check(raw.snapshot, altitude.binding, altitudePremises)?.outputs).toEqual(altitude.outputs);
   for (let missing = 0; missing < altitudePremises.length; missing++)
-    expect(altitudeRule.check(raw.snapshot, altitude.binding, altitudePremises.filter((_claim, index) => index !== missing))).toBeNull();
+    expect(
+      altitudeRule.check(
+        raw.snapshot,
+        altitude.binding,
+        altitudePremises.filter((_claim, index) => index !== missing),
+      ),
+    ).toBeNull();
   expect(rules).toContain('perpendicular.plane-direction');
   expect(rules).toContain('perpendicular.two-directions');
   expect(rules).not.toContain('perpendicular.three');
@@ -55,8 +64,31 @@ it.each([
   expect(rules).not.toContain('section.division-solve');
   const prepared = preparePointPlane(input);
   if (prepared.status !== 'ready') throw Error('Expected admitted original source');
-  const options = { context: raw.checkedProof.context, goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan) };
+  const options = {
+    context: raw.checkedProof.context,
+    goalPolicy: pointPlaneMethodPolicy(raw.snapshot, prepared.question, raw.argumentPlan),
+  };
   expect(replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES, undefined, FIGURE_AUTHORITY, options).ok).toBe(true);
-  expect(replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES.filter((rule) => rule.id !== altitude.rule), undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
-  expect(replay(raw.snapshot, raw.proof, raw.applications, POINT_PLANE_RULES.filter((rule) => rule.id !== 'definition.prism'), undefined, FIGURE_AUTHORITY, options).ok).toBe(false);
+  expect(
+    replay(
+      raw.snapshot,
+      raw.proof,
+      raw.applications,
+      POINT_PLANE_RULES.filter((rule) => rule.id !== altitude.rule),
+      undefined,
+      FIGURE_AUTHORITY,
+      options,
+    ).ok,
+  ).toBe(false);
+  expect(
+    replay(
+      raw.snapshot,
+      raw.proof,
+      raw.applications,
+      POINT_PLANE_RULES.filter((rule) => rule.id !== 'definition.prism'),
+      undefined,
+      FIGURE_AUTHORITY,
+      options,
+    ).ok,
+  ).toBe(false);
 });

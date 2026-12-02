@@ -49,7 +49,10 @@ const DEEP_REPAIR_ROUNDS = 3;
  * the same proof, however many times it is asked, and a search handed back by a clock goes on where it stopped. `settledUnder`
  * holds the limits under which a search ended by its own rule: asked again under them it does no further work, and wider limits reopen it.
  */
-const spent = new WeakMap<OrdinaryFamilySession, { dispatches: number; unpresentableAt: number; published: number; settledUnder?: string }>();
+const spent = new WeakMap<
+  OrdinaryFamilySession,
+  { dispatches: number; unpresentableAt: number; published: number; settledUnder?: string }
+>();
 /** The repairs of an owner's first proof. They are not retained as sessions, so a repeated solve reads them here and selects what the first one did. */
 const repaired = new WeakMap<OrdinaryFamilySession, readonly OrdinaryArgument[]>();
 interface OrdinaryArgument {
@@ -77,7 +80,13 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
   let focusedWork = 0;
   const focusedSearch = () => {
     const allowance = rivalAllowance() + Math.max(0, limits.proposals - owner.session.progress().agendaWork);
-    const session = ordinaryFamilySession({ ...options, limits: { ...limits, proposals: allowance }, acceptsRoot, variant: FOCUSED_VARIANT, allowance });
+    const session = ordinaryFamilySession({
+      ...options,
+      limits: { ...limits, proposals: allowance },
+      acceptsRoot,
+      variant: FOCUSED_VARIANT,
+      allowance,
+    });
     const focused = { id: `${options.task.owner}.${FOCUSED_VARIANT}`, session, rules: options.rules };
     const result = quick(focused, allowance, true);
     if (result.status !== 'proved') {
@@ -93,7 +102,15 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const rival = {
       id: `${options.task.owner}.${variant}`,
       rules: restricted.rules,
-      session: ordinaryFamilySession({ ...options, ...restricted, limits: { ...limits, proposals: left }, acceptsRoot, variant, allowance: left, seed: session.workspace }),
+      session: ordinaryFamilySession({
+        ...options,
+        ...restricted,
+        limits: { ...limits, proposals: left },
+        acceptsRoot,
+        variant,
+        allowance: left,
+        seed: session.workspace,
+      }),
     };
     return quick(rival, left).status === 'proved' ? publish([focused, rival]) : result;
   };
@@ -103,7 +120,8 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const session = argument.session;
     let found = publish([argument]);
     const earlier = spent.get(session);
-    let dispatches = earlier?.dispatches ?? 0, published = earlier?.published ?? session.supports.length;
+    let dispatches = earlier?.dispatches ?? 0,
+      published = earlier?.published ?? session.supports.length;
     const profile = stableKey(limits);
     let settled = earlier?.settledUnder === profile;
     // A method-ineligible proof does not start the printer's waiting allowance.
@@ -118,7 +136,11 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
       const before = session.progress();
       const diagnostic = session.advance(Math.max(1, Math.min(64, ceiling - dispatches)));
       dispatches += diagnostic.work - before.work;
-      if (diagnostic.revision === before.revision && diagnostic.agendaWork === before.agendaWork && diagnostic.extractionWork === before.extractionWork)
+      if (
+        diagnostic.revision === before.revision &&
+        diagnostic.agendaWork === before.agendaWork &&
+        diagnostic.extractionWork === before.extractionWork
+      )
         settled = true;
       else {
         if (session.supports.length > published) {
@@ -142,7 +164,12 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
   if (first.status !== 'proved') {
     if (first.reason !== 'budget') return first;
     // A refusal for budget may hide a proof that replay rejected: its diagnostics keep what either search had rejected.
-    return focusedSearch() ?? { ...first, ordinary: { ...first.ordinary, focusedWork, replayRejected: [...first.ordinary.replayRejected, ...focusedRejected] } };
+    return (
+      focusedSearch() ?? {
+        ...first,
+        ordinary: { ...first.ordinary, focusedWork, replayRejected: [...first.ordinary.replayRejected, ...focusedRejected] },
+      }
+    );
   }
 
   // Different approaches forbid a proved reduction or lemma, never prescribe a figure/task recipe.
@@ -167,7 +194,9 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const teaching = options.teaching;
     const exteriorPriced = (teaching?.weights ?? (teaching && domainWeights(teaching.domain)) ?? TEACHING_WEIGHTS).exterior > 0;
     const exterior = new Set(exteriorPriced ? exteriorPoints(first.snapshot, first.proof) : []);
-    const builders = first.proof.applications.filter((application) => application.introduces.some((point) => exterior.has(point))).map(({ rule }) => rule);
+    const builders = first.proof.applications
+      .filter((application) => application.introduces.some((point) => exterior.has(point)))
+      .map(({ rule }) => rule);
     const plan = [...repairPlan(first.proof, reduced, builders)];
     let left = limits.proposals === ORDINARY_WORK ? REPAIR_WORK : Math.ceil(rivalAllowance() / 2);
     for (const look of [REPAIR_FIRST_LOOK, PROBE_WORK, DEEP_REPAIR_WORK])
@@ -182,8 +211,22 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
           const variant = `${FOCUSED_VARIANT}.${restriction.id}`;
           const restricted = without(restriction.forbidden);
           // The figure's own producers do not run again: what they found is in the seed, and without them a repair costs what it repairs.
-          const session = createOrdinaryFamilySession({ ...options, ...restricted, discoveryProducers: [], limits: { ...limits, proposals: DEEP_REPAIR_WORK }, acceptsRoot, variant, ...(restriction.deep ? { repair: true as const } : {}), allowance: DEEP_REPAIR_WORK, seed: owner.session.workspace });
-          repair = { argument: { id: `${options.task.owner}.${restriction.id}.repair`, session, rules: restricted.rules }, spent: 0, closed: false };
+          const session = createOrdinaryFamilySession({
+            ...options,
+            ...restricted,
+            discoveryProducers: [],
+            limits: { ...limits, proposals: DEEP_REPAIR_WORK },
+            acceptsRoot,
+            variant,
+            ...(restriction.deep ? { repair: true as const } : {}),
+            allowance: DEEP_REPAIR_WORK,
+            seed: owner.session.workspace,
+          });
+          repair = {
+            argument: { id: `${options.task.owner}.${restriction.id}.repair`, session, rules: restricted.rules },
+            spent: 0,
+            closed: false,
+          };
           open.set(restriction.id, repair);
         }
         const session = repair.argument.session;
@@ -194,7 +237,10 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
           const start = session.progress();
           const end = session.advance(Math.max(1, Math.min(64, ceiling - repair.spent)));
           repair.spent += end.work - start.work;
-          repair.closed = (end.work === start.work && end.revision === start.revision) || end.extraction === 'resource' || (end.state !== 'running' && end.extraction === 'exhausted');
+          repair.closed =
+            (end.work === start.work && end.revision === start.revision) ||
+            end.extraction === 'resource' ||
+            (end.state !== 'running' && end.extraction === 'exhausted');
         }
         left -= repair.spent - before;
         if (!session.supports.length) continue;
@@ -206,7 +252,12 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
         const round = restriction.round ?? 0;
         const detour = [...kept].filter((id) => !reduced.includes(id) && reducing(id));
         if (restriction.deep && detour.length && round < DEEP_REPAIR_ROUNDS)
-          plan.push({ id: `${restriction.id}.${round + 1}`, forbidden: new Set([...restriction.forbidden, ...detour]), deep: true, round: round + 1 });
+          plan.push({
+            id: `${restriction.id}.${round + 1}`,
+            forbidden: new Set([...restriction.forbidden, ...detour]),
+            deep: true,
+            round: round + 1,
+          });
         if (candidate.applications.length > first.proof.applications.length) continue;
         for (const rule of reduced) if (!kept.has(rule)) avoided.add(rule);
       }
@@ -222,7 +273,15 @@ export function solveOrdinaryFamily<Value>(options: OrdinaryFamilyRequest<Value>
     const { restriction, structureFirst } = plan[at];
     const share = rivalShare(plan, at, remaining);
     const restricted = without(restriction.forbidden);
-    const session = ordinaryFamilySession({ ...options, ...restricted, limits: { ...limits, proposals: share }, acceptsRoot, variant: restriction.id, allowance: share, ...(structureFirst === undefined ? {} : { structureFirst }) });
+    const session = ordinaryFamilySession({
+      ...options,
+      ...restricted,
+      limits: { ...limits, proposals: share },
+      acceptsRoot,
+      variant: restriction.id,
+      allowance: share,
+      ...(structureFirst === undefined ? {} : { structureFirst }),
+    });
     const rival = { id: `${options.task.owner}.${restriction.id}`, session, rules: restricted.rules };
     const result = quick(rival, share);
     remaining -= spent.get(session)!.dispatches;
@@ -283,7 +342,13 @@ export function rivalPlan(
   const alternatives = (id: RuleId) => {
     const kinds = rules.find((rule) => rule.id === id)?.theorem?.outputKinds;
     return kinds
-      ? rules.filter((rule) => rule.id !== id && rule.family !== 'definition' && rule.cost > 0 && rule.theorem?.outputKinds?.some((kind) => kinds.includes(kind))).length
+      ? rules.filter(
+          (rule) =>
+            rule.id !== id &&
+            rule.family !== 'definition' &&
+            rule.cost > 0 &&
+            rule.theorem?.outputKinds?.some((kind) => kinds.includes(kind)),
+        ).length
       : 1;
   };
   const carried = teachingEventsByRule(snapshot, proof, rules);
@@ -293,12 +358,15 @@ export function rivalPlan(
     probe,
     ...(structureFirst === undefined ? {} : { structureFirst }),
   });
-  const byAlternatives = others.filter((rule) => alternatives(rule) > 0).sort((a, b) => alternatives(b) - alternatives(a) || a.localeCompare(b));
+  const byAlternatives = others
+    .filter((rule) => alternatives(rule) > 0)
+    .sort((a, b) => alternatives(b) - alternatives(a) || a.localeCompare(b));
   const replaceable = byAlternatives[0];
   const dependents = dependentsByRule(proof);
   const reach = (rule: RuleId) => dependents.get(rule) || Number.MAX_SAFE_INTEGER;
   const worked = others.filter((rule) => rule !== replaceable && (carried.get(rule) ?? 0) > 0 && alternatives(rule) > 0);
-  const byWork = (tie: (a: RuleId, b: RuleId) => number) => [...worked].sort((a, b) => (carried.get(b) ?? 0) - (carried.get(a) ?? 0) || tie(a, b) || a.localeCompare(b));
+  const byWork = (tie: (a: RuleId, b: RuleId) => number) =>
+    [...worked].sort((a, b) => (carried.get(b) ?? 0) - (carried.get(a) ?? 0) || tie(a, b) || a.localeCompare(b));
   // Among rules that carry the same teaching work no single order predicts the omission that pays, so a cheap first proof tries two:
   // the one whose results the fewest later steps read (a detour rather than a foundation: the rest of the proof stays and a route
   // around it is shorter when it exists) and the one that most other rules could replace.
@@ -330,14 +398,22 @@ export interface RepairRestriction extends RivalRestriction {
  * they gave. Then one per rule, the rules applied fewest times first (a detour rather than a foundation), and among them the one whose
  * results the fewest later steps read.
  */
-export function repairPlan(proof: ReplayedProof, reduced: readonly RuleId[], builders: readonly RuleId[] = []): readonly RepairRestriction[] {
+export function repairPlan(
+  proof: ReplayedProof,
+  reduced: readonly RuleId[],
+  builders: readonly RuleId[] = [],
+): readonly RepairRestriction[] {
   const applied = (rule: RuleId) => reduced.filter((other) => other === rule).length;
   const reach = dependentsByRule(proof);
-  const rules = [...new Set(reduced)].sort((a, b) => applied(a) - applied(b) || (reach.get(a) ?? 0) - (reach.get(b) ?? 0) || a.localeCompare(b));
+  const rules = [...new Set(reduced)].sort(
+    (a, b) => applied(a) - applied(b) || (reach.get(a) ?? 0) - (reach.get(b) ?? 0) || a.localeCompare(b),
+  );
   const omission = (rule: RuleId) => ({ id: `without:${rule}`, forbidden: new Set([rule]) as ReadonlySet<RuleId> });
   return [
     ...[...new Set(builders)].filter((rule) => !rules.includes(rule)).map((rule) => ({ ...omission(rule), deep: true as const })),
-    ...(rules.some((rule) => DEFERRED_TOOL_RULES.has(rule)) ? [{ id: 'structural', forbidden: DEFERRED_TOOL_RULES, deep: true as const }] : []),
+    ...(rules.some((rule) => DEFERRED_TOOL_RULES.has(rule))
+      ? [{ id: 'structural', forbidden: DEFERRED_TOOL_RULES, deep: true as const }]
+      : []),
     ...rules.map(omission),
   ];
 }
@@ -345,7 +421,8 @@ export function repairPlan(proof: ReplayedProof, reduced: readonly RuleId[], bui
 /** For each rule of a proof, the most later applications that transitively read the results of one of its applications. */
 export function dependentsByRule(proof: ReplayedProof): ReadonlyMap<RuleId, number> {
   const readers = new Map<string, string[]>();
-  for (const app of proof.applications) for (const premise of app.premises) readers.set(premise.app, [...(readers.get(premise.app) ?? []), app.id]);
+  for (const app of proof.applications)
+    for (const premise of app.premises) readers.set(premise.app, [...(readers.get(premise.app) ?? []), app.id]);
   const reached = (id: string) => {
     const seen = new Set<string>(),
       open = [id];
@@ -387,21 +464,40 @@ function publishOrdinaryFamily<Value>(
   }));
   const rejected: string[] = [];
   const attempts: CompetitionAttempt<RenderPlan>[] = arguments_.map((argument, index) => {
-    const session = argument.session, workspace = session.workspace, plan = plans[index];
+    const session = argument.session,
+      workspace = session.workspace,
+      plan = plans[index];
     const completed: CompletedGoal<RenderPlan>[] = [];
     for (const support of session.supports) {
       const known = refusals.get(support);
-      if (known !== undefined) { rejected.push(known); continue; }
+      if (known !== undefined) {
+        rejected.push(known);
+        continue;
+      }
       const completedBefore = completions.get(support);
-      if (completedBefore) { completed.push(completedBefore); continue; }
+      if (completedBefore) {
+        completed.push(completedBefore);
+        continue;
+      }
       try {
         const materialized = workspace.materialize(support);
         // The whole registry prices a rival's proof, as it does at the final replay: a compound rule charges the techniques it stands for, and a rival may omit one.
-        const checked = replayOrdinaryAcyclicProgram(plan.snapshot, materialized.candidate, materialized.store, options.rules, limits, options.authority, {
-          context: options.task.context, goalPolicy: plan.goalPolicy,
-        });
+        const checked = replayOrdinaryAcyclicProgram(
+          plan.snapshot,
+          materialized.candidate,
+          materialized.store,
+          options.rules,
+          limits,
+          options.authority,
+          {
+            context: options.task.context,
+            goalPolicy: plan.goalPolicy,
+          },
+        );
         if (!checked.ok) throw Error(checked.error);
-        const root = checked.proof.applications.find((application) => application.id === checked.proof.root.app)?.outputs[checked.proof.root.output];
+        const root = checked.proof.applications.find((application) => application.id === checked.proof.root.app)?.outputs[
+          checked.proof.root.output
+        ];
         if (!root || !plan.goal(root)) throw Error('Wrong incremental goal');
         const renderPlan = buildPublicationRenderPlan(plan.snapshot, checked.proof, options.rules, plan.renderPolicy);
         const goal = { ...materialized, proof: checked.proof, renderPlan };
@@ -414,31 +510,53 @@ function publishOrdinaryFamily<Value>(
       }
     }
     const diagnostic = session.diagnostics();
-    const bounded = diagnostic.cancelled || diagnostic.retentionReached || diagnostic.state === 'bounded' || diagnostic.extraction.status === 'resource';
+    const bounded =
+      diagnostic.cancelled || diagnostic.retentionReached || diagnostic.state === 'bounded' || diagnostic.extraction.status === 'resource';
     const stats: SearchStats = {
       proposals: diagnostic.agenda.work,
       combinations: diagnostic.agenda.checkedTuples,
       expansions: diagnostic.extraction.stats.work,
-      goals: completed.length, applications: workspace.edges.length, facts: workspace.facts.length,
+      goals: completed.length,
+      applications: workspace.edges.length,
+      facts: workspace.facts.length,
       discarded: rejected.length,
-      caps: [...(diagnostic.state === 'bounded' ? ['proposals' as const] : []), ...(diagnostic.extraction.status === 'resource' ? ['expansions' as const] : [])],
+      caps: [
+        ...(diagnostic.state === 'bounded' ? ['proposals' as const] : []),
+        ...(diagnostic.extraction.status === 'resource' ? ['expansions' as const] : []),
+      ],
       pruned: [],
     };
     return {
-      id: plan.id, allocatedLimits: session.limits, snapshot: plan.snapshot,
-      found: completed.length ? {
-        status: 'proved', ...completed[0], store: completed[0].store!, completedGoals: completed, stats,
-        search: bounded || diagnostic.state === 'running' ? 'bounded' : 'exhausted',
-      } : {
-        status: 'not-found', reason: bounded || diagnostic.state === 'running' ? 'budget' : rejected.length ? 'presentation' : 'closure-exhausted',
-        store: {}, stats,
-      },
+      id: plan.id,
+      allocatedLimits: session.limits,
+      snapshot: plan.snapshot,
+      found: completed.length
+        ? {
+            status: 'proved',
+            ...completed[0],
+            store: completed[0].store!,
+            completedGoals: completed,
+            stats,
+            search: bounded || diagnostic.state === 'running' ? 'bounded' : 'exhausted',
+          }
+        : {
+            status: 'not-found',
+            reason: bounded || diagnostic.state === 'running' ? 'budget' : rejected.length ? 'presentation' : 'closure-exhausted',
+            store: {},
+            stats,
+          },
     };
   });
   const request: CompetitionRequest<Value> = {
-    plans, context: options.task.context, authority: options.authority, registry: options.rules,
-    renderPolicy: options.renderPolicy(owner.workspace.snapshot), limits, teaching: options.teaching,
-    readValue: (_plan, claim) => options.readValue(claim), equalValues: options.equalValues,
+    plans,
+    context: options.task.context,
+    authority: options.authority,
+    registry: options.rules,
+    renderPolicy: options.renderPolicy(owner.workspace.snapshot),
+    limits,
+    teaching: options.teaching,
+    readValue: (_plan, claim) => options.readValue(claim),
+    equalValues: options.equalValues,
     finalize: (plan, proof, rendering) => {
       const known = finalized.get(proof);
       if (known && known.rendering === rendering) return known.value as Value;
@@ -450,19 +568,27 @@ function publishOrdinaryFamily<Value>(
   };
   const diagnostic = owner.diagnostics();
   const result = finalizeCompetition(request, {
-    plans, context: options.task.context, attempts,
+    plans,
+    context: options.task.context,
+    attempts,
     completeObjective: createCompetitionObjective(request, plans, options.task.context),
     candidates: {
-      available: plans.length, attempted: plans.length,
+      available: plans.length,
+      attempted: plans.length,
       completed: attempts.filter((attempt) => attempt.found.status === 'proved').length,
       capHit: diagnostic.state !== 'closed' || diagnostic.extraction.status === 'resource',
     },
   });
   const ordinary: OrdinaryFamilyDiagnostics = {
-    route: 'incremental-tabled-v1', origin: 'search',
+    route: 'incremental-tabled-v1',
+    origin: 'search',
     session: { id: owner.id, turns: diagnostic.turns, revision: owner.revision, cancelled: diagnostic.cancelled },
-    agenda: diagnostic.agenda, inference: owner.workspace.extensionStatistics(), storage: owner.workspace.statistics(),
-    extraction: diagnostic.extraction, state: diagnostic.state, replayRejected: rejected,
+    agenda: diagnostic.agenda,
+    inference: owner.workspace.extensionStatistics(),
+    storage: owner.workspace.statistics(),
+    extraction: diagnostic.extraction,
+    state: diagnostic.state,
+    replayRejected: rejected,
   };
   return { ...result, ordinary };
 }

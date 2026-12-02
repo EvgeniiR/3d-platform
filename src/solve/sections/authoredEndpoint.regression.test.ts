@@ -19,14 +19,19 @@ const IDENTIFICATION = 'position.endpoint-identification';
 function pyramid(plane: (point: string) => readonly string[], definition?: { a: string; b: string; t: string }): SolveInput {
   let scene = templateScene('pyramid', { n: '4', a: '4', h: '3' });
   if (definition) scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'on-line', ...definition } }).scene;
-  return { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: [...plane('K')] } }), chapter: 'polyhedra', method: 'synthetic' };
+  return {
+    ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: [...plane('K')] } }),
+    chapter: 'polyhedra',
+    method: 'synthetic',
+  };
 }
 const solved = (input: SolveInput) => {
   const result = solve('section', input);
   if (!result.ok) throw Error(result.error);
   return result.solution;
 };
-const text = (solution: ReturnType<typeof solved>) => solution.steps.flatMap((step) => [step.title, step.note ?? '', ...step.lines]).join('\n');
+const text = (solution: ReturnType<typeof solved>) =>
+  solution.steps.flatMap((step) => [step.title, step.note ?? '', ...step.lines]).join('\n');
 
 describe('a cube section through an authored point at a vertex', () => {
   // The triangle A C D1 is equilateral with the side a sqrt(2), so S = a^2 sqrt(3) / 2.
@@ -43,7 +48,9 @@ describe('a cube section through an authored point at a vertex', () => {
     // The cycle names the native vertex that the authored point is identified with.
     expect(checked.recipe.cycle).toEqual(['A', 'C', 'D1']);
     const identification = checked.proof.applications.filter((app) => app.rule === IDENTIFICATION);
-    expect(identification.map((app) => app.binding)).toEqual([{ kind: IDENTIFICATION, point: 'K', endpoint: 'A', plane: expect.any(String) }]);
+    expect(identification.map((app) => app.binding)).toEqual([
+      { kind: IDENTIFICATION, point: 'K', endpoint: 'A', plane: expect.any(String) },
+    ]);
     expect(solved(input).answerTex).toMatch(new RegExp(`^S = ${area.replace(/[\\{}]/g, '\\$&')}( |$)`));
   });
   it('states the coincidence once, with the teacher name and the ratio, in both languages', () => {
@@ -88,12 +95,15 @@ describe('a plane through two base vertices and an authored point at the apex or
     expect(checked.recipe.cycle).toEqual(t === '0' ? ['A', 'B', 'S'] : ['A', 'B', 'C', 'D']);
     expect(text(solution)).toContain('K');
   });
-  it.each(DEEP ? ['A', 'B', 'C', 'D'] : ['A', 'C'])('keeps the answer when the authored share is written from the base vertex %s', (vertex) => {
-    // K = on-line(vertex, S, 1 - t) is the same point as on-line(S, vertex, t); the plane is the face through it.
-    const others = ['A', 'B', 'C', 'D'].filter((point) => point !== vertex).slice(0, 2);
-    const authored = pyramid((k) => [...others, k], { a: vertex, b: 'S', t: '0' });
-    expect(solved(authored).answerTex).toBe(native(...others, vertex).answerTex);
-  });
+  it.each(DEEP ? ['A', 'B', 'C', 'D'] : ['A', 'C'])(
+    'keeps the answer when the authored share is written from the base vertex %s',
+    (vertex) => {
+      // K = on-line(vertex, S, 1 - t) is the same point as on-line(S, vertex, t); the plane is the face through it.
+      const others = ['A', 'B', 'C', 'D'].filter((point) => point !== vertex).slice(0, 2);
+      const authored = pyramid((k) => [...others, k], { a: vertex, b: 'S', t: '0' });
+      expect(solved(authored).answerTex).toBe(native(...others, vertex).answerTex);
+    },
+  );
 });
 
 describe('a plane through three authored points that are the base vertices', () => {
@@ -101,17 +111,37 @@ describe('a plane through three authored points that are the base vertices', () 
   function level(n: string, t: string): SolveInput {
     let scene = templateScene('pyramid', { n, a: '4', h: '3' });
     const base = ['A', 'B', 'C', 'D', 'E', 'F'].slice(0, Number(n));
-    for (let i = 0; i < 3; i++) scene = addPoint(scene, { name: `M${i}`, role: 'aux', def: { kind: 'on-line', a: 'S', b: base[i], t } }).scene;
-    return { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }), chapter: 'polyhedra', method: 'synthetic' };
+    for (let i = 0; i < 3; i++)
+      scene = addPoint(scene, { name: `M${i}`, role: 'aux', def: { kind: 'on-line', a: 'S', b: base[i], t } }).scene;
+    return {
+      ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['M0', 'M1', 'M2'] } }),
+      chapter: 'polyhedra',
+      method: 'synthetic',
+    };
   }
-  it.each(DEEP ? [['4', '16'], ['6', '24\\\\sqrt{3}']] : [['4', '16']])('proves the base face of the pyramid on %s corners through three identifications', (n, area) => {
+  it.each(
+    DEEP
+      ? [
+          ['4', '16'],
+          ['6', '24\\\\sqrt{3}'],
+        ]
+      : [['4', '16']],
+  )('proves the base face of the pyramid on %s corners through three identifications', (n, area) => {
     const input = level(n, '1');
     const checked = checkedSectionBoundary(input);
     expect(checked.proof.applications.filter((app) => app.rule === IDENTIFICATION)).toHaveLength(3);
     expect(checked.recipe.cycle).toEqual(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, Number(n)));
     expect(solved(input).answerTex).toMatch(new RegExp(`^S = ${area}( |$)`));
     // The same plane with native base vertices has the same answer.
-    const native = { ...assembleSolveInput({ scene: templateScene('pyramid', { n, a: '4', h: '3' }), taskKind: 'section', slots: { plane: ['A', 'B', 'C'] } }), chapter: 'polyhedra' as const, method: 'synthetic' as const };
+    const native = {
+      ...assembleSolveInput({
+        scene: templateScene('pyramid', { n, a: '4', h: '3' }),
+        taskKind: 'section',
+        slots: { plane: ['A', 'B', 'C'] },
+      }),
+      chapter: 'polyhedra' as const,
+      method: 'synthetic' as const,
+    };
     expect(solved(native).answerTex).toBe(solved(input).answerTex);
   });
 });

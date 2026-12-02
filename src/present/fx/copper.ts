@@ -355,7 +355,14 @@ export class CopperBody {
       uGap: { value: 1 },
     };
     const material = (vertexShader: string, fragmentShader: string, alphaToCoverage: boolean) =>
-      new ShaderMaterial({ uniforms: this.uniforms, defines, vertexShader, fragmentShader: common + fragmentShader, alphaToCoverage, transparent: true });
+      new ShaderMaterial({
+        uniforms: this.uniforms,
+        defines,
+        vertexShader,
+        fragmentShader: common + fragmentShader,
+        alphaToCoverage,
+        transparent: true,
+      });
     const ball = new InstancedBufferGeometry();
     ball.setAttribute('position', new IcosahedronGeometry(1, low ? 2 : 5).attributes.position);
     const rodMaterial = material(rodVert, rodFrag, !low);
@@ -409,7 +416,9 @@ export class CopperBody {
     joints.forEach((joint, i) => {
       iC.set(joint, i * 3);
       iRad[i] = JOINT_RADIUS;
-      const near = rods.flatMap((r) => (length(sub(r.a, joint)) < 1e-6 ? [direction(sub(r.b, joint))] : length(sub(r.b, joint)) < 1e-6 ? [direction(sub(r.a, joint))] : []));
+      const near = rods.flatMap((r) =>
+        length(sub(r.a, joint)) < 1e-6 ? [direction(sub(r.b, joint))] : length(sub(r.b, joint)) < 1e-6 ? [direction(sub(r.a, joint))] : [],
+      );
       arms.forEach((arm, k) => arm.set(near[k] ?? [0, 0, 0], i * 3));
     });
     const ball = this.ballMesh.geometry;

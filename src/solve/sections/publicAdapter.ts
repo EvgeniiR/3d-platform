@@ -33,11 +33,7 @@ export function sectionOutcome(kind: TaskKind, input: SolveInput, enabled = SECT
     };
   }
   const outcome = prepared.status === 'ready' ? solvePreparedSection(prepared) : prepared;
-  const execution = searchDiagnostics(
-    'section',
-    outcome,
-    prepared.status === 'ready' ? prepared.context : undefined,
-  );
+  const execution = searchDiagnostics('section', outcome, prepared.status === 'ready' ? prepared.context : undefined);
   if (outcome.status !== 'proved')
     return {
       ok: false,

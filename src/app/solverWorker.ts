@@ -15,7 +15,10 @@ let loading: Promise<ReturnType<typeof createSolverWorkerExecution>> | undefined
 
 scope.onmessage = async ({ data }) => {
   const received = ++revision;
-  const { id, request: { key } } = data;
+  const {
+    id,
+    request: { key },
+  } = data;
   try {
     if (locale !== undefined && locale !== data.request.locale) {
       execution?.cancel();

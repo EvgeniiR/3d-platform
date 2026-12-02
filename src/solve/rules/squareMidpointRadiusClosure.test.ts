@@ -25,8 +25,12 @@ function fixture() {
     { kind: 'length-sq', segment: ['B', 'A'], value: q('36') },
   ];
   const inputs: Claim[] = [...facts, { kind: 'on-line', point: 'A', line: ['A', 'B'] }];
-  const snapshot = freezeSnapshot({ ...native, sources: Object.fromEntries(inputs.map((claim, at) =>
-    [String(at), { claim, origin: { kind: 'template' as const, clause: 'isolated-radius-given' } }])) });
+  const snapshot = freezeSnapshot({
+    ...native,
+    sources: Object.fromEntries(
+      inputs.map((claim, at) => [String(at), { claim, origin: { kind: 'template' as const, clause: 'isolated-radius-given' } }]),
+    ),
+  });
   const binding: RuleBinding = { kind: 'square.midpoint-radius', square, centre: 'O', midpoint: 'U' };
   const outputs: Claim[] = [
     { kind: 'orthogonal-directions', first: ['O', 'U'], second: ['A', 'B'] },
@@ -38,29 +42,48 @@ function fixture() {
 it.each(['centre', 'division'] as const)('wakes both original radius outputs after a late filtered %s premise', (kind) => {
   const f = fixture();
   const declared: RuleSpec = {
-    id: 'source.admit', revision: 1, family: 'definition', chapter: 'foundations', cost: 0, print: 'inline',
+    id: 'source.admit',
+    revision: 1,
+    family: 'definition',
+    chapter: 'foundations',
+    cost: 0,
+    print: 'inline',
     *propose() {},
     check(snapshot, binding, premises) {
       const entry = binding.kind === 'source.admit' ? snapshot.sources[binding.source] : undefined;
       return snapshot.id === f.snapshot.id && !premises.length && entry && holds(snapshot, entry.claim)
-        ? { outputs: [entry.claim], introduces: [] } : null;
+        ? { outputs: [entry.claim], introduces: [] }
+        : null;
     },
   };
   const views: Claim['kind'][][] = [];
-  const original: RuleSpec = { ...squareMidpointRadius, *propose(view) {
-    views.push(view.facts.map(({ claim }) => claim.kind));
-    yield* squareMidpointRadius.propose(view);
-  } };
+  const original: RuleSpec = {
+    ...squareMidpointRadius,
+    *propose(view) {
+      views.push(view.facts.map(({ claim }) => claim.kind));
+      yield* squareMidpointRadius.propose(view);
+    },
+  };
   const context = { chapter: 'planimetry', method: 'synthetic', allowBeyondSyllabus: false } as const;
-  const registry = [declared, original], authority = { validate: (snapshot: typeof f.snapshot) => snapshot.id === f.snapshot.id };
+  const registry = [declared, original],
+    authority = { validate: (snapshot: typeof f.snapshot) => snapshot.id === f.snapshot.id };
   const workspace = createExtensibleInferenceWorkspace(f.snapshot, context, registry, authority);
   const late = f.inputs.findIndex((claim) => claim.kind === kind);
   f.inputs.forEach((_claim, at) => {
     if (at !== late) expect(workspace.intern({ kind: 'source.admit', source: String(at) }, [])).not.toBeNull();
   });
-  const search = createIncrementalSearch({ workspace, context, registry, authority, roots: f.outputs,
-    inheritedDiscovery: false, *discover() {} });
-  const drain = () => { while (search.state() === 'running') search.resume(16); };
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority,
+    roots: f.outputs,
+    inheritedDiscovery: false,
+    *discover() {},
+  });
+  const drain = () => {
+    while (search.state() === 'running') search.resume(16);
+  };
   drain();
   expect(search.roots()).toEqual([]);
   expect(views.length).toBeGreaterThan(0);
@@ -70,18 +93,31 @@ it.each(['centre', 'division'] as const)('wakes both original radius outputs aft
   drain();
   expect(search.state()).toBe('closed');
   expect(search.roots()).toHaveLength(2);
-  expect(search.roots().map((root) => factKey(workspace.facts[root])).sort()).toEqual(f.outputs.map(factKey).sort());
+  expect(
+    search
+      .roots()
+      .map((root) => factKey(workspace.facts[root]))
+      .sort(),
+  ).toEqual(f.outputs.map(factKey).sort());
   expect(views.length).toBeGreaterThan(before);
   expect(views.every((kinds) => !kinds.includes('on-line') && !kinds.includes('orthogonal-directions'))).toBe(true);
   expect(new Set(views.at(-1))).toEqual(new Set(['square', 'centre', 'division', 'length-sq']));
   for (let at = 0; at < f.facts.length; at++)
-    expect(squareMidpointRadius.check(f.snapshot, f.binding, f.facts.filter((_claim, index) => index !== at))).toBeNull();
+    expect(
+      squareMidpointRadius.check(
+        f.snapshot,
+        f.binding,
+        f.facts.filter((_claim, index) => index !== at),
+      ),
+    ).toBeNull();
 
   for (const root of search.roots()) {
     const support = [...liveFixtureSupports(workspace, [root], { depth: 16 })][0]!;
     expect(support).toBeDefined();
     const concrete = workspace.materialize(support);
-    const replayed = replayOrdinaryAcyclicProgram(f.snapshot, concrete.candidate, concrete.store, registry, undefined, authority, { context });
+    const replayed = replayOrdinaryAcyclicProgram(f.snapshot, concrete.candidate, concrete.store, registry, undefined, authority, {
+      context,
+    });
     expect(replayed.ok, !replayed.ok ? replayed.error : '').toBe(true);
     if (!replayed.ok) throw Error(replayed.error);
     const app = replayed.proof.applications.find((application) => application.rule === 'square.midpoint-radius')!;
@@ -91,15 +127,22 @@ it.each(['centre', 'division'] as const)('wakes both original radius outputs aft
     for (const port of app.premises) {
       const missing = { ...concrete.store };
       delete missing[port.app];
-      expect(replayOrdinaryAcyclicProgram(f.snapshot, concrete.candidate, missing, registry, undefined, authority, { context }).ok).toBe(false);
+      expect(replayOrdinaryAcyclicProgram(f.snapshot, concrete.candidate, missing, registry, undefined, authority, { context }).ok).toBe(
+        false,
+      );
     }
     const { id: _id, ...payload } = app;
     const kept = app.outputs[concrete.candidate.root.output];
     const truncated = { ...payload, outputs: [kept] };
     const forged = { ...truncated, id: applicationId(truncated) };
-    const candidate = { root: { app: forged.id, output: 0, fact: factKey(kept) },
-      applications: concrete.candidate.applications.map((id) => id === app.id ? forged.id : id) };
-    expect(replayOrdinaryAcyclicProgram(f.snapshot, candidate, { ...concrete.store, [forged.id]: forged }, registry,
-      undefined, authority, { context }).ok).toBe(false);
+    const candidate = {
+      root: { app: forged.id, output: 0, fact: factKey(kept) },
+      applications: concrete.candidate.applications.map((id) => (id === app.id ? forged.id : id)),
+    };
+    expect(
+      replayOrdinaryAcyclicProgram(f.snapshot, candidate, { ...concrete.store, [forged.id]: forged }, registry, undefined, authority, {
+        context,
+      }).ok,
+    ).toBe(false);
   }
 });

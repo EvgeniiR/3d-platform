@@ -62,7 +62,11 @@ export function turned(p: Vec, turn: number): Vec {
   const s = Math.sin(angle);
   const across = cross(DIAG_AXIS, p);
   const along = dot(DIAG_AXIS, p) * (1 - c);
-  return [p[0] * c + across[0] * s + DIAG_AXIS[0] * along, p[1] * c + across[1] * s + DIAG_AXIS[1] * along, p[2] * c + across[2] * s + DIAG_AXIS[2] * along];
+  return [
+    p[0] * c + across[0] * s + DIAG_AXIS[0] * along,
+    p[1] * c + across[1] * s + DIAG_AXIS[1] * along,
+    p[2] * c + across[2] * s + DIAG_AXIS[2] * along,
+  ];
 }
 
 export function cubePoints(turn = 0, off: Vec = [0, 0, 0]): Record<CubeVertex, Vec> {
@@ -331,7 +335,12 @@ export function project(p: Vec, view: View, rect: Rect): readonly [number, numbe
 const LETTER: Readonly<Record<string, readonly [number, number]>> = { O: [-0.28, 0.96], M: [0.1, -1] };
 
 /** Where a letter of the drawing stands, in pixels from its point: outward from the centre of the base. */
-export function letterAt(name: string, p: readonly [number, number], o: readonly [number, number], scale: number): readonly [number, number] {
+export function letterAt(
+  name: string,
+  p: readonly [number, number],
+  o: readonly [number, number],
+  scale: number,
+): readonly [number, number] {
   const [dx, dy] = LETTER[name] ?? [p[0] - o[0], p[1] - o[1]];
   const l = Math.hypot(dx, dy) || 1;
   return [p[0] + (dx / l) * 34 * scale, p[1] + (dy / l) * 34 * scale];
@@ -421,7 +430,13 @@ export function drawnOf(
     readonly rods: readonly { readonly a: Vec; readonly b: Vec; readonly r: number; readonly alpha: number }[];
     readonly balls: readonly { readonly c: Vec; readonly r: number; readonly alpha: number }[];
     readonly ink: readonly { readonly a: Vec; readonly b: Vec; readonly w: number; readonly alpha: number }[];
-    readonly ribbons: readonly { readonly a: Vec; readonly b: Vec; readonly w: number; readonly from: readonly [number, number]; readonly to: readonly [number, number] }[];
+    readonly ribbons: readonly {
+      readonly a: Vec;
+      readonly b: Vec;
+      readonly w: number;
+      readonly from: readonly [number, number];
+      readonly to: readonly [number, number];
+    }[];
   },
   px: (p: Vec) => Px,
   boxes: Drawn['boxes'],
@@ -437,7 +452,9 @@ export function drawnOf(
       ...frame.balls.filter((ball) => ball.alpha > 0.05).map((ball) => [px(ball.c), px(ball.c), thick(ball.c, ball.r)] as const),
       ...frame.ink.filter((ink) => ink.alpha > 0.05).map((ink) => [px(ink.a), px(ink.b), thick(ink.a, ink.w)] as const),
       // A ray's width is in pixels already.
-      ...(rays ? frame.ribbons.filter((ray) => Math.max(ray.from[1], ray.to[1]) > 0.05).map((ray) => [px(ray.a), px(ray.b), ray.w] as const) : []),
+      ...(rays
+        ? frame.ribbons.filter((ray) => Math.max(ray.from[1], ray.to[1]) > 0.05).map((ray) => [px(ray.a), px(ray.b), ray.w] as const)
+        : []),
     ],
     boxes,
   };
@@ -445,10 +462,7 @@ export function drawnOf(
 /** How far a box is from everything drawn, in pixels: 0 where they touch. */
 export function gapToBox(drawn: Drawn, x0: number, y0: number, x1: number, y1: number): number {
   const apart = (b: readonly number[]) => Math.hypot(Math.max(0, b[0] - x1, x0 - b[2]), Math.max(0, b[1] - y1, y0 - b[3]));
-  return Math.max(
-    0,
-    Math.min(Infinity, ...drawn.strokes.map(([a, b, w]) => boxGap(x0, y0, x1, y1, a, b) - w), ...drawn.boxes.map(apart)),
-  );
+  return Math.max(0, Math.min(Infinity, ...drawn.strokes.map(([a, b, w]) => boxGap(x0, y0, x1, y1, a, b) - w), ...drawn.boxes.map(apart)));
 }
 /** How far a disc is from everything drawn, in pixels: below 0 where they overlap. */
 export function gapToDisc(drawn: Drawn, c: Px, r: number): number {
@@ -511,8 +525,12 @@ export function discAt(S: State): Vec {
  * rays along the edges at the special positions run past the disc on both sides, and say where the light comes from by themselves.
  */
 export function sunNameRoom(S: State): number {
-  const flying = Object.keys(S).filter((key) => key.startsWith('row_')).map((key) => seg(S[key], 0, 0.1) * (1 - seg(S[key], 0.9, 1)));
-  return (1 - S.fMid) * (1 - S.turn) * (1 - S.parRays) * (1 - seg(S.ladder, 0, 0.25)) * Math.abs(2 * S.level - 1) * (1 - Math.max(0, ...flying));
+  const flying = Object.keys(S)
+    .filter((key) => key.startsWith('row_'))
+    .map((key) => seg(S[key], 0, 0.1) * (1 - seg(S[key], 0.9, 1)));
+  return (
+    (1 - S.fMid) * (1 - S.turn) * (1 - S.parRays) * (1 - seg(S.ladder, 0, 0.25)) * Math.abs(2 * S.level - 1) * (1 - Math.max(0, ...flying))
+  );
 }
 
 /** The shadow of a point: on the sheet, along the sun's rays or from the lamp. */

@@ -132,7 +132,9 @@ export function previewGrid(
   context: { scene: Scene; faceSnap: boolean; topologyEdges: ReadonlySet<string>; scale: MeasureScale },
   at: Vec,
 ): FacePreview | null {
-  return previewNewPoint(context, gridClickToDef(at, { snap: context.faceSnap, step: sceneSnapSteps(context.scene).cell }), (position) => pointCoordinateLabel(position, context.scale));
+  return previewNewPoint(context, gridClickToDef(at, { snap: context.faceSnap, step: sceneSnapSteps(context.scene).cell }), (position) =>
+    pointCoordinateLabel(position, context.scale),
+  );
 }
 
 export function previewCircle(

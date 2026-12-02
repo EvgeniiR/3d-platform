@@ -52,7 +52,11 @@ export function solvePreparedSection(task: PreparedSectionTask, options: Section
 }
 export function solveSection(input: SolveInput, kind: 'section', options?: SectionInputOptions): SectionAreaOutcome;
 export function solveSection(input: SolveInput, kind: 'section-kind', options?: SectionInputOptions): SectionKindOutcome;
-export function solveSection(input: SolveInput, kind: SectionBoundaryProposal['question']['kind'], options?: SectionInputOptions): SectionOutcome;
+export function solveSection(
+  input: SolveInput,
+  kind: SectionBoundaryProposal['question']['kind'],
+  options?: SectionInputOptions,
+): SectionOutcome;
 export function solveSection(
   input: SolveInput,
   kind: SectionBoundaryProposal['question']['kind'],

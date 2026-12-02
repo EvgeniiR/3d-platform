@@ -145,7 +145,11 @@ describe('a point of the frame resolved through the scene', () => {
 
   it('refuses a coordinate plane that is given points', () => {
     const m = only({ kind: 'coords', x: '1', y: '1', z: '1' });
-    const bad = addPoint(m.scene, { name: 'F', role: 'aux', def: { kind: 'foot-plane', point: m.id, refs: [m.id], form: 'coordinate-xy' } });
+    const bad = addPoint(m.scene, {
+      name: 'F',
+      role: 'aux',
+      def: { kind: 'foot-plane', point: m.id, refs: [m.id], form: 'coordinate-xy' },
+    });
     const got = resolveScene(bad.scene).byId.get(bad.id);
     expect(got?.position).toBeNull();
     expect(got?.error).toBe('Координатная плоскость не задаётся точками');

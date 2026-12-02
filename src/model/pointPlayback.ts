@@ -55,7 +55,11 @@ function definitionShare(point: Scene['points'][number]): Rat | { reason: string
     return rat(m.value.n * total.d, m.value.d * total.n);
   }
   if (point.def.kind === 'midpoint') {
-    return { reason: tr('Середина отрезка стоит в одном месте. Чтобы двигать точку вдоль отрезка, поставьте на нём точку, делящую его в заданном отношении.') };
+    return {
+      reason: tr(
+        'Середина отрезка стоит в одном месте. Чтобы двигать точку вдоль отрезка, поставьте на нём точку, делящую его в заданном отношении.',
+      ),
+    };
   }
   return { reason: tr('Двигать по прямой можно только точку, лежащую на прямой или на отрезке') };
 }

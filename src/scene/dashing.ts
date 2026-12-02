@@ -229,16 +229,22 @@ export class DashedLines {
     // section lies on the surface of its own body, so that body hides half of it by itself.
     for (const side of this.sectionLines) {
       const spans = side.surface
-        ? [{ from: side.from, to: side.to, hidden: surfacePointHidden(visibility, side.surface.solid, side.surface.mid, side.surface.bodyId) }]
-        : side.arc
         ? [
             {
               from: side.from,
               to: side.to,
-              hidden: surfaceArcHidden(visibility, side.arc.solid, side.arc, side.from, side.to, side.arc.bodyId),
+              hidden: surfacePointHidden(visibility, side.surface.solid, side.surface.mid, side.surface.bodyId),
             },
           ]
-        : lineSpans(visibility, side.from, side.to);
+        : side.arc
+          ? [
+              {
+                from: side.from,
+                to: side.to,
+                hidden: surfaceArcHidden(visibility, side.arc.solid, side.arc, side.from, side.to, side.arc.bodyId),
+              },
+            ]
+          : lineSpans(visibility, side.from, side.to);
       this.host.kit.setLineSegments(side.solid, toPairs(spans, false));
       this.host.kit.setLineSegments(side.dashed, toPairs(spans, true));
     }

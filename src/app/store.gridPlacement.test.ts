@@ -36,7 +36,12 @@ describe('a point on the grid of a scene without a figure', () => {
   });
 
   it('keeps the decimals of the press when snapping is off', () => {
-    const state = run(figureless(), { type: 'set-mode', mode: 'points' }, { type: 'set-face-snap', value: false }, { type: 'pick-grid', at: [2.2, 3.4, 0] });
+    const state = run(
+      figureless(),
+      { type: 'set-mode', mode: 'points' },
+      { type: 'set-face-snap', value: false },
+      { type: 'pick-grid', at: [2.2, 3.4, 0] },
+    );
     expect(state.faceSnap).toBe(false);
     expect(state.scene.points[0].def).toEqual({ kind: 'coords', x: '2.2', y: '3.4', z: '0' });
   });

@@ -17,9 +17,7 @@
 import { circleFrame } from './circle';
 import { add, dot, length, scale, sub, unit, type Vec } from './vec';
 
-export type ConicSolid =
-  | { kind: 'cylinder'; base: Vec; top: Vec; radius: number }
-  | { kind: 'cone'; base: Vec; apex: Vec; radius: number };
+export type ConicSolid = { kind: 'cylinder'; base: Vec; top: Vec; radius: number } | { kind: 'cone'; base: Vec; apex: Vec; radius: number };
 
 interface CurveSpan {
   from: Vec;

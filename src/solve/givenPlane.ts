@@ -30,7 +30,10 @@ function namesOf(byId: ReadonlyMap<string, Pt>, write: (name: string) => string)
   };
 }
 
-function rolesOf(def: Exclude<FigurePlaneDef, { form: 'perpendicular-line' }>, at: (id: string) => Pt): Pick<GivenPlane, 'through' | 'lines' | 'parallelTo'> {
+function rolesOf(
+  def: Exclude<FigurePlaneDef, { form: 'perpendicular-line' }>,
+  at: (id: string) => Pt,
+): Pick<GivenPlane, 'through' | 'lines' | 'parallelTo'> {
   const pair = ([a, b]: readonly [string, string]): [Pt, Pt] => [at(a), at(b)];
   switch (def.form) {
     case 'points':

@@ -74,7 +74,7 @@ function select(snapshot: ProofSnapshot, rules: RuleRegistry, proofs: readonly R
         attempted: proofs.length,
         completed: proofs.length,
         capHit: true,
-        },
+      },
     },
   );
   if (result.status !== 'proved') throw Error(result.status);

@@ -10,7 +10,6 @@ import type { DiagramAuthor, DiagramChoiceGroup, DiagramHandle, DiagramLabel, Di
 
 export type {
   DiagramAuthor,
-  DiagramChoice,
   DiagramChoiceGroup,
   DiagramFace,
   DiagramFrame,

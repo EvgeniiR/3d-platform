@@ -8,7 +8,9 @@ const SIZES = Array.from({ length: 31 }, (_, index) => Number((0.1 * 10 ** (inde
 
 describe('the ladder of cells', () => {
   it('is 1, 2, 5 times a power of ten, above one and below it', () => {
-    expect([0.03, 0.12, 0.3, 0.7, 1, 1.01, 2.2, 5.1, 9.9, 12, 300, 4.5e4].map(ladderStep)).toEqual([0.05, 0.2, 0.5, 1, 1, 2, 5, 10, 10, 20, 500, 5e4]);
+    expect([0.03, 0.12, 0.3, 0.7, 1, 1.01, 2.2, 5.1, 9.9, 12, 300, 4.5e4].map(ladderStep)).toEqual([
+      0.05, 0.2, 0.5, 1, 1, 2, 5, 10, 10, 20, 500, 5e4,
+    ]);
     for (const least of [0, -3, NaN, Infinity]) expect(ladderStep(least)).toBe(1);
   });
 });

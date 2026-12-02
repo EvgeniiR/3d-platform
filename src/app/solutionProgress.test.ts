@@ -137,5 +137,4 @@ describe('fresh selected argument restoration', () => {
     };
     expect(solutionProofFingerprint(fresh.solution, fresh.diagnostics)).toBe(solutionProofFingerprint(translated, fresh.diagnostics));
   });
-
 });

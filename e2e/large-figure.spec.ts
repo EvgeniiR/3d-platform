@@ -54,7 +54,9 @@ test('the grid names its cell, and the labels on the axes stay few, at every siz
     await setEdge(page, edge);
     await expect(page.getByTestId('grid-cell')).toHaveAttribute('data-cell', cell);
     // The marks follow the cell, so a cube of 25000 writes as few numbers as a cube of 4.
-    await expect.poll(() => page.locator('.viewport-labels .scene-label--tick').count(), { message: `tick numbers at ${edge}` }).toBeLessThanOrEqual(45);
+    await expect
+      .poll(() => page.locator('.viewport-labels .scene-label--tick').count(), { message: `tick numbers at ${edge}` })
+      .toBeLessThanOrEqual(45);
   }
 });
 
@@ -91,7 +93,11 @@ test('a free point dragged on a large figure lands on round numbers, not on whol
   await expect
     .poll(
       async () => {
-        const xy = (await readDraft(page)).match(/"kind":"coords","x":"(-?[\d./]+)","y":"(-?[\d./]+)","z":"1200"/)?.slice(1, 3).map(Number) ?? [];
+        const xy =
+          (await readDraft(page))
+            .match(/"kind":"coords","x":"(-?[\d./]+)","y":"(-?[\d./]+)","z":"1200"/)
+            ?.slice(1, 3)
+            .map(Number) ?? [];
         return xy.length === 2 && xy.every((value) => value % 100 === 0) && (xy[0] !== 300 || xy[1] !== 300);
       },
       { message: 'the dragged point written to the draft on a multiple of 100' },

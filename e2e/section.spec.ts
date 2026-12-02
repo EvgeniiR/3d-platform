@@ -3,7 +3,16 @@ import { openConstructionForm } from './helpers';
 import { fillTaskField } from './helpers';
 import { inspectorAction, libraryButton, libraryDialog } from './helpers';
 import { expect, test } from './fixtures';
-import { canvas, clickScene, openUnavailableEntries, pointCentres, openFigureRoute, openObjectCatalog, waitForScene, waitForStoredWork } from './helpers';
+import {
+  canvas,
+  clickScene,
+  openUnavailableEntries,
+  pointCentres,
+  openFigureRoute,
+  openObjectCatalog,
+  waitForScene,
+  waitForStoredWork,
+} from './helpers';
 import { createInitialState, reducer, toDocumentState, type AppState } from '../src/app/store';
 
 /** The drawing tabs above the centre column; “Figure” also names a filter in the catalogue. */

@@ -217,7 +217,12 @@ export function inspectEdge(ctx: InspectorContext, selection: Extract<SceneObjec
         />,
       )}
     </>,
-    from && to ? [...segmentMeasures(from, to, state.scale), ...(line.arrow ? vectorMeasures(positionOf(line.a) ?? from, positionOf(line.b) ?? to) : [])] : [],
+    from && to
+      ? [
+          ...segmentMeasures(from, to, state.scale),
+          ...(line.arrow ? vectorMeasures(positionOf(line.a) ?? from, positionOf(line.b) ?? to) : []),
+        ]
+      : [],
   );
 }
 

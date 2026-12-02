@@ -246,8 +246,16 @@ export const sectionAreaFan = makeRule({
 });
 export const sectionAreaCornerCuts = makeRule({
   id: 'section.area-corner-cuts',
-  theorem: { inverse: polygonCornerCutsInverse, backwardEarly: true, backwardFacts: ['square', 'shape'], outputKinds: ['polygon-area-sq'],
-    outputs: (binding) => [{ kind: 'convex-polygon', cycle: binding.outline }, { kind: 'polygon-area-sq', cycle: binding.outline }] },
+  theorem: {
+    inverse: polygonCornerCutsInverse,
+    backwardEarly: true,
+    backwardFacts: ['square', 'shape'],
+    outputKinds: ['polygon-area-sq'],
+    outputs: (binding) => [
+      { kind: 'convex-polygon', cycle: binding.outline },
+      { kind: 'polygon-area-sq', cycle: binding.outline },
+    ],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -409,8 +417,10 @@ export const sectionAreaCornerCuts = makeRule({
 });
 type TriangleCuts = Extract<RuleBinding, { kind: 'section.area-triangle-cuts' }>;
 function triangleCutsHypotheses({ triangle, outline, cuts }: TriangleCuts, facts: readonly Claim[]): readonly Claim[] | null {
-  if (new Set(triangle).size !== 3 || !cuts.length || cuts.length > 3 || new Set(cuts.map((cut) => cut.corner)).size !== cuts.length) return null;
-  if (cuts.some((cut) => ![0, 1, 2].includes(cut.corner) || triangle.includes(cut.incoming) || triangle.includes(cut.outgoing))) return null;
+  if (new Set(triangle).size !== 3 || !cuts.length || cuts.length > 3 || new Set(cuts.map((cut) => cut.corner)).size !== cuts.length)
+    return null;
+  if (cuts.some((cut) => ![0, 1, 2].includes(cut.corner) || triangle.includes(cut.incoming) || triangle.includes(cut.outgoing)))
+    return null;
   if (!validCycle(outline) || !sameCycle(outline, triangleCutsOutline(triangle, cuts))) return null;
   const key = triangleKey(triangle);
   const whole = findClaim(facts, 'triangle-area-sq', (claim) => triangleKey(claim.triangle) === key && radSign(claim.value) > 0);
@@ -428,7 +438,11 @@ function triangleCutsHypotheses({ triangle, outline, cuts }: TriangleCuts, facts
     const t = share(incoming, previous),
       u = share(outgoing, at);
     if (radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0 || radSign(u) <= 0 || radCmp(u, RAD_ONE) >= 0) return null;
-    const area = findClaim(facts, 'triangle-area-sq', (claim) => triangleKey(claim.triangle) === triangleKey([at, cut.incoming, cut.outgoing]) && radSign(claim.value) > 0);
+    const area = findClaim(
+      facts,
+      'triangle-area-sq',
+      (claim) => triangleKey(claim.triangle) === triangleKey([at, cut.incoming, cut.outgoing]) && radSign(claim.value) > 0,
+    );
     if (!area) return null;
     placements.push(incoming, outgoing);
     areas.push(area);
@@ -444,8 +458,13 @@ function triangleCutsHypotheses({ triangle, outline, cuts }: TriangleCuts, facts
 /** A polygon left of a triangle by cutting off its corners: the area of the triangle less the areas of the corners. */
 export const sectionAreaTriangleCuts = makeRule({
   id: 'section.area-triangle-cuts',
-  theorem: { inverse: triangleCornerCutsInverse, backwardEarly: true, outputKinds: ['polygon-area-sq'], reads: ['division', 'triangle-area-sq'],
-    outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.outline }] },
+  theorem: {
+    inverse: triangleCornerCutsInverse,
+    backwardEarly: true,
+    outputKinds: ['polygon-area-sq'],
+    reads: ['division', 'triangle-area-sq'],
+    outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.outline }],
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,
@@ -469,8 +488,13 @@ export const sectionAreaTriangleCuts = makeRule({
 });
 export const sectionAreaProjection = makeRule({
   id: 'section.area-projection',
-  theorem: { inverse: polygonAreaProjectionInverse, backwardEarly: true, backwardFacts: ['convex-polygon', 'in-plane', 'foot-plane'],
-    outputKinds: ['polygon-area-sq'], outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }] },
+  theorem: {
+    inverse: polygonAreaProjectionInverse,
+    backwardEarly: true,
+    backwardFacts: ['convex-polygon', 'in-plane', 'foot-plane'],
+    outputKinds: ['polygon-area-sq'],
+    outputs: (binding) => [{ kind: 'polygon-area-sq', cycle: binding.cycle }],
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

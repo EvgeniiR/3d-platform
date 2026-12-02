@@ -2,11 +2,7 @@ import { solve } from '../solve/solvers';
 import { templateScene } from '../test/scenes';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { createInitialState, type AppState } from './store';
-import {
-  captureSolutionSource,
-  captureWalkthroughProgress,
-  solutionSourceFingerprint,
-} from './solutionProgress';
+import { captureSolutionSource, captureWalkthroughProgress, solutionSourceFingerprint } from './solutionProgress';
 import type { StoredSolutionProgress } from './solutionProgress';
 
 export function progressTask(edge = '6'): AppState {
@@ -28,17 +24,43 @@ export function progressTask(edge = '6'): AppState {
 }
 
 export function initialProgress(state = progressTask()): StoredSolutionProgress {
-  return { version: 1, basis: solutionSourceFingerprint(state), source: captureSolutionSource(state), surface: 'walkthrough',
-    walkthrough: { selection: { kind: 'ordinary' }, proof: 'sp1:00000000000000000000000000000000', stepIds: [], revealed: 0,
-      stage: 'full', activeStepId: null, stepPlaneId: null, hideAnswer: true, view: 'card' } };
+  return {
+    version: 1,
+    basis: solutionSourceFingerprint(state),
+    source: captureSolutionSource(state),
+    surface: 'walkthrough',
+    walkthrough: {
+      selection: { kind: 'ordinary' },
+      proof: 'sp1:00000000000000000000000000000000',
+      stepIds: [],
+      revealed: 0,
+      stage: 'full',
+      activeStepId: null,
+      stepPlaneId: null,
+      hideAnswer: true,
+      view: 'card',
+    },
+  };
 }
 
 export function completedProgress(state = progressTask()) {
   const outcome = solve(state.taskKind, { ...assembleSolveInput(state), method: 'synthetic', scale: state.scale });
   if (!outcome.ok) throw Error(outcome.error);
-  const shown: AppState = { ...state, solved: true, walkthrough: 'card', revealed: Math.min(2, outcome.solution.steps.length),
-    activeStepId: outcome.solution.steps[0]?.id ?? null, revealedStage: 'full', hideAnswer: false };
-  const progress: StoredSolutionProgress = { version: 1, basis: solutionSourceFingerprint(state), source: captureSolutionSource(state),
-    surface: 'walkthrough', walkthrough: captureWalkthroughProgress(shown, outcome.solution, { kind: 'ordinary' }, outcome.diagnostics) };
+  const shown: AppState = {
+    ...state,
+    solved: true,
+    walkthrough: 'card',
+    revealed: Math.min(2, outcome.solution.steps.length),
+    activeStepId: outcome.solution.steps[0]?.id ?? null,
+    revealedStage: 'full',
+    hideAnswer: false,
+  };
+  const progress: StoredSolutionProgress = {
+    version: 1,
+    basis: solutionSourceFingerprint(state),
+    source: captureSolutionSource(state),
+    surface: 'walkthrough',
+    walkthrough: captureWalkthroughProgress(shown, outcome.solution, { kind: 'ordinary' }, outcome.diagnostics),
+  };
   return { state: shown, progress, solution: outcome.solution, diagnostics: outcome.diagnostics };
 }

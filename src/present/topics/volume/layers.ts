@@ -207,12 +207,14 @@ function planOfGaps(base: readonly Vec[], n: number, focus: number, ink: number,
     lines,
     labels: [
       ...(ink > 0.98
-        ? [{
-            at: [0, -1.51, 0] as Vec,
-            text: `ΔS = ${areaTerm(outer)} − ${areaTerm(inner)} = ${areaTerm(outer - inner)}`,
-            tone: 'gold' as const,
-            size: 22,
-          }]
+        ? [
+            {
+              at: [0, -1.51, 0] as Vec,
+              text: `ΔS = ${areaTerm(outer)} − ${areaTerm(inner)} = ${areaTerm(outer - inner)}`,
+              tone: 'gold' as const,
+              size: 22,
+            },
+          ]
         : []),
       { at: [0, 1.51, 0], text: ink > 0.98 ? 'Разности площадей' : 'Совмещённые сечения', size: 21 },
     ],

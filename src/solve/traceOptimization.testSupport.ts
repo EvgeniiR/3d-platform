@@ -42,11 +42,19 @@ export function checkedTraceBoundary(input: SolveInput) {
   const { snapshot, proof, candidate, store, context, limits } = issued;
   const certificate = sectionTraceProofCertificate(snapshot, proof);
   if (!certificate) throw Error('The checked boundary has no trace certificate');
-  const verified = replay(snapshot, candidate, store, SECTION_RULES, limits, SECTION_AUTHORITY,
-    { context, goalPolicy: sectionConstructionGoalPolicy(snapshot, context) });
+  const verified = replay(snapshot, candidate, store, SECTION_RULES, limits, SECTION_AUTHORITY, {
+    context,
+    goalPolicy: sectionConstructionGoalPolicy(snapshot, context),
+  });
   const introduced = new Set(proof.applications.flatMap((app) => app.introduces));
   const goalCorners = snapshot.section!.goalCorners.filter(({ point }) => introduced.has(point)).length;
-  return { snapshot, archive: store, boundary: store[certificate.boundaryApplication], verified,
-    cycle: certificate.cycle, events: certificate.events.map(({ event }) => event),
-    exteriorCount: introduced.size - goalCorners };
+  return {
+    snapshot,
+    archive: store,
+    boundary: store[certificate.boundaryApplication],
+    verified,
+    cycle: certificate.cycle,
+    events: certificate.events.map(({ event }) => event),
+    exteriorCount: introduced.size - goalCorners,
+  };
 }

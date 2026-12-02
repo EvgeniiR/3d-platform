@@ -208,7 +208,13 @@ describe('the letters of the planes in space', () => {
   it('skip γ, which reads as the axis letter y, and still accept it typed', () => {
     let state = withPoints(['A', 0, 0, 0], ['B', 4, 0, 0], ['C', 0, 3, 0], ['D', 1, 1, 5]);
     const id = (name: string) => idOf(state, name);
-    for (const refs of [['A', 'B', 'C'], ['A', 'B', 'D'], ['A', 'C', 'D'], ['B', 'C', 'D']]) state = addPlane(state, { refs: refs.map(id) });
+    for (const refs of [
+      ['A', 'B', 'C'],
+      ['A', 'B', 'D'],
+      ['A', 'C', 'D'],
+      ['B', 'C', 'D'],
+    ])
+      state = addPlane(state, { refs: refs.map(id) });
     expect(planes(state.scene).map((plane) => plane.name)).toEqual(['α', 'β', 'δ', 'ε']);
     state = run(state, { type: 'rename-plane', id: planes(state.scene)[0].id, name: 'γ' });
     expect(planes(state.scene)[0].name).toBe('γ');
@@ -541,7 +547,12 @@ describe('«Показать координатные плоскости»', () 
       const standing = codes.filter((_, bit) => mask & (1 << bit));
       const start = standing.reduce((state, form) => addPlane(state, { refs: [], form }), empty());
       const built = run(start, { type: 'add-coordinate-planes' });
-      expect(frame(built).map((section) => section.form).sort(), `mask ${mask}`).toEqual([...codes]);
+      expect(
+        frame(built)
+          .map((section) => section.form)
+          .sort(),
+        `mask ${mask}`,
+      ).toEqual([...codes]);
       expect(planes(built.scene)).toHaveLength(3);
       // The planes that stood keep their colours; the new ones differ from every other.
       for (const section of frame(start)) expect(frame(built).find((candidate) => candidate.id === section.id)?.color).toBe(section.color);
@@ -567,12 +578,16 @@ describe('«Показать координатные плоскости»', () 
   it('is offered by every axis of a scene without a polyhedron, and not by an axis that is not drawn', () => {
     const state = empty();
     for (const axis of ['x', 'y', 'z'] as const) {
-      const offered = multiObjectActions(objectContext(state), [{ kind: 'axis', axis }]).find((action) => action.id === 'plane-coordinate-all');
+      const offered = multiObjectActions(objectContext(state), [{ kind: 'axis', axis }]).find(
+        (action) => action.id === 'plane-coordinate-all',
+      );
       expect(offered?.label, axis).toBe('Показать координатные плоскости');
       expect(offered?.disabled, axis).toBeFalsy();
     }
     const hidden = run(state, { type: 'set-flag', key: 'axes', value: false });
-    expect(multiObjectActions(objectContext(hidden), [{ kind: 'axis', axis: 'x' }]).some((action) => action.id === 'plane-coordinate-all')).toBe(false);
+    expect(
+      multiObjectActions(objectContext(hidden), [{ kind: 'axis', axis: 'x' }]).some((action) => action.id === 'plane-coordinate-all'),
+    ).toBe(false);
   });
 });
 

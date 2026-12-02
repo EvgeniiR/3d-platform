@@ -33,6 +33,9 @@ it('derives the MNK section area through its projection, within three auxiliarie
   expect(checked.proof.applications.some((app) => app.rule === 'metric.affine-length')).toBe(false);
   // The projected area comes from the corners of the base triangle, by the theorem on triangles with a common angle.
   for (const rule of ['section.area-triangle-cuts', 'area.common-angle'])
-    expect(checked.proof.applications.some((app) => app.rule === rule), rule).toBe(true);
+    expect(
+      checked.proof.applications.some((app) => app.rule === rule),
+      rule,
+    ).toBe(true);
   expect(Object.keys(recipe.auxiliaries).filter((id) => !recipe.goalCorners.some((p) => p.point === id)).length).toBeLessThanOrEqual(3);
 });

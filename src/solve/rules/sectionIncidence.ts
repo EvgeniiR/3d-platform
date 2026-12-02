@@ -690,7 +690,10 @@ function boundaryPremises(s: ProofSnapshot, b: Boundary, facts: readonly Claim[]
   // complete edges; it is not a transverse collection of two-point chords.
   const nativeCycle = b.cycle.map(nativePoint);
   if (native.some((face) => cycleKey(face) === cycleKey(nativeCycle))) {
-    if (!nativeCycle.every((point) => vertices.has(point)) || !b.faces.every((face, i) => edgeOf([nativeCycle[i], nativeCycle[(i + 1) % n]], face)))
+    if (
+      !nativeCycle.every((point) => vertices.has(point)) ||
+      !b.faces.every((face, i) => edgeOf([nativeCycle[i], nativeCycle[(i + 1) % n]], face))
+    )
       return null;
     return [
       ...claims,

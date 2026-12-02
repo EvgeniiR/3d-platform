@@ -164,15 +164,21 @@ it('does not propose a construction that is degenerate in the exact model', () =
 
 it('proposes a genuine plane foot outside every named carrier and proves it only by its construction rule', () => {
   const scene = templateScene('cube', { a: '4' });
-  const triple = ['A', 'B', 'C1'] as const, plane = planeId(triple);
+  const triple = ['A', 'B', 'C1'] as const,
+    plane = planeId(triple);
   const base = createFigureSnapshot(scene, ['D'], { [plane]: { triple } }, {})!;
   const candidates = [...constructionCandidates(base, { kind: 'plane-projection', point: 'D', plane })];
   expect(candidates).toHaveLength(1);
   expect(candidates[0].definition).toEqual({ kind: 'foot-plane', point: 'D', plane: triple });
-  const candidate = candidates[0], admitted = admitConstructionWorld(base, { [candidate.point]: record(candidate.definition) }, limits);
+  const candidate = candidates[0],
+    admitted = admitConstructionWorld(base, { [candidate.point]: record(candidate.definition) }, limits);
   if (!admitted.ok) throw Error(admitted.reason);
   expect(Object.values(admitted.snapshot.sources)).toEqual(Object.values(base.sources));
-  const checked = constructionFootPlane.check(admitted.snapshot, { kind: 'construction.foot-plane', point: 'D', plane, foot: candidate.point }, []);
+  const checked = constructionFootPlane.check(
+    admitted.snapshot,
+    { kind: 'construction.foot-plane', point: 'D', plane, foot: candidate.point },
+    [],
+  );
   expect(checked?.introduces).toEqual([candidate.point]);
   expect(checked?.outputs).toContainEqual({ kind: 'in-plane', point: candidate.point, plane });
   expect(checked?.outputs.every((claim) => holds(admitted.snapshot, claim))).toBe(true);

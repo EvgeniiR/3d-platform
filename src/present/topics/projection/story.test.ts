@@ -10,7 +10,9 @@ import { topic } from './topic';
 const catalog: Record<string, string> = english;
 const show = compileShow(topic);
 const wordsOf = (actions: (typeof topic.steps)[number]['actions']) =>
-  actions.flatMap((action) => (action.kind === 'say' || action.kind === 'ask' || action.kind === 'hold' ? [action.text ?? null] : [])).filter((text) => text !== null);
+  actions
+    .flatMap((action) => (action.kind === 'say' || action.kind === 'ask' || action.kind === 'hold' ? [action.text ?? null] : []))
+    .filter((text) => text !== null);
 
 describe('the projection story', () => {
   it('fits its limits: eighteen presses, three of them for a guess, and four minutes', () => {
@@ -107,7 +109,10 @@ describe('the projection story', () => {
       topic.title,
       ...topic.parts,
       topic.table.condition,
-      ...topic.table.columns.flatMap((column) => [column.title, ...column.rows.flatMap((row) => [row.name, ...(row.note ? [row.note] : [])])]),
+      ...topic.table.columns.flatMap((column) => [
+        column.title,
+        ...column.rows.flatMap((row) => [row.name, ...(row.note ? [row.note] : [])]),
+      ]),
       ...topic.steps.flatMap((step) => [step.question, ...wordsOf(step.actions)]),
       ...Object.values(topic.branches).flatMap((branch) => [branch.label, branch.question, ...wordsOf(branch.actions)]),
     ];
@@ -129,7 +134,8 @@ describe('the rules of the story', () => {
   const lastAnswer = (timeline: Timeline) => spoken(timeline).at(-1)!.time;
   const stepIndex = (id: string) => topic.steps.findIndex((step) => step.id === id);
   const timelineOf = (id: string) => show.timelines[stepIndex(id)];
-  const isOn = (id: string, row: string) => timelineOf(id).segments.some((segment) => 'key' in segment && segment.key === `lit_${row}` && segment.to === 1);
+  const isOn = (id: string, row: string) =>
+    timelineOf(id).segments.some((segment) => 'key' in segment && segment.key === `lit_${row}` && segment.to === 1);
   const steps = topic.steps.map((step, index) => [step.id, index] as const).slice(1);
 
   it('stays under four minutes with its pauses', () => {
@@ -205,20 +211,25 @@ describe('the rules of the story', () => {
   });
 
   // Nothing lets the teacher hold a caption that replaces itself: Next in the middle of a step skips to the end.
-  it.each([...topic.steps.map((step, index) => [step.id, show.timelines[index]] as const), ...Object.entries(topic.branches).map(([id, branch]) => [id, compile(branch.actions, show.timelines[0].end)] as const)])(
-    'leaves every caption of %s on the screen long enough to be read before it replaces itself',
-    (_id, timeline) => {
-      timeline.answers.forEach((said, i) => {
-        const after = timeline.answers[i + 1];
-        if (said.text === null || !after || after.text?.startsWith(said.text)) return;
-        expect({ text: said.text, seconds: after.time - said.time - COMING_UP }).toEqual({ text: said.text, seconds: expect.toSatisfy((seconds: number) => seconds >= readingOf(said.text)) });
+  it.each([
+    ...topic.steps.map((step, index) => [step.id, show.timelines[index]] as const),
+    ...Object.entries(topic.branches).map(([id, branch]) => [id, compile(branch.actions, show.timelines[0].end)] as const),
+  ])('leaves every caption of %s on the screen long enough to be read before it replaces itself', (_id, timeline) => {
+    timeline.answers.forEach((said, i) => {
+      const after = timeline.answers[i + 1];
+      if (said.text === null || !after || after.text?.startsWith(said.text)) return;
+      expect({ text: said.text, seconds: after.time - said.time - COMING_UP }).toEqual({
+        text: said.text,
+        seconds: expect.toSatisfy((seconds: number) => seconds >= readingOf(said.text)),
       });
-    },
-  );
+    });
+  });
 
   it('shows the ring of the disc at the rests where the sun can be taken, and only there', () => {
     topic.steps.forEach((step, index) => expect(show.timelines[index].end.grip).toBe(step.drag ? 1 : 0));
-    const pulses = show.timelines.filter((timeline) => timeline.segments.some((segment) => 'key' in segment && segment.key === 'gripPulse'));
+    const pulses = show.timelines.filter((timeline) =>
+      timeline.segments.some((segment) => 'key' in segment && segment.key === 'gripPulse'),
+    );
     expect(pulses).toHaveLength(1);
   });
 
@@ -227,26 +238,31 @@ describe('the rules of the story', () => {
     expect(topic.steps[first].id).toBe('len');
     show.timelines.forEach((timeline, index) => expect(timeline.end.table).toBe(index < first ? 0 : 1));
     // It comes with that row, and not before it: the rest of the time the picture has the window.
-    const moves = timelineOf('len').segments.filter((segment) => 'key' in segment && (segment.key === 'row_len' || segment.key === 'table'));
+    const moves = timelineOf('len').segments.filter(
+      (segment) => 'key' in segment && (segment.key === 'row_len' || segment.key === 'table'),
+    );
     expect(moves).toHaveLength(2);
     expect(moves[0].start).toBe(moves[1].start);
     expect(stateAt(timelineOf('len'), moves[0].start).table).toBe(0);
   });
 
-  it.each(['ang', 'line', 'par', 'ratio', 'trap', 'hex'])('opens %s with one move of the camera at most, before the question, and then stands', (id) => {
-    const timeline = timelineOf(id);
-    const camera = ['level', 'fan', 'ribbons', 'ladder'];
-    const moves = timeline.segments.filter((segment) => 'key' in segment && camera.includes(segment.key));
-    const starts = [...new Set(moves.map((segment) => segment.start))];
-    // `par` shows its reason from aside and its result on the sheet: one more move, after the walk and before the answer.
-    expect(starts).toHaveLength(id === 'par' ? 2 : 1);
-    expect(moves[0].end).toBeLessThanOrEqual(timeline.questions[0].time);
-    if (id === 'par') {
-      const back = moves.filter((segment) => segment.start === starts[1]);
-      expect(back[0].start).toBeGreaterThanOrEqual(longWalks(timeline).at(-1)!.end - 1e-9);
-      expect(back[0].end).toBeLessThanOrEqual(lastAnswer(timeline) + 1e-9);
-    }
-  });
+  it.each(['ang', 'line', 'par', 'ratio', 'trap', 'hex'])(
+    'opens %s with one move of the camera at most, before the question, and then stands',
+    (id) => {
+      const timeline = timelineOf(id);
+      const camera = ['level', 'fan', 'ribbons', 'ladder'];
+      const moves = timeline.segments.filter((segment) => 'key' in segment && camera.includes(segment.key));
+      const starts = [...new Set(moves.map((segment) => segment.start))];
+      // `par` shows its reason from aside and its result on the sheet: one more move, after the walk and before the answer.
+      expect(starts).toHaveLength(id === 'par' ? 2 : 1);
+      expect(moves[0].end).toBeLessThanOrEqual(timeline.questions[0].time);
+      if (id === 'par') {
+        const back = moves.filter((segment) => segment.start === starts[1]);
+        expect(back[0].start).toBeGreaterThanOrEqual(longWalks(timeline).at(-1)!.end - 1e-9);
+        expect(back[0].end).toBeLessThanOrEqual(lastAnswer(timeline) + 1e-9);
+      }
+    },
+  );
 
   it('keeps the tags of `len` down after the landing until they have faded: no blink', () => {
     const timeline = timelineOf('len');
@@ -301,7 +317,8 @@ describe('the rules of the story', () => {
     // No row, mark or word of the answer has come: everything the step adds to the table or the scene comes after the press.
     expect(timeline.answers.filter((said) => said.time <= at)).toEqual([]);
     for (const key of Object.keys(state).filter((name) => name.startsWith('row'))) expect(state[key]).toBe(before[key]);
-    for (const key of ['fDiag', 'diagRay', 'fPoint', 'trapRay', 'real', 'pRay', 'pMid', 'perp', 'pMed', 'pO', 'two']) expect(state[key]).toBe(0);
+    for (const key of ['fDiag', 'diagRay', 'fPoint', 'trapRay', 'real', 'pRay', 'pMid', 'perp', 'pMed', 'pO', 'two'])
+      expect(state[key]).toBe(0);
     expect(text).not.toBe(topic.steps[stepIndex(id)].question);
   });
 

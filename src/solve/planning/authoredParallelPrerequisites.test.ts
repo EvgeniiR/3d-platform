@@ -33,14 +33,23 @@ const source = (share: string, reversed: boolean, nested = false) => {
 };
 const prove = (snapshot: ReturnType<typeof source>, first: readonly [string, string]) => {
   const root = { kind: 'parallel-directions', first, second: ['D', 'C'] } as const;
-  return solveOrdinaryFixture({ snapshot, rules: ANGLE_RULES, authority: FIGURE_AUTHORITY,
-    context: PILOT_PROOF_CONTEXT, root, goal: (claim) => factKey(claim) === factKey(root) });
+  return solveOrdinaryFixture({
+    snapshot,
+    rules: ANGLE_RULES,
+    authority: FIGURE_AUTHORITY,
+    context: PILOT_PROOF_CONTEXT,
+    root,
+    goal: (claim) => factKey(claim) === factKey(root),
+  });
 };
 const checked = (result: ReturnType<typeof prove>) => {
   expect(result.status).toBe('proved');
   if (result.status !== 'proved') throw Error(result.reason);
-  expect(replayOrdinaryAcyclicProgram(result.snapshot, result.candidate, result.store, ANGLE_RULES, {},
-    FIGURE_AUTHORITY, { context: PILOT_PROOF_CONTEXT }).ok).toBe(true);
+  expect(
+    replayOrdinaryAcyclicProgram(result.snapshot, result.candidate, result.store, ANGLE_RULES, {}, FIGURE_AUTHORITY, {
+      context: PILOT_PROOF_CONTEXT,
+    }).ok,
+  ).toBe(true);
   return result.proof;
 };
 it('opens the direct native carrier parallel premise from the original source declaration', () => {
@@ -48,10 +57,14 @@ it('opens the direct native carrier parallel premise from the original source de
   expect(proof.applications.some(({ rule }) => rule === 'definition.box')).toBe(true);
 });
 it.each([
-  ['1/2', false], ['1/4', false], ['3/4', true],
+  ['1/2', false],
+  ['1/4', false],
+  ['3/4', true],
 ] as const)('checks transported and native carrier roles at share %s', (share, reversed) => {
   const proof = checked(prove(source(share, reversed), ['N', 'M']));
-  expect(proof.applications.some(({ rule }) => rule === 'parallel.midpoint-transfer' || rule === 'section.parallel-division-transfer')).toBe(true);
+  expect(
+    proof.applications.some(({ rule }) => rule === 'parallel.midpoint-transfer' || rule === 'section.parallel-division-transfer'),
+  ).toBe(true);
 });
 it('retains every checked nested division before transported carrier reasoning', () => {
   const proof = checked(prove(source('1/2', false, true), ['M', 'N']));

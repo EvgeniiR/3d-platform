@@ -156,7 +156,10 @@ describe('distance readings', () => {
       root: { kind: 'distance-to-line-sq', point: 'P', line: f.carrier },
       goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
     });
-    expect(found.status, JSON.stringify(found, (_key, value) => typeof value === 'bigint' ? String(value) : value)).toBe('proved');
+    expect(
+      found.status,
+      JSON.stringify(found, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+    ).toBe('proved');
     if (found.status !== 'proved') return;
     expect(found.proof.cost).toBe(0);
     expect(found.proof.applications.map((app) => app.rule)).toContain('projection.foot-line');
@@ -185,7 +188,7 @@ describe('distance readings', () => {
           authority: { validate: (s) => s.id === incomplete.id },
           context,
           root: { kind: 'distance-to-line-sq', point: 'P', line: f.carrier },
-      goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
+          goal: (claim) => claim.kind === 'distance-to-line-sq' && claim.point === 'P',
         }).status,
       ).not.toBe('proved');
     }

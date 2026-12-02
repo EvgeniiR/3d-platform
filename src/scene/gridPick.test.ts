@@ -13,7 +13,12 @@ const through = (eye: [number, number, number], x: number, y: number) => ({
 describe('a ray against the grid', () => {
   it('meets the plane z = 0 where it was aimed, in every quadrant and from every side of it', () => {
     const half = 8;
-    for (const eye of [[0, -10, 8], [7, 7, 5], [-6, 4, 12], [3, 3, 40]] as [number, number, number][]) {
+    for (const eye of [
+      [0, -10, 8],
+      [7, 7, 5],
+      [-6, 4, 12],
+      [3, 3, 40],
+    ] as [number, number, number][]) {
       for (let x = -7.5; x <= 7.5; x += 1.5) {
         for (let y = -7.5; y <= 7.5; y += 1.5) {
           const at = gridHit(through(eye, x, y), half);

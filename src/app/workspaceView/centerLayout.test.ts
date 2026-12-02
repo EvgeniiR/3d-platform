@@ -88,7 +88,10 @@ describe('the centre of the workspace', () => {
     ).toBe(true);
     expect(
       centerLayout(
-        input({ centerView: 'projection', projection: { hasFaces: false, hasBodies: true, hasSpaceObjects: false, hasStepFigure: false, warning: null } }),
+        input({
+          centerView: 'projection',
+          projection: { hasFaces: false, hasBodies: true, hasSpaceObjects: false, hasStepFigure: false, warning: null },
+        }),
       ).flatAvailable,
     ).toBe(true);
   });

@@ -34,9 +34,7 @@ import { withDrawnSegment, type ConstructionPlan } from './parallelConstructions
  * to the least free index.
  */
 function frameTargetIndex(target: FrameTarget): number {
-  return target.kind === 'axis'
-    ? { x: 1, y: 2, z: 3 }[target.axis]
-    : { xy: 4, yz: 5, zx: 6 }[target.plane];
+  return target.kind === 'axis' ? { x: 1, y: 2, z: 3 }[target.axis] : { xy: 4, yz: 5, zx: 6 }[target.plane];
 }
 
 /** The definition of the foot of the perpendicular from a point to the target. */
@@ -70,7 +68,13 @@ export function planFrameProjection(
   // A foot at the origin is the origin: the point O (made as the box makes it, or the one that stands there), not a twin named like M₂.
   if (vIsZero(foot)) return planProjectionToOrigin(scene, faces, point, target, source);
   const base = scene.points.find((candidate) => candidate.id === point)?.name ?? '';
-  const placed = placePoint(scene, frameFootDef(point, target), foot, undefined, preferredIndexedName(scene, base, frameTargetIndex(target)));
+  const placed = placePoint(
+    scene,
+    frameFootDef(point, target),
+    foot,
+    undefined,
+    preferredIndexedName(scene, base, frameTargetIndex(target)),
+  );
   if (typeof placed === 'string') return { ok: false, reason: placed };
   if (!placed.fresh && !placed.byDefinition) {
     return { ok: false, reason: tr('Здесь уже есть точка {{0}}', [pointName(scene, placed.id)]) };
@@ -105,7 +109,13 @@ export function planFrameProjection(
  * The projection of a point that lands on the origin (a point on an axis, projected onto another
  * axis or onto the plane through it): the origin point and the dashed perpendicular to it.
  */
-function planProjectionToOrigin(scene: Scene, faces: readonly FigureFace[], point: string, target: FrameTarget, source: string): ConstructionPlan {
+function planProjectionToOrigin(
+  scene: Scene,
+  faces: readonly FigureFace[],
+  point: string,
+  target: FrameTarget,
+  source: string,
+): ConstructionPlan {
   const label = frameProjectionLabel(source, target);
   const walked = walkVertices(scene, [{ def: { kind: 'origin' }, at: { x: RAD_ZERO, y: RAD_ZERO, z: RAD_ZERO }, base: 'O' }]);
   if (typeof walked === 'string') return { ok: false, reason: walked };
@@ -195,7 +205,8 @@ export function walkVertices(scene: Scene, vertices: readonly FrameVertex[]): Wa
     current = placed.scene;
     ids.push(placed.id);
     if (placed.fresh) created.push(placed.id);
-    else if (!placed.byDefinition && !created.includes(placed.id) && !sources.has(placed.id) && !coincided.includes(placed.id)) coincided.push(placed.id);
+    else if (!placed.byDefinition && !created.includes(placed.id) && !sources.has(placed.id) && !coincided.includes(placed.id))
+      coincided.push(placed.id);
   }
   return { scene: current, ids, created, coincided };
 }
@@ -291,7 +302,12 @@ export interface FrameLevel {
  * and no twin of a box vertex appears. Two coordinate planes meet in an axis, which needs no vertices: the
  * caller answers that case with the axis itself.
  */
-export function frameLineVertices(scene: Scene, resolved: ResolvedScene, one: FrameLevel, other: FrameLevel): [FrameVertex, FrameVertex] | string {
+export function frameLineVertices(
+  scene: Scene,
+  resolved: ResolvedScene,
+  one: FrameLevel,
+  other: FrameLevel,
+): [FrameVertex, FrameVertex] | string {
   const axes: readonly CoordinateAxis[] = ['x', 'y', 'z'];
   const bit = (axis: CoordinateAxis): number => 1 << axes.indexOf(axis);
   const third = axes.find((axis) => axis !== one.axis && axis !== other.axis) as CoordinateAxis;
@@ -388,7 +404,8 @@ export function coordinateBoxShape(scene: Scene, resolved: ResolvedScene, reques
 /** The entry's own words: the box, or the rectangle that stands in its place when two coordinates are shared. */
 export function coordinateBoxLabel(scene: Scene, resolved: ResolvedScene, request: CoordinateBoxRequest): string {
   const diagonal = diagonalName(scene, request);
-  if (coordinateBoxShape(scene, resolved, request).kind === 'rectangle') return tr('Достроить прямоугольник с диагональю {{0}}', [diagonal]);
+  if (coordinateBoxShape(scene, resolved, request).kind === 'rectangle')
+    return tr('Достроить прямоугольник с диагональю {{0}}', [diagonal]);
   return request.kind === 'point'
     ? tr('Достроить прямоугольный параллелепипед')
     : tr('Достроить прямоугольный параллелепипед с диагональю {{0}}', [diagonal]);
@@ -456,7 +473,11 @@ export function planCoordinateBox(
   }
   const names = (ids: readonly string[]): string =>
     [...ids]
-      .sort((a, b) => Number(!isOrigin(next, a)) - Number(!isOrigin(next, b)) || pointName(next, a).localeCompare(pointName(next, b), 'en', { numeric: true }))
+      .sort(
+        (a, b) =>
+          Number(!isOrigin(next, a)) - Number(!isOrigin(next, b)) ||
+          pointName(next, a).localeCompare(pointName(next, b), 'en', { numeric: true }),
+      )
       .map((id) => displayName(pointName(next, id)))
       .join(', ');
   const diagonal = diagonalName(next, request, request.kind === 'point' ? walked.ids[0] : undefined);
@@ -466,7 +487,10 @@ export function planCoordinateBox(
       ? tr('Построен прямоугольник с диагональю {{0}}; новые вершины: {{1}}; стороны проведены штриховыми линиями', [diagonal, created])
       : tr('Построен прямоугольник с диагональю {{0}}; стороны проведены штриховыми линиями', [diagonal])
     : created
-      ? tr('Построен прямоугольный параллелепипед с диагональю {{0}}; новые вершины: {{1}}; рёбра проведены штриховыми линиями', [diagonal, created])
+      ? tr('Построен прямоугольный параллелепипед с диагональю {{0}}; новые вершины: {{1}}; рёбра проведены штриховыми линиями', [
+          diagonal,
+          created,
+        ])
       : tr('Построен прямоугольный параллелепипед с диагональю {{0}}; рёбра проведены штриховыми линиями', [diagonal]);
   return {
     ok: true,

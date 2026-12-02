@@ -285,7 +285,10 @@ const RULES: readonly Rule[] = [
     check: ({ text, step, earlier }) => {
       const point = /^(P(?:_\{\d\})?)\\in [A-Z](?:_\{\d\})?[A-Z](?:_\{\d\})?$/.exec(text)?.[1];
       if (point === undefined) return false;
-      if (/\\in [A-Z](?:_\{\d\})?O$/.test(text) && [...(step ?? []), ...(earlier ?? [])].some((line) => line.includes('\\text{ — параллелограмм}')))
+      if (
+        /\\in [A-Z](?:_\{\d\})?O$/.test(text) &&
+        [...(step ?? []), ...(earlier ?? [])].some((line) => line.includes('\\text{ — параллелограмм}'))
+      )
         return false;
       const named = (line: string) => new RegExp(`${point.replace(/[{}]/g, '\\$&')}(?![_0-9{])`).test(line);
       return !(step ?? []).some((line) => line.includes('\\parallel') && named(line)) && !(earlier ?? []).some(named);
@@ -754,7 +757,9 @@ describe('the patterns of the lint', () => {
     expect(hits('trace-meeting-asserted', 'P_{2}\\in AD', 'line', undefined, ['P_{2}\\in AD', 'KP_{2}\\parallel A_{1}A'])).toBe(false);
     expect(hits('trace-meeting-asserted', 'P_{2}\\in AD\\subset(ABD)')).toBe(false);
     expect(hits('trace-meeting-asserted', 'P_{2}\\in NO')).toBe(true);
-    expect(hits('trace-meeting-asserted', 'P_{2}\\in NO', 'line', undefined, ['BCD_{1}A_{1}\\text{ — параллелограмм}', 'P_{2}\\in NO'])).toBe(false);
+    expect(
+      hits('trace-meeting-asserted', 'P_{2}\\in NO', 'line', undefined, ['BCD_{1}A_{1}\\text{ — параллелограмм}', 'P_{2}\\in NO']),
+    ).toBe(false);
     expect(hits('trace-meeting-asserted', 'LP_{2}\\cap AD=P_{2}')).toBe(false);
   });
 

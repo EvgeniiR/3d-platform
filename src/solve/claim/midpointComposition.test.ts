@@ -82,7 +82,11 @@ it.each(['1', '2/3'])('checks a shared midpoint composition in a six-edge tetrah
     second = ['A', 'C'] as const;
   const orthogonal = [first, second].map((line) =>
     ref(
-      add({ kind: 'metric.pythagoras-converse', at: 'A', a: 'D', b: line[1] }, [length('A', 'D'), length(line[0], line[1]), length('D', line[1])]),
+      add({ kind: 'metric.pythagoras-converse', at: 'A', a: 'D', b: line[1] }, [
+        length('A', 'D'),
+        length(line[0], line[1]),
+        length('D', line[1]),
+      ]),
     ),
   );
   const on = (line: LineRef) => ref(add({ kind: 'incidence.definition', point: 'A', carrier: { kind: 'line', line } }));

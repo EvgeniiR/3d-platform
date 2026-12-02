@@ -21,7 +21,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
       <main className={`present present--${theme}`} style={ROOMS[theme] as CSSProperties}>
         <div className="present__notice">
           <h1 className="present__notice-title">{tr('Презентация остановилась из-за ошибки')}</h1>
-          <p className="present__notice-text">{tr('Перезагрузите страницу. Если ошибка повторится, значит, этот браузер не может показать презентацию. Рабочая область не затронута.')}</p>
+          <p className="present__notice-text">
+            {tr(
+              'Перезагрузите страницу. Если ошибка повторится, значит, этот браузер не может показать презентацию. Рабочая область не затронута.',
+            )}
+          </p>
           <div className="present__notice-actions">
             <button type="button" className="present__button present__button--next" onClick={() => location.reload()}>
               {tr('Перезагрузить')}

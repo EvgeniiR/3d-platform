@@ -39,9 +39,7 @@ export function homotheticCarrier(base: ProofSnapshot, plane: string): Homotheti
   const divisions = triple.map((point) => {
     const definition = base.points[point]?.definition;
     return definition
-      ? definitionWitnesses(point, definition).find(
-          (claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division',
-        )
+      ? definitionWitnesses(point, definition).find((claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division')
       : undefined;
   });
   if (divisions.some((d) => !d)) return null;

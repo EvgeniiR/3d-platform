@@ -45,12 +45,17 @@ export function checkedSectionBoundary(input: SolveInput) {
   // This view records the checked argument; it cannot provide authority to discovery or replay.
   const recipe: CheckedSectionProofView = {
     ...frame,
-    auxiliaries: Object.fromEntries(Object.entries(snapshot.points).flatMap(([id, point]) =>
-      point.origin === 'auxiliary' ? [[id, { ...point, origin: 'auxiliary' as const }]] : [])),
+    auxiliaries: Object.fromEntries(
+      Object.entries(snapshot.points).flatMap(([id, point]) =>
+        point.origin === 'auxiliary' ? [[id, { ...point, origin: 'auxiliary' as const }]] : [],
+      ),
+    ),
     planes: snapshot.planes,
     goalCorners: snapshot.section!.goalCorners.filter((role) => frame.cycle.includes(role.point)),
-    demands: checked.proof.applications.map((app) => ({ binding: app.binding,
-      facts: app.premises.map((port) => issued.store[port.app].outputs[port.output]) })),
+    demands: checked.proof.applications.map((app) => ({
+      binding: app.binding,
+      facts: app.premises.map((port) => issued.store[port.app].outputs[port.output]),
+    })),
     ruleIds: [...new Set(checked.proof.applications.map((app) => app.rule))],
     traceEvents: sectionTraceProofCertificate(snapshot, checked.proof)?.events.map(({ event }) => event) ?? [],
   };

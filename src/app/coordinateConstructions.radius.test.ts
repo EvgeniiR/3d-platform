@@ -69,7 +69,11 @@ describe('the decomposition of the radius vector', () => {
   });
 
   it('says the sides of the rectangle when M lies in a coordinate plane, and the edges of the box otherwise', () => {
-    for (const plane of [['3', '4', '0'], ['0', '4', '5'], ['3', '0', '5']] as const) {
+    for (const plane of [
+      ['3', '4', '0'],
+      ['0', '4', '5'],
+      ['3', '0', '5'],
+    ] as const) {
       expect(press(lesson([['M', plane]])).message?.text, plane.join()).toContain('вдоль сторон прямоугольника');
     }
     expect(press(lesson([['M', ['3', '4', '5']]])).message?.text).toContain('вдоль рёбер параллелепипеда');

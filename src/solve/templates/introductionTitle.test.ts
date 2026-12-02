@@ -11,12 +11,22 @@ import { constructionMidpoint } from '../rules/pilotSquarePyramid';
 import { fragmentFixture } from './dihedralRealization.testSupport';
 
 function midpointFixture() {
-  const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' }, point = auxiliaryId(definition);
+  const definition = { kind: 'midpoint' as const, a: 'A', b: 'B' },
+    point = auxiliaryId(definition);
   const snapshot = freezeSnapshot({
-    points: { A: { ...fixed(0, 0, 0), name: 'A' }, B: { ...fixed(4, 0, 0), name: 'B' },
-      [point]: { origin: 'auxiliary' as const, definition, preferredName: 'M' } },
-    planes: {}, sources: { edge: { claim: { kind: 'length-sq', segment: ['A', 'B'], value: parseExact('16') },
-      origin: { kind: 'template', clause: 'isolated-render-fixture' } } }, reservedNames: [],
+    points: {
+      A: { ...fixed(0, 0, 0), name: 'A' },
+      B: { ...fixed(4, 0, 0), name: 'B' },
+      [point]: { origin: 'auxiliary' as const, definition, preferredName: 'M' },
+    },
+    planes: {},
+    sources: {
+      edge: {
+        claim: { kind: 'length-sq', segment: ['A', 'B'], value: parseExact('16') },
+        origin: { kind: 'template', clause: 'isolated-render-fixture' },
+      },
+    },
+    reservedNames: [],
   });
   return { ...fragmentFixture(snapshot, [], { kind: 'construction.midpoint', point, a: 'A', b: 'B' }, constructionMidpoint), point };
 }
@@ -35,17 +45,27 @@ it('defines an original constructed midpoint once in its own title in both langu
 });
 
 it('retains the midpoint definition when its point is named by a different mathematical conclusion', () => {
-  const f = midpointFixture(), metric = f.snapshot.sources.edge.claim;
+  const f = midpointFixture(),
+    metric = f.snapshot.sources.edge.claim;
   const source = application(f.snapshot, { kind: 'source.admit', source: 'edge' }, [], [metric]);
   const binding = { kind: 'metric.division-length' as const, point: f.point, a: 'A', b: 'B' };
   const checked = metricDivisionLength.check(f.snapshot, binding, [f.root.outputs[0], metric]);
   expect(checked).not.toBeNull();
   if (!checked) throw Error('Original division length rule rejected its midpoint');
   const root = application(f.snapshot, binding, [ref(f.root), ref(source)], checked.outputs);
-  const submitted = candidate([...f.proof.applications, source, root]), rules = [...f.rules, metricDivisionLength];
-  const replayed = replay(f.snapshot, submitted.candidate, submitted.store, rules, {}, { validate: () => true }, {
-    context: f.proof.context,
-  });
+  const submitted = candidate([...f.proof.applications, source, root]),
+    rules = [...f.rules, metricDivisionLength];
+  const replayed = replay(
+    f.snapshot,
+    submitted.candidate,
+    submitted.store,
+    rules,
+    {},
+    { validate: () => true },
+    {
+      context: f.proof.context,
+    },
+  );
   expect(replayed.ok).toBe(true);
   if (!replayed.ok) throw Error(replayed.error);
   for (const locale of ['ru', 'en'] as const) {

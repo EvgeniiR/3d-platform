@@ -19,5 +19,9 @@ export function axisClickToDef(
   snap: { snap: boolean; whole?: boolean; step?: number },
 ): PointDef {
   const coordinate = at[COORDINATE_AXES.indexOf(axis)];
-  return { kind: 'on-line', axis, t: snap.snap ? snappedCoordinate(coordinate, snap.step ?? coordStep(snap.whole)) : decimalString(coordinate) };
+  return {
+    kind: 'on-line',
+    axis,
+    t: snap.snap ? snappedCoordinate(coordinate, snap.step ?? coordStep(snap.whole)) : decimalString(coordinate),
+  };
 }

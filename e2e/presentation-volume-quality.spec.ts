@@ -46,10 +46,12 @@ test('prism bounds support the first cubic result and the short route ends with 
   await press(choice('outer-stack'));
   await expect(choice('outer-stack')).toHaveAttribute('aria-pressed', 'true');
   await check();
-  await expect(answer).toHaveText(wording(
-    'У обеих призм одна высота. Как по двум квадратам справа найти разность объёмов этих призм?',
-    'Both prisms have the same height. How can the two squares on the right help us find the difference between their volumes?',
-  ));
+  await expect(answer).toHaveText(
+    wording(
+      'У обеих призм одна высота. Как по двум квадратам справа найти разность объёмов этих призм?',
+      'Both prisms have the same height. How can the two squares on the right help us find the difference between their volumes?',
+    ),
+  );
   await expect(row('volumeGap')).toBeHidden();
   await expect(root.getByText(/^ΔS =/)).toHaveCount(0);
   await expectDiagramCaptionsToFit(page);

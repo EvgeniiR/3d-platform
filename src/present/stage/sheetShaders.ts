@@ -191,4 +191,3 @@ varying vec4 vC;
 void main() { gl_FragColor = vC;
   #include <colorspace_fragment>
 }`;
-

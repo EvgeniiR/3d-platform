@@ -78,7 +78,10 @@ test('angle and distance proofs preserve named rays, method reveal and scale thr
         await expect(cueLabels.filter({ hasText: new RegExp(`${escaped(label)}$`) })).toBeVisible();
         namedRays++;
       }
-      if (example.family === 'line-plane' && formulas.some((formula) => formula.startsWith('\\cos\\varphi=') && formula.includes('d(C,BDC_{1})'))) {
+      if (
+        example.family === 'line-plane' &&
+        formulas.some((formula) => formula.startsWith('\\cos\\varphi=') && formula.includes('d(C,BDC_{1})'))
+      ) {
         await expect(cueLabels.filter({ hasText: /^BDC₁$/ })).toBeVisible();
         await expect(cueLabels.filter({ hasText: /^AA₁$/ })).toBeVisible();
         linePlaneReading = true;

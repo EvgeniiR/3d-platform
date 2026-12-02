@@ -50,7 +50,13 @@ describe('a point that divides a segment in the ratio 0 or 1 is an end of the se
   });
   it('does not apply once a premise is missing or the data differ', () => {
     for (let i = 0; i < facts.length; i++)
-      expect(positionEndpointIdentification.check(snapshot, binding, facts.filter((_, at) => at !== i))).toBeNull();
+      expect(
+        positionEndpointIdentification.check(
+          snapshot,
+          binding,
+          facts.filter((_, at) => at !== i),
+        ),
+      ).toBeNull();
     // An interior ratio identifies nothing.
     const interior: Claim = { kind: 'division', point: 'M', a: 'A', b: 'B', t: n('1/2') };
     for (const endpoint of ['A', 'B'])
@@ -63,7 +69,9 @@ describe('a point that divides a segment in the ratio 0 or 1 is an end of the se
   });
   it('proposes the requested binding only', () => {
     const found = (requested?: readonly RuleBinding[]) =>
-      [...positionEndpointIdentification.propose({ ...view(facts), ...(requested ? { requestedBindings: requested } : {}) })].map((proposal) => proposal.binding);
+      [...positionEndpointIdentification.propose({ ...view(facts), ...(requested ? { requestedBindings: requested } : {}) })].map(
+        (proposal) => proposal.binding,
+      );
     expect(found([binding])).toEqual([binding]);
     expect(found([{ ...binding, endpoint: 'B' }])).toEqual([]);
     expect(found()).toEqual([]);

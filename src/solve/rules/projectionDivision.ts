@@ -10,8 +10,13 @@ const correspondence = (point: string, foot: string, plane: string): Claim =>
 
 export const projectionDivision = makeRule({
   id: 'projection.division',
-  theorem: { inverse: projectionDivisionInverse, backwardEarly: true, forwardFacts: true,
-    reads: ['division', 'foot-plane', 'in-plane'], outputKinds: ['division'] },
+  theorem: {
+    inverse: projectionDivisionInverse,
+    backwardEarly: true,
+    forwardFacts: true,
+    reads: ['division', 'foot-plane', 'in-plane'],
+    outputKinds: ['division'],
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,
@@ -48,15 +53,15 @@ export const projectionDivision = makeRule({
                 if (!divisionFresh && !first.fresh && !second.fresh && !footFresh) continue;
                 if (!view.spend()) return;
                 const binding = {
-                  kind: 'projection.division',
-                  point: d.point,
-                  a,
-                  b,
-                  foot,
-                  firstFoot: first.foot,
-                  secondFoot: second.foot,
-                  plane,
-                } as const,
+                    kind: 'projection.division',
+                    point: d.point,
+                    a,
+                    b,
+                    foot,
+                    firstFoot: first.foot,
+                    secondFoot: second.foot,
+                    plane,
+                  } as const,
                   key = stableKey(binding);
                 if (seen.has(key)) continue;
                 seen.add(key);

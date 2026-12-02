@@ -29,7 +29,7 @@ it('rechecks historical bimedian division ports into their exact current complet
   const parsed = parseArgumentIntent(historicalFixture);
   if (parsed.status !== 'ready') throw Error(parsed.reason);
   const historical = parsed.intent;
-  const bimedians = historical.nodes.flatMap((node, index) => node.rule === 'section.parallelogram-bimedian' ? [index] : []);
+  const bimedians = historical.nodes.flatMap((node, index) => (node.rule === 'section.parallelogram-bimedian' ? [index] : []));
   expect(bimedians).toHaveLength(3);
   for (const index of bimedians) {
     expect(historical.nodes[index].revision).toBe(1);
@@ -53,8 +53,9 @@ it('rechecks historical bimedian division ports into their exact current complet
       if (app.binding.kind !== 'section.parallelogram-bimedian') throw Error('Missing original bimedian binding');
       const division = app.outputs[0];
       expect(division.kind === 'division' && radEq(division.t, parseExact('1/2'))).toBe(true);
-      expect(factKey(app.outputs[1])).toBe(factKey({ kind: 'on-line', point: app.binding.second,
-        line: [app.binding.first, app.binding.centre] }));
+      expect(factKey(app.outputs[1])).toBe(
+        factKey({ kind: 'on-line', point: app.binding.second, line: [app.binding.first, app.binding.centre] }),
+      );
     }
     expect(restored.diagnostics.derivation?.gaps).toEqual([]);
     expect(restored.diagnostics.snapshot!.points.M.name).toBe('TeacherM');
@@ -66,10 +67,15 @@ it('rechecks historical bimedian division ports into their exact current complet
 
   const at = bimedians[0];
   const rejected = (revision: number, outputs: unknown = historical.nodes[at].outputs, premises: unknown = historical.nodes[at].premises) =>
-    reconstructArgument('section', input, {
-      ...historical,
-      nodes: historical.nodes.map((node, index) => index === at ? { ...node, revision, outputs, premises } : node),
-    }, createArgumentOperation());
+    reconstructArgument(
+      'section',
+      input,
+      {
+        ...historical,
+        nodes: historical.nodes.map((node, index) => (index === at ? { ...node, revision, outputs, premises } : node)),
+      },
+      createArgumentOperation(),
+    );
   expect(rejected(0).status).toBe('invalid');
   expect(rejected(2).status).toBe('invalid');
   expect(rejected(3).status).toBe('unsupported');
@@ -81,9 +87,14 @@ it('rechecks historical bimedian division ports into their exact current complet
   expect(consumer).toBeGreaterThan(at);
   const forged = {
     ...forbiddenPort,
-    nodes: forbiddenPort.nodes.map((node, index) => index === consumer ? {
-      ...node, premises: node.premises.map((port) => port.producer === at ? { ...port, output: 1 } : port),
-    } : node),
+    nodes: forbiddenPort.nodes.map((node, index) =>
+      index === consumer
+        ? {
+            ...node,
+            premises: node.premises.map((port) => (port.producer === at ? { ...port, output: 1 } : port)),
+          }
+        : node,
+    ),
   };
   expect(reconstructArgument('section', input, forged, createArgumentOperation()).status).toBe('invalid');
 });

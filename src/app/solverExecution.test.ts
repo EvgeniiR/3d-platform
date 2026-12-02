@@ -35,7 +35,9 @@ describe('worker solver execution', () => {
       if (selectedResponse.type !== 'selected') throw Error('Expected selected response');
       // A search session's id numbers the sessions of the process: the independent comparison opens its own.
       const sameSession = (outcome: SolveOutcome) =>
-        outcome.search?.lifecycle ? { ...outcome, search: { ...outcome.search, lifecycle: { ...outcome.search.lifecycle, id: '' } } } : outcome;
+        outcome.search?.lifecycle
+          ? { ...outcome, search: { ...outcome.search, lifecycle: { ...outcome.search.lifecycle, id: '' } } }
+          : outcome;
       expect(sameSession(selectedResponse.outcome)).toEqual(sameSession(solve(kind, command.request.input)));
       return responses;
     };
@@ -190,11 +192,13 @@ describe('worker solver execution', () => {
             if (selected.type !== 'selected' || completed.type !== 'methods') throw new Error('Expected ordered solver responses');
             const expected = solve(kind, command.request.input);
             expect(selected.outcome).toEqual(expected);
-            expect(completed.methods).toEqual(methods.getMethodOptions(
-              kind,
-              { ...command.request.input, route: undefined },
-              selected.outcome.ok ? { method, outcome: selected.outcome } : undefined,
-            ));
+            expect(completed.methods).toEqual(
+              methods.getMethodOptions(
+                kind,
+                { ...command.request.input, route: undefined },
+                selected.outcome.ok ? { method, outcome: selected.outcome } : undefined,
+              ),
+            );
             if (!expected.ok) {
               const answering = completed.methods.filter((option) => option.available).map((option) => option.method);
               expect(completed.outcome).toEqual(solveAmong(kind, command.request.input, answering));

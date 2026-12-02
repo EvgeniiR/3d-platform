@@ -150,7 +150,9 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
     // The owner and each rival spend a bounded session of their own: the owner's whole allowance and the rivals' half of it
     // in proposals, the session limit of every other counter once per plan.
     if (additive.has(key))
-      expect(result.stats[key]).toBeLessThanOrEqual(key === 'proposals' ? ORDINARY_WORK + ordinary.RIVAL_WORK : limits[key] * result.planDiagnostics.length);
+      expect(result.stats[key]).toBeLessThanOrEqual(
+        key === 'proposals' ? ORDINARY_WORK + ordinary.RIVAL_WORK : limits[key] * result.planDiagnostics.length,
+      );
     for (const diagnostic of result.planDiagnostics) {
       // The ordinary session spends its own allowance, not the per-plan allocation that the diagnostic reports.
       expect(diagnostic.stats[key]).toBeLessThanOrEqual(limits[key]);
@@ -188,7 +190,10 @@ function verifyCertificate(input: SolveInput, result: ReturnType<typeof solvePoi
   // The ranked pool carries the declared objective's own order (D-100): the teaching score of an enrolled domain, otherwise the
   // checked cost and signature. A proof of equal or higher base cost can win by that order, so the winner is compared by it.
   const pools: CompetitionPool[] = [];
-  const again = observeRankedPools((pool) => void pools.push(pool), () => solvePointPlane(input, { rules: POINT_PLANE_RULES }));
+  const again = observeRankedPools(
+    (pool) => void pools.push(pool),
+    () => solvePointPlane(input, { rules: POINT_PLANE_RULES }),
+  );
   expect(again.status === 'proved' && stableKey(again.proof)).toBe(stableKey(result.proof));
   const ranked = pools.at(-1)!.candidates.map((candidate) => ({ proof: candidate.proof, rank: candidate.rank! }));
   const winner = ranked.find((candidate) => stableKey(candidate.proof) === stableKey(result.checkedProof));

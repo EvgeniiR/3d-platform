@@ -42,14 +42,21 @@ it('retains X and L and independently replays both signed similarity arguments',
   expect(result.solution.steps).toHaveLength(5);
   expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(5);
   expect(result.solution.steps.every((step) => step.cues.length > 0)).toBe(true);
-  const label = (id: string) => displayName(result.diagnostics?.kind === 'semantic-proof'
-    ? result.diagnostics.names?.[id] ?? prepared.names[id] ?? id : id);
-  for (const labels of [['B', 'C', 'X', 'N', 'K'], ['L', 'C', 'X', 'A', 'M']]) {
-    const application = proof.applications.find((app) => app.binding.kind === 'section.triangle-scale' &&
-      [...new Set([...app.binding.first, ...app.binding.second].map(label))].sort().join() === [...labels].sort().join());
+  const label = (id: string) =>
+    displayName(result.diagnostics?.kind === 'semantic-proof' ? (result.diagnostics.names?.[id] ?? prepared.names[id] ?? id) : id);
+  for (const labels of [
+    ['B', 'C', 'X', 'N', 'K'],
+    ['L', 'C', 'X', 'A', 'M'],
+  ]) {
+    const application = proof.applications.find(
+      (app) =>
+        app.binding.kind === 'section.triangle-scale' &&
+        [...new Set([...app.binding.first, ...app.binding.second].map(label))].sort().join() === [...labels].sort().join(),
+    );
     expect(application).toBeDefined();
-    const owner = result.solution.steps.find((step) => result.diagnostics?.kind === 'semantic-proof' &&
-      result.diagnostics.blocks[step.id]?.includes(application!.id));
+    const owner = result.solution.steps.find(
+      (step) => result.diagnostics?.kind === 'semantic-proof' && result.diagnostics.blocks[step.id]?.includes(application!.id),
+    );
     expect(owner).toBeDefined();
     const visible = owner!.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : []));
     expect(labels.every((label) => visible.includes(label))).toBe(true);
@@ -89,7 +96,8 @@ it('states the constructed contour and ordered vertices in one final stage', () 
   const result = solve(task.kind, input);
   if (!result.ok) throw Error(result.error);
   if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked section boundary');
-  const diagnostics = result.diagnostics, proof = diagnostics.proof;
+  const diagnostics = result.diagnostics,
+    proof = diagnostics.proof;
   const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
   if (root.kind !== 'section-boundary') throw Error('Expected the constructed contour');
   const owners = result.solution.steps.filter((step) => diagnostics.blocks[step.id]?.includes(proof.root.app));

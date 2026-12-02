@@ -213,7 +213,14 @@ function projectionReads(snapshot: ProofSnapshot, references: readonly LineRef[]
   if (claim.kind === 'division') return within([claim.point, claim.a, claim.b]);
   if (claim.kind === 'parallel-directions') return within([...claim.first, ...claim.second]);
   if (claim.kind !== 'on-line') return false;
-  return within([claim.point, ...claim.line]) || references.flat().some((end) => projectionsThrough(snapshot).get(end)?.some(([point]) => point === claim.point));
+  return (
+    within([claim.point, ...claim.line]) ||
+    references.flat().some((end) =>
+      projectionsThrough(snapshot)
+        .get(end)
+        ?.some(([point]) => point === claim.point),
+    )
+  );
 }
 
 export function* incrementalParallelProjection(view: IncrementalGeometryView): IncrementalGeometryCursor {
@@ -228,7 +235,8 @@ export function* incrementalParallelProjection(view: IncrementalGeometryView): I
   const scope = ancestry(view.snapshot(), references.flat(), view.spend);
   // Each row rests on one fact, a frame and the scope, so a wake over changed facts proposes rows of those facts only, and a wake
   // whose facts lie outside the scope and meet no projected endpoint has nothing to scan the frames for.
-  if (view.delta && !view.changedFacts!().some((claim) => view.spend() && projectionReads(view.snapshot(), references, scope, claim))) return;
+  if (view.delta && !view.changedFacts!().some((claim) => view.spend() && projectionReads(view.snapshot(), references, scope, claim)))
+    return;
   const facts = proposals(view);
   const fresh = view.delta && new Set(view.changedFacts!().map(factKey));
   const claims = fresh ? facts.filter((claim) => fresh.has(factKey(claim))) : facts;

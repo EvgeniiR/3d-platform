@@ -1,4 +1,14 @@
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage, Mesh, NormalBlending, ShaderMaterial } from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  DynamicDrawUsage,
+  Mesh,
+  NormalBlending,
+  ShaderMaterial,
+} from 'three';
 import type { Vec } from '../../geometry/vec';
 import type { Host } from '../stage/sheetStage';
 

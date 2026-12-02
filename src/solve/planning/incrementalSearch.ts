@@ -22,7 +22,12 @@ import { definitionParents, resolvePlane } from '../claim/truth';
 import { constructionCandidates, admitConstructionWorld, admitConstructionContext, type ConstructionRequest } from './constructionRequests';
 import { constructorPrerequisites } from './constructorPrerequisites';
 import { metricSourcePrerequisites } from './metricSourcePrerequisites';
-import type { IncrementalGeometryEvent, IncrementalGeometryView, IncrementalSourceCursor, IncrementalSourceEvent } from '../rules/incrementalGeometry';
+import type {
+  IncrementalGeometryEvent,
+  IncrementalGeometryView,
+  IncrementalSourceCursor,
+  IncrementalSourceEvent,
+} from '../rules/incrementalGeometry';
 import { incrementalGeometry } from '../rules/incrementalGeometry';
 import { claimDependencies, obligationDependencies } from '../claim/objectDependencies';
 import {
@@ -74,12 +79,27 @@ export const STRUCTURE_FIRST_WORK = 2048;
  * figure's parallel edges, and a derivation that is cheaper to teach shares the facts the goals already hold.
  */
 const QUANTITY_GOALS: ReadonlySet<ClaimPattern['kind']> = new Set([
-  'length-sq', 'length-ratio-sq', 'angle', 'distance-sq', 'distance-to-line-sq', 'distance-between-lines-sq',
-  'triangle-area-sq', 'polygon-area-sq', 'section-area-sq', 'tetra-volume-sq', 'solid-volume-sq', 'solid-surface-area',
+  'length-sq',
+  'length-ratio-sq',
+  'angle',
+  'distance-sq',
+  'distance-to-line-sq',
+  'distance-between-lines-sq',
+  'triangle-area-sq',
+  'polygon-area-sq',
+  'section-area-sq',
+  'tetra-volume-sq',
+  'solid-volume-sq',
+  'solid-surface-area',
 ]);
 /** Measures that stay in queue order: the leaves every metric row requests, and the distances that angle and distance rows reach on their own. */
 const ELEMENTARY_MEASURES: ReadonlySet<ClaimPattern['kind']> = new Set([
-  'length-sq', 'length-ratio-sq', 'angle', 'distance-sq', 'distance-to-line-sq', 'distance-between-lines-sq',
+  'length-sq',
+  'length-ratio-sq',
+  'angle',
+  'distance-sq',
+  'distance-to-line-sq',
+  'distance-between-lines-sq',
 ]);
 type Cursor = Generator<IncrementalGeometryEvent, void, string | null>;
 type FactKind = Claim['kind'];
@@ -434,7 +454,14 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         if (last && last !== premise) return;
         last = premise;
       }
-    if (last && QUANTITY_GOALS.has(last.pattern.kind) && !ELEMENTARY_MEASURES.has(last.pattern.kind) && !last.passive && last.opened && last.depth < limits.depth)
+    if (
+      last &&
+      QUANTITY_GOALS.has(last.pattern.kind) &&
+      !ELEMENTARY_MEASURES.has(last.pattern.kind) &&
+      !last.passive &&
+      last.opened &&
+      last.depth < limits.depth
+    )
       enqueueGoal(last, true);
   };
   const enqueueForward = (item: Forward) => {
@@ -465,7 +492,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   function wakeDemandScoped(kind: FactKind) {
     for (const item of forwards) {
       const theorem = item.rule.theorem;
-      if (theorem?.demandScoped && item.active && (!theorem.outputKinds || theorem.outputKinds.includes(kind) || theorem.demandedBy?.includes(kind))) scheduleForward(item);
+      if (
+        theorem?.demandScoped &&
+        item.active &&
+        (!theorem.outputKinds || theorem.outputKinds.includes(kind) || theorem.demandedBy?.includes(kind))
+      )
+        scheduleForward(item);
     }
   }
   const forwardSpend = (item: Forward) => {
@@ -601,7 +633,13 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     // Keep resource stops distinct: their cumulative allowance remains spent.
     if (state === 'closed' && (jobs.size || pendingFactKinds.size)) state = 'running';
   };
-  const registerFactReader = (goal: Goal, key: object, reader: Omit<FactReader, 'reads'>, kinds: readonly FactKind[] | undefined, activate = true) => {
+  const registerFactReader = (
+    goal: Goal,
+    key: object,
+    reader: Omit<FactReader, 'reads'>,
+    kinds: readonly FactKind[] | undefined,
+    activate = true,
+  ) => {
     let known = goal.factReaders.get(key);
     if (!known) {
       known = { ...reader, reads: kinds ? new Set(kinds) : undefined };
@@ -622,10 +660,12 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       }
   };
   const observeInverseFacts = (goal: Goal, inverse: Inverse, kinds?: readonly FactKind[]) => {
-    if (kinds) { registerFactReader(goal, inverse, { inverse }, kinds); return; }
-    const declarations = registry.flatMap((rule) => rule.theorem?.inverse === inverse ? [rule.theorem] : []);
-    if (declarations.length)
-      for (const theorem of declarations) registerFactReader(goal, inverse, { inverse }, theorem.reads);
+    if (kinds) {
+      registerFactReader(goal, inverse, { inverse }, kinds);
+      return;
+    }
+    const declarations = registry.flatMap((rule) => (rule.theorem?.inverse === inverse ? [rule.theorem] : []));
+    if (declarations.length) for (const theorem of declarations) registerFactReader(goal, inverse, { inverse }, theorem.reads);
     else registerFactReader(goal, inverse, { inverse }, undefined);
   };
   // Defining members requested by one criterion form a joint routine demand: neither
@@ -633,20 +673,31 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   const definitionTupleReady = (row: Row, goal: Goal) =>
     row.premises.every((premise) => {
       if (premise === goal || premise.facts.length) return true;
-      const target = goal.pattern, sibling = premise.pattern;
+      const target = goal.pattern,
+        sibling = premise.pattern;
       if (target.kind === 'on-line' && sibling.kind === 'on-line')
-        return sibling.line.includes(sibling.point) &&
-          (sibling.point === target.point || stableKey(canonicalLine(sibling.line)) === stableKey(canonicalLine(target.line)));
-      return target.kind === 'in-plane' && sibling.kind === 'in-plane' && sibling.plane === target.plane &&
-        planeAnchors(workspace.snapshot, sibling.plane).includes(sibling.point);
+        return (
+          sibling.line.includes(sibling.point) &&
+          (sibling.point === target.point || stableKey(canonicalLine(sibling.line)) === stableKey(canonicalLine(target.line)))
+        );
+      return (
+        target.kind === 'in-plane' &&
+        sibling.kind === 'in-plane' &&
+        sibling.plane === target.plane &&
+        planeAnchors(workspace.snapshot, sibling.plane).includes(sibling.point)
+      );
     });
-  const inverseView = (goal: Goal, changed?: readonly Claim[], inverse: Inverse = request.discover ?? incrementalGeometry): IncrementalGeometryView => ({
+  const inverseView = (
+    goal: Goal,
+    changed?: readonly Claim[],
+    inverse: Inverse = request.discover ?? incrementalGeometry,
+  ): IncrementalGeometryView => ({
     context: request.context,
     rules: registry,
     snapshot: () => workspace.snapshot,
     points: () => Object.keys(workspace.snapshot.points),
     goal: goal.pattern,
-    requestedGoals: () => rootGoals.flatMap((root) => root ? [root.pattern] : []),
+    requestedGoals: () => rootGoals.flatMap((root) => (root ? [root.pattern] : [])),
     forInverse: (callback) => inverseView(goal, changed, callback),
     definitionDemandReady() {
       if (rootGoals.includes(goal) || [...goal.consumers].some((consumer) => definitionTupleReady(consumer, goal))) {
@@ -679,7 +730,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     snapshot: workspace.snapshot,
     geometricScreening: true,
     goal: goal.pattern,
-    requestedGoals: () => rootGoals.flatMap((root) => root ? [root.pattern] : []),
+    requestedGoals: () => rootGoals.flatMap((root) => (root ? [root.pattern] : [])),
     points: Object.keys(workspace.snapshot.points),
     spend,
     get facts() {
@@ -777,10 +828,14 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     }
     for (const binding of sourceDeclarationBindings(snapshot)) {
       if (!spend()) return;
-      const premises: readonly ClaimPattern[] = binding.kind === 'recognition.regular-tetrahedron'
-        ? tetrahedronEdges(binding.vertices).map((segment) => ({ kind: 'length-sq', segment }))
-        : binding.kind === 'definition.regular-base' ? tetrahedronRegularityPremises(snapshot)
-        : binding.kind === 'definition.general-height' ? [{ kind: 'in-plane', point: binding.foot, plane: binding.base }] : [];
+      const premises: readonly ClaimPattern[] =
+        binding.kind === 'recognition.regular-tetrahedron'
+          ? tetrahedronEdges(binding.vertices).map((segment) => ({ kind: 'length-sq', segment }))
+          : binding.kind === 'definition.regular-base'
+            ? tetrahedronRegularityPremises(snapshot)
+            : binding.kind === 'definition.general-height'
+              ? [{ kind: 'in-plane', point: binding.foot, plane: binding.base }]
+              : [];
       yield { binding, premises, conditions: [] };
     }
     for (const point of Object.keys(snapshot.points)) {
@@ -808,11 +863,24 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     const key = stableKey(binding);
     let item = requestedBindings.get(key);
     if (!item) {
-      if (requestedBindings.size + rows.size >= limits.rows) { cap('rows'); return; }
+      if (requestedBindings.size + rows.size >= limits.rows) {
+        cap('rows');
+        return;
+      }
       item = {
-        rule, binding: immutable(binding), hints: hints as Goal[], reads: undefined,
-        checked: new Set(), failed: new Map(), versions: new Map(),
-        work: 0, dispatches: 0, checks: 0, reuses: 0, active: true, dirty: false,
+        rule,
+        binding: immutable(binding),
+        hints: hints as Goal[],
+        reads: undefined,
+        checked: new Set(),
+        failed: new Map(),
+        versions: new Map(),
+        work: 0,
+        dispatches: 0,
+        checks: 0,
+        reuses: 0,
+        active: true,
+        dirty: false,
       };
       requestedBindings.set(key, item);
       forwards.push(item);
@@ -877,7 +945,8 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     if (request.inheritedDiscovery === false) return;
     // Constructor-free original rows precede acquisition-capable inverse generators.
     for (const rule of registry) {
-      if (!rule.theorem?.backwardEarly || !rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
+      if (!rule.theorem?.backwardEarly || !rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind)))
+        continue;
       for (const obligation of rule.backward(backwardView(goal, rule, true))) yield { kind: 'row', obligation };
     }
     if (request.repair)
@@ -888,8 +957,13 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     const earlyInverses = new Set<Inverse>();
     for (const rule of registry) {
       const theorem = rule.theorem;
-      if (!theorem?.backwardEarly || !theorem.inverse || earlyInverses.has(theorem.inverse) ||
-        (theorem.outputKinds && !theorem.outputKinds.includes(goal.pattern.kind))) continue;
+      if (
+        !theorem?.backwardEarly ||
+        !theorem.inverse ||
+        earlyInverses.has(theorem.inverse) ||
+        (theorem.outputKinds && !theorem.outputKinds.includes(goal.pattern.kind))
+      )
+        continue;
       earlyInverses.add(theorem.inverse);
       yield* theorem.inverse(inverseView(goal, undefined, theorem.inverse));
     }
@@ -901,17 +975,23 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
    */
   const relationalOpen = (goal: Goal) =>
     !QUANTITY_GOALS.has(goal.pattern.kind) &&
-    !(goal.pattern.kind === 'line-perp-plane' &&
+    !(
+      goal.pattern.kind === 'line-perp-plane' &&
       request.roots.some((root) => root.kind === 'tetra-volume-sq') &&
-      [...goal.consumers].some((consumer) => [...consumer.targets].some((target) => target.pattern.kind === 'tetra-volume-sq')));
+      [...goal.consumers].some((consumer) => [...consumer.targets].some((target) => target.pattern.kind === 'tetra-volume-sq'))
+    );
   function* open(goal: Goal): Cursor {
     yield* requestedAuthored(goal);
     // Relational consumers share the source closure. They request geometric roles and original
     // theorem joins, never compile another source/metric prerequisite programme for this relation.
     if (relationalOpen(goal)) {
       for (const obligation of constructorPrerequisites({
-        snapshot: workspace.snapshot, goal: goal.pattern, points: Object.keys(workspace.snapshot.points), spend,
-      })) yield { kind: 'row', obligation };
+        snapshot: workspace.snapshot,
+        goal: goal.pattern,
+        points: Object.keys(workspace.snapshot.points),
+        spend,
+      }))
+        yield { kind: 'row', obligation };
       yield* earlyTheorems(goal);
       if (request.inheritedDiscovery !== false)
         for (const rule of registry) {
@@ -1027,8 +1107,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       if (relationalOpen(goal)) {
         for (const rule of registry) {
           if (!rule.backward || (rule.backwardKinds && !rule.backwardKinds.includes(goal.pattern.kind))) continue;
-          for (const obligation of rule.backward(backwardView(goal, rule)))
-            if (relevant(obligation)) yield { kind: 'row', obligation };
+          for (const obligation of rule.backward(backwardView(goal, rule))) if (relevant(obligation)) yield { kind: 'row', obligation };
         }
         return;
       }
@@ -1081,7 +1160,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         }
         goal.factVersions.set(kind, facts.length);
       }
-      if (!changed.length) { completed = true; return; }
+      if (!changed.length) {
+        completed = true;
+        return;
+      }
       // Only callbacks which actually inspected checked conclusions subscribe. Source
       // indexes and unrelated geometry consumers keep their existing cursors.
       for (const reader of [...goal.factReaders.values()]) {
@@ -1185,108 +1267,125 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         /* An unsupported definition remains a provider refusal. */
       }
       const independent = construction.kind === 'definition' && construction.independent;
-      if (!independent && definitionParents(definition).some((point) => workspace.snapshot.points[point]?.origin === 'auxiliary')) return true;
+      if (!independent && definitionParents(definition).some((point) => workspace.snapshot.points[point]?.origin === 'auxiliary'))
+        return true;
     }
     return !independentAcquisitionIssued;
   };
   const acquireConstruction = (construction: ConstructionRequest): string | null => {
-      let point: string | null = null;
-      chargeInventory();
-      const admitAuthored = (id: string) => {
-        if (!spend()) return false;
-        const admitted = activateFigureDefinition(workspace.snapshot, id);
-        if (!admitted) return false;
-        const previous = new Set(Object.keys(workspace.snapshot.points));
-        const extension = workspace.extend(admitted);
-        if (!extension.ok) throw Error(`Incremental arena rejected an authenticated authored definition: ${extension.reason}`);
-        point = id;
-        for (const point of Object.keys(admitted.points))
-          if (!previous.has(point)) {
-            activate(point);
-          }
-        return true;
-      };
-      if (state === 'running' && construction.kind === 'definition-context') {
-        if (!spend()) return null;
-        if (new Set([...(workspace.snapshot.section?.goalCorners ?? []), ...(construction.goalCorners ?? [])].map((placement) => placement.point)).size > limits.goalCorners) {
-          cap('goalCorners');
-          return null;
+    let point: string | null = null;
+    chargeInventory();
+    const admitAuthored = (id: string) => {
+      if (!spend()) return false;
+      const admitted = activateFigureDefinition(workspace.snapshot, id);
+      if (!admitted) return false;
+      const previous = new Set(Object.keys(workspace.snapshot.points));
+      const extension = workspace.extend(admitted);
+      if (!extension.ok) throw Error(`Incremental arena rejected an authenticated authored definition: ${extension.reason}`);
+      point = id;
+      for (const point of Object.keys(admitted.points))
+        if (!previous.has(point)) {
+          activate(point);
         }
-        const beforePoints = new Set(Object.keys(workspace.snapshot.points));
-        const beforePlanes = new Set(Object.keys(workspace.snapshot.planes));
-        const admitted = admitConstructionContext(workspace.snapshot, construction, workspace.snapshot.constructors?.limits ?? {
-          auxiliaries: limits.auxiliaries, depth: limits.constructionDepth, enumeration: limits.work,
-        });
-        if (admitted.ok && Object.entries(admitted.snapshot.points).filter(([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(admitted.snapshot, id)).length > limits.auxiliaries) refuse('auxiliaries');
-        else if (admitted.ok && admitted.depth > limits.constructionDepth) refuse('constructionDepth');
-        else if (admitted.ok && request.authority.validate(admitted.snapshot)) {
-          const extension = workspace.extend(admitted.snapshot);
-          if (extension.ok) {
-            for (const id of Object.keys(admitted.snapshot.points)) if (!beforePoints.has(id)) activate(id);
-            for (const id of Object.keys(admitted.snapshot.planes)) if (!beforePlanes.has(id)) activate(id);
-            point = 'admitted';
+      return true;
+    };
+    if (state === 'running' && construction.kind === 'definition-context') {
+      if (!spend()) return null;
+      if (
+        new Set(
+          [...(workspace.snapshot.section?.goalCorners ?? []), ...(construction.goalCorners ?? [])].map((placement) => placement.point),
+        ).size > limits.goalCorners
+      ) {
+        cap('goalCorners');
+        return null;
+      }
+      const beforePoints = new Set(Object.keys(workspace.snapshot.points));
+      const beforePlanes = new Set(Object.keys(workspace.snapshot.planes));
+      const admitted = admitConstructionContext(
+        workspace.snapshot,
+        construction,
+        workspace.snapshot.constructors?.limits ?? {
+          auxiliaries: limits.auxiliaries,
+          depth: limits.constructionDepth,
+          enumeration: limits.work,
+        },
+      );
+      if (
+        admitted.ok &&
+        Object.entries(admitted.snapshot.points).filter(
+          ([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(admitted.snapshot, id),
+        ).length > limits.auxiliaries
+      )
+        refuse('auxiliaries');
+      else if (admitted.ok && admitted.depth > limits.constructionDepth) refuse('constructionDepth');
+      else if (admitted.ok && request.authority.validate(admitted.snapshot)) {
+        const extension = workspace.extend(admitted.snapshot);
+        if (extension.ok) {
+          for (const id of Object.keys(admitted.snapshot.points)) if (!beforePoints.has(id)) activate(id);
+          for (const id of Object.keys(admitted.snapshot.planes)) if (!beforePlanes.has(id)) activate(id);
+          point = 'admitted';
+        }
+      }
+    } else if (state === 'running' && construction.kind === 'plane') {
+      if (spend()) {
+        const id = planeId(construction.triple);
+        if (workspace.snapshot.planes[id]) point = id;
+        else if (new Set(construction.triple).size === 3 && construction.triple.every((parent) => workspace.snapshot.points[parent])) {
+          const { id: _id, ...data } = workspace.snapshot;
+          const next = freezeSnapshot({ ...data, planes: { ...data.planes, [id]: { triple: construction.triple } } });
+          if (spend() && resolvePlane(next, id) && request.authority.validate(next)) {
+            const admitted = workspace.extend(next);
+            if (!admitted.ok) throw Error(`Incremental arena rejected an authenticated carrier: ${admitted.reason}`);
+            point = id;
+            activate(id);
           }
         }
-      } else if (state === 'running' && construction.kind === 'plane') {
-        if (spend()) {
-          const id = planeId(construction.triple);
-          if (workspace.snapshot.planes[id]) point = id;
-          else if (new Set(construction.triple).size === 3 && construction.triple.every((parent) => workspace.snapshot.points[parent])) {
-            const { id: _id, ...data } = workspace.snapshot;
-            const next = freezeSnapshot({ ...data, planes: { ...data.planes, [id]: { triple: construction.triple } } });
-            if (spend() && resolvePlane(next, id) && request.authority.validate(next)) {
-              const admitted = workspace.extend(next);
-              if (!admitted.ok) throw Error(`Incremental arena rejected an authenticated carrier: ${admitted.reason}`);
-              point = id;
-              activate(id);
-            }
-          }
-        }
-      } else if (state === 'running' && construction.kind === 'authored-point') admitAuthored(construction.point);
-      else if (state === 'running' && request.acquire !== false)
-        for (const candidate of constructionCandidates(workspace.snapshot, construction, { spend, pruned: () => prunedConstructions++ })) {
-          if (!spend()) break;
-          if (workspace.snapshot.points[candidate.point]) {
-            point = candidate.point;
-            break;
-          }
-          const authored = eligibleDefinition(workspace.snapshot, candidate.definition, spend);
-          if (authored && admitAuthored(authored)) break;
-          const newObject = !workspace.snapshot.points[candidate.point];
-          if (
-            newObject &&
-            Object.entries(workspace.snapshot.points).filter(
-              ([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
-            ).length >= limits.auxiliaries
-          ) {
-            refuse('auxiliaries');
-            break;
-          }
-          const admitted = admitConstructionWorld(
-            workspace.snapshot,
-            { [candidate.point]: { origin: 'auxiliary', definition: candidate.definition, preferredName: candidate.preferredName } },
-            workspace.snapshot.constructors?.limits ?? {
-              auxiliaries: limits.auxiliaries,
-              depth: limits.constructionDepth,
-              enumeration: limits.work,
-            },
-          );
-          if (admitted.ok && admitted.depth > limits.constructionDepth) {
-            refuse('constructionDepth');
-            break;
-          }
-          if (!admitted.ok) {
-            if (admitted.reason === 'auxiliaries') refuse('auxiliaries');
-            if (admitted.reason === 'depth') refuse('constructionDepth');
-            continue;
-          }
-          const extension = workspace.extend(admitted.snapshot);
-          if (!extension.ok) throw Error(`Incremental arena rejected a definition extension: ${extension.reason}`);
+      }
+    } else if (state === 'running' && construction.kind === 'authored-point') admitAuthored(construction.point);
+    else if (state === 'running' && request.acquire !== false)
+      for (const candidate of constructionCandidates(workspace.snapshot, construction, { spend, pruned: () => prunedConstructions++ })) {
+        if (!spend()) break;
+        if (workspace.snapshot.points[candidate.point]) {
           point = candidate.point;
-          if (newObject) activate(point);
           break;
         }
-      return point;
+        const authored = eligibleDefinition(workspace.snapshot, candidate.definition, spend);
+        if (authored && admitAuthored(authored)) break;
+        const newObject = !workspace.snapshot.points[candidate.point];
+        if (
+          newObject &&
+          Object.entries(workspace.snapshot.points).filter(
+            ([id, record]) => record.origin === 'auxiliary' && !request.authority.goalCorner?.(workspace.snapshot, id),
+          ).length >= limits.auxiliaries
+        ) {
+          refuse('auxiliaries');
+          break;
+        }
+        const admitted = admitConstructionWorld(
+          workspace.snapshot,
+          { [candidate.point]: { origin: 'auxiliary', definition: candidate.definition, preferredName: candidate.preferredName } },
+          workspace.snapshot.constructors?.limits ?? {
+            auxiliaries: limits.auxiliaries,
+            depth: limits.constructionDepth,
+            enumeration: limits.work,
+          },
+        );
+        if (admitted.ok && admitted.depth > limits.constructionDepth) {
+          refuse('constructionDepth');
+          break;
+        }
+        if (!admitted.ok) {
+          if (admitted.reason === 'auxiliaries') refuse('auxiliaries');
+          if (admitted.reason === 'depth') refuse('constructionDepth');
+          continue;
+        }
+        const extension = workspace.extend(admitted.snapshot);
+        if (!extension.ok) throw Error(`Incremental arena rejected a definition extension: ${extension.reason}`);
+        point = candidate.point;
+        if (newObject) activate(point);
+        break;
+      }
+    return point;
   };
   const advance = () => {
     // Batch checked cooutputs and short stretches of agenda work into one typed
@@ -1345,7 +1444,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     if (!priority) key = current(jobs.keys()) ?? jobs.keys().next().value;
     if (epoch && ++rootTurns % ROOT_SHARE === 0) {
       for (const [root, at] of rootEpochs)
-        if (at > 0 && !root.facts.length && jobs.has(root) && (live === 0 || live === Infinity || root.epoch >= live)) { key = root; break; }
+        if (at > 0 && !root.facts.length && jobs.has(root) && (live === 0 || live === Infinity || root.epoch >= live)) {
+          key = root;
+          break;
+        }
     }
     if (priority) urgentTurns++;
     else urgentTurns = 0;
@@ -1373,8 +1475,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         if (progress?.state === 'resource') {
           for (const reason of progress.caps ?? ['discovery']) providerCaps.add(`${producer.id}:${reason}`);
         }
-      }
-      else {
+      } else {
         producer.pending = next.value;
         if (next.value.kind === 'row') row(undefined, next.value.obligation);
         else if (next.value.kind === 'binding') requestBinding(next.value.binding, next.value.prerequisites);
@@ -1416,7 +1517,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       goal.receipt = null;
       if (!next.done) goal.pendingEvent = { cursor, event: next.value };
       chargeSource();
-      if (state !== 'running') { enqueueGoal(goal, true); return; }
+      if (state !== 'running') {
+        enqueueGoal(goal, true);
+        return;
+      }
       if (next.done) {
         // The goal's first scan found no structural alternative: its tools have nothing to wait for.
         if (goal.cursor === 0 && goal.held && !goal.structural) release(goal, 'drained');
@@ -1529,7 +1633,9 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         if (item.rule.theorem?.demandScoped && !item.binding) {
           const kinds = item.rule.theorem.outputKinds;
           const consumers = item.rule.theorem.demandedBy;
-          const open = [...goals.values()].filter((goal) => !goal.facts.length && (!kinds || kinds.includes(goal.pattern.kind) || consumers?.includes(goal.pattern.kind)));
+          const open = [...goals.values()].filter(
+            (goal) => !goal.facts.length && (!kinds || kinds.includes(goal.pattern.kind) || consumers?.includes(goal.pattern.kind)),
+          );
           if (!open.length) {
             item.dirty = false;
             item.demandKey = '';
@@ -1538,17 +1644,19 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
           demandedOutputs = open.map((goal) => goal.pattern);
           demandKey = open.map((goal) => goal.shape).join('\n');
         }
-        const changedFacts = item.domainRevision === domainRevision && item.demandKey === demandKey
-          ? (item.reads ?? [...factsByKind.keys()]).flatMap((kind) =>
-              (factsByKind.get(kind) ?? []).slice(item.versions.get(kind) ?? 0).map((fact) => forwardEntries[fact]),
-            )
-          : undefined;
+        const changedFacts =
+          item.domainRevision === domainRevision && item.demandKey === demandKey
+            ? (item.reads ?? [...factsByKind.keys()]).flatMap((kind) =>
+                (factsByKind.get(kind) ?? []).slice(item.versions.get(kind) ?? 0).map((fact) => forwardEntries[fact]),
+              )
+            : undefined;
         item.domainRevision = domainRevision;
         item.demandKey = demandKey;
         item.dirty = false;
         for (const [kind, facts] of factsByKind) item.versions.set(kind, facts.length);
         if (item.binding && !view.byShape) {
-          const shaped = new Map<string, FactEntry[]>(), kinded = new Map<Claim['kind'], FactEntry[]>();
+          const shaped = new Map<string, FactEntry[]>(),
+            kinded = new Map<Claim['kind'], FactEntry[]>();
           for (const entry of view.facts) {
             const shape = factShape(entry.claim);
             shaped.set(shape, [...(shaped.get(shape) ?? []), entry]);
@@ -1558,15 +1666,20 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
           view.byKind = kinded;
         }
         const proposerView = {
-          snapshot: workspace.snapshot, facts: view.facts, changedFacts, byKey: view.byKey,
+          snapshot: workspace.snapshot,
+          facts: view.facts,
+          changedFacts,
+          byKey: view.byKey,
           ...(item.binding && view.byShape ? { byShape: view.byShape, byKind: view.byKind } : {}),
           ...(demandedOutputs ? { demandedOutputs } : {}),
           ...(item.binding ? { requestedBindings: [item.binding] } : {}),
           spend: () => forwardSpend(item),
         };
-        item.cursor = (item.binding && item.rule.boundDiscovery
-          ? item.rule.boundDiscovery.propose(proposerView, item.binding)
-          : item.rule.propose(proposerView))[Symbol.iterator]();
+        item.cursor = (
+          item.binding && item.rule.boundDiscovery
+            ? item.rule.boundDiscovery.propose(proposerView, item.binding)
+            : item.rule.propose(proposerView)
+        )[Symbol.iterator]();
         forwardDispatches++;
         item.dispatches++;
       }
@@ -1574,7 +1687,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
         const next = item.cursor!.next();
         if (next.done) {
           item.cursor = undefined;
-          if (state !== 'running') { item.dirty = true; item.domainRevision = undefined; }
+          if (state !== 'running') {
+            item.dirty = true;
+            item.domainRevision = undefined;
+          }
           if (item.dirty) enqueueForward(item);
           return;
         }
@@ -1674,12 +1790,20 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
   return Object.freeze({
     workspace,
     /** Source discovery proposes ordinary rows and atomic constructions before a concrete root exists. */
-    addProducer(id: string, acquire: (view: Omit<IncrementalGeometryView, 'goal'>) => IncrementalSourceCursor, progress?: DiscoveryProducer['progress']) {
+    addProducer(
+      id: string,
+      acquire: (view: Omit<IncrementalGeometryView, 'goal'>) => IncrementalSourceCursor,
+      progress?: DiscoveryProducer['progress'],
+    ) {
       if (discoveryProducers.has(id)) throw Error('Duplicate source discovery producer');
       const producer: DiscoveryProducer = {
-        id, progress, receipt: null, done: false,
+        id,
+        progress,
+        receipt: null,
+        done: false,
         cursor: acquire({
-          context: request.context, rules: registry,
+          context: request.context,
+          rules: registry,
           snapshot: () => workspace.snapshot,
           points: () => Object.keys(workspace.snapshot.points),
           facts: () => workspace.facts,
@@ -1741,8 +1865,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       // A producer's own cap only says what the search will not reach: it ends bounded when it quiesces, not before the agenda has drained.
       if (!caps.size) {
         state = 'running';
-        for (const producer of discoveryProducers.values())
-          if (!producer.done) enqueue(producer, { kind: 'discovery', producer });
+        for (const producer of discoveryProducers.values()) if (!producer.done) enqueue(producer, { kind: 'discovery', producer });
         scheduleSourceClosure();
         for (const item of forwards) scheduleForward(item);
         if (forwardDemands.size) enqueue(forwardDemandOwner, { kind: 'forward-demand' });

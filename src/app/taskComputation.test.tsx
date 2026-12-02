@@ -247,7 +247,12 @@ it('defers ordinary drags, queues only the latest answer-following frame, and pr
     callbacks.delete(id);
   });
   for (let frame = 1; frame <= 12; frame++)
-    await render({ ...original, followAnswer: true, dragging: true, scale: frame % 2 ? { kind: 'plain' } : { kind: 'symbol', symbol: 'a' } });
+    await render({
+      ...original,
+      followAnswer: true,
+      dragging: true,
+      scale: frame % 2 ? { kind: 'plain' } : { kind: 'symbol', symbol: 'a' },
+    });
   expect(callbacks.size).toBe(1);
   expect(worker().request).toHaveBeenCalledTimes(2);
   await act(async () => [...callbacks.values()][0](0));
@@ -271,7 +276,13 @@ it('preserves reveal progress through pending and refusal while infrastructure f
   expect(view.outcome).toEqual({ ok: false, error: 'Unsupported fixture' });
   await render({ ...state, scale: { kind: 'plain' } });
   await complete({ ok: true, solution: solution(['scale', 'start', 'answer']) });
-  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-step-progress', revealed: 2, activeStepId: 'start', stage: 'full', stepPlaneId: null });
+  expect(dispatch).toHaveBeenCalledWith({
+    type: 'sync-step-progress',
+    revealed: 2,
+    activeStepId: 'start',
+    stage: 'full',
+    stepPlaneId: null,
+  });
   await act(async () => worker().publish({ status: 'error', key: request().key, outcome: null, methods: null, error: 'Worker failed' }));
   expect(view.outcome).toBeNull();
   expect(view.computationError).toBe('Worker failed');
@@ -485,8 +496,16 @@ it('leaves a method the teacher chose, or a document stores, with its refusal', 
 it('keeps a bounded ordinary continuation pending without exposing stale geometry', async () => {
   await render({ ...state, solved: true, walkthrough: 'card' });
   const key = request().key;
-  await act(async () => worker().publish({ status: 'ready', key, outcome: { ok: false, error: 'First allowance' },
-    methods: refusedThenCoordinate(), error: null, continuing: true }));
+  await act(async () =>
+    worker().publish({
+      status: 'ready',
+      key,
+      outcome: { ok: false, error: 'First allowance' },
+      methods: refusedThenCoordinate(),
+      error: null,
+      continuing: true,
+    }),
+  );
   expect(view.computationPending).toBe(true);
   expect(view.readSolution).toBeNull();
   expect(view.cues).toEqual([]);
@@ -495,11 +514,14 @@ it('keeps a bounded ordinary continuation pending without exposing stale geometr
   expect(view.readSolution?.answerTex).toBe('1');
 });
 
-
 it('synchronizes the selected exact plane with disclosure after a followed proof changes identity', async () => {
   const old = solution(['old']);
-  const viewPlane = { trueShape: true as const, direction: v3int(0, 0, 1), along: 'plane',
-    plane: { through: v3int(0, 0, 0), name: 'triangle', short: 'ABC' } };
+  const viewPlane = {
+    trueShape: true as const,
+    direction: v3int(0, 0, 1),
+    along: 'plane',
+    plane: { through: v3int(0, 0, 0), name: 'triangle', short: 'ABC' },
+  };
   old.steps[0].view = viewPlane;
   await render({ ...state, solved: true, walkthrough: 'card', followAnswer: true, revealed: 1, activeStepId: 'old', stepPlaneId: 'old' });
   await complete({ ok: true, solution: old });
@@ -509,5 +531,11 @@ it('synchronizes the selected exact plane with disclosure after a followed proof
   const next = solution(['new', 'answer']);
   next.steps[0].view = { ...viewPlane, plane: { ...viewPlane.plane, through: v3int(3, 2, 0) } };
   await complete({ ok: true, solution: next });
-  expect(dispatch).toHaveBeenCalledWith({ type: 'sync-step-progress', revealed: 1, activeStepId: 'new', stage: 'full', stepPlaneId: 'new' });
+  expect(dispatch).toHaveBeenCalledWith({
+    type: 'sync-step-progress',
+    revealed: 1,
+    activeStepId: 'new',
+    stage: 'full',
+    stepPlaneId: 'new',
+  });
 });

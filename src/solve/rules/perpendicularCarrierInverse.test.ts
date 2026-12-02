@@ -19,7 +19,9 @@ function fixture() {
       P: { origin: 'given', definition: { kind: 'fixed', position: v3int(1, 1, 0) } },
       H: { origin: 'auxiliary', definition: { kind: 'foot-line', point: 'P', line: ['A', 'B'] } },
     },
-    planes: { base: { triple: ['A', 'B', 'C'] }, target: { triple: ['A', 'B', 'D'] } }, sources: {}, reservedNames: [],
+    planes: { base: { triple: ['A', 'B', 'C'] }, target: { triple: ['A', 'B', 'D'] } },
+    sources: {},
+    reservedNames: [],
   });
   const facts: Claim[] = [
     ...['P', 'A', 'B'].map((point): Claim => ({ kind: 'in-plane', point, plane: 'base' })),
@@ -27,9 +29,14 @@ function fixture() {
     { kind: 'line-perp-plane', line: ['A', 'C'], plane: 'target' },
   ];
   let ticks = 0;
-  const view = (goal: ClaimPattern, claims = facts): IncrementalGeometryView => ({ goal, snapshot: () => snapshot,
-    points: () => Object.keys(snapshot.points), facts: () => claims,
-    factsOfKinds: (...kinds) => claims.filter((claim) => kinds.includes(claim.kind)), spend: () => ++ticks % 3 !== 0 });
+  const view = (goal: ClaimPattern, claims = facts): IncrementalGeometryView => ({
+    goal,
+    snapshot: () => snapshot,
+    points: () => Object.keys(snapshot.points),
+    facts: () => claims,
+    factsOfKinds: (...kinds) => claims.filter((claim) => kinds.includes(claim.kind)),
+    spend: () => ++ticks % 3 !== 0,
+  });
   return { snapshot, facts, view };
 }
 function first(cursor: IncrementalGeometryCursor) {
@@ -50,9 +57,21 @@ it('uses an existing checked carrier before requesting a coordinate-equivalent p
     { kind: 'line-perp-plane', line: ['P', 'H'], plane: 'target' },
   ]);
   for (let at = 0; at < claims.length; at++)
-    expect(perpendicularPlaneSection.check(f.snapshot, binding, claims.filter((_claim, index) => index !== at))).toBeNull();
-  const missing = first(incrementalPerpendicular(f.view({ kind: 'line-perp-plane', line: ['P', 'H'], plane: 'target' },
-    f.facts.filter((claim) => claim.kind !== 'in-plane' || claim.point !== 'P'))));
+    expect(
+      perpendicularPlaneSection.check(
+        f.snapshot,
+        binding,
+        claims.filter((_claim, index) => index !== at),
+      ),
+    ).toBeNull();
+  const missing = first(
+    incrementalPerpendicular(
+      f.view(
+        { kind: 'line-perp-plane', line: ['P', 'H'], plane: 'target' },
+        f.facts.filter((claim) => claim.kind !== 'in-plane' || claim.point !== 'P'),
+      ),
+    ),
+  );
   expect(!missing.done && missing.value.kind).toBe('acquire');
 });
 it('joins an actual held normal and carrier directly through the original perpendicular-plane criterion', () => {
@@ -71,7 +90,9 @@ it('joins an actual held normal and carrier directly through the original perpen
 it('opens the original foot reader before generic discovery and keeps both membership and normal authority', () => {
   const f = fixture();
   const goal = { kind: 'foot-plane' as const, point: 'P', foot: 'H', plane: 'target' };
-  const row = [...projectionFootPlane.backward!({ snapshot: f.snapshot, goal, points: Object.keys(f.snapshot.points), spend: () => true })][0];
+  const row = [
+    ...projectionFootPlane.backward!({ snapshot: f.snapshot, goal, points: Object.keys(f.snapshot.points), spend: () => true }),
+  ][0];
   expect(projectionFootPlane.theorem?.backwardEarly).toBe(true);
   expect(row.premises).toEqual([
     { kind: 'in-plane', point: 'H', plane: 'target' },
@@ -80,5 +101,11 @@ it('opens the original foot reader before generic discovery and keeps both membe
   const premises = row.premises as Claim[];
   expect(projectionFootPlane.check(f.snapshot, row.binding, premises)?.outputs).toEqual([goal]);
   for (let at = 0; at < premises.length; at++)
-    expect(projectionFootPlane.check(f.snapshot, row.binding, premises.filter((_claim, index) => index !== at))).toBeNull();
+    expect(
+      projectionFootPlane.check(
+        f.snapshot,
+        row.binding,
+        premises.filter((_claim, index) => index !== at),
+      ),
+    ).toBeNull();
 });

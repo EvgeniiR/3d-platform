@@ -22,9 +22,7 @@ export interface StoredSolutionSource {
   bodies: string[];
 }
 
-export type StoredSolutionSelection =
-  | { kind: 'ordinary' }
-  | { kind: 'argument'; argument: StoredArgumentIntent };
+export type StoredSolutionSelection = { kind: 'ordinary' } | { kind: 'argument'; argument: StoredArgumentIntent };
 
 /** Disclosure belongs to this freshly reproduced argument and its ordered stages. */
 export interface StoredWalkthroughProgress {

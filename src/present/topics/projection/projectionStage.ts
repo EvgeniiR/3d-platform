@@ -1,4 +1,16 @@
-import { BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MultiplyBlending, NormalBlending, type BufferAttribute, type Material } from 'three';
+import {
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  MultiplyBlending,
+  NormalBlending,
+  type BufferAttribute,
+  type Material,
+} from 'three';
 import { add, dot, length, scale, sub, type Vec } from '../../../geometry/vec';
 import { appLocale } from '../../../i18n/locale';
 import { tr } from '../../../i18n/messages';
@@ -16,7 +28,31 @@ import { PALETTES } from '../../stage/sheetFrame';
 import { SheetStage, type Pixel } from '../../stage/sheetStage';
 import { caption, rangeOf, snapSun } from './claims';
 import { DIMMED, describe, type BodyBall, type BodyRod, type Frame, type Veil } from './frame';
-import { CUBE_C, CUBE_E, CUBE_F, MARK_UNIT, PAGE, PAGE_BOX, cubeCentre, drawnOf, gapToBox, cubePoints, discAt, lampMix, letterAt, pyramidPoints, shadowPt, stageRect, sunAnchor, sunFromHand, pickSunName, sunNamePlaces, sunNameRoom, sunT, viewOf } from './model';
+import {
+  CUBE_C,
+  CUBE_E,
+  CUBE_F,
+  MARK_UNIT,
+  PAGE,
+  PAGE_BOX,
+  cubeCentre,
+  drawnOf,
+  gapToBox,
+  cubePoints,
+  discAt,
+  lampMix,
+  letterAt,
+  pyramidPoints,
+  shadowPt,
+  stageRect,
+  sunAnchor,
+  sunFromHand,
+  pickSunName,
+  sunNamePlaces,
+  sunNameRoom,
+  sunT,
+  viewOf,
+} from './model';
 
 /**
  * A picture in motion, for the name of the sun: the last one drawn at most this long ago, in milliseconds (a few frames of a slow
@@ -59,7 +95,8 @@ const pyramidShape = (): readonly [RodLine[], Vec[]] => {
 /** The outline of a set of points on the sheet. */
 function hull(points: readonly Vec[]): readonly (readonly [number, number])[] {
   const sorted = points.map((p): readonly [number, number] => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const turn = (o: readonly number[], a: readonly number[], b: readonly number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const turn = (o: readonly number[], a: readonly number[], b: readonly number[]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
   const chain = (list: readonly (readonly [number, number])[]) => {
     const out: (readonly [number, number])[] = [];
     for (const q of list) {
@@ -90,7 +127,11 @@ export class ProjectionStage implements Stage {
   private readonly pool = new Map<string, HTMLElement>();
   private readonly fills = new Map<string, Mesh<BufferGeometry, MeshBasicMaterial>>();
   private readonly polygons: PolygonMesh[] = [];
-  private readonly keptRows: { readonly len: KeptRows['len']; readonly ang: KeptRows['ang']; readonly ratio: Omit<NonNullable<KeptRows['ratio']>, 'two'> };
+  private readonly keptRows: {
+    readonly len: KeptRows['len'];
+    readonly ang: KeptRows['ang'];
+    readonly ratio: Omit<NonNullable<KeptRows['ratio']>, 'two'>;
+  };
   private readonly rows: readonly (TableRow & { readonly column: string; readonly el: HTMLElement | null })[];
   private readonly rail: HTMLElement;
   private readonly note: HTMLElement | null;
@@ -179,7 +220,13 @@ export class ProjectionStage implements Stage {
     const k = lampMix(S);
     this.lampK = k * k * (3 - 2 * k);
     const screen = this.sunScreen(S);
-    const light = this.front.plane(S.u, S.v, S.arrive, this.sun.topOf(S.u, S.v, screen.t, f.c0), f.vertices.length ? f.vertices : Object.values(cubePoints()));
+    const light = this.front.plane(
+      S.u,
+      S.v,
+      S.arrive,
+      this.sun.topOf(S.u, S.v, screen.t, f.c0),
+      f.vertices.length ? f.vertices : Object.values(cubePoints()),
+    );
     // The metal of the plain body is the copper's; what lies over it for a focus keeps the stage's own material.
     // In the low tier too: there are few of them, and flat lines lost to the copper when the two lay on one line of sight.
     sheet.layBody(
@@ -191,11 +238,15 @@ export class ProjectionStage implements Stage {
     (wall.uFront.value as { set(x: number, y: number, z: number, w: number): void }).set(f.s[0], f.s[1], f.s[2], light.front);
     wall.uPre.value = S.arrive >= 1 ? light.pre : Math.max(light.pre, S.pre);
     // On a sheet already bright with the room the glow of arrival would burn it white: there it only hints at the line.
-    (wall.cLead.value as { set(x: number, y: number, z: number): void }).set(...(scale(light.lead, S.pre > 0 ? 0.16 : 1) as [number, number, number]));
+    (wall.cLead.value as { set(x: number, y: number, z: number): void }).set(
+      ...(scale(light.lead, S.pre > 0 ? 0.16 : 1) as [number, number, number]),
+    );
     // A lit room is plain daylight: the blue of the ambient belongs to the dark.
     const day = Math.max(S.room, S.arrive < 1 ? S.pre : 0);
     const daylight = [1, 0.985, 0.95];
-    (wall.cAmb.value as { set(x: number, y: number, z: number): void }).set(...(C.ambTint.map((x, i) => x + (daylight[i] - x) * day) as [number, number, number]));
+    (wall.cAmb.value as { set(x: number, y: number, z: number): void }).set(
+      ...(C.ambTint.map((x, i) => x + (daylight[i] - x) * day) as [number, number, number]),
+    );
     wall.uPool.value = sheet.theme === 'dark' ? S.room * (1 - S.lit) : 0;
     sheet.setRibbons(f.ribbons);
     sheet.setPlates(f.sheets);
@@ -267,7 +318,14 @@ export class ProjectionStage implements Stage {
       const solid = key === 'solid';
       mesh = new Mesh(
         new BufferGeometry(),
-        new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, side: DoubleSide, blending: solid ? NormalBlending : MultiplyBlending, premultipliedAlpha: !solid }),
+        new MeshBasicMaterial({
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+          side: DoubleSide,
+          blending: solid ? NormalBlending : MultiplyBlending,
+          premultipliedAlpha: !solid,
+        }),
       );
       mesh.renderOrder = 1;
       mesh.frustumCulled = false;
@@ -291,14 +349,24 @@ export class ProjectionStage implements Stage {
   /** The faces of the frame: a veil over each wire face, or the walls of the solid. */
   private layPolygons(f: Frame): void {
     const solid = f.solid;
-    const walls: readonly Veil[] = solid ? CUBE_F.map((names) => ({ points: names.map((name) => solid.corners[name]), alpha: solid.alpha })) : [];
+    const walls: readonly Veil[] = solid
+      ? CUBE_F.map((names) => ({ points: names.map((name) => solid.corners[name]), alpha: solid.alpha }))
+      : [];
     const list = [...f.veils.map((veil) => ({ ...veil, wall: false })), ...walls.map((wall) => ({ ...wall, wall: true }))];
     while (this.polygons.length < list.length) {
       const veil = new MeshBasicMaterial({ transparent: true, depthWrite: false, side: DoubleSide, toneMapped: false });
       // The same copper as the rods at its edges, only flat: a matte dielectric of that colour read as plastic beside them.
       // The low tier has no room for a metal to reflect, and there the walls stay matte.
       const low = this.sheet.low;
-      const wall = new MeshPhysicalMaterial({ color: low ? 0xc8703c : 0x8f5230, roughness: low ? 0.5 : 0.38, metalness: low ? 0 : 0.9, envMapIntensity: 1.25, side: DoubleSide, transparent: true, vertexColors: true });
+      const wall = new MeshPhysicalMaterial({
+        color: low ? 0xc8703c : 0x8f5230,
+        roughness: low ? 0.5 : 0.38,
+        metalness: low ? 0 : 0.9,
+        envMapIntensity: 1.25,
+        side: DoubleSide,
+        transparent: true,
+        vertexColors: true,
+      });
       const mesh = new Mesh(new BufferGeometry(), veil as Material);
       mesh.frustumCulled = false;
       this.polygons.push({ mesh, veil, solid: wall });
@@ -310,7 +378,8 @@ export class ProjectionStage implements Stage {
       mesh.visible = polygon !== undefined;
       if (!polygon) return;
       const position: number[] = [];
-      for (let k = 1; k < polygon.points.length - 1; k++) position.push(...polygon.points[0], ...polygon.points[k], ...polygon.points[k + 1]);
+      for (let k = 1; k < polygon.points.length - 1; k++)
+        position.push(...polygon.points[0], ...polygon.points[k], ...polygon.points[k + 1]);
       mesh.geometry.setAttribute('position', new Float32BufferAttribute(position, 3));
       mesh.geometry.computeVertexNormals();
       // A flat face under parallel light is one colour, and next to the rods that reads as cardboard. Nothing in the frame claims
@@ -405,13 +474,19 @@ export class ProjectionStage implements Stage {
     const origin = this.labels.getBoundingClientRect();
     const boxes =
       shown > 0.004
-        ? [...this.marks.standing(), ...[...seen].map((key) => this.pool.get(key)!).filter((el) => Number(el.style.opacity) > 0.05).map((el) => el.getBoundingClientRect())].map(
-            (box) => [box.left - origin.left, box.top - origin.top, box.right - origin.left, box.bottom - origin.top] as const,
-          )
+        ? [
+            ...this.marks.standing(),
+            ...[...seen]
+              .map((key) => this.pool.get(key)!)
+              .filter((el) => Number(el.style.opacity) > 0.05)
+              .map((el) => el.getBoundingClientRect()),
+          ].map((box) => [box.left - origin.left, box.top - origin.top, box.right - origin.left, box.bottom - origin.top] as const)
         : [];
     const drawn = drawnOf(f, at, boxes, true);
     const size = [this.names[0].outer.offsetWidth, this.names[0].outer.offsetHeight] as const;
-    const places = sunNamePlaces([q.x, q.y], sheet.rect, size, (x0, y0, x1, y1) => (shown > 0.004 ? gapToBox(drawn, x0, y0, x1, y1) : Infinity));
+    const places = sunNamePlaces([q.x, q.y], sheet.rect, size, (x0, y0, x1, y1) =>
+      shown > 0.004 ? gapToBox(drawn, x0, y0, x1, y1) : Infinity,
+    );
     const was = this.nameAt;
     this.nameAt = shown > 0.004 ? pickSunName(this.nameAt, places, u) : -1;
     // The fade is for a name that steps aside while the picture moves on. A picture that is new as a whole (a step finished by a

@@ -24,7 +24,13 @@ const differing = (a: Triple, b: Triple): number => a.filter((value, index) => v
  * rectangle with its four vertices and four dashed sides; one — nothing is built, the entry is
  * not offered and the press is refused in words.
  */
-function expectShape(before: ReturnType<typeof lesson>, after: ReturnType<typeof lesson>, request: Parameters<typeof boxAction>[1], count: number, corners: ReturnType<typeof expectedCorners>) {
+function expectShape(
+  before: ReturnType<typeof lesson>,
+  after: ReturnType<typeof lesson>,
+  request: Parameters<typeof boxAction>[1],
+  count: number,
+  corners: ReturnType<typeof expectedCorners>,
+) {
   if (count === 1) {
     expect(boxAction(objectContext(before), request)).toBeNull();
     expect(after.scene).toBe(before.scene);
@@ -34,7 +40,9 @@ function expectShape(before: ReturnType<typeof lesson>, after: ReturnType<typeof
   expect(boxViolations(before, after, corners, request)).toEqual([]);
   const entry = boxAction(objectContext(before), request);
   expect(entry?.label).toContain(count === 2 ? 'прямоугольник с диагональю' : count === 3 ? 'прямоугольный параллелепипед' : '?');
-  expect(after.message?.text).toContain(count === 2 ? 'Построен прямоугольник с диагональю' : 'Построен прямоугольный параллелепипед с диагональю');
+  expect(after.message?.text).toContain(
+    count === 2 ? 'Построен прямоугольник с диагональю' : 'Построен прямоугольный параллелепипед с диагональю',
+  );
   const made = after.scene.segments.filter((segment) => !before.scene.segments.some((known) => known.id === segment.id));
   expect(made.every((segment) => segment.dashed === true)).toBe(true);
   if (count === 2) {
@@ -127,7 +135,9 @@ describe('a point in a coordinate plane: the box and the radius vector share the
       expect(radiusViolations(boxed, boxFirst, coordinates)).toEqual([]);
       // The box over the vectors keeps them as vectors, so only their dashing is not asked of it.
       expect(
-        boxViolations(vectored, radiusFirst, expectedCorners({ kind: 'point', at: coordinates }), box).filter((found) => !found.endsWith('is not dashed')),
+        boxViolations(vectored, radiusFirst, expectedCorners({ kind: 'point', at: coordinates }), box).filter(
+          (found) => !found.endsWith('is not dashed'),
+        ),
       ).toEqual([]);
     });
   }

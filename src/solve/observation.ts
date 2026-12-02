@@ -5,7 +5,11 @@ let rankedPoolObserver: ((pool: CompetitionPool) => void) | undefined;
 export function observeRankedPools<T>(observer: (pool: CompetitionPool) => void, run: () => T): T {
   const previous = rankedPoolObserver;
   rankedPoolObserver = observer;
-  try { return run(); } finally { rankedPoolObserver = previous; }
+  try {
+    return run();
+  } finally {
+    rankedPoolObserver = previous;
+  }
 }
 export const activeRankedPoolObserver = () => rankedPoolObserver;
 

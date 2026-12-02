@@ -112,7 +112,9 @@ export function unreachedLines(scene: Scene, edges: ReadonlySet<string>, resolve
  * segment and its dashes together, so the press always leaves the point reached.
  */
 export function continueLineActions(scene: Scene, edges: ReadonlySet<string>, line: UnreachedLine): Action[] {
-  const segment = scene.segments.find((candidate) => (candidate.a === line.a && candidate.b === line.b) || (candidate.a === line.b && candidate.b === line.a));
+  const segment = scene.segments.find(
+    (candidate) => (candidate.a === line.a && candidate.b === line.b) || (candidate.a === line.b && candidate.b === line.a),
+  );
   if (segment) return [{ type: 'toggle-segment-extend', id: segment.id }];
   const key = canonicalEdgeKey(line.a, line.b);
   if (edges.has(key)) return [{ type: 'toggle-edge-extend', key }];

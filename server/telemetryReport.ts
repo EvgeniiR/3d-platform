@@ -48,8 +48,15 @@ async function readSnapshot<T>(
 ): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.exec('set transaction isolation level repeatable read, read only');
-    const { rows: [bounds] } = await tx.query<{
-      today: string; range_from: string; yesterday: string; current_from: string; previous_from: string; previous_to: string;
+    const {
+      rows: [bounds],
+    } = await tx.query<{
+      today: string;
+      range_from: string;
+      yesterday: string;
+      current_from: string;
+      previous_from: string;
+      previous_to: string;
     }>(
       `select (${UTC_DAY})::text as today,
               (${UTC_DAY} - ($1::integer - 1))::text as range_from,
@@ -68,16 +75,20 @@ async function readSnapshot<T>(
       'select project, day::text as day from telemetry_project_started',
     );
     const migrationDay = (version: string) => migrations.find((row) => row.version === version)?.day ?? null;
-    return read(tx, {
-      range: { from: bounds.range_from, to: bounds.today },
-      current: { from: bounds.current_from, to: bounds.yesterday },
-      previous: { from: bounds.previous_from, to: bounds.previous_to },
-    }, {
-      eventsFrom: migrationDay(EVENTS_MIGRATION),
-      visitorsFrom: migrationDay(VISITORS_MIGRATION),
-      browsersFrom: migrationDay(ACTION_BROWSERS_MIGRATION),
-      currentClientFrom: new Map(projects.map(({ project, day }) => [project, day])),
-    });
+    return read(
+      tx,
+      {
+        range: { from: bounds.range_from, to: bounds.today },
+        current: { from: bounds.current_from, to: bounds.yesterday },
+        previous: { from: bounds.previous_from, to: bounds.previous_to },
+      },
+      {
+        eventsFrom: migrationDay(EVENTS_MIGRATION),
+        visitorsFrom: migrationDay(VISITORS_MIGRATION),
+        browsersFrom: migrationDay(ACTION_BROWSERS_MIGRATION),
+        currentClientFrom: new Map(projects.map(({ project, day }) => [project, day])),
+      },
+    );
   });
 }
 
@@ -86,7 +97,7 @@ function inRange(day: string, range: DayRange): boolean {
 }
 
 function sum(rows: readonly SeriesRow[], event: Series, range: DayRange): number {
-  return rows.reduce((total, row) => row.event === event && inRange(row.day, range) ? total + Number(row.count) : total, 0);
+  return rows.reduce((total, row) => (row.event === event && inRange(row.day, range) ? total + Number(row.count) : total), 0);
 }
 
 /** Recording can start partway through a UTC day, so that day does not qualify for period comparisons. */
@@ -94,7 +105,12 @@ function covers(from: string | null, range: DayRange): boolean {
   return from !== null && from < range.from;
 }
 
-function compare<Metric>(metric: Metric, counts: { current: number; previous: number }, since: string | null, calendar: Calendar): ComparedValue<Metric> {
+function compare<Metric>(
+  metric: Metric,
+  counts: { current: number; previous: number },
+  since: string | null,
+  calendar: Calendar,
+): ComparedValue<Metric> {
   return { metric, current: counts.current, previous: covers(since, calendar.previous) ? counts.previous : null };
 }
 
@@ -129,7 +145,9 @@ async function readProject(db: Queryable, project: AnalyticsProject, calendar: C
   );
   let visitorComparison: ComparedValue<'visitors'> | null = null;
   if (2 * days < VISITOR_RETENTION_DAYS) {
-    const { rows: [counts] } = await db.query<{ current: number; previous: number }>(
+    const {
+      rows: [counts],
+    } = await db.query<{ current: number; previous: number }>(
       `select count(distinct browser_hash) filter (where day >= $3) as current,
               count(distinct browser_hash) filter (where day < $3) as previous
          from telemetry_visitors where project = $1 and day between $2 and $4`,
@@ -141,10 +159,15 @@ async function readProject(db: Queryable, project: AnalyticsProject, calendar: C
 }
 
 function compareSeries<Metric>(metric: Metric, series: Series, rows: readonly SeriesRow[], since: string | null, calendar: Calendar) {
-  return compare(metric, {
-    current: sum(rows, series, calendar.current),
-    previous: sum(rows, series, calendar.previous),
-  }, since, calendar);
+  return compare(
+    metric,
+    {
+      current: sum(rows, series, calendar.current),
+      previous: sum(rows, series, calendar.previous),
+    },
+    since,
+    calendar,
+  );
 }
 
 async function readLanguageAnalytics(db: Queryable, range: DayRange): Promise<LanguageAnalytics> {
@@ -157,7 +180,9 @@ async function readLanguageAnalytics(db: Queryable, range: DayRange): Promise<La
       group by locale order by locale is null, browsers desc, locale`,
     [range.from, range.to],
   );
-  const { rows: [changes] } = await db.query<{ browsers: number }>(
+  const {
+    rows: [changes],
+  } = await db.query<{ browsers: number }>(
     `select count(distinct browser_hash) as browsers
        from telemetry_language_change_browsers where day between $1 and $2`,
     [range.from, range.to],
@@ -165,7 +190,13 @@ async function readLanguageAnalytics(db: Queryable, range: DayRange): Promise<La
   return { openings, changedBrowsers: changes.browsers };
 }
 
-async function currentReport(db: Queryable, project: AnalyticsProject, days: AnalyticsDays, calendar: Calendar, coverage: Coverage): Promise<ProjectReport> {
+async function currentReport(
+  db: Queryable,
+  project: AnalyticsProject,
+  days: AnalyticsDays,
+  calendar: Calendar,
+  coverage: Coverage,
+): Promise<ProjectReport> {
   const stereometry = project === 'stereometry';
   const started = coverage.currentClientFrom.get(project) ?? null;
   const visitorsFrom = stereometry ? coverage.visitorsFrom : started;
@@ -200,11 +231,13 @@ async function currentReport(db: Queryable, project: AnalyticsProject, days: Ana
     languages: stereometry ? await readLanguageAnalytics(db, calendar.range) : undefined,
     rows: rows.filter((row): row is DailyEvent => events.has(row.event) && inRange(row.day, calendar.range)),
     comparison: { current: calendar.current, previous: calendar.previous, values },
-    historical: stereometry ? {
-      edits: sum(rows, legacySeries('scene-edited'), calendar.range),
-      solutions: sum(rows, legacySeries('solution-prepared'), calendar.range),
-      shares: sum(rows, legacySeries('share-created'), calendar.range),
-    } : null,
+    historical: stereometry
+      ? {
+          edits: sum(rows, legacySeries('scene-edited'), calendar.range),
+          solutions: sum(rows, legacySeries('solution-prepared'), calendar.range),
+          shares: sum(rows, legacySeries('share-created'), calendar.range),
+        }
+      : null,
   };
 }
 
@@ -219,7 +252,13 @@ export async function readAnalyticsReport(db: Database, days: AnalyticsDays): Pr
 /** Installed Stereometry builds still expect only the original four event names. */
 export async function readLegacyReport(db: Database, days: AnalyticsDays) {
   return readSnapshot(db, days, async (tx, calendar, coverage) => {
-    const { rows, visitorWindows, dailyVisitors, places, visitorComparison } = await readProject(tx, 'stereometry', calendar, days, coverage.visitorsFrom);
+    const { rows, visitorWindows, dailyVisitors, places, visitorComparison } = await readProject(
+      tx,
+      'stereometry',
+      calendar,
+      days,
+      coverage.visitorsFrom,
+    );
     const events = new Map<Series, LegacyEvent>(LEGACY_EVENTS.map((event) => [legacySeries(event), event]));
     const legacyRows = rows.flatMap((row) => {
       const event = events.get(row.event);
@@ -227,6 +266,13 @@ export async function readLegacyReport(db: Database, days: AnalyticsDays) {
     });
     const values: ComparedValue<'visitors' | LegacyEvent>[] = visitorComparison ? [visitorComparison] : [];
     for (const event of LEGACY_EVENTS) values.push(compareSeries(event, legacySeries(event), rows, coverage.eventsFrom, calendar));
-    return { days, rows: legacyRows, visitorWindows, dailyVisitors, places, comparison: { current: calendar.current, previous: calendar.previous, values } };
+    return {
+      days,
+      rows: legacyRows,
+      visitorWindows,
+      dailyVisitors,
+      places,
+      comparison: { current: calendar.current, previous: calendar.previous, values },
+    };
   });
 }

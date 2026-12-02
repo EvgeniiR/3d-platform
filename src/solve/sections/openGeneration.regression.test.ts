@@ -23,11 +23,21 @@ function task(n: string, a: string, h: string, plane: string[]) {
 it('derives the full B1D height of the two-trapezoid strip without two constructed heights', () => {
   const prepared = prepareSection(task('6', '2', '3', ['A1', 'B1', 'D']), 'section');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
-  const areaAlternatives = new Set(['section.area-fan', 'section.area-partition', 'section.area-projection',
-    'section.area-parallel-bases', 'section.area-rectangle', 'area.regular-fan', 'area.regular-hexagon', 'section.area-perpendicular-diagonals']);
+  const areaAlternatives = new Set([
+    'section.area-fan',
+    'section.area-partition',
+    'section.area-projection',
+    'section.area-parallel-bases',
+    'section.area-rectangle',
+    'area.regular-fan',
+    'area.regular-hexagon',
+    'section.area-perpendicular-diagonals',
+  ]);
   // Every other area theorem is withdrawn, which no solve does, so the search reaches the strip after its first 561 facts.
-  const outcome = solvePreparedSection(prepared, { rules: SECTION_RULES.filter((rule) => !areaAlternatives.has(rule.id)),
-    limits: { proposals: 50_000, combinations: 32_000, facts: 640 } });
+  const outcome = solvePreparedSection(prepared, {
+    rules: SECTION_RULES.filter((rule) => !areaAlternatives.has(rule.id)),
+    limits: { proposals: 50_000, combinations: 32_000, facts: 640 },
+  });
   if (outcome.status !== 'proved' || outcome.kind !== 'section') throw Error(outcome.status);
   expect(radEq(outcome.squaredArea, parseExact('189'))).toBe(true);
   const strip = outcome.proof.applications.find((app) => app.rule === 'section.area-trapezoid-strip')!;
@@ -82,10 +92,12 @@ it('ranks and independently replays the complete chosen polygon argument by math
   // Twelve cards is the minimum for complete notes at the 6-line card.
   expect(outcome.visibleSteps).toBeLessThanOrEqual(12);
   expect(outcome.derivation.gaps).toEqual([]);
-  expect(replay(outcome.snapshot, outcome.candidate, outcome.store, SECTION_RULES,
-    outcome.attempts[0].allocatedLimits, SECTION_AUTHORITY, {
-      context: prepared.context, goalPolicy: sectionGoalPolicy(outcome.snapshot, prepared.context),
-    }).ok).toBe(true);
+  expect(
+    replay(outcome.snapshot, outcome.candidate, outcome.store, SECTION_RULES, outcome.attempts[0].allocatedLimits, SECTION_AUTHORITY, {
+      context: prepared.context,
+      goalPolicy: sectionGoalPolicy(outcome.snapshot, prepared.context),
+    }).ok,
+  ).toBe(true);
 }, 120_000);
 
 // The default tier takes every second case of the two lists below; `DEEP=1` takes all of them.

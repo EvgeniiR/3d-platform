@@ -74,9 +74,11 @@ describe('equal-distance transfer along a parallel to the plane', () => {
     if (result.status !== 'proved') throw Error(result.status);
     expect(radEq(result.squared, parseExact('576/25'))).toBe(true);
     expect(result.derivation.gaps).toEqual([]);
-    expect(replay(result.snapshot, result.candidate, result.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
-      context: task.context,
-    }).ok).toBe(true);
+    expect(
+      replay(result.snapshot, result.candidate, result.store, POINT_LINE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: task.context,
+      }).ok,
+    ).toBe(true);
     const introduced = [...new Set(result.proof.applications.flatMap((application) => application.introduces))];
     expect(introduced.length).toBeLessThanOrEqual(3);
     expect(introduced).not.toContain(auxiliaryId({ kind: 'midpoint', a: apex, b: k }));

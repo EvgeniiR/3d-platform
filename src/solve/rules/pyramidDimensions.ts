@@ -26,7 +26,10 @@ export const pyramidStatedApothem = makeRule({
   *backward(view) {
     const goal = view.goal;
     if (goal.kind !== 'orthogonal-directions') return;
-    for (const [altitude, side] of [[goal.first, goal.second], [goal.second, goal.first]] as const) {
+    for (const [altitude, side] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const) {
       const figure = view.snapshot.figure;
       if (figure?.kind !== 'regular-pyramid' || !altitude.includes(figure.apex)) continue;
       const midpoint = altitude.find((point) => point !== figure.apex);

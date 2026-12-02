@@ -20,9 +20,14 @@ const plane = planeId(triple);
 
 it('admits interdependent definitions and their semantic planes as one private union', () => {
   const before = source();
-  const admitted = admitConstructionContext(before, {
-    points: { [point]: { origin: 'auxiliary', definition } }, planes: { [plane]: { triple } },
-  }, limits);
+  const admitted = admitConstructionContext(
+    before,
+    {
+      points: { [point]: { origin: 'auxiliary', definition } },
+      planes: { [plane]: { triple } },
+    },
+    limits,
+  );
   expect(admitted.ok).toBe(true);
   if (!admitted.ok) return;
   expect(FIGURE_AUTHORITY.validate(admitted.snapshot)).toBe(true);
@@ -35,24 +40,44 @@ it('admits interdependent definitions and their semantic planes as one private u
 it('rejects conflicting or over-budget context unions without partial admission', () => {
   const before = source();
   expect(admitConstructionContext(before, { points: { A: { origin: 'auxiliary', definition } }, planes: {} }, limits).ok).toBe(false);
-  expect(admitConstructionContext(before, {
-    points: { [point]: { origin: 'auxiliary', definition } }, planes: { [plane]: { triple } },
-  }, { ...limits, auxiliaries: 0 }).ok).toBe(false);
+  expect(
+    admitConstructionContext(
+      before,
+      {
+        points: { [point]: { origin: 'auxiliary', definition } },
+        planes: { [plane]: { triple } },
+      },
+      { ...limits, auxiliaries: 0 },
+    ).ok,
+  ).toBe(false);
   expect(before.points[point]).toBeUndefined();
   expect(before.planes[plane]).toBeUndefined();
 });
 
 it('runs source row and atomic acquisition events through the same checked agenda before roots exist', () => {
-  const snapshot = source(), context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const snapshot = source(),
+    context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const registry = [sourceAdmit];
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY, roots: [], inheritedDiscovery: false });
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [],
+    inheritedDiscovery: false,
+  });
   const original = Object.keys(snapshot.sources)[0];
   let receipt: string | null = null;
   search.addProducer('boundary', function* (): IncrementalGeometryCursor {
-    receipt = yield { kind: 'acquire', request: {
-      kind: 'definition-context', points: { [point]: { origin: 'auxiliary', definition } }, planes: { [plane]: { triple } },
-    } };
+    receipt = yield {
+      kind: 'acquire',
+      request: {
+        kind: 'definition-context',
+        points: { [point]: { origin: 'auxiliary', definition } },
+        planes: { [plane]: { triple } },
+      },
+    };
     yield { kind: 'row', obligation: { binding: { kind: 'source.admit', source: original }, premises: [], conditions: [] } };
   });
   while (search.state() === 'running') search.resume(8);
@@ -70,14 +95,26 @@ it('uses the original bound selector to order incomplete source demand hints aft
   const context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
   const registry = [sourceAdmit, metricDivisionLength];
   const workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY, roots: [], inheritedDiscovery: false, *discover() {} });
-  const sources = Object.entries(snapshot.sources).filter(([, source]) =>
-    source.claim.kind === 'division' && source.claim.point === 'M' ||
-    source.claim.kind === 'length-sq' && source.claim.segment.includes('A') && source.claim.segment.includes('B'),
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [],
+    inheritedDiscovery: false,
+    *discover() {},
+  });
+  const sources = Object.entries(snapshot.sources).filter(
+    ([, source]) =>
+      (source.claim.kind === 'division' && source.claim.point === 'M') ||
+      (source.claim.kind === 'length-sq' && source.claim.segment.includes('A') && source.claim.segment.includes('B')),
   );
   search.addProducer('metric-hints', function* () {
-    yield { kind: 'binding' as const, binding: { kind: 'metric.division-length' as const, point: 'M', a: 'A', b: 'B' },
-      prerequisites: [{ kind: 'length-sq' as const, segment: ['A', 'B'] as const }] };
+    yield {
+      kind: 'binding' as const,
+      binding: { kind: 'metric.division-length' as const, point: 'M', a: 'A', b: 'B' },
+      prerequisites: [{ kind: 'length-sq' as const, segment: ['A', 'B'] as const }],
+    };
     for (const [source] of sources)
       yield { kind: 'row' as const, obligation: { binding: { kind: 'source.admit' as const, source }, premises: [], conditions: [] } };
   });
@@ -89,12 +126,28 @@ it('uses the original bound selector to order incomplete source demand hints aft
 });
 
 it('finishes queued checked rows after a finite source proposer reaches its catalogue cap', () => {
-  const snapshot = source(), context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-  const registry = [sourceAdmit], workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
-  const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY, roots: [], inheritedDiscovery: false });
-  search.addProducer('finite-source', function* () {
-    yield { kind: 'row', obligation: { binding: { kind: 'source.admit', source: Object.keys(snapshot.sources)[0] }, premises: [], conditions: [] } };
-  }, () => ({ state: 'resource', caps: ['catalogue'] }));
+  const snapshot = source(),
+    context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const registry = [sourceAdmit],
+    workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  const search = createIncrementalSearch({
+    workspace,
+    context,
+    registry,
+    authority: FIGURE_AUTHORITY,
+    roots: [],
+    inheritedDiscovery: false,
+  });
+  search.addProducer(
+    'finite-source',
+    function* () {
+      yield {
+        kind: 'row',
+        obligation: { binding: { kind: 'source.admit', source: Object.keys(snapshot.sources)[0] }, premises: [], conditions: [] },
+      };
+    },
+    () => ({ state: 'resource', caps: ['catalogue'] }),
+  );
   while (search.state() === 'running') search.resume(8);
   expect(workspace.edges).toHaveLength(1);
   expect(search.state()).toBe('bounded');
@@ -102,25 +155,34 @@ it('finishes queued checked rows after a finite source proposer reaches its cata
 });
 
 it.each([
-  ['A', 'B', 'C'], ['B', 'C', 'A'], ['C', 'B', 'A'],
+  ['A', 'B', 'C'],
+  ['B', 'C', 'A'],
+  ['C', 'B', 'A'],
 ] as const)('keeps a source plane writing order when a constructor names the same carrier as %s%s%s', (a, b, c) => {
-  const triple = [a, b, c] as const, id = planeId(triple);
+  const triple = [a, b, c] as const,
+    id = planeId(triple);
   const base = createFigureSnapshot(templateScene('cube', { a: '6' }), [], { [id]: { triple } }, {}, 'definition-arena-v1')!;
   const definition = { kind: 'foot-plane' as const, point: 'A1', plane: ['A', 'B', 'C'] as const };
   const point = auxiliaryId(definition);
-  const admitted = admitConstructionContext(base, {
-    points: { [point]: { origin: 'auxiliary', definition } }, planes: { [id]: { triple: ['C', 'A', 'B'] } },
-  }, limits);
+  const admitted = admitConstructionContext(
+    base,
+    {
+      points: { [point]: { origin: 'auxiliary', definition } },
+      planes: { [id]: { triple: ['C', 'A', 'B'] } },
+    },
+    limits,
+  );
   expect(admitted.ok).toBe(true);
   if (!admitted.ok) return;
   expect(admitted.snapshot.planes[id]).toEqual(base.planes[id]);
   expect(FIGURE_AUTHORITY.validate(admitted.snapshot)).toBe(true);
 });
 
-
 it('drains ready original rows after the optional metric catalogue reports a local cap', () => {
-  const snapshot = source(), context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
-  const registry = [sourceAdmit], workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
+  const snapshot = source(),
+    context = proofContext({ chapter: 'perpendicularity', method: 'synthetic', allowBeyondSyllabus: false });
+  const registry = [sourceAdmit],
+    workspace = createExtensibleInferenceWorkspace(snapshot, context, registry, FIGURE_AUTHORITY);
   const original = sourcePrerequisites.metricSourcePrerequisites;
   const indexed = vi.spyOn(sourcePrerequisites, 'metricSourcePrerequisites').mockImplementation((...args) => {
     const result = original(...args);
@@ -128,8 +190,13 @@ it('drains ready original rows after the optional metric catalogue reports a loc
   });
   try {
     const sourceId = Object.keys(snapshot.sources)[0];
-    const search = createIncrementalSearch({ workspace, context, registry, authority: FIGURE_AUTHORITY,
-      roots: [{ kind: 'length-sq', segment: ['A', 'C'] }] });
+    const search = createIncrementalSearch({
+      workspace,
+      context,
+      registry,
+      authority: FIGURE_AUTHORITY,
+      roots: [{ kind: 'length-sq', segment: ['A', 'C'] }],
+    });
     search.addProducer('ready-original-row', function* () {
       yield { kind: 'row', obligation: { binding: { kind: 'source.admit', source: sourceId }, premises: [], conditions: [] } };
     });
@@ -139,5 +206,7 @@ it('drains ready original rows after the optional metric catalogue reports a loc
     expect(search.diagnostics().checkedTuples).toBeGreaterThan(0);
     expect(search.diagnostics().providerCaps).toContain('optional-metric-catalogue');
     expect(search.state()).toBe('bounded');
-  } finally { indexed.mockRestore(); }
+  } finally {
+    indexed.mockRestore();
+  }
 });

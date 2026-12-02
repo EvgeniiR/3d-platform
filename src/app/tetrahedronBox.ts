@@ -17,9 +17,7 @@ import { resolveScene } from '../model/resolveScene';
 import type { PointDef, ResolvedScene, Scene } from '../model/types';
 import { polyhedronKindLabel } from './polyhedronConstructions';
 
-export type TetrahedronBoxPlan =
-  | { ok: true; scene: Scene; id: string; title: string; existing: boolean }
-  | { ok: false; reason: string };
+export type TetrahedronBoxPlan = { ok: true; scene: Scene; id: string; title: string; existing: boolean } | { ok: false; reason: string };
 
 export function planTetrahedronBox(scene: Scene, resolved: ResolvedScene, vertices: readonly string[]): TetrahedronBoxPlan {
   const refuse = (reason: string): TetrahedronBoxPlan => ({ ok: false, reason });

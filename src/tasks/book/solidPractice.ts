@@ -320,11 +320,7 @@ const EXERCISES: BookEntry[] = [
   {
     id: 'school-frustum-cone-surface',
     title: tr('Усечённый конус: площадь полной поверхности', [], 'ru'),
-    statement: tr(
-      'Дан {body:body-1}, высота — {param:h}. Найдите площадь его полной поверхности.',
-      [],
-      'ru',
-    ),
+    statement: tr('Дан {body:body-1}, высота — {param:h}. Найдите площадь его полной поверхности.', [], 'ru'),
     template: { id: 'frustum-cone', params: { r: '5', r2: '2', h: '4' } },
     kind: 'solid-surface-area',
     slots: { body: ['body-1'] },

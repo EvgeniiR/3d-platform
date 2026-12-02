@@ -31,7 +31,12 @@ function* demanded<K extends AreaBinding['kind']>(view: RuleView, kind: K): Iter
   }
 }
 /** The division of `point` on the segment from the apex to a figure vertex, read off the exact coordinates (a screen: the premise is proved). */
-function screenedDivision(snapshot: ProofSnapshot, point: string, apex: string, excluded: readonly string[]): Extract<Claim, { kind: 'division' }> | null {
+function screenedDivision(
+  snapshot: ProofSnapshot,
+  point: string,
+  apex: string,
+  excluded: readonly string[],
+): Extract<Claim, { kind: 'division' }> | null {
   const at = resolvePoint(snapshot, point),
     from = resolvePoint(snapshot, apex);
   if (!at || !from || !snapshot.figure) return null;
@@ -177,12 +182,14 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
   };
   // The early scan offers the altitude of an isosceles trapezoid only; the exact model recognizes it, it is no premise.
   const isosceles = (at: number) => {
-    const [a, b, c, d] = ([
-      [cycle[at], cycle[(at + 1) % 4]],
-      [cycle[(at + 2) % 4], cycle[(at + 3) % 4]],
-      [cycle[(at + 1) % 4], cycle[(at + 2) % 4]],
-      [cycle[(at + 3) % 4], cycle[at]],
-    ] as LineRef[]).map(squared);
+    const [a, b, c, d] = (
+      [
+        [cycle[at], cycle[(at + 1) % 4]],
+        [cycle[(at + 2) % 4], cycle[(at + 3) % 4]],
+        [cycle[(at + 1) % 4], cycle[(at + 2) % 4]],
+        [cycle[(at + 3) % 4], cycle[at]],
+      ] as LineRef[]
+    ).map(squared);
     return !!a && !!b && !!c && !!d && radSign(radSub(a, b)) > 0 && radEq(c, d);
   };
   if (![0, 1, 2, 3].some(isosceles)) return;

@@ -1,6 +1,6 @@
-import { existsSync,readFileSync,writeFileSync } from 'node:fs';
-import { deserialize,serialize } from 'node:v8';
-import { afterEach,describe,expect,it,vi } from 'vitest';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { deserialize, serialize } from 'node:v8';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import { rootSumValue } from '../../math/format';
@@ -12,24 +12,24 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import type * as competition from '../claim/competition';
-import { applicationShape,compare,factKey,stableKey } from '../claim/identity';
+import { applicationShape, compare, factKey, stableKey } from '../claim/identity';
 import { compareProofRank } from '../claim/ranking';
 import { observeRankedPools } from '../observation';
 import { ORDINARY_WORK } from '../claim/ordinaryFamily';
 import { regularRadiusIntroductionGroup } from '../claim/regularIntroductionGroup';
 import { buildRenderPlan } from '../claim/render';
-import { replay,searchLimits } from '../claim/replay';
+import { replay, searchLimits } from '../claim/replay';
 import { physicalRows } from '../claim/stepRows';
-import type { ApplicationStore,Candidate } from '../claim/types';
+import type { ApplicationStore, Candidate } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
-import { solidEstablishedOctahedronHeights,solidMeasuresProfile } from '../templates/solidMeasures';
+import { solidEstablishedOctahedronHeights, solidMeasuresProfile } from '../templates/solidMeasures';
 import { prepareSolid } from './prepare';
 import { SOLID_RULES } from './registry';
 import { createSolidRenderPolicy } from './renderPolicy';
-import { solidGoal,solidGoalPolicy,solvePreparedSolid } from './solve';
+import { solidGoal, solidGoalPolicy, solvePreparedSolid } from './solve';
 import { renderSolidSolution } from './templates';
-import { triangularPyramidGroups,triangularPyramidProfile } from './triangularPyramidTeaching';
-import type { PreparedSolidTask,SolidKind,SolidValue } from './types';
+import { triangularPyramidGroups, triangularPyramidProfile } from './triangularPyramidTeaching';
+import type { PreparedSolidTask, SolidKind, SolidValue } from './types';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -75,8 +75,7 @@ function goals(task: PreparedSolidTask, outcome: competition.CompetitionResult<S
         };
         visit(app.id);
         const candidate: Candidate = { root: { app: app.id, output, fact: factKey(claim) }, applications: [...reached].sort() };
-        return [{ planId: attempt.id,
-          snapshot: attempt.snapshot, candidate, store }];
+        return [{ planId: attempt.id, snapshot: attempt.snapshot, candidate, store }];
       }),
     );
   });
@@ -252,7 +251,10 @@ describe('native total measure proof partitions', () => {
       // The ranked pool carries the declared objective's own order (D-100): the teaching score of an enrolled domain, otherwise the
       // checked cost and signature. The winner may carry a higher base cost, so it is compared by that order, not by raw cost.
       const pools: competition.CompetitionPool[] = [];
-      const again = observeRankedPools((pool) => void pools.push(pool), () => solvePreparedSolid(task));
+      const again = observeRankedPools(
+        (pool) => void pools.push(pool),
+        () => solvePreparedSolid(task),
+      );
       expect(again.status === 'proved' && stableKey(again.proof)).toBe(stableKey(outcome.proof));
       const pool = pools.at(-1)!.candidates.map((candidate) => ({ proof: candidate.proof, rank: candidate.rank! }));
       const chosen = pool.find((candidate) => stableKey(candidate.proof) === stableKey(outcome.proof));

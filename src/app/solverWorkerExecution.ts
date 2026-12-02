@@ -27,7 +27,12 @@ export function createSolverWorkerExecution(host: Host) {
     if (current(job) && response.id === job.command.id && response.key === job.command.request.key) host.post(response);
   };
   const failure = (job: Job, error: unknown) => {
-    post(job, { id: job.command.id, key: job.command.request.key, type: 'error', error: error instanceof Error ? error.message : String(error) });
+    post(job, {
+      id: job.command.id,
+      key: job.command.request.key,
+      type: 'error',
+      error: error instanceof Error ? error.message : String(error),
+    });
   };
   const resume = (job: Job) => {
     if (!current(job)) return;
@@ -35,7 +40,17 @@ export function createSolverWorkerExecution(host: Host) {
       if (!current(job) || job.timer !== timer) return;
       job.timer = undefined;
       try {
-        host.execute(job.command, (response) => post(job, response.type === 'selected' ? { id: response.id, key: response.key, type: 'continued', outcome: response.outcome } : response), { resume: true });
+        host.execute(
+          job.command,
+          (response) =>
+            post(
+              job,
+              response.type === 'selected'
+                ? { id: response.id, key: response.key, type: 'continued', outcome: response.outcome }
+                : response,
+            ),
+          { resume: true },
+        );
       } catch (error) {
         failure(job, error);
       }
@@ -60,6 +75,9 @@ export function createSolverWorkerExecution(host: Host) {
       }
     },
     cancel,
-    dispose() { cancel(); disposed = true; },
+    dispose() {
+      cancel();
+      disposed = true;
+    },
   };
 }

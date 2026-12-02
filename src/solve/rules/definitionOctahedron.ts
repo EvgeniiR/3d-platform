@@ -39,8 +39,14 @@ export const definitionOctahedron = makeRule({
         claims.push(orthogonal(line(cycle[at], cycle[(at + 1) % 4]), line(cycle[(at + 1) % 4], cycle[(at + 2) % 4])));
       const [a, b, c, d] = cycle;
       for (const [first, second] of [
-        [[a, b], [d, c]],
-        [[a, d], [b, c]],
+        [
+          [a, b],
+          [d, c],
+        ],
+        [
+          [a, d],
+          [b, c],
+        ],
       ] as const satisfies readonly (readonly [LineRef, LineRef])[])
         claims.push({ kind: 'equal-directed-segments', first, second }, { kind: 'parallel-directions', first, second });
     }

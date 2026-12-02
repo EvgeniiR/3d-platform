@@ -155,7 +155,12 @@ for (const profile of [
       const welcome = page.getByRole('dialog', { name: 'Знакомство с площадкой' });
       if (await welcome.isVisible()) await press(welcome.getByRole('button', { name: 'Пропустить', exact: true }), profile.touch);
       for (const [id, title, method, checkpoint] of [
-        ['trace-definition', 'Куб: площадь сечения через D₁ параллельно плоскости CEK', 'traces', 'След на плоскости грани A₁B₁C₁D₁ параллелен CE'],
+        [
+          'trace-definition',
+          'Куб: площадь сечения через D₁ параллельно плоскости CEK',
+          'traces',
+          'След на плоскости грани A₁B₁C₁D₁ параллелен CE',
+        ],
         ['section-side-pairs', 'Куб: вид сечения через середины трёх рёбер', 'coordinate', 'Стороны '],
         ['prism-coordinates', 'Двенадцатиугольная призма: площадь полной поверхности', 'coordinate', 'Координаты вершин основания'],
         ['cone-coordinates', 'Конус: сечение через середины образующих', 'coordinate', 'Радиус сечения из подобия'],

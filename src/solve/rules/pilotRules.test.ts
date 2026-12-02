@@ -218,11 +218,17 @@ function chain(f: ReturnType<typeof fixture>) {
 describe('typed mathematical pilot rules', () => {
   it('finds the far-vertex proof with the shared default budgets', () => {
     const f = fixture();
-    const source = ordinaryConstructorFrame(declareMetricSourcePlanes(createFigureSnapshot(
-      f.scene, f.selected, f.snapshot.planes,
-      Object.fromEntries(Object.entries(f.snapshot.points).filter(([, point]) => point.origin === 'auxiliary')),
-      'definition-arena-v1',
-    )!))!;
+    const source = ordinaryConstructorFrame(
+      declareMetricSourcePlanes(
+        createFigureSnapshot(
+          f.scene,
+          f.selected,
+          f.snapshot.planes,
+          Object.fromEntries(Object.entries(f.snapshot.points).filter(([, point]) => point.origin === 'auxiliary')),
+          'definition-arena-v1',
+        )!,
+      ),
+    )!;
     expect(PILOT_AUTHORITY.validate(source)).toBe(true);
     expect(source.sources).toEqual(f.snapshot.sources);
     expect(source.points).toEqual(f.snapshot.points);

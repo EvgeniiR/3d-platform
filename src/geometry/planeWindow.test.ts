@@ -45,7 +45,13 @@ describe('the window of a plane in space (D-003)', () => {
     for (const normal of normals()) {
       const through: Vec = [0.5, 1, -1];
       const [u, v] = spanOf(normal);
-      const spots: Vec[] = [[0, 0], [3, 0], [0, -4], [-2.5, 2], [6, 5]].map(([s, t]) => add(through, add(scale(u, s), scale(v, t))));
+      const spots: Vec[] = [
+        [0, 0],
+        [3, 0],
+        [0, -4],
+        [-2.5, 2],
+        [6, 5],
+      ].map(([s, t]) => add(through, add(scale(u, s), scale(v, t))));
       const corners = planeWindow(through, normal, spots);
       // The window is a parallelogram: write each spot in its two sides and require both shares inside [0; 1].
       const side1 = sub(corners[1], corners[0]);
@@ -64,7 +70,12 @@ describe('the window of a plane in space (D-003)', () => {
   });
 
   it('draws every plane of one scene at one size, over a sweep of normals', () => {
-    const scene: Vec[] = [[0, 0, 0], [2, 3, 4], [4, 0, 0], [-1, 5, 2]];
+    const scene: Vec[] = [
+      [0, 0, 0],
+      [2, 3, 4],
+      [4, 0, 0],
+      [-1, 5, 2],
+    ];
     const side = norm(sub(planeWindow([0, 0, 0], [0, 0, 1], scene)[1], planeWindow([0, 0, 0], [0, 0, 1], scene)[0]));
     expect(side).toBeGreaterThan(6);
     for (const normal of normals()) {
@@ -99,7 +110,14 @@ describe('the window of a plane in space (D-003)', () => {
 
   it('is as wide for a figure of any size as for a cube of 4, in proportion, and keeps the least side for the small scenes of a lesson', () => {
     const sideOf = (reach: number): number => {
-      const corners = planeWindow([0, 0, 0], [0, 0, 1], [[reach, 0, 0], [-reach, 0, 0]]);
+      const corners = planeWindow(
+        [0, 0, 0],
+        [0, 0, 1],
+        [
+          [reach, 0, 0],
+          [-reach, 0, 0],
+        ],
+      );
       return norm(sub(corners[1], corners[0])) / 2;
     };
     expect(sideOf(1)).toBeCloseTo(3, 9);

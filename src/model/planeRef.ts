@@ -49,12 +49,7 @@ export const PLANE_FORMS: readonly PlaneForm[] = ['parallel-line', 'parallel-lin
  * carry these codes: sections, task fields and the other point definitions keep `PlaneForm`.
  */
 export type CoordinatePlaneForm =
-  | 'coordinate-xy'
-  | 'coordinate-yz'
-  | 'coordinate-zx'
-  | 'axis-perpendicular-x'
-  | 'axis-perpendicular-y'
-  | 'axis-perpendicular-z';
+  'coordinate-xy' | 'coordinate-yz' | 'coordinate-zx' | 'axis-perpendicular-x' | 'axis-perpendicular-y' | 'axis-perpendicular-z';
 
 export const COORDINATE_PLANE_FORMS: readonly CoordinatePlaneForm[] = [
   ...COORDINATE_PLANES.map((plane) => `coordinate-${plane}` as const),
