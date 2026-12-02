@@ -1,3 +1,4 @@
+import { metricParallelHeights } from '../rules/parallelHeights';
 import { parallelTransitive } from '../rules/parallelProperties';
 import { positionDivisionOutside } from '../rules/positions';
 import { PARALLEL_PROJECTION_RULES } from '../rules/parallelProjection';
@@ -36,6 +37,7 @@ export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 const unique = new Map<string, RuleRegistry[number]>();
 for (const rule of [
   ...METRIC_RULES,
+  metricParallelHeights,
   pyramidFaceApothem,
   ...PARALLEL_PROJECTION_RULES,
   parallelTransitive,

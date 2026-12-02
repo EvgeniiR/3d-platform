@@ -1,3 +1,5 @@
+import { extendSectionTraceRightTriangle } from './sectionTraceRightTriangle';
+import { extendSectionTraceVertexRightTriangle } from './sectionTraceVertexRightTriangle';
 import { extendParallelChordTrace } from './sourceParallelChordTrace';
 import { extendMidpointCentreTrace, extendOppositeMidpointTrace } from './sourceCentralMidpointClosure';
 import { extendMidlineMedianTrace } from './sourceMidlineMedianClosure';
@@ -21,6 +23,7 @@ import { DEFAULT_SECTION_AUXILIARIES, type SectionBoundaryProposal, type Section
 import { extendParallelFaceTrace } from './sourceParallelFaceClosure';
 import { parallelTriangleReference } from '../claim/trihedralCorner';
 import { trihedralCutBoundary } from './trihedralCutBoundary';
+import { translatedChordBoundary } from './translatedChordBoundary';
 
 const MAX_BOUNDARY_STATES = 128;
 const MAX_BOUNDARY_PLANS = 3;
@@ -34,6 +37,8 @@ export interface SectionBoundaryGenerationOptions {
   maxAuxiliaries?: number;
   spend?: () => boolean;
   parallelCuts?: boolean;
+  translatedChords?: boolean;
+  rightTriangle?: boolean;
 }
 export interface SectionBoundaryGeneration {
   readonly plans: readonly SectionBoundaryProposal[];
@@ -98,12 +103,14 @@ export function* sourceTraceSectionBoundaryCursor(
     options.parallelCuts && limits.transitionAlternatives > 0 && question.kind === 'section' && inventory.slots.length === 6
       ? parallelTriangleReference(base.planes[question.plane])
       : null;
-  if (reference && limits.plans > 0 && limits.states > 0) {
+  const translated =
+    options.translatedChords && context.method === 'traces' && limits.transitionAlternatives > 0 && inventory.slots.length === 5;
+  if ((translated || reference) && limits.plans > 0 && limits.states > 0) {
     while (options.spend && !options.spend()) {
       if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
     }
     try {
-      const cut = trihedralCutBoundary(input, inventory, reference);
+      const cut = reference ? trihedralCutBoundary(input, inventory, reference) : translatedChordBoundary(input, inventory);
       if (cut) {
         states++;
         generated++;
@@ -200,6 +207,9 @@ export function* sourceTraceSectionBoundaryCursor(
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
         const cycles = [cycle, ...(stableKey(authored) === stableKey(cycle) ? [] : [authored])];
         for (const named of cycles) {
+          if (options.rightTriangle) extendSectionTraceVertexRightTriangle(g, named as string[]);
+          if (options.rightTriangle && Object.keys(g.s.auxiliaries).length - g.goals.length < inventory.auxiliaries)
+            extendSectionTraceRightTriangle(g, named as string[]);
           const proposal = g.finish(named as string[]);
           complete.push(proposal);
           yield { kind: 'proposal', proposal };

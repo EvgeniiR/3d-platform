@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import katex from 'katex';
 import { setAppLocale } from '../i18n/locale';
 import { radDiv, radFromInt } from '../math/rad';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
@@ -15,7 +16,8 @@ import { traceOnPlane } from './traces';
 import { prepareTraceContinuation, schoolSegmentPlaneContinuation, TRACE_MEASURE_RULES } from './traceSchoolContinuation';
 import type { SolveInput } from './types';
 const tetra = 'supplement1-tetrahedron-plane-dm-parallel-an',
-  box = 'supplement1-box-plane-cm-b1d';
+  box = 'supplement1-box-plane-cm-b1d',
+  chain = 'supplement1-tetrahedron-plane-l-ac-bk';
 afterEach(() => setAppLocale('ru'));
 function input(id: string, transform: (task: LibraryTask) => LibraryTask = (x) => x) {
   const task = transform(structuredClone(LIBRARY.find((t) => t.id === id)!)),
@@ -125,6 +127,84 @@ describe('checked measurement after a retained trace', () => {
       }
     }
   });
+  it.each([
+    ['ru', false, '3:1', undefined],
+    ['en', true, '6:7', ['2/3', '1/2', '1/3', '8', '5']],
+    ['ru', false, '9:4', ['1/3', '2/3', '3/5', '4', '11']],
+  ] as const)('proves the prism trace by similarity and Menelaus in %s (reversed %s, ratio %s)', (locale, reverse, expected, variant) => {
+    setAppLocale(locale);
+    const { task, input: value } = input('supplement1-prism-plane-nk-parallel-bm', (t) => {
+      if (!variant) return t;
+      const [am, bk, bn, a, h] = variant;
+      return {
+        ...t,
+        statement: 'Find the ratio in which {field:plane} divides {line:A,C}, starting at {field:from}.',
+        template: { ...t.template, params: { ...t.template.params, a, h } },
+        extras: [
+          { name: 'P', def: { kind: 'on-line', a: 'A', b: 'A1', t: am } },
+          { name: 'Q', def: { kind: 'on-line', a: 'B', b: 'B1', t: bk } },
+          { name: 'R', def: { kind: 'on-line', a: 'B', b: 'C', t: bn } },
+        ],
+        drawn: [
+          ['R', 'Q'],
+          ['B', 'P'],
+        ],
+        slots: { ...t.slots, plane: { refs: ['R', 'Q', 'B', 'P'], form: 'parallel-line' } },
+      };
+    });
+    const request = reverse ? { ...value, slots: { ...value.slots, from: value.slots.to, to: value.slots.from } } : value;
+    const school = solve(task.kind, request);
+    expect(school).toMatchObject({
+      ok: true,
+      solution: { argument: 'school' },
+      diagnostics: { kind: 'semantic-proof' },
+      search: { outcome: 'checked' },
+    });
+    if (!school.ok || school.diagnostics?.kind !== 'semantic-proof') throw Error('Expected checked prism trace');
+    const rules = school.diagnostics.proof.applications.map((app) => app.rule);
+    expect(rules).toContain('section.triangle-scale');
+    expect(rules.indexOf('section.menelaus')).toBeGreaterThan(rules.indexOf('section.triangle-scale'));
+    const first = school.solution.steps[0];
+    expect(first.lines.join(' ')).toContain('B\\in [AX]');
+    expect(first.note).toContain(locale === 'ru' ? 'Продлим AB за B' : 'Extend AB beyond B');
+    const rows = school.solution.steps.flatMap((step) => step.lines);
+    expect(rows.some((line) => line.includes('\\sim'))).toBe(true);
+    expect(rows.join(' ')).not.toContain('k_{');
+    expect(rows.join(' ')).not.toContain('\\overrightarrow');
+    expect(school.solution.steps.at(-1)?.note).toMatch(locale === 'ru' ? /Менелая/ : /Menelaus/);
+    expect(school.solution.answerTex).toContain(expected);
+    const coordinate = solve(task.kind, { ...request, method: 'coordinate' });
+    expect(coordinate).toMatchObject({ ok: true, solution: { method: 'coordinate', answerTex: school.solution.answerTex } });
+  });
+  it('places an interior trace intersection on the closed side when the given points lie on extensions', () => {
+    const { task, input: request } = input('supplement1-prism-plane-nk-parallel-bm', (t) => ({
+      ...t,
+      statement: 'Find the ratio in which {field:plane} divides {line:A,C}, starting at {field:from}.',
+      extras: [
+        { name: 'M', def: { kind: 'midpoint', a: 'A', b: 'A1' } },
+        { name: 'K', def: { kind: 'on-line', a: 'B', b: 'B1', t: '-1/4' } },
+        { name: 'N', def: { kind: 'on-line', a: 'B', b: 'C', t: '2' } },
+      ],
+    }));
+    const result = solve(task.kind, request);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked trace');
+    expect(result.solution.steps[0].lines.join(' ')).toContain('\\in [AB]');
+    expect(result.solution.answerTex).toContain('2:1');
+  });
+  it('groups compound radical shares in the printed similarity and Menelaus ratios', () => {
+    const { task, input: request } = input('supplement1-prism-plane-nk-parallel-bm', (t) => ({
+      ...t,
+      statement: 'Find the ratio in which {field:plane} divides {line:A,C}, starting at {field:from}.',
+      extras: t.extras!.map((entry) =>
+        entry.name === 'K' ? { ...entry, def: { kind: 'on-line', a: 'B', b: 'B1', t: 'sqrt(2)-1' } } : entry,
+      ),
+    }));
+    const result = solve(task.kind, request);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked trace');
+    const rows = result.solution.steps.flatMap((step) => step.lines).join(' ');
+    expect(rows).toContain('\\left(\\sqrt{2}-1\\right):\\dfrac{1}{2}=2\\sqrt{2}-2');
+    expect(rows).toContain('\\left(2\\sqrt{2}-1\\right):\\left(2\\sqrt{2}-2\\right)');
+  });
   it('scales the box length from changed dimensions and authored shares without fixed task numbers', () => {
     for (const [share, height] of [
       ['1/5', '7'],
@@ -215,6 +295,22 @@ describe('checked measurement after a retained trace', () => {
           expect(out.solution.coordinateFrame === 'affine' || out.solution.steps.some((s) => s.id.includes('coordinate-frame'))).toBe(true);
         }
       }
+    }
+  });
+  it.each(['ru', 'en'] as const)('publishes plane memberships and ordinary length ratios (%s)', (locale) => {
+    setAppLocale(locale);
+    for (const id of [chain, box]) {
+      const { task, input: value } = input(id);
+      const result = solve(task.kind, value);
+      expect(result.ok && result.solution.argument).toBe('school');
+      if (!result.ok) throw Error(result.error);
+      const lines = result.solution.steps.flatMap((step) => step.lines);
+      const notes = result.solution.steps.map((step) => step.note).join(' ');
+      for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true }), line).not.toThrow();
+      expect(lines.join(' ')).not.toMatch(/k_\{|\\overrightarrow/);
+      expect(notes).toMatch(locale === 'ru' ? /в секущей плоскости/ : /in the cutting plane/);
+      expect(lines.filter((line) => line.includes('\\subset')).length).toBe(id === chain ? 3 : 1);
+      expect(result.solution.answerTex).toBe(id === chain ? 'BM:MC = 1:2' : 'BK = 5');
     }
   });
 });

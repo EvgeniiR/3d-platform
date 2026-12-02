@@ -163,7 +163,7 @@ function* replacementCollinearBindings(view: RuleView): Iterable<Extract<RuleBin
         }
       }
 }
-const incidenceReplaceCollinear = makeRule({
+export const incidenceReplaceCollinear = makeRule({
   id: 'incidence.replace-collinear',
   theorem: {
     forwardFacts: ['noncollinear', 'on-line'],

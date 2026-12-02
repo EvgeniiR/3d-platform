@@ -111,7 +111,8 @@ class RetainedTrace {
     if (face?.includes(point)) return;
     const def = this.g.s.snapshot.points[point]?.definition;
     // A meeting of two lines lies in the plane of either line, whatever its share says about the other.
-    const meetingLine = def?.kind === 'line-intersection' ? [def.first, def.second].find((line) => line.every((end) => this.known(end, plane))) : null;
+    const meetingLine =
+      def?.kind === 'line-intersection' ? [def.first, def.second].find((line) => line.every((end) => this.known(end, plane))) : null;
     if (meetingLine) {
       this.contain(meetingLine, plane);
       this.g.s.add({ kind: 'incidence.point-on-contained-line', point, line: meetingLine, plane }, [
@@ -258,7 +259,8 @@ class RetainedTrace {
       const part = left.part ?? right.part;
       if (part && directedScaleValue(part, first, second)) return part;
     }
-    const equality = this.relations.find((r) => directedScaleValue(r, left.side, right.side)) ?? this.translatedScale(left.side, right.side);
+    const equality =
+      this.relations.find((r) => directedScaleValue(r, left.side, right.side)) ?? this.translatedScale(left.side, right.side);
     if (!equality) return null;
     let composed = equality;
     if (left.part) composed = this.g.compose(first, left.side, right.side, left.part, composed);
@@ -403,7 +405,10 @@ class RetainedTrace {
     const holds = (point: string): boolean => {
       if (this.known(point, plane)) return true;
       const definition = this.g.s.snapshot.points[point]?.definition;
-      return definition?.kind === 'line-intersection' && [definition.first, definition.second].some((l) => l.every((end) => this.known(end, plane)));
+      return (
+        definition?.kind === 'line-intersection' &&
+        [definition.first, definition.second].some((l) => l.every((end) => this.known(end, plane)))
+      );
     };
     return line.every(holds) ? plane : null;
   }
@@ -428,10 +433,14 @@ class RetainedTrace {
       for (const [r, s] of orientations(second)) {
         const equality = this.relations.find(
           (relation): relation is Extract<Scale, { kind: 'equal-directed-segments' }> =>
-            relation.kind === 'equal-directed-segments' && directedScaleValue(relation, [p, r], [q, s]) !== null && radEq(directedScaleValue(relation, [p, r], [q, s])!, RAD_ONE),
+            relation.kind === 'equal-directed-segments' &&
+            directedScaleValue(relation, [p, r], [q, s]) !== null &&
+            radEq(directedScaleValue(relation, [p, r], [q, s])!, RAD_ONE),
         );
         if (!equality) continue;
-        this.g.s.add({ kind: 'section.parallelogram', cycle: [p, r, s, q] }, [{ kind: 'equal-directed-segments', first: [p, r], second: [q, s] }]);
+        this.g.s.add({ kind: 'section.parallelogram', cycle: [p, r, s, q] }, [
+          { kind: 'equal-directed-segments', first: [p, r], second: [q, s] },
+        ]);
         const relation: Scale = { kind: 'equal-directed-segments', first: [p, q], second: [r, s] };
         this.relations.push(relation);
         return relation;
@@ -705,7 +714,28 @@ class RetainedTrace {
         return;
       }
     const offset = this.offsetParallelData(through, along, carrier);
-    if (!offset) throw Error('parallel-ratio');
+    if (!offset) {
+      // A parallel through K on the side at B can meet AB beyond B. Compare BKX
+      // with AMB: BK/AM fixes BX/AB, including its sign on the carrier BA.
+      for (const [a, b] of orientations(carrier)) {
+        if (!along.includes(b)) continue;
+        const m = along.find((id) => id !== b)!;
+        if (through === b || m === a) continue;
+        const first: LineRef = [b, through],
+          second: LineRef = [a, m];
+        const scale = this.nativeScale(first, second);
+        if (!scale) continue;
+        this.g.triangleScale([b, through, point], [a, m, b], first, second, [
+          scale,
+          this.g.subparallel([b, point], carrier),
+          parallel([through, point], along),
+        ]);
+        const relation = this.g.relation([b, point], [a, b]);
+        this.g.asDivision(point, b, a, directedScaleValue(relation, [b, point], [b, a])!, relation);
+        return;
+      }
+      throw Error('parallel-ratio');
+    }
     const { a, b, v, n, k, scale } = offset;
     const base = this.nativeScale([a, b], [n, a]);
     if (!base) throw Error('parallel-base-ratio');

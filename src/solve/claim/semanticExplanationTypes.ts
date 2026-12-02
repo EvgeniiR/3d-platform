@@ -1,6 +1,6 @@
 /** Proposed mathematical display data; no localized text or self-issued validity flags. */
 import type { SchoolArithmeticExplanation, SchoolArithmeticExpression } from './arithmeticWork';
-import type { Claim, EvidenceRef, PointDefinition, RuleBinding, SourceFact } from './types';
+import type { Claim, EvidenceRef, LineRef, PointDefinition, RuleBinding, SourceFact, Square } from './types';
 
 /** Angle closure displays the computed squared cosine, its signed cosine and the exact angle reading. */
 export type SemanticReading =
@@ -33,6 +33,21 @@ export interface SemanticInference {
   readonly definitions: readonly { readonly point: string; readonly origin: 'given' | 'auxiliary'; readonly definition: PointDefinition }[];
   readonly source?: { readonly id: string; readonly fact: SourceFact };
   readonly surfaceSum?: SemanticSurfaceSum;
+  /** The complete base chord of a triangular section through a source pyramid's apex. */
+  readonly pyramidSectionChord?: { readonly apex: string; readonly chord: LineRef };
+  /** A square inside the figure whose adjacent sides supply the checked right angle. */
+  readonly rightAngleSquare?: Square;
+  /** A principal diagonal equal to a diagonal of the declared equatorial square. */
+  readonly octahedronDiagonal?: {
+    readonly base: Square;
+    readonly diagonal: LineRef;
+    readonly edge: LineRef;
+    readonly squaredEdge: Extract<Claim, { kind: 'length-sq' }>['value'];
+  };
+  /** A sequence of opposite sides in rectangular faces explicitly connecting two native edge directions. */
+  readonly boxEdgePath?: readonly LineRef[];
+  /** The two segments proved parallel by a translation between opposite faces of the source box. */
+  readonly boxFaceDiagonals?: readonly [LineRef, LineRef];
 }
 interface SemanticIntroduction {
   readonly point: string;

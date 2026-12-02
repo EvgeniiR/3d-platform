@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { v3int, vDot, vIsZero, vSub } from '../math/vec3';
-import { radIsZero } from '../math/rad';
+import { v3int, vDot, vEq, vIsZero, vSub } from '../math/vec3';
+import { radIsZero, radSign } from '../math/rad';
 import { solveAngleLinePlane, solveAngleLines, solveAnglePlanes, solveDihedralEdge } from './coordinateAngles';
 import { normalOfPlane } from './planeSteps';
 import type { Pt } from './types';
@@ -87,5 +87,32 @@ describe('decisive zero-dot angle demands', () => {
     const obtuse = solveDihedralEdge({ slots: { edge: [a, b], p1: [c], p2: [point('E', 0, -1, 1)] } });
     expect(obtuse.ok).toBe(true);
     if (obtuse.ok) expect(obtuse.solution.answerTex).toContain('135');
+  });
+  it('takes the transverse section at the chosen edge endpoint for each coordinate axis', () => {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const order = ['x', 'y', 'z'] as const;
+      const rotated = (id: string, values: readonly [number, number, number]) =>
+        point(id, ...(order.map((_coordinate, index) => values[(index + 3 - order.indexOf(axis)) % 3]) as [number, number, number]));
+      const a = rotated('A', [2, 7, -3]);
+      const b = rotated('B', [6, 7, -3]);
+      const c = rotated('C', [9, 8, -3]);
+      const d = rotated('D', [-1, 6, -2]);
+      for (const [start, end] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        const result = solveDihedralEdge({ slots: { edge: [start, end], p1: [c], p2: [d] } });
+        expect(result.ok).toBe(true);
+        if (!result.ok) throw Error(result.error);
+        expect(result.solution.answerTex).toBe('\\varphi = 135^\\circ');
+        const section = result.solution.steps.find(({ id }) => id === 'perpendiculars');
+        expect(section?.lines).toContain(`${axis} = ${start === a ? 2 : 6}`);
+        expect(section?.lines.join('\n')).not.toContain('\\dfrac');
+        const ray = result.solution.cues.find(({ kind }) => kind === 'angle');
+        if (ray?.kind !== 'angle') throw Error('Expected the oriented dihedral arc');
+        expect(vEq(ray.at, start.position)).toBe(true);
+        expect(radSign(vDot(vSub(ray.toward1, ray.at), vSub(ray.toward2, ray.at)))).toBe(-1);
+      }
+    }
   });
 });

@@ -1,7 +1,7 @@
 /** Independent coordinate replay: exact operands, complete topology, retained ancestry and bounds. */
-import { coordinateCandidateKey, coordinateFanIndices } from './areaAlgebra';
+import { axisTrapezoid, coordinateCandidateKey, coordinateFanIndices } from './areaAlgebra';
 import { coordinateRegularTable } from './regularSources';
-import { RAD_ONE, RAD_ZERO, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSub } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare, radSub } from '../../math/rad';
 import { V3_ZERO, v3int, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../../math/vec3';
 import { crossSection } from '../../geometry/section';
 import { compare, immutable, stableKey } from '../claim/identity';
@@ -46,6 +46,7 @@ export const COORDINATE_COST: Readonly<Record<CoordinateBinding['kind'], number>
   'section.parallelogram': 2,
   'area.parallelogram-cross': 3,
   'area.from-parallelogram': 2,
+  'area.from-axis-trapezoid': 9,
   'source.length': 0,
   'length.from-source': 0,
   frame: 1,
@@ -82,6 +83,7 @@ const FIELDS: Readonly<Record<CoordinateBinding['kind'], readonly string[]>> = {
   'section.parallelogram': ['plane'],
   'area.parallelogram-cross': ['plane', 'symbol'],
   'area.from-parallelogram': ['plane', 'cross'],
+  'area.from-axis-trapezoid': ['plane'],
   'source.length': ['edge'],
   'length.from-source': ['edge'],
   frame: ['frame'],
@@ -701,6 +703,19 @@ export function evaluateCoordinate(
       uses = [a.symbol, b.symbol];
       break;
     }
+    case 'area.from-axis-trapezoid': {
+      arity(1);
+      const polygon = read(0, 'boundary');
+      requireThat(!!source.regular && polygon.plane === binding.plane);
+      spend(18);
+      const trapezoid = axisTrapezoid(polygon);
+      requireThat(trapezoid);
+      const mean = radDiv(radAdd(...trapezoid.bases), radFromInt(2))!;
+      const squared = radMul(radSquare(mean), trapezoid.heightSquared);
+      output = { kind: 'area', plane: polygon.plane, frame: polygon.frame, squared, trapezoid };
+      uses = [polygon.plane];
+      break;
+    }
     case 'area.from-cross': {
       arity(2);
       const polygon = read(0, 'boundary'),
@@ -764,7 +779,7 @@ export function replayCoordinate(
     bound('applications', candidate.applications.length);
     if (
       candidate.source !== source.fingerprint ||
-      !['box-native-fan', 'box-affine-defined-fan', 'box-parallelogram', 'polygon-vector-area'].includes(candidate.recipe)
+      !['box-native-fan', 'box-affine-defined-fan', 'box-parallelogram', 'polygon-vector-area', 'axis-trapezoid'].includes(candidate.recipe)
     )
       return { status: 'invalid', reason: 'source' };
     const checked = new Map<string, CoordinateApplication>(),
@@ -829,13 +844,16 @@ export function replayCoordinate(
     )
       return { status: 'invalid', reason: 'target' };
     if (ancestry.get(root.id)!.size + 1 !== checked.size) return { status: 'invalid', reason: 'ancestry' };
-    const expectedRecipe = candidate.applications.some((app) => app.binding.kind === 'area.edge-cross')
-      ? 'polygon-vector-area'
-      : root.binding.kind === 'area.from-parallelogram'
-        ? 'box-parallelogram'
-        : source.target.kind === 'section' && !Object.keys(source.divisions ?? {}).length
-          ? 'box-native-fan'
-          : 'box-affine-defined-fan';
+    const expectedRecipe =
+      root.binding.kind === 'area.from-axis-trapezoid'
+        ? 'axis-trapezoid'
+        : candidate.applications.some((app) => app.binding.kind === 'area.edge-cross')
+          ? 'polygon-vector-area'
+          : root.binding.kind === 'area.from-parallelogram'
+            ? 'box-parallelogram'
+            : source.target.kind === 'section' && !Object.keys(source.divisions ?? {}).length
+              ? 'box-native-fan'
+              : 'box-affine-defined-fan';
     if (candidate.recipe !== expectedRecipe) return { status: 'invalid', reason: 'target' };
     const polygon = candidate.applications.find((app) => app.output.kind === 'boundary')?.output;
     const plane = candidate.applications.find((app) => app.output.kind === 'plane')?.output;

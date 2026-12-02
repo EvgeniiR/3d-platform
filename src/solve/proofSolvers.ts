@@ -8,8 +8,8 @@ import { tr } from '../i18n/messages';
  * coordinates; a step states its conclusion in words beside the formula.
  */
 
-import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
-import { RAD_ONE, type Rad, radDiv, radIsOne, radIsZero, radSub, radToNumber } from '../math/rad';
+import { displayName, escapeName, radToTex, valueInContextTex, vecToTex } from '../math/format';
+import { RAD_ONE, type Rad, radDiv, radIsOne, radIsZero, radMul, radSub, radToNumber } from '../math/rad';
 import { type V3, vCross, vDot, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
 import { concurrency, concurrencyAnswer, concurrencyPointName, type ClaimKind } from './claims';
 import { coordinateSteps } from './constructedPoints';
@@ -268,43 +268,84 @@ function solveLinesSkew(input: SolveInput): SolveOutcome {
   const second = label(c1, c2);
   const between = vectorTex(a1, c1);
   const lines: Cue[] = [lineCue(a1, a2, 'a'), lineCue(c1, c2, 'b')];
-  const steps: SolutionStep[] = [
-    ...coordinateSteps(input, [a1, a2, c1, c2]),
-    directionStep(a1, a2, c1, c2, lines),
-    {
-      id: 'joining-vector',
-      title: tr('Вектор между точками прямых'),
-      lines: [vectorLine(a1, c1, ac)],
-      note: tr('Вектор от точки {{0}} прямой {{1}} к точке {{2}} прямой {{3}}.', [
-        displayName(a1.name),
-        first,
-        displayName(c1.name),
-        second,
-      ]),
-      cues: [...lines, { kind: 'vector', from: a1.position, to: c1.position, color: 'aux', label: label(a1, c1) }],
-    },
-    {
-      id: 'mixed-product',
-      title: tr('Смешанное произведение'),
-      // The determinant and its value on two lines: on one the row overflowed a phone's column.
-      lines: [
-        `\\left(${between},\\vec{a},\\vec{b}\\right)=${tripleDeterminantTex(ac, u, v)}`,
-        `\\left(${between},\\vec{a},\\vec{b}\\right)=${radToTex(triple)}\\ne 0`,
-      ],
-      note: tr(
-        'Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые {{0}} и {{1}} не лежат в одной плоскости. Значит, они скрещиваются.',
-        [first, second],
-      ),
-      cues: [...lines, { kind: 'vector', from: a1.position, to: c1.position, color: 'aux', label: label(a1, c1) }],
-    },
-  ];
+  const direction = directionStep(a1, a2, c1, c2, lines);
+  const flat = (['x', 'y', 'z'] as const).find(
+    (axis) =>
+      radIsZero(u[axis]) && !radIsZero(v[axis]) && (['x', 'y', 'z'] as const).every((other) => other === axis || radIsZero(v[other])),
+  );
+  const perpendicularMeet =
+    flat &&
+    (() => {
+      const [p, q] = (['x', 'y', 'z'] as const).filter((axis) => axis !== flat);
+      const minor = radSub(radMul(ac[p], u[q]), radMul(ac[q], u[p]));
+      if (radIsZero(minor)) return;
+      const level = radToTex(a1.position[flat]);
+      const pair = (v: V3) => `\\left(${radToTex(v[p])};\\ ${radToTex(v[q])}\\right)`;
+      const projected = { ...c1.position, [flat]: a1.position[flat] };
+      const factor = (value: Rad) => valueInContextTex(value, 'factor');
+      const firstProduct = `${factor(ac[p])}\\cdot${factor(u[q])}`;
+      const secondProduct = `${factor(ac[q])}\\cdot${factor(u[p])}`;
+      return {
+        id: 'skew-axis-plane',
+        title: tr('Пересечение с плоскостью {{0}} = {{1}}', [flat, level]),
+        lines: [
+          `${tex(a1, a2)}\\subset\\{${flat}=${level}\\}`,
+          `${tex(c1, c2)}\\cap\\{${flat}=${level}\\}=\\bigl\\{${vecToTex(projected)}\\bigr\\}`,
+          `(\\Delta ${p},\\Delta ${q}):\\quad ${pair(ac)},\\quad ${pair(u)}`,
+          `${firstProduct}-${secondProduct}=${radToTex(minor)}\\ne0`,
+        ],
+        note: tr(
+          'У {{0}} координата {{1}} постоянна, а у {{2}} меняется только она. Прямые непараллельны. Приращения от {{3}} до точки пересечения и вдоль {{0}} непропорциональны, поэтому единственная точка {{2}} в плоскости лежит вне {{0}}. Значит, прямые скрещиваются.',
+          [first, flat, second, displayName(a1.name)],
+        ),
+        cues: lines,
+      };
+    })();
+  const scene = input.scene;
+  const authoredCoordinates =
+    scene?.template === null &&
+    [a1, a2, c1, c2].every((point) => scene.points.some((source) => source.id === point.id && source.def.kind === 'coords'));
+  const steps: SolutionStep[] = perpendicularMeet
+    ? [...(authoredCoordinates ? [] : coordinateSteps(input, [a1, a2, c1, c2])), direction, perpendicularMeet]
+    : [
+        ...coordinateSteps(input, [a1, a2, c1, c2]),
+        direction,
+        {
+          id: 'joining-vector',
+          title: tr('Вектор между точками прямых'),
+          lines: [vectorLine(a1, c1, ac)],
+          note: tr('Вектор от точки {{0}} прямой {{1}} к точке {{2}} прямой {{3}}.', [
+            displayName(a1.name),
+            first,
+            displayName(c1.name),
+            second,
+          ]),
+          cues: [...lines, { kind: 'vector', from: a1.position, to: c1.position, color: 'aux', label: label(a1, c1) }],
+        },
+        {
+          id: 'mixed-product',
+          title: tr('Смешанное произведение'),
+          // The determinant and its value on two lines: on one the row overflowed a phone's column.
+          lines: [
+            `\\left(${between},\\vec{a},\\vec{b}\\right)=${tripleDeterminantTex(ac, u, v)}`,
+            `\\left(${between},\\vec{a},\\vec{b}\\right)=${radToTex(triple)}\\ne 0`,
+          ],
+          note: tr(
+            'Смешанное произведение не равно нулю: три вектора не лежат в одной плоскости, поэтому и прямые {{0}} и {{1}} не лежат в одной плоскости. Значит, они скрещиваются.',
+            [first, second],
+          ),
+          cues: [...lines, { kind: 'vector', from: a1.position, to: c1.position, color: 'aux', label: label(a1, c1) }],
+        },
+      ];
   return {
     ok: true,
     solution: {
       question: tr('Доказательство: прямые {{0}} и {{1}} скрещиваются', [first, second]),
       steps,
       answerText: tr('Прямые {{0}} и {{1}} скрещиваются', [first, second]),
-      answerTex: `\\left(${between},${vectorTex(a1, a2)},${vectorTex(c1, c2)}\\right)\\ne 0`,
+      answerTex: perpendicularMeet
+        ? `${tex(a1, a2)}\\cap ${tex(c1, c2)}=\\varnothing,\\quad ${tex(a1, a2)}\\nparallel ${tex(c1, c2)}`
+        : `\\left(${between},${vectorTex(a1, a2)},${vectorTex(c1, c2)}\\right)\\ne 0`,
       cues: lines,
       warnings: [],
     },

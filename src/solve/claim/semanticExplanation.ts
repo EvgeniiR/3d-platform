@@ -1,6 +1,7 @@
 /** Independent mathematical explanation boundary, before names, language and TeX. */
 import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSqrt, radSquare, radSub, RAD_ONE, type Rad } from '../../math/rad';
 import { exactCubeRoot } from '../../math/cubeRoot';
+import { octahedronDiagonal } from './octahedronDiagonal';
 import { rat } from '../../math/rational';
 import { definitionParents } from '../definitions/declarations';
 import {
@@ -11,9 +12,10 @@ import {
 } from './arithmeticWork';
 import { canonicalSurfaceTerms, factKey, immutable, stableKey } from './identity';
 import { claimPoints } from './truth';
+import { figureFaces } from './sectionTruth';
 import { renderTopologicalOrder } from './renderGraph';
 import { validateFigureSource } from '../rules/figureSources';
-import type { Application, Claim, EvidenceRef, ProofSnapshot, ReplayedProof } from './types';
+import type { Application, Claim, Cycle, EvidenceRef, LineRef, ProofSnapshot, ReplayedProof, Square } from './types';
 import type {
   CheckedSemanticExplanation,
   SemanticAssertion,
@@ -116,6 +118,34 @@ function buildFrame(snapshot: ProofSnapshot, proof: ReplayedProof) {
   };
 }
 
+/** Follow opposite sides of one or two of the source box's rectangular faces. */
+function boxEdgePath(first: LineRef, second: LineRef, faces: readonly Cycle[]): readonly LineRef[] | undefined {
+  const sameLine = (first: LineRef, second: LineRef) => first.every((id) => second.includes(id));
+  const opposite = (edge: LineRef) =>
+    faces.flatMap((face) => {
+      const at = face.findIndex((id, i) => sameLine(edge, [id, face[(i + 1) % face.length]]));
+      return face.length === 4 && at >= 0 ? [[face[(at + 2) % 4], face[(at + 3) % 4]] as LineRef] : [];
+    });
+  const neighbours = opposite(first);
+  if (neighbours.some((edge) => sameLine(edge, second))) return [first, second];
+  const middle = neighbours.find((edge) => opposite(edge).some((third) => sameLine(third, second)));
+  return middle && [first, middle, second];
+}
+
+/** The checked translation between the other two sides of this parallelogram pairs these diagonals. */
+function boxFaceDiagonals([a, b, c, d]: Square, faces: readonly Cycle[]): readonly [LineRef, LineRef] | undefined {
+  const faceOf = (p: string, q: string) =>
+    faces.find((face) => face.length === 4 && face.includes(p) && face[(face.indexOf(p) + 2) % 4] === q);
+  const first = faceOf(a, d);
+  const second = faceOf(b, c);
+  return first && second && first.every((id) => !second.includes(id))
+    ? [
+        [a, d],
+        [b, c],
+      ]
+    : undefined;
+}
+
 function inferenceDefinitions(snapshot: ProofSnapshot, app: Application, claims: readonly Claim[]): SemanticInference['definitions'] {
   const needed = new Set([...app.introduces, ...claims.flatMap((claim) => claimPoints(snapshot, claim))]);
   const established = new Set<string>();
@@ -193,6 +223,58 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         const terms = canonicalSurfaceTerms(surfaceSum.operands.map(({ claim }) => ({ coefficient: rat(1n), radicand: claim.value })));
         requireThat(terms && same(terms, surfaceSum.terms), 'surface sum differs from its original face-area operands');
       }
+      // A right angle in an interior square needs its construction named: the two sides need not belong to one face.
+      const rightAngleSquare = (() => {
+        const b = app.binding;
+        if ((b.kind !== 'metric.pythagoras' && b.kind !== 'area.right-triangle') || !snapshot.figure) return undefined;
+        const rightVertex = b.kind === 'metric.pythagoras' ? b.at : b.rightVertex;
+        const ends = b.kind === 'metric.pythagoras' ? [b.a, b.b] : b.triangle.filter((point) => point !== rightVertex);
+        const rightAngle = app.premises.find((ref) => frame.resolve(ref).kind === 'orthogonal-directions');
+        const producer = rightAngle && frame.applications.get(rightAngle.app);
+        for (const claim of producer?.outputs ?? []) {
+          if (claim.kind !== 'square') continue;
+          const square = claim.cycle,
+            at = square.indexOf(rightVertex);
+          if (at < 0 || ![square[(at + 1) % 4], square[(at + 3) % 4]].every((id) => ends.includes(id))) continue;
+          if (!figureFaces(snapshot.figure).some((face) => square.every((id) => face.includes(id)))) return square;
+        }
+      })();
+      const principalDiagonal = octahedronDiagonal(snapshot, frame.applications, app, rightAngleSquare);
+      const edgePath =
+        app.binding.kind === 'parallel.transitive' && snapshot.figure?.kind === 'box'
+          ? app.premises
+              .flatMap((ref) => {
+                const claim = frame.resolve(ref);
+                return claim.kind === 'parallel-directions' ? [boxEdgePath(claim.first, claim.second, figureFaces(snapshot.figure!))] : [];
+              })
+              .find((path) => path !== undefined)
+          : undefined;
+      const diagonals =
+        app.binding.kind === 'section.parallelogram' &&
+        snapshot.figure?.kind === 'box' &&
+        app.premises.some(
+          (ref) => frame.resolve(ref).kind === 'equal-directed-segments' && frame.applications.get(ref.app)?.rule === 'definition.box',
+        )
+          ? boxFaceDiagonals(app.binding.cycle, figureFaces(snapshot.figure))
+          : undefined;
+      const pyramidSectionChord = (() => {
+        const { binding } = app,
+          figure = snapshot.figure;
+        if (
+          binding.kind !== 'section.boundary' ||
+          binding.cycle.length !== 3 ||
+          (figure?.kind !== 'regular-pyramid' && figure?.kind !== 'general-pyramid') ||
+          !binding.cycle.includes(figure.apex)
+        )
+          return;
+        const base = figure.kind === 'regular-pyramid' ? figure.base : figure.base.cycle;
+        const side = binding.faces.findIndex(
+          (face) => factKey({ kind: 'convex-polygon', cycle: face }) === factKey({ kind: 'convex-polygon', cycle: base }),
+        );
+        if (side < 0) return;
+        const chord = [binding.cycle[side], binding.cycle[(side + 1) % 3]] as const;
+        if (!chord.includes(figure.apex)) return { apex: figure.apex, chord };
+      })();
       const inference: SemanticInference = {
         owner: app.id,
         rule: app.rule,
@@ -210,6 +292,11 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
           ? { source: { id: app.binding.source, fact: snapshot.sources[app.binding.source] } }
           : {}),
         ...(surfaceSum ? { surfaceSum } : {}),
+        ...(pyramidSectionChord ? { pyramidSectionChord } : {}),
+        ...(edgePath ? { boxEdgePath: edgePath } : {}),
+        ...(diagonals ? { boxFaceDiagonals: diagonals } : {}),
+        ...(rightAngleSquare ? { rightAngleSquare } : {}),
+        ...(principalDiagonal ? { octahedronDiagonal: principalDiagonal } : {}),
       };
       return frame.own({ assertions, inference });
     });
@@ -464,6 +551,17 @@ export function checkSemanticExplanation(
       const original = canonical.inferences.find((value) => value.owner === inference.owner)!;
       requireThat(inference.rule === original.rule && same(inference.binding, original.binding), 'altered theorem roles');
       requireThat(same(inference.surfaceSum, original.surfaceSum), 'altered surface-area operands or formal radical sum');
+      requireThat(!inference.boxEdgePath || same(inference.boxEdgePath, original.boxEdgePath), 'altered chain of opposite box edges');
+      requireThat(!inference.boxFaceDiagonals || same(inference.boxFaceDiagonals, original.boxFaceDiagonals), 'altered box face diagonals');
+      requireThat(
+        !inference.pyramidSectionChord || same(inference.pyramidSectionChord, original.pyramidSectionChord),
+        'altered pyramid section chord',
+      );
+      requireThat(!inference.rightAngleSquare || same(inference.rightAngleSquare, original.rightAngleSquare), 'altered right-angle square');
+      requireThat(
+        !inference.octahedronDiagonal || same(inference.octahedronDiagonal, original.octahedronDiagonal),
+        'altered octahedron diagonal or stated equatorial edge',
+      );
       requireThat(
         same(inference.source, original.source) && same(inference.definitions, original.definitions),
         'altered source or construction declaration',

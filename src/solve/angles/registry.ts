@@ -16,7 +16,7 @@ import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
 import { volumeBoxCorners } from '../rules/boxCornersVolume';
-import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
+import { regularDiameter, regularDiameterIncidence, regularHexagonDiameter } from '../rules/regularDiameter';
 import { angleDihedralRealization } from '../rules/dihedralRealization';
 import {
   sectionPlaneDefinition,
@@ -55,6 +55,7 @@ const composedRules: RuleRegistry = [
   definitionOctahedron,
   regularCentralAngle,
   regularChord,
+  regularHexagonDiameter,
   regularDiameter,
   regularDiameterIncidence,
   ...SECTION_SHAPE_RULES,

@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
 import { coordinateList } from '../i18n/numbers';
 
 import { type Plane } from '../geometry/section';
-import { type Rad, radAbs, radFromRat, radIsOne, radIsZero, radMul, radNeg, radSign } from '../math/rad';
+import { type Rad, radAbs, radEq, radFromRat, radIsOne, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import {
   planeEquationTex,
   radToTex,
@@ -16,7 +16,7 @@ import {
   lengthAnswer,
 } from '../math/format';
 import { rat } from '../math/rational';
-import { type V3, vCross, vDot, vIsZero, vSub, vTriple } from '../math/vec3';
+import { vCross, vDot, vEq, vIsZero, vSub, vTriple } from '../math/vec3';
 import {
   absTex,
   crossDeterminantTex,
@@ -29,11 +29,12 @@ import {
 } from './helpers';
 import { type Cue, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
 import { coordinateSteps } from './constructedPoints';
+import { coordinateTetrahedronFraction } from './coordinateTetrahedronFractions';
 import { normalOfPlane, planeOutline, vectorLine } from './planeSteps';
 import { coordinateSymbols } from './dimensions';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
-import { arrowTip, dividedTex } from './coordinateShared';
+import { arrowTip, dividedTex, substituteEquation } from './coordinateShared';
 
 /**
  * `Ax + By + Cz + D` with exact coefficients that need not be integers: a term subtracted as
@@ -52,25 +53,50 @@ function irrationalEquationTex(terms: readonly (readonly [Rad, string])[]): stri
   return parts.join('') || '0';
 }
 
-/** Substitution of a point's coordinates into Ax + By + Cz + D: 2·0 − 1·4 + 2·6 − 4 */
-export function substituteEquation(a: bigint, b: bigint, c: bigint, d: bigint, point: V3, explicit = false): string {
-  const parts: string[] = [];
-  const push = (coefficient: bigint, value: Rad) => {
-    if (coefficient === 0n) return;
-    const sign = coefficient < 0n ? '-' : parts.length === 0 ? '' : '+';
-    const abs = coefficient < 0n ? -coefficient : coefficient;
-    // In a distance formula every coefficient is written: `4·3 − 3·0 + 1·12 + 0`, not `… + 12`.
-    const multiplier = abs === 1n && !explicit ? '' : `${abs}\\cdot`;
-    parts.push(`${sign}${multiplier}${factorTex(value)}`);
+/** Equal intercepts on two axes give equal coefficients, so just one coefficient remains to find. */
+function equalInterceptStep(
+  points: readonly Pt[],
+  [a, b, c, d]: readonly bigint[],
+  variables: ReturnType<typeof coordinateSymbols>,
+  cues: Cue[],
+): SolutionStep | undefined {
+  const axes = ['x', 'y', 'z'] as const;
+  const intercepts = points.flatMap((point) => {
+    const nonzero = axes.filter((axis) => !radIsZero(point.position[axis]));
+    return nonzero.length === 1 ? [{ point, axis: nonzero[0] }] : [];
+  });
+  if (intercepts.length !== 2) return undefined;
+  const [first, second] = intercepts;
+  if (first.axis === second.axis) return undefined;
+  const intercept = first.point.position[first.axis];
+  if (!radEq(intercept, second.point.position[second.axis])) return undefined;
+
+  const third = points.find((point) => point !== first.point && point !== second.point)!;
+  const axis = axes.find((axis) => axis !== first.axis && axis !== second.axis)!;
+  const coefficients = { x: a, y: b, z: c };
+  if (coefficients[first.axis] !== 1n || coefficients[second.axis] !== 1n || radIsZero(third.position[axis])) return undefined;
+
+  const [u, v, w] = [first.axis, second.axis, axis].map((component) => variables[axes.indexOf(component)]);
+  const p = factorTex(third.position[first.axis]);
+  const q = factorTex(third.position[second.axis]);
+  const r = factorTex(third.position[axis]);
+  const cutoff = radToTex(intercept);
+  return {
+    id: 'equal-intercepts',
+    title: tr('Уравнение плоскости по точкам на осях'),
+    lines: [
+      `p${u}+q${v}+r${w}=s`,
+      `${escapeName(first.point.name)}:\\ ${cutoff}p=s,\\quad ${escapeName(second.point.name)}:\\ ${cutoff}q=s`,
+      `p=q=1,\\quad s=${cutoff}`,
+      `${escapeName(third.name)}:\\ ${p}+${q}+r\\cdot${r}=${cutoff},\\quad r=${coefficients[axis]}`,
+      planeEquationTex(a, b, c, d, variables),
+    ],
+    note: tr(
+      'Подстановка точек {{0}} и {{1}} даёт p = q. Если p = 0, то q = s = 0, а точка {{2}} вынуждает и r = 0. Поэтому можно разделить уравнение на p, а затем найти r подстановкой координат {{2}}.',
+      [displayName(first.point.name), displayName(second.point.name), displayName(third.name)],
+    ),
+    cues,
   };
-  push(a, point.x);
-  push(b, point.y);
-  push(c, point.z);
-  // A zero free term is written too, so that no summand can be mistaken for it.
-  if (d !== 0n || (explicit && parts.length > 0)) {
-    parts.push(`${d < 0n ? '-' : parts.length === 0 ? '' : '+'}${d < 0n ? -d : d}`);
-  }
-  return parts.length > 0 ? parts.join('') : '0';
 }
 
 export function solvePlaneEquation(input: SolveInput): SolveOutcome {
@@ -99,45 +125,57 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
   ];
   const pointCue = (point: Pt): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'b' });
 
-  const steps: SolutionStep[] = coordinateSteps(input, [p, q, r]);
-  steps.push({
-    id: 'plane-normal',
-    title: tr('Нормаль плоскости'),
-    lines: [vectorLine(p, q, vSub(q.position, p.position)), vectorLine(p, r, vSub(r.position, p.position)), ...normal.lines],
-    // The «Уравнение плоскости» step that follows says the coefficients are the normal's
-    // coordinates; repeating it here made the longest note in the whole task book.
-    note: normal.note,
-    cues: planeCues,
-  });
+  const variables = coordinateSymbols(input.scale);
+  const interceptStep =
+    integers && equalInterceptStep([p, q, r], integers, variables, [...planeCues, pointCue(p), pointCue(q), pointCue(r)]);
+  const coordinates = coordinateSteps(input, [p, q, r]);
+  const [frame, vertices] = coordinates;
+  const steps =
+    interceptStep && coordinates.length === 2 && frame.id === 'coordinate-frame' && vertices.id === 'coordinate-box'
+      ? [{ ...vertices, note: [frame.note, vertices.note].filter(Boolean).join(' ') }]
+      : coordinates;
+  if (interceptStep) steps.push(interceptStep);
+  else
+    steps.push({
+      id: 'plane-normal',
+      title: tr('Нормаль плоскости'),
+      lines: [vectorLine(p, q, vSub(q.position, p.position)), vectorLine(p, r, vSub(r.position, p.position)), ...normal.lines],
+      // The «Уравнение плоскости» step that follows says the coefficients are the normal's
+      // coordinates; repeating it here made the longest note in the whole task book.
+      note: normal.note,
+      cues: planeCues,
+    });
 
   let answerTex: string;
   if (integers) {
     const [A, B, C, D] = integers;
-    steps.push({
-      id: 'free-term',
-      title: tr('Свободный член'),
-      lines: [
-        // The free term is `d`, a lowercase letter: `D` is a vertex of the figure in half of these tasks.
-        planeEquationTex(A, B, C, 0n, coordinateSymbols(input.scale)).replace(/\s*=\s*0$/, '+d=0'),
-        `${escapeName(p.name)}:\\ ${substituteEquation(A, B, C, 0n, p.position)}+d=0`,
-        `d=${radToTex(dValue)}`,
-        planeEquationTex(A, B, C, D, coordinateSymbols(input.scale)),
-      ],
-      note: tr(
-        'Коэффициенты при {{0}}, {{1}}, {{2}} — координаты нормали n. Свободный член d находим, подставив в уравнение координаты точки {{3}} плоскости.',
-        [...coordinateSymbols(input.scale), displayName(p.name)],
-      ),
-      // Exactly this point is substituted — it is the one highlighted among the three.
-      cues: [...planeCues, pointCue(p)],
-    });
-    steps.push({
-      id: 'check',
-      title: tr('Проверка'),
-      lines: [p, q, r].map((point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`),
-      note: tr('Подставляем каждую из трёх точек — все они должны обращать уравнение в верное равенство.'),
-      cues: [...planeCues, pointCue(p), pointCue(q), pointCue(r)],
-    });
-    answerTex = planeEquationTex(A, B, C, D, coordinateSymbols(input.scale));
+    if (!interceptStep)
+      steps.push({
+        id: 'free-term',
+        title: tr('Свободный член'),
+        lines: [
+          // The free term is `d`, a lowercase letter: `D` is a vertex of the figure in half of these tasks.
+          planeEquationTex(A, B, C, 0n, variables).replace(/\s*=\s*0$/, '+d=0'),
+          `${escapeName(p.name)}:\\ ${substituteEquation(A, B, C, 0n, p.position)}+d=0`,
+          `d=${D}`,
+          planeEquationTex(A, B, C, D, variables),
+        ],
+        note: tr(
+          'Коэффициенты при {{0}}, {{1}}, {{2}} — координаты нормали n. Свободный член d находим, подставив в уравнение координаты точки {{3}} плоскости.',
+          [...variables, displayName(p.name)],
+        ),
+        // Exactly this point is substituted — it is the one highlighted among the three.
+        cues: [...planeCues, pointCue(p)],
+      });
+    if (!interceptStep)
+      steps.push({
+        id: 'check',
+        title: tr('Проверка'),
+        lines: [p, q, r].map((point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`),
+        note: tr('Подставляем каждую из трёх точек — все они должны обращать уравнение в верное равенство.'),
+        cues: [...planeCues, pointCue(p), pointCue(q), pointCue(r)],
+      });
+    answerTex = planeEquationTex(A, B, C, D, variables);
   } else {
     const n = normal.normal;
     const [x, y, z] = coordinateSymbols(input.scale);
@@ -282,59 +320,112 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
 }
 
 export function solveTetrahedronVolume(input: SolveInput): SolveOutcome {
+  const fraction = coordinateTetrahedronFraction(input);
+  if (fraction) return fraction;
   const [a, b, c, d] = input.slots.tetra;
   const ab = vSub(b.position, a.position);
   const ac = vSub(c.position, a.position);
   const ad = vSub(d.position, a.position);
   const triple = vTriple(ab, ac, ad);
 
-  const steps: SolutionStep[] = coordinateSteps(input, [a, b, c, d]);
-  steps.push({
-    id: 'edge-vectors',
-    title: tr('Векторы из одной вершины'),
-    lines: [vectorLine(a, b, ab), vectorLine(a, c, ac), vectorLine(a, d, ad)],
-    note:
-      tr('Три ребра тетраэдра, выходящие из вершины {{0}}, берём как векторы — разности координат конца и начала. ', [
-        displayName(a.name),
-      ]) + tr('На них строится параллелепипед, шестую часть объёма которого и занимает тетраэдр.'),
-    cues: [
-      { kind: 'vector', from: a.position, to: b.position, color: 'a' },
-      { kind: 'vector', from: a.position, to: c.position, color: 'b' },
-      { kind: 'vector', from: a.position, to: d.position, color: 'aux' },
-    ],
-  });
-
+  const scene = input.scene;
+  const authored =
+    scene &&
+    !scene.template &&
+    [a, b, c, d].every(
+      (point) =>
+        scene.points.some(({ id, def }) => id === point.id && def.kind === 'coords') &&
+        input.allPoints?.some(({ id, position }) => id === point.id && vEq(position, point.position)),
+    );
+  const levelBase = radIsZero(ab.z) && radIsZero(ac.z) && !radIsZero(triple);
+  const steps: SolutionStep[] = authored && levelBase ? [] : coordinateSteps(input, [a, b, c, d]);
   const faces: Cue[] = [
     { kind: 'polygon', points: [a.position, b.position, c.position], color: 'result', filled: true },
     { kind: 'polygon', points: [a.position, b.position, d.position], color: 'result', filled: true },
     { kind: 'polygon', points: [a.position, c.position, d.position], color: 'result', filled: true },
     { kind: 'polygon', points: [b.position, c.position, d.position], color: 'result', filled: true },
   ];
-
-  steps.push({
-    id: 'triple-product',
-    title: tr('Смешанное произведение'),
-    lines: [
-      `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${tripleDeterminantTex(ab, ac, ad)}`,
-      `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${radToTex(triple)}`,
-    ],
-    note: radIsZero(triple)
-      ? tr('Смешанное произведение равно нулю — четыре точки лежат в одной плоскости, объём нулевой.')
-      : tr('Модуль смешанного произведения — объём параллелепипеда на этих трёх векторах.'),
-    cues: faces,
-  });
-
   const volume = scaleExact(radAbs(triple), rat(1n, 6n));
-  steps.push({
-    id: 'volume',
-    title: tr('Объём'),
-    lines: [
-      `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right|`,
-      `V = ${dividedTex(absTex(triple), '6')} = ${volume.tex}`,
-    ],
-    note: tr('Объём тетраэдра — шестая часть объёма параллелепипеда.'),
-    cues: faces,
-  });
+  if (levelBase) {
+    const z = coordinateSymbols(input.scale)[2];
+    const area = scaleExact(radAbs(radSub(radMul(ab.x, ac.y), radMul(ab.y, ac.x))), rat(1n, 2n));
+    const height = radAbs(ad.z);
+    const baseName = [a, b, c].map(({ name }) => escapeName(name)).join('');
+    const baseArea = `S_{${baseName}}`;
+    const baseLabel = [a, b, c].map(({ name }) => displayName(name)).join('');
+    steps.push({
+      id: 'tetrahedron-base-area',
+      title: tr('Площадь основания {{0}}', [baseLabel]),
+      lines: [
+        `${z}=${radToTex(a.position.z)}`,
+        vectorLine(a, b, ab),
+        vectorLine(a, c, ac),
+        `${baseArea}=\\dfrac{1}{2}\\left|\\begin{vmatrix}${radToTex(ab.x)} & ${radToTex(ab.y)}\\\\${radToTex(ac.x)} & ${radToTex(ac.y)}\\end{vmatrix}\\right|`,
+        `${baseArea}=\\dfrac{\\left|${factorTex(ab.x)}\\cdot ${factorTex(ac.y)}-${factorTex(ab.y)}\\cdot ${factorTex(ac.x)}\\right|}{2}=${area.tex}`,
+      ],
+      note: tr(
+        'У трёх вершин {{0}} одинаковая высотная координата. В этой горизонтальной плоскости модуль определителя двух векторов из {{1}} даёт площадь параллелограмма. Треугольник занимает его половину.',
+        [baseLabel, displayName(a.name)],
+      ),
+      cues: [
+        faces[0],
+        { kind: 'vector', from: a.position, to: b.position, color: 'a' },
+        { kind: 'vector', from: a.position, to: c.position, color: 'b' },
+      ],
+    });
+    const heightFoot = { ...d.position, z: a.position.z };
+    steps.push({
+      id: 'volume',
+      title: tr('Высота и объём тетраэдра'),
+      lines: [
+        `h=\\left|${z}_{${escapeName(d.name)}}-${z}_{${escapeName(a.name)}}\\right|=\\left|${radToTex(d.position.z)}-${valueInContextTex(a.position.z, 'subtrahend')}\\right|=${radToTex(height)}`,
+        `V=\\dfrac{${baseArea}\\cdot h}{3}=\\dfrac{${valueInContextTex(area, 'factor')}\\cdot ${factorTex(height)}}{3}=${volume.tex}`,
+      ],
+      note: tr(
+        'Расстояние до горизонтального основания равно модулю разности высотных координат. Умножаем площадь основания на эту высоту и делим на три.',
+      ),
+      cues: [faces[0], { kind: 'segment', from: d.position, to: heightFoot, label: 'h', color: 'b', dashed: true }],
+    });
+  } else {
+    steps.push({
+      id: 'edge-vectors',
+      title: tr('Векторы из одной вершины'),
+      lines: [vectorLine(a, b, ab), vectorLine(a, c, ac), vectorLine(a, d, ad)],
+      note:
+        tr('Три ребра тетраэдра, выходящие из вершины {{0}}, берём как векторы — разности координат конца и начала. ', [
+          displayName(a.name),
+        ]) + tr('На них строится параллелепипед, шестую часть объёма которого и занимает тетраэдр.'),
+      cues: [
+        { kind: 'vector', from: a.position, to: b.position, color: 'a' },
+        { kind: 'vector', from: a.position, to: c.position, color: 'b' },
+        { kind: 'vector', from: a.position, to: d.position, color: 'aux' },
+      ],
+    });
+
+    steps.push({
+      id: 'triple-product',
+      title: tr('Смешанное произведение'),
+      lines: [
+        `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${tripleDeterminantTex(ab, ac, ad)}`,
+        `\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right) = ${radToTex(triple)}`,
+      ],
+      note: radIsZero(triple)
+        ? tr('Смешанное произведение равно нулю — четыре точки лежат в одной плоскости, объём нулевой.')
+        : tr('Модуль смешанного произведения — объём параллелепипеда на этих трёх векторах.'),
+      cues: faces,
+    });
+
+    steps.push({
+      id: 'volume',
+      title: tr('Объём'),
+      lines: [
+        `V = \\dfrac{1}{6}\\left|\\left(${vectorTex(a, b)}, ${vectorTex(a, c)}, ${vectorTex(a, d)}\\right)\\right|`,
+        `V = ${dividedTex(absTex(triple), '6')} = ${volume.tex}`,
+      ],
+      note: tr('Объём тетраэдра — шестая часть объёма параллелепипеда.'),
+      cues: faces,
+    });
+  }
 
   return {
     ok: true,

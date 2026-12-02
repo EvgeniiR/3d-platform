@@ -206,6 +206,31 @@ function buildDerivation(
   };
 }
 
+/** The directed fraction measured from either endpoint of an authored line division. */
+export function divisionParameterReading(def: Extract<PointDef, { kind: 'midpoint' | 'ratio' | 'on-line' }>, reverse = false) {
+  if (def.kind === 'ratio') {
+    const m = parseExact(reverse ? def.n : def.m),
+      n = parseExact(reverse ? def.m : def.n);
+    const t = radDiv(m, radAdd(m, n));
+    return t && { t, row: `t=${quotientValueTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`], radToTex(t))}` };
+  }
+  const given = def.kind === 'midpoint' ? parseExact('1/2') : parseExact(def.t);
+  const t = reverse ? radSub(RAD_ONE, given) : given;
+  const expression = reverse && def.kind === 'on-line' ? `1-${valueInContextTex(given, 'subtrahend')}=` : '';
+  return { t, row: `t=${expression}${radToTex(t)}` };
+}
+
+/** The coordinate substitution for P = A + t AB, including a wide pair of triples. */
+export function affinePointCoordinateRow(point: Pt, a: Pt, b: Pt, t: Rad): string {
+  const factor = valueInContextTex(t, 'factor');
+  return equalityChainTex([
+    escapeName(point.name),
+    `${escapeName(a.name)}+${factor}\\,${vectorTex(a, b)}`,
+    hangingSumTex(vecToTex(a.position), `${factor}\\,${vecToTex(vSub(b.position, a.position))}`),
+    vecToTex(point.position),
+  ]);
+}
+
 function simpleDerivation(
   point: Pt,
   def: Derived,
@@ -229,27 +254,15 @@ function simpleDerivation(
       b = at(def.b);
     if (!a || !b) return null;
     refs = [a, b];
-    let t = RAD_ONE;
-    if (def.kind === 'midpoint') t = parseExact('1/2');
-    if (def.kind === 'on-line') t = parseExact(def.t);
-    if (def.kind === 'ratio') {
-      const m = parseExact(def.m),
-        n = parseExact(def.n);
-      const value = radDiv(m, radAdd(m, n));
-      if (!value) return null;
-      t = value;
-      lines.push(`t=${quotientValueTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`], radToTex(t))}`);
-    }
+    const division = divisionParameterReading(def);
+    if (!division) return null;
+    const { t } = division;
+    if (def.kind === 'ratio') lines.push(division.row);
     position = vAdd(a.position, vScale(vSub(b.position, a.position), t));
     lines.push(
       def.kind === 'midpoint'
         ? equalityChainTex([name, `\\dfrac{${text(a)}+${text(b)}}2`, averageSubstitutionTex([coord(a), coord(b)]), coord(point)])
-        : equalityChainTex([
-            name,
-            `${text(a)}+${valueInContextTex(t, 'factor')}\\,\\overrightarrow{${text(a)}${text(b)}}`,
-            hangingSumTex(coord(a), `${valueInContextTex(t, 'factor')}\\,${vecToTex(vSub(b.position, a.position))}`),
-            coord(point),
-          ]),
+        : affinePointCoordinateRow(point, a, b, t),
     );
     note =
       def.kind === 'midpoint'
@@ -571,6 +584,43 @@ function averageSubstitutionTex(parts: string[]): string {
   return `\\bigl(${parts.join('\\\\&{}+')}\\bigr):${parts.length}`;
 }
 
+type CoordinateAxis = keyof V3;
+
+/** Two independent divisions along the same coordinate direction use one common explanation. */
+function groupParallelDivisions(
+  derivations: SolutionStep[],
+  readings: ReadonlyMap<string, { axis: CoordinateAxis; name: string; lines: string[] }>,
+): SolutionStep[] {
+  const groups: SolutionStep[] = [];
+  const aliases = new Map<string, string>();
+  for (let index = 0; index < derivations.length; index++) {
+    const step = derivations[index];
+    const first = readings.get(step.id);
+    const next = derivations[index + 1];
+    const second = next && readings.get(next.id);
+    if (!first || !second || first.axis !== second.axis) {
+      groups.push(step);
+      continue;
+    }
+    aliases.set(next.id, step.id);
+    groups.push({
+      ...step,
+      title: tr('Координаты точек {{0}}', [`${first.name}, ${second.name}`]),
+      lines: [...first.lines, ...second.lines],
+      note: tr(
+        'Вдоль каждого из этих отрезков меняется только координата {{0}}. Для отношения m : n берём долю t = m/(m+n) от первого конца. К его координате прибавляем эту долю разности координат концов.',
+        [first.axis],
+      ),
+      cues: [...step.cues, ...next.cues],
+    });
+    index++;
+  }
+  return groups.map((step) => {
+    if (!step.dependsOn?.some((id) => aliases.has(id))) return step;
+    return { ...step, dependsOn: [...new Set(step.dependsOn.map((id) => aliases.get(id) ?? id))] };
+  });
+}
+
 export function coordinateSteps(input: SolveInput, points: readonly Pt[]): SolutionStep[] {
   const scene = input.scene;
   const sceneById = new Map((scene?.points ?? []).map((point) => [point.id, point]));
@@ -582,6 +632,7 @@ export function coordinateSteps(input: SolveInput, points: readonly Pt[]): Solut
 
   const given: Pt[] = [];
   const derivations: SolutionStep[] = [];
+  const parallelDivisions = new Map<string, { axis: CoordinateAxis; name: string; lines: string[] }>();
   const introducedBefore = new Set<string>();
   const settled = new Set<string>();
   const visiting = new Set<string>();
@@ -599,6 +650,29 @@ export function coordinateSteps(input: SolveInput, points: readonly Pt[]): Solut
     visiting.delete(point.id);
     settled.add(point.id);
     const prerequisites = built.refs.flatMap((ref) => derivations.filter((step) => step.id === `derive-${ref.id}`).map((step) => step.id));
+    if (def?.kind === 'ratio' && !prerequisites.length && !built.before?.length) {
+      const [a, b] = built.refs;
+      const delta = vSub(b.position, a.position);
+      const axes = (['x', 'y', 'z'] as const).filter((axis) => !radIsZero(delta[axis]));
+      const division = divisionParameterReading(def);
+      if (axes.length === 1 && division) {
+        const [axis] = axes;
+        const symbol = escapeName(point.name);
+        const term = `${valueInContextTex(division.t, 'factor')}\\cdot ${valueInContextTex(delta[axis], 'factor')}`;
+        const sum = radIsZero(a.position[axis]) ? term : `${radToTex(a.position[axis])}+${term}`;
+        const scalar = `${axis}_{${symbol}}=${sum}=${radToTex(point.position[axis])}`;
+        const coordinates = `${symbol}=${vecToTex(point.position)}`;
+        const combined = `${scalar},\\quad ${coordinates}`;
+        parallelDivisions.set(built.step.id, {
+          axis,
+          name: displayName(point.name),
+          lines: [
+            division.row.replace(/^t/, `t_{${symbol}}`),
+            ...(approximateWidth(combined) <= CHAIN_GLYPHS ? [combined] : [scalar, coordinates]),
+          ],
+        });
+      }
+    }
     for (const step of built.before ?? []) {
       if (introducedBefore.has(step.id)) continue;
       introducedBefore.add(step.id);
@@ -615,5 +689,5 @@ export function coordinateSteps(input: SolveInput, points: readonly Pt[]): Solut
   for (const point of points) visit(point);
   const frame = templateCoordinateSteps(input, given);
   const remaining = given.filter((point) => !frame.derivedIds.has(point.id));
-  return [...frame.steps, ...coordinateListSteps(remaining, input.scale), ...derivations];
+  return [...frame.steps, ...coordinateListSteps(remaining, input.scale), ...groupParallelDivisions(derivations, parallelDivisions)];
 }

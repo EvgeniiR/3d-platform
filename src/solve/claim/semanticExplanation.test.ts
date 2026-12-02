@@ -71,9 +71,10 @@ describe('independent semantic explanation contract', () => {
 
   it('checks the same replayed DAG under every caller application order without accepting invalid edges', () => {
     const { snapshot, proof, proposal, root } = fixture();
-    const permutations = <T>(items: readonly T[]): T[][] => items.length
-      ? items.flatMap((item, at) => permutations(items.filter((_, index) => index !== at)).map((rest) => [item, ...rest]))
-      : [[]];
+    const permutations = <T>(items: readonly T[]): T[][] =>
+      items.length
+        ? items.flatMap((item, at) => permutations(items.filter((_, index) => index !== at)).map((rest) => [item, ...rest]))
+        : [[]];
     const before = stableKey(proof);
     for (const applications of permutations(proof.applications)) {
       const reordered = { ...proof, applications };
@@ -81,14 +82,23 @@ describe('independent semantic explanation contract', () => {
     }
     expect(stableKey(proof)).toBe(before);
     const leaf = proof.applications[0];
-    const cyclic = { ...proof, applications: proof.applications.map((app) =>
-      app.id === leaf.id ? { ...leaf, premises: [ref(leaf)] } : app) };
+    const cyclic = {
+      ...proof,
+      applications: proof.applications.map((app) => (app.id === leaf.id ? { ...leaf, premises: [ref(leaf)] } : app)),
+    };
     expect(() => checkSemanticExplanation(snapshot, cyclic, proposal)).toThrow(/cyclic mathematical proof/);
     const missing = { ...proof, applications: proof.applications.filter((app) => app.id !== leaf.id) };
     expect(() => checkSemanticExplanation(snapshot, missing, proposal)).toThrow(/foreign conclusion evidence/);
-    for (const wrong of [{ ...root.premises[0], fact: 'foreign' }, { ...root.premises[0], output: 99 }]) {
-      const foreign = { ...proof, applications: proof.applications.map((app) =>
-        app.id === root.id ? { ...root, premises: [wrong, ...root.premises.slice(1)] } : app) };
+    for (const wrong of [
+      { ...root.premises[0], fact: 'foreign' },
+      { ...root.premises[0], output: 99 },
+    ]) {
+      const foreign = {
+        ...proof,
+        applications: proof.applications.map((app) =>
+          app.id === root.id ? { ...root, premises: [wrong, ...root.premises.slice(1)] } : app,
+        ),
+      };
       expect(() => checkSemanticExplanation(snapshot, foreign, proposal)).toThrow(/foreign conclusion evidence/);
     }
   });
@@ -104,6 +114,27 @@ describe('independent semantic explanation contract', () => {
       claim: { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] },
     });
     expect(() => checkSemanticExplanation(snapshot, proof, wrongDirection)).toThrow(/altered assertion/);
+    const inventedDiagonals = copy(proposal);
+    Object.assign(inventedDiagonals.nodes[1].inferences[0], {
+      boxFaceDiagonals: [
+        ['A', 'B'],
+        ['C', 'D'],
+      ],
+    });
+    expect(() => checkSemanticExplanation(snapshot, proof, inventedDiagonals)).toThrow(/altered box face diagonals/);
+    const inventedOctahedron = copy(proposal);
+    Object.assign(inventedOctahedron.nodes[1].inferences[0], {
+      octahedronDiagonal: { base: ['A', 'B', 'C', 'D'], diagonal: ['A', 'C'], edge: ['A', 'B'], squaredEdge: q('1') },
+    });
+    expect(() => checkSemanticExplanation(snapshot, proof, inventedOctahedron)).toThrow(/altered octahedron diagonal/);
+    const inventedEdgePath = copy(proposal);
+    Object.assign(inventedEdgePath.nodes[1].inferences[0], {
+      boxEdgePath: [
+        ['A', 'B'],
+        ['C', 'D'],
+      ],
+    });
+    expect(() => checkSemanticExplanation(snapshot, proof, inventedEdgePath)).toThrow(/altered chain of opposite box edges/);
     const wrongPremise = copy(proposal);
     Object.assign(wrongPremise.nodes[1].inferences[0].premises[0], {
       claim: { kind: 'orthogonal-directions', first: ['A', 'B'], second: ['A', 'D'] },

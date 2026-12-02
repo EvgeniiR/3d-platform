@@ -196,7 +196,13 @@ export function createAngleMetricTemplate(snapshot: ProofSnapshot, proof: Replay
         lines.push(`${line([at, a])}=${line([at, b])}=${line([a, b])}`, `\\theta=\\angle ${tex(a)}${tex(at)}${tex(b)}=60^\\circ`);
         segments.push([at, a], [at, b], [a, b]);
         angles.push({ at, first: a, second: b });
-        notes.push(tr('Длины трёх сторон равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'));
+        notes.push(
+          inputs[0]?.kind === 'square'
+            ? tr('Стороны треугольника {{0}} — диагонали равных квадратов. Поэтому {{0}} равносторонний и каждый его угол равен 60°.', [
+                [a, at, b].map(plain).join(''),
+              ])
+            : tr('Длины трёх сторон равны и положительны. Треугольник равносторонний, поэтому каждый его угол равен 60°.'),
+        );
         break;
       }
       case 'angle.scaled-rays': {

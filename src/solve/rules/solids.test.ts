@@ -7,7 +7,7 @@ import { holds } from '../claim/truth';
 import type { Claim, PointRecord, RuleBinding, Triple } from '../claim/types';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { sectionNativeFaces } from './sectionIncidence';
-import { SOLID_RULES, solidPrismVolume, solidPyramidVolume } from './solids';
+import { SOLID_RULES, solidPrismVolume, solidPyramidVolume, pyramidStatedHeightVolume } from './solids';
 
 type SolidBinding = Extract<RuleBinding, { kind: 'solid.prism-volume' | 'solid.pyramid-volume' }>;
 const areaFactors: Record<string, string> = { '3': '3', '4': '16', '6': '108', '8': '64*(3+2*sqrt(2))', '12': '144*(7+4*sqrt(3))' };
@@ -118,7 +118,45 @@ describe('native whole-solid volume theorems', () => {
       expect([...f.rule.propose({ snapshot: f.snapshot, facts: [], spend: () => true })]).toEqual([]);
       expect(f.rule).toMatchObject({ family: 'formula', chapter: 'volumes', cost: 3, print: 'step' });
     }
-    expect(SOLID_RULES).toHaveLength(2);
+    expect(SOLID_RULES).toEqual([solidPrismVolume, solidPyramidVolume, pyramidStatedHeightVolume]);
+  });
+
+  it('accepts the original pyramid height for its own base without a constructed foot', () => {
+    for (const n of ['3', '4', '6', '8', '12'])
+      for (const scale of ['1/3', '1', 'sqrt(2)']) {
+        const f = fixture('pyramid', n, scale);
+        const { base, apex } = f.binding;
+        const binding = { kind: 'solid.pyramid-stated-height-volume' as const, base, apex };
+        const [area] = f.premises;
+        const snapshot = createFigureSnapshot(f.snapshot.admission!.scene, [], {}, {})!;
+        expect(pyramidStatedHeightVolume.check(snapshot, binding, [area])?.outputs[0]).toMatchObject({
+          kind: 'solid-volume-sq',
+          value: f.expected,
+        });
+        expect(pyramidStatedHeightVolume.check(snapshot, binding, [])).toBeNull();
+        expect(pyramidStatedHeightVolume.check(snapshot, { ...binding, base: [apex, ...base.slice(1)] }, [area])).toBeNull();
+        expect(pyramidStatedHeightVolume.check(snapshot, { ...binding, apex: base[0] }, [area])).toBeNull();
+      }
+    const indirectDimensions: Record<string, string>[] = [
+      { heightMode: 'lateral-edge', lateralEdge: '5' },
+      { heightMode: 'apothem', apothem: '5' },
+    ];
+    for (const params of indirectDimensions) {
+      const scene = templateScene('pyramid', { n: '4', a: '2', ...params });
+      const snapshot = createFigureSnapshot(scene, [], {}, {})!;
+      const f = fixture('pyramid');
+      expect(snapshot.figure).toMatchObject({
+        kind: 'regular-pyramid',
+        mode: params.heightMode === 'lateral-edge' ? 'side-lateral-edge' : 'side-apothem',
+      });
+      expect(
+        pyramidStatedHeightVolume.check(
+          snapshot,
+          { kind: 'solid.pyramid-stated-height-volume', base: f.binding.base, apex: f.binding.apex },
+          [f.premises[0]],
+        ),
+      ).toBeNull();
+    }
   });
 
   it('allows a box side as the complete base and the opposite prism ring with endpoint feet', () => {

@@ -67,13 +67,23 @@ function affineFrame(solution: Solution, input: Parameters<typeof solve>[1]) {
     const [from, to] = namesIn(/\\overrightarrow\{(.*)\}$/.exec(tex.trim())![1]);
     return sub(point(to), point(from));
   };
-  const basis = step(solution, 'affine-basis').lines.slice(0, 3).map(edge);
+  const frame = step(solution, 'affine-basis').lines;
+  const [origin] = namesIn(frame[0].split('=')[0]);
+  const basis = [1, 2, 3].map((i) => {
+    const definitions = frame.filter((line) => line.startsWith(`\\vec{e}_{${i}}=`));
+    expect(definitions).toHaveLength(1);
+    return edge(definitions[0].split('=')[1]);
+  });
   const volume = dot(basis[0], cross(basis[1], basis[2]));
   /** The world vector that a printed line `\overrightarrow{XY}=...` names. */
   const world = (line: string): Vec => edge(line.split('=')[0]);
   return {
     volume,
     world,
+    coefficient(worldVector: Vec, i: number): number {
+      return dot(worldVector, cross(basis[(i + 1) % 3], basis[(i + 2) % 3])) / volume;
+    },
+    origin: point(origin),
     /** The printed components of a line, after checking that they are those of its world vector. */
     printed(line: string): Vec {
       const components = vectorIn(line.split('=').slice(1).join('='));
@@ -164,6 +174,29 @@ describe('the printed facts equal the recomputation', () => {
     for (const { where, input } of trueClaims('prove-planes-parallel')) {
       const solution = solved('prove-planes-parallel', input);
       const frame = affineFrame(solution, input);
+      const levels = solution.steps.find((stage) => stage.id === 'affine-parallel-levels');
+      if (levels) {
+        const values = levels.lines.map((line, index) => {
+          const given = input.planes![index === 0 ? 'plane1' : 'plane2'];
+          if (typeof given === 'string' || !given) throw new Error('Expected an admitted plane');
+          const [name, equation] = line.split(':\\quad ');
+          const axis = 'xyz'.indexOf(equation[0]);
+          const value = lastValue(equation);
+          expect(name, where).toBe(given.name.tex);
+          expect(axis, where).toBeGreaterThanOrEqual(0);
+          for (const p of given.through) expect(near(frame.coefficient(sub(at(p), frame.origin), axis), value), where).toBe(true);
+          for (const [a, b] of given.lines) expect(near(frame.coefficient(sub(at(b), at(a)), axis), 0), where).toBe(true);
+          if (given.parallelTo) {
+            const [a, ...other] = given.parallelTo;
+            for (const p of other) expect(near(frame.coefficient(sub(at(p), at(a)), axis), 0), where).toBe(true);
+          }
+          return { axis, value };
+        });
+        expect(values).toHaveLength(2);
+        expect(values[0].axis).toBe(values[1].axis);
+        expect(near(values[0].value, values[1].value), where).toBe(false);
+        continue;
+      }
       const lines = step(solution, 'affine-parallel-planes').lines;
       const [u, v, first, second] = [0, 1, 2, 4].map((index) => frame.printed(lines[index]));
       for (const [vector, relation] of [
@@ -184,10 +217,29 @@ describe('the printed facts equal the recomputation', () => {
     }
   });
 
-  it('skew lines: the printed mixed product is the determinant and is not zero', () => {
+  it('skew lines: the printed plane intersection or mixed product proves noncoplanarity', () => {
     for (const { where, input } of trueClaims('prove-lines-skew')) {
       const solution = solved('prove-lines-skew', input);
       const [a, b] = step(solution, 'direction-vectors').lines.map(vectorIn);
+      const coordinatePlane = solution.steps.find(({ id }) => id === 'skew-axis-plane');
+      if (coordinatePlane) {
+        const [, axis, coordinate] = /\\\{([xyz])=(.*)\\\}/.exec(coordinatePlane.lines[0])!;
+        const fixed = ['x', 'y', 'z'].indexOf(axis);
+        const [p, q] = [0, 1, 2].filter((i) => i !== fixed);
+        const [origin] = input.slots.l1.map(at);
+        const [other] = input.slots.l2.map(at);
+        expect(near(printedArithmetic(coordinate), origin[fixed]), where).toBe(true);
+        expect(near(a[fixed], 0) && !near(b[fixed], 0) && near(b[p], 0) && near(b[q], 0), where).toBe(true);
+        const projected = vectorIn(coordinatePlane.lines[1].split('\\bigl\\{')[1].replace(/\\bigr\\}$/, ''));
+        expect(near(projected[fixed], origin[fixed]) && near(projected[p], other[p]) && near(projected[q], other[q]), where).toBe(true);
+        const delta = sub(projected, origin);
+        const printed = lastValue(coordinatePlane.lines[3]);
+        expect(near(printed, delta[p] * a[q] - delta[q] * a[p]), where).toBe(true);
+        expect(Math.abs(printed), where).toBeGreaterThan(1e-6);
+        expect(solution.answerTex, where).toContain('\\varnothing');
+        expect(solution.answerTex, where).toContain('\\nparallel');
+        continue;
+      }
       const ac = vectorIn(step(solution, 'joining-vector').lines[0]);
       const printed = lastValue(step(solution, 'mixed-product').lines.at(-1)!);
       expect(near(printed, dot(ac, cross(a, b))), `${where}: (AC, a, b)`).toBe(true);

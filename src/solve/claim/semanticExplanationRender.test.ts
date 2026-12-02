@@ -115,6 +115,28 @@ function nestedFootFixture() {
 }
 
 describe('checked semantic mathematical formatting', () => {
+  it.each([
+    ['1/2', 'A', '3'],
+    ['1/2', 'B', '3'],
+    ['1/3', 'A', '2'],
+    ['-1/2', 'A', '3'],
+    ['3/2', 'B', '3'],
+  ])('uses a half-length only for a midpoint, share %s from end %s', (t, end, value) => {
+    const scene = templateScene('cube', { a: '6' });
+    scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t } });
+    const input = assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: [end, 'K'] } });
+    const result = solve('segment-length', { ...input, method: 'synthetic' });
+    if (!result.ok) throw Error(result.error);
+    const rows = result.solution.steps.flatMap((step) => step.lines);
+    const expected = `${end}K=\\dfrac{AB}{2}=\\dfrac{6}{2}=${value}`;
+    if (t === '1/2') expect(rows).toContain(expected);
+    else {
+      expect(rows).not.toContain(expected);
+      expect(rows.some((row) => row.endsWith(`=${value}`))).toBe(true);
+      if (t === '-1/2' || t === '3/2') expect(rows.join('\n')).toContain('-\\dfrac{1}{2}');
+    }
+  });
+
   it('writes actual named operands, exact substitution and result from the checked operation DAG', () => {
     const { proof, semantic, naming } = fixture('scalar');
     const formatted = renderSemanticExplanationNode(semantic, proof.root.app, naming);
@@ -152,6 +174,22 @@ describe('checked semantic mathematical formatting', () => {
     expect(russian.lines.join('\n')).toContain('AD\\perp');
     expect(russian.lines.join('\n')).toContain('ABC');
     setAppLocale('ru');
+  });
+
+  it('reads the distance as the length of the established perpendicular', () => {
+    const { proof, semantic, naming } = fixture('distance');
+    try {
+      for (const locale of ['en', 'ru'] as const) {
+        setAppLocale(locale);
+        const root = renderSemanticExplanationNode(semantic, proof.root.app, naming, false, proof.root);
+        expect(root.lines).toEqual(['d(D,ABC)=AD=12']);
+        expect(root.justifications[0].explanation).toContain('AD ⟂ (ABC)');
+        expect(root.justifications[0].explanation).toContain(locale === 'en' ? 'distance equals AD' : 'расстояние равно AD');
+        expect(root.obligations).toEqual([]);
+      }
+    } finally {
+      setAppLocale('ru');
+    }
   });
 
   it('lowers a real nested foot calculation through exact expression aliases without colliding with teacher names', () => {

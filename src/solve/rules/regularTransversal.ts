@@ -49,7 +49,23 @@ export function regularTransversalFactors(
 }
 /** Coordinates never enter this coefficient: chord length ratios and inscribed angles suffice. */
 export function regularTransversalShare(cycle: Cycle, first: LineRef, second: LineRef): Rad | null {
+  const adjacent = hexagonSideExtensions(cycle, first, second);
+  if (adjacent) return radFromInt(adjacent.forward ? 2 : -1);
   return regularTransversalFactors(cycle, first, second)?.t ?? null;
+}
+
+/** Two sides separated by one side of a regular hexagon enclose an equilateral triangle on extension. */
+export function hexagonSideExtensions(cycle: Cycle, first: LineRef, second: LineRef) {
+  if (cycle.length !== 6 || new Set(cycle).size !== 6) return;
+  const sideAt = (edge: LineRef) => cycle.findIndex((point, at) => edge.includes(point) && edge.includes(cycle[(at + 1) % 6]));
+  const start = sideAt(first),
+    end = sideAt(second);
+  if (start < 0 || end < 0) return;
+  const apart = (start + 6 - end) % 6;
+  if (apart !== 2 && apart !== 4) return;
+  const near = cycle[(end + (apart === 2 ? 1 : 0)) % 6];
+  const other = cycle[(start + (apart === 2 ? 0 : 1)) % 6];
+  return { near, other, forward: second[1] === near };
 }
 function premises(b: Binding): Claim[] | null {
   if (!regularTransversalShare(b.cycle, b.first, b.second)) return null;

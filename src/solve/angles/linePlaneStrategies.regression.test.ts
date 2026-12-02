@@ -82,6 +82,43 @@ function prove(task: LinePlaneSource, argument: 'geometry' | 'volume') {
   return { found, snapshot, root };
 }
 describe('ordinary original-source line-plane mathematics', () => {
+  it('uses the projection and both legs of a divided normal edge over a hexagon diameter', () => {
+    const scene = templateScene('prism', { n: '6', a: '4', h: '3' });
+    scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'D', b: 'D1', m: '1', n: '2' } });
+    const prepared = prepareAngle('angle-line-plane', {
+      ...assembleSolveInput({ scene, taskKind: 'angle-line-plane', slots: { line: ['A', 'K'], plane: ['A', 'B', 'C'] } }),
+      method: 'synthetic',
+    });
+    if (prepared.status !== 'ready') throw Error(prepared.status);
+    const found = solvePreparedAngle(prepared, { rules });
+    if (found.status !== 'proved') throw Error(found.status);
+    expect(found.value.cosSquared).toEqual(parseExact('64/65'));
+    expect(found.proof.applications.map((application) => application.rule)).toContain('regular.hexagon-diameter');
+    expect(found.proof.applications.at(-1)?.rule).toBe('angle.line-plane-projection');
+    const lines = found.solution.steps.flatMap(({ lines }) => lines);
+    expect(lines).toContain('AD=2\\cdot AB=2\\cdot 4=8');
+    expect(lines.some((line) => line.includes('=\\angle KAD'))).toBe(true);
+    expect(lines.some((line) => line.includes('\\dfrac{DK}{AD}=\\dfrac{1}{8}'))).toBe(true);
+    expect(lines.some((line) => line.startsWith('\\left(AK\\right)^2'))).toBe(false);
+  });
+
+  it('reads the inverse regular-pyramid angle from the projected midpoint and altitude', () => {
+    const scene = templateScene('pyramid', { n: '4', a: '7/2', heightMode: 'lateral-edge', lateralEdge: '5' });
+    scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '1', n: '1' } });
+    const source = prepareAngle('angle-line-plane', {
+      ...assembleSolveInput({ scene, taskKind: 'angle-line-plane', slots: { line: ['S', 'M'], plane: ['A', 'B', 'C'] } }),
+      method: 'synthetic',
+    });
+    if (source.status !== 'ready') throw Error(source.status);
+    const proof = solvePreparedAngle(source, { rules });
+    if (proof.status !== 'proved') throw Error(proof.status);
+    expect(proof.value.cosSquared).toEqual(parseExact('49/351'));
+    const lines = proof.solution.steps.flatMap((step) => step.lines);
+    expect(lines.some((line) => line.includes('=\\dfrac{AB}{2}') && line.endsWith('=\\dfrac{7}{4}'))).toBe(true);
+    expect(lines.filter((line) => line.includes('\\operatorname{tg}'))).toHaveLength(1);
+    expect(proof.proof.applications.some((app) => app.rule === 'angle.line-plane-distance')).toBe(false);
+    expect(proof.proof.applications.some((app) => app.rule === 'angle.line-plane-projection')).toBe(true);
+  });
   it('replays box projection and an independently measured lateral volume in the same proof', () => {
     const task = input(),
       geometry = prove(task, 'geometry'),
@@ -208,9 +245,12 @@ function proveNative(task: LinePlaneSource) {
 
 describe('ordinary native box carried line-plane arguments', () => {
   it('derives the oblique cube angle from the actual parallel edge and independent lateral volume', () => {
-    const task = input('cube', { a: '6' }, ['A', 'A1'], ['B', 'D', 'C1']);
+    const task = {
+      ...input('cube', { a: '6' }, ['A', 'A1'], ['B', 'D', 'C1']),
+      context: { ...context, method: 'volume' as const },
+    };
     // The volume policy must consume the independently measured volume of this carried target.
-    const found = proveNative({ ...task, context: { ...context, method: 'volume' } }),
+    const found = proveNative(task),
       root = found.root;
     expect(root.binding).toMatchObject({
       kind: 'angle.line-plane-distance',
@@ -221,13 +261,21 @@ describe('ordinary native box carried line-plane arguments', () => {
     const carried = root.binding as Extract<typeof root.binding, { kind: 'angle.line-plane-distance' }>;
     expect([`${carried.at}-${carried.far}`]).toSatisfy(([edge]: string[]) => ['B-B1', 'C1-C', 'D-D1'].includes(edge));
     expect(root.outputs[0].kind === 'angle' && root.outputs[0].value.cosSquared).toEqual(parseExact('2/3'));
-    expect(found.proof.applications.some((app) => app.rule === 'volume.base-height' || app.rule === 'volume.trirectangular')).toBe(true);
-    expect(found.proof.applications.some((app) => app.rule === 'area.equilateral')).toBe(true);
-    const claims = root.premises.map((ref) => found.store[ref.app].outputs[ref.output]);
-    expect(claims.some((claim) => claim.kind === 'parallel-directions')).toBe(true);
-    for (const app of found.proof.applications.filter((app) =>
-      ['angle.line-plane-distance', 'volume.base-height', 'volume.trirectangular', 'distance.from-volume', 'area.equilateral'].includes(app.rule),
-    )) {
+    const claimFor = (ref: (typeof root.premises)[number]) => found.store[ref.app].outputs[ref.output];
+    expect(root.premises.map(claimFor).some((claim) => claim.kind === 'parallel-directions')).toBe(true);
+    const height = root.premises.find((ref) => claimFor(ref).kind === 'distance-sq')!;
+    const distance = found.store[height.app];
+    expect(distance.rule).toBe('distance.from-volume');
+    const volume = distance.premises.find((ref) => claimFor(ref).kind === 'tetra-volume-sq')!;
+    expect(['volume.base-height', 'volume.trirectangular']).toContain(found.store[volume.app].rule);
+    expect(factKey(claimFor(volume))).toBe(
+      factKey({ kind: 'tetra-volume-sq', tetra: [carried.far, 'B', 'D', 'C1'], value: parseExact('1296') }),
+    );
+    const area = distance.premises.find((ref) => claimFor(ref).kind === 'triangle-area-sq')!;
+    // The area may use the equilateral formula directly or derive it from the square faces.
+    expect(['area.equilateral', 'area.square-face-diagonals']).toContain(found.store[area.app].rule);
+    expect(factKey(claimFor(area))).toBe(factKey({ kind: 'triangle-area-sq', triangle: ['B', 'D', 'C1'], value: parseExact('972') }));
+    for (const app of [root, distance, found.store[volume.app], found.store[area.app]]) {
       const rule = rules.find((rule) => rule.id === app.rule)!;
       const premises = app.premises.map((ref) => found.store[ref.app].outputs[ref.output]);
       premises.forEach((_claim, omitted) =>

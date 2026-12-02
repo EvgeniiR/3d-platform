@@ -205,6 +205,19 @@ describe('existing measure family public development acceptance', () => {
       expect(checked.proof).toEqual(proof);
       for (const step of result.solution.steps) expect(physicalRows(step.lines)).toBeLessThanOrEqual(9);
 
+      if (source.task === 'school-octahedron-quarter-volume') {
+        const baseArea = result.solution.steps.find((step) => step.lines.some((row) => row.startsWith('S_{')));
+        expect(baseArea?.note).toMatch(variation.locale === 'en' ? /right angle of square/ : /прямой угол квадрата/);
+      }
+
+      if (source.task === 'supplement1-tetrahedron-centroids') {
+        const rows = result.solution.steps.flatMap((step) => step.lines);
+        expect(rows.some((row) => row.includes('1-\\dfrac{2}{3}=\\dfrac{1}{3}'))).toBe(true);
+        const explanation = result.solution.steps.map((step) => step.note).join(' ');
+        expect(explanation).toMatch(variation.locale === 'en' ? /triangles are similar/ : /треугольники подобны/);
+        expect(rows.some((row) => row.startsWith('KL=') || row.includes('\\dfrac{2}{6}'))).toBe(false);
+      }
+
       const root = proof.applications.find((app) => app.id === proof.root.app)!.outputs[proof.root.output];
       if (!measureGoal(prepared.question)(root)) throw new Error('Public root must measure its original requested object');
       expect(radEq(root.value, sourceSquared(source.kind, input))).toBe(true);
@@ -273,6 +286,8 @@ describe('existing measure family public development acceptance', () => {
       if (root.kind !== 'length-ratio-sq') return;
       expect(radEq(root.value, sourceSquared('segment-ratio', reversed))).toBe(true);
       expect(result.solution.answerTex).toContain(id.endsWith('centroids') ? '3:1' : '2:1');
+      if (id.endsWith('centroids'))
+        expect(result.solution.steps.flatMap((step) => step.lines)).toContain('\\dfrac{AB}{KL}=\\dfrac{NB}{NK}=3');
     },
   );
 });

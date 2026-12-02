@@ -36,7 +36,7 @@ const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): Increment
 const trueAt = (snapshot: ProofSnapshot, claim: ClaimPattern) => holds(snapshot, claim as Claim);
 const nativeFaces = (snapshot: ProofSnapshot): readonly Cycle[] => (snapshot.figure ? figureFaces(snapshot.figure) : []);
 /** Source vertex carriers precede planes requiring authored definition dependencies. */
-const planeRoles = (snapshot: ProofSnapshot): readonly string[] => {
+const planeRoles = (snapshot: ProofSnapshot): string[] => {
   const planes = Object.keys(snapshot.planes);
   const native = (plane: string) => planeAnchors(snapshot, plane).every((point) => snapshot.points[point]?.definition.kind === 'fixed');
   return [...planes.filter(native), ...planes.filter((plane) => !native(plane))];
@@ -118,6 +118,19 @@ function selectPoints(view: IncrementalGeometryView, predicate: (point: string) 
   return selected;
 }
 
+/** A divided lateral edge meets a native face in its endpoint; prefer that short separation witness. */
+function dividedEdgeFace(snapshot: ProofSnapshot, first: LineRef, second: LineRef): string | undefined {
+  const left = division(snapshot, first[0]),
+    right = division(snapshot, first[1]);
+  if (!left || !right) return;
+  const apex = [left.a, left.b].find((id) => id === right.a || id === right.b);
+  if (!apex) return;
+  const base = [left.a === apex ? left.b : left.a, right.a === apex ? right.b : right.a];
+  const faces = nativeFaces(snapshot).filter((face) => second.every((id) => face.includes(id)));
+  const face = faces.find((cycle) => base.every((id) => cycle.includes(id))) ?? faces.find((cycle) => cycle.includes(apex));
+  return face && planeRoles(snapshot).find((plane) => planeAnchors(snapshot, plane).every((id) => face.includes(id)));
+}
+
 function* classifyLines(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'line-position') return;
@@ -162,6 +175,18 @@ function* classifyLines(view: IncrementalGeometryView): IncrementalGeometryCurso
     [goal.second, goal.first],
   ] as const) {
     if (goal.value === 'parallel') {
+      const plane = dividedEdgeFace(snapshot, first, second);
+      const point = first[0];
+      if (plane) {
+        if (!view.spend()) return;
+        if (trueAt(snapshot, outside(point, plane)))
+          yield row({ kind: 'position.parallel-lines', first, second, witness: { kind: 'outside-plane', point, plane } }, [
+            parallel(first, second),
+            on(point, first),
+            contained(second, plane),
+            outside(point, plane),
+          ]);
+      }
       for (const point of first) {
         if (!view.spend()) return;
         yield row({ kind: 'position.parallel-lines', first, second, witness: { kind: 'noncollinear', point } }, [
@@ -217,6 +242,15 @@ function* strictPlaneRelations(view: IncrementalGeometryView): IncrementalGeomet
     snapshot = view.snapshot();
   if (goal.kind === 'line-plane-parallel') {
     if (!trueAt(snapshot, goal)) return;
+    for (const carrier of planeRoles(snapshot)) {
+      if (!view.spend()) return;
+      const parallelPlanes = { kind: 'planes-parallel', first: carrier, second: goal.plane } as const;
+      if (!trueAt(snapshot, parallelPlanes) || !trueAt(snapshot, contained(goal.line, carrier))) continue;
+      yield row({ kind: 'position.line-in-parallel-plane', line: goal.line, carrier, plane: goal.plane }, [
+        contained(goal.line, carrier),
+        parallelPlanes,
+      ]);
+    }
     for (const witness of goal.line) {
       if (!view.spend()) return;
       if (!trueAt(snapshot, outside(witness, goal.plane))) continue;
@@ -314,7 +348,19 @@ function* pointOutside(view: IncrementalGeometryView): IncrementalGeometryCursor
         { kind: 'line-plane-parallel', line, plane: goal.plane },
       ]);
   }
-  for (const support of planeRoles(snapshot)) {
+  // For a distinct plane spanned by an oblique triangle, a native face can prove separation by one trace.
+  const roles = planeRoles(snapshot);
+  const targetPlane = view
+    .requestedGoals?.()
+    .some((root) => root.kind === 'planes-parallel' && (root.first === goal.plane || root.second === goal.plane));
+  if (targetPlane && !nativeFaces(snapshot).some((face) => anchors.every((id) => face.includes(id)))) {
+    const faces = nativeFaces(snapshot).filter((face) => face.includes(goal.point));
+    const faceRoles = new Set(
+      roles.filter((id) => faces.some((face) => planeAnchors(snapshot, id).every((point) => face.includes(point)))),
+    );
+    roles.sort((a, b) => Number(faceRoles.has(b)) - Number(faceRoles.has(a)));
+  }
+  for (const support of roles) {
     if (!view.spend()) return;
     if (support === goal.plane || !trueAt(snapshot, member(goal.point, support))) continue;
     const through: string[] = [];
@@ -597,11 +643,14 @@ function* affineIncidence(view: IncrementalGeometryView): IncrementalGeometryCur
     if (claim.kind !== 'division' || claim.point === goal.point) continue;
     const points = [claim.point, claim.a, claim.b];
     if (new Set(points).size !== 3 || ![goal.point, ...goal.line].every((point) => points.includes(point))) continue;
-    yield row({
-      kind: 'section.division-solve',
-      equations: [{ point: claim.point, a: claim.a, b: claim.b }],
-      target: { point: goal.point, a: goal.line[0], b: goal.line[1] },
-    }, [claim]);
+    yield row(
+      {
+        kind: 'section.division-solve',
+        equations: [{ point: claim.point, a: claim.a, b: claim.b }],
+        target: { point: goal.point, a: goal.line[0], b: goal.line[1] },
+      },
+      [claim],
+    );
   }
   const point = resolvePoint(snapshot, goal.point),
     a = resolvePoint(snapshot, goal.line[0]),
@@ -653,6 +702,33 @@ function* triangleRoles(view: IncrementalGeometryView): IncrementalGeometryCurso
       yield row({ kind: 'section.noncollinear', cycle, triangle: goal.triangle }, [{ kind: 'convex-polygon', cycle }]);
   }
   const [a, b, c] = goal.triangle;
+  // A replacement is useful here when the stated points come from one identifiable face triangle.
+  // Arbitrarily replacing midpoints in a spatial configuration can instead open unrelated triangles.
+  const divisions = goal.triangle.map((id) => division(snapshot, id));
+  const vertices = new Set(
+    goal.triangle.flatMap((id, at) => {
+      const d = divisions[at];
+      return d ? [d.a, d.b] : [id];
+    }),
+  );
+  if (vertices.size === 3 && nativeFaces(snapshot).some((face) => [...vertices].every((id) => face.includes(id)))) {
+    for (let at = 0; at < goal.triangle.length; at++) {
+      const point = goal.triangle[at],
+        d = divisions[at];
+      if (!d) continue;
+      for (const [vertex, endpoint] of [
+        [d.a, d.b],
+        [d.b, d.a],
+      ] as const) {
+        if (!view.spend()) return;
+        if (!goal.triangle.includes(vertex)) continue;
+        const third = goal.triangle.find((other) => other !== point && other !== vertex);
+        if (!third || third === endpoint) continue;
+        const triangle: Triple = [vertex, endpoint, third];
+        yield row({ kind: 'incidence.replace-collinear', triangle, point }, [noncollinear(triangle), on(point, [vertex, endpoint])]);
+      }
+    }
+  }
   for (const fourth of view.points()) {
     if (goal.triangle.includes(fourth)) continue;
     for (const order of [

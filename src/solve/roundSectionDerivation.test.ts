@@ -138,13 +138,14 @@ describe('complete existing round section arguments', () => {
           const area = proof.steps.find((step) => step.id === 'body-section-area')!;
           expect(proof.answerTex).toContain(`S = ${(kind === 'cylinder' ? 2 : 1) * r * h}`);
           expect(area.lines[0]).toBe(kind === 'cylinder' ? 'S_{\\alpha}=(2r)h' : 'S_{\\alpha}=\\dfrac12(2r)h=rh');
-          expect(area.note).toContain(kind === 'cylinder' ? 'прямоугольник' : 'высотой этого треугольника');
+          expect(area.note).toContain(kind === 'cylinder' ? 'длину образующей h' : 'высотой этого треугольника');
           const shape = proof.steps.find((step) => step.id === 'body-section-polygon')!;
           expect(shape.title).toBe('Осевое сечение');
           expect(shape.lines).toHaveLength(3);
           expect(shape.lines[2]).toBe('d=2r');
           expect(shape.note).toContain('перпендикулярна');
           expect(shape.note).toContain('Оба конца оси удовлетворяют');
+          if (kind === 'cylinder') expect(shape.note).toContain('прямоугольник');
           expect(area.note).not.toContain('разбиением');
         }
   });

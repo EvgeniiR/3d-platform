@@ -154,7 +154,9 @@ describe('authored transfer alternatives and bounded ancestry', () => {
     scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'C', b: 'D', m: '1', n: '3' } });
     const task = prepare('triangle-area', scene, ['C', 'M', 'B']);
     const scaledRules = MEASURE_RULES.map((rule) =>
-      ['metric.division-length', 'metric.division-pair', 'metric.affine-length', 'area.edge-scale'].includes(rule.id) ? { ...rule, check: () => null } : rule,
+      ['metric.division-length', 'metric.division-pair', 'metric.affine-length', 'area.edge-scale'].includes(rule.id)
+        ? { ...rule, check: () => null }
+        : rule,
     );
     const scaled = expectProof(task, '9/16', scaledRules);
     expect(scaled.proof.applications.some((app) => app.rule === 'section.division-scale')).toBe(true);
@@ -308,11 +310,24 @@ describe('mixed carriers and regular source prerequisites', () => {
     scene.points.push({ id: point, name: point, role: 'aux', def: { kind: 'midpoint', a: first, b: second } });
     const result = expectProof(prepare('tetrahedron-volume', scene, ['S', 'A', 'B', point]), squared);
     expect(result.proof.applications.some(({ rule }) => rule === 'square.centre' || rule === 'regular.centre')).toBe(true);
-    for (const rule of ['pyramid.height-direction', 'pyramid.stated-height', 'incidence.affine'])
-      expect(
-        result.proof.applications.some((app) => app.rule === rule),
-        `${rule}: ${result.proof.applications.map(({ rule }) => rule).join(',')}`,
-      ).toBe(true);
+    // A subsequent volume ratio may consume the base-height calculation.
+    const volume = result.proof.applications.find(
+      ({ binding }) => binding.kind === 'volume.base-height' && binding.apex === 'S' && binding.foot === point,
+    );
+    if (volume?.binding.kind !== 'volume.base-height') throw Error('Missing the base-height calculation through the authored centre');
+    const plane = volume.binding.basePlane;
+    const premises = volume.premises.map((ref) => {
+      const producer = result.proof.applications.find((app) => app.id === ref.app)!;
+      return { rule: producer.rule, claim: producer.outputs[ref.output] };
+    });
+    expect(premises).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ rule: 'pyramid.height-direction', claim: expect.objectContaining({ kind: 'line-perp-plane', plane }) }),
+        expect.objectContaining({ rule: 'pyramid.stated-height', claim: expect.objectContaining({ kind: 'length-sq' }) }),
+        // The midpoint belongs to the base plane either directly by division or via a diagonal contained in it.
+        expect.objectContaining({ claim: { kind: 'in-plane', point, plane } }),
+      ]),
+    );
   });
   it.each([
     ['box', { a: '3', b: '4', c: '7' }, 'B', 'A', '3', '2', 'D', 'A', '1', '3', '81/25'],

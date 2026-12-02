@@ -8,6 +8,7 @@ import type { Claim, PointRecord } from '../claim/types';
 import { createFigureSnapshot } from './figureSources';
 import { angleEquilateral, angleScaledRays } from './angleMetric';
 import { metricCongruentRightTriangles } from './elementaryMetric';
+import { regularSideAltitude } from './regularMetric';
 import { metricEqualSegment } from './parallelTransport';
 
 const metric = (a: string, b: string, value: string): Claim => ({ kind: 'length-sq', segment: [a, b], value: n(value) });
@@ -84,6 +85,56 @@ describe('structural metric and angle consequences', () => {
         ),
       ).toBeNull();
     expect(angleEquilateral.check(snapshot, binding, [...facts.slice(0, 2), metric('C', 'B1', '9')])).toBeNull();
+  });
+  it('requires all three incident squares to read their diagonal triangle and its median', () => {
+    for (const size of ['1/7', '2', 'sqrt(3)']) {
+      const scene = templateScene('cube', { a: size });
+      scene.points.push({ id: 'H', name: 'H', role: 'aux', def: { kind: 'midpoint', a: 'B', b: 'D' } });
+      const snapshot = createFigureSnapshot(scene, ['H'], {}, {})!;
+      const squares: Claim[] = [
+        { kind: 'square', cycle: ['A1', 'A', 'B', 'B1'] },
+        { kind: 'square', cycle: ['B', 'C', 'D', 'A'] },
+        { kind: 'square', cycle: ['A1', 'D1', 'D', 'A'] },
+      ];
+      const angle = { kind: 'angle.equilateral' as const, at: 'A1', a: 'B', b: 'D' };
+      expect(angleEquilateral.check(snapshot, angle, squares)?.outputs[0]).toMatchObject({ value: { cosSquared: n('1/4'), cosSign: 1 } });
+      const altitude = {
+        kind: 'regular.side-altitude' as const,
+        cycle: ['A1', 'B', 'D'] as const,
+        vertex: 'A1',
+        side: ['B', 'D'] as const,
+        foot: 'H',
+      };
+      const premises: Claim[] = [
+        ...squares,
+        { kind: 'division', point: 'H', a: 'B', b: 'D', t: n('1/2') },
+        { kind: 'on-line', point: 'H', line: ['B', 'D'] },
+        { kind: 'length-sq', segment: ['B', 'D'], value: radMul(n('2'), radSquare(n(size))) },
+      ];
+      expect(regularSideAltitude.check(snapshot, altitude, premises)?.outputs).toContainEqual({
+        kind: 'length-sq',
+        segment: ['A1', 'H'],
+        value: radMul(n('3/2'), radSquare(n(size))),
+      });
+      for (let at = 0; at < premises.length; at++) {
+        if (at < squares.length)
+          expect(
+            angleEquilateral.check(
+              snapshot,
+              angle,
+              squares.filter((_, i) => i !== at),
+            ),
+          ).toBeNull();
+        expect(
+          regularSideAltitude.check(
+            snapshot,
+            altitude,
+            premises.filter((_, i) => i !== at),
+          ),
+        ).toBeNull();
+      }
+      expect(angleEquilateral.check(snapshot, angle, [squares[0], squares[1], squares[0]])).toBeNull();
+    }
   });
   it('sweeps signed scales and reversed reference segments without losing the interior-angle sign', () => {
     for (const t of ['-3', '-1/7', '1/9', '2'])

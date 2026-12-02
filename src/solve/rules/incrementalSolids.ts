@@ -8,7 +8,12 @@ import type { Claim, ClaimPattern, Cycle, LineRef, RuleBinding, Square, Triple }
 import { figureStructure } from '../planning/structure/figureStructure';
 import { centreId } from '../planning/structure/virtualPoints';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
-import { congruentRepresentative, nativeCongruentFaceObligations, solidSurfaceObligations, solidVolumeObligations } from './solidObligations';
+import {
+  congruentRepresentative,
+  nativeCongruentFaceObligations,
+  solidSurfaceObligations,
+  solidVolumeObligations,
+} from './solidObligations';
 import { acquireMeasureVirtualPoint } from './incrementalMeasures';
 
 const HALF = parseExact('1/2');
@@ -95,6 +100,10 @@ function* solidMeasures(view: IncrementalGeometryView): IncrementalGeometryCurso
       yield { kind: 'row', obligation };
     return;
   }
+  if (figure.kind === 'regular-pyramid' && figure.mode === 'side-height' && view.spend())
+    yield row({ kind: 'solid.pyramid-stated-height-volume', base: figure.base, apex: figure.apex }, [
+      { kind: 'polygon-area-sq', cycle: figure.base },
+    ]);
   if (vertices.length === 4) {
     yield row({ kind: 'solid.tetrahedron-volume', vertices: vertices as import('../claim/types').Tetra }, [
       { kind: 'tetra-volume-sq', tetra: vertices as import('../claim/types').Tetra },

@@ -14,7 +14,20 @@ import {
   vecToTex,
   type CoordinateSymbols,
 } from '../../math/format';
-import { RAD_ONE, radAbs, radAsRat, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radToNumber, type Rad } from '../../math/rad';
+import {
+  RAD_ONE,
+  radAbs,
+  radAsRat,
+  radDiv,
+  radEq,
+  radFromInt,
+  radIsZero,
+  radMul,
+  radSign,
+  radSqrt,
+  radToNumber,
+  type Rad,
+} from '../../math/rad';
 import { vEq, vNeg, type V3 } from '../../math/vec3';
 import { normalPlaneCues } from '../coordinateCueGeometry';
 import type { CoordinatePointAlias } from './pointAliases';
@@ -137,6 +150,7 @@ export function coordinateStage(app: CoordinateApplication, c2 = false): number 
       // Identify the checked polygon beside the area calculation, once all edge meets are established.
       return c2 ? 4 : 3;
     case 'section.parallelogram':
+    case 'area.from-axis-trapezoid':
     case 'area.parallelogram-cross':
     case 'area.from-parallelogram':
     case 'area.fan-cross':
@@ -193,11 +207,38 @@ const boundaryOf = (proof: CheckedCoordinateProof): Extract<CoordinateOutput, { 
   if (output?.kind !== 'boundary') throw new Error('Coordinate template requires a checked section boundary');
   return output;
 };
+/** The square's half-side offsets are immediate in a centered pyramid frame. */
+function centeredSquareTrapezoid(proof: CheckedCoordinateProof): boolean {
+  return (
+    proof.candidate.recipe === 'axis-trapezoid' &&
+    proof.source.regular?.kind === 'pyramid' &&
+    proof.source.regular.n === 4 &&
+    proof.source.regular.origin === 'center'
+  );
+}
+
+const isMidpoint = (division: CoordinateOutput | undefined) =>
+  division?.kind === 'division' && radEq(division.share, radDiv(RAD_ONE, radFromInt(2))!);
+
+function groupedMidpoints(apps: readonly CoordinateApplication[]): ReadonlySet<string> {
+  const divisions = new Set(apps.filter((app) => isMidpoint(app.output)).map((app) => app.id));
+  return new Set(
+    apps.flatMap((app) => (app.binding.kind === 'point.affine' && divisions.has(app.premises[0].app) ? [app.id, app.premises[0].app] : [])),
+  );
+}
+
 /** Structural envelopes include collective classification, with every application retained. */
 function wholeBlockRows(proof: CheckedCoordinateProof, apps: readonly CoordinateApplication[], c2 = false): number {
   let rows = 0;
   if (c2) {
+    const compact = centeredSquareTrapezoid(proof);
+    const midpoints = compact ? groupedMidpoints(apps) : new Set<string>();
     for (const app of apps) {
+      if (compact && app.output.kind === 'regular-base') continue;
+      if (compact && (app.output.kind === 'frame' || midpoints.has(app.id))) {
+        rows += app.output.kind === 'division' ? 0 : 1;
+        continue;
+      }
       if (
         app.binding.kind === 'source.length' ||
         app.binding.kind === 'length.from-source' ||
@@ -362,6 +403,11 @@ export function createCoordinateTemplate(
   pointAliases: readonly CoordinatePointAlias[] = [],
 ): GraphBlockTemplate<CoordinatePresentationNode> {
   const c2 = presentation.layout === 'c2a';
+  const compactTrapezoid = c2 && centeredSquareTrapezoid(proof);
+  const alongX = (value: V3) => !radIsZero(value.x) && radIsZero(value.y) && radIsZero(value.z);
+  const axisPlane =
+    compactTrapezoid &&
+    proof.applications.some(({ output }) => output.kind === 'vector' && output.role === 'difference' && alongX(output.value));
   if (!c2) requireCoordinateC1Proof(proof);
   const target = proof.source.target;
   const planeCues = (point: (id: string) => { position: V3 }, showDirections = true) => {
@@ -446,7 +492,7 @@ export function createCoordinateTemplate(
     if (coordinateScalarReference(presentation, slot).kind === 'symbol') return '';
     return `=${radToTex(radMul(scalarValue(slot), radFromInt(4)))}`;
   };
-  function wholeFragment(app: CoordinateApplication, context: GraphNamingContext): Fragment {
+  function wholeFragment(app: CoordinateApplication, context: GraphNamingContext, midpoints: ReadonlySet<string>): Fragment {
     if (archive.get(app.id) !== app) throw new Error('Coordinate fragment is outside its checked proof');
     const uses = new Set<string>(),
       lines: string[] = [],
@@ -471,11 +517,12 @@ export function createCoordinateTemplate(
       }
       case 'regular-base': {
         const a = proof.source.regular!;
-        lines.push(
-          a.kind === 'prism' ? '\\eta=\\dfrac{\\sqrt3}{2}\\ell' : '\\eta=\\ell',
-          a.kind === 'prism' ? '\\mathbf c=(\\ell/2;\\eta/3;0)' : '\\mathbf c=(\\ell/2;\\ell/2;0)',
-          a.origin === 'center' ? '\\mathbf r_{\\mathrm{center}}=\\mathbf r_{\\mathrm{vertex}}-\\mathbf c' : 'z_{\\mathrm{upper}}=h',
-        );
+        if (!compactTrapezoid)
+          lines.push(
+            a.kind === 'prism' ? '\\eta=\\dfrac{\\sqrt3}{2}\\ell' : '\\eta=\\ell',
+            a.kind === 'prism' ? '\\mathbf c=(\\ell/2;\\eta/3;0)' : '\\mathbf c=(\\ell/2;\\ell/2;0)',
+            a.origin === 'center' ? '\\mathbf r_{\\mathrm{center}}=\\mathbf r_{\\mathrm{vertex}}-\\mathbf c' : 'z_{\\mathrm{upper}}=h',
+          );
         polygon(proof.source.vertices.slice(0, a.n));
         break;
       }
@@ -492,10 +539,9 @@ export function createCoordinateTemplate(
       }
       case 'frame': {
         if (proof.source.regular) {
-          lines.push(
-            `O${variables[0]}\\uparrow\\uparrow ${edge(proof.source.vertices.slice(0, 2))}`,
-            `O${variables[1]}\\perp O${variables[0]},\\quad O${variables[2]}\\perp O${variables[0]}${variables[1]}`,
-          );
+          lines.push(`O${variables[0]}\\uparrow\\uparrow ${edge(proof.source.vertices.slice(0, 2))}`);
+          if (!compactTrapezoid)
+            lines.push(`O${variables[1]}\\perp O${variables[0]},\\quad O${variables[2]}\\perp O${variables[0]}${variables[1]}`);
           polygon(proof.source.vertices.slice(0, proof.source.regular.n));
           break;
         }
@@ -510,11 +556,12 @@ export function createCoordinateTemplate(
       case 'division': {
         const share = scalar({ owner: app.id, kind: 'division.share' });
         const t = `t_{${tex(output.point)}}`;
-        lines.push(
-          output.ratio
-            ? `${t}=${quotientSubstitutionTex([{ tex: radToTex(output.ratio.m) }], [`${radToTex(output.ratio.m)}+${radToTex(output.ratio.n)}`])}=${share}`
-            : `${t}=${share}`,
-        );
+        if (!midpoints.has(app.id))
+          lines.push(
+            output.ratio
+              ? `${t}=${quotientSubstitutionTex([{ tex: radToTex(output.ratio.m) }], [`${radToTex(output.ratio.m)}+${radToTex(output.ratio.n)}`])}=${share}`
+              : `${t}=${share}`,
+          );
         segment(output.from, output.to);
         break;
       }
@@ -542,6 +589,15 @@ export function createCoordinateTemplate(
       case 'position':
         if (app.binding.kind === 'point.affine') {
           const division = read(app, 0, 'division');
+          if (midpoints.has(app.id)) {
+            lines.push(
+              `${tex(output.point)}=\\dfrac{${tex(division.from)}+${tex(division.to)}}{2}=${tuple(vectorSlots(app.id, 'position.value'), output.value)}`,
+            );
+            segment(division.from, division.to);
+            const midpoint = point(output.point);
+            cues.push({ kind: 'point', at: midpoint.position, label: displayName(midpoint.name), color: 'aux' });
+            break;
+          }
           lines.push(
             `${tex(output.point)}=${tuple(vectorSlots(parent(app, 1).id, 'position.value'))}+${scalar({ owner: parent(app, 0).id, kind: 'division.share' }, 'factor')}\\,(${tuple(vectorSlots(parent(app, 2).id, 'position.value'))}-${tuple(vectorSlots(parent(app, 1).id, 'position.value'))})`,
           );
@@ -557,7 +613,9 @@ export function createCoordinateTemplate(
         if (output.role === 'difference') {
           const a = read(app, 0, 'position'),
             b = read(app, 1, 'position');
-          if (c2)
+          if (axisPlane && alongX(output.value))
+            lines.push(`${edge([a.point, b.point])}\\parallel O${variables[0]}\\quad\\Longrightarrow\\quad n_{${variables[0]}}=0`);
+          else if (c2)
             lines.push(
               `${name}=\\overrightarrow{${edge([a.point, b.point])}}=${tex(b.point)}-${tex(a.point)}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)}`,
             );
@@ -582,7 +640,12 @@ export function createCoordinateTemplate(
           )
             ? crossDeterminantTex(a.value, b.value)
             : matrix(vectorSlots(parent(app, 0).id, 'vector.value'), vectorSlots(parent(app, 1).id, 'vector.value'));
-          if (c2) {
+          if (axisPlane && radIsZero(output.value.x)) {
+            const transverse = alongX(a.value) ? b : a;
+            lines.push(
+              `${name}=${tuple(vectorSlots(app.id, 'vector.value'), output.value)},\\quad ${name}\\cdot ${symbol(transverse.symbol)}=0`,
+            );
+          } else if (c2) {
             lines.push(
               `${product}=${symbol(a.symbol)}\\times ${symbol(b.symbol)}=${tuple(vectorSlots(app.id, output.cross ? 'normal.cross' : 'vector.value'), output.cross ?? output.value)}`,
             );
@@ -740,6 +803,24 @@ export function createCoordinateTemplate(
         polygon();
         break;
       case 'area': {
+        if (output.trapezoid) {
+          const { start, bases, offset, heightSquared } = output.trapezoid;
+          const [a, b, c, d] = [0, 1, 2, 3].map((i) => boundary.cycle[(start + i) % 4].point);
+          const left = edge([a, b]),
+            right = edge([d, c]);
+          const height = radSqrt(heightSquared);
+          const exactHeight = height ? radToTex(height) : `\\sqrt{${radToTex(heightSquared)}}`;
+          lines.push(
+            `${left}\\parallel Ox,\\quad ${right}\\parallel Ox`,
+            `${left}=${radToTex(bases[0])},\\quad ${right}=${radToTex(bases[1])}`,
+            `h_s=\\sqrt{${valueInContextTex(offset[0], 'power-base')}^{2}+${valueInContextTex(offset[1], 'power-base')}^{2}}=${exactHeight}`,
+            `S=\\dfrac{${radToTex(bases[0])}+${radToTex(bases[1])}}{2}\\cdot ${exactHeight}=${coordinateAreaTex(proof, presentation, scalarNames).exact}`,
+          );
+          polygon();
+          segment(a, b);
+          segment(d, c);
+          break;
+        }
         const vector = read(app, 1, 'vector');
         const [x, y, z] = vectorSlots(parent(app, 1).id, 'vector.value');
         lines.push(
@@ -1102,6 +1183,10 @@ export function createCoordinateTemplate(
     const stage = coordinateStage(archive.get(block.applications[0].owner)!, c2);
     if (block.applications.some((node) => coordinateStage(archive.get(node.owner)!, c2) !== stage))
       throw new Error('Coordinate block crosses presentation stages');
+    const apps = block.applications
+      .filter((node) => node.payload.kind === 'operation' && node.payload.phase === 'whole')
+      .map((node) => archive.get(node.owner)!);
+    const midpoints = compactTrapezoid ? groupedMidpoints(apps) : new Set<string>();
     const fragments = new Map<string, Fragment>();
     for (const node of block.applications) {
       if (nodeArchive.get(node.id) !== node) throw new Error('Coordinate fragment is outside its checked presentation');
@@ -1109,13 +1194,10 @@ export function createCoordinateTemplate(
       fragments.set(
         node.id,
         node.payload.kind === 'operation' && node.payload.phase === 'whole'
-          ? wholeFragment(archive.get(node.owner)!, local)
+          ? wholeFragment(archive.get(node.owner)!, local, midpoints)
           : phasedFragment(node, local),
       );
     }
-    const apps = block.applications
-      .filter((node) => node.payload.kind === 'operation' && node.payload.phase === 'whole')
-      .map((node) => archive.get(node.owner)!);
     const lines: string[] = [],
       cues: Cue[] = [],
       uses = new Set<string>();
@@ -1282,6 +1364,23 @@ export function createCoordinateTemplate(
             ? [app.output.edge.map((id) => displayName(context.point(id).name)).join('')]
             : [],
         );
+        if (proof.candidate.recipe === 'axis-trapezoid') {
+          note = tr(
+            'На ребре с разными знаками f−d есть единственная точка сечения. Нулевое значение отмечает вершину в плоскости. Ребро с двумя нулями целиком лежит в плоскости.',
+          );
+          for (const { output } of blockOwners)
+            if (
+              output.kind === 'edge' &&
+              output.meeting.kind === 'crossing' &&
+              radEq(output.meeting.share, radDiv(RAD_ONE, radFromInt(2))!)
+            )
+              note +=
+                ' ' +
+                tr('{{0}} — середина {{1}}.', [
+                  displayName(context.point(output.meeting.corner.point).name),
+                  output.edge.map((p) => displayName(context.point(p).name)).join(''),
+                ]);
+        }
         title = crossing.length
           ? tr('Пересечения с рёбрами {{0}}', [crossing.join(', ')])
           : blockOwners.some((app) => app.output.kind === 'boundary')
@@ -1326,6 +1425,49 @@ export function createCoordinateTemplate(
             : proof.candidate.recipe === 'polygon-vector-area'
               ? tr('Векторная площадь по границе')
               : tr('Векторы сторон параллелограмма');
+        if (proof.candidate.recipe === 'axis-trapezoid') {
+          const faces = boundary.cycle.map(({ point }, at) => {
+            const next = boundary.cycle[(at + 1) % boundary.cycle.length].point;
+            const edgeOf = (p: string) =>
+              proof.applications.find(
+                ({ output }) => output.kind === 'edge' && output.meeting.kind === 'crossing' && output.meeting.corner.point === p,
+              )?.output;
+            const support = [point, next].flatMap((p) => {
+              const meeting = edgeOf(p);
+              return meeting?.kind === 'edge'
+                ? [...meeting.edge]
+                : proof.source.divisions?.[p]
+                  ? [proof.source.divisions[p].from, proof.source.divisions[p].to]
+                  : [p];
+            });
+            return proof.source.faces
+              .find((face) => support.every((p) => face.includes(p)))
+              ?.map((p) => displayName(proof.source.points[p].name))
+              .join('');
+          });
+          const contour =
+            blockOwners.some((app) => app.output.kind === 'boundary') && faces.every(Boolean)
+              ? tr('Замыкаем контур на гранях {{0}}.', [[...new Set(faces)].join(', ')]) + ' '
+              : '';
+          if (blockOwners.some((app) => app.output.kind === 'area')) {
+            title = tr('Площадь трапеции');
+            note =
+              contour +
+              tr(
+                'Концы каждого основания имеют одинаковые y и z. Основания параллельны Ox, а высота — расстояние между их проекциями на Oyz. Находим её по Пифагору и умножаем на полусумму оснований.',
+              );
+          } else {
+            note =
+              contour ||
+              tr('Соединяем соседние вершины на их общих гранях. Замкнутый контур ограничивает всё сечение выпуклого многогранника.');
+            title = tr('Вершины сечения');
+          }
+        } else if (
+          blockOwners.every((app) => app.output.kind === 'area') &&
+          !parallelogram &&
+          proof.candidate.recipe !== 'polygon-vector-area'
+        )
+          note = tr('Делим длину суммы векторов площадей на два.');
       }
     }
     if (c2 && stage === 4 && block.applications.every((node) => archive.get(node.owner)!.output.kind === 'boundary'))
@@ -1337,6 +1479,10 @@ export function createCoordinateTemplate(
         'Нормаль получаем из векторного произведения {{0}}{{1}} и {{2}}{{3}}, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.',
         [a, b, c, d].map((id) => displayName(context.point(id).name)),
       );
+      if (axisPlane)
+        note = tr(
+          'Направление Ox лежит в плоскости. Первая координата нормали равна нулю, а две другие выбираем из условия перпендикулярности второму направлению.',
+        );
     }
     const expanded = block.applications.some((node) => node.payload.kind !== 'operation' || node.payload.phase !== 'whole');
     // Titles identify mathematical objects and fragments, independently of presentation-node order.
@@ -1463,7 +1609,11 @@ export function createCoordinateTemplate(
     if (c2 && stage === 0 && proof.source.regular) {
       const ownsFrame = block.applications.some((node) => archive.get(node.owner)!.binding.kind === 'regular.frame');
       const ownsDimension = block.applications.some((node) => archive.get(node.owner)!.binding.kind === 'source.regular-dimension');
-      if (ownsFrame)
+      if (ownsFrame && compactTrapezoid)
+        note = tr(
+          'Начало координат — центр квадрата, Oy лежит в основании и перпендикулярна Ox, Oz направлена к вершине пирамиды. Вершины квадрата смещены на половину стороны вдоль каждой оси в основании. Координаты середины — средние координаты концов.',
+        );
+      else if (ownsFrame)
         note = tr(
           proof.source.regular.origin === 'center'
             ? 'Начало координат — центр основания; ℓ — заданная сторона основания, h — заданная высота. Первая ось параллельна первой стороне, вторая перпендикулярна ей в плоскости основания, третья перпендикулярна основанию. Координаты вершин основания выводим из сторон; верхние вершины располагаем на высоте h.'

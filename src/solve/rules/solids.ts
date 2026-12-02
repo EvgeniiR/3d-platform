@@ -4,7 +4,7 @@ import { incrementalSolidGeometry } from './incrementalSolids';
  * complete volume formula. A selected prism is the hull of a convex base and its translate along a normal;
  * a selected pyramid is the hull of a convex base and an apex above its plane.
  */
-import { radDiv, radFromInt, radMul, radSign } from '../../math/rad';
+import { radDiv, radFromInt, radMul, radSign, radSquare } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, RuleRegistry, RuleView } from '../claim/types';
 import { validateFigureSource } from './figureSources';
@@ -128,4 +128,40 @@ function formula(kind: SolidId) {
 }
 export const solidPrismVolume = formula('solid.prism-volume');
 export const solidPyramidVolume = formula('solid.pyramid-volume');
-export const SOLID_RULES: RuleRegistry = Object.freeze([solidPrismVolume, solidPyramidVolume]);
+/** The original height applies to the original base. It needs no named perpendicular foot. */
+export const pyramidStatedHeightVolume = makeRule({
+  id: 'solid.pyramid-stated-height-volume',
+  theorem: {
+    inverse: incrementalSolidGeometry,
+    outputs: ({ base, apex }) => [{ kind: 'solid-volume-sq', vertices: [...base, apex] }],
+    dependencies: ({ base, apex }) => ({ points: [...base, apex], planes: [] }),
+  },
+  family: 'formula',
+  chapter: 'volumes',
+  cost: 3,
+  print: 'step',
+  *bindings(view) {
+    const figure = view.snapshot.figure;
+    if (figure?.kind === 'regular-pyramid' && figure.mode === 'side-height' && view.spend())
+      yield { kind: 'solid.pyramid-stated-height-volume', base: figure.base, apex: figure.apex };
+  },
+  hypotheses(snapshot, { base, apex }, facts) {
+    const figure = validateFigureSource(snapshot);
+    if (
+      figure?.kind !== 'regular-pyramid' ||
+      figure.mode !== 'side-height' ||
+      apex !== figure.apex ||
+      cycleKey(base) !== cycleKey(figure.base)
+    )
+      return null;
+    const area = findClaim(facts, 'polygon-area-sq', (claim) => cycleKey(claim.cycle) === cycleKey(base) && radSign(claim.value) > 0);
+    return area ? [area] : null;
+  },
+  conclude(snapshot, { base, apex }, [area]) {
+    const figure = validateFigureSource(snapshot);
+    if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || area.kind !== 'polygon-area-sq') return null;
+    const value = radDiv(radMul(area.value, radSquare(figure.height)), radFromInt(9))!;
+    return result({ kind: 'solid-volume-sq', vertices: [...base, apex], value });
+  },
+});
+export const SOLID_RULES: RuleRegistry = Object.freeze([solidPrismVolume, solidPyramidVolume, pyramidStatedHeightVolume]);

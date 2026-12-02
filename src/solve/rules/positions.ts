@@ -3,9 +3,10 @@ import { incrementalPositions } from './positionInverse';
 import { RAD_ONE, radIsZero, radSub } from '../../math/rad';
 import { compare, factKey, stableKey } from '../claim/identity';
 import { planeTriple } from '../claim/planes';
-import type { Claim, LineRef, RuleView } from '../claim/types';
+import type { Claim, LineRef, ProofSnapshot, RuleView } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { boundPremises, direction, findClaim, line, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
+import { figureStructure } from '../planning/structure/figureStructure';
 import { sectionNativeFaces } from './sectionIncidence';
 import { isParallelEvidence, parallelEvidence } from './parallelProperties';
 
@@ -206,6 +207,78 @@ export const positionParallelLines = makeRule({
         : null;
   },
   conclude: (_s, b) => result({ kind: 'line-position', first: b.first, second: b.second, value: 'parallel' }),
+});
+
+const parallelPlanes = (first: string, second: string): Claim => ({ kind: 'planes-parallel', first, second });
+
+/** Opposite native prism bases have distinct parallel planes by the source definition. */
+function prismBasePlanePair(snapshot: ProofSnapshot, first: string, second: string) {
+  const firstTriple = planeTriple(snapshot, first),
+    secondTriple = planeTriple(snapshot, second);
+  if (!firstTriple || !secondTriple) return false;
+  const { laterals } = figureStructure(snapshot.figure);
+  const bottom = new Set(laterals.map(([p]) => p)),
+    top = new Set(laterals.map(([, p]) => p));
+  return (
+    (firstTriple.every((p) => bottom.has(p)) && secondTriple.every((p) => top.has(p))) ||
+    (firstTriple.every((p) => top.has(p)) && secondTriple.every((p) => bottom.has(p)))
+  );
+}
+
+export const positionPrismBasePlanes = makeRule({
+  id: 'position.prism-base-planes',
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['planes-parallel'],
+    outputs: (b) => [parallelPlanes(b.first, b.second)],
+    dependencies: (b) => ({ points: [], planes: [b.first, b.second] }),
+  },
+  backwardKinds: ['planes-parallel'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind === 'planes-parallel' && view.spend() && prismBasePlanePair(view.snapshot, goal.first, goal.second))
+      yield { binding: { kind: 'position.prism-base-planes', first: goal.first, second: goal.second }, premises: [], conditions: [] };
+  },
+  family: 'definition',
+  chapter: 'polyhedra',
+  cost: 0,
+  *bindings(view) {
+    const planes = Object.keys(view.snapshot.planes).sort(compare);
+    for (let first = 0; first < planes.length; first++)
+      for (let second = first + 1; second < planes.length; second++) {
+        if (!view.spend()) return;
+        if (prismBasePlanePair(view.snapshot, planes[first], planes[second]))
+          yield { kind: 'position.prism-base-planes', first: planes[first], second: planes[second] };
+      }
+  },
+  hypotheses: (s, b) =>
+    validateFigureSource(s) && prismBasePlanePair(s, b.first, b.second) && planeNormal(s, b.first) && planeNormal(s, b.second) ? [] : null,
+  conclude: (_s, b) => result(parallelPlanes(b.first, b.second)),
+});
+
+export const positionLineInParallelPlane = makeRule({
+  id: 'position.line-in-parallel-plane',
+  theorem: { inverse: incrementalPositions },
+  family: 'stereometry',
+  chapter: 'parallelism',
+  cost: 1,
+  *bindings(view) {
+    const facts = evidence(view);
+    if (!facts) return;
+    for (const relation of facts('planes-parallel'))
+      for (const member of facts('line-in-plane')) {
+        if (!view.spend()) return;
+        if (member.plane === relation.first)
+          yield { kind: 'position.line-in-parallel-plane', line: member.line, carrier: relation.first, plane: relation.second };
+        if (member.plane === relation.second)
+          yield { kind: 'position.line-in-parallel-plane', line: member.line, carrier: relation.second, plane: relation.first };
+      }
+  },
+  hypotheses: (s, b) =>
+    direction(s, b.line) && planeNormal(s, b.carrier) && planeNormal(s, b.plane)
+      ? [contained(b.line, b.carrier), parallelPlanes(b.carrier, b.plane)]
+      : null,
+  conclude: (_s, b) => result({ kind: 'line-plane-parallel', line: b.line, plane: b.plane }),
 });
 
 export const positionParallelLinePlane = makeRule({
@@ -498,6 +571,8 @@ export const positionSkew = makeRule({
 
 export const POSITION_RULES = [
   positionNativeOutside,
+  positionPrismBasePlanes,
+  positionLineInParallelPlane,
   positionDivisionOutside,
   positionParallelLines,
   positionParallelLinePlane,

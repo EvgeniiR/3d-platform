@@ -1,6 +1,6 @@
 /** Source-bound affine coordinates: coefficients in an arbitrary independent vector basis. */
 import { tr } from '../i18n/messages';
-import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
+import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, vecToTex } from '../math/format';
 import { parseExact } from '../math/parse';
 import { type Rad, radDiv, radFromInt, radFromRat, radIsZero, radMul, radSub } from '../math/rad';
 import { rat, ratAdd, ratDiv } from '../math/rational';
@@ -11,7 +11,7 @@ import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { templateNativeSlots } from '../model/templateNativeSlots';
 import { getTemplate } from '../model/templates';
 import { givenPlane } from './givenPlane';
-import { vectorTex } from './helpers';
+import { approximateWidth, vectorTex } from './helpers';
 import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
 
 const AXES = ['x', 'y', 'z'] as const;
@@ -49,6 +49,11 @@ export function affineCoefficients(columns: readonly V3[], target: V3): Rad[] | 
 export function affineSystem(columns: readonly V3[], target: V3, symbols: readonly string[]): string[] {
   const term = (value: Rad, symbol: string): string => `${radToTex(value)}\\cdot ${symbol}`;
   return AXES.flatMap((axis) => {
+    const row = toSmallestIntegers([...columns.map((column) => column[axis]), target[axis]]);
+    if (row) {
+      const names: [string, string, string] = [symbols[0], symbols[1] ?? '', symbols[2] ?? ''];
+      return [`${linearFormTex(row[0], columns.length > 1 ? row[1] : 0n, columns.length > 2 ? row[2] : 0n, 0n, names)}=${row.at(-1)}`];
+    }
     const terms = columns.flatMap((column, index) => (radIsZero(column[axis]) ? [] : [term(column[axis], symbols[index])]));
     if (terms.length === 0 && radIsZero(target[axis])) return [];
     const left = terms.slice(0, 2).join('+').replaceAll('+-', '-') || '0';
@@ -57,15 +62,40 @@ export function affineSystem(columns: readonly V3[], target: V3, symbols: readon
   });
 }
 
+/** Two equal parameters and a second row expressing their value in the third parameter. */
+function substitutionForSharedParameter(columns: V3[], target: V3): string[] {
+  if (columns.length !== 3) return [];
+  const rows = AXES.map((axis) => toSmallestIntegers([...columns.map((column) => column[axis]), target[axis]]));
+  if (rows.some((row) => !row)) return [];
+  for (const equal of rows) {
+    if (!equal || equal[0] !== 1n || equal[1] !== -1n || equal[2] !== 0n || equal[3] !== 0n) continue;
+    for (const relation of rows) {
+      if (!relation || relation === equal) continue;
+      const share = relation[0] + relation[1];
+      if (share !== 1n || relation[2] === 0n) continue;
+      const expression = linearFormTex(relation[3], -relation[2], 0n, 0n, ['', 'r', '']);
+      const remaining = rows.find((row) => row !== equal && row !== relation)!;
+      const coefficient = remaining[0] + remaining[1];
+      if (coefficient === 0n) continue;
+      const substituted = linearFormTex(coefficient, remaining[2], 0n, 0n, [`\\left(${expression}\\right)`, 'r', '']);
+      return [`t=s=${expression}`, `${substituted}=${remaining[3]}`];
+    }
+  }
+  return [];
+}
+
 export interface AffinePlane {
   origin: Pt;
   directions: [V3, V3];
   names: [string, string];
+  pairs: [Pt, Pt][];
   points: Pt[];
   given: GivenPlane;
 }
 
 export interface AffineCoordinates {
+  readonly basis: readonly Pt[];
+  readonly source: 'tetrahedron' | 'prism' | 'box';
   /** Original scene points, retained separately from their affine coefficients for all cues. */
   at(id: string): Pt;
   position(point: Pt): V3;
@@ -81,7 +111,7 @@ class OutsideAffineDemand extends Error {}
  * additionally require the active original template, checked against all native vertices.
  * No coordinates of an arbitrary extra vertex are reverse engineered into a source premise.
  */
-export function prepareAffineCoordinates(input: SolveInput, demanded: readonly Pt[]): AffineCoordinates | null {
+export function prepareAffineCoordinates(input: SolveInput, demanded: readonly Pt[], tetrahedronOrigin?: string): AffineCoordinates | null {
   const scene = input.scene;
   if (!scene || scene.points.length > 256) return null;
   try {
@@ -110,9 +140,10 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
     let source: 'tetrahedron' | 'prism' | 'box';
     if (vertices.length === 4) {
       native = vertices.map((point) => at(point.id));
-      basis = native;
+      const origin = native.find((point) => point.id === tetrahedronOrigin);
+      basis = origin ? [origin, ...native.filter((point) => point !== origin)] : native;
       source = 'tetrahedron';
-      native.forEach((point, index) => values.set(point.id, [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1)][index]));
+      basis.forEach((point, index) => values.set(point.id, [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1)][index]));
     } else {
       const template = scene.template && getTemplate(scene.template.id);
       if (!template || !figureFollowsTemplate(scene)) return null;
@@ -172,6 +203,18 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
     const world = (value: V3): V3 => AXES.reduce((sum, axis, index) => vAdd(sum, vScale(worldBasis[index], value[axis])), origin.position);
     if (native.some((point) => !vEq(world(values.get(point.id)!), point.position))) return null;
     const derivations: SolutionStep[] = [];
+    const sharedReadings = new Map<string, { kind: 'division' | 'center'; name: string }>();
+    // Retain the coordinates of a plane intersection in the two directions of its own plane.
+    const planeComponents = new Map<
+      string,
+      Array<{
+        origin: Pt;
+        end: Pt;
+        along: [Pt, Pt];
+        share: Rad;
+        offset: Rad;
+      }>
+    >();
     const demandedNative = new Set<string>();
     const visiting = new Set<string>();
     const position = (point: Pt): V3 => {
@@ -206,7 +249,10 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
           share = radFromRat(ratDiv(parts.m.value, ratAdd(parts.m.value, parts.n.value)));
         }
         value = vAdd(start, vScale(vSub(end, start), share));
-        lines = [`${name}=${pointTex(a)}+${radToTex(share)}\\,${vectorTex(a, b)}`, `${name}=${vecToTex(value)}`];
+        const definition = `${name}=${pointTex(a)}+${radToTex(share)}\\,${vectorTex(a, b)}`.replace('+-', '-');
+        const chain = `${definition}=${vecToTex(value)}`;
+        lines = approximateWidth(chain) <= 72 ? [chain] : [definition, `${name}=${vecToTex(value)}`];
+        sharedReadings.set(`affine-derive-${point.id}`, { kind: 'division', name: displayName(point.name) });
         note = tr('Пользуемся заданным делением отрезка: те же линейные соотношения выполняются для коэффициентов в любом базисе.');
       } else if (
         def.kind === 'face-center' &&
@@ -232,6 +278,7 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
           refs.length === 3
             ? tr('В любом базисе коэффициенты точки пересечения медиан треугольника — средние арифметические коэффициентов его вершин.')
             : tr('Центр параллелограмма — середина его диагонали; используем именно это определение точки.');
+        sharedReadings.set(`affine-derive-${point.id}`, { kind: 'center', name: displayName(point.name) });
       } else if (def.kind === 'cross-lines' || def.kind === 'cross-plane') {
         const a = at(def.a),
           start = position(a);
@@ -239,6 +286,7 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
         const u = vector(pair[0], pair[1]);
         if (vIsZero(u)) throw new OutsideAffineDemand();
         let target: V3, columns: V3[], symbols: string[], reference: Pt;
+        let carrier: AffinePlane | undefined;
         if (def.kind === 'cross-lines') {
           reference = at(def.c);
           const end = at(def.d),
@@ -255,7 +303,7 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
           if (shift === null || shift.n !== 0n) throw new OutsideAffineDemand();
           const parsed = givenPlane(definitionPlaneRef(def), new Map([...supplied].map(([id]) => [id, at(id)])));
           if (typeof parsed === 'string') throw new OutsideAffineDemand();
-          const carrier = plane(parsed);
+          carrier = plane(parsed);
           reference = carrier.origin;
           columns = [u, ...carrier.directions.map((direction) => vScale(direction, radFromInt(-1)))];
           symbols = ['t', 's', 'r'];
@@ -265,17 +313,72 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
             `${name}-${pointTex(reference)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
           ];
         }
-        const solution = affineCoefficients(columns, target);
-        if (!solution) throw new OutsideAffineDemand();
-        value = vAdd(start, vScale(u, solution[0]));
-        lines.push(
-          ...affineSystem(columns, target, symbols),
-          symbols.map((symbol, index) => `${symbol}=${radToTex(solution[index])}`).join(',\\quad '),
-          `${name}=${vecToTex(value)}`,
-        );
-        note = tr(
-          'Приравниваем коэффициенты независимых базисных векторов. Система имеет единственное решение, которое проверяем во всех исходных уравнениях пересечения.',
-        );
+        const known =
+          def.kind === 'cross-lines' && def.b === undefined
+            ? planeComponents
+                .get(a.id)
+                ?.find(
+                  (item) =>
+                    item.along.every((p) => def.along.includes(p.id)) &&
+                    [item.origin, item.end].every((p) => p.id === def.c || p.id === def.d),
+                )
+            : undefined;
+        if (known) {
+          // P = O + s u + r v. Its parallel to v meets the line of u at Q = O + s u.
+          const carrierName = [known.origin, known.end].map((p) => displayName(p.name)).join('');
+          const directionName = known.along.map((p) => displayName(p.name)).join('');
+          const previous = derivations.find((step) => step.id === `affine-derive-${a.id}`);
+          if (previous && input.slots.s1?.some((end) => end.id === a.id) && input.slots.s1.some((end) => end.id === point.id)) {
+            previous.note = tr(
+              'По условию {{0}} лежит на {{1}}, а {{2}} параллелен {{3}}. Поэтому вектор {{4}} равен сумме двух векторов: вдоль {{1}} до {{0}} и вдоль {{3}} от {{0}} до {{5}}. Приравняем соответствующие координаты.',
+              [
+                displayName(point.name),
+                carrierName,
+                displayName(point.name) + displayName(a.name),
+                directionName,
+                displayName(known.origin.name) + displayName(a.name),
+                displayName(a.name),
+              ],
+            );
+          }
+          value = vAdd(position(known.origin), vScale(vector(known.origin, known.end), known.share));
+          lines = [
+            `${name}=${pointTex(known.origin)}+${radToTex(known.share)}\\,${vectorTex(known.origin, known.end)}`,
+            `${vectorTex(point, a)}=${radToTex(known.offset)}\\,${vectorTex(...known.along)}`,
+          ];
+          note = tr(
+            'В разложении точки {{0}} слагаемое вдоль {{1}} соединяет точку на {{2}} с {{0}}. Поэтому {{3}} получается, если оставить только слагаемое вдоль {{2}}.',
+            [displayName(a.name), directionName, carrierName, displayName(point.name)],
+          );
+        } else {
+          const solution = affineCoefficients(columns, target);
+          if (!solution) throw new OutsideAffineDemand();
+          value = vAdd(start, vScale(u, solution[0]));
+          const substitution = substitutionForSharedParameter(columns, target);
+          lines.push(
+            ...affineSystem(columns, target, symbols),
+            ...substitution,
+            symbols.map((symbol, index) => `${symbol}=${radToTex(solution[index])}`).join(',\\quad '),
+            `${name}=${vecToTex(value)}`,
+          );
+          note = tr(
+            'Приравниваем коэффициенты независимых базисных векторов. Система имеет единственное решение, которое проверяем во всех исходных уравнениях пересечения.',
+          );
+          if (carrier) {
+            const base = carrier.origin,
+              pairs = carrier.pairs;
+            planeComponents.set(
+              point.id,
+              pairs.flatMap(([start, end], i) =>
+                start.id === base.id ? [{ origin: base, end, along: pairs[1 - i], share: solution[1 + i], offset: solution[2 - i] }] : [],
+              ),
+            );
+            note = tr(
+              'Точка {{0}} лежит в плоскости, заданной независимыми направлениями {{1}} и {{2}}. Разложим вектор к ней по этим направлениям и приравняем координаты из двух выражений для {{0}}.',
+              [displayName(point.name), ...pairs.map((pair) => pair.map((p) => displayName(p.name)).join(''))],
+            );
+          }
+        }
       } else throw new OutsideAffineDemand();
       if (!vEq(world(value), point.position)) throw new OutsideAffineDemand();
       values.set(point.id, value);
@@ -308,6 +411,7 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
         origin: p,
         directions,
         names: pairs.map(([a, b]) => vectorTex(a, b)) as [string, string],
+        pairs,
         points: [p, ...pairs.flat()],
         given,
       };
@@ -317,8 +421,8 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
       id: 'affine-basis',
       title: tr('Аффинный базис'),
       lines: [
-        ...ends.map((point, index) => `\\vec{e}_{${index + 1}}=${vectorTex(origin, point)}`),
-        ...basis.map((point) => `${pointTex(point)}=${vecToTex(values.get(point.id)!)}`),
+        `${pointTex(origin)}=${vecToTex(values.get(origin.id)!)}`,
+        ...ends.map((point, index) => `\\vec{e}_{${index + 1}}=${vectorTex(origin, point)}=${vecToTex(values.get(point.id)!)}`),
       ],
       note:
         tr(
@@ -333,27 +437,56 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
       cues: basis.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
     };
     return {
+      basis,
+      source,
       at,
       position,
       vector,
       plane,
       steps: () => {
         const extra = native.filter((point) => demandedNative.has(point.id) && !basis.some((basisPoint) => basisPoint.id === point.id));
-        const sourceCoordinates: SolutionStep[] = extra.length
-          ? [
-              {
-                id: 'affine-native-coordinates',
-                title: tr('Координаты точек'),
-                lines: extra.map((point) => `${pointTex(point)}=${vecToTex(values.get(point.id)!)}`),
-                note:
-                  source === 'prism'
-                    ? tr(' В призме боковые рёбра задают один и тот же вектор переноса оснований.')
-                    : tr(' В параллелепипеде координаты вершин получаются сложением векторов трёх рёбер.'),
-                cues: extra.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
-              },
-            ]
-          : [];
-        return [frame, ...sourceCoordinates, ...derivations];
+        const steps = [frame];
+        if (extra.length) {
+          const lines = extra.map((point) => `${pointTex(point)}=${vecToTex(values.get(point.id)!)}`);
+          const cues: Cue[] = extra.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
+          if (extra.length <= 3) {
+            steps[0] = { ...frame, lines: [...frame.lines, ...lines], cues: [...frame.cues, ...cues] };
+          } else {
+            steps.push({
+              id: 'affine-native-coordinates',
+              title: tr('Координаты точек'),
+              lines,
+              note:
+                source === 'prism'
+                  ? tr(' В призме боковые рёбра задают один и тот же вектор переноса оснований.')
+                  : tr(' В параллелепипеде координаты вершин получаются сложением векторов трёх рёбер.'),
+              cues,
+            });
+          }
+        }
+        for (let i = 0; i < derivations.length; i++) {
+          const first = derivations[i];
+          const reading = sharedReadings.get(first.id);
+          const group = [first];
+          const names = reading ? [reading.name] : [];
+          while (reading && group.length < 3) {
+            const next = derivations[i + 1];
+            const nextReading = next && sharedReadings.get(next.id);
+            if (nextReading?.kind !== reading.kind || next.note !== first.note) break;
+            group.push(next);
+            names.push(nextReading.name);
+            i++;
+          }
+          if (group.length === 1) steps.push(first);
+          else
+            steps.push({
+              ...first,
+              title: tr('Координаты точек {{0}}', [names.join(', ')]),
+              lines: group.flatMap((step) => step.lines),
+              cues: group.flatMap((step) => step.cues),
+            });
+        }
+        return steps;
       },
     };
   } catch {

@@ -8,7 +8,8 @@ import { sourceTraceSectionBoundaryCursor } from './sourceTraceSectionStrategies
 
 type Progress = { state: 'running' | 'closed' | 'resource'; caps: string[] };
 const progressBySource = new WeakMap<ProofSnapshot, Progress>();
-function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0], forArea = false): IncrementalSourceCursor {
+type BoundaryGoal = 'boundary' | 'area' | 'construction';
+function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0], goal: BoundaryGoal): IncrementalSourceCursor {
   const progress: Progress = { state: 'running', caps: [] };
   progressBySource.set(view.source, progress);
   if (!view.context || !view.source.section) {
@@ -17,7 +18,16 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
   }
   const cursor = sourceTraceSectionBoundaryCursor(
     { base: view.source, context: view.context, question: view.source.section },
-    { spend: view.spend, parallelCuts: forArea && view.rules?.some((rule) => rule.id === 'section.parallel-edge-cuts') },
+    {
+      spend: view.spend,
+      parallelCuts: goal === 'area' && view.rules?.some((rule) => rule.id === 'section.parallel-edge-cuts'),
+      rightTriangle: goal === 'area' && view.context.method === 'traces',
+      translatedChords:
+        goal === 'construction' &&
+        ['section.translated-chord-direction', 'construction.parallel-intersection', 'section.translated-chord-intercept'].every((id) =>
+          view.rules?.some((rule) => rule.id === id),
+        ),
+    },
   );
   const seen = new Set<string>();
   let next = cursor.next();
@@ -54,12 +64,10 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
   if (next.value.stats.capHit) progress.caps.push(`face-walk-${next.value.stats.reason ?? 'domain'}`);
 }
 
-const acquireAreaBoundaries: OrdinaryDiscoveryProducer['acquire'] = (view) => acquireBoundaries(view, true);
-
-export function sectionBoundaryProducer(source: PreparedSectionSource, goal: 'boundary' | 'area' = 'boundary'): OrdinaryDiscoveryProducer {
+export function sectionBoundaryProducer(source: PreparedSectionSource, goal: BoundaryGoal = 'boundary'): OrdinaryDiscoveryProducer {
   return {
     id: goal === 'area' ? 'source.section.area-boundaries-v1' : 'source.section.exact-face-walk-v2',
-    acquire: goal === 'area' ? acquireAreaBoundaries : acquireBoundaries,
+    acquire: (view) => acquireBoundaries(view, goal),
     progress: () => progressBySource.get(source.base) ?? { state: 'running', caps: [] },
   };
 }

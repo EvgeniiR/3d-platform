@@ -11,6 +11,7 @@
 import katex from 'katex';
 import { describe, expect, it } from 'vitest';
 import { convexHullFaces } from '../geometry/hull';
+import { setAppLocale } from '../i18n/locale';
 import { polyhedronKindLabel, classifyPolyhedron } from '../geometry/polyhedronKind';
 import { bodies, placements, apply } from '../geometry/polyhedronKind.testSupport';
 import { radToTex } from '../math/format';
@@ -169,6 +170,43 @@ describe('the answers the platform is asked for', () => {
     expect(kind.ok && kind.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
     const surface = solve('solid-surface-area', inputFor(scene, 'solid-surface-area', id));
     expect(surface.ok && surface.solution.answerTex).toMatch(/^S = 18\\sqrt\{3\}( |$)/);
+  });
+
+  it('justifies the midpoint hull in both languages and requires authored edge midpoints', () => {
+    const scene = withPolyhedron(tetrahedronWithMidpoints(), MID_NAMES);
+    const id = scene.polyhedra[0].id;
+    try {
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        const kind = solve('polyhedron-kind', inputFor(scene, 'polyhedron-kind', id));
+        if (!kind.ok) throw new Error(kind.error);
+        const faces = kind.solution.steps.find(({ id }) => id === 'hull-faces')!;
+        expect(faces.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(8);
+        expect(faces.lines[0]).toContain('A & XYZ & UVW');
+        expect(() => katex.renderToString(faces.lines[0], { throwOnError: true })).not.toThrow();
+        const pairs = kind.solution.steps.find(({ id }) => id === 'midpoint-opposite-pairs')!;
+        expect(pairs.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(3);
+        expect(pairs.lines).toEqual(['\\frac{U+Z}2=\\frac{V+Y}2=\\frac{W+X}2', '\\frac{U+Z}2=\\frac{A+B+C+D}4']);
+        expect(pairs.note).toContain(locale === 'ru' ? 'через UVW не содержит X' : 'through UVW leaves out X');
+        expect(pairs.note).toContain(locale === 'ru' ? 'всего 2³ = 8 граней' : 'giving 2³ = 8 faces');
+        const equalEdges = kind.solution.steps.find(({ id }) => id === 'kind-facts')!;
+        expect(equalEdges.lines).toContain('UV=\\tfrac12\\cdot 6=3');
+      }
+    } finally {
+      setAppLocale('ru');
+    }
+
+    const input = inputFor(scene, 'polyhedron-kind', id);
+    const independent: Scene = {
+      ...scene,
+      points: scene.points.map((point) =>
+        point.id === MID_NAMES[0] ? { ...point, def: { kind: 'coords', x: '3', y: '0', z: '0' } } : point,
+      ),
+    };
+    const fallback = solve('polyhedron-kind', { ...input, scene: independent });
+    if (!fallback.ok) throw new Error(fallback.error);
+    expect(fallback.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
+    expect(fallback.solution.steps.some(({ id }) => id === 'midpoint-opposite-pairs')).toBe(false);
   });
 
   it('asks the figure its own kind when the field holds the figure, or nothing', () => {

@@ -1,8 +1,8 @@
 import { tr } from '../i18n/messages';
 import { planeFromPoints, type Plane } from '../geometry/section';
 import { plainName, radToPlain } from '../math/format';
-import { radIsZero, radSign } from '../math/rad';
-import { type V3, insideConvex, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { type V3, beyondEdge, insideConvex, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { faceRefsForDisplay } from '../model/sceneNames';
 import { namedPlane, planeLabel } from './planeNames';
 import { nameLabel, type PolygonLabel } from './helpers';
@@ -22,10 +22,8 @@ export function onLine(edge: { from: V3; to: V3 }, p: V3): boolean {
   return vIsZero(vCross(vSub(p, edge.from), vSub(edge.to, edge.from)));
 }
 
-/** On the closed segment; assumes `onLine`. Exact, without a division. */
 export function withinSegment(edge: { from: V3; to: V3 }, p: V3): boolean {
-  const leg = vSub(edge.to, edge.from);
-  return radSign(vDot(vSub(p, edge.from), leg)) >= 0 && radSign(vDot(vSub(p, edge.to), leg)) <= 0;
+  return beyondEdge(edge, p) === null;
 }
 
 export function inPlane(face: Face, p: V3): boolean {

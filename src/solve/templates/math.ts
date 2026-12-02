@@ -24,6 +24,7 @@ import { equalityChainTex, productSubstitutionTex, ratioSubstitutionTex } from '
 import { planeWritingOrder, writtenOrderOf } from '../claim/planes';
 import { consumedSlots } from '../claim/replay';
 import { boxEdgesNote, boxFacesNote, isCubeFigure } from '../boxWording';
+import { perpendicularPlaneReason } from '../claim/schoolProofNames';
 
 export { consumedSlots };
 
@@ -408,13 +409,13 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
     // Keep exact squares through the calculation; the final distance reading evaluates its own root.
     const needsLengthRoot = () => needsLengthEvaluation(app, proof);
     const criterionNote = (binding: Extract<Application['binding'], { kind: 'perpendicular.two-directions' }>) =>
-      tr('{{0}} ⟂ {{1}} и {{2}}; {{1}} и {{2}} пересекаются в точке {{3}} плоскости ({{4}}). По признаку {{0}} ⟂ ({{4}}).', [
+      perpendicularPlaneReason(
         binding.line.map(plain).join(''),
         binding.first.map(plain).join(''),
         binding.second.map(plain).join(''),
         plain(binding.intersection),
         plainPlane(binding.plane),
-      ]);
+      );
     const premises = app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]);
     const binding = app.binding;
     switch (binding.kind) {
@@ -477,7 +478,11 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         title = tr('Перпендикуляр к отрезку');
         for (const p of binding.axis) add(`${line([p, binding.ends[0]])}=${line([p, binding.ends[1]])}`);
         add(`${line(binding.axis)}\\perp ${line(binding.ends)}`);
-        notes.push(tr('Обе точки равноудалены от концов отрезка, поэтому прямая через них лежит в плоскости, проходящей через середину отрезка перпендикулярно ему.'));
+        notes.push(
+          tr(
+            'Обе точки равноудалены от концов отрезка, поэтому прямая через них лежит в плоскости, проходящей через середину отрезка перпендикулярно ему.',
+          ),
+        );
         break;
       }
       case 'relation.plane-nonorthogonal': {
@@ -711,6 +716,13 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
           ? tr('Высота к стороне {{0}}', [binding.side.map(plain).join('')])
           : tr('Перпендикуляр к прямой {{0}}', [binding.side.map(plain).join('')]);
         add(`${altitude}\\perp ${line(binding.side)}`);
+        if (premises[0]?.kind === 'square')
+          notes.push(
+            tr('Стороны треугольника {{0}} — диагонали равных квадратов. В равностороннем треугольнике медиана {{1}} служит высотой.', [
+              binding.cycle.map(plain).join(''),
+              plainLine(binding.vertex, binding.foot),
+            ]),
+          );
         if (!measuredAltitude) {
           notes.push(
             binding.cycle.length === 4
@@ -969,7 +981,9 @@ export function createMathTemplate(snapshot: ProofSnapshot, proof: ReplayedProof
         const original = premises.find(
           (claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq',
         )!;
-        const output = neededOutputs(app).find((claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq')!;
+        const output = neededOutputs(app).find(
+          (claim): claim is Extract<Claim, { kind: 'triangle-area-sq' }> => claim.kind === 'triangle-area-sq',
+        )!;
         const factors = [binding.first, binding.second].map((point) => {
           const d = divisions.find((claim) => claim.point === point)!;
           return radAbs(d.a === binding.at ? d.t : radSub(RAD_ONE, d.t));

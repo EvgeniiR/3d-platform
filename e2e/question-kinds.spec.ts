@@ -201,14 +201,14 @@ test('the trace method divides a segment by a trace in a diagonal section, then 
   await expect(page.locator('.step__title')).toHaveText([
     'отношение отрезков CM и D₁C₁',
     'отношение отрезков XC и XD₁',
-    'точка K на прямой CB, XK ∥ BD₁',
-    'положение точки K на отрезке CB',
-    'отношение длин BK и KC',
+    'Построим прямую через X',
+    'Подобие треугольников CXK и CD₁B',
+    'Отношение частей отрезка BC',
   ]);
   for (const [step, reason] of [
     [0, 'Пусть X — точка пересечения прямых C₁M и CD₁'],
     [1, 'по свойству подобных треугольников'],
-    [3, 'по теореме Фалеса'],
+    [3, 'подобны по двум углам'],
   ] as const) {
     const row = page.locator('.steps > li').nth(step);
     await row.locator('button.step').click();

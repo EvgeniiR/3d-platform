@@ -1,5 +1,5 @@
 /** Similar triangles determine a face trace from retained signed edge shares. */
-import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radNeg, radSub, type Rad } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, LineRef, RuleBinding, RuleRegistry } from '../claim/types';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
@@ -40,6 +40,25 @@ function share(point: string, edge: LineRef, facts: readonly Claim[]): Division 
   return edge.includes(point)
     ? { kind: 'division', point, a: edge[0], b: edge[1], t: point === edge[0] ? RAD_ZERO : RAD_ONE }
     : findClaim(facts, 'division', (d) => d.point === point && sameLine([d.a, d.b], edge));
+}
+/** Opposite signed shares in a parallelogram give congruent similar triangles and a midpoint. */
+export function midpointOfParallelTrace(b: RuleBinding, premises: readonly Claim[]) {
+  if (b.kind !== 'section.parallelogram-trace-division' || b.mode !== 'opposite') return;
+  const [first, second, target] = parallelogramTraceCarriers(b);
+  const p = share(b.first, first, premises);
+  const q = share(b.second, second, premises);
+  if (!p || !q) return;
+  const along = oriented(p, first);
+  if (!radIsZero(along) && radEq(along, radNeg(oriented(q, second))))
+    return { at: b.point, a: target[0], e: target[1], first: b.first, second: b.second };
+}
+/** If the extension equals the side of the parallelogram, the next side bisects the trace from the opposite vertex. */
+export function adjacentMidlineTrace(b: RuleBinding, premises: readonly Claim[]) {
+  if (b.kind !== 'section.parallelogram-trace-division' || b.mode !== 'adjacent') return;
+  const [first, second, target] = parallelogramTraceCarriers(b);
+  const p = share(b.first, first, premises);
+  if (p && radEq(oriented(p, first), radSub(RAD_ONE, radNeg(RAD_ONE))) && b.second === second[1])
+    return { outer: [b.first, first[0], b.second] as const, inner: [b.first, target[0], b.point] as const, edge: target };
 }
 /** The endpoint case proves collinearity from shares, without constructing a coincident alias. */
 function nativeEndpoint(b: Binding, first: Division, second: Division): string | null {

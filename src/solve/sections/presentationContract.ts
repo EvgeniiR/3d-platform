@@ -1,7 +1,9 @@
 /** Substantive ratio conclusions cannot disappear inside a contour paragraph. */
+import { interiorCevians } from '../claim/interiorCevians';
+import { midpointOfParallelTrace } from '../rules/sectionParallelogramTrace';
 import { assertDerivationEvidence, type DerivationExtension, type DerivationView } from '../claim/derivationEvidence';
 import { escapeName, radToTex } from '../../math/format';
-import { RAD_ONE, radEq, radIsZero, radSub } from '../../math/rad';
+import { RAD_ONE, radAbs, radEq, radIsZero, radSign, radSub } from '../../math/rad';
 import type { ProofSnapshot, RenderedProof, ReplayedProof } from '../claim/types';
 
 /** The members of a displayed equality chain `a=b=c`, split at the equalities outside braces; `,\\quad` separates independent chains of one row. */
@@ -26,7 +28,7 @@ const statesChain = (text: string, relation: string, value: string) =>
   equalityChains(text).some((chain) => chain.length >= 2 && chain[0] === relation && chain.at(-1) === value);
 
 /** The ratio laws (Menelaus, the parallelogram trace division) a section argument must display: not a generic quantity check. */
-function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
+function assertRatioLaws({ proof, rendered, steps, archive }: DerivationView): void {
   for (const app of proof.applications) {
     const b = app.binding;
     if (b.kind !== 'section.menelaus' && b.kind !== 'section.parallelogram-trace-division') continue;
@@ -46,6 +48,50 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
     if (!divisions.length) throw Error('Ratio theorem lacks its conclusion');
     // A share of 0 or 1 puts the point on an end of its carrier: the contour already names it, nothing is stated.
     if (divisions.every((c) => radIsZero(c.t) || radEq(c.t, RAD_ONE))) continue;
+    if (b.kind === 'section.menelaus' && divisions.length === 1 && archive.get(proof.root.app)?.rule === 'section.boundary') {
+      const slot = app.outputs.indexOf(divisions[0]);
+      const consumers = proof.applications.filter((a) => a.premises.some((ref) => ref.app === app.id && ref.output === slot));
+      const premises = app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]);
+      const crossing = interiorCevians(
+        b,
+        premises,
+        divisions[0],
+        consumers.map((a) => a.rule),
+      );
+      if (crossing) {
+        const { end, vertex, middle, inner, outer, target } = crossing;
+        const statements = new Set(step.lines.flatMap((row) => row.split(',\\quad ')));
+        const onSegment = (point: string, a: string, z: string) =>
+          [line(a, z), line(z, a)].some((side) => statements.has(`${escapeName(rendered.names[point])}\\in [${side}]`));
+        const meets = [line(inner, outer), line(outer, inner)].some((first) =>
+          [line(end, middle), line(middle, end)].some((second) =>
+            [`${first}\\cap ${second}`, `${second}\\cap ${first}`].some((pair) =>
+              statements.has(`${escapeName(rendered.names[target])}=${pair}`),
+            ),
+          ),
+        );
+        if (meets && onSegment(inner, end, vertex) && onSegment(middle, vertex, outer) && onSegment(target, end, middle)) continue;
+      }
+    }
+    // Betweenness and an ordinary length ratio together give the same exterior placement as a directed share.
+    const externalByLengths = (c: (typeof divisions)[number]) => {
+      if (b.kind !== 'section.parallelogram-trace-division') return false;
+      const reversed = radSub(RAD_ONE, c.t);
+      const beyond = radSign(c.t) < 0 ? c.a : radSign(reversed) < 0 ? c.b : undefined;
+      if (!beyond) return false;
+      const other = beyond === c.a ? c.b : c.a;
+      const middle = escapeName(rendered.names[beyond]);
+      const chains = step.lines.flatMap(equalityChains);
+      const ordered = [line(other, c.point), line(c.point, other)].some((ends) =>
+        chains.some((chain) => chain[0] === `${middle}\\in [${ends}]`),
+      );
+      const length = `\\dfrac{${line(beyond, c.point)}}{${line(beyond, other)}}`;
+      const value = radToTex(radAbs(beyond === c.a ? c.t : reversed));
+      return (
+        ordered &&
+        chains.some((chain) => chain[0] === length && chain.at(-1) === value && chain.slice(1, -1).some((term) => term.includes('\\dfrac')))
+      );
+    };
     for (const c of divisions) {
       const direct = `${ratio(c.a, c.point, c.b)}=${radToTex(c.t)}`;
       const reversed = `${ratio(c.b, c.point, c.a)}=${radToTex(radSub(RAD_ONE, c.t))}`;
@@ -70,7 +116,7 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
         text.includes(reversed) ||
         statesChain(text, ratio(c.a, c.point, c.b), radToTex(c.t)) ||
         statesChain(text, ratio(c.b, c.point, c.a), radToTex(radSub(RAD_ONE, c.t)));
-      if (!aliased && !step.lines.some(stated)) throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
+      if (!aliased && !externalByLengths(c) && !step.lines.some(stated)) throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
     }
     const law =
       b.kind === 'section.menelaus'
@@ -84,6 +130,20 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
       b.kind === 'section.parallelogram-trace-division' &&
       step.lines.some((text) => /^x_\{[1-9][0-9]*\}=\\dfrac\{p_/.test(text)) &&
       step.lines.some((text) => text.includes('\\triangle ') && text.includes('\\sim'));
+    const midpoint = midpointOfParallelTrace(
+      b,
+      app.premises.map((ref) => archive.get(ref.app)!.outputs[ref.output]),
+    );
+    const midpointLaw =
+      midpoint &&
+      (() => {
+        const { a, e, at, first, second } = midpoint;
+        return (
+          step.lines.includes(
+            `\\triangle ${line(at, a)}${escapeName(rendered.names[first])}\\sim\\triangle ${line(at, e)}${escapeName(rendered.names[second])}`,
+          ) && step.lines.some((text) => statesChain(text, line(a, at), line(at, e)))
+        );
+      })();
     // A ratio carried through a substituted formula down to its value is the law at work, on one row or on consecutive
     // rows that each begin with the ratio (a formula too long for a row continues on the next).
     const substitutedLaw = divisions.some((c) => {
@@ -94,7 +154,8 @@ function assertRatioLaws({ proof, rendered, steps }: DerivationView): void {
             for (const member of chain.slice(1)) members.add(member);
       return members.size >= 2 && [...members].some((member) => member.includes('\\dfrac'));
     });
-    if (!law && !specializedFaceLaw && !substitutedLaw) throw Error(`Missing substantive ratio derivation: ${app.rule}`);
+    if (!law && !specializedFaceLaw && !midpointLaw && !substitutedLaw && !divisions.every(externalByLengths))
+      throw Error(`Missing substantive ratio derivation: ${app.rule}`);
   }
 }
 

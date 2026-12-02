@@ -1,3 +1,9 @@
+import { regularPrismSurfaceGroups } from './nativeSolidReading';
+import { traceConstructionGroups } from './traceConstructionReading';
+import { midpointSectionGroups } from './midpointSectionReading';
+import { boxCentreAreaOwner } from './boxCentreVolumeReading';
+import { axialTriangleRoles } from '../planning/techniques/presentations/angleLinesCarrier';
+import { presentationView } from '../planning/techniques/presentationView';
 import {
   checkedTeachingApplications,
   completeTeachingWitnesses,
@@ -7,12 +13,12 @@ import {
   witnessPointIds,
 } from '../templates/witnesses';
 /** Localized presentation consumes checked mathematical assertions, never the old formula strings. */
-import { radFromRat } from '../../math/rad';
+import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { tr } from '../../i18n/messages';
 import { capitalize, displayName } from '../../math/format';
-import { vAdd, vEq, vScale, type V3 } from '../../math/vec3';
+import { beyondEdge, vAdd, vEq, vScale, type V3 } from '../../math/vec3';
 import { schoolGoalTitle, schoolIntroducedClause, schoolIntroducedTitle } from './schoolProofNames';
 import { NOTE_BUDGET, type CueColor, type Cue } from '../types';
 import { inTaskPlaneOrder } from '../planeNameOrder';
@@ -24,7 +30,13 @@ import { semanticPlaneCue } from './planeCue';
 import { extendedCutTriangle } from './trihedralCorner';
 import { figureFaces } from './sectionTruth';
 import { proofRenderSource, renderProof } from './render';
-import { allocateRenderNames, buildGraphRenderPlan, renderFingerprint, renderTopologicalOrder, validateGraphRenderPlan } from './renderGraph';
+import {
+  allocateRenderNames,
+  buildGraphRenderPlan,
+  renderFingerprint,
+  renderTopologicalOrder,
+  validateGraphRenderPlan,
+} from './renderGraph';
 import { assertionReading, checkSemanticExplanation, proposeForBudgeting, proposeSemanticExplanation } from './semanticExplanation';
 import {
   budgetSemanticNode,
@@ -45,23 +57,31 @@ import { commonCutIntroductions } from './commonCutIntroductions';
  * left, the note falls back to the definitions the paragraph stands on.
  */
 export function mathematicalNoteParts(fragment: SemanticExplanationFragment): readonly string[] | null {
+  if (fragment.paragraphReading) {
+    const parts = [...fragment.introductions, fragment.paragraphReading.note];
+    return parts.join(' ').length <= NOTE_BUDGET ? parts : null;
+  }
   const covered = new Set(fragment.justifications.flatMap((reason) => reason.goals));
   const sentences = (reasons: SemanticExplanationFragment['justifications'], most: number): string[] => {
-    const byBasis = new Map<string, { facts: string[]; quantities: string[] }>();
-    for (const reason of reasons) {
-      if (reason.explanation) continue;
-      const entry = byBasis.get(reason.basis) ?? { facts: [], quantities: [] };
-      for (const fact of reason.facts) if (!entry.facts.includes(fact)) entry.facts.push(fact);
-      for (const quantity of reason.quantities) if (!entry.quantities.includes(quantity)) entry.quantities.push(quantity);
-      byBasis.set(reason.basis, entry);
+    const result: string[] = [];
+    // Keep the proof order: a sentence using a perpendicular belongs after the theorem that establishes it.
+    for (let start = 0; start < reasons.length;) {
+      const reason = reasons[start++];
+      if (reason.explanation) {
+        result.push(reason.explanation);
+        continue;
+      }
+      const facts = new Set(reason.facts),
+        quantities = new Set(reason.quantities);
+      while (start < reasons.length && !reasons[start].explanation && reasons[start].basis === reason.basis) {
+        for (const fact of reasons[start].facts) facts.add(fact);
+        for (const quantity of reasons[start].quantities) quantities.add(quantity);
+        start++;
+      }
+      if (facts.size) result.push(tr('Получаем: {{0}} {{1}}.', [[...facts].slice(0, most).join('; '), reason.basis]));
+      if (quantities.size) result.push(tr('Найдём {{0}} {{1}}.', [[...quantities].slice(0, most).join(', '), reason.basis]));
     }
-    return [
-      ...reasons.flatMap((reason) => (reason.explanation ? [reason.explanation] : [])),
-      ...[...byBasis].flatMap(([basis, { facts, quantities }]) => [
-        ...(facts.length ? [tr('Получаем: {{0}} {{1}}.', [facts.slice(0, most).join('; '), basis])] : []),
-        ...(quantities.length ? [tr('Найдём {{0}} {{1}}.', [quantities.slice(0, most).join(', '), basis])] : []),
-      ]),
-    ];
+    return result;
   };
   const reasons = fragment.justifications.filter((reason) => !reason.foundational && !reason.bookkeeping);
   // A predicate without a theorem of its own is still a statement of the paragraph.
@@ -276,7 +296,30 @@ export function renderSemanticProof(
     outputs.add(ref.output);
     consumedOutputs.set(ref.app, outputs);
   }
-  const rootClaim = graph.applications.get(proof.root.app)!.outputs[proof.root.output];
+  const rootApp = graph.applications.get(proof.root.app)!;
+  const rootClaim = rootApp.outputs[proof.root.output];
+  if (rootApp.binding.kind === 'angle.line-plane-projection') {
+    const foot = rootApp.premises.find((ref) => graph.applications.get(ref.app)!.outputs[ref.output].kind === 'foot-plane');
+    const placement = snapshot.points[rootApp.binding.far]?.definition;
+    if (
+      foot &&
+      (placement?.kind === 'division' || placement?.kind === 'midpoint') &&
+      (placement.a === rootApp.binding.foot || placement.b === rootApp.binding.foot)
+    ) {
+      for (const ref of anglePremises(rootApp))
+        for (const id of graph.ancestry.get(ref.app)!)
+          if (graph.applications.get(id)!.outputs.some((claim) => claim.kind === 'length-sq') && !graph.ancestry.get(foot.app)!.has(id))
+            addPresentationPrecedence(presentationParents, foot.app, id);
+    }
+  }
+  const axial = rootApp.binding.kind === 'angle.lines' ? axialTriangleRoles(presentationView(proof)) : null;
+  if (axial) for (const radius of axial.radii) addPresentationPrecedence(presentationParents, axial.diagonal.id, radius.id);
+  const dihedralCosine =
+    rootApp.binding.kind === 'angle.linear-dihedral' || rootApp.binding.kind === 'angle.dihedral-realization'
+      ? anglePremises(rootApp)
+          .map((ref) => graph.applications.get(ref.app)!)
+          .find((app) => app.binding.kind === 'angle.cosine')
+      : undefined;
   const sectionArea = rootClaim.kind === 'section-area-sq';
   // Grouping hints over existing checked claims, never a second proof language.
   const phase = (id: string): string | undefined => {
@@ -291,16 +334,38 @@ export function renderSemanticProof(
     return undefined;
   };
   const boundary = graph.order.find((id) => phase(id) === 'boundary');
-  if (boundary)
+  if (boundary) {
     for (const id of graph.order) {
       const role = phase(id);
       if (role && role !== 'boundary') addPresentationPrecedence(presentationParents, boundary, id);
     }
+    const section = graph.applications.get(boundary)!.binding;
+    if (section.kind === 'section.boundary') {
+      const sectionAncestors = graph.ancestry.get(boundary)!;
+      for (const id of sectionAncestors) {
+        const membership = graph.applications.get(id)!.binding;
+        if (membership.kind !== 'section.parallel-membership' || membership.plane !== section.plane) continue;
+        for (const constructionId of sectionAncestors) {
+          const construction = graph.applications.get(constructionId)!.binding;
+          if (
+            construction.kind === 'construction.line-intersection' &&
+            [construction.first, construction.second].some((line) => line.includes(membership.through) && line.includes(membership.point))
+          )
+            addPresentationPrecedence(presentationParents, id, constructionId);
+        }
+      }
+    }
+  }
   for (const shape of graph.order.filter((id) => phase(id) === 'shape'))
     for (const metric of graph.order.filter((id) => phase(id) === 'metric')) addPresentationPrecedence(presentationParents, shape, metric);
   // The figure's kind and its lengths are one idea (the lengths prove the kind): a step may state both. A boundary or an area stands alone.
   const oneIdea = (owners: readonly string[]) =>
-    new Set(owners.map(phase).map((role) => (role === 'shape' || role === 'metric' ? 'figure' : role)).filter(Boolean)).size <= 1;
+    new Set(
+      owners
+        .map(phase)
+        .map((role) => (role === 'shape' || role === 'metric' ? 'figure' : role))
+        .filter(Boolean),
+    ).size <= 1;
   const drawParagraph = (applications: readonly Application[], active: GraphNamingContext) => {
     const named = new Map<string, ReturnType<GraphNamingContext['point']>>();
     const cues: Cue[] = [];
@@ -318,7 +383,7 @@ export function renderSemanticProof(
       named.set(id, value);
       return value;
     };
-    const segment = (line: readonly [string, string]) => {
+    const segment = (line: LineRef, extensionOf?: LineRef) => {
       const first = point(line[0]),
         second = point(line[1]);
       const key = JSON.stringify([...line].sort());
@@ -330,7 +395,8 @@ export function renderSemanticProof(
           from: first.position,
           to: second.position,
           label: `${displayName(first.name)}${displayName(second.name)}`,
-          color: cueColors?.line(line) ?? 'aux',
+          color: cueColors?.line(extensionOf ?? line) ?? 'aux',
+          ...(extensionOf && { dashed: true }),
         });
     };
     const plane = (id: string) => {
@@ -346,10 +412,26 @@ export function renderSemanticProof(
       if (comparedPlanes.size && application.rule === 'source.admit') continue;
       const outputs = application.outputs.filter((_claim, index) => consumedOutputs.get(application.id)?.has(index));
       for (const id of [...application.introduces, ...outputs.flatMap((claim) => claimPoints(snapshot, claim))]) point(id);
+      if (application.binding.kind === 'construction.line-intersection') {
+        const meet = application.binding;
+        for (const carrier of [meet.first, meet.second]) {
+          segment(carrier);
+          const end = beyondEdge({ from: point(carrier[0]).position, to: point(carrier[1]).position }, point(meet.point).position);
+          if (end) segment([carrier[end === 'from' ? 0 : 1], meet.point], carrier);
+        }
+      }
       // The opposite-edge volume theorem reads the tetrahedron of both lines: its six edges include the ones across them.
       if (application.binding.kind === 'distance.lines-volume') {
         const vertices = [...application.binding.first, ...application.binding.second];
-        for (let at = 0; at < vertices.length; at++) for (let next = at + 1; next < vertices.length; next++) segment([vertices[at], vertices[next]]);
+        for (let at = 0; at < vertices.length; at++)
+          for (let next = at + 1; next < vertices.length; next++) segment([vertices[at], vertices[next]]);
+      }
+      if (application.binding.kind === 'distance.from-volume') {
+        // The height comparison reads the same tetrahedron over its checked triangular base.
+        const [a, b, c] = application.binding.base;
+        segment([a, b]);
+        segment([b, c]);
+        segment([c, a]);
       }
       // The inverse projection theorem compares a triangle with its projection; each stands for its plane.
       if (application.binding.kind === 'angle.area-projection') {
@@ -442,7 +524,14 @@ export function renderSemanticProof(
         segment([application.binding.point, application.binding.projection]);
         segment([application.binding.projection, application.binding.foot]);
       }
+      if (application.binding.kind === 'regular.inscribed-right-angle' || application.binding.kind === 'regular.hexagon-diameter')
+        segment(application.binding.diameter);
     }
+    // A standalone division is read on its carrier, even if the next paragraph supplies the first metric.
+    if (!drawnSegments.size)
+      for (const application of applications)
+        for (const claim of application.outputs)
+          if (claim.kind === 'division' && application.introduces.includes(claim.point)) segment([claim.a, claim.b]);
     const names = [...named.values()],
       points = [...named.keys()];
     cues.push(...names.map((point): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })));
@@ -510,6 +599,28 @@ export function renderSemanticProof(
     return { teaching, witnesses: complete, required };
   };
   // Contiguous topological groups preserve the checked quotient and make grouping independent of discovery and locale.
+  const traceGroups = traceConstructionGroups(proof, graph.ancestry);
+  const traceOrder = new Map(traceGroups?.flatMap((group, at) => group.map((id) => [id, at] as const)));
+  const projectedTrace = !!traceGroups && rootApp.binding.kind === 'section.area-goal';
+  if (traceGroups && projectedTrace) {
+    const cuts = traceGroups.flatMap((group) => {
+      const introduction = group.find((id) => graph.applications.get(id)!.introduces.length);
+      const placement = group.find((id) => {
+        const kind = graph.applications.get(id)!.binding.kind;
+        return kind === 'regular.transversal-division' || kind === 'section.parallelogram-trace-division';
+      });
+      return introduction && placement ? [{ introduction, placement }] : [];
+    });
+    for (let at = 1; at < cuts.length; at++) addPresentationPrecedence(presentationParents, cuts[at - 1].placement, cuts[at].introduction);
+    if (boundary)
+      for (const id of graph.order) {
+        const angle = graph.applications.get(id)!;
+        if (angle.binding.kind !== 'angle.right-ratio') continue;
+        for (const premise of angle.premises)
+          if (graph.applications.get(premise.app)!.binding.kind === 'perpendicular.plane-direction')
+            addPresentationPrecedence(presentationParents, boundary, premise.app);
+      }
+  }
   const planFor = (groups: readonly (readonly string[])[]) => {
     const initial = buildGraphRenderPlan(graph, {
       anchors: new Set(graph.order),
@@ -530,7 +641,10 @@ export function renderSemanticProof(
         const ordered = renderTopologicalOrder(
           initial.blocks.map((_, at) => at),
           parents,
-          (at) => String(at).padStart(12, '0'),
+          (at) => {
+            const position = traceGroups ? Math.min(...initial.blocks[at].applications.map((app) => traceOrder.get(app.id)!)) : at;
+            return String(position).padStart(12, '0') + String(at).padStart(12, '0');
+          },
         );
         if (!ordered) throw Error('Semantic paragraphs cross checked witness teaching order');
         return ordered.map((at) => initial.blocks[at]);
@@ -679,7 +793,7 @@ export function renderSemanticProof(
       if (!user) continue;
       // Any two siblings that fit together share a step, not only neighbours in the visiting order: a merge that fails for one
       // pair must not hide another pair that fits.
-      for (let merging = true; merging; ) {
+      for (let merging = true; merging;) {
         merging = false;
         const siblings = groups.filter((group) => firstUser(group) === user).sort((x, y) => position.get(x[0])! - position.get(y[0])!);
         search: for (let i = 0; i < siblings.length; i++)
@@ -698,9 +812,11 @@ export function renderSemanticProof(
     // The figure's kind and its lengths read as one idea: paragraphs of one uninterrupted run of the proof that carry them share a
     // step when they fit. The acyclic check keeps every dependency in order; a boundary or an area ends the run.
     const figure = (group: readonly string[]) => group.some((id) => phase(id) === 'shape' || phase(id) === 'metric');
-    for (let merging = true; merging; ) {
+    for (let merging = true; merging;) {
       merging = false;
-      const ordered = [...groups].sort((x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)));
+      const ordered = [...groups].sort(
+        (x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)),
+      );
       search: for (let at = 0; at < ordered.length; at++) {
         if (!figure(ordered[at])) continue;
         for (let next = at + 1; next < ordered.length && figure(ordered[next]); next++) {
@@ -718,7 +834,9 @@ export function renderSemanticProof(
     // A paragraph of one or two rows is no step of its own while a paragraph near it in the proof can hold it. A neighbour joins it
     // only within the same limits as every other merge: one construction, one idea, an acyclic quotient and the board's budget.
     const shortParagraph = (checked: ReturnType<typeof budgeted>, group: readonly string[]) => {
-      const node = checked.nodes.find((item) => item.owners.length === group.length && item.owners.every((owner) => group.includes(owner)))!;
+      const node = checked.nodes.find(
+        (item) => item.owners.length === group.length && item.owners.every((owner) => group.includes(owner)),
+      )!;
       const previousLocale = appLocale();
       try {
         setAppLocale('ru');
@@ -727,13 +845,17 @@ export function renderSemanticProof(
         setAppLocale(previousLocale);
       }
     };
-    for (let merging = true; merging; ) {
+    for (let merging = true; merging;) {
       merging = false;
-      const ordered = [...groups].sort((x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)));
+      const ordered = [...groups].sort(
+        (x, y) => Math.min(...x.map((id) => position.get(id)!)) - Math.min(...y.map((id) => position.get(id)!)),
+      );
       const checked = budgeted(groups);
       search: for (let at = 0; at < ordered.length; at++) {
         if (!shortParagraph(checked, ordered[at])) continue;
-        const nearest = ordered.flatMap((_, other) => (other === at ? [] : [other])).sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || y - x);
+        const nearest = ordered
+          .flatMap((_, other) => (other === at ? [] : [other]))
+          .sort((x, y) => Math.abs(x - at) - Math.abs(y - at) || y - x);
         for (const other of nearest) {
           const merged = [...ordered[at], ...ordered[other]];
           if (!oneConstruction(merged)) continue;
@@ -747,12 +869,82 @@ export function renderSemanticProof(
     }
     return groups;
   };
-  let suggested = originalPlan.blocks.map((block) => block.applications.map((application) => application.id));
+  let suggested = traceGroups ?? originalPlan.blocks.map((block) => block.applications.map((application) => application.id));
+  const view = presentationView(proof);
+  const dividedProjection =
+    rootApp.binding.kind === 'angle.line-plane-projection' && view.apps('regular.hexagon-diameter').length > 0
+      ? view.parentsOf(rootApp, 'foot-plane')[0]
+      : undefined;
+  if (dividedProjection && rootApp.binding.kind === 'angle.line-plane-projection') {
+    const { far, foot } = rootApp.binding;
+    const ray = view.parentsOf(rootApp, 'angle')[0];
+    const leg = ray?.premises.find(({ app, output }) => {
+      const claim = graph.applications.get(app)!.outputs[output];
+      return claim.kind === 'length-sq' && claim.segment.includes(far) && claim.segment.includes(foot);
+    });
+    if (leg) suggested = view.stages([dividedProjection, graph.applications.get(leg.app)!], [rootApp]);
+  }
+  const dividedHeight =
+    rootApp.binding.kind === 'distance.perpendicular' || rootApp.binding.kind === 'distance.from-foot'
+      ? view.parentsOf(rootApp, 'length-sq').find((parent) => parent.binding.kind === 'similarity.parallel-division')
+      : undefined;
+  const fullHeight =
+    dividedHeight && view.parentsOf(dividedHeight, 'length-sq').find((app) => app.binding.kind === 'pyramid.stated-height');
+  if (fullHeight) suggested = view.stages([fullHeight, ...view.apps('pyramid.height-direction', 'square.centre')], [rootApp]);
+  const volumeHeight =
+    rootApp.binding.kind === 'distance.from-volume' &&
+    view.parentsOf(rootApp, 'tetra-volume-sq').find((app) => app.binding.kind === 'volume.trirectangular');
+  const heronBase = volumeHeight && view.parentsOf(rootApp, 'triangle-area-sq').find((app) => app.binding.kind === 'area.heron');
+  if (volumeHeight && heronBase) suggested = view.stages([volumeHeight], [heronBase], [rootApp]);
+  if (axial) {
+    const view = presentationView(proof);
+    suggested = view.stages(
+      [axial.diagonal, ...axial.radii, ...view.apps('square.centre')],
+      [...view.apps('pyramid.height-direction', 'pyramid.stated-height', 'perpendicular.plane-direction'), ...axial.triangles],
+      [view.root],
+    );
+  }
+  const triangularApothem =
+    rootApp.binding.kind === 'angle.dihedral-half-plane'
+      ? proof.applications.find(
+          (app) => app.binding.kind === 'regular.radius' && app.binding.cycle.length === 3 && app.binding.sideMidpoint,
+        )
+      : undefined;
+  if (triangularApothem?.binding.kind === 'regular.radius' && triangularApothem.binding.sideMidpoint) {
+    const view = presentationView(proof);
+    const midpoint = triangularApothem.binding.sideMidpoint;
+    suggested = view.stages(
+      proof.applications.filter((app) => app.introduces.includes(midpoint)),
+      [triangularApothem],
+      view.apps('pyramid.stated-height', 'perpendicular.three', 'perpendicular.plane-direction'),
+      [rootApp],
+    );
+  }
+  const regularPrismSurface = regularPrismSurfaceGroups(snapshot, proof);
+  if (regularPrismSurface) suggested = regularPrismSurface.map((group) => [...group]);
+  const midpointSection = midpointSectionGroups(proof);
+  if (midpointSection) suggested = midpointSection;
+  const baseArea = boxCentreAreaOwner(proof);
+  if (baseArea) {
+    const base = new Set([baseArea, ...graph.ancestry.get(baseArea)!]);
+    suggested = [graph.order.filter((id) => base.has(id)), graph.order.filter((id) => !base.has(id))];
+  }
   let suggestedFits = false;
   try {
     const suggestedExplanation = make(suggested);
     suggestedFits =
-      keepParagraphs && suggested.length < graph.order.length && suggested.every((owners) => fits(suggestedExplanation.checked, owners));
+      (keepParagraphs ||
+        !!baseArea ||
+        !!traceGroups ||
+        !!axial ||
+        !!regularPrismSurface ||
+        !!triangularApothem ||
+        !!midpointSection ||
+        !!dividedProjection ||
+        !!fullHeight ||
+        !!heronBase) &&
+      suggested.length < graph.order.length &&
+      suggested.every((owners) => fits(suggestedExplanation.checked, owners));
   } catch {
     suggested = graph.order.map((owner) => [owner]);
   }
@@ -764,7 +956,9 @@ export function renderSemanticProof(
     // paragraphs over all of them is spelling-independent too.
     const keys = graph.orderKeys ?? graph.signatures;
     const packings = ['', ...Array.from({ length: PACKING_ORDERS - 1 }, (_, at) => `order-${at}`)].map((seed) => {
-      const order = renderTopologicalOrder(original, presentationParents, (id) => (seed ? renderFingerprint(seed + keys.get(id)!) : keys.get(id)!));
+      const order = renderTopologicalOrder(original, presentationParents, (id) =>
+        seed ? renderFingerprint(seed + keys.get(id)!) : keys.get(id)!,
+      );
       // Reverse packing must use the same precedence DAG as contraction checks. Otherwise a new
       // geometry-before-metric edge can make a source visit precede its still-unpacked consumer.
       if (!order) throw Error('Semantic presentation precedence is cyclic');
@@ -854,25 +1048,58 @@ export function renderSemanticProof(
           : { point: fragment.introducedPoints[at], definition: fragment.introducedDefinitions[at] };
       // The title states the idea of the step: its last result that is more than an incidence or a restated definition.
       const node = checked.nodes.find((entry) => entry.id === block.id)!;
-      const visible = mainAssertions(node, proof.root);
+      const visible = mainAssertions(node, proof.root).filter(
+        ({ evidence }) => !fragment.foldedMeasures?.some(({ app, output }) => evidence.app === app && evidence.output === output),
+      );
       const results = visible.map((assertion) => assertion.claim);
       const headline = [...visible].reverse().find((assertion) => !TRIVIAL_TITLES.has(assertion.claim.kind) && titleOf(assertion.claim));
       // Several polygon areas in one step (the equal faces of a prism) are titled as a set, not by the last of them.
       const areas = visible.filter((assertion) => assertion.claim.kind === 'polygon-area-sq').length;
       const chordGroup = block.applications.find((app) => app.binding.kind === 'section.cube-midpoint-chords');
+      const triangle = dihedralCosine?.binding;
+      const statesDihedralSides =
+        dihedralCosine &&
+        !node.owners.includes(dihedralCosine.id) &&
+        dihedralCosine.premises.every((side) =>
+          visible.some(({ evidence }) => evidence.app === side.app && evidence.output === side.output),
+        );
       const groupTitle =
-        fragment.introducedPoints.length > 1 && sameCut(fragment.introducedPoints)
-          ? tr('Вершины сечения на рёбрах')
-          : chordGroup?.binding.kind === 'section.cube-midpoint-chords'
-          ? tr('Равенство сторон и малых диагоналей {{0}}', [goalNames.points(chordGroup.binding.cycle)])
-          : undefined;
+        dividedProjection &&
+        node.owners.includes(dividedProjection.id) &&
+        !node.owners.includes(rootApp.id) &&
+        rootApp.binding.kind === 'angle.line-plane-projection'
+          ? tr('Проекция {{0}} и искомый угол', [goalNames.points(rootApp.binding.line)])
+          : statesDihedralSides && triangle?.kind === 'angle.cosine'
+            ? tr('Стороны треугольника {{0}}', [goalNames.points([triangle.a, triangle.at, triangle.b])])
+            : fragment.introducedPoints.length > 1 && sameCut(fragment.introducedPoints)
+              ? tr('Вершины сечения на рёбрах')
+              : chordGroup?.binding.kind === 'section.cube-midpoint-chords'
+                ? tr('Равенство сторон и малых диагоналей {{0}}', [goalNames.points(chordGroup.binding.cycle)])
+                : undefined;
+      const tracePoint = projectedTrace ? fragment.introducedPoints[0] : undefined;
+      const traceMidpoint =
+        tracePoint &&
+        node.assertions.find(
+          ({ claim }) => claim.kind === 'division' && claim.point === tracePoint && radEq(claim.t, radFromRat(rat(1, 2))),
+        );
+      const projectionTopic =
+        projectedTrace &&
+        !node.owners.includes(proof.root.app) &&
+        results.find((claim) => claim.kind === 'section-boundary' || claim.kind === 'polygon-area-sq');
       const goal =
+        fragment.paragraphReading?.title ??
         groupTitle ??
+        (traceMidpoint ? titleOf(traceMidpoint.claim) : undefined) ??
+        (tracePoint ? schoolIntroducedTitle(fragment.introducedClaims[0], goalNames, introducedAt(0)) : undefined) ??
+        (projectionTopic ? titleOf(projectionTopic) : undefined) ??
+        (headline?.claim.kind === 'polygon-area-sq' && fragment.lateralArea ? tr('Площадь боковой поверхности') : undefined) ??
+        (regularPrismSurface && areas === 2 && block.applications.some((app) => app.binding.kind === 'area.regular-fan')
+          ? tr('Площадь оснований призмы')
+          : undefined) ??
         (headline?.claim.kind === 'polygon-area-sq' && areas >= 3 ? tr('площади {{0}} многоугольников', [areas]) : undefined) ??
         (headline && titleOf(headline.claim)) ??
         (fragment.introducedClaims[0] &&
-          (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames, introducedAt(0)) ??
-            titleOf(fragment.introducedClaims[0]))) ??
+          (schoolIntroducedTitle(fragment.introducedClaims[0], goalNames, introducedAt(0)) ?? titleOf(fragment.introducedClaims[0]))) ??
         (results.length || node.assertions.length ? titleOf((results.at(-1) ?? node.assertions.at(-1)!.claim) as Claim) : undefined);
       // Draw this checked paragraph, not the wider provisional block used to allocate names.
       const stage = drawParagraph(block.applications, context);
@@ -951,10 +1178,12 @@ export function renderSemanticProof(
             }),
           );
         }
-        if (app.rule !== 'area.regular-hexagon' || app.binding.kind !== 'area.regular-hexagon' || app.binding.cycle.length !== 6)
-          continue;
+        if (app.rule !== 'area.regular-hexagon' || app.binding.kind !== 'area.regular-hexagon' || app.binding.cycle.length !== 6) continue;
         const vertices = app.binding.cycle.map((id) => context.point(id).position);
-        const center = vScale(vertices.reduce((sum, point) => vAdd(sum, point)), radFromRat(rat(1, 6)));
+        const center = vScale(
+          vertices.reduce((sum, point) => vAdd(sum, point)),
+          radFromRat(rat(1, 6)),
+        );
         for (let at = 0; at < vertices.length; at++)
           cues.push({
             kind: 'polygon',

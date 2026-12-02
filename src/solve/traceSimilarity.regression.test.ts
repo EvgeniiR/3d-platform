@@ -71,6 +71,25 @@ describe('the worked examples place each point by one lemma', () => {
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(18);
   });
 
+  it('retains the cube hexagon construction and recovers its area from one projection factor', () => {
+    const input = { ...task('supplement1-cube-hexagon'), method: 'traces' as const };
+    const first = solveTraces('section', input, measureTraceSection, proveTraceVertices);
+    if (!first.ok) throw new Error(first.error);
+    expect(first.solution.route).toBeDefined();
+    const saved = solveTraces('section', { ...input, route: first.solution.route }, measureTraceSection, proveTraceVertices);
+    if (!saved.ok) throw new Error(saved.error);
+    expect(saved.solution.route).toEqual(first.solution.route);
+    expect(saved.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{649}{14}');
+    const steps = saved.solution.steps;
+    const projection = steps.find((step) => step.id === 'traces-section-projected-area');
+    expect(projection?.definedPoints).toEqual(['P₂′', 'M′']);
+    expect(projection?.lines.slice(0, 2)).toEqual(["\\pi(L)=A,\\quad \\pi(P_{2})=P_{2}'", "\\pi(M)=M',\\quad \\pi(P_{3})=C"]);
+    expect(projection?.lines.at(-2)).toBe("S_{xy}=S_{ABCD}-S_{BKP_{1}}-S_{DM'P_{2}'}=\\dfrac{59}{84}S_{ABCD}");
+    expect(projection?.lines.at(-1)).toContain('\\dfrac{177}{7}');
+    expect(steps.at(-1)?.lines).toContain('\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{6}{11}');
+    expect(steps.filter((step) => step.id.startsWith('traces-coordinate-'))).toHaveLength(0);
+  });
+
   it('cube D₁ ∥ CEK: the parallelogram KCP₃D₁, the auxiliary X, the apex lemma at X and the moved triangle T P₁ P₂', () => {
     const lemma = lemmas('supplement1-cube-parallel-d1cek', 'traces');
     expect(lemma.map((step) => step.title)).toEqual([

@@ -1,10 +1,11 @@
-import { theoremLength } from './theoremDeclaration';
-import type { ClaimPattern } from '../claim/types';
 /** A right-triangle construction between two equally directed perpendicular edges. */
 import { RAD_ONE, RAD_ZERO, radEq, radMul, radSign, radSquare, radSub, radAdd } from '../../math/rad';
-import { auxiliaryId, factKey } from '../claim/identity';
-import type { Claim, ProofSnapshot, RuleBinding } from '../claim/types';
+import { factKey } from '../claim/identity';
+import type { Claim, ClaimPattern, ProofSnapshot, RuleBinding } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
+import { parallelHeightLength } from './parallelHeightsInverse';
 import { direction, findClaim, line, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
+import { theoremLength } from './theoremDeclaration';
 
 type Binding = Extract<RuleBinding, { kind: 'metric.parallel-heights' }>;
 function share(point: string, foot: string, top: string, facts: readonly Claim[]) {
@@ -35,24 +36,17 @@ function data(snapshot: ProofSnapshot, b: Binding, facts: readonly Claim[]) {
       : radEq(first.value, second.value)
         ? b.second
         : null;
-  const record = snapshot.points[b.helper],
-    d = record?.definition;
-  if (
-    expectedHelper
-      ? b.helper !== expectedHelper
-      : record?.origin !== 'auxiliary' ||
-        d?.kind !== 'division' ||
-        d.a !== b.secondFoot ||
-        d.b !== b.secondTop ||
-        !radEq(d.t, first.value) ||
-        auxiliaryId(d) !== b.helper
-  )
-    return null;
+  const record = snapshot.points[b.helper];
+  const helperShare = record && share(b.helper, b.secondFoot, b.secondTop, definitionWitnesses(b.helper, record.definition));
+  if (expectedHelper ? b.helper !== expectedHelper : !helperShare || !radEq(helperShare.value, first.value)) return null;
   return { first, second, base, height, needsHelperDivision: !expectedHelper };
 }
 export const metricParallelHeights = makeRule({
   id: 'metric.parallel-heights',
   theorem: {
+    inverse: parallelHeightLength,
+    backwardEarly: true,
+    outputKinds: ['length-sq', 'foot-plane'],
     outputs: (binding) => {
       return [
         theoremLength(binding.first, binding.second),

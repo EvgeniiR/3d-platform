@@ -3,7 +3,7 @@ import { RAD_ONE, radDiv, radSign, radSub } from '../../math/rad';
 import { vAdd, vEq, vScale, vSub } from '../../math/vec3';
 import { coordinateSourceValidationWork } from './affineSources';
 import { CoordinateBudget } from './budget';
-import { coordinateFanPartitionKey } from './areaAlgebra';
+import { axisTrapezoid, coordinateFanPartitionKey } from './areaAlgebra';
 import { coordinateAuthoredOrder, coordinateDefinition, coordinateDirections, coordinatePlaneRoles } from './semanticPlanes';
 import { immutable } from '../claim/identity';
 import { coordinateEdge, validateCoordinateSource } from './sources';
@@ -236,6 +236,14 @@ export function planCoordinate(
     if (c2) {
       const polygon = byId.get(boundary.app)!.output;
       if (polygon.kind !== 'boundary') throw new Error('Missing boundary');
+      if (source.regular && polygon.cycle.length === 4) {
+        spend(18);
+        if (axisTrapezoid(polygon)) {
+          if (retained.length >= limits.candidates) throw new CoordinateLimitError('candidates');
+          reset();
+          retain(add({ kind: 'area.from-axis-trapezoid', plane: 'coord:plane' }, 'area', [boundary]), 'axis-trapezoid');
+        }
+      }
       if (polygon.cycle.length === 4) {
         spend(12);
         const [a, b, c, d] = polygon.cycle;

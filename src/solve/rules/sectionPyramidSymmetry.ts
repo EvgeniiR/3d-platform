@@ -2,6 +2,8 @@
 import { RAD_ONE, radEq, radSign, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, RuleBinding } from '../claim/types';
+import { holds } from '../claim/truth';
+import { homothetyRatios } from './homothetyRatios';
 import { validateFigureSource } from './figureSources';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 
@@ -100,4 +102,75 @@ export const sectionCongruentCevians = makeRule({
   hypotheses: (_s, b, f) => premises(b, f),
   conclude: (_s, b) => result({ kind: 'equal-length', first: [b.firstTriangle[2], b.first], second: [b.secondTriangle[2], b.second] }),
 });
-export const SECTION_CONGRUENCE_RULES = [sectionPyramidLateralCongruence, sectionCongruentCevians] as const;
+/** A homothety takes equal lateral edges of a regular pyramid to equal sides of the cut.
+ * Incidence only chooses the candidate rays; the same signed division on all three is proved. */
+export const homotheticLateralEdges = makeRule({
+  id: 'section.homothetic-lateral-edges',
+  family: 'planimetry',
+  chapter: 'polyhedra',
+  cost: 1,
+  print: 'step',
+  theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division'],
+    outputKinds: ['equal-length'],
+    reads: ['division'],
+    outputs: ({ image: [k, p, q] }) => [{ kind: 'equal-length', first: [k, p], second: [k, q] }],
+    dependencies: ({ centre, image, reference }) => ({ points: [centre, ...image, ...reference], planes: [] }),
+  },
+  backwardKinds: ['equal-length'],
+  *backward(view) {
+    const goal = view.goal,
+      figure = view.snapshot.figure;
+    if (goal.kind !== 'equal-length' || figure?.kind !== 'regular-pyramid') return;
+    const k = goal.first.find((point) => goal.second.includes(point));
+    if (!k || sameLine(goal.first, goal.second)) return;
+    const p = goal.first.find((point) => point !== k)!,
+      q = goal.second.find((point) => point !== k)!;
+    const image = [k, p, q] as const;
+    if (image.some((point) => figure.apex === point || figure.base.includes(point))) return;
+    for (const centre of figure.base) {
+      if (!view.spend()) return;
+      const rayContains = (point: string, end: string) =>
+        end !== centre && holds(view.snapshot, { kind: 'on-line', point, line: [centre, end] });
+      if (!rayContains(k, figure.apex)) continue;
+      const a = figure.base.find((end) => rayContains(p, end));
+      const b = figure.base.find((end) => rayContains(q, end));
+      if (!a || !b || a === b) continue;
+      const reference = [figure.apex, a, b] as const;
+      const given = (view.factsOfKind?.('division') ?? view.facts ?? []).find((claim) => {
+        if (claim.kind !== 'division') return false;
+        const i = image.indexOf(claim.point);
+        return i >= 0 && sameLine([claim.a, claim.b], [centre, reference[i]]);
+      });
+      if (given?.kind !== 'division') continue;
+      const t = given.a === centre ? given.t : radSub(RAD_ONE, given.t);
+      yield {
+        binding: { kind: 'section.homothetic-lateral-edges', centre, image, reference },
+        premises: image.map((point, i) => ({ kind: 'division' as const, point, a: centre, b: reference[i], t })),
+        conditions: [],
+      };
+    }
+  },
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'section.homothetic-lateral-edges') yield binding;
+    }
+  },
+  hypotheses(snapshot, { centre, image, reference }, facts) {
+    const figure = validateFigureSource(snapshot),
+      [apex, a, b] = reference;
+    if (
+      figure?.kind !== 'regular-pyramid' ||
+      apex !== figure.apex ||
+      !figure.base.includes(a) ||
+      !figure.base.includes(b) ||
+      new Set([centre, ...image, ...reference]).size !== 7
+    )
+      return null;
+    return homothetyRatios(snapshot, centre, image, reference, facts)?.divisions ?? null;
+  },
+  conclude: (_snapshot, { image: [k, p, q] }) => result({ kind: 'equal-length', first: [k, p], second: [k, q] }),
+});
+export const SECTION_CONGRUENCE_RULES = [sectionPyramidLateralCongruence, sectionCongruentCevians, homotheticLateralEdges] as const;

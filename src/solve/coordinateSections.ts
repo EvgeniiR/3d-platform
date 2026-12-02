@@ -534,7 +534,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
     if (!witness && needsWitness) return { ok: false, error: tr('Точка окружности сечения не выражается точно.') };
     const bodyCenterName =
       definition?.kind === 'sphere' ? input.scene?.points.find((point) => point.id === definition.center)?.name : undefined;
-    if (route) steps.push(...route.circle({ center, radiusSq, centerName, planeCue, note: cut.note, witness }));
+    if (route) steps.push(...route.circle({ center, radiusSq, centerName, planeCue, witness }));
     else {
       const radiusSteps = roundCircleRadiusSteps(body.geometry, plane, center, centerName, radiusSq, input.scale, witness, bodyCenterName);
       if (!radiusSteps) return { ok: false, error: tr('Положение сечения на оси не выражается точно.') };
@@ -544,13 +544,15 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
         ),
       );
     }
+    const areaSymbol = route?.circleAreaSymbol ?? roundSectionAreaTex();
+    const factor = route?.circleRadiusSquared ? valueInContextTex(radiusSq, 'factor') : `${valueInContextTex(radius.tex, 'power-base')}^2`;
     steps.push({
       id: 'body-section-area',
       title: tr('Площадь сечения'),
-      // The radius is substituted, not merely named: a step that prints the formula and
-      // the answer leaves the class no arithmetic to follow.
-      lines: [`${roundSectionAreaTex()} = \\pi R^2 = \\pi\\cdot${valueInContextTex(radius.tex, 'power-base')}^2 = ${piValueTex(area)}`],
-      note: tr('Площадь круга считается по его радиусу; π остаётся в ответе, а не заменяется десятичной дробью.'),
+      lines: [`${areaSymbol} = \\pi R^2 = \\pi\\cdot${factor} = ${piValueTex(area)}`],
+      note: route?.circleRadiusSquared
+        ? tr('В формулу площади круга подставляем найденный квадрат радиуса R².')
+        : tr('Площадь круга считается по его радиусу; π остаётся в ответе, а не заменяется десятичной дробью.'),
       cues: [{ kind: 'circle', center, normal, radiusSq, color: 'result' }],
     });
     const context = otherSections(input, plane, body.id);
@@ -593,13 +595,19 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
     lines: roundAxialAreaLines(body.geometry, area.tex),
     note:
       body.geometry.kind === 'cylinder'
-        ? tr(
-            'Осевое сечение — прямоугольник со сторонами 2r и h: диаметр основания и образующая цилиндра. Его площадь равна произведению этих сторон.',
-          )
+        ? tr('Умножим диаметр основания 2r на длину образующей h.')
         : tr(
             'Осевое сечение — равнобедренный треугольник с основанием 2r. Ось конуса перпендикулярна диаметру основания и является высотой этого треугольника, равной h. Его площадь равна половине произведения основания на высоту.',
           ),
-    cues: [{ kind: 'polygon', points: polygon, color: 'result', filled: true }],
+    cues: [
+      { kind: 'polygon', points: polygon, color: 'result', filled: true },
+      ...(body.geometry.kind === 'cylinder' && polygon.length === 4
+        ? [
+            { kind: 'segment' as const, from: polygon[0], to: polygon[1], color: 'a' as const, label: '2r' },
+            { kind: 'segment' as const, from: polygon[1], to: polygon[2], color: 'b' as const, label: 'h' },
+          ]
+        : []),
+    ],
   });
   const context = otherSections(input, plane, body.id);
   return {

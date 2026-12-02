@@ -7,7 +7,8 @@ import { vCross, vLenSq, vSub } from '../../math/vec3';
 import { loadLibraryTask, type LibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { buildRenderPlan, withRenderNamePins } from '../claim/render';
-import { factKey } from '../claim/identity';
+import { ref } from '../claim/core.testSupport';
+import type { EvidenceRef } from '../claim/types';
 import { planeReference, requirePlaneTriple } from '../claim/planes';
 import { checkPrintedProof } from '../claim/presentationFinalize';
 import { replay } from '../claim/replay';
@@ -210,12 +211,31 @@ describe('checked measure consumer stages', () => {
     const altitude = result.proof.applications.find(
       (app) =>
         app.binding.kind === 'regular.side-altitude' &&
-        app.outputs.some((claim, index) => claim.kind === 'orthogonal-directions' && consumed.get(app.id)?.has(index)) &&
-        !app.outputs.some((claim, index) => claim.kind === 'length-sq' && consumed.get(app.id)?.has(index)),
+        app.outputs.some((claim, index) => claim.kind === 'length-sq' && consumed.get(app.id)?.has(index)),
     )!;
     expect(altitude).toBeDefined();
-    const math = createMathTemplate(result.snapshot, result.proof),
-      names = result.rendered.names;
+    const perpendicular = altitude.outputs.findIndex((claim) => claim.kind === 'orthogonal-directions');
+    const consumer = result.proof.applications.find((app) =>
+      app.premises.some((premise) => premise.app === altitude.id && premise.output === perpendicular),
+    )!;
+    expect(consumer).toBeDefined();
+    const archive = new Map(result.proof.applications.map((app) => [app.id, app]));
+    const replayTo = (root: EvidenceRef) => {
+      const selected = new Set<string>();
+      const visit = (id: string) => {
+        if (selected.has(id)) return;
+        selected.add(id);
+        archive.get(id)!.premises.forEach((port) => visit(port.app));
+      };
+      visit(root.app);
+      const store = Object.fromEntries([...selected].map((id) => [id, archive.get(id)!]));
+      const replayed = replay(result.snapshot, { root, applications: [...selected] }, store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
+        context: task.context,
+      });
+      if (!replayed.ok) throw Error(replayed.error);
+      return replayed.proof;
+    };
+    const names = result.rendered.names;
     const naming = {
       names,
       point: (id: string) => ({ id, name: names[id], position: result.proof.points[id] }),
@@ -227,34 +247,22 @@ describe('checked measure consumer stages', () => {
       },
     };
     const block = { id: 'altitude', applications: [altitude], dependsOn: [] };
-    expect(math.renderApplication(altitude, { block, naming })!.lines).toHaveLength(1);
-    expect(formulaProfile(altitude, consumed)).toBe(1);
-    const used = result.proof.applications.find(
-      (app) =>
-        app.binding.kind === 'regular.side-altitude' &&
-        app.outputs.some((claim, index) => claim.kind === 'length-sq' && consumed.get(app.id)?.has(index)),
-    )!;
-    expect(math.renderApplication(used, { block: { ...block, applications: [used] }, naming })!.lines).toHaveLength(4);
-    expect(formulaProfile(used, consumed)).toBe(4);
-    const slot = altitude.outputs.findIndex((claim) => claim.kind === 'length-sq'),
-      root = { app: altitude.id, output: slot, fact: factKey(altitude.outputs[slot]) },
-      archive = new Map(result.proof.applications.map((app) => [app.id, app])),
-      selected = new Set<string>();
-    const visit = (id: string) => {
-      if (selected.has(id)) return;
-      selected.add(id);
-      archive.get(id)!.premises.forEach((ref) => visit(ref.app));
-    };
-    visit(altitude.id);
-    const store = Object.fromEntries([...selected].map((id) => [id, archive.get(id)!]));
-    const replayed = replay(result.snapshot, { root, applications: [...selected] }, store, MEASURE_RULES, undefined, FIGURE_AUTHORITY, {
-      context: task.context,
-    });
-    expect(replayed.ok).toBe(true);
-    if (!replayed.ok) throw Error(replayed.error);
-    const full = createMathTemplate(result.snapshot, replayed.proof).renderApplication(altitude, { block, naming })!;
+    const directionProof = replayTo(ref(consumer));
+    const directionSlots = consumedSlots(directionProof);
+    expect([...directionSlots.get(altitude.id)!]).toEqual([perpendicular]);
+    expect(createMathTemplate(result.snapshot, directionProof).renderApplication(altitude, { block, naming })!.lines).toHaveLength(1);
+    expect(formulaProfile(altitude, directionSlots)).toBe(1);
+    expect(createMathTemplate(result.snapshot, result.proof).renderApplication(altitude, { block, naming })!.lines).toHaveLength(4);
+    expect(formulaProfile(altitude, consumed)).toBe(4);
+    const lengthProof = replayTo(
+      ref(
+        altitude,
+        altitude.outputs.findIndex((claim) => claim.kind === 'length-sq'),
+      ),
+    );
+    const full = createMathTemplate(result.snapshot, lengthProof).renderApplication(altitude, { block, naming })!;
     expect(full.lines).toHaveLength(4);
-    expect(formulaProfile(altitude, consumedSlots(replayed.proof))).toBe(4);
+    expect(formulaProfile(altitude, consumedSlots(lengthProof))).toBe(4);
     expect(full.lines.some((line) => line.includes('=3\\cdot 4=12'))).toBe(true);
   });
   it('keeps the ordinary paragraphs for wide authored names at a rational scale', () => {

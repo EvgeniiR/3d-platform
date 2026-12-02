@@ -55,7 +55,7 @@ describe('cone sections parallel to the base', () => {
     ['3', '4'],
     ['4', '6'],
     ['3', '6'],
-  ])('r=%s, h=%s: the radius comes from similarity', (r, h) => {
+  ])('r=%s, h=%s: the section is the image of the base under dilation', (r, h) => {
     for (const t of ['1/4', '1/3', '1/2', '2/3'])
       for (const angles of ANGLES) {
         const scene = withPoints(
@@ -64,6 +64,9 @@ describe('cone sections parallel to the base', () => {
         );
         const solution = run(input(scene, ['M', 'N', 'K']));
         expect(ids(solution.steps)).toEqual(['body-section-level', 'body-section-parallel', 'body-section-circle', 'body-section-area']);
+        expect(solution.steps[1].lines).toEqual(['(MNK)\\parallel\\alpha']);
+        expect(solution.steps[2].lines[0]).toContain('R=kr');
+        expect(solution.steps[3].lines[0]).toMatch(/^S_\{\(MNK\)\} = \\pi R\^2 = \\pi\\cdot/u);
         noCoordinates(solution.steps);
         // The independent check: the coordinate derivation of the same plane gives the same answer.
         const fallback = run(input(asCoordinates(scene, 'M'), ['M', 'N', 'K']));
@@ -117,9 +120,16 @@ describe('sphere sections', () => {
         expect(ids(solution.steps)).toEqual(
           latitude === '0'
             ? ['body-section-level', 'body-section-centre', 'body-section-area']
-            : ['body-section-level', 'body-section-distance', 'body-section-circle', 'body-section-area'],
+            : ['body-section-level', 'body-section-circle', 'body-section-area'],
         );
         noCoordinates(solution.steps);
+        if (latitude !== '0') {
+          const angle = Math.abs(Number(latitude));
+          expect(solution.steps[1].lines).toHaveLength(3);
+          expect(solution.steps[1].lines[0]).toBe(`r=OM,\\qquad R=O_{1}M,\\qquad \\angle OMO_{1}=${angle}^\\circ`);
+          expect(solution.steps[1].lines[1]).toBe(`R=r\\cos ${angle}^\\circ`);
+          expect(solution.steps[2].lines[0]).toMatch(/^S_\{\(MNK\)\} = \\pi R\^2 = \\pi\\cdot/u);
+        }
         const fallback = run(input(asCoordinates(scene, 'M'), ['M', 'N', 'K']));
         expect(fallback.steps.some((step) => step.title.startsWith('Система координат'))).toBe(true);
         expect(solution.answerTex).toBe(fallback.answerTex);
@@ -151,7 +161,7 @@ describe('sphere sections', () => {
         const solution = run(input(scene, ['O', 'M', 'N']));
         expect(ids(solution.steps)).toEqual(['body-section-centre', 'body-section-area']);
         expect(solution.answerTex).toContain(`${Number(r) ** 2}\\pi`);
-        expect(solution.steps[0].lines).toEqual([`O\\in\\alpha,\\qquad R=r=${r}`]);
+        expect(solution.steps[0].lines).toEqual([`O\\in(OMN),\\qquad R=r=${r}`]);
       }
   });
 

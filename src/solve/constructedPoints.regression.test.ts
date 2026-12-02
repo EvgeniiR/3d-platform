@@ -163,6 +163,29 @@ describe('a chain of constructed points', () => {
   const scene = tetrahedron.input.scene!;
   const id = (name: string) => scene.points.find((point) => point.name === name)!.id;
 
+  it('groups independent parallel divisions and retains a later point’s dependency on both', () => {
+    const box = world('box', { a: '5/2', b: '4', c: '6' }, [
+      { name: 'M', a: 'B', b: 'B1', m: '1', n: '2' },
+      { name: 'N', a: 'D1', b: 'D', m: '1', n: '2' },
+    ]);
+    const state = box.input.scene!;
+    const m = state.points.find((point) => point.name === 'M')!.id;
+    const n = state.points.find((point) => point.name === 'N')!.id;
+    const q = withPoint(state, 'Q', { kind: 'midpoint', a: m, b: n });
+    if (!q) throw new Error('Q does not resolve');
+    const input = inputOf(q.scene, {});
+    const at = input.allPoints!.find((point) => point.id === q.id)!;
+    const steps = coordinateSteps(input, [at]);
+    const group = steps.find((step) => step.id === 'derive-' + m)!;
+    expect(group.lines).toContain('t_{M}=\\dfrac{1}{1+2}=\\dfrac{1}{3}');
+    expect(group.lines).toContain('t_{N}=\\dfrac{1}{1+2}=\\dfrac{1}{3}');
+    expect(group.lines.join(' ')).toContain('z_{M}=\\dfrac{1}{3}\\cdot 6=2');
+    expect(group.lines.join(' ')).toContain('z_{N}=6+\\dfrac{1}{3}\\cdot \\left(-6\\right)=4');
+    expect(group.cues.some((cue) => cue.kind === 'point' && cue.label === 'N')).toBe(true);
+    expect(steps.find((step) => step.id === 'derive-' + n)).toBeUndefined();
+    expect(steps.at(-1)?.dependsOn).toEqual([group.id]);
+  });
+
   it('derives P before Q, and lists what both stand on', () => {
     const p = withPoint(scene, 'P', {
       kind: 'cross-plane',

@@ -16,6 +16,8 @@ import { sectionNativeFaces } from './sectionIncidence';
 import {
   POSITION_RULES,
   positionNativeOutside,
+  positionPrismBasePlanes,
+  positionLineInParallelPlane,
   positionDivisionOutside,
   positionOutsideSpanned,
   positionParallelLines,
@@ -110,6 +112,14 @@ function cases(): readonly [RuleSpec, RuleBinding, readonly Claim[]][] {
         { kind: 'on-line', point: 'A1', line: ['A1', 'B1'] },
         { kind: 'line-in-plane', line: ['A', 'B'], plane: 'base' },
         { kind: 'not-in-plane', point: 'A1', plane: 'base' },
+      ],
+    ],
+    [
+      positionLineInParallelPlane,
+      { kind: 'position.line-in-parallel-plane', line: ['A1', 'B1'], carrier: 'top', plane: 'base' },
+      [
+        { kind: 'line-in-plane', line: ['A1', 'B1'], plane: 'top' },
+        { kind: 'planes-parallel', first: 'top', second: 'base' },
       ],
     ],
     [
@@ -227,9 +237,11 @@ describe('strict position leaf theorems with isolated typed hypotheses', () => {
         }
         expect(stableKey(snapshot)).toBe(before);
       }
-    expect(POSITION_RULES).toHaveLength(11);
+    expect(POSITION_RULES).toHaveLength(13);
     for (const rule of POSITION_RULES)
-      expect(rule.cost).toBe(['position.native-outside', 'position.intersection', 'position.coincident'].includes(rule.id) ? 0 : 1);
+      expect(rule.cost).toBe(
+        ['position.native-outside', 'position.intersection', 'position.coincident', 'position.prism-base-planes'].includes(rule.id) ? 0 : 1,
+      );
   });
   it('enumerates only charged typed witnesses and preserves fact-order independence', () => {
     const { snapshot } = isolated();
@@ -313,7 +325,7 @@ describe('strict position leaf theorems with isolated typed hypotheses', () => {
         ],
       ),
     ).toBeNull();
-    const [rule, binding, premises] = cases()[4];
+    const [rule, binding, premises] = cases().find(([rule]) => rule === positionPlaneDirections)!;
     const coincidentPremises = premises.map((claim) =>
       claim.kind === 'direction-in-plane' && claim.plane === 'top' ? { ...claim, plane: 'same' } : claim,
     );
@@ -443,6 +455,32 @@ describe('strict position leaf theorems with isolated typed hypotheses', () => {
       ).toBe(false);
     }
   });
+});
+
+it('proves strict parallelism of opposite native prism bases from authenticated source only', () => {
+  const snapshot = createFigureSnapshot(
+    templateScene('prism', { n: '6', a: '2', h: '3' }),
+    [],
+    {
+      bottom: { triple: ['A', 'B', 'D'] },
+      top: { triple: ['B1', 'D1', 'F1'] },
+      same: { triple: ['C', 'E', 'F'] },
+      cross: { triple: ['A', 'B', 'A1'] },
+    },
+    {},
+  )!;
+  const binding = { kind: 'position.prism-base-planes', first: 'top', second: 'bottom' } as const;
+  const checked = positionPrismBasePlanes.check(snapshot, binding, []);
+  expect(checked?.outputs).toEqual([{ kind: 'planes-parallel', first: 'top', second: 'bottom' }]);
+  const graph = candidate([application(snapshot, binding, [], checked!.outputs)]);
+  expect(
+    replay(snapshot, graph.candidate, graph.store, [positionPrismBasePlanes], undefined, FIGURE_AUTHORITY, {
+      context: { ...PILOT_PROOF_CONTEXT, chapter: 'polyhedra' },
+    }).ok,
+  ).toBe(true);
+  for (const first of ['same', 'cross']) expect(positionPrismBasePlanes.check(snapshot, { ...binding, first }, [])).toBeNull();
+  const { id: _, ...data } = snapshot;
+  expect(positionPrismBasePlanes.check(freezeSnapshot({ ...data, admission: undefined }), binding, [])).toBeNull();
 });
 
 describe('native supporting-face exclusion with actual figure authority', () => {

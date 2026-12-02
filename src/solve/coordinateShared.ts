@@ -1,9 +1,9 @@
 /** Parts of the coordinate-vector solutions that more than one kind of task uses. */
 
-import { radDiv, radFromRat, radSign, radToNumber } from '../math/rad';
+import { type Rad, radDiv, radFromRat, radSign, radToNumber } from '../math/rad';
 import { rat, ratMul } from '../math/rational';
 import { type V3, vAdd, vDot, vLenSq, vScale, vScaleRat, vSub } from '../math/vec3';
-import { quotientSubstitutionTex } from './helpers';
+import { factorTex, quotientSubstitutionTex } from './helpers';
 import { type Pt } from './types';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
@@ -54,6 +54,27 @@ export function arrowTip(from: V3, direction: V3, points: readonly Pt[] | undefi
 }
 
 // ───────────────── volume and total surface area of the chosen solid ─────────────────
+
+/** Substitution of a point's coordinates into Ax + By + Cz + D: 2·0 − 1·4 + 2·6 − 4 */
+export function substituteEquation(a: bigint, b: bigint, c: bigint, d: bigint, point: V3, explicit = false): string {
+  const parts: string[] = [];
+  const push = (coefficient: bigint, value: Rad) => {
+    if (coefficient === 0n) return;
+    const sign = coefficient < 0n ? '-' : parts.length === 0 ? '' : '+';
+    const abs = coefficient < 0n ? -coefficient : coefficient;
+    // In a distance formula every coefficient is written: `4·3 − 3·0 + 1·12 + 0`, not `… + 12`.
+    const multiplier = abs === 1n && !explicit ? '' : `${abs}\\cdot`;
+    parts.push(`${sign}${multiplier}${factorTex(value)}`);
+  };
+  push(a, point.x);
+  push(b, point.y);
+  push(c, point.z);
+  // A zero free term is written too, so that no summand can be mistaken for it.
+  if (d !== 0n || (explicit && parts.length > 0)) {
+    parts.push(`${d < 0n ? '-' : parts.length === 0 ? '' : '+'}${d < 0n ? -d : d}`);
+  }
+  return parts.length > 0 ? parts.join('') : '0';
+}
 
 /** The projection of a point onto a line given by a point and a direction. */
 export function footOnLine(point: V3, origin: V3, direction: V3): V3 | null {

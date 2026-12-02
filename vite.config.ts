@@ -93,7 +93,7 @@ function runtimeChunk(id: string): string | undefined {
   if (
     /\/src\/solve\/templates\//.test(id) ||
     /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder|solutionLabels)\.ts$/.test(id) ||
-    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph)\.ts$/.test(
+    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph|\w+Reading)\.ts$/.test(
       id,
     )
   )

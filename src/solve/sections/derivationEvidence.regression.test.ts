@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { localesFor } from '../../test/deep.testSupport';
 import { setAppLocale } from '../../i18n/locale';
 import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
@@ -35,15 +34,15 @@ const check = (c: Certificate, rendered: RenderedProof) => () => assertSectionPr
 const first = (c: Certificate, rule: string) => c.proof.applications.find((app) => app.rule === rule)!;
 
 describe('displayed derivation evidence over real replayed certificates', () => {
-  // The default tier renders the first task in both languages and each other in one (`localesFor`).
-  it.each(
-    ['school-box-diagonal-section', 'school-pyramid4-trapezoid-section', 'supplement1-box-a1d1k'].map((task, at) => [task, at] as const),
-  )('accepts the complete explanation of %s in both languages', (task, at) => {
-    for (const locale of localesFor(at)) {
-      const c = certificate(task, locale);
-      expect(check(c, c.rendered)).not.toThrow();
-    }
-  });
+  it.each(['school-box-diagonal-section', 'school-pyramid4-trapezoid-section', 'supplement1-box-a1d1k'])(
+    'accepts the complete explanation of %s in both languages',
+    (task) => {
+      for (const locale of ['ru', 'en'] as const) {
+        const c = certificate(task, locale);
+        expect(check(c, c.rendered)).not.toThrow();
+      }
+    },
+  );
 
   it('rejects the formulas of a theorem replaced by 1=1 although every application still has its stage', () => {
     const c = certificate('school-box-diagonal-section');
@@ -84,7 +83,17 @@ describe('displayed derivation evidence over real replayed certificates', () => 
     // Only the computation goes: each line keeps the clause that states its result, so the stage stays displayed.
     const changed = withSteps(c, (step) =>
       step.id === owner
-        ? { ...step, lines: step.lines.map((line) => (line.includes('+') ? line.split(/\\q?quad/).at(-1)!.trim() : line)) }
+        ? {
+            ...step,
+            lines: step.lines.map((line) =>
+              line.includes('+')
+                ? line
+                    .split(/\\q?quad/)
+                    .at(-1)!
+                    .trim()
+                : line,
+            ),
+          }
         : step,
     );
     // Removing the computation leaves its bare result: the check names it as a missing operand or as a conclusion that nothing states.
@@ -105,7 +114,7 @@ describe('displayed derivation evidence over real replayed certificates', () => 
 
   it('accounts for each consumed co-output of one application separately', () => {
     // Division lengths split one segment into two quantities; both are consumed and each has its own statement.
-    const c = certificate('supplement1-cube-parallel-a1bc1');
+    const c = certificate('supplement1-cube-klm');
     const used = consumedSlots(c.proof);
     const pair = c.proof.applications
       .map((app) => ({

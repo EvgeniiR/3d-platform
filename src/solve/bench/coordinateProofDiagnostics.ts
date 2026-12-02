@@ -565,6 +565,7 @@ export function inspectCoordinateProofDiagnostics(
       'section.parallelogram': 'parallelogram',
       'area.parallelogram-cross': 'vector',
       'area.from-parallelogram': 'area',
+      'area.from-axis-trapezoid': 'area',
       'source.length': 'length',
       'length.from-source': 'length',
       frame: 'frame',

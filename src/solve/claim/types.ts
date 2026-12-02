@@ -67,6 +67,15 @@ export interface TrihedralCorner {
 export interface TrihedralCut extends TrihedralCorner {
   readonly cycle: Cycle;
 }
+/** Three equally oriented parallel edges, with the chord joining points on the first two. */
+export interface TranslatedChord {
+  readonly firstEdge: LineRef;
+  readonly secondEdge: LineRef;
+  readonly thirdEdge: LineRef;
+  readonly end: PointId;
+  readonly first: PointId;
+  readonly second: PointId;
+}
 interface SectionRequest {
   readonly kind: 'section' | 'section-kind';
   readonly plane: PlaneId;
@@ -465,6 +474,8 @@ interface BindingFields {
   'position.division-outside': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly plane: PlaneId };
   'position.parallel-lines': { readonly first: LineRef; readonly second: LineRef; readonly witness: ParallelLinesWitness };
   'position.parallel-carrier-outside': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
+  'position.line-in-parallel-plane': { readonly line: LineRef; readonly carrier: PlaneId; readonly plane: PlaneId };
+  'position.prism-base-planes': { readonly first: PlaneId; readonly second: PlaneId };
   'position.parallel-line-plane': { readonly line: LineRef; readonly plane: PlaneId; readonly witness: PointId };
   'position.plane-directions': { readonly first: PlaneId; readonly second: PlaneId; readonly directions: readonly [LineRef, LineRef] };
   'position.parallel-planes': { readonly first: PlaneId; readonly second: PlaneId; readonly witness: PointId };
@@ -603,6 +614,8 @@ interface BindingFields {
     readonly mode: 'adjacent' | 'opposite';
     readonly point: PointId;
   };
+  'section.translated-chord-direction': TranslatedChord & { readonly plane: PlaneId };
+  'section.translated-chord-intercept': TranslatedChord & { readonly through: PointId; readonly point: PointId };
   'section.parallel-chord-intercept': {
     readonly cycle: Square;
     readonly reference: PointId;
@@ -637,6 +650,7 @@ interface BindingFields {
     readonly second: PointId;
   };
   'section.scale-length': { readonly first: LineRef; readonly second: LineRef };
+  'section.homothetic-lateral-edges': { readonly centre: PointId; readonly image: Triple; readonly reference: Triple };
   'section.equal-length': { readonly first: LineRef; readonly second: LineRef };
   'section.parallelogram': { readonly cycle: Square };
   'section.diagonal-midpoints': { readonly cycle: Square; readonly point: PointId };
@@ -716,6 +730,7 @@ interface BindingFields {
   'angle.rays-directions': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.congruent-right-triangles': { readonly first: Triple; readonly second: Triple };
   'angle.scaled-rays': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly reference: Triple };
+  'angle.equilateral-median': { readonly at: PointId; readonly side: PointId; readonly other: PointId; readonly midpoint: PointId };
   'angle.equilateral': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.cosine': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'angle.right-ratio': { readonly at: PointId; readonly a: PointId; readonly b: PointId; readonly right: PointId };
@@ -826,6 +841,7 @@ interface BindingFields {
   'distance.lines-volume': { readonly first: LineRef; readonly second: LineRef };
   'distance.to-line': { readonly point: PointId; readonly line: LineRef; readonly foot: PointId };
   'regular.diameter': { readonly cycle: Cycle; readonly centre: PointId; readonly diameter: LineRef };
+  'regular.hexagon-diameter': { readonly cycle: Cycle; readonly diameter: LineRef; readonly side: LineRef };
   'regular.diameter-incidence': { readonly cycle: Cycle; readonly centre: PointId; readonly diameter: LineRef };
   'regular.inscribed-right-angle': { readonly cycle: Cycle; readonly diameter: LineRef; readonly vertex: PointId };
   'regular.chord': { readonly cycle: Cycle; readonly centre: PointId; readonly first: PointId; readonly second: PointId };
@@ -905,6 +921,7 @@ interface BindingFields {
     readonly apex: PointId;
     readonly foot: PointId;
   };
+  'solid.pyramid-stated-height-volume': { readonly base: Cycle; readonly apex: PointId };
   'volume.base-height': {
     readonly tetra: Tetra;
     readonly apex: PointId;

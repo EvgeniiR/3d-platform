@@ -1,5 +1,7 @@
 /** The truncated pyramid is an ordinary hull figure: the coordinate method answers it, the template-bound geometric methods refuse. */
 import { describe, expect, it } from 'vitest';
+import { radAdd } from '../math/rad';
+import type { V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
 import { templateScene } from '../test/scenes';
@@ -7,8 +9,8 @@ import { getMethodOptions } from './methods';
 import { solve } from './solvers';
 import { answerKey, type SolveInput } from './types';
 
-function inputFor(): SolveInput {
-  const scene = templateScene('frustum-pyramid', { n: '4', a: '6', b: '2', h: '4' });
+function inputFor(a = '6', b = '2', h = '4'): SolveInput {
+  const scene = templateScene('frustum-pyramid', { n: '4', a, b, h });
   const geometry = computeFigure(scene, resolveScene(scene));
   return { slots: {}, scene, faces: geometry.faces.map((face) => face.positions), allPoints: toSolvePoints(geometry), targets: {} };
 }
@@ -27,6 +29,34 @@ describe('volume and surface of a truncated pyramid', () => {
   it('gives V = 208/3 for the edges 6 and 2 at the height 4', () => {
     const answered = solve('solid-volume', { ...inputFor(), method: 'coordinate' });
     expect(answered.ok).toBe(true);
-    if (answered.ok) expect(answerKey(answered.solution)).toContain('208');
+    if (!answered.ok) return;
+    expect(answerKey(answered.solution)).toContain('208');
+    expect(answered.solution.steps.map((step) => step.id)).toEqual([
+      'polyhedron-frustum-bases',
+      'polyhedron-frustum-apex',
+      'polyhedron-frustum-volume',
+    ]);
+    expect(answered.solution.steps[1].lines.some((line) => line.includes('\\dfrac{H-h}{H}=\\dfrac{s_2}{s_1}'))).toBe(true);
+  });
+  it('measures one congruent lateral trapezoid using its slant height', () => {
+    const answered = solve('solid-surface-area', { ...inputFor('10', '4'), method: 'coordinate' });
+    if (!answered.ok) throw Error(answered.error);
+    expect(answerKey(answered.solution)).toContain('256');
+    const slant = answered.solution.steps.find((step) => step.id === 'polyhedron-frustum-slant')!;
+    expect(slant.lines).toContain('l^2=h^2+d^2=4^2+3^2=25,\\quad l=5');
+    expect(slant.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(['l', 'h', 'd']);
+  });
+
+  it('keeps the general surface path for offset homothetic bases', () => {
+    const { faces, allPoints } = inputFor('10', '4');
+    const shear = ({ x, y, z }: V3): V3 => ({ x: radAdd(x, z), y, z });
+    const answered = solve('solid-surface-area', {
+      method: 'coordinate',
+      slots: {},
+      faces: faces?.map((face) => face.map(shear)),
+      allPoints: allPoints?.map((point) => ({ ...point, position: shear(point.position) })),
+    });
+    if (!answered.ok) throw Error(answered.error);
+    expect(answered.solution.steps.some((step) => step.id === 'polyhedron-frustum-slant')).toBe(false);
   });
 });

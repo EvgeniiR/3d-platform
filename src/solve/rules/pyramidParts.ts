@@ -3,8 +3,8 @@ import { RAD_ONE, radDiv, radEq, radMul, radSign, radSquare, radSub } from '../.
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, ProofSnapshot, RuleBinding, RuleId, RuleView, Square } from '../claim/types';
 import { FIGURE_AUTHORITY } from './figureSources';
-import { findClaim, makeRule, result, sameLine } from './pilotIncidence';
-import { pyramidPartVertices } from './partVertices';
+import { findClaim, makeRule, result } from './pilotIncidence';
+import { cutEdgeShares, pyramidPartVertices } from './partVertices';
 export { pyramidPartVertices } from './partVertices';
 import { pyramidPartOutputs, partBindingDependencies } from './partSchemas';
 import { incrementalParts } from './incrementalParts';
@@ -32,17 +32,9 @@ function* requested<K extends RuleId>(view: RuleView, kind: K): Iterable<Extract
 }
 function pyramidCutDivisions(apex: string, base: Square, cut: Square, facts: readonly Claim[]) {
   if (base.length !== 4 || cut.length !== 4 || new Set([apex, ...base, ...cut]).size !== 9) return null;
-  const divisions: Extract<Claim, { kind: 'division' }>[] = [];
-  const shares = [];
-  for (let i = 0; i < 4; i++) {
-    const claim = findClaim(facts, 'division', (c) => c.point === cut[i] && sameLine([c.a, c.b], [apex, base[i]]));
-    if (!claim) return null;
-    const t = claim.a === apex ? claim.t : radSub(RAD_ONE, claim.t);
-    if (radSign(t) <= 0 || radSign(radSub(RAD_ONE, t)) <= 0 || (shares[0] && !radEq(shares[0], t))) return null;
-    shares.push(t);
-    divisions.push(claim);
-  }
-  return { divisions, share: shares[0] };
+  const info = cutEdgeShares(apex, base, cut, facts);
+  if (!info || !info.shares.every((share) => radEq(share, info.shares[0]))) return null;
+  return { divisions: info.divisions, share: info.shares[0] };
 }
 export const pyramidWholeVolume = makeRule({
   id: 'volume.pyramid-whole',

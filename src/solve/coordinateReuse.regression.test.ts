@@ -1,13 +1,13 @@
 /**
- * A mixed product is read from the cross product already printed, and one cross product serves both
+ * A projection uses the common direction already printed, and one cross product serves both
  * planes of a pair: the visible operation work decreases while the printed values stay the exact ones.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { SYMBOL_SCALE, unitScale } from '../math/dimension';
-import { radToTex, vecToTex } from '../math/format';
-import { radIsZero } from '../math/rad';
-import { vCross, vSub, vTriple, vNeg } from '../math/vec3';
+import { radToTex, reducedNormal, vecToTex } from '../math/format';
+import { RAD_ONE, radDiv, radIsZero, radSign, radSub } from '../math/rad';
+import { vCross, vDot, vSub, vTriple, vNeg } from '../math/vec3';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { replayCoordinateOperations } from './coordinateOperations';
@@ -70,7 +70,7 @@ describe('mixed product through the printed cross product', () => {
       ['B', 'D'],
     ],
   ];
-  it('prints the scalar product with n = u × v instead of a third-order determinant, for every sampled skew pair, box and scale', () => {
+  it('projects onto the common perpendicular after one cross product, for every sampled skew pair, box and scale', () => {
     let checked = 0;
     for (const [a, b, c] of BOXES)
       for (const [l1, l2] of SKEW)
@@ -88,25 +88,44 @@ describe('mixed product through the printed cross product', () => {
           const u = vSub(position(input, p2), position(input, p1));
           const v = vSub(position(input, q2), position(input, q1));
           const ac = vSub(position(input, q1), position(input, p1));
-          const triple = vTriple(ac, u, v);
+          const raw = vCross(u, v);
           const distance = step(solution, 'distance').lines;
           const joined = distance.join(' ');
           expect(joined, `${task.id} ${p1}${p2}/${q1}${q2}`).not.toContain('vmatrix');
-          // The independent mixed product is the one printed, with its sign, as the value of the scalar product.
-          if (!scale)
+          const cross = step(solution, 'common-perpendicular').lines.join(' ');
+          if (!scale) {
+            const candidate = reducedNormal(raw);
+            const axis = (['x', 'y', 'z'] as const).find((component) => !radIsZero(raw[component]))!;
+            const divisor = radDiv(raw[axis], candidate[axis])!;
+            const reduced = radSign(radSub(divisor, RAD_ONE)) > 0;
+            const normal = reduced ? candidate : raw;
+            expect(cross).toContain(`\\vec{${reduced ? 'w' : 'n'}} = ${vecToTex(raw)}`);
+            if (reduced) expect(cross).toContain(`\\vec{n} = \\dfrac{\\vec{w}}{${radToTex(divisor)}} = ${vecToTex(normal)}`);
             expect(
-              distance.some((line) => line.endsWith(`=${radToTex(triple)}`)),
+              distance.some((line) => line.endsWith(`=${radToTex(vDot(ac, normal))}`)),
               `${p1}${p2}/${q1}${q2} ${joined}`,
             ).toBe(true);
+          }
           expect(joined).toContain('\\cdot \\vec{n}');
-          // The scalar product is taken with the very vector of the cross-product step.
-          const cross = step(solution, 'common-perpendicular').lines.join(' ');
-          if (!scale) expect(cross).toContain(`\\vec{n} = ${vecToTex(vCross(u, v))}`);
           const work = coordinateWork(solution.steps);
           expect(work.reusableTriples, `${p1}${p2}/${q1}${q2}`).toEqual([]);
           expect(work.counts).toMatchObject({ cross: 1, triple: 0 });
           expect(work.repeats).toEqual([]);
         }
+  });
+  it('uses the small signed perpendicular for opposite lines of a triangular pyramid', () => {
+    for (const [l1, signedDot] of [
+      [['A', 'B'], '-9\\sqrt{3}'],
+      [['B', 'A'], '9\\sqrt{3}'],
+    ] as const) {
+      const task = { ...entry('school-pyramid3-skew-opposite-edges'), slots: { l1: [...l1], l2: ['C', 'S'] } };
+      const { solution } = solved(task);
+      const perpendicular = step(solution, 'common-perpendicular').lines.join(' ');
+      expect(perpendicular).toContain('\\dfrac{\\vec{w}}{12}');
+      const distance = step(solution, 'distance').lines;
+      expect(distance.some((line) => line.endsWith(`=${signedDot}`))).toBe(true);
+      expect(solution.answerTex).toContain('\\dfrac{9}{2}');
+    }
   });
   it('keeps the determinant where no cross product of the directions is printed (skew lines of the position task)', () => {
     for (const [l1, l2] of SKEW) {

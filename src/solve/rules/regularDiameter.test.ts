@@ -11,7 +11,7 @@ import { createFigureSnapshot, FIGURE_AUTHORITY } from './figureSources';
 import { definitionRegularBase } from './definitionRegular';
 import { sourceAdmit } from './pilotSources';
 import { regularCentre } from './regularMetric';
-import { regularDiameter, regularDiameterIncidence } from './regularDiameter';
+import { regularDiameter, regularDiameterIncidence, regularHexagonDiameter } from './regularDiameter';
 
 function fixture(n: number, a = '2', origin = 'vertex') {
   const scene = templateScene('prism', { n: String(n), a, h: '3', origin });
@@ -127,13 +127,39 @@ describe('regular diameter incidence', () => {
 });
 
 describe('regular diameter length', () => {
+  it('reads the antipodal hexagon chord from any proved side without a centre construction', () => {
+    const {
+      snapshot,
+      cycle,
+      premises: [regular],
+    } = fixture(6);
+    for (let at = 0; at < cycle.length; at++) {
+      const side = [cycle[at], cycle[(at + 1) % cycle.length]] as const;
+      const diameter = [cycle[at], cycle[(at + 3) % cycle.length]] as const;
+      const length: Claim = {
+        kind: 'length-sq',
+        segment: side,
+        value: vLenSq(vSub(resolvePoint(snapshot, side[0])!, resolvePoint(snapshot, side[1])!)),
+      };
+      const binding = { kind: 'regular.hexagon-diameter' as const, cycle, diameter, side };
+      const checked = regularHexagonDiameter.check(snapshot, binding, [regular, length]);
+      expect(checked?.outputs).toHaveLength(1);
+      expect(holds(snapshot, checked!.outputs[0])).toBe(true);
+      expect(regularHexagonDiameter.check(snapshot, binding, [length])).toBeNull();
+      expect(regularHexagonDiameter.check(snapshot, { ...binding, diameter: side }, [regular, length])).toBeNull();
+      expect(regularHexagonDiameter.check(snapshot, { ...binding, side: diameter }, [regular, length])).toBeNull();
+    }
+  });
+
   it('uses one proved radius for every antipodal segment and rejects adjacent vertices or a missing premise', () => {
     for (const n of [4, 6, 8, 12]) {
       const f = fixture(n);
       for (let at = 0; at < n; at++) {
         const diameter = [f.cycle[at], f.cycle[(at + n / 2) % n]] as const;
-        const radius: Claim = { kind: 'length-sq', segment: ['TeacherCentre', diameter[0]], value:
-          vLenSq(vSub(resolvePoint(f.snapshot, diameter[0])!, resolvePoint(f.snapshot, 'TeacherCentre')!)),
+        const radius: Claim = {
+          kind: 'length-sq',
+          segment: ['TeacherCentre', diameter[0]],
+          value: vLenSq(vSub(resolvePoint(f.snapshot, diameter[0])!, resolvePoint(f.snapshot, 'TeacherCentre')!)),
         };
         const binding = { kind: 'regular.diameter' as const, cycle: f.cycle, centre: 'TeacherCentre', diameter };
         const premises = [...f.premises, radius];
@@ -141,7 +167,13 @@ describe('regular diameter length', () => {
         expect(checked?.outputs).toHaveLength(1);
         expect(holds(f.snapshot, checked!.outputs[0])).toBe(true);
         for (let missing = 0; missing < premises.length; missing++)
-          expect(regularDiameter.check(f.snapshot, binding, premises.filter((_, index) => index !== missing))).toBeNull();
+          expect(
+            regularDiameter.check(
+              f.snapshot,
+              binding,
+              premises.filter((_, index) => index !== missing),
+            ),
+          ).toBeNull();
         expect(regularDiameter.check(f.snapshot, { ...binding, diameter: [f.cycle[at], f.cycle[(at + 1) % n]] }, premises)).toBeNull();
       }
     }

@@ -173,6 +173,9 @@ describe('ordinary native box dihedral proofs', () => {
   it('proves the unsigned plane angle with a bounded transverse construction', () => {
     const result = prove(nativeInput(templateScene('cube', { a: '3' }), ['A', 'B', 'C'], ['B', 'D', 'C1']));
     expect(auxiliaries(result).length).toBeLessThanOrEqual(1);
+    // Cutting the base diagonal at the centre does not require projecting its endpoints onto a side face.
+    const projections = result.proof.applications.flatMap((app) => app.outputs.filter((claim) => claim.kind === 'foot-plane'));
+    expect(projections.some((claim) => claim.point === 'A' && claim.foot === 'B')).toBe(false);
     expect(result.proof.applications.filter(({ rule }) => rule === 'metric.pythagoras').length).toBeLessThanOrEqual(3);
     expect(
       result.proof.applications.some(({ rule }) => rule === 'angle.cosine'),

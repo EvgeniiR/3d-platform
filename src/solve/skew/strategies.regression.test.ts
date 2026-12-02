@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import type { Scene } from '../../model/types';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -69,6 +70,7 @@ function certify(scene: Scene, target: SkewQuestion, argument: 'geometry' | 'vol
 }
 
 describe('open skew family schemes', () => {
+  afterEach(() => setAppLocale('ru'));
   it('keeps native reversal and line exchange in one deterministic source program', () => {
     for (const [scene, first, second] of [
       [templateScene('cube', { a: '4' }), ['A', 'B1'], ['B', 'C1']],
@@ -108,8 +110,12 @@ describe('open skew family schemes', () => {
       }),
     ).toMatchObject({ status: 'outside-framework', reason: 'route' });
   });
-  for (const a of ['2', '6'])
-    it(`proves the two-midpoint tetrahedron argument at edge ${a}`, () => {
+  for (const [a, locale] of [
+    ['2', 'ru'],
+    ['6', 'en'],
+  ] as const)
+    it(`proves the two-midpoint tetrahedron argument at edge ${a} in ${locale}`, () => {
+      setAppLocale(locale);
       const result = certify(templateScene('tetrahedron', { a }), question(['D', 'C'], ['B', 'A']));
       // The workspace may hold constructions the search proposed and no step reads; the argument itself introduces two points.
       const introduced = result.proof.applications.flatMap((app) => app.introduces);
@@ -119,5 +125,11 @@ describe('open skew family schemes', () => {
         'construction.midpoint',
         'construction.midpoint',
       ]);
+      const notes = result.solution.steps.map((step) => step.note).join(' ');
+      expect(notes).toMatch(locale === 'ru' ? /равносторонн/ : /equilateral/);
+      expect(notes).toContain('ACD');
+      expect(notes).toContain('BCD');
+      expect(notes).toContain('AN = BN');
+      expect(notes).toMatch(locale === 'ru' ? /медиана MN служит высотой к AB/ : /median MN is an altitude to AB/);
     });
 });

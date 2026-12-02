@@ -14,9 +14,10 @@ import { tr } from '../i18n/messages';
  * points to the coordinate one (D-091).
  */
 
-import { displayName, escapeName, plainName } from '../math/format';
-import { radIsZero, radSign } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vIsZero, vMid, vSub } from '../math/vec3';
+import { displayName, escapeName, plainName, valueInContextTex } from '../math/format';
+import { parseExact } from '../math/parse';
+import { RAD_ONE, radAdd, radEq, radIsZero, radSign, radSub } from '../math/rad';
+import { beyondEdge, type V3, vAdd, vCross, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
 import type { Plane } from '../geometry/section';
 import type { FigureFace } from '../model/figure';
 import type { PointDef } from '../model/types';
@@ -28,6 +29,7 @@ import {
   projectionConstruction,
   projectionCues,
   type LineConstruction,
+  type ProjectionConstruction,
 } from './constructionTasks';
 import { edgesOf, readFigure } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
@@ -63,6 +65,8 @@ const CHOOSE_COORDINATE = tr('Выберите координатно-векто
 
 /** The auxiliary plane's polygon: a face of the figure or the section of the figure by that plane. */
 interface AuxPlane {
+  face?: FigureFace;
+  standardSection?: true;
   search?: SolveOutcome['search'];
   steps: SolutionStep[];
   polygon: V3[];
@@ -91,11 +95,15 @@ function facePremise(input: SolveInput, face: FigureFace, point: Pt, faceName: s
   if (!def) return null;
   const nameOf = (id: string) => displayName(input.allPoints?.find((candidate) => candidate.id === id)?.name ?? id);
   // Frame references never reach the solver: solverFrameView (D-069).
-  if ((def.kind === 'midpoint' || def.kind === 'ratio' || (def.kind === 'on-line' && def.axis === undefined)) && face.ids.includes(def.a) && face.ids.includes(def.b)) {
+  if (
+    (def.kind === 'midpoint' || def.kind === 'ratio' || (def.kind === 'on-line' && def.axis === undefined)) &&
+    face.ids.includes(def.a) &&
+    face.ids.includes(def.b)
+  ) {
     return { reason: tr('{{0}} лежит на прямой {{1}}{{2}} грани {{3}}', [displayName(own), nameOf(def.a), nameOf(def.b), faceName]) };
   }
   if (def.kind === 'on-face' && def.refs.length === face.ids.length && def.refs.every((id) => face.ids.includes(id))) {
-    return { reason: tr('{{0}} задана на грани {{1}}', [displayName(own), faceName]) };
+    return { reason: tr('{{0}} лежит в плоскости грани {{1}}', [displayName(own), faceName]) };
   }
   return null;
 }
@@ -133,10 +141,10 @@ function sectionPremise(
     return {
       tex: `${ownTex}\\in(${section.name.tex})`,
       reason: tr('{{0}} — вершина сечения {{1}}', [own, section.name.display]),
-      plane: tr('прямая {{0}} лежит в нём; через прямую и не лежащую на ней точку проходит единственная плоскость — плоскость диагонального сечения {{1}}.', [
-        lineName,
-        section.name.display,
-      ]),
+      plane: tr(
+        'прямая {{0}} лежит в нём; через прямую и не лежащую на ней точку проходит единственная плоскость — плоскость диагонального сечения {{1}}.',
+        [lineName, section.name.display],
+      ),
     };
   }
   const def: PointDef | undefined = input.scene?.points.find((candidate) => candidate.id === point.id)?.def;
@@ -153,11 +161,10 @@ function sectionPremise(
     return {
       tex: `${ownTex}\\in ${from.label.tex}${to.label.tex}`,
       reason: tr('{{0}} лежит на {{1}} {{2}}', [own, isEdge ? tr('ребре') : tr('прямой'), chord]),
-      plane: tr('прямые {{0}} и {{1}} задают плоскость диагонального сечения {{2}}, а через прямую и не лежащую на ней точку проходит единственная плоскость.', [
-        chord,
-        lineName,
-        section.name.display,
-      ]),
+      plane: tr(
+        'прямые {{0}} и {{1}} задают плоскость диагонального сечения {{2}}, а через прямую и не лежащую на ней точку проходит единственная плоскость.',
+        [chord, lineName, section.name.display],
+      ),
     };
   }
   // The centre of a parallelepiped halves each of its four diagonals, and the centre of a regular prism
@@ -246,6 +253,7 @@ function diagonalSectionPlane(
           view: faceView(given.plane.normal, section.name.display, section.vertices[0]),
         },
       ],
+      standardSection: true,
       polygon: [...section.vertices],
       labels: section.indices.map((index) => labels[index]),
       plane: given.plane,
@@ -287,16 +295,17 @@ function auxiliaryPlane(
     const premise = facePremise(input, face, point, name.display);
     if (!premise) continue;
     return {
+      face,
       steps: [
         {
           id: 'aux-plane',
           title: tr('Плоскость грани {{0}}', [name.display]),
           lines: [`${escapeName(point.name)}\\in(${name.tex}),\\quad ${lineTex}\\subset(${name.tex})`],
-          note: tr('{{0}}; прямая {{1}} содержит {{2}} {{1}} той же грани. Через прямую и не лежащую на ней точку проходит единственная плоскость — плоскость грани {{3}}.', [
+          note: tr('{{0}}. {{1}} — {{2}} этой грани, поэтому параллель к {{1}} через {{3}} строим в её плоскости.', [
             premise.reason,
             lineName,
             isSide(face, a, b) ? tr('ребро') : tr('диагональ'),
-            name.display,
+            displayName(point.name),
           ]),
           cues: [
             { kind: 'plane', plane: given.plane, outline: [...face.positions], color: 'aux' },
@@ -503,6 +512,109 @@ function faceOfPlane(faces: readonly FigureFace[], plane: Plane): FigureFace | n
   return faces.find((face) => face.positions.every((corner) => radIsZero(vDot(plane.normal, vSub(corner, plane.point))))) ?? null;
 }
 
+/** On a rectangular face the parallel preserves distance to the direction edge.
+ * Read that distance from the given face parameters, counted from their own corner. */
+function rectangularFaceHeight(input: SolveInput, built: ProjectionConstruction, aux: AuxPlane, sideIndex: number) {
+  const face = aux.face;
+  const def = input.scene?.points.find((entry) => entry.id === built.point.id)?.def;
+  if (!face || def?.kind !== 'on-face' || new Set(def.refs).size !== 4 || face.ids.length !== 4 || !input.scene || !input.faces)
+    return null;
+  const [a, b] = built.direction;
+  const along = def.refs.findIndex((id, i) => {
+    const next = def.refs[(i + 1) % 4];
+    return (id === a.id && next === b.id) || (id === b.id && next === a.id);
+  });
+  const side = [sideIndex, (sideIndex + 1) % 4];
+  const near = side.find((index) => face.ids[index] === a.id || face.ids[index] === b.id);
+  if (along < 0 || near === undefined || !isSide(face, a, b)) return null;
+  const figure = readFigure(input.scene, input.faces);
+  if (figure?.templateId !== 'cube' && figure?.templateId !== 'box') return null;
+  // The defining cycle must follow this face boundary in either orientation.
+  if (
+    !def.refs.every((id, i) => {
+      const at = face.ids.indexOf(id);
+      return at >= 0 && [face.ids[(at + 1) % 4], face.ids[(at + 3) % 4]].includes(def.refs[(i + 1) % 4]);
+    })
+  )
+    return null;
+  const far = side.find((index) => index !== near)!;
+  const parameter = parseExact(along % 2 === 0 ? def.v : def.u);
+  const share = along === 0 || along === 3 ? parameter : radSub(RAD_ONE, parameter);
+  if (radSign(share) <= 0 || radSign(radSub(RAD_ONE, share)) <= 0) return null;
+  const end = face.positions[near];
+  if (!vEq(vAdd(end, vScale(vSub(face.positions[far], end), share)), built.image.position)) return null;
+  const start = aux.labels[near],
+    finish = aux.labels[far];
+  const half = radEq(radAdd(share, share), RAD_ONE);
+  const image = nameLabel(built.image.name);
+  const part = start.tex + image.tex;
+  const whole = start.tex + finish.tex;
+  return {
+    line: half ? `${part}=${image.tex}${finish.tex}=\\dfrac{${whole}}{2}` : `${part}=${valueInContextTex(share, 'factor')}\\cdot ${whole}`,
+    reason: half
+      ? tr(
+          'Расстояние до {{0}} постоянно вдоль {{1}} и равно {{2}}, так как {{3}} ⟂ {{0}}. По условию это половина {{3}}, значит, {{4}} — середина {{3}}.',
+          [
+            displayName(a.name) + displayName(b.name),
+            displayName(built.point.name) + image.display,
+            start.display + image.display,
+            start.display + finish.display,
+            image.display,
+          ],
+        )
+      : tr(
+          'Точки {{0}} и {{1}} одинаково удалены от {{2}}. На прямоугольной грани это расстояние откладывается от {{3}} вдоль ребра {{4}}.',
+          [
+            displayName(built.point.name),
+            displayName(built.image.name),
+            displayName(a.name) + displayName(b.name),
+            start.display,
+            start.display + finish.display,
+          ],
+        ),
+  };
+}
+
+/** Translate a diagonal of a standard parallelogram to the opposite vertex. */
+function diagonalProjectionExtension(aux: AuxPlane, built: ProjectionConstruction, sideIndex: number, beyond: 'from' | 'to' | null) {
+  if (!aux.standardSection || aux.polygon.length !== 4 || !beyond) return null;
+  const [near, far, across, translated] = [0, 1, 2, 3].map((i) => (beyond === 'from' ? (sideIndex + i) % 4 : (sideIndex + 5 - i) % 4));
+  const [u, v, w, z] = [near, far, across, translated].map((i) => aux.polygon[i]);
+  const [a, b] = built.direction;
+  if (
+    !vEq(z, built.point.position) ||
+    !((vEq(u, a.position) && vEq(w, b.position)) || (vEq(u, b.position) && vEq(w, a.position))) ||
+    !vEq(vSub(w, z), vSub(v, u)) ||
+    !vEq(built.image.position, vAdd(u, vSub(z, w)))
+  )
+    return null;
+
+  const from = aux.labels[near],
+    to = aux.labels[far],
+    opposite = aux.labels[across];
+  const point = nameLabel(built.point.name),
+    image = nameLabel(built.image.name);
+  const extended = joined([image, from, opposite, point]);
+  return {
+    line: `${from.tex}${image.tex}=${from.tex}${to.tex}=${point.tex}${opposite.tex},\\quad ${from.tex}\\in[${image.tex}${to.tex}]`,
+    note: tr(
+      'Продлим {{0}} за {{1}} и отложим {{1}}{{2}} = {{0}}. В параллелограмме {{4}} сторона {{3}} параллельна {{0}} и равна ей. Значит, {{5}} — параллелограмм и прямая {{6}} через {{9}} параллельна {{7}}. Точка {{2}} лежит в плоскости {{8}} и является искомой проекцией.',
+      [
+        from.display + to.display,
+        from.display,
+        image.display,
+        point.display + opposite.display,
+        aux.name.display,
+        extended.display,
+        point.display + image.display,
+        from.display + opposite.display,
+        built.given.name.display,
+        point.display,
+      ],
+    ),
+  };
+}
+
 function solveProjectionTraces(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
@@ -521,10 +633,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
         id: 'point-in-plane',
         title: tr('Точка лежит в плоскости'),
         lines: [`${p}\\in${planeTex(given)}`],
-        note: tr('Точка {{0}} лежит в плоскости {{1}}, поэтому её проекция — она сама.', [
-          displayName(point.name),
-          planeName,
-        ]),
+        note: tr('Точка {{0}} лежит в плоскости {{1}}, поэтому её проекция — она сама.', [displayName(point.name), planeName]),
         cues: [{ kind: 'point', at: point.position, label: displayName(point.name), color: 'result' }],
       },
     ]);
@@ -567,44 +676,75 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
   const to = aux.polygon[(sideIndex + 1) % aux.polygon.length];
   if (!vIsZero(vCross(vSub(image.position, from), vSub(to, from)))) return { ok: false, error: MISMATCH, search: aux.search };
   const trace = joined([aux.labels[sideIndex], aux.labels[(sideIndex + 1) % aux.polygon.length]]);
-  const leg = vSub(to, from);
-  const onSide = radSign(vDot(vSub(image.position, from), leg)) >= 0 && radSign(vDot(vSub(image.position, to), leg)) <= 0;
+  const beyond = beyondEdge({ from, to }, image.position);
   const lineName = `${displayName(a.name)}${displayName(b.name)}`;
   const imageName = displayName(image.name);
   const projectionCue: Cue = { kind: 'plane', plane: given.plane, outline: [...face.positions], color: 'aux' };
   const traceCue: Cue = { kind: 'segment', from, to, color: 'aux', label: trace.display };
   const auxCue: Cue = { kind: 'plane', plane: aux.plane, outline: [...aux.polygon], color: 'aux' };
+  const height = rectangularFaceHeight(input, built, aux, sideIndex);
+  if (height) {
+    const imageTex = escapeName(image.name);
+    return done([
+      {
+        id: 'parallel-in-plane',
+        title: tr('Проекция точки {{0}} лежит на ребре {{1}}', [displayName(point.name), trace.display]),
+        lines: [
+          `${aux.how.tex}\\cap${planeTex(given)}=${trace.tex},\\quad ${imageTex}\\in ${trace.tex}`,
+          `${p}${imageTex}\\parallel ${escapeName(a.name)}${escapeName(b.name)},\\quad ${height.line}`,
+        ],
+        note: fitNote(
+          tr(
+            'В плоскости грани {{0}} проведём через {{1}} параллель к {{2}} до пересечения с ребром {{3}}. Точка пересечения {{4}} лежит в плоскости {{5}}, поэтому это искомая проекция.',
+            [aux.how.display, displayName(point.name), lineName, trace.display, imageName, planeName],
+          ) +
+            ' ' +
+            height.reason,
+          tr(
+            'Параллель через данную точку встречает общее ребро двух граней в искомой проекции. На прямоугольной грани расстояние до стороны вдоль параллельной ей прямой постоянно, поэтому на общем ребре откладываем заданную долю его длины.',
+          ),
+        ),
+        cues: [auxCue, projectionCue, traceCue, ...projectionCues(built)],
+        view: aux.steps[0].view,
+      },
+    ]);
+  }
 
   const traceStep: SolutionStep = {
     id: 'trace-on-plane',
     title: tr('След на плоскости проекции'),
     lines: [`${aux.how.tex}\\cap${planeTex(given)}=${trace.tex}`],
-    note: tr(
-      'Плоскость {{0}} пересекает плоскость проекции {{1}} по прямой {{2}}: сторона многоугольника {{3}}, лежащая в грани {{4}}, — след на этой грани.',
-      [aux.how.display, planeName, trace.display, aux.name.display, planeName],
-    ),
+    note: tr('Точки {{0}} и {{1}} лежат в обеих плоскостях. Поэтому прямая {{2}} — линия их пересечения.', [
+      aux.labels[sideIndex].display,
+      aux.labels[(sideIndex + 1) % aux.polygon.length].display,
+      trace.display,
+    ]),
     cues: [auxCue, projectionCue, traceCue],
   };
+  const extension = diagonalProjectionExtension(aux, built, sideIndex, beyond);
+  const traceLine = beyond ? `\\overleftrightarrow{${trace.tex}}` : trace.tex;
   const parallelStep: SolutionStep = {
     id: 'parallel-in-plane',
     title: tr('Прямая через {{0}} параллельно {{1}}', [displayName(point.name), lineName]),
     lines: [
       `\\ell\\ni ${p},\\quad \\ell\\parallel ${escapeName(a.name)}${escapeName(b.name)},\\quad \\ell\\subset${aux.how.tex}`,
-      `${escapeName(image.name)}=\\ell\\cap ${trace.tex}`,
+      `${escapeName(image.name)}=\\ell\\cap ${traceLine}`,
+      ...(extension ? [extension.line] : []),
     ],
-    note: tr(
-      'В плоскости {{0}} через {{1}} есть ровно одна прямая, параллельная {{2}}. Она пересекает след {{3}}{{4}} в точке {{5}}: {{6}}.',
-      [
-        aux.how.display,
-        displayName(point.name),
-        lineName,
-        trace.display,
-        onSide ? '' : tr(' (на его продолжении, вне стороны многоугольника)'),
-        imageName,
-        built.place,
-      ],
-    ),
-    cues: [auxCue, traceCue, ...projectionCues(built)],
+    note:
+      extension?.note ??
+      tr(
+        'В плоскости {{0}} проведём через {{1}} параллель к {{2}}. Её пересечение с прямой {{3}} лежит в плоскости {{4}}, поэтому {{5}} — искомая проекция.',
+        [aux.how.display, displayName(point.name), lineName, trace.display, planeName, imageName],
+      ) + (beyond ? ' ' + tr('Для построения продлим сторону {{0}} до точки {{1}}.', [trace.display, imageName]) : ''),
+    cues: [
+      auxCue,
+      traceCue,
+      ...(beyond
+        ? [{ kind: 'segment' as const, from: beyond === 'from' ? from : to, to: image.position, dashed: true, color: 'aux' as const }]
+        : []),
+      ...projectionCues(built),
+    ],
   };
   return done([...aux.steps, traceStep, parallelStep], aux.search);
 }

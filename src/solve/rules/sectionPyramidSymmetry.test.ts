@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
+import { RAD_ONE, radSub } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { freezeSnapshot } from '../claim/identity';
 import type { Claim, ProofSnapshot } from '../claim/types';
 import { createFigureSnapshot } from './figureSources';
-import { sectionCongruentCevians, sectionPyramidLateralCongruence } from './sectionPyramidSymmetry';
+import { homotheticLateralEdges, sectionCongruentCevians, sectionPyramidLateralCongruence } from './sectionPyramidSymmetry';
 
 function source(t = '1/3') {
   let scene = templateScene('pyramid', { n: '4', a: '6', h: '6' });
@@ -97,4 +98,43 @@ describe('regular pyramid lateral congruence and equal directed cevians', () => 
       ).not.toBeNull();
     }
   });
+});
+
+it('transfers equal lateral edges only with all three common directed shares', () => {
+  const reference = ['S', 'B', 'A'] as const,
+    image = ['K', 'P', 'Q'] as const;
+  const binding = { kind: 'section.homothetic-lateral-edges' as const, centre: 'C', reference, image };
+  for (const ratio of ['1/4', '1/2', '2/3', '5/6']) {
+    const t = parseExact(ratio);
+    let scene = templateScene('pyramid', { n: '3', a: '5/2', h: '7' });
+    for (const [i, name] of image.entries()) {
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'on-line', a: 'C', b: reference[i], t: ratio } }).scene;
+    }
+    const snapshot = createFigureSnapshot(scene, image, {}, {})!;
+    const shares = image.map((point, i) =>
+      i === 1
+        ? { kind: 'division' as const, point, a: reference[i], b: 'C', t: radSub(RAD_ONE, t) }
+        : { kind: 'division' as const, point, a: 'C', b: reference[i], t },
+    );
+    expect(homotheticLateralEdges.check(snapshot, binding, shares)?.outputs).toEqual([
+      { kind: 'equal-length', first: ['K', 'P'], second: ['K', 'Q'] },
+    ]);
+    for (let i = 0; i < shares.length; i++) {
+      expect(
+        homotheticLateralEdges.check(
+          snapshot,
+          binding,
+          shares.filter((_, j) => j !== i),
+        ),
+      ).toBeNull();
+      expect(
+        homotheticLateralEdges.check(
+          snapshot,
+          binding,
+          shares.map((d, j) => (j === i ? { ...d, t: parseExact('1/5') } : d)),
+        ),
+      ).toBeNull();
+    }
+    expect(homotheticLateralEdges.check(snapshot, { ...binding, reference: ['A', 'B', 'S'] }, shares)).toBeNull();
+  }
 });

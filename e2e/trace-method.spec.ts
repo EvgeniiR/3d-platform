@@ -88,11 +88,12 @@ test('the trace method builds the hexagonal section step by step and answers lik
   await expect(page.locator('.answer__value')).toHaveCount(0);
   await page.getByRole('button', { name: 'Следующий шаг', exact: true }).click();
   await expect(page.locator('.step')).toHaveCount(2);
-  await expect(page.locator('.step__title').nth(1)).toHaveText('ABC₁D₁ — параллелограмм');
+  await expect(page.locator('.step__title').nth(1)).toHaveText('MN ∥ AC');
   await expect(page.locator('.answer__value')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').filter({ hasText: 'MN ∥ AC' })).toHaveCount(1);
+  await expect(page.locator('.step__title').filter({ hasText: 'BCD₁A₁ — параллелограмм' })).toHaveCount(1);
+  await expect(page.locator('.step__title').filter({ hasText: 'OK ∥ AC' })).toHaveCount(1);
   await expect(page.locator('.step__title').filter({ hasText: 'KNMP₁P₂P₃ — правильный шестиугольник' })).toHaveCount(1);
   await expect(page.locator('.step__title').last()).toHaveText('площадь сечения KNMP₁P₂P₃ плоскостью (MNK)');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();

@@ -140,7 +140,8 @@ test('the geometric method proves a line perpendicular to a plane by the criteri
   const lastStep = stepRows(page).last();
   await lastStep.locator('button.step').click();
   // The criterion is applied to two intersecting lines of the plane, BD and the height SM, both perpendicular to AC.
-  await expect(lastStep).toContainText('AC ⟂ (SBD) по признаку перпендикулярности прямой и плоскости');
+  await expect(lastStep).toContainText('В плоскости (SBD) прямые BD и SM пересекаются в точке M');
+  await expect(lastStep).toContainText('Поскольку AC перпендикулярна обеим, AC ⟂ (SBD)');
   const lines = (await lastStep.locator('annotation').allTextContents()).join(' ');
   expect(lines).toContain('AC\\perp BD');
   expect(lines).toContain('SM\\perp AC');
@@ -160,15 +161,13 @@ test('a false claim is refused in words as soon as the fields are filled, and no
 
 test('three concurrent segments: the task-book entry opens with the coordinate proof', async ({ page }) => {
   await openTaskbookEntry(page, 'Тетраэдр: отрезки из вершин в центры противоположных граней');
-  // The geometric argument does not answer this kind; the coordinate one is the entry's only method,
-  // and the claim is affine, so it is proved in the affine basis AB, AC, AD without any length.
+  // The coordinate method proves concurrence by averaging the four vertices.
   await expectMethodAvailable(page, 'synthetic', false);
   await chooseMethod(page, 'coordinate');
   await expectMethod(page, 'coordinate');
   await openWalkthrough(page);
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
-  await expect(page.locator('.step__title').first()).toHaveText('Аффинный базис');
-  await expect(page.locator('.step__title').last()).toHaveText('В каком отношении K делит отрезки');
+  await expect(page.locator('.step__title')).toHaveText(['Среднее четырёх вершин', 'В каком отношении K делит отрезки']);
   await page.getByRole('button', { name: 'Показать ответ' }).click();
   await expect(page.getByTestId('answer-words')).toHaveText(
     'Отрезки AM₁, BM₂ и CM₃ пересекаются в точке K и делятся ею в отношении 3 : 1, считая от A, B и C',

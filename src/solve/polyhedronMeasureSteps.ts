@@ -14,7 +14,7 @@ import { classifyPolyhedron } from '../geometry/polyhedronKind';
 import { footOnPlane, polygonAreaVector } from '../geometry/section';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
 import { faceRefsForDisplay } from '../model/sceneNames';
-import { radAbs, radEq, radIsZero, radMul, radMulRat } from '../math/rad';
+import { radAbs, radEq, radIsZero, radMul, radMulRat, radSquare } from '../math/rad';
 import {
   displayName,
   exactValue,
@@ -37,6 +37,7 @@ import {
   coordinateCrossLines,
   divideByRoot,
   dotSubstitutionLines,
+  factorTex,
   lengthDerivation,
   quotientSubstitutionTex,
   sumLines,
@@ -44,9 +45,11 @@ import {
   vectorTex,
 } from './helpers';
 import { coordinateSteps } from './constructedPoints';
+import { templateCoordinateSteps } from './templateCoordinates';
 import { polyhedronVertices } from './polyhedronKind';
 import { namedPlane } from './planeNames';
 import { coordinateSymbols } from './dimensions';
+import { squareFrustumMeasureSteps } from './squareFrustumMeasure';
 
 import type { Cue, CueColor, Pt, SolutionStep, SolveOutcome, SolveInput } from './types';
 
@@ -365,6 +368,89 @@ export function solvePolyhedronMeasure(
   const liftedVolume = (): SolutionStep[] | null => {
     if (!solid) return null;
     const { first, far, farPoint, vector, ring } = solid;
+    if (lifted === 'pyramid' && ring.length === 3) {
+      const given = templateCoordinateSteps(input, [...ring, farPoint], 'right-pyramid-volume').rightPyramidMeasure;
+      if (given && given.apex.id === farPoint.id && given.base.every(({ id }) => ring.some((point) => point.id === id))) {
+        const [origin, x, y] = given.base;
+        const [a, b] = given.legs;
+        const h = given.height;
+        const area = radMulRat(radMul(a, b), rat(1n, 2n));
+        if (
+          radEq(radSquare(area), radMulRat(vLenSq(vector), rat(1n, 4n))) &&
+          radEq(radMulRat(radMul(area, h), rat(1n, 3n)), measures.volume)
+        ) {
+          const areaName = `S_{${baseName}}`;
+          const foot = footOnPlane(far, { point: first, normal: vector });
+          const heightCues: Cue[] = foot ? [{ kind: 'segment', from: far, to: foot, color: 'result', label: 'h', dashed: true }] : [];
+          return [
+            {
+              id: 'polyhedron-base-area',
+              title: tr('Площадь основания {{0}}', [baseLabel]),
+              lines: [
+                `${areaName}=\\dfrac{${labelAt(origin.position).tex}${labelAt(x.position).tex}\\cdot ${labelAt(origin.position).tex}${labelAt(y.position).tex}}{2}`,
+                `${areaName}=\\dfrac{${factorTex(a)}\\cdot ${factorTex(b)}}{2}=${radToTex(area)}`,
+              ],
+              note: tr('Угол при вершине {{0}} прямой, поэтому площадь основания равна половине произведения длин катетов.', [
+                displayName(origin.name),
+              ]),
+              cues: [
+                ...baseCue('a'),
+                { kind: 'angle', at: origin.position, toward1: x.position, toward2: y.position, color: 'result' },
+                ...given.base.map(({ position, name }): Cue => ({ kind: 'point', at: position, label: displayName(name), color: 'aux' })),
+              ],
+            },
+            {
+              id: 'polyhedron-volume',
+              title: tr('Объём'),
+              lines: [
+                `h=${radToTex(h)}`,
+                `V=\\dfrac{${areaName}\\cdot h}{3}`,
+                `V=\\dfrac{${factorTex(area)}\\cdot ${factorTex(h)}}{3}=${radToTex(measures.volume)}`,
+              ],
+              note: tr('Высота h дана. Объём пирамиды равен трети произведения площади основания на высоту.'),
+              cues: [...baseCue('a'), ...heightCues, { kind: 'point', at: far, label: displayName(farPoint.name), color: 'b' }],
+            },
+          ];
+        }
+      }
+    }
+    if (lifted === 'prism' && ring.length === 4) {
+      const frame = templateCoordinateSteps(input, ring, 'trapezoid-volume');
+      const trapezoid = frame.trapezoidMeasure;
+      if (
+        trapezoid &&
+        radEq(radSquare(trapezoid.area), radMulRat(vLenSq(vector), rat(1n, 4n))) &&
+        radEq(radMul(trapezoid.area, trapezoid.prismHeight), measures.volume)
+      ) {
+        const [long, short, height] = trapezoid.areaFactors.map(factorTex);
+        const [longBase, shortBase] = trapezoid.bases;
+        const area = radToTex(trapezoid.area);
+        const prismHeight = radToTex(trapezoid.prismHeight);
+        return [
+          ...frame.steps,
+          {
+            id: 'polyhedron-base-area',
+            title: tr('Площадь основания {{0}}', [baseLabel]),
+            lines: [
+              `S_{${baseName}}=\\dfrac{${longBase}+${shortBase}}{2}\\cdot k`,
+              `S_{${baseName}}=\\dfrac{${long}+${short}}{2}\\cdot ${height}=${area}`,
+            ],
+            note: tr('Площадь трапеции равна произведению полусуммы оснований на высоту k.'),
+            cues: [...baseCue('a'), ...frame.steps[0].cues],
+          },
+          {
+            id: 'polyhedron-volume',
+            title: tr('Объём'),
+            lines: [
+              `h=${prismHeight}`,
+              `V=S_{${baseName}}\\cdot h=${factorTex(trapezoid.area)}\\cdot ${factorTex(trapezoid.prismHeight)}=${radToTex(measures.volume)}`,
+            ],
+            note: tr('Высота призмы h дана в условии. Объём равен произведению площади основания на h.'),
+            cues: surfaceCues,
+          },
+        ];
+      }
+    }
     const reach = vSub(far, first);
     const numerator = vDot(vector, reach);
     const divisor = lifted === 'prism' ? 2n : 6n;
@@ -618,6 +704,8 @@ export function solvePolyhedronMeasure(
     return steps;
   };
 
+  const frustum = squareFrustumMeasureSteps(input, requested, faces, positions, measures, faceName);
+  if (frustum) return answer(frustum);
   if (requested === 'surface') return answer(rightPrismSurface() ?? facesSurface());
   const routed = liftedVolume();
   if (routed) return answer(routed);

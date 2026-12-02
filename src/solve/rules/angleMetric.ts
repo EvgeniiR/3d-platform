@@ -1,3 +1,4 @@
+import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { incrementalAngleRoots } from './incrementalAngles';
 import { compare, factKey } from '../claim/identity';
 import type { AngleValue, BoundRuleView, Claim, LineRef, ProofSnapshot, RuleBinding, RuleSpec, RuleView } from '../claim/types';
@@ -63,12 +64,12 @@ function* measuredTriangles(view: RuleView): Iterable<{ at: string; a: string; b
   }
 }
 
-/** Three checked equal positive sides establish an equilateral triangle and its sixty-degree angle. */
+/** Equal measured sides or the diagonals of three incident squares establish an equilateral triangle. */
 export const angleEquilateral = makeRule({
   id: 'angle.equilateral',
   theorem: {
     outputKinds: ['angle'],
-    reads: ['length-sq'],
+    reads: ['length-sq', 'square'],
     outputs: (binding) => {
       return [{ kind: 'angle', target: { kind: 'rays', at: binding.at, first: binding.a, second: binding.b } }];
     },
@@ -88,6 +89,8 @@ export const angleEquilateral = makeRule({
   },
   hypotheses(_snapshot, { at, a, b }, facts) {
     if (new Set([at, a, b]).size !== 3) return null;
+    const squares = squareDiagonalTriangle([at, a, b], facts);
+    if (squares) return squares;
     const x = length(facts, at, a),
       y = length(facts, at, b),
       z = length(facts, a, b);

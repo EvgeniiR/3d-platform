@@ -27,6 +27,7 @@ describe('volume and surface of a frustum of a cone', () => {
     if (surface.ok) {
       expect(surface.solution.answerTex).toContain('12\\sqrt{5}');
       expect(surface.solution.answerTex).toContain('\\pi');
+      expect(surface.solution.steps[0].lines[0]).toBe('r=4,\\quad r_2=2,\\quad h=4');
       // l = 2√5 is a step of its own: it is the one length the formula needs and the statement does not give.
       expect(surface.solution.steps.some((step) => step.lines.some((line) => line.includes('2\\sqrt{5}')))).toBe(true);
     }

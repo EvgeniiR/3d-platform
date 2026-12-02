@@ -15,6 +15,7 @@ import { PARALLEL_PROPERTY_RULES } from '../rules/parallelProperties';
 import { sourceAdmit } from '../rules/pilotSources';
 import { POSITION_RULES, positionOutsideSpanned } from '../rules/positions';
 import { incidenceNoncollinearPlane } from '../rules/incidenceSeparation';
+import { incidenceReplaceCollinear } from '../rules/parallelProjection';
 import {
   sectionDirectionContained,
   sectionDirectionTransfer,
@@ -44,6 +45,7 @@ const composed: RuleRegistry = [
   incidenceLineInPlane,
   incidenceAffine,
   incidenceNoncollinearPlane,
+  incidenceReplaceCollinear,
   constructionMidpoint,
   sectionParallelogram,
   sectionShape,

@@ -1,6 +1,6 @@
 /** Individual inverse distance theorems over an authenticated growing domain; all hypotheses remain open. */
 import { footOnLine, footOnPlane } from '../../geometry/section';
-import { radDiv, radIsZero, radMul, radSquare, radSub } from '../../math/rad';
+import { RAD_ONE, radDiv, radIsZero, radMul, radSign, radSquare, radSub } from '../../math/rad';
 import { parseExact } from '../../math/parse';
 import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub, type V3 } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
@@ -84,6 +84,7 @@ function* divisionFoot(
   view: IncrementalGeometryView,
   point: string,
   plane: string,
+  immediate = false,
 ): Generator<IncrementalGeometryEvent, string | null, string | null> {
   const snapshot = view.snapshot(),
     index = structuralIndex(snapshot),
@@ -99,14 +100,19 @@ function* divisionFoot(
     for (const end of [division.a, division.b]) {
       if (!view.spend()) return null;
       const indexed = holds(snapshot, member(end, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) ? end : index.foot(end, plane);
-      const foot = indexed ? yield* acquireIndexedDefinition(view, indexed, 'O') : null;
+      const foot = indexed ? yield* acquireIndexedDefinition(view, indexed, 'O', undefined, immediate, immediate) : null;
       if (!foot) break;
       feet.push(foot);
     }
     if (feet.length !== 2 || feet[0] === feet[1]) continue;
     const divided: string | null = yield {
       kind: 'acquire',
-      request: { kind: 'definition', definition: { kind: 'division', a: feet[0], b: feet[1], t: division.t }, preferredName: 'H' },
+      request: {
+        kind: 'definition',
+        definition: { kind: 'division', a: feet[0], b: feet[1], t: division.t },
+        preferredName: 'H',
+        ...(immediate ? ({ structural: true, continuation: true } as const) : {}),
+      },
     };
     const placed = divided && resolvePoint(view.snapshot(), divided);
     if (divided && divided !== point && placed && vEq(placed, exact)) return divided;
@@ -114,11 +120,37 @@ function* divisionFoot(
   return null;
 }
 
+/** A square's diagonal midpoint supplies the endpoint foot without opening a second construction branch. */
+function squareCentreShare(view: IncrementalGeometryView, point: string, plane: string): boolean {
+  const snapshot = view.snapshot(),
+    index = structuralIndex(snapshot);
+  const definition = snapshot.points[point]?.definition;
+  if (!definition) return false;
+  const triple = planeTriple(snapshot, plane);
+  if (!triple) return false;
+  for (const division of definitionWitnesses(point, definition)) {
+    if (division.kind !== 'division' || radSign(division.t) <= 0 || radSign(radSub(RAD_ONE, division.t)) <= 0) continue;
+    for (const ring of index.structure.rings) {
+      if (!view.spend()) return false;
+      if (!ring.square || !triple.every((vertex) => ring.cycle.includes(vertex))) continue;
+      const centre = index.centre(ring.cycle);
+      if (
+        centre &&
+        ((ring.cycle.includes(division.a) && index.foot(division.b, plane) === centre) ||
+          (ring.cycle.includes(division.b) && index.foot(division.a, plane) === centre))
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 /** A section trace is proposed one carrier at a time; numeric projection supplies no incidence or perpendicular premise. */
 function* perpendicularFeet(
   view: IncrementalGeometryView,
   point: string,
   plane: string,
+  dividedFoot: string | null,
 ): Generator<IncrementalGeometryEvent, FootFallback | undefined, string | null> {
   const initial = view.snapshot(),
     index = structuralIndex(initial),
@@ -141,7 +173,7 @@ function* perpendicularFeet(
   // A point that divides a segment projects onto the same division of the projections of its ends: the foot is placed by its
   // share, and the parallels through the ends give the height and the foot's position as similar triangles. These rows come
   // first: an index point at the same place proves its perpendicular by the longer route of a foot with no share.
-  const division = yield* divisionFoot(view, point, plane);
+  const division = dividedFoot ?? (yield* divisionFoot(view, point, plane));
   if (division) yield* emit(division);
   const indexed = index.foot(point, plane);
   if (indexed) {
@@ -243,7 +275,11 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const snapshot = view.snapshot();
   if (holds(snapshot, member(goal.point, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>))
     yield row({ kind: 'distance.zero', point: goal.point, plane: goal.plane }, [member(goal.point, goal.plane)]);
-  if (view.context?.method !== 'volume') yield* divisionScales(view, goal);
+  const dividedFoot =
+    view.context?.method !== 'volume' && squareCentreShare(view, goal.point, goal.plane)
+      ? yield* divisionFoot(view, goal.point, goal.plane, true)
+      : null;
+  if (!dividedFoot && view.context?.method !== 'volume') yield* divisionScales(view, goal);
   // Every original volume root separately proves its supporting height independent of this distance.
   const base = planeAnchors(snapshot, goal.plane);
   const volume =
@@ -258,7 +294,8 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
     if (volume) yield volume;
     return;
   }
-  const footFallback = yield* perpendicularFeet(view, goal.point, goal.plane);
+  const footFallback = yield* perpendicularFeet(view, goal.point, goal.plane, dividedFoot);
+  if (dividedFoot) yield* divisionScales(view, goal);
   // A point of the plane can project onto a candidate normal through the target. The incidence and normal stay open.
   const targetPlane = resolvePlane(snapshot, goal.plane),
     position = resolvePoint(snapshot, goal.point);

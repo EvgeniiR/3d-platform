@@ -63,8 +63,13 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   expect(outcome.stats.caps.filter((cap) => cap !== 'alternatives')).toEqual([]);
   expect(outcome.proof.context).toEqual(prepared.context);
   expect(outcome.proof.applications.flatMap((app) => app.introduces)).toHaveLength(auxiliaryCount);
-  if (auxiliaryCount === 0 && !outcome.proof.applications.some((app) => app.rule === 'position.native-outside')) {
-    const root = outcome.store[outcome.proof.root.app];
+  const root = outcome.store[outcome.proof.root.app];
+  if (kind === 'prove-planes-parallel' && id === 'scaled-prism-bases') expect(root.binding.kind).toBe('position.prism-base-planes');
+  if (
+    kind === 'lines-position' &&
+    auxiliaryCount === 0 &&
+    !outcome.proof.applications.some((app) => app.rule === 'position.native-outside')
+  ) {
     expect(root.binding).toMatchObject({ kind: 'position.parallel-lines', witness: { kind: 'noncollinear' } });
     expect(root.premises.some((ref) => outcome.store[ref.app].outputs[ref.output].kind === 'noncollinear')).toBe(true);
   }
@@ -74,7 +79,9 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
       .every((app) => app.outputs.every((claim) => claim.kind === 'in-plane' || claim.kind === 'division')),
   ).toBe(true);
   // The retained ordinary owner receives one unchanged search envelope; the work of all attempts stays inside the stated allowances.
-  expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats.proposals, 0)).toBeLessThanOrEqual(ordinaryFamily.ORDINARY_WORK + ordinaryFamily.RIVAL_WORK + ordinaryFamily.REPAIR_WORK);
+  expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats.proposals, 0)).toBeLessThanOrEqual(
+    ordinaryFamily.ORDINARY_WORK + ordinaryFamily.RIVAL_WORK + ordinaryFamily.REPAIR_WORK,
+  );
   for (const cap of ['combinations', 'expansions', 'goals'] as const)
     expect(outcome.attempts.reduce((sum, attempt) => sum + attempt.found.stats[cap], 0)).toBeLessThanOrEqual(searchLimits()[cap]);
   for (const attempt of outcome.attempts)
@@ -172,7 +179,11 @@ function certify(id: string, kind: PositionKind, input: SolveInput, auxiliaryCou
   expect(winner.proof.quality!.cost).toBe(outcome.proof.quality!.cost);
   if (outcome.selection?.mode === 'teaching' && outcome.selection.measurement?.ranking !== 'control-fallback') {
     const objectivePlan = { id: 'retained-position-comparison', snapshot: outcome.snapshot, goalPolicy: options.goalPolicy };
-    const objective = enrolledObjective('position', { context: prepared.context, registry: POSITION_ADAPTER_RULES, plans: [objectivePlan] });
+    const objective = enrolledObjective('position', {
+      context: prepared.context,
+      registry: POSITION_ADAPTER_RULES,
+      plans: [objectivePlan],
+    });
     if (!objective) throw Error('Expected the production enrolled position objective');
     const winnerRating = objective.rank(objectivePlan, winner.proof, POSITION_ADAPTER_RULES);
     if ('rejected' in winnerRating) throw Error(winnerRating.rejected);
@@ -245,6 +256,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe('native strict-position certificates', () => {
+  it('locates the transversal on a side of the opposite face for two unequal divisions', () => {
+    const scene = templateScene('tetrahedron', { a: '7/2' });
+    scene.points.push(
+      { id: 'N', name: 'N', role: 'aux', def: { kind: 'ratio', a: 'D', b: 'B', m: '2', n: '3' } },
+      { id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '3', n: '1' } },
+    );
+    const input = { ...assembleSolveInput({ scene, slots: { l1: ['A', 'N'], l2: ['D', 'M'] } }), method: 'synthetic' as const };
+    const result = solvePosition('prove-lines-skew', input, { rules: POSITION_ADAPTER_RULES });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw new Error(result.status);
+    const note = result.solution.steps.map((step) => step.note).join(' ');
+    expect(note).toContain('DM пересекает BD только в D');
+    expect(note).toContain('N ∉ DM');
+    expect(note).toContain('AN пересекает (BCD) только в N');
+  });
   it.each([
     ['supplement1-tetrahedron-proof-skew-an-dm', 0, 3],
     ['supplement1-cube-diagonals-meet', 1, 3],
@@ -309,8 +335,7 @@ describe('native strict-position certificates', () => {
         method: 'synthetic',
       },
       0,
-      // Long authored labels keep every checked implication within the same note budget by using one extra paragraph.
-      id === 'scaled-prism-bases' || id === 'rotated-box-line-plane' ? 3 : 2,
+      id === 'scaled-prism-bases' ? 1 : id === 'rotated-box-line-plane' ? 3 : 2,
     );
   });
   it('retains bounded failure, original context and explicit quotas without retry', () => {

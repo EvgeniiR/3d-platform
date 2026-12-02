@@ -121,7 +121,12 @@ describe('coordinate evidence over dimensions and dependent constructions', () =
           const { w } = prepared(shape, { n, a: '7/3', h: '5', origin });
           const steps = coordinateSteps(w.input, w.points);
           expect(steps[0].id).toBe('coordinate-frame');
-          expect(steps.find((step) => step.id === 'coordinate-base')!.lines.join('')).toContain(`n=${n}`);
+          const baseLines = steps.find((step) => step.id === 'coordinate-base')!.lines.join('');
+          if (n === '3') {
+            expect(baseLines).toContain('\\sin 60^\\circ');
+            expect(baseLines).not.toContain('120^\\circ');
+            if (origin === 'center') expect(baseLines).toContain('-t/3');
+          } else expect(baseLines).toContain(`n=${n}`);
           expect(steps.find((step) => step.id === 'coordinate-height')).toBeDefined();
           // One base step holds every vertex the solution reads, with no step per vertex.
           expect(steps.some((step) => step.id.startsWith('coordinate-base-'))).toBe(false);

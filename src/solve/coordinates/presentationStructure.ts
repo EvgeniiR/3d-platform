@@ -77,6 +77,8 @@ export function coordinateC2PhaseRowBases(
     case 'area.from-cross':
     case 'area.from-parallelogram':
       return [1, 2, 1, 1, 1];
+    case 'area.from-axis-trapezoid':
+      return [1, 2, 2, 2];
     case 'plane.equation':
     case 'plane.equation-defined': {
       const n = shape.planeTerms;

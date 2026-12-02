@@ -1,4 +1,5 @@
 /** Inverse school criteria propose individual open obligations, independently of any proof recipe. */
+import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { structuralIndex } from '../planning/structure';
 import { isoscelesAreaAltitudes } from './incrementalMeasures';
 import { parseExact } from '../../math/parse';
@@ -22,13 +23,24 @@ const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): Increment
 });
 
 /** The median theorem on the median from `vertex` to the midpoint of the base a-b; it gives the median's direction and length at once. */
-const medianRow = (vertex: string, midpoint: string, a: string, b: string) =>
-  row({ kind: 'metric.isosceles-altitude', vertex, a, b, midpoint }, [
-    { kind: 'division', point: midpoint, a, b, t: HALF },
+function* medianRows(view: IncrementalGeometryView, vertex: string, midpoint: string, a: string, b: string): IncrementalGeometryCursor {
+  const cycle = [vertex, a, b] as const;
+  const division = { kind: 'division' as const, point: midpoint, a, b, t: HALF };
+  const squares = squareDiagonalTriangle(cycle, view.factsOfKinds?.('square') ?? []);
+  if (squares)
+    yield row({ kind: 'regular.side-altitude', cycle, vertex, side: [a, b], foot: midpoint }, [
+      ...squares,
+      division,
+      { kind: 'on-line', point: midpoint, line: [a, b] },
+      length([a, b]),
+    ]);
+  yield row({ kind: 'metric.isosceles-altitude', vertex, a, b, midpoint }, [
+    division,
     length([vertex, a]),
     length([vertex, b]),
     length([a, b]),
   ]);
+}
 const definedMidpoint = (view: IncrementalGeometryView, point: string) => {
   const definition = view.snapshot().points[point]?.definition;
   return definition?.kind === 'midpoint' || (definition?.kind === 'division' && radEq(definition.t, HALF)) ? definition : undefined;
@@ -46,7 +58,8 @@ export function* isoscelesMedianRoles(view: IncrementalGeometryView): Incrementa
       while (!view.spend()) yield { kind: 'checkpoint' };
       const definition = definedMidpoint(view, midpoint),
         vertex = goal.segment.find((point) => point !== midpoint)!;
-      if (definition && vertex !== definition.a && vertex !== definition.b) yield medianRow(vertex, midpoint, definition.a, definition.b);
+      if (definition && vertex !== definition.a && vertex !== definition.b)
+        yield* medianRows(view, vertex, midpoint, definition.a, definition.b);
     }
   } else if (goal.kind === 'orthogonal-directions')
     for (const [median, base] of [
@@ -56,7 +69,13 @@ export function* isoscelesMedianRoles(view: IncrementalGeometryView): Incrementa
       for (const midpoint of median) {
         while (!view.spend()) yield { kind: 'checkpoint' };
         if (holds(view.snapshot(), { kind: 'division', point: midpoint, a: base[0], b: base[1], t: HALF }))
-          yield medianRow(median.find((point) => point !== midpoint)!, midpoint, base[0], base[1]);
+          yield* medianRows(
+            view,
+            median.find((point) => point !== midpoint)!,
+            midpoint,
+            base[0],
+            base[1],
+          );
       }
 }
 
@@ -71,7 +90,7 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       const vertex = goal.segment.find((point) => point !== midpoint)!;
       // The theorem needs a triangle: a vertex at an end of the base would put the degenerate segment (a, a) among the premises.
       if (vertex === definition.a || vertex === definition.b) continue;
-      yield medianRow(vertex, midpoint, definition.a, definition.b);
+      yield* medianRows(view, vertex, midpoint, definition.a, definition.b);
     }
   } else if (goal.kind === 'planes-perpendicular') {
     const normals = view.factsOfKinds?.('line-perp-plane') ?? view.facts?.() ?? [];
@@ -80,9 +99,14 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       while (!view.spend()) yield { kind: 'checkpoint' };
       if (normal.kind !== 'line-perp-plane') continue;
       const first = normal.plane === goal.second ? goal.first : normal.plane === goal.first ? goal.second : null;
-      if (!first || !contained.some((claim) => claim.kind === 'line-in-plane' && claim.plane === first && sameLine(claim.line, normal.line))) continue;
+      if (
+        !first ||
+        !contained.some((claim) => claim.kind === 'line-in-plane' && claim.plane === first && sameLine(claim.line, normal.line))
+      )
+        continue;
       yield row({ kind: 'perpendicular.planes', first, second: normal.plane, line: normal.line }, [
-        { kind: 'line-in-plane', line: normal.line, plane: first }, normal,
+        { kind: 'line-in-plane', line: normal.line, plane: first },
+        normal,
       ]);
     }
     for (const [first, second] of [
@@ -108,8 +132,33 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
   } else if (goal.kind === 'line-perp-plane' && holds(view.snapshot(), goal)) {
     for (const at of goal.line) {
       while (!view.spend()) yield { kind: 'checkpoint' };
-      const definition = view.snapshot().points[at]?.definition;
+      const record = view.snapshot().points[at];
+      const definition = record?.definition;
       for (const witness of definition ? definitionWitnesses(at, definition) : []) {
+        if (
+          witness.kind === 'division' &&
+          record?.origin === 'given' &&
+          view
+            .requestedGoals?.()
+            .some(
+              (root) =>
+                root.kind === 'angle' &&
+                root.target.kind === 'line-plane' &&
+                root.target.plane === goal.plane &&
+                root.target.line.includes(at) &&
+                root.target.line.some((point) => holds(view.snapshot(), { kind: 'in-plane', point, plane: goal.plane })),
+            )
+        ) {
+          const normal: LineRef = [witness.a, witness.b];
+          if (
+            goal.line.some((point) => normal.includes(point)) &&
+            holds(view.snapshot(), { kind: 'line-perp-plane', line: normal, plane: goal.plane })
+          )
+            yield row({ kind: 'perpendicular.parallel-normal', line: goal.line, normal, plane: goal.plane }, [
+              { kind: 'parallel-directions', first: goal.line, second: normal },
+              { kind: 'line-perp-plane', line: normal, plane: goal.plane },
+            ]);
+        }
         if (
           witness.kind !== 'foot-line' ||
           !goal.line.includes(witness.point) ||
@@ -123,8 +172,13 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         let section: string | null = null;
         for (const plane of Object.keys(view.snapshot().planes)) {
           while (!view.spend()) yield { kind: 'checkpoint' };
-          if (plane === goal.plane || !triple.every((point) => memberships.some((claim) =>
-            claim.kind === 'in-plane' && claim.point === point && claim.plane === plane))) continue;
+          if (
+            plane === goal.plane ||
+            !triple.every((point) =>
+              memberships.some((claim) => claim.kind === 'in-plane' && claim.point === point && claim.plane === plane),
+            )
+          )
+            continue;
           section = plane;
           break;
         }
@@ -200,9 +254,43 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         while (!view.spend()) yield { kind: 'checkpoint' };
         const definition = definedMidpoint(view, midpoint);
         if (!definition || !sameLine([definition.a, definition.b], base)) continue;
-        yield medianRow(median.find((point) => point !== midpoint)!, midpoint, definition.a, definition.b);
+        yield* medianRows(
+          view,
+          median.find((point) => point !== midpoint)!,
+          midpoint,
+          definition.a,
+          definition.b,
+        );
       }
     // Direction transfer works for disjoint carriers as well as carriers sharing a named intersection.
+    for (const [normal, second] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const) {
+      const snapshot = view.snapshot();
+      // Only a line joining two constructed points can be transferred in this midline reading.
+      if (second.some((point) => snapshot.points[point]?.definition.kind === 'fixed')) continue;
+      const midpoints = new Map(second.map((point) => [point, new Set<string>()]));
+      for (const claim of view.factsOfKinds?.('division') ?? []) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        if (claim.kind !== 'division' || !radEq(claim.t, HALF)) continue;
+        const sides = midpoints.get(claim.point);
+        sides?.add(claim.a);
+        sides?.add(claim.b);
+      }
+      const [left, right] = second.map((point) => midpoints.get(point)!);
+      if (!left.size || !right.size || ![...left].some((point) => right.has(point))) continue;
+      for (const relation of view.factsOfKinds?.('parallel-directions') ?? []) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        if (relation.kind !== 'parallel-directions') continue;
+        const first = sameLine(relation.first, second) ? relation.second : sameLine(relation.second, second) ? relation.first : null;
+        if (!first || first.some((point) => normal.includes(point)) || sameLine(first, second)) continue;
+        // A proved triangle midline has the direction of an original side with no shared endpoint.
+        // Leave arbitrary parallel carriers to the existing demand-scoped forward joins.
+        if (!(left.has(first[0]) && right.has(first[1])) && !(left.has(first[1]) && right.has(first[0]))) continue;
+        yield row({ kind: 'parallel.perpendicular-transfer', first, second, normal }, [relation, orthogonal(normal, first)]);
+      }
+    }
     for (const [normal, second] of [
       [goal.first, goal.second],
       [goal.second, goal.first],

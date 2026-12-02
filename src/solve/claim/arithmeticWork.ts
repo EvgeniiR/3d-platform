@@ -19,7 +19,7 @@ import { rat } from '../../math/rational';
 import { canonicalLine, compare, factKey, stableKey } from './identity';
 import { compoundWork, isScalarReading, needsLengthEvaluation } from './compoundWork';
 import { directedScaleValue } from '../rules/sectionRatios';
-import { regularTransversalFactors } from '../rules/regularTransversal';
+import { hexagonSideExtensions, regularTransversalFactors } from '../rules/regularTransversal';
 import { diagonalMidpointTheoremConclusions } from '../rules/sectionShapes';
 import { inverseSource } from '../rules/inverseVolumeSource';
 import { pyramidInradiusFactor } from '../rules/pyramidAltitude';
@@ -240,13 +240,13 @@ function auditArithmetic(
     if (first === second) return 0;
     const retained = displayComparisons.get(first)?.get(second);
     if (retained !== undefined) return retained;
-    const a = capture!.expressions.get(first)!, b = capture!.expressions.get(second)!;
+    const a = capture!.expressions.get(first)!,
+      b = capture!.expressions.get(second)!;
     let order = compare(a.kind, b.kind);
     if (!order && a.kind === 'quantity' && b.kind === 'quantity') order = compare(a.quantity, b.quantity);
     if (!order && a.kind === 'operation' && b.kind === 'operation') {
       order = compare(a.operation, b.operation) || a.operands.length - b.operands.length;
-      for (let at = 0; !order && at < a.operands.length; at++)
-        order = compareDisplayOperands(a.operands[at], b.operands[at]);
+      for (let at = 0; !order && at < a.operands.length; at++) order = compareDisplayOperands(a.operands[at], b.operands[at]);
     }
     const forward = displayComparisons.get(first) ?? new Map<number, number>();
     forward.set(second, order);
@@ -431,6 +431,8 @@ function auditArithmetic(
                         ? premises.find((claim) => claim.kind === 'distance-sq' || claim.kind === 'distance-to-line-sq')
                         : undefined;
           if (established) known.set(scalarKey(output), read(established));
+          else if (b.kind === 'angle.equilateral-median')
+            known.set(scalarKey(output), leaf('constant:equilateral-half-angle-cos-squared', scalarValue(output)!));
           else if (b.kind === 'angle.equilateral')
             known.set(scalarKey(output), leaf('constant:equilateral-cos-squared', scalarValue(output)!));
           else if (b.kind === 'angle.lines-directions' || b.kind === 'angle.rays-directions') {
@@ -672,7 +674,8 @@ function auditArithmetic(
               byKind('triangle-area-sq'),
             );
             const output = outputs[0];
-            if (output?.kind !== 'triangle-area-sq' || !value.value || stableKey(value.value) !== stableKey(output.value)) unknown.add(app.rule);
+            if (output?.kind !== 'triangle-area-sq' || !value.value || stableKey(value.value) !== stableKey(output.value))
+              unknown.add(app.rule);
             else known.set(scalarKey(output), value);
             continue;
           }
@@ -857,11 +860,7 @@ function auditArithmetic(
                 return { u: coefficient.get(u) ?? constant(0), v: coefficient.get(v) ?? constant(0), right };
               };
               const [first, second] = b.equations.map(row);
-              const determinant = operation(
-                'subtract',
-                operation('multiply', first.u, second.v),
-                operation('multiply', second.u, first.v),
-              );
+              const determinant = operation('subtract', operation('multiply', first.u, second.v), operation('multiply', second.u, first.v));
               const solved = new Map<string, Expression>([
                 [
                   u,
@@ -1223,6 +1222,20 @@ function auditArithmetic(
               else unknown.add(app.rule);
             continue;
           }
+          case 'section.translated-chord-intercept': {
+            const through = share(b.through, ...b.thirdEdge),
+              first = share(b.first, ...b.firstEdge),
+              second = share(b.second, ...b.secondEdge);
+            const firstFromOtherEnd = complements.get(first.key),
+              secondFromOtherEnd = complements.get(second.key);
+            // The difference of two complementary shares is their original difference in reverse order.
+            const drop =
+              firstFromOtherEnd && secondFromOtherEnd
+                ? operation('subtract', secondFromOtherEnd, firstFromOtherEnd)
+                : operation('subtract', first, second);
+            result = operation('divide', through, drop);
+            break;
+          }
           case 'section.parallel-chord-intercept': {
             const [a, z, c, d] = b.cycle;
             result = operation('subtract', operation('add', share(b.reference, a, z), share(b.through, d, c)), constant(1));
@@ -1241,6 +1254,7 @@ function auditArithmetic(
                 leaf(`constant:regular-central-angle:${b.cycle.length}:${stableKey(scalarValue(output)!)}`, scalarValue(output)!),
               );
             continue;
+          case 'regular.hexagon-diameter':
           case 'regular.diameter': {
             const radius = premises.at(-1);
             if (radius?.kind !== 'length-sq') throw Error('Missing checked diameter radius');
@@ -1248,7 +1262,8 @@ function auditArithmetic(
               // The radius of an octagon is a nested radical: the square of the diameter, four times the square of the radius, is
               // written and the root is not an exact number to write.
               const squared = operation('multiply', constant(4), read(radius));
-              if (squared.value && stableKey(squared.value) === stableKey(scalarValue(outputs[0]))) known.set(scalarKey(outputs[0]), squared);
+              if (squared.value && stableKey(squared.value) === stableKey(scalarValue(outputs[0])))
+                known.set(scalarKey(outputs[0]), squared);
               else unknown.add(app.rule);
               continue;
             }
@@ -1270,6 +1285,11 @@ function auditArithmetic(
             break;
           }
           case 'regular.transversal-division': {
+            const adjacent = hexagonSideExtensions(b.cycle, b.first, b.second);
+            if (adjacent) {
+              result = adjacent.forward ? operation('add', constant(1), constant(1)) : constant(-1);
+              break;
+            }
             // The sine rule on four inscribed angles: a quotient of two products of tabulated sines.
             const factors = regularTransversalFactors(b.cycle, b.first, b.second);
             if (!factors) throw Error('Undefined regular transversal');
@@ -1356,17 +1376,13 @@ function auditArithmetic(
               x = length(a, c),
               y = length(c, d),
               z = length(d, a);
-            const pair = (u: Expression, v: Expression) => operation('multiply', constant(2), operation('multiply', u, v));
+            // Pair the four Heron factors twice as differences of squares.
             result = operation(
               'divide',
               operation(
                 'subtract',
-                operation(
-                  'subtract',
-                  operation('subtract', operation('add', operation('add', pair(x, y), pair(y, z)), pair(z, x)), operation('square', x)),
-                  operation('square', y),
-                ),
-                operation('square', z),
+                operation('multiply', constant(4), operation('multiply', x, y)),
+                operation('square', operation('subtract', operation('add', x, y), z)),
               ),
               constant(16),
             );
@@ -1546,7 +1562,11 @@ function auditArithmetic(
             // The segment cut by a parallel is the share of the base: KN = (AK : AD) · CD. A point on the extension has a
             // negative directed share, and the length is the absolute value of that share times the base.
             const t = share(b.point, b.vertex, b.first);
-            const raw = operation('multiply', t.value && radSign(t.value) < 0 ? operation('absolute', t) : t, ordinaryLength(b.first, b.second));
+            const raw = operation(
+              'multiply',
+              t.value && radSign(t.value) < 0 ? operation('absolute', t) : t,
+              ordinaryLength(b.first, b.second),
+            );
             if (
               outputs.length !== 1 ||
               !raw.value ||
@@ -1582,9 +1602,17 @@ function auditArithmetic(
             break;
           }
           case 'solid.prism-volume':
-          case 'solid.pyramid-volume': {
+          case 'solid.pyramid-volume':
+          case 'solid.pyramid-stated-height-volume': {
             const prism = b.kind === 'solid.prism-volume';
-            const product = operation('multiply', ordinaryByKind('polygon-area-sq'), ordinaryLength(b.apex, b.foot));
+            let height: Expression;
+            if (b.kind === 'solid.pyramid-stated-height-volume') {
+              const figure = validateFigureSource(snapshot);
+              if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height') throw Error('Missing original pyramid height');
+              const source: SchoolArithmeticSource = { kind: 'pyramid-height-squared', apex: figure.apex, cycle: figure.base };
+              height = operation('root', leaf(stableKey(source), radSquare(figure.height), undefined, source));
+            } else height = ordinaryLength(b.apex, b.foot);
+            const product = operation('multiply', ordinaryByKind('polygon-area-sq'), height);
             const raw = prism ? product : operation('divide', product, constant(3));
             if (outputs.length !== 1 || !raw.value || stableKey(radSquare(raw.value)) !== stableKey(scalarValue(outputs[0])))
               unknown.add(app.rule);

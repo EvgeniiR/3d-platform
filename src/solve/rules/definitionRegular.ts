@@ -113,14 +113,37 @@ function heightBase(snapshot: ProofSnapshot, apex: string, base: string): Cycle 
   }
   return null;
 }
-// Fallback: binding eligibility calls full figure admission through heightBase;
-// its variable snapshot/source scans need a shared paid admission helper.
 export const pyramidHeightDirection = makeRule({
   id: 'pyramid.height-direction',
-  theorem: { forwardFacts: true, outputKinds: ['line-perp-plane'], reads: ['polygon-centre', 'centre', 'regular-tetrahedron'] },
+  theorem: {
+    forwardFacts: true,
+    backwardEarly: true,
+    outputKinds: ['line-perp-plane'],
+    reads: ['polygon-centre', 'centre', 'regular-tetrahedron'],
+  },
   family: 'definition',
   chapter: 'foundations',
   cost: 0,
+  backwardKinds: ['line-perp-plane'],
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'line-perp-plane') return;
+    const source = figureCapabilities(view.snapshot.figure);
+    const face = planeTriple(view.snapshot, goal.plane);
+    if (source?.kind !== 'regular-tetrahedron' || !face) return;
+    for (const [apex, centre] of [goal.line, [goal.line[1], goal.line[0]]] as const) {
+      const definition = view.snapshot.points[centre]?.definition;
+      if (!view.spend()) return;
+      if (definition?.kind !== 'division' || !source.vertices.includes(apex) || face.includes(apex)) continue;
+      const cycle = source.vertices.filter((point) => point !== apex);
+      if (!face.every((point) => cycle.includes(point))) continue;
+      yield {
+        binding: { kind: 'pyramid.height-direction', apex, centre, base: goal.plane },
+        premises: [{ kind: 'polygon-centre', point: centre, cycle }, ...tetrahedronRegularityPremises(view.snapshot)],
+        conditions: [],
+      };
+    }
+  },
   *bindings(view) {
     const figure = figureCapabilities(view.snapshot.figure);
     if (!figure || (figure.kind !== 'regular-pyramid' && figure.kind !== 'regular-tetrahedron')) return;

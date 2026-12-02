@@ -246,6 +246,10 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       ];
     case 'position.parallel-carrier-outside':
       return [binding.point, ...binding.line, ...plane(binding.plane)];
+    case 'position.line-in-parallel-plane':
+      return [...binding.line, ...plane(binding.carrier), ...plane(binding.plane)];
+    case 'position.prism-base-planes':
+      return [...plane(binding.first), ...plane(binding.second)];
     case 'position.parallel-line-plane':
       return [...binding.line, ...plane(binding.plane), binding.witness];
     case 'position.plane-directions':
@@ -317,11 +321,24 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, binding.first, binding.second];
     case 'section.parallelogram-trace-division':
       return [...binding.cycle, binding.first, binding.second, binding.point];
+    case 'section.translated-chord-direction':
+    case 'section.translated-chord-intercept':
+      return [
+        ...binding.firstEdge,
+        ...binding.secondEdge,
+        ...binding.thirdEdge,
+        binding.end,
+        binding.first,
+        binding.second,
+        ...(binding.kind === 'section.translated-chord-direction' ? plane(binding.plane) : [binding.through, binding.point]),
+      ];
     case 'section.parallel-chord-intercept':
       return [...binding.cycle, binding.reference, binding.through, binding.point];
     case 'section.parallel-intercept':
     case 'section.parallel-division-transfer':
       return [binding.a, binding.b, binding.p, binding.q, binding.h, binding.m];
+    case 'section.homothetic-lateral-edges':
+      return [binding.centre, ...binding.image, ...binding.reference];
     case 'section.pyramid-lateral-congruence':
       return [...binding.cycle, binding.apex, binding.centre];
     case 'section.congruent-cevians':
@@ -409,6 +426,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.at, binding.a, binding.b];
     case 'metric.congruent-right-triangles':
       return [...binding.first, ...binding.second];
+    case 'angle.equilateral-median':
+      return [binding.at, binding.side, binding.other, binding.midpoint];
     case 'angle.scaled-rays':
       return [binding.at, binding.a, binding.b, ...binding.reference];
     case 'angle.right-ratio':
@@ -484,6 +503,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'regular.diameter':
     case 'regular.diameter-incidence':
       return [...binding.cycle, binding.centre, ...binding.diameter];
+    case 'regular.hexagon-diameter':
+      return [...binding.cycle, ...binding.diameter, ...binding.side];
     case 'regular.inscribed-right-angle':
       return [...binding.cycle, ...binding.diameter, binding.vertex];
     case 'regular.hexagon-directions':
@@ -621,6 +642,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'solid.prism-volume':
     case 'solid.pyramid-volume':
       return [...binding.vertices, ...binding.base, ...plane(binding.basePlane), binding.apex, binding.foot];
+    case 'solid.pyramid-stated-height-volume':
+      return [...binding.base, binding.apex];
     case 'volume.base-height':
       return [...binding.tetra, binding.apex, ...binding.base, ...plane(binding.basePlane), binding.foot];
     case 'volume.trirectangular':

@@ -88,7 +88,10 @@ it('rejects a non-centre, an omitted vertex and a partition stripped from the ce
   expect(solve('solid-volume', { ...omitted, method: 'synthetic' }).ok).toBe(false);
 });
 it('derives the lengths of the diagonals and the axis from the frame translations and the halving of the axis', () => {
-  for (const [a, b, c] of [['6', '6', '6'], ['2', '3', '4']]) {
+  for (const [a, b, c] of [
+    ['6', '6', '6'],
+    ['2', '3', '4'],
+  ]) {
     const { input } = reviewedTraceInput('supplement1-cube-polyhedron-volume-face-centres', (task) => {
       task.template = { id: 'box', params: { a, b, c } };
     });
@@ -116,6 +119,15 @@ it('renders the common base and both heights in Russian and English', () => {
     const r = solve(task.kind, { ...input, method: 'synthetic' });
     if (!r.ok) throw Error(r.error);
     expect(r.solution.steps.every((s) => s.cues.length > 0)).toBe(true);
+    expect(r.solution.steps.map((step) => step.title)).toEqual(
+      locale === 'ru'
+        ? ['Площадь общего основания', 'Сумма объёмов двух пирамид']
+        : ['Area of the common base', 'Sum of the two pyramid volumes'],
+    );
+    const [base, volume] = r.solution.steps;
+    expect(base.note).toContain(locale === 'ru' ? 'середины его сторон' : 'midpoints of its sides');
+    expect(base.lines.at(-1)).toContain('\\dfrac{6\\cdot 6}{2}=18');
+    expect(volume.lines.at(-1)).toContain('\\dfrac{18\\cdot 6}{3}=36');
     if (r.diagnostics?.kind !== 'semantic-proof') throw Error('Expected bipyramid certificate');
     const { proof, blocks } = r.diagnostics;
     const partition = proof.applications.find((app) => app.binding.kind === 'volume.bipyramid-partition')!;

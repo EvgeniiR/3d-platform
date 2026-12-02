@@ -9,6 +9,8 @@ import { prepareSectionShared } from './sections/sharedPreparation';
 import { solvePreparedSection } from './sections/solve';
 import { sectionTraceProofCertificate } from './sections/traceCertificate';
 import { retainedEvidence } from './claim/presentationFinalize';
+import { PRICED_TOOL_RULES } from './claim/toolClasses';
+import { TRACE_PROJECTED_AREA_STEP } from './sectionCoordinates';
 import { solveSegmentPlaneByTraces, solveTraces } from './traces';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import type { MethodSolveOutcome, Solution, SolveInput, TaskKind } from './types';
@@ -44,14 +46,21 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
   });
   // A trace construction may have an explicitly identified coordinate continuation;
   // it never acquires a school certificate or school label from an unfinished attempt.
-  const continuation = (reason?: 'trace-certificate' | 'trace-route' | 'presentation'): MethodSolveOutcome => {
-    const legacy = solveTraces(kind, input, measureTraceSection, proveTraceVertices);
+  const legacyTrace = () => solveTraces(kind, input, measureTraceSection, proveTraceVertices);
+  const continuation = (
+    reason?: 'trace-certificate' | 'trace-route' | 'presentation' | 'direct-projection',
+    legacy = legacyTrace(),
+  ): MethodSolveOutcome => {
     return legacy.ok
       ? {
           ...legacy,
           search: {
             ...(legacy.search ?? noSearchDiagnostics('traces', 'coordinate-continuation')),
-            schoolAttempts: [reason ? { ...execution, outcome: 'continuation-refused', reason } : execution],
+            schoolAttempts: [
+              reason
+                ? { ...execution, outcome: reason === 'direct-projection' ? 'continuation-deferred' : 'continuation-refused', reason }
+                : execution,
+            ],
           },
         }
       : refuse();
@@ -74,6 +83,22 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     outcome.kind === 'section'
       ? { ...outcome.solution, answerTex: `S = ${lengthAnswer(rootValue(outcome.squaredArea))}` }
       : outcome.solution;
+  // Retain the school route on explicit selection. The default can read a projection directly from
+  // the trace's corner ratios when the school projection instead needs a general-purpose metric tool.
+  if (
+    !input.route &&
+    outcome.kind === 'section' &&
+    outcome.proof.applications.some(({ rule }) => rule === 'section.area-projection') &&
+    outcome.proof.applications.some(({ rule }) => PRICED_TOOL_RULES.has(rule))
+  ) {
+    const direct = legacyTrace();
+    if (
+      direct.ok &&
+      direct.solution.answerTex === published.answerTex &&
+      direct.solution.steps.some(({ id }) => id === TRACE_PROJECTED_AREA_STEP)
+    )
+      return continuation('direct-projection', direct);
+  }
   // The checked semantic stages retain the boundary and construction theorem evidence.
   // A route identifies that construction without substituting independently formatted mathematics.
   const schoolSolution = published;

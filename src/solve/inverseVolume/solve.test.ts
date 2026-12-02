@@ -209,4 +209,27 @@ describe('elementary inverse-volume school proofs', () => {
       if (locale === 'en') expect(out.solution.steps.map((s) => s.note).join(' ')).not.toMatch(/[А-Яа-яЁё]/);
     }
   });
+
+  it.each(['ru', 'en'] as const)('uses the original included angle and height in the base-edge formula (%s)', (locale) => {
+    setAppLocale(locale);
+    const scene = templateScene('parallelepiped', {
+      volumeUnknown: 'b',
+      a: '7',
+      h: '6',
+      angle: '120',
+      volume: '105*sqrt(3)',
+      foot: 'mid-AB',
+    });
+    const input = {
+      ...assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: ['A', 'D'] } }),
+      method: 'synthetic' as const,
+    };
+    const result = solve('segment-length', input);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw Error(result.error);
+    const rows = result.solution.steps.flatMap((step) => step.lines);
+    expect(rows[0]).toContain('=h\\cdot AB\\cdot AD\\cdot \\sin\\angle BAD');
+    expect(rows).toContain('\\sin\\angle BAD=\\sin 120^\\circ=\\dfrac{\\sqrt{3}}{2}');
+    expect(rows.at(-1)).toMatch(/^AD=.*=5$/);
+  });
 });

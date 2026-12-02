@@ -70,7 +70,12 @@ export function* commonAngleAreas(view: IncrementalGeometryView): IncrementalGeo
         if (new Set([at, a, b, first, second]).size !== 5) continue;
         const near = positionedDivision(snapshot, first, at, a),
           far = positionedDivision(snapshot, second, at, b);
-        if (near && far) yield row({ kind: 'area.common-angle', at, a, b, first, second }, [near, far, { kind: 'triangle-area-sq', triangle: [at, a, b] }]);
+        if (near && far)
+          yield row({ kind: 'area.common-angle', at, a, b, first, second }, [
+            near,
+            far,
+            { kind: 'triangle-area-sq', triangle: [at, a, b] },
+          ]);
       }
   }
 }
@@ -101,6 +106,19 @@ function* triangleAreas(view: IncrementalGeometryView): IncrementalGeometryCurso
   if (view.goal.kind !== 'triangle-area-sq') return;
   const triangle = view.goal.triangle,
     snapshot = view.snapshot();
+  // For a central triangle, the perpendicular from the centre to its side gives the direct apothem argument.
+  const regular = (view.factsOfKinds?.('polygon-centre') ?? view.facts?.() ?? []).find(
+    (claim) =>
+      claim.kind === 'polygon-centre' &&
+      [8, 12].includes(claim.cycle.length) &&
+      triangle.includes(claim.point) &&
+      claim.cycle.some((first, at) => triangle.includes(first) && triangle.includes(claim.cycle[(at + 1) % claim.cycle.length])),
+  );
+  if (regular?.kind === 'polygon-centre') {
+    const base = triangle.filter((point) => point !== regular.point) as [string, string];
+    const foot = yield { kind: 'acquire', request: { kind: 'midpoint', a: base[0], b: base[1], preferredName: 'M', structural: true } };
+    if (foot) yield altitudeRow(triangle, regular.point, foot, canonicalLine(base));
+  }
   // Common-height subdivision opens its parent area; no whole reduction path or metric script is prepared.
   for (const point of triangle) {
     if (!view.spend()) return;
@@ -199,7 +217,9 @@ function checkedScales(
   let scales = memo.get(key);
   if (!scales) {
     const checked = view.rules?.find((rule) => rule.id === binding.kind)?.check(snapshot, binding, premises);
-    scales = (checked?.outputs ?? []).filter((claim): claim is Extract<Claim, { kind: 'directed-scale' }> => claim.kind === 'directed-scale');
+    scales = (checked?.outputs ?? []).filter(
+      (claim): claim is Extract<Claim, { kind: 'directed-scale' }> => claim.kind === 'directed-scale',
+    );
     memo.set(key, scales);
   }
   return scales;
@@ -387,83 +407,83 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
   // A tetrahedron cut from a known body is measured by scaling that body; it needs no projection onto an arbitrary plane.
   for (const generic of [false, true])
     for (const apex of apices) {
-    if (generic) yield* outward.splice(0);
-    if (generic && scaled) return;
-    if (!view.spend()) return;
-    const base = tetra.filter((point) => point !== apex) as unknown as Triple;
-    const planes = Object.keys(view.snapshot().planes).filter((plane) =>
-      base.every((point) => holds(view.snapshot(), member(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>)),
-    );
-    if (!planes.length) {
-      const plane = yield* acquireSemanticPlane(view, base);
-      if (plane) planes.push(plane);
-    }
-    for (const plane of planes) {
-      if (generic && !projected.has(stableKey([apex, plane]))) continue;
+      if (generic) yield* outward.splice(0);
+      if (generic && scaled) return;
       if (!view.spend()) return;
-      const current = view.snapshot(),
-        index = structuralIndex(current),
-        proposed = index.foot(apex, plane);
-      const candidates: string[] = [];
-      if (proposed) {
-        // A triangular centre may use any median. Prefer a semantically admitted midpoint,
-        // while its incidence and normal remain original checked obligations below.
-        const definition = index.virtual.get(proposed);
-        if (definition?.kind === 'division' && radEq(definition.t, parseExact('2/3'))) {
-          const parent = index.virtual.get(definition.b) ?? current.points[definition.b]?.definition;
-          const carrier = parent?.kind === 'midpoint' ? [definition.a, parent.a, parent.b] : base;
-          for (const point of Object.keys(current.points)) {
-            const median = divisionsAt(view, point).find(
-              (division) => radEq(division.t, parseExact('1/2')) && carrier.includes(division.a) && carrier.includes(division.b),
-            );
-            if (!median) continue;
-            const vertex = carrier.find((id) => id !== median.a && id !== median.b)!;
-            const foot = yield {
-              kind: 'acquire',
-              request: {
-                kind: 'definition',
-                definition: { kind: 'division', a: vertex, b: point, t: parseExact('2/3') },
-                preferredName: 'O',
-              },
-            };
+      const base = tetra.filter((point) => point !== apex) as unknown as Triple;
+      const planes = Object.keys(view.snapshot().planes).filter((plane) =>
+        base.every((point) => holds(view.snapshot(), member(point, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>)),
+      );
+      if (!planes.length) {
+        const plane = yield* acquireSemanticPlane(view, base);
+        if (plane) planes.push(plane);
+      }
+      for (const plane of planes) {
+        if (generic && !projected.has(stableKey([apex, plane]))) continue;
+        if (!view.spend()) return;
+        const current = view.snapshot(),
+          index = structuralIndex(current),
+          proposed = index.foot(apex, plane);
+        const candidates: string[] = [];
+        if (proposed) {
+          // A triangular centre may use any median. Prefer a semantically admitted midpoint,
+          // while its incidence and normal remain original checked obligations below.
+          const definition = index.virtual.get(proposed);
+          if (definition?.kind === 'division' && radEq(definition.t, parseExact('2/3'))) {
+            const parent = index.virtual.get(definition.b) ?? current.points[definition.b]?.definition;
+            const carrier = parent?.kind === 'midpoint' ? [definition.a, parent.a, parent.b] : base;
+            for (const point of Object.keys(current.points)) {
+              const median = divisionsAt(view, point).find(
+                (division) => radEq(division.t, parseExact('1/2')) && carrier.includes(division.a) && carrier.includes(division.b),
+              );
+              if (!median) continue;
+              const vertex = carrier.find((id) => id !== median.a && id !== median.b)!;
+              const foot = yield {
+                kind: 'acquire',
+                request: {
+                  kind: 'definition',
+                  definition: { kind: 'division', a: vertex, b: point, t: parseExact('2/3') },
+                  preferredName: 'O',
+                },
+              };
+              if (foot) candidates.push(foot);
+            }
+          }
+          if (!candidates.length) {
+            const foot = yield* acquireMeasureVirtualPoint(view, proposed);
             if (foot) candidates.push(foot);
           }
         }
-        if (!candidates.length) {
-          const foot = yield* acquireMeasureVirtualPoint(view, proposed);
+        for (const foot of Object.keys(view.snapshot().points)) {
+          if (!view.spend()) return;
+          if (
+            !candidates.includes(foot) &&
+            foot !== apex &&
+            holds(view.snapshot(), member(foot, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) &&
+            holds(view.snapshot(), { kind: 'line-perp-plane', line: canonicalLine([apex, foot]), plane })
+          )
+            candidates.push(foot);
+        }
+        if (!candidates.length && !generic) projected.add(stableKey([apex, plane]));
+        else if (!candidates.length) {
+          const foot = yield { kind: 'acquire', request: { kind: 'plane-projection', point: apex, plane, preferredName: 'H' } };
           if (foot) candidates.push(foot);
         }
-      }
-      for (const foot of Object.keys(view.snapshot().points)) {
-        if (!view.spend()) return;
-        if (
-          !candidates.includes(foot) &&
-          foot !== apex &&
-          holds(view.snapshot(), member(foot, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) &&
-          holds(view.snapshot(), { kind: 'line-perp-plane', line: canonicalLine([apex, foot]), plane })
-        )
-          candidates.push(foot);
-      }
-      if (!candidates.length && !generic) projected.add(stableKey([apex, plane]));
-      else if (!candidates.length) {
-        const foot = yield { kind: 'acquire', request: { kind: 'plane-projection', point: apex, plane, preferredName: 'H' } };
-        if (foot) candidates.push(foot);
-      }
-      for (const foot of candidates) {
-        if (!view.spend()) return;
-        if (foot === apex) continue;
-        const normal: ClaimPattern = { kind: 'line-perp-plane', line: canonicalLine([apex, foot]), plane };
-        if (
-          !holds(view.snapshot(), member(foot, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) ||
-          !holds(view.snapshot(), normal as Extract<ClaimPattern, { kind: 'line-perp-plane' }>)
-        )
-          continue;
-        const binding = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: plane, foot };
-        if (seen.has(stableKey(binding))) continue;
-        yield row(binding, baseHeightRoles(binding));
+        for (const foot of candidates) {
+          if (!view.spend()) return;
+          if (foot === apex) continue;
+          const normal: ClaimPattern = { kind: 'line-perp-plane', line: canonicalLine([apex, foot]), plane };
+          if (
+            !holds(view.snapshot(), member(foot, plane) as Extract<ClaimPattern, { kind: 'in-plane' }>) ||
+            !holds(view.snapshot(), normal as Extract<ClaimPattern, { kind: 'line-perp-plane' }>)
+          )
+            continue;
+          const binding = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: plane, foot };
+          if (seen.has(stableKey(binding))) continue;
+          yield row(binding, baseHeightRoles(binding));
+        }
       }
     }
-  }
   yield* outward.splice(0);
 }
 

@@ -1,12 +1,35 @@
 import { afterEach, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../i18n/locale';
-import { addPoint } from '../model/sceneObjects';
+import { addPoint, emptyScene } from '../model/sceneObjects';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
 import { solve } from './solvers';
 
 afterEach(() => setAppLocale('ru'));
+
+it('projects directly given coordinates onto a line with exact exterior and endpoint parameters', () => {
+  setAppLocale('en');
+  const withPoint = (scene: ReturnType<typeof emptyScene>, name: string, x: number, y: number, z: number) =>
+    addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x: String(x), y: String(y), z: String(z) } });
+  const p = withPoint(emptyScene(), 'P', 1, -1, 2);
+  const q = withPoint(p.scene, 'Q', 5, 2, 2);
+  for (const t of [-2, 0, 1, 2]) {
+    const m = withPoint(q.scene, 'M', 1 + 4 * t + 3, -1 + 3 * t - 4, 2);
+    const input = assembleSolveInput({
+      scene: m.scene,
+      taskKind: 'distance-point-line',
+      slots: { point: [m.id], line: [p.id, q.id] },
+    });
+    const result = solve('distance-point-line', { ...input, method: 'coordinate' });
+    if (!result.ok) throw new Error(result.error);
+    const projection = result.solution.steps.find((step) => step.id === 'point-line-projection');
+    expect(projection?.lines.at(-1)).toMatch(new RegExp(`=${t}$`));
+    expect(projection?.note).toContain(t < 0 ? 'beyond P' : t > 1 ? 'beyond Q' : 'setting the dot product');
+    expect(projection?.note?.includes('beyond')).toBe(t < 0 || t > 1);
+    expect(result.solution.answerTex).toBe('d = 5');
+  }
+});
 
 it.each([
   { edge: '4', names: ['N', 'M', 'F', 'M1'], typed: false, opposite: false },

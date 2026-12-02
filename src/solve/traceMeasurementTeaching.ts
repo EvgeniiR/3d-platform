@@ -48,9 +48,12 @@ function traceMeasureAssembly(proof: ReplayedProof) {
     return null;
   // The earlier point's share is the one read before the next meeting: a later theorem may restate it over that meeting.
   const precedesMeeting = (app: Application, seen = new Set<string>()): boolean =>
-    seen.has(app.id) || (app.id !== meetX?.id && !!seen.add(app.id) && app.premises.every((r) => precedesMeeting(archive.get(r.app)!, seen)));
+    seen.has(app.id) ||
+    (app.id !== meetX?.id && !!seen.add(app.id) && app.premises.every((r) => precedesMeeting(archive.get(r.app)!, seen)));
   const prefixMeet = prefix ? apps.find((a) => a.introduces.includes(prefix)) : undefined,
-    prefixShare = prefix ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === prefix) && precedesMeeting(a)) : undefined,
+    prefixShare = prefix
+      ? apps.find((a) => a.outputs.some((c) => c.kind === 'division' && c.point === prefix) && precedesMeeting(a))
+      : undefined,
     prefixDivision = division(prefixShare ? [prefixShare] : [], prefix ?? ''),
     prefixSimilar = similarityForShare(prefix, prefixShare);
   if (prefix && (!prefixMeet || !prefixShare || !prefixDivision)) return null;
@@ -107,6 +110,23 @@ function traceMeasureAssembly(proof: ReplayedProof) {
 }
 export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
   id: 'retained-trace-measure-v1',
-  partition: (proof) => traceMeasureAssembly(proof)?.stages.map((s) => s.apps.map((a) => a.id)) ?? null,
+  partition: (proof) => {
+    const assembly = traceMeasureAssembly(proof);
+    if (!assembly) return null;
+    const groups = assembly.stages.map((stage) => stage.apps.map((app) => app.id));
+    const similarity = assembly.similar?.binding;
+    // The exterior intercept supplies a part ratio directly to Menelaus. State the requested ratio in that same paragraph.
+    if (
+      assembly.root.binding.kind === 'measure.trace-meeting' &&
+      assembly.root.binding.measure === 'ratio' &&
+      assembly.shareK.binding.kind === 'section.menelaus' &&
+      similarity?.kind === 'section.triangle-scale' &&
+      similarity.first[0] === similarity.second[2] &&
+      similarity.first[2] === assembly.X &&
+      assembly.at(3).length === 1
+    )
+      return [...groups.slice(0, -2), [...groups[groups.length - 2], ...groups[groups.length - 1]]];
+    return groups;
+  },
   split: (block) => [block.applications.map((a) => a.id)],
 };

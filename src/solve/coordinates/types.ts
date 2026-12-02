@@ -71,6 +71,7 @@ export type CoordinateBinding =
   | { readonly kind: 'section.parallelogram'; readonly plane: string }
   | { readonly kind: 'area.parallelogram-cross'; readonly plane: string; readonly symbol: string }
   | { readonly kind: 'area.from-parallelogram'; readonly plane: string; readonly cross: string }
+  | { readonly kind: 'area.from-axis-trapezoid'; readonly plane: string }
   | { readonly kind: 'source.length'; readonly edge: CoordinateEdge }
   | { readonly kind: 'length.from-source'; readonly edge: CoordinateEdge }
   | { readonly kind: 'frame'; readonly frame: string }
@@ -193,7 +194,18 @@ export type CoordinateOutput =
       readonly cycle: readonly CoordinateCorner[];
       readonly coincidesWithFace: boolean;
     }
-  | { readonly kind: 'area'; readonly frame: string; readonly plane: string; readonly squared: Rad };
+  | {
+      readonly kind: 'area';
+      readonly frame: string;
+      readonly plane: string;
+      readonly squared: Rad;
+      readonly trapezoid?: {
+        readonly start: number;
+        readonly bases: readonly [Rad, Rad];
+        readonly offset: readonly [Rad, Rad];
+        readonly heightSquared: Rad;
+      };
+    };
 export type CoordinateOutputKind = CoordinateOutput['kind'];
 export interface CoordinateRef<K extends CoordinateOutputKind = CoordinateOutputKind> {
   readonly app: string;
@@ -229,7 +241,7 @@ export interface CoordinateExecution {
 }
 export interface CoordinateCandidate {
   readonly source: string;
-  readonly recipe: 'box-native-fan' | 'box-affine-defined-fan' | 'box-parallelogram' | 'polygon-vector-area';
+  readonly recipe: 'box-native-fan' | 'box-affine-defined-fan' | 'box-parallelogram' | 'polygon-vector-area' | 'axis-trapezoid';
   readonly limits: CoordinateLimits;
   readonly applications: readonly CoordinateApplication[];
   readonly root: CoordinateRef<'area'>;

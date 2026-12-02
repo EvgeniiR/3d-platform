@@ -444,7 +444,7 @@ describe('ordinary semantic publication and retained independent rechecking', ()
       plans,
       context: proof.context,
       attempts: plans.map((plan) => ({ id: plan.id, allocatedLimits: searchLimits(), found })),
-      candidates: { available: 2, attempted: 2, completed: 2, capHit: false, },
+      candidates: { available: 2, attempted: 2, completed: 2, capHit: false },
     };
     const request: CompetitionRequest<AngleValue> = {
       plans,
@@ -470,7 +470,7 @@ describe('ordinary semantic publication and retained independent rechecking', ()
 });
 
 it.each(['ru', 'en'] as const)(
-  'publishes checked plane carriers before independent angle arithmetic in %s',
+  'publishes checked plane carriers and identifies the angle before measuring it in %s',
   (locale) => {
     setAppLocale(locale);
     for (const [dimensions, renamed] of [
@@ -490,11 +490,19 @@ it.each(['ru', 'en'] as const)(
       const pointName = (id: string) => escapeName(scene.points.find((point) => point.id === id)!.name);
       const expectedCarrier = `${pointName('C')}\\in ${pointName('A1')}${pointName('B1')}${pointName('D')}`;
       const carrier = lines.indexOf(expectedCarrier);
-      const arithmetic = lines.findIndex((line) => line.includes('\\cos\\angle ') && line.includes('='));
-      const conclusion = lines.findIndex((line) => line.includes('\\varphi=\\angle('));
+      const edge = `${pointName('C')}${pointName('D')}`;
+      const firstRay = lines.findIndex((line) => line.includes(`${pointName('A')}${pointName('D')}\\perp ${edge}`));
+      const secondRay = lines.indexOf(`${pointName('A1')}${pointName('D')}\\perp ${edge}`);
+      const linearAngle = `\\angle ${pointName('A')}${pointName('D')}${pointName('A1')}`;
+      const identification = lines.findIndex((line) => line.startsWith('\\varphi=\\angle(') && line.endsWith(`=${linearAngle}`));
+      const arithmetic = lines.indexOf(
+        `\\operatorname{tg}\\varphi=\\dfrac{${pointName('A')}${pointName('A1')}}{${pointName('A')}${pointName('D')}}=\\dfrac{${dimensions.c}}{${dimensions.b}}`,
+      );
       expect(carrier).toBeGreaterThanOrEqual(0);
-      expect(arithmetic).toBeGreaterThan(carrier);
-      expect(conclusion).toBeGreaterThan(arithmetic);
+      expect(firstRay).toBeGreaterThanOrEqual(0);
+      expect(secondRay).toBeGreaterThanOrEqual(0);
+      expect(identification).toBeGreaterThan(Math.max(carrier, firstRay, secondRay));
+      expect(arithmetic).toBeGreaterThan(identification);
       expect(result.solution.answerTex).toContain(`\\operatorname{arctg}\\left(\\dfrac{${dimensions.c}}{${dimensions.b}}\\right)`);
     }
   },

@@ -71,12 +71,15 @@ export function vectorTex(from: Pt, to: Pt): string {
  * `substitutionLines`': the continuation row hangs under the first and the value follows
  * on a line of its own, so the substitution never has to be read sideways.
  */
-export function dotSubstitutionLines(nameTex: string, u: V3, v: V3, result: Rad): string[] {
-  const terms = [
+export function dotSubstitutionLines(nameTex: string, u: V3, v: V3, result: Rad, omitZeros = false): string[] {
+  const pairs = [
     [u.x, v.x],
     [u.y, v.y],
     [u.z, v.z],
-  ].map(([a, b]): SignedTerm => ({
+  ];
+  const values = omitZeros ? pairs.filter(([a, b]) => !radIsZero(a) && !radIsZero(b)) : pairs;
+  if (values.length === 0) return [`${nameTex}=0`];
+  const terms = values.map(([a, b]): SignedTerm => ({
     tex: `${factorTex(a)}\\cdot${factorTex(b)}`,
   }));
   const widest = Math.max(...terms.map((term) => approximateWidth(term.tex)));
@@ -113,15 +116,23 @@ export interface LengthDerivation {
   lengthSquared: Rad;
 }
 
-export function lengthDerivation(nameTex: string, v: V3): LengthDerivation {
+export function lengthDerivation(nameTex: string, v: V3, omitZeros = false): LengthDerivation {
   const lengthSquared = vLenSq(v);
   const value = rootValue(lengthSquared);
   const norm = `\\left|${nameTex}\\right|`;
   const underRootTex = `\\sqrt{${radToTex(lengthSquared)}}`;
   const result = value.exact ? radToTex(value.exact) : underRootTex;
+  const terms = [v.x, v.y, v.z].filter((value) => !omitZeros || !radIsZero(value));
   return {
     lines: [
-      `\\begin{aligned}${norm}^{2}&=${valueInContextTex(v.x, 'power-base')}^2+${valueInContextTex(v.y, 'power-base')}^2\\\\&{}+${valueInContextTex(v.z, 'power-base')}^2\\end{aligned}`,
+      !omitZeros
+        ? `\\begin{aligned}${norm}^{2}&=${valueInContextTex(v.x, 'power-base')}^2+${valueInContextTex(v.y, 'power-base')}^2\\\\&{}+${valueInContextTex(v.z, 'power-base')}^2\\end{aligned}`
+        : terms.length === 0
+          ? `${norm}^{2}=0`
+          : alignedSumTex(
+              `${norm}^{2}`,
+              terms.map((value) => ({ tex: `${valueInContextTex(value, 'power-base')}^2` })),
+            ),
       `${norm}=${underRootTex}${result === underRootTex ? '' : `=${result}`}`,
     ],
     value,
@@ -952,4 +963,14 @@ export function freshPointName(known: readonly Pt[], preferred: readonly string[
   let index = 1;
   while (taken.has(`X${index}`)) index += 1;
   return `X${index}`;
+}
+
+/** `a + b·t` as a formula: a zero part is left out, a unit coefficient is not written. */
+export function linearInT(a: Rad, b: Rad): string {
+  if (radIsZero(b)) return radToTex(a);
+  const negative = radSign(b) < 0;
+  const size = negative ? radNeg(b) : b;
+  const term = `${radIsOne(size) ? '' : valueInContextTex(size, 'factor')}t`;
+  if (radIsZero(a)) return negative ? `-${term}` : term;
+  return `${radToTex(a)}${negative ? '-' : '+'}${term}`;
 }

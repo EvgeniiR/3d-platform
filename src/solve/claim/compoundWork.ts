@@ -37,6 +37,7 @@ const READINGS = new Set<RuleId>([
   'distance.lines-parallel',
   'distance.lines-plane',
   'angle.equilateral',
+  'angle.equilateral-median',
   'angle.scaled-rays',
   'angle.lines',
   'angle.line-plane-section',

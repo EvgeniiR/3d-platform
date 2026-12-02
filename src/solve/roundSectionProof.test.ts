@@ -109,7 +109,9 @@ describe('invariant elementary cylinder sections', () => {
       result = solved(data);
     expect(result.steps[0].lines.join('')).toContain('h_{L_{1}}');
     const step = result.steps.find((step) => step.id === 'body-section-circle')!;
-    expect(step.note).toContain('O₃ — точка пересечения оси');
+    expect(step.note).toContain('середину O₃ отрезка OO₁');
+    expect(step.definedPoints).toEqual(['O₃']);
+    expect(step.cues.some((cue) => cue.kind === 'circle' && cue.color === 'result')).toBe(true);
     expect(step.cues.some((cue) => cue.kind === 'point' && cue.label === 'O₃')).toBe(true);
     expect(sectionCenterName(data.allPoints!, scene)).toBe('O3');
     expect(new Set(scene.points.map((point) => displayName(point.name))).has('O₃')).toBe(false);

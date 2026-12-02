@@ -118,11 +118,12 @@ it('all normal consumers preserve product, explicit scaling, selected vector and
         other = point('C1', scale, scale, scale);
       const base = reverse ? [a, c, b] : [a, b, c],
         oblique = reverse ? [b, other, d] : [b, d, other];
+      const equationPlane = reverse ? [a, other, d] : [a, d, other];
       const fixtures: [TaskKind, SolveInput, Pt[][]][] = [
         ['angle-planes', { slots: { plane1: base, plane2: oblique } }, [base, oblique]],
         ['angle-line-plane', { slots: { line: [a, top], plane: oblique } }, [oblique]],
         ['distance-point-plane', { slots: { point: [a], plane: oblique } }, [oblique]],
-        ['plane-equation', { slots: { plane: oblique } }, [oblique]],
+        ['plane-equation', { slots: { plane: equationPlane } }, [equationPlane]],
       ];
       for (const [kind, input, planes] of fixtures) {
         const result = solve(kind, input);

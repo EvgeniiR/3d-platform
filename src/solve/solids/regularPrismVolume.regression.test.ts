@@ -25,7 +25,7 @@ import { NOTE_BUDGET } from '../types';
 import { prepareSolid } from './prepare';
 import { solidOutcome } from './publicAdapter';
 import { SOLID_RULES } from './registry';
-import { nativeSolidGroups } from './nativePresentation';
+import { nativeSolidGroups } from '../claim/nativeSolidReading';
 import { solidGoalPolicy } from './solve';
 import type { SolidValue } from './types';
 import { STEP_ROW_LIMIT, physicalRows } from '../claim/stepRows';
@@ -108,7 +108,9 @@ describe('regular-prism original-source volume teaching', () => {
         expect(new Set(solution.steps.map((step) => step.title)).size).toBe(solution.steps.length);
         for (const step of solution.steps) expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         // The reference lists two constructions; the proof needs one constructed point (the base centre) and so stays within it.
-        expect(found.proof.applications.flatMap((app) => app.introduces).length).toBeLessThanOrEqual(reference.evidence!.constructions!.length);
+        expect(found.proof.applications.flatMap((app) => app.introduces).length).toBeLessThanOrEqual(
+          reference.evidence!.constructions!.length,
+        );
         expect(
           inspectProofDiagnostics(serializeProofDiagnostics(outcome.diagnostics, solution.steps, 'synthetic'), solution.steps, 'synthetic'),
         ).toMatchObject({ status: 'measured', structuralIssues: [], forwardReferences: 0 });
@@ -144,7 +146,8 @@ describe('regular-prism original-source volume teaching', () => {
               step.cues.some(
                 (cue) =>
                   cue.kind === 'segment' &&
-                  ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) || (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
+                  ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) ||
+                    (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
               ),
             ),
             'Some drawing retains the segment used by the triangle-area formula',

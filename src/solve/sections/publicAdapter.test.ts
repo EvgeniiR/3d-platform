@@ -86,6 +86,22 @@ describe('prepared geometric section public boundary', () => {
     },
   );
 
+  it('uses the right triangle on the divided edge in a box trace proof', () => {
+    const task = LIBRARY.find(({ id }) => id === 'supplement1-box-a1d1k')!;
+    const result = solve('section', { ...libraryInput(task).input, method: 'traces' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked trace proof');
+    expect(result.solution.answerTex).toBe('S = 15');
+    expect(result.solution.argument).toBe('school');
+    expect(result.diagnostics.proof.applications.map(({ rule }) => rule)).not.toContain('metric.affine-length');
+    expect(result.diagnostics.proof.applications.map(({ binding }) => binding)).toContainEqual({
+      kind: 'metric.pythagoras',
+      at: 'C1',
+      a: 'D1',
+      b: 'K',
+    });
+    expect(result.diagnostics.derivation?.gaps).toEqual([]);
+  }, 30_000);
+
   it.each([
     { status: 'invalid-input', reason: 'geometry' },
     ...(['closure-exhausted', 'budget', 'pruned', 'presentation'] as const).map((reason) => ({

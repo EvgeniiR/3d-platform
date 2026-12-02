@@ -173,8 +173,9 @@ export function renderMembershipReason(event: TraceMembershipEvent): string {
     ? tr('{{0}} лежит на {{1}} {{2}}', [name, place.diagonal ? tr('диагонали') : tr('ребре'), place.edge.display])
     : tr('{{0}} лежит на прямой {{1}}', [name, place.edge.display]);
 }
-export function renderMeetingLine(trace: string, edge: PolygonLabel, point: PolygonLabel): string {
-  return `${trace}\\cap ${edge.tex}=${point.tex}`;
+export function renderMeetingLine(trace: string, edge: PolygonLabel, point: PolygonLabel, exterior = false): string {
+  const carrier = exterior ? `\\overleftrightarrow{${edge.tex}}` : edge.tex;
+  return `${trace}\\cap ${carrier}=${point.tex}`;
 }
 export function renderExtension(event: TraceEdgePlaceEvent | null, room: number): string {
   if (!event?.beyond) return '';

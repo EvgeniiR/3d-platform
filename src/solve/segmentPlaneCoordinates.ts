@@ -15,12 +15,15 @@ import { tr } from '../i18n/messages';
  * «found» one.
  */
 
-import { RAD_ONE, type Rad, radAbs, radIsOne, radIsZero, radNeg, radSign, radSub } from '../math/rad';
-import { displayName, escapeName, lengthAnswer, radToTex, valueInContextTex } from '../math/format';
-import { type V3, vCross, vEq, vIsZero, vSub } from '../math/vec3';
+import { RAD_ONE, type Rad, radAbs, radAdd, radAsRat, radFromRat, radIsZero, radNeg, radSub } from '../math/rad';
+import { displayName, escapeName, lengthAnswer, linearFormTex, radToTex, toSmallestIntegers } from '../math/format';
+import { rat } from '../math/rational';
+import { type V3, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot } from './givenPlane';
-import { lengthDerivation, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, vectorTex } from './helpers';
+import { lengthDerivation, linearInT, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, vectorTex } from './helpers';
+import { coordinateSymbols } from './dimensions';
+import { substituteEquation } from './coordinateShared';
 import { cuttingPlaneStep, vectorLine } from './planeSteps';
 import {
   divisionRatio,
@@ -34,14 +37,34 @@ import {
 
 import type { Cue, GivenPlane, Pt, SolutionStep, SolveOutcome, SolveInput } from './types';
 
-/** `a + b·t` as a formula: a zero part is left out, a unit coefficient is not written. */
-function linearInT(a: Rad, b: Rad): string {
-  if (radIsZero(b)) return radToTex(a);
-  const negative = radSign(b) < 0;
-  const size = negative ? radNeg(b) : b;
-  const term = `${radIsOne(size) ? '' : valueInContextTex(size, 'factor')}t`;
-  if (radIsZero(a)) return negative ? `-${term}` : term;
-  return `${radToTex(a)}${negative ? '-' : '+'}${term}`;
+/** Two short orthogonality equations can give the normal directly in the chosen frame. */
+function normalByElimination(directions: readonly V3[], [a, b, c]: readonly bigint[]): { lines: string[]; multiplier: string } | undefined {
+  if (a !== 1n) return undefined;
+  const integer = (value: Rad): bigint | undefined => {
+    const q = radAsRat(value);
+    return q?.d === 1n ? q.n : undefined;
+  };
+  const [[x1, y1, z1], [x2, y2, z2]] = directions.map(({ x, y, z }) => [integer(x), integer(y), integer(z)]);
+  if (x1 === undefined || (y1 !== 1n && y1 !== -1n) || z1 === undefined || x2 === undefined || y2 === undefined || z2 === undefined)
+    return undefined;
+  const factor = -y2 / y1;
+  const coefficient = factor * z1 + z2;
+  if (coefficient === 0n || factor === 0n) return undefined;
+  const linear = (y: bigint, z: bigint) => linearFormTex(0n, y, z, 0n, ['', 'u', 'v']);
+  return {
+    multiplier: String(factor),
+    lines: [
+      '\\vec n=(1;u;v)',
+      `\\begin{cases}${linear(y1, z1)}=${-x1}\\\\${linear(y2, z2)}=${-x2}\\end{cases}`,
+      `${linear(0n, coefficient)}=${-factor * x1 - x2}`,
+      `v=${c},\\quad u=${b},\\quad \\vec n=(1;${b};${c})`,
+    ],
+  };
+}
+
+function planeValue([a, b, c, d]: readonly bigint[], point: V3): Rad {
+  const asRad = (n: bigint) => radFromRat(rat(n));
+  return radAdd(vDot({ x: asRad(a), y: asRad(b), z: asRad(c) }, point), asRad(d));
 }
 
 /**
@@ -95,6 +118,7 @@ export function solveSegmentPlane(
   const nameTex = escapeName(name);
   const stated = meeting.where === 'inside' ? statedMeeting(input, given, a, b, meeting.point) : null;
   const [p0] = given.through;
+  let endpointReading = false;
 
   const lineCues: Cue[] = [
     { kind: 'line', through: a.position, direction: u, color: 'b', label },
@@ -126,10 +150,63 @@ export function solveSegmentPlane(
     });
     if (!cutting) return { ok: false, error: tr('Плоскость не определена') };
     planeCue = cutting.step.cues[0];
-    steps.push(...coordinateSteps(input, [...cutting.points, a, b]).map((step) => ({ ...step, id: id(step.id) })));
-    steps.push(...cutting.steps.map((step) => ({ ...step, id: id(step.id) })));
+    const { x, y, z } = cutting.normal;
+    const coefficients =
+      !tracing && given.form === 'parallel-lines' && kind === 'segment-plane-length' && meeting.where === 'inside'
+        ? toSmallestIntegers([x, y, z, radNeg(vDot(cutting.normal, p0.position))])
+        : null;
+    endpointReading = coefficients !== null;
+    const givenPoints = [...cutting.points, a, b];
+    const scene = input.scene;
+    const authoredCoordinates =
+      scene &&
+      !scene.template &&
+      givenPoints.every((point) => scene.points.some((source) => source.id === point.id && source.def.kind === 'coords'));
+    if (!endpointReading || !authoredCoordinates) {
+      steps.push(...coordinateSteps(input, givenPoints).map((step) => ({ ...step, id: id(step.id) })));
+    }
+    if (coefficients && given.form === 'parallel-lines') {
+      const directionVectors = given.lines.map(([first, last]) => vSub(last.position, first.position));
+      const directions = given.lines.map(([first, last], index) => vectorLine(first, last, directionVectors[index]));
+      const [normalStep, equationStep] = cutting.steps;
+      const compactNormal = normalByElimination(directionVectors, coefficients);
+      if (compactNormal) {
+        const [A, B, C, D] = coefficients;
+        const planeLeft = linearFormTex(A, B, C, 0n, coordinateSymbols(input.scale));
+        const starts = [...new Set(given.lines.map(([first]) => first))];
+        const checks = starts.map((point) => ({ point, value: planeValue(coefficients, point.position) }));
+        const strictlyParallel = checks.every(({ value }) => !radIsZero(value));
+        const outside = strictlyParallel ? checks.map(({ point, value }) => `f(${escapeName(point.name)})=${radToTex(value)}\\ne0`) : [];
+        steps.push({
+          ...equationStep,
+          id: id(equationStep.id),
+          title: tr('Нормаль и уравнение плоскости'),
+          lines: [
+            ...directions,
+            ...compactNormal.lines,
+            `${planeLeft}+s=0`,
+            `${escapeName(p0.name)}:\\ ${substituteEquation(A, B, C, 0n, p0.position)}+s=0,\\quad s=${D}`,
+            equationStep.lines.at(-1)!,
+            ...outside,
+          ],
+          note:
+            tr(
+              'Нормаль с первой координатой 1 перпендикулярна обоим направлениям. Умножаем первое уравнение на {{0}} и прибавляем второе. Подстановка точки {{1}} даёт свободный член.',
+              [compactNormal.multiplier, displayName(p0.name)],
+            ) +
+            (strictlyParallel
+              ? tr(' Здесь f — левая часть уравнения. На каждой прямой есть точка вне плоскости, поэтому обе прямые параллельны плоскости.')
+              : ''),
+        });
+      } else {
+        steps.push({ ...normalStep, id: id(normalStep.id), lines: [...directions, ...normalStep.lines] });
+        steps.push({ ...equationStep, id: id(equationStep.id), title: tr('Уравнение плоскости') });
+      }
+    } else {
+      steps.push(...cutting.steps.map((step) => ({ ...step, id: id(step.id) })));
+    }
     // The trace method has drawn the line and named the point; the parameter alone is left to find.
-    if (!tracing) {
+    if (!tracing && !endpointReading) {
       steps.push({
         id: id('line-parameter'),
         title: tr('Прямая {{0}} в параметрической форме', [label]),
@@ -142,14 +219,35 @@ export function solveSegmentPlane(
         cues: lineCues,
       });
     }
-    steps.push({
-      id: id('meeting-parameter'),
-      title: tr('Точка пересечения с плоскостью'),
+    const intersection: Pick<SolutionStep, 'lines' | 'note'> = {
       lines: planeMeetingLines(a, { tex: vectorTex(a, b), vec: u }, p0, cutting.normal, meeting, nameTex),
       note: tr(
         'Точка {{0}} прямой лежит в плоскости {{1}}, когда вектор от точки {{2}} плоскости к ней перпендикулярен нормали. Это линейное уравнение относительно t.',
         [display, planeName, displayName(p0.name)],
       ),
+    };
+    if (coefficients) {
+      const [A, B, C, D] = coefficients;
+      const startValue = planeValue(coefficients, a.position);
+      const endValue = planeValue(coefficients, b.position);
+      const parameter = linearInT(startValue, radSub(endValue, startValue));
+      intersection.lines = [
+        `f=${linearFormTex(A, B, C, D, coordinateSymbols(input.scale))}`,
+        `f(${escapeName(a.name)})=${substituteEquation(A, B, C, D, a.position)}=${radToTex(startValue)}`,
+        `f(${escapeName(b.name)})=${substituteEquation(A, B, C, D, b.position)}=${radToTex(endValue)}`,
+        `${nameTex}=${escapeName(a.name)}+t\\,${vectorTex(a, b)}`,
+        `f(${nameTex})=${parameter}=0`,
+        `t=${radToTex(meeting.t)},\\quad 0<t<1`,
+      ];
+      intersection.note = tr(
+        'Обозначим левую часть уравнения плоскости через f. Вдоль прямой {{0}} она линейна по t и принимает значения f({{1}}), f({{2}}) при t = 0 и t = 1. Значение t для точки {{3}} находим из f = 0.',
+        [label, start, end, display],
+      );
+    }
+    steps.push({
+      id: id('meeting-parameter'),
+      title: tr('Точка пересечения с плоскостью'),
+      ...intersection,
       cues: [planeCue, ...lineCues, meetingCue],
       ...(sceneName === null && !tracing ? { defines: display } : {}),
     });
@@ -219,6 +317,7 @@ export function solveSegmentPlane(
       title: tr('Длина {{0}}{{1}}', [start, display]),
       lines: [
         ...statedLine,
+        ...(endpointReading ? [vectorLine(a, b, u)] : []),
         ...length.lines,
         `${first}=\\left|t\\right|\\cdot ${line}=${productSubstitutionTex([radAbs(meeting.t), length.value])}=${distance.tex}`,
       ],

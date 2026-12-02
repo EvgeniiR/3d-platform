@@ -10,6 +10,7 @@ import * as ordinaryFamily from '../claim/ordinaryFamily';
 import { factKey } from '../claim/identity';
 import { buildRenderPlan } from '../claim/render';
 import { replay } from '../claim/replay';
+import { auditSemanticPublication } from '../claim/semanticPublication';
 import { holds } from '../claim/truth';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { preparePosition } from './prepare';
@@ -98,10 +99,19 @@ describe('private concurrency adapter with retained original certificates', () =
       );
     }
     expect(execute).not.toHaveBeenCalled();
-    // The public ceiling applies to the bilingual semantic partition, not the temporary per-application plan.
-    // Five is the minimum with complete notes: every merge of two paragraphs needs more theorem sentences than NOTE_BUDGET
-    // allows, and d2232220 removed the theorem-name list that used to stand in for them.
-    for (const { plan } of locales) expect(plan.blocks).toHaveLength(5);
+    // The two parallelograms may share a paragraph of midlines. Both bisections must still reach the reader.
+    for (const { plan, rendered, solution } of locales) {
+      expect(plan.blocks.length).toBeLessThanOrEqual(5);
+      expect(auditSemanticPublication(c.snapshot, c.proof, rendered, solution.steps)?.gaps).toEqual([]);
+      const lines = solution.steps.flatMap((step) => step.lines);
+      for (const [half, whole] of [
+        ['PT', 'PQ'],
+        ['MT', 'MN'],
+      ]) {
+        expect(lines).toContain(`\\dfrac{\\overline{${half}}}{\\overline{${whole}}}=\\dfrac{1}{2}`);
+      }
+      expect(lines).toContain('KL\\cap MN\\cap PQ=T');
+    }
     const grouped = renderPlan.blocks.flatMap((block) => block.applications.map((app) => app.id));
     expect(new Set(grouped).size).toBe(c.proof.applications.length);
     expect(grouped.length).toBe(c.proof.applications.length);

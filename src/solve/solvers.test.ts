@@ -11,6 +11,7 @@ import { computeFigure, faceBoundaryEdges, toSolvePoints } from '../model/figure
 import { solve } from './solvers';
 import { NOTE_BUDGET, TASK_SPECS, answerKey, type Pt, type SolveOutcome, type TaskKind } from './types';
 import { KIND_METHODS } from './methodSupport';
+import { givenPlane } from './givenPlane';
 import { templateScene } from '../test/scenes';
 
 function P(name: string, x: string, y: string, z: string): Pt {
@@ -387,6 +388,30 @@ describe('a plane and a segment', () => {
         .some((cue) => cue.kind === 'point' && cue.label === 'K'),
     ).toBe(false);
     expect(solution.question).toBe('Отношение, в котором плоскость A₁DC₁ делит отрезок BD₁, считая от B');
+  });
+
+  it('uses the plane equation at both ends for an interior meeting, in either direction', () => {
+    const p = P('P', '1', '1', '0');
+    const q = P('Q', '1', '4', '4');
+    const plane = givenPlane(
+      { form: 'parallel-lines', refs: [p.id, A.id, B.id, C1.id, C.id] },
+      new Map([p, A, B, C1, C].map((point) => [point.id, point])),
+    );
+    if (typeof plane === 'string') throw new Error(plane);
+    for (const [from, to, numerator] of [
+      [p, q, 0],
+      [A, q, 1],
+      [q, A, 3],
+    ] as const) {
+      const solution = ask('segment-plane-length', plane.through, from, to, { planes: { plane }, method: 'coordinate' });
+      const steps = solution.steps.map((step) => step.id);
+      const meeting = solution.steps.find((step) => step.id === 'meeting-parameter');
+      expect(steps.includes('line-parameter')).toBe(numerator === 0);
+      if (numerator > 0) {
+        expect(meeting?.lines.join(' ')).toContain(`t=\\dfrac{${numerator}}{4}`);
+        expect(meeting?.lines.join(' ')).toContain('0<t<1');
+      }
+    }
   });
 
   it('measures the length to a meeting on the extension, and says where it lies', () => {
@@ -843,7 +868,10 @@ describe('section of a round body', () => {
   });
 
   it('a plane through the apex of a cone is refused in words as well', () => {
-    const cone = { ...cylinder, geometry: { kind: 'cone' as const, base: v3int(0, 0, 0), apex: v3int(0, 0, 5), radiusSq: cylinder.geometry.radiusSq } };
+    const cone = {
+      ...cylinder,
+      geometry: { kind: 'cone' as const, base: v3int(0, 0, 0), apex: v3int(0, 0, 5), radiusSq: cylinder.geometry.radiusSq },
+    };
     const result = solve('section', {
       slots: { plane: [P('A', '0', '0', '5'), P('B', '1', '0', '0'), P('C', '1', '1', '0')] },
       targets: { section: cone.id },
@@ -1064,7 +1092,8 @@ describe('step drawing', () => {
     { name: 'parallel lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [D, C] } } },
     { name: 'coincident lines', kind: 'lines-position', input: { slots: { l1: [A, B], l2: [A, P('M', '2', '0', '0')] } } },
     { name: 'ratio of parallel segments', kind: 'segment-ratio', input: { slots: { s1: [A, B], s2: [P('M', '2', '0', '0'), B] } } },
-    { name: 'уравнение плоскости, целые коэффициенты', kind: 'plane-equation', input: { slots: { plane: [B, D, C1] } } },
+    { name: 'plane equation from equal intercepts', kind: 'plane-equation', input: { slots: { plane: [B, D, C1] } } },
+    { name: 'plane equation from an integer normal', kind: 'plane-equation', input: { slots: { plane: [B, C, D1] } } },
     { name: 'уравнение плоскости с корнями', kind: 'plane-equation', input: { slots: { plane: [at('A'), at('C'), at('D1')] } } },
     { name: 'площадь треугольника', kind: 'triangle-area', input: { slots: { tri: [B, D, C1] } } },
     { name: 'вырожденный треугольник', kind: 'triangle-area', input: { slots: { tri: [A, B, P('X', '8', '0', '0')] } } },
@@ -1194,6 +1223,7 @@ describe('step drawing', () => {
       'distance-via-projection',
       'cross-product',
       'distance',
+      'equal-intercepts',
       'free-term',
       'check',
       'plane-equation',

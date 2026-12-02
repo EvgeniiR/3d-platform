@@ -102,7 +102,9 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   segment–plane measurements replay the retained construction definitions, incidences and directed shares
   from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes, bounded auxiliary-plane intercepts for spatial transversals and the reference plane's trace for a plane given by a parallel plane (`traceSchoolMeasurement.ts`,
   `traceSchoolContinuation.ts`, `traceReferencePlane.ts`); failed school attempts remain separate from a selected coordinate
-  continuation, and explicitly saved legacy routes and other retained boundaries continue
+  continuation. A default projection can use the exact corner ratios directly when the school projection needs a
+  general-purpose metric tool. If the checked shares bound a base with clipped corners, it subtracts the corner
+  triangles (`traceBaseProjection.ts`). Explicitly saved legacy routes and other retained boundaries continue
   with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
 - **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
   through a point parallel to a line, a projection. The answer is the constructed object's sentence and
@@ -117,6 +119,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   as a sum of rational multiples of square roots), `model/polyhedronMeasures.ts` (volume by a signed
   triple-product fan, exact face areas), `model/measures.ts` (inspector). Solvers and the inspector use the
   same numbers; the geometric method never returns a number the coordinate method would not agree with.
+  The coordinate argument for a right square frustum verifies parallel homothetic bases and a perpendicular
+  axis in the hull before deriving the two pyramid heights or the lateral trapezoid height.
   The measurement task kinds take a `solid` field (the figure, a round body or a polyhedron on points)
   resolved once in `types.ts`, and a round body wearing a polyhedron-only school task is refused by one gate
   before the proof is built. A polyhedron on points is measured over its own faces (`SolveInput.polyhedra`).
@@ -148,10 +152,9 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
   `16·S² = …`, a sum over a product is a stacked fraction, and the position of a foot on its line is written as the ratio
   `C₁H/C₁M`; a formula still too long for a row is written in letters for its lengths and ratios, defined on the
   row above; an abbreviation letter is the last resort and is never a serial symbol), a chain wider than 72
-  characters continues on the next row and a step prints at most nine rows, an acute angle is stated by its cosine,
-  equal summands collected, a
-  polygon of more than six vertices named with an ellipsis, a chain of one relation shortened, factors joined by an
-  explicit `·`. The gate is
+  characters continues on the next row and a step prints at most nine rows. An acute angle can use the tangent
+  directly when the proof establishes both legs. The formatter collects equal summands, abbreviates polygon names
+  longer than six vertices with an ellipsis, shortens chains of a single relation and joins factors with an explicit `·`. The gate is
   `e2e/walkthrough-formula-width.spec.ts`, a property test over every line of every library task by every
   method.
 - A positive number is not written starting with a minus. A quotient is not stacked

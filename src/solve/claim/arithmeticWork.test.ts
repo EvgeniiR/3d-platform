@@ -64,7 +64,7 @@ describe('school arithmetic operand DAG', () => {
     );
     const reversedGiven = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], [...given.outputs].reverse());
     const reversed = application(snapshot, b.binding, [ref(reversedGiven, 0), ref(reversedGiven, 1)], b.outputs);
-    const operandQuantities = (apps: typeof a[], root: typeof a) => {
+    const operandQuantities = (apps: (typeof a)[], root: typeof a) => {
       const explanation = schoolArithmeticExplanation(snapshot, apps, ref(root));
       const sum = explanation.expressions.find((expression) => expression.kind === 'operation' && expression.operation === 'add');
       if (sum?.kind !== 'operation') throw Error('Expected the checked Pythagoras sum');
@@ -101,11 +101,26 @@ describe('school arithmetic operand DAG', () => {
     const inspect = (reverse: boolean) => {
       const lengths = [length('A', 'B', '4'), length('C', 'D', '16'), length('A', 'D', '9')];
       const given = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], reverse ? [...lengths].reverse() : lengths);
-      const area = application(snapshot, {
-        kind: 'section.area-parallel-bases', cycle: ['A', 'B', 'C', 'D'],
-        bases: reverse ? [['C', 'D'], ['A', 'B']] : [['A', 'B'], ['C', 'D']], vertex: 'A', foot: 'D',
-      }, given.outputs.map((_claim, at) => ref(given, at)),
-      [{ kind: 'section-area-sq', plane: 'fixture', cycle: ['A', 'B', 'C', 'D'], value: q('81') }]);
+      const area = application(
+        snapshot,
+        {
+          kind: 'section.area-parallel-bases',
+          cycle: ['A', 'B', 'C', 'D'],
+          bases: reverse
+            ? [
+                ['C', 'D'],
+                ['A', 'B'],
+              ]
+            : [
+                ['A', 'B'],
+                ['C', 'D'],
+              ],
+          vertex: 'A',
+          foot: 'D',
+        },
+        given.outputs.map((_claim, at) => ref(given, at)),
+        [{ kind: 'section-area-sq', plane: 'fixture', cycle: ['A', 'B', 'C', 'D'], value: q('81') }],
+      );
       const explanation = schoolArithmeticExplanation(snapshot, [given, area], ref(area));
       expect(explanation.unsupported).toEqual([]);
       const result = explanation.applications.find((entry) => entry.owner === area.id)!.results[0].expression;
@@ -115,7 +130,8 @@ describe('school arithmetic operand DAG', () => {
       };
       return { shape: shape(result), work: checkedArithmeticWork(snapshot, [given, area], ref(area)) };
     };
-    const original = inspect(false), reversed = inspect(true);
+    const original = inspect(false),
+      reversed = inspect(true);
     expect(reversed).toEqual(original);
     expect(original.shape).toMatchObject(['divide', expect.any(Array), 'constant:2']);
     expect(JSON.stringify(original.shape)).toContain('add');
@@ -145,7 +161,8 @@ describe('school arithmetic operand DAG', () => {
     const scaled = expressions.flatMap((entry) =>
       entry.kind === 'operation' && entry.operation === 'multiply' && entry.operands.some(number) ? [entry.operands] : [],
     );
-    expect(scaled).toHaveLength(3);
+    // The factored form of Heron's identity has one multiplier in the numerator.
+    expect(scaled).toHaveLength(1);
     for (const [first] of scaled) expect(number(first)).toBe(true);
   });
 
@@ -223,7 +240,12 @@ describe('school arithmetic operand DAG', () => {
   ])('explains a parallel-division length at the directed share %s through its absolute value', (share, squared) => {
     const snapshot = freezeSnapshot({ ...world(), sources: {} });
     const division = (point: string, end: string): Claim => ({ kind: 'division', point, a: 'A', b: end, t: q(share) });
-    const given = application(snapshot, { kind: 'source.admit', source: 'fixture' }, [], [division('K', 'B'), division('N', 'D'), length('B', 'D', '9')]);
+    const given = application(
+      snapshot,
+      { kind: 'source.admit', source: 'fixture' },
+      [],
+      [division('K', 'B'), division('N', 'D'), length('B', 'D', '9')],
+    );
     const cut = application(
       snapshot,
       { kind: 'similarity.parallel-division', vertex: 'A', first: 'B', second: 'D', point: 'K', image: 'N' },

@@ -6,12 +6,29 @@
 import { tr } from '../i18n/messages';
 import { polygonAreaVector, type Plane } from '../geometry/section';
 import { displayName, escapeName, radToTex, vecToTex, valueInContextTex, simplifyDirection } from '../math/format';
-import { RAD_ONE, radCmp, radDiv, radEq, radIsZero, radSign, radSub, radNeg, type Rad } from '../math/rad';
-import { vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
+import {
+  RAD_ONE,
+  RAD_ZERO,
+  radAbs,
+  radAdd,
+  radCmp,
+  radDiv,
+  radEq,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radNeg,
+  radSign,
+  radSqrt,
+  radSub,
+  type Rad,
+} from '../math/rad';
+import { rat } from '../math/rational';
+import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
 import { coordinateSymbols } from './dimensions';
 import { planeOfSlot } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
-import { coordinateSteps } from './constructedPoints';
+import { coordinateSteps, divisionParameterReading } from './constructedPoints';
 import {
   approximateWidth,
   areaFromVectorLines,
@@ -22,6 +39,7 @@ import {
   sectionAreaNote,
   sectionLabels,
   quotientSubstitutionTex,
+  vectorTex,
   type PolygonLabel,
 } from './helpers';
 
@@ -429,7 +447,12 @@ export function traceCoordinateSteps(
   ]) {
     if (!needed.some((other) => other.id === point.id)) needed.push(point);
   }
-  const steps: SolutionStep[] = coordinateSteps(input, needed).map((step) => ({ ...step, id: `${prefix}${step.id}` }));
+  const givenCorners = !cutting ? traceGivenDivisionCoordinates(input, needed, corners, prefix) : null;
+  const steps: SolutionStep[] = coordinateSteps(input, givenCorners?.needed ?? needed).map((step) => ({
+    ...step,
+    id: `${prefix}${step.id}`,
+  }));
+  if (givenCorners) steps.push(givenCorners.step);
   if (derived.length > 0) {
     const placed = ratioCornerStep(input, polygon, labels, derived, prefix);
     if (!placed) return null;
@@ -486,6 +509,43 @@ export function traceCoordinateSteps(
     cues,
   });
   return steps;
+}
+
+/** Read independent authored edge divisions together, reusing the frame coordinates of their endpoints. */
+function traceGivenDivisionCoordinates(input: SolveInput, needed: readonly Pt[], corners: readonly Corner[], prefix: string) {
+  const native = new Map(sectionCoordinatePoints(input).map((point) => [point.id, point]));
+  const definitions = new Map(input.scene?.points.map((point) => [point.id, point.def]));
+  const selected = new Set<string>();
+  const parents = new Map<string, Pt>();
+  const lines: string[] = [];
+  for (const { known: point } of corners) {
+    if (!point || native.has(point.id)) continue;
+    const def = definitions.get(point.id);
+    if (def?.kind !== 'ratio' && def?.kind !== 'midpoint') continue;
+    const a = native.get(def.a),
+      b = native.get(def.b);
+    const division = divisionParameterReading(def);
+    if (!a || !b || !division || !vEq(vAdd(a.position, vScale(vSub(b.position, a.position), division.t)), point.position)) continue;
+    selected.add(point.id);
+    parents.set(a.id, a).set(b.id, b);
+    const name = escapeName(point.name);
+    if (def.kind === 'ratio') lines.push(division.row.replace(/^t=/, `t_{${name}}=`));
+    lines.push(`${name}=${escapeName(a.name)}+${radToTex(division.t)}\\,${vectorTex(a, b)}=${vecToTex(point.position)}`);
+  }
+  if (selected.size < 2 || needed.some(({ id }) => !native.has(id) && !selected.has(id)) || physicalRows(lines) > STEP_ROW_LIMIT)
+    return null;
+  return {
+    needed: [...new Map([...needed.filter(({ id }) => !selected.has(id)).map((point) => [point.id, point] as const), ...parents]).values()],
+    step: {
+      id: `${prefix}given-divisions`,
+      title: tr('Координаты заданных точек сечения'),
+      lines,
+      note: tr('Доля t отсчитывается от первого конца ребра. Для середины t = 1/2, а для деления в отношении m : n берём t = m/(m+n).'),
+      cues: corners.flatMap(({ known }): Cue[] =>
+        known && selected.has(known.id) ? [{ kind: 'point', at: known.position, label: displayName(known.name), color: 'result' }] : [],
+      ),
+    } satisfies SolutionStep,
+  };
 }
 
 /**
@@ -553,7 +613,65 @@ function quadrilateralAreaLines(names: readonly string[], polygon: readonly V3[]
   ];
 }
 
-export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[]): SolutionStep[] {
+export const TRACE_PROJECTED_AREA_STEP = 'traces-section-projected-area';
+
+/** The coordinate-plane projection measures the contour with scalar determinants and one area scale factor. */
+function projectedAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], anchors: readonly Pt[]): SolutionStep[] | null {
+  const [a, b, c] = anchors;
+  const cross = vCross(vSub(b.position, a.position), vSub(c.position, a.position));
+  const { vector: n } = simplifyDirection(cross);
+  if (radIsZero(n.z) || polygon.some((point) => !radIsZero(vDot(n, vSub(point, a.position))))) return null;
+  const weight = radAbs(n.z);
+  const terms = polygon.slice(1, -1).map((point, index) => {
+    const u = vSub(point, polygon[0]);
+    const v = vSub(polygon[index + 2], polygon[0]);
+    const name = `d_{${index + 1}}`;
+    const value = radSub(radMul(u.x, v.y), radMul(u.y, v.x));
+    const line = `${name}=\\begin{vmatrix}${radToTex(u.x)}&${radToTex(u.y)}\\\\${radToTex(v.x)}&${radToTex(v.y)}\\end{vmatrix}=${radToTex(value)}`;
+    return { name, value, line };
+  });
+  const area = radMulRat(radAbs(terms.reduce((sum, { value }) => radAdd(sum, value), RAD_ZERO)), rat(1n, 2n));
+  const outline: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
+  const norm = radSqrt(vLenSq(n));
+  if (!norm) return null;
+  const recovered = radDiv(radMul(area, norm), weight);
+  if (!recovered || radIsZero(area)) return null;
+  const areaTex = radToTex(area);
+  const result = radToTex(recovered);
+  const diagonalCues: Cue[] = polygon.slice(2, -1).map((to) => ({ kind: 'segment', from: polygon[0], to, color: 'aux' }));
+  return [
+    {
+      id: TRACE_PROJECTED_AREA_STEP,
+      title: tr('Площадь проекции сечения'),
+      lines: [...terms.map(({ line }) => line), `S_{xy}=\\frac12\\left|${terms.map(({ name }) => name).join('+')}\\right|=${areaTex}`],
+      note: tr(
+        'Разбиваем сечение на треугольники из вершины {{0}}, сохраняя порядок {{1}}. Для каждого треугольника берём определитель координат x и y двух выходящих из {{0}} сторон. Половина модуля суммы определителей — площадь проекции.',
+        [labels[0].display, labels.map(({ display }) => display).join('–')],
+      ),
+      cues: [outline, ...diagonalCues],
+    },
+    {
+      id: 'section-area',
+      title: tr('Площадь сечения'),
+      lines: [
+        `${vectorTex(a, b)}\\times${vectorTex(a, c)}=${vecToTex(cross)}`,
+        `\\vec n=${vecToTex(n)}`,
+        `\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{${radToTex(weight)}}{${radToTex(norm)}}`,
+        `S=\\frac{S_{xy}}{\\cos\\varphi}=${areaTex}\\cdot\\frac{${radToTex(norm)}}{${radToTex(weight)}}=${result}`,
+      ],
+      note: tr(
+        'Вектор n коллинеарен векторному произведению, поэтому он перпендикулярен сечению. Угол φ между секущей плоскостью и Oxy — меньший угол между прямой нормали n и осью Oz. При ортогональном проектировании площадь умножается на cos φ.',
+      ),
+      cues: [
+        outline,
+        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+        { kind: 'segment', from: a.position, to: c.position, color: 'aux' },
+      ],
+    },
+  ];
+}
+
+export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], anchors?: readonly Pt[]): SolutionStep[] {
   const cue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
   const names = labels.map((label) => label.tex);
   const structural = structuralPolygonAreaVectorLines(labels, polygon, '\\vec{u}');
@@ -575,6 +693,10 @@ export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: reado
         cues: [cue],
       },
     ];
+  if (anchors?.length === 3 && polygon.length >= 4 && polygon.length <= 6) {
+    const projection = projectedAreaSteps(labels, polygon, anchors);
+    if (projection) return projection;
+  }
   if (polygon.length === 3) {
     return [
       {

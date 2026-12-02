@@ -38,6 +38,14 @@ export const sectionKindLabel = (value: SectionKindValue, corners?: number): str
 /** Display names of the scene points, by point id. */
 type PointNames = (ids: readonly string[]) => string;
 
+/** The two distinct intersecting lines are the witnesses in the line–plane perpendicularity test. */
+export function perpendicularPlaneReason(normal: string, first: string, second: string, intersection: string, plane: string): string {
+  return tr(
+    'В плоскости ({{4}}) прямые {{1}} и {{2}} пересекаются в точке {{3}}. Поскольку {{0}} перпендикулярна обеим, {{0}} ⟂ ({{4}}).',
+    [normal, first, second, intersection, plane],
+  );
+}
+
 /** How a goal names its points and planes; `plane` is undefined for a plane the walkthrough cannot name. */
 export interface GoalNames {
   readonly points: PointNames;
@@ -385,6 +393,10 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'section.thales':
     case 'section.parallel-intercept':
       return tr('по теореме Фалеса');
+    case 'section.translated-chord-direction':
+      return tr('по свойству параллельных плоскостей');
+    case 'section.translated-chord-intercept':
+      return tr('по подобию треугольников');
     case 'section.parallel-chord-intercept':
       return tr('по равенству направленных отрезков между параллельными прямыми');
     case 'section.parallel-division-transfer':
@@ -412,6 +424,10 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'relation.nonorthogonal-transfer':
     case 'parallel.perpendicular-transfer':
       return tr('через замену прямой параллельной ей');
+    case 'position.prism-base-planes':
+      return tr('по определению призмы');
+    case 'position.line-in-parallel-plane':
+      return tr('по свойству параллельных плоскостей');
     case 'position.parallel-line-plane':
     case 'section.direction-transfer':
       return tr('по признаку параллельности прямой и плоскости');
@@ -602,6 +618,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по симметрии куба');
     case 'section.kind-goal':
       return tr('по определению вида сечения');
+    case 'section.homothetic-lateral-edges':
+      return tr('по свойству гомотетии');
     case 'section.pyramid-lateral-congruence':
     case 'section.congruent-cevians':
     case 'metric.congruent-right-triangles':
@@ -628,6 +646,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по подобию прямоугольных треугольников');
     case 'metric.altitude-area':
       return tr('по формуле высоты треугольника через его площадь');
+    case 'angle.equilateral-median':
+      return tr('по свойству медианы равностороннего треугольника');
     case 'angle.equilateral':
       return tr('по свойству равностороннего треугольника');
     case 'angle.right-ratio':
@@ -679,6 +699,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'distance.from-volume':
     case 'volume.base-height':
     case 'solid.pyramid-volume':
+    case 'solid.pyramid-stated-height-volume':
       return tr('по формуле объёма пирамиды');
     case 'solid.tetrahedron-volume':
       return tr('как объём всего тела');
@@ -732,6 +753,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству правильного шестиугольника');
     case 'regular.parallel-chords':
     case 'regular.diameter':
+    case 'regular.hexagon-diameter':
     case 'regular.diameter-incidence':
     case 'regular.centre':
     case 'regular.side-altitude':
@@ -992,8 +1014,7 @@ export function schoolIntroducedClause(
       names([definition.through, point]),
       names(definition.direction),
     ]);
-  if (definition?.kind === 'translation')
-    return `→${names([definition.origin, point])} = →${names([definition.from, definition.to])}`;
+  if (definition?.kind === 'translation') return `→${names([definition.origin, point])} = →${names([definition.from, definition.to])}`;
   const phrase = introducedPhrase(claim, point, goalNames, definition);
   if (phrase) return tr('{{0}} — {{1}}', [names([point]), phrase]);
   return schoolIntroducedTitle(claim, goalNames);

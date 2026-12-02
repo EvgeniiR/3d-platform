@@ -30,7 +30,9 @@ test('the pyramid linear-angle construction remains visible as a focused step fi
   const count = await card.locator('.steps > li').count();
   await focusStep(page, count);
   const active = card.getByTestId('walkthrough-step');
-  await expect(active.locator('.step__note')).toContainText('линейного угла');
+  const note = active.locator('.step__note');
+  await expect(note).toContainText('Лучи HO и HS');
+  await expect(note).toContainText('линейный угол');
   await active.getByRole('button', { name: /^Вынести на плоскость/ }).click();
   await nextFrames(page);
   const projection = page.getByTestId('projection');
@@ -53,7 +55,10 @@ test('the pyramid linear-angle construction remains visible as a focused step fi
 test('a two-tap section step hides automatic numbers in both drawings and keeps an earlier held plane complete', async ({ page }) => {
   test.setTimeout(Math.max(test.info().timeout, 120_000));
   // A section whose measuring step holds its own plane before the last step does.
-  const loaded = reducer(createInitialState(), { type: 'load-library-task', task: findLibraryTask('supplement1-tetrahedron-parallel-ac-bk')! });
+  const loaded = reducer(createInitialState(), {
+    type: 'load-library-task',
+    task: findLibraryTask('supplement1-tetrahedron-parallel-ac-bk')!,
+  });
   const scene = loaded.scene;
   const state = {
     ...loaded,

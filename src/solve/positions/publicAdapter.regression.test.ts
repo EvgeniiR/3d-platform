@@ -7,6 +7,7 @@ import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { solvePosition } from './solve';
 import { POSITION_ADAPTER_RULES } from './registry';
 import { expect, it } from 'vitest';
+import { appLocale, setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
@@ -162,4 +163,42 @@ it('preserves strict distinctions, native labels and source-bound replay under i
     slots: { ...original.slots, l1: original.slots.l1.map((p, i) => (i ? { ...p, position: original.slots.l2[0].position } : p)) },
   };
   expect(preparePosition('prove-lines-parallel', poisoned)).toMatchObject({ status: 'invalid-input', reason: 'point-mismatch' });
+});
+
+it.each(['ru', 'en'] as const)('names the two pairs of intersecting lines and the separating witness in %s', (locale) => {
+  const initial = appLocale();
+  try {
+    setAppLocale(locale);
+    const task = findLibraryTask('supplement1-cube-proof-planes-ab1d1-c1bd')!;
+    const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const first = result.solution.steps[0].note!;
+    expect(first).toContain(locale === 'ru' ? 'диагонали противоположных граней' : 'diagonals of opposite faces');
+    const conclusion = result.solution.steps.at(-1)!.note!;
+    for (const carrier of ['AB₁', 'AD₁', 'BC₁', 'C₁D']) expect(conclusion).toContain(carrier);
+    expect(conclusion).toContain(locale === 'ru' ? 'пересекаются' : 'intersect');
+    expect(conclusion).toContain(locale === 'ru' ? 'вне второй' : 'outside the second');
+  } finally {
+    setAppLocale(initial);
+  }
+});
+
+it('explains the common share on the two rays when a parallel line is proved from stated divisions', () => {
+  const scene = templateScene('cube', { a: '7/3' });
+  scene.points.push(
+    { id: 'U', name: 'U', role: 'aux', def: { kind: 'ratio', a: 'C1', b: 'A', m: '3', n: '1' } },
+    { id: 'W', name: 'W', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'D1', m: '1', n: '3' } },
+  );
+  const result = solve('prove-lines-parallel', {
+    ...assembleSolveInput({ scene, slots: { l1: ['U', 'W'], l2: ['A', 'B'] } }),
+    method: 'synthetic',
+  });
+  expect(result.ok).toBe(true);
+  if (result.ok) {
+    const notes = result.solution.steps.map((s) => s.note).join(' ');
+    expect(result.solution.steps).toHaveLength(1);
+    expect(notes).toContain('противоположные стороны');
+    expect(notes).toMatch(/AU\/AC₁ = AW\/AD₁ = 1\/4|AW\/AD₁ = AU\/AC₁ = 1\/4/);
+  }
 });

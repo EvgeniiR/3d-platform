@@ -124,9 +124,10 @@ printable retained candidate under the explicit objective, not a certified globa
 
 `semanticExplanation` and `arithmeticWork` describe the displayed claims, original ordered operands,
 constructions and school arithmetic once. The independent semantic verifier reconstructs these
-obligations from the replayed proof. The publisher uses their checked expressions for formulas and
-wording, and checked theorem witnesses for drawings; it does not evaluate an older family formula
-printer to borrow layout hints.
+obligations from the replayed proof. A shorter school argument can replace intermediate rows when
+their checked premises justify the construction, calculation or conclusion shown to the class.
+The publisher takes wording and formulas from the checked expressions and drawing cues from theorem
+witnesses. Family formula printers supply no layout hints.
 
 A shared structural presentation policy offers teaching partitions. Actual Russian and English rows
 and notes decide whether a paragraph fits, and a paragraph of one or two rows joins a neighbour that can
@@ -144,9 +145,9 @@ assertion. The same audit reads a freshly published or retained solution after p
 Coordinate/vector arguments keep their own exact displayed derivation under the same original-source
 boundary (D-091). Affine coefficients serve dimensionless demands; metric frames derive coordinates
 from original givens. Reused cross products keep their source points, sign and proportional-normal
-factor; an area norm is reusable only for the same cyclic or reversed contour. Complementary volumes
-may cancel a common determinant. Exact operation work compares section fans, parallelograms and
-directed boundary sums independently of their printed block count.
+factor; an area norm is reusable only for the same cyclic or reversed contour. Volume fractions
+may cancel a common determinant or read its factor from source-bound edge coefficients. Exact operation work compares section fans, parallelograms,
+axis-parallel trapezoids and directed boundary sums independently of their printed block count.
 
 ## Saved complete arguments
 

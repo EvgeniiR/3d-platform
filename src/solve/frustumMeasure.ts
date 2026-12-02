@@ -1,8 +1,9 @@
 /** The coordinate method for the volume and the surface of a frustum of a cone: the school formulas over the exact radii and height. */
 import { tr } from '../i18n/messages';
-import { piAnswer, piValue, piValueTex, radToTex, rootSumValue, rootValue } from '../math/format';
+import { piAnswer, piValue, piValueTex, radToTex, rootSumValue, rootValue, valueInContextTex } from '../math/format';
 import { radMul } from '../math/rad';
 import type { BodyGeometry } from '../model/bodies';
+import { givenRoundBodyHeight } from '../model/roundBodyGivens';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { bodyGenitiveName } from '../tasks/bodyStatement';
 import { productSubstitutionTex } from './helpers';
@@ -31,14 +32,25 @@ export function solveFrustumMeasure(
   const slant = measures.slantSq ? rootValue(measures.slantSq) : null;
   const definition = input.scene?.bodies.find((candidate) => candidate.id === body.id);
 
-  const dimensionLines = [
-    `r^2=${radToTex(measures.radiusSq)},\\qquad r=${radius.tex}`,
-    `r_2^2=${radToTex(topSq)},\\qquad r_2=${topRadius.tex}`,
-    `h^2=${radToTex(heightSq)},\\qquad h=${height.tex}`,
-    ...(requested === 'surface' && slant && measures.radiusGapSq
-      ? [`l^2=h^2+(r-r_2)^2=${radToTex(heightSq)}+${radToTex(measures.radiusGapSq)}=${radToTex(measures.slantSq!)},\\qquad l=${slant.tex}`]
-      : []),
-  ];
+  const stated =
+    input.scene &&
+    definition?.kind === 'frustum' &&
+    definition.radius.kind === 'expr' &&
+    definition.topRadius.kind === 'expr' &&
+    givenRoundBodyHeight(input.scene, definition) !== null;
+  const dimensionLines = stated
+    ? [`r=${radius.tex},\\quad r_2=${topRadius.tex},\\quad h=${height.tex}`]
+    : [
+        `r^2=${radToTex(measures.radiusSq)},\\qquad r=${radius.tex}`,
+        `r_2^2=${radToTex(topSq)},\\qquad r_2=${topRadius.tex}`,
+        `h^2=${radToTex(heightSq)},\\qquad h=${height.tex}`,
+      ];
+  if (requested === 'surface' && slant && measures.radiusGapSq) {
+    const substitution = stated
+      ? `${valueInContextTex(height, 'power-base')}^2+\\left(${radius.tex}-${valueInContextTex(topRadius, 'subtrahend')}\\right)^2`
+      : `${radToTex(heightSq)}+${radToTex(measures.radiusGapSq)}`;
+    dimensionLines.push(`l^2=h^2+(r-r_2)^2=${substitution}=${radToTex(measures.slantSq!)},\\qquad l=${slant.tex}`);
+  }
   const cues = (color: 'aux' | 'result'): Cue[] => [{ kind: 'body', id: body.id, color }];
   const dimensions: SolutionStep = {
     id: 'solid-dimensions-frustum',
@@ -46,8 +58,12 @@ export function solveFrustumMeasure(
     lines: dimensionLines,
     note:
       requested === 'surface'
-        ? tr('Образующая усечённого конуса — гипотенуза прямоугольного треугольника с катетами h и r − r₂: l² = h² + (r − r₂)².')
-        : tr('Размеры вычислены из точного определения тела.'),
+        ? tr(
+            'В осевом сечении опустим перпендикуляр из конца меньшего основания на большее. Катеты полученного треугольника равны h и r − r₂, а его гипотенуза — образующая l.',
+          )
+        : stated
+          ? tr('Радиусы оснований и высота даны в условии.')
+          : tr('Размеры вычислены из точного определения тела.'),
     cues: cues('aux'),
   };
 
@@ -76,9 +92,7 @@ export function solveFrustumMeasure(
         ? tr(
             'Объём усечённого конуса — треть произведения высоты на сумму площадей оснований и среднего геометрического этих площадей. Подставляем размеры; π остаётся в ответе.',
           )
-        : tr(
-            'Площадь полной поверхности усечённого конуса — сумма площадей оснований πr² и πr₂² и площади боковой поверхности π(r + r₂)l. Подставляем размеры; π остаётся в ответе.',
-          ),
+        : tr('Складываем площади оснований πr² и πr₂² и площадь боковой поверхности π(r + r₂)l.'),
     cues: cues('result'),
   };
   return {

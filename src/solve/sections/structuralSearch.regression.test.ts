@@ -44,6 +44,11 @@ describe('bounded public structural section arguments', () => {
       ).toBe(true);
       if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a replayed school certificate');
       const proof = result.diagnostics.proof;
+      if (task.kind === 'section') {
+        expect(proof.applications.some((app) => app.rule === 'relation.equidistant-axis')).toBe(true);
+        expect(proof.applications.some((app) => app.rule === 'parallel.perpendicular-transfer')).toBe(true);
+        expect(result.solution.steps.flatMap((step) => step.lines).join('')).not.toContain('k_{MP_{1},KN}');
+      }
       if (task.kind === 'section-kind') {
         const sourceSnapshot = result.diagnostics.snapshot;
         if (!sourceSnapshot) throw Error('Missing original checked source snapshot');
@@ -108,6 +113,8 @@ describe('bounded public structural section arguments', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked school proof');
+    expect(result.diagnostics.proof.applications.some((app) => app.rule === 'metric.pythagoras')).toBe(false);
+    expect(result.solution.steps.map((step) => step.note).join(' ')).toMatch(/диагонали равных квадратов|diagonals of congruent squares/u);
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.equilateral')).toBe(true);
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.cosine')).toBe(false);
   });

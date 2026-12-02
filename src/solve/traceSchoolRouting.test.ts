@@ -1,6 +1,7 @@
 /** Typed trace defaults and saved coordinate routes retain independent mathematical arguments. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { templateScene } from '../test/scenes';
+import { addPoint } from '../model/sceneObjects';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { sectionInput } from './sections/prepare.testSupport';
 import { schoolTraceMeasurement } from './traceSchoolMeasurement';
@@ -42,5 +43,22 @@ describe('independent trace argument routing', () => {
     expect(outcome.solution.argument).toBe('traces-coordinate');
     expect(outcome.solution.answerTex).toBe(direct.solution.answerTex);
     expect(outcome.diagnostics).toBeUndefined();
+  });
+
+  it('uses the trace ratios for direct projection when a school projection needs general metric tools', () => {
+    let scene = templateScene('prism', { n: '3', a: '6', h: '5', origin: 'vertex' });
+    scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B', m: '1', n: '1' } }).scene;
+    scene = addPoint(scene, { name: 'L', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'A1', m: '1', n: '2' } }).scene;
+    scene = addPoint(scene, { name: 'M', role: 'aux', def: { kind: 'ratio', a: 'C', b: 'C1', m: '2', n: '3' } }).scene;
+    const source = { ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['K', 'L', 'M'] } }), method: 'traces' as const };
+    const result = schoolTraceMeasurement('section', source);
+    if (!result?.ok) throw Error(result ? result.error : 'Expected a supported trace section');
+    expect(result.solution.argument).toBe('traces-coordinate');
+    expect(result.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{17\\sqrt{354}}{22}');
+    const projection = result.solution.steps.find(({ id }) => id === 'traces-section-projected-area');
+    expect(projection?.lines).toContain('\\pi(L)=A,\\quad \\pi(M)=C');
+    expect(projection?.lines).toContain('S_{xy}=S_{ABC}-S_{BKP_{1}}=\\dfrac{17}{22}S_{ABC}');
+    expect(result.solution.steps.filter(({ id }) => id.startsWith('traces-coordinate-'))).toHaveLength(0);
+    expect(result.search?.schoolAttempts).toContainEqual(expect.objectContaining({ reason: 'direct-projection' }));
   });
 });

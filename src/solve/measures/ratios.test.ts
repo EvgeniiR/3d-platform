@@ -1,20 +1,21 @@
-import { readFileSync,writeFileSync } from 'node:fs';
-import { deserialize,serialize } from 'node:v8';
-import { afterEach,describe,expect,it } from 'vitest';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { deserialize, serialize } from 'node:v8';
+import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { parseExact } from '../../math/parse';
-import { findLibraryTask,loadLibraryTask } from '../../tasks/library';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { factKey,stableKey } from '../claim/identity';
+import { factKey, stableKey } from '../claim/identity';
 import { finalizePresentation } from '../claim/presentationFinalize';
 import { replay } from '../claim/replay';
 import { physicalRows } from '../claim/stepRows';
 import { holds } from '../claim/truth';
+import { solve } from '../solvers';
 import type { Candidate } from '../claim/types';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 import { prepareMeasure } from './prepare';
 import { MEASURE_RULES } from './registry';
-import { measureGoal,measureGoalPolicy,solvePreparedMeasure,type MeasureOutcome } from './solve';
+import { measureGoal, measureGoalPolicy, solvePreparedMeasure, type MeasureOutcome } from './solve';
 import { renderMeasureSolution } from './templates';
 import type { PreparedMeasureTask } from './types';
 
@@ -47,6 +48,23 @@ function bookOutcome(id: string, task: PreparedMeasureTask): MeasureOutcome {
 afterEach(() => setAppLocale('ru'));
 
 describe('retained ratio measure roots', () => {
+  it('reads an oppositely directed midline scale as a positive length ratio in both orders', () => {
+    const loaded = loadLibraryTask(findLibraryTask('supplement1-tetrahedron-midline')!);
+    if (!loaded.ok) throw Error(loaded.error);
+    const { scene } = loaded.loaded;
+    for (const { s1, s2, value } of [
+      { s1: ['K', 'L'], s2: ['C', 'B'], value: '\\dfrac{1}{2}' },
+      { s1: ['C', 'B'], s2: ['K', 'L'], value: '2' },
+    ]) {
+      const input = assembleSolveInput({ scene, taskKind: 'segment-ratio', slots: { s1, s2 } });
+      const result = solve('segment-ratio', { ...input, method: 'synthetic' });
+      if (!result.ok) throw Error(result.error);
+      const ratio = `\\dfrac{${s1.join('')}}{${s2.join('')}}`;
+      const row = result.solution.steps.flatMap((step) => step.lines).find((line) => line.startsWith(`${ratio}=`));
+      expect(row).toContain(`=\\left|-${value}\\right|=${value}`);
+    }
+  });
+
   it.each([
     ['supplement1-tetrahedron-midline', '1/4', 2],
     ['supplement1-cube-diagonals-ratio', '3/2', 4],

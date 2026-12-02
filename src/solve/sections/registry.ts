@@ -1,3 +1,4 @@
+import { TRANSLATED_CHORD_RULES } from '../rules/translatedChord';
 import { parallelChordIntercept } from '../rules/parallelChordIntercept';
 import { regularHexagonArea } from '../rules/regularHexagonArea';
 import { cubeMidpointChords } from '../rules/cubeMidpointChords';
@@ -85,6 +86,7 @@ export const SECTION_RULES = composeSectionRules(
   SECTION_RATIO_RULES,
   [sectionMenelaus],
   [sectionParallelIntercept, parallelChordIntercept],
+  TRANSLATED_CHORD_RULES,
   SECTION_SHAPE_RULES,
   SECTION_CONGRUENCE_RULES,
   PARALLEL_PROPERTY_RULES,

@@ -151,6 +151,32 @@ export const pythagorasExclusion = qualitativeRule({
 });
 export const equidistantAxis = qualitativeRule({
   id: 'relation.equidistant-axis',
+  backwardKinds: ['orthogonal-directions'],
+  *backward(view) {
+    if (view.goal.kind !== 'orthogonal-directions') return;
+    const { first, second } = view.goal;
+    if (new Set([...first, ...second]).size !== 4 || !view.spend()) return;
+    for (const [axis, ends] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      if (
+        !axis.every((point) => {
+          const a = direction(view.snapshot, [point, ends[0]]);
+          const b = direction(view.snapshot, [point, ends[1]]);
+          return a && b && radEq(vLenSq(a), vLenSq(b));
+        })
+      )
+        continue;
+      yield {
+        binding: { kind: 'relation.equidistant-axis', axis, ends },
+        premises: axis.flatMap((point) => ends.map((end): ClaimPattern => ({ kind: 'length-sq', segment: [point, end] }))),
+        conditions: [],
+      };
+      // Both orientations ask for the same four lengths when both pairs are equidistant.
+      return;
+    }
+  },
   family: 'stereometry',
   chapter: 'perpendicularity',
   cost: 1,

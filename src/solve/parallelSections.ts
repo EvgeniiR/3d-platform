@@ -10,15 +10,19 @@ import { tr } from '../i18n/messages';
  */
 
 import { crossSection, type SectionResult } from '../geometry/section';
+import { crossLines } from '../geometry/cross';
 import { displayName, escapeName, plainName, radToTex, valueInContextTex } from '../math/format';
 import { radDiv, radIsZero } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vIsZero, vParallel, vSub } from '../math/vec3';
+import { type V3, vCross, vDot, vEq, vIsZero, vMid, vParallel, vSub } from '../math/vec3';
 import { abbreviatedLabel, abbreviatedName, sectionLabels, vectorTex, type PolygonLabel } from './helpers';
 import { parallelSectionPlanes } from './givenPlane';
 import { faceRefsForDisplay } from '../model/sceneNames';
 import { contactPlace } from './sectionKind';
+import { readFaces } from './traceFaces';
+import { onFace } from './traceSentences';
+import type { TraceOutcome } from './traceTypes';
 
-import type { Cue, CueColor, GivenPlane, Pt, SolutionStep, SolveInput } from './types';
+import { fitsNote, type Cue, type CueColor, type GivenPlane, type Pt, type SolutionStep, type SolveInput } from './types';
 
 export interface ParallelSectionPair {
   alpha: GivenPlane;
@@ -164,6 +168,137 @@ export function pairCues(
     ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color })),
   ];
   return [...section(alphaPolygon, alphaLabels, 'a'), ...section(betaPolygon, betaLabels, 'b')];
+}
+
+/** Transfer the first trace on a common triangular face to the second plane. */
+export function transferredPairSteps(
+  input: SolveInput,
+  pair: ParallelSectionPair,
+  labels: ReturnType<typeof pairLabels>,
+  first: Extract<TraceOutcome, { ok: true }>,
+): SolutionStep[] | null {
+  if (input.route || !input.scene || input.faces?.length !== 4 || first.built.length !== 1) return null;
+  const [built] = first.built;
+  const how = built.how;
+  if (built.kind !== 'corner' || how.kind !== 'parallel' || how.carrier.kind !== 'face' || how.carrier.points.length !== 3) return null;
+
+  const same = (p: Pt, q: Pt) => vEq(p.position, q.position);
+  const m = how.through;
+  const a = pair.alpha.through.find((p) => !same(m, p));
+  const b = pair.beta.through.find((p) => how.carrier.points.some((q) => same(p, q)));
+  const n = pair.beta.through.find((p) => p !== b);
+  if (!a || !b || !n || !pair.alpha.through.some((p) => same(p, m))) return null;
+  const c = how.on.find((p) => vEq(m.position, vMid(b.position, p.position)));
+  const d = how.on.find((p) => p !== c);
+  if (!c || !d || !vEq(n.position, vMid(c.position, d.position)) || !vEq(built.at, vMid(c.position, n.position))) return null;
+  const midpoint = (p: Pt, u: Pt, v: Pt) => {
+    const def = input.scene?.points.find(({ id }) => p.id === id)?.def;
+    return def?.kind === 'midpoint' && [u.id, v.id].includes(def.a) && [u.id, v.id].includes(def.b);
+  };
+  if (!midpoint(m, b, c) || !midpoint(n, c, d)) return null;
+
+  const read = readFaces(input, input.faces, '');
+  if (!read.ok) return null;
+  const face = (...points: Pt[]) =>
+    read.faces.find(({ vertices }) => vertices.length === points.length && points.every((p) => vertices.some((v) => vEq(p.position, v))));
+  const start = face(b, c, d);
+  const transfer = face(a, c, d);
+  const alphaSide = face(a, b, c);
+  const betaSide = face(a, b, d);
+  if (!start || !transfer || !alphaSide || !betaSide) return null;
+
+  const { alphaPolygon, betaPolygon } = pair;
+  const q = crossLines(n.position, vSub(built.at, a.position), d.position, vSub(a.position, d.position));
+  if (!q.ok) return null;
+  const cornerAt = (polygon: V3[], names: PolygonLabel[], position: V3) => names[polygon.findIndex((p) => vEq(p, position))];
+  const triangle = (polygon: V3[], ...points: V3[]) => polygon.length === 3 && points.every((p) => polygon.some((v) => vEq(p, v)));
+  if (!triangle(alphaPolygon, a.position, m.position, built.at) || !triangle(betaPolygon, b.position, n.position, q.at)) return null;
+  const p1 = cornerAt(alphaPolygon, labels.alpha, built.at);
+  const p2 = cornerAt(betaPolygon, labels.beta, q.at);
+  const [A, B, C, D, M, N] = [a, b, c, d, m, n].map(({ name }) => ({ display: displayName(name), tex: escapeName(name) }));
+  const segment = (from: V3, to: V3, color: 'a' | 'b'): Cue => ({ kind: 'segment', from, to, color });
+  const point = (at: V3, label: PolygonLabel, color: 'a' | 'b'): Cue => ({ kind: 'point', at, label: label.display, color });
+  const faceCue = (points: V3[]): Cue => ({ kind: 'polygon', points, color: 'aux', filled: false });
+  const alphaName = abbreviatedName(labels.alpha.map(({ tex }) => tex));
+  const betaName = abbreviatedName(labels.beta.map(({ tex }) => tex));
+  const steps: SolutionStep[] = [
+    {
+      id: 'pair-directions',
+      title: tr('Две плоскости через скрещивающиеся прямые'),
+      lines: [
+        `\\alpha\\supset\\overleftrightarrow{${A.tex}${M.tex}},\\quad \\alpha\\parallel\\overleftrightarrow{${B.tex}${N.tex}}`,
+        `\\beta\\supset\\overleftrightarrow{${B.tex}${N.tex}},\\quad \\beta\\parallel\\overleftrightarrow{${A.tex}${M.tex}}`,
+        '\\alpha\\parallel\\beta',
+      ],
+      note: tr(
+        'В каждой плоскости есть две пересекающиеся прямые этих направлений: данная прямая и параллель к другой через точку первой. По признаку плоскости параллельны: совпасть они не могут, так как данные прямые скрещиваются.',
+      ),
+      cues: [segment(a.position, m.position, 'a'), segment(b.position, n.position, 'b')],
+    },
+    {
+      id: 'pair-midline-corner',
+      title: tr('Находим точку {{0}} на ребре {{1}}', [p1.display, C.display + D.display]),
+      lines: [
+        `\\alpha\\cap(${start.name.tex})=\\overleftrightarrow{${M.tex}${p1.tex}}\\parallel\\overleftrightarrow{${B.tex}${N.tex}}`,
+        `${C.tex}${p1.tex}=${p1.tex}${N.tex}=\\dfrac{${C.tex}${N.tex}}{2}`,
+      ],
+      note: tr(
+        'Плоскость α параллельна прямой {{0}} в грани {{1}}, поэтому её след через {{2}} параллелен {{0}}. В треугольнике {{3}} эта прямая проходит через середину {{4}} и по теореме о средней линии пересекает {{5}} в его середине {{6}}.',
+        [
+          B.display + N.display,
+          start.name.display,
+          M.display,
+          B.display + C.display + N.display,
+          B.display + C.display,
+          C.display + N.display,
+          p1.display,
+        ],
+      ),
+      defines: p1.display,
+      view: onFace(start),
+      cues: [faceCue(start.vertices), segment(b.position, n.position, 'b'), segment(m.position, built.at, 'a'), point(built.at, p1, 'a')],
+    },
+    {
+      id: 'pair-common-face',
+      title: tr('Переносим след на общей грани {{0}}', [transfer.name.display]),
+      lines: [
+        `\\alpha\\cap(${transfer.name.tex})=\\overleftrightarrow{${A.tex}${p1.tex}}`,
+        `\\beta\\cap(${transfer.name.tex})=\\overleftrightarrow{${N.tex}${p2.tex}}\\parallel\\overleftrightarrow{${A.tex}${p1.tex}}`,
+        `\\dfrac{${D.tex}${p2.tex}}{${D.tex}${A.tex}}=\\dfrac{${D.tex}${N.tex}}{${D.tex}${p1.tex}}<1,\\quad ${p2.tex}\\in[${A.tex}${D.tex}]`,
+      ],
+      note: tr(
+        'Точки {{1}} и {{2}} лежат и в α, и на грани {{0}}, поэтому {{3}} — след α. Параллельные плоскости дают на одной грани параллельные следы. Точка {{4}} лежит внутри {{5}}, поэтому параллель в треугольнике {{6}} отсекает подобный треугольник и встречает {{7}} во внутренней точке {{8}}.',
+        [
+          transfer.name.display,
+          A.display,
+          p1.display,
+          A.display + p1.display,
+          N.display,
+          D.display + p1.display,
+          D.display + p1.display + A.display,
+          A.display + D.display,
+          p2.display,
+        ],
+      ),
+      defines: p2.display,
+      view: onFace(transfer),
+      cues: [faceCue(transfer.vertices), segment(a.position, built.at, 'a'), segment(n.position, q.at, 'b'), point(q.at, p2, 'b')],
+    },
+    {
+      id: 'pair-close-triangles',
+      title: tr('Два треугольных сечения'),
+      lines: [
+        `\\alpha:\\quad ${A.tex}${M.tex},\\ ${M.tex}${p1.tex},\\ ${p1.tex}${A.tex}\\quad\\Rightarrow\\quad \\triangle ${alphaName}`,
+        `\\beta:\\quad ${B.tex}${N.tex},\\ ${N.tex}${p2.tex},\\ ${p2.tex}${B.tex}\\quad\\Rightarrow\\quad \\triangle ${betaName}`,
+      ],
+      note: tr(
+        'Отрезки {{0}} и {{1}} лежат в своих секущих плоскостях и на гранях {{2}} и {{3}} соответственно. Вместе с построенными следами и отрезком {{4}} они замыкают два контура. У выпуклого многогранника каждый такой контур ограничивает всё сечение.',
+        [A.display + M.display, B.display + p2.display, alphaSide.name.display, betaSide.name.display, B.display + N.display],
+      ),
+      cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
+    },
+  ];
+  return steps.every(({ note }) => !note || fitsNote(note)) ? steps : null;
 }
 
 /**

@@ -7,9 +7,23 @@ import { RIVAL_WORK, dependentsByRule, repairPlan, rivalPlan, rivalShare } from 
 
 const rule = (id: string, kind: string) => ({ id, family: 'metric', cost: 1, theorem: { outputKinds: [kind] } });
 // Rules that share output kinds replace one another; `lonely` replaces nothing.
-const RULES = [rule('a', 'x'), rule('b', 'x'), rule('c', 'x'), rule('d', 'y'), rule('e', 'y'), rule('lonely', 'z')] as unknown as RuleRegistry;
+const RULES = [
+  rule('a', 'x'),
+  rule('b', 'x'),
+  rule('c', 'x'),
+  rule('d', 'y'),
+  rule('e', 'y'),
+  rule('lonely', 'z'),
+] as unknown as RuleRegistry;
 const plan = (reduced: string[], main?: string, ownerWork = 0) =>
-  rivalPlan(RULES, {} as ProofSnapshot, { applications: [] } as unknown as ReplayedProof, reduced as RuleId[], main as RuleId | undefined, ownerWork);
+  rivalPlan(
+    RULES,
+    {} as ProofSnapshot,
+    { applications: [] } as unknown as ReplayedProof,
+    reduced as RuleId[],
+    main as RuleId | undefined,
+    ownerWork,
+  );
 
 describe('allocation of the rival allowance', () => {
   it('gives the structural rival the allowance first and then one rival per tool class that the first proof applies', () => {
@@ -92,15 +106,15 @@ describe('rivals that omit what the first proof relies on', () => {
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(steps);
     expect(outcome.diagnostics.proof.applications.some((application) => application.rule === 'perpendicular.plane-direction')).toBe(true);
   });
-  // The first proof of this distance drops feet of perpendiculars onto a plane and a line and closes with three perpendiculars; the
-  // detour probe omits the rule that carries that work and the argument through the isosceles altitude takes 7 ideas against 17.
-  it('finds the isosceles-altitude argument for the distance from a cube vertex to a diagonal without the three-perpendiculars detour', () => {
+  it('uses the altitude of the face-diagonal equilateral triangle for the distance from a cube vertex to a diagonal', () => {
     const task = LIBRARY.find((entry) => entry.id === 'cube-distance-point-line')!;
     const outcome = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
     if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a semantic proof');
     expect(outcome.solution.steps.length).toBeLessThanOrEqual(2);
     const rules = outcome.diagnostics.proof.applications.map((application) => application.rule);
-    expect(rules).toContain('metric.isosceles-altitude');
+    expect(rules).toContain('regular.side-altitude');
+    expect(rules.filter((rule) => rule === 'metric.pythagoras')).toHaveLength(1);
+    expect(outcome.solution.steps.map((step) => step.note).join(' ')).toMatch(/диагонали равных квадратов|diagonals of congruent squares/u);
     expect(rules).not.toContain('perpendicular.three');
   });
 });

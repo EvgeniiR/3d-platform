@@ -4,12 +4,13 @@
  * generators only propose original rule bindings with their ordered open hypotheses;
  * neither an exact coordinate screen nor an acquisition receipt proves a claim.
  */
+import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { parseExact } from '../../math/parse';
 import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
 import { vCross, vIsZero } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { factShape } from '../claim/factShape';
-import { planeAnchors } from '../claim/planes';
+import { planeAnchors, planeTriple } from '../claim/planes';
 import { definitionOutputs } from '../definitions/declarations';
 import { holds } from '../claim/truth';
 import type {
@@ -57,11 +58,13 @@ export interface IncrementalGeometryView {
   spend(): boolean;
 }
 export type IncrementalGeometryEvent =
-  { readonly kind: 'checkpoint' } | { readonly kind: 'row'; readonly obligation: BackwardObligation } | { readonly kind: 'acquire'; readonly request: ConstructionRequest };
+  | { readonly kind: 'checkpoint' }
+  | { readonly kind: 'row'; readonly obligation: BackwardObligation }
+  | { readonly kind: 'acquire'; readonly request: ConstructionRequest };
 export type IncrementalGeometryCursor = Generator<IncrementalGeometryEvent, void, string | null>;
 /** Original selectors choose complete ordered premises; source patterns are demands, never proof ports. */
-export type IncrementalSourceEvent = IncrementalGeometryEvent |
-  { readonly kind: 'binding'; readonly binding: RuleBinding; readonly prerequisites: readonly ClaimPattern[] };
+export type IncrementalSourceEvent =
+  IncrementalGeometryEvent | { readonly kind: 'binding'; readonly binding: RuleBinding; readonly prerequisites: readonly ClaimPattern[] };
 export type IncrementalSourceCursor = Generator<IncrementalSourceEvent, void, string | null>;
 
 const HALF = parseExact('1/2');
@@ -186,8 +189,12 @@ function* rayAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
       }
   }
   // Three sides that the figure shows equal are an equilateral triangle: the angle is sixty degrees, whatever the lengths are.
-  if (view.spend() && equilateralTriangle(structuralIndex(view.snapshot()), [at, a, b]))
-    yield row({ kind: 'angle.equilateral', at, a, b }, [length(at, a), length(at, b), length(a, b)]);
+  if (view.spend() && equilateralTriangle(structuralIndex(view.snapshot()), [at, a, b])) {
+    const binding = { kind: 'angle.equilateral' as const, at, a, b };
+    const squares = squareDiagonalTriangle([at, a, b], view.factsOfKinds?.('square') ?? []);
+    if (squares) yield row(binding, squares);
+    yield row(binding, [length(at, a), length(at, b), length(a, b)]);
+  }
   // A base angle of an isosceles triangle is the angle of its leg with the half of the base: the median to the base is its altitude.
   for (const [apex, base] of [
     [a, b],
@@ -207,15 +214,104 @@ function* rayAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
   if (view.spend()) yield row({ kind: 'angle.cosine', at, a, b }, [length(at, a), length(at, b), length(a, b)]);
 }
 
+/** A stated division already supplies the carrier for its subsegments. An auxiliary midpoint may have
+ * been built for another purpose, e.g. as the foot in a normal section, so keep its ordinary discovery order. */
+function* subsegmentDirections(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'orthogonal-directions' && goal.kind !== 'parallel-directions') return;
+  // Prioritize the carrier of a named line in the question. For other roots, e.g. an area with an
+  // already constructed altitude, the generic inverse remains free to use the original foot.
+  const namedLines = view.requestedGoals?.().flatMap((root) => {
+    if (root.kind === 'angle' && root.target.kind === 'lines') return [root.target.first, root.target.second];
+    if (root.kind === 'parallel-directions' || root.kind === 'orthogonal-directions') return [root.first, root.second];
+    return [];
+  });
+  if (!namedLines?.length) return;
+  const snapshot = view.snapshot();
+  for (const [part, other] of [
+    [goal.first, goal.second],
+    [goal.second, goal.first],
+  ] as const) {
+    for (const point of part) {
+      const record = snapshot.points[point];
+      if (record?.origin !== 'given' || !namedLines.some((line) => line.includes(point))) continue;
+      const definition = record.definition;
+      if (definition.kind !== 'division' && definition.kind !== 'midpoint') continue;
+      const carrier = canonicalLine([definition.a, definition.b]);
+      if (!part.some((end) => carrier.includes(end)) || !holds(snapshot, goal)) continue;
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      const sameDirection: Claim = { kind: 'parallel-directions', first: part, second: carrier };
+      yield row(
+        { kind: 'parallel.on-line', first: part, second: carrier },
+        part.map((end) => on(end, carrier)),
+      );
+      if (other.every((end) => carrier.includes(end))) continue;
+      if (goal.kind === 'parallel-directions')
+        yield row({ kind: 'parallel.transitive', first: part, via: carrier, second: other }, [
+          sameDirection,
+          { kind: 'parallel-directions', first: carrier, second: other },
+        ]);
+      else
+        yield row({ kind: 'parallel.perpendicular-transfer', first: carrier, second: part, normal: other }, [
+          sameDirection,
+          orthogonal(carrier, other),
+        ]);
+    }
+  }
+}
+
 function* perpendiculars(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'orthogonal-directions' || !holds(view.snapshot(), goal)) return;
   const snapshot = view.snapshot(),
     index = structuralIndex(snapshot);
+  const angleLines = view
+    .requestedGoals?.()
+    .flatMap((root) => (root.kind === 'angle' && root.target.kind === 'lines' ? [root.target.first, root.target.second] : []));
   for (const [ray, carrier] of [
     [goal.first, goal.second],
     [goal.second, goal.first],
   ] as const) {
+    // A normal edge and its authored subsegments are perpendicular to the face diagonals.
+    // A constructed axis first needs its own foot.
+    for (const normal of index.structure.normals) {
+      if (normal.foot === 'centre') continue;
+      if (!ray.every((end) => normal.line.includes(end))) {
+        if (!ray.some((end) => normal.line.includes(end) && snapshot.points[end]?.origin === 'given')) continue;
+        const placed = ray.find((end) => !normal.line.includes(end));
+        const record = placed ? snapshot.points[placed] : undefined;
+        const definition = record?.definition;
+        if (
+          !record ||
+          record.origin !== 'given' ||
+          (definition?.kind !== 'division' && definition?.kind !== 'midpoint') ||
+          ![definition.a, definition.b].every((end) => normal.line.includes(end))
+        )
+          continue;
+        if (
+          !view.requestedGoals?.().some((root) => {
+            if (root.kind !== 'angle' || root.target.kind !== 'line-plane') return false;
+            const { line, plane } = root.target;
+            return line.includes(placed!) && line.some((point) => holds(snapshot, inside(point, plane)));
+          })
+        )
+          continue;
+      }
+      const [a, b] = carrier.map((point) => normal.ring.indexOf(point));
+      const gap = Math.abs(a - b);
+      if (a < 0 || b < 0 || gap <= 1 || gap === normal.ring.length - 1) continue;
+      // For a line angle, prioritize this right triangle only when the normal gives a requested
+      // direction. Two oblique lines otherwise open incidental triangles around every face diagonal.
+      if (angleLines?.length && !angleLines.some((line) => holds(snapshot, { kind: 'parallel-directions', first: line, second: ray })))
+        continue;
+      const plane = Object.keys(snapshot.planes).find((id) => planeTriple(snapshot, id)?.every((end) => normal.ring.includes(end)));
+      if (!plane) continue;
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      yield row({ kind: 'perpendicular.plane-direction', normal: ray, line: carrier, plane }, [
+        { kind: 'line-perp-plane', line: ray, plane },
+        { kind: 'line-in-plane', line: carrier, plane },
+      ]);
+    }
     for (const foot of ray) {
       if (!view.spend()) return;
       if (!holds(snapshot, on(foot, carrier))) continue;
@@ -309,13 +405,18 @@ function* incidence(view: IncrementalGeometryView): IncrementalGeometryCursor {
     const carriers = new Set<string>();
     for (const witness of definition ? definitionOutputs(goal.point, definition) : []) {
       while (!view.spend()) yield { kind: 'checkpoint' };
-      if (witness.kind !== 'on-line' || witness.point !== goal.point ||
-        !witness.line.every((point) => holds(snapshot, inside(point, goal.plane)))) continue;
+      if (
+        witness.kind !== 'on-line' ||
+        witness.point !== goal.point ||
+        !witness.line.every((point) => holds(snapshot, inside(point, goal.plane)))
+      )
+        continue;
       const key = stableKey(canonicalLine(witness.line));
       if (carriers.has(key)) continue;
       carriers.add(key);
       yield row({ kind: 'incidence.point-on-contained-line', point: goal.point, line: witness.line, plane: goal.plane }, [
-        witness, { kind: 'line-in-plane', line: witness.line, plane: goal.plane },
+        witness,
+        { kind: 'line-in-plane', line: witness.line, plane: goal.plane },
       ]);
     }
     const anchors = planeAnchors(snapshot, goal.plane);
@@ -496,28 +597,42 @@ function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCu
     for (let a = 0; a < anchors.length; a++)
       for (let b = a + 1; b < anchors.length; b++) {
         if (!view.spend()) return;
-        const second = canonicalLine([anchors[a], anchors[b]]), key = stableKey(second);
+        const second = canonicalLine([anchors[a], anchors[b]]),
+          key = stableKey(second);
         if (normalRoles.has(key) || !holds(snapshot, { kind: 'line-in-plane', line: second, plane: goal.plane })) continue;
         normalRoles.add(key);
         let normalRole = false;
         for (const ground of Object.keys(snapshot.planes)) {
           if (!view.spend()) return;
-          if (ground !== goal.plane && holds(snapshot, { kind: 'line-perp-plane', line: second, plane: ground }) &&
-            holds(snapshot, { kind: 'line-in-plane', line: goal.line, plane: ground })) { normalRole = true; break; }
+          if (
+            ground !== goal.plane &&
+            holds(snapshot, { kind: 'line-perp-plane', line: second, plane: ground }) &&
+            holds(snapshot, { kind: 'line-in-plane', line: goal.line, plane: ground })
+          ) {
+            normalRole = true;
+            break;
+          }
         }
         if (!normalRole) continue;
         for (const intersection of second)
           for (const end of points) {
             if (!view.spend()) return;
             const first = canonicalLine([intersection, end]);
-            if (end === intersection || !holds(snapshot, inside(end, goal.plane)) ||
-              !holds(snapshot, orthogonal(goal.line, first)) || !direction(snapshot, first) ||
-              vIsZero(vCross(direction(snapshot, first)!, direction(snapshot, second)!))) continue;
+            if (
+              end === intersection ||
+              !holds(snapshot, inside(end, goal.plane)) ||
+              !holds(snapshot, orthogonal(goal.line, first)) ||
+              !direction(snapshot, first) ||
+              vIsZero(vCross(direction(snapshot, first)!, direction(snapshot, second)!))
+            )
+              continue;
             yield row({ kind: 'perpendicular.two-directions', line: goal.line, first, second, plane: goal.plane, intersection }, [
-              orthogonal(goal.line, first), orthogonal(goal.line, second),
+              orthogonal(goal.line, first),
+              orthogonal(goal.line, second),
               { kind: 'line-in-plane', line: first, plane: goal.plane },
               { kind: 'line-in-plane', line: second, plane: goal.plane },
-              on(intersection, first), on(intersection, second),
+              on(intersection, first),
+              on(intersection, second),
             ]);
           }
       }
@@ -587,6 +702,7 @@ function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCu
 
 /** Original checkers admit every proposed row after its ordered premises become available. */
 export function* incrementalGeometry(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  yield* subsegmentDirections(view);
   if (view.goal.kind === 'angle') {
     if (view.goal.target.kind === 'planes') yield* planeAngles(view);
     else if (view.goal.target.kind === 'dihedral') yield* linearDihedrals(view);

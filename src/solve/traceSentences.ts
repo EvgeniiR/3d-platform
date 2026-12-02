@@ -10,8 +10,8 @@ import {
   type TraceEdgePlaceEvent,
 } from './templates/traceRelations';
 import { displayName } from '../math/format';
-import { radIsZero, radSign } from '../math/rad';
-import { type V3, vDot, vEq, vSub } from '../math/vec3';
+import { radIsZero } from '../math/rad';
+import { beyondEdge, type V3, vDot, vEq, vSub } from '../math/vec3';
 import { type CarrierRef } from './planarRatio';
 import { type GivenPlane, type StepView } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, TraceContext } from './traceTypes';
@@ -125,7 +125,7 @@ export function carrierRef(face: Face): CarrierRef {
  * a face through another edge of that face whose line also passes through it, so the
  * edge is looked up on the face being argued about rather than copied from the point.
  */
-function edgeIn(intro: Introduced, face: Face): FaceEdge | null {
+export function edgeIn(intro: Introduced, face: Face): FaceEdge | null {
   if (intro.vertex) return null;
   const where = intro.given?.memberships.get(face.index);
   if (where) return where.kind === 'edge' || where.kind === 'edge-line' ? where.edge : null;
@@ -146,18 +146,9 @@ export function carrierEvent(face: Face): TraceCarrierRole {
 }
 export function edgePlaceEvent(intro: Introduced, face: Face): TraceEdgePlaceEvent | null {
   const edge = edgeIn(intro, face);
-  return edge
-    ? {
-        point: intro.label,
-        edge: edge.name,
-        diagonal: !!edge.diagonal,
-        beyond: withinSegment(edge, intro.at)
-          ? null
-          : radSign(vDot(vSub(intro.at, edge.from), vSub(edge.to, edge.from))) < 0
-            ? edge.fromName
-            : edge.toName,
-      }
-    : null;
+  if (!edge) return null;
+  const end = beyondEdge(edge, intro.at);
+  return { point: intro.label, edge: edge.name, diagonal: !!edge.diagonal, beyond: end ? edge[`${end}Name`] : null };
 }
 export function membershipEvent(intro: Introduced, face: Face): TraceMembershipEvent {
   const edge = edgeIn(intro, face);

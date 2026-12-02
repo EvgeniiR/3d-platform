@@ -93,6 +93,9 @@ function requirePresentationApplication(app: CoordinateApplication, layout: Coor
     case 'area.from-parallelogram':
       requireThat(app.output.kind === 'area', 'parallelogram area output mismatch');
       return;
+    case 'area.from-axis-trapezoid':
+      requireThat(app.output.kind === 'area' && !!app.output.trapezoid, 'trapezoid area output mismatch');
+      return;
     default:
       requireCoordinateC1Application(app);
   }
@@ -522,6 +525,8 @@ function wholeRows(
     case 'vector.sum':
       if (c2) return [row(2, [...vector(0), ...vector(1)]), row(1, own)];
       return [row(2), row(2, [...vector(0), ...vector(1)]), row(1, own)];
+    case 'area.from-axis-trapezoid':
+      return [row(), row(2), row(2), row(2, own.slice(1))];
     case 'area.from-parallelogram':
     case 'area.from-cross': {
       const v = vector(1);

@@ -38,6 +38,15 @@ describe('the teaching corpus covers supported questions and figures', () => {
         if (!result.ok) continue;
         expect(result.solution.answerTex).toBe(`V = ${lengthAnswer(exactValue(parseExact(`120*(${scale})^3`)))}`);
         expect(result.solution.warnings).toEqual([]);
+        expect(result.solution.steps.map((step) => step.id)).toEqual([
+          'coordinate-trapezoid-height',
+          'polyhedron-base-area',
+          'polyhedron-volume',
+        ]);
+        const rows = result.solution.steps.flatMap((step) => step.lines);
+        expect(rows).toContain('y_{C}=y_{D}=k');
+        expect(rows).toContain('S_{ABCD}=\\dfrac{AB+CD}{2}\\cdot k');
+        expect(result.solution.steps[0].cues.filter((cue) => cue.kind === 'angle')).toHaveLength(2);
       }
     }
   });

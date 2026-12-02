@@ -9,7 +9,7 @@ import { parseExact as q } from '../../math/parse';
 import { RAD_ONE, radEq, radMul, radSub } from '../../math/rad';
 import { v3, vScale } from '../../math/vec3';
 import { line, orthogonal } from './pilotIncidence';
-import { constructionDivision, regularCentre, regularRadius, regularSideAltitude } from './regularMetric';
+import { constructionDivision, equilateralMedianAngle, regularCentre, regularRadius, regularSideAltitude } from './regularMetric';
 import { fragmentFixture } from '../templates/dihedralRealization.testSupport';
 
 function fixture(n: number, scale: string, rotation = 0, sign = 1) {
@@ -75,6 +75,28 @@ function checked(rule: RuleSpec, snapshot: ProofSnapshot, binding: RuleBinding, 
 const div = (point: string, a: string, b: string, t: string): Claim => ({ kind: 'division', point, a, b, t: q(t) });
 
 describe('regular polygon metric rules', () => {
+  it('bisects a sixty-degree angle only from an equilateral triangle and the midpoint of its opposite side', () => {
+    for (let rotation = 0; rotation < 3; rotation++) {
+      const f = fixture(3, 'sqrt(2)', rotation);
+      const [at, side, other] = f.cycle;
+      const regular: Claim = { kind: 'regular-polygon', cycle: f.cycle };
+      const binding = { kind: 'angle.equilateral-median', at, side, other, midpoint: f.midpoint } as const;
+      for (const [a, b] of [
+        [side, other],
+        [other, side],
+      ]) {
+        const [angle] = checked(equilateralMedianAngle, f.snapshot(), binding, [regular, div(f.midpoint, a, b, '1/2')]);
+        expect(angle).toMatchObject({
+          kind: 'angle',
+          target: { kind: 'rays', at, first: side, second: f.midpoint },
+          value: { cosSign: 1, cosSquared: q('3/4') },
+        });
+        expect(equilateralMedianAngle.check(f.snapshot(), binding, [regular, div(f.midpoint, a, b, '1/3')])).toBeNull();
+        expect(equilateralMedianAngle.check(f.snapshot(), binding, [regular, div(f.midpoint, at, b, '1/2')])).toBeNull();
+      }
+    }
+  });
+
   it('derives centres and both radii over positive rational/radical scales and every cycle symmetry', () => {
     for (const n of [3, 4, 6])
       for (const scale of ['1/7', '1', '11/3', 'sqrt(2)', '1+sqrt(3)'])

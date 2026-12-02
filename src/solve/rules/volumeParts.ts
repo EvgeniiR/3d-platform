@@ -2,8 +2,8 @@
 import { RAD_ONE, radDiv, radMul, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView, Tetra, Triple } from '../claim/types';
-import { existence, findClaim, makeRule, result, sameLine } from './pilotIncidence';
-import { volumePartVertices } from './partVertices';
+import { existence, findClaim, makeRule, result } from './pilotIncidence';
+import { cutEdgeShares, volumePartVertices } from './partVertices';
 export { volumePartVertices } from './partVertices';
 import { volumePartOutputs, partBindingDependencies } from './partSchemas';
 import { definitionEvidenceKinds } from '../definitions/declarations';
@@ -37,18 +37,7 @@ function* requested<K extends RuleId>(view: RuleView, kind: K): Iterable<Extract
   }
 }
 export function volumeCutDivisions(tetra: Tetra, cut: Triple, facts: readonly Claim[]) {
-  if (!validCut(tetra, cut)) return null;
-  const divisions: Extract<Claim, { kind: 'division' }>[] = [];
-  const shares: Rad[] = [];
-  for (let i = 0; i < 3; i++) {
-    const claim = findClaim(facts, 'division', (claim) => claim.point === cut[i] && sameLine([claim.a, claim.b], [tetra[0], tetra[i + 1]]));
-    if (!claim) return null;
-    const t = claim.a === tetra[0] ? claim.t : radSub(RAD_ONE, claim.t);
-    if (radSign(t) <= 0 || radSign(radSub(RAD_ONE, t)) <= 0) return null;
-    divisions.push(claim);
-    shares.push(t);
-  }
-  return { divisions, shares };
+  return validCut(tetra, cut) ? cutEdgeShares(tetra[0], tetra.slice(1), cut, facts) : null;
 }
 
 export const volumeSelectedTetrahedron = makeRule({

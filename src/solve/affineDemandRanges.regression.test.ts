@@ -45,6 +45,56 @@ function plainLength(from: Pt, to: Pt): number {
 }
 
 describe('affine vector demand ranges', () => {
+  it('reads the common centroid from any three opposite face centres of a deformed tetrahedron', () => {
+    const faces = [
+      ['B', 'C', 'D'],
+      ['A', 'C', 'D'],
+      ['A', 'B', 'D'],
+      ['A', 'B', 'C'],
+    ];
+    const vertices = ['A', 'B', 'C', 'D'];
+    for (const shear of [-5, 0, 7])
+      for (const height of [-3, 2, 9])
+        for (const reverse of [false, true]) {
+          let scene = deformedTetrahedron(shear, height, reverse);
+          faces.forEach((refs, i) => {
+            scene = append(scene, `M${i + 1}`, {
+              kind: 'face-center',
+              refs: reverse ? [...refs].reverse() : refs,
+              definition: 'triangle-medians',
+            });
+          });
+          for (const omitted of vertices) {
+            const segments = vertices.flatMap((vertex, i) => (vertex === omitted ? [] : [[vertex, `M${i + 1}`]]));
+            const input = data(scene, { s1: segments[0], s2: segments[1], s3: segments[2] });
+            const result = solveAffineVectorDemand('prove-segments-concurrent', input);
+            expect(result?.ok).toBe(true);
+            if (!result?.ok) continue;
+            expect(result.solution.steps.map(({ id }) => id)).toEqual(['affine-concurrent-meeting', 'affine-concurrent-ratios']);
+            expect(result.solution.answerTex.match(/3:1/g)).toHaveLength(3);
+          }
+        }
+  });
+
+  it('uses a single affine plane equation across box dimensions and both segment orders', () => {
+    for (const a of ['2', '3', '7/2'])
+      for (const b of ['3/2', '5'])
+        for (const c of ['1', '9'])
+          for (const reverse of [false, true]) {
+            const scene = templateScene('box', { a, b, c });
+            const slots = reverse
+              ? { plane: ['C1', 'D', 'A1'], from: ['D1'], to: ['B'] }
+              : { plane: ['A1', 'D', 'C1'], from: ['B'], to: ['D1'] };
+            const result = solveAffineVectorDemand('segment-plane-ratio', data(scene, slots));
+            expect(result?.ok).toBe(true);
+            if (!result?.ok) continue;
+            const [, meeting, ratio] = result.solution.steps;
+            expect(meeting.lines[0]).toContain('x-y-z');
+            expect(meeting.lines.at(-1)).toContain(reverse ? '\\dfrac{1}{3}' : '\\dfrac{2}{3}');
+            expect(ratio.lines.at(-1)).toMatch(reverse ? /=1:2$/ : /=2:1$/);
+          }
+  });
+
   it('keeps centroid and median-intersection ratios over nonregular tetrahedron shapes and basis orders', () => {
     for (let shear = -5; shear <= 5; shear += 1)
       for (const height of [-7, -2, 1, 4, 9])
@@ -103,6 +153,39 @@ describe('affine vector demand ranges', () => {
           expect(radToNumber(radDiv(share, radSub(RAD_ONE, share))!)).toBeCloseTo(numerator / (denominator - numerator), 12);
         }
   });
+  it('reads three axis intercepts in a tetrahedron from either end of a cut segment', () => {
+    for (const [share, ratio] of [
+      ['1/2', '18:13'],
+      ['1', '18:7'],
+      ['-10', '45:1'],
+      ['-1', ''],
+    ] as const)
+      for (const reversed of [false, true]) {
+        let scene = deformedTetrahedron(3, -5, reversed);
+        scene = append(scene, 'G', { kind: 'face-center', refs: ['A', 'B', 'C'], definition: 'triangle-medians' });
+        scene = append(scene, 'U', { kind: 'on-line', a: 'D', b: 'A', t: share });
+        scene = append(scene, 'V', { kind: 'ratio', a: 'B', b: 'D', m: '1', n: '2' });
+        scene = append(scene, 'W', { kind: 'ratio', a: 'D', b: 'C', m: '3', n: '2' });
+        const input = data(scene, {
+          from: [reversed ? 'G' : 'D'],
+          to: [reversed ? 'D' : 'G'],
+          plane: reversed ? ['W', 'V', 'U'] : ['U', 'V', 'W'],
+        });
+        const result = solveAffineVectorDemand('segment-plane-ratio', input);
+        if (share === '-1') {
+          // The ray meets this plane beyond G, outside the requested segment.
+          expect(result).toBeNull();
+          continue;
+        }
+        expect(result?.ok).toBe(true);
+        if (!result?.ok) continue;
+        const step = result.solution.steps.find((s) => s.id === 'affine-plane-meeting')!;
+        expect(step.lines[0]).toMatch(/x.*y.*z=/);
+        expect(step.lines.join(' ')).toContain(reversed ? '(1-t)' : 't');
+        expect(step.lines.join(' ')).not.toContain('s=');
+        expect(result.solution.answerTex).toContain(reversed ? ratio.split(':').reverse().join(':') : ratio);
+      }
+  });
   it('uses prism source translations across lengths, heights, origins and reversed cutting directions', () => {
     for (const side of ['2', '5', '7/3'])
       for (const height of ['1', '4', '11/2'])
@@ -122,5 +205,38 @@ describe('affine vector demand ranges', () => {
             expect(result?.ok).toBe(true);
             if (result?.ok) expect(result.solution.answerTex).toContain('1:1');
           }
+  });
+  it('uses the one changing coordinate for planes parallel to two affine axes', () => {
+    const vertices = ['B', 'D', 'A1'];
+    const axes = ['x', 'y', 'z'];
+    for (const [index, end] of vertices.entries()) {
+      const directions = vertices.filter((other) => other !== end);
+      for (const [m, n] of [
+        ['1', '2'],
+        ['3', '2'],
+        ['2', '7'],
+      ]) {
+        const scene = append(templateScene('box', { a: '6', b: '5', c: '7' }), 'P', { kind: 'ratio', a: 'A', b: end, m, n });
+        for (const reverse of [false, true]) {
+          const ends = [...directions.slice(0, 1), 'C1'];
+          if (reverse) ends.reverse();
+          const input = data(scene, { from: [ends[0]], to: [ends[1]] });
+          const plane = givenPlane(
+            { refs: ['P', 'A', directions[0], 'A', directions[1]], form: 'parallel-lines' },
+            new Map(input.allPoints!.map((point) => [point.id, point])),
+          );
+          if (typeof plane === 'string') throw new Error(plane);
+          const result = solveAffineVectorDemand('segment-plane-ratio', { ...input, planes: { plane } });
+          expect(result?.ok).toBe(true);
+          if (!result?.ok) continue;
+          expect(result.solution.steps.map(({ id }) => id)).toEqual(['affine-basis', 'affine-plane-meeting', 'affine-division-ratio']);
+          expect(result.solution.steps[0].lines[1]).toContain(`${axes[index]}(P)`);
+          const step = result.solution.steps.find(({ id }) => id === 'affine-plane-meeting')!;
+          expect(step.lines[0]).toMatch(new RegExp(`^${axes[index]}=`));
+          expect(step.lines.join(' ')).not.toMatch(/s=|r=/);
+          expect(result.solution.answerTex).toContain(reverse ? `${n}:${m}` : `${m}:${n}`);
+        }
+      }
+    }
   });
 });

@@ -329,6 +329,9 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         pyramid(b.base, b.apex);
         segment([b.apex, b.foot], 'result');
         break;
+      case 'solid.pyramid-stated-height-volume':
+        pyramid(b.base, b.apex);
+        break;
       case 'volume.bipyramid-partition':
       case 'volume.bipyramid-sum':
         pyramid(b.equator, b.poles[0], 'a');

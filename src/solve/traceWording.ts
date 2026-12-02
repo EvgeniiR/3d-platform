@@ -1,13 +1,12 @@
 import { crossLines } from '../geometry/cross';
 import { plainName } from '../math/format';
 import { radIsZero, radSign } from '../math/rad';
-import { type V3, vDot, vEq, vSub } from '../math/vec3';
-import { type PolygonLabel } from './helpers';
+import { beyondEdge, type V3, vDot, vEq, vSub } from '../math/vec3';
 import { type StepKind } from './routes';
 import { type Cue } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, Trace, TraceLine, WalkState } from './traceTypes';
 import { onLine, pointKey, withinSegment } from './traceFaces';
-import { carrierEvent, edgePlaceEvent, membershipEvent, premiseEvent, parallelogramLandingEvent, onFace } from './traceSentences';
+import { carrierEvent, edgeIn, edgePlaceEvent, membershipEvent, premiseEvent, parallelogramLandingEvent, onFace } from './traceSentences';
 import { foldTraceText, renderTraceCrossing, renderTraceSection, renderTraceFace, type TraceFaceReason } from './templates/traceDrawings';
 import { inAlpha } from './traceDirections';
 import { faceOf } from './traceReach';
@@ -22,6 +21,27 @@ import { Direction } from './traceTypes';
 /** The most continuations of edges one drawn trace's step marks beside its own (`mergeInto`). */
 const MAX_MERGES = 2;
 
+function edgeCue(edge: FaceEdge, point: Introduced, beyond: 'from' | 'to' | null): Cue {
+  if (!beyond) return { kind: 'segment', from: edge.from, to: edge.to, color: 'b', label: edge.name.display };
+  return {
+    kind: 'segment',
+    from: edge[beyond],
+    to: point.at,
+    color: 'b',
+    dashed: true,
+    label: edge[`${beyond}Name`].display + point.label.display,
+  };
+}
+
+/** The active trace owns the edge extensions that locate both known and newly found exterior points. */
+function edgeExtensions(face: Face, points: readonly Introduced[]): Cue[] {
+  return points.flatMap((point) => {
+    const edge = edgeIn(point, face);
+    const end = edge && beyondEdge(edge, point.at);
+    return edge && end ? [edgeCue(edge, point, end)] : [];
+  });
+}
+
 /**
  * Marks the continuation of `edge` to the point `point` of a drawn trace in the step that
  * drew it, instead of a step of its own: one more formula, one clause, the two dashed
@@ -30,14 +50,7 @@ const MAX_MERGES = 2;
  * The point is not declared by the step (`defines` names what the step itself built),
  * since it is marked where it is first shown.
  */
-function mergeInto(
-  w: WalkState,
-  recipe: Trace,
-  edge: FaceEdge,
-  point: Introduced,
-  nearerEnd: { at: V3; name: PolygonLabel },
-  inside = false,
-): boolean {
+function mergeInto(w: WalkState, recipe: Trace, edge: FaceEdge, point: Introduced, beyond: 'from' | 'to' | null, inside = false): boolean {
   const { board } = recipe;
   // A diagonal crossed inside the face needs no continuation, only its meeting with the trace.
   if (board.merged >= MAX_MERGES) return false;
@@ -58,16 +71,7 @@ function mergeInto(
   board.step.note = folded.note;
   board.step.cues.push(
     { kind: 'segment', from: nearest.at, to: point.at, color: 'a', dashed: true },
-    inside
-      ? { kind: 'segment', from: edge.from, to: edge.to, color: 'b', label: edge.name.display }
-      : {
-          kind: 'segment',
-          from: nearerEnd.at,
-          to: point.at,
-          color: 'b',
-          dashed: true,
-          label: `${nearerEnd.name.display}${point.label.display}`,
-        },
+    edgeCue(edge, point, beyond),
     pointCue(point, 'result'),
   );
   for (const entry of w.built) if (entry.intro === point) entry.point.stepId = board.step.id;
@@ -99,11 +103,10 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
   const traceDisplay = recipe.display;
   const [lo, hi] = extremes(recipe.extent, direction);
   const nearestOnTrace = radSign(vDot(vSub(at, lo.at), direction)) < 0 ? lo : hi;
-  const beyondTo = radSign(vDot(vSub(at, edge.to), vSub(edge.to, edge.from))) > 0;
-  const nearerEnd = beyondTo ? { at: edge.to, name: edge.toName } : { at: edge.from, name: edge.fromName };
+  const beyond = beyondEdge(edge, at);
   const side = w.ctx.sideOf.get(source.index);
   recipe.extent.push(point);
-  if (!point.vertex && mergeInto(w, recipe, edge, point, nearerEnd, inside)) return point;
+  if (!point.vertex && mergeInto(w, recipe, edge, point, beyond, inside)) return point;
   if (point.vertex) {
     w.shape.push('listing');
     const through = renderTraceCrossing({
@@ -135,9 +138,9 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
     source: carrierEvent(source),
     other: carrierEvent(other),
     inside,
-    nearer: nearerEnd.name,
+    nearer: beyond ? edge[`${beyond}Name`] : edge.fromName,
     point: point.label,
-    edge: { point: point.label, edge: edge.name, diagonal: !!edge.diagonal, beyond: withinSegment(edge, at) ? null : nearerEnd.name },
+    edge: { point: point.label, edge: edge.name, diagonal: !!edge.diagonal, beyond: beyond ? edge[`${beyond}Name`] : null },
     contextCues: [],
     contentCues: [
       outline(source),
@@ -146,16 +149,7 @@ export function continueEdge(w: WalkState, source: Face, edge: FaceEdge, at: V3,
         ? [{ kind: 'segment', from: side[0], to: side[1], color: 'result' } as Cue]
         : [{ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true } as Cue]),
       { kind: 'segment', from: nearestOnTrace.at, to: at, color: 'a', dashed: true },
-      inside
-        ? { kind: 'segment', from: edge.from, to: edge.to, color: 'b', label: edge.name.display }
-        : {
-            kind: 'segment',
-            from: nearerEnd.at,
-            to: at,
-            color: 'b',
-            dashed: true,
-            label: `${nearerEnd.name.display}${point.label.display}`,
-          },
+      edgeCue(edge, point, beyond),
       pointCue(point, 'result'),
     ],
     defines: point.label.display,
@@ -222,6 +216,7 @@ export function drawSection(
   const extent = [...ready, ...hits.map((hit) => hit.point)];
   const [lo, hi] = extremes(extent, direction);
   cues.push(
+    ...edgeExtensions(section, extent),
     { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true },
     ...ready.map((point) => pointCue(point, 'a')),
     ...hits.map((hit) => pointCue(hit.point, 'result')),
@@ -335,7 +330,7 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
   const spans = side && ((vEq(lo.at, side[0]) && vEq(hi.at, side[1])) || (vEq(lo.at, side[1]) && vEq(hi.at, side[0])));
   if (!spans) cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true });
   if (side) cues.push({ kind: 'segment', from: side[0], to: side[1], color: 'result', label: sideName });
-  cues.push(...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
+  cues.push(...edgeExtensions(face, extent), ...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
   const step = renderTraceFace({
     kind: 'face-trace',
     id: `traces-face-${plainName(face.name.display)}`,

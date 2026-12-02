@@ -152,7 +152,7 @@ export function solveOrdinarySectionConstruction(input: SolveInput, options: Sec
           ? [{ kind: 'section-boundary' as const, plane: claim.plane, cycle: claim.cycle }]
           : [],
       ),
-    discoveryProducers: [sectionBoundaryProducer(source)],
+    discoveryProducers: [sectionBoundaryProducer(source, 'construction')],
     sourceIdentity: sectionSourceIdentity,
     refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
     limits: { ...options.limits, goalCorners: source.inventory.goalCorners },

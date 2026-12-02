@@ -59,11 +59,13 @@ describe('source-bound affine vector demands', () => {
         expect(result?.ok).toBe(true);
         if (!result?.ok) continue;
         expect(result.solution.answerTex).toContain('1:3');
-        expect(result.solution.steps.map((step) => step.id)).toEqual([
-          'affine-basis',
-          'affine-derive-K',
-          'affine-derive-L',
-          'affine-collinear-vectors',
+        expect(result.solution.steps.map((step) => step.id)).toEqual(['affine-basis', 'affine-derive-K', 'affine-collinear-vectors']);
+        const centers = result.solution.steps[1].lines;
+        expect(centers).toEqual([
+          'K=\\dfrac{B+C+D}{3}',
+          'K=\\left(\\dfrac{1}{3};\\ \\dfrac{1}{3};\\ \\dfrac{1}{3}\\right)',
+          'L=\\dfrac{A+C+D}{3}',
+          'L=\\left(0;\\ \\dfrac{1}{3};\\ \\dfrac{1}{3}\\right)',
         ]);
         expect(result.solution.steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/sqrt|sin|cos/);
         expect(result.solution.cues.every((cue) => cue.kind === 'vector')).toBe(true);
@@ -85,7 +87,26 @@ describe('source-bound affine vector demands', () => {
     if (!result?.ok) return;
     expect(result.solution.answerTex).toContain('2:5');
     expect(result.solution.steps.some((step) => step.id === 'affine-derive-P')).toBe(true);
-    expect(result.solution.steps.some((step) => step.id === 'affine-derive-Q')).toBe(true);
+    const meeting = result.solution.steps.find((step) => step.id === 'affine-derive-Q')!;
+    expect(meeting.lines).toHaveLength(2);
+    expect(meeting.lines[1]).toContain('\\overrightarrow{QP}=\\dfrac{2}{5}\\,\\overrightarrow{CM}');
+    for (const first of [
+      ['P', 'Q'],
+      ['Q', 'P'],
+    ])
+      for (const second of [
+        ['C', 'M'],
+        ['M', 'C'],
+      ]) {
+        const oriented = solveAffineVectorDemand('segment-ratio', input(scene, { s1: first, s2: second }));
+        expect(oriented?.ok).toBe(true);
+        if (!oriented?.ok) continue;
+        const sign = (first[0] === 'P') === (second[0] === 'C') ? '-' : '';
+        expect(oriented.solution.steps.at(-1)?.lines[0]).toBe(
+          `\\overrightarrow{${first.join('')}}=${sign}\\dfrac{2}{5}\\,\\overrightarrow{${second.join('')}}`,
+        );
+        expect(oriented.solution.answerTex).toContain('2:5');
+      }
     const [p, q] = data.slots.s1,
       [c, m] = data.slots.s2;
     expect(vEq(vSub(q.position, p.position), vScale(vSub(m.position, c.position), radFromRat(rat(-2n, 5n))))).toBe(true);
@@ -131,7 +152,8 @@ describe('source-bound affine vector demands', () => {
     );
     expect(parallel?.ok).toBe(true);
     if (parallel?.ok) {
-      expect(parallel.solution.steps.at(-1)?.id).toBe('affine-point-off-plane');
+      expect(parallel.solution.steps.at(-1)?.lines).toEqual(['O_{1}O_{2}O_{3}:\\quad z=\\dfrac{1}{2}', 'ABC:\\quad z=0']);
+      expect(parallel.solution.steps.find((step) => step.id === 'affine-derive-O1')?.lines).toHaveLength(6);
       expect(parallel.solution.steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/sqrt|\\\\vec\{n/);
     }
     const stale = structuredClone(scene);

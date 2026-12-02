@@ -38,6 +38,35 @@ function inputOf(templateId: string, params: Record<string, string>): SolveInput
 }
 
 describe('exact general-base volumes by the coordinate and the geometric argument', () => {
+  it.each(['general-triangular-pyramid', 'general-tetrahedron'])(
+    'uses the original volume to establish the missing right-pyramid dimension for %s',
+    (id) => {
+      const dimensions = { a: '3', b: '4', h: '5', angle: '90', foot: 'A' };
+      const measure = (params: Record<string, string>) => {
+        const outcome = solve('solid-volume', { ...inputOf(id, params), method: 'coordinate' });
+        if (!outcome.ok) throw Error(outcome.error);
+        expect(outcome.solution.answerTex).toBe('V = 10');
+        return outcome.solution.steps;
+      };
+      const direct = measure(dimensions);
+      expect(direct.map((step) => step.id)).toEqual(['polyhedron-base-area', 'polyhedron-volume']);
+      for (const [unknown, symbol, value] of [
+        ['a', '\\ell', '3'],
+        ['b', 'b', '4'],
+        ['h', 'h', '5'],
+      ]) {
+        const steps = measure({ ...dimensions, [unknown]: 'invalid inactive dimension', volumeUnknown: unknown, volume: '10' });
+        const inverse = steps.findIndex((step) => step.id === 'template-inverse-volume');
+        const base = steps.findIndex((step) => step.id === 'coordinate-base');
+        expect(inverse, unknown).toBeGreaterThanOrEqual(0);
+        expect(inverse, unknown).toBeLessThan(base);
+        const substitution = steps[inverse].lines.at(-1);
+        expect(substitution).toContain(`${symbol}=10 : `);
+        expect(substitution?.endsWith(`=${value}`)).toBe(true);
+      }
+    },
+  );
+
   for (const [templateId, bases] of Object.entries(BASES)) {
     it(templateId, () => {
       const footParam = getTemplate(templateId)!.params.find((param) => param.key === 'foot');

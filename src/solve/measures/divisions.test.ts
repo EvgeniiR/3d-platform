@@ -93,6 +93,7 @@ describe('authored division measure roots', () => {
           'volume.affine-scale',
           'metric.isosceles-altitude',
           'metric.affine-length',
+          'metric.parallel-heights',
           'metric.pythagoras',
         ].includes(app.rule)
       )
@@ -120,6 +121,35 @@ describe('authored division measure roots', () => {
         expect(step.cues.length).toBeGreaterThan(0);
         if (locale === 'en') expect(step.note).not.toMatch(/[\u0400-\u04ff]/);
       }
+    }
+  });
+  it.each([
+    ['2/3', '1/2', '26', 'ru'],
+    ['3/4', '3/4', '34', 'ru'],
+    ['3/4', '1/4', '25', 'ru'],
+    ['-1/4', '1/4', '61', 'ru'],
+    ['-1/4', '1/4', '61', 'en'],
+  ] as const)('uses a common level on opposite directed box edges at %s and %s to prove %s in %s', (fromB, fromD1, square, locale) => {
+    setAppLocale(locale);
+    const scene = templateScene('box', { a: '6', b: '3', c: '4' });
+    scene.points.push(
+      { id: 'U', name: 'X', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'A', t: fromB } },
+      { id: 'W', name: 'Y', role: 'aux', def: { kind: 'on-line', a: 'D1', b: 'C1', t: fromD1 } },
+    );
+    const input = assembleSolveInput({ scene, taskKind: 'segment-length', slots: { segment: ['U', 'W'] } });
+    const outcome = solveMeasure('segment-length', input);
+    if (outcome.status !== 'proved') throw Error(outcome.status);
+    expect(outcome.value.squared).toEqual(parseExact(square));
+    const note = outcome.solution.steps.map((step) => step.note).join(' ');
+    const formulas = outcome.solution.steps.flatMap((step) => step.lines).join(' ');
+    expect(formulas).toMatch(/XY|YX/);
+    if (square === '25') {
+      expect(note).toContain('перенос');
+      expect(formulas).toMatch(/(?:XY|YX)=[^= ]+=5/);
+    } else {
+      expect(note).toContain(locale === 'ru' ? 'прямоугольник' : 'rectangle');
+      expect(note).toContain('⟂');
+      expect(formulas).toMatch(/(?:XY|YX)\^\{2\}=.*\^\{2\}\+.*\^\{2\}/);
     }
   });
   it('allows an actual given length as the answer and preserves ad-hoc context', () => {

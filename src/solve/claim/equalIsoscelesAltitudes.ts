@@ -1,0 +1,68 @@
+import { radEq, radFromRat } from '../../math/rad';
+import { rat } from '../../math/rational';
+import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
+import type { RuleBinding } from './types';
+
+const half = radFromRat(rat(1, 2));
+
+/** These two checked median theorems concern congruent triangles on the same base.
+ * Compare the original side premises, so matching printed heights cannot establish congruence. */
+export function equalIsoscelesAltitudes(first: SemanticInference, second: SemanticInference): boolean {
+  const x = first.binding,
+    y = second.binding;
+  if (
+    x.kind !== 'metric.isosceles-altitude' ||
+    y.kind !== 'metric.isosceles-altitude' ||
+    x.vertex === y.vertex ||
+    x.midpoint !== y.midpoint ||
+    ![y.a, y.b].includes(x.a) ||
+    ![y.a, y.b].includes(x.b)
+  )
+    return false;
+  const sides = (inference: SemanticInference, vertex: string) => {
+    const claims = inference.premises.map((premise) => premise.claim);
+    if (
+      !claims.some(
+        (d) => d.kind === 'division' && d.point === x.midpoint && [d.a, d.b].includes(x.a) && [d.a, d.b].includes(x.b) && radEq(d.t, half),
+      )
+    )
+      return;
+    return [
+      [vertex, x.a],
+      [vertex, x.b],
+      [x.a, x.b],
+    ].map(([a, b]) => {
+      const side = claims.find((c) => c.kind === 'length-sq' && c.segment.includes(a) && c.segment.includes(b));
+      return side?.kind === 'length-sq' ? side.value : undefined;
+    });
+  };
+  const firstSides = sides(first, x.vertex),
+    secondSides = sides(second, y.vertex);
+  return (
+    !!firstSides &&
+    !!secondSides &&
+    firstSides.every((value, at) => {
+      const other = secondSides[at];
+      return !!value && !!other && radEq(value, other);
+    })
+  );
+}
+
+/** A shared explanation applies only in a paragraph that prints both lengths. */
+export function pairedAltitudes(node: SemanticExplanationNode) {
+  const earlier: SemanticInference[] = [];
+  const representative = new Map<string, Extract<RuleBinding, { kind: 'metric.isosceles-altitude' }>>();
+  const explainedTogether = new Set<string>();
+  const altitudes = node.inferences.filter((inference) => inference.binding.kind === 'metric.isosceles-altitude');
+  if (altitudes.length < 2) return { representative, explainedTogether };
+  for (const owner of node.owners) {
+    const inference = altitudes.find((candidate) => candidate.owner === owner);
+    if (!inference || !node.assertions.some(({ evidence, claim }) => evidence.app === owner && claim.kind === 'length-sq')) continue;
+    const prior = earlier.find((other) => equalIsoscelesAltitudes(other, inference));
+    if (prior?.binding.kind === 'metric.isosceles-altitude') {
+      representative.set(inference.owner, prior.binding);
+      explainedTogether.add(prior.owner);
+    } else earlier.push(inference);
+  }
+  return { representative, explainedTogether };
+}

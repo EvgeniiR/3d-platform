@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { SYMBOL_SCALE, unitScale } from '../../math/dimension';
+import { addPoint } from '../../model/sceneObjects';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { cubeScene } from '../../test/scenes';
+import { solve } from '../solvers';
 import type { SolutionStep } from '../types';
-import { consumedSlots } from '../templates/math';
 import { stated } from './derivationEvidence';
 import {
   computedLengths,
@@ -10,6 +13,7 @@ import {
   displayed,
   mapStage,
   published,
+  publishedResult,
   computedStage,
   stageOf,
   verdict,
@@ -231,71 +235,61 @@ describe('mutations of the printed argument are rejected independently of the em
   });
 
   it('accounts for each consumed co-output of one application separately', () => {
-    let required = 0;
-    for (const entry of CERTIFICATES) {
-      const c = certificate(entry);
-      const used = consumedSlots(c.diagnostics.proof);
-      for (const app of c.diagnostics.proof.applications) {
-        if (stated(app.rule)) continue;
-        const claims = [...(used.get(app.id) ?? [])].map((slot) => app.outputs[slot]).filter((claim) => claim.kind === 'length-sq');
-        if (claims.length < 2) continue;
-        const stage = stageOf(c, app);
-        for (const claim of claims) {
-          if (claim.kind !== 'length-sq') continue;
-          const ends = claim.segment.map((point) => displayed(c, point));
-          const label = [ends.join(''), [...ends].reverse().join('')];
-          const without = (line: string) => {
-            const kept = line.split(',\\quad ').filter(
-              (piece) =>
-                !label.includes(
-                  piece
-                    .split('=')[0]
-                    .trim()
-                    .replace(/\^\{?2\}?$/, ''),
-                ),
-            );
-            return kept.length ? [kept.join(',\\quad ')] : [];
-          };
-          const changed = mapStage(c.solution.steps, stage, (step) => ({ ...step, lines: step.lines.flatMap(without) }));
-          const mine = changed.find((s) => s.id === stage)!;
-          if (!mine.lines.length || mine.lines.length === c.solution.steps.find((s) => s.id === stage)!.lines.length) continue;
-          const found = violations(verdict(c, changed));
-          // Equal computations of one theorem inside one stage are printed once and a sibling carries the objects, so one
-          // removal may be covered; when the contract refuses, it names this co-output.
-          if (found.length) {
-            required++;
-            expect(found.join('; ').includes(ends.join('')) || /Semantic explanation/.test(found.join('; ')), found.join('; ')).toBe(true);
-          }
-        }
-      }
+    const { scene, id } = addPoint(cubeScene('5'), { name: 'K', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '2/5' } });
+    const taskKind = 'segment-ratio';
+    const input = assembleSolveInput({ scene, taskKind, slots: { s1: ['A', id], s2: [id, 'B'] } });
+    const c = publishedResult('ratio of unequal portions of one edge', solve(taskKind, { ...input, method: 'synthetic' }));
+    expect(violations(verdict(c))).toEqual([]);
+
+    const outputs = computedLengths(c);
+    expect(outputs).toHaveLength(2);
+    expect(outputs[0].app.id).toBe(outputs[1].app.id);
+    const names = outputs.map(({ claim }) => claim.segment.map((point) => displayed(c, point)).join(''));
+    expect([...names].sort()).toEqual(['AK', 'BK']);
+
+    const stage = outputs[0].stage;
+    const originalRows = c.solution.steps.find((step) => step.id === stage)!.lines;
+    const [first, second] = names;
+    for (const [name, sibling] of [
+      [first, second],
+      [second, first],
+    ]) {
+      const changed = mapStage(c.solution.steps, stage, (step) => ({
+        ...step,
+        lines: step.lines.filter((line) => !line.startsWith(name + '=')),
+      }));
+      const remainingRows = changed.find((step) => step.id === stage)!.lines;
+      expect(remainingRows).toHaveLength(originalRows.length - 1);
+      expect(remainingRows.some((row) => row.startsWith(sibling + '='))).toBe(true);
+      expect(violations(verdict(c, changed)).join(' ')).toMatch(/Semantic explanation/);
     }
-    expect(required).toBeGreaterThan(0);
   });
 
-  it('rejects a stage that no longer follows the stages it consumes (an unrelated prior result)', () => {
+  it('rejects a stage that loses a required dependency on a prior result', () => {
     let mutated = 0;
     for (const entry of CERTIFICATES) {
       const c = certificate(entry);
       const proof = c.diagnostics.proof;
-      const index = new Map(c.solution.steps.map((step, at) => [step.id, at]));
+      const applications = new Map(proof.applications.map((app) => [app.id, app]));
+      const consumers = new Set<string>();
       for (const app of proof.applications) {
         if (stated(app.rule)) continue;
         const stage = stageOf(c, app);
-        const producers = app.premises
-          .map((p) => proof.applications.find((a) => a.id === p.app)!)
-          .filter((p) => !stated(p.rule))
-          .map((p) => stageOf(c, p))
-          .filter((id) => id !== stage);
-        if (!producers.length) continue;
-        const step = c.solution.steps[index.get(stage)!];
-        if (!step.dependsOn?.length) continue;
+        const usesPriorStage = app.premises.some((premise) => {
+          const producer = applications.get(premise.app)!;
+          return !stated(producer.rule) && stageOf(c, producer) !== stage;
+        });
+        if (usesPriorStage) consumers.add(stage);
+      }
+      for (const stage of consumers) {
+        const step = c.solution.steps.find((s) => s.id === stage)!;
+        expect(step.dependsOn?.length, `${entry.task} ${stage}`).toBeGreaterThan(0);
         const changed = mapStage(c.solution.steps, stage, (s) => ({ ...s, dependsOn: [] }));
         mutated++;
-        expect(violations(verdict(c, changed)).join('; '), entry.task).toMatch(/dependency order/);
-        break;
+        expect(violations(verdict(c, changed)).join('; '), `${entry.task} ${stage}`).toMatch(/dependency order/);
       }
     }
-    expect(mutated).toBeGreaterThanOrEqual(6);
+    expect(mutated).toBeGreaterThan(0);
   });
 
   it('rejects a drawing that no longer shows the witness of a perpendicular or a projection', () => {

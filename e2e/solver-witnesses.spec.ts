@@ -5,7 +5,7 @@ import { assembleSolveInput } from '../src/tasks/taskSolveInput';
 import { solve } from '../src/solve/solvers';
 import { vEq } from '../src/math/vec3';
 import type { SolutionMethod } from '../src/solve/types';
-import { focusStep, nextFrames, openDocumentState, openWalkthrough, waitForScene, walkthroughCard } from './helpers';
+import { focusStep, nextFrames, openDocumentState, openWalkthrough, waitForScene, waitForStoredWork, walkthroughCard } from './helpers';
 
 const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?][] = [
   ...['school-box-triangular-section', 'school-pyramid4-trapezoid-section'].flatMap((id) =>
@@ -24,21 +24,37 @@ const cases: [string, SolutionMethod, string | RegExp, string[], ('ru' | 'en')?]
     ['P₁', 'K', 'L', 'P₂', 'M', 'P₃'],
     locale,
   ]),
+  ['supplement1-prism-construct-section-pentagon', 'traces', /C\\in \[BX\]/, ['M', 'C', 'X'], 'ru'],
+  ['supplement1-prism-proof-planes-side-centres', 'coordinate', 'affine-derive-O1', ['O₁', 'O₂', 'O₃'], 'en'],
   ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'ru'],
   ['cube-line-plane', 'synthetic', /BM\\perp B_\{1\}DM/, ['B', 'M', 'B₁', 'D'], 'en'],
-  ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'ru'],
-  ['supplement1-cube-polyhedron-volume-face-centres', 'synthetic', /V_.*V_.*V_/, ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'], 'en'],
+  [
+    'supplement1-cube-polyhedron-volume-face-centres',
+    'synthetic',
+    /^V=.*O_\{1\}O\+OO_\{2\}/,
+    ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'],
+    'ru',
+  ],
+  [
+    'supplement1-cube-polyhedron-volume-face-centres',
+    'synthetic',
+    /^V=.*O_\{1\}O\+OO_\{2\}/,
+    ['O₁', 'O₂', 'O₃', 'O₄', 'O₅', 'O₆', 'O'],
+    'en',
+  ],
   ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'ru'],
   ['supplement1-prism-plane-bm-parallel-nk', 'synthetic', /k_\{LC,LA\}=k_\{CX,AM\}/, ['L', 'C', 'X', 'A', 'M'], 'en'],
   ['cube-distance-skew', 'synthetic', /^AM\\perp MN$/, ['A', 'B₁', 'M', 'N'], 'ru'],
   ['cube-distance-skew', 'synthetic', /^AM\\perp MN$/, ['A', 'B₁', 'M', 'N'], 'en'],
   ['school-sphere-latitude-section', 'coordinate', 'body-section-circle', ['r', 'R', 'd']],
   ['school-cone-half-height-section', 'coordinate', 'body-section-circle', ['r', 'R', 'h', 'h₁']],
-  ['school-prism6-triangle-altitude', 'synthetic', /\\left\(AH\\right\)\^2=\\left\(\\left\(AC\\right\)\^2/, ['AC', 'AF₁', 'CF₁']],
+  ['school-prism6-triangle-altitude', 'synthetic', /^AC\\cdot AF_\{1\}=CF_\{1\}\\cdot AH$/, ['AC', 'AF₁', 'CF₁', 'AH', 'H']],
   ['cube-distance-skew', 'coordinate', 'common-perpendicular', ['AB₁', 'BC₁', 'u×v']],
-  ['cube-distance-skew', 'volume', /\\cos\\angle\(AB_\{1\},BC_\{1\}\)=/, ['AB₁', 'BC₁', 'C₁D']],
-  ['cube-distance-skew', 'volume', /^\\cos\\angle DC_\{1\}B=/, ['BD', 'BC₁', 'C₁D'], 'en'],
-  ['prism6-diagonals', 'synthetic', /\\cos\\varphi=\\cos\\angle AOB/, ['AD', 'BE', 'OA', 'OB']],
+  ['school-prism3-skew-diagonals-angle', 'coordinate', 'coordinate-base', ['B', 'C', 't'], 'ru'],
+  ['school-pyramid3-skew-opposite-edges', 'coordinate', 'coordinate-base', ['A', 'B', 'C', 't'], 'en'],
+  ['cube-distance-skew', 'volume', /^\\angle\(AB_\{1\},BC_\{1\}\)=\\angle DC_\{1\}B/, ['AB₁', 'BC₁', 'C₁D']],
+  ['cube-distance-skew', 'volume', /^\\angle DC_\{1\}B=60/, ['BD', 'BC₁', 'C₁D'], 'en'],
+  ['prism6-diagonals', 'synthetic', /^\\operatorname\{tg\}\\varphi=\\dfrac\{DF\}\{AF\}=\\sqrt\{3\}$/, ['AD', 'BE', 'AF', 'DF', '∠DAF']],
 ];
 
 for (const [id, method, selector, labels, locale = 'ru'] of cases) {
@@ -77,28 +93,32 @@ for (const [id, method, selector, labels, locale = 'ru'] of cases) {
     await page.goto(`/?lang=${locale}`);
     await waitForScene(page);
     await openDocumentState(page, state, locale);
+    const board = test.info().project.name === 'board';
+    const card = walkthroughCard(page);
     for (const reopened of [false, true]) {
       if (reopened) {
+        await waitForStoredWork(page);
         await page.reload();
         await waitForScene(
           page,
           true,
           scene.points.map((point) => point.name),
         );
+        await expect(card).toBeVisible({ timeout: Math.max(test.info().timeout, 60_000) });
+      } else {
+        await openWalkthrough(page, { tap: board, timeout: Math.max(test.info().timeout, 60_000) });
       }
-      const board = test.info().project.name === 'board';
-      await openWalkthrough(page, { tap: board, timeout: Math.max(test.info().timeout, 60_000) });
-      const showAll = walkthroughCard(page).getByRole('button', {
+      const showAll = card.getByRole('button', {
         name: locale === 'ru' ? 'Показать все шаги' : 'Show all steps',
         exact: true,
       });
-      // A compatible saved reveal comes back with the reloaded document; then every step is already open.
-      const collapse = walkthroughCard(page).getByRole('button', {
+      const collapse = card.getByRole('button', {
         name: locale === 'ru' ? 'Свернуть шаги' : 'Collapse steps',
         exact: true,
       });
-      await expect(showAll.or(collapse)).toBeVisible();
-      if (await showAll.isVisible()) {
+      if (reopened) {
+        await expect(collapse).toBeVisible();
+      } else {
         if (board) await showAll.tap();
         else await showAll.click();
       }

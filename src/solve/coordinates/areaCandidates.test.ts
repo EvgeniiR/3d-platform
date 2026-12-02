@@ -13,6 +13,8 @@ import { planCoordinate } from './plan';
 import { evaluateCoordinate, replayCoordinate, replayCoordinateCandidates } from './replay';
 import { prepareCoordinatePresentation } from './presentationScalars';
 import { compareCoordinateSections, renderCoordinateSection } from './sections';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
+import { assembleSolveInput } from '../../tasks/taskSolveInput';
 
 function candidates(id: string, limits = {}) {
   const input = coordinateFixtureInput(coordinateFixture(id));
@@ -26,6 +28,40 @@ function candidates(id: string, limits = {}) {
 }
 
 describe('general coordinate section area candidates', () => {
+  it('replays the parallel bases and height of an axis-aligned trapezoid before printing its area', () => {
+    const loaded = loadLibraryTask(findLibraryTask('school-pyramid4-trapezoid-section')!);
+    if (!loaded.ok) throw Error(loaded.error);
+    const { scene, slots } = loaded.loaded;
+    const input = assembleSolveInput({ scene, slots, taskKind: 'section' });
+    const given = planeOfSlot(input, 'plane');
+    if (typeof given === 'string') throw Error(given);
+    const prepared = prepareCoordinate(input, { kind: 'section', given }, { slice: 'c2a' });
+    if (prepared.status !== 'ready') throw Error(prepared.status);
+    const planned = planCoordinate(prepared.source, {}, { slice: 'c2a' });
+    if (planned.status !== 'complete') throw Error(planned.status);
+    const candidate = planned.candidates.find(({ recipe }) => recipe === 'axis-trapezoid')!;
+    const checked = replayCoordinate(prepared.source, candidate);
+    if (checked.status !== 'ok') throw Error(checked.reason);
+    const rendered = renderCoordinateSection(checked.proof, undefined, prepareCoordinatePresentation(checked.proof, { layout: 'c2a' }));
+    expect(rendered.solution.steps).toHaveLength(4);
+    expect(rendered.solution.steps[1].lines.some((line) => line.includes('n_{x}=0'))).toBe(true);
+    expect(rendered.solution.steps.at(-1)?.title).toContain('трапеции');
+    expect(rendered.solution.steps.at(-1)?.lines.at(-1)).toContain('9\\sqrt{97}');
+    const root = candidate.applications.at(-1)!;
+    if (root.output.kind !== 'area' || !root.output.trapezoid) throw Error('Missing checked trapezoid');
+    expect(
+      replayCoordinate(prepared.source, {
+        ...candidate,
+        applications: [
+          ...candidate.applications.slice(0, -1),
+          {
+            ...root,
+            output: { ...root.output, trapezoid: { ...root.output.trapezoid, start: 1 - root.output.trapezoid.start } },
+          },
+        ],
+      }),
+    ).toMatchObject({ status: 'invalid', reason: 'operation' });
+  });
   it.each(['cube-section-hexagon', 'school-box-diagonal-section'])(
     'enumerates distinct fans and boundary vector area for %s with independent replay and presentation',
     (id) => {

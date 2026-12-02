@@ -3,9 +3,10 @@ import { tetrahedronEdges } from './claim/sectionTruth';
 /** Coordinate frames follow the template's construction, checked against the current scene. */
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToPlain, radToTex, vecToTex } from '../math/format';
-import { parseExact } from '../math/parse';
-import { RAD_ZERO, radIsZero, radNeg, radAdd, radMul, type Rad } from '../math/rad';
-import { type V3, v3, vCentroid, vEq } from '../math/vec3';
+import { cosDeg, parseExact, sinDeg } from '../math/parse';
+import { RAD_ZERO, radDiv, radIsZero, radNeg, radAdd, radMul, radMulRat, radSub, type Rad } from '../math/rad';
+import { rat } from '../math/rational';
+import { type V3, v3, vCentroid, vEq, vSub } from '../math/vec3';
 import { TEMPLATES, isRoundTemplate, resolveTemplateDimensions } from '../model/templates';
 import { regularTemplateDimensionSteps } from './templateDimensionSteps';
 import { roundDimensionEvidence } from './roundDimensions';
@@ -15,24 +16,33 @@ import { templateNativeSlots } from '../model/templateNativeSlots';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { coordinateSymbols } from './dimensions';
 import { coordinateListSteps, TABLE_ROWS } from './coordinateLists';
-import { equalityChainTex } from './helpers';
+import { equalityChainTex, factorTex } from './helpers';
 
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 export interface TemplateCoordinateEvidence {
   steps: SolutionStep[];
   derivedIds: ReadonlySet<string>;
+  trapezoidMeasure?: { area: Rad; prismHeight: Rad; areaFactors: readonly [Rad, Rad, Rad]; bases: readonly [string, string] };
+  rightPyramidMeasure?: { base: readonly [Pt, Pt, Pt]; apex: Pt; legs: readonly [Rad, Rad]; height: Rad };
 }
 
-export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]): TemplateCoordinateEvidence {
+export function templateCoordinateSteps(
+  input: SolveInput,
+  points: readonly Pt[],
+  purpose?: 'trapezoid-volume' | 'right-pyramid-volume',
+): TemplateCoordinateEvidence {
   const empty = (): TemplateCoordinateEvidence => ({ steps: [], derivedIds: new Set() });
   const state = input.scene?.template;
   const template = TEMPLATES.find((candidate) => candidate.id === state?.id);
   if (!state || !template || !input.scene) return empty();
+  if (purpose === 'trapezoid-volume' && state.id !== 'trapezoid-prism') return empty();
+  if (purpose === 'right-pyramid-volume' && state.id !== 'general-triangular-pyramid' && state.id !== 'general-tetrahedron') return empty();
   // A changed hull withdraws the polyhedron's template givens. Round bodies certify
   // their own radius and axis independently of unrelated objects in the scene.
   if (!isRoundTemplate(state.id) && !figureFollowsTemplate(input.scene)) return empty();
   const raw = (key: string) => state.params[key] ?? template.params.find((parameter) => parameter.key === key)?.default ?? '';
+  if (purpose && raw('volumeUnknown') !== 'none') return empty();
   const native = templateNativeSlots(template, input.scene);
   if (!native?.complete) return empty();
   const built = native.built;
@@ -196,16 +206,7 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       `\\left(\\dfrac{\\ell}{2};\\dfrac{\\ell}{2\\operatorname{tg} ${180 / n}^\\circ};0\\right)`,
       vecToTex(offset),
     ]);
-    /*
-     * The whole base in one step. The vertices used to be derived one step each — a vector `c` that
-     * the origin at the first vertex never read, the first vertex `A=(0;0;0)` with no content
-     * beyond the frame's own line, and the vertices nobody used (`E`, `F` of a hexagon). Now
-     * the rule (turn each side by θ, sum the sides passed) is stated once and the vertices the
-     * solution reads are its values.
-     */
-    const baseLines = [`\\ell=${name(0)}${name(1)}=${value('a')},\\quad n=${n},\\quad\\theta=\\dfrac{360^\\circ}{n}=${360 / n}^\\circ`];
-    if (shifted) baseLines.push(centreLine);
-    const header = baseLines.length;
+    const baseLines = [`\\ell=${name(0)}${name(1)}=${value('a')}`];
     /*
      * A prism's top vertex is written as its base vertex lifted by the height, so that base vertex is
      * listed too. The lifted vertices stand in this step only while they fit one readable step (as many
@@ -215,41 +216,78 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
     const liftedUpper = state.id === 'prism' ? upper.filter(isUsed) : [];
     const liftedHere = liftedUpper.length <= TABLE_ROWS ? liftedUpper : liftedUpper.slice(0, 1);
     const isListed = (point: Pt, index: number) => isUsed(point) || liftedHere.includes(upper[index]);
-    // Each vertex is the previous one plus the next side, `C = B + ℓ(cos 60°; sin 60°; 0)`: the sides are walked one at a time, so every vertex up to the last one the solution reads is written.
     const lastListed = base.reduce((last, point, index) => (isListed(point, index) ? index : last), -1);
-    // Two or more vertices past the second are one rule applied again and again: the first shows it, the values of all are listed two to a row.
-    const tabled = base.filter((_, index) => index >= 2 && index <= lastListed);
-    const byValue = tabled.length >= 2;
-    base.forEach((point, index) => {
-      if (index > lastListed || (index === 0 && !shifted) || (byValue && index >= 2)) return;
-      const previous = base[index - 1];
-      const side = `\\ell\\left(\\cos ${(360 / n) * (index - 1)}^\\circ;\\ \\sin ${(360 / n) * (index - 1)}^\\circ;\\ 0\\right)`;
-      const expression =
-        index === 0 ? '-\\vec c' : index === 1 ? (shifted ? '(\\ell;0;0)-\\vec c' : '(\\ell;0;0)') : `${escapeName(previous.name)}+${side}`;
-      baseLines.push(equalityChainTex([escapeName(point.name), expression, vecToTex(point.position)]));
-    });
-    if (byValue) {
-      baseLines.push(`${escapeName(tabled[0].name)}=${escapeName(base[1].name)}+\\ell\\left(\\cos\\theta;\\ \\sin\\theta;\\ 0\\right)`);
-      for (let at = 0; at < tabled.length; at += 2)
-        baseLines.push(
-          tabled
-            .slice(at, at + 2)
-            .map((point) => `${escapeName(point.name)}=${vecToTex(point.position)}`)
-            .join(',\\quad '),
-        );
-    }
     const basePicture: Cue[] = base
       .filter(isListed)
       .map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
+    let baseNote: string;
+    let header = baseLines.length;
+    if (n === 3) {
+      frame.lines.splice(0, 2);
+      frame.note = tr(
+        'Начало прямоугольной системы координат — {{0}}. Ось Ox сонаправлена с {{1}}, а в плоскости Oxy лежит основание, причём у {{2}} положительная координата y. Ось Oz направлена вверх.',
+        [shifted ? tr('центр основания {{0}}', [displayName(originRaw)]) : displayName(base[0].name), firstSide, displayName(base[2].name)],
+      );
+      const usesAltitude = lastListed === 2 || (shifted && lastListed >= 0);
+      if (usesAltitude) {
+        const midpoint = vCentroid([base[0].position, base[1].position]);
+        const altitude = vSub(base[2].position, midpoint).y;
+        baseLines.push(`t=\\ell\\sin 60^\\circ=\\dfrac{\\ell\\sqrt3}{2}=${radToTex(altitude)}`);
+        basePicture.push(segment(base[2].position, midpoint, 't'), rightAngle(midpoint, base[1].position, base[2].position));
+      }
+      const expressions = shifted ? ['(-\\ell/2;-t/3;0)', '(\\ell/2;-t/3;0)', '(0;2t/3;0)'] : ['(0;0;0)', '(\\ell;0;0)', '(\\ell/2;t;0)'];
+      base.forEach((point, index) => {
+        if (isListed(point, index) && (shifted || index > 0))
+          baseLines.push(equalityChainTex([name(index), expressions[index], vecToTex(point.position)]));
+      });
+      baseNote = usesAltitude
+        ? tr('Высота из {{0}} падает на середину {{1}}. Угол при основании в полученном прямоугольном треугольнике равен 60°.', [
+            displayName(base[2].name),
+            firstSide,
+          ]) + (shifted ? tr(' Центр основания делит высоту в отношении 2:1 от вершины.') : '')
+        : tr('Сторона {{0}} лежит на оси Ox.', [firstSide]);
+    } else {
+      baseLines[0] += `,\\quad n=${n},\\quad\\theta=\\dfrac{360^\\circ}{n}=${360 / n}^\\circ`;
+      if (shifted) baseLines.push(centreLine);
+      header = baseLines.length;
+      // Two or more vertices past the second are one rule applied again and again: the first shows it, the values of all are listed two to a row.
+      const tabled = base.filter((_, index) => index >= 2 && index <= lastListed);
+      const byValue = tabled.length >= 2;
+      base.forEach((point, index) => {
+        if (index > lastListed || (index === 0 && !shifted) || (byValue && index >= 2)) return;
+        const previous = base[index - 1];
+        const side = `\\ell\\left(\\cos ${(360 / n) * (index - 1)}^\\circ;\\ \\sin ${(360 / n) * (index - 1)}^\\circ;\\ 0\\right)`;
+        const expression =
+          index === 0
+            ? '-\\vec c'
+            : index === 1
+              ? shifted
+                ? '(\\ell;0;0)-\\vec c'
+                : '(\\ell;0;0)'
+              : `${escapeName(previous.name)}+${side}`;
+        baseLines.push(equalityChainTex([escapeName(point.name), expression, vecToTex(point.position)]));
+      });
+      if (byValue) {
+        baseLines.push(`${escapeName(tabled[0].name)}=${escapeName(base[1].name)}+\\ell\\left(\\cos\\theta;\\ \\sin\\theta;\\ 0\\right)`);
+        for (let at = 0; at < tabled.length; at += 2)
+          baseLines.push(
+            tabled
+              .slice(at, at + 2)
+              .map((point) => `${escapeName(point.name)}=${vecToTex(point.position)}`)
+              .join(',\\quad '),
+          );
+      }
+      baseNote =
+        tr(
+          'ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.',
+        ) +
+        (shifted ? tr(' c — вектор из первой вершины в центр {{0}}; начало в центре, поэтому вычитаем c.', [displayName(originRaw)]) : '');
+    }
     const baseStep: SolutionStep = {
       id: 'coordinate-base',
       title: tr('Координаты вершин основания'),
       lines: baseLines,
-      note:
-        tr(
-          'ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.',
-        ) +
-        (shifted ? tr(' c — вектор из первой вершины в центр {{0}}; начало в центре, поэтому вычитаем c.', [displayName(originRaw)]) : ''),
+      note: baseNote,
       cues: basePicture,
     };
     const hasBase = baseLines.length > header;
@@ -340,6 +378,14 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       last = name(n - 1);
     const u = base[n - 1].position.x,
       v = base[n - 1].position.y;
+    if (purpose === 'right-pyramid-volume') {
+      if (sss || diagonal || raw('verticalMode') === 'lateral-edge' || !radIsZero(u) || !dimensions.h) return empty();
+      const [origin, x, y, apex] = vertices;
+      return {
+        ...empty(),
+        rightPyramidMeasure: { base: [origin, x, y], apex, legs: [x.position.x, v], height: dimensions.h },
+      };
+    }
     frame.lines.push(`${name(0)}=(0;0;0),\\quad Ox\\uparrow\\uparrow ${name(0)}${name(1)}`);
     frame.note = tr(
       'Начало координат — вершина {{0}}; Ox — вдоль {{1}}, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины {{2}}. Основание лежит в плоскости Oxy ({{3}} = 0).',
@@ -569,16 +615,73 @@ export function templateCoordinateSteps(input: SolveInput, points: readonly Pt[]
       `${name(3)}=(t;k;0)=${vecToTex(vertices[3].position)}`,
     );
     const foot = v3(vertices[3].position.x, RAD_ZERO, RAD_ZERO);
+    const legLabel =
+      raw('baseGiven') === 'leg' ? (purpose ? displayName(vertices[0].name) + displayName(vertices[3].name) : 'L') : undefined;
     const basePicture: Cue[] = [
       ...cues,
       triangle(vertices[0].position, foot, vertices[3].position),
       segment(vertices[0].position, foot, 't'),
       segment(foot, vertices[3].position, 'k', 'result'),
-      segment(vertices[0].position, vertices[3].position, raw('baseGiven') === 'leg' ? 'L' : undefined, 'b'),
+      segment(vertices[0].position, vertices[3].position, legLabel, 'b'),
       rightAngle(foot, vertices[0].position, vertices[3].position),
     ];
     if (raw('baseGiven') === 'angle')
       basePicture.push({ kind: 'angle', at: vertices[0].position, toward1: foot, toward2: vertices[3].position, color: 'a', label: 'α' });
+    if (purpose === 'trapezoid-volume') {
+      if (points.length !== 4 || !vertices.slice(0, 4).every((vertex) => points.some((point) => point.id === vertex.id))) return empty();
+      const [x, y] = symbols;
+      const { a, b, k, h } = dimensions;
+      const offset = radMulRat(radSub(a, b), rat(1n, 2n));
+      const baseGiven = raw('baseGiven');
+      const otherFoot = v3(vertices[2].position.x, RAD_ZERO, RAD_ZERO);
+      const degree = baseGiven === 'angle' ? rat(BigInt(raw('baseAngle'))) : undefined;
+      const tangent = degree && radDiv(sinDeg(degree), cosDeg(degree));
+      const heightLines =
+        baseGiven === 'leg'
+          ? [`k=\\sqrt{${name(0)}${name(3)}^{2}-t^2}=\\sqrt{${factorTex(parseExact(raw('l')))}^{2}-${factorTex(offset)}^{2}}=${value('k')}`]
+          : tangent
+            ? [
+                `\\alpha=${raw('baseAngle')}^\\circ,\\quad k=t\\operatorname{tg}\\alpha`,
+                `k=${factorTex(offset)}\\cdot ${factorTex(tangent)}=${value('k')}`,
+              ]
+            : [];
+      const trapezoidHeight = {
+        id: 'coordinate-trapezoid-height',
+        title: tr('Высота трапеции в координатах'),
+        lines: [
+          `${name(0)}=(0;0),\\quad O${x}\\uparrow\\uparrow ${name(0)}${name(1)}`,
+          ...(heightLines.length
+            ? [
+                `t=\\dfrac{${name(0)}${name(1)}-${name(2)}${name(3)}}{2}=\\dfrac{${factorTex(a)}-${factorTex(b)}}{2}=${radToTex(offset)}`,
+                ...heightLines,
+              ]
+            : []),
+          `${y}_{${name(2)}}=${y}_{${name(3)}}=k${heightLines.length ? '' : '=' + value('k')}`,
+        ],
+        note:
+          baseGiven === 'height'
+            ? tr('Ось Ox идёт по большему основанию, а малое основание имеет ординату, равную заданной высоте трапеции.')
+            : tr(
+                'Опускаем перпендикуляры на большее основание на оси Ox. По симметрии равнобедренной трапеции отступы t равны. Катет k — высота трапеции.',
+              ),
+        cues: [
+          ...basePicture,
+          segment(vertices[1].position, otherFoot, 't'),
+          segment(otherFoot, vertices[2].position, undefined, 'aux'),
+          rightAngle(otherFoot, vertices[1].position, vertices[2].position),
+        ],
+      };
+      return {
+        steps: [trapezoidHeight],
+        derivedIds: new Set(vertices.slice(0, 4).map((point) => point.id)),
+        trapezoidMeasure: {
+          area: radMul(radMulRat(radAdd(a, b), rat(1n, 2n)), k),
+          prismHeight: h,
+          areaFactors: [a, b, k],
+          bases: [name(0) + name(1), name(2) + name(3)],
+        },
+      };
+    }
     return {
       steps: [
         frame,

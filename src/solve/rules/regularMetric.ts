@@ -1,3 +1,4 @@
+import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { figureStructure } from '../planning/structure/figureStructure';
 import { definitionWitnesses } from '../definitions/declarations';
 import { openPolygonMetric } from './polygonMetricProposals';
@@ -88,7 +89,10 @@ export const constructionDivision = makeRule({
 function divisionsOf(view: BackwardView, point: string): Extract<Claim, { kind: 'division' }>[] {
   const record = view.snapshot.points[point];
   const found = new Map<string, Extract<Claim, { kind: 'division' }>>();
-  for (const claim of [...(record ? definitionWitnesses(point, record.definition) : []), ...(view.factsOfKind?.('division') ?? view.facts ?? [])])
+  for (const claim of [
+    ...(record ? definitionWitnesses(point, record.definition) : []),
+    ...(view.factsOfKind?.('division') ?? view.facts ?? []),
+  ])
     if (claim.kind === 'division' && claim.point === point) found.set(factKey(claim), claim);
   return [...found.values()];
 }
@@ -109,7 +113,7 @@ export const regularCentre = makeRule({
   *backward(view) {
     const goal = view.goal;
     if (goal.kind !== 'polygon-centre' || goal.cycle.length !== 3 || !validCycle(goal.cycle)) return;
-    if (!(view.requestedGoals?.() ?? []).some((root) => root.kind === 'tetra-volume-sq')) return;
+    if (!(view.requestedGoals?.() ?? []).some((root) => root.kind === 'tetra-volume-sq' || root.kind === 'distance-sq')) return;
     const { cycle } = goal;
     const polygon = { kind: 'regular-polygon' as const, cycle };
     for (const d of divisionsOf(view, goal.point)) {
@@ -452,7 +456,9 @@ export const regularSideAltitude = makeRule({
     const established = existence(snapshot, [binding.vertex, ...binding.side, binding.foot], facts);
     if (!metric || (!endpoint && !d) || !established) return null;
     const support = [...new Map([...(d ? [d] : []), ...established].map((claim) => [factKey(claim), claim])).values()];
-    return [regular(binding.cycle), ...support, { kind: 'on-line', point: binding.foot, line: binding.side }, metric];
+    const [a, b, c] = binding.cycle;
+    const squares = binding.cycle.length === 3 ? squareDiagonalTriangle([a, b, c], facts) : undefined;
+    return [...(squares ?? [regular(binding.cycle)]), ...support, { kind: 'on-line', point: binding.foot, line: binding.side }, metric];
   },
   conclude(_snapshot, binding, premises) {
     const metric = premises.at(-1)!,
@@ -467,4 +473,62 @@ export const regularSideAltitude = makeRule({
   },
 });
 
-export const REGULAR_METRIC_RULES = [constructionDivision, regularCentre, regularRadius, regularSideAltitude] as const;
+/** A median bisects the sixty-degree vertex angle in an equilateral triangle. */
+export const equilateralMedianAngle = makeRule({
+  id: 'angle.equilateral-median',
+  theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division'],
+    outputKinds: ['angle'],
+    reads: ['regular-polygon', 'division'],
+    outputs: ({ at, side, midpoint }) => [{ kind: 'angle', target: { kind: 'rays', at, first: side, second: midpoint } }],
+    dependencies: ({ at, side, other, midpoint }) => ({ points: [at, side, other, midpoint], planes: [] }),
+  },
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  backwardKinds: ['angle'],
+  *backward(view) {
+    if (view.goal.kind !== 'angle' || view.goal.target.kind !== 'rays') return;
+    const { at, first, second } = view.goal.target;
+    for (const [midpoint, side] of [
+      [first, second],
+      [second, first],
+    ]) {
+      for (const d of divisionsOf(view, midpoint)) {
+        if (!view.spend()) return;
+        if (!radEq(d.t, HALF) || (side !== d.a && side !== d.b)) continue;
+        const other = side === d.a ? d.b : d.a;
+        const cycle = [at, side, other];
+        const polygon = { kind: 'regular-polygon' as const, cycle };
+        if (new Set([...cycle, midpoint]).size !== 4 || !holds(view.snapshot, polygon)) continue;
+        yield { binding: { kind: 'angle.equilateral-median', at, side, other, midpoint }, premises: [polygon, d], conditions: [] };
+      }
+    }
+  },
+  *bindings(view) {
+    for (const candidate of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (candidate.kind === 'angle.equilateral-median') yield candidate;
+    }
+  },
+  hypotheses(_snapshot, { at, side, other, midpoint }) {
+    if (new Set([at, side, other, midpoint]).size !== 4) return null;
+    return [regular([at, side, other]), { kind: 'division', point: midpoint, a: side, b: other, t: HALF }];
+  },
+  conclude: (_snapshot, { at, side, midpoint }) =>
+    result({
+      kind: 'angle',
+      target: { kind: 'rays', at, first: side, second: midpoint },
+      value: { cosSign: 1, cosSquared: radFromRat(rat(3, 4)) },
+    }),
+});
+
+export const REGULAR_METRIC_RULES = [
+  constructionDivision,
+  regularCentre,
+  regularRadius,
+  regularSideAltitude,
+  equilateralMedianAngle,
+] as const;

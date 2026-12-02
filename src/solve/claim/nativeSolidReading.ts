@@ -1,6 +1,6 @@
 import { figureCapabilities } from '../rules/figureCapabilities';
-import { canonicalLine, factKey, stableKey } from '../claim/identity';
-import type { Application, ProofSnapshot, ReplayedProof } from '../claim/types';
+import { canonicalLine, factKey, stableKey } from './identity';
+import type { Application, ProofSnapshot, ReplayedProof } from './types';
 
 type NativeSchema =
   'box' | 'hexagon-volume' | 'hexagon-surface' | 'octahedron' | 'octagon-surface' | 'regular-base-volume' | 'regular-prism-surface';
@@ -257,4 +257,10 @@ export function nativeSolidGroups(snapshot: ProofSnapshot, proof: ReplayedProof)
     }
   }
   return assigned.size === apps.length ? groups : null;
+}
+
+/** Separate the base calculation, the congruent lateral faces and the final sum when the proof measures each. */
+export function regularPrismSurfaceGroups(snapshot: ProofSnapshot, proof: ReplayedProof) {
+  const chain = regularApothemChain(snapshot, proof);
+  return chain?.root.binding.kind === 'solid.surface-sum' ? nativeSolidGroups(snapshot, proof) : null;
 }

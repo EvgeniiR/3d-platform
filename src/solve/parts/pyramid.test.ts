@@ -110,7 +110,9 @@ describe('square pyramid selected-volume family', () => {
         throw Error(JSON.stringify({ status: outcome.status, error: 'error' in outcome ? outcome.error : undefined }));
       expect(outcome.solution.answerTex).toContain('104');
       expect(outcome.visibleSteps).toBeLessThanOrEqual(4);
-      expect(outcome.proof.applications.some((a) => a.rule === 'solid.pyramid-volume')).toBe(true);
+      const whole = outcome.proof.applications.find((app) => app.rule === 'solid.pyramid-stated-height-volume');
+      expect(whole?.binding).toMatchObject({ base: f.base, apex: 'S' });
+      expect(whole?.outputs[0]).toMatchObject({ kind: 'solid-volume-sq', value: radSquare(hullVolume(f, 'whole')) });
       expect(outcome.proof.applications.some((a) => a.rule === 'volume.pyramid-cut')).toBe(true);
       const fresh = replay(
         outcome.snapshot,

@@ -65,7 +65,7 @@ export function roundSectionPlaneStep(plane: Plane, selected: readonly Pt[], sca
 }
 
 /** The radius of a sphere section from the distance to its plane: a great circle at d = 0, else Pythagoras. */
-export function sphereSectionRadiusStep(
+function sphereSectionRadiusStep(
   body: Extract<BodyGeometry, { kind: 'sphere' }>,
   radiusSq: BodyGeometry['radiusSq'],
   distanceSq: BodyGeometry['radiusSq'],

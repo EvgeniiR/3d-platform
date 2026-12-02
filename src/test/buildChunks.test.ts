@@ -29,6 +29,7 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   for (const file of [
     'claim/semanticPublication',
     'claim/semanticExplanationRender',
+    'claim/menelausReading',
     'claim/presentationFinalize',
     'planeNames',
     'planeNameOrder',

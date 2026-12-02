@@ -48,6 +48,33 @@ const reviewedCeiling = (reference: (typeof references)[number]) =>
       ? 8
       : reference.teacherSteps.length + 1;
 describe('retained section classifications through the enabled public boundary', () => {
+  it('constructs a face-parallel pyramid section and transfers its equal sides by one dilation', () => {
+    const { input } = libraryInput(findLibraryTask('supplement1-pyramid-kind-parallel-sab')!);
+    for (const locale of ['ru', 'en'] as const) {
+      setAppLocale(locale);
+      const outcome = solveSection({ ...input, method: 'synthetic', chapter: 'polyhedra' }, 'section-kind');
+      expect(outcome.status).toBe('proved');
+      if (outcome.status !== 'proved') return;
+      expect(outcome.sectionKind).toBe('isosceles-triangle');
+      expect(outcome.proof.applications.map((app) => app.rule)).toContain('section.homothetic-lateral-edges');
+      const notes = outcome.solution.steps.map((step) => step.note).join(' ');
+      expect(notes).toContain(locale === 'ru' ? 'Гомотетия с центром' : 'dilation about');
+      expect(notes).toContain('2/3');
+      expect(outcome.solution.steps).toHaveLength(3);
+      if (locale === 'en') expect(notes).not.toMatch(/[А-Яа-яЁё]/);
+    }
+  }, 30_000);
+  it('groups the complement of a radical edge share in the face trace', () => {
+    const task = findLibraryTask('supplement1-pyramid-kind-parallel-sab')!;
+    const { input } = libraryInput({
+      ...task,
+      extras: [{ name: 'K', def: { kind: 'on-line', a: 'S', b: 'C', t: 'sqrt(2)-1' } }],
+    });
+    const outcome = solveSection({ ...input, method: 'synthetic', chapter: 'polyhedra' }, 'section-kind');
+    expect(outcome.status).toBe('proved');
+    if (outcome.status !== 'proved') return;
+    expect(outcome.solution.steps.flatMap((step) => step.lines).join(' ')).toContain('1-\\left(\\sqrt{2}-1\\right)=2-\\sqrt{2}');
+  });
   for (const reference of references)
     it(
       reference.task,

@@ -7,7 +7,7 @@ import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { solve } from '../solvers';
 import { SECTION_EXTENSIONS } from '../sections/presentationContract';
-import type { Solution, SolutionStep, SolveProofDiagnostics } from '../types';
+import type { Solution, SolutionStep, SolveOutcome, SolveProofDiagnostics } from '../types';
 import { auditPublishedSolution, type PresentationRecord } from './presentationFinalize';
 import type { Application, Claim } from './types';
 import { consumedSlots } from '../templates/math';
@@ -39,6 +39,10 @@ export function published(
     method: options.method ?? 'synthetic',
     ...(options.scale ? { scale: options.scale } : {}),
   });
+  return publishedResult(task, result);
+}
+
+export function publishedResult(task: string, result: SolveOutcome): Published {
   if (!result.ok) throw Error(`${task}: ${result.error}`);
   if (result.diagnostics?.kind !== 'semantic-proof') throw Error(`${task}: no retained semantic proof`);
   const family = result.search && 'family' in result.search ? result.search.family : '';

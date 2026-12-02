@@ -60,6 +60,13 @@ export function vDot(a: V3, b: V3): Rad {
   return radSum(radMul(a.x, b.x), radMul(a.y, b.y), radMul(a.z, b.z));
 }
 
+/** Which endpoint a collinear point lies beyond, or null on the closed segment. */
+export function beyondEdge(edge: { from: V3; to: V3 }, p: V3): 'from' | 'to' | null {
+  const leg = vSub(edge.to, edge.from);
+  if (radSign(vDot(vSub(p, edge.from), leg)) < 0) return 'from';
+  return radSign(vDot(vSub(p, edge.to), leg)) > 0 ? 'to' : null;
+}
+
 /** Cross product. */
 export function vCross(a: V3, b: V3): V3 {
   return {

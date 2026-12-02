@@ -2,9 +2,12 @@
 import { tr } from '../i18n/messages';
 
 import { footOnPlane, type Plane } from '../geometry/section';
-import { type Rad, radAbs, radDiv, radIsOne, radIsZero, radNeg, radSign } from '../math/rad';
+import { RAD_ZERO, type Rad, radAbs, radDiv, radIsOne, radIsZero, radNeg, radSign } from '../math/rad';
 import { radToTex, valueInContextTex, vecToTex, displayName } from '../math/format';
 import { type V3, vAdd, vDot, vIsZero, vScale, vSub, vCentroid, vEq } from '../math/vec3';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
+import { getTemplate } from '../model/templates';
+import { templateNativeSlots } from '../model/templateNativeSlots';
 import {
   absTex,
   angleFromValue,
@@ -12,6 +15,7 @@ import {
   conversionNote,
   divideByRoot,
   dotSubstitutionLines,
+  equalityChainTex,
   lengthDerivation,
   productOfLengths,
   vectorTex,
@@ -23,6 +27,26 @@ import { planeOfSlot } from './givenPlane';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 import { arrowTip, dividedTex, nonObtuseDirection } from './coordinateShared';
+
+function areLateralFaceDiagonals(input: SolveInput, pairs: readonly (readonly [Pt, Pt])[]): boolean {
+  const scene = input.scene;
+  if (scene?.template?.id !== 'prism' || !figureFollowsTemplate(scene)) return false;
+  const template = getTemplate('prism');
+  const native = template ? templateNativeSlots(template, scene) : null;
+  if (!native?.complete) return false;
+  const n = native.points.length / 2;
+  const indexOf = (point: Pt) =>
+    native.points.findIndex((record, index) => record?.id === point.id && vEq(native.built.points[index].position, point.position));
+  return pairs.every(([from, to]) => {
+    const start = indexOf(from);
+    const end = indexOf(to);
+    const startInBase = start < n;
+    const endInBase = end < n;
+    if (start < 0 || end < 0 || startInBase === endInBase) return false;
+    const separation = Math.abs((start % n) - (end % n));
+    return separation === 1 || separation === n - 1;
+  });
+}
 
 export function solveAngleLines(input: SolveInput): SolveOutcome {
   const [a1, a2] = input.slots.l1;
@@ -57,10 +81,9 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
   steps.push({
     id: 'dot-product',
     title: tr('Скалярное произведение'),
-    lines: [...dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}`, a, b, dot)],
+    lines: dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}`, a, b, dot, true),
     note:
-      tr('Скалярное произведение в координатах — сумма произведений одноимённых координат. ') +
-      tr('Оно же равно произведению длин на косинус угла, поэтому и даёт числитель формулы косинуса.') +
+      tr('Перемножаем соответствующие координаты и складываем ненулевые произведения.') +
       (radIsZero(dot) ? tr(' Здесь оно равно нулю — значит, прямые перпендикулярны.') : ''),
     cues: directionCues,
   });
@@ -95,15 +118,26 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
     };
   }
 
-  const lengthA = lengthDerivation(vectorTex(a1, a2), a);
-  const lengthB = lengthDerivation(vectorTex(b1, b2), b);
+  const lengthA = lengthDerivation(vectorTex(a1, a2), a, true);
+  const equalDiagonals = areLateralFaceDiagonals(input, [
+    [a1, a2],
+    [b1, b2],
+  ]);
+  const lengthB = equalDiagonals ? lengthA : lengthDerivation(vectorTex(b1, b2), b, true);
   steps.push({
     id: 'lengths',
     title: tr('Длины векторов'),
-    lines: [...lengthA.lines, ...lengthB.lines],
-    note:
-      tr('Длина вектора — корень из суммы квадратов его координат: это теорема Пифагора, применённая дважды. ') +
-      tr('Обе длины понадобятся в знаменателе формулы косинуса.'),
+    lines: equalDiagonals
+      ? [
+          ...lengthA.lines,
+          equalityChainTex([`\\left|${vectorTex(b1, b2)}\\right|`, `\\left|${vectorTex(a1, a2)}\\right|`, lengthA.value.tex]),
+        ]
+      : [...lengthA.lines, ...lengthB.lines],
+    note: equalDiagonals
+      ? tr(
+          'Оба вектора идут по диагоналям боковых граней. Их горизонтальные проекции равны сторонам основания, а модули вертикальных координат — высоте призмы. Поэтому длины равны.',
+        )
+      : tr('Длина каждого вектора равна корню из суммы квадратов его координат.'),
     cues: directionCues,
   });
 
@@ -591,13 +625,23 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const edge = vSub(n.position, m.position);
   if (vIsZero(edge)) return { ok: false, error: tr('Точки, задающие ребро, совпадают') };
 
+  const coordinates = (['x', 'y', 'z'] as const).filter((axis) => !radIsZero(edge[axis]));
+  const axis = coordinates.length === 1 ? coordinates[0] : undefined;
   const edgeLengthSquared = vDot(edge, edge);
   const perpendicular = (point: Pt): { vector: V3; k: Rad | null; foot: V3 | null } => {
-    const along = vDot(vSub(point.position, m.position), edge);
+    const offset = vSub(point.position, m.position);
+    if (axis) {
+      return {
+        vector: { ...offset, [axis]: RAD_ZERO },
+        foot: { ...m.position, [axis]: point.position[axis] },
+        k: null,
+      };
+    }
+    const along = vDot(offset, edge);
     const k = radDiv(along, edgeLengthSquared);
     if (k === null) {
       // No division: take a vector proportional to the perpendicular — the angle is the same.
-      const scaled = vSub(vScale(vSub(point.position, m.position), edgeLengthSquared), vScale(edge, along));
+      const scaled = vSub(vScale(offset, edgeLengthSquared), vScale(edge, along));
       return { vector: scaled, k: null, foot: null };
     }
     const foot = vAdd(m.position, vScale(edge, k));
@@ -610,27 +654,41 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
     return { ok: false, error: tr('Выбранная точка лежит на самом ребре — возьмите точку внутри грани') };
   }
 
-  const steps: SolutionStep[] = coordinateSteps(input, [m, n, first, second]);
+  const points = [m, n, first, second];
+  const authoredCoordinates =
+    !!axis &&
+    !input.scene?.template &&
+    points.every((point) => input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'));
+  const steps: SolutionStep[] = authoredCoordinates ? [] : coordinateSteps(input, points);
+  const edgeName = `${displayName(m.name)}${displayName(n.name)}`;
+  const edgeCue: Cue = { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: edgeName };
+  const firstHalf: Cue = { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true };
+  const secondHalf: Cue = { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true };
 
-  steps.push({
-    id: 'edge-and-face-points',
-    title: tr('Ребро и точки в гранях'),
-    lines: [
-      vectorLine(m, n, edge),
-      vectorLine(m, first, vSub(first.position, m.position)),
-      vectorLine(m, second, vSub(second.position, m.position)),
-    ],
-    note: tr('Двугранный угол измеряется между перпендикулярами к ребру, проведёнными в каждой грани.'),
-    cues: [
-      { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
-      { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true },
-      { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true },
-    ],
-  });
+  if (!axis)
+    steps.push({
+      id: 'edge-and-face-points',
+      title: tr('Ребро и точки в гранях'),
+      lines: [
+        vectorLine(m, n, edge),
+        vectorLine(m, first, vSub(first.position, m.position)),
+        vectorLine(m, second, vSub(second.position, m.position)),
+      ],
+      note: tr('Двугранный угол измеряется между перпендикулярами к ребру, проведёнными в каждой грани.'),
+      cues: [edgeCue, firstHalf, secondHalf],
+    });
 
   const exactFeet = u.k !== null && v.k !== null && u.foot !== null && v.foot !== null;
   const perpendicularLines: string[] = [];
-  if (exactFeet) {
+  if (axis) {
+    perpendicularLines.push(
+      vectorLine(m, n, edge),
+      `${axis} = ${radToTex(m.position[axis])}`,
+      `\\vec{u} = ${vecToTex(u.vector)}`,
+      `\\vec{v} = ${vecToTex(v.vector)}`,
+      '\\varphi=\\angle(\\vec{u},\\vec{v})',
+    );
+  } else if (exactFeet) {
     perpendicularLines.push(
       `\\vec{u} = ${vectorTex(m, first)} - \\dfrac{${vectorTex(m, first)} \\cdot ${vectorTex(m, n)}}{\\left|${vectorTex(
         m,
@@ -647,21 +705,26 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
     perpendicularLines.push(`\\vec{u} = ${vecToTex(u.vector)}`, `\\vec{v} = ${vecToTex(v.vector)}`);
   }
 
-  const anchor = u.foot ?? m.position;
+  const anchor = axis ? m.position : (u.foot ?? m.position);
   const uTip = vAdd(anchor, u.vector);
   const vTip = vAdd(anchor, v.vector);
 
   steps.push({
     id: 'perpendiculars',
-    title: tr('Перпендикуляры к ребру'),
+    title: axis ? tr('Сечение, перпендикулярное ребру') : tr('Перпендикуляры к ребру'),
     lines: perpendicularLines,
-    note:
-      (exactFeet
-        ? tr('Из вектора убираем составляющую вдоль ребра — остаётся перпендикуляр к ребру, лежащий в грани.')
-        : tr('Взяты векторы, пропорциональные перпендикулярам: угол между ними тот же.')) +
-      tr(' Каждый вектор направлен от ребра в свою грань.'),
+    note: axis
+      ? tr(
+          '{{0}} ∥ O{{1}}. Проекции {{2}} и {{3}} вдоль ребра на плоскость через {{4}} остаются в своих полуплоскостях. Векторы из {{4}} к проекциям образуют линейный угол.',
+          [edgeName, axis, displayName(first.name), displayName(second.name), displayName(m.name)],
+        )
+      : (exactFeet
+          ? tr('Из вектора убираем составляющую вдоль ребра — остаётся перпендикуляр к ребру, лежащий в грани.')
+          : tr('Взяты векторы, пропорциональные перпендикулярам: угол между ними тот же.')) +
+        tr(' Каждый вектор направлен от ребра в свою грань.'),
     cues: [
-      { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
+      edgeCue,
+      ...(axis ? [firstHalf, secondHalf] : []),
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
     ],
@@ -700,8 +763,8 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
       },
     };
   }
-  const lengthU = lengthDerivation('\\vec{u}', u.vector);
-  const lengthV = lengthDerivation('\\vec{v}', v.vector);
+  const lengthU = lengthDerivation('\\vec{u}', u.vector, !!axis);
+  const lengthV = lengthDerivation('\\vec{v}', v.vector, !!axis);
   const denominator = productOfLengths(lengthU.lengthSquared, lengthV.lengthSquared);
   const cos = divideByRoot(dot, denominator);
   const productTex =
@@ -715,7 +778,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
     id: 'cos-dihedral',
     title: tr('Косинус двугранного угла'),
     lines: [
-      ...dotSubstitutionLines('\\vec{u} \\cdot \\vec{v}', u.vector, v.vector, dot),
+      ...dotSubstitutionLines('\\vec{u} \\cdot \\vec{v}', u.vector, v.vector, dot, !!axis),
       ...lengthU.lines,
       ...lengthV.lines,
       `\\cos\\varphi = \\dfrac{\\vec{u} \\cdot \\vec{v}}{\\left|\\vec{u}\\right| \\cdot \\left|\\vec{v}\\right|} = ${dividedTex(radToTex(dot), productTex)} = ${cos.tex}`,

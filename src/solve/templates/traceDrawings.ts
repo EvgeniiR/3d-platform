@@ -45,7 +45,7 @@ export interface TraceFoldEvent {
 }
 function renderTraceFold(event: TraceFoldEvent): { line: string; clause: string } {
   return {
-    line: renderMeetingLine(event.trace.tex, event.edge, event.point),
+    line: renderMeetingLine(event.trace.tex, event.edge, event.point, !event.inside),
     clause: event.inside
       ? tr(' След пересекает {{0}} в точке {{1}}.', [event.edge.display, event.point.display])
       : tr(' Продолжим {{0}} до пересечения со следом — точка {{1}}.', [event.edge.display, event.point.display]),
@@ -92,7 +92,10 @@ export function renderTraceCrossing(event: TraceCrossingEvent): SolutionStep {
     title: event.inside
       ? tr('След {{0}} пересекает {{1}}', [trace.display, edge.edge.display])
       : tr('Продолжаем {{0}} {{1}}', [line, edge.edge.display]),
-    lines: [renderMeetingLine(trace.tex, edge.edge, point), `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`],
+    lines: [
+      renderMeetingLine(trace.tex, edge.edge, point, !event.inside),
+      `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`,
+    ],
     note: tr(
       'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит, {{6}} — точка секущей плоскости в плоскости {{7}}.',
       [
@@ -135,7 +138,7 @@ export interface TraceSectionEvent extends TraceDrawing {
 }
 export function renderTraceSection(event: TraceSectionEvent): { step: SolutionStep; plane?: SolutionStep } {
   const { section: name, first: a, trace, hits, reason } = event;
-  const marks = hits.map((hit) => renderMeetingLine(trace.tex, hit.edge, hit.point));
+  const marks = hits.map((hit) => renderMeetingLine(trace.tex, hit.edge, hit.point, !hit.inside));
   const where = hits.map((hit) => `${hit.inside ? '' : tr('прямой ')}${hit.edge.display}`),
     letters = hits.map((hit) => hit.point.display);
   const reach =
@@ -280,9 +283,6 @@ export function renderTraceFace(event: TraceFaceEvent): SolutionStep {
   ]
     .filter(Boolean)
     .join(', ');
-  const sideText = event.side
-    ? tr(' Внутри грани след — сторона сечения {{0}}.{{1}}', [event.side, ends ? tr(' Её концы — вершины сечения: {{0}}.', [ends]) : ''])
-    : '';
   const shortSideText = event.side ? tr(' Сторона сечения — {{0}}{{1}}.', [event.side, ends ? `; ${ends}` : '']) : '';
   const opening = event.alpha ? [`\\alpha=${event.alpha}`] : [];
   const meetings = fresh
@@ -331,7 +331,7 @@ export function renderTraceFace(event: TraceFaceEvent): SolutionStep {
         renderMembershipReason(b!),
         face.display,
         trace.display,
-      ]) + (event.side ? sideText : tr(' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.'));
+      ]) + (event.side ? shortSideText : tr(' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.'));
   } else if (reason.kind === 'premise') {
     const premised = renderTracePremise(reason.event);
     title = tr('{{0}} {{1}} параллелен {{2}}', [

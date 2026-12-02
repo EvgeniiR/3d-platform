@@ -1,0 +1,258 @@
+/** A closed face walk through four edge midpoints with perpendicular, equal base directions. */
+import { tr } from '../../i18n/messages';
+import { rootValue, valueInContextTex } from '../../math/format';
+import { radEq, radFromRat } from '../../math/rad';
+import { rat } from '../../math/rational';
+import { presentationView } from '../planning/techniques/presentationView';
+import { canonicalLine } from './identity';
+import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
+import type { Claim, EvidenceRef, LineRef, ReplayedProof, RuleBinding } from './types';
+
+type Inference = { id: string; binding: RuleBinding; premises: readonly { claim: Claim; evidence: EvidenceRef }[] };
+const HALF = radFromRat(rat(1, 2));
+const sameLine = (a: LineRef, b: LineRef) => a.every((point) => b.includes(point));
+const connects = (side: LineRef, axis: LineRef, midpoints: ReadonlyMap<string, LineRef>) => {
+  const first = midpoints.get(side[0]),
+    second = midpoints.get(side[1]);
+  if (!first || !second) return false;
+  const shared = first.find((point) => second.includes(point));
+  return !!shared && axis.every((point) => point !== shared && (first.includes(point) || second.includes(point)));
+};
+
+function roles(lookup: (id: string) => Inference | undefined, root: string) {
+  const goal = lookup(root);
+  if (goal?.binding.kind !== 'section.area-goal') return undefined;
+  const producer = (app: Inference, kind: Claim['kind']) =>
+    lookup(app.premises.find(({ claim }) => claim.kind === kind)?.evidence.app ?? '');
+  const boundary = producer(goal, 'section-boundary');
+  const area = producer(goal, 'polygon-area-sq');
+  if (boundary?.binding.kind !== 'section.boundary' || area?.binding.kind !== 'section.area-rectangle') return undefined;
+  const rectangle = producer(area, 'shape');
+  if (rectangle?.binding.kind !== 'section.shape' || rectangle.binding.property !== 'rectangle') return undefined;
+
+  const placements = new Map<string, LineRef>();
+  for (const { point, edge } of boundary.binding.placements) {
+    if (
+      !boundary.premises.some(
+        ({ claim }) => claim.kind === 'division' && claim.point === point && sameLine(edge, [claim.a, claim.b]) && radEq(claim.t, HALF),
+      )
+    )
+      return undefined;
+    placements.set(point, edge);
+  }
+  const middle = boundary.premises.find(
+    ({ claim, evidence }) => claim.kind === 'in-plane' && lookup(evidence.app)?.binding.kind === 'section.parallel-membership',
+  );
+  const placement = middle && lookup(middle.evidence.app);
+  if (placement?.binding.kind !== 'section.parallel-membership') return undefined;
+  const { point, through, direction } = placement.binding;
+  const corner = placements.get(point);
+  const construction = producer(placement, 'parallel-directions');
+  if (
+    construction?.binding.kind !== 'construction.parallel-intersection' ||
+    !corner ||
+    !sameLine(corner, construction.binding.carrier) ||
+    construction.binding.point !== point
+  )
+    return undefined;
+  const half = boundary.premises.find(({ claim }) => claim.kind === 'division' && claim.point === point);
+  const division = half && lookup(half.evidence.app);
+  if (division?.binding.kind !== 'section.thales') return undefined;
+
+  const cycle = boundary.binding.cycle;
+  const at = cycle.indexOf(through);
+  if (cycle.length !== 4 || at < 0) return undefined;
+  const next = cycle[(at + 1) % 4],
+    prev = cycle[(at + 3) % 4];
+  if (next !== point && prev !== point) return undefined;
+  const other = next === point ? prev : next;
+  const opposite = cycle[(at + 2) % 4];
+  const oppositeSide: LineRef = [other, opposite];
+  if (!connects([through, point], direction, placements) || !connects(oppositeSide, direction, placements)) return undefined;
+
+  const transfer = producer(rectangle, 'orthogonal-directions');
+  const original = transfer && producer(transfer, 'orthogonal-directions');
+  const perpendicular = original && producer(original, 'orthogonal-directions');
+  if (perpendicular?.binding.kind !== 'relation.equidistant-axis') return undefined;
+  const { axis, ends } = perpendicular.binding;
+  const transverse = sameLine(axis, direction) ? ends : axis;
+  if (
+    (!sameLine(axis, direction) && !sameLine(ends, direction)) ||
+    !connects([through, other], transverse, placements) ||
+    !connects([point, opposite], transverse, placements)
+  )
+    return undefined;
+
+  const sides = area.premises.flatMap(({ claim, evidence }) => {
+    if (claim.kind !== 'length-sq') return [];
+    const transfer = lookup(evidence.app);
+    if (transfer?.binding.kind !== 'metric.equal-segment') return [];
+    const midline = transfer.premises.find(({ claim }) => claim.kind === 'length-sq');
+    const similarity = midline && lookup(midline.evidence.app);
+    const edge = similarity?.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
+    return similarity?.binding.kind === 'similarity.parallel-division' &&
+      midline?.claim.kind === 'length-sq' &&
+      edge?.kind === 'length-sq' &&
+      connects(claim.segment, edge.segment, placements) &&
+      connects(midline.claim.segment, edge.segment, placements)
+      ? [{ side: claim, midline: midline.claim, edge, transfer, similarity }]
+      : [];
+  });
+  if (sides.length !== 2 || !radEq(sides[0].edge.value, sides[1].edge.value)) return undefined;
+  return {
+    boundary,
+    area,
+    rectangle,
+    placement,
+    division,
+    cycle,
+    point,
+    through,
+    corner,
+    oppositeSide,
+    axis,
+    ends,
+    transverse,
+    direction,
+    sides,
+    other,
+    opposite,
+  };
+}
+
+export function midpointSectionGroups(proof: ReplayedProof) {
+  const view = presentationView(proof);
+  const found = roles((id) => {
+    const app = view.archive.get(id);
+    return (
+      app && {
+        ...app,
+        premises: app.premises.map((evidence) => ({
+          evidence,
+          claim: view.archive.get(evidence.app)!.outputs[evidence.output],
+        })),
+      }
+    );
+  }, proof.root.app);
+  if (!found) return undefined;
+  const app = (inference: Inference) => view.archive.get(inference.id)!;
+  return view.stages(
+    [app(found.placement), app(found.division)],
+    [app(found.boundary)],
+    [app(found.rectangle), ...found.sides.map(({ transfer }) => app(transfer))],
+    [view.root],
+  );
+}
+
+export function midpointSectionReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  root: EvidenceRef | undefined,
+  names: { plain: (ids: readonly string[]) => string; polygon: (ids: readonly string[]) => string; plane: (id: string) => string },
+) {
+  if (!root) return undefined;
+  const found = roles((id) => {
+    const inference = inferences.get(id);
+    return inference && { ...inference, id: inference.owner };
+  }, root.app);
+  if (!found) return undefined;
+
+  const {
+    boundary,
+    area,
+    rectangle,
+    placement,
+    division,
+    cycle,
+    point,
+    corner,
+    through,
+    other,
+    opposite,
+    oppositeSide,
+    axis,
+    ends,
+    transverse,
+    direction,
+    sides,
+  } = found;
+  if (boundary.binding.kind !== 'section.boundary') return undefined;
+  const { plain, polygon: tex } = names;
+  const title = (str: string) => tr(str, [plain(cycle)]);
+  const plane = names.plane(boundary.binding.plane);
+  const owns = (app: Inference) => node.owners.includes(app.id);
+  const lengths = () => {
+    const direct = sides.filter(({ similarity }) => owns(similarity));
+    const given = direct.length ? [`${direct.map(({ edge }) => tex(edge.segment)).join('=')}=${rootValue(direct[0].edge.value).tex}`] : [];
+    return [
+      ...given,
+      ...sides.flatMap(({ side, midline, edge, transfer, similarity }) => {
+        const value = rootValue(side.value).tex;
+        if (owns(similarity)) {
+          const equal = owns(transfer) ? `=${tex(side.segment)}` : '';
+          return [`${tex(midline.segment)}${equal}=\\dfrac{${tex(edge.segment)}}{2}=${value}`];
+        }
+        return owns(transfer) ? [`${tex(side.segment)}=${tex(midline.segment)}=${value}`] : [];
+      }),
+    ];
+  };
+
+  // Each specialized paragraph covers its own part of the evidence chain. Other groupings use the general renderer.
+  if (owns(division) && !owns(boundary) && !owns(rectangle) && !owns(area)) {
+    return {
+      title: tr('Четвёртая вершина сечения'),
+      note: tr(
+        'Средняя линия {{0}} параллельна {{1}}. В секущей плоскости проводим через {{2}} параллельную ей прямую до пересечения с {{3}} в точке {{4}}. По теореме о средней линии она делит {{3}} пополам.',
+        [plain(oppositeSide), plain(direction), plain([through]), plain(corner), plain([point])],
+      ),
+      lines: [
+        `${tex(oppositeSide)}\\parallel ${tex(direction)},\\quad ${tex([through, point])}\\parallel ${tex(oppositeSide)}`,
+        `${tex([point])}\\in[${tex(corner)}]\\cap ${plane},\\quad ${tex([corner[0], point])}=${tex([point, corner[1]])}`,
+      ],
+      introduces: true,
+    };
+  }
+  if (owns(boundary) && !owns(division) && !owns(rectangle) && !owns(area)) {
+    return {
+      title: title('Граница сечения {{0}}'),
+      note: tr('Соединяем вершины по общим граням {{0}}. Полученный замкнутый контур ограничивает всё сечение выпуклого многогранника.', [
+        boundary.binding.faces.map(plain).join(', '),
+      ]),
+      lines: [`\\text{${tr('многогранник')}}\\cap ${plane}=${tex(cycle)}`],
+    };
+  }
+  if (owns(rectangle) && !owns(placement) && !owns(boundary) && !owns(area)) {
+    const [a, d] = axis,
+      [b, c] = ends;
+    return {
+      title: title('Почему {{0}} — прямоугольник'),
+      note: tr(
+        'Противоположные стороны попарно параллельны как средние линии. Точки {{0}} и {{1}} равноудалены от концов {{2}} и лежат в плоскости, перпендикулярной {{2}} в его середине. Значит, {{3}} перпендикулярно {{2}}, как и соседние стороны сечения.',
+        [plain([a]), plain([d]), plain(ends), plain(axis)],
+      ),
+      lines: [
+        `${tex([through, other])}\\parallel ${tex([point, opposite])}\\parallel ${tex(transverse)}`,
+        `${tex([a, b])}=${tex([a, c])},\\quad ${tex([d, b])}=${tex([d, c])}\\quad\\Longrightarrow\\quad ${tex(axis)}\\perp ${tex(ends)}`,
+        `${tex([through, point])}\\perp ${tex([through, other])},\\quad ${tex(cycle)}\\text{ — ${tr('прямоугольник')}}`,
+        ...lengths(),
+      ],
+    };
+  }
+  if (owns(area) && node.owners.includes(root.app) && !owns(rectangle) && !owns(boundary) && !owns(placement)) {
+    const scalar = node.assertions.find(({ evidence, claim }) => evidence.app === root.app && claim.kind === 'section-area-sq')?.claim;
+    if (scalar?.kind !== 'section-area-sq') return undefined;
+    const length = rootValue(sides[0].side.value);
+    const [first, second] = sides.map(({ side }) => canonicalLine(side.segment));
+    return {
+      title: title('Площадь квадрата {{0}}'),
+      note: tr(
+        'Смежные стороны прямоугольника равны половинам равных рёбер, поэтому сечение — квадрат. Возводим длину его стороны в квадрат.',
+      ),
+      lines: [
+        ...lengths(),
+        `S_{${tex(cycle)}}=${tex(first)}\\cdot ${tex(second)}=${valueInContextTex(length, 'power-base')}^{2}=${rootValue(scalar.value).tex}`,
+      ],
+    };
+  }
+  return undefined;
+}

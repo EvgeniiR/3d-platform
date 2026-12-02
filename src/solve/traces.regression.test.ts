@@ -4,6 +4,7 @@
  * the figures and the checks of `traces.testSupport.ts`.
  */
 import { describe, expect, it } from 'vitest';
+import { crossLines } from '../geometry/cross';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { escapeName } from '../math/format';
 import { radFromRat, radIsZero } from '../math/rad';
@@ -24,6 +25,7 @@ import type { RouteCode } from './routes';
 import { NOTE_BUDGET, type Pt, type Solution, type SolveInput, type TaskKind } from './types';
 import { routeCost } from './routes';
 import { checkHow, constructionSteps, fixture, statedInput } from './traces.testSupport';
+import { reviewedTraceInput } from './traceOptimization.testSupport';
 
 /**
  * The face-by-face construction engine behind the trace method. Public dispatch reaches it for inputs the school framework does
@@ -475,7 +477,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       'BD_{1}\\subset(BDD_{1}B_{1}),\\ \\alpha\\parallel BD_{1}',
       '\\alpha\\cap(BDD_{1}B_{1})=KX\\parallel BD_{1}',
       'KX\\cap BD=X',
-      'KX\\cap BB_{1}=X_{1}',
+      'KX\\cap \\overleftrightarrow{BB_{1}}=X_{1}',
     ]);
     expect(steps[0].note).toBe(
       'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение. α ∥ BD₁, а BD₁ лежит в плоскости (BDD₁B₁), поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
@@ -517,6 +519,61 @@ describe('the trace method on the task book', () => {
     return libraryInput(LIBRARY.find((candidate) => candidate.id === id)!).input;
   }
 
+  it.each(['1/5', '1/4', '1/2'])('draws both finite extensions to an exterior meeting at edge share %s', (t) => {
+    const { task, input } = reviewedTraceInput('supplement1-prism-construct-section-pentagon', (task) => {
+      task.extras = task.extras!.map((entry) => (entry.name === 'M' ? { ...entry, def: { kind: 'on-line', a: 'C', b: 'C1', t } } : entry));
+    });
+    const result = solve(task.kind, input);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked trace construction');
+    const { proof, blocks } = result.diagnostics;
+    const position = (id: string) => proof.points[id];
+    const [m, l, c, b] = ['M', 'L', 'C', 'B'].map(position);
+    const meeting = crossLines(m, vSub(l, m), c, vSub(b, c));
+    if (!meeting.ok) throw Error('Expected the two given carriers to meet');
+    const intersections = proof.applications.filter((app) => app.binding.kind === 'construction.line-intersection');
+    expect(intersections).toHaveLength(2);
+    expect(
+      intersections.filter(({ binding }) => binding.kind === 'construction.line-intersection' && vEq(position(binding.point), meeting.at)),
+    ).toHaveLength(1);
+    for (const app of intersections) {
+      if (app.binding.kind !== 'construction.line-intersection') throw Error('Expected a line intersection');
+      const step = result.solution.steps.find((s) => blocks[s.id].includes(app.id))!;
+      const drawn = step.cues.filter((cue) => cue.kind === 'segment' && cue.dashed);
+      if (vEq(position(app.binding.point), meeting.at)) {
+        expect(drawn).toHaveLength(2);
+        for (const endpoint of [m, c])
+          expect(drawn.some((cue) => cue.kind === 'segment' && vEq(cue.from, endpoint) && vEq(cue.to, meeting.at))).toBe(true);
+      } else {
+        expect(drawn).toHaveLength(0);
+      }
+    }
+  });
+
+  it.each([
+    { section: ['B', 'C', 'D1', 'A1'], extensions: [] },
+    { section: ['A', 'B', 'C1', 'D1'], extensions: [['B', 'X']] },
+    {
+      section: ['B', 'D', 'D1', 'B1'],
+      extensions: [
+        ['D', 'X'],
+        ['B', 'X₁'],
+      ],
+    },
+  ])('draws exterior edge carriers on the active diagonal trace through $section', ({ section, extensions }) => {
+    const input = taskInput('supplement1-cube-mc1-parallel-bd1');
+    const result = solve('section', { ...input, method: 'traces', route: { kind: 'traces', sections: [section] } });
+    if (!result.ok) throw Error(result.error);
+    const step = result.solution.steps.find((candidate) => candidate.id === `traces-section-${section.join('')}`)!;
+    const drawn = step.cues.filter((cue) => cue.kind === 'segment' && cue.color === 'b' && cue.dashed);
+    expect(drawn).toHaveLength(extensions.length);
+    for (const [vertex, endpoint] of extensions) {
+      const from = input.allPoints!.find((point) => point.name === vertex)!.position;
+      const point = step.cues.find((cue) => cue.kind === 'point' && cue.label === endpoint);
+      if (point?.kind !== 'point') throw Error(`Missing trace endpoint ${endpoint}`);
+      expect(drawn.some((cue) => cue.kind === 'segment' && vEq(cue.from, from) && vEq(cue.to, point.at))).toBe(true);
+    }
+  });
+
   it('walks the hexagonal section of a cube face by face, continuing an edge only where no parallel serves', () => {
     const result = legacyTraces('section', taskInput('cube-section-hexagon'));
     expect(result.ok, result.ok ? '' : result.error).toBe(true);
@@ -534,7 +591,7 @@ describe('the trace method on the task book', () => {
     expect(titles).toContain('След на грани AA₁D₁D параллелен NK');
     const base = result.solution.steps[1];
     expect(titles[1]).toBe('След на грани BB₁C₁C');
-    expect(base.lines).toContain('NK\\cap BB_{1}=X');
+    expect(base.lines).toContain('NK\\cap \\overleftrightarrow{BB_{1}}=X');
     expect(base.note).toContain('Продолжим BB₁ до пересечения со следом — точка X.');
     expect(base.cues.filter((cue) => cue.kind === 'segment' && cue.dashed).length).toBeGreaterThanOrEqual(2);
     expect(base.cues.some((cue) => cue.kind === 'segment' && cue.dashed && cue.label === 'BX')).toBe(true);
@@ -556,9 +613,10 @@ describe('the trace method on the task book', () => {
     ]);
     expect(result.solution.steps.findIndex((step) => step === lemmas[0])).toBeGreaterThan(close);
     expect(titles.filter((title) => title.startsWith('Пересечение с ребром'))).toEqual([]);
-    // The metric continuation uses the proved shares rather than intersecting the edges again.
-    expect(titles.filter((title) => title === 'Вершины сечения из построения')).toHaveLength(1);
-    expect(titles).toContain('Система координат');
+    // The projected side lengths use the proved shares directly. Only the projection factor needs coordinates.
+    const metric = result.solution.steps.slice(-3);
+    expect(metric.map((step) => step.id)).toEqual(['traces-section-projected-area', 'traces-projection-normal', 'section-area']);
+    expect(metric[0].lines.some((line) => line.startsWith('S_{xy}=S_{ABCD}-'))).toBe(true);
     expect(titles.at(-1)).toBe('Площадь сечения');
     // The signs of every vertex and the crossings that similarity settled are not repeated.
     expect(result.solution.steps.map((step) => step.id)).not.toContain('traces-section-signs');
@@ -593,7 +651,11 @@ describe('the trace method on the task book', () => {
     // One construction on CC₁D₁D: the trace through M parallel to KL, its end on CC₁ and its meeting with DD₁.
     const parallel = construction[1];
     expect(parallel.lines).toEqual(
-      expect.arrayContaining(['\\alpha\\cap(CC_{1}D_{1}D)=MP_{3}\\parallel KL', 'MP_{3}\\cap CC_{1}=P_{3}', 'MP_{3}\\cap DD_{1}=X']),
+      expect.arrayContaining([
+        '\\alpha\\cap(CC_{1}D_{1}D)=MP_{3}\\parallel KL',
+        'MP_{3}\\cap CC_{1}=P_{3}',
+        'MP_{3}\\cap \\overleftrightarrow{DD_{1}}=X',
+      ]),
     );
     expect(parallel.note).toContain('Продолжим DD₁ до пересечения со следом — точка X.');
     expect(parallel.cues.filter((cue) => cue.kind === 'point').map((cue) => cue.kind === 'point' && cue.label)).toEqual(

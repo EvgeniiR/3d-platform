@@ -5,9 +5,9 @@ import { freezeSnapshot } from '../claim/identity';
 import type { RenderedProof, ReplayedProof, RuleBinding } from '../claim/types';
 import { assertSectionPresentation } from './presentationContract';
 
-function fixture(binding: RuleBinding, derivation: string) {
+function fixture(binding: RuleBinding, derivation: string, t = '1/3') {
   const snapshot = freezeSnapshot(world());
-  const app = application(snapshot, binding, [], [{ kind: 'division', point: 'P', a: 'A', b: 'B', t: q('1/3') }]);
+  const app = application(snapshot, binding, [], [{ kind: 'division', point: 'P', a: 'A', b: 'B', t: q(t) }]);
   const proof = {
     snapshot: snapshot.id,
     applications: [app],
@@ -57,6 +57,22 @@ describe('substantive displayed ratio contract', () => {
     expect(() => assertSectionPresentation(proof, rendered)).not.toThrow();
     // Without the substituted middle member the chain is only a restated value, not the law at work.
     expect(() => assertSectionPresentation(proof, unchained)).toThrow(/substantive ratio/);
+  });
+  it('accepts unsigned exterior distance only with the derived length and the correct point between the other two', () => {
+    const { proof, rendered } = fixture(
+      { kind: 'section.parallelogram-trace-division', cycle: ['A', 'B', 'C', 'D'], first: 'M', second: 'N', point: 'P', mode: 'adjacent' },
+      '',
+      '-1/3',
+    );
+    const length = '\\dfrac{AP}{AB}=\\dfrac{1}{2}\\cdot\\dfrac{2}{3}=\\dfrac{1}{3}';
+    const check =
+      (...lines: string[]) =>
+      () =>
+        assertSectionPresentation(proof, { ...rendered, steps: [{ ...rendered.steps[0], lines }] });
+    expect(check('A\\in [BP]', length)).not.toThrow();
+    expect(check('B\\in [AP]', length)).toThrow(/substantive ratio/);
+    expect(check(length)).toThrow(/substantive ratio/);
+    expect(check('A\\in [BP]', '\\dfrac{AP}{AB}=\\dfrac{1}{3}')).toThrow(/substantive ratio/);
   });
   it('rejects application coverage without an actual displayed stage and absent dependencies', () => {
     const { proof, rendered } = fixture(

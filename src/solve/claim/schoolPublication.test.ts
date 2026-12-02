@@ -135,6 +135,7 @@ it.each(['ru', 'en'] as const)(
     const chords = stageFor('section.cube-midpoint-chords');
     expect(chords.app.outputs.filter((claim) => claim.kind === 'equal-length')).toHaveLength(10);
     expect(chords.stage.lines).toHaveLength(2);
+    expect(chords.stage.note).toMatch(locale === 'ru' ? /отражением в плоскости/ : /reflection in the plane/);
     expect(chords.stage.lines.every((line) => line.split('=').length === 6)).toBe(true);
     const regular = stageFor('section.kind-goal');
     expect(regular.stage.note).toContain('120°');
@@ -154,7 +155,19 @@ it.each(['ru', 'en'] as const)('writes the three Pythagorean sides of a box tria
   const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
   if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked box section');
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+  expect(result.solution.steps[0].lines.join(' ')).toMatch(/\\cap .+=\\triangle/u);
   // The boundary, the sides and the area of the section: the sides share one step.
   expect(result.solution.steps).toHaveLength(3);
   for (const step of result.solution.steps) expect(step.note!.length).toBeLessThanOrEqual(340);
+});
+
+it.each(['ru', 'en'] as const)('explains the area ratio of a polygonal midsection from its common center in %s', (locale) => {
+  setAppLocale(locale);
+  const task = findLibraryTask('school-pyramid4-parallel-midsection')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked midsection');
+  const note = result.solution.steps.at(-1)?.note;
+  expect(note).toContain(locale === 'ru' ? 'Гомотетия с центром S и коэффициентом 1/2' : 'dilation about S with factor 1/2');
+  expect(result.solution.answerTex).toBe('S = 9');
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
 });

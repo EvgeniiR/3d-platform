@@ -86,14 +86,18 @@ describe('regular-base coordinate derivations', () => {
           }
           expect(step.lines.join(' ')).not.toContain('=0=0');
           expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
-          expect(step.lines.join(' ')).toContain('\\theta');
-          // The centre vector exists only where it is read: the origin at the centre subtracts it.
-          expect(step.lines.join(' ').includes('\\vec c')).toBe(origin === 'center');
-          // Each vertex is the previous one plus the next side vector.
-          expect(step.lines.join(' ')).toContain('\\ell\\left(\\cos');
-          // A vertex nobody reads past the last used one has no line: a task about the third vertex alone stops there, the walk along the sides excepted.
-          const third = baseOf([points[2]])[0];
-          expect(third.lines).toHaveLength(origin === 'center' ? 5 : 3);
+          const lines = step.lines.join(' ');
+          if (n === 3) {
+            expect(lines).toContain('\\sin 60^\\circ');
+            expect(lines.includes('-t/3')).toBe(origin === 'center');
+            expect(baseOf([points[2]])[0].lines).toHaveLength(3);
+          } else {
+            expect(lines).toContain('\\theta');
+            expect(lines.includes('\\vec c')).toBe(origin === 'center');
+            expect(lines).toContain('\\ell\\left(\\cos');
+            // Only intermediate vertices along the side walk may precede the last one read.
+            expect(baseOf([points[2]])[0].lines).toHaveLength(origin === 'center' ? 5 : 3);
+          }
         }
   });
 });

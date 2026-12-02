@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { radToTex } from '../math/format';
+import { parseExact } from '../math/parse';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
@@ -16,15 +18,17 @@ import { templateScene } from '../test/scenes';
 function figure(
   template: string,
   params: Record<string, string>,
-  extras: { name: string; a: string; b: string; m?: string; n?: string }[],
+  extras: { name: string; a: string; b: string; m?: string; n?: string; t?: string }[],
 ) {
   let scene = templateScene(template, params);
   for (const extra of extras) {
     const idOf = (name: string) => scene.points.find((point) => point.name === name)!.id;
     const def =
-      extra.m !== undefined && extra.n !== undefined
-        ? { kind: 'ratio' as const, a: idOf(extra.a), b: idOf(extra.b), m: extra.m, n: extra.n }
-        : { kind: 'midpoint' as const, a: idOf(extra.a), b: idOf(extra.b) };
+      extra.t !== undefined
+        ? { kind: 'on-line' as const, a: idOf(extra.a), b: idOf(extra.b), t: extra.t }
+        : extra.m !== undefined && extra.n !== undefined
+          ? { kind: 'ratio' as const, a: idOf(extra.a), b: idOf(extra.b), m: extra.m, n: extra.n }
+          : { kind: 'midpoint' as const, a: idOf(extra.a), b: idOf(extra.b) };
     scene = addPoint(scene, { name: extra.name, role: 'aux', def }).scene;
   }
   const geometry = computeFigure(scene, resolveScene(scene));
@@ -83,6 +87,34 @@ describe('“Construct a line through a point parallel to a line”', () => {
 describe('“Construct the projection of a point in a line’s direction”', () => {
   const cube = figure('cube', { a: '4' }, [{ name: 'O', a: 'A', b: 'C1' }]);
 
+  it('transfers an authored directed fraction to the line in the projection plane', () => {
+    for (const [extra, fraction, ratio] of [
+      [{ a: 'A', b: 'A1', m: '1', n: '2' }, '1/3', '1 : 2'],
+      [{ a: 'A1', b: 'A', m: '1', n: '2' }, '2/3', '2 : 1'],
+      [{ a: 'A1', b: 'A' }, '1/2', '1 : 1'],
+      [{ a: 'A', b: 'A1', t: '-1/2' }, '-1/2', ''],
+      [{ a: 'A1', b: 'A', t: '-1/2' }, '3/2', ''],
+    ] as const) {
+      const world = figure('cube', { a: '6' }, [{ name: 'T', ...extra }]);
+      const result = solve('construct-projection', {
+        ...world.input({
+          point: [world.pick('T')],
+          direction: [world.pick('B'), world.pick('A1')],
+          plane: ['A', 'B', 'C'].map(world.pick),
+        }),
+        method: 'coordinate',
+        scale: { kind: 'symbol', symbol: 'a' },
+      });
+      if (!result.ok) throw Error(result.error);
+      const proof = result.solution.steps.find((step) => step.id === 'construction-image')!;
+      expect(proof.lines[0]).toContain(`${radToTex(parseExact(fraction))},\\quad`);
+      expect(proof.lines).toContainEqual(expect.stringContaining('=t\\,\\overrightarrow{A_{1}B}'));
+      expect(proof.lines.some((line) => line.includes(':'))).toBe(Boolean(ratio));
+      if (ratio) expect(proof.lines.at(-1)).toContain(ratio);
+      expect(result.solution.steps.map((step) => step.id)).not.toContain('cutting-plane');
+    }
+  });
+
   it('names the image and the face it stands in', () => {
     const outcome = solve(
       'construct-projection',
@@ -95,6 +127,26 @@ describe('“Construct the projection of a point in a line’s direction”', ()
     expect(words(outcome)).toMatch(/^Проекция точки O — точка [A-Z]\S* в грани BB₁C₁C$/);
     if (!outcome.ok) return;
     expect(outcome.solution.answerTex).toMatch(/\\parallel AB,\\ \w+\\in\(BCC_\{1\}\)$/);
+  });
+
+  it.each([
+    ['4', 'A', 'C1', 'B1', 'D'],
+    ['6', 'B', 'D1', 'C1', 'A'],
+    ['sqrt(2)', 'C', 'A1', 'D1', 'B'],
+    ['1/2', 'D', 'B1', 'A1', 'C'],
+  ])('constructs an exterior diagonal projection by extending the trace in a cube of edge %s', (a, start, end, point, far) => {
+    const world = figure('cube', { a }, []);
+    const outcome = solve('construct-projection', {
+      ...world.input({
+        point: [world.pick(point)],
+        direction: [world.pick(start), world.pick(end)],
+        plane: ['A', 'B', 'C'].map(world.pick),
+      }),
+      method: 'traces',
+    });
+    if (!outcome.ok) throw Error(outcome.error);
+    expect(outcome.solution.steps.at(-1)?.lines.join(' ')).toContain(`${start}M=${start}${far}=`);
+    expect(outcome.solution.steps.at(-1)?.note).toContain(`за ${start}`);
   });
 
   it('a vertex image is a vertex, and a point in the plane is its own image', () => {
@@ -360,5 +412,96 @@ describe('the trace method builds what the coordinate method answers', () => {
     const bc1 = LIBRARY.find((entry) => entry.id === 'supplement1-cube-construct-parallel-bc1')!;
     const outcome = solve(bc1.kind, { ...libraryInput(bc1).input, method: 'traces' });
     expect(outcome.ok && outcome.solution.steps[outcome.solution.steps.length - 1].lines[1]).toBe('\\ell=KM');
+  });
+
+  it.each([
+    ['1/4', '\\dfrac{1}{4}', '\\dfrac{3}{4}'],
+    ['sqrt(2)-1', '\\left(\\sqrt{2}-1\\right)', '\\left(2-\\sqrt{2}\\right)'],
+  ])('constructs the image at the given face height from either side of the rectangle, at share %s', (u, direct, complement) => {
+    const scene = addPoint(templateScene('box', { a: '3', b: '7', c: '5' }), {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'on-face', refs: ['A', 'B', 'B1', 'A1'], u, v: '1/2' },
+    }).scene;
+    const geometry = computeFigure(scene, resolveScene(scene));
+    const allPoints = toSolvePoints(geometry);
+    const byName = (name: string) => allPoints.find((point) => point.name === name)!;
+    for (const [direction, plane, expected] of [
+      [['A', 'B'], ['B', 'C', 'C1'], 'BN=NB_{1}=\\dfrac{BB_{1}}{2}'],
+      [['B1', 'A1'], ['B', 'C', 'C1'], 'B_{1}N=NB=\\dfrac{B_{1}B}{2}'],
+      [['A', 'A1'], ['A', 'B', 'C'], `AN=${direct}\\cdot AB`],
+      [['B1', 'B'], ['A', 'B', 'C'], `BN=${complement}\\cdot BA`],
+    ] as const) {
+      const outcome = solve('construct-projection', {
+        scene,
+        allPoints,
+        faces: geometry.faces.map((face) => face.positions),
+        method: 'traces',
+        slots: { point: [byName('M')], direction: direction.map(byName), plane: plane.map(byName) },
+      });
+      if (!outcome.ok) throw Error(outcome.error);
+      expect(outcome.solution.steps).toHaveLength(1);
+      const [step] = outcome.solution.steps;
+      expect(step.lines.join(' ')).toContain(expected);
+      expect(step.note).toContain('искомая проекция');
+      expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+      expect(step.cues.some((cue) => cue.kind === 'point' && cue.color === 'result')).toBe(true);
+    }
+  });
+
+  it.each([
+    ['-1/4', 'B'],
+    ['5/4', 'B1'],
+  ])('extends the trace past the near endpoint for an exterior face height %s', (height, endpoint) => {
+    const scene = addPoint(templateScene('box', { a: '3', b: '7', c: '5' }), {
+      name: 'M',
+      role: 'aux',
+      def: { kind: 'on-face', refs: ['A', 'B', 'B1', 'A1'], u: '1/4', v: height },
+    }).scene;
+    const geometry = computeFigure(scene, resolveScene(scene));
+    const allPoints = toSolvePoints(geometry);
+    const byName = (name: string) => allPoints.find((point) => point.name === name)!;
+    const outcome = solve('construct-projection', {
+      scene,
+      allPoints,
+      faces: geometry.faces.map((face) => face.positions),
+      method: 'traces',
+      slots: { point: [byName('M')], direction: ['A', 'B'].map(byName), plane: ['B', 'C', 'C1'].map(byName) },
+    });
+    if (!outcome.ok) throw Error(outcome.error);
+    const last = outcome.solution.steps.at(-1)!;
+    const image = last.cues.find((cue) => cue.kind === 'point' && cue.color === 'result');
+    if (image?.kind !== 'point') throw Error('Missing image point');
+    expect(last.note).toContain('продлим сторону');
+    expect(last.cues).toContainEqual({ kind: 'segment', from: byName(endpoint).position, to: image.at, color: 'aux', dashed: true });
+  });
+});
+
+describe('a joined trace across two triangular faces', () => {
+  it.each([
+    ['1', '3', 'mid-BC', 'S', 'C', '1', '3'],
+    ['2', '3', 'mid-BC', 'S', 'C', '2', '3'],
+    ['2', '3', 'mid-AB', 'B', 'A', '4', '9'],
+  ])('places the exterior meeting for SK : KA = %s : %s and apex foot %s', (m, n, foot, near, far, numerator, denominator) => {
+    const world = figure('general-triangular-pyramid', { baseMode: 'sss', a: '7', b: '8', c: '9', h: '6', foot }, [
+      { name: 'K', a: 'S', b: 'A', m, n },
+      { name: 'L', a: 'S', b: 'B', m: '3', n: '2' },
+      { name: 'M', a: 'A', b: 'C' },
+    ]);
+    const outcome = solve('construct-section', {
+      ...world.input({ plane: ['K', 'L', 'M'].map(world.pick) }),
+      method: 'traces',
+    });
+    if (!outcome.ok) throw Error(outcome.error);
+    const { steps } = outcome.solution;
+    const placement = steps.findIndex((step) => step.lines.some((line) => line.startsWith(`\\dfrac{X${near}}{X${far}}`)));
+    expect(placement).toBeGreaterThanOrEqual(0);
+    expect(steps[placement].lines.at(-1)).toContain(`\\dfrac{${numerator}}{${denominator}}<1`);
+    expect(steps[placement].note).toMatch(new RegExp(`лежит на продолжении [A-Z]{2} за ${near}`));
+    expect(steps[placement].lines.some((line) => line.startsWith('\\overleftrightarrow{') && line.endsWith('=X'))).toBe(true);
+    const interior = steps.slice(placement + 1).find((step) => step.note?.match(/внутреннюю точку P₁ ребра (BC|CB)/));
+    expect(interior?.cues.some((cue) => cue.kind === 'segment' && cue.dashed)).toBe(true);
+    expect(interior?.lines.some((line) => line.includes('\\cap [BC]=P_{1}'))).toBe(true);
+    expect(steps.at(-1)?.lines.at(-1)).toBe('P_{1}\\to M\\to K\\to L\\to P_{1}');
   });
 });

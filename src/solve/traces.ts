@@ -1,3 +1,4 @@
+import { withTriangleTraceLandings } from './traceTriangleLandings';
 import { sectionConstructionOutcome } from './sections/publicAdapter';
 import { referencePlaneTraces } from './traceReferencePlane';
 import { constructedSection } from './sectionKind';
@@ -64,6 +65,7 @@ import {
   parallelPlanesByLinesStep,
   parallelSectionsGate,
   retinted,
+  transferredPairSteps,
 } from './parallelSections';
 
 import { planeOfSlot } from './givenPlane';
@@ -624,15 +626,16 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
     const { step, polygonCue, corners } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
     const solution = routed(construction, input, (route) => {
       const proved = proveVertices(input, route);
-      return proved
-        ? {
-            question: getTaskSpec(kind).title,
-            steps: finishConstructionContour(proved, step),
-            ...constructedSection(construction.polygon, construction.labels),
-            cues: [polygonCue, ...corners],
-            warnings: [],
-          }
-        : null;
+      if (!proved) return null;
+      const placed = withTriangleTraceLandings(input, route, proved);
+      const contour = placed.mergedContour ? { ...step, lines: [`${step.lines[0]}\\to ${construction.labels[0].tex}`] } : step;
+      return {
+        question: getTaskSpec(kind).title,
+        steps: finishConstructionContour(placed.steps, contour),
+        ...constructedSection(construction.polygon, construction.labels),
+        cues: [polygonCue, ...corners],
+        warnings: [],
+      };
     });
     return solution ? finish({ ok: true, solution }) : school!;
   }
@@ -698,6 +701,20 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
   };
   const first = run(alpha, undefined);
   if (!first.ok) return first;
+  const transferred = transferredPairSteps(input, pair, labels, first);
+  if (transferred) {
+    return {
+      ok: true,
+      search: first.search,
+      solution: {
+        question: getTaskSpec('construct-parallel-sections').title,
+        steps: transferred,
+        ...constructedPair(labels.alpha, labels.beta),
+        cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
+        warnings: [],
+      },
+    };
+  }
   // The letters the first construction gave its auxiliary points are taken for the second.
   const auxiliary: Pt[] = first.built
     .filter((point) => point.kind === 'aux')

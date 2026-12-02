@@ -161,6 +161,36 @@ describe('“Construct section”: the answer is the section itself', () => {
 });
 
 describe('“Construct parallel sections”: the pair through two lines', () => {
+  it('transfers the trace between two triangular sections and keeps the explicit face-walk route', () => {
+    const built = sceneFromTemplate('tetrahedron', { a: '9' });
+    if (!built.ok) throw new Error(built.error);
+    const figure = computeFigure(built.scene, resolveScene(built.scene));
+    const faces = figure.faces.map(({ positions }) => [...positions]);
+    const scene = withEdgeMidpoints(built.scene, toSolvePoints(figure), faces);
+    const allPoints = toSolvePoints(computeFigure(scene, resolveScene(scene)));
+    const at = (name: string) => allPoints.find((point) => point.name === name)!;
+    const midpoint = (u: string, v: string) =>
+      allPoints.find(({ id }) => {
+        const def = scene.points.find((point) => point.id === id)?.def;
+        return def?.kind === 'midpoint' && [def.a, def.b].includes(at(u).id) && [def.a, def.b].includes(at(v).id);
+      })!;
+    const slots = { l1: [midpoint('B', 'C'), at('A')], l2: [midpoint('C', 'D'), at('B')] };
+    const input = { scene, faces, allPoints, slots, method: 'traces' } as const;
+    const compact = solve('construct-parallel-sections', input);
+    const faceWalk = solve('construct-parallel-sections', { ...input, route: { kind: 'traces', sections: [] } });
+    if (!compact.ok || !faceWalk.ok) throw new Error('Expected both trace constructions');
+    expect(compact.solution.steps.map(({ id }) => id)).toEqual([
+      'pair-directions',
+      'pair-midline-corner',
+      'pair-common-face',
+      'pair-close-triangles',
+    ]);
+    expect(compact.solution.steps.every(({ note }) => (note?.length ?? 0) <= NOTE_BUDGET)).toBe(true);
+    expect(faceWalk.solution.steps.at(-1)?.id).toBe('planes-parallel');
+    expect(compact.solution.cues).toEqual(faceWalk.solution.cues);
+    expect(answerKey(compact.solution)).toBe(answerKey(faceWalk.solution));
+  });
+
   it('offers the coordinate and the trace method and refuses the geometric one', () => {
     expect(KIND_METHODS['construct-parallel-sections']).toEqual(['coordinate', 'traces']);
   });

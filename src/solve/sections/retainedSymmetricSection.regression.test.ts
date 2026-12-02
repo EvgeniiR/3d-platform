@@ -24,7 +24,7 @@ import { prepareOrdinarySection as prepareSection } from './ordinary';
 import { SECTION_RULES } from './registry';
 import { createSectionRenderPolicy } from './renderPolicy';
 import { sectionArgumentFrame } from './argumentSource';
-import { solvePreparedSection } from './solve';
+import { solvePreparedSection, type SectionSolveOptions } from './solve';
 import { renderSectionSolution } from './templates';
 import { localesFor } from '../../test/deep.testSupport';
 
@@ -39,12 +39,12 @@ vi.mock('./publicAdapter', async (original) => {
 });
 afterEach(() => setAppLocale('ru'));
 const tasks = ['school-tetrahedron-midpoint-square-section', 'school-octahedron-equatorial-section'] as const;
-function original(task: (typeof tasks)[number]) {
+function original(task: (typeof tasks)[number], options?: SectionSolveOptions) {
   const input = { ...libraryInput(findLibraryTask(task)!).input, method: 'synthetic' as const };
   const prepared = prepareSection(input, 'section');
   expect(prepared.status).toBe('ready');
   if (prepared.status !== 'ready') throw Error(prepared.reason);
-  const result = solvePreparedSection(prepared);
+  const result = solvePreparedSection(prepared, options);
   expect(result.status, result.status === 'render-error' ? result.error : result.status).toBe('proved');
   if (result.status !== 'proved') throw Error(result.status);
   if (result.kind !== 'section') throw Error('Area result expected');
@@ -86,8 +86,7 @@ for (const task of tasks)
           policy,
           result.renderPlan,
         );
-        // The minimum for complete notes at the 6-line card: six for the unnamed render here, seven on the public path, whose task-order names change the note lengths.
-        expect(rendered.solution.steps.length).toBeLessThanOrEqual(task === tasks[0] ? 6 : reference.teacherSteps.length + 1);
+        expect(rendered.solution.steps.length).toBeLessThanOrEqual(task === tasks[0] ? 4 : reference.teacherSteps.length + 1);
         expect(new Set(Object.values(rendered.rendered.diagnostics).flat())).toEqual(new Set(assigned));
         for (const step of rendered.solution.steps) {
           expect(step.note?.length).toBeGreaterThan(0);
@@ -102,7 +101,7 @@ for (const task of tasks)
         if (!publicResult.ok) throw Error(publicResult.error);
         expect(publicResult.diagnostics?.kind).toBe('semantic-proof');
         expect(publicResult.solution.steps.length).toBeGreaterThan(0);
-        expect(publicResult.solution.steps.length).toBeLessThanOrEqual(task === tasks[0] ? 7 : reference.teacherSteps.length + 1);
+        expect(publicResult.solution.steps.length).toBeLessThanOrEqual(task === tasks[0] ? 4 : reference.teacherSteps.length + 1);
         expect(publicResult.solution.answerTex).toBe(rendered.solution.answerTex);
         const evidence = process.env.RETAINED_SYMMETRIC_SECTION_EVIDENCE_DIR;
         if (evidence) {
@@ -164,7 +163,9 @@ for (const task of tasks)
   );
 
 it('publishes a legitimate alternative length producer and rejects unreachable evidence', () => {
-  const { result, prepared } = original(tasks[0]),
+  const { result, prepared } = original(tasks[0], {
+      rules: SECTION_RULES.filter(({ id }) => id !== 'similarity.parallel-division'),
+    }),
     snapshot = result.snapshot;
   const archive = new Map(result.proof.applications.map((a) => [a.id, a]));
   const add = (binding: RuleBinding, parents: readonly EvidenceRef[]): Application => {
@@ -300,13 +301,11 @@ it('publishes a legitimate alternative length producer and rejects unreachable e
     createSectionRenderPolicy([snapshot]),
   );
   expect(rendered.solution.steps.length).toBeGreaterThan(0);
-  expect(
-    rendered.solution.steps
-      .flatMap((s) => s.lines)
-      // A signed scale (k = -1 for opposite vectors) is a legitimate negative value; a length product is never negative.
-      .filter((l) => l.includes('\\cdot') && !l.includes('k_{'))
-      .some((l) => l.includes('=-')),
-  ).toBe(false);
+  const negativeProducts = rendered.solution.steps
+    .flatMap((s) => s.lines)
+    // Opposite directed vectors may have a negative scale. Ordinary lengths may not.
+    .filter((line) => /^[A-Z][A-Z0-9_{}]*=/.test(line) && line.includes('\\cdot') && line.includes('=-'));
+  expect(negativeProducts).toEqual([]);
 }, 120000);
 
 it('preserves the geometric midpoint and central-square orbits across scale, names, endpoint reversal and plane order', () => {

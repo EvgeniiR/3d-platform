@@ -23,6 +23,7 @@ import { coordinateSteps } from './constructedPoints';
 import { solveFrustumMeasure } from './frustumMeasure';
 import { solvePolyhedronMeasure } from './polyhedronMeasureSteps';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
+import { midpointOctahedronSteps } from './midpointPolyhedron';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 
@@ -252,11 +253,12 @@ export function solvePolyhedronKind(input: SolveInput): SolveOutcome {
     };
   }
   const { kind, points, name: named } = namedPolyhedronKind(faces, known, name);
+  const midpointProof = kind.kind.code === 'regular-octahedron' && midpointOctahedronSteps(input, points, faces);
   return {
     ok: true,
     solution: {
       question: tr('Вид многогранника{{0}}', [named ? ` ${named}` : '']),
-      steps: [...coordinateSteps(input, points), ...kind.steps],
+      steps: midpointProof || [...coordinateSteps(input, points), ...kind.steps],
       answerTex: kind.answerTex,
       answerText: kind.answerText,
       cues: kind.cues,

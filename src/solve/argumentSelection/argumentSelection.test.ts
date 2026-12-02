@@ -15,6 +15,11 @@ import { findLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
+import { retainedEvidence } from '../claim/presentationFinalize';
+import { presentPublicSolution } from '../publicPresentation';
+import { publicSolidAnswer } from '../solids/publish';
+import { SOLID_RULES } from '../solids/registry';
+import { solveSolid } from '../solids/solve';
 import { solve } from '../solvers';
 import type { SolveInput, SolveOutcome } from '../types';
 import { captureArgument, reconstructArgument, recheckArgument, type ArgumentPublication } from './reconstruct';
@@ -79,14 +84,17 @@ afterEach(() => {
 });
 
 describe('complete selected school arguments', () => {
-  it('retains both original complete DAGs, structural midpoint ownership and every box cooutput', () => {
+  it('retains both original complete DAGs, the stated pyramid height and every box cooutput', () => {
     const cube = originals.get('distance-point-plane')!,
       pyramid = originals.get('solid-volume')!;
     const box = cube.intent.nodes.find((n) => n.rule === 'definition.box')!;
     expect(box.outputs.length).toBeGreaterThan(80);
-    const midpoint = pyramid.intent.owner.auxiliaries[0];
-    expect(midpoint.definition).toMatchObject({ kind: 'midpoint', a: 'A', b: 'C' });
-    expect(pyramid.input.scene!.points.some((p) => p.id === midpoint.id)).toBe(false);
+    expect(pyramid.intent.owner.auxiliaries).toEqual([]);
+    expect(pyramid.intent.nodes[pyramid.intent.root.producer].binding).toEqual({
+      kind: 'solid.pyramid-stated-height-volume',
+      base: ['A', 'B', 'C', 'D'],
+      apex: 'S',
+    });
     for (const original of [cube, pyramid]) {
       const encoded = JSON.stringify(original.intent),
         parsed = parseArgumentIntent(JSON.parse(encoded));
@@ -104,6 +112,27 @@ describe('complete selected school arguments', () => {
       expect(restored.diagnostics.proof.quality).toEqual(original.publication.diagnostics.proof.quality);
       expect(restored.optimization).toBe('not-requested');
     }
+  });
+  it('reopens the explicit-height construction in a previously selected pyramid argument', () => {
+    const { input } = originals.get('solid-volume')!;
+    const found = solveSolid('solid-volume', input, {
+      rules: SOLID_RULES.filter((rule) => rule.id !== 'solid.pyramid-stated-height-volume'),
+    });
+    if (found.status !== 'proved') throw Error(found.status);
+    const outcome: SolveOutcome = {
+      ok: true,
+      diagnostics: retainedEvidence(found.proof, found.rendered, found.snapshot, found.derivation),
+      solution: presentPublicSolution('solid-volume', input, publicSolidAnswer('solid-volume', found.solution, found.proof), true, true),
+    };
+    const captured = captureArgument('solid-volume', input, outcome, createArgumentOperation());
+    if (captured.status !== 'ready') throw Error(captured.reason);
+    const midpoint = captured.intent.owner.auxiliaries[0];
+    expect(midpoint.definition).toMatchObject({ kind: 'midpoint', a: 'A', b: 'C' });
+    expect(input.scene!.points.some((p) => p.id === midpoint.id)).toBe(false);
+    const restored = publication(
+      reconstructArgument('solid-volume', input, JSON.parse(JSON.stringify(captured.intent)), createArgumentOperation()),
+    );
+    expect(restored.solution).toEqual(captured.publication.solution);
   });
   it('captures the displayed checked solid independently of a current discovery winner', () => {
     const original = originals.get('solid-volume')!;

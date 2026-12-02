@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { DEEP, sweepSize } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
+import { parseExact } from '../../math/parse';
 import { radIsZero } from '../../math/rad';
 import type { LineRef } from '../claim/types';
-import { stableKey } from '../claim/identity';
+import { canonicalLine, factKey, stableKey } from '../claim/identity';
 import { prepareAngle } from './prepare';
 import { assertRetainedAngleEvidence, lineAngleInput, proveOrdinaryLines } from './ordinaryAngleProof.testSupport';
 
@@ -61,6 +62,19 @@ describe('ordinary source-owned line angle matrix', () => {
       const result = proveOrdinaryLines(scene, ['A', 'TeacherPoint'], ['B1', 'B']);
       expect(retainsDefinition(result, 'TeacherPoint', 'C', 'C1')).toBe(true);
     }
+  });
+  it.each([
+    ['1/4', '9/34'],
+    ['1/2', '36/61'],
+    ['3/4', '81/106'],
+  ])('uses the original edge to read a line direction at share %s', (share, cosineSquared) => {
+    const scene = templateScene('box', { a: '3', b: '4', c: '12' });
+    scene.points.push({ id: 'X', name: 'X', role: 'aux', def: { kind: 'on-line', a: 'C', b: 'C1', t: share } });
+    const result = proveOrdinaryLines(scene, ['A', 'X'], ['B1', 'B']);
+    const introduced = result.proof.applications.flatMap((app) => app.introduces);
+    expect(introduced.filter((id) => result.snapshot.points[id]?.origin === 'auxiliary')).toEqual([]);
+    expect(result.proof.applications.map((app) => app.rule)).not.toContain('perpendicular.three');
+    expect(result.value.cosSquared).toEqual(parseExact(cosineSquared));
   });
   it('keeps method, route and authored-definition admission separate from geometry', () => {
     const scene = templateScene('box', { a: '2', b: '3', c: '4' });
@@ -120,10 +134,22 @@ describe('structural line-angle arguments over native role orbits', () => {
     ] as const) {
       const scene = templateScene('prism', { n: String(n), a, h: '5/3', origin }),
         cycle = scene.points.slice(offset * n, (offset + 1) * n).map((point) => point.id);
-      const result = proveOrdinaryLines(scene, [cycle[n / 2], cycle[0]], [cycle[1], cycle[1 + n / 2]]);
-      // The diagonals of a square are read directly; the other even bases meet their diameters at the centre.
+      const first: LineRef = [cycle[n / 2], cycle[0]];
+      const second: LineRef = [cycle[1], cycle[1 + n / 2]];
+      const ordinary = proveOrdinaryLines(scene, first, second);
+      const ordinaryRules = ordinary.proof.applications.map((app) => app.rule);
+      const usesHexagonAltitude = n === 6 && ordinaryRules.includes('angle.right-ratio');
+      // In a hexagon, parallel chords and a side altitude can give the angle in a right triangle.
+      // Exercise the central-angle proof independently when that rival wins.
+      if (usesHexagonAltitude) {
+        expect(ordinaryRules).toContain('regular.parallel-chords');
+        expect(ordinaryRules).toContain('regular.side-altitude');
+        expect(ordinary.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+      }
+      const result = usesHexagonAltitude ? proveOrdinaryLines(scene, first, second, ['angle.right-ratio']) : ordinary;
       const reading = n === 4 ? 'square.diagonal-directions' : 'regular.diameter-incidence';
-      expect(result.proof.applications.some((app) => app.rule === reading)).toBe(true);
+      const rules = result.proof.applications.map((app) => app.rule);
+      expect(rules, `Regular base with ${n} sides`).toContain(reading);
       expect(
         result.proof.applications.some(
           (app) => app.rule.startsWith('metric.') || app.rule === 'regular.radius' || app.rule === 'regular.chord',
@@ -244,9 +270,17 @@ describe('regular tetrahedron opposite-edge arguments', () => {
       perpendicular(result);
       noTranslation(result);
       expect(result.proof.quality!.auxiliaryPoints).toBe(0);
-      expect(result.proof.applications.filter((app) => app.binding.kind === 'metric.isosceles-altitude').map((app) => app.binding)).toEqual(
-        [expect.objectContaining({ midpoint: 'teacher-H', a, b }), expect.objectContaining({ midpoint: 'teacher-H', a, b })],
-      );
+      expect(result.snapshot.points['teacher-H'].definition).toMatchObject({ a, b });
+      const half = factKey({ kind: 'division', point: 'teacher-H', a, b, t: parseExact('1/2') });
+      const vertices = result.proof.applications.flatMap((app) => {
+        if (app.binding.kind !== 'metric.isosceles-altitude') return [];
+        // Reversing a half-division preserves its fact; both medians must consume this teacher's point.
+        expect(app.binding.midpoint).toBe('teacher-H');
+        expect(canonicalLine([app.binding.a, app.binding.b])).toEqual(canonicalLine([a, b]));
+        expect(app.premises.map((ref) => ref.fact)).toContain(half);
+        return [app.binding.vertex];
+      });
+      expect(vertices.sort()).toEqual(['A', 'B', 'C', 'D'].filter((point) => point !== a && point !== b));
     }
   });
   it('does not treat an unequal division as a median or add medians to adjacent edges', () => {
@@ -324,6 +358,18 @@ describe('parallelogram diagonal and elementary closure questions', () => {
     expect(result.solution.answerTex).toBe(task.expected);
     expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
     assertRetainedAngleEvidence(result);
+  });
+  it('reads both half-angles of an equilateral face from its median', () => {
+    const scene = templateScene('tetrahedron', { a: '3/2' });
+    scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'midpoint', a: 'D', b: 'C' } });
+    for (const side of ['C', 'D']) {
+      const result = proveOrdinaryLines(scene, [side, 'B'], ['B', 'K']);
+      expect(result.proof.applications.some((app) => app.rule === 'angle.equilateral-median')).toBe(true);
+      expect(result.proof.applications.some((app) => app.rule.startsWith('metric.'))).toBe(false);
+      const rows = result.solution.steps.flatMap((step) => step.lines).join('\n');
+      expect(rows).toContain('\\dfrac{60^\\circ}{2}=30^\\circ');
+      expect(rows).not.toContain('\\cos');
+    }
   });
   it('never turns a nonmedian source or an adjacent native role into the three-perpendiculars construction', () => {
     const prism = templateScene('prism', { n: '6', a: '2', h: '3', origin: 'vertex' });

@@ -14,7 +14,7 @@ import { tr } from '../i18n/messages';
 import { planeFromPoints } from '../geometry/section';
 import { displayName, escapeName, valueInContextTex } from '../math/format';
 import { radDiv, radIsZero, radSign } from '../math/rad';
-import { type V3, vCross, vDot, vIsZero, vSub } from '../math/vec3';
+import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
 import { computeFigure, type FigureFace } from '../model/figure';
 import { locationOnSurface, type ChordEnd } from '../model/parallelLine';
 import { planChord, planImage, type PlacedEnd } from '../model/parallelPlans';
@@ -22,7 +22,8 @@ import { resolveScene } from '../model/resolveScene';
 import { faceName, lineEndsForDisplay, lineNameForDisplay } from '../model/sceneNames';
 import type { PointDef, Scene } from '../model/types';
 import { vectorTex } from './helpers';
-import { coordinateSteps } from './constructedPoints';
+import { affinePointCoordinateRow, coordinateSteps, divisionParameterReading } from './constructedPoints';
+import { partsRatio } from './templates/math';
 import { planeOfSlot, planeRecordOf } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
 
@@ -382,11 +383,91 @@ function solveLineCoordinate(input: SolveInput): SolveOutcome {
   };
 }
 
+/** In triangle ABC, a point on AB projects along BC onto AC with its original directed fraction from A. */
+function projectedDivisionSteps(input: SolveInput, built: ProjectionConstruction): SolutionStep[] | null {
+  const { context, given, point, direction, image } = built;
+  const def = context.scene.points.find((candidate) => candidate.id === point.id)?.def;
+  if (!def || (def.kind !== 'midpoint' && def.kind !== 'ratio' && (def.kind !== 'on-line' || def.axis !== undefined))) return null;
+  const origin = given.through.find((end) => end.id === def.a || end.id === def.b);
+  if (!origin) return null;
+  const farId = origin.id === def.a ? def.b : def.a;
+  const far = direction.find((end) => end.id === farId);
+  const target = direction.find((end) => end.id !== farId);
+  if (!far || !target || !given.through.some((end) => end.id === target.id) || vEq(origin.position, target.position)) return null;
+  const division = divisionParameterReading(def, origin.id === def.b);
+  if (!division || vEq(point.position, far.position)) return null;
+  const { t } = division;
+  const onRay = (end: Pt) => vAdd(origin.position, vScale(vSub(end.position, origin.position), t));
+  if (!vEq(onRay(far), point.position) || !vEq(onRay(target), image.position)) return null;
+
+  const segment = (a: Pt, b: Pt) => `${texOf(a)}${texOf(b)}`;
+  const name = (p: Pt) => displayName(p.name);
+  const onTarget = vectorTex(origin, image),
+    onSource = vectorTex(origin, point);
+  const cues = projectionCues(built);
+  const ratio = partsRatio(t);
+  const construction = ratio
+    ? tr('Разделим {{0}} точкой {{1}} в отношении {{2}} от {{3}}, как {{4}} делит {{5}}.', [
+        name(origin) + name(target),
+        name(image),
+        ratio,
+        name(origin),
+        name(point),
+        name(origin) + name(far),
+      ])
+    : tr('На прямой {{0}} отложим от {{1}} вектор t·{{0}} и назовём его конец {{2}}.', [
+        name(origin) + name(target),
+        name(origin),
+        name(image),
+      ]);
+  // An authored coordinate already appears in its substitution. Template and constructed coordinates keep their derivations.
+  const coordinatesGiven =
+    !context.scene.template &&
+    [origin, target].every((end) => context.scene.points.find((candidate) => candidate.id === end.id)?.def.kind === 'coords');
+  return [
+    ...(coordinatesGiven ? [] : coordinateSteps(input, [origin, target])),
+    {
+      id: 'construction-image',
+      title: tr('Построение проекции в треугольнике {{0}}', [name(origin) + name(far) + name(target)]),
+      lines: [
+        `${division.row},\\quad ${onSource}=t\\,${vectorTex(origin, far)}`,
+        `${onTarget}=t\\,${vectorTex(origin, target)}`,
+        `${vectorTex(point, image)}=${onTarget}-${onSource}=t\\,${vectorTex(far, target)}`,
+        ...(ratio ? [`${segment(origin, image)}:${segment(image, target)}=${ratio}`] : []),
+      ],
+      note: tr('{{0}} Тогда {{1}} параллельна {{2}}, а {{3}} лежит в плоскости {{4}}. Значит, {{3}} — искомая проекция.', [
+        construction,
+        name(point) + name(image),
+        name(far) + name(target),
+        name(image),
+        given.name.display,
+      ]),
+      cues: [
+        ...cues,
+        { kind: 'segment', from: origin.position, to: far.position, color: 'b' },
+        { kind: 'segment', from: origin.position, to: target.position, color: 'aux' },
+        { kind: 'point', at: origin.position, label: name(origin), color: 'aux' },
+      ],
+      ...(context.scene.points.some((candidate) => candidate.id === image.id) ? {} : { defines: name(image) }),
+    },
+    {
+      id: 'image-coordinates',
+      title: tr('Координаты точки {{0}}', [name(image)]),
+      lines: [affinePointCoordinateRow(image, origin, target, t)],
+      note: tr('Прибавим к координатам {{0}} соответствующие координаты вектора {{1}}, умноженные на найденную долю.', [
+        name(origin),
+        name(origin) + name(target),
+      ]),
+      cues,
+    },
+  ];
+}
+
 function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
   const { point, direction, given, image } = built;
-  let steps: SolutionStep[];
+  let steps = built.inPlane ? null : projectedDivisionSteps(input, built);
   if (built.inPlane) {
     // The plane is not cutting anything: it is the plane the point is projected onto.
     const cutting = cuttingPlaneStep(given, input.scale, undefined, {
@@ -399,7 +480,7 @@ function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
       ...(cutting ? [{ ...cutting.step, cues: mutePlane(cutting.step.cues) }] : []),
       projectionResultStep(built),
     ];
-  } else {
+  } else if (!steps) {
     const copy = derivedCopy(built.scene, image.id, image.name, image.position, built.def);
     steps = [
       ...coordinateConstruction(input, built.scene, [point, ...direction, copy.pt], [copy]).map((step) => ({
