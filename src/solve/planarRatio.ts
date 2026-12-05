@@ -1482,20 +1482,19 @@ class Writer {
             matching.hops[0].edge.source.kind === 'definition' &&
             radEq(matching.coef, RAD_ONE) &&
             e.givenInside(source, sourceSide) &&
-            vEq(
-              vSub(e.pt(end).position, e.pt(anchor).position),
-              vSub(e.pt(opposite).position, e.pt(sourceEnd).position),
-            )
+            vEq(vSub(e.pt(end).position, e.pt(anchor).position), vSub(e.pt(opposite).position, e.pt(sourceEnd).position))
           ) {
             const onEdge = `${e.nameTex([hit])}\\in[${e.segTex(hitSide)}]`;
             lines = [...lines, onEdge];
-            const midpointProved = this.claims.slice(0, precedingClaims).some(
-              (claim) =>
-                claim.kind === 'ratio' &&
-                radEq(radAdd(claim.value, claim.value), RAD_ONE) &&
-                segKey([claim.second[0].id, claim.second[1].id]) === segKey([anchor, opposite]) &&
-                [anchor, opposite].some((id) => segKey([claim.first[0].id, claim.first[1].id]) === segKey([id, o])),
-            );
+            const midpointProved = this.claims
+              .slice(0, precedingClaims)
+              .some(
+                (claim) =>
+                  claim.kind === 'ratio' &&
+                  radEq(radAdd(claim.value, claim.value), RAD_ONE) &&
+                  segKey([claim.second[0].id, claim.second[1].id]) === segKey([anchor, opposite]) &&
+                  [anchor, opposite].some((id) => segKey([claim.first[0].id, claim.first[1].id]) === segKey([id, o])),
+              );
             if (midpointProved)
               this.symmetricLandings.push({
                 point: e.pt(hit),
@@ -1507,8 +1506,14 @@ class Writer {
             note = tr(
               'Отрезки {{2}} и {{3}} равны и параллельны, поэтому {{7}} — параллелограмм. Точка {{0}} — середина его диагонали {{1}}, то есть центр симметрии. Эта симметрия переводит {{3}} в {{2}}, а {{4}} — в точку {{6}} на прямой {{5}}.',
               [
-                e.namePlain([o]), e.segPlain([anchor, opposite]), e.segPlain(hitSide), e.segPlain(sourceSide),
-                e.namePlain([source]), e.segPlain([source, o]), e.namePlain([hit]), e.namePlain([anchor, end, opposite, sourceEnd]),
+                e.namePlain([o]),
+                e.segPlain([anchor, opposite]),
+                e.segPlain(hitSide),
+                e.segPlain(sourceSide),
+                e.namePlain([source]),
+                e.segPlain([source, o]),
+                e.namePlain([hit]),
+                e.namePlain([anchor, end, opposite, sourceEnd]),
               ],
             );
           }
@@ -1517,8 +1522,34 @@ class Writer {
     }
     const diagonalMidline = midline && config.carrier.diagonal;
     const cues: Cue[] = [
-      ...sides(e, t1, 'a', diagonalMidline ? (small ? [[a, b]] : [[o, a], [o, b], [a, b]]) : []),
-      ...sides(e, t2, 'b', diagonalMidline ? (small ? [[o, a2], [o, b2], [a2, b2]] : [[a2, b2]]) : []),
+      ...sides(
+        e,
+        t1,
+        'a',
+        diagonalMidline
+          ? small
+            ? [[a, b]]
+            : [
+                [o, a],
+                [o, b],
+                [a, b],
+              ]
+          : [],
+      ),
+      ...sides(
+        e,
+        t2,
+        'b',
+        diagonalMidline
+          ? small
+            ? [
+                [o, a2],
+                [o, b2],
+                [a2, b2],
+              ]
+            : [[a2, b2]]
+          : [],
+      ),
       { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' },
     ];
     if (config.hourglass) {

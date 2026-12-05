@@ -221,7 +221,16 @@ export function roundDimensionEvidence(
                   { kind: 'segment' as const, from: coneRim, to: geometry.apex, color: 'a' as const, label: 'l' },
                   { kind: 'angle' as const, at: geometry.base, toward1: coneRim, toward2: geometry.apex, color: 'b' as const },
                   ...(params.heightMode === 'inclination'
-                    ? [{ kind: 'angle' as const, at: coneRim, toward1: geometry.apex, toward2: geometry.base, color: 'b' as const, label: `${params.slantInclination}°` }]
+                    ? [
+                        {
+                          kind: 'angle' as const,
+                          at: coneRim,
+                          toward1: geometry.apex,
+                          toward2: geometry.base,
+                          color: 'b' as const,
+                          label: `${params.slantInclination}°`,
+                        },
+                      ]
                     : []),
                 ]
               : []),

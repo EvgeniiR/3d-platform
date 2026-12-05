@@ -235,9 +235,15 @@ export function drawSection(
   const [lo, hi] = extremes(extent, direction);
   cues.push(
     ...edgeExtensions(section, extent),
-    ...hits.filter(({ edge }) => edge.diagonal).map(({ edge }): Cue => ({
-      kind: 'segment', from: edge.from, to: edge.to, color: 'aux', label: edge.name.display,
-    })),
+    ...hits
+      .filter(({ edge }) => edge.diagonal)
+      .map(({ edge }): Cue => ({
+        kind: 'segment',
+        from: edge.from,
+        to: edge.to,
+        color: 'aux',
+        label: edge.name.display,
+      })),
     { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true, label: traceDisplay },
     ...ready.map((point) => pointCue(point, 'a')),
     ...hits.map((hit) => pointCue(hit.point, 'result')),
@@ -326,19 +332,23 @@ function traceFaceDistinctness(w: WalkState, face: Face, cues: Cue[]): TraceFace
     return { kind: 'direction', line: premise.name, inFace: nameLabel(inFace.name), outside: nameLabel(outside.name) };
   }
   // A stamp can cover several points. Reuse a native corner only if its earlier trace step actually marks it.
-  const earlierCorner = [...w.built].reverse().find(
-    ({ point, intro }) =>
-      point.kind === 'corner' &&
-      !!intro.origin &&
-      !!point.stepId &&
-      inAlpha(w.ctx, point.at) &&
-      !inPlane(face, point.at) &&
-      w.steps.some(
-        (step) =>
-          step.id === point.stepId &&
-          step.cues.some((cue) => cue.kind === 'point' && cue.color === 'result' && cue.label === point.label.display && vEq(cue.at, point.at)),
-      ),
-  );
+  const earlierCorner = [...w.built]
+    .reverse()
+    .find(
+      ({ point, intro }) =>
+        point.kind === 'corner' &&
+        !!intro.origin &&
+        !!point.stepId &&
+        inAlpha(w.ctx, point.at) &&
+        !inPlane(face, point.at) &&
+        w.steps.some(
+          (step) =>
+            step.id === point.stepId &&
+            step.cues.some(
+              (cue) => cue.kind === 'point' && cue.color === 'result' && cue.label === point.label.display && vEq(cue.at, point.at),
+            ),
+        ),
+    );
   if (!earlierCorner) return;
   cues.push(pointCue(earlierCorner.intro, 'b'));
   return { kind: 'point', point: earlierCorner.point.label };
@@ -401,8 +411,10 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
   const exit = side && reason.kind === 'join' ? triangleTraceExit(face, a, b, fresh) : null;
   const sharedEdgeWitness = reason.kind === 'shared-edge' ? w.ctx.givenIntro.find((point) => !inPlane(face, point.at)) : undefined;
   if (sharedEdgeWitness) cues.push(pointCue(sharedEdgeWitness, 'b'));
-  const distinct = reason.kind === 'join' ? traceFaceDistinctness(w, face, cues)
-    : sharedEdgeWitness && { kind: 'point' as const, point: sharedEdgeWitness.label };
+  const distinct =
+    reason.kind === 'join'
+      ? traceFaceDistinctness(w, face, cues)
+      : sharedEdgeWitness && { kind: 'point' as const, point: sharedEdgeWitness.label };
   const step = renderTraceFace({
     kind: 'face-trace',
     id: `traces-face-${plainName(face.name.display)}`,

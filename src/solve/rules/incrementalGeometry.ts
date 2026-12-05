@@ -236,7 +236,11 @@ function* subsegmentDirections(view: IncrementalGeometryView): IncrementalGeomet
   const namedLines = requested.flatMap((root) => {
     if (root.kind === 'angle' && root.target.kind === 'lines') return [root.target.first, root.target.second];
     if (root.kind === 'angle' && root.target.kind === 'dihedral') return [root.target.edge];
-    if (root.kind === 'parallel-directions' || root.kind === 'orthogonal-directions' || (geometricSkew && root.kind === 'distance-between-lines-sq'))
+    if (
+      root.kind === 'parallel-directions' ||
+      root.kind === 'orthogonal-directions' ||
+      (geometricSkew && root.kind === 'distance-between-lines-sq')
+    )
       return [root.first, root.second];
     return [];
   });
@@ -562,7 +566,8 @@ function* midlineParallels(view: IncrementalGeometryView): IncrementalGeometryCu
 /** The axial triangle has two altitudes: measure the unknown one with the stated central axis. */
 function* axialAltitudeArea(view: IncrementalGeometryView, vertex: string, foot: string, slant: LineRef): IncrementalGeometryCursor {
   if (!view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && root.point === vertex)) return;
-  const snapshot = view.snapshot(), index = structuralIndex(snapshot);
+  const snapshot = view.snapshot(),
+    index = structuralIndex(snapshot);
   for (const { line, ring, foot: role } of index.structure.normals) {
     if (role !== 'centre' || ring.length !== 3 || !ring.includes(vertex) || !view.spend()) continue;
     const apex = slant.find((point) => !ring.includes(point) && line.includes(point));
@@ -570,35 +575,40 @@ function* axialAltitudeArea(view: IncrementalGeometryView, vertex: string, foot:
     const centre = index.centre(ring);
     const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((point) => ring.includes(point)));
     if (!apex || !baseEnd || !centre || !ground) continue;
-    const start = index.position(vertex), end = index.position(baseEnd), middle = index.position(centre);
+    const start = index.position(vertex),
+      end = index.position(baseEnd),
+      middle = index.position(centre);
     if (!start || !end || !middle || !vIsZero(vCross(vSub(end, start), vSub(middle, start)))) continue;
     if (!holds(snapshot, inside(baseEnd, ground))) continue;
     const axisFoot = yield* acquireIndexedDefinition(view, centre, 'O', undefined, true, true);
     if (!axisFoot) continue;
-    const base = canonicalLine([vertex, baseEnd]), height = canonicalLine([apex, axisFoot]);
+    const base = canonicalLine([vertex, baseEnd]),
+      height = canonicalLine([apex, axisFoot]);
     const triangle = [vertex, ...slant] as const;
-    yield row({ kind: 'metric.altitude-area', at: vertex, a: slant[0], b: slant[1], foot }, [
-      { kind: 'foot-line', point: vertex, line: slant, foot },
-      length(...slant),
-      { kind: 'triangle-area-sq', triangle },
-    ], true);
-    yield row({ kind: 'area.base-altitude', triangle, vertex: apex, foot: axisFoot }, [
-      on(axisFoot, base), orthogonal(height, base), length(...base), length(...height),
-    ], true);
-    yield row({ kind: 'perpendicular.plane-direction', normal: height, line: base, plane: ground }, [
-      { kind: 'line-perp-plane', line: height, plane: ground }, { kind: 'line-in-plane', line: base, plane: ground },
-    ], true);
+    yield row(
+      { kind: 'metric.altitude-area', at: vertex, a: slant[0], b: slant[1], foot },
+      [{ kind: 'foot-line', point: vertex, line: slant, foot }, length(...slant), { kind: 'triangle-area-sq', triangle }],
+      true,
+    );
+    yield row(
+      { kind: 'area.base-altitude', triangle, vertex: apex, foot: axisFoot },
+      [on(axisFoot, base), orthogonal(height, base), length(...base), length(...height)],
+      true,
+    );
+    yield row(
+      { kind: 'perpendicular.plane-direction', normal: height, line: base, plane: ground },
+      [
+        { kind: 'line-perp-plane', line: height, plane: ground },
+        { kind: 'line-in-plane', line: base, plane: ground },
+      ],
+      true,
+    );
   }
 }
 
 /** The divided lateral edge and the base median lie in the axial triangle. Its parallel
  * cross section gives both legs of a right triangle measuring the asked segment. */
-function* axialDivisionLength(
-  view: IncrementalGeometryView,
-  point: string,
-  medianEnd: string,
-  cut: Cut,
-): IncrementalGeometryCursor {
+function* axialDivisionLength(view: IncrementalGeometryView, point: string, medianEnd: string, cut: Cut): IncrementalGeometryCursor {
   if (!view.requestedGoals?.().some((root) => root.kind === 'length-sq' && factShape(root) === factShape(view.goal))) return;
   const snapshot = view.snapshot();
   const median = cutOf(snapshot, medianEnd);
@@ -614,7 +624,12 @@ function* axialDivisionLength(
     const twoThirds = parseExact('2/3');
     const centre = yield {
       kind: 'acquire',
-      request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: medianEnd, t: twoThirds }, preferredName: 'O', structural: true },
+      request: {
+        kind: 'definition',
+        definition: { kind: 'division', a: vertex, b: medianEnd, t: twoThirds },
+        preferredName: 'O',
+        structural: true,
+      },
     };
     if (!centre) continue;
     const projection = yield {
@@ -622,7 +637,8 @@ function* axialDivisionLength(
       request: {
         kind: 'definition',
         definition: radEq(share, HALF) ? { kind: 'midpoint', a: vertex, b: centre } : { kind: 'division', a: vertex, b: centre, t: share },
-        preferredName: 'H', structural: true,
+        preferredName: 'H',
+        structural: true,
       },
     };
     if (!projection) continue;
@@ -632,25 +648,31 @@ function* axialDivisionLength(
     const centreAt = { point: centre, a: vertex, b: medianEnd },
       alongAxis = { point: projection, a: vertex, b: centre },
       projected = { point: projection, a: vertex, b: medianEnd };
-    yield row({ kind: 'metric.pythagoras', at: projection, a: point, b: medianEnd }, [
-      orthogonal(vertical, horizontal), length(...vertical), length(...horizontal),
-    ], true);
+    yield row(
+      { kind: 'metric.pythagoras', at: projection, a: point, b: medianEnd },
+      [orthogonal(vertical, horizontal), length(...vertical), length(...horizontal)],
+      true,
+    );
     yield row({ kind: 'similarity.parallel-division', vertex, first: apex, second: centre, point, image: projection }, [
       { kind: 'division', point, a: vertex, b: apex, t: share },
       { kind: 'division', ...alongAxis, t: share },
       length(...fullAxis),
     ]);
     yield row({ kind: 'perpendicular.plane-direction', normal: fullAxis, line: horizontal, plane: ground }, [
-      { kind: 'line-perp-plane', line: fullAxis, plane: ground }, { kind: 'line-in-plane', line: horizontal, plane: ground },
+      { kind: 'line-perp-plane', line: fullAxis, plane: ground },
+      { kind: 'line-in-plane', line: horizontal, plane: ground },
     ]);
     yield row({ kind: 'parallel.perpendicular-transfer', first: fullAxis, second: vertical, normal: horizontal }, [
-      { kind: 'parallel-directions', first: fullAxis, second: vertical }, orthogonal(fullAxis, horizontal),
+      { kind: 'parallel-directions', first: fullAxis, second: vertical },
+      orthogonal(fullAxis, horizontal),
     ]);
     yield row({ kind: 'section.division-solve', equations: [centreAt, alongAxis], target: projected }, [
-      { kind: 'division', ...centreAt, t: twoThirds }, { kind: 'division', ...alongAxis, t: share },
+      { kind: 'division', ...centreAt, t: twoThirds },
+      { kind: 'division', ...alongAxis, t: share },
     ]);
     yield row({ kind: 'metric.division-length', ...projected }, [
-      { kind: 'division', ...projected, t: radMul(share, twoThirds) }, length(vertex, medianEnd),
+      { kind: 'division', ...projected, t: radMul(share, twoThirds) },
+      length(vertex, medianEnd),
     ]);
     return;
   }

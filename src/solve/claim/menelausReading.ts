@@ -62,7 +62,9 @@ export function exteriorMenelausReading(binding: RuleBinding, premises: readonly
   ];
   if (radEq(k, radSub(RAD_ONE, k))) rows[1] += `,\\quad ${nearPart}=${polygon([near, far])}`;
   const whole = radAdd(RAD_ONE, outside);
-  rows.push(`\\dfrac{\\overline{${polygon([far, point])}}}{\\overline{${polygon([far, near])}}}=\\dfrac{1}{1-${radToTex(k)}}=${radToTex(whole)}`);
+  rows.push(
+    `\\dfrac{\\overline{${polygon([far, point])}}}{\\overline{${polygon([far, near])}}}=\\dfrac{1}{1-${radToTex(k)}}=${radToTex(whole)}`,
+  );
   return {
     rows,
     note: tr(

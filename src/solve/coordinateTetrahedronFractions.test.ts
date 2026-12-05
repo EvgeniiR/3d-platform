@@ -61,13 +61,18 @@ describe('source-bound tetrahedron volume fractions', () => {
     if (!position) throw Error('The division point did not resolve');
     const point = { id: 'P', name: 'P', position };
     const solved = solve('tetrahedron-volume', {
-      ...input, scene, allPoints: [...input.allPoints!, point],
-      slots: { tetra: input.slots.tetra.map((selected) => selected.id === replaced ? point : selected) },
+      ...input,
+      scene,
+      allPoints: [...input.allPoints!, point],
+      slots: { tetra: input.slots.tetra.map((selected) => (selected.id === replaced ? point : selected)) },
     });
     if (!solved.ok) throw Error(solved.error);
     expect(solved.solution.answerTex).toContain(`\\dfrac{${x}}{${y}}`);
     expect(solved.solution.steps.map(({ id }) => id)).toEqual([
-      'centroid-edge-vectors', 'centroid-volume-fraction', 'source-volume', 'volume',
+      'centroid-edge-vectors',
+      'centroid-volume-fraction',
+      'source-volume',
+      'volume',
     ]);
     const fraction = solved.solution.steps[1];
     expect(fraction.cues.some((cue) => cue.kind === 'vector' && cue.label === (replaced === 'K' ? 'MP' : 'KP'))).toBe(true);

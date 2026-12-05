@@ -34,12 +34,7 @@ const PROJECTIONS = [
 type CoordinateAxis = keyof V3;
 
 /** Put the two normal directions at one point, orienting the coordinate axis towards the acute angle. */
-function projectionAnglePicture(
-  polygon: readonly V3[],
-  normal: V3,
-  norm: Rad,
-  axis: CoordinateAxis,
-): { cues: Cue[]; view?: StepView } {
+function projectionAnglePicture(polygon: readonly V3[], normal: V3, norm: Rad, axis: CoordinateAxis): { cues: Cue[]; view?: StepView } {
   const at = vCentroid(polygon);
   const spans = polygon.flatMap((point) => Object.values(vSub(point, at)).map(radAbs));
   const extent = spans.reduce((max, span) => (radCmp(max, span) >= 0 ? max : span), RAD_ZERO);
@@ -122,17 +117,17 @@ export function sectionProjectionAreaSteps(
     color: 'b',
   }));
   const projectedCorners: Cue[] = projected.map((at, index) => ({ kind: 'point', at, label: names[index].display, color: 'result' }));
-  const correspondence = names.flatMap(({ display }, index) =>
-    transferred[index] ? [`${labels[index].display} → ${display}`] : [],
-  );
+  const correspondence = names.flatMap(({ display }, index) => (transferred[index] ? [`${labels[index].display} → ${display}`] : []));
   const fanNote = tr(
     'Треугольники из {{0}} заполняют проекцию. Определители по координатам {{1}} и {{2}} имеют один знак при общем обходе. Площадь — половина модуля их суммы.',
     [names[0].display, first, second],
   );
-  const projectionNote = correspondence.length ? fitNote(
-    tr('Проекции вершин: {{0}}.', [correspondence.join(', ')]) + ' ' + fanNote,
-    tr('Перемещённые при проектировании вершины обозначаем штрихом.') + ' ' + fanNote,
-  ) : fanNote;
+  const projectionNote = correspondence.length
+    ? fitNote(
+        tr('Проекции вершин: {{0}}.', [correspondence.join(', ')]) + ' ' + fanNote,
+        tr('Перемещённые при проектировании вершины обозначаем штрихом.') + ' ' + fanNote,
+      )
+    : fanNote;
   const angle = projectionAnglePicture(polygon, normal, norm, axis);
   // Each displayed determinant takes two rows. Keep room for the sum on the last card.
   const perStep = Math.floor((STEP_ROW_LIMIT - 1) / 2);
@@ -144,21 +139,14 @@ export function sectionProjectionAreaSteps(
     determinantSteps.push({
       id: start === 0 ? id : `${id}-${start / perStep + 1}`,
       title: start === 0 ? tr('Площадь проекции сечения') : tr('Определители для проекции сечения'),
-      ...(start === 0 ? { definedPoints: names.flatMap(({ display }, index) => transferred[index] ? [display] : []) } : {}),
+      ...(start === 0 ? { definedPoints: names.flatMap(({ display }, index) => (transferred[index] ? [display] : [])) } : {}),
       lines,
       note: start === 0 ? projectionNote : fanNote,
-      cues: [
-        projectionPlane,
-        { kind: 'polygon', points: projected, color: 'result', filled: true },
-        ...diagonalCues,
-        ...projectedCorners,
-      ],
-      view: lookAcross(
-        axisDirection,
-        tr('на плоскость {{0}}', [planeName]),
-        vCentroid(projected),
-        { full: tr('проекция сечения на {{0}}', [planeName]), short: `(${planeName})` },
-      ),
+      cues: [projectionPlane, { kind: 'polygon', points: projected, color: 'result', filled: true }, ...diagonalCues, ...projectedCorners],
+      view: lookAcross(axisDirection, tr('на плоскость {{0}}', [planeName]), vCentroid(projected), {
+        full: tr('проекция сечения на {{0}}', [planeName]),
+        short: `(${planeName})`,
+      }),
     });
   }
   return [

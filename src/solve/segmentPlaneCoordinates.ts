@@ -216,7 +216,9 @@ export function solveSegmentPlane(
               }
             : {}),
           cues:
-            given.form === 'parallel-plane' && step.id === 'plane-equation' ? [planeCue, ...step.cues.slice(1), ...planeAnchorCue] : step.cues,
+            given.form === 'parallel-plane' && step.id === 'plane-equation'
+              ? [planeCue, ...step.cues.slice(1), ...planeAnchorCue]
+              : step.cues,
         })),
       );
     }

@@ -270,8 +270,8 @@ export function traceBoxTrapezoidArea(
       const end = (start + direction + 4) % 4;
       const across = (start - direction + 4) % 4;
       const fourth = (start + 2) % 4;
-      const comparison = proof.similarities.find(({ first, second, k }) =>
-        matches(first, across, fourth) && matches(second, start, end) && radSign(k) > 0 && !radEq(k, RAD_ONE),
+      const comparison = proof.similarities.find(
+        ({ first, second, k }) => matches(first, across, fourth) && matches(second, start, end) && radSign(k) > 0 && !radEq(k, RAD_ONE),
       );
       if (!comparison) continue;
       const other = base.findIndex(({ position }) => vEq(position, { ...polygon[across], z: origin.position.z }));
@@ -281,7 +281,7 @@ export function traceBoxTrapezoidArea(
       const roof = radEq(polygon[end].z, top[lower].position.z);
       const layer = roof ? top : base;
       const shift = roof ? 4 : 0;
-      const withinLayer = edges.flatMap(([a, b]) => a === lower + shift ? [b - shift] : b === lower + shift ? [a - shift] : []);
+      const withinLayer = edges.flatMap(([a, b]) => (a === lower + shift ? [b - shift] : b === lower + shift ? [a - shift] : []));
       const placementOnLayer = withinLayer.flatMap((index) => {
         if (!layer[index]) return [];
         const span = edgePlacement(polygon[end], layer[lower], layer[index], route, proof);
@@ -298,10 +298,12 @@ export function traceBoxTrapezoidArea(
       const norm = lengthDerivation('\\vec u', product, true);
       const factor = radDiv(radAdd(RAD_ONE, ratio), radAdd(RAD_ONE, RAD_ONE))!;
       if (
-        !vEq(u, vSub(polygon[end], at)) || !vEq(v, vSub(polygon[across], at)) ||
+        !vEq(u, vSub(polygon[end], at)) ||
+        !vEq(v, vSub(polygon[across], at)) ||
         !vEq(vScale(u, ratio), vSub(polygon[fourth], polygon[across])) ||
         !radEq(area.underRoot, radMul(radSquare(factor), norm.value.underRoot))
-      ) continue;
+      )
+        continue;
 
       const fromShare = valueInContextTex(placement.share, 'subtrahend');
       const liftShare = roof ? `1-${fromShare}` : `-${fromShare}`;
@@ -314,8 +316,15 @@ export function traceBoxTrapezoidArea(
       const witnesses: Cue[] = [
         { kind: 'polygon', points: [...polygon], color: 'aux' },
         ...polygon.map((position, index): Cue => ({ kind: 'point', at: position, label: labels[index].display, color: 'result' })),
-        ...[[start, end], [across, fourth], [start, across]].map(([from, to], index): Cue => ({
-          kind: 'vector', from: polygon[from], to: polygon[to], label: labels[from].display + labels[to].display,
+        ...[
+          [start, end],
+          [across, fourth],
+          [start, across],
+        ].map(([from, to], index): Cue => ({
+          kind: 'vector',
+          from: polygon[from],
+          to: polygon[to],
+          label: labels[from].display + labels[to].display,
           color: index === 2 ? 'b' : 'a',
         })),
       ];
@@ -330,12 +339,7 @@ export function traceBoxTrapezoidArea(
           `${arrow(start, across)}=${vecToTex(v)}`,
         ],
         note: tr('Из долей рёбер, найденных при построении, берём горизонтальное смещение и разность высот для каждой стороны.'),
-        cues: [
-          ...witnesses,
-          segmentCue(layer[lower], layer[along]),
-          segmentCue(base[lower], base[other]),
-          segmentCue(origin, top[0]),
-        ],
+        cues: [...witnesses, segmentCue(layer[lower], layer[along]), segmentCue(base[lower], base[other]), segmentCue(origin, top[0])],
       } satisfies SolutionStep;
       const metric = {
         id: 'section-area',
@@ -346,16 +350,14 @@ export function traceBoxTrapezoidArea(
           ...norm.lines,
           `S=\\frac{1+${radToTex(ratio)}}2\\,|\\vec u|=${area.tex}`,
         ],
-        note: tr('Отношение оснований следует из подобия, использованного при построении. Модуль векторного произведения равен произведению первого основания на высоту. Умножаем его на полусумму долей оснований.'),
+        note: tr(
+          'Отношение оснований следует из подобия, использованного при построении. Модуль векторного произведения равен произведению первого основания на высоту. Умножаем его на полусумму долей оснований.',
+        ),
         cues: witnesses,
         dependsOn: [vectors.id, comparison.step.id],
       } satisfies SolutionStep;
       if ([vectors, metric].some(({ lines }) => physicalRows(lines) > STEP_ROW_LIMIT)) continue;
-      return [
-        ...frame.map((step) => ({ ...step, id: `traces-${step.id}` })),
-        vectors,
-        metric,
-      ];
+      return [...frame.map((step) => ({ ...step, id: `traces-${step.id}` })), vectors, metric];
     }
   }
   return null;

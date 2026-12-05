@@ -261,20 +261,22 @@ export function volumeJustification(
     return tr('Высота {{0}} дана в условии. Объём равен трети произведения площади основания {{1}} на {{0}}.', [height, base]);
   const normalRule = normalInference?.rule;
   if (b.kind === 'solid.pyramid-volume' && normalRule === 'definition.box') {
-    const sameEdge = (first: LineRef, second: LineRef) =>
-      first.every((point) => second.includes(point));
-    const isPart = (edge: LineRef) => sameEdge(edge, [b.apex, b.foot]) ||
-      b.base.some((point, i) => sameEdge(edge, [point, b.base[(i + 1) % b.base.length]]));
+    const sameEdge = (first: LineRef, second: LineRef) => first.every((point) => second.includes(point));
+    const isPart = (edge: LineRef) =>
+      sameEdge(edge, [b.apex, b.foot]) || b.base.some((point, i) => sameEdge(edge, [point, b.base[(i + 1) % b.base.length]]));
     const substitutions = [...inferences.values()].flatMap(({ binding, premises }) => {
       if (binding.kind !== 'metric.equal-segment' || !isPart(binding.second) || sameEdge(binding.first, binding.second)) return [];
-      const checked = premises.some(({ claim, evidence }) => claim.kind === 'equal-directed-segments' &&
-        inferences.get(evidence.app)?.binding.kind === 'definition.box');
+      const checked = premises.some(
+        ({ claim, evidence }) =>
+          claim.kind === 'equal-directed-segments' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
+      );
       return checked ? [`${plain(binding.second)} = ${plain(binding.first)}`] : [];
     });
     if (substitutions.length)
-      return tr('Параллельные рёбра прямоугольного параллелепипеда равны: {{0}}. Ребро {{1}} перпендикулярно основанию {{2}}. Подставим его длину как высоту пирамиды.', [
-        [...new Set(substitutions)].join(', '), height, base,
-      ]);
+      return tr(
+        'Параллельные рёбра прямоугольного параллелепипеда равны: {{0}}. Ребро {{1}} перпендикулярно основанию {{2}}. Подставим его длину как высоту пирамиды.',
+        [[...new Set(substitutions)].join(', '), height, base],
+      );
   }
   if (b.kind === 'solid.prism-volume' && normalRule === 'definition.prism')
     return tr('В прямой призме боковое ребро {{0}} перпендикулярно основанию {{1}}. Его длина — высота в формуле объёма.', [height, base]);

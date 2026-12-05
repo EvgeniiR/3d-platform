@@ -147,7 +147,9 @@ it('explains reversed directions by their actual names and retains right/obtuse 
 
 it('labels the authored planes and witnesses the vectors used to find their normals', () => {
   const point = (name: string, x: number, y: number, z: number): Pt => ({
-    id: name, name, position: { x: parseExact(String(x)), y: parseExact(String(y)), z: parseExact(String(z)) },
+    id: name,
+    name,
+    position: { x: parseExact(String(x)), y: parseExact(String(y)), z: parseExact(String(z)) },
   });
   const plane1 = [point('K', 2, 0, 0), point('L', 0, 4, 0), point('M1', 1, 4, 3)];
   const plane2 = [point('P', 1, 1, 3), point('Q', 2, 4, 1), point('R', 5, 4, 1)];
@@ -161,5 +163,10 @@ it('labels the authored planes and witnesses the vectors used to find their norm
       expect(cue?.kind === 'vector' && vEq(cue.from, p.position) && vEq(cue.to, end.position)).toBe(true);
     }
   }
-  expect(solution.steps.at(-1)?.cues.filter((cue) => cue.kind === 'plane').map(({ label }) => label)).toEqual(['KLM₁', 'PQR']);
+  expect(
+    solution.steps
+      .at(-1)
+      ?.cues.filter((cue) => cue.kind === 'plane')
+      .map(({ label }) => label),
+  ).toEqual(['KLM₁', 'PQR']);
 });

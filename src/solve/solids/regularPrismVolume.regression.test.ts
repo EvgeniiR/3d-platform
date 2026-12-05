@@ -150,8 +150,7 @@ describe('regular-prism original-source volume teaching', () => {
               (cue) =>
                 cue.kind === 'segment' &&
                 cue.label &&
-                ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) ||
-                  (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
+                ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) || (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
             ),
             'The area step names the segment used by its triangle-area formula',
           ).toBe(true);

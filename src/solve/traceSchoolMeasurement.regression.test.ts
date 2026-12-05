@@ -114,10 +114,7 @@ describe('section shape from parallel traced bases', () => {
     const { steps, answerTex, argument } = result.solution;
     const conclusion = steps.at(-1);
     expect(conclusion?.id).toBe('traces-section-trapezoid-kind');
-    expect(conclusion?.lines).toEqual([
-      `\\dfrac{LP_{2}}{KP_{1}}=\\dfrac{${numerator}}{${denominator}}\\ne 1`,
-      answerTex,
-    ]);
+    expect(conclusion?.lines).toEqual([`\\dfrac{LP_{2}}{KP_{1}}=\\dfrac{${numerator}}{${denominator}}\\ne 1`, answerTex]);
     expect(conclusion?.note).toContain('В параллелограмме противоположные стороны равны');
     expect(conclusion?.cues?.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(['KP₁', 'LP₂']);
     expect(steps.some(({ id }) => id.startsWith('traces-coordinate-'))).toBe(false);
@@ -125,15 +122,19 @@ describe('section shape from parallel traced bases', () => {
     if (!box) {
       const diagonal = steps.find(({ id }) => id === 'traces-section-BDD1B1');
       const midline = steps.find(({ title }) => title.startsWith('Средняя линия XK'));
-      expect(diagonal?.cues).toEqual(expect.arrayContaining([
-        expect.objectContaining({ kind: 'segment', label: 'BD₁' }),
-        expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
-        expect.objectContaining({ kind: 'segment', label: 'KX' }),
-      ]));
-      expect(midline?.cues).toEqual(expect.arrayContaining([
-        expect.objectContaining({ kind: 'segment', label: 'XK' }),
-        expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
-      ]));
+      expect(diagonal?.cues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'segment', label: 'BD₁' }),
+          expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
+          expect.objectContaining({ kind: 'segment', label: 'KX' }),
+        ]),
+      );
+      expect(midline?.cues).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'segment', label: 'XK' }),
+          expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
+        ]),
+      );
       const symmetry = steps.find(({ note }) => note?.includes('симметрия относительно X'));
       const dilation = steps.find(({ note }) => note?.includes('гомотетию с центром C₁'));
       expect(symmetry?.lines).toContain('P_{1}\\in[A_{1}B_{1}]');
@@ -161,9 +162,10 @@ describe('section shape from parallel traced bases', () => {
     if (!result.ok) throw Error(result.error);
     expect(result.solution.argument).toBe('school');
     expect(result.solution.steps.at(-1)?.note).toContain('его противоположные стороны равны');
-    const comparison = result.solution.steps.find(({ cues }) =>
-      cues.some((cue) => cue.kind === 'segment' && cue.color === 'a' && cue.label === 'KP₂') &&
-      cues.some((cue) => cue.kind === 'segment' && cue.color === 'b' && cue.label === 'LP₁'),
+    const comparison = result.solution.steps.find(
+      ({ cues }) =>
+        cues.some((cue) => cue.kind === 'segment' && cue.color === 'a' && cue.label === 'KP₂') &&
+        cues.some((cue) => cue.kind === 'segment' && cue.color === 'b' && cue.label === 'LP₁'),
     );
     expect(comparison?.lines.some((line) => line.includes('KP_{2}') && line.includes('LP_{1}') && line.includes('\\ne'))).toBe(true);
   });

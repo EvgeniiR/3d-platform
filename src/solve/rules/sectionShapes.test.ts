@@ -540,16 +540,18 @@ describe('native section kind theorem witnesses, pending boundary integration', 
     );
     const snapshot = createFigureSnapshot(scene, cycle, { cut: { triple: ['K', 'L', 'C1'] } }, {})!;
     const binding: RuleBinding = { kind: 'section.kind-goal', plane: 'cut', cycle, value: 'polygon' };
-    const boundary: Claim[] = [{ kind: 'section-boundary', plane: 'cut', cycle }, { kind: 'convex-polygon', cycle }];
+    const boundary: Claim[] = [
+      { kind: 'section-boundary', plane: 'cut', cycle },
+      { kind: 'convex-polygon', cycle },
+    ];
     checkedTheorem(sectionKindGoal, snapshot, binding, [
       ...boundary,
       { kind: 'parallel-directions', first: ['P', 'C1'], second: ['L', 'Q'] },
     ]);
     expect(sectionKindGoal.check(snapshot, binding, boundary)).toBeNull();
-    expect(sectionKindGoal.check(snapshot, binding, [
-      ...boundary,
-      { kind: 'parallel-directions', first: ['P', 'Q'], second: ['K', 'L'] },
-    ])).toBeNull();
+    expect(
+      sectionKindGoal.check(snapshot, binding, [...boundary, { kind: 'parallel-directions', first: ['P', 'Q'], second: ['K', 'L'] }]),
+    ).toBeNull();
   });
 
   it('classifies the native midpoint hexagon only with every side and every short diagonal', () => {
@@ -575,10 +577,12 @@ describe('native section kind theorem witnesses, pending boundary integration', 
     checkedTheorem(sectionKindGoal, snapshot, binding, facts);
     expect(sectionKindGoal.check(snapshot, binding, facts.slice(0, 8))).toBeNull();
     expect(sectionKindGoal.check(snapshot, binding, [...facts.slice(0, -1), length('R', 'L', '53')])).toBeNull();
-    expect(sectionKindGoal.check(snapshot, { ...binding, value: 'polygon' }, [
-      ...facts.slice(0, 2),
-      { kind: 'parallel-directions', first: ['K', 'L'], second: ['P', 'Q'] },
-    ])).toBeNull();
+    expect(
+      sectionKindGoal.check(snapshot, { ...binding, value: 'polygon' }, [
+        ...facts.slice(0, 2),
+        { kind: 'parallel-directions', first: ['K', 'L'], second: ['P', 'Q'] },
+      ]),
+    ).toBeNull();
   });
   it('proves a native oblique parallelogram from its shape property alone', () => {
     const scene = templateScene('cube', { a: '8' }),

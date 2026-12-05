@@ -51,7 +51,7 @@ describe('coordinate volume on a common triangular base', () => {
     const result = solve('solid-volume', { ...bipyramidInput(0, true), method: 'coordinate' });
     if (!result.ok) throw Error(result.error);
     const partition = result.solution.steps.find((step) => step.id === 'polyhedron-bipyramid-partition');
-    const bases = partition?.cues.flatMap((cue) => cue.kind === 'polygon' && cue.label ? [cue.label] : []);
+    const bases = partition?.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.label ? [cue.label] : []));
     // ST crosses outside ABC. BC crosses AST at (318/65, 48/65, 0), strictly inside it.
     expect(bases).toEqual(['AST']);
     // A separate face fan gives the two tetrahedra on ABC and a third one, BCTS, of volume 68/6.

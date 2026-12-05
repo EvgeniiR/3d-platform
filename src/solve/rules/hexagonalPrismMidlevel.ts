@@ -15,7 +15,11 @@ export function hexagonalPrismMidlevelFrame({ base, upper, midpoints }: Binding)
   const mirrored: LineRef = [a, e];
   const axis: LineRef = [c, f];
   const level: LineRef = [first, second];
-  const laterals: readonly [LineRef, LineRef, LineRef] = [[a, aTop], [c, cTop], [f, fTop]];
+  const laterals: readonly [LineRef, LineRef, LineRef] = [
+    [a, aTop],
+    [c, cTop],
+    [f, fTop],
+  ];
   return { diagonal, mirrored, axis, level, laterals, midpoint };
 }
 
@@ -27,7 +31,8 @@ export function hexagonalPrismMidlevelPremises(binding: Binding): Claim[] | null
     midpoints.length !== 3 ||
     new Set([...base, ...upper, ...midpoints]).size !== 12 ||
     basePlane === plane
-  ) return null;
+  )
+    return null;
   const { diagonal, axis, laterals, midpoint } = hexagonalPrismMidlevelFrame(binding);
   return [
     { kind: 'regular-polygon', cycle: base },

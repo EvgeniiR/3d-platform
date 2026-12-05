@@ -81,7 +81,13 @@ it.each(['ru', 'en'] as const)('explains the short-diagonal prism section by cau
     .map(({ app, output }) => ({ producer: applications.find(({ id }) => id === app)!, output }))
     .find(({ producer, output }) => {
       const claim = producer.outputs[output];
-      return claim.kind === 'length-sq' && [['A', 'C'], ['A1', 'C1']].some((ends) => ends.every((id) => claim.segment.includes(id)));
+      return (
+        claim.kind === 'length-sq' &&
+        [
+          ['A', 'C'],
+          ['A1', 'C1'],
+        ].some((ends) => ends.every((id) => claim.segment.includes(id)))
+      );
     });
   if (!diagonal) throw Error('The checked area does not read a short diagonal of the section');
   const contour = stageFor('section.boundary'),
@@ -156,10 +162,11 @@ it.each(['ru', 'en'] as const)(
       const { first, second } = app.binding;
       const a = diagnostics.proof.points[first];
       const b = diagnostics.proof.points[second];
-      expect(stage.cues.some((cue) =>
-        cue.kind === 'segment' && !!cue.label &&
-        ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a))),
-      )).toBe(true);
+      expect(
+        stage.cues.some(
+          (cue) => cue.kind === 'segment' && !!cue.label && ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a))),
+        ),
+      ).toBe(true);
     }
     const chords = stageFor('section.cube-midpoint-chords');
     expect(chords.app.outputs.filter((claim) => claim.kind === 'equal-length')).toHaveLength(10);
@@ -198,9 +205,7 @@ it.each(['ru', 'en'] as const)('shows the supporting traces of a cube triangle s
   const step = result.solution.steps[0];
   expect(step.note).toContain(locale === 'ru' ? 'полные следы' : 'complete traces');
   expect(step.note).toContain(locale === 'ru' ? 'границу выпуклого сечения' : 'boundary of the convex section');
-  expect(step.cues.filter((cue) => cue.kind === 'segment').map(({ label }) => label)).toEqual(
-    expect.arrayContaining(['A₁B', 'BD', 'DA₁']),
-  );
+  expect(step.cues.filter((cue) => cue.kind === 'segment').map(({ label }) => label)).toEqual(expect.arrayContaining(['A₁B', 'BD', 'DA₁']));
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
 });
 
@@ -229,10 +234,12 @@ it('draws both nonparallel lines when a trace meets the extension of a cube edge
   for (const [a, b] of [relation.first, relation.second]) {
     const from = proof.points[a];
     const to = proof.points[b];
-    expect(step.cues.some((cue) =>
-      cue.kind === 'segment' && cue.label &&
-      ((vEq(cue.from, from) && vEq(cue.to, to)) || (vEq(cue.from, to) && vEq(cue.to, from))),
-    )).toBe(true);
+    expect(
+      step.cues.some(
+        (cue) =>
+          cue.kind === 'segment' && cue.label && ((vEq(cue.from, from) && vEq(cue.to, to)) || (vEq(cue.from, to) && vEq(cue.to, from))),
+      ),
+    ).toBe(true);
   }
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
 });
@@ -245,11 +252,14 @@ it.each(['ru', 'en'] as const)('shows the shared translation of the triangular p
   const { proof } = result.diagnostics;
   const body = proof.applications.find(({ binding }) => binding.kind === 'body.prism');
   if (body?.binding.kind !== 'body.prism') throw Error('Missing checked prism translation');
-  const step = result.solution.steps.find(({ id }) => result.diagnostics?.kind === 'semantic-proof' && result.diagnostics.blocks[id].includes(body.id))!;
+  const step = result.solution.steps.find(
+    ({ id }) => result.diagnostics?.kind === 'semantic-proof' && result.diagnostics.blocks[id].includes(body.id),
+  )!;
   expect(step.note).toContain(locale === 'ru' ? 'перенос на вектор' : 'translation by');
   const { base, top } = body.binding;
   for (const [at, vertex] of base.entries()) {
-    const from = proof.points[vertex], to = proof.points[top[at]];
+    const from = proof.points[vertex],
+      to = proof.points[top[at]];
     expect(step.cues).toContainEqual(expect.objectContaining({ kind: 'segment', from, to }));
   }
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);

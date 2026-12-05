@@ -2,7 +2,21 @@
 import { polygonAreaVector } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, vecToTex } from '../math/format';
-import { RAD_ONE, radAbs, radAdd, radCmp, radEq, radFromInt, radIsZero, radMul, radMulRat, radNeg, radSign, radSub, type Rad } from '../math/rad';
+import {
+  RAD_ONE,
+  radAbs,
+  radAdd,
+  radCmp,
+  radEq,
+  radFromInt,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radNeg,
+  radSign,
+  radSub,
+  type Rad,
+} from '../math/rad';
 import { rat } from '../math/rational';
 import { insideConvex, type V3, v3, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
 import { traversalForDisplay } from '../model/sceneNames';
@@ -153,8 +167,11 @@ export function coordinatePolygonBipyramidVolume(
       if (otherSides.length !== size || otherSides.some((face) => has(face, s))) continue;
       const base = points.filter((point) => point !== s && point !== t);
       const edges = sides.map((face) => base.filter((point) => has(face, point)));
-      if (!edges.every((edge) => edge.length === 2) ||
-          !edges.every((edge) => otherSides.some((face) => edge.every((point) => has(face, point))))) continue;
+      if (
+        !edges.every((edge) => edge.length === 2) ||
+        !edges.every((edge) => otherSides.some((face) => edge.every((point) => has(face, point))))
+      )
+        continue;
       const ring: Pt[] = [base[0]];
       while (ring.length < size) {
         const edge = edges.find((pair) => pair.includes(ring.at(-1)!) && pair.some((point) => !ring.includes(point)));
@@ -185,13 +202,20 @@ export function coordinatePolygonBipyramidVolume(
       });
       if (!terms.every((term) => radSign(term) > 0)) continue;
 
-
       const label = (vertices: readonly Pt[]) => vertices.map(({ name }) => displayName(name)).join('');
-      const k: Pt = { id: 'bipyramid-equator-meeting', name: freshPointName(input.allPoints ?? points, MEETING_POINT_NAMES), position: meeting.point };
+      const k: Pt = {
+        id: 'bipyramid-equator-meeting',
+        name: freshPointName(input.allPoints ?? points, MEETING_POINT_NAMES),
+        position: meeting.point,
+      };
       const baseCue: Cue = { kind: 'polygon', points: positions, color: 'a', label: label(cycle), filled: true };
       const mark = (point: Pt, color: 'a' | 'b' | 'aux'): Cue => ({ kind: 'point', at: point.position, label: label([point]), color });
       const segment = (from: Pt, to: Pt, color: 'a' | 'b' | 'aux'): Cue => ({
-        kind: 'segment', from: from.position, to: to.position, label: label([from, to]), color,
+        kind: 'segment',
+        from: from.position,
+        to: to.position,
+        label: label([from, to]),
+        color,
       });
       const fan = cycle.slice(1, -1).map((from, index) => [from, cycle[index + 2]] as const);
       const product = (i: number) => '\\vec w_{' + (i + 1) + '}';
@@ -221,10 +245,20 @@ export function coordinatePolygonBipyramidVolume(
           id: 'polyhedron-bipyramid-area',
           title: tr('Векторная площадь основания {{0}}', [label(cycle)]),
           lines: [
-            ...fan.map(([from, to], i) => product(i) + '=' + vectorTex(a, from) + '\\times' + vectorTex(a, to) + '=' + vecToTex(vCross(anchored(from), anchored(to)))),
-            ...sumLines('\\vec W', fan.map((_, i) => product(i)), vecToTex(areaVector)),
+            ...fan.map(
+              ([from, to], i) =>
+                product(i) + '=' + vectorTex(a, from) + '\\times' + vectorTex(a, to) + '=' + vecToTex(vCross(anchored(from), anchored(to))),
+            ),
+            ...sumLines(
+              '\\vec W',
+              fan.map((_, i) => product(i)),
+              vecToTex(areaVector),
+            ),
           ],
-          note: tr('Диагонали из {{0}} делят выпуклое основание на треугольники с согласованным обходом. Их векторные произведения сонаправлены. Длина суммы равна удвоенной площади основания.', [label([a])]),
+          note: tr(
+            'Диагонали из {{0}} делят выпуклое основание на треугольники с согласованным обходом. Их векторные произведения сонаправлены. Длина суммы равна удвоенной площади основания.',
+            [label([a])],
+          ),
           cues: [baseCue, ...cycle.map((point) => mark(point, 'a')), ...cycle.slice(2, -1).map((point) => segment(a, point, 'aux'))],
         },
         {
@@ -235,7 +269,9 @@ export function coordinatePolygonBipyramidVolume(
             'V_2=' + triple(t) + '=\\dfrac{' + radToTex(heights[1]) + '}{6}',
             'V=V_1+V_2=' + radToTex(volume),
           ],
-          note: tr('Вектор W имеет длину вдвое больше площади основания. Его скалярное произведение с вектором от основания к вершине по модулю равно этой длине, умноженной на высоту. Делим на шесть и складываем.'),
+          note: tr(
+            'Вектор W имеет длину вдвое больше площади основания. Его скалярное произведение с вектором от основания к вершине по модулю равно этой длине, умноженной на высоту. Делим на шесть и складываем.',
+          ),
           cues: [baseCue, mark(a, 'a'), mark(s, 'a'), mark(t, 'b'), segment(a, s, 'a'), segment(a, t, 'b')],
         },
       ];

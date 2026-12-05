@@ -21,7 +21,8 @@ import {
   radDiv,
   radEq,
   radFromInt,
-  radIsZero, radNeg,
+  radIsZero,
+  radNeg,
   radMul,
   radSign,
   radSqrt,
@@ -837,7 +838,9 @@ export function createCoordinateTemplate(
             { kind: 'segment', from: t, to: r, label: name(d, c), color: 'a' },
             { kind: 'segment', from: midpoint, to: foot, label: 'hₛ', color: 'b' },
             { kind: 'angle', at: midpoint, toward1: q, toward2: foot, color: 'b' },
-            ...(extension ? [{ kind: 'segment' as const, from: extension === 'from' ? t : r, to: foot, dashed: true, color: 'aux' as const }] : []),
+            ...(extension
+              ? [{ kind: 'segment' as const, from: extension === 'from' ? t : r, to: foot, dashed: true, color: 'aux' as const }]
+              : []),
           );
           break;
         }
@@ -1397,10 +1400,12 @@ export function createCoordinateTemplate(
           )?.output;
           if (midpoint?.kind === 'edge' && midpoint.meeting.kind === 'crossing')
             note = fitNote(
-              note + ' ' + tr('На середине {{1}} среднее двух противоположных остатков равно нулю, поэтому {{0}} лежит в плоскости.', [
-                displayName(context.point(midpoint.meeting.corner.point).name),
-                midpoint.edge.map((p) => displayName(context.point(p).name)).join(''),
-              ]),
+              note +
+                ' ' +
+                tr('На середине {{1}} среднее двух противоположных остатков равно нулю, поэтому {{0}} лежит в плоскости.', [
+                  displayName(context.point(midpoint.meeting.corner.point).name),
+                  midpoint.edge.map((p) => displayName(context.point(p).name)).join(''),
+                ]),
               note,
             );
         }
@@ -1468,13 +1473,17 @@ export function createCoordinateTemplate(
               ?.map((p) => displayName(proof.source.points[p].name))
               .join('');
           });
-          const contour = blockOwners.some((app) => app.output.kind === 'boundary') && faces.every(Boolean)
-            ? tr('Граница сечения идёт по следам {{0}}.', [
-                boundary.cycle.map(({ point }, i) =>
-                  `${displayName(context.point(point).name)}${displayName(context.point(boundary.cycle[(i + 1) % boundary.cycle.length].point).name)} (${faces[i]})`,
-                ).join(', '),
-              ]) + ' '
-            : '';
+          const contour =
+            blockOwners.some((app) => app.output.kind === 'boundary') && faces.every(Boolean)
+              ? tr('Граница сечения идёт по следам {{0}}.', [
+                  boundary.cycle
+                    .map(
+                      ({ point }, i) =>
+                        `${displayName(context.point(point).name)}${displayName(context.point(boundary.cycle[(i + 1) % boundary.cycle.length].point).name)} (${faces[i]})`,
+                    )
+                    .join(', '),
+                ]) + ' '
+              : '';
           if (blockOwners.some((app) => app.output.kind === 'area')) {
             title = tr('Площадь трапеции');
             note =

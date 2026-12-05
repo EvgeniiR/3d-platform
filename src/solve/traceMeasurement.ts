@@ -13,7 +13,14 @@ import { tracePyramidHomotheticArea, tracePyramidTrapezoidArea } from './tracePy
 import { traceTriangularFrustumArea } from './frustumSection';
 import type { PolygonLabel } from './helpers';
 import { combineSteps } from './tracePrimitives';
-import { type DerivedCorner, foldMetricSteps, sectionAreaSteps, traceCoordinateSteps, tracePrismParallelogramArea, traceTrapezoidAreaSteps } from './sectionCoordinates';
+import {
+  type DerivedCorner,
+  foldMetricSteps,
+  sectionAreaSteps,
+  traceCoordinateSteps,
+  tracePrismParallelogramArea,
+  traceTrapezoidAreaSteps,
+} from './sectionCoordinates';
 import { sectionKindAnswer, sectionKindSteps } from './sectionKind';
 import {
   constructionRatios,
@@ -78,8 +85,7 @@ function traceTrapezoidKind(
     };
   });
   const [a, b] = bases;
-  const matches = ([x, y]: readonly [V3, V3], [u, v]: readonly [V3, V3]) =>
-    (vEq(x, u) && vEq(y, v)) || (vEq(x, v) && vEq(y, u));
+  const matches = ([x, y]: readonly [V3, V3], [u, v]: readonly [V3, V3]) => (vEq(x, u) && vEq(y, v)) || (vEq(x, v) && vEq(y, u));
   const parallels = (first: readonly [V3, V3], second: readonly [V3, V3]) =>
     (matches(first, a.ends) && matches(second, b.ends)) || (matches(first, b.ends) && matches(second, a.ends));
 
@@ -87,7 +93,10 @@ function traceTrapezoidKind(
   const similarity = ratios.similarities.find(({ first, second, k }) => !radEq(k, RAD_ONE) && parallels(first, second));
   if (!construction || !similarity) return null;
 
-  const steps = tracePlacementSteps(wholeSection(route, ratios, (tail) => tail), ratios);
+  const steps = tracePlacementSteps(
+    wholeSection(route, ratios, (tail) => tail),
+    ratios,
+  );
   const dependsOn = [construction.step.id, similarity.step.id];
   if (!dependsOn.every((id) => steps.some((step) => step.id === id))) return null;
 
@@ -138,10 +147,17 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
     if (trapezoid) return trapezoid;
   }
   const frustum = kind === 'section' ? traceTriangularFrustumArea(input, given, polygon, labels) : null;
-  if (frustum) return finish(wholeSection(route, ratios, (tail) => [...tail, ...frustum]), `S = ${lengthAnswer(polygonArea(polygon))}`);
+  if (frustum)
+    return finish(
+      wholeSection(route, ratios, (tail) => [...tail, ...frustum]),
+      `S = ${lengthAnswer(polygonArea(polygon))}`,
+    );
   const homothetic = kind === 'section' ? tracePyramidHomotheticArea(input, figure, route, ratios, given, polygon, labels) : null;
   if (homothetic)
-    return finish(wholeSection(route, ratios, (tail) => [...tail, ...homothetic]), `S = ${lengthAnswer(polygonArea(polygon))}`);
+    return finish(
+      wholeSection(route, ratios, (tail) => [...tail, ...homothetic]),
+      `S = ${lengthAnswer(polygonArea(polygon))}`,
+    );
   const projection = kind === 'section' ? traceBaseProjection(input, figure, route, ratios, given, polygon, labels) : null;
   if (projection) {
     const steps = wholeSection(route, ratios, (tail) => [...tail, ...projection]);
@@ -156,13 +172,17 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
       `S = ${lengthAnswer(polygonArea(polygon))}`,
     );
   }
-  const measuredTrapezoid = kind === 'section'
-    ? (traceBoxTrapezoidArea(input, figure, route, ratios, polygon, labels) ??
-      tracePyramidTrapezoidArea(input, figure, route, ratios, polygon, labels))
-    : null;
+  const measuredTrapezoid =
+    kind === 'section'
+      ? (traceBoxTrapezoidArea(input, figure, route, ratios, polygon, labels) ??
+        tracePyramidTrapezoidArea(input, figure, route, ratios, polygon, labels))
+      : null;
   if (measuredTrapezoid)
     return finish(
-      tracePlacementSteps(wholeSection(route, ratios, (tail) => [...tail, ...measuredTrapezoid]), ratios),
+      tracePlacementSteps(
+        wholeSection(route, ratios, (tail) => [...tail, ...measuredTrapezoid]),
+        ratios,
+      ),
       `S = ${lengthAnswer(polygonArea(polygon))}`,
     );
   const parallelogram =
@@ -171,7 +191,10 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
         tracePrismParallelogramArea(input, figure, route, ratios, polygon, labels))
       : null;
   if (parallelogram)
-    return finish(wholeSection(route, ratios, (tail) => [...tail, ...parallelogram]), `S = ${lengthAnswer(polygonArea(polygon))}`);
+    return finish(
+      wholeSection(route, ratios, (tail) => [...tail, ...parallelogram]),
+      `S = ${lengthAnswer(polygonArea(polygon))}`,
+    );
   /** The coordinate way: the vertices from their shares, the plane equation for a vertex no similarity reached. */
   const derived: DerivedCorner[] = ratios.ratios.flatMap((ratio) => {
     const index = polygon.findIndex((at) => vEq(at, ratio.corner.position));
@@ -193,7 +216,14 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
     given.through.every(({ position }) => polygon.some((corner) => vEq(corner, position)))
       ? given.through
       : undefined;
-  const areaSteps = metric?.steps ?? sectionAreaSteps(labels, polygon, anchors, (input.allPoints ?? []).map(({ name }) => name));
+  const areaSteps =
+    metric?.steps ??
+    sectionAreaSteps(
+      labels,
+      polygon,
+      anchors,
+      (input.allPoints ?? []).map(({ name }) => name),
+    );
   const byCoordinates = finish(
     [...derivation, ...foldMetricSteps([...coordinates, ...areaSteps])],
     metric ? metric.answerTex : `S = ${lengthAnswer(polygonArea(polygon))}`,

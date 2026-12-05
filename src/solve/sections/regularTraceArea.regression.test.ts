@@ -145,7 +145,8 @@ function expectSegmentCue(step: SolutionStep, points: Readonly<Record<string, V3
   expect(
     step.cues.some(
       (cue) =>
-        cue.kind === 'segment' && cue.label &&
+        cue.kind === 'segment' &&
+        cue.label &&
         ((vEq(cue.from, points[a]) && vEq(cue.to, points[b])) || (vEq(cue.from, points[b]) && vEq(cue.to, points[a]))),
     ),
   ).toBe(true);
@@ -189,7 +190,11 @@ it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', 
 
   const cut = proof.applications.find(({ rule }) => rule === midlevelRule);
   if (cut?.binding.kind !== midlevelRule) throw Error('Missing checked half-height trace');
-  const { base: [a, , c, , e, f], upper: [aTop, cTop, fTop], midpoints: [middle, p, q] } = cut.binding;
+  const {
+    base: [a, , c, , e, f],
+    upper: [aTop, cTop, fTop],
+    midpoints: [middle, p, q],
+  } = cut.binding;
   const half = radDiv(radFromInt(1), radFromInt(2))!;
   expect(answer.cycle).toEqual(expect.arrayContaining([p, q]));
   expect(answer.cycle).not.toContain(middle);
@@ -198,10 +203,17 @@ it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', 
   expect(trace.title).toMatch(builtIn ? /след на полувысоте/i : /half[- ]height/i);
   if (!trace.view?.trueShape) throw Error('Missing the face-on view of the projected trace');
   expect(vEq(trace.view.plane.through, proof.points[a])).toBe(true);
-  for (const [start, end] of [[c, f], [a, e]])
+  for (const [start, end] of [
+    [c, f],
+    [a, e],
+  ])
     expect(radIsZero(vDot(trace.view.direction, vSub(proof.points[end], proof.points[start])))).toBe(true);
   expect(radIsZero(vDot(trace.view.direction, vSub(proof.points[aTop], proof.points[a])))).toBe(false);
-  for (const [point, [start, end]] of [[middle, [aTop, e]], [p, [c, cTop]], [q, [f, fTop]]] as const) {
+  for (const [point, [start, end]] of [
+    [middle, [aTop, e]],
+    [p, [c, cTop]],
+    [q, [f, fTop]],
+  ] as const) {
     expect(vEq(proof.points[point], vScale(vAdd(proof.points[start], proof.points[end]), half))).toBe(true);
     expect(proof.applications.some(({ rule, introduces }) => rule === 'construction.midpoint' && introduces.includes(point))).toBe(true);
     expectSegmentCue(trace, proof.points, start, end);
@@ -211,16 +223,24 @@ it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', 
   const strip = proof.applications.some(({ rule }) => rule === 'section.area-trapezoid-strip');
   if (builtIn) expect(strip).toBe(true);
   if (strip)
-    expect(proof.applications.some(({ binding }) =>
-      binding.kind === 'regular.hexagon-diameter' && binding.diameter.includes(c) && binding.diameter.includes(f),
-    )).toBe(true);
+    expect(
+      proof.applications.some(
+        ({ binding }) => binding.kind === 'regular.hexagon-diameter' && binding.diameter.includes(c) && binding.diameter.includes(f),
+      ),
+    ).toBe(true);
   expect(proof.applications.some(({ rule }) => rule === 'regular.transversal-division')).toBe(false);
 
   const checker = SECTION_RULES.find(({ id }) => id === midlevelRule)!;
   const premises = cut.premises.map(({ app, output }) => applications.get(app)!.outputs[output]);
   expect(checker.check(snapshot, cut.binding, premises)).not.toBeNull();
   for (let missing = 0; missing < premises.length; missing++) {
-    expect(checker.check(snapshot, cut.binding, premises.filter((_, index) => index !== missing))).toBeNull();
+    expect(
+      checker.check(
+        snapshot,
+        cut.binding,
+        premises.filter((_, index) => index !== missing),
+      ),
+    ).toBeNull();
   }
 
   if (builtIn) {
@@ -272,7 +292,11 @@ it('retains both exterior equilateral triangles and native edge projections as a
     const step = steps.find(({ id: stepId }) => blocks[stepId]?.includes(id));
     if (!step) throw Error('Missing placement step');
     expect(step.note).toMatch(/равносторонний треугольник.*60°.*120°.*продолжениях/);
-    for (const [a, b] of [[near, other], [near, binding.point], [other, binding.point]]) {
+    for (const [a, b] of [
+      [near, other],
+      [near, binding.point],
+      [other, binding.point],
+    ]) {
       expectSegmentCue(step, proof.points, a, b);
     }
     for (const corner of [near, other]) {

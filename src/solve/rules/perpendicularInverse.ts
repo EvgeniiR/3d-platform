@@ -216,7 +216,10 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
     // A native box edge normal to a face already gives a perpendicular to the face diagonal.
     if (snapshot.figure?.kind === 'box') {
       const { normals } = structuralIndex(snapshot).structure;
-      for (const [edge, diagonal] of [[goal.first, goal.second], [goal.second, goal.first]] as const) {
+      for (const [edge, diagonal] of [
+        [goal.first, goal.second],
+        [goal.second, goal.first],
+      ] as const) {
         const native = normals.find(({ line, ring, source }) => {
           if (source !== 'box-edge' || !sameLine(line, edge) || ring.length !== 4) return false;
           const at = ring.indexOf(diagonal[0]);
@@ -224,7 +227,9 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         });
         if (!native) continue;
         while (!view.spend()) yield { kind: 'checkpoint' };
-        const stored = Object.entries(snapshot.planes).find(([, plane]) => 'triple' in plane && plane.triple.every((point) => native.ring.includes(point)));
+        const stored = Object.entries(snapshot.planes).find(
+          ([, plane]) => 'triple' in plane && plane.triple.every((point) => native.ring.includes(point)),
+        );
         const third = native.ring.find((point) => !diagonal.includes(point))!;
         const plane = stored?.[0] ?? (yield { kind: 'acquire', request: { kind: 'plane', triple: [diagonal[0], diagonal[1], third] } });
         if (!plane) continue;
@@ -244,7 +249,10 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
       }
     }
     // An authored midpoint cut has its original segment's direction. Ask for the right angle on the full segment first.
-    for (const [normal, second] of [[goal.first, goal.second], [goal.second, goal.first]] as const)
+    for (const [normal, second] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const)
       for (const point of second) {
         while (!view.spend()) yield { kind: 'checkpoint' };
         const definition = definedMidpoint(view, point);

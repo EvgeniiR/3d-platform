@@ -45,7 +45,8 @@ export function congruentSolidDiagonals(
         const found = direction.binding;
         const ends = [apex, endpoint];
         const legEnd = (segment: LineRef) => segment.includes(at) && segment.find((id) => id !== at && ends.includes(id));
-        const vertical = legEnd(found.normal), horizontal = legEnd(found.line);
+        const vertical = legEnd(found.normal),
+          horizontal = legEnd(found.line);
         if (!vertical || !horizontal || vertical === horizontal) return;
         const from = (segment: LineRef) =>
           theorem.premises
@@ -86,13 +87,14 @@ export function congruentSolidDiagonals(
       const { binding, premises } = inference;
       const right = premises.find(({ claim }) => claim.kind === 'orthogonal-directions');
       if (binding.kind === 'metric.pythagoras' && right && inferences.get(right.evidence.app)?.binding.kind === 'definition.box') {
-        const [a, b] = premises.flatMap(({ claim }) => claim.kind === 'length-sq' ? [claim] : []);
-        if (a && b) corners.push({
-          owner: inference.owner,
-          triangle: [binding.a, binding.at, binding.b],
-          lengths: [a.segment, b.segment],
-          values: [a.value, b.value],
-        });
+        const [a, b] = premises.flatMap(({ claim }) => (claim.kind === 'length-sq' ? [claim] : []));
+        if (a && b)
+          corners.push({
+            owner: inference.owner,
+            triangle: [binding.a, binding.at, binding.b],
+            lengths: [a.segment, b.segment],
+            values: [a.value, b.value],
+          });
       }
       for (const { claim, evidence } of premises) {
         const parent = claim.kind === 'length-sq' && inferences.get(evidence.app);
@@ -104,13 +106,20 @@ export function congruentSolidDiagonals(
     if (corners.length === 2 && first && second && first.triangle[1] !== second.triangle[1]) {
       const forward = radEq(first.values[0], second.values[0]) && radEq(first.values[1], second.values[1]);
       const reverse = radEq(first.values[0], second.values[1]) && radEq(first.values[1], second.values[0]);
-      if (forward || reverse) pairs.set(second.owner, {
-        representative: [first.triangle[0], first.triangle[2]],
-        triangles: [first.triangle, second.triangle],
-        legs: forward
-          ? [[first.lengths[0], second.lengths[0]], [first.lengths[1], second.lengths[1]]]
-          : [[first.lengths[0], second.lengths[1]], [first.lengths[1], second.lengths[0]]],
-      });
+      if (forward || reverse)
+        pairs.set(second.owner, {
+          representative: [first.triangle[0], first.triangle[2]],
+          triangles: [first.triangle, second.triangle],
+          legs: forward
+            ? [
+                [first.lengths[0], second.lengths[0]],
+                [first.lengths[1], second.lengths[1]],
+              ]
+            : [
+                [first.lengths[0], second.lengths[1]],
+                [first.lengths[1], second.lengths[0]],
+              ],
+        });
     }
   }
   return pairs;

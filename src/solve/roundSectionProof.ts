@@ -150,15 +150,16 @@ function coneAxialConstruction(
   });
   return {
     lines: [`${first.tex}${second.tex}=2r,\\quad ${centreTex}${apex.tex}=h`, `${centreTex}${apex.tex}\\perp ${first.tex}${second.tex}`],
-    note: nameAt(polygon[start]) !== null
-      ? tr(
-          'Продлим {{0}}{{1}} за {{1}} до противоположной точки {{2}} окружности основания. Получим диаметр {{0}}{{2}}. Соединим его концы с вершиной {{3}}: две образующие замыкают треугольник сечения. Ось {{1}}{{3}} перпендикулярна основанию и служит его высотой.',
-          [first.display, centreName, second.display, apex.display],
-        )
-      : tr(
-          'Плоскость сечения пересекает плоскость основания по прямой через {{0}}. Эта прямая высекает диаметр {{1}}{{2}}. Соединим его концы с вершиной {{3}}: две образующие замыкают треугольник сечения. Ось {{0}}{{3}} перпендикулярна основанию и служит его высотой.',
-          [centreName, first.display, second.display, apex.display],
-        ),
+    note:
+      nameAt(polygon[start]) !== null
+        ? tr(
+            'Продлим {{0}}{{1}} за {{1}} до противоположной точки {{2}} окружности основания. Получим диаметр {{0}}{{2}}. Соединим его концы с вершиной {{3}}: две образующие замыкают треугольник сечения. Ось {{1}}{{3}} перпендикулярна основанию и служит его высотой.',
+            [first.display, centreName, second.display, apex.display],
+          )
+        : tr(
+            'Плоскость сечения пересекает плоскость основания по прямой через {{0}}. Эта прямая высекает диаметр {{1}}{{2}}. Соединим его концы с вершиной {{3}}: две образующие замыкают треугольник сечения. Ось {{0}}{{3}} перпендикулярна основанию и служит его высотой.',
+            [centreName, first.display, second.display, apex.display],
+          ),
     definedPoints: polygon.flatMap((point, index) => (nameAt(point) === null ? [labels[index].display] : [])),
     cues: [...dimensionCues, generator(start), generator(opposite)],
     dimensions: dimensionCues,
@@ -222,7 +223,8 @@ function axialRoute(
             : []),
           ...pointCuesOf(
             selected.filter(
-              ({ position }) => !vEq(position, geometry.base) && !vEq(position, far) && (!construction || !polygon.some((corner) => vEq(corner, position))),
+              ({ position }) =>
+                !vEq(position, geometry.base) && !vEq(position, far) && (!construction || !polygon.some((corner) => vEq(corner, position))),
             ),
           ),
           { kind: 'polygon', points: polygon, color: 'result', filled: true },
@@ -256,10 +258,8 @@ function cylinderDiameterRoute(
   const centreName = centres[uDef.cap === 'base' ? 0 : 1].name;
   const axis = vSub(geometry.top, geometry.base);
   const generator = vSub(b.position, a.position);
-  if (
-    !vEq(vAdd(vSub(u.position, centre), vSub(v.position, centre)), v3int(0, 0, 0)) ||
-    vIsZero(generator) || !vParallel(generator, axis)
-  ) return null;
+  if (!vEq(vAdd(vSub(u.position, centre), vSub(v.position, centre)), v3int(0, 0, 0)) || vIsZero(generator) || !vParallel(generator, axis))
+    return null;
   const axisTex = centres.map((point) => escapeName(point.name)).join('');
   const axisLabel = centres.map((point) => displayName(point.name)).join('');
   const sideTex = escapeName(a.name) + escapeName(b.name);
@@ -352,7 +352,8 @@ function sphereRadiusDivisionRoute(
     !vEq(foot.position, vAdd(centre.position, vScale(radial, coefficient))) ||
     !radIsZero(vDot(radial, vSub(equatorial.position, centre.position))) ||
     !vParallel(radial, given.plane.normal)
-  ) return null;
+  )
+    return null;
   const c = escapeName(centre.name);
   const f = escapeName(foot.name);
   const p = escapeName(rim.name);
@@ -706,8 +707,7 @@ function sphereRoute(
   const radius = rootValue(geometry.radiusSq);
   if (centralSection) {
     const rim = selected.filter((point) => radEq(vLenSq(vSub(point.position, geometry.center)), geometry.radiusSq));
-    const rightRadii =
-      rim.length === 2 && radIsZero(vDot(vSub(rim[0].position, geometry.center), vSub(rim[1].position, geometry.center)));
+    const rightRadii = rim.length === 2 && radIsZero(vDot(vSub(rim[0].position, geometry.center), vSub(rim[1].position, geometry.center)));
     const plane = `(${selected.map((point) => escapeName(point.name)).join('')})`;
     const premise = rightRadii
       ? tr('Радиусы {{0}}{{1}} и {{0}}{{2}} ненулевые и перпендикулярны. Их прямые задают плоскость {{3}}.', [

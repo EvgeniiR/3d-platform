@@ -436,10 +436,13 @@ export function solvePolyhedronMeasure(
     const lowerPlane = toSmallestIntegers([rawNormal.x, rawNormal.y, rawNormal.z, radNeg(start)]);
     const upperPlane = toSmallestIntegers([rawNormal.x, rawNormal.y, rawNormal.z, radNeg(end)]);
     const vars = coordinateSymbols(input.scale);
-    const planeRow = lowerPlane && upperPlane
-      ? linearFormTex(lowerPlane[0], lowerPlane[1], lowerPlane[2], lowerPlane[3], vars) + '=0,\\qquad ' +
-        linearFormTex(upperPlane[0], upperPlane[1], upperPlane[2], upperPlane[3], vars) + '=0'
-      : '\\vec n\\cdot\\vec r=' + radToTex(start) + ',\\qquad \\vec n\\cdot\\vec r=' + radToTex(end);
+    const planeRow =
+      lowerPlane && upperPlane
+        ? linearFormTex(lowerPlane[0], lowerPlane[1], lowerPlane[2], lowerPlane[3], vars) +
+          '=0,\\qquad ' +
+          linearFormTex(upperPlane[0], upperPlane[1], upperPlane[2], upperPlane[3], vars) +
+          '=0'
+        : '\\vec n\\cdot\\vec r=' + radToTex(start) + ',\\qquad \\vec n\\cdot\\vec r=' + radToTex(end);
     const planesAreDistinct = !vEq(solid.first, solid.far) && !radEq(start, end);
     const perpendicular = vParallel(shift, rawNormal);
     const chunks = Array.from({ length: Math.ceil(pairs.length / 6) }, (_, index) => pairs.slice(index * 6, (index + 1) * 6));
@@ -458,12 +461,18 @@ export function solvePolyhedronMeasure(
           index === chunks.length - 1
             ? requested === 'surface' && planesAreDistinct
               ? perpendicular
-                ? tr('Подстановка координат даёт две разные параллельные плоскости. Равные векторы переносят основание {{0}} в {{1}} и параллельны нормали к основаниям. Значит, выпуклая оболочка — прямая призма.', [baseLabel, faceLabel(opposite)])
-                : tr('Подстановка координат даёт две разные параллельные плоскости. Равные векторы переносят основание {{0}} в {{1}}, поэтому выпуклая оболочка — призма.', [baseLabel, faceLabel(opposite)])
+                ? tr(
+                    'Подстановка координат даёт две разные параллельные плоскости. Равные векторы переносят основание {{0}} в {{1}} и параллельны нормали к основаниям. Значит, выпуклая оболочка — прямая призма.',
+                    [baseLabel, faceLabel(opposite)],
+                  )
+                : tr(
+                    'Подстановка координат даёт две разные параллельные плоскости. Равные векторы переносят основание {{0}} в {{1}}, поэтому выпуклая оболочка — призма.',
+                    [baseLabel, faceLabel(opposite)],
+                  )
               : tr(
-                'Все выписанные векторы равны. Один параллельный перенос переводит основание {{0}} в {{1}}, поэтому их выпуклая оболочка — призма.',
-                [baseLabel, faceLabel(opposite)],
-              )
+                  'Все выписанные векторы равны. Один параллельный перенос переводит основание {{0}} в {{1}}, поэтому их выпуклая оболочка — призма.',
+                  [baseLabel, faceLabel(opposite)],
+                )
             : tr('Вычитаем координаты начала из координат конца, чтобы найти векторы между соответствующими вершинами.'),
         cues: [
           ...baseCue('a'),
@@ -756,7 +765,9 @@ export function solvePolyhedronMeasure(
     };
     const translation = prismTranslation();
     return [
-      ...(translation && explicitlyGiven([...ring, ...translation.vertices]) ? [] : coordinateSteps(input, [...ring, ...(translation?.vertices ?? [farPoint])])),
+      ...(translation && explicitlyGiven([...ring, ...translation.vertices])
+        ? []
+        : coordinateSteps(input, [...ring, ...(translation?.vertices ?? [farPoint])])),
       ...(translation?.steps ?? []),
       ...areaSteps,
       lateralStep,
@@ -926,9 +937,15 @@ export function solvePolyhedronMeasure(
     }
     const dividedTetrahedron = sourcePoints ? coordinateTetrahedronDivisionSurface(input, points, measures) : null;
     if (dividedTetrahedron) return answer(dividedTetrahedron);
-    const parallelepiped = kind.code === 'parallelepiped'
-      ? coordinateParallelepipedSurface(input, baseRing.map((index) => points[index]), farRing.map((index) => points[index]), measures)
-      : null;
+    const parallelepiped =
+      kind.code === 'parallelepiped'
+        ? coordinateParallelepipedSurface(
+            input,
+            baseRing.map((index) => points[index]),
+            farRing.map((index) => points[index]),
+            measures,
+          )
+        : null;
     if (parallelepiped) return answer(parallelepiped);
     const clipped = directHull
       ? clippedBoxSurfaceSteps(measures, points, input.allPoints ?? points, operations, displayCycle, surfaceCues, stepId)
@@ -956,10 +973,11 @@ export function solvePolyhedronMeasure(
   }
   const routed = liftedVolume();
   if (routed) return answer(routed);
-  const bipyramid = directHull && sourcePoints !== null && (
-    coordinateBipyramidVolume(input, points, measures.volume, operations, stepId) ??
-    coordinatePolygonBipyramidVolume(input, points, faces, measures.volume)
-  );
+  const bipyramid =
+    directHull &&
+    sourcePoints !== null &&
+    (coordinateBipyramidVolume(input, points, measures.volume, operations, stepId) ??
+      coordinatePolygonBipyramidVolume(input, points, faces, measures.volume));
   if (bipyramid) return answer(bipyramid);
   const steps: SolutionStep[] = [...coordinateSteps(input, points), ...boundarySteps()];
 
@@ -1046,7 +1064,10 @@ export function solvePolyhedronMeasure(
         { kind: 'point', at: measures.apex, label: apex.display, color: 'b' },
         ...baseCues,
         ...piece.face.polygon.map((position): Cue => ({
-          kind: 'segment', from: measures.apex, to: position, color: vEq(position, corner) ? 'b' : 'aux',
+          kind: 'segment',
+          from: measures.apex,
+          to: position,
+          color: vEq(position, corner) ? 'b' : 'aux',
           ...(vEq(position, corner) ? { label: apex.display + base.display } : {}),
         })),
       ],

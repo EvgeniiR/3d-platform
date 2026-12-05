@@ -138,9 +138,9 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
               expect(sides).toHaveLength(face.length);
               for (const [index, vertex] of face.entries()) {
                 const triangle = [apex, vertex, face[(index + 1) % face.length]];
-                expect(
-                  sides.some((cue) => cue.kind === 'polygon' && triangle.every((id) => cue.points.some((p) => vEq(p, at(id))))),
-                ).toBe(true);
+                expect(sides.some((cue) => cue.kind === 'polygon' && triangle.every((id) => cue.points.some((p) => vEq(p, at(id)))))).toBe(
+                  true,
+                );
               }
             }
           }
@@ -204,7 +204,14 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
               [escapeName(b) + escapeName(a), edgeKey([a, b])] as const,
             ]),
           );
-          expect(final.lines.map((row) => row.split('=').map((term) => byEquationTerm.get(term)).sort())).toContainEqual(expectedEdges);
+          expect(
+            final.lines.map((row) =>
+              row
+                .split('=')
+                .map((term) => byEquationTerm.get(term))
+                .sort(),
+            ),
+          ).toContainEqual(expectedEdges);
 
           const points = resolveScene(withBody).byId;
           const drawnEdges = final.cues.flatMap((cue) => {

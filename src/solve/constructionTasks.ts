@@ -723,7 +723,10 @@ function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
           ...last.lines,
           `${symbol}_{${texOf(image)}}=${radToTex(image.position[axis])}${above ? '>' : '<'}${radToTex(extremum[axis])}=${symbol}_{\\mathrm{${above ? 'max' : 'min'}}}`,
         ],
-        note: tr('Точка {{0}} — единственное пересечение прямой проектирования с плоскостью. Её координата выходит за диапазон координат вершин, поэтому она вне выпуклого многогранника.', [displayName(image.name)]),
+        note: tr(
+          'Точка {{0}} — единственное пересечение прямой проектирования с плоскостью. Её координата выходит за диапазон координат вершин, поэтому она вне выпуклого многогранника.',
+          [displayName(image.name)],
+        ),
       };
     }
   }

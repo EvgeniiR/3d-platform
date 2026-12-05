@@ -62,7 +62,10 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     expect(auditSemanticPublication(snapshot!, proof, rendered, rendered.steps)?.gaps).toEqual([]);
     const centre = rendered.steps.find((step) => step.lines.some((line) => line.includes('AC\\cap BD=')))!;
     const radii = rendered.steps.find((step) => step.lines.includes('HO\\perp AB'))!;
-    for (const [step, labels] of [[centre, ['AC', 'BD']], [radii, ['OA', 'OB']]] as const) {
+    for (const [step, labels] of [
+      [centre, ['AC', 'BD']],
+      [radii, ['OA', 'OB']],
+    ] as const) {
       expect(step.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(expect.arrayContaining([...labels]));
     }
     const metric = proof.applications.find(
@@ -371,30 +374,42 @@ describe('ordinary semantic publication and retained independent rechecking', ()
         expect(auditPublishedSolution(restored.solution, restored.diagnostics).gaps).toEqual([]);
         if (task.kind === 'section') {
           const proof = restored.diagnostics.proof;
-          const reading = proof.applications.find(({ binding }) => binding.kind === 'regular.radius' || binding.kind === 'regular.hexagon-diameter');
+          const reading = proof.applications.find(
+            ({ binding }) => binding.kind === 'regular.radius' || binding.kind === 'regular.hexagon-diameter',
+          );
           if (!reading) throw Error('Missing checked hexagon metric proof');
           const binding = reading.binding;
           if (binding.kind !== 'regular.radius' && binding.kind !== 'regular.hexagon-diameter')
             throw Error('Missing checked hexagon radius or diameter');
-          const side = binding.kind === 'regular.hexagon-diameter'
-            ? binding.side
-            : reading.premises
-                .map(({ app, output }) => proof.applications.find(({ id }) => id === app)!.outputs[output])
-                .find((claim) => claim.kind === 'length-sq')!.segment;
+          const side =
+            binding.kind === 'regular.hexagon-diameter'
+              ? binding.side
+              : reading.premises
+                  .map(({ app, output }) => proof.applications.find(({ id }) => id === app)!.outputs[output])
+                  .find((claim) => claim.kind === 'length-sq')!.segment;
           const step = restored.solution.steps.find(({ id }) => restored.diagnostics.blocks[id]?.includes(reading.id))!;
-          const centre = binding.kind === 'regular.radius' ? proof.points[binding.centre] : vCentroid(binding.cycle.map((id) => proof.points[id]));
+          const centre =
+            binding.kind === 'regular.radius' ? proof.points[binding.centre] : vCentroid(binding.cycle.map((id) => proof.points[id]));
           const [first, second] = side.map((id) => proof.points[id]);
           for (const end of [first, second]) {
-            expect(step.cues.some((cue) =>
-              cue.kind === 'segment' &&
-              cue.label &&
-              ((vEq(cue.from, centre) && vEq(cue.to, end)) || (vEq(cue.from, end) && vEq(cue.to, centre))),
-            )).toBe(true);
+            expect(
+              step.cues.some(
+                (cue) =>
+                  cue.kind === 'segment' &&
+                  cue.label &&
+                  ((vEq(cue.from, centre) && vEq(cue.to, end)) || (vEq(cue.from, end) && vEq(cue.to, centre))),
+              ),
+            ).toBe(true);
           }
-          expect(step.cues).toContainEqual(expect.objectContaining({
-            kind: 'angle', at: centre, toward1: first, toward2: second,
-            label: binding.kind === 'regular.radius' ? expect.stringMatching(/^∠/u) : '60°',
-          }));
+          expect(step.cues).toContainEqual(
+            expect.objectContaining({
+              kind: 'angle',
+              at: centre,
+              toward1: first,
+              toward2: second,
+              label: binding.kind === 'regular.radius' ? expect.stringMatching(/^∠/u) : '60°',
+            }),
+          );
         }
       }
     },

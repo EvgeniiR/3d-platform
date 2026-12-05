@@ -12,7 +12,12 @@ const HALF = radMulRat(RAD_ONE, rat(1n, 2n));
 export function coordinatePrismDivisionVolume(input: SolveInput, points: readonly Pt[], volume: Rad): SolutionStep[] | null {
   const divisions = prismBaseDivisions(input, points);
   if (!divisions) return null;
-  const { source, lower, upper: [aTop], pairs } = divisions;
+  const {
+    source,
+    lower,
+    upper: [aTop],
+    pairs,
+  } = divisions;
   const [a, b, c] = lower;
 
   const [k, l, m] = pairs.map(({ base }) => base.point);
@@ -77,18 +82,18 @@ export function coordinatePrismDivisionVolume(input: SolveInput, points: readonl
         cues: [triangle(lower, 'aux'), triangle(baseTriangle, 'a'), vector(m, l), vector(m, k), vector(a, b), vector(a, c)],
       }
     : {
-      id: 'polyhedron-prism-division-area',
-      title: tr('Площадь основания {{0}}', [label(baseTriangle)]),
-      lines: [
-        `${vectorTex(k, l)}:${pairTex(kl[0], kl[1])},\\quad ${vectorTex(k, m)}:${pairTex(km[0], km[1])}`,
-        `\\frac{${area(baseTriangle)}}{${area(lower)}}=${determinant}=${radToTex(ratio)}`,
-        sourceAreaLine,
-      ],
-      note: tr(
-        'Векторное произведение базисных векторов умножается на определитель из координат двух сторон нового треугольника. Площади равны половинам длин этих произведений, поэтому их отношение равно модулю определителя.',
-      ),
-      cues: [triangle(lower, 'aux'), triangle(baseTriangle, 'a'), vector(k, l), vector(k, m)],
-    };
+        id: 'polyhedron-prism-division-area',
+        title: tr('Площадь основания {{0}}', [label(baseTriangle)]),
+        lines: [
+          `${vectorTex(k, l)}:${pairTex(kl[0], kl[1])},\\quad ${vectorTex(k, m)}:${pairTex(km[0], km[1])}`,
+          `\\frac{${area(baseTriangle)}}{${area(lower)}}=${determinant}=${radToTex(ratio)}`,
+          sourceAreaLine,
+        ],
+        note: tr(
+          'Векторное произведение базисных векторов умножается на определитель из координат двух сторон нового треугольника. Площади равны половинам длин этих произведений, поэтому их отношение равно модулю определителя.',
+        ),
+        cues: [triangle(lower, 'aux'), triangle(baseTriangle, 'a'), vector(k, l), vector(k, m)],
+      };
   return [
     ...(midpointSides ? [] : [coordinateFrame]),
     {
@@ -103,7 +108,9 @@ export function coordinatePrismDivisionVolume(input: SolveInput, points: readonl
         [label(baseTriangle), label(topTriangle)],
       ),
       cues: [
-        triangle(baseTriangle, 'a'), triangle(topTriangle, 'b'), vector(a, aTop),
+        triangle(baseTriangle, 'a'),
+        triangle(topTriangle, 'b'),
+        vector(a, aTop),
         ...pairs.map(({ base, top }) => vector(base.point, top.point)),
       ],
     },

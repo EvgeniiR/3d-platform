@@ -26,9 +26,7 @@ export function boxCentreVolumeReading(
   if (split?.binding.kind !== 'volume.bipyramid-partition') return undefined;
   const diagonalMidpoints = split.premises.filter(
     ({ claim, evidence }) =>
-      claim.kind === 'division' &&
-      claim.point === frame.centre &&
-      inferences.get(evidence.app)?.rule === 'structure.box-centre-frame',
+      claim.kind === 'division' && claim.point === frame.centre && inferences.get(evidence.app)?.rule === 'structure.box-centre-frame',
   );
   if (diagonalMidpoints.length !== 2) return undefined;
   const nativeLength = (evidence: EvidenceRef) => {

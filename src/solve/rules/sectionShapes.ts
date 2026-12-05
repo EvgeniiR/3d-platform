@@ -490,7 +490,9 @@ function* shapeObligations(
             ),
         )
       : undefined;
-  const byLengths = proposed.filter((claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind));
+  const byLengths = proposed.filter(
+    (claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind),
+  );
   const variants = [
     // The alternate corner lets two equal cuts use the original directions of their triangles.
     // The ordinary corner and length proofs remain available independently.
@@ -661,8 +663,7 @@ function* oddPolygonParallelPairs(cycle: Cycle): Iterable<Extract<Claim, { kind:
   const edges = sides(cycle);
   for (let first = 0; first < edges.length; first++)
     for (const second of edges.slice(first + 2)) {
-      if (!edges[first].some((point) => second.includes(point)))
-        yield { kind: 'parallel-directions', first: edges[first], second };
+      if (!edges[first].some((point) => second.includes(point))) yield { kind: 'parallel-directions', first: edges[first], second };
     }
 }
 
@@ -771,8 +772,7 @@ export const sectionKindGoal = makeRule({
       const binding = { kind: 'section.kind-goal' as const, plane: goal.plane, cycle: goal.cycle, value: goal.value };
       for (const pair of oddPolygonParallelPairs(goal.cycle)) {
         if (!view.spend()) return;
-        if (holds(view.snapshot, pair))
-          yield { binding, premises: [boundary, convex(goal.cycle), pair], conditions: [] };
+        if (holds(view.snapshot, pair)) yield { binding, premises: [boundary, convex(goal.cycle), pair], conditions: [] };
       }
       const scale = nonUnitSideScale(goal.cycle, view.factsOfKind?.('directed-scale') ?? view.facts ?? [], view.spend);
       if (scale) {

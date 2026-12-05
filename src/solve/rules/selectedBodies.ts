@@ -110,7 +110,10 @@ const bodyRegularTetrahedron = makeRule({
       const faces = tetrahedronDiagonalFaces(snapshot.figure, b.vertices);
       if (!faces || stableKey(faces) !== stableKey(b.squareFaces)) return null;
       // Adjacent square faces share an edge. All six are connected through these adjacencies and have equal diagonals.
-      return present(faces.map((cycle) => ({ kind: 'square', cycle })), facts);
+      return present(
+        faces.map((cycle) => ({ kind: 'square', cycle })),
+        facts,
+      );
     }
     const edges = b.vertices.flatMap((a, at) => b.vertices.slice(at + 1).map((c) => line(a, c)));
     const lengths = edges.map((edge) =>

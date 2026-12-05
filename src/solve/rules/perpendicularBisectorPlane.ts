@@ -19,12 +19,13 @@ const incidence = (point: string, plane: string) => ({ kind: 'in-plane', point, 
 const length = (first: string, second: string) => ({ kind: 'length-sq', segment: canonicalLine([first, second]) }) as const;
 const observedLengths = ({ witnesses, ends }: Binding) => witnesses.flatMap((point) => ends.map((end) => length(point, end)));
 const midpointClaim = ({ ends, midpoint }: Binding): Extract<Claim, { kind: 'division' }> => ({
-  kind: 'division', point: midpoint, a: ends[0], b: ends[1], t: HALF,
+  kind: 'division',
+  point: midpoint,
+  a: ends[0],
+  b: ends[1],
+  t: HALF,
 });
-const fixedPremises = (binding: Binding) => [
-  midpointClaim(binding),
-  ...binding.witnesses.map((point) => incidence(point, binding.plane)),
-];
+const fixedPremises = (binding: Binding) => [midpointClaim(binding), ...binding.witnesses.map((point) => incidence(point, binding.plane))];
 
 /** Three noncollinear points equidistant from two ends define their perpendicular bisector plane. */
 export const perpendicularBisectorPlane = makeRule({
@@ -41,9 +42,12 @@ export const perpendicularBisectorPlane = makeRule({
       // The native octahedron supplies the opposite vertices and edge equalities without auxiliary metric work.
       // Other configurations may replay the same theorem when their proof explicitly establishes its premises.
       if (
-        goal.kind !== 'line-perp-plane' || snapshot.figure?.kind !== 'regular-octahedron' ||
-        validateFigureSource(snapshot)?.kind !== 'regular-octahedron' || !holds(snapshot, goal)
-      ) return;
+        goal.kind !== 'line-perp-plane' ||
+        snapshot.figure?.kind !== 'regular-octahedron' ||
+        validateFigureSource(snapshot)?.kind !== 'regular-octahedron' ||
+        !holds(snapshot, goal)
+      )
+        return;
       const midpoint = goal.line.find((point) => holds(snapshot, incidence(point, goal.plane)));
       if (!midpoint) return;
       const first = goal.line.find((point) => point !== midpoint);
@@ -64,9 +68,13 @@ export const perpendicularBisectorPlane = makeRule({
           while (!view.spend()) yield { kind: 'checkpoint' };
           const p = resolvePoint(snapshot, point);
           if (
-            p && !ends.includes(point) && point !== midpoint && holds(snapshot, incidence(point, goal.plane)) &&
+            p &&
+            !ends.includes(point) &&
+            point !== midpoint &&
+            holds(snapshot, incidence(point, goal.plane)) &&
             radEq(vLenSq(vSub(p, start)), vLenSq(vSub(p, end)))
-          ) usable.push(point);
+          )
+            usable.push(point);
         }
         for (let i = 0; i < usable.length - 2; i++)
           for (let j = i + 1; j < usable.length - 1; j++)
@@ -111,15 +119,21 @@ export const perpendicularBisectorPlane = makeRule({
     const { ends, midpoint, witnesses, plane } = binding;
     const [a, b, c] = witnesses.map((point) => resolvePoint(snapshot, point));
     if (
-      ends.includes(midpoint) || witnesses.some((point) => ends.includes(point)) ||
-      !a || !b || !c || !planeFromPoints(a, b, c) || !direction(snapshot, ends) || !planeNormal(snapshot, plane)
-    ) return null;
+      ends.includes(midpoint) ||
+      witnesses.some((point) => ends.includes(point)) ||
+      !a ||
+      !b ||
+      !c ||
+      !planeFromPoints(a, b, c) ||
+      !direction(snapshot, ends) ||
+      !planeNormal(snapshot, plane)
+    )
+      return null;
     const measurements = observedLengths(binding).map(({ segment }) =>
       findClaim(facts, 'length-sq', (fact) => sameLine(fact.segment, segment) && radSign(fact.value) > 0),
     );
     if (!measurements.every((fact) => fact !== undefined)) return null;
-    for (let i = 0; i < measurements.length; i += 2)
-      if (!radEq(measurements[i].value, measurements[i + 1].value)) return null;
+    for (let i = 0; i < measurements.length; i += 2) if (!radEq(measurements[i].value, measurements[i + 1].value)) return null;
     return [...fixedPremises(binding), ...measurements];
   },
   conclude: (_snapshot, binding) => result(normal(binding)),

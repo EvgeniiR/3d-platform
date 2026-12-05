@@ -148,7 +148,9 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
   const normalCues = normalReading.cues.filter((cue) => cue.kind === 'vector' && cue.label === 'n');
   const [p, q, r] = given.through;
   const normalStage =
-    given.form === 'points' ? { ...normalReading, cues: [planeCue, vectorCue(p, q, 'a'), vectorCue(p, r, 'a'), ...normalCues] } : normalReading;
+    given.form === 'points'
+      ? { ...normalReading, cues: [planeCue, vectorCue(p, q, 'a'), vectorCue(p, r, 'a'), ...normalCues] }
+      : normalReading;
   const lineCues: Cue[] = [lineCue(m, n, 'b')];
   const steps: SolutionStep[] = [
     ...coordinateSteps(input, [...cutting.points, m, n]),

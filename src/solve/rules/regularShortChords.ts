@@ -12,7 +12,11 @@ export function regularShortChordFrame({ cycle, start }: Pick<Binding, 'cycle' |
   const index = cycle.indexOf(start);
   if (index === -1) return null;
   const [a, , c, d, e] = cycle.map((_, offset) => cycle[(index + offset) % 6]);
-  const chords: readonly LineRef[] = [[a, c], [c, e], [e, a]];
+  const chords: readonly LineRef[] = [
+    [a, c],
+    [c, e],
+    [e, a],
+  ];
   return { chords, diameter: [a, d] as LineRef, side: [c, d] as LineRef, right: [a, c, d] as const };
 }
 

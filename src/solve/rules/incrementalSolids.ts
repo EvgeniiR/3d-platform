@@ -67,11 +67,7 @@ function* polygonAreas(view: IncrementalGeometryView): IncrementalGeometryCursor
   if (congruentRepresentative(view.snapshot(), cycle) || !holds(view.snapshot(), { kind: 'shape', cycle, property: 'rectangle' }))
     for (const obligation of nativeCongruentFaceObligations(view.snapshot(), cycle, view.spend)) yield { kind: 'row', obligation };
   // A native square uses its sides for area. A rival that omits the side-product rule can open the fan.
-  if (
-    cycle.length === 4 &&
-    view.rules?.some(({ id }) => id === 'section.area-rectangle') &&
-    regularFanCovers(view.snapshot(), cycle)
-  )
+  if (cycle.length === 4 && view.rules?.some(({ id }) => id === 'section.area-rectangle') && regularFanCovers(view.snapshot(), cycle))
     return;
   // A checked regular section has its own constructible centre, even when it is not a native figure ring.
   const regular = (view.factsOfKinds?.('regular-polygon') ?? view.facts?.() ?? []).find(

@@ -26,7 +26,10 @@ export function diagonalIntersectionReading(
     if (binding.kind !== 'section.diagonal-midpoints' || binding.point !== target.point) return false;
     const first: LineRef = [binding.cycle[0], binding.cycle[2]];
     const second: LineRef = [binding.cycle[1], binding.cycle[3]];
-    return (sameLine(first, target.first) && sameLine(second, target.second)) || (sameLine(first, target.second) && sameLine(second, target.first));
+    return (
+      (sameLine(first, target.first) && sameLine(second, target.second)) ||
+      (sameLine(first, target.second) && sameLine(second, target.first))
+    );
   });
   if (diagonals?.binding.kind !== 'section.diagonal-midpoints') return;
   const { first, second, point } = target;
@@ -74,7 +77,10 @@ export function diagonalIntersectionReading(
 
 function concurrencyDiagonals(root: SemanticInference, inferences: ReadonlyMap<string, SemanticInference>) {
   if (root.binding.kind !== 'position.concurrent') return;
-  const { point, segments: [first, second] } = root.binding;
+  const {
+    point,
+    segments: [first, second],
+  } = root.binding;
   for (const { evidence } of root.premises.slice(0, 2)) {
     const binding = inferences.get(evidence.app)?.binding;
     if (binding?.kind !== 'section.diagonal-midpoints' || binding.point !== point) continue;

@@ -96,7 +96,8 @@ describe('the worked examples place each point by one lemma', () => {
     const normal = normalStep?.cues.find((cue) => cue.kind === 'vector' && cue.label === 'n');
     const angle = steps.at(-1)?.cues.find((cue) => cue.kind === 'angle' && cue.label === 'φ');
     if (normal?.kind !== 'vector' || angle?.kind !== 'angle') throw Error('Missing projection angle witnesses');
-    const direction = vSub(normal.to, normal.from), vertical = vSub(angle.toward2, angle.at);
+    const direction = vSub(normal.to, normal.from),
+      vertical = vSub(angle.toward2, angle.at);
     expect(radIsZero(vDot(direction, vSub(a.position, b.position)))).toBe(true);
     expect(radIsZero(vDot(direction, vSub(a.position, c.position)))).toBe(true);
     expect(vEq(angle.toward1, normal.to)).toBe(true);

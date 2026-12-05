@@ -36,7 +36,9 @@ export function hexagonalPrismMidlevelBoundary(
   if (!sourceParallel(g, lower, upper, native) || !sourceParallel(g, axis, upper, native)) return null;
   g.inDirection(upper, question.plane);
   g.s.add({ kind: 'section.parallel-membership', point: E, through: D, direction: upper, plane: question.plane }, [
-    member(D, question.plane), parallel(lower, upper), direction(upper, question.plane),
+    member(D, question.plane),
+    parallel(lower, upper),
+    direction(upper, question.plane),
   ]);
   g.transferDirection(axis, upper, question.plane);
 
@@ -51,7 +53,9 @@ export function hexagonalPrismMidlevelBoundary(
   const { point: p } = firstMark;
   const { point: q } = secondMark;
   g.s.add({ kind: 'incidence.affine', point: middle.point, carrier: { kind: 'plane', plane: question.plane } }, [
-    middle, member(A1, question.plane), member(E, question.plane),
+    middle,
+    member(A1, question.plane),
+    member(E, question.plane),
   ]);
   const binding: Extract<RuleBinding, { kind: 'section.hexagonal-prism-midlevel' }> = {
     kind: 'section.hexagonal-prism-midlevel',
@@ -67,7 +71,10 @@ export function hexagonalPrismMidlevelBoundary(
   const translations = premises.filter(({ kind }) => kind === 'line-perp-plane' || kind === 'equal-directed-segments');
   if (translations.some((premise) => !nativeFacts.has(factKey(premise)))) return null;
   g.s.add(binding, premises);
-  for (const [point, edge] of [[p, first], [q, second]] as const) {
+  for (const [point, edge] of [
+    [p, first],
+    [q, second],
+  ] as const) {
     g.online(point, edge);
     g.goals.push({ point, edge });
   }
@@ -100,11 +107,10 @@ function appendStrip(
     { kind: 'regular-polygon', cycle: ring },
     lengthDemand(...lower),
   ]);
-  g.s.add({ kind: 'parallel.midpoint-transfer', a: c, b: cTop, p: f, q: fTop, h: p, m: q }, [
-    equal([c, cTop], [f, fTop]), first, second,
-  ]);
+  g.s.add({ kind: 'parallel.midpoint-transfer', a: c, b: cTop, p: f, q: fTop, h: p, m: q }, [equal([c, cTop], [f, fTop]), first, second]);
   g.s.add({ kind: 'metric.equal-segment', first: metricLine(...axis), second: metricLine(...middle) }, [
-    equal(middle, axis), lengthDemand(...axis),
+    equal(middle, axis),
+    lengthDemand(...axis),
   ]);
   g.transitive(middle, axis, upper);
   g.transitive(middle, upper, lower);
@@ -115,21 +121,32 @@ function appendStrip(
   g.s.add({ kind: 'projection.foot-line', point: b, line: metricLine(...lower), foot: d }, [on(d, lower), orthogonalDemand(offset, lower)]);
   g.s.add({ kind: 'perpendicular.three', point: bTop, projection: b, foot: d, plane: base, line: lower }, [
     { kind: 'foot-plane', point: bTop, foot: b, plane: base },
-    member(b, base), contained(lower, base), { kind: 'foot-line', point: b, foot: d, line: lower },
+    member(b, base),
+    contained(lower, base),
+    { kind: 'foot-line', point: b, foot: d, line: lower },
   ]);
   g.s.add({ kind: 'metric.pythagoras', at: b, a: d, b: bTop }, [
-    orthogonalDemand(offset, rise), lengthDemand(...offset), lengthDemand(...rise),
+    orthogonalDemand(offset, rise),
+    lengthDemand(...offset),
+    lengthDemand(...rise),
   ]);
 
   const [aTop] = upper;
   const cycle = [aTop, bTop, p, d, e, q];
-  const parts = [[p, d, e, q], [q, aTop, bTop, p]] as const;
+  const parts = [
+    [p, d, e, q],
+    [q, aTop, bTop, p],
+  ] as const;
   const polygon = { kind: 'convex-polygon' as const, cycle };
   g.s.add({ kind: 'section.polygon-partition', cycle, parts }, [polygon]);
   g.s.add({ kind: 'section.area-trapezoid-strip', cycle, parts, bases: [lower, middle, upper], transversal: height }, [
-    polygon, { kind: 'polygon-partition', cycle, parts },
-    parallel(lower, middle), parallel(middle, upper),
-    on(d, lower), on(bTop, upper), orthogonalDemand(height, lower),
+    polygon,
+    { kind: 'polygon-partition', cycle, parts },
+    parallel(lower, middle),
+    parallel(middle, upper),
+    on(d, lower),
+    on(bTop, upper),
+    orthogonalDemand(height, lower),
     ...[lower, middle, upper, height].map(([a, b]) => lengthDemand(a, b)),
   ]);
 }

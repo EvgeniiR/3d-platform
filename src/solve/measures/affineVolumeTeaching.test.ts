@@ -62,10 +62,7 @@ describe('successive common-base volume comparisons', () => {
       expect(notes).toContain('SN : SB');
       const base = locale === 'en' ? 'base' : 'основание';
       const lines = rendered.solution.steps.flatMap((step) => step.lines);
-      expect(lines.slice(-6, -4)).toEqual([
-        'SM_{1}=4',
-        'V_{SCBA}=\\left(S_{CBA}\\cdot SM_{1}\\right):3=\\left(18\\cdot 4\\right):3=24',
-      ]);
+      expect(lines.slice(-6, -4)).toEqual(['SM_{1}=4', 'V_{SCBA}=\\left(S_{CBA}\\cdot SM_{1}\\right):3=\\left(18\\cdot 4\\right):3=24']);
       expect(lines.slice(-4)).toEqual([
         `\\dfrac{V_{BASK}}{V_{SCBA}}=\\dfrac{SK}{SC},\\quad \\text{${base} SBA}`,
         `\\dfrac{V_{BSKM}}{V_{BASK}}=\\dfrac{SM}{SA},\\quad \\text{${base} BSK}`,

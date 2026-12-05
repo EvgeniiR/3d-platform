@@ -10,8 +10,12 @@ import { contained, member, on, parallel, type Division, type TraceBoundaryBuild
 const HALF = parseExact('1/2');
 const orthogonal = (first: LineRef, second: LineRef) => ({ kind: 'orthogonal-directions' as const, first, second });
 const normal = (line: LineRef, plane: string) => ({ kind: 'line-perp-plane' as const, line, plane });
-const scale = (first: LineRef, second: LineRef, coefficient: Division['t']) =>
-  ({ kind: 'directed-scale' as const, first, second, scale: coefficient });
+const scale = (first: LineRef, second: LineRef, coefficient: Division['t']) => ({
+  kind: 'directed-scale' as const,
+  first,
+  second,
+  scale: coefficient,
+});
 
 function proveAltitude(g: TraceBoundaryBuilder, cycle: Square, ring: Square, hinge: LineRef, upper: LineRef, cut: Division): void {
   const [a, b] = hinge;
@@ -61,14 +65,21 @@ function proveAltitude(g: TraceBoundaryBuilder, cycle: Square, ring: Square, hin
   const planarFoot = { kind: 'foot-line' as const, point: projection, line: hinge, foot: h };
   g.s.add({ kind: 'projection.foot-line', point: projection, line: hinge, foot: h }, [on(h, hinge), orthogonal(offset, hinge)]);
   g.contain(offset, base);
-  g.s.add({ kind: 'perpendicular.plane-direction', normal: rise, line: offset, plane: base }, [normal(rise, base), contained(offset, base)]);
+  g.s.add({ kind: 'perpendicular.plane-direction', normal: rise, line: offset, plane: base }, [
+    normal(rise, base),
+    contained(offset, base),
+  ]);
   g.s.add({ kind: 'perpendicular.three', point: k, projection, foot: h, plane: base, line: hinge }, [
     foot,
     member(projection, base),
     contained(hinge, base),
     planarFoot,
   ]);
-  g.s.add({ kind: 'metric.pythagoras', at: projection, a: k, b: h }, [orthogonal(rise, offset), lengthDemand(...rise), lengthDemand(...offset)]);
+  g.s.add({ kind: 'metric.pythagoras', at: projection, a: k, b: h }, [
+    orthogonal(rise, offset),
+    lengthDemand(...rise),
+    lengthDemand(...offset),
+  ]);
   g.s.add({ kind: 'section.area-parallel-bases', cycle, bases: [hinge, upper], vertex: k, foot: h }, [
     { kind: 'convex-polygon', cycle },
     parallel(hinge, upper),
@@ -90,7 +101,10 @@ export function extendAxisSectionAltitude(g: TraceBoundaryBuilder, cycle: Cycle,
     for (let i = 0; i < cycle.length; i++) {
       const [x, y, z, w] = [0, 1, 2, 3].map((shift) => cycle[(i + shift) % 4]);
       const upper: LineRef = [z, w];
-      for (const [a, b, k] of [[x, y, z], [y, x, w]]) {
+      for (const [a, b, k] of [
+        [x, y, z],
+        [y, x, w],
+      ]) {
         const division = g.shares.get(k);
         if (!division || (division.a !== apex && division.b !== apex)) continue;
         const c = division.a === apex ? division.b : division.a;

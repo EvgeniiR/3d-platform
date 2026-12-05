@@ -358,8 +358,9 @@ export function templateCoordinateSteps(
       const room = Math.min(TABLE_ROWS, STEP_ROW_LIMIT - physicalRows(rules));
       const pages = Math.ceil(liftedUpper.length / room);
       const pageSize = Math.ceil(liftedUpper.length / pages);
-      const table = Array.from({ length: pages }, (_, page) =>
-        coordinateListSteps(liftedUpper.slice(page * pageSize, (page + 1) * pageSize), input.scale)[0],
+      const table = Array.from(
+        { length: pages },
+        (_, page) => coordinateListSteps(liftedUpper.slice(page * pageSize, (page + 1) * pageSize), input.scale)[0],
       );
       const topNote = tr(
         'У правильной усечённой пирамиды верхнее основание получается из нижнего уменьшением в k раз относительно его центра и переносом вверх на высоту. В формуле r и r′ — радиус-векторы соответствующих вершин.',
@@ -426,11 +427,13 @@ export function templateCoordinateSteps(
       ],
       derivedIds: new Set([
         ...base.map((point) => point.id),
-        ...(frustum ? liftedUpper.map((point) => point.id) : hasUpper && state.id !== 'prism'
-          ? upper.map((point) => point.id)
-          : liftedUpper.length <= TABLE_ROWS
-            ? liftedUpper.map((point) => point.id)
-            : []),
+        ...(frustum
+          ? liftedUpper.map((point) => point.id)
+          : hasUpper && state.id !== 'prism'
+            ? upper.map((point) => point.id)
+            : liftedUpper.length <= TABLE_ROWS
+              ? liftedUpper.map((point) => point.id)
+              : []),
       ]),
     };
   }
@@ -743,7 +746,10 @@ export function templateCoordinateSteps(
         ],
         note:
           baseGiven === 'height'
-            ? tr('Ось O{{0}} идёт по большему основанию, ось O{{1}} направлена к малому. Ордината малого основания равна заданной высоте трапеции.', [x, y])
+            ? tr(
+                'Ось O{{0}} идёт по большему основанию, ось O{{1}} направлена к малому. Ордината малого основания равна заданной высоте трапеции.',
+                [x, y],
+              )
             : tr(
                 'Ось O{{1}} направляем к малому основанию. Опускаем перпендикуляры на большее основание на оси O{{0}}. По симметрии равнобедренной трапеции отступы t равны. Катет k — высота трапеции.',
                 [x, y],

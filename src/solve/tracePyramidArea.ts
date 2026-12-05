@@ -2,7 +2,21 @@
 import { polygonArea } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue, valueInContextTex, vecToTex } from '../math/format';
-import { RAD_ONE, RAD_ZERO, radAdd, radCmp, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare, radSub, type Rad } from '../math/rad';
+import {
+  RAD_ONE,
+  RAD_ZERO,
+  radAdd,
+  radCmp,
+  radDiv,
+  radEq,
+  radFromInt,
+  radMul,
+  radSign,
+  radSqrt,
+  radSquare,
+  radSub,
+  type Rad,
+} from '../math/rad';
 import { beyondEdge, vAdd, vCentroid, vEq, vLen, vLenSq, vMid, vScale, vSub, type V3 } from '../math/vec3';
 import { sinDeg } from '../math/parse';
 import { rat } from '../math/rational';
@@ -48,9 +62,12 @@ function provedRay(
     if (end.id === centre.id) continue;
     if (vEq(end.position, point.position)) return { end, share: RAD_ONE };
     const reading = orientedReading(definitions.get(point.id), centre, end);
-    const t = retained && retained.edge.every(({ id }) => id === centre.id || id === end.id)
-      ? retained.edge[0].id === centre.id ? retained.t : radSub(RAD_ONE, retained.t)
-      : reading?.t;
+    const t =
+      retained && retained.edge.every(({ id }) => id === centre.id || id === end.id)
+        ? retained.edge[0].id === centre.id
+          ? retained.t
+          : radSub(RAD_ONE, retained.t)
+        : reading?.t;
     if (t && isInterior(t) && vEq(atShare(centre, end, t), point.position)) return { end, share: t };
   }
   return null;
@@ -103,11 +120,14 @@ function triangularReferenceVectors(
 ) {
   const params = input.scene!.template!.params;
   if (
-    figure.templateId !== 'pyramid' || figure.n !== 3 || reference.length !== 3 ||
+    figure.templateId !== 'pyramid' ||
+    figure.n !== 3 ||
+    reference.length !== 3 ||
     (params.baseMeasure && params.baseMeasure !== 'side') ||
     (params.heightMode && params.heightMode !== 'height') ||
     (params.volumeUnknown && params.volumeUnknown !== 'none')
-  ) return null;
+  )
+    return null;
   const base = native.slice(0, 3);
   const [a, b] = base.filter((point) => reference.some(({ id }) => id === point.id));
   if (!a || !b) return null;
@@ -166,13 +186,24 @@ function triangularReferenceVectors(
     note: tr(
       'Пусть {{0}} — середина {{1}}, а {{2}} — центр равностороннего основания. Из {{0}} направим оси {{3}} и {{4}} вдоль {{1}} и {{5}}, третью — перпендикулярно основанию к вершине. {{2}} делит медиану в отношении 2 : 1. Координаты {{6}} меняются линейно от {{7}} до {{8}} вдоль ребра.',
       [
-        displayName(h.name), displayName(a.name) + displayName(b.name), displayName(o.name), first, second,
-        displayName(h.name) + displayName(c.name), displayName(k.name), displayName(apex.name), displayName(c.name),
+        displayName(h.name),
+        displayName(a.name) + displayName(b.name),
+        displayName(o.name),
+        first,
+        second,
+        displayName(h.name) + displayName(c.name),
+        displayName(k.name),
+        displayName(apex.name),
+        displayName(c.name),
       ],
     ),
     cues: [
       ...[a, b, c, apex, k, h, o].map((point) => pointCue(point)),
-      segmentCue(a, b, 'a'), segmentCue(h, c, 'b'), segmentCue(o, apex, 'b'), segmentCue(apex, c, 'aux'), segmentCue(a, k, 'a'),
+      segmentCue(a, b, 'a'),
+      segmentCue(h, c, 'b'),
+      segmentCue(o, apex, 'b'),
+      segmentCue(apex, c, 'aux'),
+      segmentCue(a, k, 'a'),
     ],
   };
   return { steps: [step], points: [a, b, k], positions: local };
@@ -187,7 +218,12 @@ export function tracePyramidHomotheticArea(
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
 ): SolutionStep[] | null {
-  if (!figure || (!isPyramidLike(figure.templateId) && figure.templateId !== 'tetrahedron') || !input.scene || !figureFollowsTemplate(input.scene))
+  if (
+    !figure ||
+    (!isPyramidLike(figure.templateId) && figure.templateId !== 'tetrahedron') ||
+    !input.scene ||
+    !figureFollowsTemplate(input.scene)
+  )
     return null;
   const sceneVertices = new Set(input.scene.points.filter(({ role }) => role === 'vertex').map(({ id }) => id));
   const vertices = (input.allPoints ?? []).filter(({ id }) => sceneVertices.has(id));
@@ -211,7 +247,10 @@ export function tracePyramidHomotheticArea(
   const referenceTex = operands.map(({ name }) => escapeName(name)).join('');
   const referencePlain = operands.map(({ name }) => displayName(name)).join('');
   const referenceArea = `S_{${referenceTex}}`;
-  const cross = polygonAreaVectorLines(operands.map(({ name }) => escapeName(name)), positions);
+  const cross = polygonAreaVectorLines(
+    operands.map(({ name }) => escapeName(name)),
+    positions,
+  );
   const closing = areaFromVectorLines('u', referenceArea, cross.sum, reference.length === 3);
   if (!closing.area.exact || !radEq(closing.area.exact, original)) return null;
   const painting: Cue[] = [
@@ -228,9 +267,12 @@ export function tracePyramidHomotheticArea(
       id: `traces-reference-area-${areaSteps.length + 1}`,
       title: tr('Векторное произведение для многоугольника {{0}}', [referencePlain]),
       lines,
-      note: reference.length === 3
-        ? tr('Длина векторного произведения двух сторон равна удвоенной площади треугольника.')
-        : tr('Разбиваем многоугольник на треугольники с общей вершиной. Их векторные произведения сонаправлены, поэтому половина длины суммы даёт площадь всего многоугольника.'),
+      note:
+        reference.length === 3
+          ? tr('Длина векторного произведения двух сторон равна удвоенной площади треугольника.')
+          : tr(
+              'Разбиваем многоугольник на треугольники с общей вершиной. Их векторные произведения сонаправлены, поэтому половина длины суммы даёт площадь всего многоугольника.',
+            ),
       cues: painting,
     });
   }
@@ -245,12 +287,10 @@ export function tracePyramidHomotheticArea(
   }
 
   const centreTex = escapeName(centre.name);
-  const proportions = reference.map(({ name }, index) =>
-    `\\dfrac{${centreTex}${labels[index].tex}}{${centreTex}${escapeName(name)}}`,
+  const proportions = reference.map(({ name }, index) => `\\dfrac{${centreTex}${labels[index].tex}}{${centreTex}${escapeName(name)}}`);
+  const ratioRows = proportions.flatMap((ratio, index) =>
+    index % 2 ? [] : [[ratio, ...proportions.slice(index + 1, index + 2), radToTex(scale)].join('=')],
   );
-  const ratioRows = proportions.flatMap((ratio, index) => index % 2 ? [] : [
-    [ratio, ...proportions.slice(index + 1, index + 2), radToTex(scale)].join('='),
-  ]);
   const anchor = reference.findIndex((point, index) => {
     const corner = corners[index];
     const def = definitions.get(corner.id);
@@ -299,10 +339,17 @@ export function tracePyramidTrapezoidArea(
   const params = input.scene?.template?.params;
   const angle = params?.angle;
   if (
-    figure?.templateId !== 'parallelogram-pyramid' || polygon.length !== 4 || !params || params.foot !== 'center' ||
-    (params.baseMode && params.baseMode !== 'sas') || (params.verticalMode && params.verticalMode !== 'height') ||
-    (params.volumeUnknown && params.volumeUnknown !== 'none') || !angle || !/^\d+$/.test(angle)
-  ) return null;
+    figure?.templateId !== 'parallelogram-pyramid' ||
+    polygon.length !== 4 ||
+    !params ||
+    params.foot !== 'center' ||
+    (params.baseMode && params.baseMode !== 'sas') ||
+    (params.verticalMode && params.verticalMode !== 'height') ||
+    (params.volumeUnknown && params.volumeUnknown !== 'none') ||
+    !angle ||
+    !/^\d+$/.test(angle)
+  )
+    return null;
   const native = figure.vertices.flatMap((position) => input.allPoints?.find((point) => vEq(point.position, position)) ?? []);
   if (native.length !== 5) return null;
   const [a, b, c, d, apex] = native;
@@ -319,8 +366,9 @@ export function tracePyramidTrapezoidArea(
   const reading = orientedReading(authored, apex, c);
   if (!reading || !isInterior(reading.t) || !vEq(k.position, atShare(apex, c, reading.t))) return null;
   const same = ([u, v]: readonly [V3, V3], f: V3, t: V3) => (vEq(u, f) && vEq(v, t)) || (vEq(v, f) && vEq(u, t));
-  const ratio = proof.similarities.find(({ first, second, k: share }) =>
-    same(first, polygon[kIndex], polygon[pIndex]) && same(second, c.position, d.position) && radEq(share, reading.t),
+  const ratio = proof.similarities.find(
+    ({ first, second, k: share }) =>
+      same(first, polygon[kIndex], polygon[pIndex]) && same(second, c.position, d.position) && radEq(share, reading.t),
   );
   if (!ratio || !vEq(vSub(polygon[kIndex], polygon[pIndex]), vScale(vSub(b.position, a.position), reading.t))) return null;
   const bottom = vLen(vSub(b.position, a.position));
@@ -343,7 +391,8 @@ export function tracePyramidTrapezoidArea(
   const foot = { x: k.position.x, y: RAD_ZERO, z: RAD_ZERO };
   const extension = beyondEdge({ from: a.position, to: b.position }, foot);
   const namedFoot = native.find(({ position }) => vEq(position, foot));
-  const footName = namedFoot?.name ?? freshPointName([...(input.allPoints ?? []), ...route.known.map(({ point }) => point)], ['H', 'T', 'F']);
+  const footName =
+    namedFoot?.name ?? freshPointName([...(input.allPoints ?? []), ...route.known.map(({ point }) => point)], ['H', 'T', 'F']);
   const side = (i: number, j: number) => labels[i].tex + labels[j].tex;
   const ab = side(aIndex, bIndex);
   const kp = side(kIndex, pIndex);
@@ -363,7 +412,9 @@ export function tracePyramidTrapezoidArea(
       `${y}_{${kName}}=${y}_{${s}}+${valueInContextTex(reading.t, 'factor')}\\left(${y}_{${cName}}-${y}_{${s}}\\right)=${radToTex(yK)}`,
       `${z}_{${kName}}=${valueInContextTex(complement, 'factor')}\\,${z}_{${s}}=${radToTex(zK)}`,
     ],
-    note: tr('Проекция вершины пирамиды — середина диагонали основания. По доле на боковом ребре вычисляем только координаты поперёк оснований трапеции.'),
+    note: tr(
+      'Проекция вершины пирамиды — середина диагонали основания. По доле на боковом ребре вычисляем только координаты поперёк оснований трапеции.',
+    ),
     cues: [
       ...frame.cues,
       segmentCue(a, d),
@@ -384,15 +435,34 @@ export function tracePyramidTrapezoidArea(
       `${kName}${footTex}=\\sqrt{${y}_{${kName}}^2+${z}_{${kName}}^2}=${crossSectionHeight.tex}`,
       `S=\\dfrac{${radToTex(bottom)}+${radToTex(top)}}2\\cdot ${valueInContextTex(crossSectionHeight, 'factor')}=${area.tex}`,
     ],
-    note: tr('Стороны параллелограмма равны попарно, а длину второго основания даёт подобие при построении. Расстояние от его вершины до Ox — высота трапеции.'),
+    note: tr(
+      'Стороны параллелограмма равны попарно, а длину второго основания даёт подобие при построении. Расстояние от его вершины до Ox — высота трапеции.',
+    ),
     ...(namedFoot ? {} : { defines: footName }),
     cues: [
       { kind: 'polygon', points: [...polygon], color: 'aux' },
       ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
-      ...[[aIndex, bIndex], [kIndex, pIndex]].map(([from, to]): Cue => ({
-        kind: 'segment', from: polygon[from], to: polygon[to], label: labels[from].display + labels[to].display, color: 'a',
+      ...[
+        [aIndex, bIndex],
+        [kIndex, pIndex],
+      ].map(([from, to]): Cue => ({
+        kind: 'segment',
+        from: polygon[from],
+        to: polygon[to],
+        label: labels[from].display + labels[to].display,
+        color: 'a',
       })),
-      ...(extension ? [{ kind: 'segment' as const, from: extension === 'from' ? a.position : b.position, to: foot, color: 'aux' as const, dashed: true }] : []),
+      ...(extension
+        ? [
+            {
+              kind: 'segment' as const,
+              from: extension === 'from' ? a.position : b.position,
+              to: foot,
+              color: 'aux' as const,
+              dashed: true,
+            },
+          ]
+        : []),
       { kind: 'segment', from: k.position, to: foot, label: displayName(k.name) + displayName(footName), color: 'b' },
       { kind: 'point', at: foot, label: displayName(footName), color: 'b' },
       { kind: 'angle', at: foot, toward1: vEq(foot, a.position) ? b.position : a.position, toward2: k.position, color: 'b' },

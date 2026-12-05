@@ -437,9 +437,8 @@ export function constructionRatios(
         ({ point, edge }) => vEq(point.position, corner.position) && isSegment(edge, ...ends),
       );
       const symmetry = landing && derivation.steps.find((step) => step.id === landing.stepId);
-      const placement = landing && symmetry
-        ? { step: { ...symmetry, title: landing.title, lines: landing.lines }, replaces: [closing.id] }
-        : undefined;
+      const placement =
+        landing && symmetry ? { step: { ...symmetry, title: landing.title, lines: landing.lines }, replaces: [closing.id] } : undefined;
       accept([...derivation.steps, closing], [...derivation.shape, 'closing'], undefined, { id: closing.id, shareStarts }, placement);
       continue;
     }

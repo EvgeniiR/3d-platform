@@ -996,7 +996,12 @@ interface BindingFields {
   'incidence.normal-projection': { readonly point: PointId; readonly foot: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'incidence.point-on-contained-line': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'perpendicular.plane-direction': { readonly normal: LineRef; readonly line: LineRef; readonly plane: PlaneId };
-  'perpendicular.bisector-plane': { readonly ends: LineRef; readonly midpoint: PointId; readonly plane: PlaneId; readonly witnesses: Triple };
+  'perpendicular.bisector-plane': {
+    readonly ends: LineRef;
+    readonly midpoint: PointId;
+    readonly plane: PlaneId;
+    readonly witnesses: Triple;
+  };
   'perpendicular.two-directions': {
     readonly line: LineRef;
     readonly first: LineRef;

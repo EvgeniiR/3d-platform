@@ -18,10 +18,11 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
     progress.state = 'closed';
     return;
   }
-  const supports = (proposal: SectionBoundaryProposal) => proposal.demands.every(({ binding }) => {
-    const rule = view.rules?.find(({ id }) => id === binding.kind);
-    return rule && ruleAllowed(rule, view.context!);
-  });
+  const supports = (proposal: SectionBoundaryProposal) =>
+    proposal.demands.every(({ binding }) => {
+      const rule = view.rules?.find(({ id }) => id === binding.kind);
+      return rule && ruleAllowed(rule, view.context!);
+    });
   const cursor = sourceTraceSectionBoundaryCursor(
     { base: view.source, context: view.context, question: view.source.section },
     {

@@ -249,10 +249,7 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         if (!exterior) break;
         const { near, other } = exterior;
         contour([near, other, b.point]);
-        angles.push(
-          { at: near, first: other, second: b.point, color: 'aux' },
-          { at: other, first: near, second: b.point, color: 'aux' },
-        );
+        angles.push({ at: near, first: other, second: b.point, color: 'aux' }, { at: other, first: near, second: b.point, color: 'aux' });
         break;
       }
       case 'angle.linear-dihedral':

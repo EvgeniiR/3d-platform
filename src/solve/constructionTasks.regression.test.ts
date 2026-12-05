@@ -193,8 +193,14 @@ describe('“Construct the projection of a point in a line’s direction”', ()
   });
 
   it.each([
-    [['A', 'B'], ['B', 'C', 'C1']],
-    [['B', 'A'], ['B', 'K', 'C1']],
+    [
+      ['A', 'B'],
+      ['B', 'C', 'C1'],
+    ],
+    [
+      ['B', 'A'],
+      ['B', 'K', 'C1'],
+    ],
   ])('constructs the projected centre as a midpoint on the target face for direction %j and plane %j', (direction, plane) => {
     const task = LIBRARY.find(({ id }) => id === 'supplement1-cube-construct-projection-centre')!;
     const { scene } = libraryInput(task).input;

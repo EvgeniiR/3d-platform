@@ -97,10 +97,7 @@ export function renderTraceCrossing(event: TraceCrossingEvent): SolutionStep {
     title: event.inside
       ? tr('След {{0}} пересекает {{1}}', [trace.display, edge.edge.display])
       : tr('Продолжаем {{0}} {{1}}', [line, edge.edge.display]),
-    lines: [
-      continuationMeeting(trace, edge.edge, point, event.inside),
-      `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`,
-    ],
+    lines: [continuationMeeting(trace, edge.edge, point, event.inside), `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`],
     note: tr(
       'Прямые {{0}} и {{1}} лежат в плоскости {{2}} и не параллельны, поэтому {{3}}. Прямая {{4}} лежит и в плоскости {{5}}, значит, {{6}} — точка секущей плоскости в плоскости {{7}}.',
       [
@@ -328,13 +325,17 @@ export function renderTraceFace(event: TraceFaceEvent): SolutionStep {
       `\\alpha\\cap(${face.tex})=${reason.edge.tex}`,
     ];
     note =
-      (witness ? tr('Ребро {{0}} принадлежит обеим плоскостям. Точка {{1}} лежит в α вне плоскости грани {{2}}, поэтому плоскости различны и пересекаются по прямой {{0}}.', [reason.edge.display, witness.display, face.display]) :
-      tr('{{0}} и {{1}} лежат на ребре {{2}} и в секущей плоскости, поэтому всё ребро {{2}} лежит в α и есть след α на грани {{3}}.', [
-        a.point.display,
-        b!.point.display,
-        reason.edge.display,
-        face.display,
-      ])) + shortSideText;
+      (witness
+        ? tr(
+            'Ребро {{0}} принадлежит обеим плоскостям. Точка {{1}} лежит в α вне плоскости грани {{2}}, поэтому плоскости различны и пересекаются по прямой {{0}}.',
+            [reason.edge.display, witness.display, face.display],
+          )
+        : tr('{{0}} и {{1}} лежат на ребре {{2}} и в секущей плоскости, поэтому всё ребро {{2}} лежит в α и есть след α на грани {{3}}.', [
+            a.point.display,
+            b!.point.display,
+            reason.edge.display,
+            face.display,
+          ])) + shortSideText;
   } else if (reason.kind === 'join') {
     title = event.side ? tr('След на грани {{0}}', [face.display]) : tr('След на плоскости грани {{0}}', [face.display]);
     const distinct = event.distinct;

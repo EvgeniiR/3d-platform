@@ -316,11 +316,7 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
                 'Точка принадлежит прямой и заданной плоскости, когда её разложения, полученные из уравнения прямой и из уравнения плоскости, имеют равные коэффициенты при трёх базисных векторах. Решаем эту линейную систему; единственность решения доказывает единственность пересечения.',
               ),
             }),
-          cues: [
-            ...cues,
-            { ...pointCue(carrier.origin), color: 'a' },
-            ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a')),
-          ],
+          cues: [...cues, { ...pointCue(carrier.origin), color: 'a' }, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
           ...(fromScene ? {} : { defines: displayName(name) }),
         },
         {
@@ -645,15 +641,23 @@ function mixedTetrahedronCentroid(frame: AffineCoordinates, input: SolveInput, e
       ]),
       ...mids.flatMap(({ a, b, carrierEnd, share }) => [
         `${name}=\\dfrac{${escapeName(a.name)}+${escapeName(carrierEnd.name)}}{2}=${average}`,
-        ...(carrierEnd === b ? [] : [
-          `${vectorTex(a, b)}=${radToTex(share)}\\,${vectorTex(a, carrierEnd)}`,
-          `${vectorTex(a, point)}=\\dfrac12\\,${vectorTex(a, carrierEnd)}=${radToTex(radDiv(half, share)!)}\\,${vectorTex(a, b)}`,
-        ]),
+        ...(carrierEnd === b
+          ? []
+          : [
+              `${vectorTex(a, b)}=${radToTex(share)}\\,${vectorTex(a, carrierEnd)}`,
+              `${vectorTex(a, point)}=\\dfrac12\\,${vectorTex(a, carrierEnd)}=${radToTex(radDiv(half, share)!)}\\,${vectorTex(a, b)}`,
+            ]),
       ]),
     ],
     note: tr(
       'Буквы — радиус-векторы. Центр грани делит медиану как 2 : 1, поэтому равен среднему трёх вершин. Прямые {{0}} и {{1}} различны: первая проходит через {{2}}, а вторая пересекает ребро {{3}} только в середине {{4}}. Значит, общая точка единственна.',
-      [label(a, b), label(firstCarrier.a, firstCarrier.carrierEnd), displayName(a.name), label(a, vertex), displayName(incidentMidpoint.name)],
+      [
+        label(a, b),
+        label(firstCarrier.a, firstCarrier.carrierEnd),
+        displayName(a.name),
+        label(a, vertex),
+        displayName(incidentMidpoint.name),
+      ],
     ),
     cues,
   };
@@ -725,19 +729,21 @@ function concurrent(input: SolveInput): SolveOutcome | null {
         },
         ...(average
           ? []
-          : [{
-              id: 'affine-concurrent-third',
-              title: tr('Отрезок {{0}} проходит через {{1}}', [label(e, f), displayName(name)]),
-              lines: [
-                `t_3=${radToTex(third[0])}\\in\\left(0;\\,1\\right)`,
-                `${escapeName(e.name)}+t_3\\,${vectorTex(e, f)}=${meetingTex}=${nameTex}`,
-              ],
-              note: tr('При этом значении t₃ получаем те же три координаты. Точка {{0}} лежит внутри отрезка {{1}}.', [
-                displayName(name),
-                label(e, f),
-              ]),
-              cues,
-            }]),
+          : [
+              {
+                id: 'affine-concurrent-third',
+                title: tr('Отрезок {{0}} проходит через {{1}}', [label(e, f), displayName(name)]),
+                lines: [
+                  `t_3=${radToTex(third[0])}\\in\\left(0;\\,1\\right)`,
+                  `${escapeName(e.name)}+t_3\\,${vectorTex(e, f)}=${meetingTex}=${nameTex}`,
+                ],
+                note: tr('При этом значении t₃ получаем те же три координаты. Точка {{0}} лежит внутри отрезка {{1}}.', [
+                  displayName(name),
+                  label(e, f),
+                ]),
+                cues,
+              },
+            ]),
         {
           id: 'affine-concurrent-ratios',
           title: tr('В каком отношении {{0}} делит отрезки', [displayName(name)]),
@@ -762,7 +768,9 @@ function concurrent(input: SolveInput): SolveOutcome | null {
                 [displayName(name), label(a, c), label(a, b), label(c, d)],
               )
             : mixedCentroid
-              ? tr('Точка пересечения лежит внутри всех трёх отрезков, поскольку параметры между 0 и 1. Отношения частей равны t : (1 − t).')
+              ? tr(
+                  'Точка пересечения лежит внутри всех трёх отрезков, поскольку параметры между 0 и 1. Отношения частей равны t : (1 − t).',
+                )
               : tr('Параметр t задаёт долю отрезка от первого конца до точки пересечения; оставшаяся доля равна 1 − t.'),
           cues,
         },

@@ -184,13 +184,20 @@ function nativeDihedralSides(snapshot: ProofSnapshot, binding: Application['bind
         ? [definition.a, definition.b]
         : undefined;
     for (const face of figureFaces(figure)) {
-      if (!face.includes(ray) || !face.some((at, index) => {
-        const next = face[(index + 1) % face.length];
-        return binding.edge.includes(at) && binding.edge.includes(next);
-      })) continue;
+      if (
+        !face.includes(ray) ||
+        !face.some((at, index) => {
+          const next = face[(index + 1) % face.length];
+          return binding.edge.includes(at) && binding.edge.includes(next);
+        })
+      )
+        continue;
       if (face.includes(point)) return [{ point, ray, face }];
-      if (segment && segment.some((end) => !binding.edge.includes(end)) &&
-          face.some((at, index) => segment.includes(at) && segment.includes(face[(index + 1) % face.length])))
+      if (
+        segment &&
+        segment.some((end) => !binding.edge.includes(end)) &&
+        face.some((at, index) => segment.includes(at) && segment.includes(face[(index + 1) % face.length]))
+      )
         return [{ point, ray, face, side: segment }];
     }
     return [];
@@ -206,7 +213,11 @@ function boxDiagonalNormal(
   app: Application,
 ): SemanticInference['boxDiagonalNormal'] {
   const binding = app.binding;
-  if (snapshot.figure?.kind !== 'box' || binding.kind !== 'perpendicular.three' || archive.get(root.app)?.binding.kind !== 'measure.ratio-lengths')
+  if (
+    snapshot.figure?.kind !== 'box' ||
+    binding.kind !== 'perpendicular.three' ||
+    archive.get(root.app)?.binding.kind !== 'measure.ratio-lengths'
+  )
     return;
   const { foot, point, projection, line: normal } = binding;
   if (!normal.includes(foot)) return;
@@ -217,7 +228,10 @@ function boxDiagonalNormal(
   });
   if (!face || projection === foot || projection === point) return;
   const at = face.indexOf(foot);
-  const incident: readonly [LineRef, LineRef] = [[foot, face[(at + 1) % 4]], [foot, face[(at + 3) % 4]]];
+  const incident: readonly [LineRef, LineRef] = [
+    [foot, face[(at + 1) % 4]],
+    [foot, face[(at + 3) % 4]],
+  ];
   const ancestors = new Set<string>();
   const visit = (entry: Application) => {
     for (const { app: parent } of entry.premises) {
@@ -228,9 +242,13 @@ function boxDiagonalNormal(
   };
   visit(app);
   const box = [...ancestors].map((id) => archive.get(id)!).find(({ binding }) => binding.kind === 'definition.box');
-  if (!box || !incident.every((side) => box.outputs.some((claim) =>
-    factKey(claim) === factKey({ kind: 'orthogonal-directions', first: normal, second: side }),
-  ))) return;
+  if (
+    !box ||
+    !incident.every((side) =>
+      box.outputs.some((claim) => factKey(claim) === factKey({ kind: 'orthogonal-directions', first: normal, second: side })),
+    )
+  )
+    return;
   return { face: [foot, projection, point], normal, diagonal: [foot, point] };
 }
 
@@ -349,8 +367,11 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         const b = app.binding;
         if (snapshot.figure?.kind !== 'box') return;
         const goal = frame.applications.get(proof.root.app)?.binding;
-        if (b.kind !== 'perpendicular.plane-direction' &&
-            !(b.kind === 'perpendicular.parallel-normal' && goal?.kind === 'section.area-goal')) return;
+        if (
+          b.kind !== 'perpendicular.plane-direction' &&
+          !(b.kind === 'perpendicular.parallel-normal' && goal?.kind === 'section.area-goal')
+        )
+          return;
         // The plane's given normal already justifies the projection and the triangle's right angle.
         if (
           b.kind === 'perpendicular.plane-direction' &&

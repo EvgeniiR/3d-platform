@@ -34,14 +34,19 @@ export function traceBoxRatioReading(
   const support = proves.premises.map(({ claim }) => claim);
   const findShare = (claims: readonly Claim[], point: string, ends: LineRef): Rad | undefined => {
     const c = claims.find((claim) => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], ends));
-    return c?.kind === 'division' ? c.a === ends[0] ? c.t : radSub(RAD_ONE, c.t) : undefined;
+    return c?.kind === 'division' ? (c.a === ends[0] ? c.t : radSub(RAD_ONE, c.t)) : undefined;
   };
-  const start = findShare(support, first, [d, t0]), end = findShare(support, second, [d, t1]);
+  const start = findShare(support, first, [d, t0]),
+    end = findShare(support, second, [d, t1]);
   if (!start || !end) return;
-  const [x, b, y, m, outside] = radEq(start, HALF) && radSign(end) < 0 ? [first, t0, second, t1, end] as const :
-    radEq(end, HALF) && radSign(start) < 0 ? [second, t1, first, t0, start] as const : [];
+  const [x, b, y, m, outside] =
+    radEq(start, HALF) && radSign(end) < 0
+      ? ([first, t0, second, t1, end] as const)
+      : radEq(end, HALF) && radSign(start) < 0
+        ? ([second, t1, first, t0, start] as const)
+        : [];
   if (!x || !b || !y || !m || !outside || !sameLine([b, m], [target.a, target.b])) return;
-  const drawn = all.flatMap(({ binding }) => binding.kind === 'construction.line-intersection' ? [binding] : []);
+  const drawn = all.flatMap(({ binding }) => (binding.kind === 'construction.line-intersection' ? [binding] : []));
   const meetX = drawn.find((binding) => binding.point === x);
   const meetY = drawn.find((binding) => binding.point === y);
   const meetK = drawn.find((binding) => binding.point === target.point);
@@ -83,16 +88,20 @@ export function traceBoxRatioReading(
   if (point === x && ownsDivision(x)) {
     return {
       title: tr('Пересечение диагоналей основания'),
-      note: tr('Диагонали основания {{0}} и {{1}} делятся пополам в точке {{2}}. Секущая плоскость содержит {{0}} и точку {{3}}. В диагональном сечении {{4}} её след — прямая {{5}}.',
-        [plain(ac), plain([d, b]), plain([x]), plain([top]), plain([d, b, top, dTop]), plain([x, top])]),
+      note: tr(
+        'Диагонали основания {{0}} и {{1}} делятся пополам в точке {{2}}. Секущая плоскость содержит {{0}} и точку {{3}}. В диагональном сечении {{4}} её след — прямая {{5}}.',
+        [plain(ac), plain([d, b]), plain([x]), plain([top]), plain([d, b, top, dTop]), plain([x, top])],
+      ),
       lines: [`${polygon([x])}=${polygon(ac)}\\cap ${polygon([d, b])},\\qquad ${polygon([x, b])}=${polygon([x, d])}`],
     };
   }
   if (point === y && ownsDivision(y)) {
     return {
       title: tr('Продлим след на диагональном сечении'),
-      note: tr('Отразим {{0}} относительно {{1}} и получим {{2}}. В треугольнике {{3}} прямая через середину {{1}}, параллельная {{4}}, делит сторону {{5}} пополам. Эта середина и есть {{6}}, поскольку {{7}} — половина {{4}}.',
-        [plain([dTop]), plain([d]), plain([y]), plain([y, dTop, top]), plain([dTop, top]), plain([y, top]), plain([x]), plain([d, x])]),
+      note: tr(
+        'Отразим {{0}} относительно {{1}} и получим {{2}}. В треугольнике {{3}} прямая через середину {{1}}, параллельная {{4}}, делит сторону {{5}} пополам. Эта середина и есть {{6}}, поскольку {{7}} — половина {{4}}.',
+        [plain([dTop]), plain([d]), plain([y]), plain([y, dTop, top]), plain([dTop, top]), plain([y, top]), plain([x]), plain([d, x])],
+      ),
       lines: [`${polygon([y, d])}=${polygon([d, dTop])},\\qquad ${polygon([x])}\\in \\overleftrightarrow{${polygon([y, top])}}`],
     };
   }
@@ -107,8 +116,21 @@ export function traceBoxRatioReading(
   const proportion = fromB ? frac([y, d], [y, m]) : frac([y, m], [y, d]);
   return {
     title: tr('Вычислим отношение по теореме Менелая'),
-    note: tr('Луч {{0}} входит в треугольник {{1}} через внутреннюю точку {{2}} стороны {{3}}. С прямой {{4}} он пересекается только вне треугольника, в {{5}}, поэтому выходит через {{6}} в {{7}}. Применим теорему Менелая, учитывая {{8}} = {{9}}.',
-      [plain([y, x]), plain(triangle), plain([x]), plain([d, b]), plain([m, d]), plain([y]), plain([b, m]), plain([k]), plain([b, x]), plain([x, d])]),
+    note: tr(
+      'Луч {{0}} входит в треугольник {{1}} через внутреннюю точку {{2}} стороны {{3}}. С прямой {{4}} он пересекается только вне треугольника, в {{5}}, поэтому выходит через {{6}} в {{7}}. Применим теорему Менелая, учитывая {{8}} = {{9}}.',
+      [
+        plain([y, x]),
+        plain(triangle),
+        plain([x]),
+        plain([d, b]),
+        plain([m, d]),
+        plain([y]),
+        plain([b, m]),
+        plain([k]),
+        plain([b, x]),
+        plain([x, d]),
+      ],
+    ),
     lines: [
       `${polygon([k])}=\\overrightarrow{${polygon([y, x])}}\\cap [${polygon([b, m])}]`,
       `${frac([y, m], [y, d])}=1+${frac([d, m], [d, dTop])}=1+${radToTex(authored)}=${radToTex(sum)}`,

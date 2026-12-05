@@ -83,32 +83,53 @@ function* dividedFaceAltitude(
 ): IncrementalGeometryCursor {
   const foot = yield {
     kind: 'acquire',
-    request: { kind: 'definition', definition: { kind: 'division', a: anchor, b: midpoint, t: share }, preferredName: 'H', structural: true },
+    request: {
+      kind: 'definition',
+      definition: { kind: 'division', a: anchor, b: midpoint, t: share },
+      preferredName: 'H',
+      structural: true,
+    },
   };
   if (!foot) return;
-  const full: LineRef = [apex, midpoint], near: LineRef = [point, foot];
+  const full: LineRef = [apex, midpoint],
+    near: LineRef = [point, foot];
   const rows: readonly (readonly [RuleBinding, readonly ClaimPattern[]])[] = [
-    [{ kind: 'section.thales-converse', apex: anchor, first: full, second: near }, [
-      { kind: 'noncollinear', triangle: [anchor, ...full] },
-      { kind: 'division', point, a: anchor, b: apex, t: share },
-      { kind: 'division', point: foot, a: anchor, b: midpoint, t: share },
-    ]],
-    [{ kind: 'parallel.perpendicular-transfer', first: full, second: near, normal: side }, [
-      { kind: 'parallel-directions', first: full, second: near },
-      { kind: 'orthogonal-directions', first: full, second: side },
-    ]],
-    [{ kind: 'projection.foot-line', point, foot, line: side }, [
-      { kind: 'on-line', point: foot, line: side },
-      { kind: 'orthogonal-directions', first: near, second: side },
-    ]],
-    [{ kind: 'section.scale-length', first: near, second: full }, [
-      { kind: 'directed-scale', first: near, second: full, scale: share },
-      { kind: 'length-sq', segment: full },
-    ]],
-    [{ kind: 'distance.to-line', point, foot, line: side }, [
-      { kind: 'foot-line', point, foot, line: side },
-      { kind: 'length-sq', segment: near },
-    ]],
+    [
+      { kind: 'section.thales-converse', apex: anchor, first: full, second: near },
+      [
+        { kind: 'noncollinear', triangle: [anchor, ...full] },
+        { kind: 'division', point, a: anchor, b: apex, t: share },
+        { kind: 'division', point: foot, a: anchor, b: midpoint, t: share },
+      ],
+    ],
+    [
+      { kind: 'parallel.perpendicular-transfer', first: full, second: near, normal: side },
+      [
+        { kind: 'parallel-directions', first: full, second: near },
+        { kind: 'orthogonal-directions', first: full, second: side },
+      ],
+    ],
+    [
+      { kind: 'projection.foot-line', point, foot, line: side },
+      [
+        { kind: 'on-line', point: foot, line: side },
+        { kind: 'orthogonal-directions', first: near, second: side },
+      ],
+    ],
+    [
+      { kind: 'section.scale-length', first: near, second: full },
+      [
+        { kind: 'directed-scale', first: near, second: full, scale: share },
+        { kind: 'length-sq', segment: full },
+      ],
+    ],
+    [
+      { kind: 'distance.to-line', point, foot, line: side },
+      [
+        { kind: 'foot-line', point, foot, line: side },
+        { kind: 'length-sq', segment: near },
+      ],
+    ],
   ];
   for (const [binding, premises] of rows) yield { kind: 'row', obligation: { binding, premises, conditions: [] } };
 }
@@ -132,12 +153,17 @@ export const pyramidFaceApothem = makeRule({
       if (!isSide(figure.base, side) || !view.spend()) return;
       const subdivided = goal.kind === 'distance-to-line-sq' && goal.point !== figure.apex;
       const target = subdivided ? view.snapshot().points[goal.point]?.definition : undefined;
-      const division = target && goal.kind === 'distance-to-line-sq'
-        ? definitionWitnesses(goal.point, target).find((claim): claim is Extract<Claim, { kind: 'division' }> =>
-            claim.kind === 'division' && [claim.a, claim.b].includes(figure.apex) && [claim.a, claim.b].some((end) => side.includes(end)) &&
-            radSign(claim.t) > 0 && radCmp(claim.t, RAD_ONE) < 0,
-          )
-        : undefined;
+      const division =
+        target && goal.kind === 'distance-to-line-sq'
+          ? definitionWitnesses(goal.point, target).find(
+              (claim): claim is Extract<Claim, { kind: 'division' }> =>
+                claim.kind === 'division' &&
+                [claim.a, claim.b].includes(figure.apex) &&
+                [claim.a, claim.b].some((end) => side.includes(end)) &&
+                radSign(claim.t) > 0 &&
+                radCmp(claim.t, RAD_ONE) < 0,
+            )
+          : undefined;
       if (subdivided && !division) return;
       // Construct the foot of this face before general-purpose triangle altitudes compete for the same construction budget.
       const midpoint = yield {

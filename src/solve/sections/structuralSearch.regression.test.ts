@@ -118,9 +118,7 @@ describe('bounded public structural section arguments', () => {
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.equilateral')).toBe(true);
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.cosine')).toBe(false);
     expect(
-      result.solution.steps.some(({ cues }) =>
-        cues.some((cue) => cue.kind === 'segment' && /^(B₁D₁|D₁B₁)$/u.test(cue.label ?? '')),
-      ),
+      result.solution.steps.some(({ cues }) => cues.some((cue) => cue.kind === 'segment' && /^(B₁D₁|D₁B₁)$/u.test(cue.label ?? ''))),
     ).toBe(true);
   });
 });

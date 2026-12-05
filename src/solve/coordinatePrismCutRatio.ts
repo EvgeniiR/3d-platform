@@ -25,10 +25,18 @@ const label = (points: readonly Pt[]) => points.map((point) => displayName(point
 const name = (points: readonly Pt[]) => points.map((point) => escapeName(point.name)).join('');
 const tetraVolume = (points: readonly Pt[]) => 'V_{' + name(points) + '}';
 const segment = (from: Pt, to: Pt, color: 'a' | 'b' | 'aux'): Cue => ({
-  kind: 'segment', from: from.position, to: to.position, color, label: label([from, to]),
+  kind: 'segment',
+  from: from.position,
+  to: to.position,
+  color,
+  label: label([from, to]),
 });
 const triangle = (points: readonly Pt[], color: 'a' | 'b' | 'aux'): Cue => ({
-  kind: 'polygon', points: points.map(({ position }) => position), label: label(points), color, filled: true,
+  kind: 'polygon',
+  points: points.map(({ position }) => position),
+  label: label(points),
+  color,
+  filled: true,
 });
 
 export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: Body): SolveOutcome | null {
@@ -39,10 +47,11 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
   const base = traversalForDisplay(outside(first), ({ name, id }) => [name, id]);
   const upper = outside(second);
   const [a, b, c] = base;
-  const u = vSub(b.position, a.position), v = vSub(c.position, a.position);
-  const carriesExactly = (body: Body) => body.vertices.every((point) => body.faces.some((face) =>
-    face.some((corner) => vEq(point.position, corner)),
-  )) && body.faces.every((face) => face.every((corner) => body.vertices.some((point) => vEq(point.position, corner))));
+  const u = vSub(b.position, a.position),
+    v = vSub(c.position, a.position);
+  const carriesExactly = (body: Body) =>
+    body.vertices.every((point) => body.faces.some((face) => face.some((corner) => vEq(point.position, corner)))) &&
+    body.faces.every((face) => face.every((corner) => body.vertices.some((point) => vEq(point.position, corner))));
   if (!carriesExactly(first) || !carriesExactly(second)) return null;
   for (const aTop of upper) {
     const shift = vSub(aTop.position, a.position);
@@ -52,10 +61,12 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
     if (!upperEnds.every((point): point is Pt => point !== undefined)) continue;
     const shiftSquare = vLenSq(shift);
     const cuts = base.map((point) =>
-      shared.map((end) => ({ point: end, offset: vSub(end.position, point.position) })).find(({ offset }) => {
-        const t = radDiv(vDot(offset, shift), shiftSquare);
-        return t !== null && radSign(t) > 0 && radCmp(t, RAD_ONE) < 0 && vEq(offset, vScale(shift, t));
-      }),
+      shared
+        .map((end) => ({ point: end, offset: vSub(end.position, point.position) }))
+        .find(({ offset }) => {
+          const t = radDiv(vDot(offset, shift), shiftSquare);
+          return t !== null && radSign(t) > 0 && radCmp(t, RAD_ONE) < 0 && vEq(offset, vScale(shift, t));
+        }),
     );
     if (!cuts.every((cut) => cut !== undefined) || new Set(cuts.map(({ point }) => point.id)).size !== 3) continue;
     const cutPoints = cuts.map(({ point }) => point);
@@ -68,17 +79,34 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
     const sixth = radMulRat(tripleMagnitude, rat(1n, 6n));
     const firstVolume = measuresOfPolyhedron(first.faces)?.volume;
     const secondVolume = measuresOfPolyhedron(second.faces)?.volume;
-    if (!ratio || !firstVolume || !secondVolume ||
-        !radEq(firstVolume, radMul(weight, sixth)) || !radEq(secondVolume, radMul(remaining, sixth))) continue;
+    if (
+      !ratio ||
+      !firstVolume ||
+      !secondVolume ||
+      !radEq(firstVolume, radMul(weight, sixth)) ||
+      !radEq(secondVolume, radMul(remaining, sixth))
+    )
+      continue;
 
-    const tetrahedra = [[a, b, c, p], [a, b, p, n], [a, m, n, p]];
+    const tetrahedra = [
+      [a, b, c, p],
+      [a, b, p, n],
+      [a, m, n, p],
+    ];
     const drawCut: Cue[] = [
-      triangle(base, 'a'), triangle(upperEnds, 'b'), triangle(cutPoints, 'aux'),
+      triangle(base, 'a'),
+      triangle(upperEnds, 'b'),
+      triangle(cutPoints, 'aux'),
       ...base.map((point, index) => segment(point, upperEnds[index], 'aux')),
     ];
-    const bodies: Cue[] = [{ kind: 'body', id: first.id, color: 'a' }, { kind: 'body', id: second.id, color: 'b' }];
+    const bodies: Cue[] = [
+      { kind: 'body', id: first.id, color: 'a' },
+      { kind: 'body', id: second.id, color: 'b' },
+    ];
     const drawTetrahedra: Cue[] = [
-      triangle([b, c, p], 'a'), triangle([b, p, n], 'a'), triangle([m, n, p], 'b'),
+      triangle([b, c, p], 'a'),
+      triangle([b, p, n], 'a'),
+      triangle([m, n, p], 'b'),
       ...[b, c, p, m, n].map((point) => segment(a, point, 'aux')),
       { kind: 'point', at: a.position, label: displayName(a.name), color: 'a' },
     ];
@@ -87,7 +115,9 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
       input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'),
     );
     const authoredCut = cutPoints.every((point) =>
-      input.scene?.points.some(({ id, def }) => id === point.id && (def.kind === 'ratio' || def.kind === 'midpoint' || def.kind === 'coords')),
+      input.scene?.points.some(
+        ({ id, def }) => id === point.id && (def.kind === 'ratio' || def.kind === 'midpoint' || def.kind === 'coords'),
+      ),
     );
     return {
       ok: true,
@@ -100,9 +130,14 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
             title: tr('Призма и секущая плоскость'),
             lines: [
               equalityChainTex(['\\vec w', ...base.map((point, index) => vectorTex(point, upperEnds[index])), vecToTex(shift)]),
-              ...base.map((point, index) => vectorTex(point, cutPoints[index]) + '=t_{' + (index + 1) + '}\\vec w=' + factorTex(shares[index]) + '\\vec w'),
+              ...base.map(
+                (point, index) =>
+                  vectorTex(point, cutPoints[index]) + '=t_{' + (index + 1) + '}\\vec w=' + factorTex(shares[index]) + '\\vec w',
+              ),
             ],
-            note: tr('Вычитание координат даёт один вектор переноса для всех трёх боковых рёбер. Параллельный перенос совмещает основания призмы. Доли рёбер задают три внутренние точки сечения.'),
+            note: tr(
+              'Вычитание координат даёт один вектор переноса для всех трёх боковых рёбер. Параллельный перенос совмещает основания призмы. Доли рёбер задают три внутренние точки сечения.',
+            ),
             cues: drawCut,
           },
           {
@@ -132,7 +167,9 @@ export function coordinatePrismCutRatio(input: SolveInput, first: Body, second: 
               '\\dfrac{' + first.volumeTex + '}{' + second.volumeTex + '}=\\dfrac{t}{3-t}',
               answer,
             ],
-            note: tr('Объём всей призмы равен половине модуля определителя. Вычитаем найденный объём из целого. Общий множитель сокращается в отношении.'),
+            note: tr(
+              'Объём всей призмы равен половине модуля определителя. Вычитаем найденный объём из целого. Общий множитель сокращается в отношении.',
+            ),
             cues: bodies,
           },
         ],

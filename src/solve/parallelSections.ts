@@ -131,7 +131,7 @@ export function pairPlaneStep(
 }
 
 /** «Плоскость α через AB параллельно CD». */
-export function pairPlaneTitle(given: GivenPlane, second: boolean): string {
+function pairPlaneTitle(given: GivenPlane, second: boolean): string {
   const [p, q] = given.through;
   const [c, d] = given.lines[0];
   return tr('Плоскость {{0}} через {{1}}{{2}} параллельно {{3}}{{4}}', [
@@ -207,13 +207,7 @@ export function parallelSectionCoordinateSteps(
   const symbols = coordinateSymbols(input.scale);
   const coefficients = [normal.x, normal.y, normal.z];
   const scalarForm = coefficients.every((value) => value.terms.every(({ c, r }) => r === 1n && c.d === 1n))
-    ? linearFormTex(
-        normal.x.terms[0]?.c.n ?? 0n,
-        normal.y.terms[0]?.c.n ?? 0n,
-        normal.z.terms[0]?.c.n ?? 0n,
-        0n,
-        symbols,
-      )
+    ? linearFormTex(normal.x.terms[0]?.c.n ?? 0n, normal.y.terms[0]?.c.n ?? 0n, normal.z.terms[0]?.c.n ?? 0n, 0n, symbols)
     : `\\vec{n_1}\\cdot(${symbols.join(';')})`;
   const byPoint = new Map(vertices.map(({ position }) => [pointKey(position), vDot(normal, position)]));
   const level = (point: V3) => byPoint.get(pointKey(point))!;
@@ -237,7 +231,9 @@ export function parallelSectionCoordinateSteps(
         `\\alpha:\\quad f=\\lambda_\\alpha=f(${escapeName(alphaPoint.name)})=f(${escapeName(alphaEnd.name)})=${radToTex(alphaLevel)}`,
         `\\beta:\\quad f=\\lambda_\\beta=f(${escapeName(betaPoint.name)})=f(${escapeName(betaEnd.name)})=${radToTex(betaLevel)}`,
       ],
-      note: tr('Обе плоскости имеют общую нормаль. На каждой исходной прямой функция f постоянна, потому что направление прямой перпендикулярно нормали. Её значение задаёт уровень соответствующей плоскости.'),
+      note: tr(
+        'Обе плоскости имеют общую нормаль. На каждой исходной прямой функция f постоянна, потому что направление прямой перпендикулярно нормали. Её значение задаёт уровень соответствующей плоскости.',
+      ),
       cues: [...planeCues, ...lineCues(alphaPoint, alphaEnd, 'a'), ...lineCues(betaPoint, betaEnd, 'b')],
     },
   ];
@@ -281,7 +277,10 @@ export function parallelSectionCoordinateSteps(
     else groups.push({ value, names: [label] });
   }
   const levelRows = groups.flatMap(({ names, value }) =>
-    Array.from({ length: Math.ceil(names.length / 3) }, (_, index) => `${names.slice(index * 3, index * 3 + 3).join('=')}=${radToTex(value)}`),
+    Array.from(
+      { length: Math.ceil(names.length / 3) },
+      (_, index) => `${names.slice(index * 3, index * 3 + 3).join('=')}=${radToTex(value)}`,
+    ),
   );
   const appendRows = (id: string, title: string, lines: string[], note: string, cuesForRows: (offset: number) => Cue[]) => {
     for (let offset = 0; offset < lines.length; offset += 6) {
@@ -298,14 +297,18 @@ export function parallelSectionCoordinateSteps(
     'parallel-section-hull',
     tr('Опорные плоскости и рёбра многогранника'),
     support,
-    tr('Равенство достигается в названных вершинах, остальные лежат по одну сторону. Грани выпуклой оболочки связаны через общие рёбра. Путь к пропущенной грани пересёк бы ребро с одной гранью из списка, а у каждого ребра показанных граней в списке уже две.'),
+    tr(
+      'Равенство достигается в названных вершинах, остальные лежат по одну сторону. Грани выпуклой оболочки связаны через общие рёбра. Путь к пропущенной грани пересёк бы ребро с одной гранью из списка, а у каждого ребра показанных граней в списке уже две.',
+    ),
     (offset) => faceOutlines.slice(offset, offset + 6),
   );
   appendRows(
     'parallel-section-levels',
     tr('Значения общей функции в вершинах'),
     levelRows,
-    tr('Вычисляем f один раз для каждой вершины. При уровне λ берём вершины с f = λ и рёбра, у которых λ строго между значениями на концах. Ребро с двумя равенствами уже учтено своими концами.'),
+    tr(
+      'Вычисляем f один раз для каждой вершины. При уровне λ берём вершины с f = λ и рёбра, у которых λ строго между значениями на концах. Ребро с двумя равенствами уже учтено своими концами.',
+    ),
     () => vertexCues,
   );
   opening.push({
@@ -317,7 +320,9 @@ export function parallelSectionCoordinateSteps(
       'f(X(t))=f(U)+t(f(V)-f(U))=\\lambda',
       't=\\dfrac{\\lambda-f(U)}{f(V)-f(U)}',
     ],
-    note: tr('На ребре UV функция f линейна. Если выбранный уровень λ строго между значениями на концах, формула даёт единственную точку внутри ребра. Вершины обоих сечений выпуклого многогранника находятся на его вершинах и рёбрах.'),
+    note: tr(
+      'На ребре UV функция f линейна. Если выбранный уровень λ строго между значениями на концах, формула даёт единственную точку внутри ребра. Вершины обоих сечений выпуклого многогранника находятся на его вершинах и рёбрах.',
+    ),
     cues: [...planeCues],
   });
 
@@ -379,9 +384,11 @@ export function parallelSectionCoordinateSteps(
         id: `parallel-section-${color}-corners-${offset}`,
         title: records.length > 2 ? `${title} (${offset / 2 + 1})` : title,
         lines: page.flatMap(({ lines }) => lines),
-        note: tr('Подставляем параметр в координаты ребра. При одинаковых значениях f на соответствующих концах параметр тот же. Вершину или данную точку, уже лежащую в плоскости, используем сразу.'),
+        note: tr(
+          'Подставляем параметр в координаты ребра. При одинаковых значениях f на соответствующих концах параметр тот же. Вершину или данную точку, уже лежащую в плоскости, используем сразу.',
+        ),
         cues: [planeCues[second ? 1 : 0], ...page.flatMap(({ cues }) => cues)],
-        definedPoints: page.flatMap(({ defines }) => defines === undefined ? [] : [defines]),
+        definedPoints: page.flatMap(({ defines }) => (defines === undefined ? [] : [defines])),
       });
     }
     return cards;
@@ -429,9 +436,10 @@ export function reflectedPairStep(
       `R(${labels.alpha[witness].tex})=${labels.beta[target].tex}\\in\\beta,\\quad R(\\alpha)=\\beta`,
       `R(${abbreviatedName(labels.alpha.map(({ tex }) => tex))})=${abbreviatedName(labels.beta.map(({ tex }) => tex))}`,
     ].filter(Boolean),
-    note: tr('По координатам все указанные пары вершин имеют общую середину. Симметрия R относительно неё переставляет вершины и сохраняет весь многогранник. Она переводит α в параллельную плоскость через {{0}}, то есть в β, и весь первый многоугольник — во второй.', [
-      labels.beta[target].display,
-    ]),
+    note: tr(
+      'По координатам все указанные пары вершин имеют общую середину. Симметрия R относительно неё переставляет вершины и сохраняет весь многогранник. Она переводит α в параллельную плоскость через {{0}}, то есть в β, и весь первый многоугольник — во второй.',
+      [labels.beta[target].display],
+    ),
     cues: [
       ...pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
       { kind: 'segment', from: alphaPolygon[witness], to: betaPolygon[target], color: 'aux', dashed: true },

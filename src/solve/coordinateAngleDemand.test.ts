@@ -94,7 +94,10 @@ describe('decisive zero-dot angle demands', () => {
     const d = point('D', 11, 3, 13);
     for (const share of [-1, 1, 3]) {
       const c = point('C', 1 + 3 * share - 4, -2 + 4 * share + 3, 1);
-      for (const edge of [[a, b], [b, a]]) {
+      for (const edge of [
+        [a, b],
+        [b, a],
+      ]) {
         const result = solveDihedralEdge({ slots: { edge, p1: [c], p2: [d] } });
         if (!result.ok) throw Error(result.error);
         expect(result.solution.answerTex).toContain('-\\dfrac{5}{13}');

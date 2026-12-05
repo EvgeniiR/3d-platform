@@ -50,7 +50,9 @@ function affineEquation(coefficients: readonly Rad[], constant: Rad, symbols: re
   const row = toSmallestIntegers([...coefficients, constant]);
   if (row) {
     const names: [string, string, string] = [symbols[0], symbols[1] ?? '', symbols[2] ?? ''];
-    return [`${linearFormTex(row[0], coefficients.length > 1 ? row[1] : 0n, coefficients.length > 2 ? row[2] : 0n, 0n, names)}=${row.at(-1)}`];
+    return [
+      `${linearFormTex(row[0], coefficients.length > 1 ? row[1] : 0n, coefficients.length > 2 ? row[2] : 0n, 0n, names)}=${row.at(-1)}`,
+    ];
   }
   const terms = coefficients.flatMap((value, index) => (radIsZero(value) ? [] : [term(value, symbols[index])]));
   if (terms.length === 0 && radIsZero(constant)) return [];
@@ -61,7 +63,13 @@ function affineEquation(coefficients: readonly Rad[], constant: Rad, symbols: re
 
 /** Scalar equations express vector equality in an independent basis, without dot products. */
 export function affineSystem(columns: readonly V3[], target: V3, symbols: readonly string[]): string[] {
-  return AXES.flatMap((axis) => affineEquation(columns.map((column) => column[axis]), target[axis], symbols));
+  return AXES.flatMap((axis) =>
+    affineEquation(
+      columns.map((column) => column[axis]),
+      target[axis],
+      symbols,
+    ),
+  );
 }
 
 /** Two independent rows and the result of eliminating the first parameter. The caller verifies all three coordinates. */

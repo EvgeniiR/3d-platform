@@ -333,7 +333,9 @@ describe('coordinate sections across many faces', () => {
     const bottom = [v3int(0, 0, 0), v3int(6, 0, 0), v3int(6, 4, 0), v3int(4, 6, 0), v3int(0, 6, 0)];
     const top = bottom.map((point) => ({ ...point, z: parseExact('6') }));
     const corners = [...bottom, ...top].map((position, index) => ({
-      id: String(index), name: 'ABCDE'[index % 5] + (index < 5 ? '' : '1'), position,
+      id: String(index),
+      name: 'ABCDE'[index % 5] + (index < 5 ? '' : '1'),
+      position,
     }));
     const fractions = (x: string, y: string, z: string) => ({ x: parseExact(x), y: parseExact(y), z: parseExact(z) });
     const plane = [
@@ -341,10 +343,14 @@ describe('coordinate sections across many faces', () => {
       { id: 'l', name: 'L', position: fractions('0', '3/2', '0') },
       { id: 'm', name: 'M', position: fractions('6', '0', '3/2') },
     ];
-    const faces = [bottom, top, ...bottom.map((point, index) => {
-      const next = (index + 1) % bottom.length;
-      return [point, bottom[next], top[next], top[index]];
-    })];
+    const faces = [
+      bottom,
+      top,
+      ...bottom.map((point, index) => {
+        const next = (index + 1) % bottom.length;
+        return [point, bottom[next], top[next], top[index]];
+      }),
+    ];
     const result = solveSection({ slots: { plane }, faces, allPoints: [...corners, ...plane] });
     if (!result.ok) throw Error(result.error);
     const { answerTex, steps } = result.solution;
@@ -369,7 +375,11 @@ describe('coordinate sections across many faces', () => {
     for (const origin of ['center', 'vertex']) {
       const w = world('frustum-pyramid', { n: '6', a: '8', b: '4', h: '8', origin }, []);
       const point = (name: string) => w.input.allPoints!.find((point) => point.name === name)!;
-      for (const names of [['A', 'C', 'D1'], ['A', 'D1', 'C'], ['D1', 'F1', 'C']]) {
+      for (const names of [
+        ['A', 'C', 'D1'],
+        ['A', 'D1', 'C'],
+        ['D1', 'F1', 'C'],
+      ]) {
         const input = { ...w.input, slots: { plane: names.map(point) } };
         const result = solveSection(input);
         if (!result.ok) throw Error(result.error);
@@ -389,7 +399,13 @@ describe('coordinate sections across many faces', () => {
           expect.objectContaining({ step: 'cutting-plane-normal', establishes: true }),
           expect.objectContaining({ step: 'section-area', establishes: false }),
         ]);
-        expect(replayCoordinateOperations(coordinateOperations!, steps.map(({ id }) => id), input)).toBe(true);
+        expect(
+          replayCoordinateOperations(
+            coordinateOperations!,
+            steps.map(({ id }) => id),
+            input,
+          ),
+        ).toBe(true);
       }
     }
   });

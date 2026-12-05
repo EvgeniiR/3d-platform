@@ -79,8 +79,7 @@ function projectedMidpointTraceGroups(proof: ReplayedProof) {
 }
 
 const half = radFromRat(rat(1, 2));
-const halfDivision = (claim: Claim): claim is Extract<Claim, { kind: 'division' }> =>
-  claim.kind === 'division' && radEq(claim.t, half);
+const halfDivision = (claim: Claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && radEq(claim.t, half);
 
 /** On opposite sides of a face, a known midpoint determines the next one. */
 function midpointParallelFaceGroups(view: PresentationView) {
@@ -88,21 +87,30 @@ function midpointParallelFaceGroups(view: PresentationView) {
   const [boundary] = view.parentsOf(view.root, 'section-boundary');
   const [area] = view.parentsOf(view.root, 'polygon-area-sq');
   if (boundary?.binding.kind !== 'section.boundary' || area?.binding.kind !== 'section.area-rectangle') return;
-  const placement = view.parentsOf(boundary, 'division').find((app) =>
-    app.binding.kind === 'section.parallel-intercept' && app.outputs.some(halfDivision) &&
-    app.premises.some((ref) => halfDivision(view.archive.get(ref.app)!.outputs[ref.output])),
-  );
+  const placement = view
+    .parentsOf(boundary, 'division')
+    .find(
+      (app) =>
+        app.binding.kind === 'section.parallel-intercept' &&
+        app.outputs.some(halfDivision) &&
+        app.premises.some((ref) => halfDivision(view.archive.get(ref.app)!.outputs[ref.output])),
+    );
   if (placement?.binding.kind !== 'section.parallel-intercept') return;
   const { h, m } = placement.binding;
-  const membership = view.parentsOf(boundary, 'in-plane').find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.point === m && binding.through === h,
-  );
+  const membership = view
+    .parentsOf(boundary, 'in-plane')
+    .find(({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === m && binding.through === h);
   const [transfer] = membership ? view.parentsOf(membership, 'direction-in-plane') : [];
-  const meet = view.parentsOf(placement, 'on-line').find(({ binding }) =>
-    binding.kind === 'construction.parallel-intersection' && binding.point === m && binding.through === h,
-  );
-  if (!membership || transfer?.binding.kind !== 'section.direction-transfer' || !meet ||
-      !view.parentsOf(transfer, 'parallel-directions').some(({ rule }) => rule === 'definition.box')) return;
+  const meet = view
+    .parentsOf(placement, 'on-line')
+    .find(({ binding }) => binding.kind === 'construction.parallel-intersection' && binding.point === m && binding.through === h);
+  if (
+    !membership ||
+    transfer?.binding.kind !== 'section.direction-transfer' ||
+    !meet ||
+    !view.parentsOf(transfer, 'parallel-directions').some(({ rule }) => rule === 'definition.box')
+  )
+    return;
   return view.stages([membership, placement], [boundary], view.parentsOf(area, 'shape'), view.parentsOf(area, 'length-sq'), [view.root]);
 }
 
@@ -110,28 +118,39 @@ function midpointParallelFaceGroups(view: PresentationView) {
 function exteriorChordTraceGroups(view: PresentationView, boundary: Application) {
   if (view.root.binding.kind !== 'section.kind-goal' || view.root.binding.value !== 'parallelogram') return;
   const plane = view.root.binding.plane;
-  const chord = view.bound('section.parallel-chord-intercept').find(({ binding }) =>
-    view.bound('section.parallel-membership').some(({ binding: member }) => member.plane === plane && member.point === binding.point),
-  );
+  const chord = view
+    .bound('section.parallel-chord-intercept')
+    .find(({ binding }) =>
+      view.bound('section.parallel-membership').some(({ binding: member }) => member.plane === plane && member.point === binding.point),
+    );
   if (!chord) return;
-  const membership = (point: string) => view.bound('section.parallel-membership').find(({ binding }) =>
-    binding.point === point && binding.plane === plane,
-  )?.app;
+  const membership = (point: string) =>
+    view.bound('section.parallel-membership').find(({ binding }) => binding.point === point && binding.plane === plane)?.app;
   const start = membership(chord.binding.through);
   const base = membership(chord.binding.point);
   const shares = view.parentsOf(boundary, 'division');
-  const rear = shares.find(({ binding, outputs }) =>
-    binding.kind === 'section.parallelogram-trace-division' && binding.mode === 'opposite' &&
-    binding.first === chord.binding.through && outputs.some(halfDivision),
+  const rear = shares.find(
+    ({ binding, outputs }) =>
+      binding.kind === 'section.parallelogram-trace-division' &&
+      binding.mode === 'opposite' &&
+      binding.first === chord.binding.through &&
+      outputs.some(halfDivision),
   );
-  const front = shares.find((app) =>
-    app.binding.kind === 'section.scale-as-division' && view.parentsOf(boundary, 'in-plane').some(
-      ({ binding }) => binding.kind === 'section.parallel-membership' && binding.through === chord.binding.point &&
-        app.outputs.some((claim) => claim.kind === 'division' && claim.point === binding.point),
-    ),
+  const front = shares.find(
+    (app) =>
+      app.binding.kind === 'section.scale-as-division' &&
+      view
+        .parentsOf(boundary, 'in-plane')
+        .some(
+          ({ binding }) =>
+            binding.kind === 'section.parallel-membership' &&
+            binding.through === chord.binding.point &&
+            app.outputs.some((claim) => claim.kind === 'division' && claim.point === binding.point),
+        ),
   );
-  const end = shares.find(({ binding }) =>
-    binding.kind === 'section.parallelogram-trace-division' && binding.mode === 'adjacent' && binding.first === chord.binding.point,
+  const end = shares.find(
+    ({ binding }) =>
+      binding.kind === 'section.parallelogram-trace-division' && binding.mode === 'adjacent' && binding.first === chord.binding.point,
   );
   if (!start || !base || !rear || !front || !end) return;
   const groups = view.stages([start], [rear], [base, chord.app], [front], [end], [boundary], [view.root]);
@@ -171,10 +190,15 @@ export function traceConstructionGroups(proof: ReplayedProof, ancestry: Readonly
     root.value === 'isosceles-triangle' &&
     proof.applications.some((app) => app.rule === 'section.homothetic-lateral-edges');
   if (root?.kind === 'section.area-goal')
-    return (boundary && interiorMidpointTraceGroups(presentationView(proof), boundary, ancestry)) ??
-      scaledBaseTraceGroups(proof) ?? translatedBaseTraceGroups(proof) ?? rightTriangleSectionGroups(proof) ??
-      hexagonalPrismMidlevelGroups(presentationView(proof)) ?? projectedMidpointTraceGroups(proof) ??
-      midpointParallelFaceGroups(presentationView(proof));
+    return (
+      (boundary && interiorMidpointTraceGroups(presentationView(proof), boundary, ancestry)) ??
+      scaledBaseTraceGroups(proof) ??
+      translatedBaseTraceGroups(proof) ??
+      rightTriangleSectionGroups(proof) ??
+      hexagonalPrismMidlevelGroups(presentationView(proof)) ??
+      projectedMidpointTraceGroups(proof) ??
+      midpointParallelFaceGroups(presentationView(proof))
+    );
   if (root?.kind !== 'section.boundary' && root?.kind !== 'section.kind-goal') return;
   if (root.kind === 'section.kind-goal' && !boundary) return;
   if (root.kind === 'section.kind-goal' && root.value === 'rectangle') {
@@ -188,32 +212,47 @@ export function traceConstructionGroups(proof: ReplayedProof, ancestry: Readonly
   }
   const boundaryAncestors = boundary && ancestry.get(boundary.id);
   const constructions = proof.applications.filter((app) => app.introduces.length && (!boundaryAncestors || boundaryAncestors.has(app.id)));
-  const comparison = root.kind === 'section.kind-goal' && root.value === 'trapezoid' && constructions.length === 2
-    ? proof.applications.find(({ id, binding }) =>
-        ancestors?.has(id) &&
-        binding.kind === 'relation.scaled-lengths-unequal' &&
-        constructions.every(({ binding: cut }) =>
-          cut.kind === 'construction.parallel-intersection' &&
-          sameLine(cut.direction, binding.reference) &&
-          [binding.first, binding.second].some((line) => sameLine(line, [cut.through, cut.point])),
-        ),
-      )
-    : undefined;
+  const comparison =
+    root.kind === 'section.kind-goal' && root.value === 'trapezoid' && constructions.length === 2
+      ? proof.applications.find(
+          ({ id, binding }) =>
+            ancestors?.has(id) &&
+            binding.kind === 'relation.scaled-lengths-unequal' &&
+            constructions.every(
+              ({ binding: cut }) =>
+                cut.kind === 'construction.parallel-intersection' &&
+                sameLine(cut.direction, binding.reference) &&
+                [binding.first, binding.second].some((line) => sameLine(line, [cut.through, cut.point])),
+            ),
+        )
+      : undefined;
   if (!constructions.length) {
     if (boundary?.binding.kind === 'section.boundary' && root.kind === 'section.kind-goal') {
       const view = presentationView(proof);
       const comparisons = view.bound('metric.congruent-right-triangles');
-      if (root.value === 'equilateral-triangle' &&
-          comparedFaceDiagonals(boundary.binding, comparisons.map(({ binding }) => binding)) &&
-          comparisons.every(({ app }) => view.parentsOf(app, 'orthogonal-directions').every(({ rule }) => rule === 'definition.box')))
+      if (
+        root.value === 'equilateral-triangle' &&
+        comparedFaceDiagonals(
+          boundary.binding,
+          comparisons.map(({ binding }) => binding),
+        ) &&
+        comparisons.every(({ app }) => view.parentsOf(app, 'orthogonal-directions').every(({ rule }) => rule === 'definition.box'))
+      )
         return view.stages([boundary], [view.root]);
-      if (root.value === 'rectangle' && view.parentsOf(boundary, 'in-plane').some(
-        ({ binding }) => binding.kind === 'section.parallel-membership',
-      ) && view.apps('definition.box').length && view.apps('section.parallelogram').length)
+      if (
+        root.value === 'rectangle' &&
+        view.parentsOf(boundary, 'in-plane').some(({ binding }) => binding.kind === 'section.parallel-membership') &&
+        view.apps('definition.box').length &&
+        view.apps('section.parallelogram').length
+      )
         return view.stages([boundary], [view.root]);
     }
-    if (boundary && root.kind === 'section.kind-goal' && root.value === 'isosceles-triangle' &&
-      proof.applications.some(({ binding }) => binding.kind === 'metric.congruent-right-triangles')) {
+    if (
+      boundary &&
+      root.kind === 'section.kind-goal' &&
+      root.value === 'isosceles-triangle' &&
+      proof.applications.some(({ binding }) => binding.kind === 'metric.congruent-right-triangles')
+    ) {
       const view = presentationView(proof);
       return view.stages([boundary], [view.root]);
     }
@@ -235,7 +274,7 @@ export function traceConstructionGroups(proof: ReplayedProof, ancestry: Readonly
     if (b.kind !== 'construction.line-intersection' && b.kind !== 'construction.parallel-intersection') return;
     const placements = proof.applications.filter(
       (app) =>
-        ((homothetic || comparison) ? app.rule === 'section.thales' : placementRules.has(app.rule)) &&
+        (homothetic || comparison ? app.rule === 'section.thales' : placementRules.has(app.rule)) &&
         app.outputs.some((claim) => claim.kind === 'division' && claim.point === b.point),
     );
     if (placements.length !== 1) return;
@@ -278,10 +317,13 @@ type Names = {
 type Division = Extract<Claim, { kind: 'division' }>;
 
 function ownsSectionConclusion(node: SemanticExplanationNode) {
-  return node.inferences.some(({ binding }) =>
-    binding.kind === 'section.boundary' || binding.kind === 'section.shape' ||
-    binding.kind === 'section.kind-goal' || binding.kind === 'section.area-goal' ||
-    binding.kind === 'relation.scaled-lengths-unequal',
+  return node.inferences.some(
+    ({ binding }) =>
+      binding.kind === 'section.boundary' ||
+      binding.kind === 'section.shape' ||
+      binding.kind === 'section.kind-goal' ||
+      binding.kind === 'section.area-goal' ||
+      binding.kind === 'relation.scaled-lengths-unequal',
   );
 }
 function share(premises: readonly Claim[], point: string, a: string, b: string) {
@@ -315,8 +357,14 @@ function commonLegSectionReading(
   names: Names,
 ) {
   const root = goal?.binding;
-  if (!goal || root?.kind !== 'section.kind-goal' || root.value !== 'isosceles-triangle' || !node.owners.includes(goal.owner) ||
-      node.inferences.some(({ binding }) => binding.kind === 'section.boundary')) return;
+  if (
+    !goal ||
+    root?.kind !== 'section.kind-goal' ||
+    root.value !== 'isosceles-triangle' ||
+    !node.owners.includes(goal.owner) ||
+    node.inferences.some(({ binding }) => binding.kind === 'section.boundary')
+  )
+    return;
   const proof = node.inferences.find(({ binding }) => binding.kind === 'metric.congruent-right-triangles');
   if (proof?.binding.kind !== 'metric.congruent-right-triangles') return;
   const [first, second] = [proof.binding.first, proof.binding.second];
@@ -324,21 +372,50 @@ function commonLegSectionReading(
   const alongside = first.find((point, i) => i > 0 && point === second[i]);
   const across = first.find((point, i) => i > 0 && point !== second[i]);
   const opposite = second.find((point, i) => i > 0 && point !== first[i]);
-  if (at !== second[0] || !alongside || !across || !opposite || ![alongside, across, opposite].every((point) => root.cycle.includes(point))) return;
+  if (at !== second[0] || !alongside || !across || !opposite || ![alongside, across, opposite].every((point) => root.cycle.includes(point)))
+    return;
   const leg: LineRef = [at, alongside];
-  const transfers = proof.premises.filter(({ claim }) => claim.kind === 'orthogonal-directions').map(({ evidence }) => inferences.get(evidence.app));
+  const transfers = proof.premises
+    .filter(({ claim }) => claim.kind === 'orthogonal-directions')
+    .map(({ evidence }) => inferences.get(evidence.app));
   const carrier = transfers[0]?.binding.kind === 'parallel.perpendicular-transfer' && transfers[0].binding.first;
-  if (!carrier || !carrier.includes(at) || transfers.length !== 2 || !transfers.every((transfer) =>
-    transfer?.binding.kind === 'parallel.perpendicular-transfer' && sameLine(transfer.binding.first, carrier) && sameLine(transfer.binding.second, leg) &&
-    transfer.premises.some(({ claim, evidence }) => claim.kind === 'orthogonal-directions' && inferences.get(evidence.app)?.binding.kind === 'definition.box') &&
-    transfer.premises.some(({ claim, evidence }) => claim.kind === 'parallel-directions' && inferences.get(evidence.app)?.binding.kind === 'parallel.on-line'),
-  )) return;
+  if (
+    !carrier ||
+    !carrier.includes(at) ||
+    transfers.length !== 2 ||
+    !transfers.every(
+      (transfer) =>
+        transfer?.binding.kind === 'parallel.perpendicular-transfer' &&
+        sameLine(transfer.binding.first, carrier) &&
+        sameLine(transfer.binding.second, leg) &&
+        transfer.premises.some(
+          ({ claim, evidence }) =>
+            claim.kind === 'orthogonal-directions' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
+        ) &&
+        transfer.premises.some(
+          ({ claim, evidence }) =>
+            claim.kind === 'parallel-directions' && inferences.get(evidence.app)?.binding.kind === 'parallel.on-line',
+        ),
+    )
+  )
+    return;
   const { plain, polygon } = names;
   return {
     title: tr('вид сечения {{0}}', [plain(root.cycle)]),
-    note: tr('Смежные рёбра {{0}} и {{1}} перпендикулярны ребру {{2}}, на котором лежит {{3}}. У прямоугольных треугольников {{4}} и {{5}} общий катет {{6}}, а катеты {{0}} и {{1}} равны. По двум катетам треугольники равны, поэтому {{7}} = {{8}}.', [
-      plain([at, across]), plain([at, opposite]), plain(carrier), plain([alongside]), plain(first), plain(second), plain(leg), plain([a, b]), plain(second.slice(1)),
-    ]),
+    note: tr(
+      'Смежные рёбра {{0}} и {{1}} перпендикулярны ребру {{2}}, на котором лежит {{3}}. У прямоугольных треугольников {{4}} и {{5}} общий катет {{6}}, а катеты {{0}} и {{1}} равны. По двум катетам треугольники равны, поэтому {{7}} = {{8}}.',
+      [
+        plain([at, across]),
+        plain([at, opposite]),
+        plain(carrier),
+        plain([alongside]),
+        plain(first),
+        plain(second),
+        plain(leg),
+        plain([a, b]),
+        plain(second.slice(1)),
+      ],
+    ),
     lines: [
       `${polygon([alongside])}\\in ${polygon(carrier)},\\quad ${polygon([at, across])},${polygon([at, opposite])}\\perp ${polygon(leg)}`,
       `${polygon([at, across])}=${polygon([at, opposite])}\\quad\\Rightarrow\\quad ${polygon([a, b])}=${polygon(second.slice(1))}`,
@@ -355,29 +432,38 @@ function midpointParallelFaceReading(
   names: Names,
 ) {
   const { point, owner } = node.introductions[0];
-  const placement = node.inferences.find(({ binding, premises }) =>
-    binding.kind === 'section.parallel-intercept' && binding.m === point &&
+  const placement = node.inferences.find(
+    ({ binding, premises }) =>
+      binding.kind === 'section.parallel-intercept' &&
+      binding.m === point &&
       premises.some(({ claim }) => halfDivision(claim) && claim.point === binding.h) &&
-      premises.some(({ claim, evidence }) =>
-        claim.kind === 'equal-directed-segments' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
+      premises.some(
+        ({ claim, evidence }) =>
+          claim.kind === 'equal-directed-segments' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
       ),
   );
   if (placement?.binding.kind !== 'section.parallel-intercept') return;
   const b = placement.binding;
   const construction = inferences.get(owner)?.binding;
   if (construction?.kind !== 'construction.parallel-intersection' || !sameLine(construction.carrier, [b.b, b.q])) return;
-  const membership = node.inferences.find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === point && binding.through === b.h,
+  const membership = node.inferences.find(
+    ({ binding }) =>
+      binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === point && binding.through === b.h,
   );
   const support = membership?.premises.find(({ claim }) => claim.kind === 'direction-in-plane');
   const transfer = support && inferences.get(support.evidence.app);
-  if (transfer?.binding.kind !== 'section.direction-transfer' || !sameLine(transfer.binding.line, [b.a, b.b]) ||
-      !transfer.premises.some(({ claim, evidence }) =>
-        claim.kind === 'parallel-directions' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
-      ) ||
-      !transfer.premises.some(({ claim, evidence }) =>
+  if (
+    transfer?.binding.kind !== 'section.direction-transfer' ||
+    !sameLine(transfer.binding.line, [b.a, b.b]) ||
+    !transfer.premises.some(
+      ({ claim, evidence }) => claim.kind === 'parallel-directions' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
+    ) ||
+    !transfer.premises.some(
+      ({ claim, evidence }) =>
         claim.kind === 'direction-in-plane' && inferences.get(evidence.app)?.binding.kind === 'section.direction-contained',
-      )) return;
+    )
+  )
+    return;
   const { plain, polygon } = names;
   const trace = [b.h, b.m];
   const edge = [b.b, b.q];
@@ -385,7 +471,15 @@ function midpointParallelFaceReading(
     title: tr('След в плоскости ({{0}})', [names.plainPlane(construction.plane)]),
     note: tr(
       'Возьмём {{0}} — середину ребра {{1}}. В грани {{2}} отрезок {{3}} соединяет середины противоположных сторон, поэтому он параллелен {{4}}. Он проходит через {{5}} и параллелен {{6}}, лежащей в секущей плоскости. Значит, {{3}} — след секущей плоскости на этой грани.',
-      [plain([point]), plain(edge), plain([b.b, b.a, b.p, b.q]), plain(trace), plain([b.a, b.b]), plain([b.h]), plain(transfer.binding.reference)],
+      [
+        plain([point]),
+        plain(edge),
+        plain([b.b, b.a, b.p, b.q]),
+        plain(trace),
+        plain([b.a, b.b]),
+        plain([b.h]),
+        plain(transfer.binding.reference),
+      ],
     ),
     lines: [
       `${polygon([b.b, point])}=${polygon([point, b.q])},\\quad ${polygon(trace)}\\parallel ${polygon([b.a, b.b])}\\parallel ${polygon(transfer.binding.reference)}`,
@@ -403,13 +497,24 @@ function firstParallelTraceReading(
   const { owner, point } = node.introductions[0];
   const construct = inferences.get(owner)?.binding;
   if (construct?.kind !== 'construction.parallel-intersection') return;
-  const member = node.inferences.find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === point &&
-      binding.through === construct.through && sameLine(binding.direction, construct.direction),
+  const member = node.inferences.find(
+    ({ binding }) =>
+      binding.kind === 'section.parallel-membership' &&
+      binding.plane === plane &&
+      binding.point === point &&
+      binding.through === construct.through &&
+      sameLine(binding.direction, construct.direction),
   );
-  if (!member?.premises.some(({ claim, evidence }) =>
-    claim.kind === 'direction-in-plane' && inferences.get(evidence.app)?.binding.kind === 'section.plane-definition',
-  ) || ![...inferences.values()].some(({ binding }) => binding.kind === 'section.parallel-chord-intercept' && (binding.through === point || binding.point === point))) return;
+  if (
+    !member?.premises.some(
+      ({ claim, evidence }) =>
+        claim.kind === 'direction-in-plane' && inferences.get(evidence.app)?.binding.kind === 'section.plane-definition',
+    ) ||
+    ![...inferences.values()].some(
+      ({ binding }) => binding.kind === 'section.parallel-chord-intercept' && (binding.through === point || binding.point === point),
+    )
+  )
+    return;
   const { plain, polygon } = names;
   const trace = [construct.through, point];
   return {
@@ -427,8 +532,8 @@ function firstParallelTraceReading(
 
 function exteriorChordReading(node: SemanticExplanationNode, plane: string, names: Names) {
   const { point } = node.introductions[0];
-  const member = node.inferences.find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.point === point && binding.plane === plane,
+  const member = node.inferences.find(
+    ({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === point && binding.plane === plane,
   )?.binding;
   if (member?.kind !== 'section.parallel-membership') return;
   const intercept = node.inferences.find(({ binding }) => binding.kind === 'section.parallel-chord-intercept' && binding.point === point);
@@ -449,7 +554,15 @@ function exteriorChordReading(node: SemanticExplanationNode, plane: string, name
     title: tr('След в плоскости ({{0}})', [plain(b.cycle.slice(0, 3))]),
     note: tr(
       'Через {{0}} проводим параллель к {{1}} до встречи с прямой {{2}} в {{3}}. Это след секущей плоскости, поскольку {{0}} лежит в ней и {{1}} задаёт её направление. Четырёхугольник {{4}} — параллелограмм, поэтому {{5}} = {{6}}.',
-      [plain([b.through]), plain(member.direction), plain([a, end]), plain([point]), plain([b.reference, c, b.through, point]), plain([b.reference, point]), plain([c, b.through])],
+      [
+        plain([b.through]),
+        plain(member.direction),
+        plain([a, end]),
+        plain([point]),
+        plain([b.reference, c, b.through, point]),
+        plain([b.reference, point]),
+        plain([c, b.through]),
+      ],
     ),
     lines: [
       `${polygon(trace)}\\parallel ${polygon(member.direction)},\\quad ${polygon(trace)}\\subset ${names.plane(plane, true)}`,
@@ -464,12 +577,18 @@ function areaRectangleTraceReading(
   goal: SemanticInference,
   names: Names,
 ) {
-  if (node.introductions.length || goal.binding.kind !== 'section.area-goal' || node.owners.includes(goal.owner) ||
-      node.inferences.some(({ binding }) => binding.kind === 'section.boundary')) return;
+  if (
+    node.introductions.length ||
+    goal.binding.kind !== 'section.area-goal' ||
+    node.owners.includes(goal.owner) ||
+    node.inferences.some(({ binding }) => binding.kind === 'section.boundary')
+  )
+    return;
   const shape = node.inferences.find(({ binding }) => binding.kind === 'section.shape' && binding.property === 'rectangle');
   if (shape?.binding.kind !== 'section.shape') return;
   const parallelogram = shape.premises.find(({ claim }) => claim.kind === 'shape');
-  const sides = parallelogram && inferences.get(parallelogram.evidence.app)?.premises.filter(({ claim }) => claim.kind === 'parallel-directions');
+  const sides =
+    parallelogram && inferences.get(parallelogram.evidence.app)?.premises.filter(({ claim }) => claim.kind === 'parallel-directions');
   if (sides?.length !== 2) return;
   const traceIndex = sides.findIndex(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'position.parallel-plane-traces');
   if (traceIndex < 0) return;
@@ -479,30 +598,51 @@ function areaRectangleTraceReading(
   const right = corner && inferences.get(corner.evidence.app);
   const normal = right?.premises.find(({ claim }) => claim.kind === 'line-perp-plane')?.claim;
   const inFace = right?.premises.find(({ claim }) => claim.kind === 'line-in-plane')?.claim;
-  if (traces?.kind !== 'position.parallel-plane-traces' || traces.cutting !== goal.binding.plane ||
-      other.kind !== 'parallel-directions' || right?.binding.kind !== 'perpendicular.plane-direction' ||
-      normal?.kind !== 'line-perp-plane' || inFace?.kind !== 'line-in-plane' ||
-      ![...inferences.values()].some(({ binding, premises }) =>
-        binding.kind === 'section.parallel-intercept' && premises.some(({ claim }) => halfDivision(claim)),
-      )) return;
+  if (
+    traces?.kind !== 'position.parallel-plane-traces' ||
+    traces.cutting !== goal.binding.plane ||
+    other.kind !== 'parallel-directions' ||
+    right?.binding.kind !== 'perpendicular.plane-direction' ||
+    normal?.kind !== 'line-perp-plane' ||
+    inFace?.kind !== 'line-in-plane' ||
+    ![...inferences.values()].some(
+      ({ binding, premises }) => binding.kind === 'section.parallel-intercept' && premises.some(({ claim }) => halfDivision(claim)),
+    )
+  )
+    return;
   const cycle = shape.binding.cycle;
   const normalBasis = right.premises.find(({ claim }) => claim === normal);
   const transfer = normalBasis && inferences.get(normalBasis.evidence.app);
-  if (transfer?.binding.kind !== 'perpendicular.parallel-normal' || !transfer.boxNormalEdges ||
-      node.inferences.some(({ rule }) => rule === 'parallel.midpoint-transfer') ||
-      node.assertions.some(({ claim, evidence }) =>
+  if (
+    transfer?.binding.kind !== 'perpendicular.parallel-normal' ||
+    !transfer.boxNormalEdges ||
+    node.inferences.some(({ rule }) => rule === 'parallel.midpoint-transfer') ||
+    node.assertions.some(
+      ({ claim, evidence }) =>
         claim.kind === 'length-sq' && !['source.admit', 'definition.box'].includes(inferences.get(evidence.app)?.rule ?? ''),
-      )) return;
+    )
+  )
+    return;
   const parallelSides = [
-    names.plain(traces.first), names.plain(traces.second), names.plainPlane(traces.firstPlane), names.plainPlane(traces.secondPlane),
-    names.plain(other.first), names.plain(other.second),
+    names.plain(traces.first),
+    names.plain(traces.second),
+    names.plainPlane(traces.firstPlane),
+    names.plainPlane(traces.secondPlane),
+    names.plain(other.first),
+    names.plain(other.second),
   ];
   return {
     title: tr('вид сечения {{0}}', [names.plain(cycle)]),
     note: tr(
       '{{0}} ∥ {{1}} как следы на параллельных гранях ({{2}}) и ({{3}}). Также {{4}} ∥ {{5}}. Ребро {{6}} перпендикулярно пересекающимся рёбрам {{7}} и {{8}} в ({{9}}), поэтому {{6}} ⟂ ({{9}}). Параллельная {{6}} сторона {{10}} перпендикулярна стороне {{11}} этой грани. Получаем прямоугольник.',
-      [...parallelSides, names.plain(transfer.binding.normal), ...transfer.boxNormalEdges.map(names.plain), names.plainPlane(normal.plane),
-        names.plain(normal.line), names.plain(inFace.line)],
+      [
+        ...parallelSides,
+        names.plain(transfer.binding.normal),
+        ...transfer.boxNormalEdges.map(names.plain),
+        names.plainPlane(normal.plane),
+        names.plain(normal.line),
+        names.plain(inFace.line),
+      ],
     ),
     lines: [
       `${names.polygon(traces.first)}\\parallel ${names.polygon(traces.second)},\\quad ${names.polygon(other.first)}\\parallel ${names.polygon(other.second)}`,
@@ -521,9 +661,17 @@ function trapezoidTraceReading(
   if (node.introductions.length !== 1 || ownsSectionConclusion(node)) return;
   const { point, owner } = node.introductions[0];
   const cut = inferences.get(owner)?.binding;
-  if (cut?.kind !== 'construction.parallel-intersection' || ![...inferences.values()].some(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === point && binding.through === cut.through,
-  )) return;
+  if (
+    cut?.kind !== 'construction.parallel-intersection' ||
+    ![...inferences.values()].some(
+      ({ binding }) =>
+        binding.kind === 'section.parallel-membership' &&
+        binding.plane === plane &&
+        binding.point === point &&
+        binding.through === cut.through,
+    )
+  )
+    return;
   const landing = node.assertions.find(({ claim }) => claim.kind === 'division' && claim.point === point);
   if (landing?.claim.kind !== 'division' || !interior(landing.claim.t)) return;
   const proof = inferences.get(landing.evidence.app)?.binding;
@@ -533,7 +681,8 @@ function trapezoidTraceReading(
     proof.second[1] !== point ||
     !sameLine(proof.first, cut.direction) ||
     !sameLine([proof.apex, proof.first[1]], cut.carrier)
-  ) return;
+  )
+    return;
 
   const { plain, polygon } = names;
   const { apex, first, second } = proof;
@@ -553,7 +702,10 @@ function trapezoidTraceReading(
       `${ratio([apex, point], carrier)}=${ratio([apex, cut.through], throughSide)}=${radToTex(edgeShare)}`,
       `${polygon([point])}\\in[${polygon(carrier)}]`,
     ],
-    triangles: [[apex, ...first], [apex, ...second]] as Triple[],
+    triangles: [
+      [apex, ...first],
+      [apex, ...second],
+    ] as Triple[],
   };
 }
 
@@ -568,8 +720,11 @@ export function trapezoidLengthComparisonReading(
     goal?.binding.kind !== 'section.kind-goal' ||
     goal.binding.value !== 'trapezoid' ||
     node.introductions.length ||
-    node.inferences.some(({ binding }) => binding.kind === 'section.shape' || binding.kind === 'section.kind-goal' || binding.kind === 'section.boundary')
-  ) return;
+    node.inferences.some(
+      ({ binding }) => binding.kind === 'section.shape' || binding.kind === 'section.kind-goal' || binding.kind === 'section.boundary',
+    )
+  )
+    return;
   const result = node.inferences.find(({ binding }) => binding.kind === 'relation.scaled-lengths-unequal');
   const binding = result?.binding;
   if (!result || binding?.kind !== 'relation.scaled-lengths-unequal') return;
@@ -582,35 +737,45 @@ export function trapezoidLengthComparisonReading(
   const parallelCut = (side: LineRef) => {
     const proof = result.premises.flatMap(({ evidence }) => {
       const source = inferences.get(evidence.app);
-      return source?.binding.kind === 'section.thales' && sameLine(source.binding.first, reference) &&
-        sameLine(source.binding.second, side) ? [source] : [];
+      return source?.binding.kind === 'section.thales' && sameLine(source.binding.first, reference) && sameLine(source.binding.second, side)
+        ? [source]
+        : [];
     })[0];
     if (proof?.binding.kind !== 'section.thales') return;
     const { apex, first: parent, second: cut } = proof.binding;
-    const t = share(proof.premises.map(({ claim }) => claim), cut[0], apex, parent[0]);
-    const membership = [...inferences.values()].find(({ binding }) =>
-      binding.kind === 'section.parallel-membership' && binding.plane === cutting &&
-      sameLine(side, [binding.through, binding.point]) && sameLine(binding.direction, reference),
+    const t = share(
+      proof.premises.map(({ claim }) => claim),
+      cut[0],
+      apex,
+      parent[0],
+    );
+    const membership = [...inferences.values()].find(
+      ({ binding }) =>
+        binding.kind === 'section.parallel-membership' &&
+        binding.plane === cutting &&
+        sameLine(side, [binding.through, binding.point]) &&
+        sameLine(binding.direction, reference),
     )?.binding;
     if (!t || !interior(t) || membership?.kind !== 'section.parallel-membership') return;
     const ratio = (part: LineRef, whole: LineRef) => `\\dfrac{${polygon(part)}}{${polygon(whole)}}`;
     return {
       through: membership.through,
-      equation: [
-        ratio(cut, parent),
-        ratio([apex, cut[0]], [apex, parent[0]]),
-        ratio([apex, cut[1]], [apex, parent[1]]),
-        radToTex(t),
-      ].join('='),
+      equation: [ratio(cut, parent), ratio([apex, cut[0]], [apex, parent[0]]), ratio([apex, cut[1]], [apex, parent[1]]), radToTex(t)].join(
+        '=',
+      ),
     };
   };
   const firstCut = parallelCut(first);
   const secondCut = parallelCut(second);
-  if (firstCut && secondCut) return {
-    title: tr('Сравнение параллельных отрезков'),
-    note: tr('{{0}} и {{1}} лежат в секущей плоскости, поскольку проходят через {{2}} и {{3}} параллельно {{4}}. Точки {{2}} и {{3}} лежат внутри сторон треугольников. По теореме Фалеса параллели встречают соседние стороны в тех же долях. Доли различны, поэтому длины отрезков тоже различны.', [plain(first), plain(second), plain([firstCut.through]), plain([secondCut.through]), plain(reference)]),
-    lines: [firstCut.equation, secondCut.equation, `${polygon(first)}\\ne ${polygon(second)}`],
-  };
+  if (firstCut && secondCut)
+    return {
+      title: tr('Сравнение параллельных отрезков'),
+      note: tr(
+        '{{0}} и {{1}} лежат в секущей плоскости, поскольку проходят через {{2}} и {{3}} параллельно {{4}}. Точки {{2}} и {{3}} лежат внутри сторон треугольников. По теореме Фалеса параллели встречают соседние стороны в тех же долях. Доли различны, поэтому длины отрезков тоже различны.',
+        [plain(first), plain(second), plain([firstCut.through]), plain([secondCut.through]), plain(reference)],
+      ),
+      lines: [firstCut.equation, secondCut.equation, `${polygon(first)}\\ne ${polygon(second)}`],
+    };
   const divisions = node.assertions.flatMap(({ claim }) =>
     claim.kind === 'division' && [first, second].some((line) => line.includes(claim.point)) && interior(claim.t)
       ? [`\\dfrac{${polygon([claim.a, claim.point])}}{${polygon([claim.a, claim.b])}}=${radToTex(claim.t)}`]
@@ -620,7 +785,9 @@ export function trapezoidLengthComparisonReading(
   return {
     title: tr('Сравнение длин оснований трапеции'),
     note: tr('Выражаем длины {{0}} и {{1}} через длину {{2}}. Доли различны, поэтому длины тоже различны.', [
-      plain(first), plain(second), plain(reference),
+      plain(first),
+      plain(second),
+      plain(reference),
     ]),
     lines: [...divisions, length(first, firstScale), length(second, secondScale), `${polygon(first)}\\ne ${polygon(second)}`],
   };
@@ -651,7 +818,10 @@ export function traceConstructionReading(
     const rectangle = areaRectangleTraceReading(node, inferences, goal, names);
     if (rectangle) return rectangle;
   }
-  if (goal?.binding.kind === 'section.area-goal' || (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'parallelogram')) {
+  if (
+    goal?.binding.kind === 'section.area-goal' ||
+    (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'parallelogram')
+  ) {
     const interior = interiorMidpointTraceReading(node, inferences, goal.binding.plane, names);
     if (interior) return interior;
   }
@@ -674,14 +844,17 @@ export function traceConstructionReading(
   if (boundary?.binding.kind !== 'section.boundary') return;
   const { plain, polygon } = names;
   const goalBinding = goal?.binding;
-  const parallelogram = goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'parallelogram' && node.owners.includes(goal.owner)
-    ? inferences.get(goal.premises.find(({ claim }) => claim.kind === 'shape')?.evidence.app ?? '')
-    : goalBinding?.kind === 'section.area-goal'
-      ? node.inferences.find(({ binding }) =>
-          binding.kind === 'section.parallelogram' && goalBinding.cycle.length === binding.cycle.length &&
-          binding.cycle.every((point) => goalBinding.cycle.includes(point)),
-        )
-      : undefined;
+  const parallelogram =
+    goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'parallelogram' && node.owners.includes(goal.owner)
+      ? inferences.get(goal.premises.find(({ claim }) => claim.kind === 'shape')?.evidence.app ?? '')
+      : goalBinding?.kind === 'section.area-goal'
+        ? node.inferences.find(
+            ({ binding }) =>
+              binding.kind === 'section.parallelogram' &&
+              goalBinding.cycle.length === binding.cycle.length &&
+              binding.cycle.every((point) => goalBinding.cycle.includes(point)),
+          )
+        : undefined;
   if (parallelogram && !node.owners.includes(boundary.owner)) {
     const parallel = parallelogram.premises
       .filter(({ claim }) => claim.kind === 'parallel-directions')
@@ -694,8 +867,15 @@ export function traceConstructionReading(
         note: tr(
           'Следы {{0}} и {{1}} на противоположных гранях ({{2}}) и ({{3}}) параллельны. Так же параллельны следы {{4}} и {{5}} на гранях ({{6}}) и ({{7}}). Поэтому {{8}} — параллелограмм.',
           [
-            plain(first.first), plain(first.second), names.plainPlane(first.firstPlane), names.plainPlane(first.secondPlane),
-            plain(second.first), plain(second.second), names.plainPlane(second.firstPlane), names.plainPlane(second.secondPlane), plain(cycle),
+            plain(first.first),
+            plain(first.second),
+            names.plainPlane(first.firstPlane),
+            names.plainPlane(first.secondPlane),
+            plain(second.first),
+            plain(second.second),
+            names.plainPlane(second.firstPlane),
+            names.plainPlane(second.secondPlane),
+            plain(cycle),
           ],
         ),
         lines: [
@@ -706,20 +886,29 @@ export function traceConstructionReading(
     }
   }
   if (goalBinding?.kind === 'section.area-goal') return;
-  if (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'equilateral-triangle' &&
-      node.owners.includes(goal.owner) && !node.owners.includes(boundary.owner)) {
+  if (
+    goal?.binding.kind === 'section.kind-goal' &&
+    goal.binding.value === 'equilateral-triangle' &&
+    node.owners.includes(goal.owner) &&
+    !node.owners.includes(boundary.owner)
+  ) {
     const comparisons = node.inferences.flatMap(({ binding, premises }) =>
-      binding.kind === 'metric.congruent-right-triangles' && premises.filter(({ claim }) => claim.kind === 'orthogonal-directions')
+      binding.kind === 'metric.congruent-right-triangles' &&
+      premises
+        .filter(({ claim }) => claim.kind === 'orthogonal-directions')
         .every(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'definition.box')
-        ? [binding] : [],
+        ? [binding]
+        : [],
     );
     const diagonals = comparedFaceDiagonals(boundary.binding, comparisons);
     if (diagonals) {
       const cycle = goal.binding.cycle;
       return {
         title: tr('вид сечения {{0}}', [plain(cycle)]),
-        note: tr('Стороны сечения — диагонали равных прямоугольных граней {{0}}, {{1}} и {{2}}. Их соответствующие рёбра равны, поэтому равны и диагонали. Сечение — равносторонний треугольник.',
-          diagonals.map(({ face }) => plain(face))),
+        note: tr(
+          'Стороны сечения — диагонали равных прямоугольных граней {{0}}, {{1}} и {{2}}. Их соответствующие рёбра равны, поэтому равны и диагонали. Сечение — равносторонний треугольник.',
+          diagonals.map(({ face }) => plain(face)),
+        ),
         lines: [
           cycle.map((point, at) => polygon([point, cycle[(at + 1) % cycle.length]])).join('='),
           `${polygon(cycle)}\\text{ — ${sectionKindLabel(goal.binding.value)}}`,
@@ -727,30 +916,46 @@ export function traceConstructionReading(
       };
     }
   }
-  if (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'rectangle' && node.owners.includes(boundary.owner) &&
-      !node.introductions.length && !node.inferences.some(({ binding }) => binding.kind === 'section.kind-goal' || binding.kind === 'section.shape')) {
+  if (
+    goal?.binding.kind === 'section.kind-goal' &&
+    goal.binding.value === 'rectangle' &&
+    node.owners.includes(boundary.owner) &&
+    !node.introductions.length &&
+    !node.inferences.some(({ binding }) => binding.kind === 'section.kind-goal' || binding.kind === 'section.shape')
+  ) {
     const { plane, cycle } = boundary.binding;
-    const membership = node.inferences.find(({ binding }) =>
-      binding.kind === 'section.parallel-membership' && binding.plane === plane && cycle.includes(binding.point),
+    const membership = node.inferences.find(
+      ({ binding }) => binding.kind === 'section.parallel-membership' && binding.plane === plane && cycle.includes(binding.point),
     );
     const member = membership?.binding;
     const cycleKey = factKey({ kind: 'convex-polygon', cycle });
-    const equality = node.inferences.find(({ owner, binding, premises }) =>
-      binding.kind === 'section.parallelogram' && factKey({ kind: 'convex-polygon', cycle: binding.cycle }) === cycleKey &&
-      premises.some(({ claim }) => claim.kind === 'equal-directed-segments') &&
-      membership?.premises.some(({ evidence }) => evidence.app === owner),
+    const equality = node.inferences.find(
+      ({ owner, binding, premises }) =>
+        binding.kind === 'section.parallelogram' &&
+        factKey({ kind: 'convex-polygon', cycle: binding.cycle }) === cycleKey &&
+        premises.some(({ claim }) => claim.kind === 'equal-directed-segments') &&
+        membership?.premises.some(({ evidence }) => evidence.app === owner),
     );
     const equal = equality?.premises.find(({ claim }) => claim.kind === 'equal-directed-segments')?.claim;
     const sides = cycle.map((first, at): LineRef => [first, cycle[(at + 1) % cycle.length]]);
-    if (member?.kind === 'section.parallel-membership' && equal?.kind === 'equal-directed-segments' &&
-        sides.length === 4 && sides.some((side, at) =>
-          sameLine(side, member.direction) && sameLine(sides[(at + 2) % 4], [member.through, member.point]),
-        )) {
+    if (
+      member?.kind === 'section.parallel-membership' &&
+      equal?.kind === 'equal-directed-segments' &&
+      sides.length === 4 &&
+      sides.some((side, at) => sameLine(side, member.direction) && sameLine(sides[(at + 2) % 4], [member.through, member.point]))
+    ) {
       return {
         title: tr('граница сечения {{0}}', [plain(cycle)]),
         note: tr(
           'Рёбра {{0}} и {{1}} равны и параллельны, поэтому {{2}} — параллелограмм. Его сторона {{3}} лежит в секущей плоскости. Параллельная ей сторона {{4}} проходит через точку {{5}} той же плоскости и лежит в ней. Стороны {{2}} замыкают контур следов на гранях.',
-          [plain(equal.first), plain(equal.second), plain(cycle), plain(member.direction), plain([member.through, member.point]), plain([member.through])],
+          [
+            plain(equal.first),
+            plain(equal.second),
+            plain(cycle),
+            plain(member.direction),
+            plain([member.through, member.point]),
+            plain([member.through]),
+          ],
         ),
         lines: [
           `\\overrightarrow{${polygon(equal.first)}}=\\overrightarrow{${polygon(equal.second)}}`,
@@ -792,7 +997,10 @@ export function traceConstructionReading(
       if (!leg || !radEq(radMul(radAbs(leg), radAbs(q)), radAbs(d.t))) return;
       const similar = `\\triangle ${polygon([c, b.first, point])}\\sim\\triangle ${polygon([a, b.first, b.second])}`;
       if (radSign(radSub(p, RAD_ONE)) > 0 && interior(q) && interior(d.t)) {
-        const triangles = [[b.first, c, point], [b.first, a, b.second]] as const;
+        const triangles = [
+          [b.first, c, point],
+          [b.first, a, b.second],
+        ] as const;
         return {
           title: tr('След в плоскости ({{0}})', [names.plainPlane(construct.plane)]),
           note: tr(
@@ -842,24 +1050,45 @@ export function traceConstructionReading(
         q = share(premises, b.second, e, z);
       if (!p || !q || radSign(p) * radSign(q) !== -1) return;
       const midpoint = midpointOfParallelTrace(b, premises);
-      const dilation = argument.premises.map(({ evidence }) => inferences.get(evidence.app)).find(
-        (entry) => entry?.binding.kind === 'section.thales' && entry.binding.second.includes(b.first),
-      );
+      const dilation = argument.premises
+        .map(({ evidence }) => inferences.get(evidence.app))
+        .find((entry) => entry?.binding.kind === 'section.thales' && entry.binding.second.includes(b.first));
       const dilationBinding = dilation?.binding;
-      if (midpoint && dilation && dilationBinding?.kind === 'section.thales' &&
-          dilationBinding.second[0] === b.second && dilationBinding.second[1] === b.first && dilationBinding.first[1] === c) {
+      if (
+        midpoint &&
+        dilation &&
+        dilationBinding?.kind === 'section.thales' &&
+        dilationBinding.second[0] === b.second &&
+        dilationBinding.second[1] === b.first &&
+        dilationBinding.first[1] === c
+      ) {
         const reference = dilationBinding.first[0];
-        const factor = share(dilation.premises.map(({ claim }) => claim), b.second, dilationBinding.apex, reference);
+        const factor = share(
+          dilation.premises.map(({ claim }) => claim),
+          b.second,
+          dilationBinding.apex,
+          reference,
+        );
         if (factor && radEq(factor, radFromRat(rat(2)))) {
-          const triangles = [[point, midpoint.a, midpoint.first], [point, midpoint.e, midpoint.second]] as const;
+          const triangles = [
+            [point, midpoint.a, midpoint.first],
+            [point, midpoint.e, midpoint.second],
+          ] as const;
           return {
             title: tr('След в плоскости ({{0}})', [names.plainPlane(construct.plane)]),
             note: tr(
               'Гомотетия с центром {{0}} и коэффициентом 2 переводит середину {{1}} ребра {{2}} в {{3}}, а {{4}} — в {{5}}. Поэтому {{6}} = {{7}}. Эти отрезки параллельны, значит, треугольники равны по стороне и двум углам, а {{8}} — середина {{9}}.',
               [
-                plain([dilationBinding.apex]), plain([reference]), plain([dilationBinding.apex, b.second]),
-                plain([b.second]), plain([c]), plain([b.first]), plain([midpoint.a, midpoint.first]),
-                plain([midpoint.e, midpoint.second]), plain([point]), plain([midpoint.a, midpoint.e]),
+                plain([dilationBinding.apex]),
+                plain([reference]),
+                plain([dilationBinding.apex, b.second]),
+                plain([b.second]),
+                plain([c]),
+                plain([b.first]),
+                plain([midpoint.a, midpoint.first]),
+                plain([midpoint.e, midpoint.second]),
+                plain([point]),
+                plain([midpoint.a, midpoint.e]),
               ],
             ),
             lines: [
@@ -877,7 +1106,10 @@ export function traceConstructionReading(
           : ([b.second, e, b.first, a, radAbs(q), p, radSub(RAD_ONE, d.t)] as const);
       if (radEq(inner, RAD_ONE)) {
         const opposite = radSign(p) < 0 ? c : z;
-        const triangles = [[external, near, point], [external, opposite, internal]] as const;
+        const triangles = [
+          [external, near, point],
+          [external, opposite, internal],
+        ] as const;
         return {
           title: tr('След в плоскости ({{0}})', [names.plainPlane(construct.plane)]),
           note: tr(
@@ -895,7 +1127,10 @@ export function traceConstructionReading(
       }
       const relative = radDiv(outer, inner);
       if (!relative) return;
-      const triangles = [[external, near, point], [internal, far, point]] as const;
+      const triangles = [
+        [external, near, point],
+        [internal, far, point],
+      ] as const;
       return {
         title: tr('След в плоскости ({{0}})', [names.plainPlane(construct.plane)]),
         note: tr(
@@ -1021,8 +1256,15 @@ export function traceConstructionReading(
   }
   const forward = signedScale(composition, first, via),
     along = signedScale(composition, via, second);
-  const placedOnRay = forward && along && radSign(forward) > 0 && radSign(along) > 0 &&
-    first[0] === d.a && first[1] === point && second[0] === d.a && second[1] === d.b;
+  const placedOnRay =
+    forward &&
+    along &&
+    radSign(forward) > 0 &&
+    radSign(along) > 0 &&
+    first[0] === d.a &&
+    first[1] === point &&
+    second[0] === d.a &&
+    second[1] === d.b;
   if (
     consumers.length === 1 &&
     consumers[0].owner === boundary.owner &&

@@ -58,10 +58,12 @@ it.each([
     expect(formulas.some((line) => /^MP_\{1\}=\\dfrac\{3\}\{4\}\\cdot (?:LK|KL)/.test(line))).toBe(true);
     const height = solved.solution.steps.find(({ lines }) => lines.some((line) => line.startsWith('TP_{1}=DT-DP_{1}=')));
     expect(height?.cues.filter((cue) => cue.kind === 'angle')).toHaveLength(1);
-    expect(height?.cues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'segment', color: 'b', dashed: true }),
-      expect.objectContaining({ kind: 'segment', color: 'result', dashed: false }),
-      expect.objectContaining({ kind: 'point', label: 'H', keepMarkerClear: true }),
-    ]));
+    expect(height?.cues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'segment', color: 'b', dashed: true }),
+        expect.objectContaining({ kind: 'segment', color: 'result', dashed: false }),
+        expect.objectContaining({ kind: 'point', label: 'H', keepMarkerClear: true }),
+      ]),
+    );
   }
 });

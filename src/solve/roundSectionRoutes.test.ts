@@ -305,7 +305,6 @@ describe('axial sections', () => {
   });
 });
 
-
 describe('sphere sections through an interior point of a radius', () => {
   it('uses the named foot on the equatorial radius and writes its distance once', () => {
     const meridian = (current: Scene) =>

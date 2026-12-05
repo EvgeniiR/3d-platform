@@ -57,15 +57,13 @@ export function coordinatePrismDivisionKind(input: SolveInput, points: readonly 
         `${sideNames.join('=')}=\\dfrac{${radToTex(source.side)}}{2}=${radToTex(radMul(source.side, HALF))}`,
       ]
     : displacements.map((displacement, i) =>
-        equalityChainTex([
-          `${sideNames[i]}^2`,
-          `\\left\\lVert${vecToTex(displacement)}\\right\\rVert^2`,
-          radToTex(squares[i]),
-        ]),
+        equalityChainTex([`${sideNames[i]}^2`, `\\left\\lVert${vecToTex(displacement)}\\right\\rVert^2`, radToTex(squares[i])]),
       );
 
   const regularity = midpoint
-    ? tr('При вычитании радиус-векторов соседних середин сокращается общий конец двух рёбер. Длины трёх новых сторон равны половине стороны исходного равностороннего треугольника.')
+    ? tr(
+        'При вычитании радиус-векторов соседних середин сокращается общий конец двух рёбер. Длины трёх новых сторон равны половине стороны исходного равностороннего треугольника.',
+      )
     : regular
       ? tr('Три равные стороны образуют правильный треугольник.')
       : tr('У основания есть стороны разной длины, поэтому основание и призма не являются правильными.');
@@ -81,10 +79,7 @@ export function coordinatePrismDivisionKind(input: SolveInput, points: readonly 
       id: 'prism-base-divisions',
       title: midpoint ? tr('Радиус-векторы середин') : tr('Координаты точек нижнего основания'),
       lines: midpoint
-        ? [
-            `${plane(lower)}:\\ ${z}=0`,
-            ...pairs.map(({ base }, i) => `${name(base.point)}=${average(lower[i], lower[(i + 1) % 3])}`),
-          ]
+        ? [`${plane(lower)}:\\ ${z}=0`, ...pairs.map(({ base }, i) => `${name(base.point)}=${average(lower[i], lower[(i + 1) % 3])}`)]
         : pairs.map(({ base }, i) => {
             const from = lower[i];
             const to = lower[(i + 1) % 3];
@@ -92,8 +87,12 @@ export function coordinatePrismDivisionKind(input: SolveInput, points: readonly 
             return equalityChainTex([name(base.point), expression, vecToTex(base.point.position)]);
           }),
       note: midpoint
-        ? tr('Буквы в формулах обозначают радиус-векторы точек. Для середины берём полусумму радиус-векторов концов ребра. Три середины сторон основания образуют треугольник.')
-        : tr('Делим расстояние от начала ребра до точки на длину всего ребра. Умножаем вектор ребра на эту долю и прибавляем к координатам его начала.'),
+        ? tr(
+            'Буквы в формулах обозначают радиус-векторы точек. Для середины берём полусумму радиус-векторов концов ребра. Три середины сторон основания образуют треугольник.',
+          )
+        : tr(
+            'Делим расстояние от начала ребра до точки на длину всего ребра. Умножаем вектор ребра на эту долю и прибавляем к координатам его начала.',
+          ),
       cues: [
         ...(midpoint ? [{ kind: 'coordinate-frame', color: 'aux' } as const] : []),
         triangle(lower, 'aux'),
@@ -113,7 +112,10 @@ export function coordinatePrismDivisionKind(input: SolveInput, points: readonly 
               `\\dfrac{(${a}+${translation})+(${b}+${translation})}{2}`,
               translated(pairs[0]),
             ]),
-            pairs.slice(1).map((pair) => `${name(pair.top.point)}=${translated(pair)}`).join(',\\qquad '),
+            pairs
+              .slice(1)
+              .map((pair) => `${name(pair.top.point)}=${translated(pair)}`)
+              .join(',\\qquad '),
             levels(h),
             perpendicular,
           ]
@@ -131,21 +133,13 @@ export function coordinatePrismDivisionKind(input: SolveInput, points: readonly 
         : tr(
             'Перенос на вектор d сохраняет долю на каждом ребре. Три точки внутри разных сторон образуют треугольник. Выпуклая оболочка этого треугольника и его образа — прямая призма, поскольку d перпендикулярен плоскостям оснований.',
           ),
-      cues: [
-        ...baseCues,
-        side(lower[0], upper[0], 'aux'),
-        ...lateralCues.map((cue) => ({ ...cue, kind: 'vector' as const })),
-      ],
+      cues: [...baseCues, side(lower[0], upper[0], 'aux'), ...lateralCues.map((cue) => ({ ...cue, kind: 'vector' as const }))],
     },
     {
       id: 'kind-facts',
       title: tr('Правильность основания'),
       lines: sideLines,
-      note: tr('{{0}} Многогранник {{1}} — {{2}}.', [
-        regularity,
-        label([...bases, ...tops]),
-        polyhedronKindLabel(kind),
-      ]),
+      note: tr('{{0}} Многогранник {{1}} — {{2}}.', [regularity, label([...bases, ...tops]), polyhedronKindLabel(kind)]),
       cues: [...baseCues, ...lateralCues, ...sides.map(([from, to]) => side(from, to, 'a'))],
     },
   ];

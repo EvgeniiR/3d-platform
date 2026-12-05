@@ -36,11 +36,7 @@ export function centralDiagonalBoundary(input: SectionBoundaryInput, inventory: 
   const pm = g.register({ kind: 'division', point: P, a: A, b: B, t: HALF });
   const mm = g.share(M, D1, C1);
   const mids: LineRef = [M, P];
-  g.s.add({ kind: 'parallel.midpoint-transfer', a: D1, b: C1, p: A, q: B, h: M, m: P }, [
-    equal([D1, C1], edge),
-    mm,
-    pm,
-  ]);
+  g.s.add({ kind: 'parallel.midpoint-transfer', a: D1, b: C1, p: A, q: B, h: M, m: P }, [equal([D1, C1], edge), mm, pm]);
   g.transitive(mids, displacement, reference, parallel(mids, displacement), parallel(displacement, reference));
   g.transitive(mids, displacement, reference);
   g.s.add({ kind: 'section.parallel-membership', point: P, through: M, direction: reference, plane: question.plane }, [
@@ -85,7 +81,8 @@ export function centralDiagonalBoundary(input: SectionBoundaryInput, inventory: 
   if (
     question.kind === 'section' &&
     native.some((claim) => claim.kind === 'square' && [A, D, D1, A1].every((point) => claim.cycle.includes(point)))
-  ) appendRhombusArea(g, cycle, [D1, C1], mm);
+  )
+    appendRhombusArea(g, cycle, [D1, C1], mm);
   return g.finish(cycle);
 }
 
@@ -101,7 +98,16 @@ function appendRhombusArea(
   const convex: Claim = { kind: 'convex-polygon', cycle };
   const parallelogram: Claim = { kind: 'shape', property: 'parallelogram', cycle };
   const rhombus: Claim = { kind: 'shape', property: 'rhombus', cycle };
-  const sides: readonly [LineRef, LineRef][] = [[[a1, m], [c, p]], [[m, c], [p, a1]]];
+  const sides: readonly [LineRef, LineRef][] = [
+    [
+      [a1, m],
+      [c, p],
+    ],
+    [
+      [m, c],
+      [p, a1],
+    ],
+  ];
   for (const [first, second] of sides) {
     const firstPlane = g.plane(first);
     const secondPlane = g.plane(second);
@@ -110,7 +116,10 @@ function appendRhombusArea(
     g.contain(first, cut);
     g.contain(second, cut);
     g.s.add({ kind: 'position.parallel-plane-traces', first, second, firstPlane, secondPlane, cutting: cut }, [
-      contained(first, firstPlane), contained(second, secondPlane), contained(first, cut), contained(second, cut),
+      contained(first, firstPlane),
+      contained(second, secondPlane),
+      contained(first, cut),
+      contained(second, cut),
     ]);
   }
   g.s.add({ kind: 'section.shape', property: 'parallelogram', cycle }, [
@@ -119,18 +128,25 @@ function appendRhombusArea(
   ]);
   const edge: LineRef = [d1, c1];
   g.s.add({ kind: 'metric.division-length', point: m, a: d1, b: c1 }, [midpoint, lengthDemand(...edge)]);
-  for (const [at, end] of [[d1, a1], [c1, c]] as const) {
+  for (const [at, end] of [
+    [d1, a1],
+    [c1, c],
+  ] as const) {
     const subedge = canonicalLine([at, m]);
     const normal = canonicalLine([at, end]);
     const direction = g.subparallel(subedge, edge);
     g.s.add({ kind: 'parallel.perpendicular-transfer', first: canonicalLine(edge), second: subedge, normal }, [
-      direction, orthogonalDemand(edge, normal),
+      direction,
+      orthogonalDemand(edge, normal),
     ]);
   }
   g.s.add({ kind: 'metric.congruent-right-triangles', first: [d1, a1, m], second: [c1, c, m] }, [
     orthogonalDemand([d1, a1], [d1, m]),
     orthogonalDemand([c1, c], [c1, m]),
-    lengthDemand(d1, a1), lengthDemand(d1, m), lengthDemand(c1, c), lengthDemand(c1, m),
+    lengthDemand(d1, a1),
+    lengthDemand(d1, m),
+    lengthDemand(c1, c),
+    lengthDemand(c1, m),
   ]);
   g.s.add({ kind: 'section.shape', property: 'rhombus', cycle }, [
     convex,

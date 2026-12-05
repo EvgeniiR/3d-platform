@@ -209,11 +209,7 @@ function construct(
   };
   trace([p, t], [r, top], frontPlane, rearPlane);
   trace([p, top], [t, r], g.facePlane(sideA), g.facePlane(sideB));
-  const tracePairs = [
-    { kind: 'convex-polygon' as const, cycle },
-    parallel([p, t], [r, top]),
-    parallel([p, top], [t, r]),
-  ];
+  const tracePairs = [{ kind: 'convex-polygon' as const, cycle }, parallel([p, t], [r, top]), parallel([p, top], [t, r])];
   if (g.question.kind === 'section') {
     g.s.add({ kind: 'section.parallelogram', cycle }, tracePairs);
     measureInteriorTrace(g, [top, r, t, p], [a, b, c, d], [aTop, bTop, cTop, top]);
@@ -245,7 +241,11 @@ function measureInteriorTrace(g: TraceBoundaryBuilder, cycle: Square, base: Squa
   ]);
   pythagoras(cTop, top, bTop);
 
-  for (const [edge, point] of [[[a, aTop], p], [[c, cTop], r], [bEdge, t]] as const) {
+  for (const [edge, point] of [
+    [[a, aTop], p],
+    [[c, cTop], r],
+    [bEdge, t],
+  ] as const) {
     const [from, at] = edge;
     const part: LineRef = [at, point];
     const leg: LineRef = [at, top];

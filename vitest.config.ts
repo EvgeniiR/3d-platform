@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { ISOLATED, ISOLATED_REGRESSION, include, integration, regression, workerCount } from './vitest.shared';
+import { ISOLATED, ISOLATED_REGRESSION, include, integration, regression, testTimeout, workerCount } from './vitest.shared';
 
 /**
  * The shared-module projects. Vitest reads the pool's isolation from the ROOT configuration only,
@@ -16,9 +16,7 @@ export default defineConfig({
     maxWorkers: workerCount(),
     // The minimum equals the maximum on purpose; see `workerCount`.
     minWorkers: workerCount(),
-    // Two runs sharing a machine make a 5 s test fail for no fault of its own. A test whose
-    // sweep needs more than a minute states its own budget.
-    testTimeout: 60_000,
+    testTimeout,
     hookTimeout: 60_000,
     // Importing the solver graph costs about a second per file and there are hundreds of files.
     // What would leak between files (the interface language) is reset by the first setup file.

@@ -11,8 +11,8 @@ export function hasGivenCoordinates(input: SolveInput, points: readonly Pt[]): b
   const scene = input.scene;
   return Boolean(
     scene &&
-      (!scene.template || scene.template.id === 'coordinate-system') &&
-      points.every((point) => scene.points.some(({ id, def }) => id === point.id && def.kind === 'coords')),
+    (!scene.template || scene.template.id === 'coordinate-system') &&
+    points.every((point) => scene.points.some(({ id, def }) => id === point.id && def.kind === 'coords')),
   );
 }
 

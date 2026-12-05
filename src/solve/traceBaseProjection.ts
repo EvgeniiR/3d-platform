@@ -196,12 +196,10 @@ export function traceBaseProjection(
           return [{ kind: 'point', at, label: name, color: 'result' }];
         }),
       ],
-      view: lookAcross(
-        { ...V3_ZERO, z: RAD_ONE },
-        tr('на плоскость {{0}}', [basePlane]),
-        vCentroid(base),
-        { full: tr('проекция сечения на {{0}}', [basePlane]), short: basePlane },
-      ),
+      view: lookAcross({ ...V3_ZERO, z: RAD_ONE }, tr('на плоскость {{0}}', [basePlane]), vCentroid(base), {
+        full: tr('проекция сечения на {{0}}', [basePlane]),
+        short: basePlane,
+      }),
     },
     {
       id: 'traces-projection-normal',

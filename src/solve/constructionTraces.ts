@@ -454,7 +454,9 @@ function withParallelSideLanding(input: SolveInput, built: LineConstruction, ste
   const figure = readFigure(input.scene, input.faces ?? []);
   if (!figure || !['cube', 'box', 'parallelepiped'].includes(figure.templateId)) return steps;
   const [a, b] = line;
-  const otherFace = context.faces.find((face) => face.ids.length === 4 && face.ids.includes(a.id) && face.ids.includes(b.id) && !isSide(face, a, b));
+  const otherFace = context.faces.find(
+    (face) => face.ids.length === 4 && face.ids.includes(a.id) && face.ids.includes(b.id) && !isSide(face, a, b),
+  );
   if (!otherFace) return steps;
   const reference = planeFromPoints(otherFace.positions[0], otherFace.positions[1], otherFace.positions[2]);
   if (!reference) return steps;
@@ -465,7 +467,10 @@ function withParallelSideLanding(input: SolveInput, built: LineConstruction, ste
     if (face === otherFace || face.ids.length !== 4 || indexA < 0 || indexB < 0 || (indexA - indexB) % 2 === 0) continue;
     const support = planeFromPoints(face.positions[0], face.positions[1], face.positions[2]);
     if (!support || !vIsZero(vCross(support.normal, reference.normal))) continue;
-    for (const [first, middle] of [[indexA, indexB], [indexB, indexA]]) {
+    for (const [first, middle] of [
+      [indexA, indexB],
+      [indexB, indexA],
+    ]) {
       const last = (first + 2) % 4;
       const x = points.get(face.ids[first]);
       const y = points.get(face.ids[middle]);
@@ -485,42 +490,52 @@ function withParallelSideLanding(input: SolveInput, built: LineConstruction, ste
       const sourcePrefix = `\\alpha\\cap(${referenceName.tex})=`;
       const referenceStep = steps.findIndex(({ lines }) => lines.some((line) => line.startsWith(sourcePrefix)));
       return steps.map((step, index) => {
-        if (index === referenceStep && index < shownStep) return {
-          ...step,
-          note: tr(
-            'Плоскость α отличается от плоскости грани {{0}}: она содержит {{1}} на противоположной параллельной грани {{2}}. Поэтому общая для этих плоскостей прямая {{3}} и есть след.',
-            [referenceName.display, pointName.display, supportName.display, displayName(a.name) + displayName(b.name)],
-          ),
-        };
-        if (step.id === 'parallel-in-plane') return {
-          ...step,
-          note: tr(
-            'Через {{0}} проходит единственная прямая, параллельная {{1}}. Она содержит сторону {{2}} сечения. Луч {{2}} пересекает опорную плоскость соседней грани в точке {{3}} на ребре {{4}}, поэтому дальше лежит вне фигуры.',
-            [pointName.display, displayName(a.name) + displayName(b.name), pointName.display + endName.display, endName.display, middleName.display + lastName.display],
-          ),
-        };
+        if (index === referenceStep && index < shownStep)
+          return {
+            ...step,
+            note: tr(
+              'Плоскость α отличается от плоскости грани {{0}}: она содержит {{1}} на противоположной параллельной грани {{2}}. Поэтому общая для этих плоскостей прямая {{3}} и есть след.',
+              [referenceName.display, pointName.display, supportName.display, displayName(a.name) + displayName(b.name)],
+            ),
+          };
+        if (step.id === 'parallel-in-plane')
+          return {
+            ...step,
+            note: tr(
+              'Через {{0}} проходит единственная прямая, параллельная {{1}}. Она содержит сторону {{2}} сечения. Луч {{2}} пересекает опорную плоскость соседней грани в точке {{3}} на ребре {{4}}, поэтому дальше лежит вне фигуры.',
+              [
+                pointName.display,
+                displayName(a.name) + displayName(b.name),
+                pointName.display + endName.display,
+                endName.display,
+                middleName.display + lastName.display,
+              ],
+            ),
+          };
         if (index !== shownStep) return step;
         return {
-        ...shown,
-        lines: [
-          ...shown.lines.map((line) => line === landing ? `${traceTex}\\parallel ${diagonal},\\quad ${endName.tex}\\in[${edgeTex}]` : line),
-        ],
-        note: tr(
-          'Следы на параллельных гранях параллельны. Диагонали {{0}} и {{1}} соответствуют друг другу, поэтому след через {{2}} параллелен {{1}}. В треугольнике {{3}} эта параллель из внутренней точки стороны {{4}} пересекает сторону {{5}} внутри отрезка.',
-          [
-            displayName(a.name) + displayName(b.name),
-            firstName.display + lastName.display,
-            pointName.display,
-            firstName.display + middleName.display + lastName.display,
-            firstName.display + middleName.display,
-            middleName.display + lastName.display,
+          ...shown,
+          lines: [
+            ...shown.lines.map((line) =>
+              line === landing ? `${traceTex}\\parallel ${diagonal},\\quad ${endName.tex}\\in[${edgeTex}]` : line,
+            ),
           ],
-        ),
-        cues: [
-          ...shown.cues,
-          { kind: 'segment', from: x.position, to: z.position, label: firstName.display + lastName.display, color: 'b', dashed: true },
-          { kind: 'segment', from: y.position, to: z.position, label: middleName.display + lastName.display, color: 'a' },
-        ],
+          note: tr(
+            'Следы на параллельных гранях параллельны. Диагонали {{0}} и {{1}} соответствуют друг другу, поэтому след через {{2}} параллелен {{1}}. В треугольнике {{3}} эта параллель из внутренней точки стороны {{4}} пересекает сторону {{5}} внутри отрезка.',
+            [
+              displayName(a.name) + displayName(b.name),
+              firstName.display + lastName.display,
+              pointName.display,
+              firstName.display + middleName.display + lastName.display,
+              firstName.display + middleName.display,
+              middleName.display + lastName.display,
+            ],
+          ),
+          cues: [
+            ...shown.cues,
+            { kind: 'segment', from: x.position, to: z.position, label: firstName.display + lastName.display, color: 'b', dashed: true },
+            { kind: 'segment', from: y.position, to: z.position, label: middleName.display + lastName.display, color: 'a' },
+          ],
         };
       });
     }
@@ -746,8 +761,10 @@ function midpointProjection(aux: AuxPlane, built: ProjectionConstruction, trace:
   const last = vEq(tip.position, trace[0].position) ? trace[1] : trace[0];
   const [a, b] = built.direction;
   if (
-    !((vEq(first.position, a.position) && vEq(last.position, b.position)) ||
-      (vEq(first.position, b.position) && vEq(last.position, a.position))) ||
+    !(
+      (vEq(first.position, a.position) && vEq(last.position, b.position)) ||
+      (vEq(first.position, b.position) && vEq(last.position, a.position))
+    ) ||
     !vEq(vMid(tip.position, last.position), built.image.position)
   )
     return null;
@@ -771,7 +788,11 @@ function midpointProjection(aux: AuxPlane, built: ProjectionConstruction, trace:
 
 /** In a native parallelogram face, the opposite side gives the parallel through the source vertex. */
 function oppositeProjectionEdge(input: SolveInput, aux: AuxPlane, built: ProjectionConstruction, trace: SectionChord) {
-  const { point, image, direction: [a, b] } = built;
+  const {
+    point,
+    image,
+    direction: [a, b],
+  } = built;
   const face = aux.face;
   if (
     !face ||

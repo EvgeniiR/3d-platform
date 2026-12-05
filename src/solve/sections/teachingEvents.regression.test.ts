@@ -156,15 +156,21 @@ describe('complete teaching events over retained school proofs', () => {
     expect(landing.note).toMatch(/отрезки KX и DA пересекаются|segments KX and DA therefore cross/);
     const ratio = landing.lines.findIndex((line) => line.startsWith('\\dfrac{AP_{1}}{P_{1}D}'));
     expect(ratio).toBeGreaterThan(landing.lines.findIndex((line) => membership.test(line)));
-    expect(landing.cues).toContainEqual(expect.objectContaining({
-      kind: 'segment', label: expect.stringMatching(/^(AX|XA)$/), dashed: true,
-    }));
+    expect(landing.cues).toContainEqual(
+      expect.objectContaining({
+        kind: 'segment',
+        label: expect.stringMatching(/^(AX|XA)$/),
+        dashed: true,
+      }),
+    );
     const angle = result.solution.steps.find(({ title }) => /между плоскостями|between the planes/.test(title));
     expect(angle?.cues).toContainEqual(expect.objectContaining({ kind: 'point', label: 'H₁', keepMarkerClear: true }));
-    expect(result.solution.steps.at(-1)?.cues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'segment', label: 'KH' }),
-      expect.objectContaining({ kind: 'segment', label: expect.stringMatching(/^(AP₁|P₁A)$/) }),
-    ]));
+    expect(result.solution.steps.at(-1)?.cues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'segment', label: 'KH' }),
+        expect.objectContaining({ kind: 'segment', label: expect.stringMatching(/^(AP₁|P₁A)$/) }),
+      ]),
+    );
     expect(result.solution.answerTex).toContain('3\\sqrt{41}');
   });
   it('derives the tetrahedron triangle area from congruent cevians and the median altitude', () => {
@@ -178,7 +184,12 @@ describe('complete teaching events over retained school proofs', () => {
     const area = proof.applications.find((app) => app.id === proof.root.app);
     if (!cevians || !area) throw Error('Missing the common cevian calculation or the area conclusion');
     expect(area.binding).toMatchObject({ kind: 'area.isosceles', vertex: 'M' });
-    expect(area.premises.filter(({ app }) => app === cevians.id).map(({ output }) => output).sort()).toEqual([0, 1]);
+    expect(
+      area.premises
+        .filter(({ app }) => app === cevians.id)
+        .map(({ output }) => output)
+        .sort(),
+    ).toEqual([0, 1]);
     const cevianStep = result.solution.steps.find((step) => blocks[step.id]?.includes(cevians.id));
     expect(cevianStep?.note).toContain('Треугольники ABM и DBM равны по двум сторонам и углу между ними.');
     expect(cevianStep?.note).toContain('Их стороны AM и DM равны, поэтому достаточно одного применения теоремы косинусов.');

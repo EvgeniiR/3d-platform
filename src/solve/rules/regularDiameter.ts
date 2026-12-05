@@ -118,8 +118,12 @@ function validHexagonDiameter(
   snapshot: ProofSnapshot,
   { cycle, diameter, side }: Extract<RuleBinding, { kind: 'regular.hexagon-diameter' }>,
 ) {
-  return cycle.length === 6 && antipodal(cycle, diameter) && !!direction(snapshot, diameter) &&
-    cycle.some((vertex, index) => sameLine([vertex, cycle[(index + 1) % cycle.length]], side));
+  return (
+    cycle.length === 6 &&
+    antipodal(cycle, diameter) &&
+    !!direction(snapshot, diameter) &&
+    cycle.some((vertex, index) => sameLine([vertex, cycle[(index + 1) % cycle.length]], side))
+  );
 }
 
 /** The six central triangles of a regular hexagon are equilateral, so a side is its circumradius. */

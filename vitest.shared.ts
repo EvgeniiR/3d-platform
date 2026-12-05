@@ -63,6 +63,9 @@ export const include = ['src/**/*.test.ts', 'src/**/*.test.tsx', 'server/**/*.te
 export const regression = ['src/**/*.regression.test.ts', 'src/**/*.regression.test.tsx'];
 export const integration = ['server/**/*.integration.test.ts'];
 
+// Shared runners can take twice as long on the same solver work.
+export const testTimeout = process.env.CI ? 120_000 : 60_000;
+
 /**
  * Worker count: eight at most, or the `--maxWorkers` of the command line. The minimum equals the
  * maximum because, without isolation, Tinypool ends an idle worker above the minimum and the file

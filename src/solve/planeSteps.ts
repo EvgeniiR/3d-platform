@@ -28,11 +28,7 @@ import { coordinateCrossLines, coordsTex, crossDeterminantTex, vectorTex } from 
 import type { Cue, GivenPlane, Pt, SolutionStep } from './types';
 
 /** A face equation with all other hull vertices strictly on its inner side. */
-export function supportingPlaneInequality(
-  face: readonly V3[],
-  vertices: readonly V3[],
-  variables: CoordinateSymbols,
-): string | null {
+export function supportingPlaneInequality(face: readonly V3[], vertices: readonly V3[], variables: CoordinateSymbols): string | null {
   const anchor = face[0];
   const normal = polygonAreaVector(face);
   const { x, y, z } = normal;
@@ -155,7 +151,10 @@ function normalOfVectors(
       // Why the reduction is allowed at all is the only part of it the lines do not show.
       note: radEq(factor, radNeg(RAD_ONE))
         ? tr('{{0}} Выбираем противоположную нормаль, чтобы её первая ненулевая координата была положительной.', [why])
-        : tr('{{0}} Умножаем нормаль на ненулевой множитель, чтобы получить удобные координаты. Вектор остаётся перпендикулярным плоскости.', [why]),
+        : tr(
+            '{{0}} Умножаем нормаль на ненулевой множитель, чтобы получить удобные координаты. Вектор остаётся перпендикулярным плоскости.',
+            [why],
+          ),
     };
   }
   return { normal: vector, lines, note: why };
@@ -264,16 +263,25 @@ export function cuttingPlaneStep(
   const cueOutline = given.form === 'points' ? planeOutline(p, q, r) : outline;
   const directions: [[Pt, Pt], [Pt, Pt]] =
     given.form === 'points'
-      ? [[p, q], [p, r]]
+      ? [
+          [p, q],
+          [p, r],
+        ]
       : given.form === 'parallel-line'
         ? [[p, q], given.lines[0]]
         : given.form === 'parallel-lines'
           ? [given.lines[0], given.lines[1]]
-          : [[given.parallelTo![0], given.parallelTo![1]], [given.parallelTo![0], given.parallelTo![2]]];
+          : [
+              [given.parallelTo![0], given.parallelTo![1]],
+              [given.parallelTo![0], given.parallelTo![2]],
+            ];
   const [first, second] = directions;
   const [planeCue, normalCue] = normalPlaneCues(
     p.position,
-    [[first[0].position, first[1].position], [second[0].position, second[1].position]],
+    [
+      [first[0].position, first[1].position],
+      [second[0].position, second[1].position],
+    ],
     (options.normal ?? 'n').replace('_1', '₁').replace('_2', '₂'),
     cueOutline,
     false,

@@ -16,7 +16,9 @@ export function hexagonalPrismMidlevelView(
   points: Readonly<Record<string, V3>>,
   names: Readonly<Record<string, string>>,
 ): SolutionStep {
-  const { laterals: [[base, top]] } = hexagonalPrismMidlevelFrame(binding);
+  const {
+    laterals: [[base, top]],
+  } = hexagonalPrismMidlevelFrame(binding);
   const normal = vSub(points[top], points[base]);
   const name = binding.base.map((point) => displayName(names[point])).join('');
   return {
@@ -24,8 +26,8 @@ export function hexagonalPrismMidlevelView(
     view: faceView(normal, name, points[base]),
     // Keep spatial strokes as context without promising that an oblique
     // polygon on this card is shown in true shape from the base view.
-    cues: step.cues.filter((cue) =>
-      cue.kind !== 'polygon' || cue.points.every((point) => radIsZero(vDot(vSub(point, cue.points[0]), normal))),
+    cues: step.cues.filter(
+      (cue) => cue.kind !== 'polygon' || cue.points.every((point) => radIsZero(vDot(vSub(point, cue.points[0]), normal))),
     ),
   };
 }
@@ -38,9 +40,9 @@ export function hexagonalPrismMidlevelGroups(view: PresentationView) {
   const trace = view.parentsOf(boundary, 'in-plane').find(({ binding }) => binding.kind === 'section.hexagonal-prism-midlevel');
   if (trace?.binding.kind !== 'section.hexagonal-prism-midlevel') return;
   const { diagonal } = hexagonalPrismMidlevelFrame(trace.binding);
-  const lead = view.parentsOf(boundary, 'in-plane').find(
-    ({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === diagonal[1],
-  );
+  const lead = view
+    .parentsOf(boundary, 'in-plane')
+    .find(({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === diagonal[1]);
   const [planes] = view.parentsOf(projection, 'angle');
   const [linear] = planes ? view.parentsOf(planes, 'angle') : [];
   const [angle] = linear ? view.parentsOf(linear, 'angle') : [];
@@ -74,14 +76,26 @@ export function hexagonalPrismMidlevelReading(
     note: tr(
       'Середина {{0}} отрезка {{1}} лежит в секущей плоскости на полувысоте. Ось {{2}} меняет местами {{3}} и {{4}}, поэтому проекция {{0}} лежит на {{2}}. Диаметр {{2}} параллелен стороне {{5}} правильного шестиугольника. След через {{0}} параллельно {{10}} проходит над {{2}} и встречает рёбра {{6}} и {{7}} в серединах {{8}} и {{9}}.',
       [
-        plain([midpoint]), plain(diagonal), plain(axis), plain([mirrored[0]]), plain([mirrored[1]]), plain(side),
-        plain(laterals[1]), plain(laterals[2]), plain([level[0]]), plain([level[1]]), plain(along),
+        plain([midpoint]),
+        plain(diagonal),
+        plain(axis),
+        plain([mirrored[0]]),
+        plain([mirrored[1]]),
+        plain(side),
+        plain(laterals[1]),
+        plain(laterals[2]),
+        plain([level[0]]),
+        plain([level[1]]),
+        plain(along),
       ],
     ),
     lines: [
       polygon([diagonal[0], midpoint]) + '=' + polygon([midpoint, diagonal[1]]),
       [polygon(level), polygon(axis), polygon(side), ...(along === axis ? [] : [polygon(along)])].join('\\parallel '),
-      laterals.slice(1).map(([a, b], i) => polygon([a, level[i]]) + '=' + polygon([level[i], b])).join(',\\quad '),
+      laterals
+        .slice(1)
+        .map(([a, b], i) => polygon([a, level[i]]) + '=' + polygon([level[i], b]))
+        .join(',\\quad '),
     ],
   };
 }

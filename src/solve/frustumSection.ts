@@ -55,7 +55,11 @@ export function traceTriangularFrustumArea(
 
   const baseSide = sideSquared(first.base.position, second.base.position);
   const topSide = sideSquared(first.top.position, second.top.position);
-  for (const [source, target] of [[first, second], [second, third], [third, first]] as const) {
+  for (const [source, target] of [
+    [first, second],
+    [second, third],
+    [third, first],
+  ] as const) {
     const u = vSub(target.base.position, source.base.position);
     const v = vSub(target.top.position, source.top.position);
     if (!radEq(vLenSq(u), baseSide) || !radEq(vLenSq(v), topSide) || !vParallel(u, v) || radSign(vDot(u, v)) <= 0) return null;

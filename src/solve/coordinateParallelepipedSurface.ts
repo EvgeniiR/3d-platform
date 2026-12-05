@@ -47,7 +47,9 @@ export function coordinateParallelepipedSurface(
     { first: [a, d, d1, a1], second: [b, c, c1, b1], generators: [1, 2], shift: 0 },
   ];
   const faceAt = (corners: readonly Pt[]) =>
-    measures.faces.find(({ polygon }) => polygon.length === 4 && polygon.every((vertex) => corners.some(({ position }) => vEq(position, vertex))));
+    measures.faces.find(
+      ({ polygon }) => polygon.length === 4 && polygon.every((vertex) => corners.some(({ position }) => vEq(position, vertex))),
+    );
   const checked = pairs.map(({ first, second, generators: [i, j], shift }) => {
     const firstFace = faceAt(first);
     const secondFace = faceAt(second);
@@ -114,7 +116,11 @@ export function coordinateParallelepipedSurface(
     {
       id: 'polyhedron-surface',
       title: tr('Площадь полной поверхности'),
-      lines: sumOfPieces('S', measures.faces.map(({ area }) => area), measures.surface.tex),
+      lines: sumOfPieces(
+        'S',
+        measures.faces.map(({ area }) => area),
+        measures.surface.tex,
+      ),
       note: tr('Складываем площади трёх пар противоположных граней.'),
       cues: checked.flatMap(({ first, second }) => [face(first, 'a'), face(second, 'b')]),
     },

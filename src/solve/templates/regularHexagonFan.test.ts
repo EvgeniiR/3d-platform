@@ -44,11 +44,14 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
     expect(Object.values(f.proof.points).some((point) => vEq(point, centre))).toBe(false);
     for (const [at, vertex] of vertices.entries()) {
       const next = vertices[(at + 1) % vertices.length];
-      expect(triangles.filter((triangle) =>
-        triangle.kind === 'polygon' &&
-        triangle.points.some((point) => vEq(point, vertex)) &&
-        triangle.points.some((point) => vEq(point, next)),
-      )).toHaveLength(1);
+      expect(
+        triangles.filter(
+          (triangle) =>
+            triangle.kind === 'polygon' &&
+            triangle.points.some((point) => vEq(point, vertex)) &&
+            triangle.points.some((point) => vEq(point, next)),
+        ),
+      ).toHaveLength(1);
     }
     const normal = vCross(vSub(vertices[1], vertices[0]), vSub(vertices[2], vertices[0]));
     for (const triangle of triangles) {
@@ -66,9 +69,7 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
         .filter((cue) => vEq(cue.at, centre))
         .map((cue) => ({ step: step.id, cue })),
     );
-    expect(centreCues).toEqual([
-      { step: root.id, cue: expect.objectContaining({ color: 'aux', label: expect.stringMatching(/\S/u) }) },
-    ]);
+    expect(centreCues).toEqual([{ step: root.id, cue: expect.objectContaining({ color: 'aux', label: expect.stringMatching(/\S/u) }) }]);
     expect(rendered.steps.flatMap(stepDefinedLabels)).not.toContain(centreCues[0]?.cue.label);
     expect(() => renderSemanticProof(f.snapshot, f.proof, buildRenderPlan(f.snapshot, f.proof, []))).toThrow();
   }

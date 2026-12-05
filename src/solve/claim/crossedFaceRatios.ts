@@ -77,7 +77,9 @@ export function crossedFaceRatios(
   if (!contains || !member) return;
   const facts = all.flatMap(({ premises }) => premises.map(({ claim }) => claim));
   const share = (point: string, start: string, end: string) => {
-    const d = facts.find((claim): claim is Division => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], [start, end]));
+    const d = facts.find(
+      (claim): claim is Division => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], [start, end]),
+    );
     return d && (d.a === start ? d.t : radSub(RAD_ONE, d.t));
   };
   const nShare = share(n, b, c);
@@ -127,10 +129,11 @@ export function crossedFaceRatios(
     `${frac([target.a, l], [l, target.b])}=${ordered ? frac([a, m], [c, x]) : frac([c, x], [a, m])}`,
     `${frac([target.a, l], [l, target.b])}=${radToTex(numerator)}:${colonDivisorTex(radToTex(denominator))}=${radToTex(ratio)}`,
   ];
-  const closingNote = () => tr(
-    'Подобие даёт отношение длин. Боковые рёбра равны, поэтому их длины сокращаются. Если бы секущая плоскость содержала и {{0}}, то через {{1}}, {{2}}, {{3}} она совпала бы с основанием. Но {{4}} лежит вне основания.',
-    [plain(carrier), plain([a]), plain([b]), plain([c]), plain([m])],
-  );
+  const closingNote = () =>
+    tr(
+      'Подобие даёт отношение длин. Боковые рёбра равны, поэтому их длины сокращаются. Если бы секущая плоскость содержала и {{0}}, то через {{1}}, {{2}}, {{3}} она совпала бы с основанием. Но {{4}} лежит вне основания.',
+      [plain(carrier), plain([a]), plain([b]), plain([c]), plain([m])],
+    );
   let reading: { title: string; note: string; lines: string[] } | undefined;
   if ((ownsFirst || introduces(x)) && !ownsSecond && !closes && node.introductions.every(({ point }) => point === x)) {
     const place = tr(
@@ -149,10 +152,11 @@ export function crossedFaceRatios(
   } else if ((ownsSecond || introduces(l)) && !ownsFirst && node.introductions.every(({ point }) => point === l)) {
     reading = {
       title: tr('След секущей плоскости на ребре {{0}}', [plain(carrier)]),
-      note: tr(
-        'Точки {{0}}, {{1}} принадлежат секущей плоскости и лежат по разные стороны от {{2}} на параллельных прямых через его концы. Поэтому {{3}} пересекает отрезок {{2}} в {{4}}. По двум углам получаем подобие.',
-        [plain([m]), plain([x]), plain(carrier), plain(transversal), plain([l])],
-      ) + (closes ? ' ' + closingNote() : ''),
+      note:
+        tr(
+          'Точки {{0}}, {{1}} принадлежат секущей плоскости и лежат по разные стороны от {{2}} на параллельных прямых через его концы. Поэтому {{3}} пересекает отрезок {{2}} в {{4}}. По двум углам получаем подобие.',
+          [plain([m]), plain([x]), plain(carrier), plain(transversal), plain([l])],
+        ) + (closes ? ' ' + closingNote() : ''),
       lines: [
         `${polygon([l])}=${polygon(transversal)}\\cap ${polygon(carrier)},\\quad ${polygon([l])}\\in ${plane()}`,
         `\\triangle ${polygon([l, a, m])}\\sim\\triangle ${polygon([l, c, x])}`,

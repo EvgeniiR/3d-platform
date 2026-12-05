@@ -14,13 +14,21 @@ const name = (p: Pt) => escapeName(p.name);
 const label = (points: readonly Pt[]) => points.map(({ name }) => displayName(name)).join('');
 const tex = (points: readonly Pt[]) => points.map(name).join('');
 const fill = (points: readonly Pt[], color: 'a' | 'b' | 'aux'): Cue => ({
-  kind: 'polygon', points: points.map(({ position }) => position), label: label(points), color,
+  kind: 'polygon',
+  points: points.map(({ position }) => position),
+  label: label(points),
+  color,
 });
 const arrow = (p: Pt, q: Pt): Cue => ({
-  kind: 'vector', from: p.position, to: q.position, color: 'aux', label: label([p, q]),
+  kind: 'vector',
+  from: p.position,
+  to: q.position,
+  color: 'aux',
+  label: label([p, q]),
 });
 const areaName = (points: readonly Pt[]) => `S_{${tex(points)}}`;
-const triangleAreaSq = ([a, b, c]: readonly Pt[]) => radMulRat(vLenSq(vCross(vSub(b.position, a.position), vSub(c.position, a.position))), rat(1n, 4n));
+const triangleAreaSq = ([a, b, c]: readonly Pt[]) =>
+  radMulRat(vLenSq(vCross(vSub(b.position, a.position), vSub(c.position, a.position))), rat(1n, 4n));
 
 type Hull = NonNullable<ReturnType<typeof tetrahedronEdgeDivisionHull>>;
 
@@ -29,7 +37,13 @@ function singleChangedMidpoint(hull: Hull): SolutionStep[] | null {
   const { edge, divisions, all, vertices } = hull;
   const differences = divisions.filter(({ share }) => !radEq(share, HALF));
   if (!edge || differences.length !== 1) return null;
-  const [{ point: k, ends: [a, b], share }] = differences;
+  const [
+    {
+      point: k,
+      ends: [a, b],
+      share,
+    },
+  ] = differences;
   const [c, d] = vertices.filter((p) => p !== a && p !== b);
   const midpoint = (a: Pt, b: Pt) => divisions.find(({ ends }) => ends.includes(a) && ends.includes(b))!.point;
   const ac = midpoint(a, c);
@@ -63,10 +77,7 @@ function singleChangedMidpoint(hull: Hull): SolutionStep[] | null {
         'Четыре грани состоят из середин рёбер и имеют сторону, равную половине ребра тетраэдра. Две другие имеют основания, параллельные {{0}}. Их высоты не меняются при движении {{1}} вдоль {{0}}, поэтому площади остаются такими же, как при положении в середине.',
         [label([a, b]), displayName(k.name)],
       ),
-      cues: [
-        ...other.map((face) => fill(face, 'a')),
-        arrow(a, b), arrow(ac, bc), arrow(ad, bd),
-      ],
+      cues: [...other.map((face) => fill(face, 'a')), arrow(a, b), arrow(ac, bc), arrow(ad, bd)],
     },
     {
       id: 'polyhedron-division-face-heights',
@@ -83,8 +94,11 @@ function singleChangedMidpoint(hull: Hull): SolutionStep[] | null {
         [label([c, d]), label([a, b])],
       ),
       cues: [
-        fill(near, 'a'), fill(far, 'b'),
-        arrow(a, c), arrow(a, d), arrow(a, b),
+        fill(near, 'a'),
+        fill(far, 'b'),
+        arrow(a, c),
+        arrow(a, d),
+        arrow(a, b),
         { kind: 'segment', from: k.position, to: vMid(ac.position, ad.position), color: 'a', label: 'h₁' },
         { kind: 'segment', from: k.position, to: vMid(bc.position, bd.position), color: 'b', label: 'h₂' },
       ],
@@ -96,7 +110,9 @@ function singleChangedMidpoint(hull: Hull): SolutionStep[] | null {
         `${areaName(near)}=\\frac12\\cdot${valueInContextTex(width, 'factor')}\\cdot\\sqrt{${radToTex(nearHeightSq)}}=${nearArea.tex}`,
         `${areaName(far)}=\\frac12\\cdot${valueInContextTex(width, 'factor')}\\cdot\\sqrt{${radToTex(farHeightSq)}}=${farArea.tex}`,
       ],
-      note: tr('В обеих гранях основание соединяет середины рёбер исходного тетраэдра, поэтому равно половине его ребра. Умножаем основание на свою высоту и делим на два.'),
+      note: tr(
+        'В обеих гранях основание соединяет середины рёбер исходного тетраэдра, поэтому равно половине его ребра. Умножаем основание на свою высоту и делим на два.',
+      ),
       cues: [fill(near, 'a'), fill(far, 'b'), arrow(ac, ad), arrow(bc, bd)],
     },
   ];
@@ -108,7 +124,11 @@ export function coordinateTetrahedronDivisionSurface(
   points: readonly Pt[],
   measures: PolyhedronMeasures,
 ): SolutionStep[] | null {
-  const hull = tetrahedronEdgeDivisionHull(input, points, measures.faces.map(({ polygon }) => polygon));
+  const hull = tetrahedronEdgeDivisionHull(
+    input,
+    points,
+    measures.faces.map(({ polygon }) => polygon),
+  );
   if (!hull || hull.divisions.every(({ share }) => radEq(share, HALF))) return null;
   const { vertices, divisions, opposite, cuts, all } = hull;
   const steps: SolutionStep[] = [
@@ -164,7 +184,11 @@ export function coordinateTetrahedronDivisionSurface(
   steps.push({
     id: 'polyhedron-surface',
     title: tr('Площадь полной поверхности'),
-    lines: sumOfPieces('S', measures.faces.map(({ area }) => area), measures.surface.tex),
+    lines: sumOfPieces(
+      'S',
+      measures.faces.map(({ area }) => area),
+      measures.surface.tex,
+    ),
     note: tr('Площадь полной поверхности многогранника равна сумме площадей его граней. Приводим подобные слагаемые.'),
     cues: all.map((face) => fill(face, 'a')),
   });

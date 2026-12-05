@@ -44,11 +44,14 @@ export function publishSectionSemanticArgument(
     throw Error('Named section differs from the proved polygon kind');
   const midlevel = proof.applications.find(({ binding }) => binding.kind === 'section.hexagonal-prism-midlevel');
   const binding = midlevel?.binding;
-  const steps = midlevel && binding?.kind === 'section.hexagonal-prism-midlevel'
-    ? raw.solution.steps.map((step) => raw.rendered.diagnostics[step.id]?.includes(midlevel.id)
-      ? hexagonalPrismMidlevelView(step, binding, proof.points, raw.rendered.names)
-      : step)
-    : raw.solution.steps;
+  const steps =
+    midlevel && binding?.kind === 'section.hexagonal-prism-midlevel'
+      ? raw.solution.steps.map((step) =>
+          raw.rendered.diagnostics[step.id]?.includes(midlevel.id)
+            ? hexagonalPrismMidlevelView(step, binding, proof.points, raw.rendered.names)
+            : step,
+        )
+      : raw.solution.steps;
   return {
     ...raw,
     presentation: named ? 'task-order' : 'plain',

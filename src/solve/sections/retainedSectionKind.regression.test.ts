@@ -49,7 +49,13 @@ const reviewedCeiling = (reference: (typeof references)[number]) =>
       : reference.teacherSteps.length + 1;
 describe('retained section classifications through the enabled public boundary', () => {
   it.each([
-    ['supplement1-cube-kind-klc1', 'pentagon', 'The half turn between parallel sides', '\\triangle XBP_{2}\\sim\\triangle XCC_{1}', ['XB', 'XC', 'CC₁']],
+    [
+      'supplement1-cube-kind-klc1',
+      'pentagon',
+      'The half turn between parallel sides',
+      '\\triangle XBP_{2}\\sim\\triangle XCC_{1}',
+      ['XB', 'XC', 'CC₁'],
+    ],
     ['supplement1-cube-kind-bdm', 'isosceles triangle', 'share leg CM', 'BM=DM', ['CB', 'CD', 'MC']],
   ] as const)('classifies %s through the traced geometry', (task, kind, reason, equation, segments) => {
     setAppLocale('en');
@@ -61,7 +67,7 @@ describe('retained section classifications through the enabled public boundary',
     expect(result.solution.steps.at(-1)?.note).toContain(reason);
     const proof = result.solution.steps.find(({ lines }) => lines.some((line) => line.includes(equation)));
     expect(proof).toBeDefined();
-    const cues = proof?.cues.flatMap((cue) => cue.kind === 'segment' ? [cue.label] : []);
+    const cues = proof?.cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []));
     expect(cues).toEqual(expect.arrayContaining([...segments]));
     expect(result.solution.steps.flatMap(({ lines }) => lines).join(' ')).not.toMatch(/k_\{|\)\^2/);
   });

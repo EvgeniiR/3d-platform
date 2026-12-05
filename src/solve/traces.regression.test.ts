@@ -556,9 +556,9 @@ describe('the trace method on the task book', () => {
     const firstCorner = steps.findIndex((step) => step.lines.includes('P_{1}\\in[A_{1}B_{1}]') && step.lines.includes('B_{1}P_{1}=D_{1}L'));
     expect(firstCorner).toBeGreaterThan(midpoint);
     expect(steps[firstCorner].note).toContain('середина его диагонали B₁D₁, то есть центр симметрии');
-    const secondCorner = steps.findIndex((step) => step.lines.includes(
-      '0<\\dfrac{\\overline{CP_{2}}}{\\overline{CC_{1}}}=\\dfrac{3}{4}<1,\\quad P_{2}\\in[CC_{1}]',
-    ));
+    const secondCorner = steps.findIndex((step) =>
+      step.lines.includes('0<\\dfrac{\\overline{CP_{2}}}{\\overline{CC_{1}}}=\\dfrac{3}{4}<1,\\quad P_{2}\\in[CC_{1}]'),
+    );
     expect(secondCorner).toBeGreaterThan(firstCorner);
     expect(secondCorner).toBeLessThan(steps.findIndex((step) => step.id === 'traces-close'));
   });

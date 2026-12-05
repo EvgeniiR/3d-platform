@@ -75,7 +75,10 @@ it('presents the real cheap library winner without losing proof coverage or inde
       const sectionVertices = new Map(projected.map((foot, index) => [foot, cycle[index]]));
       expect(sectionVertices.size).toBe(6);
       expect(Object.fromEntries(sectionVertices)).toMatchObject({ A: 'A1', B: 'B1', D: 'D', E: 'E' });
-      for (const [base, top] of [['C', 'C1'], ['F', 'F1']] as const) {
+      for (const [base, top] of [
+        ['C', 'C1'],
+        ['F', 'F1'],
+      ] as const) {
         const corner = sectionVertices.get(base);
         if (!corner) throw Error(`Missing the section vertex projected onto ${base}`);
         const midpoint = vScale(vAdd(proof.points[base], proof.points[top]), radFromRat(rat(1, 2)));

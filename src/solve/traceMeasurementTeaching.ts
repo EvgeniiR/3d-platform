@@ -118,20 +118,26 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
       const introductions = proof.applications.filter(({ introduces }) => introduces.length > 0);
       const draw = introductions.length === 1 && introductions[0].binding;
       if (
-        draw && draw.kind === 'construction.parallel-intersection' && draw.point === root.point &&
+        draw &&
+        draw.kind === 'construction.parallel-intersection' &&
+        draw.point === root.point &&
         proof.applications.some(({ binding }) => binding.kind === 'section.thales' && binding.second.includes(root.point))
-      ) return [proof.applications.map(({ id }) => id)];
+      )
+        return [proof.applications.map(({ id }) => id)];
       const view = presentationView(proof);
       const [menelaus] = view.parentsOf(view.root, 'division');
       const [membership] = view.parentsOf(view.root, 'in-plane');
       if (introductions.length === 2 && menelaus?.binding.kind === 'section.menelaus' && membership) {
         const { first, second } = menelaus.binding;
-        const initial = introductions.find(({ binding }) => binding.kind === 'construction.parallel-intersection' &&
-          (binding.point === first || binding.point === second));
+        const initial = introductions.find(
+          ({ binding }) => binding.kind === 'construction.parallel-intersection' && (binding.point === first || binding.point === second),
+        );
         const meet = introductions.find(({ binding }) => binding.kind === 'construction.line-intersection' && binding.point === root.point);
         if (initial?.binding.kind === 'construction.parallel-intersection' && meet) {
           const point = initial.binding.point;
-          const share = view.parentsOf(menelaus, 'division').find(({ outputs }) => outputs.some((claim) => claim.kind === 'division' && claim.point === point));
+          const share = view
+            .parentsOf(menelaus, 'division')
+            .find(({ outputs }) => outputs.some((claim) => claim.kind === 'division' && claim.point === point));
           if (share) return view.stages([initial], [share], [meet, membership], [view.root]);
         }
       }
@@ -142,11 +148,13 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
     const similarity = assembly.similar?.binding;
     // A three-meeting box proof can finish each construction together with its checked midpoint calculation.
     if (
-      assembly.prefixDivision && radEq(assembly.prefixDivision.t, radDiv(RAD_ONE, radFromInt(2))!) &&
+      assembly.prefixDivision &&
+      radEq(assembly.prefixDivision.t, radDiv(RAD_ONE, radFromInt(2))!) &&
       assembly.prefixMeet?.binding.kind === 'construction.line-intersection' &&
       assembly.meetX?.binding.kind === 'construction.line-intersection' &&
       assembly.shareK.binding.kind === 'section.menelaus' &&
-      assembly.root.binding.kind === 'measure.trace-meeting' && assembly.root.binding.measure === 'ratio' &&
+      assembly.root.binding.kind === 'measure.trace-meeting' &&
+      assembly.root.binding.measure === 'ratio' &&
       proof.applications.some(({ binding }) => binding.kind === 'definition.box')
     ) {
       const ids = (...roles: readonly number[]) => roles.flatMap((role) => assembly.at(role).map((app) => app.id));

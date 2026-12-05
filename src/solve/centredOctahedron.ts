@@ -42,7 +42,8 @@ export function centredOctahedron(vertices: readonly V3[], faces: readonly numbe
     radIsZero(determinant) ||
     faces.some((face) => face.length !== 3 || axes.some(({ ends }) => face.filter((vertex) => ends.includes(vertex)).length !== 1)) ||
     new Set(faces.map((face) => [...face].sort().join(','))).size !== 8
-  ) return null;
+  )
+    return null;
   return { centre, axes, determinant };
 }
 
@@ -72,12 +73,14 @@ export function centredOctahedronFaces(
   return {
     id: 'hull-faces',
     title: tr('Опорные треугольники из противоположных пар'),
-    lines: signedPlane ? [`\\pm${signedPlane}=1`] : [
-      `${origin}=${midpointNames.join('=')}`,
-      `\\left|\\det(${coordinateAxes.join(',\\;')})\\right|=${radToTex(radAbs(frame.determinant))}>0`,
-      `\\vec r=\\xi${coordinateAxes[0]}+\\eta${coordinateAxes[1]}+\\zeta${coordinateAxes[2]}`,
-      '\\pm\\xi\\pm\\eta\\pm\\zeta=1',
-    ],
+    lines: signedPlane
+      ? [`\\pm${signedPlane}=1`]
+      : [
+          `${origin}=${midpointNames.join('=')}`,
+          `\\left|\\det(${coordinateAxes.join(',\\;')})\\right|=${radToTex(radAbs(frame.determinant))}>0`,
+          `\\vec r=\\xi${coordinateAxes[0]}+\\eta${coordinateAxes[1]}+\\zeta${coordinateAxes[2]}`,
+          '\\pm\\xi\\pm\\eta\\pm\\zeta=1',
+        ],
     note: tr(
       'При каждом выборе знаков три вершины дают 1, остальные дают −1. Плоскость через целую пару проходит через общую середину, а независимость направлений помещает концы другой пары по разные стороны. У каждой грани хотя бы три вершины, значит, она берёт по одной из каждой пары. Таких треугольников 2³ = 8.',
     ),
@@ -108,7 +111,10 @@ export function boxFaceCentreCoordinates(
   if (!scene || (scene.template?.id !== 'box' && scene.template?.id !== 'cube')) return undefined;
   const figure = checkedFigureSource(scene);
   if (figure?.kind !== 'box' || figure.mode !== 'edges') return undefined;
-  const selected = selectedDefinitionClosure(scene, points.map(({ id }) => id));
+  const selected = selectedDefinitionClosure(
+    scene,
+    points.map(({ id }) => id),
+  );
   if (!selected) return undefined;
   const byId = new Map(input.allPoints?.map((point) => [point.id, point]));
   const nativeFaces = new Set<string>();

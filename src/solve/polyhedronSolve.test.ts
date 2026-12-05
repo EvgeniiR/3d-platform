@@ -169,12 +169,21 @@ describe('the answers the platform is asked for', () => {
 
   it('proves the hull of box face centers and compares two edges in the current scene', () => {
     const names = ['K', 'L', 'M', 'N', 'P', 'Q'];
-    for (const [height, halfHeight] of [['8', '4'], ['10', '5']]) {
+    for (const [height, halfHeight] of [
+      ['8', '4'],
+      ['10', '5'],
+    ]) {
       const box = templateScene('box', { a: '4', b: '6', c: height });
       const { faces } = computeFigure(box, resolveScene(box));
-      const withCentres = faces.reduce((scene, face, i) => aux(scene, names[i], {
-        kind: 'face-center', refs: face.ids, definition: 'parallelogram-diagonals',
-      }), box);
+      const withCentres = faces.reduce(
+        (scene, face, i) =>
+          aux(scene, names[i], {
+            kind: 'face-center',
+            refs: face.ids,
+            definition: 'parallelogram-diagonals',
+          }),
+        box,
+      );
       const scene = withPolyhedron(withCentres, names);
       const ask = (candidate: Scene) => {
         const input = inputFor(candidate, 'polyhedron-kind', scene.polyhedra[0].id);
@@ -189,7 +198,9 @@ describe('the answers the platform is asked for', () => {
       expect(coordinates.defines).toBe('O');
       expect(hull.lines).toEqual([`\\pm\\frac{x}{2}\\pm\\frac{y}{3}\\pm\\frac{z}{${halfHeight}}=1`]);
       expect(hull.note).toContain('2³ = 8');
-      expect(hull.cues.filter(({ kind }) => kind === 'polygon')).toEqual([expect.objectContaining({ label: expect.stringMatching(/^[KLMNPQ]{3}$/) })]);
+      expect(hull.cues.filter(({ kind }) => kind === 'polygon')).toEqual([
+        expect.objectContaining({ label: expect.stringMatching(/^[KLMNPQ]{3}$/) }),
+      ]);
       expect(facts.lines).toHaveLength(2);
       expect(facts.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(2);
       for (const step of solution.steps) {
@@ -200,9 +211,7 @@ describe('the answers the platform is asked for', () => {
       const bottomCentre = names[faces.findIndex((face) => face.positions.every(({ z }) => radIsZero(z)))];
       const replaceBottomCentre = (x: string): Scene => ({
         ...scene,
-        points: scene.points.map((point) => point.id === bottomCentre
-          ? { ...point, def: { kind: 'coords', x, y: '3', z: '0' } }
-          : point),
+        points: scene.points.map((point) => (point.id === bottomCentre ? { ...point, def: { kind: 'coords', x, y: '3', z: '0' } } : point)),
       });
       const independent = ask(replaceBottomCentre('2'));
       expect(independent.steps.some(({ id }) => id === 'face-centre-coordinates')).toBe(false);
@@ -234,7 +243,7 @@ describe('the answers the platform is asked for', () => {
     ]);
     const area = surface.solution.steps.at(-1)!;
     expect(area.lines[0]).toBe('S_{UVW}=\\dfrac{\\sqrt{3}}4\\cdot3^2=\\dfrac{9\\sqrt{3}}{4}');
-    const referenceFaceLabels = area.cues.flatMap((cue) => cue.kind === 'polygon' && cue.color === 'a' ? [cue.label] : []);
+    const referenceFaceLabels = area.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.color === 'a' ? [cue.label] : []));
     expect(referenceFaceLabels).toEqual(['UVW']);
     for (const { lines } of surface.solution.steps) {
       for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
@@ -251,8 +260,11 @@ describe('the answers the platform is asked for', () => {
     const changed = solve('solid-surface-area', inputFor(moved, 'solid-surface-area', id));
     if (!changed.ok) throw new Error(changed.error);
     expect(changed.solution.steps.map(({ id }) => id)).toEqual([
-      'polyhedron-tetrahedron-division-faces', 'polyhedron-division-equal-faces',
-      'polyhedron-division-face-heights', 'polyhedron-division-face-areas', 'polyhedron-surface',
+      'polyhedron-tetrahedron-division-faces',
+      'polyhedron-division-equal-faces',
+      'polyhedron-division-face-heights',
+      'polyhedron-division-face-areas',
+      'polyhedron-surface',
     ]);
     const areaFaces = changed.solution.steps[0].cues.filter(({ kind }) => kind === 'polygon');
     expect(areaFaces).toHaveLength(8);
@@ -265,8 +277,14 @@ describe('the answers the platform is asked for', () => {
 
   it('measures an oblique parallelepiped through three pairs of translated faces', () => {
     const vertices = [
-      ['A', '1', '-2', '1'], ['B', '5', '-2', '1'], ['C', '6', '1', '1'], ['D', '2', '1', '1'],
-      ['A1', '3', '-1', '5'], ['B1', '7', '-1', '5'], ['C1', '8', '2', '5'], ['D1', '4', '2', '5'],
+      ['A', '1', '-2', '1'],
+      ['B', '5', '-2', '1'],
+      ['C', '6', '1', '1'],
+      ['D', '2', '1', '1'],
+      ['A1', '3', '-1', '5'],
+      ['B1', '7', '-1', '5'],
+      ['C1', '8', '2', '5'],
+      ['D1', '4', '2', '5'],
     ];
     const scene: Scene = {
       ...templateScene('empty', {}),
@@ -287,9 +305,12 @@ describe('the answers the platform is asked for', () => {
       expect(step.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(2);
       expect(step.cues.filter(({ kind }) => kind === 'vector')).toHaveLength(2);
     }
-    const moved = { ...scene, points: scene.points.map((point) => point.id === 'B1'
-      ? { ...point, def: { kind: 'coords' as const, x: '8', y: '-1', z: '5' } }
-      : point) };
+    const moved = {
+      ...scene,
+      points: scene.points.map((point) =>
+        point.id === 'B1' ? { ...point, def: { kind: 'coords' as const, x: '8', y: '-1', z: '5' } } : point,
+      ),
+    };
     expect(solveSurface(moved).steps.some(({ id }) => id === 'polyhedron-parallelepiped-edges')).toBe(false);
   });
 
@@ -341,16 +362,19 @@ describe('the answers the platform is asked for', () => {
             const n = String(5 - Number(m));
             const scene: Scene = {
               ...original,
-              points: original.points.map((point) => point.id === id && point.def.kind === 'midpoint'
-                ? { ...point, def: { ...point.def, kind: 'ratio', m, n } }
-                : point),
+              points: original.points.map((point) =>
+                point.id === id && point.def.kind === 'midpoint' ? { ...point, def: { ...point.def, kind: 'ratio', m, n } } : point,
+              ),
             };
             const result = solve('polyhedron-kind', { ...inputFor(scene, 'polyhedron-kind', target), method: 'coordinate' });
             if (!result.ok) throw new Error(result.error);
             const { steps, answerText } = result.solution;
             expect(answerText).toBe(locale === 'ru' ? 'Многогранник UVWXYZ — октаэдр' : 'Polyhedron UVWXYZ: octahedron');
             expect(steps.map(({ id }) => id)).toEqual([
-              'tetrahedron-division-frame', 'tetrahedron-division-coordinates', 'hull-faces', 'kind-facts',
+              'tetrahedron-division-frame',
+              'tetrahedron-division-coordinates',
+              'hull-faces',
+              'kind-facts',
             ]);
             expect(steps[1].lines.some((row) => row.startsWith(id + '=') && row.includes(`\\dfrac{${m}}{5}`))).toBe(true);
             const hull = steps[2];
@@ -388,11 +412,7 @@ describe('the answers the platform is asked for', () => {
         ] as const
       ).entries()) {
         const [m, n] = shares[index];
-        scene = aux(
-          scene,
-          labels[index],
-          m === n ? { kind: 'midpoint', a: from, b: to } : { kind: 'ratio', a: from, b: to, m, n },
-        );
+        scene = aux(scene, labels[index], m === n ? { kind: 'midpoint', a: from, b: to } : { kind: 'ratio', a: from, b: to, m, n });
         const a = to + '1';
         const b = from + '1';
         scene = aux(
@@ -447,11 +467,27 @@ describe('the answers the platform is asked for', () => {
       }
     }
 
-    const isoscelesShares = [['1', '1'], ['1', '2'], ['2', '1']] as const;
+    const isoscelesShares = [
+      ['1', '1'],
+      ['1', '2'],
+      ['2', '1'],
+    ] as const;
     for (const shares of [
-      [['1', '1'], ['1', '1'], ['1', '1']],
-      [['2', '3'], ['2', '3'], ['2', '3']],
-      [['2', '3'], ['1', '2'], ['1', '3']],
+      [
+        ['1', '1'],
+        ['1', '1'],
+        ['1', '1'],
+      ],
+      [
+        ['2', '3'],
+        ['2', '3'],
+        ['2', '3'],
+      ],
+      [
+        ['2', '3'],
+        ['1', '2'],
+        ['1', '3'],
+      ],
       isoscelesShares,
     ] as const) {
       const scene = build(shares);
@@ -481,7 +517,14 @@ describe('the answers the platform is asked for', () => {
         expect(conclusion.lines).toContain(String.raw`KL=LM=MK=\dfrac{6}{2}=3`);
       }
       if (shares === isoscelesShares) {
-        expect(conclusion.lines.map((line) => line.split('=').at(-1)?.replace(String.raw`\end{aligned}`, ''))).toEqual(['7', '16', '7']);
+        expect(
+          conclusion.lines.map((line) =>
+            line
+              .split('=')
+              .at(-1)
+              ?.replace(String.raw`\end{aligned}`, ''),
+          ),
+        ).toEqual(['7', '16', '7']);
         expect(conclusion.note).toContain('У основания есть стороны разной длины');
       }
       for (const step of steps) {

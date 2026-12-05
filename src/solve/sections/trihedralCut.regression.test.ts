@@ -236,9 +236,7 @@ it.each([
       expect(steps[0].note).toContain(`A₁K/A₁A = ${clipShare}`);
       expect(steps[1].note).toContain(locale === 'en' ? 'intercept theorem' : 'теореме Фалеса');
       expect(steps[1].note).toContain('KP₂ ∥ A₁B');
-      expect(steps[1].cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(
-        expect.arrayContaining(['KP₂', 'A₁B']),
-      );
+      expect(steps[1].cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(expect.arrayContaining(['KP₂', 'A₁B']));
       expect(steps[2].note).toContain(locale === 'en' ? 'equilateral' : 'равносторонний');
 
       const area = steps[3];

@@ -42,9 +42,7 @@ export function extendNativeDiagonalRightAngle(g: TraceBoundaryBuilder, cycle: C
   let facts: ReturnType<typeof nativeParallelFacts> | undefined;
   for (const [index, start] of cycle.entries()) {
     const end = cycle[(index + 1) % cycle.length];
-    const face = g.native.find(
-      (ring) => ring.length === 4 && ring.includes(start) && ring[(ring.indexOf(start) + 2) % 4] === end,
-    );
+    const face = g.native.find((ring) => ring.length === 4 && ring.includes(start) && ring[(ring.indexOf(start) + 2) % 4] === end);
     if (!face) continue;
     const plane = g.facePlane(face);
     const adjacent: LineRef[] = [
@@ -60,10 +58,7 @@ export function extendNativeDiagonalRightAngle(g: TraceBoundaryBuilder, cycle: C
     );
     if (!perpendicular || perpendicular.kind !== 'line-perp-plane') continue;
     const line = g.contain([start, end], plane);
-    g.s.add({ kind: 'perpendicular.plane-direction', normal: perpendicular.line, line, plane }, [
-      perpendicular,
-      contained(line, plane),
-    ]);
+    g.s.add({ kind: 'perpendicular.plane-direction', normal: perpendicular.line, line, plane }, [perpendicular, contained(line, plane)]);
     return;
   }
 }

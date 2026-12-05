@@ -31,8 +31,8 @@ const sameEnds = (line: LineRef, a: string, b: string) => line.includes(a) && li
 const interior = (share: Rad) => radSign(share) > 0 && radSign(radSub(RAD_ONE, share)) > 0;
 
 function divisionShare(premises: SemanticInference['premises'], point: string, from: string, to: string) {
-  const division = premises.find(({ claim }) =>
-    claim.kind === 'division' && claim.point === point && sameEnds([claim.a, claim.b], from, to),
+  const division = premises.find(
+    ({ claim }) => claim.kind === 'division' && claim.point === point && sameEnds([claim.a, claim.b], from, to),
   )?.claim;
   return division?.kind === 'division' ? (division.a === from ? division.t : radSub(RAD_ONE, division.t)) : undefined;
 }
@@ -51,14 +51,22 @@ function directParallelRatio(
   const shareRef = goal.premises.find(({ claim }) => claim.kind === 'division' && claim.point === target.point);
   const theorem = shareRef && inferences.get(shareRef.evidence.app);
   if (theorem?.binding.kind !== 'section.thales' || !node.owners.includes(theorem.owner)) return;
-  const { apex, first: [a, b], second: [p, q] } = theorem.binding;
-  const [outer, endpoint] = drawing.through === p && drawing.point === q ? [a, b] :
-    drawing.through === q && drawing.point === p ? [b, a] : [];
+  const {
+    apex,
+    first: [a, b],
+    second: [p, q],
+  } = theorem.binding;
+  const [outer, endpoint] =
+    drawing.through === p && drawing.point === q ? [a, b] : drawing.through === q && drawing.point === p ? [b, a] : [];
   if (!outer || !endpoint || !sameEnds(drawing.direction, outer, endpoint) || !sameEnds(drawing.carrier, apex, endpoint)) return;
   if (!sameEnds([target.a, target.b], apex, endpoint)) return;
-  const membership = node.inferences.find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.plane === target.plane && binding.point === target.point &&
-    binding.through === drawing.through && sameEnds(binding.direction, outer, endpoint),
+  const membership = node.inferences.find(
+    ({ binding }) =>
+      binding.kind === 'section.parallel-membership' &&
+      binding.plane === target.plane &&
+      binding.point === target.point &&
+      binding.through === drawing.through &&
+      sameEnds(binding.direction, outer, endpoint),
   );
   if (!membership) return;
   const t = divisionShare(goal.premises, target.point, apex, endpoint);
@@ -76,11 +84,24 @@ function directParallelRatio(
     note: strict
       ? tr(
           'Пусть α — секущая плоскость. В треугольнике {{0}} параллель к {{1}} через {{2}} даёт {{3}} и лежит в α. Вершина {{4}} лежит на {{1}}, которая параллельна α, поэтому {{3}} — единственное пересечение {{5}} с α. Доли равны по подобию.',
-          [plain([apex, outer, endpoint]), plain(drawing.direction), plain([drawing.through]), plain([drawing.point]), plain([endpoint]), plain(drawing.carrier)],
+          [
+            plain([apex, outer, endpoint]),
+            plain(drawing.direction),
+            plain([drawing.through]),
+            plain([drawing.point]),
+            plain([endpoint]),
+            plain(drawing.carrier),
+          ],
         )
       : tr(
           'В треугольнике {{0}} проводим через {{1}} параллель к {{2}} до стороны {{3}}. Эта прямая лежит и в секущей плоскости, поэтому её пересечение {{4}} со стороной — искомая точка. По подобию находим долю отрезка.',
-          [plain([apex, outer, endpoint]), plain([drawing.through]), plain(drawing.direction), plain(drawing.carrier), plain([drawing.point])],
+          [
+            plain([apex, outer, endpoint]),
+            plain([drawing.through]),
+            plain(drawing.direction),
+            plain(drawing.carrier),
+            plain([drawing.point]),
+          ],
         ),
     lines: [
       `${polygon([drawing.through, drawing.point])}\\parallel ${polygon(drawing.direction)},\\quad ${polygon([drawing.point])}\\in ${strict ? '\\alpha' : names.plane(target.plane, true)}`,

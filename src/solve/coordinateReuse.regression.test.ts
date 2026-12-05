@@ -205,9 +205,7 @@ describe('mixed product through the printed cross product', () => {
     expect(radIsZero(vTriple(vSub(c.position, a.position), u, v))).toBe(true);
     const mixed = step(solution, 'mixed-product');
     expect(mixed.lines[0]).toBe('\\vec{a}\\times\\vec{b}=' + vecToTex(v3int(0, 0, -1)) + '\\ne 0');
-    expect(mixed.lines.at(-1)).toContain(
-      '\\begin{vmatrix}0 & 2 & 0\\\\' + radToTex(x) + ' & 1 & 0\\\\1 & 0 & 0\\end{vmatrix}=0',
-    );
+    expect(mixed.lines.at(-1)).toContain('\\begin{vmatrix}0 & 2 & 0\\\\' + radToTex(x) + ' & 1 & 0\\\\1 & 0 & 0\\end{vmatrix}=0');
     const point = vScale(u, parseExact('2'));
     const meeting = step(solution, 'meeting-point');
     expect(meeting.lines.at(-2)).toMatch(/=2$/);

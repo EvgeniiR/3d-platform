@@ -205,9 +205,9 @@ Iterate on related unit files and affected regression or integration files, then
 `npm test` gate when the work is complete. After a correction, recheck failures and affected
 contracts; do not repeat a whole successful sequence. Broad sweeps remain available through
 `test:deep` and the CI workflow's manual deep dispatch. Selecting projects excludes expensive
-files before collection; it does not thin a sweep or weaken an assertion. Every test and hook
-has a 60 s budget (`vitest.config.ts`); a longer sweep states its own timeout. The default pool
-uses at most eight workers to bound duplicate solver caches and database memory; Vitest's
+files before collection; it does not thin a sweep or weaken an assertion. The default budget
+is 60 s, with 120 s per test in CI to allow for slower runners. A longer sweep states its own
+timeout. The default pool uses at most eight workers to bound duplicate solver caches and database memory; Vitest's
 `--maxWorkers` overrides it for a dedicated run.
 
 A regression sweep that samples a larger domain in the default tier states its reduction beside its

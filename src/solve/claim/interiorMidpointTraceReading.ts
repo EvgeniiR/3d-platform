@@ -41,9 +41,9 @@ export function interiorMidpointTraceGroups(
   if (triangles.length !== 2 || !triangles.every(({ binding }) => binding.first.includes(seed))) return;
   const [a, b] = [diagonal.binding.a, diagonal.binding.b];
   const rearDiagonal = triangles[0].binding.knownSecond;
-  const frame = view.bound('section.parallelogram').find(({ binding }) =>
-    [a, b, ...rearDiagonal].every((point) => binding.cycle.includes(point)),
-  );
+  const frame = view
+    .bound('section.parallelogram')
+    .find(({ binding }) => [a, b, ...rearDiagonal].every((point) => binding.cycle.includes(point)));
   const tail = [[view.root]];
   if (goal.kind === 'section.area-goal') {
     const area = view.parentsOf(view.root, 'polygon-area-sq').find(({ binding }) => binding.kind === 'section.area-parallelogram');
@@ -85,8 +85,12 @@ export function interiorMidpointSideReading(
   const [first, second] = area.premises.filter(({ claim }) => claim.kind === 'length-sq');
   const transfer = parent(second);
   const equality = parent(transfer?.premises.find(({ claim }) => claim.kind === 'equal-directed-segments'));
-  if (transfer?.binding.kind !== 'metric.equal-segment' || !node.owners.includes(transfer.owner) ||
-      equality?.binding.kind !== 'section.parallelogram') return;
+  if (
+    transfer?.binding.kind !== 'metric.equal-segment' ||
+    !node.owners.includes(transfer.owner) ||
+    equality?.binding.kind !== 'section.parallelogram'
+  )
+    return;
   const parallels = equality.premises.filter(({ claim }) => claim.kind === 'parallel-directions');
   if (parallels.length !== 2 || parallels.some((premise) => parent(premise)?.binding.kind !== 'position.parallel-plane-traces')) return;
   const opposite = transfer.premises.find(({ claim }) => claim.kind === 'length-sq');
@@ -99,8 +103,13 @@ export function interiorMidpointSideReading(
     const legs = measurement.premises.flatMap(({ claim }) => (claim.kind === 'length-sq' ? [claim] : []));
     const edgePart = measurement.premises.find((premise) => parent(premise)?.binding.kind === 'metric.division-length');
     const division = parent(edgePart)?.premises.find(({ claim }) => claim.kind === 'division')?.claim;
-    if (legs.length !== 2 || edgePart?.claim.kind !== 'length-sq' || division?.kind !== 'division' ||
-        ![division.a, division.b].includes(at)) return;
+    if (
+      legs.length !== 2 ||
+      edgePart?.claim.kind !== 'length-sq' ||
+      division?.kind !== 'division' ||
+      ![division.a, division.b].includes(at)
+    )
+      return;
     const share = radAbs(at === division.a ? division.t : radSub(RAD_ONE, division.t));
     const part = edgePart.claim.segment;
     const edge: LineRef = [at, division.a === at ? division.b : division.a];
@@ -171,14 +180,21 @@ export function interiorMidpointTraceReading(
     )?.binding;
     const native = midline?.kind === 'section.thales-converse' ? midline.first : null;
     const diagonal: LineRef = [construct.a, construct.b];
-    const rearDiagonal = original.find(({ binding }) => binding.kind === 'section.triangle-scale' && binding.first.includes(point))?.binding;
-    const comparisonFrame = rearDiagonal?.kind === 'section.triangle-scale'
-      ? original.find(({ binding }) => binding.kind === 'section.parallelogram' &&
-          [...diagonal, ...rearDiagonal.knownSecond].every((end) => binding.cycle.includes(end)))?.binding
-      : undefined;
-    const oppositeDiagonal = comparisonFrame?.kind === 'section.parallelogram' && rearDiagonal?.kind === 'section.triangle-scale'
-      ? rearDiagonal.knownSecond
-      : undefined;
+    const rearDiagonal = original.find(
+      ({ binding }) => binding.kind === 'section.triangle-scale' && binding.first.includes(point),
+    )?.binding;
+    const comparisonFrame =
+      rearDiagonal?.kind === 'section.triangle-scale'
+        ? original.find(
+            ({ binding }) =>
+              binding.kind === 'section.parallelogram' &&
+              [...diagonal, ...rearDiagonal.knownSecond].every((end) => binding.cycle.includes(end)),
+          )?.binding
+        : undefined;
+    const oppositeDiagonal =
+      comparisonFrame?.kind === 'section.parallelogram' && rearDiagonal?.kind === 'section.triangle-scale'
+        ? rearDiagonal.knownSecond
+        : undefined;
     const note =
       midline?.kind === 'section.thales-converse'
         ? tr(
@@ -192,9 +208,10 @@ export function interiorMidpointTraceReading(
           ]);
     return {
       title: tr('{{0}} — середина отрезка {{1}}', [plain([point]), plain([construct.a, construct.b])]),
-      note: oppositeDiagonal && comparisonFrame?.kind === 'section.parallelogram'
-        ? `${note} ${tr('Диагонали граней {{0}} и {{1}} — противоположные стороны параллелограмма {{2}}, поэтому они равны.', [plain(diagonal), plain(oppositeDiagonal), plain(comparisonFrame.cycle)])}`
-        : note,
+      note:
+        oppositeDiagonal && comparisonFrame?.kind === 'section.parallelogram'
+          ? `${note} ${tr('Диагонали граней {{0}} и {{1}} — противоположные стороны параллелограмма {{2}}, поэтому они равны.', [plain(diagonal), plain(oppositeDiagonal), plain(comparisonFrame.cycle)])}`
+          : note,
       lines: [
         ...(native
           ? [`${polygon(first)}=\\tfrac12${polygon(native)}`]
@@ -238,12 +255,16 @@ export function interiorMidpointTraceReading(
   const reversed = radSign(similarity) < 0 && radSign(native) < 0;
   const note = [
     tr('Следы на противоположных гранях параллельны. Треугольники {{0}} и {{1}} подобны по параллельным сторонам.', [
-      plain(first), plain(second),
+      plain(first),
+      plain(second),
     ]),
     ...(reversed
-      ? [tr('Направления {{0}} и {{1}} противоположны. Соответствующие стороны {{2}} и {{3}} также направлены противоположно. Рёбра {{4}} и {{5}} имеют противоположные направления.', [
-          plain(knownFirst), plain(knownSecond), plain(rise), plain(reference), plain(rear), plain(edge),
-        ])]
+      ? [
+          tr(
+            'Направления {{0}} и {{1}} противоположны. Соответствующие стороны {{2}} и {{3}} также направлены противоположно. Рёбра {{4}} и {{5}} имеют противоположные направления.',
+            [plain(knownFirst), plain(knownSecond), plain(rise), plain(reference), plain(rear), plain(edge)],
+          ),
+        ]
       : []),
   ].join(' ');
   const complement = radSub(RAD_ONE, share.t);

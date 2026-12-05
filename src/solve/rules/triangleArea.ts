@@ -222,7 +222,11 @@ function alternatePrismTriangle(figure: ProofSnapshot['figure'], triangle: Tripl
   });
   if (!projected.every((point) => point !== undefined)) return false;
   const [a, b, c] = projected;
-  return !!(regularShortChordRole(figure.bottom, [a, b]) && regularShortChordRole(figure.bottom, [b, c]) && regularShortChordRole(figure.bottom, [c, a]));
+  return !!(
+    regularShortChordRole(figure.bottom, [a, b]) &&
+    regularShortChordRole(figure.bottom, [b, c]) &&
+    regularShortChordRole(figure.bottom, [c, a])
+  );
 }
 
 /** The median in an isosceles triangle gives the altitude; its midpoint need not be a new named object. */
@@ -256,7 +260,14 @@ export const areaIsosceles = makeRule({
         !sharedLegs &&
         !isoscelesPrismDiagonals(index, vertex, [a, b]) &&
         (holds(view.snapshot, { kind: 'equal-length', first: [a, b], second: [vertex, a] }) ||
-          !congruentCornerCutObligation(view.snapshot, [[vertex, a], [vertex, b]], view.spend))
+          !congruentCornerCutObligation(
+            view.snapshot,
+            [
+              [vertex, a],
+              [vertex, b],
+            ],
+            view.spend,
+          ))
       )
         continue;
       yield {

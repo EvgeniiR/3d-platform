@@ -75,7 +75,10 @@ export function polyhedronKindSteps(
   /** How the polyhedron is called on the drawing: the letters of its vertices. */
   name: string,
   centred: CentredOctahedron | null = centredOctahedron(vertices, faces),
-  centreName = freshPointName(vertices.map((position, i) => ({ id: String(i), name: labels[i].display, position })), ['O', 'T']),
+  centreName = freshPointName(
+    vertices.map((position, i) => ({ id: String(i), name: labels[i].display, position })),
+    ['O', 'T'],
+  ),
   box?: ReturnType<typeof boxFaceCentreCoordinates>,
   variables?: CoordinateSymbols,
   frame?: TetrahedronDivisionKindCoordinates,
@@ -125,11 +128,14 @@ export function polyhedronKindSteps(
     faces: plural(faces.length, tr('{{0}} грань', [faces.length]), tr('{{0}} грани', [faces.length]), tr('{{0}} граней', [faces.length])),
   };
   const noncentredOctahedron = !centred && (kind.code === 'octahedron' || kind.code === 'regular-octahedron');
-  const bipyramid = noncentredOctahedron ? squareBipyramidStep(vertices, faces, labels, positions, centreName, frame ? undefined : variables) : undefined;
+  const bipyramid = noncentredOctahedron
+    ? squareBipyramidStep(vertices, faces, labels, positions, centreName, frame ? undefined : variables)
+    : undefined;
   const witnessed = noncentredOctahedron && !bipyramid ? octahedronFacetStep(vertices, faces, labels, positions) : undefined;
   const hull: SolutionStep = centred
     ? centredOctahedronFaces(centred, centreName, vertices, labels, box)
-    : (bipyramid ?? witnessed ?? {
+    : (bipyramid ??
+      witnessed ?? {
         id: 'hull-faces',
         title: tr('Грани многогранника'),
         lines: listed,
@@ -299,14 +305,14 @@ export function polyhedronKindSteps(
         ];
       }
       if (bipyramid && kind.code === 'octahedron') {
-        note = tr('Две пирамиды на общем квадрате образуют октаэдр. Два выделенных ребра имеют разную длину, поэтому октаэдр неправильный.');
+        note = tr(
+          'Две пирамиды на общем квадрате образуют октаэдр. Два выделенных ребра имеют разную длину, поэтому октаэдр неправильный.',
+        );
         break;
       }
       if (witnessed && kind.code === 'octahedron') {
         const opposite = labels.flatMap((a, first) =>
-          labels.slice(first + 1).flatMap((b, index) =>
-            seen.has(`${first}|${first + index + 1}`) ? [] : [a.display + b.display],
-          ),
+          labels.slice(first + 1).flatMap((b, index) => (seen.has(`${first}|${first + index + 1}`) ? [] : [a.display + b.display])),
         );
         note = tr(
           'Каждая из шести точек — вершина треугольной грани. По таблице граней все пары, кроме {{0}}, образуют рёбра. У каждой вершины четыре ребра. Два выделенных ребра имеют разную длину, поэтому октаэдр неправильный.',
@@ -416,13 +422,17 @@ export function polyhedronKindSteps(
     if (sides.some(([u, v], index) => radSign(vDot(normal, vCross(vec(u, v), vec(v, base[(index + 2) % base.length])))) !== 1)) {
       throw new Error('Prism base vertices are not in strict convex order');
     }
-    const supportRows = unequalSide ? [firstSide, unequalSide].map(([u, v]) => {
-      const signedAreas = base.filter((w) => w !== u && w !== v).map((w) => vDot(normal, vCross(vec(u, v), vec(u, w))));
-      const minimum = signedAreas.reduce((least, value) => (radCmp(value, least) < 0 ? value : least));
-      if (radSign(minimum) !== 1) throw new Error('Decisive prism edge is not a strict supporting line');
-      return `m_{${edgeName(u, v)}}=${radToTex(minimum)}>0`;
-    }) : [];
-    const corners = tr('Каждая вершина тела в опорной плоскости является вершиной основания. Основание — {{0}}.', [polygonName(base.length)]);
+    const supportRows = unequalSide
+      ? [firstSide, unequalSide].map(([u, v]) => {
+          const signedAreas = base.filter((w) => w !== u && w !== v).map((w) => vDot(normal, vCross(vec(u, v), vec(u, w))));
+          const minimum = signedAreas.reduce((least, value) => (radCmp(value, least) < 0 ? value : least));
+          if (radSign(minimum) !== 1) throw new Error('Decisive prism edge is not a strict supporting line');
+          return `m_{${edgeName(u, v)}}=${radToTex(minimum)}>0`;
+        })
+      : [];
+    const corners = tr('Каждая вершина тела в опорной плоскости является вершиной основания. Основание — {{0}}.', [
+      polygonName(base.length),
+    ]);
     prismSteps.push({
       id: 'prism-base-order-1',
       title: tr('Стороны основания'),
@@ -435,13 +445,15 @@ export function polyhedronKindSteps(
         : corners,
       cues: [
         baseCues[0],
-        ...(unequalSide ? [firstSide, unequalSide].map(([u, v], index): Cue => ({
-          kind: 'segment',
-          from: vertices[u],
-          to: vertices[v],
-          color: index === 0 ? 'a' : 'b',
-          label: labels[u].display + labels[v].display,
-        })) : []),
+        ...(unequalSide
+          ? [firstSide, unequalSide].map(([u, v], index): Cue => ({
+              kind: 'segment',
+              from: vertices[u],
+              to: vertices[v],
+              color: index === 0 ? 'a' : 'b',
+              label: labels[u].display + labels[v].display,
+            }))
+          : []),
       ],
     });
 

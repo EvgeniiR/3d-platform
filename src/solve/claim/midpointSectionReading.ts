@@ -286,7 +286,9 @@ function centralHexagonRoles(lookup: (id: string) => Inference | undefined, all:
     if (at < 0 || cycle[(at + 3) % 6] !== b.second) return [];
     const introduced = all.some(({ binding }) => binding.kind === 'construction.midpoint' && binding.point === b.second);
     if (!introduced) return [];
-    const membership = boundary.premises.find(({ claim }) => claim.kind === 'in-plane' && claim.point === b.second && claim.plane === plane);
+    const membership = boundary.premises.find(
+      ({ claim }) => claim.kind === 'in-plane' && claim.point === b.second && claim.plane === plane,
+    );
     const inPlane = membership && lookup(membership.evidence.app);
     if (!inPlane) return [];
     return [{ app, centre: b.centre, pair: [b.first, b.second] as LineRef, edge: [d, e] as LineRef, inPlane }];
@@ -294,7 +296,9 @@ function centralHexagonRoles(lookup: (id: string) => Inference | undefined, all:
   if (reflections.length !== 3 || new Set(reflections.flatMap(({ pair }) => pair)).size !== 6) return;
   const centre = reflections[0].centre;
   if (reflections.some((reflection) => reflection.centre !== centre)) return;
-  const lead = all.find(({ binding }) => binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === centre);
+  const lead = all.find(
+    ({ binding }) => binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === centre,
+  );
   if (lead?.binding.kind !== 'section.parallel-membership') return;
   const { through, direction } = lead.binding;
   const checkedAncestors = new Map<string, Inference>();
@@ -401,7 +405,9 @@ export function centralHexagonReading(
           reflections.map(({ edge }) => plain(edge)).join(', '),
         ],
       ),
-      lines: reflections.map(({ pair: [a, b] }) => tex([a, centre]) + '=' + tex([centre, b]) + ',\\quad ' + tex([centre]) + '\\in[' + tex([a, b]) + ']'),
+      lines: reflections.map(
+        ({ pair: [a, b] }) => tex([a, centre]) + '=' + tex([centre, b]) + ',\\quad ' + tex([centre]) + '\\in[' + tex([a, b]) + ']',
+      ),
       introduces: true,
     });
 }

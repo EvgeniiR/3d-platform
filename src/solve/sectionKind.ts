@@ -375,24 +375,25 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
       : [];
   const label = polygonKindLabel(kind);
   const rightCorner = n === 3 ? kind.rightAngles[0] : undefined;
-  const rightAngleCues: Cue[] = rightCorner === undefined
-    ? []
-    : [
-        ...[prev(rightCorner), (rightCorner + 1) % n].map((other): Cue => ({
-          kind: 'segment',
-          from: polygon[rightCorner],
-          to: polygon[other],
-          label: labels[rightCorner].display + labels[other].display,
-          color: 'a',
-        })),
-        {
-          kind: 'angle',
-          at: polygon[rightCorner],
-          toward1: polygon[prev(rightCorner)],
-          toward2: polygon[(rightCorner + 1) % n],
-          color: 'b',
-        },
-      ];
+  const rightAngleCues: Cue[] =
+    rightCorner === undefined
+      ? []
+      : [
+          ...[prev(rightCorner), (rightCorner + 1) % n].map((other): Cue => ({
+            kind: 'segment',
+            from: polygon[rightCorner],
+            to: polygon[other],
+            label: labels[rightCorner].display + labels[other].display,
+            color: 'a',
+          })),
+          {
+            kind: 'angle',
+            at: polygon[rightCorner],
+            toward1: polygon[prev(rightCorner)],
+            toward2: polygon[(rightCorner + 1) % n],
+            color: 'b',
+          },
+        ];
   const decided: SolutionStep = {
     id: 'section-kind',
     title: tr('Вид сечения'),

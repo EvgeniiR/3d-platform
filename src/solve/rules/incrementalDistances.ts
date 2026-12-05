@@ -49,7 +49,8 @@ function* projectedEdgeDistance(
       const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((point) => cycle.includes(point)));
       if (!ground) continue;
       const normalAt = (end: string) => index.structure.normals.find(({ line, ring }) => ring === cycle && line.includes(end));
-      const first = normalAt(division.a), second = normalAt(division.b);
+      const first = normalAt(division.a),
+        second = normalAt(division.b);
       if (!first || !second || first.foot === 'centre' || second.foot === 'centre') continue;
       const [a, b] = [first.foot, second.foot];
       const corner = base.includes(a) ? b : a;
@@ -94,7 +95,9 @@ function* projectedEdgeDistance(
         planarFoot,
       ]);
       yield row({ kind: 'metric.pythagoras', at: projection, a: goal.point, b: foot }, [
-        orthogonal(vertical, altitude), length(vertical), length(altitude),
+        orthogonal(vertical, altitude),
+        length(vertical),
+        length(altitude),
       ]);
       if (equilateral) {
         yield row({ kind: 'metric.altitude-sine', point: projection, foot, at: onSide, reference: corner, line: base }, [
@@ -104,7 +107,9 @@ function* projectedEdgeDistance(
           length([onSide, projection]),
         ]);
         yield row({ kind: 'angle.equilateral', at: onSide, a: corner, b: opposite }, [
-          length([onSide, corner]), length([onSide, opposite]), length([corner, opposite]),
+          length([onSide, corner]),
+          length([onSide, opposite]),
+          length([corner, opposite]),
         ]);
       } else {
         yield row({ kind: 'metric.right-triangle-offset-altitude', point: projection, a: onSide, b: opposite, right: corner, foot }, [
@@ -118,22 +123,28 @@ function* projectedEdgeDistance(
         ]);
       }
       yield row({ kind: 'projection.foot-plane', point: goal.point, foot: projection, plane: ground }, [
-        member(projection, ground), normal(vertical, ground),
+        member(projection, ground),
+        normal(vertical, ground),
       ]);
       yield row({ kind: 'perpendicular.parallel-normal', line: vertical, normal: lateral, plane: ground }, [
-        { kind: 'parallel-directions', first: vertical, second: lateral }, normal(lateral, ground),
+        { kind: 'parallel-directions', first: vertical, second: lateral },
+        normal(lateral, ground),
       ]);
       yield row({ kind: 'perpendicular.plane-direction', normal: vertical, line: altitude, plane: ground }, [
-        normal(vertical, ground), { kind: 'line-in-plane', line: altitude, plane: ground },
+        normal(vertical, ground),
+        { kind: 'line-in-plane', line: altitude, plane: ground },
       ]);
       yield row({ kind: 'metric.equal-segment', first: lateral, second: vertical }, [
-        { kind: 'equal-directed-segments', first: [goal.point, projection], second: lateral }, length(lateral),
+        { kind: 'equal-directed-segments', first: [goal.point, projection], second: lateral },
+        length(lateral),
       ]);
-      yield row({ kind: radEq(division.t, radDiv(RAD_ONE, radFromInt(2))!) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer', ...pair }, [
-        translation,
-        division,
-        { kind: 'division', point: projection, a, b, t: division.t },
-      ]);
+      yield row(
+        {
+          kind: radEq(division.t, radDiv(RAD_ONE, radFromInt(2))!) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer',
+          ...pair,
+        },
+        [translation, division, { kind: 'division', point: projection, a, b, t: division.t }],
+      );
       return;
     }
   }
@@ -424,17 +435,19 @@ function* divisionScales(
         if (goal.point === point) {
           // A divided side ending in the target plane can reuse a native regular-polygon
           // altitude. Open it before committing to the general triangle of the divided point.
-          const useSideAltitude = record.origin === 'given' && rings.some(({ cycle, regular }) => {
-            const at = cycle.indexOf(a);
-            if (!regular || cycle.length !== 6 || at < 0) return false;
-            const adjacent = [cycle[(at + cycle.length - 1) % cycle.length], cycle[(at + 1) % cycle.length]];
-            return adjacent.includes(b) && adjacent.some((end) => end !== b && inPlane(end));
-          });
-          yield row({ kind: 'distance.share-scale', point, a, b, plane: goal.plane }, [
-            member(a, goal.plane),
-            division,
-            { kind: 'distance-sq', point: b, plane: goal.plane },
-          ], useSideAltitude ? true : undefined);
+          const useSideAltitude =
+            record.origin === 'given' &&
+            rings.some(({ cycle, regular }) => {
+              const at = cycle.indexOf(a);
+              if (!regular || cycle.length !== 6 || at < 0) return false;
+              const adjacent = [cycle[(at + cycle.length - 1) % cycle.length], cycle[(at + 1) % cycle.length]];
+              return adjacent.includes(b) && adjacent.some((end) => end !== b && inPlane(end));
+            });
+          yield row(
+            { kind: 'distance.share-scale', point, a, b, plane: goal.plane },
+            [member(a, goal.plane), division, { kind: 'distance-sq', point: b, plane: goal.plane }],
+            useSideAltitude ? true : undefined,
+          );
         }
         if (goal.point === b)
           yield row({ kind: 'distance.affine-scale', point, a, b, plane: goal.plane, inverse: true }, [
@@ -457,7 +470,10 @@ function* regularSideDivisionDistance(view: IncrementalGeometryView, goal: Plane
   const inPlane = (point: string) => holds(snapshot, member(point, goal.plane) as Extract<ClaimPattern, { kind: 'in-plane' }>);
   for (const division of definitionWitnesses(goal.point, record.definition)) {
     if (division.kind !== 'division' || radSign(division.t) <= 0 || radSign(radSub(RAD_ONE, division.t)) <= 0) continue;
-    for (const [corner, vertex] of [[division.a, division.b], [division.b, division.a]]) {
+    for (const [corner, vertex] of [
+      [division.a, division.b],
+      [division.b, division.a],
+    ]) {
       if (!inPlane(corner) || inPlane(vertex)) continue;
       for (const { cycle, regular } of index.structure.rings) {
         const at = cycle.indexOf(corner);
@@ -467,7 +483,9 @@ function* regularSideDivisionDistance(view: IncrementalGeometryView, goal: Plane
         const sideEnd = neighbours.find((point) => point !== vertex && inPlane(point));
         if (!sideEnd) continue;
         const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((point) => cycle.includes(point)));
-        const lateral = index.structure.normals.find(({ foot, line, ring }) => foot === sideEnd && ring === cycle && line.every(inPlane))?.line;
+        const lateral = index.structure.normals.find(
+          ({ foot, line, ring }) => foot === sideEnd && ring === cycle && line.every(inPlane),
+        )?.line;
         const side = canonicalLine([corner, sideEnd]);
         const reference = regularAltitudeFoot(cycle, vertex, side);
         if (!ground || !lateral || !reference) continue;
@@ -482,27 +500,49 @@ function* regularSideDivisionDistance(view: IncrementalGeometryView, goal: Plane
           request: { kind: 'definition', definition: { kind: 'division', a: corner, b: outside, t }, preferredName: 'H', structural: true },
         };
         if (!foot) continue;
-        const fullHeight = canonicalLine([vertex, outside]), height = canonicalLine([goal.point, foot]);
+        const fullHeight = canonicalLine([vertex, outside]),
+          height = canonicalLine([goal.point, foot]);
         yield row({ kind: 'distance.perpendicular', point: goal.point, foot, plane: goal.plane }, [
-          member(foot, goal.plane), normal(height, goal.plane), length(height),
+          member(foot, goal.plane),
+          normal(height, goal.plane),
+          length(height),
         ]);
-        yield row({ kind: 'similarity.parallel-division', vertex: corner, first: vertex, second: outside, point: goal.point, image: foot }, [
-          division, { kind: 'division', point: foot, a: corner, b: outside, t }, length(fullHeight),
-        ]);
+        yield row(
+          { kind: 'similarity.parallel-division', vertex: corner, first: vertex, second: outside, point: goal.point, image: foot },
+          [division, { kind: 'division', point: foot, a: corner, b: outside, t }, length(fullHeight)],
+        );
         yield row({ kind: 'perpendicular.parallel-normal', line: height, normal: fullHeight, plane: goal.plane }, [
-          { kind: 'parallel-directions', first: height, second: fullHeight }, normal(fullHeight, goal.plane),
+          { kind: 'parallel-directions', first: height, second: fullHeight },
+          normal(fullHeight, goal.plane),
         ]);
         yield row({ kind: 'regular.side-altitude', cycle, vertex, side, foot: outside }, [
-          { kind: 'regular-polygon', cycle }, { kind: 'division', point: outside, ...reference }, on(outside, side), length(side),
+          { kind: 'regular-polygon', cycle },
+          { kind: 'division', point: outside, ...reference },
+          on(outside, side),
+          length(side),
         ]);
         yield row({ kind: 'perpendicular.plane-direction', normal: lateral, line: fullHeight, plane: ground }, [
-          normal(lateral, ground), { kind: 'line-in-plane', line: fullHeight, plane: ground },
+          normal(lateral, ground),
+          { kind: 'line-in-plane', line: fullHeight, plane: ground },
         ]);
-        yield row({ kind: 'perpendicular.two-directions', line: fullHeight, first: side, second: lateral, intersection: sideEnd, plane: goal.plane }, [
-          orthogonal(fullHeight, side), orthogonal(fullHeight, lateral),
-          { kind: 'line-in-plane', line: side, plane: goal.plane },
-          { kind: 'line-in-plane', line: lateral, plane: goal.plane }, on(sideEnd, side), on(sideEnd, lateral),
-        ]);
+        yield row(
+          {
+            kind: 'perpendicular.two-directions',
+            line: fullHeight,
+            first: side,
+            second: lateral,
+            intersection: sideEnd,
+            plane: goal.plane,
+          },
+          [
+            orthogonal(fullHeight, side),
+            orthogonal(fullHeight, lateral),
+            { kind: 'line-in-plane', line: side, plane: goal.plane },
+            { kind: 'line-in-plane', line: lateral, plane: goal.plane },
+            on(sideEnd, side),
+            on(sideEnd, lateral),
+          ],
+        );
         return;
       }
     }
@@ -785,7 +825,10 @@ function* skew(view: IncrementalGeometryView): IncrementalGeometryCursor {
       seen.add(key);
       if (!holds(view.snapshot(), orthogonal([p, q], first) as Extract<ClaimPattern, { kind: 'orthogonal-directions' }>)) continue;
       if (view.rules?.some(({ id }) => id === 'incidence.replace-carrier'))
-        for (const [foot, named] of [[p, first], [q, second]] as const) {
+        for (const [foot, named] of [
+          [p, first],
+          [q, second],
+        ] as const) {
           const carrier = authoredSegmentCarrier(snapshot, named);
           if (!carrier || named.includes(foot)) continue;
           // The authored subsegment and the foot lie on one carrier. No ratio along it is needed.

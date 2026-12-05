@@ -30,7 +30,9 @@ function expectHomotheticArea(solution: Solution, expected: string, reference: s
   const area = solution.steps.at(-1)!;
   expect(area.lines.join(' ')).toContain('\\lambda^2');
   expect(area.cues.filter((cue) => cue.kind === 'polygon')).toHaveLength(2);
-  expect(new Set(area.cues.flatMap((cue) => cue.kind === 'point' && cue.label ? [plainName(cue.label)] : [])).size).toBeGreaterThanOrEqual(7);
+  expect(
+    new Set(area.cues.flatMap((cue) => (cue.kind === 'point' && cue.label ? [plainName(cue.label)] : []))).size,
+  ).toBeGreaterThanOrEqual(7);
   expect(solution.answerTex?.split(' \\approx')[0]).toBe(expected);
 }
 

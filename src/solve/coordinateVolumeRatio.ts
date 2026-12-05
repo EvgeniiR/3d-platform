@@ -5,7 +5,22 @@ import { convexHullFaces } from '../geometry/hull';
 import { classifyPolygon } from '../geometry/polygonKind';
 import { polygonAreaVector } from '../geometry/section';
 import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, vecToTex } from '../math/format';
-import { RAD_ONE, radAbs, radAdd, radCmp, radDiv, radEq, radFromInt, radIsZero, radMul, radMulRat, radNeg, radSign, radSub, type Rad } from '../math/rad';
+import {
+  RAD_ONE,
+  radAbs,
+  radAdd,
+  radCmp,
+  radDiv,
+  radEq,
+  radFromInt,
+  radIsZero,
+  radMul,
+  radMulRat,
+  radNeg,
+  radSign,
+  radSub,
+  type Rad,
+} from '../math/rad';
 import { rat } from '../math/rational';
 import { v3, vCross, vDot, vEq, vIsZero, vSub, vTriple } from '../math/vec3';
 import { coordinateVolumePartition } from './coordinateVolumePartition';
@@ -150,7 +165,11 @@ function frustumPartFan(part: Body & { vertices: readonly Pt[] }, measures: Poly
     const label = points.map(({ name }) => displayName(name)).join('');
     const color: CueColor = index === 0 ? 'a' : index === 1 ? 'b' : 'aux';
     const base: Cue = { kind: 'polygon', points: polygon, label, color };
-    const vectors = [[a, c], [b, d], [apex, a]].map(([from, to]): Cue => ({
+    const vectors = [
+      [a, c],
+      [b, d],
+      [apex, a],
+    ].map(([from, to]): Cue => ({
       kind: 'vector',
       from: from.position,
       to: to.position,
@@ -167,8 +186,9 @@ function frustumPartFan(part: Body & { vertices: readonly Pt[] }, measures: Poly
     {
       id: 'frustum-part-volume-faces',
       title: tr('Три основания пирамид'),
-      lines: pieces.map(({ points: [a, b, c, d], vector }, i) =>
-        '\\vec w_' + (i + 1) + '=' + vectorTex(a, c) + '\\times ' + vectorTex(b, d) + '=' + vecToTex(vector),
+      lines: pieces.map(
+        ({ points: [a, b, c, d], vector }, i) =>
+          '\\vec w_' + (i + 1) + '=' + vectorTex(a, c) + '\\times ' + vectorTex(b, d) + '=' + vecToTex(vector),
       ),
       note: tr(
         'Лучи из вершины {{0}}, направленные внутрь тела, выходят через три грани {{1}}, {{2}} и {{3}}. Пирамиды с этими основаниями заполняют часть без перекрытий. Для четырёхугольника произведение векторов диагоналей равно сумме произведений двух треугольников, поэтому его длина — удвоенная площадь.',
@@ -180,14 +200,32 @@ function frustumPartFan(part: Body & { vertices: readonly Pt[] }, measures: Poly
       id: 'frustum-part-volume',
       title: tr('Объём отсечённой части'),
       lines: [
-        ...pieces.map(({ points, reach, product }, i) =>
-          'd_' + (i + 1) + '=\\left|\\vec w_' + (i + 1) + '\\cdot ' + vectorTex(apex, points[0]) + '\\right|' +
-          '=\\left|\\vec w_' + (i + 1) + '\\cdot ' + vecToTex(reach) + '\\right|=' + radToTex(product),
+        ...pieces.map(
+          ({ points, reach, product }, i) =>
+            'd_' +
+            (i + 1) +
+            '=\\left|\\vec w_' +
+            (i + 1) +
+            '\\cdot ' +
+            vectorTex(apex, points[0]) +
+            '\\right|' +
+            '=\\left|\\vec w_' +
+            (i + 1) +
+            '\\cdot ' +
+            vecToTex(reach) +
+            '\\right|=' +
+            radToTex(product),
         ),
-        ...sumLines('D', pieces.map(({ product }) => radToTex(product)), null),
+        ...sumLines(
+          'D',
+          pieces.map(({ product }) => radToTex(product)),
+          null,
+        ),
         'V=\\dfrac{D}{6}=\\dfrac{' + radToTex(radMulRat(volume, rat(6n))) + '}{6}=' + radToTex(volume),
       ],
-      note: tr('Модуль каждого скалярного произведения равен удвоенной площади грани, умноженной на высоту из вершины. Складываем три модуля и делим сумму на шесть.'),
+      note: tr(
+        'Модуль каждого скалярного произведения равен удвоенной площади грани, умноженной на высоту из вершины. Складываем три модуля и делим сумму на шесть.',
+      ),
       cues: [apexCue, ...pieces.flatMap(({ base, vectors }) => [base, vectors[2]])],
     },
   ];
@@ -215,13 +253,21 @@ function centeredFrustumBand(
     return [sorted[0], sorted.at(-1)!] as const;
   };
   const layers = bases.map((points) => {
-    const [lo, hi] = range(points, across), [left, right] = range(points, width);
+    const [lo, hi] = range(points, across),
+      [left, right] = range(points, width);
     const height = points[0][along];
     const side = radSub(right, left);
-    if (radIsZero(side) || !radEq(side, radSub(hi, lo)) ||
-        points.some((point) => !radEq(point[along], height) ||
+    if (
+      radIsZero(side) ||
+      !radEq(side, radSub(hi, lo)) ||
+      points.some(
+        (point) =>
+          !radEq(point[along], height) ||
           (!radEq(point[across], lo) && !radEq(point[across], hi)) ||
-          (!radEq(point[width], left) && !radEq(point[width], right)))) return null;
+          (!radEq(point[width], left) && !radEq(point[width], right)),
+      )
+    )
+      return null;
     return { center: radMulRat(radAdd(lo, hi), rat(1n, 2n)), radius: radMulRat(side, rat(1n, 2n)), side, height, left, right };
   });
   if (!layers.every((layer) => layer !== null)) return null;
@@ -237,7 +283,7 @@ function centeredFrustumBand(
 
   const section = (center: Rad): V3[] => {
     const at = (layer: typeof first, distance: Rad): V3 => {
-      const coordinate = (key: Axis) => key === along ? layer.height : key === across ? center : distance;
+      const coordinate = (key: Axis) => (key === along ? layer.height : key === across ? center : distance);
       return v3(coordinate('x'), coordinate('y'), coordinate('z'));
     };
     return [at(first, first.left), at(first, first.right), at(second, second.right), at(second, second.left)];
@@ -256,8 +302,23 @@ function centeredFrustumBand(
       title: tr('Призма между плоскостями'),
       lines: [
         centerEq + ',\\qquad ' + cutEq,
-        'd=\\left|' + radToTex(cutPoint[across]) + '-' + factorTex(first.center) + '\\right|=' + radToTex(d) + '<' + smallerRadius + '=s_2/2',
-        'S=\\dfrac{s_1+s_2}{2}h=\\dfrac{' + radToTex(first.side) + '+' + radToTex(second.side) + '}{2}\\cdot ' + radToTex(height) + '=' + radToTex(area),
+        'd=\\left|' +
+          radToTex(cutPoint[across]) +
+          '-' +
+          factorTex(first.center) +
+          '\\right|=' +
+          radToTex(d) +
+          '<' +
+          smallerRadius +
+          '=s_2/2',
+        'S=\\dfrac{s_1+s_2}{2}h=\\dfrac{' +
+          radToTex(first.side) +
+          '+' +
+          radToTex(second.side) +
+          '}{2}\\cdot ' +
+          radToTex(height) +
+          '=' +
+          radToTex(area),
         'V_* =d S=' + factorTex(d) + '\\cdot ' + factorTex(area) + '=' + radToTex(band),
       ],
       note: tr(
@@ -290,8 +351,12 @@ function frustumCutRatio(
   const firstRest = first.vertices.filter((point) => !common.some((candidate) => same(point, candidate)));
   const secondRest = second.vertices.filter((point) => !common.some((candidate) => same(point, candidate)));
   const orientation = side(firstRest[0].position);
-  if (!orientation || firstRest.some((point) => side(point.position) !== orientation) ||
-      secondRest.some((point) => side(point.position) !== -orientation)) return null;
+  if (
+    !orientation ||
+    firstRest.some((point) => side(point.position) !== orientation) ||
+    secondRest.some((point) => side(point.position) !== -orientation)
+  )
+    return null;
 
   const corners = [...firstRest, ...secondRest];
   const hull = convexHullFaces(corners);
@@ -306,7 +371,8 @@ function frustumCutRatio(
   const crossed = new Map<string, readonly [V3, V3]>();
   for (const face of faces) {
     for (let index = 0; index < face.length; index += 1) {
-      const start = face[index], end = face[(index + 1) % face.length];
+      const start = face[index],
+        end = face[(index + 1) % face.length];
       if (side(start) === side(end)) continue;
       const crossing = segmentMeetsPlane(start, end, { point: a.position, normal });
       if (!crossing.ok || crossing.where !== 'inside') return null;
@@ -366,12 +432,15 @@ function frustumCutRatio(
       .filter((step) => step.id.startsWith('polyhedron-') && !step.id.startsWith('polyhedron-supporting-planes'))
       .map((step) => ({ ...step, title: part.name + ': ' + step.title }));
   }
-  const cut = part.faces.find((face) => face.length === common.length && common.every((point) =>
-    face.some((position) => vEq(position, point.position)),
-  ));
+  const cut = part.faces.find(
+    (face) => face.length === common.length && common.every((point) => face.some((position) => vEq(position, point.position))),
+  );
   if (!cut) return null;
   const answer = '\\dfrac{' + first.volumeTex + '}{' + second.volumeTex + '}=' + radToTex(ratio);
-  const solidCues: Cue[] = [{ kind: 'body', id: first.id, color: 'a' }, { kind: 'body', id: second.id, color: 'b' }];
+  const solidCues: Cue[] = [
+    { kind: 'body', id: first.id, color: 'a' },
+    { kind: 'body', id: second.id, color: 'b' },
+  ];
   return {
     ok: true,
     solution: {
@@ -389,33 +458,43 @@ function frustumCutRatio(
             edgeRows.slice(0, 2).join(',\\qquad '),
             edgeRows.slice(2).join(',\\qquad '),
           ],
-          note: tr('Плоскость разреза задана уравнением f = 0. Она пересекает рёбра с концами разных знаков. Каждая выпуклая часть имеет своими вершинами сохранённые углы пирамиды и эти четыре пересечения. Вместе обе части заполняют усечённую пирамиду.'),
+          note: tr(
+            'Плоскость разреза задана уравнением f = 0. Она пересекает рёбра с концами разных знаков. Каждая выпуклая часть имеет своими вершинами сохранённые углы пирамиды и эти четыре пересечения. Вместе обе части заполняют усечённую пирамиду.',
+          ),
           cues: [
             ...solidCues,
             { kind: 'polygon', points: [...cut], label: common.map(({ name }) => displayName(name)).join(''), color: 'aux', filled: true },
-            ...faces.filter((face) => face.every((position) => side(position) === side(face[0]))).map((face): Cue => ({
-              kind: 'polygon', points: face, color: 'aux', label: face.map(label).join(''),
-            })),
+            ...faces
+              .filter((face) => face.every((position) => side(position) === side(face[0])))
+              .map((face): Cue => ({
+                kind: 'polygon',
+                points: face,
+                color: 'aux',
+                label: face.map(label).join(''),
+              })),
           ],
         },
         ...wholeSteps.map((step) => ({
-          ...step, lines: step.lines.map((line) => line.replace(/^V=/, 'V_0=')),
+          ...step,
+          lines: step.lines.map((line) => line.replace(/^V=/, 'V_0=')),
         })),
         ...partSteps,
         {
           id: 'volume-ratio',
           title: tr('Отношение объёмов'),
-          lines: band ? [
-            'V_h=\\dfrac{V_0}{2}=' + radToTex(band.half),
-            part.volumeTex + '=V_h-V_*=' + radToTex(band.half) + '-' + factorTex(band.band) + '=' + radToTex(partVolume),
-            complement.volumeTex + '=V_h+V_*=' + radToTex(band.half) + '+' + factorTex(band.band) + '=' + radToTex(otherVolume),
-            answer,
-          ] : [
-            part.volumeTex + '=V=' + radToTex(partVolume),
-            complement.volumeTex + '=V_0-' + part.volumeTex,
-            complement.volumeTex + '=' + radToTex(whole.volume) + '-' + factorTex(partVolume) + '=' + radToTex(otherVolume),
-            answer,
-          ],
+          lines: band
+            ? [
+                'V_h=\\dfrac{V_0}{2}=' + radToTex(band.half),
+                part.volumeTex + '=V_h-V_*=' + radToTex(band.half) + '-' + factorTex(band.band) + '=' + radToTex(partVolume),
+                complement.volumeTex + '=V_h+V_*=' + radToTex(band.half) + '+' + factorTex(band.band) + '=' + radToTex(otherVolume),
+                answer,
+              ]
+            : [
+                part.volumeTex + '=V=' + radToTex(partVolume),
+                complement.volumeTex + '=V_0-' + part.volumeTex,
+                complement.volumeTex + '=' + radToTex(whole.volume) + '-' + factorTex(partVolume) + '=' + radToTex(otherVolume),
+                answer,
+              ],
           note: band
             ? tr('От одной половины объёма отнимаем призму, к другой прибавляем её. Делим объёмы получившихся частей в заданном порядке.')
             : tr('Вычитаем объём измеренной части из объёма всей усечённой пирамиды. Делим полученные объёмы в заданном порядке.'),

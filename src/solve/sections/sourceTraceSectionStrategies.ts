@@ -108,9 +108,10 @@ export function* sourceTraceSectionBoundaryCursor(
   const inventory = { ...retainedInventory, auxiliaries: limits.auxiliaries };
   const complete: SectionBoundaryProposal[] = [];
   const seen = new Set<string>();
-  const prismTrace = options.prismLateralLengths && context.method === 'traces' && inventory.slots.length === 4
-    ? nativeBaseTracePair(base, question.plane, inventory.goalEdges)
-    : undefined;
+  const prismTrace =
+    options.prismLateralLengths && context.method === 'traces' && inventory.slots.length === 4
+      ? nativeBaseTracePair(base, question.plane, inventory.goalEdges)
+      : undefined;
   const lowerEdges = new Set(prismTrace?.lower.map((edge) => stableKey(canonicalLine(edge))));
   const lowerCorners = (g: TraceBoundaryBuilder) => g.goals.filter(({ edge }) => lowerEdges.has(stableKey(canonicalLine(edge)))).length;
   type Pending = { path: Transition[]; auxiliaries: number; corners: number; lower: number; events: number };
@@ -119,8 +120,7 @@ export function* sourceTraceSectionBoundaryCursor(
     candidateCapHit = false,
     auxiliaryCapHit = false,
     stopped = false;
-  const prismMidlevel =
-    base.figure?.kind === 'regular-prism' && base.figure.bottom.length === 6 && options.hexagonalPrismMidlevel;
+  const prismMidlevel = base.figure?.kind === 'regular-prism' && base.figure.bottom.length === 6 && options.hexagonalPrismMidlevel;
   const midpointTrace = prismMidlevel
     ? { construct: hexagonalPrismMidlevelBoundary, accepts: prismMidlevel }
     : options.interiorMidpointTrace

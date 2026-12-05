@@ -103,12 +103,8 @@ describe('prepared geometric section public boundary', () => {
     expect(result.solution.steps[0].note).toContain('середину ребра BB₁');
     const rectangle = result.solution.steps.find((step) => step.note?.includes('Получаем прямоугольник'));
     expect(rectangle?.note).toContain('пересекающимся рёбрам');
-    expect(rectangle?.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(
-      expect.arrayContaining(['BA', 'BB₁']),
-    );
-    expect(rectangle?.cues.filter((cue) => cue.kind === 'plane').map((cue) => cue.label)).toEqual(
-      expect.arrayContaining(['ABB₁', 'CDD₁']),
-    );
+    expect(rectangle?.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(expect.arrayContaining(['BA', 'BB₁']));
+    expect(rectangle?.cues.filter((cue) => cue.kind === 'plane').map((cue) => cue.label)).toEqual(expect.arrayContaining(['ABB₁', 'CDD₁']));
   }, 30_000);
 
   it.each([

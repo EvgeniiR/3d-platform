@@ -44,12 +44,7 @@ export function volumePartReading(
     return {
       note: tr(
         'Длины проекций {{2}} и {{3}} на нормаль к грани {{0}} через {{1}} равны высотам. У отрезков одной прямой сохраняется отношение длин {{2}} : {{3}}.',
-        [
-          names.plain(b.fixed),
-          names.plain([b.a]),
-          names.plain([b.a, b.point]),
-          names.plain([b.a, b.b]),
-        ],
+        [names.plain(b.fixed), names.plain([b.a]), names.plain([b.a, b.point]), names.plain([b.a, b.b])],
       ),
     };
   }

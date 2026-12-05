@@ -46,7 +46,13 @@ it.each(['-2', '-1/7', '1/3', '2/3', '3/2', 'sqrt(2)'])(
         { kind: 'length-sq', segment: ['H', 'P'], value: radMul(exact('16'), radSquare(t)) },
       ]);
       premises.forEach((_premise, omitted) => {
-        expect(metricAltitudeSine.check(snapshot, binding, premises.filter((_c, i) => i !== omitted))).toBeNull();
+        expect(
+          metricAltitudeSine.check(
+            snapshot,
+            binding,
+            premises.filter((_c, i) => i !== omitted),
+          ),
+        ).toBeNull();
       });
     }
   },

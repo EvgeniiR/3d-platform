@@ -44,7 +44,6 @@ it('derives the MNK section area through its projection, within three auxiliarie
   expect(Object.keys(recipe.auxiliaries).filter((id) => !recipe.goalCorners.some((p) => p.point === id)).length).toBeLessThanOrEqual(3);
 });
 
-
 afterEach(() => setAppLocale('ru'));
 
 it('reads an exterior trace with ordinary lengths after renaming and changing a base edge', () => {

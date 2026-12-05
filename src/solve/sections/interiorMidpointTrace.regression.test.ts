@@ -32,12 +32,16 @@ function checkedInterior(input: SolveInput, edges: readonly (readonly [string, s
   expect(exteriorPoints(result.snapshot, result.proof)).toEqual([]);
   expect(result.solution.steps).toHaveLength(6);
   expect(result.derivation.gaps).toEqual([]);
-  const similarities = result.solution.steps.flatMap(({ lines }) => lines.filter((line) => line.startsWith('\\triangle') && line.includes('\\sim')));
+  const similarities = result.solution.steps.flatMap(({ lines }) =>
+    lines.filter((line) => line.startsWith('\\triangle') && line.includes('\\sim')),
+  );
   expect(similarities).toHaveLength(2);
   expect(similarities.filter((line) => line.includes('=\\dfrac{1}{2}\\overrightarrow'))).toHaveLength(1);
   expect(similarities.filter((line) => line.includes('=-\\dfrac{1}{2}\\overrightarrow'))).toHaveLength(1);
   const positions = result.solution.steps.flatMap(({ lines }) => lines.filter((line) => line.includes('\\in[')));
-  expect(positions.filter((line) => line.startsWith('\\overrightarrow') && line.includes('=\\dfrac{1}{4}\\overrightarrow'))).toHaveLength(2);
+  expect(positions.filter((line) => line.startsWith('\\overrightarrow') && line.includes('=\\dfrac{1}{4}\\overrightarrow'))).toHaveLength(
+    2,
+  );
   const divisions = result.proof.applications.flatMap(({ outputs }) => outputs.filter((c) => c.kind === 'division'));
   for (const [index, edge] of edges.entries()) {
     const corner = result.snapshot.section?.goalCorners.find(({ edge: carrier }) => sameLine(edge, carrier));
@@ -60,7 +64,7 @@ it('certifies three native edge placements with an interior trace through a face
     ['A', 'A1'],
   ]);
   const midpoint = result?.solution.steps.find(({ definedPoints, defines }) => definedPoints?.includes('M') || defines === 'M');
-  const segments = midpoint?.cues.flatMap((cue) => (cue.kind === 'segment' ? cue.label ?? [] : []));
+  const segments = midpoint?.cues.flatMap((cue) => (cue.kind === 'segment' ? (cue.label ?? []) : []));
   expect(segments).toContain('EM');
   expect(segments?.some((label) => label === 'BA₁' || label === 'A₁B')).toBe(true);
   expect(segments?.some((label) => label === 'D₁C' || label === 'CD₁')).toBe(true);

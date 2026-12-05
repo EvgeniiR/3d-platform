@@ -36,7 +36,12 @@ describe('the certified trace walk', () => {
     expect(diagnostics?.kind).toBe('semantic-proof');
     if (diagnostics?.kind !== 'semantic-proof') return;
     expect(diagnostics.proof.applications.some(({ rule }) => rule === 'section.area-parallelogram')).toBe(true);
-    expect(solution.steps.flatMap(({ definedPoints, defines }) => definedPoints ?? (defines ? [defines] : [])).sort()).toEqual(['M', 'P₁', 'P₂', 'P₃']);
+    expect(solution.steps.flatMap(({ definedPoints, defines }) => definedPoints ?? (defines ? [defines] : [])).sort()).toEqual([
+      'M',
+      'P₁',
+      'P₂',
+      'P₃',
+    ]);
     const final = solution.steps.at(-1);
     expect(final?.lines.some((line) => line.includes('4\\sqrt{21}'))).toBe(true);
     expect(final?.cues.some((cue) => cue.kind === 'polygon')).toBe(true);
@@ -113,9 +118,7 @@ describe('the certified trace walk', () => {
     const outcome = solve('section', { ...input, method: 'traces', scale: null });
     if (!outcome.ok) throw Error(outcome.error);
     const equation = outcome.solution.steps.find(({ id }) => id === 'traces-cutting-plane');
-    expect(equation?.lines).toContain(
-      'f(x;y;z)=x+y+\\left(3+\\sqrt{2}\\right)z-\\left(3+\\sqrt{2}\\right),\\quad \\alpha:\\ f=0',
-    );
+    expect(equation?.lines).toContain('f(x;y;z)=x+y+\\left(3+\\sqrt{2}\\right)z-\\left(3+\\sqrt{2}\\right),\\quad \\alpha:\\ f=0');
   });
 
   it('uses the same section altitude in the area card', () => {

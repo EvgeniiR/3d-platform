@@ -36,8 +36,13 @@ export function scaledBaseAltitudeCues(
   at: (point: string) => V3,
   name: (points: readonly string[]) => string,
 ): Cue[] {
-  const side = (from: string, to: string, color: Cue['color'], dashed = false): Cue =>
-    ({ kind: 'segment', from: at(from), to: at(to), color, dashed });
+  const side = (from: string, to: string, color: Cue['color'], dashed = false): Cue => ({
+    kind: 'segment',
+    from: at(from),
+    to: at(to),
+    color,
+    dashed,
+  });
   const points = [vertex, projection, foot, corner, origin, otherEnd];
   return [
     side(vertex, projection, 'b', true),
@@ -50,7 +55,9 @@ export function scaledBaseAltitudeCues(
     side(otherEnd, corner, 'a'),
     { kind: 'angle', at: at(foot), toward1: at(projection), toward2: at(otherEnd), color: 'a' },
     ...points.map((point): Cue => ({
-      kind: 'point', at: at(point), label: name([point]),
+      kind: 'point',
+      at: at(point),
+      label: name([point]),
       color: point === foot ? 'result' : point === projection ? 'b' : 'aux',
       keepMarkerClear: point === foot || point === projection || point === corner ? true : undefined,
     })),
@@ -73,11 +80,14 @@ function scaledBase<T extends { binding: RuleBinding }>(
     if (![first, second].some((side, i) => sameLine(side, base) && sameLine(area.bases[1 - i], opposite))) continue;
     const measured = lengths.find(({ claim }) => sameLine(claim.segment, base));
     const original = lengths.find(({ claim }) => sameLine(claim.segment, opposite));
-    if (!measured || !original || original.application.binding.kind !== 'metric.pythagoras' ||
-        original.application.binding.at !== x) continue;
+    if (!measured || !original || original.application.binding.kind !== 'metric.pythagoras' || original.application.binding.at !== x)
+      continue;
     const { binding } = measured.application;
-    if (!(binding.kind === 'metric.pythagoras' && binding.at === a) &&
-        !(binding.kind === 'section.scale-length' && sameLine(binding.second, opposite))) continue;
+    if (
+      !(binding.kind === 'metric.pythagoras' && binding.at === a) &&
+      !(binding.kind === 'section.scale-length' && sameLine(binding.second, opposite))
+    )
+      continue;
     return { measured, original, similarity, scaled: triangles.first, source: triangles.second };
   }
 }
@@ -95,32 +105,44 @@ export function scaledBaseTraceGroups(proof: ReplayedProof) {
   const bases = scaledBase(area.binding, lengths, view.apps('section.triangle-scale'));
   if (!bases) return;
   const [apex, through, corner] = bases.scaled;
-  const placement = view.parentsOf(boundary, 'division').find(({ binding }) =>
-    binding.kind === 'section.scale-as-division' && binding.point === corner && [binding.a, binding.b].includes(apex),
-  );
-  const membership = view.parentsOf(boundary, 'in-plane').find(({ binding }) =>
-    binding.kind === 'section.parallel-membership' && binding.point === corner && binding.through === through,
-  );
+  const placement = view
+    .parentsOf(boundary, 'division')
+    .find(
+      ({ binding }) => binding.kind === 'section.scale-as-division' && binding.point === corner && [binding.a, binding.b].includes(apex),
+    );
+  const membership = view
+    .parentsOf(boundary, 'in-plane')
+    .find(({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === corner && binding.through === through);
   const three = view.parentsOf(area, 'orthogonal-directions').find(({ binding }) => binding.kind === 'perpendicular.three');
   const projection = three && view.parentsOf(three, 'foot-plane')[0];
   const { vertex, foot } = area.binding;
-  const height = view.parentsOf(area, 'length-sq').find(({ binding }) =>
-    binding.kind === 'metric.pythagoras' && sameLine([binding.a, binding.b], [vertex, foot]),
-  );
+  const height = view
+    .parentsOf(area, 'length-sq')
+    .find(({ binding }) => binding.kind === 'metric.pythagoras' && sameLine([binding.a, binding.b], [vertex, foot]));
   if (!placement || !membership || !projection || !height || !three) return;
-  return view.stages([placement, membership], [boundary], [bases.original.application, bases.measured.application], [projection], [height, three], [view.root]);
+  return view.stages(
+    [placement, membership],
+    [boundary],
+    [bases.original.application, bases.measured.application],
+    [projection],
+    [height, three],
+    [view.root],
+  );
 }
 
 const isLength = (claim: Claim): claim is Length => claim.kind === 'length-sq';
 const isDivision = (claim: Claim): claim is Division => claim.kind === 'division';
 const interior = (share: Rad) => radSign(share) > 0 && radSign(radSub(RAD_ONE, share)) > 0;
-const along = (division: Division, from: string) => division.a === from ? division.t : radSub(RAD_ONE, division.t);
+const along = (division: Division, from: string) => (division.a === from ? division.t : radSub(RAD_ONE, division.t));
 const side = (division: Division): LineRef => [division.a, division.b];
-const other = (division: Division, from: string) => division.a === from ? division.b : division.a;
+const other = (division: Division, from: string) => (division.a === from ? division.b : division.a);
 const frac = (numerator: string, denominator: string) => `\\dfrac{${numerator}}{${denominator}}`;
 
 function lengthOn(premises: SemanticInference['premises'], line: LineRef): Length | undefined {
-  return premises.map(({ claim }) => claim).filter(isLength).find(({ segment }) => sameLine(segment, line));
+  return premises
+    .map(({ claim }) => claim)
+    .filter(isLength)
+    .find(({ segment }) => sameLine(segment, line));
 }
 
 function projectionReading(
@@ -133,21 +155,28 @@ function projectionReading(
 ) {
   if (sectionVertex !== corner || node.introductions.length !== 1) return;
   const [{ point: foot }] = node.introductions;
-  const projection = node.inferences.find(({ binding }) =>
-    binding.kind === 'projection.foot-plane' && binding.point === corner && binding.foot === foot,
+  const projection = node.inferences.find(
+    ({ binding }) => binding.kind === 'projection.foot-plane' && binding.point === corner && binding.foot === foot,
   )?.binding;
   if (projection?.kind !== 'projection.foot-plane') return;
   const rise: LineRef = [corner, foot];
-  const normal = node.inferences.find(({ binding }) =>
-    binding.kind === 'perpendicular.parallel-normal' && binding.plane === projection.plane && sameLine(binding.line, rise),
+  const normal = node.inferences.find(
+    ({ binding }) => binding.kind === 'perpendicular.parallel-normal' && binding.plane === projection.plane && sameLine(binding.line, rise),
   )?.binding;
-  const transfer = node.inferences.find(({ binding }) =>
-    (binding.kind === 'section.parallel-division-transfer' || binding.kind === 'parallel.midpoint-transfer') &&
-    binding.h === corner && binding.m === foot && (binding.a === origin && binding.p === apex || binding.b === origin && binding.q === apex),
+  const transfer = node.inferences.find(
+    ({ binding }) =>
+      (binding.kind === 'section.parallel-division-transfer' || binding.kind === 'parallel.midpoint-transfer') &&
+      binding.h === corner &&
+      binding.m === foot &&
+      ((binding.a === origin && binding.p === apex) || (binding.b === origin && binding.q === apex)),
   )?.binding;
   const leg = lengthOn(original.premises, [origin, corner]);
-  if (normal?.kind !== 'perpendicular.parallel-normal' ||
-      (transfer?.kind !== 'section.parallel-division-transfer' && transfer?.kind !== 'parallel.midpoint-transfer') || !leg) return;
+  if (
+    normal?.kind !== 'perpendicular.parallel-normal' ||
+    (transfer?.kind !== 'section.parallel-division-transfer' && transfer?.kind !== 'parallel.midpoint-transfer') ||
+    !leg
+  )
+    return;
   const { line, plain, plane } = names;
   return {
     title: tr('Проекция точки {{0}} на основание', [plain([corner])]),
@@ -179,18 +208,30 @@ function altitudeReading(
     return operand && inferences.get(operand.evidence.app);
   };
   const pythagoras = producer(area, height);
-  const three = node.inferences.find(({ binding }) =>
-    binding.kind === 'perpendicular.three' && binding.point === vertex && binding.foot === foot && sameLine(binding.line, base),
+  const three = node.inferences.find(
+    ({ binding }) =>
+      binding.kind === 'perpendicular.three' && binding.point === vertex && binding.foot === foot && sameLine(binding.line, base),
   );
-  if (pythagoras?.binding.kind !== 'metric.pythagoras' || three?.binding.kind !== 'perpendicular.three' ||
-      !node.owners.includes(pythagoras.owner) || pythagoras.binding.at !== three.binding.projection) return;
+  if (
+    pythagoras?.binding.kind !== 'metric.pythagoras' ||
+    three?.binding.kind !== 'perpendicular.three' ||
+    !node.owners.includes(pythagoras.owner) ||
+    pythagoras.binding.at !== three.binding.projection
+  )
+    return;
   const { projection } = three.binding;
   const offset: LineRef = [projection, foot];
   const separation: LineRef = [projection, corner];
   const rise: LineRef = [projection, vertex];
   const planar = producer(pythagoras, offset);
-  if (planar?.binding.kind !== 'metric.right-triangle-offset-altitude' || planar.binding.right !== origin ||
-      planar.binding.a !== corner || planar.binding.b !== otherEnd || !node.owners.includes(planar.owner)) return;
+  if (
+    planar?.binding.kind !== 'metric.right-triangle-offset-altitude' ||
+    planar.binding.right !== origin ||
+    planar.binding.a !== corner ||
+    planar.binding.b !== otherEnd ||
+    !node.owners.includes(planar.owner)
+  )
+    return;
   const difference = producer(planar, separation);
   if (difference?.binding.kind !== 'metric.division-pair' || !node.owners.includes(difference.owner)) return;
   const carrier: LineRef = [difference.binding.a, difference.binding.b];
@@ -205,8 +246,20 @@ function altitudeReading(
   const vertical = lengthOn(pythagoras.premises, rise);
   const horizontal = lengthOn(pythagoras.premises, offset);
   const result = lengthOn(area.premises, height);
-  if (!first || !second || !edge || !width || !cathetus || !hypotenuse || !vertical || !horizontal || !result ||
-      !interior(along(first, origin)) || !interior(along(second, origin))) return;
+  if (
+    !first ||
+    !second ||
+    !edge ||
+    !width ||
+    !cathetus ||
+    !hypotenuse ||
+    !vertical ||
+    !horizontal ||
+    !result ||
+    !interior(along(first, origin)) ||
+    !interior(along(second, origin))
+  )
+    return;
   const [far, near] = radCmp(along(first, origin), along(second, origin)) > 0 ? [first, second] : [second, first];
   const distance = (division: Division) => rootValue(radMul(edge.value, radSquare(along(division, origin))));
   const { plain, line } = names;
@@ -215,7 +268,16 @@ function altitudeReading(
     traceAltitude: { vertex, projection, foot, corner, origin, otherEnd },
     note: tr(
       'Опустим {{1}}{{0}} ⟂ {{2}}. Прямоугольные треугольники {{3}} и {{4}} подобны по углу при {{5}}. По теореме о трёх перпендикулярах {{6}} ⟂ {{2}}. В треугольнике {{7}} применим теорему Пифагора.',
-      [plain([foot]), plain([projection]), plain(base), plain([projection, foot, corner]), plain(lowerTriangle), plain([corner]), plain(height), plain([vertex, projection, foot])],
+      [
+        plain([foot]),
+        plain([projection]),
+        plain(base),
+        plain([projection, foot, corner]),
+        plain(lowerTriangle),
+        plain([corner]),
+        plain(height),
+        plain([vertex, projection, foot]),
+      ],
     ),
     lines: [
       `${line(separation)}=${line([origin, far.point])}-${line([origin, near.point])}=${distance(far).tex}-${valueInContextTex(distance(near), 'subtrahend')}=${rootValue(width.value).tex}`,
@@ -244,54 +306,83 @@ export function scaledBaseTraceReading(
   });
   const bases = scaledBase(area.binding, lengths, [...inferences.values()]);
   if (!bases) return;
-  const { measured, original, similarity, scaled: [apex, through, corner], source: [origin, first, second] } = bases;
-  const [base, opposite]: [LineRef, LineRef] = [[through, corner], [first, second]];
-  const knownScale = similarity.premises.map(({ claim }) => claim).flatMap((claim) =>
-    claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments'
-      ? directedScaleValue(claim, [apex, through], [origin, first]) ?? []
-      : [],
-  )[0];
+  const {
+    measured,
+    original,
+    similarity,
+    scaled: [apex, through, corner],
+    source: [origin, first, second],
+  } = bases;
+  const [base, opposite]: [LineRef, LineRef] = [
+    [through, corner],
+    [first, second],
+  ];
+  const knownScale = similarity.premises
+    .map(({ claim }) => claim)
+    .flatMap((claim) =>
+      claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments'
+        ? (directedScaleValue(claim, [apex, through], [origin, first]) ?? [])
+        : [],
+    )[0];
   if (!knownScale || radSign(knownScale) <= 0 || !radEq(measured.claim.value, radMul(radSquare(knownScale), original.claim.value))) return;
   const { line, plain, polygon } = names;
 
   if (node.introductions.length === 1 && node.introductions[0].point === corner && node.owners.includes(similarity.owner)) {
     const introduction = inferences.get(node.introductions[0].owner);
     const construction = introduction?.binding;
-    if (construction?.kind !== 'construction.parallel-intersection' || construction.through !== through ||
-        !sameLine(construction.direction, opposite) || !construction.carrier.includes(apex)) return;
+    if (
+      construction?.kind !== 'construction.parallel-intersection' ||
+      construction.through !== through ||
+      !sameLine(construction.direction, opposite) ||
+      !construction.carrier.includes(apex)
+    )
+      return;
     const claims = node.inferences.flatMap(({ premises }) => premises.map(({ claim }) => claim));
     const divisions = claims.filter(isDivision);
     const known = (point: string, start: string) => divisions.find((claim) => claim.point === point && side(claim).includes(start));
     const lower = known(through, apex);
     const upper = known(first, origin);
     const upperSecond = known(second, origin);
-    const placed = node.assertions.map(({ claim }) => claim).find((claim): claim is Division =>
-      isDivision(claim) && claim.point === corner && sameLine(side(claim), construction.carrier),
-    );
-    const member = node.inferences.some(({ binding }) =>
-      binding.kind === 'section.parallel-membership' && binding.point === corner && binding.plane === plane,
+    const placed = node.assertions
+      .map(({ claim }) => claim)
+      .find((claim): claim is Division => isDivision(claim) && claim.point === corner && sameLine(side(claim), construction.carrier));
+    const member = node.inferences.some(
+      ({ binding }) => binding.kind === 'section.parallel-membership' && binding.point === corner && binding.plane === plane,
     );
     if (!lower || !upper || !upperSecond || !placed || !member) return;
     const da: LineRef = [apex, other(placed, apex)];
-    const nativeEqual = (first: LineRef, second: LineRef) => claims.some((claim) => {
-      if (claim.kind !== 'equal-directed-segments') return false;
-      const factor = directedScaleValue(claim, first, second);
-      return factor && radEq(factor, RAD_ONE);
-    });
-    if (!nativeEqual([apex, other(lower, apex)], [origin, other(upper, origin)]) ||
-        !nativeEqual(da, [origin, other(upperSecond, origin)])) return;
+    const nativeEqual = (first: LineRef, second: LineRef) =>
+      claims.some((claim) => {
+        if (claim.kind !== 'equal-directed-segments') return false;
+        const factor = directedScaleValue(claim, first, second);
+        return factor && radEq(factor, RAD_ONE);
+      });
+    if (!nativeEqual([apex, other(lower, apex)], [origin, other(upper, origin)]) || !nativeEqual(da, [origin, other(upperSecond, origin)]))
+      return;
     const lowerShare = along(lower, apex);
     const upperShare = along(upper, origin);
     const secondShare = along(upperSecond, origin);
     const placedShare = along(placed, apex);
-    if (![lowerShare, upperShare, secondShare, placedShare].every(interior) ||
-        !radEq(lowerShare, radMul(knownScale, upperShare)) ||
-        !radEq(placedShare, radMul(knownScale, secondShare))) return;
+    if (
+      ![lowerShare, upperShare, secondShare, placedShare].every(interior) ||
+      !radEq(lowerShare, radMul(knownScale, upperShare)) ||
+      !radEq(placedShare, radMul(knownScale, secondShare))
+    )
+      return;
     return {
       title: tr('Параллельный след через {{0}}', [plain([through])]),
       note: tr(
         'На параллельных гранях следы параллельны. Перенос {{0}} в {{1}} совмещает соответственные рёбра. Вместе с последующей гомотетией с центром {{1}} и положительным коэффициентом {{2}} он переводит {{3}} в {{4}}, а {{5}} — в {{6}} на луче {{7}}. Доля меньше 1, поэтому {{6}} лежит на ребре.',
-        [plain([origin]), plain([apex]), radToPlain(knownScale), plain([first]), plain([through]), plain([second]), plain([corner]), plain(da)],
+        [
+          plain([origin]),
+          plain([apex]),
+          radToPlain(knownScale),
+          plain([first]),
+          plain([through]),
+          plain([second]),
+          plain([corner]),
+          plain(da),
+        ],
       ),
       lines: [
         `${frac(polygon([apex, through]), polygon([origin, first]))}=${dividedSubstitutionTex(radToTex(lowerShare), radToTex(upperShare))}=${radToTex(knownScale)}`,
@@ -309,17 +400,25 @@ export function scaledBaseTraceReading(
   const lower = measured.application;
   const upper = original.application;
   if (node.introductions.length || !node.owners.includes(lower.owner) || !node.owners.includes(upper.owner)) return;
-  const sides = (inference: SemanticInference): Length[] =>
-    inference.premises.map(({ claim }) => claim).filter(isLength);
-  const upperLegs = [[origin, first], [origin, second]] as const;
-  const lowerLegs = [[apex, through], [apex, corner]] as const;
+  const sides = (inference: SemanticInference): Length[] => inference.premises.map(({ claim }) => claim).filter(isLength);
+  const upperLegs = [
+    [origin, first],
+    [origin, second],
+  ] as const;
+  const lowerLegs = [
+    [apex, through],
+    [apex, corner],
+  ] as const;
   const originalLegs = upperLegs.map((side) => sides(upper).find(({ segment }) => sameLine(side, segment)));
   if (!originalLegs.every((claim) => claim !== undefined)) return;
-  const lowerRows = lower.binding.kind === 'metric.pythagoras' ? lowerLegs.flatMap((side, at) => {
-    const measured = sides(lower).find(({ segment }) => sameLine(side, segment));
-    if (!measured || !radEq(measured.value, radMul(radSquare(knownScale), originalLegs[at].value))) return [];
-    return [`${line(side)}=${valueInContextTex(knownScale, 'factor')}\\cdot ${line(upperLegs[at])}=${rootValue(measured.value).tex}`];
-  }) : [];
+  const lowerRows =
+    lower.binding.kind === 'metric.pythagoras'
+      ? lowerLegs.flatMap((side, at) => {
+          const measured = sides(lower).find(({ segment }) => sameLine(side, segment));
+          if (!measured || !radEq(measured.value, radMul(radSquare(knownScale), originalLegs[at].value))) return [];
+          return [`${line(side)}=${valueInContextTex(knownScale, 'factor')}\\cdot ${line(upperLegs[at])}=${rootValue(measured.value).tex}`];
+        })
+      : [];
   if (lower.binding.kind === 'metric.pythagoras' && lowerRows.length !== 2) return;
   const legNames = upperLegs.map(line);
   const values = originalLegs.map(({ value }) => rootValue(value));

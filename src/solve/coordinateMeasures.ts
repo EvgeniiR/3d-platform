@@ -274,10 +274,11 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
         id: 'check',
         title: tr('Проверка'),
         lines: [q, r].map((point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`),
-        note: tr(
-          'Точку {{0}} уже подставили, чтобы найти свободный член. Проверяем, что уравнению удовлетворяют и {{1}}, и {{2}}.',
-          [displayName(p.name), displayName(q.name), displayName(r.name)],
-        ),
+        note: tr('Точку {{0}} уже подставили, чтобы найти свободный член. Проверяем, что уравнению удовлетворяют и {{1}}, и {{2}}.', [
+          displayName(p.name),
+          displayName(q.name),
+          displayName(r.name),
+        ]),
         cues: [...planeCues, pointCue(q), pointCue(r)],
       });
     answerTex = planeEquationTex(A, B, C, D, variables);
@@ -343,7 +344,10 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
           const c = requested[(index + 2) % 3];
           return { points: [a, b, c] as const, sources: [midpointSideSource(input, a, b), midpointSideSource(input, a, c)] };
         })
-        .find(({ points: [a, b, c], sources: [first, second] }) => (first || second) && hasGivenCoordinates(input, [a, first ?? b, second ?? c]));
+        .find(
+          ({ points: [a, b, c], sources: [first, second] }) =>
+            (first || second) && hasGivenCoordinates(input, [a, first ?? b, second ?? c]),
+        );
   const [a, b, c] = compact?.points ?? midpointReading?.points ?? requested;
   const question = tr(
     'Площадь треугольника {{0}}{{1}}{{2}}',
@@ -363,7 +367,9 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = compact?.steps ?? (midpointReading ? [] : coordinateSteps(input, [a, b, c]));
   const [firstSource, secondSource] = midpointReading?.sources ?? [];
   const sideLine = (point: Pt, vector: V3, source?: Pt) =>
-    source ? equalityChainTex([vectorTex(a, point), `\\dfrac12\\,${vectorTex(a, source)}`, vecToTex(vector)]) : vectorLine(a, point, vector);
+    source
+      ? equalityChainTex([vectorTex(a, point), `\\dfrac12\\,${vectorTex(a, source)}`, vecToTex(vector)])
+      : vectorLine(a, point, vector);
   if (!compact)
     steps.push({
       id: 'side-vectors',
@@ -374,13 +380,21 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
             'Вектор от {{0}} к середине отрезка вдвое короче вектора вдоль всего отрезка и сонаправлен с ним. Для остальных сторон берём разность координат конца и начала.',
             [displayName(a.name)],
           )
-        : tr('Две стороны треугольника берём как векторы из общей вершины {{0}} — разности координат конца и начала.', [displayName(a.name)]),
+        : tr('Две стороны треугольника берём как векторы из общей вершины {{0}} — разности координат конца и начала.', [
+            displayName(a.name),
+          ]),
       cues: [
         ...sideCues,
         ...[...new Set([firstSource, secondSource])].flatMap((source): Cue[] =>
           source
             ? [
-                { kind: 'vector', from: a.position, to: source.position, color: 'aux', label: displayName(a.name) + displayName(source.name) },
+                {
+                  kind: 'vector',
+                  from: a.position,
+                  to: source.position,
+                  color: 'aux',
+                  label: displayName(a.name) + displayName(source.name),
+                },
                 { kind: 'point', at: source.position, color: 'aux', label: displayName(source.name) },
               ]
             : [],

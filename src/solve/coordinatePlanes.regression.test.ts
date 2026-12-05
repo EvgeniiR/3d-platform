@@ -245,7 +245,9 @@ describe('the coordinate section solution for a plane given by parallelism', () 
     }
     expect(lines.cutting.lines.filter((row) => row.endsWith('\\ne 0'))).toHaveLength(2);
     const plane = solveRef({ refs: [at('C1').id, at('A').id, at('B').id, at('C').id, at('D').id], form: 'parallel-plane' }, []);
-    expect(plane.cutting.note).toBe('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости ABCD и проводим плоскость через C₁.');
+    expect(plane.cutting.note).toBe(
+      'Параллельные плоскости имеют общую нормаль: берём нормаль плоскости ABCD и проводим плоскость через C₁.',
+    );
   });
 });
 

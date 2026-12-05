@@ -52,10 +52,7 @@ export function extendBaseMidlineProjection(g: TraceBoundaryBuilder, cycle: Cycl
     g.s.add({ kind: 'perpendicular.parallel-normal', line: rise, normal: line, plane }, [parallel(rise, line), normal]);
     g.s.add({ kind: 'projection.foot-plane', point, foot: image, plane }, [member(image, plane), imageNormal]);
     const sectionAxis: LineRef = [onAxis, baseFoot];
-    g.s.add({ kind: 'perpendicular.parallel-normal', line: sectionAxis, normal: line, plane }, [
-      g.subparallel(sectionAxis, line),
-      normal,
-    ]);
+    g.s.add({ kind: 'perpendicular.parallel-normal', line: sectionAxis, normal: line, plane }, [g.subparallel(sectionAxis, line), normal]);
     g.s.add({ kind: 'projection.foot-plane', point: onAxis, foot: baseFoot, plane }, [
       member(baseFoot, plane),
       { kind: 'line-perp-plane', line: sectionAxis, plane },

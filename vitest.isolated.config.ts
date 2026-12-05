@@ -1,5 +1,5 @@
 import { defineConfig } from 'vitest/config';
-import { ISOLATED, ISOLATED_REGRESSION, workerCount } from './vitest.shared';
+import { ISOLATED, ISOLATED_REGRESSION, testTimeout, workerCount } from './vitest.shared';
 
 /** The files that need a fresh module graph, each in its own process (see `vitest.shared.ts`). */
 export default defineConfig({
@@ -8,7 +8,7 @@ export default defineConfig({
     runner: './src/test/acknowledgedRunner.ts',
     maxWorkers: workerCount(),
     minWorkers: workerCount(),
-    testTimeout: 60_000,
+    testTimeout,
     hookTimeout: 60_000,
     pool: 'forks',
     // See `vitest.config.ts`: a bounded heap keeps several workers from swapping.

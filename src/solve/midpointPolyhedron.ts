@@ -22,31 +22,37 @@ export function tetrahedronEdgeDivisionHull(input: SolveInput, points: readonly 
   if (!scene || points.length !== 6 || faces.length !== 8) return;
   const source = checkedFigureSource(scene);
   const ids =
-    source?.kind === 'regular-tetrahedron' || source?.kind === 'six-edge-tetrahedron' ? source.vertices
-    : source?.kind === 'general-pyramid' && source.base.kind === 'triangle' ? [...source.base.cycle, source.apex]
-    : null;
-  const closure = selectedDefinitionClosure(scene, points.map(({ id }) => id));
+    source?.kind === 'regular-tetrahedron' || source?.kind === 'six-edge-tetrahedron'
+      ? source.vertices
+      : source?.kind === 'general-pyramid' && source.base.kind === 'triangle'
+        ? [...source.base.cycle, source.apex]
+        : null;
+  const closure = selectedDefinitionClosure(
+    scene,
+    points.map(({ id }) => id),
+  );
   if (!ids || !closure) return;
   const resolved = resolveScene(scene);
   const vertices = ids.map((id) => input.allPoints?.find((point) => point.id === id));
-  if (!vertices.every((point): point is Pt => {
-    const position = point && resolved.byId.get(point.id)?.position;
-    return !!point && !!position && vEq(point.position, position);
-  })) return;
+  if (
+    !vertices.every((point): point is Pt => {
+      const position = point && resolved.byId.get(point.id)?.position;
+      return !!point && !!position && vEq(point.position, position);
+    })
+  )
+    return;
 
   const divisions = points.flatMap((point): EdgeDivision[] => {
     const division = authoredDivision(scene, closure, point.id);
     const position = resolved.byId.get(point.id)?.position;
-    if (!division || radSign(division.t) <= 0 || radCmp(division.t, RAD_ONE) >= 0 || !position || !vEq(position, point.position))
-      return [];
+    if (!division || radSign(division.t) <= 0 || radCmp(division.t, RAD_ONE) >= 0 || !position || !vEq(position, point.position)) return [];
     const a = vertices.find(({ id }) => id === division.a);
     const b = vertices.find(({ id }) => id === division.b);
     return a && b && a !== b && vEq(point.position, vAdd(a.position, vScale(vSub(b.position, a.position), division.t)))
       ? [{ point, ends: [a, b], share: division.t }]
       : [];
   });
-  if (divisions.length !== 6 || new Set(divisions.map(({ ends }) => JSON.stringify(ends.map(({ id }) => id).sort()))).size !== 6)
-    return;
+  if (divisions.length !== 6 || new Set(divisions.map(({ ends }) => JSON.stringify(ends.map(({ id }) => id).sort()))).size !== 6) return;
 
   const groups = vertices.map((vertex) => ({
     opposite: divisions.filter(({ ends }) => !ends.includes(vertex)).map(({ point }) => point),
@@ -55,10 +61,15 @@ export function tetrahedronEdgeDivisionHull(input: SolveInput, points: readonly 
   const opposite = groups.map((group) => group.opposite);
   const cuts = groups.map((group) => group.cut.map(({ point }) => point));
   const all = [...opposite, ...cuts];
-  if (!all.every((triangle) =>
-    triangle.length === 3 &&
-    faces.filter((face) => face.length === 3 && triangle.every(({ position }) => face.some((corner) => vEq(corner, position)))).length === 1,
-  )) return;
+  if (
+    !all.every(
+      (triangle) =>
+        triangle.length === 3 &&
+        faces.filter((face) => face.length === 3 && triangle.every(({ position }) => face.some((corner) => vEq(corner, position))))
+          .length === 1,
+    )
+  )
+    return;
 
   return { vertices, divisions, groups, opposite, cuts, all, edge: source?.kind === 'regular-tetrahedron' ? source.edge : null };
 }
@@ -141,7 +152,11 @@ export function midpointOctahedronProof(
       ...(!existingCentre ? { defines: centreName } : {}),
       cues: [
         ...oppositePairs.map(([p, q]): Cue => ({
-          kind: 'segment', from: p.position, to: q.position, label: displayName(p.name) + displayName(q.name), color: 'aux',
+          kind: 'segment',
+          from: p.position,
+          to: q.position,
+          label: displayName(p.name) + displayName(q.name),
+          color: 'aux',
         })),
         { kind: 'point', at: centre, label: displayName(centreName), color: 'result' },
       ],

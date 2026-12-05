@@ -49,7 +49,11 @@ it.each([
     // The diameter can support a different volume proof. Exercise the altitude argument when that length producer is unavailable.
     const witness =
       kind === 'tetrahedron-volume'
-        ? solveAndReplay(task, squared, MEASURE_RULES.filter((rule) => rule.id !== 'regular.hexagon-diameter'))
+        ? solveAndReplay(
+            task,
+            squared,
+            MEASURE_RULES.filter((rule) => rule.id !== 'regular.hexagon-diameter'),
+          )
         : preferred;
     const altitude = witness.proof.applications.find((app) => app.rule === 'regular.side-altitude');
     expect(altitude?.outputs.map((claim) => claim.kind)).toEqual(['orthogonal-directions', 'length-sq']);
