@@ -75,6 +75,13 @@ it('derives the full B1D height of the two-trapezoid strip without two construct
   const heightRef = strip.premises[10];
   const height = outcome.proof.applications.find((app) => app.id === heightRef.app)!.outputs[heightRef.output];
   expect(height.kind === 'length-sq' && radEq(height.value, parseExact('21'))).toBe(true);
+  const stripStep = outcome.solution.steps.find((step) => step.lines.some((line) => line.startsWith('h_{1}+h_{2}=')));
+  expect(stripStep?.lines.filter((line) => /^S_.*\\dfrac.*h_\{[12]\}$/.test(line))).toHaveLength(2);
+  expect(stripStep?.lines.some((line) => /^S_.*=S_.*\+S_/.test(line))).toBe(true);
+  expect(stripStep?.cues.filter((cue) => cue.kind === 'polygon' && cue.points.length === 4)).toHaveLength(2);
+  expect(stripStep?.cues.some((cue) => cue.kind === 'angle')).toBe(true);
+  expect(stripStep?.cues.some((cue) => cue.kind === 'segment' && cue.label === 'h₁')).toBe(true);
+  expect(stripStep?.cues.some((cue) => cue.kind === 'segment' && cue.label === 'h₂')).toBe(true);
   expect(
     outcome.proof.applications
       .flatMap((app) => app.introduces)

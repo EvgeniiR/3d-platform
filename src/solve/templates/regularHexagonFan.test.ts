@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
 import { radEq, radIsZero, radSquare } from '../../math/rad';
-import { vCross, vDot, vEq, vLenSq, vSub } from '../../math/vec3';
+import { vCentroid, vCross, vDot, vEq, vLenSq, vSub } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { fixed } from '../claim/core.testSupport';
 import { freezeSnapshot, stableKey } from '../claim/identity';
@@ -11,6 +11,7 @@ import { createFigureSnapshot } from '../rules/figureSources';
 import { definitionRegularBase } from '../rules/definitionRegular';
 import { sourceDeclarationPlanes } from '../rules/definitionBoxPrism';
 import { regularHexagonArea } from '../rules/regularHexagonArea';
+import { stepDefinedLabels } from '../solutionLabels';
 import { fragmentFixture } from './dihedralRealization.testSupport';
 
 it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theorem exactly at scale %s in both cycle orders', (side) => {
@@ -38,7 +39,17 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
     );
     expect(common).toHaveLength(1);
     const vertices = cycle.map((id) => f.proof.points[id]);
-    expect(vertices.some((point) => vEq(point, common[0]))).toBe(false);
+    const centre = vCentroid(vertices);
+    expect(vEq(common[0], centre)).toBe(true);
+    expect(Object.values(f.proof.points).some((point) => vEq(point, centre))).toBe(false);
+    for (const [at, vertex] of vertices.entries()) {
+      const next = vertices[(at + 1) % vertices.length];
+      expect(triangles.filter((triangle) =>
+        triangle.kind === 'polygon' &&
+        triangle.points.some((point) => vEq(point, vertex)) &&
+        triangle.points.some((point) => vEq(point, next)),
+      )).toHaveLength(1);
+    }
     const normal = vCross(vSub(vertices[1], vertices[0]), vSub(vertices[2], vertices[0]));
     for (const triangle of triangles) {
       if (triangle.kind !== 'polygon') throw Error('Missing triangle');
@@ -49,7 +60,16 @@ it.each(['1/3', 'sqrt(2)', '7/2'])('illustrates the checked six-equilateral theo
     }
     expect(stableKey(f.proof)).toBe(before);
     expect(Object.keys(rendered.names).every((id) => !!f.proof.points[id])).toBe(true);
-    expect(root.cues.filter((cue) => cue.kind === 'point').every((cue) => !vEq(cue.at, common[0]))).toBe(true);
+    const centreCues = rendered.steps.flatMap((step) =>
+      step.cues
+        .filter((cue) => cue.kind === 'point')
+        .filter((cue) => vEq(cue.at, centre))
+        .map((cue) => ({ step: step.id, cue })),
+    );
+    expect(centreCues).toEqual([
+      { step: root.id, cue: expect.objectContaining({ color: 'aux', label: expect.stringMatching(/\S/u) }) },
+    ]);
+    expect(rendered.steps.flatMap(stepDefinedLabels)).not.toContain(centreCues[0]?.cue.label);
     expect(() => renderSemanticProof(f.snapshot, f.proof, buildRenderPlan(f.snapshot, f.proof, []))).toThrow();
   }
 });

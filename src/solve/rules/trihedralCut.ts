@@ -101,7 +101,9 @@ export const threeSimilarCutsArea = makeRule({
     const area = premises[0],
       cut = checkedCuts(b, premises);
     if (area.kind !== 'triangle-area-sq' || !cut) return null;
-    // The plane meets the extended rays OA, OB, OC at scale 1+t. Each corner beyond a face has scale t.
+    // On each native face the ray extension and the cut side are in the same ratio as the edge division.
+    // The three extended rays give scale 1+t and each tip has two corresponding sides at scale t.
+    // The tips are disjoint since their combined share of each outer side is 2t/(1+t) < 1.
     const factor = radSub(radSquare(radAdd(RAD_ONE, cut.t)), radMul(radFromInt(3), radSquare(cut.t)));
     return result({ kind: 'polygon-area-sq', cycle: b.cycle, value: radMul(radSquare(factor), area.value) });
   },

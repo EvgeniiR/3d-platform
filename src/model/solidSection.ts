@@ -95,7 +95,7 @@ export function solidSection(body: BodyGeometry, plane: Plane): SolidSection {
       section: { kind: 'circle', center, normal: plane.normal, radiusSq },
       note: radIsZero(distanceSq)
         ? tr('Плоскость проходит через центр: сечение — большой круг.')
-        : tr('Любое сечение шара плоскостью — круг.'),
+        : tr('Плоскость пересекает внутренность шара, поэтому сечение — круг.'),
     };
   }
 

@@ -7,7 +7,7 @@ import { sweepSize } from '../test/deep.testSupport';
 import { describe, expect, it } from 'vitest';
 import { crossSection, planeFromPoints } from '../geometry/section';
 import { plainName } from '../math/format';
-import { radDiv, radEq, radFromRat } from '../math/rad';
+import { radDiv, radEq, radFromRat, radIsZero, radSign } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3int, vAdd, vDot, vEq, vScale, vSub, type V3 } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
@@ -81,12 +81,28 @@ describe('the worked examples place each point by one lemma', () => {
     expect(saved.solution.route).toEqual(first.solution.route);
     expect(saved.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{649}{14}');
     const steps = saved.solution.steps;
+    const landing = steps.find((step) => step.lines.includes('P_{2}\\in[A_{1}D_{1}]\\cap[LX]'));
+    expect(landing?.lines[0]).toBe('\\overrightarrow{A_{1}L}\\uparrow\\downarrow\\overrightarrow{D_{1}X}');
+    expect(landing?.lines[1]).toBe('P_{2}\\in[A_{1}D_{1}]\\cap[LX]');
+    expect(landing?.lines[3]).toBe('\\triangle P_{2}A_{1}L\\sim\\triangle P_{2}D_{1}X');
     const projection = steps.find((step) => step.id === 'traces-section-projected-area');
     expect(projection?.definedPoints).toEqual(['P₂′', 'M′']);
     expect(projection?.lines.slice(0, 2)).toEqual(["\\pi(L)=A,\\quad \\pi(P_{2})=P_{2}'", "\\pi(M)=M',\\quad \\pi(P_{3})=C"]);
     expect(projection?.lines.at(-2)).toBe("S_{xy}=S_{ABCD}-S_{BKP_{1}}-S_{DM'P_{2}'}=\\dfrac{59}{84}S_{ABCD}");
     expect(projection?.lines.at(-1)).toContain('\\dfrac{177}{7}');
     expect(steps.at(-1)?.lines).toContain('\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{6}{11}');
+    const normalStep = steps.find((step) => step.id === 'traces-projection-normal');
+    const [a, b, c] = input.slots.plane!;
+    const normal = normalStep?.cues.find((cue) => cue.kind === 'vector' && cue.label === 'n');
+    const angle = steps.at(-1)?.cues.find((cue) => cue.kind === 'angle' && cue.label === 'φ');
+    if (normal?.kind !== 'vector' || angle?.kind !== 'angle') throw Error('Missing projection angle witnesses');
+    const direction = vSub(normal.to, normal.from), vertical = vSub(angle.toward2, angle.at);
+    expect(radIsZero(vDot(direction, vSub(a.position, b.position)))).toBe(true);
+    expect(radIsZero(vDot(direction, vSub(a.position, c.position)))).toBe(true);
+    expect(vEq(angle.toward1, normal.to)).toBe(true);
+    expect(radIsZero(vertical.x) && radIsZero(vertical.y)).toBe(true);
+    expect(radSign(vDot(direction, vertical))).toBeGreaterThan(0);
+    expect(steps.at(-1)?.cues).toContainEqual(expect.objectContaining({ kind: 'vector', label: 'n₀', to: angle.toward2 }));
     expect(steps.filter((step) => step.id.startsWith('traces-coordinate-'))).toHaveLength(0);
   });
 
@@ -98,6 +114,10 @@ describe('the worked examples place each point by one lemma', () => {
       'Подобие треугольников XC₁P₃ и XB₁P₁',
       'Равные треугольники TP₁P₂ и DCK',
     ]);
+    expect(lemma[1].lines).toContain(
+      '\\overrightarrow{C_{1}D_{1}}=2\\,\\overrightarrow{BE},\\quad \\overrightarrow{C_{1}X}=2\\,\\overrightarrow{BC}',
+    );
+    expect(lemma[1].lines.some((line) => line.includes('C_{1}\\in[B_{1}X]'))).toBe(true);
     expect(lemma[3].defines).toBe('T');
   });
 });
@@ -115,6 +135,10 @@ describe('the claims a lemma prints are checked against the exact positions', ()
     expect(claimFailure({ kind: 'equal', first: [a, b], second: [a, c] })).not.toBeNull();
     expect(claimFailure({ kind: 'on-line', point: at('M', 1, 0, 0), line: [a, b] })).toBeNull();
     expect(claimFailure({ kind: 'on-line', point: at('M', 1, 1, 0), line: [a, b] })).not.toBeNull();
+    expect(claimFailure({ kind: 'inside-segment', point: at('M', 1, 0, 0), ends: [a, b] })).toBeNull();
+    for (const point of [a, b, at('M', 3, 0, 0), at('M', 1, 1, 0)]) {
+      expect(claimFailure({ kind: 'inside-segment', point, ends: [a, b] })).not.toBeNull();
+    }
     // The same triangle at ratio 1 is a homothety; another triangle, or ratio 2, is not.
     const k = radFromRat(rat(1n, 1n));
     expect(claimFailure({ kind: 'homothetic', first: [a, b, c], second: [a, b, c], k })).toBeNull();

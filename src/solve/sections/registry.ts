@@ -1,5 +1,6 @@
 import { TRANSLATED_CHORD_RULES } from '../rules/translatedChord';
 import { parallelChordIntercept } from '../rules/parallelChordIntercept';
+import { hexagonalPrismMidlevel } from '../rules/hexagonalPrismMidlevel';
 import { regularHexagonArea } from '../rules/regularHexagonArea';
 import { cubeMidpointChords } from '../rules/cubeMidpointChords';
 import { QUALITATIVE_RELATION_RULES } from '../rules/qualitativeRelations';
@@ -21,7 +22,7 @@ import { LINEAR_ANGLE_RULES } from '../rules/linearAngle';
 import { ANGLE_PROJECTION_RULES } from '../rules/angleProjection';
 import { DISTANCE_READING_RULES } from '../rules/distanceReadings';
 import { DIVISION_PAIR_RULES } from '../rules/divisionPair';
-import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
+import { regularDiameter, regularDiameterIncidence, regularHexagonDiameter } from '../rules/regularDiameter';
 import { SECTION_INCIDENCE_RULES } from '../rules/sectionIncidence';
 import { sectionParallelIntercept } from '../rules/sectionParallelIntercept';
 import { SECTION_PARALLELOGRAM_AREA_RULES } from '../rules/sectionParallelogramArea';
@@ -74,10 +75,12 @@ export const SECTION_RULES = composeSectionRules(
   PARALLEL_PLANE_TRACE_RULES,
   [
     regularHexagonArea,
+    hexagonalPrismMidlevel,
     pyramidFaceApothem,
     cubeMidpointChords,
     regularDiameter,
     regularDiameterIncidence,
+    regularHexagonDiameter,
     regularHexagonDirections,
     regularHexagonCentreDirections,
   ],

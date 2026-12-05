@@ -46,7 +46,6 @@ const RESULT_NAME: Partial<Record<TaskKind, string>> = {
   'triangle-area': 'S',
   'tetrahedron-volume': 'V',
   'solid-volume': 'V',
-  'solid-surface-area': 'S',
   section: 'S',
 };
 
@@ -158,7 +157,7 @@ export function applyMeasureScale(solution: Solution, kind: TaskKind, scale: Mea
   }
 
   const answerTex = dimensionalEquationTex(unscaledAnswer, power, scale);
-  // A kind without a fixed name of its own — a segment `AB` — names the answer by its left side.
+  // A kind without a fixed name, such as a segment or a total surface area, uses the displayed answer’s left side.
   const bare = RESULT_NAME[kind] ?? (solution.answerTex.split('=')[0].trim() || 'q');
   const name = /[_{}\\]/.test(bare) ? `{${bare}}` : bare;
   const restore: SolutionStep = {

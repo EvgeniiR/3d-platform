@@ -29,6 +29,31 @@ export interface TraceEdgePlaceEvent {
   readonly diagonal: boolean;
   readonly beyond: PolygonLabel | null;
 }
+export interface TriangleTraceExit {
+  readonly outside: PolygonLabel;
+  readonly inside: PolygonLabel;
+  readonly entrySide: PolygonLabel;
+  readonly exteriorSide: PolygonLabel;
+  readonly exitSide: PolygonLabel;
+  readonly point: PolygonLabel;
+  readonly entersFromOutside: boolean;
+}
+
+/** The two named points have checked placements on distinct side lines of the triangle. */
+export function renderTriangleTraceExit(event: TriangleTraceExit): string {
+  const { outside, inside, entrySide, exteriorSide, exitSide, point } = event;
+  const values = [outside.display, inside.display, entrySide.display, exteriorSide.display, exitSide.display, point.display];
+  return event.entersFromOutside
+    ? tr(
+        'Луч из {{0}} через {{1}} входит в треугольник во внутренней точке стороны {{2}}. Он встречает прямую {{3}} только вне стороны, поэтому выходит через внутреннюю точку {{5}} ребра {{4}}.',
+        values,
+      )
+    : tr(
+        'Прямая {{0}}{{1}} пересекает треугольник во внутренней точке стороны {{2}}. Она встречает прямую {{3}} вне стороны, поэтому вторая граничная точка {{5}} лежит внутри стороны {{4}}.',
+        values,
+      );
+}
+
 export interface TracePremiseEvent {
   readonly kind: 'premise-trace';
   readonly premise: TraceSegmentRole & { readonly plane?: PolygonLabel };

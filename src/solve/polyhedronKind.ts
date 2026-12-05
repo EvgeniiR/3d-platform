@@ -11,15 +11,37 @@ import { plural } from '../i18n/plural';
  */
 
 import { classifyPolyhedron, polyhedronKindLabel, type PolyhedronKind } from '../geometry/polyhedronKind';
-import { classifyPolygon } from '../geometry/polygonKind';
-import { displayName, vecToTex, radToTex, valueInContextTex } from '../math/format';
-import { type Rad, radEq, radIsZero } from '../math/rad';
-import { type V3, vDot, vEq, vLenSq, vSub } from '../math/vec3';
-import { abbreviatedLabel, abbreviatedName, dotSubstitutionLines, relationChain, sectionLabels, type PolygonLabel } from './helpers';
-import type { Cue, Pt, SolutionStep } from './types';
+import { classifyPolygon, polygonName } from '../geometry/polygonKind';
+import {
+  displayName,
+  linearFormTex,
+  radToTex,
+  reducedNormal,
+  toSmallestIntegers,
+  valueInContextTex,
+  vecToTex,
+  type CoordinateSymbols,
+} from '../math/format';
+import { type Rad, radCmp, radEq, radIsZero, radSign } from '../math/rad';
+import { type V3, vCross, vDot, vEq, vIsZero, vLenSq, vSub } from '../math/vec3';
+import {
+  abbreviatedLabel,
+  abbreviatedName,
+  dotSubstitutionLines,
+  freshPointName,
+  relationChain,
+  sectionLabels,
+  type PolygonLabel,
+} from './helpers';
+import { boxFaceCentreCoordinates, centredOctahedron, centredOctahedronFaces, type CentredOctahedron } from './centredOctahedron';
+import { coordinateSymbols } from './dimensions';
+import { octahedronFacetStep } from './octahedronFacets';
+import { squareBipyramidStep } from './squareBipyramid';
+import { tetrahedronDivisionKindCoordinates, type TetrahedronDivisionKindCoordinates } from './tetrahedronDivisionKindCoordinates';
+import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 export interface PolyhedronKindSolution {
-  /** “Faces of the polyhedron” and “Classification criteria”. */
+  /** The coordinate argument that establishes the kind. */
   steps: SolutionStep[];
   /** “Polyhedron MNKPQR is a regular octahedron”. */
   answerText: string;
@@ -32,16 +54,36 @@ export interface PolyhedronKindSolution {
 /** Faces named on one line of the first step. */
 const FACES_PER_LINE = 3;
 
+function groupsOf<T>(values: readonly T[], size: number): T[][] {
+  return Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
+}
+
+/** Start with the earliest vertex in the input and follow the earlier of its two neighbours. */
+function prismRings(kind: PolyhedronKind): { base: number[]; top: number[] } {
+  const [base, top] = Math.min(...kind.base) < Math.min(...kind.top) ? [kind.base, kind.top] : [kind.top, kind.base];
+  const start = base.indexOf(Math.min(...base));
+  const n = base.length;
+  const direction = base[(start + 1) % n] < base[(start + n - 1) % n] ? 1 : -1;
+  const order = base.map((_, index) => (start + direction * index + n) % n);
+  return { base: order.map((index) => base[index]), top: order.map((index) => top[index]) };
+}
+
 export function polyhedronKindSteps(
   vertices: readonly V3[],
   faces: readonly number[][],
   labels: readonly PolygonLabel[],
   /** How the polyhedron is called on the drawing: the letters of its vertices. */
   name: string,
+  centred: CentredOctahedron | null = centredOctahedron(vertices, faces),
+  centreName = freshPointName(vertices.map((position, i) => ({ id: String(i), name: labels[i].display, position })), ['O', 'T']),
+  box?: ReturnType<typeof boxFaceCentreCoordinates>,
+  variables?: CoordinateSymbols,
+  frame?: TetrahedronDivisionKindCoordinates,
 ): PolyhedronKindSolution {
   const kind = classifyPolyhedron(vertices, faces);
   const tex = (i: number): string => labels[i].tex;
   const edgeName = (a: number, b: number): string => `${tex(a)}${tex(b)}`;
+  const positions = frame?.positions ?? vertices;
   const lenSq = (a: number, b: number): Rad => vLenSq(vSub(vertices[b], vertices[a]));
   const edgeSq = (a: number, b: number): string => `${edgeName(a, b)}^2`;
   const vec = (a: number, b: number): V3 => vSub(vertices[b], vertices[a]);
@@ -82,16 +124,21 @@ export function polyhedronKindSteps(
     edges: plural(edges.length, tr('{{0}} ребро', [edges.length]), tr('{{0}} ребра', [edges.length]), tr('{{0}} рёбер', [edges.length])),
     faces: plural(faces.length, tr('{{0}} грань', [faces.length]), tr('{{0}} грани', [faces.length]), tr('{{0}} граней', [faces.length])),
   };
-  const hull: SolutionStep = {
-    id: 'hull-faces',
-    title: tr('Грани многогранника'),
-    lines: listed,
-    note: tr(
-      'Грань выпуклого многогранника лежит в плоскости, по одну сторону от которой находятся все его вершины; перечислены все такие грани. У многогранника {{0}}, {{1}} и {{2}}.',
-      [counted.vertices, counted.edges, counted.faces],
-    ),
-    cues: faceCues('aux'),
-  };
+  const noncentredOctahedron = !centred && (kind.code === 'octahedron' || kind.code === 'regular-octahedron');
+  const bipyramid = noncentredOctahedron ? squareBipyramidStep(vertices, faces, labels, positions, centreName, frame ? undefined : variables) : undefined;
+  const witnessed = noncentredOctahedron && !bipyramid ? octahedronFacetStep(vertices, faces, labels, positions) : undefined;
+  const hull: SolutionStep = centred
+    ? centredOctahedronFaces(centred, centreName, vertices, labels, box)
+    : (bipyramid ?? witnessed ?? {
+        id: 'hull-faces',
+        title: tr('Грани многогранника'),
+        lines: listed,
+        note: tr(
+          'Грань выпуклого многогранника лежит в плоскости, по одну сторону от которой находятся все его вершины; перечислены все такие грани. У многогранника {{0}}, {{1}} и {{2}}.',
+          [counted.vertices, counted.edges, counted.faces],
+        ),
+        cues: faceCues('aux'),
+      });
 
   // ── the facts ──
   /** Squared lengths of the pairs as one chain when equal, else the first two that differ. */
@@ -120,9 +167,11 @@ export function polyhedronKindSteps(
   // Each square is computed from the coordinates, one edge to a line: a claim "all twelve are 9" is checked, not announced.
   const listedSquares = (pairs: readonly (readonly [number, number])[]): string[] =>
     pairs.map(([a, b]) => {
-      const d = vSub(vertices[b], vertices[a]);
+      const d = vSub(positions[b], positions[a]);
       const part = (c: Rad) => `${valueInContextTex(c, 'power-base')}^2`;
-      return `${edgeSq(a, b)}=${part(d.x)}+${part(d.y)}+${part(d.z)}=${radToTex(lenSq(a, b))}`;
+      const sum = `${part(d.x)}+${part(d.y)}+${part(d.z)}`;
+      const squared = frame ? `u^2\\left(${sum}\\right)` : sum;
+      return `${edgeSq(a, b)}=${squared}=${radToTex(lenSq(a, b))}`;
     });
   const ring = (indices: readonly number[]): [number, number][] => indices.map((a, at) => [a, indices[(at + 1) % indices.length]]);
   const dotLines = (name1: string, u: V3, name2: string, v: V3): string[] =>
@@ -147,6 +196,7 @@ export function polyhedronKindSteps(
   let cues: Cue[] = faceCues('aux');
 
   const prism = kind.top.length > 0;
+  const prismSteps: SolutionStep[] = [];
   switch (kind.code) {
     case 'regular-tetrahedron':
       lines = squares(edges).lines;
@@ -233,7 +283,36 @@ export function polyhedronKindSteps(
           '=',
         );
       } else {
-        lines = listedSquares(edges);
+        const [first] = edges;
+        const other = edges.find(([a, b]) => !radEq(lenSq(a, b), lenSq(...first)));
+        const decisive = other ? [first, other] : edges;
+        lines = listedSquares(decisive);
+        cues = [
+          ...faceCues('aux'),
+          ...decisive.map(([a, b], index): Cue => ({
+            kind: 'segment',
+            from: vertices[a],
+            to: vertices[b],
+            color: index === 0 ? 'a' : 'b',
+            label: labels[a].display + labels[b].display,
+          })),
+        ];
+      }
+      if (bipyramid && kind.code === 'octahedron') {
+        note = tr('Две пирамиды на общем квадрате образуют октаэдр. Два выделенных ребра имеют разную длину, поэтому октаэдр неправильный.');
+        break;
+      }
+      if (witnessed && kind.code === 'octahedron') {
+        const opposite = labels.flatMap((a, first) =>
+          labels.slice(first + 1).flatMap((b, index) =>
+            seen.has(`${first}|${first + index + 1}`) ? [] : [a.display + b.display],
+          ),
+        );
+        note = tr(
+          'Каждая из шести точек — вершина треугольной грани. По таблице граней все пары, кроме {{0}}, образуют рёбра. У каждой вершины четыре ребра. Два выделенных ребра имеют разную длину, поэтому октаэдр неправильный.',
+          [opposite.join(', ')],
+        );
+        break;
       }
       note =
         kind.code === 'regular-octahedron'
@@ -257,35 +336,140 @@ export function polyhedronKindSteps(
   }
 
   if (prism) {
-    const { base, top } = kind;
-    const shift = vec(base[0], top[0]);
+    const { base, top } = prismRings(kind);
+    const [a, b, c, d] = base;
+    const shift = vec(a, top[0]);
+    const lateral = base.map((from, index) => ({ from, to: top[index], value: vec(from, top[index]) }));
+    const normal = reducedNormal(vCross(vec(a, b), vec(b, c)));
+    const level = vDot(normal, vertices[a]);
+    const topLevel = vDot(normal, vertices[top[0]]);
+    // The classifier proposes the rings. Check the hypotheses used in the displayed hull argument.
+    if (
+      new Set([...base, ...top]).size !== vertices.length ||
+      vIsZero(normal) ||
+      radEq(level, topLevel) ||
+      base.some((index) => !radEq(vDot(normal, vertices[index]), level)) ||
+      lateral.some(({ value }) => !vEq(value, shift))
+    ) {
+      throw new Error('Prism base coordinates do not match the convex hull classification');
+    }
+    const baseCues: Cue[] = [
+      {
+        kind: 'polygon',
+        points: polygon(base),
+        color: 'a',
+        label: abbreviatedLabel(base.map((index) => labels[index].display)),
+        filled: true,
+      },
+      {
+        kind: 'polygon',
+        points: polygon(top),
+        color: 'b',
+        label: abbreviatedLabel(top.map((index) => labels[index].display)),
+        filled: true,
+      },
+    ];
+    const translationGroups = groupsOf(lateral, 8);
+    prismSteps.push(
+      ...translationGroups.map((group, index): SolutionStep => ({
+        id: `prism-translation-${index + 1}`,
+        title: translationGroups.length === 1 ? tr('Векторы переноса') : tr('Векторы переноса, часть {{0}}', [index + 1]),
+        lines: group.map(({ from, to, value }) => `${from === a ? '\\vec t=' : ''}${arrow(from, to)}=${vecToTex(value)}`),
+        note:
+          index === translationGroups.length - 1
+            ? tr(
+                'Вычитаем координаты начала из координат конца. Один и тот же вектор t переводит каждую вершину первого основания в соответствующую вершину второго.',
+              )
+            : tr('Вычитаем координаты начала из координат конца, чтобы найти векторы между соответствующими вершинами.'),
+        cues: [
+          ...baseCues,
+          ...group.slice(0, 1).map(({ from, to }): Cue => ({ kind: 'vector', from: vertices[from], to: vertices[to], color: 'aux' })),
+        ],
+      })),
+    );
+    const coefficients = toSmallestIntegers([normal.x, normal.y, normal.z]);
+    // `toSmallestIntegers` chooses a positive leading sign. The oriented normal keeps its own sign.
+    const normalSign = BigInt(radSign([normal.x, normal.y, normal.z].find((value) => !radIsZero(value))!));
+    const linearForm = coefficients
+      ? `L(${(variables ?? ['x', 'y', 'z']).join(',')})=${linearFormTex(normalSign * coefficients[0], normalSign * coefficients[1], normalSign * coefficients[2], 0n, variables)}`
+      : 'L(\\vec r)=\\vec n\\cdot\\vec r';
+    prismSteps.push({
+      id: 'prism-supporting-planes',
+      title: tr('Опорные плоскости оснований'),
+      lines: [
+        `\\vec n\\parallel ${arrow(a, b)}\\times${arrow(b, c)},\\quad \\vec n=${vecToTex(normal)}`,
+        linearForm,
+        ...groupsOf(base, 6).map((group) => `L(X)=${radToTex(level)},\\quad X\\in\\{${group.map(tex).join(',')}\\}`),
+        `L(\\vec t)=${radToTex(vDot(normal, shift))}`,
+        `L(X+\\vec t)=L(X)+L(\\vec t)=${radToTex(topLevel)}`,
+      ],
+      note: tr(
+        'Подстановка координат помещает вершины в две разные параллельные плоскости. Все вершины лежат на них, поэтому обе плоскости опорные. Выпуклые многоугольники в этих плоскостях получаются друг из друга переносом, а их выпуклая оболочка — призма.',
+      ),
+      cues: baseCues,
+    });
+
+    const sides = ring(base);
+    const firstSide = sides[0];
+    const unequalSide = sides.find((pair) => !radEq(lenSq(...pair), lenSq(...firstSide)));
+    // The exact hull supplies a simple convex contour. Verify that each listed corner turns strictly.
+    if (sides.some(([u, v], index) => radSign(vDot(normal, vCross(vec(u, v), vec(v, base[(index + 2) % base.length])))) !== 1)) {
+      throw new Error('Prism base vertices are not in strict convex order');
+    }
+    const supportRows = unequalSide ? [firstSide, unequalSide].map(([u, v]) => {
+      const signedAreas = base.filter((w) => w !== u && w !== v).map((w) => vDot(normal, vCross(vec(u, v), vec(u, w))));
+      const minimum = signedAreas.reduce((least, value) => (radCmp(value, least) < 0 ? value : least));
+      if (radSign(minimum) !== 1) throw new Error('Decisive prism edge is not a strict supporting line');
+      return `m_{${edgeName(u, v)}}=${radToTex(minimum)}>0`;
+    }) : [];
+    const corners = tr('Каждая вершина тела в опорной плоскости является вершиной основания. Основание — {{0}}.', [polygonName(base.length)]);
+    prismSteps.push({
+      id: 'prism-base-order-1',
+      title: tr('Стороны основания'),
+      lines: [
+        `n=${base.length}`,
+        ...(supportRows.length ? ['m_{uv}=\\min_{w\\ne u,v}\\vec n\\cdot((v-u)\\times(w-u))', ...supportRows] : []),
+      ],
+      note: supportRows.length
+        ? `${corners} ${tr('Положительные минимумы показывают, что остальные вершины лежат строго по одну сторону от каждой из двух прямых. Эти отрезки — стороны для сравнения длин.')}`
+        : corners,
+      cues: [
+        baseCues[0],
+        ...(unequalSide ? [firstSide, unequalSide].map(([u, v], index): Cue => ({
+          kind: 'segment',
+          from: vertices[u],
+          to: vertices[v],
+          color: index === 0 ? 'a' : 'b',
+          label: labels[u].display + labels[v].display,
+        })) : []),
+      ],
+    });
+
+    const normalCross = vCross(shift, normal);
+    const right = vIsZero(normalCross);
     const lateralChain = relationChain(
-      base.map((b, at) => arrow(b, top[at])),
+      lateral.map(({ from, to }) => arrow(from, to)),
       '=',
     );
-    const right = base.length >= 3 && radIsZero(vDot(shift, vec(base[0], base[1]))) && radIsZero(vDot(shift, vec(base[1], base[2])));
-    lines = [`${lateralChain}=${vecToTex(shift)}`];
-    lines.push(
-      ...dotLines(arrow(base[0], top[0]), shift, arrow(base[0], base[1]), vec(base[0], base[1])),
-      ...dotLines(arrow(base[1], top[1]), shift, arrow(base[1], base[2]), vec(base[1], base[2])),
-    );
-    answerTex = right ? `${lateralChain},\\ ${arrow(base[0], top[0])}\\perp(${abbreviatedName(base.map(tex))})` : lateralChain;
+    const perpendicular = `${arrow(a, top[0])}\\perp(${abbreviatedName(base.map(tex))})`;
+    answerTex = right ? `${lateralChain},\\ ${perpendicular}` : lateralChain;
+    lines = [`\\vec t\\times\\vec n=${right ? '\\vec 0' : `${vecToTex(normalCross)}\\ne\\vec 0`}`];
+    note = right
+      ? tr('Вектор переноса параллелен нормали к основаниям. Боковые рёбра перпендикулярны основаниям, поэтому призма прямая.')
+      : tr('Вектор переноса не параллелен нормали к основаниям. Боковые рёбра не перпендикулярны основаниям, поэтому призма наклонная.');
+    cues = [...baseCues, { kind: 'vector', from: vertices[a], to: vertices[top[0]], color: 'aux' }];
+
+    const parallelepiped =
+      kind.code === 'rectangular-parallelepiped' || kind.code === 'right-parallelepiped' || kind.code === 'parallelepiped';
+    if (kind.code === 'cube' || parallelepiped) lines.push(`${arrow(a, b)}=${arrow(d, c)}=${vecToTex(vec(a, b))}`);
     if (kind.code === 'cube') {
-      const [a, b, , d] = base;
       lines.push(
         ...dotLines(arrow(a, b), vec(a, b), arrow(a, d), vec(a, d)),
-        `${relationChain([edgeSq(a, b), edgeSq(a, d), edgeSq(base[0], top[0])], '=')}=${radToTex(lenSq(a, b))}`,
+        `${relationChain([edgeSq(a, b), edgeSq(a, d), edgeSq(a, top[0])], '=')}=${radToTex(lenSq(a, b))}`,
       );
-      answerTex = `${arrow(base[0], top[0])}\\perp(${abbreviatedName(base.map(tex))}),\\ ${relationChain([edgeName(a, b), edgeName(a, d), edgeName(base[0], top[0])], '=')}`;
+      answerTex = `${perpendicular},\\ ${relationChain([edgeName(a, b), edgeName(a, d), edgeName(a, top[0])], '=')}`;
       note = tr('Все рёбра при вершине попарно перпендикулярны и равны: параллелепипед — куб.');
-    } else if (kind.code === 'regular-prism') {
-      lines.push(...regularityLines(base));
-      note = tr('Боковое ребро перпендикулярно основанию, а основание {{0}} — правильный многоугольник: призма правильная.', [
-        faceName(base),
-      ]);
-    } else if (kind.code === 'rectangular-parallelepiped' || kind.code === 'right-parallelepiped' || kind.code === 'parallelepiped') {
-      const [a, b, c, d] = base;
-      lines.push(`${arrow(a, b)}=${arrow(d, c)}=${vecToTex(vec(a, b))}`);
+    } else if (parallelepiped) {
       if (kind.code === 'rectangular-parallelepiped') {
         lines.push(...dotLines(arrow(a, b), vec(a, b), arrow(a, d), vec(a, d)));
         answerTex += `,\\ ${arrow(a, b)}\\cdot${arrow(a, d)}=0`;
@@ -298,27 +482,74 @@ export function polyhedronKindSteps(
       } else {
         note = tr('Основание — параллелограмм, а боковые рёбра не перпендикулярны основанию: параллелепипед наклонный.');
       }
-    } else if (kind.code === 'right-prism') {
-      note = tr('Боковые рёбра равны, параллельны и перпендикулярны основанию {{0}}: призма прямая.', [faceName(base)]);
+    }
+    prismSteps.push({ id: 'prism-kind', title: tr('Вид призмы'), lines, note, cues });
+
+    // For equal sides, consecutive pairs of sides enclose equal angles exactly when their opposite diagonals are equal.
+    const diagonals =
+      base.length === 3
+        ? []
+        : base.slice(0, base.length === 4 ? 2 : base.length).map((u, index): [number, number] => [u, base[(index + 2) % base.length]]);
+    const firstDiagonal = diagonals[0];
+    const unequalDiagonal = !unequalSide && diagonals.find((pair) => !radEq(lenSq(...pair), lenSq(...firstDiagonal)));
+    const decisive = unequalSide ? [firstSide, unequalSide] : unequalDiagonal ? [firstDiagonal, unequalDiagonal] : undefined;
+    const evidence = decisive ? listedSquares(decisive) : [...listedSquares(sides), ...listedSquares(diagonals)];
+    if (decisive) answerTex += `,\\ ${edgeSq(...decisive[0])}\\ne ${edgeSq(...decisive[1])}`;
+    const evidenceGroups = groupsOf(evidence, 8);
+    prismSteps.push(
+      ...evidenceGroups.slice(0, -1).map((group, index): SolutionStep => ({
+        id: `prism-base-regularity-${index + 1}`,
+        title: tr('Длины в основании, часть {{0}}', [index + 1]),
+        lines: group,
+        note: tr('По координатам вычисляем квадраты длин сторон и диагоналей основания.'),
+        cues: [baseCues[0]],
+      })),
+    );
+    lines = evidenceGroups.at(-1)!;
+    if (unequalSide) {
+      note = parallelepiped
+        ? tr('Стороны выбранного основания имеют разные длины, поэтому это основание не является правильным.')
+        : tr('У основания есть стороны разной длины, поэтому основание и призма не являются правильными.');
+    } else if (unequalDiagonal) {
+      const unequalDiagonals = tr('В правильном многоугольнике диагонали между вершинами через одну равны.');
+      const conclusion = parallelepiped
+        ? tr('Две выписанные диагонали различны, поэтому выбранное основание не является правильным.')
+        : tr('Две выписанные диагонали различны, поэтому основание и призма не являются правильными.');
+      note = `${unequalDiagonals} ${conclusion}`;
     } else {
-      note = tr('Боковые рёбра равны и параллельны, но не перпендикулярны основанию {{0}}: призма наклонная.', [faceName(base)]);
+      const baseNote =
+        base.length === 3
+          ? tr('Три равные стороны образуют правильный треугольник.')
+          : tr(
+              'Стороны равны, и диагонали между вершинами через одну равны. По теореме косинусов углы при вершинах тоже равны, поэтому основание правильное.',
+            );
+      note = `${baseNote} ${
+        right
+          ? tr('Призма прямая с правильным основанием, значит, она правильная.')
+          : tr('Призма наклонная, поэтому она не является правильной.')
+      }`;
     }
     cues = [
-      { kind: 'polygon', points: polygon(base), color: 'a', filled: true },
-      { kind: 'polygon', points: polygon(top), color: 'b', filled: true },
-      ...base.map((b, at): Cue => ({ kind: 'vector', from: vertices[b], to: vertices[top[at]], color: 'aux' })),
+      baseCues[0],
+      ...(decisive ?? []).map(([u, v], index): Cue => ({
+        kind: 'segment',
+        from: vertices[u],
+        to: vertices[v],
+        color: index === 0 ? 'a' : 'b',
+        label: labels[u].display + labels[v].display,
+      })),
     ];
   }
 
   const decided: SolutionStep = {
     id: 'kind-facts',
-    title: tr('Признаки вида'),
+    title: prism ? tr('Правильность основания') : tr('Признаки вида'),
     lines,
     note: tr('{{0}} Многогранник {{1}} — {{2}}.', [note, region, label]),
     cues,
   };
   return {
-    steps: [hull, decided],
+    steps: [...(prism ? prismSteps : [hull]), decided],
     answerText: tr('Многогранник {{0}} — {{1}}', [name || region, label]),
     answerTex,
     cues: faceCues('result'),
@@ -379,10 +610,12 @@ export function namedPolyhedronKind(
   faces: readonly V3[][],
   known: Pt[] | undefined,
   name: string | null,
+  input: SolveInput,
 ): {
   kind: PolyhedronKindSolution;
   points: Pt[];
   name: string;
+  coordinatePrelude: SolutionStep[] | undefined;
 } {
   const order = polyhedronVertices(faces, known);
   const indexed = faces.map((face) => face.map((corner) => order.positions.findIndex((seen) => vEq(seen, corner))));
@@ -397,7 +630,16 @@ export function namedPolyhedronKind(
     );
     called = named.length === order.positions.length ? named.map((point) => displayName(point.name)).join('') : '';
   }
-  return { kind: polyhedronKindSteps(order.positions, indexed, labels, called), points: order.points, name: called };
+  const centred = centredOctahedron(order.positions, indexed);
+  const centreName = freshPointName(input.allPoints ?? order.points, ['O', 'T']);
+  const box = centred ? boxFaceCentreCoordinates(input, order.points, centred, centreName) : undefined;
+  const frame = centred ? undefined : tetrahedronDivisionKindCoordinates(input, order.points, faces);
+  return {
+    kind: polyhedronKindSteps(order.positions, indexed, labels, called, centred, centreName, box, coordinateSymbols(input.scale), frame),
+    points: order.points,
+    name: called,
+    coordinatePrelude: box ? [box.step] : frame?.steps,
+  };
 }
 
 /**

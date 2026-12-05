@@ -237,7 +237,15 @@ describe('checked section area semantic publication', () => {
     const diagram = rendered.steps.find((step) => rendered.diagnostics[step.id].includes(projectedFixture.root.id))!;
     const polygons = diagram.cues.filter((cue) => cue.kind === 'polygon');
     expect(polygons).toHaveLength(2);
-    expect(diagram.cues.some((cue) => cue.kind === 'plane' || cue.kind === 'segment')).toBe(false);
+    expect(diagram.cues.some((cue) => cue.kind === 'plane')).toBe(false);
+    const projections = cycle.flatMap((point, index) => (point === projected[index] ? [] : [[point, projected[index]] as const]));
+    const segments = diagram.cues.filter((cue) => cue.kind === 'segment');
+    expect(segments).toHaveLength(projections.length);
+    for (const [source, foot] of projections) {
+      const from = projectedFixture.proof.points[source];
+      const to = projectedFixture.proof.points[foot];
+      expect(segments.some((cue) => cue.dashed && cue.label && vEq(cue.from, from) && vEq(cue.to, to))).toBe(true);
+    }
     expect(new Set(diagram.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : [])))).toEqual(
       new Set([...cycle, ...projected].map(displayName)),
     );

@@ -32,20 +32,35 @@ describe('solution conclusions follow step disclosure', () => {
     expect(result.solution.answerTex).toMatch(/= 0$/);
   });
   it.each([
-    ['parallel', { l1: [a, b], l2: [d, c] }, 'параллельны'],
-    ['coincident', { l1: [a, b], l2: [a, m] }, 'совпадают'],
-    ['intersecting', { l1: [a, c], l2: [b, d] }, 'пересекаются'],
-    ['skew', { l1: [a, b], l2: [c, point('C1', '4', '4', '4')] }, 'скрещиваются'],
-  ] as [string, Record<string, Pt[]>, string][])(
+    ['parallel', { l1: [a, b], l2: [d, c] }, 'parallel-or-same', 'параллельны и различны'],
+    ['coincident', { l1: [a, b], l2: [a, m] }, 'parallel-or-same', 'совпадают'],
+    ['skew', { l1: [a, b], l2: [c, point('C1', '4', '4', '4')] }, 'mixed-product', 'скрещиваются'],
+  ] as [string, Record<string, Pt[]>, string, string][])(
     'keeps the %s conclusion of two lines in a revealed step and out of the warnings',
-    (_name, slots, conclusion) => {
+    (_name, slots, stepId, conclusion) => {
       const result = solve('lines-position', { slots });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.solution.warnings).toEqual([]);
-      expect(result.solution.steps.map((step) => step.note).join(' ')).toContain(conclusion);
+      expect(result.solution.steps.find(({ id }) => id === stepId)?.note).toContain(conclusion);
     },
   );
+  it('reveals the unique common point in the line intersection step', () => {
+    const result = solve('lines-position', { slots: { l1: [a, c], l2: [b, d] } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.solution.warnings).toEqual([]);
+    const meeting = result.solution.steps.find(({ id }) => id === 'meeting-point');
+    expect(meeting?.note).toContain('K — их единственная общая точка');
+    const coordinates = '\\left(2;\\ 2;\\ 0\\right)';
+    expect(meeting?.lines.slice(-2)).toEqual([expect.stringContaining(coordinates), expect.stringContaining(coordinates)]);
+    expect(meeting?.cues).toContainEqual({
+      kind: 'point',
+      at: point('K', '2', '2').position,
+      label: 'K',
+      color: 'result',
+    });
+  });
   it.each([
     ['prove-lines-parallel', { l1: [a, b], l2: [d, c] }, 'параллельны'],
     ['prove-lines-skew', { l1: [a, b], l2: [c, point('C1', '4', '4', '4')] }, 'скрещиваются'],

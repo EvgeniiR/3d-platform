@@ -1,12 +1,15 @@
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, rootValue } from '../math/format';
 import { parseExact } from '../math/parse';
+import { rat } from '../math/rational';
 import { type Rad, radFromInt, radIsZero, radMul, radSub } from '../math/rad';
 import { vEq, vLenSq, vSub } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
+import { pointOnRim, pointOnSphereAngle } from '../model/bodySurface';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
 import type { Scene, SceneBody } from '../model/types';
 import { coordsTex, factorTex } from './helpers';
+import { axialSectionDrawing } from './roundAxialDrawing';
 import type { Cue, Pt, SolutionStep } from './types';
 
 export interface RoundDimensionEvidence {
@@ -44,6 +47,12 @@ export function roundDimensionEvidence(
   const verified = roundTemplateGivens(scene, body);
   const radiusNeeded =
     needs.radius !== false || (heightNeeded && verified?.heightMatches && (verified.params.heightMode ?? 'height') !== 'height');
+  const axial =
+    geometry.kind === 'cylinder' &&
+    ((radiusNeeded && verified?.radiusMatches && verified.params.radiusMode === 'diameter') ||
+      (heightNeeded && verified?.heightMatches && verified.params.heightMode === 'axial-diagonal'))
+      ? axialSectionDrawing(geometry)
+      : null;
   const requiredPoints = new Set<string>();
   if (radiusNeeded && body.radius.kind === 'to-point') {
     requiredPoints.add(body.radius.from);
@@ -128,12 +137,24 @@ export function roundDimensionEvidence(
     }
   } else if (radiusNeeded && verified?.radiusMatches && verified.params.radiusMode === 'diameter') {
     result.radiusDerived = true;
+    const dial = (degrees: number) =>
+      geometry.kind === 'sphere' ? pointOnSphereAngle(geometry, rat(0), rat(degrees)) : pointOnRim(geometry, 'base', rat(degrees));
+    const [start, end] = axial ? axial.polygon : [dial(180), dial(0)];
+    const centre = geometry.kind === 'sphere' ? geometry.center : geometry.base;
+    const diameterCues: Cue[] =
+      typeof start === 'string' || typeof end === 'string'
+        ? []
+        : [
+            { kind: 'segment', from: start, to: end, color: 'a', label: 'D' },
+            { kind: 'segment', from: centre, to: end, color: 'result', label: 'r' },
+          ];
     result.steps.push({
       id: 'solid-r-diameter',
       title: tr('Радиус по диаметру'),
       lines: [`D=${radToTex(parseExact(verified.params.diameter))}`, `r=\\dfrac{D}{2}=${radToTex(verified.dimensions.r)}`],
       note: tr('Радиус равен половине заданного диаметра.'),
-      cues: [{ kind: 'body', id: body.id, color: 'aux' }],
+      cues: [{ kind: 'body', id: body.id, color: 'aux' }, ...diameterCues],
+      ...(axial ? { view: axial.view } : {}),
     });
   } else if (radiusNeeded && body.radius.kind === 'expr') {
     result.radiusGiven = true;
@@ -176,21 +197,42 @@ export function roundDimensionEvidence(
         );
         note = tr('Осевое сечение цилиндра — прямоугольник со сторонами 2r и h. Его диагональ задана; высоту находим по теореме Пифагора.');
       }
+      const rectangle = params.heightMode === 'axial-diagonal' ? axial : null;
+      const coneRim = geometry.kind === 'cone' ? pointOnRim(geometry, 'base', rat(0)) : null;
+      const heightCues: Cue[] = rectangle
+        ? [
+            { kind: 'polygon', points: rectangle.polygon, color: 'aux', filled: false },
+            { kind: 'segment', from: rectangle.polygon[0], to: rectangle.polygon[1], color: 'a', label: '2r' },
+            { kind: 'segment', from: rectangle.polygon[0], to: rectangle.polygon[2], color: 'a', label: 'd' },
+            { kind: 'segment', from: rectangle.polygon[1], to: rectangle.polygon[2], color: 'result', label: 'h' },
+            { kind: 'angle', at: rectangle.polygon[1], toward1: rectangle.polygon[0], toward2: rectangle.polygon[2], color: 'aux' },
+          ]
+        : [
+            {
+              kind: 'segment',
+              from: geometry.base,
+              to: geometry.kind === 'cone' ? geometry.apex : geometry.top,
+              color: 'result',
+              label: 'h',
+            },
+            ...(geometry.kind === 'cone' && coneRim && typeof coneRim !== 'string'
+              ? [
+                  { kind: 'segment' as const, from: geometry.base, to: coneRim, color: 'a' as const, label: 'r' },
+                  { kind: 'segment' as const, from: coneRim, to: geometry.apex, color: 'a' as const, label: 'l' },
+                  { kind: 'angle' as const, at: geometry.base, toward1: coneRim, toward2: geometry.apex, color: 'b' as const },
+                  ...(params.heightMode === 'inclination'
+                    ? [{ kind: 'angle' as const, at: coneRim, toward1: geometry.apex, toward2: geometry.base, color: 'b' as const, label: `${params.slantInclination}°` }]
+                    : []),
+                ]
+              : []),
+          ];
       result.steps.push({
         id: 'solid-h-template',
         title: tr('Высота по заданным размерам'),
         lines,
         note,
-        cues: [
-          { kind: 'body', id: body.id, color: 'aux' },
-          {
-            kind: 'segment',
-            from: geometry.base,
-            to: geometry.kind === 'cone' ? geometry.apex : geometry.top,
-            color: 'result',
-            label: 'h',
-          },
-        ],
+        cues: [{ kind: 'body', id: body.id, color: 'aux' }, ...heightCues],
+        ...(rectangle ? { view: rectangle.view } : {}),
       });
     } else {
       const from = points.get(body.base),

@@ -2,8 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import type { Scene } from '../../model/types';
+import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { radDiv, radEq, radSquare } from '../../math/rad';
+import { radDiv, radEq, radIsZero, radSquare } from '../../math/rad';
 import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import { mathematicalSourceIdentity } from '../claim/sourceLifecycle';
 import { replay } from '../claim/replay';
@@ -109,6 +110,20 @@ describe('open skew family schemes', () => {
         route: { kind: 'plane', points: ['A', 'B', 'C'] },
       }),
     ).toMatchObject({ status: 'outside-framework', reason: 'route' });
+  });
+  it('uses the full edge for a named skew subsegment and marks the common perpendicular', () => {
+    const { scene, id } = addPoint(templateScene('tetrahedron', { a: '6' }), {
+      name: 'K',
+      role: 'aux',
+      def: { kind: 'ratio', a: 'A', b: 'B', m: '2', n: '3' },
+    });
+    const target = question(['A', id], ['C', 'D']);
+    const result = certify(scene, target);
+    expect(result.proof.applications.some(({ rule }) => rule === 'section.division-solve')).toBe(false);
+    const angles = result.solution.steps.at(-1)!.cues.filter((cue) => cue.kind === 'angle');
+    expect(angles.filter(({ at, toward1, toward2 }) => radIsZero(vDot(vSub(toward1, at), vSub(toward2, at))))).toHaveLength(2);
+    const volume = certify(scene, target, 'volume');
+    expect(volume.store[volume.candidate.root.app].rule).toBe('distance.lines-volume');
   });
   for (const [a, locale] of [
     ['2', 'ru'],

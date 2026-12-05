@@ -1,13 +1,13 @@
 /** The coordinate method for the length of a segment, the ratio of two segments and the position of two lines. */
 import { tr } from '../i18n/messages';
 
-import { radAbs, radDiv, radIsZero, radToNumber, RAD_ZERO } from '../math/rad';
+import { radAbs, radDiv, radIsZero, radToNumber } from '../math/rad';
 import { radToTex, vecToTex, displayName, escapeName, lengthAnswer } from '../math/format';
 import { vCross, vIsZero, vSub } from '../math/vec3';
 import {
   crossDeterminantTex,
   divideRoots,
-  dotSubstitutionLines,
+  factorTex,
   type ExactOrApprox,
   lengthDerivation,
   ratioAnswerTex,
@@ -15,12 +15,12 @@ import {
   vectorTex,
 } from './helpers';
 import { type Cue, type CueColor, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
-import { meetingLines, positionAnswer, relateLines } from './lineMeeting';
+import { meetingLines, meetingParameterLines, positionAnswer, relateLines } from './lineMeeting';
 import { coordinateSteps } from './constructedPoints';
 import { vectorLine } from './planeSteps';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
-import { dividedTex } from './coordinateShared';
+import { dividedTex, hasGivenCoordinates } from './coordinateShared';
 
 /** A segment's name inside a formula: `AB`, `AC_{1}`. */
 function segmentTex(from: Pt, to: Pt): string {
@@ -84,7 +84,8 @@ export function solveSegmentRatio(input: SolveInput): SolveOutcome {
     { kind: 'vector', from: p.position, to: q.position, color: 'a', label: segmentLabel(p, q) },
     { kind: 'vector', from: c.position, to: m.position, color: 'b', label: segmentLabel(c, m) },
   ];
-  const steps: SolutionStep[] = coordinateSteps(input, [p, q, c, m]);
+  const points = [p, q, c, m];
+  const steps: SolutionStep[] = hasGivenCoordinates(input, points) ? [] : coordinateSteps(input, points);
 
   /*
    * Parallel segments: the vectors are collinear and the ratio is the factor between them,
@@ -103,12 +104,12 @@ export function solveSegmentRatio(input: SolveInput): SolveOutcome {
         lines: [
           `${vectorTex(p, q)} = ${vecToTex(u)}`,
           `${vectorTex(c, m)} = ${vecToTex(w)}`,
-          `${vectorTex(p, q)} = k\\,${vectorTex(c, m)}`,
           `k = ${dividedTex(radToTex(u[axis]), radToTex(w[axis]))} = ${radToTex(k)}`,
+          `${vecToTex(u)} = ${factorTex(k)}\\cdot${vecToTex(w)}`,
           `\\dfrac{${first}}{${second}} = \\left|k\\right| = ${value.tex}`,
         ],
         note: tr(
-          'Векторы сонаправлены или противоположно направлены, поэтому один получается из другого умножением на число k; отношение длин равно его модулю.',
+          'Находим k по первой ненулевой координате второго вектора. Проверяем равенство всех координат после умножения на k. Отношение длин равно модулю k.',
         ),
         cues,
       });
@@ -181,9 +182,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     id: 'direction-vectors',
     title: tr('Направляющие векторы'),
     lines: [`\\vec{a}=${vectorLine(a1, a2, u)}`, `\\vec{b}=${vectorLine(c1, c2, v)}`],
-    note: tr(
-      'Направляющий вектор прямой — вектор между двумя её точками: разность их координат. Прямые параллельны или совпадают ровно тогда, когда их направляющие векторы коллинеарны.',
-    ),
+    note: tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат.'),
     cues: [
       ...lineCues,
       { kind: 'vector', from: a1.position, to: a2.position, color: 'a', label: first },
@@ -191,27 +190,21 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     ],
   });
 
-  const directions = vCross(u, v);
-  const collinear = vIsZero(directions);
-  // Lines that are not in one plane are skew whatever their directions: the mixed product alone settles it.
-  if (relation.kind !== 'skew')
-    steps.push({
-      id: 'directions-cross',
-      title: tr('Коллинеарны ли направления?'),
-      lines: [`\\vec{a}\\times\\vec{b}=${crossDeterminantTex(u, v)}`, `\\vec{a}\\times\\vec{b}=${vecToTex(directions)}`],
-      note: collinear
-        ? tr('Векторное произведение равно нулю: направляющие векторы коллинеарны, прямые параллельны или совпадают.')
-        : tr('Векторное произведение не равно нулю: направляющие векторы не коллинеарны, поэтому прямые не параллельны и не совпадают.'),
-      cues: lineCues,
-    });
-
   const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
   const answer = positionAnswer(a1, a2, c1, c2, relation, known);
+  let answerTex = answer.tex;
   const resultCues: Cue[] = [...lineCues];
 
   if (relation.kind === 'coincident' || relation.kind === 'parallel') {
     const shifted = vCross(ac, u);
     const same = relation.kind === 'coincident';
+    steps.push({
+      id: 'directions-cross',
+      title: tr('Коллинеарны ли направления?'),
+      lines: [`\\vec{a}\\times\\vec{b}=${crossDeterminantTex(u, v)}`, `\\vec{a}\\times\\vec{b}=${vecToTex(vCross(u, v))}`],
+      note: tr('Векторное произведение равно нулю: направляющие векторы коллинеарны, прямые параллельны или совпадают.'),
+      cues: lineCues,
+    });
     steps.push({
       id: 'parallel-or-same',
       title: tr('Параллельны или совпадают'),
@@ -243,33 +236,46 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
       cues: [...lineCues, ...betweenCue('aux')],
     });
   } else {
-    steps.push({
-      id: 'mixed-product',
-      title: tr('Смешанное произведение'),
-      lines: [
-        `${between}=${vecToTex(ac)}`,
-        // The mixed product is the scalar product with the cross product of the directions found above.
-        `${mixed}=${between}\\cdot\\left(\\vec{a}\\times\\vec{b}\\right)`,
-        ...dotSubstitutionLines(mixed, ac, directions, RAD_ZERO),
-      ],
-      note: tr(
-        'Смешанное произведение равно нулю: векторы лежат в одной плоскости, значит, прямые {{0}} и {{1}} лежат в одной плоскости. Они не параллельны, поэтому пересекаются.',
-        [first, second],
-      ),
-      cues: [...lineCues, ...betweenCue('aux')],
-    });
-    // The point the lines share is named the way the scene names it, or gets a fresh letter.
     const { name, sceneName } = answer.meeting!;
     const nameTex = escapeName(name);
+    const pointCoordinates = vecToTex(relation.point);
+    const coordinateAnswer =
+      input.scale?.kind === 'symbol'
+        ? `\\left(x_{${nameTex}};\\ y_{${nameTex}};\\ z_{${nameTex}}\\right)=${input.scale.symbol}\\,${pointCoordinates}`
+        : `${nameTex}${pointCoordinates}`;
+    answerTex = `\\begin{gathered}${answer.tex}\\\\${coordinateAnswer}\\end{gathered}`;
+    const direct = meetingParameterLines(a1, u, c1, v, relation, nameTex);
+    if (!direct) {
+      // The exact intersection can still be expressible when a row-reduction quotient is too wide.
+      steps.push({
+        id: 'mixed-product',
+        title: tr('Смешанное произведение'),
+        lines: [
+          `\\vec{a}\\times\\vec{b}=${vecToTex(vCross(u, v))}\\ne 0`,
+          `${between}=${vecToTex(ac)}`,
+          `${mixed}=${tripleDeterminantTex(ac, u, v)}=0`,
+        ],
+        note: tr(
+          'Смешанное произведение равно нулю: векторы лежат в одной плоскости, значит, прямые {{0}} и {{1}} лежат в одной плоскости. Они не параллельны, поэтому пересекаются.',
+          [first, second],
+        ),
+        cues: [...lineCues, ...betweenCue('aux')],
+      });
+    }
     resultCues.push({ kind: 'point', at: relation.point, label: displayName(name), color: 'result' });
     steps.push({
       id: 'meeting-point',
       title: tr('Точка пересечения'),
-      lines: meetingLines(a1, a2, c1, c2, relation, nameTex),
-      note: tr(
-        'Общая точка — решение уравнения {{0}} + t·a = {{1}} + s·b: умножив его векторно на b, исключаем s и находим параметр t. Подставив t в уравнение прямой {{2}}, получаем координаты точки; она лежит и на прямой {{3}}.',
-        [displayName(a1.name), displayName(c1.name), first, second],
-      ),
+      lines: direct ?? meetingLines(a1, a2, c1, c2, relation, nameTex),
+      note: direct
+        ? tr(
+            'Параметр t относится к прямой {{0}}, а s — к прямой {{1}}. Приравниваем координаты. Два независимых уравнения однозначно определяют параметры. Подстановка в обе прямые даёт одинаковые три координаты, поэтому {{2}} — их единственная общая точка.',
+            [first, second, displayName(name)],
+          )
+        : tr(
+            'Параметр t относится к прямой {{0}}, а s — к прямой {{1}}. Равенство координат даёт векторное уравнение. Умножив его векторно на b, исключаем s и находим t. Подстановка t в уравнение прямой {{0}} даёт координаты общей точки.',
+            [first, second],
+          ),
       cues: [...lineCues, { kind: 'point', at: relation.point, label: displayName(name), color: 'result' }],
       ...(sceneName === null ? { defines: displayName(name) } : {}),
     });
@@ -281,7 +287,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
       question: tr('Взаимное расположение прямых {{0}} и {{1}}', [first, second]),
       steps,
       answerText: answer.text,
-      answerTex: answer.tex,
+      answerTex,
       cues: resultCues,
       warnings: [],
     },

@@ -41,7 +41,7 @@ function unit(g: TraceBoundaryBuilder, first: LineRef, second: LineRef, facts: r
   if (!radEq(relation.scale, RAD_ONE)) throw Error('A diagonal parallelogram needs equal oriented sides');
   return relation;
 }
-function parallelogram(g: TraceBoundaryBuilder, cycle: Square, facts: readonly Claim[]): Claim {
+export function addBoxParallelogram(g: TraceBoundaryBuilder, cycle: Square, facts: readonly Claim[]): Claim {
   const [a, b, c, d] = cycle;
   const relation = unit(g, [a, b], [d, c], facts);
   g.s.add({ kind: 'section.parallelogram', cycle }, [relation]);
@@ -55,7 +55,7 @@ function diagonalHalves(g: TraceBoundaryBuilder, point: string, a: string, d: st
     if (v === a || v === d || native.labels.get(v)! > native.labels.get(opposite)!) continue;
     let cycle: Square = [a, v, d, opposite];
     if (!native.edge([a, v])) cycle = [v, d, opposite, a];
-    const shape = parallelogram(g, cycle, facts);
+    const shape = addBoxParallelogram(g, cycle, facts);
     g.s.add({ kind: 'section.diagonal-midpoints', cycle, point }, [shape, original]);
   }
 }
@@ -158,7 +158,7 @@ export function extendOppositeMidpointTrace(
       const facts = nativeParallelFacts(g);
       diagonalHalves(g, centre, diagonal.a, diagonal.b, facts);
       const cycle: Square = [a, b, c, d],
-        shape = parallelogram(g, cycle, facts);
+        shape = addBoxParallelogram(g, cycle, facts);
       const point = g.s.addAux({ kind: 'midpoint', a: c, b: d }, 'P');
       if (!g.s.construct(point)) throw Error('An opposite corner needs its original edge midpoint');
       const half: Claim = { kind: 'division', point, a: c, b: d, t: HALF };

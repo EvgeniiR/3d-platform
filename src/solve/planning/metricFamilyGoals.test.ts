@@ -12,6 +12,7 @@ import { prepareAngle } from '../angles/prepare';
 import { solvePreparedAngle } from '../angles/solve';
 import { ANGLE_RULES } from '../angles/registry';
 import { replay } from '../claim/replay';
+import { factKey, planeId } from '../claim/identity';
 import { FIGURE_AUTHORITY } from '../rules/figureSources';
 
 it('retains ordinary refusal when the admitted source loses its original checker', () => {
@@ -61,10 +62,19 @@ it.each([
   // The exact squared sine is h²/(a²+b²+h²).
   const expectedCos = a === '2' ? '13/38' : '25/74';
   expect(angle.value.cosSquared).toEqual(parseExact(expectedCos));
-  // Two native reductions rate within two points of each other (110 by the distance of the far end, 108 by the angle with the
-  // normal edge); the search publishes either. Both are checked reductions of the line-plane angle, and the exact value above is the guarantee.
-  const reductions = angle.proof.applications.map((app) => app.rule);
-  expect(reductions.some((rule) => rule === 'angle.line-plane-distance' || rule === 'angle.line-plane-normal')).toBe(true);
+  const reduction = angle.proof.applications.find(({ id }) => id === angle.proof.root.app);
+  if (reduction?.binding.kind === 'angle.line-plane-projection') {
+    expect(reduction.binding).toMatchObject({ line: ['A', 'C1'], plane: planeId(['A', 'B', 'C']), at: 'A', far: 'C1', foot: 'C' });
+    const perpendicular = factKey({ kind: 'orthogonal-directions', first: ['C', 'C1'], second: ['A', 'C'] });
+    expect(
+      angle.proof.applications.some(
+        ({ rule, outputs }) => rule === 'perpendicular.plane-direction' && outputs.some((claim) => factKey(claim) === perpendicular),
+      ),
+    ).toBe(true);
+  } else {
+    const native = angle.proof.applications.some(({ rule }) => rule === 'angle.line-plane-distance' || rule === 'angle.line-plane-normal');
+    expect(native).toBe(true);
+  }
   expect(
     replay(angle.snapshot, angle.candidate, angle.store, ANGLE_RULES, undefined, FIGURE_AUTHORITY, {
       context: angleTask.context,

@@ -23,7 +23,7 @@ import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot } from './givenPlane';
 import { lengthDerivation, linearInT, productSubstitutionTex, quotientSubstitutionTex, ratioAnswerTex, vectorTex } from './helpers';
 import { coordinateSymbols } from './dimensions';
-import { substituteEquation } from './coordinateShared';
+import { hasGivenCoordinates, substituteEquation } from './coordinateShared';
 import { cuttingPlaneStep, vectorLine } from './planeSteps';
 import {
   divisionRatio,
@@ -102,8 +102,8 @@ export function solveSegmentPlane(
   }
   const tracing = options.before !== undefined;
   const id = (name: string) => `${options.prefix ?? ''}${name}`;
-
-  const planeName = given.name.display;
+  const parallelReference = !tracing && given.form === 'parallel-plane' ? given.parallelTo : null;
+  const planeName = parallelReference ? 'α' : given.name.display;
   const start = displayName(a.name);
   const end = displayName(b.name);
   const label = `${start}${end}`;
@@ -126,7 +126,7 @@ export function solveSegmentPlane(
   ];
   const meetingCue: Cue = { kind: 'point', at: meeting.point, label: display, color: 'result' };
   const steps: SolutionStep[] = [...(options.before ?? [])];
-  let planeCue: Cue = { kind: 'plane', plane: given.plane, color: 'a' };
+  let planeCue: Cue = { kind: 'plane', plane: given.plane, color: 'a', ...(parallelReference ? { label: planeName } : {}) };
 
   if (stated) {
     if (!tracing) {
@@ -150,19 +150,19 @@ export function solveSegmentPlane(
     });
     if (!cutting) return { ok: false, error: tr('Плоскость не определена') };
     planeCue = cutting.step.cues[0];
+    if (given.form === 'parallel-plane' && planeCue.kind === 'plane') planeCue = { ...planeCue, label: planeName };
+    const planeAnchorCue: Cue[] =
+      given.form === 'parallel-plane' ? [{ kind: 'point', at: p0.position, label: displayName(p0.name), color: 'a' }] : [];
     const { x, y, z } = cutting.normal;
     const coefficients =
-      !tracing && given.form === 'parallel-lines' && kind === 'segment-plane-length' && meeting.where === 'inside'
+      !tracing &&
+      meeting.where === 'inside' &&
+      (given.form === 'parallel-plane' || (given.form === 'parallel-lines' && kind === 'segment-plane-length'))
         ? toSmallestIntegers([x, y, z, radNeg(vDot(cutting.normal, p0.position))])
         : null;
-    endpointReading = coefficients !== null;
+    endpointReading = coefficients !== null && kind === 'segment-plane-length';
     const givenPoints = [...cutting.points, a, b];
-    const scene = input.scene;
-    const authoredCoordinates =
-      scene &&
-      !scene.template &&
-      givenPoints.every((point) => scene.points.some((source) => source.id === point.id && source.def.kind === 'coords'));
-    if (!endpointReading || !authoredCoordinates) {
+    if ((!endpointReading && given.form !== 'parallel-plane') || !hasGivenCoordinates(input, givenPoints)) {
       steps.push(...coordinateSteps(input, givenPoints).map((step) => ({ ...step, id: id(step.id) })));
     }
     if (coefficients && given.form === 'parallel-lines') {
@@ -203,7 +203,22 @@ export function solveSegmentPlane(
         steps.push({ ...equationStep, id: id(equationStep.id), title: tr('Уравнение плоскости') });
       }
     } else {
-      steps.push(...cutting.steps.map((step) => ({ ...step, id: id(step.id) })));
+      steps.push(
+        ...cutting.steps.map((step) => ({
+          ...step,
+          id: id(step.id),
+          ...(parallelReference && step.id === 'plane-equation'
+            ? {
+                lines: [
+                  `\\alpha\\parallel (${parallelReference.map(({ name }) => escapeName(name)).join('')}),\\quad ${escapeName(p0.name)}\\in\\alpha`,
+                  ...step.lines,
+                ],
+              }
+            : {}),
+          cues:
+            given.form === 'parallel-plane' && step.id === 'plane-equation' ? [planeCue, ...step.cues.slice(1), ...planeAnchorCue] : step.cues,
+        })),
+      );
     }
     // The trace method has drawn the line and named the point; the parameter alone is left to find.
     if (!tracing && !endpointReading) {
@@ -219,36 +234,59 @@ export function solveSegmentPlane(
         cues: lineCues,
       });
     }
-    const intersection: Pick<SolutionStep, 'lines' | 'note'> = {
-      lines: planeMeetingLines(a, { tex: vectorTex(a, b), vec: u }, p0, cutting.normal, meeting, nameTex),
-      note: tr(
-        'Точка {{0}} прямой лежит в плоскости {{1}}, когда вектор от точки {{2}} плоскости к ней перпендикулярен нормали. Это линейное уравнение относительно t.',
-        [display, planeName, displayName(p0.name)],
-      ),
-    };
-    if (coefficients) {
+    let intersection: Pick<SolutionStep, 'lines' | 'note'>;
+    if (coefficients && given.form === 'parallel-plane') {
+      const [A, B, C, D] = coefficients;
+      const coordinates = [linearInT(a.position.x, u.x), linearInT(a.position.y, u.y), linearInT(a.position.z, u.z)] as const;
+      const substituted = linearFormTex(A, B, C, D, coordinates.map((part) => `\\left(${part}\\right)`) as [string, string, string]);
+      const startValue = planeValue(coefficients, a.position);
+      const rate = planeValue([A, B, C, 0n], u);
+      const parameter = linearInT(startValue, rate);
+      intersection = {
+        lines: [
+          ...(endpointReading ? [`X(t)=${escapeName(a.name)}+t\\,${vectorTex(a, b)}=\\left(${coordinates.join(';\\ ')}\\right)`] : []),
+          `${substituted}=${parameter}=0`,
+          `t=${radToTex(meeting.t)},\\quad 0<t<1,\\quad ${nameTex}=X(t)`,
+        ],
+        note: tr(
+          'Подставим координаты точки X(t) прямой {{0}} в уравнение плоскости {{1}}. Корень находится между 0 и 1, поэтому точка {{2}} лежит на отрезке.',
+          [label, planeName, display],
+        ),
+      };
+    } else if (coefficients) {
       const [A, B, C, D] = coefficients;
       const startValue = planeValue(coefficients, a.position);
       const endValue = planeValue(coefficients, b.position);
       const parameter = linearInT(startValue, radSub(endValue, startValue));
-      intersection.lines = [
-        `f=${linearFormTex(A, B, C, D, coordinateSymbols(input.scale))}`,
-        `f(${escapeName(a.name)})=${substituteEquation(A, B, C, D, a.position)}=${radToTex(startValue)}`,
-        `f(${escapeName(b.name)})=${substituteEquation(A, B, C, D, b.position)}=${radToTex(endValue)}`,
-        `${nameTex}=${escapeName(a.name)}+t\\,${vectorTex(a, b)}`,
-        `f(${nameTex})=${parameter}=0`,
-        `t=${radToTex(meeting.t)},\\quad 0<t<1`,
-      ];
-      intersection.note = tr(
-        'Обозначим левую часть уравнения плоскости через f. Вдоль прямой {{0}} она линейна по t и принимает значения f({{1}}), f({{2}}) при t = 0 и t = 1. Значение t для точки {{3}} находим из f = 0.',
-        [label, start, end, display],
-      );
+      intersection = {
+        lines: [
+          `f=${linearFormTex(A, B, C, D, coordinateSymbols(input.scale))}`,
+          `f(${escapeName(a.name)})=${substituteEquation(A, B, C, D, a.position)}=${radToTex(startValue)}`,
+          `f(${escapeName(b.name)})=${substituteEquation(A, B, C, D, b.position)}=${radToTex(endValue)}`,
+          `${nameTex}=${escapeName(a.name)}+t\\,${vectorTex(a, b)}`,
+          `f(${nameTex})=${parameter}=0`,
+          `t=${radToTex(meeting.t)},\\quad 0<t<1`,
+        ],
+        note: tr(
+          'Обозначим левую часть уравнения плоскости через f. Вдоль прямой {{0}} она линейна по t и принимает значения f({{1}}), f({{2}}) при t = 0 и t = 1. Значение t для точки {{3}} находим из f = 0.',
+          [label, start, end, display],
+        ),
+      };
+    } else {
+      intersection = {
+        lines: planeMeetingLines(a, { tex: vectorTex(a, b), vec: u }, p0, cutting.normal, meeting, nameTex),
+        note: tr(
+          'Точка {{0}} прямой лежит в плоскости {{1}}, когда вектор от точки {{2}} плоскости к ней перпендикулярен нормали. Это линейное уравнение относительно t.',
+          [display, planeName, displayName(p0.name)],
+        ),
+      };
     }
     steps.push({
       id: id('meeting-parameter'),
-      title: tr('Точка пересечения с плоскостью'),
+      title:
+        sceneName === null && !tracing ? tr('{{0}} — точка пересечения с плоскостью', [display]) : tr('Точка пересечения с плоскостью'),
       ...intersection,
-      cues: [planeCue, ...lineCues, meetingCue],
+      cues: [planeCue, ...planeAnchorCue, ...lineCues, meetingCue],
       ...(sceneName === null && !tracing ? { defines: display } : {}),
     });
   }

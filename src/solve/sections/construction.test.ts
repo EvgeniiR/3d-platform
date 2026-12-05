@@ -28,5 +28,6 @@ describe('ordinary section construction', () => {
     expect(result.diagnostics.derivation?.gaps).toEqual([]);
     expect(result.solution.route).toEqual({ kind: 'traces', sections: [] });
     expect(result.solution.answerText).toContain('Teacher');
+    expect(result.solution.steps.at(-1)?.lines.join(' ')).toContain(result.solution.answerTex);
   });
 });

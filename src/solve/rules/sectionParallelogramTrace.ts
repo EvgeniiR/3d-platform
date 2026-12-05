@@ -1,5 +1,5 @@
 /** Similar triangles determine a face trace from retained signed edge shares. */
-import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radNeg, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radMul, radNeg, radSign, radSub, type Rad } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Claim, LineRef, RuleBinding, RuleRegistry } from '../claim/types';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
@@ -40,6 +40,17 @@ function share(point: string, edge: LineRef, facts: readonly Claim[]): Division 
   return edge.includes(point)
     ? { kind: 'division', point, a: edge[0], b: edge[1], t: point === edge[0] ? RAD_ZERO : RAD_ONE }
     : findClaim(facts, 'division', (d) => d.point === point && sameLine([d.a, d.b], edge));
+}
+/** One crossing side ends at a vertex, while the other ends on or beyond its opposite side. */
+export function oppositeEndpointTrace(b: RuleBinding, premises: readonly Claim[]) {
+  if ((b.kind !== 'section.parallelogram-trace-direction' && b.kind !== 'section.parallelogram-trace-division') || b.mode !== 'opposite')
+    return;
+  const [short, full] = parallelogramTraceCarriers(b);
+  const given = share(b.first, short, premises);
+  if (b.second !== full[1] || !given) return;
+  const p = oriented(given, short);
+  if (radIsZero(p) || radSign(radSub(RAD_ONE, p)) <= 0) return;
+  return { short, full, first: b.first, second: b.second, p };
 }
 /** Opposite signed shares in a parallelogram give congruent similar triangles and a midpoint. */
 export function midpointOfParallelTrace(b: RuleBinding, premises: readonly Claim[]) {

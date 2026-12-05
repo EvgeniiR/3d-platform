@@ -110,7 +110,7 @@ describe('private concurrency adapter with retained original certificates', () =
       ]) {
         expect(lines).toContain(`\\dfrac{\\overline{${half}}}{\\overline{${whole}}}=\\dfrac{1}{2}`);
       }
-      expect(lines).toContain('KL\\cap MN\\cap PQ=T');
+      expect(lines).toContain('KL\\cap MN\\cap PQ=\\{T\\}');
     }
     const grouped = renderPlan.blocks.flatMap((block) => block.applications.map((app) => app.id));
     expect(new Set(grouped).size).toBe(c.proof.applications.length);

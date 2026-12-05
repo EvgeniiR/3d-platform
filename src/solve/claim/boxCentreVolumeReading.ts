@@ -21,6 +21,16 @@ export function boxCentreVolumeReading(
   const sum = inferences.get(root.app);
   if (sum?.binding.kind !== 'volume.bipyramid-sum') return undefined;
   const frame = sum.binding;
+  const partition = sum.premises.find(({ claim }) => claim.kind === 'bipyramid-partition');
+  const split = partition && inferences.get(partition.evidence.app);
+  if (split?.binding.kind !== 'volume.bipyramid-partition') return undefined;
+  const diagonalMidpoints = split.premises.filter(
+    ({ claim, evidence }) =>
+      claim.kind === 'division' &&
+      claim.point === frame.centre &&
+      inferences.get(evidence.app)?.rule === 'structure.box-centre-frame',
+  );
+  if (diagonalMidpoints.length !== 2) return undefined;
   const nativeLength = (evidence: EvidenceRef) => {
     const transfer = inferences.get(evidence.app);
     const length = transfer?.premises.find(({ claim }) => claim.kind === 'length-sq');
@@ -54,8 +64,8 @@ export function boxCentreVolumeReading(
     return {
       title: tr('Площадь общего основания'),
       note: tr(
-        'На половине высоты сечение, параллельное основаниям, — прямоугольник. Центры боковых граней — середины его сторон. Они образуют ромб {{0}}, так как его стороны равны половинам диагоналей прямоугольника. Диагонали ромба равны сторонам прямоугольника и перпендикулярны.',
-        [names.plain(frame.equator)],
+        'Центры боковых граней — середины сторон среднего прямоугольника. Попарный перенос вдоль его сторон даёт две перпендикулярные диагонали ромба между противоположными серединами. Сдвигаем каждый центр основания вдоль боковых рёбер на полувысоту к середине. Получаем центр {{0}}, который делит диагонали пополам.',
+        [names.plain([frame.centre])],
       ),
       lines: [
         ...diagonals.map(
@@ -122,8 +132,8 @@ export function boxCentreVolumeReading(
   return {
     title: tr('Сумма объёмов двух пирамид'),
     note: tr(
-      'Ромб делит многогранник на две пирамиды с вершинами {{0}} и {{1}}. Отрезок между центрами оснований параллелен боковым рёбрам, поэтому перпендикулярен среднему сечению. Точка {{2}} делит его на высоты пирамид. Складываем их объёмы с общим основанием.',
-      [names.plain([p]), names.plain([q]), names.plain([frame.centre])],
+      'В выпуклой комбинации разделим вершины ромба и концы оси {{1}}. Получаем отрезок от ромба к одной из половин оси. Так как {{0}} внутри ромба, отрезок в одной из пирамид. Обе пирамиды лежат в оболочке по выпуклости. Они по разные стороны основания, поэтому их объёмы складываются. Ось перпендикулярна основанию, её половины — высоты.',
+      [names.plain([frame.centre]), names.plain(frame.poles)],
     ),
     lines: [
       `${heightSum}=${names.polygon(frame.poles)}=${names.polygon(edge.segment)}=${rootValue(edge.value).tex}`,

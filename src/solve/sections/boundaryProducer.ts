@@ -1,10 +1,12 @@
 /** Exact face walks propose construction roles and theorem obligations in the common source agenda. */
 import { canonicalLine, stableKey } from '../claim/identity';
+import { ruleAllowed } from '../claim/policy';
 import type { OrdinaryDiscoveryProducer } from '../claim/ordinaryFamilyTypes';
 import type { ProofSnapshot } from '../claim/types';
 import type { IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { PreparedSectionSource } from './prepare';
 import { sourceTraceSectionBoundaryCursor } from './sourceTraceSectionStrategies';
+import type { SectionBoundaryProposal } from './types';
 
 type Progress = { state: 'running' | 'closed' | 'resource'; caps: string[] };
 const progressBySource = new WeakMap<ProofSnapshot, Progress>();
@@ -16,12 +18,55 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
     progress.state = 'closed';
     return;
   }
+  const supports = (proposal: SectionBoundaryProposal) => proposal.demands.every(({ binding }) => {
+    const rule = view.rules?.find(({ id }) => id === binding.kind);
+    return rule && ruleAllowed(rule, view.context!);
+  });
   const cursor = sourceTraceSectionBoundaryCursor(
     { base: view.source, context: view.context, question: view.source.section },
     {
       spend: view.spend,
+      hexagonalPrismMidlevel:
+        goal === 'area' && view.context.method === 'traces' && view.rules?.some(({ id }) => id === 'section.hexagonal-prism-midlevel')
+          ? supports
+          : undefined,
+      interiorMidpointTrace:
+        (goal === 'boundary' && view.source.section.kind === 'section-kind') || (goal === 'area' && view.context.method === 'traces')
+          ? supports
+          : undefined,
       parallelCuts: goal === 'area' && view.rules?.some((rule) => rule.id === 'section.parallel-edge-cuts'),
+      centralDiagonal: goal === 'area' ? supports : undefined,
       rightTriangle: goal === 'area' && view.context.method === 'traces',
+      baseMidlineProjection:
+        goal === 'area' &&
+        view.context.method === 'traces' &&
+        [
+          'construction.midpoint',
+          'projection.foot-plane',
+          'similarity.parallel-division',
+          'perpendicular.parallel-normal',
+          'section.area-projection',
+        ].every((id) => view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!))),
+      axisSectionAltitude:
+        goal === 'area' &&
+        ['projection.division', 'perpendicular.three', 'section.area-parallel-bases'].every((id) =>
+          view.rules?.some((rule) => rule.id === id),
+        ),
+      parallelBaseAltitude:
+        goal === 'area' &&
+        view.context.method === 'traces' &&
+        [
+          'section.area-parallel-bases',
+          'perpendicular.three',
+          'metric.right-triangle-offset-altitude',
+          'position.parallel-plane-traces',
+        ].every((id) => view.rules?.some((rule) => rule.id === id)),
+      nativeRightAngle: goal === 'area' && view.rules?.some((rule) => rule.id === 'perpendicular.plane-direction'),
+      prismLateralLengths:
+        goal === 'area' &&
+        ['parallel.midpoint-transfer', 'section.parallel-division-transfer', 'metric.equal-segment'].every((id) =>
+          view.rules?.some((rule) => rule.id === id),
+        ),
       translatedChords:
         goal === 'construction' &&
         ['section.translated-chord-direction', 'construction.parallel-intersection', 'section.translated-chord-intercept'].every((id) =>

@@ -236,16 +236,10 @@ export function runRoute(
     id: 'traces-close',
     title: tr('Замыкаем многоугольник сечения'),
     lines: [cutLine(rc.ctx, rc.ctx.sectionLabels.map((label) => label.tex).join(''))],
-    // Without the figure's letters the line has only the section; the sentence names it as the section of the polyhedron.
-    note: rc.ctx.figureName
-      ? tr(
-          'На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение — {{0}} {{1}}.',
-          [polygonName(rc.ctx.polygon.length), name],
-        )
-      : tr(
-          'На каждой грани, которую пересекает плоскость, найдена сторона сечения: она лежит и на поверхности многогранника, и в секущей плоскости. У выпуклого многогранника замкнутый контур этих сторон и есть всё сечение. Сечение многогранника плоскостью α — {{0}} {{1}}.',
-          [polygonName(rc.ctx.polygon.length), name],
-        ),
+    note: tr(
+      'Найденные стороны лежат на гранях и в секущей плоскости. Они образуют замкнутый контур, который ограничивает всё сечение выпуклого многогранника. Сечение — {{0}} {{1}}.',
+      [polygonName(rc.ctx.polygon.length), name],
+    ),
     cues: [
       { kind: 'polygon', points: [...rc.ctx.polygon], color: 'result', filled: true },
       ...rc.ctx.polygon.map((at, index): Cue => ({ kind: 'point', at, label: rc.ctx.sectionLabels[index].display, color: 'result' })),

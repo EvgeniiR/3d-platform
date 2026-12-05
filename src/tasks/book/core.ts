@@ -387,7 +387,7 @@ const ENTRIES: BookEntry[] = [
     template: { id: 'cone', params: { r: '3', h: '4' } },
     kind: 'solid-surface-area',
     slots: { body: ['body-1'] },
-    expected: 'S = 24\\pi \\approx 75,3982',
+    expected: 'S_{\\mathrm{tot}} = 24\\pi \\approx 75,3982',
   },
   {
     id: 'sphere-volume',

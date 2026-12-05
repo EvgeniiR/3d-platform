@@ -123,19 +123,19 @@ test('a changed library ratio updates the premise through undo and reload', asyn
   await ratio.fill('2');
   await openWorkPanel(page, 'problem');
   await expect(statement).toBeVisible();
-  await expect(statement).toContainText('2 : 3 от C');
+  await expect(statement).toContainText('CM : MC₁ = 2 : 3');
   await expect(statement).not.toContainText('1 : 3');
   const history = page.getByLabel('История изменений');
   await history.getByRole('button', { name: 'Отменить', exact: true }).click();
   await expect(statement).toContainText('1 : 3');
   await history.getByRole('button', { name: 'Вернуть', exact: true }).click();
-  await expect(statement).toContainText('2 : 3 от C');
+  await expect(statement).toContainText('CM : MC₁ = 2 : 3');
   await waitForStoredWork(page);
   await page.reload();
   await expect(page.locator('.viewport canvas')).toBeVisible();
   await openWorkPanel(page, 'problem');
   await expect(statement).toBeVisible();
-  await expect(statement).toContainText('2 : 3 от C');
+  await expect(statement).toContainText('CM : MC₁ = 2 : 3');
   await expect(statement).not.toContainText('1 : 3');
 });
 

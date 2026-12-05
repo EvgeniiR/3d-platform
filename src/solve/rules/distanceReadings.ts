@@ -80,17 +80,21 @@ export const distanceToLine = makeRule({
     if (!direction(snapshot, binding.line)) return null;
     if (binding.foot === binding.point) return [{ kind: 'on-line', point: binding.point, line: binding.line }];
     if (!direction(snapshot, [binding.point, binding.foot])) return null;
-    const foot = findClaim(
-      facts,
-      'foot-line',
-      (claim) => claim.point === binding.point && claim.foot === binding.foot && sameLine(claim.line, binding.line),
-    );
     const length = findClaim(
       facts,
       'length-sq',
       (claim) => sameLine(claim.segment, [binding.point, binding.foot]) && radSign(claim.value) > 0,
     );
-    return foot && length ? [foot, length] : null;
+    if (!length) return null;
+    for (const foot of facts) {
+      if (foot.kind !== 'foot-line' || foot.point !== binding.point || foot.foot !== binding.foot) continue;
+      if (sameLine(foot.line, binding.line)) return [foot, length];
+      const memberships = binding.line.map((point) =>
+        findClaim(facts, 'on-line', (claim) => claim.point === point && sameLine(claim.line, foot.line)),
+      );
+      if (memberships.every((claim) => claim !== undefined)) return [foot, length, ...memberships];
+    }
+    return null;
   },
   conclude(_snapshot, binding, premises) {
     const measured = premises[1];

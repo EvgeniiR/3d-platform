@@ -32,7 +32,7 @@ export function solutionQuestion(kind: TaskKind, input: SolveInput, fallback: st
     case 'segment-ratio':
       return tr('Отношение длин отрезков {{0}} и {{1}}', [name('s1'), name('s2')]);
     case 'lines-position':
-      return tr('Взаимное расположение прямых {{0}} и {{1}}', [name('l1'), name('l2')]);
+      return tr('Взаимное расположение прямых {{0}} и {{1}} и их точка пересечения, если она единственная', [name('l1'), name('l2')]);
     case 'prove-lines-perpendicular':
       return tr('Доказательство: прямые {{0}} и {{1}} перпендикулярны', [name('l1'), name('l2')]);
     case 'prove-line-plane-perpendicular':

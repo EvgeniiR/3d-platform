@@ -19,8 +19,8 @@ describe('solution method explanations', () => {
       );
       expect(traceContinuationDescription('traces-coordinate')).toBe(
         locale === 'ru'
-          ? 'После построения: вычисления по координатам вершин сечения.'
-          : 'After construction: calculations using the coordinates of the section vertices.',
+          ? 'После построения применяем координатно-векторный метод.'
+          : 'After construction, we calculate with coordinates and vectors.',
       );
     }
   });

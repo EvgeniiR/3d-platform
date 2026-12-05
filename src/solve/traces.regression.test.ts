@@ -9,14 +9,16 @@ import { crossSection, planeFromPoints } from '../geometry/section';
 import { escapeName } from '../math/format';
 import { radFromRat, radIsZero } from '../math/rad';
 import { rat } from '../math/rational';
-import { type V3, vAdd, vCentroid, vDot, vEq, vMid, vScale, vSub } from '../math/vec3';
+import { type V3, v3int, vAdd, vCentroid, vDot, vEq, vMid, vScale, vSub } from '../math/vec3';
 import type { PlaneForm } from '../model/planeRef';
 import { LIBRARY } from '../tasks/library';
 import { inSampledBook, libraryInput, supportedLibraryMethods } from '../tasks/libraryCorpus.testSupport';
 import { givenPlane, planeOfSlot } from './givenPlane';
+import { nameLabel } from './helpers';
 import { getMethodOptions } from './methods';
-import { solve } from './solvers';
+import { sectionAreaSteps } from './sectionCoordinates';
 import { withVertexProofs } from './sectionVertexRatios';
+import { solve } from './solvers';
 import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 import { presentPublicSolution } from './publicPresentation';
 import { solveTraces, traceConstruction, traceOnPlane } from './traces';
@@ -36,6 +38,17 @@ function legacyTraces(kind: TaskKind, input: SolveInput): { ok: true; solution: 
   const outcome = solveTraces(kind, { ...input, method: 'traces' }, measureTraceSection, proveTraceVertices);
   return outcome.ok ? { ok: true, solution: presentPublicSolution(kind, input, outcome.solution, false) } : outcome;
 }
+
+it('closes a section even when another face only touches the plane at the apex', () => {
+  const task = LIBRARY.find((entry) => entry.id === 'supplement1-pentagonal-pyramid-sac')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+  if (!result.ok) throw Error(result.error);
+  expect(result.solution.answerTex).toBe('S = 21');
+  const closing = result.solution.steps.find((step) => step.id === 'traces-close');
+  expect(closing?.lines).toEqual(['\\alpha\\cap ABCDES=SAC']);
+  expect(closing?.note).toContain('Найденные стороны лежат на гранях');
+  expect(closing?.note).not.toContain('На каждой грани');
+});
 
 describe('the parallel traces of the textbook sections', () => {
   const at = (data: SolveInput, name: string): V3 => data.allPoints!.find((point) => point.name === name)!.position;
@@ -477,7 +490,7 @@ describe('the trace method from the parallels of a plane given by parallelism', 
       'BD_{1}\\subset(BDD_{1}B_{1}),\\ \\alpha\\parallel BD_{1}',
       '\\alpha\\cap(BDD_{1}B_{1})=KX\\parallel BD_{1}',
       'KX\\cap BD=X',
-      'KX\\cap \\overleftrightarrow{BB_{1}}=X_{1}',
+      '\\overleftrightarrow{KX}\\cap \\overleftrightarrow{BB_{1}}=X_{1}',
     ]);
     expect(steps[0].note).toBe(
       'Рёбра BB₁ и DD₁ параллельны и равны, поэтому BDD₁B₁ — параллелограмм: это диагональное сечение. α ∥ BD₁, а BD₁ лежит в плоскости (BDD₁B₁), поэтому α пересекает её по прямой, параллельной BD₁; проводим её через K до BD — точка X. Продолжим BB₁ до пересечения со следом — точка X₁.',
@@ -518,6 +531,37 @@ describe('the trace method on the task book', () => {
   function taskInput(id: string): SolveInput {
     return libraryInput(LIBRARY.find((candidate) => candidate.id === id)!).input;
   }
+
+  it('constructs each native parallelogram trace through its real vertex', () => {
+    const { task, input } = reviewedTraceInput('supplement1-cube-construct-parallel-sections');
+    const result = solve(task.kind, input);
+    if (!result.ok) throw Error(result.error);
+    const { steps, answerTex } = result.solution;
+    expect(answerTex).toBe('(CAD_{1})\\parallel(BA_{1}C_{1})');
+    const first = steps.find((step) => step.lines.includes('AD_{1}\\parallel BC_{1}'))!;
+    const second = steps.find((step) => step.lines.includes('C_{1}A_{1}\\parallel AC'))!;
+    expect(first.lines).toContain('BA\\parallel C_{1}D_{1},\\quad BA=C_{1}D_{1}');
+    expect(second.lines).toContain('CC_{1}\\parallel AA_{1},\\quad CC_{1}=AA_{1}');
+    expect(steps.every((step) => step.lines.every((line) => !line.includes("'")))).toBe(true);
+    expect(steps.at(-1)?.cues.filter((cue) => cue.kind === 'segment')).toHaveLength(4);
+  });
+
+  it('proves the diagonal midpoint before symmetry and locates both corners before closing the contour', () => {
+    const { task, input } = reviewedTraceInput('supplement1-cube-kl-parallel-bd1');
+    const result = solve(task.kind, input);
+    if (!result.ok) throw Error(result.error);
+    const { steps } = result.solution;
+    const midpoint = steps.findIndex((step) => step.lines.includes('\\dfrac{B_{1}X}{B_{1}D_{1}}=\\dfrac{B_{1}K}{B_{1}B}=\\dfrac{1}{2}'));
+    expect(midpoint).toBeGreaterThanOrEqual(0);
+    const firstCorner = steps.findIndex((step) => step.lines.includes('P_{1}\\in[A_{1}B_{1}]') && step.lines.includes('B_{1}P_{1}=D_{1}L'));
+    expect(firstCorner).toBeGreaterThan(midpoint);
+    expect(steps[firstCorner].note).toContain('середина его диагонали B₁D₁, то есть центр симметрии');
+    const secondCorner = steps.findIndex((step) => step.lines.includes(
+      '0<\\dfrac{\\overline{CP_{2}}}{\\overline{CC_{1}}}=\\dfrac{3}{4}<1,\\quad P_{2}\\in[CC_{1}]',
+    ));
+    expect(secondCorner).toBeGreaterThan(firstCorner);
+    expect(secondCorner).toBeLessThan(steps.findIndex((step) => step.id === 'traces-close'));
+  });
 
   it.each(['1/5', '1/4', '1/2'])('draws both finite extensions to an exterior meeting at edge share %s', (t) => {
     const { task, input } = reviewedTraceInput('supplement1-prism-construct-section-pentagon', (task) => {
@@ -585,13 +629,13 @@ describe('the trace method on the task book', () => {
     // point: six traces and no step of its own (it was seven steps before continuations were marked).
     expect(titles.filter((title) => title.startsWith('Продолжаем ребро'))).toEqual([]);
     expect(titles.filter((title) => title.startsWith('След на грани'))).toHaveLength(6);
-    expect(constructionSteps(result.solution.steps)).toHaveLength(6);
+    expect(constructionSteps(result.solution.steps)).toHaveLength(10);
     // The opposite faces of the cube carry the traces MN and NK across.
     expect(titles).toContain('След на грани A₁B₁C₁D₁ параллелен MN');
     expect(titles).toContain('След на грани AA₁D₁D параллелен NK');
     const base = result.solution.steps[1];
     expect(titles[1]).toBe('След на грани BB₁C₁C');
-    expect(base.lines).toContain('NK\\cap \\overleftrightarrow{BB_{1}}=X');
+    expect(base.lines).toContain('\\overleftrightarrow{NK}\\cap \\overleftrightarrow{BB_{1}}=X');
     expect(base.note).toContain('Продолжим BB₁ до пересечения со следом — точка X.');
     expect(base.cues.filter((cue) => cue.kind === 'segment' && cue.dashed).length).toBeGreaterThanOrEqual(2);
     expect(base.cues.some((cue) => cue.kind === 'segment' && cue.dashed && cue.label === 'BX')).toBe(true);
@@ -611,7 +655,10 @@ describe('the trace method on the task book', () => {
       'trace-similarity-P2',
       'trace-similarity-P3',
     ]);
-    expect(result.solution.steps.findIndex((step) => step === lemmas[0])).toBeGreaterThan(close);
+    const exteriorProof = result.solution.steps.indexOf(lemmas[0]);
+    expect(exteriorProof).toBeGreaterThan(result.solution.steps.indexOf(base));
+    expect(exteriorProof).toBeLessThan(titles.indexOf('След на грани AA₁B₁B'));
+    for (const lemma of lemmas) expect(result.solution.steps.indexOf(lemma)).toBeLessThan(close);
     expect(titles.filter((title) => title.startsWith('Пересечение с ребром'))).toEqual([]);
     // The projected side lengths use the proved shares directly. Only the projection factor needs coordinates.
     const metric = result.solution.steps.slice(-3);
@@ -652,9 +699,9 @@ describe('the trace method on the task book', () => {
     const parallel = construction[1];
     expect(parallel.lines).toEqual(
       expect.arrayContaining([
-        '\\alpha\\cap(CC_{1}D_{1}D)=MP_{3}\\parallel KL',
-        'MP_{3}\\cap CC_{1}=P_{3}',
-        'MP_{3}\\cap \\overleftrightarrow{DD_{1}}=X',
+        '\\alpha\\cap(CC_{1}D_{1}D)=\\overleftrightarrow{MP_{3}}\\parallel KL',
+        '\\overleftrightarrow{MP_{3}}\\cap \\overleftrightarrow{CC_{1}}=P_{3}',
+        '\\overleftrightarrow{MP_{3}}\\cap \\overleftrightarrow{DD_{1}}=X',
       ]),
     );
     expect(parallel.note).toContain('Продолжим DD₁ до пересечения со следом — точка X.');
@@ -750,6 +797,33 @@ describe('the trace method on the task book', () => {
 });
 
 describe('the metric tail of a trace construction', () => {
+  it('uses the diagonals of the pyramid section through M and C parallel to BD', () => {
+    const { task, input } = reviewedTraceInput('supplement1-pyramid-mc-parallel-bd');
+    const result = solve(task.kind, input);
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex).toContain('S = 6\\sqrt{6}');
+    const step = (face: string) => result.solution.steps.find(({ id }) => id === `traces-face-${face}`)!;
+    expect(step('BCS').lines).toContain('B\\in(BCS),\\quad D\\notin(BCS)');
+    expect(step('ABCD').lines).toContain('\\overleftrightarrow{CX}\\cap \\overleftrightarrow{AD}=X_{1}');
+    expect(step('CDS').lines).toContain('M\\in\\alpha,\\quad M\\notin(CDS)');
+    const area = result.solution.steps.at(-1)!;
+    expect(area.lines.some((line) => line.includes('\\frac12') && line.endsWith('=6\\sqrt{6}'))).toBe(true);
+    expect(area.lines.every((line) => !line.includes('\\times'))).toBe(true);
+    const diagonals = area.cues.flatMap((cue) => (cue.kind === 'segment' && cue.label ? [cue.label] : []));
+    expect(diagonals.some((name) => /^(MP₂|P₂M)$/.test(name))).toBe(true);
+    expect(diagonals.some((name) => /^(CP₁|P₁C)$/.test(name))).toBe(true);
+    const angle = area.cues.find((cue) => cue.kind === 'angle');
+    if (!angle) throw Error('Missing the right angle at the diagonal intersection');
+    expect(radIsZero(vDot(vSub(angle.toward1, angle.at), vSub(angle.toward2, angle.at)))).toBe(true);
+  });
+
+  it.each([4, 5])('uses boundary order to justify the fan sum of a convex %i-gon', (corners) => {
+    const polygon = [v3int(0, 0, 0), v3int(4, 0, 0), v3int(5, 2, 0), v3int(1, 3, 0), v3int(-1, 2, 0)].slice(0, corners);
+    const area = sectionAreaSteps(['A', 'B', 'C', 'D', 'E'].slice(0, corners).map(nameLabel), polygon);
+    const fan = area.find((step) => step.lines.some((line) => line.includes('\\times')));
+    expect(fan?.note).toContain('Порядок обхода границы');
+  });
+
   // The audited sections: the traces are the argument, and what follows is the frame, the points the polygon needs, the plane only if a corner lies inside an edge, and the area.
   const CASES: [string, SolveInput, 'section' | 'section-kind', number, string][] = [
     [

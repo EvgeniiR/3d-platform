@@ -16,10 +16,12 @@ import {
   lengthAnswer,
 } from '../math/format';
 import { rat } from '../math/rational';
-import { vCross, vDot, vEq, vIsZero, vSub, vTriple } from '../math/vec3';
+import { vAdd, vCross, vDot, vEq, vIsZero, vScaleRat, vSub, vTriple, type V3 } from '../math/vec3';
+import { resolveScene } from '../model/resolveScene';
 import {
   absTex,
   crossDeterminantTex,
+  equalityChainTex,
   factorTex,
   lengthDerivation,
   scaleExact,
@@ -29,12 +31,14 @@ import {
 } from './helpers';
 import { type Cue, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
 import { coordinateSteps } from './constructedPoints';
+import { authoredRelativeDefinition } from './definitions/declarations';
+import { coordinatePrismCentreTriangle } from './coordinatePrismCentreTriangle';
 import { coordinateTetrahedronFraction } from './coordinateTetrahedronFractions';
 import { normalOfPlane, planeOutline, vectorLine } from './planeSteps';
 import { coordinateSymbols } from './dimensions';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
-import { arrowTip, dividedTex, substituteEquation } from './coordinateShared';
+import { arrowTip, dividedTex, hasGivenCoordinates, substituteEquation } from './coordinateShared';
 
 /**
  * `Ax + By + Cz + D` with exact coefficients that need not be integers: a term subtracted as
@@ -83,7 +87,7 @@ function equalInterceptStep(
   const cutoff = radToTex(intercept);
   return {
     id: 'equal-intercepts',
-    title: tr('Уравнение плоскости по точкам на осях'),
+    title: tr('Уравнение плоскости по трём точкам'),
     lines: [
       `p${u}+q${v}+r${w}=s`,
       `${escapeName(first.point.name)}:\\ ${cutoff}p=s,\\quad ${escapeName(second.point.name)}:\\ ${cutoff}q=s`,
@@ -92,11 +96,41 @@ function equalInterceptStep(
       planeEquationTex(a, b, c, d, variables),
     ],
     note: tr(
-      'Подстановка точек {{0}} и {{1}} даёт p = q. Если p = 0, то q = s = 0, а точка {{2}} вынуждает и r = 0. Поэтому можно разделить уравнение на p, а затем найти r подстановкой координат {{2}}.',
-      [displayName(first.point.name), displayName(second.point.name), displayName(third.name)],
+      'Подстановка {{0}} и {{1}} даёт p = q. Если p = 0, то q = s = 0, а подстановка {{2}} даёт и r = 0. Поэтому делим уравнение на p и находим r по координатам {{2}}. Коэффициенты итогового уравнения задают нормаль n = {{3}}.',
+      [displayName(first.point.name), displayName(second.point.name), displayName(third.name), coordinateList([a, b, c].map(String))],
     ),
     cues,
   };
+}
+
+/** A division point and a selected endpoint name the division's entire supporting line. */
+function* sameCarrierPlaneBases(input: SolveInput, requested: readonly Pt[]) {
+  if (!input.scene || !input.allPoints) return;
+  const definitions = input.scene.points;
+  const divisions = requested.flatMap((point) => {
+    const def = definitions.find((candidate) => candidate.id === point.id)?.def;
+    const relative = def && authoredRelativeDefinition(def);
+    return relative?.kind === 'division' ? [{ point, relative }] : [];
+  });
+  if (!divisions.length) return;
+
+  const { byId } = resolveScene(input.scene);
+  const authentic = (point: Pt) => {
+    const resolved = byId.get(point.id);
+    return resolved?.position && resolved.name === point.name && vEq(resolved.position, point.position);
+  };
+  if (!requested.every(authentic)) return;
+
+  for (const { point, relative } of divisions) {
+    const retained = requested.filter((item) => item !== point);
+    const anchor = retained.find(({ id }) => id === relative.a || id === relative.b);
+    if (!anchor) continue;
+    const otherId = anchor.id === relative.a ? relative.b : relative.a;
+    const other = input.allPoints.find(({ id }) => id === otherId);
+    if (!other || !authentic(other) || vEq(anchor.position, other.position) || retained.some(({ id }) => id === other.id)) continue;
+    const third = retained.find((item) => item !== anchor)!;
+    yield { point, anchor, other, third, basis: requested.map((item) => (item === point ? other : item)) };
+  }
 }
 
 export function solvePlaneEquation(input: SolveInput): SolveOutcome {
@@ -126,14 +160,65 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
   const pointCue = (point: Pt): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'b' });
 
   const variables = coordinateSymbols(input.scale);
-  const interceptStep =
-    integers && equalInterceptStep([p, q, r], integers, variables, [...planeCues, pointCue(p), pointCue(q), pointCue(r)]);
-  const coordinates = coordinateSteps(input, [p, q, r]);
+  const requested = [p, q, r];
+  let basis = requested;
+  let samePlane: SolutionStep | undefined;
+  const interceptOn = (points: Pt[]) =>
+    integers
+      ? equalInterceptStep(points, integers, variables, [
+          { kind: 'plane', plane, outline: points.map(({ position }) => position), color: 'a' },
+          {
+            kind: 'vector',
+            from: points[0].position,
+            to: arrowTip(points[0].position, normal.normal, input.allPoints),
+            color: 'a',
+            label: 'n',
+          },
+          ...points.map(pointCue),
+        ])
+      : undefined;
+  let interceptStep = interceptOn(requested);
+  if (!interceptStep && integers) {
+    for (const candidate of sameCarrierPlaneBases(input, requested)) {
+      const intercept = interceptOn(candidate.basis);
+      if (!intercept) continue;
+      const { point, anchor, other, third } = candidate;
+      const pointsTex = (points: Pt[]) => points.map(({ name }) => escapeName(name)).join('');
+      const carrier = [anchor, other];
+      const carrierLabel = displayName(anchor.name) + displayName(other.name);
+      samePlane = {
+        id: 'same-carrier-plane',
+        title: tr('Та же плоскость через три точки'),
+        lines: [`${escapeName(point.name)}\\in ${pointsTex(carrier)},\\qquad (${pointsTex(requested)})=(${pointsTex(candidate.basis)})`],
+        note: tr(
+          'По определению {{0}} лежит на прямой {{1}}. Точки {{0}} и {{2}} различны, поэтому прямые {{2}}{{0}} и {{1}} совпадают. Через эту прямую и точку {{3}} вне неё проходит одна плоскость.',
+          [displayName(point.name), carrierLabel, displayName(anchor.name), displayName(third.name)],
+        ),
+        cues: [
+          { kind: 'plane', plane, outline: candidate.basis.map(({ position }) => position), color: 'a' },
+          {
+            kind: 'line',
+            through: anchor.position,
+            direction: vSub(other.position, anchor.position),
+            color: 'b',
+            label: carrierLabel,
+          },
+          ...[...requested, other].map(pointCue),
+        ],
+      };
+      basis = candidate.basis;
+      interceptStep = intercept;
+      break;
+    }
+  }
+  const givenCoordinates = hasGivenCoordinates(input, basis);
+  const coordinates = givenCoordinates ? [] : coordinateSteps(input, basis);
   const [frame, vertices] = coordinates;
   const steps =
     interceptStep && coordinates.length === 2 && frame.id === 'coordinate-frame' && vertices.id === 'coordinate-box'
-      ? [{ ...vertices, note: [frame.note, vertices.note].filter(Boolean).join(' ') }]
+      ? [{ ...vertices, note: [frame.note, vertices.note].filter(Boolean).join(' '), cues: frame.cues }]
       : coordinates;
+  if (samePlane) steps.unshift(samePlane);
   if (interceptStep) steps.push(interceptStep);
   else
     steps.push({
@@ -143,7 +228,19 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
       // The «Уравнение плоскости» step that follows says the coefficients are the normal's
       // coordinates; repeating it here made the longest note in the whole task book.
       note: normal.note,
-      cues: planeCues,
+      cues: [
+        ...planeCues,
+        ...[q, r].map((point): Cue => ({
+          kind: 'vector',
+          from: p.position,
+          to: point.position,
+          label: displayName(p.name) + displayName(point.name),
+          color: 'b',
+        })),
+        pointCue(p),
+        pointCue(q),
+        pointCue(r),
+      ],
     });
 
   let answerTex: string;
@@ -160,20 +257,28 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
           `d=${D}`,
           planeEquationTex(A, B, C, D, variables),
         ],
-        note: tr(
-          'Коэффициенты при {{0}}, {{1}}, {{2}} — координаты нормали n. Свободный член d находим, подставив в уравнение координаты точки {{3}} плоскости.',
-          [...variables, displayName(p.name)],
-        ),
+        note: givenCoordinates
+          ? tr(
+              'Нормаль задаёт коэффициенты при {{0}}, {{1}}, {{2}}, а подстановка {{3}} даёт свободный член. Точки {{4}} и {{5}} удовлетворяют уравнению, потому что векторы из {{3}} к ним перпендикулярны нормали.',
+              [...variables, displayName(p.name), displayName(q.name), displayName(r.name)],
+            )
+          : tr(
+              'Коэффициенты при {{0}}, {{1}}, {{2}} — координаты нормали n. Свободный член d находим, подставив в уравнение координаты точки {{3}} плоскости.',
+              [...variables, displayName(p.name)],
+            ),
         // Exactly this point is substituted — it is the one highlighted among the three.
         cues: [...planeCues, pointCue(p)],
       });
-    if (!interceptStep)
+    if (!interceptStep && !givenCoordinates)
       steps.push({
         id: 'check',
         title: tr('Проверка'),
-        lines: [p, q, r].map((point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`),
-        note: tr('Подставляем каждую из трёх точек — все они должны обращать уравнение в верное равенство.'),
-        cues: [...planeCues, pointCue(p), pointCue(q), pointCue(r)],
+        lines: [q, r].map((point) => `${escapeName(point.name)}:\\ ${substituteEquation(A, B, C, D, point.position)} = 0`),
+        note: tr(
+          'Точку {{0}} уже подставили, чтобы найти свободный член. Проверяем, что уравнению удовлетворяют и {{1}}, и {{2}}.',
+          [displayName(p.name), displayName(q.name), displayName(r.name)],
+        ),
+        cues: [...planeCues, pointCue(q), pointCue(r)],
       });
     answerTex = planeEquationTex(A, B, C, D, variables);
   } else {
@@ -216,8 +321,34 @@ export function solvePlaneEquation(input: SolveInput): SolveOutcome {
   };
 }
 
+/** Difference vectors can use a stated midpoint without first finding its coordinates. */
+function midpointSideSource(input: SolveInput, anchor: Pt, midpoint: Pt): Pt | undefined {
+  const definition = input.scene?.points.find(({ id }) => id === midpoint.id)?.def;
+  if (definition?.kind !== 'midpoint' || (definition.a !== anchor.id && definition.b !== anchor.id)) return;
+  const end = definition.a === anchor.id ? definition.b : definition.a;
+  const point = input.allPoints?.find(({ id }) => id === end);
+  return point && vEq(vScaleRat(vSub(point.position, anchor.position), rat(1n, 2n)), vSub(midpoint.position, anchor.position))
+    ? point
+    : undefined;
+}
+
 export function solveTriangleArea(input: SolveInput): SolveOutcome {
-  const [a, b, c] = input.slots.tri;
+  const requested = [input.slots.tri[0], input.slots.tri[1], input.slots.tri[2]] as const;
+  const compact = coordinatePrismCentreTriangle(input, requested);
+  const midpointReading = compact
+    ? undefined
+    : requested
+        .map((a, index) => {
+          const b = requested[(index + 1) % 3];
+          const c = requested[(index + 2) % 3];
+          return { points: [a, b, c] as const, sources: [midpointSideSource(input, a, b), midpointSideSource(input, a, c)] };
+        })
+        .find(({ points: [a, b, c], sources: [first, second] }) => (first || second) && hasGivenCoordinates(input, [a, first ?? b, second ?? c]));
+  const [a, b, c] = compact?.points ?? midpointReading?.points ?? requested;
+  const question = tr(
+    'Площадь треугольника {{0}}{{1}}{{2}}',
+    requested.map((point) => displayName(point.name)),
+  );
   const ab = vSub(b.position, a.position);
   const ac = vSub(c.position, a.position);
   const cross = vCross(ab, ac);
@@ -225,20 +356,37 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
   // A triangle and two vectors from a common vertex: their product is what computes the area.
   const sideCues: Cue[] = [
     { kind: 'polygon', points: [a.position, b.position, c.position], color: 'a', filled: true },
-    { kind: 'vector', from: a.position, to: b.position, color: 'a' },
-    { kind: 'vector', from: a.position, to: c.position, color: 'b' },
+    { kind: 'vector', from: a.position, to: b.position, color: 'a', label: displayName(a.name) + displayName(b.name) },
+    { kind: 'vector', from: a.position, to: c.position, color: 'b', label: displayName(a.name) + displayName(c.name) },
   ];
 
-  const steps: SolutionStep[] = coordinateSteps(input, [a, b, c]);
-  steps.push({
-    id: 'side-vectors',
-    title: tr('Векторы сторон'),
-    lines: [vectorLine(a, b, ab), vectorLine(a, c, ac)],
-    note:
-      tr('Две стороны треугольника берём как векторы из общей вершины {{0}} — разности координат конца и начала. ', [displayName(a.name)]) +
-      tr('Треугольник — половина построенного на них параллелограмма.'),
-    cues: sideCues,
-  });
+  const steps: SolutionStep[] = compact?.steps ?? (midpointReading ? [] : coordinateSteps(input, [a, b, c]));
+  const [firstSource, secondSource] = midpointReading?.sources ?? [];
+  const sideLine = (point: Pt, vector: V3, source?: Pt) =>
+    source ? equalityChainTex([vectorTex(a, point), `\\dfrac12\\,${vectorTex(a, source)}`, vecToTex(vector)]) : vectorLine(a, point, vector);
+  if (!compact)
+    steps.push({
+      id: 'side-vectors',
+      title: tr('Векторы сторон'),
+      lines: [sideLine(b, ab, firstSource), sideLine(c, ac, secondSource)],
+      note: midpointReading
+        ? tr(
+            'Вектор от {{0}} к середине отрезка вдвое короче вектора вдоль всего отрезка и сонаправлен с ним. Для остальных сторон берём разность координат конца и начала.',
+            [displayName(a.name)],
+          )
+        : tr('Две стороны треугольника берём как векторы из общей вершины {{0}} — разности координат конца и начала.', [displayName(a.name)]),
+      cues: [
+        ...sideCues,
+        ...[...new Set([firstSource, secondSource])].flatMap((source): Cue[] =>
+          source
+            ? [
+                { kind: 'vector', from: a.position, to: source.position, color: 'aux', label: displayName(a.name) + displayName(source.name) },
+                { kind: 'point', at: source.position, color: 'aux', label: displayName(source.name) },
+              ]
+            : [],
+        ),
+      ],
+    });
 
   if (vIsZero(cross)) {
     /*
@@ -255,7 +403,7 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
     return {
       ok: true,
       solution: {
-        question: tr('Площадь треугольника {{0}}{{1}}{{2}}', [displayName(a.name), displayName(b.name), displayName(c.name)]),
+        question,
         steps: [
           ...steps,
           {
@@ -273,40 +421,69 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
     };
   }
 
+  const areaCues: Cue[] = [
+    ...sideCues,
+    { kind: 'polygon', points: [a.position, b.position, vAdd(b.position, ac), c.position], color: 'aux' },
+    { kind: 'segment', from: b.position, to: c.position, color: 'result', label: displayName(b.name) + displayName(c.name) },
+    ...[a, b, c].map((point): Cue => ({ kind: 'point', at: point.position, color: 'a', label: displayName(point.name) })),
+  ];
   const lengthCross = lengthDerivation('\\vec{w}', cross);
   // S = ½|AB × AC|, so under the root we take a quarter of the squared length.
   const area = rootValue(radMul(lengthCross.lengthSquared, radFromRat(rat(1n, 4n))));
 
-  steps.push({
-    id: 'cross-product',
-    title: tr('Векторное произведение'),
-    lines: [
-      `\\vec{w} = ${vectorTex(a, b)} \\times ${vectorTex(a, c)}`,
-      `\\vec{w} = ${crossDeterminantTex(ab, ac)}`,
-      `\\vec{w} = ${vecToTex(cross)}`,
-      ...lengthCross.lines,
-    ],
-    note: tr('Длина векторного произведения равна площади параллелограмма на этих векторах.'),
-    cues: sideCues,
-  });
+  if (!compact)
+    steps.push({
+      id: 'cross-product',
+      title: tr('Векторное произведение'),
+      lines: [
+        `\\vec{w} = ${vectorTex(a, b)} \\times ${vectorTex(a, c)}`,
+        `\\vec{w} = ${crossDeterminantTex(ab, ac)}`,
+        `\\vec{w} = ${vecToTex(cross)}`,
+        ...lengthCross.lines,
+      ],
+      note: tr('Длина векторного произведения равна площади параллелограмма на этих векторах.'),
+      cues: areaCues,
+    });
 
   steps.push({
     id: 'area',
     title: tr('Площадь'),
     lines: [
-      `S = \\dfrac{1}{2}\\left|${vectorTex(a, b)} \\times ${vectorTex(a, c)}\\right| = \\dfrac{1}{2}\\cdot${valueInContextTex(
-        lengthCross.value,
-        'factor',
-      )} = ${area.tex}`,
+      ...(compact
+        ? [
+            `\\vec{p}=${vectorTex(a, b)},\\quad\\vec{q}=${vectorTex(a, c)}`,
+            equalityChainTex([
+              'S',
+              `\\dfrac12\\left|${vectorTex(a, b)}\\times${vectorTex(a, c)}\\right|`,
+              '\\dfrac12\\left|p_xq_y-p_yq_x\\right|',
+            ]),
+            equalityChainTex([
+              'S',
+              `\\dfrac12\\left|${factorTex(ab.x)}\\cdot${factorTex(ac.y)}-${factorTex(ab.y)}\\cdot${factorTex(ac.x)}\\right|`,
+              area.tex,
+            ]),
+          ]
+        : [
+            `S = \\dfrac{1}{2}\\left|${vectorTex(a, b)} \\times ${vectorTex(a, c)}\\right| = \\dfrac{1}{2}\\cdot${valueInContextTex(
+              lengthCross.value,
+              'factor',
+            )} = ${area.tex}`,
+          ]),
     ],
-    note: tr('Треугольник занимает половину параллелограмма, построенного на тех же двух сторонах, — берём половину его площади.'),
-    cues: [{ kind: 'polygon', points: [a.position, b.position, c.position], color: 'result', filled: true }],
+    note: compact
+      ? tr(
+          'У векторов сторон p и q третьи координаты нулевые. Модуль третьей координаты их векторного произведения равен удвоенной площади.',
+        )
+      : tr('Сторона {{0}} делит параллелограмм по диагонали на два равных треугольника. Берём половину его площади.', [
+          displayName(b.name) + displayName(c.name),
+        ]),
+    cues: compact ? sideCues : areaCues,
   });
 
   return {
     ok: true,
     solution: {
-      question: tr('Площадь треугольника {{0}}{{1}}{{2}}', [displayName(a.name), displayName(b.name), displayName(c.name)]),
+      question,
       steps,
       answerTex: `S = ${lengthAnswer(area)}`,
       cues: [

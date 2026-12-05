@@ -16,7 +16,6 @@ import {
   practiceWait,
   PRACTICE_CLEAN,
   PRACTICE_SOLVE,
-  PRACTICE_STEPS,
   PRACTICE_TASKBOOK,
 } from './practice';
 import { PracticeGuide, type PracticeControls } from '../ui/help/PracticeGuide';
@@ -441,7 +440,7 @@ function ScopedApp({
       : undefined,
   );
   useUsageTelemetry({ practice: Boolean(practice), hydrated, state, documentEpoch: solutionDocumentEpoch });
-  usePracticeTelemetry(Boolean(practice) && active && hydrated, lessonStep >= PRACTICE_STEPS);
+  usePracticeTelemetry(Boolean(practice) && active && hydrated, lessonStep);
   /*
    * «Варианты задачи» is drawn here, above the columns, not inside the task column: that column is
    * folded away (and inert) on a narrow window and by its own «Скрыть» button, and a dialog kept in it
@@ -1992,7 +1991,6 @@ function ScopedApp({
                       onPracticeMiss={() => {
                         if (practice) setPracticeHint(guidanceMiss(state, lessonStep, lessonWait));
                       }}
-                      onStopPracticeCapture={practice && collectingActionId ? () => setCollectingActionId(null) : null}
                       selectedObjects={selectedObjects}
                       wantedOperands={wantedOperands}
                       measure={sceneMeasure}

@@ -55,7 +55,7 @@ export function getSolutionMethodSpec(method: SolutionMethod, kind?: TaskKind, b
     return {
       ...spec,
       description: tr(
-        'Сечение строим по следам — прямым пересечения секущей плоскости с плоскостями граней. Положение вершин на рёбрах находим подобием, площадь — по формулам планиметрии или, если их нет, по координатам найденных вершин.',
+        'Сечение строим по следам — прямым пересечения секущей плоскости с плоскостями граней. Положение вершин на рёбрах находим подобием, площадь — по формулам планиметрии или координатно-векторным методом.',
       ),
     };
   }
@@ -72,7 +72,7 @@ export function getSolutionMethodSpec(method: SolutionMethod, kind?: TaskKind, b
 
 /** Describe the completed trace argument separately from the stable method name. */
 export function traceContinuationDescription(argument: Solution['argument']): string | null {
-  if (argument === 'traces-coordinate') return tr('После построения: вычисления по координатам вершин сечения.');
+  if (argument === 'traces-coordinate') return tr('После построения применяем координатно-векторный метод.');
   if (argument === 'school') return tr('После построения: школьные теоремы и формулы.');
   return null;
 }

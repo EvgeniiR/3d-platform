@@ -92,8 +92,8 @@ function runtimeChunk(id: string): string | undefined {
   // profile renders through the shared templates, so it sits with them and nothing below imports it.
   if (
     /\/src\/solve\/templates\//.test(id) ||
-    /\/src\/solve\/(?:helpers|polygonStructure|stepViews|boxWording|planeNames|planeNameOrder|solutionLabels)\.ts$/.test(id) ||
-    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph|\w+Reading)\.ts$/.test(
+    /\/src\/solve\/(?:helpers|polygonStructure|sectionProjectionArea|stepViews|boxWording|planeNames|planeNameOrder|solutionLabels)\.ts$/.test(id) ||
+    /\/src\/solve\/claim\/(?:explanationProfile(?:Audit|Render)?|semanticPublication|semanticExplanationRender|presentationFinalize|planarAreaParagraph|crossedFaceRatios|\w+Reading)\.ts$/.test(
       id,
     )
   )

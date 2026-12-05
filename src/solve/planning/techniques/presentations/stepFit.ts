@@ -38,6 +38,7 @@ export const NOTE_LENGTH: Readonly<Record<string, number>> = {
   'regular.parallel-chords': 150,
   'metric.pythagoras': 90,
   'metric.right-triangle-altitude': 95,
+  'metric.altitude-sine': 155,
   'metric.foot-line-lengths': 115,
   'construction.foot-line': 70,
   'angle.lines': 190,

@@ -206,7 +206,9 @@ describe('checked measure consumer stages', () => {
     }
   });
   it('omits an unused altitude calculation but restores it when its length is the checked root', () => {
-    const { result, task } = prepare('area.triangle.right-legs', 'triangle-area', prism, { tri: ['A', 'B', 'E1'] });
+    const { result, task } = prepare('area.triangle.right-legs', 'triangle-area', prism, { tri: ['A', 'B', 'E1'] }, undefined, [
+      'regular.hexagon-short-chords',
+    ]);
     const consumed = consumedSlots(result.proof);
     const altitude = result.proof.applications.find(
       (app) =>

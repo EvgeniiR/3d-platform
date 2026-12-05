@@ -2,15 +2,16 @@ import { tr } from '../i18n/messages';
 /**
  * How two lines of space lie against each other, and where they meet.
  *
- * The one place that decides it, exactly: the coordinate solution of “Relative position of lines” reads its verdict from here, and any other solution that has to find the common
- * point of two lines (a point of the scene defined as the intersection of two lines) writes
- * the same lines of derivation. Nothing here knows about the drawing or the statement.
+ * The coordinate solution of “Relative position of lines” and the coordinate reading of a point
+ * defined as an intersection both use the same exact verdict. Nothing here knows about the
+ * drawing or the statement.
  */
 
-import { type Rad, RAD_ONE, radCmp, radDiv, radIsZero, radSign } from '../math/rad';
-import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
-import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vScale, vSub, vTriple } from '../math/vec3';
-import { freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex } from './helpers';
+import { type Rad, RAD_ONE, radCmp, radDiv, radEq, radIsZero, radSign } from '../math/rad';
+import { displayName, escapeName, radToTex, valueInContextTex, vecToTex } from '../math/format';
+import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import { affineCoefficients, affinePairElimination } from './affineCoordinates';
+import { equalityChainTex, freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex } from './helpers';
 import type { Pt } from './types';
 
 export type LineRelation =
@@ -46,6 +47,37 @@ export function relateLines(a: V3, u: V3, c: V3, v: V3): LineRelation {
 function meetingPlace(t: Rad): MeetingPlace {
   if (radSign(t) < 0) return 'beyond-a';
   return radCmp(t, RAD_ONE) > 0 ? 'beyond-b' : 'on-segment';
+}
+
+/** Solve two independent coordinate equations and substitute the parameters on both lines. */
+export function meetingParameterLines(
+  a: Pt,
+  u: V3,
+  c: Pt,
+  v: V3,
+  meeting: Extract<LineRelation, { kind: 'intersect' }>,
+  pointTex: string,
+): string[] | null {
+  const start = escapeName(a.name);
+  const other = escapeName(c.name);
+  const target = vSub(c.position, a.position);
+  const negative = vNeg(v);
+  const parameters = affineCoefficients([u, negative], target);
+  if (!parameters || !radEq(parameters[0], meeting.t)) return null;
+  const equations = affinePairElimination(u, negative, target, ['t', 's']);
+  if (!equations) return null;
+
+  const [t, s] = parameters;
+  const point = vecToTex(meeting.point);
+  const place = meetingPlace(t);
+  const comparison = place === 'beyond-a' ? '<0' : place === 'beyond-b' ? '>1' : '';
+  return [
+    `${start}+t\\,\\vec{a}=${other}+s\\,\\vec{b}`,
+    ...equations,
+    ...(radEq(t, s) ? [`t=s=${radToTex(t)}${comparison}`] : [`t=${radToTex(t)}${comparison}`, `s=${radToTex(s)}`]),
+    equalityChainTex([pointTex, `${start}+${valueInContextTex(radToTex(t), 'factor')}\\,\\vec{a}`, point]),
+    `${other}+${valueInContextTex(radToTex(s), 'factor')}\\,\\vec{b}=${point}`,
+  ];
 }
 
 /**

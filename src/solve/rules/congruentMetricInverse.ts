@@ -88,17 +88,22 @@ export function* congruentMetricInverse(view: IncrementalGeometryView): Incremen
         d = resolvePoint(snapshot, second[1]);
       if (!q || !c || !d) continue;
       const otherLegs = [vLenSq(vSub(c, q)), vLenSq(vSub(d, q))];
+      const forward = radEq(legs[0], otherLegs[0]) && radEq(legs[1], otherLegs[1]);
       const reverse = radEq(legs[0], otherLegs[1]) && radEq(legs[1], otherLegs[0]);
-      if (!reverse && !(radEq(legs[0], otherLegs[0]) && radEq(legs[1], otherLegs[1]))) continue;
-      const ends: LineRef = reverse ? [second[1], second[0]] : second;
-      yield row({ kind: 'metric.congruent-right-triangles', first: [at, ...first], second: [other, ...ends] }, [
-        perpendicular(at, first),
-        perpendicular(other, ends),
-        length([at, first[0]]),
-        length([at, first[1]]),
-        length([other, ends[0]]),
-        length([other, ends[1]]),
-      ]);
+      if (!forward && !reverse) continue;
+      const sameOrderSharesLeg = at === other && first.some((point, index) => point === second[index]);
+      const ends: LineRef = reverse && !(forward && sameOrderSharesLeg) ? [second[1], second[0]] : second;
+      const binding: RuleBinding = { kind: 'metric.congruent-right-triangles', first: [at, ...first], second: [other, ...ends] };
+      const right = [perpendicular(at, first), perpendicular(other, ends)];
+      const shared = at === other ? first.findIndex((point, index) => point === ends[index]) : -1;
+      if (shared >= 0) {
+        const firstLeg = canonicalLine([at, first[1 - shared]]);
+        const secondLeg = canonicalLine([other, ends[1 - shared]]);
+        yield row(binding, [...right, { kind: 'equal-length', first: firstLeg, second: secondLeg }]);
+        yield row(binding, [...right, length(firstLeg), length(secondLeg)]);
+        continue;
+      }
+      yield row(binding, [...right, length([at, first[0]]), length([at, first[1]]), length([other, ends[0]]), length([other, ends[1]])]);
     }
   }
 }

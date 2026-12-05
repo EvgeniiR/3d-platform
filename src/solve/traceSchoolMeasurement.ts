@@ -73,7 +73,10 @@ export function schoolTraceMeasurement(kind: TaskKind, input: SolveInput): Metho
     certificate.events.map(({ event }) => event),
   );
   if (!described) return continuation('trace-route');
-  const { code, label } = described;
+  const { code } = described;
+  const label = outcome.proof.applications.some(({ binding }) => binding.kind === 'section.hexagonal-prism-midlevel')
+    ? tr('След на полувысоте')
+    : described.label;
   if (input.route && routeKey(input.route) !== routeKey(code)) return continuation('trace-route');
   // The single candidate finalization already decided the task-order names; the trace method only
   // accepts a proof whose corners carry them and never renders or names it a second time.

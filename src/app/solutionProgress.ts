@@ -98,7 +98,8 @@ function fingerprintWithSlots(state: SolutionProgressSource, scene: Scene, slots
 }
 
 function cueShape(cue: Cue): object {
-  const { label: _label, ...shape } = cue as Exclude<Cue, { kind: 'body' }>;
+  if (!('label' in cue)) return cue;
+  const { label: _label, ...shape } = cue;
   return shape;
 }
 

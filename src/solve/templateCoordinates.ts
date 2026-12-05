@@ -4,7 +4,7 @@ import { tetrahedronEdges } from './claim/sectionTruth';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToPlain, radToTex, vecToTex } from '../math/format';
 import { cosDeg, parseExact, sinDeg } from '../math/parse';
-import { RAD_ZERO, radDiv, radIsZero, radNeg, radAdd, radMul, radMulRat, radSub, type Rad } from '../math/rad';
+import { RAD_ZERO, radDiv, radIsZero, radNeg, radAdd, radMul, radMulRat, radSign, radSub, type Rad } from '../math/rad';
 import { rat } from '../math/rational';
 import { type V3, v3, vCentroid, vEq, vSub } from '../math/vec3';
 import { TEMPLATES, isRoundTemplate, resolveTemplateDimensions } from '../model/templates';
@@ -16,7 +16,8 @@ import { templateNativeSlots } from '../model/templateNativeSlots';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { coordinateSymbols } from './dimensions';
 import { coordinateListSteps, TABLE_ROWS } from './coordinateLists';
-import { equalityChainTex, factorTex } from './helpers';
+import { equalityChainTex, factorTex, freshPointName } from './helpers';
+import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
 
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
@@ -65,9 +66,12 @@ export function templateCoordinateSteps(
   const name = (index: number) => escapeName(vertices[index].name);
   const value = (key: string) => radToTex(dimensions[key] ?? parseExact(raw(key)));
   const dimensionSteps = regularTemplateDimensionSteps(state, vertices, dimensions, input.scale);
-  const cues = vertices
-    .filter((vertex) => points.some((point) => point.id === vertex.id))
-    .map((point) => ({ kind: 'point' as const, at: point.position, label: displayName(point.name), color: 'aux' as const }));
+  const pointCue = (point: Pt): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' });
+  const cues = vertices.filter((vertex) => points.some((point) => point.id === vertex.id)).map(pointCue);
+  const frameCues = (orientation: readonly Pt[]): Cue[] => [
+    { kind: 'coordinate-frame', color: 'aux' },
+    ...vertices.filter((vertex) => orientation.includes(vertex) || points.some((point) => point.id === vertex.id)).map(pointCue),
+  ];
   const segment = (from: V3, to: V3, label?: string, color: Cue['color'] = 'a'): Cue => ({
     kind: 'segment',
     from,
@@ -88,7 +92,7 @@ export function templateCoordinateSteps(
     lines: ['\\vec e_x\\perp\\vec e_y,\\quad\\vec e_z\\perp Oxy', '|\\vec e_x|=|\\vec e_y|=|\\vec e_z|=1'],
     // The sentence is set by each branch below: which edge Oz runs along depends on the figure.
     note: '',
-    cues,
+    cues: frameCues([]),
   };
   const baseLevel = symbols[2];
   if (state.id === 'cylinder' || state.id === 'cone' || state.id === 'sphere') {
@@ -124,13 +128,14 @@ export function templateCoordinateSteps(
               : tr(
                   'Начало координат выбираем в центре основания; ось Oz направляем вдоль оси тела. Высота определяет третью координату второго конца оси.',
                 ),
-          cues,
+          cues: frameCues(vertices.slice(0, state.id === 'sphere' ? 1 : 2)),
         },
       ],
       derivedIds: new Set(nativeIds),
     };
   }
   if (state.id === 'cube' || state.id === 'box') {
+    frame.cues = frameCues([vertices[0], vertices[1], vertices[3], vertices[4]]);
     frame.lines.push(
       `${name(0)}=(0;0;0)`,
       `Ox\\uparrow\\uparrow ${name(0)}${name(1)},\\quad Oy\\uparrow\\uparrow ${name(0)}${name(3)},\\quad Oz\\uparrow\\uparrow ${name(0)}${name(4)}`,
@@ -170,7 +175,8 @@ export function templateCoordinateSteps(
     }));
     return { steps: [frame, ...dimensionSteps.sides, ...listed], derivedIds: new Set(usedVertices.map((point) => point.id)) };
   }
-  if (state.id === 'prism' || state.id === 'pyramid' || state.id === 'tetrahedron' || regularSixEdges) {
+  if (state.id === 'prism' || state.id === 'frustum-pyramid' || state.id === 'pyramid' || state.id === 'tetrahedron' || regularSixEdges) {
+    const frustum = state.id === 'frustum-pyramid';
     const n = state.id === 'tetrahedron' || regularSixEdges ? 3 : Number(raw('n'));
     const base = vertices.slice(0, n);
     const upper = vertices.slice(n);
@@ -180,16 +186,24 @@ export function templateCoordinateSteps(
     const offset = shifted ? { x: radNeg(base[0].position.x), y: radNeg(base[0].position.y), z: RAD_ZERO } : center;
     // The origin at the base centre is named by the scene's own point there, or by a fresh letter.
     const centrePoint = shifted ? input.allPoints?.find((point) => vEq(point.position, center)) : undefined;
-    const usedNames = new Set((input.allPoints ?? []).map((point) => point.name));
-    const originRaw = centrePoint?.name ?? ['O', 'Q', 'T'].find((letter) => !usedNames.has(letter)) ?? 'O';
+    const originRaw = centrePoint?.name ?? freshPointName(input.allPoints ?? vertices, ['O', 'Q', 'T']);
+    const centreCue: Cue = { kind: 'point', at: center, label: displayName(originRaw), color: 'aux' };
     const originTex = shifted ? escapeName(originRaw) : name(0);
     const firstSide = displayName(vertices[0].name) + displayName(vertices[1].name);
-    frame.lines.push(`${originTex}=(0;0;0),\\quad Ox\\uparrow\\uparrow ${name(0)}${name(1)}`);
+    const origin = shifted ? originTex : 'O';
+    if (shifted) frame.lines[0] = `\\vec e_x\\perp\\vec e_y,\\quad\\vec e_z\\perp(${name(0)}${name(1)}${name(2)})`;
+    frame.lines.push(`${originTex}=(0;0;0),\\quad ${origin}x\\uparrow\\uparrow ${name(0)}${name(1)}`);
     const roof = displayName(upper[0].name);
+    const positiveY = base.find((point) => radSign(point.position.y) > 0)!;
+    frame.cues = frameCues([base[0], base[1], positiveY, upper[0]]);
+    if (shifted) {
+      frame.cues.push(centreCue);
+      if (!centrePoint) frame.defines = displayName(originRaw);
+    }
     frame.note = shifted
       ? tr(
-          'Начало координат — центр основания {{0}}; Ox сонаправлена с лучом {{1}}, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины {{2}}. Основание лежит в плоскости Oxy ({{3}} = 0).',
-          [displayName(originRaw), firstSide, roof, baseLevel],
+          'Начало координат — центр основания {{0}}. Ось x направлена так же, как вектор {{1}}. Ось y лежит в плоскости основания и выбрана так, что у {{2}} координата y положительна. Ось z перпендикулярна основанию и направлена в сторону вершины {{3}}. У основания {{4}} = 0.',
+          [displayName(originRaw), firstSide, displayName(positiveY.name), roof, baseLevel],
         )
       : state.id === 'prism'
         ? tr(
@@ -203,7 +217,9 @@ export function templateCoordinateSteps(
     // The vector from the first vertex to the centre of the base: half a side and the inradius of the base.
     const centreLine = equalityChainTex([
       '\\vec c',
-      `\\left(\\dfrac{\\ell}{2};\\dfrac{\\ell}{2\\operatorname{tg} ${180 / n}^\\circ};0\\right)`,
+      n === 4
+        ? '\\left(\\dfrac{\\ell}{2};\\dfrac{\\ell}{2};0\\right)'
+        : `\\left(\\dfrac{\\ell}{2};\\dfrac{\\ell}{2\\operatorname{tg} ${180 / n}^\\circ};0\\right)`,
       vecToTex(offset),
     ]);
     const baseLines = [`\\ell=${name(0)}${name(1)}=${value('a')}`];
@@ -213,8 +229,8 @@ export function templateCoordinateSteps(
      * as a coordinate table holds); past that the rule is shown on the first of them and the table
      * lists the others.
      */
-    const liftedUpper = state.id === 'prism' ? upper.filter(isUsed) : [];
-    const liftedHere = liftedUpper.length <= TABLE_ROWS ? liftedUpper : liftedUpper.slice(0, 1);
+    const liftedUpper = state.id === 'prism' || frustum ? upper.filter(isUsed) : [];
+    const liftedHere = frustum || liftedUpper.length <= TABLE_ROWS ? liftedUpper : liftedUpper.slice(0, 1);
     const isListed = (point: Pt, index: number) => isUsed(point) || liftedHere.includes(upper[index]);
     const lastListed = base.reduce((last, point, index) => (isListed(point, index) ? index : last), -1);
     const basePicture: Cue[] = base
@@ -224,16 +240,27 @@ export function templateCoordinateSteps(
     let header = baseLines.length;
     if (n === 3) {
       frame.lines.splice(0, 2);
-      frame.note = tr(
-        'Начало прямоугольной системы координат — {{0}}. Ось Ox сонаправлена с {{1}}, а в плоскости Oxy лежит основание, причём у {{2}} положительная координата y. Ось Oz направлена вверх.',
-        [shifted ? tr('центр основания {{0}}', [displayName(originRaw)]) : displayName(base[0].name), firstSide, displayName(base[2].name)],
-      );
+      if (!shifted)
+        frame.note = tr(
+          'Начало прямоугольной системы координат — {{0}}. Ось Ox сонаправлена с {{1}}, а в плоскости Oxy лежит основание, причём у {{2}} положительная координата y. Ось Oz направлена вверх.',
+          [displayName(base[0].name), firstSide, displayName(base[2].name)],
+        );
       const usesAltitude = lastListed === 2 || (shifted && lastListed >= 0);
       if (usesAltitude) {
         const midpoint = vCentroid([base[0].position, base[1].position]);
         const altitude = vSub(base[2].position, midpoint).y;
         baseLines.push(`t=\\ell\\sin 60^\\circ=\\dfrac{\\ell\\sqrt3}{2}=${radToTex(altitude)}`);
-        basePicture.push(segment(base[2].position, midpoint, 't'), rightAngle(midpoint, base[1].position, base[2].position));
+        base.forEach((point, index) => {
+          if (!isListed(point, index)) basePicture.push(pointCue(point));
+        });
+        basePicture.push(segment(base[2].position, midpoint, 't'), rightAngle(midpoint, base[1].position, base[2].position), {
+          kind: 'angle',
+          at: base[0].position,
+          toward1: base[1].position,
+          toward2: base[2].position,
+          color: 'aux',
+          label: '60°',
+        });
       }
       const expressions = shifted ? ['(-\\ell/2;-t/3;0)', '(\\ell/2;-t/3;0)', '(0;2t/3;0)'] : ['(0;0;0)', '(\\ell;0;0)', '(\\ell/2;t;0)'];
       base.forEach((point, index) => {
@@ -241,11 +268,23 @@ export function templateCoordinateSteps(
           baseLines.push(equalityChainTex([name(index), expressions[index], vecToTex(point.position)]));
       });
       baseNote = usesAltitude
-        ? tr('Высота из {{0}} падает на середину {{1}}. Угол при основании в полученном прямоугольном треугольнике равен 60°.', [
+        ? tr('Высота из {{0}} падает на середину {{1}}. Угол {{2}} равностороннего основания равен 60°.', [
             displayName(base[2].name),
             firstSide,
+            displayName(base[2].name) + firstSide,
           ]) + (shifted ? tr(' Центр основания делит высоту в отношении 2:1 от вершины.') : '')
         : tr('Сторона {{0}} лежит на оси Ox.', [firstSide]);
+    } else if (n === 4) {
+      const expressions = shifted
+        ? ['(-\\ell/2;-\\ell/2;0)', '(\\ell/2;-\\ell/2;0)', '(\\ell/2;\\ell/2;0)', '(-\\ell/2;\\ell/2;0)']
+        : ['(0;0;0)', '(\\ell;0;0)', '(\\ell;\\ell;0)', '(0;\\ell;0)'];
+      base.forEach((point, index) => {
+        if (isListed(point, index) && (shifted || index > 0))
+          baseLines.push(equalityChainTex([name(index), expressions[index], vecToTex(point.position)]));
+      });
+      baseNote = shifted
+        ? tr('Вершины квадрата смещены от центра на половину стороны вдоль каждой из двух осей основания.')
+        : tr('Стороны квадрата параллельны осям основания. Каждая координата вершины равна нулю или длине стороны.');
     } else {
       baseLines[0] += `,\\quad n=${n},\\quad\\theta=\\dfrac{360^\\circ}{n}=${360 / n}^\\circ`;
       if (shifted) baseLines.push(centreLine);
@@ -277,18 +316,21 @@ export function templateCoordinateSteps(
               .join(',\\quad '),
           );
       }
-      baseNote =
-        tr(
-          'ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.',
-        ) +
-        (shifted ? tr(' c — вектор из первой вершины в центр {{0}}; начало в центре, поэтому вычитаем c.', [displayName(originRaw)]) : '');
+      baseNote = shifted
+        ? tr(
+            'Сторона {{0}} параллельна оси x и направлена в сторону роста x. Переходя к каждой следующей стороне, поворачиваем на θ. Вектор c идёт от первой вершины в центр {{1}}. Его компоненты — половина стороны и апофема: в прямоугольном треугольнике до середины стороны апофема прилежит к углу θ/2.',
+            [firstSide, displayName(originRaw)],
+          )
+        : tr(
+            'ℓ — сторона основания, первая лежит на Ox, каждая следующая повёрнута на θ: вершина — предыдущая плюс ℓ(cos φ; sin φ), φ = 0°, θ, 2θ и т. д.',
+          );
     }
     const baseStep: SolutionStep = {
       id: 'coordinate-base',
       title: tr('Координаты вершин основания'),
       lines: baseLines,
       note: baseNote,
-      cues: basePicture,
+      cues: shifted ? [...basePicture, centreCue] : basePicture,
     };
     const hasBase = baseLines.length > header;
     const hasUpper = upper.some(isUsed);
@@ -306,9 +348,37 @@ export function templateCoordinateSteps(
       }
       return [...(shifted ? [] : [centreLine]), `${apexName}=${shifted ? '(0;0;h)' : '\\vec c+(0;0;h)'}=${vecToTex(upper[0].position)}`];
     };
+    const frustumUpper = (): SolutionStep[] => {
+      const topName = (index: number) => escapeName(upper[index].name);
+      const rules = [
+        ...(!shifted ? [centreLine] : []),
+        `k=\\frac{${topName(0)}${topName(1)}}{${name(0)}${name(1)}}=\\frac{${value('b')}}{${value('a')}}`,
+        `\\mathbf r'=(1-k)${shifted ? '(0;0;0)' : '\\vec c'}+k\\mathbf r+(0;0;${radToTex(h)})`,
+      ];
+      const room = Math.min(TABLE_ROWS, STEP_ROW_LIMIT - physicalRows(rules));
+      const pages = Math.ceil(liftedUpper.length / room);
+      const pageSize = Math.ceil(liftedUpper.length / pages);
+      const table = Array.from({ length: pages }, (_, page) =>
+        coordinateListSteps(liftedUpper.slice(page * pageSize, (page + 1) * pageSize), input.scale)[0],
+      );
+      const topNote = tr(
+        'У правильной усечённой пирамиды верхнее основание получается из нижнего уменьшением в k раз относительно его центра и переносом вверх на высоту. В формуле r и r′ — радиус-векторы соответствующих вершин.',
+      );
+      return table.map((step, index) => ({
+        ...step,
+        id: index === 0 ? 'coordinate-height' : `coordinate-height-${index + 1}`,
+        title: tr('Координаты верхних вершин'),
+        lines: index === 0 ? [...rules, ...step.lines] : step.lines,
+        note: index === 0 ? topNote : step.note,
+        cues: [
+          ...step.cues,
+          ...(index === 0 ? [{ kind: 'coordinate-frame' as const, color: 'aux' as const }, ...base.slice(0, 2).map(pointCue)] : []),
+        ],
+      }));
+    };
     const heightStep: SolutionStep = {
       id: 'coordinate-height',
-      // A prism lifts a whole base; a pyramid has the one apex.
+      // A prism lifts a whole base; a pyramid has one apex.
       title: state.id === 'prism' ? tr('Координаты верхних вершин') : tr('Координаты вершины {{0}}', [displayName(upper[0].name)]),
       lines:
         state.id === 'prism'
@@ -330,7 +400,7 @@ export function templateCoordinateSteps(
             : tr(
                 'Вершина правильного тетраэдра проектируется в центр основания на расстоянии R = ℓ/√3 от его вершин. Высота h — катет прямоугольного треугольника с гипотенузой ℓ и катетом R.',
               ),
-      cues: upper.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
+      cues: [...upper.map(pointCue), ...(shifted && state.id === 'pyramid' ? [centreCue] : [])],
     };
     return {
       steps: [
@@ -352,11 +422,11 @@ export function templateCoordinateSteps(
         frame,
         ...dimensionSteps.sides,
         ...(hasBase ? [baseStep] : []),
-        ...(hasUpper ? [...dimensionSteps.height, heightStep] : []),
+        ...(hasUpper ? [...dimensionSteps.height, ...(frustum ? frustumUpper() : [heightStep])] : []),
       ],
       derivedIds: new Set([
         ...base.map((point) => point.id),
-        ...(hasUpper && state.id !== 'prism'
+        ...(frustum ? liftedUpper.map((point) => point.id) : hasUpper && state.id !== 'prism'
           ? upper.map((point) => point.id)
           : liftedUpper.length <= TABLE_ROWS
             ? liftedUpper.map((point) => point.id)
@@ -367,6 +437,7 @@ export function templateCoordinateSteps(
   if (
     ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'].includes(state.id)
   ) {
+    const prismLike = state.id === 'parallelepiped' || state.id === 'general-prism';
     const parallelogram = state.id === 'parallelepiped' || state.id === 'parallelogram-pyramid';
     const sixEdges = state.id === 'general-tetrahedron' && raw('baseMode') === 'six-edges';
     const sss = sixEdges || (!parallelogram && raw('baseMode') === 'sss');
@@ -387,9 +458,16 @@ export function templateCoordinateSteps(
       };
     }
     frame.lines.push(`${name(0)}=(0;0;0),\\quad Ox\\uparrow\\uparrow ${name(0)}${name(1)}`);
+    frame.cues = frameCues([base[0], base[1], base[n - 1], top[0]]);
     frame.note = tr(
-      'Начало координат — вершина {{0}}; Ox — вдоль {{1}}, Oy — в плоскости основания, Oz — перпендикулярно основанию, в сторону вершины {{2}}. Основание лежит в плоскости Oxy ({{3}} = 0).',
-      [displayName(vertices[0].name), displayName(vertices[0].name) + displayName(vertices[1].name), displayName(top[0].name), baseLevel],
+      'Начало координат — вершина {{0}}; Ox — вдоль {{1}}. Ось Oy в плоскости основания выбираем так, чтобы ордината {{2}} была положительна. Ось Oz перпендикулярна основанию и направлена в сторону {{3}}. В основании {{4}} = 0.',
+      [
+        displayName(vertices[0].name),
+        displayName(vertices[0].name) + displayName(vertices[1].name),
+        displayName(base[n - 1].name),
+        displayName(top[0].name),
+        baseLevel,
+      ],
     );
     const baseLines = [
       `\\ell=${name(0)}${name(1)}=${value('a')},\\quad b=${value('b')}${sss ? `,\\quad c=${value('c')}` : diagonal ? `,\\quad ${diagonalName}=${value('baseDiagonal')}` : `,\\quad\\varphi=${raw('angle')}^\\circ`}`,
@@ -492,6 +570,8 @@ export function templateCoordinateSteps(
         derivedIds: new Set(vertices.map((point) => point.id)),
       };
     }
+    if (prismLike && top.every((point) => !points.some((candidate) => candidate.id === point.id)))
+      return { steps: [frame, ...dimensionSteps.sides, baseStep], derivedIds: new Set(base.map((point) => point.id)) };
     const foot = raw('foot');
     const footExpressions: Record<string, string> = {
       A: name(0),
@@ -518,7 +598,12 @@ export function templateCoordinateSteps(
       ...(foot === 'circumcenter' ? [`|\\vec f-${name(0)}|^2=|\\vec f-${name(1)}|^2=|\\vec f-${last}|^2,\\quad f_z=0`] : []),
       fLine(footExpr),
     ];
-    const heightPicture: Cue[] = [...cues];
+    // Every translated top vertex reads both the reference edge and its own lower vertex.
+    const usedTop = top.slice(1).filter((point) => points.some((candidate) => candidate.id === point.id));
+    const translationPoints = usedTop.length ? [base[0], ...usedTop.map((point) => base[top.indexOf(point)])] : [];
+    const heightPicture: Cue[] = vertices
+      .filter((point) => point === top[0] || translationPoints.includes(point) || points.some((used) => used.id === point.id))
+      .map(pointCue);
     if (foot === 'incenter' && !sss) heightLines.unshift(`c^2=\\ell^2+b^2-2\\ell u,\\quad c=${value('c')}`);
     if (foot === 'orthocenter') heightLines.unshift(`f_x=u,\\quad u(u-\\ell)+vf_y=0`);
     // A right angle at the first vertex puts the incentre at (r; r) with r = (ℓ + b − c)/2.
@@ -553,7 +638,6 @@ export function templateCoordinateSteps(
         );
     }
     // A prism's other top vertices are one translation of the base; a pyramid has only its apex.
-    const usedTop = top.slice(1).filter((point) => points.some((candidate) => candidate.id === point.id));
     heightLines.push(
       `${escapeName(top[0].name)}=\\vec f+${heightSymbol}=${vecToTex(apexPosition)}`,
       ...usedTop.map(
@@ -561,7 +645,6 @@ export function templateCoordinateSteps(
           `${escapeName(point.name)}=${escapeName(base[top.indexOf(point)].name)}+\\overrightarrow{${name(0)}${escapeName(top[0].name)}}=${vecToTex(point.position)}`,
       ),
     );
-    const prismLike = state.id === 'parallelepiped' || state.id === 'general-prism';
     const apexOnly =
       raw('verticalMode') === 'lateral-edge'
         ? tr(
@@ -660,9 +743,10 @@ export function templateCoordinateSteps(
         ],
         note:
           baseGiven === 'height'
-            ? tr('Ось Ox идёт по большему основанию, а малое основание имеет ординату, равную заданной высоте трапеции.')
+            ? tr('Ось O{{0}} идёт по большему основанию, ось O{{1}} направлена к малому. Ордината малого основания равна заданной высоте трапеции.', [x, y])
             : tr(
-                'Опускаем перпендикуляры на большее основание на оси Ox. По симметрии равнобедренной трапеции отступы t равны. Катет k — высота трапеции.',
+                'Ось O{{1}} направляем к малому основанию. Опускаем перпендикуляры на большее основание на оси O{{0}}. По симметрии равнобедренной трапеции отступы t равны. Катет k — высота трапеции.',
+                [x, y],
               ),
         cues: [
           ...basePicture,

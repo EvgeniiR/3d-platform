@@ -60,10 +60,14 @@ receive priority before general-purpose calculations: a diameter uses its radius
 corresponding side, a right triangle uses its legs, and the distance from a regular pyramid's apex
 to a base edge uses the face altitude. For a section homothetic to a triangular face,
 each corresponding ray supplies a proved division and the explanation shows the common length ratio
-before squaring it for the area. Equal edge shares in a box can also locate six section vertices
-and give the area by subtracting three similar corner triangles. Law of cosines, Heron and other valid school
-methods remain available within the curriculum. Their teaching price and a bounded structural head
-start are preferences, not mathematical prohibitions.
+before squaring it for the area. Parallel traces with a right-triangle projection frame can obtain a section height
+from the projected offset and the distance between the supporting faces. Equal edge shares in a box
+can also locate six section vertices and give the area by subtracting three similar corner triangles.
+An oblique four-sided section of a box can use interior face traces to certify the boundary and native
+right triangles to measure its sides and diagonal. A trace between corresponding
+base points of a prism uses their equal directed shares to transfer the length and direction of a
+lateral edge. Law of cosines, Heron and other valid school methods remain available within the
+curriculum. Their teaching price and a bounded structural head start are preferences, not mathematical prohibitions.
 
 Feet, meets, parallels and other admitted relative definitions enter through the common constructor
 catalogue with their dependencies. Requests suspend without blocking later independent roles. A root added to a resident agenda is served before the leftover goals of the roots already answered, which are deferred, not dropped. Source
@@ -112,6 +116,8 @@ Complete replayed proofs compete under the shared objective. Mathematical work, 
 shared computations and construction burden are properties of the complete DAG; packing equations
 into fewer cards does not improve its price. Enrolled teaching profiles also count connected teaching
 ideas, transitions and reviewed preferences for structural arguments over general-purpose tools.
+The profile for vertex triangles at a stated right corner prices general tools and lets the altitude
+argument compete against three independently derived side lengths.
 Unpriced work follows the domain's declared pool policy rather than becoming a free calculation.
 The objective and its version remain separate from discovery order and layout.
 

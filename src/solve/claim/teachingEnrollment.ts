@@ -5,11 +5,12 @@
  * evaluation of the changed winners; the reason for every `control` entry stays here, beside the table.
  */
 import { teachingObjective, type TeachingObjectiveSetup } from './teachingObjective';
-import { SECTION_TEACHING_WEIGHTS, type TeachingWeights } from './teachingQuality';
+import { SECTION_TEACHING_WEIGHTS, TEACHING_WEIGHTS, type TeachingWeights } from './teachingQuality';
 import type { CompleteProofObjective } from './types';
 
 export const TEACHING_DOMAINS = [
   'section',
+  'section-right-corner-area',
   'section-kind',
   'angle-lines',
   'angle-line-plane',
@@ -44,6 +45,11 @@ const LIBRARY_REVIEWED =
   'Every searched rival of the library tasks has complete teaching features, and each changed winner is equal or simpler.';
 export const TEACHING_ENROLLMENT: Readonly<Record<TeachingDomain, TeachingEnrollment>> = Object.freeze({
   section: { activation: 'teaching', reason: 'Fitted and reviewed on the polyhedral section library.' },
+  'section-right-corner-area': {
+    activation: 'teaching',
+    reason:
+      'Reviewed vertex triangles with three stated perpendicular edges have a direct altitude argument and share the general-tool price.',
+  },
   'section-kind': { activation: 'teaching', reason: 'Fitted and reviewed on the polyhedral section library.' },
   'angle-lines': { activation: 'teaching', reason: LIBRARY_REVIEWED },
   'angle-line-plane': { activation: 'teaching', reason: GATE_MEASURED },
@@ -94,8 +100,11 @@ export function withTeachingActivation<T>(activation: (domain: TeachingDomain) =
 }
 const teachingActivation = (domain: TeachingDomain): TeachingActivation => (scoped ?? ((d) => TEACHING_ENROLLMENT[d].activation))(domain);
 
-/** The weights a domain ranks by when its caller names none: sections keep their family profile (D-100). */
+const RIGHT_CORNER_SECTION_WEIGHTS: TeachingWeights = Object.freeze({ ...SECTION_TEACHING_WEIGHTS, general: TEACHING_WEIGHTS.general });
+
+/** The weights a domain ranks by when its caller names none (D-100). */
 export function domainWeights(domain: TeachingDomain): TeachingWeights | undefined {
+  if (domain === 'section-right-corner-area') return RIGHT_CORNER_SECTION_WEIGHTS;
   return domain === 'section' || domain === 'section-kind' ? SECTION_TEACHING_WEIGHTS : undefined;
 }
 

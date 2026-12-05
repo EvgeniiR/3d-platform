@@ -33,6 +33,7 @@ export function octahedronDiagonal(
     baseDiagonals.find((axis) => sameLine(axis, target)) ??
     baseDiagonals.find((axis) => diagonals(rightSquare).some((other) => sameLine(axis, other)));
   if (!diagonal) return;
+  const axis = baseDiagonals.find((line) => !sameLine(line, diagonal))!;
 
   const edgeGiven = (app: Application) => {
     if (app.binding.kind !== 'source.admit') return;
@@ -51,6 +52,6 @@ export function octahedronDiagonal(
   for (let at = 0; at < base.length; at++) {
     const edge: LineRef = [base[at], base[(at + 1) % base.length]];
     const known = statedEdges.find((c) => sameLine(c.segment, edge));
-    if (known) return { base, diagonal: canonicalLine(diagonal), edge, squaredEdge: known.value };
+    if (known) return { base, diagonal: canonicalLine(diagonal), axis: canonicalLine(axis), edge, squaredEdge: known.value };
   }
 }

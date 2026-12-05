@@ -6,6 +6,8 @@ import {
   type practiceNamedChoice,
   practiceNames,
   practiceTargetKey,
+  PRACTICE_FIRST_STEP_REVEALED,
+  PRACTICE_SECTION_BUILT,
   PRACTICE_SOLVE,
   PRACTICE_STEPS,
   PRACTICE_TASKBOOK,
@@ -35,14 +37,14 @@ const CONTROL_STEPS: Record<number, string> = {
   2: 'select-tool',
   5: 'unfold-tool',
   6: 'fold-tool',
-  10: 'net-tab',
+  [PRACTICE_SECTION_BUILT]: 'net-tab',
   11: 'projection-tab',
   12: 'projection-base',
   13: 'projection-base',
   14: 'figure-tab',
-  19: 'solve-run',
-  20: 'solution-step',
-  21: 'answer-reveal',
+  [PRACTICE_SOLVE]: 'solve-run',
+  [PRACTICE_SOLVE + 1]: 'solution-step',
+  [PRACTICE_FIRST_STEP_REVEALED]: 'answer-reveal',
 };
 /** What of the walkthrough is only reading the solution: its steps, its answer and its size. */
 const READING = [

@@ -17,12 +17,15 @@ import {
   type Rad,
 } from '../math/rad';
 import { rat } from '../math/rational';
-import { vAdd, vCross, vEq, vLenSq, vScale, vSub, type V3 } from '../math/vec3';
+import { V3_ZERO, vAdd, vCentroid, vCross, vEq, vLenSq, vScale, vSub, type V3 } from '../math/vec3';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import type { FigureReading } from './figureParallels';
 import { coordsTex, vectorTex, type PolygonLabel } from './helpers';
 import { STEP_ROW_LIMIT, physicalRows } from './claim/stepRows';
+import { arrowTip, nonObtuseDirection } from './coordinateShared';
 import { TRACE_PROJECTED_AREA_STEP } from './sectionCoordinates';
+import { lookAcross } from './stepViews';
+import { segmentCue } from './tracePrimitives';
 import type { ConstructionRatios, ConstructionRoute } from './sectionVertexRatios';
 import type { Cue, GivenPlane, SolutionStep, SolveInput } from './types';
 
@@ -68,6 +71,8 @@ export function traceBaseProjection(
   if (basePoints.length !== size) return null;
   const names = basePoints.map(({ name }) => escapeName(name));
   const baseLabel = names.join('');
+  const baseName = basePoints.map(({ name }) => displayName(name)).join('');
+  const basePlane = [...baseName].length <= 9 ? `(${baseName})` : '(Oxy)';
   const baseArea = areaOnBase(base);
   const [a, b, c] = given.through;
   const raw = vCross(vSub(b.position, a.position), vSub(c.position, a.position));
@@ -87,7 +92,7 @@ export function traceBaseProjection(
   if (anchors.length !== 3) return null;
 
   const contour = polygon.map(project);
-  const cuts: { label: string; shares: [string, string]; values: [Rad, Rad]; points: V3[] }[] = [];
+  const cuts: { label: string; values: [Rad, Rad]; points: V3[] }[] = [];
   const baseSides = base.map((at, index) => [at, base[(index + 1) % size]]);
   const sideShares = contour.map((at, index) => {
     const entry = authored(polygon[index]);
@@ -124,10 +129,6 @@ export function traceBaseProjection(
     cutCorners.add(corner);
     cuts.push({
       label: `${names[corner]}${projectedName(i)}${projectedName(j)}`,
-      shares: [
-        `\\dfrac{${names[corner]}${projectedName(i)}}{${names[corner]}${names[enter.side]}}`,
-        `\\dfrac{${names[corner]}${projectedName(j)}}{${names[corner]}${names[(corner + 1) % size]}}`,
-      ],
       values: [radSub(RAD_ONE, enter.share), leave.share],
       points: [base[corner], contour[i], contour[j]],
     });
@@ -155,6 +156,11 @@ export function traceBaseProjection(
     ({ index, baseIndex }) => `\\pi(${labels[index].tex})=${baseIndex < 0 ? projectedName(index) : names[baseIndex]}`,
   );
   const outline: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
+  const normalAnchor = vCentroid(polygon);
+  const normalTip = arrowTip(normalAnchor, normal, input.allPoints);
+  const baseNormal = nonObtuseDirection(normal, { ...V3_ZERO, z: RAD_ONE }).direction;
+  const baseNormalTip = arrowTip(normalAnchor, baseNormal, input.allPoints);
+  const normalCue: Cue = { kind: 'vector', from: normalAnchor, to: normalTip, color: 'a', label: 'n' };
   const cornerFactor = rectangular ? '\\frac12\\cdot ' : '';
   const baseFormula = rectangular
     ? `${valueInContextTex(base[1].x, 'factor')}\\cdot ${valueInContextTex(base[2].y, 'factor')}`
@@ -167,28 +173,35 @@ export function traceBaseProjection(
         ...Array.from({ length: Math.ceil(projectionRows.length / 2) }, (_, row) =>
           projectionRows.slice(2 * row, 2 * row + 2).join(',\\quad '),
         ),
-        ...cuts.map(({ shares, values }) => shares.map((share, index) => `${share}=${radToTex(values[index])}`).join(',\\quad ')),
         ...cuts.map(({ label, values }) => `\\frac{S_{${label}}}{S_{${baseLabel}}}=${cornerFactor}${values.map(radToTex).join('\\cdot ')}`),
         `S_{xy}=S_{${baseLabel}}${cuts.map(({ label }) => `-S_{${label}}`).join('')}=${radToTex(portion)}S_{${baseLabel}}`,
         `S_{xy}=${radToTex(portion)}\\cdot ${baseFormula}=${radToTex(area)}`,
       ],
       note: rectangular
         ? tr(
-            'Проецируем вдоль боковых рёбер. Из прямоугольника основания вычитаем угловые треугольники. Площадь каждого равна половине площади основания, умноженной на доли двух прилегающих сторон.',
+            'Проекция вдоль боковых рёбер сохраняет найденные доли на соответствующих сторонах основания. Вычитаем угловые треугольники из прямоугольника. Площадь каждого равна половине площади основания, умноженной на две прилегающие доли.',
           )
         : tr(
             'Вдоль боковых рёбер верхние точки проектируются на основание. Из основания вычитаем угловой треугольник. При общем угле отношение площадей равно произведению долей прилегающих сторон.',
           ),
       ...(projectedLabels.length ? { definedPoints: projectedLabels } : {}),
       cues: [
-        outline,
-        { kind: 'polygon', points: contour, color: 'aux', filled: false },
-        ...cuts.map(({ points }): Cue => ({ kind: 'polygon', points, color: 'aux', filled: true })),
-        ...lifts.flatMap(({ at, index, baseIndex }): Cue[] => [
-          { kind: 'segment', from: polygon[index], to: at, color: 'aux' },
-          ...(baseIndex < 0 ? [{ kind: 'point' as const, at, label: `${labels[index].display}′`, color: 'aux' as const }] : []),
-        ]),
+        { kind: 'polygon', points: base, color: 'aux', filled: false },
+        { kind: 'polygon', points: contour, color: 'result', filled: false },
+        ...cuts.map(({ points }, index): Cue => ({ kind: 'polygon', points, color: index === 0 ? 'a' : 'b', filled: true })),
+        ...basePoints.map(({ position: at, name }): Cue => ({ kind: 'point', at, label: displayName(name), color: 'aux' })),
+        ...contour.flatMap((at, index): Cue[] => {
+          if (atCorner(index) >= 0) return [];
+          const name = vEq(at, polygon[index]) ? labels[index].display : `${labels[index].display}′`;
+          return [{ kind: 'point', at, label: name, color: 'result' }];
+        }),
       ],
+      view: lookAcross(
+        { ...V3_ZERO, z: RAD_ONE },
+        tr('на плоскость {{0}}', [basePlane]),
+        vCentroid(base),
+        { full: tr('проекция сечения на {{0}}', [basePlane]), short: basePlane },
+      ),
     },
     {
       id: 'traces-projection-normal',
@@ -212,6 +225,9 @@ export function traceBaseProjection(
       ),
       cues: [
         outline,
+        segmentCue(a, b),
+        segmentCue(a, c),
+        normalCue,
         ...given.through.map(({ position: at, name }): Cue => ({ kind: 'point', at, label: displayName(name), color: 'aux' })),
       ],
     },
@@ -219,16 +235,18 @@ export function traceBaseProjection(
       id: 'section-area',
       title: tr('Площадь сечения'),
       lines: [
+        `\\vec n_0=${vecToTex(baseNormal)}`,
         `\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{${radToTex(weight)}}{${radToTex(norm)}}`,
         `S=\\frac{S_{xy}}{\\cos\\varphi}=${valueInContextTex(area, 'factor')}\\cdot\\frac{${radToTex(norm)}}{${radToTex(weight)}}=${radToTex(answer)}`,
       ],
       note: tr(
-        'Угол между плоскостями равен меньшему углу между прямыми их нормалей. При ортогональном проектировании площадь умножается на косинус этого угла.',
+        'Выбираем нормаль n₀ к основанию так, чтобы угол φ с нормалью n к сечению был острым. При ортогональном проектировании площадь умножается на косинус этого угла.',
       ),
       cues: [
         outline,
-        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
-        { kind: 'segment', from: a.position, to: c.position, color: 'aux' },
+        normalCue,
+        { kind: 'vector', from: normalAnchor, to: baseNormalTip, color: 'b', label: 'n₀' },
+        { kind: 'angle', at: normalAnchor, toward1: normalTip, toward2: baseNormalTip, color: 'result', label: 'φ' },
       ],
     },
   ];

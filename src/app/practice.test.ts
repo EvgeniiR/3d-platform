@@ -20,6 +20,8 @@ import {
   practiceWait,
   PRACTICE_CLEAN,
   PRACTICE_DEFAULT,
+  PRACTICE_FIRST_STEP_REVEALED,
+  PRACTICE_SECTION_BUILT,
   PRACTICE_SOLVE,
   PRACTICE_STEPS,
   PRACTICE_WIREFRAME,
@@ -197,7 +199,7 @@ describe('fixed interface practice', () => {
 
     lesson.choose(lineOf(lesson.state, 'A', midpoint!.id), { kind: 'point', id: 'D1' }).press('section-pair');
     expect(practiceSection(lesson.state)).toBeDefined();
-    expect(lesson.step).toBe(10);
+    expect(lesson.step).toBe(PRACTICE_SECTION_BUILT);
 
     lesson.run({ type: 'set-presentation', key: 'centerView', value: 'net' });
     expect(lesson.step).toBe(11);
@@ -227,7 +229,7 @@ describe('fixed interface practice', () => {
     lesson.run({ type: 'solve' });
     expect(lesson.step).toBe(PRACTICE_SOLVE + 1);
     lesson.run({ type: 'reveal-next', stepIds: ['one', 'two'] });
-    expect(lesson.step).toBe(PRACTICE_SOLVE + 2);
+    expect(lesson.step).toBe(PRACTICE_FIRST_STEP_REVEALED);
     expect(lesson.state.hideAnswer).toBe(true);
     lesson.run({ type: 'toggle-hide-answer' });
     expect(lesson.step).toBe(PRACTICE_STEPS);

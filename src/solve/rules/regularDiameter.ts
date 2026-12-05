@@ -4,7 +4,7 @@ import { acquireIndexedDefinition } from './incrementalObjects';
 import { centreId } from '../planning/structure/virtualPoints';
 import { radFromInt, radMul, radSign } from '../../math/rad';
 import { compare } from '../claim/identity';
-import type { Cycle, LineRef } from '../claim/types';
+import type { Cycle, LineRef, ProofSnapshot, RuleBinding } from '../claim/types';
 import { direction, line, makeRule, result, sameLine } from './pilotIncidence';
 
 function antipodal(cycle: Cycle, diameter: LineRef): boolean {
@@ -114,6 +114,14 @@ export const regularDiameter = makeRule({
   },
 });
 
+function validHexagonDiameter(
+  snapshot: ProofSnapshot,
+  { cycle, diameter, side }: Extract<RuleBinding, { kind: 'regular.hexagon-diameter' }>,
+) {
+  return cycle.length === 6 && antipodal(cycle, diameter) && !!direction(snapshot, diameter) &&
+    cycle.some((vertex, index) => sameLine([vertex, cycle[(index + 1) % cycle.length]], side));
+}
+
 /** The six central triangles of a regular hexagon are equilateral, so a side is its circumradius. */
 export const regularHexagonDiameter = makeRule({
   id: 'regular.hexagon-diameter',
@@ -148,9 +156,18 @@ export const regularHexagonDiameter = makeRule({
     },
   },
   *bindings() {},
-  hypotheses(snapshot, { cycle, diameter, side }, facts) {
-    if (cycle.length !== 6 || !antipodal(cycle, diameter) || !direction(snapshot, diameter)) return null;
-    if (!cycle.some((vertex, index) => sameLine([vertex, cycle[(index + 1) % cycle.length]], side))) return null;
+  bound: {
+    domain: (view, binding) => validHexagonDiameter(view.snapshot, binding),
+    *select(view, { cycle, side }) {
+      const regular = view.lookup({ kind: 'regular-polygon', cycle });
+      if (!regular) return;
+      for (const given of view.matchingShape({ kind: 'length-sq', segment: side }, (claim) => radSign(claim.value) > 0))
+        yield [regular, given];
+    },
+  },
+  hypotheses(snapshot, binding, facts) {
+    if (!validHexagonDiameter(snapshot, binding)) return null;
+    const { cycle, side } = binding;
     const given = facts.find(
       (claim): claim is Extract<import('../claim/types').Claim, { kind: 'length-sq' }> =>
         claim.kind === 'length-sq' && sameLine(claim.segment, side),

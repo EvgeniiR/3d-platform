@@ -3,7 +3,7 @@ import { parseExact } from '../../math/parse';
 import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../../math/rad';
 import { vDot, vIsZero, vLenSq, vParallel, vSub, type V3 } from '../../math/vec3';
 import { auxiliaryId, canonicalLine, compare, factKey, stableKey } from '../claim/identity';
-import { planeAnchors } from '../claim/planes';
+import { planeAnchors, usesDefiningTriangle } from '../claim/planes';
 import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, ClaimPattern, Cycle, LineRef, ProofSnapshot, RuleBinding, Square, Triple } from '../claim/types';
 import { definitionWitnesses } from '../definitions/declarations';
@@ -280,11 +280,20 @@ function* strictPlaneRelations(view: IncrementalGeometryView): IncrementalGeomet
       for (let second = first + 1; second < lines.length; second++) {
         if (!view.spend()) return;
         const directions = [lines[first], lines[second]] as const;
-        if (!trueAt(snapshot, nonparallel(...directions))) continue;
-        yield row({ kind: 'position.plane-directions', first: goal.first, second: goal.second, directions }, [
-          ...directions.flatMap((line) => [inDirection(line, goal.first), inDirection(line, goal.second)]),
-          nonparallel(...directions),
-        ]);
+        const definingTriangle = usesDefiningTriangle(snapshot, goal.first, directions);
+        const independent = nonparallel(...directions);
+        if (!definingTriangle && !trueAt(snapshot, independent)) continue;
+        const premises = directions.flatMap((line) => [inDirection(line, goal.first), inDirection(line, goal.second)]);
+        yield row(
+          {
+            kind: 'position.plane-directions',
+            first: goal.first,
+            second: goal.second,
+            directions,
+            ...(definingTriangle ? { definingTriangle } : {}),
+          },
+          definingTriangle ? premises : [...premises, independent],
+        );
       }
   }
   if (goal.kind === 'direction-in-plane') {

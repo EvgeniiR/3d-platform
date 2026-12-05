@@ -52,15 +52,27 @@ describe('the coordinate frame', () => {
   it('names the centre of the base when the origin is moved there, and points Oz at the apex', () => {
     const frame = step(coordinateSolution('pyramid-dihedral-base'), 'Система координат');
     expect(frame.lines).toContain('O=(0;0;0),\\quad Ox\\uparrow\\uparrow AB');
-    expect(frame.note).toContain('Начало координат — центр основания O;');
+    expect(frame.note).toContain('Начало координат — центр основания O.');
+    expect(frame.note).toContain('Ось x направлена так же, как вектор AB.');
     expect(frame.note).toContain('в сторону вершины S');
+    expect(frame.note).toContain('У основания z = 0.');
+    expect(frame.cues).toContainEqual({ kind: 'coordinate-frame', color: 'aux' });
   });
 
-  it('writes the side of the base as a named segment and the tangent as tg', () => {
+  it('reads a centered square from the half-side in both base directions', () => {
     const base = step(coordinateSolution('pyramid-dihedral-base'), 'Координаты вершин основания');
-    expect(base.lines[0]).toMatch(/^\\ell=AB=2,/);
-    expect(base.lines.join(' ')).toContain('\\operatorname{tg}');
+    expect(base.lines[0]).toBe('\\ell=AB=2');
+    expect(base.lines.join(' ')).toContain('(-\\ell/2;-\\ell/2;0)');
+    expect(base.lines.join(' ')).not.toContain('\\operatorname{tg}');
+    expect(base.note).toContain('на половину стороны вдоль каждой из двух осей основания');
+  });
+
+  it('writes the named side and tg in the centered hexagon derivation', () => {
+    const base = step(coordinateSolution('school-pyramid6-axial-triangle'), 'Координаты вершин основания');
+    expect(base.lines[0]).toMatch(/^\\ell=AB=4,/);
+    expect(base.lines.join(' ')).toContain('\\operatorname{tg} 30^\\circ');
     expect(base.lines.join(' ')).not.toContain('\\tan');
+    expect(base.note).toContain('Сторона AB параллельна оси x');
   });
 });
 

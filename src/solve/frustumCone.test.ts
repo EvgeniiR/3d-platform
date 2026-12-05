@@ -1,5 +1,8 @@
 /** A frustum of a cone is measured by the school formulas over its exact radii; its section area is refused in words. */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../i18n/locale';
+import { radFromInt, radIsZero } from '../math/rad';
+import { vDot, vLenSq, vSub } from '../math/vec3';
 import { resolveBodies } from '../model/bodies';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
@@ -16,7 +19,47 @@ function measure(scene: Scene, kind: 'solid-volume' | 'solid-surface-area') {
   return solve(kind, { scene, slots: { body: [] }, targets: { [kind]: scene.bodies[0].id }, bodies });
 }
 
+afterEach(() => setAppLocale('ru'));
+
 describe('volume and surface of a frustum of a cone', () => {
+  it.each(['ru', 'en'] as const)('shows the exact axial trapezoid and slant triangle in %s', (locale) => {
+    setAppLocale(locale);
+    const scene = templateScene('frustum-cone', { r: '5', r2: '2', h: '4' });
+    const body = scene.bodies[0];
+    if (body.kind !== 'frustum') throw new Error('Expected a frustum');
+    for (const tilted of [false, true]) {
+      const current: Scene = tilted
+        ? {
+            ...scene,
+            points: scene.points.map((point) =>
+              point.id === body.top ? { ...point, def: { kind: 'coords', x: '3', y: '0', z: '4' } } : point,
+            ),
+          }
+        : scene;
+      const result = measure(current, 'solid-surface-area');
+      if (!result.ok) throw new Error(result.error);
+      const step = result.solution.steps[0];
+      expect(step.note).toContain(locale === 'ru' ? 'равнобедренная трапеция' : 'isosceles trapezoid');
+      const view = step.view;
+      if (!view?.trueShape) throw new Error('Expected a true-shape axial view');
+      const polygon = step.cues.find((cue) => cue.kind === 'polygon')!;
+      expect(polygon.points).toHaveLength(4);
+      expect(polygon.points.every((point) => radIsZero(vDot(vSub(point, view.plane.through), view.direction)))).toBe(true);
+      const sizes = step.cues.filter((cue) => cue.kind === 'segment').map((cue) => [cue.label, vLenSq(vSub(cue.to, cue.from))]);
+      expect(sizes).toEqual(
+        ([
+          ['r', 25],
+          ['r₂', 4],
+          ['h', tilted ? 25 : 16],
+          ['r − r₂', 9],
+          ['l', tilted ? 34 : 25],
+        ] as const).map(([name, square]) => [name, radFromInt(square)]),
+      );
+      const angle = step.cues.find((cue) => cue.kind === 'angle')!;
+      expect(radIsZero(vDot(vSub(angle.toward1, angle.at), vSub(angle.toward2, angle.at)))).toBe(true);
+    }
+  });
+
   it('gives V = 112π/3 and S = (20 + 12√5)π for the radii 4 and 2 and the height 4', () => {
     const scene = templateScene('frustum-cone', { r: '4', r2: '2', h: '4' });
     const volume = measure(scene, 'solid-volume');

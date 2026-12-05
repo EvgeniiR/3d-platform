@@ -734,7 +734,8 @@ the transitions between ideas, the operand arithmetic of the school-operation le
 construction burden, and the presence of a general-purpose tool (law of cosines, Heron, the converse of Pythagoras
 for perpendicularity, translation length, Stewart-type lengths, distance scaling) or of an auxiliary point outside the solid, under integer weights fitted to
 reviewed preferences between rivals. The tool and exterior prices make such a route win only where no structural
-argument completes; a lone detour still wins, and the section domains keep a profile without these two prices. One shared
+argument completes; a lone detour still wins. Sections waive the exterior price and also waive the tool price
+unless a triangular cut through three vertices has a right-corner altitude argument from stated edges. One shared
 factory builds the objective for every family adapter; a rating is cached by plan, goal obligations,
 source snapshot, checked proof, registry, proof context and objective version, so it never depends on the
 engine, a focused rule subset or a rendering. The objective is applied to every complete candidate before

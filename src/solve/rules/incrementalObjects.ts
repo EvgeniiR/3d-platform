@@ -1,12 +1,26 @@
 /** Need-owned acquisition of indexed definitions and semantic carriers; these proposals carry no evidence. */
-import { planeId } from '../claim/identity';
+import { canonicalLine, planeId } from '../claim/identity';
 import { definitionParents } from '../definitions/declarations';
-import type { Triple } from '../claim/types';
+import type { LineRef, ProofSnapshot, Triple } from '../claim/types';
 import { resolvePoint } from '../claim/truth';
 import { centreId, virtualCandidates } from '../planning/structure/virtualPoints';
 import { eligibleDefinition } from './figureDefinitionArena';
 import { structuralIndex } from '../planning/structure';
 import type { IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
+
+/** An authored division with one of its defining endpoints names the same line as the full segment. */
+export function authoredSegmentCarrier(snapshot: ProofSnapshot, line: LineRef): LineRef | undefined {
+  for (const point of line) {
+    const record = snapshot.points[point];
+    const definition = record?.definition;
+    if (
+      record?.origin === 'given' &&
+      (definition?.kind === 'division' || definition?.kind === 'midpoint') &&
+      (line.includes(definition.a) || line.includes(definition.b))
+    )
+      return canonicalLine([definition.a, definition.b]);
+  }
+}
 
 export function* acquireIndexedDefinition(
   view: IncrementalGeometryView,

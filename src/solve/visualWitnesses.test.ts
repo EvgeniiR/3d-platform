@@ -52,29 +52,45 @@ describe('independent public mathematical witnesses', () => {
       [body.center, circle.center],
     ])
       expect(segment(step.cues, a, b)).toBeDefined();
+    const area = solution.steps.find((card) => card.id === 'body-section-area')!;
+    expect(segment(area.cues, circle.center, x)).toMatchObject({ label: 'R' });
+    expect(area.cues.some((cue) => cue.kind === 'point' && cue.label === step.defines && vEq(cue.at, circle.center))).toBe(true);
     rightAngle(step.cues, circle.center);
     trueTriangleView(step, [body.center, circle.center, x]);
     expect(step.cues.some((cue) => cue.kind === 'point' && cue.label === input.slots.plane[0].name && vEq(cue.at, x))).toBe(true);
   });
 
-  it('draws corresponding cone triangles in one meridian with their real half-height radii', () => {
-    const { solution } = publicProof('school-cone-half-height-section', 'coordinate');
-    const step = solution.steps.find((step) => step.id === 'body-section-circle')!;
-    const [large, small] = step.cues.filter((cue) => cue.kind === 'polygon');
+  it('draws the corresponding cone radii and then the radius in the section plane', () => {
+    const { input, solution } = publicProof('school-cone-half-height-section', 'coordinate');
+    const body = input.bodies![0].geometry;
+    if (body.kind !== 'cone') throw Error('Expected cone');
+    const radius = solution.steps.find((step) => step.id === 'body-section-circle')!;
+    const area = solution.steps.find((step) => step.id === 'body-section-area')!;
+    const circle = solution.cues.find((cue) => cue.kind === 'circle')!;
+    const [large, small] = radius.cues.filter((cue) => cue.kind === 'polygon');
     const [s, o, x] = large.points,
       [s1, o1, x1] = small.points;
+    expect(vEq(s, body.apex)).toBe(true);
+    expect(vEq(o, body.base)).toBe(true);
     expect(vEq(s, s1)).toBe(true);
+    expect(vEq(o1, circle.center)).toBe(true);
+    expect(vEq(x1, input.slots.plane[0].position)).toBe(true);
     expect(vEq(vSub(o1, s), vScale(vSub(o, s), q('1/2')))).toBe(true);
     expect(vEq(vSub(x1, s), vScale(vSub(x, s), q('1/2')))).toBe(true);
-    expect(segment(step.cues, o, x)?.color).toBe('a');
-    expect(segment(step.cues, o1, x1)?.color).toBe('b');
-    rightAngle(step.cues, o);
-    rightAngle(step.cues, o1);
-    trueTriangleView(step, [...large.points, ...small.points]);
-    const meridian = step.cues.find((cue) => cue.kind === 'plane')!;
-    for (const at of [...large.points, ...small.points])
-      expect(radIsZero(vDot(meridian.plane.normal, vSub(at, meridian.plane.point)))).toBe(true);
-    for (const name of step.definedPoints!) expect(step.cues.some((cue) => cue.kind === 'point' && cue.label === name)).toBe(true);
+    expect(radius.definedPoints).toHaveLength(2);
+    for (const [index, at] of [x, o1].entries())
+      expect(radius.cues.some((cue) => cue.kind === 'point' && cue.label === radius.definedPoints?.[index] && vEq(cue.at, at))).toBe(true);
+
+    expect(radEq(vLenSq(vSub(o, x)), body.radiusSq)).toBe(true);
+    expect(radEq(vLenSq(vSub(o1, x1)), circle.radiusSq)).toBe(true);
+    expect(segment(radius.cues, o, x)?.color).toBe('a');
+    expect(segment(radius.cues, o1, x1)?.color).toBe('b');
+    expect(segment(area.cues, o1, x1)).toMatchObject({ label: 'R' });
+
+    const points = [...large.points, ...small.points];
+    trueTriangleView(radius, points);
+    const meridian = radius.cues.find((cue) => cue.kind === 'plane')!;
+    for (const at of points) expect(radIsZero(vDot(meridian.plane.normal, vSub(at, meridian.plane.point)))).toBe(true);
   });
 
   it('shows both skew lines with their normal direction and localizes its precise title', () => {

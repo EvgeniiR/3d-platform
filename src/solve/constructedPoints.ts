@@ -96,14 +96,13 @@ function coordinatePlaneMeeting(
     step = first.direction.vec[axis],
     level = onPlane[axis];
   const name = displayName(point.name),
-    nameTex = escapeName(point.name),
-    from = escapeName(first.origin.name);
+    nameTex = escapeName(point.name);
   const signed = (value: Rad): string => (radSign(value) < 0 ? `(${radToTex(value)})` : radToTex(value));
   const lines = [
-    `${nameTex}=${from}+t\\,${first.direction.tex}`,
+    `${vectorTex(first.origin, point)}=t\\,${first.direction.tex}`,
     `${symbol}_{${nameTex}}=${radToTex(start)}+${signed(step)}\\,t=${radToTex(level)}`,
     `t=${quotientValueTex([{ tex: radToTex(radSub(level, start)) }], [radToTex(step)], radToTex(t))}`,
-    `${nameTex}=${from}+t\\,${first.direction.tex}=${vecToTex(point.position)}`,
+    `${nameTex}${vecToTex(point.position)}`,
   ];
   return {
     refs: first.refs,
@@ -112,7 +111,7 @@ function coordinatePlaneMeeting(
       title: tr('Точка {{0}}', [name]),
       lines,
       note: tr(
-        'У точек {{0}} плоскости {{1}} координата {{2}} равна {{3}}, поэтому в выбранной системе координат плоскость задана уравнением {{2}} = {{3}}. Точка {{4}} лежит на {{5}} и в этой плоскости: подставляем {{4}} = {{6}} + t·{{7}} в уравнение и находим t.',
+        'У точек {{0}} координата {{2}} равна {{3}}, поэтому уравнение плоскости {{1}} имеет вид {{2}} = {{3}}. Точка {{4}} лежит на {{5}}. Приравниваем её координату {{2}} к {{3}}, находим t и вычисляем остальные координаты по направляющему вектору.',
         [
           given.through.map((through) => displayName(through.name)).join(', '),
           given.name.display,
@@ -120,8 +119,6 @@ function coordinatePlaneMeeting(
           radToTex(level),
           name,
           first.words,
-          displayName(first.origin.name),
-          first.label,
         ],
       ),
       cues: [
@@ -212,7 +209,13 @@ export function divisionParameterReading(def: Extract<PointDef, { kind: 'midpoin
     const m = parseExact(reverse ? def.n : def.m),
       n = parseExact(reverse ? def.m : def.n);
     const t = radDiv(m, radAdd(m, n));
-    return t && { t, row: `t=${quotientValueTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`], radToTex(t))}` };
+    return (
+      t && {
+        t,
+        parts: [m, n] as const,
+        row: `t=${quotientValueTex([{ tex: radToTex(m) }], [`${radToTex(m)}+${radToTex(n)}`], radToTex(t))}`,
+      }
+    );
   }
   const given = def.kind === 'midpoint' ? parseExact('1/2') : parseExact(def.t);
   const t = reverse ? radSub(RAD_ONE, given) : given;
@@ -494,9 +497,14 @@ function simpleDerivation(
       `t=\\dfrac{\\vec n\\cdot${vectorTex(origin, p)}}{|\\vec n|^2}=${quotientValueTex([{ tex: radToTex(numerator) }], [radToTex(denominator)], radToTex(t))}`,
       `${name}=${text(p)}-${def.kind === 'reflect-plane' ? '2t' : 't'}\\vec n=${coord(point)}`,
     ];
-    note = tr(
-      'Перпендикуляр к плоскости направлен вдоль её нормали. Подставляем точку на этой прямой в уравнение плоскости; при отражении проходим за основание перпендикуляра на такое же расстояние.',
-    );
+    note =
+      def.kind === 'reflect-plane'
+        ? tr(
+            'Перпендикуляр к плоскости направлен вдоль её нормали. Подставляем точку на этой прямой в уравнение плоскости; при отражении проходим за основание перпендикуляра на такое же расстояние.',
+          )
+        : tr(
+            'Перпендикуляр к плоскости направлен вдоль её нормали. Подставляем выражение для основания перпендикуляра в уравнение плоскости и находим параметр t.',
+          );
     extraCues = [cutting.step.cues[0]];
   } else if (def.kind === 'normal-offset') {
     const p = at(def.point),
@@ -621,7 +629,7 @@ function groupParallelDivisions(
   });
 }
 
-export function coordinateSteps(input: SolveInput, points: readonly Pt[]): SolutionStep[] {
+export function coordinateSteps(input: SolveInput, points: readonly Pt[], knownCoordinates?: ReadonlySet<string>): SolutionStep[] {
   const scene = input.scene;
   const sceneById = new Map((scene?.points ?? []).map((point) => [point.id, point]));
   if (!scene) return coordinateListSteps(points, input.scale);
@@ -688,6 +696,6 @@ export function coordinateSteps(input: SolveInput, points: readonly Pt[]): Solut
   };
   for (const point of points) visit(point);
   const frame = templateCoordinateSteps(input, given);
-  const remaining = given.filter((point) => !frame.derivedIds.has(point.id));
+  const remaining = given.filter((point) => !frame.derivedIds.has(point.id) && !knownCoordinates?.has(point.id));
   return [...frame.steps, ...coordinateListSteps(remaining, input.scale), ...groupParallelDivisions(derivations, parallelDivisions)];
 }

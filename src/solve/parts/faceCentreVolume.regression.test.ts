@@ -125,9 +125,16 @@ it('renders the common base and both heights in Russian and English', () => {
         : ['Area of the common base', 'Sum of the two pyramid volumes'],
     );
     const [base, volume] = r.solution.steps;
-    expect(base.note).toContain(locale === 'ru' ? 'середины его сторон' : 'midpoints of its sides');
+    expect(base.note).toContain(locale === 'ru' ? 'середины сторон среднего прямоугольника' : 'side midpoints of the midsection rectangle');
+    expect(base.note).toContain(locale === 'ru' ? 'вдоль боковых рёбер на полувысоту' : 'by half a lateral edge');
+    expect(base.note).toContain(locale === 'ru' ? 'делит диагонали пополам' : 'bisects both diagonals');
+    expect(base.note).toContain(locale === 'ru' ? 'противоположными серединами' : 'opposite midpoints');
     expect(base.lines.at(-1)).toContain('\\dfrac{6\\cdot 6}{2}=18');
     expect(volume.lines.at(-1)).toContain('\\dfrac{18\\cdot 6}{3}=36');
+    expect(volume.note).toContain(locale === 'ru' ? 'выпуклой комбинации' : 'convex combination');
+    expect(volume.note).toContain(locale === 'ru' ? 'к одной из половин оси' : 'to one half of the axis');
+    expect(volume.note).toContain(locale === 'ru' ? 'внутри ромба' : 'inside the rhombus');
+    expect(volume.note).toContain(locale === 'ru' ? 'лежат в оболочке по выпуклости' : 'in the hull by convexity');
     if (r.diagnostics?.kind !== 'semantic-proof') throw Error('Expected bipyramid certificate');
     const { proof, blocks } = r.diagnostics;
     const partition = proof.applications.find((app) => app.binding.kind === 'volume.bipyramid-partition')!;
@@ -138,13 +145,14 @@ it('renders the common base and both heights in Russian and English', () => {
     const shown = step.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.at] : []));
     for (const point of [...b.equator, ...b.poles, b.centre]) expect(shown.some((at) => vEq(at, proof.points[point]))).toBe(true);
     const labelled = step.cues.filter((cue) => cue.kind === 'segment' && cue.label);
-    for (const pole of b.poles)
+    const [a, c, d, e] = b.equator;
+    for (const [from, to] of [...b.poles.map((pole) => [pole, b.centre]), [a, d], [c, e]])
       expect(
         labelled.some(
           (cue) =>
             cue.kind === 'segment' &&
-            ((vEq(cue.from, proof.points[pole]) && vEq(cue.to, proof.points[b.centre])) ||
-              (vEq(cue.to, proof.points[pole]) && vEq(cue.from, proof.points[b.centre]))),
+            ((vEq(cue.from, proof.points[from]) && vEq(cue.to, proof.points[to])) ||
+              (vEq(cue.to, proof.points[from]) && vEq(cue.from, proof.points[to]))),
         ),
       ).toBe(true);
     expect(step.cues.some((cue) => cue.kind === 'polygon' && cue.points.length === b.equator.length)).toBe(true);

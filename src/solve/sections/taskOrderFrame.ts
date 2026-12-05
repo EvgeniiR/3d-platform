@@ -17,6 +17,7 @@ export function sectionTaskOrderFrame(
   readonly polygon: readonly V3[];
   readonly labels: ReturnType<typeof sectionLabels>;
   readonly fixedNames: Readonly<Record<string, string>>;
+  readonly orderedIds: readonly PointId[];
 } | null {
   const cycle = cycleIds.map((id) => points[id]);
   const given = planeOfSlot(input, 'plane');
@@ -31,5 +32,6 @@ export function sectionTaskOrderFrame(
       snapshot.points[id].origin === 'auxiliary' ? [[id, plainName(labels[polygon.findIndex((at) => vEq(at, cycle[i]))].display)]] : [],
     ),
   );
-  return { polygon, labels, fixedNames };
+  const orderedIds = polygon.map((at) => cycleIds[cycle.findIndex((point) => vEq(at, point))]);
+  return { polygon, labels, fixedNames, orderedIds };
 }

@@ -34,8 +34,16 @@ export type CueColor = 'a' | 'b' | 'result' | 'aux' | 'focus';
 
 /** What to show in the scene at a given step of the solution. */
 export type Cue =
+  | { kind: 'coordinate-frame'; color: CueColor }
   | { kind: 'body'; id: string; color: CueColor }
-  | { kind: 'point'; at: V3; label?: string; color: CueColor }
+  | {
+      kind: 'point';
+      at: V3;
+      label?: string;
+      color: CueColor;
+      /** Keep labels for other objects clear of this marker. */
+      keepMarkerClear?: true;
+    }
   | {
       kind: 'segment';
       from: V3;
@@ -258,6 +266,7 @@ export interface SemanticProofDiagnostics {
   /** Retained proposed display semantics are rechecked, never treated as a saved certificate. */
   readonly semanticExplanation?: import('./claim/semanticExplanationTypes').SemanticExplanation;
   readonly semanticLocale?: import('../i18n/locale').AppLocale;
+  readonly sectionOrder?: readonly string[];
 }
 
 /** Coordinate evidence has its own proof language and cost manifest. Never a school certificate. */

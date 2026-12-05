@@ -278,4 +278,5 @@ The command guard gates only the temporary session's user commands
 (construction commands only over the lesson's own operands), `PracticeGuide` makes other controls inert and
 rings the live target, and one function is the single answer to "what to press next" for the card, the panel and the drawing. Action buttons carry their action id as the practice target, so copy names a
 construction rather than a selector. The lesson starts with a clean display; ordinary display defaults stay
-independent. The `IntroDrawing` illustration is shared by the welcome and the Help overview.
+independent. The fixed status strip holds the practice cancellation actions outside the drawing's hit area.
+The `IntroDrawing` illustration is shared by the welcome and the Help overview.

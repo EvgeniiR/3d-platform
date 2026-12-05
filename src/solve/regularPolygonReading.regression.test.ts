@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
+import { vEq } from '../math/vec3';
 import { findLibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { auditPublishedSolution } from './claim/presentationFinalize';
@@ -13,6 +14,7 @@ function proofFor(id: string) {
   if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked geometric proof');
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
   return {
+    steps: result.solution.steps,
     rows: result.solution.steps.flatMap(({ lines }) => lines).join(' '),
     notes: result.solution.steps.map(({ note }) => note).join(' '),
     proof: result.diagnostics.proof,
@@ -32,6 +34,49 @@ it.each(['ru', 'en'] as const)('explains the dodecagonal prism surface via the c
   );
   expect(notes).toMatch(locale === 'ru' ? /высота и биссектриса/ : /altitude and an angle bisector/);
   expect(answer).toBe('S = 120+24\\sqrt{3}');
+});
+
+it.each(['ru', 'en'] as const)('shows the equilateral fan in the base area of a regular hexagonal prism in %s', (locale) => {
+  setAppLocale(locale);
+  const { steps, proof, answer } = proofFor('prism6-surface-area');
+  const fan = proof.applications.find(({ binding }) => binding.kind === 'area.regular-hexagon')?.binding;
+  if (fan?.kind !== 'area.regular-hexagon') throw Error('Expected the checked hexagon fan theorem');
+  const step = steps.find(({ note }) => note?.includes('360°/6 = 60°'))!;
+  expect(step.note).toMatch(locale === 'ru' ? /шесть равносторонних треугольников/ : /six equilateral triangles/);
+  const centre = step.cues.find((cue) => cue.kind === 'point' && cue.label === 'O');
+  if (centre?.kind !== 'point') throw Error('Expected the illustrated centre');
+  for (const vertex of fan.cycle) {
+    expect(step.cues).toContainEqual(expect.objectContaining({ kind: 'segment', from: centre.at, to: proof.points[vertex] }));
+  }
+  expect(answer).toBe('S = 60+12\\sqrt{3}');
+});
+
+it.each(['ru', 'en'] as const)('finds the axial triangle base from the hexagon side in %s', (locale) => {
+  setAppLocale(locale);
+  const { steps, proof, answer } = proofFor('school-pyramid6-axial-triangle');
+  const diameter = proof.applications.find(({ binding }) => binding.kind === 'regular.hexagon-diameter')?.binding;
+  if (diameter?.kind !== 'regular.hexagon-diameter') throw Error('Expected the checked hexagon diameter theorem');
+  expect(proof.applications.some(({ rule }) => rule === 'regular.hexagon-short-chords' || rule === 'regular.inscribed-right-angle')).toBe(
+    false,
+  );
+
+  const step = steps.find(({ lines }) => lines.some((line) => /^AD=2\\cdot [A-F]{2}=2\\cdot 4=8$/.test(line)));
+  expect(step?.note).toContain('360°/6 = 60°');
+  expect(step?.note).toContain('180°');
+  const centre = proof.applications.flatMap(({ outputs }) => outputs).find((claim) => claim.kind === 'polygon-centre');
+  if (centre?.kind !== 'polygon-centre') throw Error('Expected a checked centre');
+  const radii = diameter.side.map((end) => [centre.point, end]);
+  for (const [a, b] of [diameter.diameter, diameter.side, ...radii]) {
+    expect(
+      step?.cues.some(
+        (cue) =>
+          cue.kind === 'segment' &&
+          ((vEq(cue.from, proof.points[a]) && vEq(cue.to, proof.points[b])) ||
+            (vEq(cue.from, proof.points[b]) && vEq(cue.to, proof.points[a]))),
+      ),
+    ).toBe(true);
+  }
+  expect(answer).toBe('S = 12');
 });
 
 it.each(['ru', 'en'] as const)('justifies the axial section diameter and central angle in %s', (locale) => {

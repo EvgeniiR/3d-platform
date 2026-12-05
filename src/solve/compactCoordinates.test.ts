@@ -91,6 +91,13 @@ describe('regular-base coordinate derivations', () => {
             expect(lines).toContain('\\sin 60^\\circ');
             expect(lines.includes('-t/3')).toBe(origin === 'center');
             expect(baseOf([points[2]])[0].lines).toHaveLength(3);
+          } else if (n === 4) {
+            expect(lines).not.toMatch(/\\(?:theta|cos|sin|operatorname)/);
+            expect(lines).toContain(origin === 'center' ? '(\\ell/2;\\ell/2;0)' : '(\\ell;\\ell;0)');
+            const singleVertex = baseOf([points[2]])[0];
+            expect(singleVertex.lines).toHaveLength(2);
+            expect(singleVertex.lines[1]).toMatch(/C&?=/);
+            expect(singleVertex.lines[1]).toContain(vecToTex(points[2].position));
           } else {
             expect(lines).toContain('\\theta');
             expect(lines.includes('\\vec c')).toBe(origin === 'center');

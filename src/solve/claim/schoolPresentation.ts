@@ -65,6 +65,7 @@ const PHASE_RULES: ReadonlySet<RuleId> = new Set([
   'metric.affine-length',
   'metric.division-pair',
   'metric.foot-line-lengths',
+  'regular.hexagon-short-chords',
   'regular.side-altitude',
   'regular.chord',
   'regular.central-angle',

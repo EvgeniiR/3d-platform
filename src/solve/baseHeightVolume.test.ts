@@ -50,6 +50,8 @@ describe('exact general-base volumes by the coordinate and the geometric argumen
       };
       const direct = measure(dimensions);
       expect(direct.map((step) => step.id)).toEqual(['polyhedron-base-area', 'polyhedron-volume']);
+      expect(direct[0].lines.some((line) => line.includes('\\times'))).toBe(true);
+      expect(direct[0].cues.filter((cue) => cue.kind === 'vector')).toHaveLength(2);
       for (const [unknown, symbol, value] of [
         ['a', '\\ell', '3'],
         ['b', 'b', '4'],

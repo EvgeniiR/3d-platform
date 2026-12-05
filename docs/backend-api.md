@@ -113,7 +113,7 @@ are rejected.
 | `solution-prepared` | An explicit request opens a successful automatic walkthrough | Both |
 | `share-created` | A requested sharing link is successfully created | Both |
 | `guide-started` | A new practical introduction is opened, including a restart | Stereometry |
-| `guide-completed` | That introduction reaches its final milestone | Stereometry |
+| `guide-completed` | The teacher reveals the first solution step in that introduction | Stereometry |
 | `playback-started` | An explicit playback command starts or changes the direction of playback | Motion |
 | `interface-language-changed` | A confirmed manual language change is about to reload the workspace | Stereometry |
 

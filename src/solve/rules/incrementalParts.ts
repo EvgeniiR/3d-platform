@@ -14,6 +14,7 @@ import {
   pyramidPartOutputs,
   selectedBodyObligations,
   selectedBodyOutputs,
+  tetrahedronDiagonalFaces,
 } from './partSchemas';
 import { faceCentreBodyObligations, faceCentreBodyOutputs, boxCentreBody, centreFrameOutputs } from './faceCentreFrame';
 import { prismLateralFace } from './bodyShapeFrames';
@@ -187,8 +188,12 @@ function* selectedBindings(
     !['prism-body', 'pyramid-body', 'polyhedron-kind', 'polyhedron-volume-sq', 'solid-surface-area', 'polygon-area-sq'].includes(goal.kind)
   )
     return;
-  if (question.kind === 'polyhedron-kind' && question.named.family === 'regular-tetrahedron' && question.body.vertices.length === 4)
-    yield { kind: 'body.regular-tetrahedron', vertices: question.body.vertices as Tetra };
+  if (question.kind === 'polyhedron-kind' && question.named.family === 'regular-tetrahedron' && question.body.vertices.length === 4) {
+    const vertices = question.body.vertices as Tetra;
+    const squareFaces = tetrahedronDiagonalFaces(snapshot.figure, vertices);
+    if (squareFaces) yield { kind: 'body.regular-tetrahedron', vertices, squareFaces };
+    yield { kind: 'body.regular-tetrahedron', vertices };
+  }
   const seenRoles = new Set<string>();
   for (const shape of configuration.shapes)
     for (const ordered of variants(shape.base, shape.family === 'prism' ? shape.top : undefined)) {

@@ -16,6 +16,7 @@ import { tickLabelStep } from './axes';
 import type { SceneGroups } from './groups';
 import { MARKER_HALF, measureOffsets, placeLabels, type Box, type LabelRequest, type Offset } from './labelPlacement';
 import { makeLabel } from './lineKit';
+import { toVector } from './meshes';
 import type { RenderFigure, RenderPoint } from './renderFigure';
 import type { ViewportFlags } from './view';
 
@@ -246,7 +247,7 @@ export class LabelLayer {
       element.classList.remove('scene-label--compact');
       const coords = element.querySelector<HTMLElement>('.scene-label__coords');
       track(`point:${point.id}`, element);
-      const marker = this.markerOnScreen(point, canvas);
+      const marker = this.markerOnScreen(new THREE.Vector3(...point.xyz), canvas);
       if (marker) markers.push(markerBox(marker, step, 8));
       requests.push({
         kind: 'point',
@@ -341,6 +342,11 @@ export class LabelLayer {
     const dots = requests.flatMap((request): Box[] =>
       request.kind === 'point' && request.beside && request.marker ? [markerBox(request.marker, step, MARKER_HALF)] : [],
     );
+    for (const cue of this.host.cues()) {
+      if (cue.kind !== 'point' || !cue.keepMarkerClear) continue;
+      const marker = this.markerOnScreen(toVector(cue.at), canvas);
+      if (marker) dots.push(markerBox(marker, step, MARKER_HALF));
+    }
     for (const result of placeLabels(boxOf(canvas), step, requests, dots, markers)) {
       const element = elements.get(result.id);
       if (!element) continue;
@@ -399,9 +405,9 @@ export class LabelLayer {
   }
 
   /** Where the marker of a point stands on the page, or null behind the camera. */
-  private markerOnScreen(point: RenderPoint, canvas: DOMRect): Offset | null {
+  private markerOnScreen(point: THREE.Vector3, canvas: DOMRect): Offset | null {
     const view = this.host.view();
-    const ndc = new THREE.Vector3(...point.xyz).project(view);
+    const ndc = point.project(view);
     if (ndc.z > 1) return null;
     return [canvas.left + (ndc.x * 0.5 + 0.5) * canvas.width, canvas.top + (-ndc.y * 0.5 + 0.5) * canvas.height];
   }

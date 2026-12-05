@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
-import { radToTex } from '../math/format';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../i18n/locale';
+import { radToTex, vecToTex } from '../math/format';
 import { parseExact } from '../math/parse';
+import { RAD_ONE, radDiv, radMul, radSub } from '../math/rad';
+import { vAdd, vEq, vScale, vSub } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
-import { addPoint } from '../model/sceneObjects';
+import { addPoint, emptyScene } from '../model/sceneObjects';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { NOTE_BUDGET, answerKey, type Pt, type SolveInput } from './types';
@@ -12,6 +15,7 @@ import { spread } from './worlds.testSupport';
 import { solve } from './solvers';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
 
 /** A figure of the template with named points added; `pick` names a point of the result. */
@@ -73,6 +77,61 @@ describe('“Construct a line through a point parallel to a line”', () => {
     if (!on.ok) expect(on.error).toBe('A лежит на прямой AB: прямая через A параллельно AB — сама AB');
   });
 
+  it('certifies the two different bounds of a tetrahedron chord in either direction', () => {
+    let scene = emptyScene();
+    for (const [name, x, y, z] of [
+      ['A', '0', '0', '0'],
+      ['B', '6', '0', '0'],
+      ['C', '0', '4', '0'],
+      ['D', '1', '1', '5'],
+    ]) {
+      scene = addPoint(scene, { name, role: 'vertex', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    for (const [name, first, last] of [
+      ['M', 'A', 'D'],
+      ['N', 'B', 'C'],
+      ['P', 'M', 'N'],
+    ]) {
+      const a = scene.points.find((point) => point.name === first)!.id;
+      const b = scene.points.find((point) => point.name === last)!.id;
+      const def = name === 'P' ? { kind: 'ratio' as const, a, b, m: '1', n: '2' } : { kind: 'midpoint' as const, a, b };
+      scene = addPoint(scene, { name, role: 'aux', def }).scene;
+    }
+    const [a, b] = scene.points;
+    const p = scene.points.at(-1)!;
+    for (const [line, bounds] of [
+      [[a.id, b.id], '-\\dfrac{1}{6}\\le t\\le \\dfrac{1}{3}'],
+      [[b.id, a.id], '-\\dfrac{1}{3}\\le t\\le \\dfrac{1}{6}'],
+    ] as const) {
+      const kind = 'construct-parallel-line';
+      const input = assembleSolveInput({ scene, taskKind: kind, slots: { point: [p.id], line: [...line] } });
+      const result = solve(kind, { ...input, method: 'coordinate' });
+      if (!result.ok) throw new Error(result.error);
+      expect(result.solution.steps.find((step) => step.id === 'tetrahedron-line-interval')?.lines).toContain(bounds);
+      const last = result.solution.steps.at(-1)!;
+      expect(last.lines.join(' ')).toContain('\\dfrac{10}{3}');
+      expect(
+        last.cues
+          .filter((cue) => cue.kind === 'polygon')
+          .map((cue) => cue.label)
+          .sort(),
+      ).toEqual(['ACD', 'BCD']);
+    }
+    const outside = addPoint(scene, {
+      name: 'T',
+      role: 'aux',
+      def: { kind: 'coords', x: '-1', y: '1', z: '1' },
+    });
+    const kind = 'construct-parallel-line';
+    const input = assembleSolveInput({ scene: outside.scene, taskKind: kind, slots: { point: [outside.id], line: [a.id, b.id] } });
+    const result = solve(kind, { ...input, method: 'coordinate' });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.steps.some((step) => step.id === 'tetrahedron-line-interval')).toBe(false);
+    expect(
+      result.solution.steps.find((step) => step.id === 'construction-line-face-1')?.lines.some((line) => line.includes('\\le 1')),
+    ).toBe(true);
+  });
+
   it('is answered by no geometric argument, and by the trace method only where it is offered', () => {
     const outcome = solve('construct-parallel-line', {
       ...pyramid.input({ point: [pyramid.pick('K')], line: [pyramid.pick('S'), pyramid.pick('C')] }),
@@ -127,6 +186,62 @@ describe('“Construct the projection of a point in a line’s direction”', ()
     expect(words(outcome)).toMatch(/^Проекция точки O — точка [A-Z]\S* в грани BB₁C₁C$/);
     if (!outcome.ok) return;
     expect(outcome.solution.answerTex).toMatch(/\\parallel AB,\\ \w+\\in\(BCC_\{1\}\)$/);
+    expect(outcome.solution.answerTex).toContain('\\left(4;\\ 2;\\ 2\\right)');
+    expect(outcome.solution.steps.at(-1)?.lines).toContainEqual(expect.stringContaining('\\le 1'));
+    expect(outcome.solution.steps.at(-1)?.note).toContain('грани BB₁C₁C');
+    expect(outcome.solution.steps.at(-1)?.cues).toContainEqual(expect.objectContaining({ kind: 'plane', outline: expect.any(Array) }));
+  });
+
+  it.each([
+    [['A', 'B'], ['B', 'C', 'C1']],
+    [['B', 'A'], ['B', 'K', 'C1']],
+  ])('constructs the projected centre as a midpoint on the target face for direction %j and plane %j', (direction, plane) => {
+    const task = LIBRARY.find(({ id }) => id === 'supplement1-cube-construct-projection-centre')!;
+    const { scene } = libraryInput(task).input;
+    const withEdgePoint = addPoint(scene!, { name: 'K', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '1', n: '2' } }).scene;
+    const input = assembleSolveInput({
+      scene: withEdgePoint,
+      taskKind: 'construct-projection',
+      slots: { point: ['O'], direction, plane },
+    });
+    const outcome = solve('construct-projection', { ...input, method: 'traces' });
+    if (!outcome.ok) throw Error(outcome.error);
+    const [section, trace, projection] = outcome.solution.steps;
+    expect(section.view?.along).toBe('на плоскость сечения ABC₁D₁');
+    expect(section.cues).toContainEqual(expect.objectContaining({ kind: 'segment', label: 'AC₁' }));
+    expect(trace.lines[0]).toContain('A\\notin');
+    expect(trace.note).toContain('плоскости различны');
+    expect(projection.lines).toContainEqual(expect.stringContaining('C_{1}M=MB'));
+    expect(projection.note).toContain('средняя линия');
+    expect(projection.note).toContain('грани BB₁C₁C');
+  });
+
+  it('establishes tetrahedral interior with four positive affine weights after finding the projection', () => {
+    let scene = emptyScene();
+    for (const [name, x, y, z] of [
+      ['A', '0', '0', '0'],
+      ['B', '8', '0', '2'],
+      ['C', '0', '6', '2'],
+      ['S', '2', '2', '8'],
+    ]) {
+      scene = addPoint(scene, { name, role: 'vertex', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    const u = addPoint(scene, { name: 'U', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'C' } });
+    const m = addPoint(u.scene, { name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'S', b: 'A' } });
+    const p = addPoint(m.scene, { name: 'P', role: 'aux', def: { kind: 'ratio', a: 'S', b: u.id, m: '1', n: '2' } });
+    const input = assembleSolveInput({
+      scene: p.scene,
+      taskKind: 'construct-projection',
+      slots: { point: [p.id], direction: ['S', 'B'], plane: { refs: [m.id, 'A', 'B', 'C'], form: 'parallel-plane' } },
+    });
+    const outcome = solve('construct-projection', { ...input, method: 'coordinate' });
+    if (!outcome.ok) throw Error(outcome.error);
+    expect(outcome.solution.answerText).toContain('внутри фигуры');
+    expect(outcome.solution.answerTex).toContain('\\left(\\dfrac{7}{3};\\ 2;\\ \\dfrac{14}{3}\\right)');
+    const last = outcome.solution.steps.at(-1)!;
+    expect(last.id).toBe('construction-image-interior');
+    expect(last.lines[1]).toContain('\\left(\\dfrac{1}{6};\\,\\dfrac{1}{6};\\,\\dfrac{1}{6};\\,\\dfrac{1}{2}\\right)');
+    expect(last.note).toContain('строго внутри тетраэдра');
   });
 
   it.each([
@@ -159,6 +274,13 @@ describe('“Construct the projection of a point in a line’s direction”', ()
       }),
     );
     expect(words(vertex)).toBe('Проекция точки A₁ — вершина B₁');
+    const trace = solve('construct-projection', {
+      ...cube.input({ point: [cube.pick('A1')], direction: ['A', 'B'].map(cube.pick), plane: ['B', 'C', 'C1'].map(cube.pick) }),
+      method: 'traces',
+    });
+    if (!trace.ok) throw Error(trace.error);
+    expect(trace.solution.steps.at(-1)?.lines).toContain('A_{1}B_{1}\\parallel AB,\\quad \\ell=\\overleftrightarrow{A_{1}B_{1}}');
+    expect(trace.solution.steps.at(-1)?.note).toContain('противоположные стороны A₁B₁ и AB параллельны');
     const itself = solve(
       'construct-projection',
       cube.input({
@@ -233,7 +355,7 @@ const TRACE_REFUSALS = [
   'Не все вершины фигуры названы',
   'Метод следов не проектирует эту точку',
   'Метод следов не проектирует на плоскость',
-  'Метод следов не строит эту проекцию',
+  'Методу следов нужен отрезок пересечения плоскости через',
 ];
 
 describe('the trace method builds what the coordinate method answers', () => {
@@ -321,12 +443,20 @@ describe('the trace method builds what the coordinate method answers', () => {
         continue;
       }
       traced += 1;
-      expect(answerKey(traces.solution), `${point} ${line} ${plane}`).toBe(answerKey(coordinate.solution));
+      expect(traces.solution.answerText).toBe(coordinate.solution.answerText);
+      const image = traces.solution.cues.find((cue) => cue.kind === 'point' && cue.color === 'result');
+      expect(image).toBeDefined();
+      expect(coordinate.solution.cues).toContainEqual(image);
       const ids = traces.solution.steps.map((step) => step.id);
       if (coordinate.solution.answerText?.includes('она сама')) {
+        expect(coordinate.solution.answerTex).toBe(traces.solution.answerTex);
         itself += 1;
         expect(ids).toEqual(['point-in-plane']);
       } else {
+        if (image?.kind !== 'point') throw Error('Missing image point');
+        expect(coordinate.solution.answerTex).toContain(vecToTex(image.at));
+        expect(coordinate.solution.answerTex.endsWith(traces.solution.answerTex)).toBe(true);
+        expect(traces.solution.answerTex).not.toContain(vecToTex(image.at));
         expect(ids.slice(-2)).toEqual(['trace-on-plane', 'parallel-in-plane']);
         expect(ids[0]).toBe('aux-plane');
       }
@@ -499,9 +629,62 @@ describe('a joined trace across two triangular faces', () => {
     expect(steps[placement].lines.at(-1)).toContain(`\\dfrac{${numerator}}{${denominator}}<1`);
     expect(steps[placement].note).toMatch(new RegExp(`лежит на продолжении [A-Z]{2} за ${near}`));
     expect(steps[placement].lines.some((line) => line.startsWith('\\overleftrightarrow{') && line.endsWith('=X'))).toBe(true);
-    const interior = steps.slice(placement + 1).find((step) => step.note?.match(/внутреннюю точку P₁ ребра (BC|CB)/));
+    const interior = steps
+      .slice(placement + 1)
+      .find((step) => step.note?.match(/внутреннюю точку P₁ ребра (BC|CB)|граничная точка P₁ лежит внутри стороны (BC|CB)/));
     expect(interior?.cues.some((cue) => cue.kind === 'segment' && cue.dashed)).toBe(true);
     expect(interior?.lines.some((line) => line.includes('\\cap [BC]=P_{1}'))).toBe(true);
     expect(steps.at(-1)?.lines.at(-1)).toBe('P_{1}\\to M\\to K\\to L\\to P_{1}');
+  });
+});
+
+describe('“Construct parallel sections through skew lines”', () => {
+  afterEach(() => setAppLocale('ru'));
+
+  it('transfers the checked trace on the common face for interior edge divisions', () => {
+    const shares = ['1/10', '1/3', '1/2', '9/10'];
+    for (const [index, m] of shares.entries())
+      for (const n of shares) {
+        setAppLocale(index % 2 === 0 ? 'ru' : 'en');
+        const world = figure('tetrahedron', { a: '6' }, [
+          { name: 'M', a: 'B', b: 'C', t: m },
+          { name: 'N', a: 'C', b: 'D', t: n },
+        ]);
+        const [a, b, c, d, M, N] = ['A', 'B', 'C', 'D', 'M', 'N'].map(world.pick);
+        const input = world.input({ l1: index % 2 === 0 ? [a, M] : [M, a], l2: index % 2 === 0 ? [N, b] : [b, N] });
+        const result = solve('construct-parallel-sections', { ...input, method: 'traces' });
+        const coordinate = solve('construct-parallel-sections', { ...input, method: 'coordinate' });
+        if (!result.ok) throw Error(result.error);
+        if (!coordinate.ok) throw Error(coordinate.error);
+        const { solution } = result;
+        expect(solution.answerTex).toBe(coordinate.solution.answerTex);
+        expect(solution.steps.map(({ id }) => id)).toEqual([
+          'pair-directions',
+          'pair-first-corner',
+          'pair-common-face',
+          'pair-close-triangles',
+        ]);
+        expect(solution.steps.every(({ note }) => (note?.length ?? 0) <= NOTE_BUDGET)).toBe(true);
+
+        const fromC = radSub(RAD_ONE, parseExact(m));
+        const p1 = vAdd(c.position, vScale(vSub(N.position, c.position), fromC));
+        const fromD = radDiv(radSub(RAD_ONE, parseExact(n)), radSub(RAD_ONE, radMul(parseExact(n), fromC)))!;
+        const p2 = vAdd(d.position, vScale(vSub(a.position, d.position), fromD));
+        const cues = solution.steps[2].cues;
+        expect(cues.some((cue) => cue.kind === 'point' && cue.label === 'P₁' && vEq(cue.at, p1))).toBe(true);
+        expect(cues.some((cue) => cue.kind === 'point' && cue.label === 'P₂' && vEq(cue.at, p2))).toBe(true);
+        const sides = solution.steps[3].cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label);
+        expect(new Set(sides)).toEqual(new Set(['AP₁', 'MP₁', 'NP₂', 'BN', 'AM', 'BP₂']));
+      }
+  });
+
+  it('still refuses a pair of lines in one face', () => {
+    const world = figure('tetrahedron', { a: '6' }, [{ name: 'M', a: 'B', b: 'C' }]);
+    const [a, b, c, m] = ['A', 'B', 'C', 'M'].map(world.pick);
+    const result = solve('construct-parallel-sections', {
+      ...world.input({ l1: [a, m], l2: [b, c] }),
+      method: 'traces',
+    });
+    expect(result.ok).toBe(false);
   });
 });

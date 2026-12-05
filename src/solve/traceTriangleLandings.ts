@@ -1,10 +1,13 @@
 import { tr } from '../i18n/messages';
-import { displayName, escapeName, radToTex } from '../math/format';
+import { displayName, escapeName, plainName, radToTex } from '../math/format';
 import { RAD_ONE, radDiv, radMul, radSign, radSub } from '../math/rad';
 import { vAdd, vEq, vScale, vSub } from '../math/vec3';
 import { divisionParameterReading } from './constructedPoints';
+import { nameLabel } from './helpers';
+import { renderTriangleTraceExit } from './templates/traceRelations';
 import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
 import type { ConstructionRoute } from './sectionVertexRatios';
+import { NAME_ORDER } from './traceTypes';
 import { fitsNote, type Pt, type SolutionStep, type SolveInput } from './types';
 
 const same = (a: Pt, b: Pt) => vEq(a.position, b.position);
@@ -121,13 +124,20 @@ export function withTriangleTraceLandings(input: SolveInput, route: Construction
       retain({
         ...finish,
         lines: [
-          ...explicitTraceLines(finish, trace.through, trace.on),
-          `${tex(P)}\\in [${tex(B, on)}],\\quad ${tex(P)}\\notin\\{${tex(B)},${tex(on)}\\}`,
+          ...explicitTraceLines(finish, trace.through, trace.on).filter(
+            (row) => !row.startsWith(`${tex(P)}\\in[`) && !row.endsWith(`=${tex(P)}`),
+          ),
+          `\\overleftrightarrow{${tex(...trace.through)}}\\cap [${tex(...[...trace.on].sort((a, b) => NAME_ORDER.compare(plainName(a.name), plainName(b.name))))}]=${tex(P)}`,
         ],
-        note: tr(
-          'Точки {{0}} и {{1}} задают след на грани {{2}}. Луч {{3}} входит в треугольник через внутреннюю точку {{0}} ребра {{4}}. Он пересёк прямую {{5}} вне ребра, поэтому выходит через внутреннюю точку {{6}} ребра {{7}}.',
-          [names(L), names(X), names(...trace.carrier.points), names(X, L), names(other, B), names(C, S), names(P), names(B, on)],
-        ),
+        note: renderTriangleTraceExit({
+          outside: nameLabel(X.name),
+          inside: nameLabel(L.name),
+          entrySide: { tex: tex(other, B), display: names(other, B) },
+          exteriorSide: { tex: tex(C, S), display: names(C, S) },
+          exitSide: { tex: tex(B, on), display: names(B, on) },
+          point: nameLabel(P.name),
+          entersFromOutside: same(S, other),
+        }),
       });
     }
   }

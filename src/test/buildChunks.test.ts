@@ -27,12 +27,14 @@ test('the main thread and worker share the same chunk boundaries and keep locale
   expect(select(resolve('src/solve/definitions/declarations.ts'), api)).toBe('solve-proof');
   expect(select(resolve('src/solve/claim/schoolProofNames.ts'), api)).toBe('solve-proof');
   for (const file of [
+    'claim/crossedFaceRatios',
     'claim/semanticPublication',
     'claim/semanticExplanationRender',
     'claim/menelausReading',
     'claim/presentationFinalize',
     'planeNames',
     'planeNameOrder',
+    'sectionProjectionArea',
   ])
     expect(select(resolve(`src/solve/${file}.ts`), api)).toBe('solve-presentation');
   expect(select(resolve('src/solve/sections/solve.ts'), api)).toBe('solve-sections');

@@ -29,8 +29,9 @@ import { positionNativeOutside } from '../rules/positions';
 import { sectionThalesConverse, sectionScaleLength } from '../rules/sectionRatios';
 import { sectionNativeFace, sectionNoncollinear } from '../rules/sectionIncidence';
 import { perpendicularThree } from '../rules/angleProjection';
-import { regularDiameter, regularDiameterIncidence } from '../rules/regularDiameter';
+import { regularDiameter, regularDiameterIncidence, regularHexagonDiameter } from '../rules/regularDiameter';
 import { pyramidFaceApothem } from '../rules/pyramidDimensions';
+import { perpendicularBisectorPlane } from '../rules/perpendicularBisectorPlane';
 
 export const MEASURE_ACTIVATION_ENABLED: boolean = true;
 
@@ -68,8 +69,10 @@ for (const rule of [
   sectionNativeFace,
   sectionNoncollinear,
   perpendicularThree,
+  regularHexagonDiameter,
   regularDiameter,
   regularDiameterIncidence,
+  perpendicularBisectorPlane,
 ]) {
   const previous = unique.get(rule.id);
   if (previous && previous !== rule) throw Error(`Conflicting measure rule implementation: ${rule.id}`);

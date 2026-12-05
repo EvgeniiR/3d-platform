@@ -165,6 +165,8 @@ export interface BuiltPoint {
    * derived about the point stands right after it. Absent for a point the route's steps never reached.
    */
   stepId?: string;
+  /** Its own trace step proves this vertex incidence from the figure's native edges. */
+  vertexIncidenceProved?: true;
   /**
    * For a vertex the trace reaches: the trace itself (join or parallel), which `how` does not keep
    * because a vertex is `{ kind: 'vertex' }` to the arguments that read it. The proof that the trace
@@ -188,7 +190,7 @@ export interface TraceRoute {
 
 /** The solution of a section by traces: the construction's steps, those that measure the section, and the answer they end in. */
 export interface TraceMeasurement {
-  readonly argument: 'school' | 'traces-coordinate';
+  readonly argument?: 'school' | 'traces-coordinate';
   steps: SolutionStep[];
   answerTex: string;
   answerText?: string;

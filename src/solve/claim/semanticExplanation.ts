@@ -1,5 +1,5 @@
 /** Independent mathematical explanation boundary, before names, language and TeX. */
-import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSqrt, radSquare, radSub, RAD_ONE, type Rad } from '../../math/rad';
+import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare, radSub, RAD_ONE, type Rad } from '../../math/rad';
 import { exactCubeRoot } from '../../math/cubeRoot';
 import { octahedronDiagonal } from './octahedronDiagonal';
 import { rat } from '../../math/rational';
@@ -167,6 +167,73 @@ function inferenceDefinitions(snapshot: ProofSnapshot, app: Application, claims:
     .map((point) => ({ point, origin: snapshot.points[point].origin, definition: snapshot.points[point].definition }));
 }
 
+/** The line of a side supports the entire convex native face. A point of another side stays in that half-plane. */
+function nativeDihedralSides(snapshot: ProofSnapshot, binding: Application['binding']): SemanticInference['nativeDihedralSides'] {
+  if (binding.kind !== 'angle.dihedral-half-plane' || snapshot.figure?.kind !== 'box') return;
+  const figure = validateFigureSource(snapshot);
+  if (figure?.kind !== 'box') return;
+  const sides = [
+    [binding.first, binding.firstSame],
+    [binding.second, binding.secondSame],
+  ].flatMap<NonNullable<SemanticInference['nativeDihedralSides']>[number]>(([point, ray]) => {
+    if (point === ray) return [];
+    const definition = snapshot.points[point]?.definition;
+    const segment: LineRef | undefined =
+      definition?.kind === 'midpoint' ||
+      (definition?.kind === 'division' && radSign(definition.t) > 0 && radSign(radSub(RAD_ONE, definition.t)) > 0)
+        ? [definition.a, definition.b]
+        : undefined;
+    for (const face of figureFaces(figure)) {
+      if (!face.includes(ray) || !face.some((at, index) => {
+        const next = face[(index + 1) % face.length];
+        return binding.edge.includes(at) && binding.edge.includes(next);
+      })) continue;
+      if (face.includes(point)) return [{ point, ray, face }];
+      if (segment && segment.some((end) => !binding.edge.includes(end)) &&
+          face.some((at, index) => segment.includes(at) && segment.includes(face[(index + 1) % face.length])))
+        return [{ point, ray, face, side: segment }];
+    }
+    return [];
+  });
+  return sides.length ? sides : undefined;
+}
+
+/** A diagonal of a native face is perpendicular to an edge normal to that face. */
+function boxDiagonalNormal(
+  snapshot: ProofSnapshot,
+  archive: ReadonlyMap<string, Application>,
+  root: EvidenceRef,
+  app: Application,
+): SemanticInference['boxDiagonalNormal'] {
+  const binding = app.binding;
+  if (snapshot.figure?.kind !== 'box' || binding.kind !== 'perpendicular.three' || archive.get(root.app)?.binding.kind !== 'measure.ratio-lengths')
+    return;
+  const { foot, point, projection, line: normal } = binding;
+  if (!normal.includes(foot)) return;
+  const across = normal.find((id) => id !== foot)!;
+  const face = figureFaces(snapshot.figure).find((cycle) => {
+    const at = cycle.indexOf(foot);
+    return at >= 0 && cycle.length === 4 && cycle[(at + 2) % 4] === point && cycle.includes(projection) && !cycle.includes(across);
+  });
+  if (!face || projection === foot || projection === point) return;
+  const at = face.indexOf(foot);
+  const incident: readonly [LineRef, LineRef] = [[foot, face[(at + 1) % 4]], [foot, face[(at + 3) % 4]]];
+  const ancestors = new Set<string>();
+  const visit = (entry: Application) => {
+    for (const { app: parent } of entry.premises) {
+      if (ancestors.has(parent)) continue;
+      ancestors.add(parent);
+      visit(archive.get(parent)!);
+    }
+  };
+  visit(app);
+  const box = [...ancestors].map((id) => archive.get(id)!).find(({ binding }) => binding.kind === 'definition.box');
+  if (!box || !incident.every((side) => box.outputs.some((claim) =>
+    factKey(claim) === factKey({ kind: 'orthogonal-directions', first: normal, second: side }),
+  ))) return;
+  return { face: [foot, projection, point], normal, diagonal: [foot, point] };
+}
+
 /** A declarative proposal, never a checked certificate or a family completeness claim. */
 export function proposeSemanticExplanation(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: readonly Block[]): SemanticExplanation {
   return immutable(proposeUnowned(snapshot, proof, blocks));
@@ -224,22 +291,105 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         requireThat(terms && same(terms, surfaceSum.terms), 'surface sum differs from its original face-area operands');
       }
       // A right angle in an interior square needs its construction named: the two sides need not belong to one face.
-      const rightAngleSquare = (() => {
+      const interiorSquare = (() => {
         const b = app.binding;
-        if ((b.kind !== 'metric.pythagoras' && b.kind !== 'area.right-triangle') || !snapshot.figure) return undefined;
-        const rightVertex = b.kind === 'metric.pythagoras' ? b.at : b.rightVertex;
-        const ends = b.kind === 'metric.pythagoras' ? [b.a, b.b] : b.triangle.filter((point) => point !== rightVertex);
-        const rightAngle = app.premises.find((ref) => frame.resolve(ref).kind === 'orthogonal-directions');
-        const producer = rightAngle && frame.applications.get(rightAngle.app);
+        if (!snapshot.figure) return;
+        const rightVertex =
+          b.kind === 'metric.pythagoras'
+            ? b.at
+            : b.kind === 'area.right-triangle'
+              ? b.rightVertex
+              : b.kind === 'area.base-altitude' && b.triangle.includes(b.foot)
+                ? b.foot
+                : undefined;
+        if (!rightVertex || (b.kind !== 'metric.pythagoras' && b.kind !== 'area.right-triangle' && b.kind !== 'area.base-altitude')) return;
+        let rightAngle = app.premises.find((ref) => frame.resolve(ref).kind === 'orthogonal-directions');
+        let producer = rightAngle && frame.applications.get(rightAngle.app);
+        if (
+          (b.kind === 'area.right-triangle' || b.kind === 'metric.pythagoras') &&
+          producer?.binding.kind === 'parallel.perpendicular-transfer' &&
+          producer.premises.some((ref) => frame.applications.get(ref.app)?.binding.kind === 'parallel.on-line')
+        ) {
+          rightAngle = producer.premises.find((ref) => frame.resolve(ref).kind === 'orthogonal-directions');
+          producer = rightAngle && frame.applications.get(rightAngle.app);
+        }
+        const angle = rightAngle && frame.resolve(rightAngle);
+        if (angle?.kind !== 'orthogonal-directions' || !angle.first.includes(rightVertex) || !angle.second.includes(rightVertex)) return;
+        const rays = [...angle.first, ...angle.second];
         for (const claim of producer?.outputs ?? []) {
           if (claim.kind !== 'square') continue;
           const square = claim.cycle,
             at = square.indexOf(rightVertex);
-          if (at < 0 || ![square[(at + 1) % 4], square[(at + 3) % 4]].every((id) => ends.includes(id))) continue;
-          if (!figureFaces(snapshot.figure).some((face) => square.every((id) => face.includes(id)))) return square;
+          if (at < 0 || ![square[(at + 1) % 4], square[(at + 3) % 4]].every((id) => rays.includes(id))) continue;
+          if (!figureFaces(snapshot.figure).some((face) => square.every((id) => face.includes(id)))) return { square, producer };
         }
       })();
+      const rightAngleSquare = interiorSquare?.square;
+      const octahedronSquareAxis = (() => {
+        const b = app.binding;
+        const figure = snapshot.figure;
+        if (figure?.kind !== 'regular-octahedron') return;
+        const square = b.kind === 'square.diagonals' || b.kind === 'square.diagonal-directions' ? b.square : rightAngleSquare;
+        if (!square || square.every((point) => figure.equator.includes(point))) return;
+        const native = app.premises.some((ref) => {
+          const premise = frame.resolve(ref);
+          return (
+            frame.applications.get(ref.app)?.binding.kind === 'definition.octahedron' &&
+            premise.kind === 'square' &&
+            factKey(premise) === factKey({ kind: 'square', cycle: square })
+          );
+        });
+        if (interiorSquare?.producer?.binding.kind !== 'definition.octahedron' && !native) return;
+        const [first, second] = [...figure.equator, ...figure.poles].filter((point) => !square.includes(point));
+        return [first, second] as const;
+      })();
       const principalDiagonal = octahedronDiagonal(snapshot, frame.applications, app, rightAngleSquare);
+      const diagonalNormal = boxDiagonalNormal(snapshot, frame.applications, proof.root, app);
+      const boxNormalEdges = (() => {
+        const b = app.binding;
+        if (snapshot.figure?.kind !== 'box') return;
+        const goal = frame.applications.get(proof.root.app)?.binding;
+        if (b.kind !== 'perpendicular.plane-direction' &&
+            !(b.kind === 'perpendicular.parallel-normal' && goal?.kind === 'section.area-goal')) return;
+        // The plane's given normal already justifies the projection and the triangle's right angle.
+        if (
+          b.kind === 'perpendicular.plane-direction' &&
+          goal?.kind === 'angle.line-plane-projection' &&
+          goal.plane === b.plane &&
+          b.normal.includes(goal.far) &&
+          b.normal.includes(goal.foot) &&
+          b.line.includes(goal.at) &&
+          b.line.includes(goal.foot)
+        )
+          return;
+        const normal = app.premises.find((ref) => frame.resolve(ref).kind === 'line-perp-plane');
+        const source = normal && frame.applications.get(normal.app);
+        const plane = snapshot.planes[b.plane];
+        if (source?.binding.kind !== 'definition.box' || !plane || !('triple' in plane)) return;
+        const face = figureFaces(snapshot.figure).find((cycle) => plane.triple.every((id) => cycle.includes(id)));
+        const foot = face?.find((id) => b.normal.includes(id));
+        const at = face && foot ? face.indexOf(foot) : -1;
+        if (!face || !foot || at < 0) return;
+        const edges = [
+          [foot, face[(at + 1) % 4]],
+          [foot, face[(at + 3) % 4]],
+        ] as const;
+        if (edges.some((edge) => edge.every((id) => b.line.includes(id)))) return;
+        // The original declaration certifies both perpendiculars of the face criterion.
+        return edges.every((edge) =>
+          source.outputs.some(
+            (claim) =>
+              factKey(claim) ===
+              factKey({
+                kind: 'orthogonal-directions',
+                first: b.normal,
+                second: edge,
+              }),
+          ),
+        )
+          ? edges
+          : undefined;
+      })();
       const edgePath =
         app.binding.kind === 'parallel.transitive' && snapshot.figure?.kind === 'box'
           ? app.premises
@@ -275,6 +425,7 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         const chord = [binding.cycle[side], binding.cycle[(side + 1) % 3]] as const;
         if (!chord.includes(figure.apex)) return { apex: figure.apex, chord };
       })();
+      const faceSides = nativeDihedralSides(snapshot, app.binding);
       const inference: SemanticInference = {
         owner: app.id,
         rule: app.rule,
@@ -293,9 +444,13 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
           : {}),
         ...(surfaceSum ? { surfaceSum } : {}),
         ...(pyramidSectionChord ? { pyramidSectionChord } : {}),
+        ...(faceSides ? { nativeDihedralSides: faceSides } : {}),
         ...(edgePath ? { boxEdgePath: edgePath } : {}),
+        ...(boxNormalEdges ? { boxNormalEdges } : {}),
+        ...(diagonalNormal ? { boxDiagonalNormal: diagonalNormal } : {}),
         ...(diagonals ? { boxFaceDiagonals: diagonals } : {}),
         ...(rightAngleSquare ? { rightAngleSquare } : {}),
+        ...(octahedronSquareAxis ? { octahedronSquareAxis } : {}),
         ...(principalDiagonal ? { octahedronDiagonal: principalDiagonal } : {}),
       };
       return frame.own({ assertions, inference });
@@ -552,12 +707,19 @@ export function checkSemanticExplanation(
       requireThat(inference.rule === original.rule && same(inference.binding, original.binding), 'altered theorem roles');
       requireThat(same(inference.surfaceSum, original.surfaceSum), 'altered surface-area operands or formal radical sum');
       requireThat(!inference.boxEdgePath || same(inference.boxEdgePath, original.boxEdgePath), 'altered chain of opposite box edges');
+      requireThat(
+        !inference.boxNormalEdges || same(inference.boxNormalEdges, original.boxNormalEdges),
+        'altered perpendicular face-edge witnesses',
+      );
+      requireThat(same(inference.boxDiagonalNormal, original.boxDiagonalNormal), 'altered box face diagonal perpendicular');
       requireThat(!inference.boxFaceDiagonals || same(inference.boxFaceDiagonals, original.boxFaceDiagonals), 'altered box face diagonals');
       requireThat(
         !inference.pyramidSectionChord || same(inference.pyramidSectionChord, original.pyramidSectionChord),
         'altered pyramid section chord',
       );
+      requireThat(same(inference.nativeDihedralSides, original.nativeDihedralSides), 'altered native half-plane witnesses');
       requireThat(!inference.rightAngleSquare || same(inference.rightAngleSquare, original.rightAngleSquare), 'altered right-angle square');
+      requireThat(same(inference.octahedronSquareAxis, original.octahedronSquareAxis), 'altered axis of the central octahedron square');
       requireThat(
         !inference.octahedronDiagonal || same(inference.octahedronDiagonal, original.octahedronDiagonal),
         'altered octahedron diagonal or stated equatorial edge',

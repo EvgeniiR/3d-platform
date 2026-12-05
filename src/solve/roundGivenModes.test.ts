@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import katex from 'katex';
 import { SYMBOL_SCALE, PLAIN_SCALE, unitScale } from '../math/dimension';
+import { radFromInt, radIsZero } from '../math/rad';
+import { vDot, vLenSq, vSub } from '../math/vec3';
 import { resolveBodies } from '../model/bodies';
 import { givenRoundBodyHeight, roundBodyGivens, roundTemplateGivens } from '../model/roundBodyGivens';
 import { resolveScene } from '../model/resolveScene';
@@ -30,7 +32,7 @@ function data(scene: Scene): SolveInput {
 }
 
 const CASES: [Scene['bodies'][number]['kind'], Record<string, string>, string, string][] = [
-  ['cone', { radiusMode: 'diameter', diameter: '6', heightMode: 'slant', slantHeight: '5' }, 'V = 12\\pi', 'S = 24\\pi'],
+  ['cone', { radiusMode: 'diameter', diameter: '6', heightMode: 'slant', slantHeight: '5' }, 'V = 12\\pi', 'S_{\\mathrm{tot}} = 24\\pi'],
   ['cone', { r: '3', heightMode: 'inclination', slantInclination: '45' }, 'V = 9\\pi', ''],
   ['cylinder', { radiusMode: 'diameter', diameter: '6', heightMode: 'axial-diagonal', axialDiagonal: '10' }, 'V = 72\\pi', 'S = 66\\pi'],
   ['sphere', { radiusMode: 'diameter', diameter: '6' }, 'V = 36\\pi', 'S = 36\\pi'],
@@ -97,7 +99,24 @@ describe('round-solid proofs retain their selected givens', () => {
       expect(evidence.steps[0].lines).toEqual(['D=6', 'r=\\dfrac{D}{2}=3']);
       expect(evidence.steps[1].id).toBe('solid-h-template');
       if (kind === 'cylinder') {
-        expect(evidence.steps[1].lines).toContain('d=10');
+        const [diameter, height] = evidence.steps;
+        const squaredSegments = (step: typeof diameter) =>
+          step.cues.filter((cue) => cue.kind === 'segment').map((cue) => [cue.label, vLenSq(vSub(cue.to, cue.from))]);
+        expect(diameter.view?.trueShape).toBe(true);
+        expect(squaredSegments(diameter)).toEqual([
+          ['D', radFromInt(36)],
+          ['r', radFromInt(9)],
+        ]);
+        expect(height.view?.trueShape).toBe(true);
+        expect(height.cues.find((cue) => cue.kind === 'polygon')?.points).toHaveLength(4);
+        expect(squaredSegments(height)).toEqual([
+          ['2r', radFromInt(36)],
+          ['d', radFromInt(100)],
+          ['h', radFromInt(64)],
+        ]);
+        const angle = height.cues.find((cue) => cue.kind === 'angle')!;
+        expect(radIsZero(vDot(vSub(angle.toward1, angle.at), vSub(angle.toward2, angle.at)))).toBe(true);
+        expect(height.lines).toContain('d=10');
         expect(evidence.steps.flatMap((step) => step.lines).join(' ')).not.toContain('d=6');
       }
     }

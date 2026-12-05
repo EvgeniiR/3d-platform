@@ -4,8 +4,10 @@
  * construction (`traceCoordinateSteps`).
  */
 import { tr } from '../i18n/messages';
-import { polygonAreaVector, type Plane } from '../geometry/section';
-import { displayName, escapeName, radToTex, vecToTex, valueInContextTex, simplifyDirection } from '../math/format';
+import { crossLines } from '../geometry/cross';
+import { polygonArea, polygonAreaVector, type Plane } from '../geometry/section';
+import { classifyPolygon, polygonKindLabel } from '../geometry/polygonKind';
+import { displayName, escapeName, plainName, radToTex, rootValue, vecToTex, valueInContextTex, simplifyDirection } from '../math/format';
 import {
   RAD_ONE,
   RAD_ZERO,
@@ -16,6 +18,7 @@ import {
   radEq,
   radIsZero,
   radMul,
+  radSquare,
   radMulRat,
   radNeg,
   radSign,
@@ -24,18 +27,24 @@ import {
   type Rad,
 } from '../math/rad';
 import { rat } from '../math/rational';
-import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
+import { V3_ZERO, beyondEdge, insideConvex, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vLenSq, vParallel, vScale, vSub } from '../math/vec3';
+import type { CoordinateOperations } from './coordinateOperations';
 import { coordinateSymbols } from './dimensions';
 import { planeOfSlot } from './givenPlane';
-import { cuttingPlaneStep } from './planeSteps';
+import { cuttingPlaneStep, supportingPlaneInequality } from './planeSteps';
 import { coordinateSteps, divisionParameterReading } from './constructedPoints';
 import {
   approximateWidth,
   areaFromVectorLines,
+  dotSubstitutionLines,
+  equalityChainTex,
   structuralPolygonAreaVectorLines,
   CHAIN_GLYPHS,
+  freshPointName,
+  lengthDerivation,
   polygonAreaLines,
   polygonAreaVectorLines,
+  productSubstitutionTex,
   sectionAreaNote,
   sectionLabels,
   quotientSubstitutionTex,
@@ -46,6 +55,12 @@ import {
 import { NOTE_BUDGET, type Cue, type GivenPlane, type Pt, type SolutionStep, type SolveInput } from './types';
 import type { V3 } from '../math/vec3';
 import { STEP_ROW_LIMIT, physicalRows } from './claim/stepRows';
+import { readFigure, type FigureReading } from './figureParallels';
+import type { ConstructionRatios, ConstructionRoute } from './sectionVertexRatios';
+import { sectionProjectionAreaSteps } from './sectionProjectionArea';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
+import { lookAcross } from './stepViews';
+import { readFaces } from './traceFaces';
 
 /**
  * The plane function `f(X)=n\cdot(X-P)`, with the dot product hung under the normal when
@@ -69,12 +84,502 @@ export function sectionCoordinatePoints(input: SolveInput): Pt[] {
   );
 }
 
+function divisionFrom(input: SolveInput, point: Pt, from: string): { to: string; t: Rad } | null {
+  const def = input.scene?.points.find(({ id }) => id === point.id)?.def;
+  if (!def || (def.kind !== 'midpoint' && def.kind !== 'ratio') || (def.a !== from && def.b !== from)) return null;
+  const division = divisionParameterReading(def, def.b === from);
+  return division && radSign(division.t) > 0 && radCmp(division.t, RAD_ONE) < 0
+    ? { to: def.a === from ? def.b : def.a, t: division.t }
+    : null;
+}
+
+/** The intercept triangle lies entirely inside the box: the positive intercepts precede its opposite faces. */
+function cornerBoxSection(
+  input: SolveInput, given: GivenPlane, polygon: readonly V3[], labels: readonly PolygonLabel[], figure: FigureReading,
+): SolutionStep[] | null {
+  if (!['box', 'cube'].includes(figure.templateId) || polygon.length !== 3) return null;
+  const points = sectionCoordinatePoints(input);
+  const [origin, ...ends] = [0, 1, 3, 4].map((index) => points.find(({ position }) => vEq(position, figure.vertices[index])));
+  if (!origin || !vIsZero(origin.position) || ends.some((end) => !end)) return null;
+  const [x, y, z] = coordinateSymbols(input.scale);
+  const axes = ['x', 'y', 'z'] as const;
+  const intercepts = (ends as Pt[]).flatMap((end, i) => {
+    const axis = axes[i];
+    if (axes.some((other) => other !== axis && !radIsZero(end.position[other])) || radSign(end.position[axis]) <= 0) return [];
+    const point = given.through.find((candidate) => divisionFrom(input, candidate, origin.id)?.to === end.id);
+    if (!point || !polygon.some((at) => vEq(at, point.position))) return [];
+    const value = point.position[axis];
+    return radSign(value) > 0 && radCmp(value, end.position[axis]) < 0 ? [value] : [];
+  });
+  if (intercepts.length !== 3) return null;
+  const variables = [x, y, z];
+  return [
+    ...coordinateSteps(input, given.through),
+    {
+      id: 'section-positive-intercepts',
+      title: tr('Сечение у вершины {{0}}', [displayName(origin.name)]),
+      lines: [
+        `${intercepts.map((value, index) => `\\frac{${variables[index]}}{${radToTex(value)}}`).join('+')}=1`,
+        labels.map(({ tex }) => tex).join('\\to '),
+      ],
+      note: tr(
+        'Уравнение выполняется в трёх заданных точках. В первом октанте оно описывает треугольник с этими вершинами: неотрицательные дроби в сумме дают 1. Каждая координата ограничена своим осевым отрезком, поэтому весь треугольник помещается в фигуре.',
+      ),
+      cues: [
+        { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+        ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+      ],
+    },
+  ];
+}
+
+function regularPyramidLevelSection(
+  input: SolveInput, given: GivenPlane, polygon: readonly V3[], labels: readonly PolygonLabel[], figure: FigureReading, operations: CoordinateOperations,
+): SolutionStep[] | null {
+  const params = input.scene?.template?.params;
+  const n = figure.n;
+  if (figure.templateId !== 'pyramid' || ![4, 6].includes(n) || polygon.length !== n ||
+    (params?.heightMode && params.heightMode !== 'height') || (params?.baseMeasure && params.baseMeasure !== 'side')
+  ) return null;
+  const native = sectionCoordinatePoints(input);
+  const apex = native.find(({ position }) => vEq(position, figure.vertices[n]));
+  const base = figure.vertices.slice(0, n).flatMap((vertex) => native.find(({ position }) => vEq(position, vertex)) ?? []);
+  if (!apex || base.length !== n || base.some(({ position }) => !radIsZero(position.z))) return null;
+  const divisions = given.through.map((point) => divisionFrom(input, point, apex.id));
+  const first = divisions[0];
+  if (!first || divisions.some((entry) => !entry || !radEq(entry.t, first.t))) return null;
+  const support = divisions.flatMap((entry) => base.find(({ id }) => id === entry?.to) ?? []);
+  if (support.length !== 3 || new Set(support).size !== 3) return null;
+  const t = first.t;
+  const z = coordinateSymbols(input.scale)[2];
+  const height = apex.position.z;
+  const level = radMul(radSub(RAD_ONE, t), height);
+  const ring = polygon.map((corner) => base.find((point) =>
+    vEq(corner, vAdd(apex.position, vScale(vSub(point.position, apex.position), t))),
+  ));
+  if (ring.some((point) => !point) || new Set(ring).size !== n) return null;
+
+  const apexName = escapeName(apex.name);
+  const anchors = given.through.map(({ name }) => escapeName(name));
+  const firstSide = vSub(base[1].position, base[0].position);
+  const side = rootValue(vLenSq(firstSide));
+  const area = polygonArea(polygon);
+  const baseArea = polygonArea(base.map(({ position }) => position));
+  if (!area.exact || !baseArea.exact || !radEq(area.exact, radMul(radSquare(t), baseArea.exact)) || !side.exact) return null;
+  const areaId = 'section-area';
+  const areaProof = operations.areaStructure(polygon.map((at, index) => operations.point(at, labels[index].display)), areaId);
+  if (!areaProof) return null;
+  const { product, structure } = areaProof;
+  const [[center, firstCorner], [, secondCorner]] = product.operation.operands;
+  const areaNote = structure.kind === 'equal-central-triangles'
+    ? tr(
+        'При гомотетии с центром в вершине и коэффициентом t центр основания переходит в центр сечения {{0}}. Он делит правильный шестиугольник на шесть равносторонних треугольников. Длина векторного произведения соседних радиусов — удвоенная площадь одного треугольника.',
+        [displayName(center.name)],
+      )
+    : tr('Сечение подобно квадратному основанию с коэффициентом t. Длина векторного произведения двух соседних сторон квадрата равна его площади.');
+  const edgeLength = radMul(t, side.exact);
+  const productSymbol = product.operation.symbol;
+  const productNorm = `|${productSymbol}|`;
+  const areaLines = [
+    '\\overrightarrow{XX\'}=t\\,\\overrightarrow{YY\'}',
+    `\\ell=${side.tex},\\quad \\ell_s=t\\ell=${radToTex(edgeLength)}`,
+    `${productSymbol}=${vectorTex(center, firstCorner)}\\times${vectorTex(center, secondCorner)}`,
+    ...(structure.kind === 'equal-central-triangles'
+      ? [`${productNorm}=\\ell_s^2\\sin 60^{\\circ}`, `S=\\frac{6}{2}${productNorm}=${area.tex}`]
+      : [`S=${productNorm}=\\ell_s^2=${area.tex}`]),
+  ];
+  const authored = (label: PolygonLabel) => input.allPoints?.some(({ name }) => displayName(name) === label.display);
+  const introduced = labels.filter((label) => !authored(label));
+  const witnesses: Cue[] = ring.map((point, index) => ({
+    kind: 'segment',
+    from: apex.position,
+    to: point!.position,
+    label: displayName(apex.name) + displayName(point!.name),
+    color: authored(labels[index]) ? 'aux' : 'a',
+  }));
+  const cues: Cue[] = polygon.map((at, index) => ({ kind: 'point', at, label: labels[index].display, color: 'result' }));
+  const polygonCue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
+  return [
+    {
+      id: 'section-common-level',
+      title: tr('Высота секущей плоскости'),
+      lines: [
+        `${z}_{${apexName}}=h=${radToTex(height)},\\quad ${z}_{${escapeName(base[0].name)}}=0`,
+        `t=${radToTex(t)},\\quad ${anchors.map((name) => `${z}_{${name}}`).join('=')}=(1-t)h=${radToTex(level)}`,
+        `${vectorTex(given.through[0], given.through[1])}=t\\,${vectorTex(support[0], support[1])}`,
+        `${vectorTex(given.through[1], given.through[2])}=t\\,${vectorTex(support[1], support[2])}`,
+        `\\alpha:\\quad ${z}=${radToTex(level)}`,
+      ],
+      note: tr(
+        'Основание лежит в Oxy. Вычитаем радиус-векторы заданных точек: векторы между ними получаются из соответствующих векторов основания умножением на t. Три разные вершины правильного основания лежат на одной окружности и неколлинеарны. Заданные точки определяют плоскость на общей высоте.',
+      ),
+      cues: [
+        { kind: 'coordinate-frame', color: 'a' },
+        { kind: 'point', at: apex.position, label: displayName(apex.name), color: 'a' },
+        ...given.through.map(({ position: at, name }): Cue => ({ kind: 'point', at, label: displayName(name), color: 'result' })),
+        ...support.map(({ position: at, name }): Cue => ({ kind: 'point', at, label: displayName(name), color: 'aux' })),
+      ],
+    },
+    {
+      id: 'section-common-share',
+      title: tr('Одна доля на боковых рёбрах'),
+      lines: [
+        `X=${apexName}+t\\,\\overrightarrow{${apexName}Y},\\quad ${z}_X=(1-t)h`,
+        `\\alpha\\cap[${apexName}Y]=\\{X\\},\\quad t=${radToTex(t)}`,
+        ...Array.from({ length: Math.ceil(n / 3) }, (_, row) =>
+          labels.slice(row * 3, row * 3 + 3).map(({ tex }, index) => {
+            const vertex = ring[row * 3 + index]!;
+            return `${tex}\\in[${apexName}${escapeName(vertex.name)}]`;
+          }).join(',\\quad '),
+        ),
+        labels.map(({ tex }) => tex).join('\\to '),
+      ],
+      note: tr('На любом ребре из вершины в точку Y основания высота меняется по одной формуле. Все боковые рёбра пересекаются в той же доле, а основание не пересекается. Соседние точки лежат на одной боковой грани и дают сторону сечения.'),
+      ...(introduced.length ? { definedPoints: introduced.map(({ display }) => display) } : {}),
+      cues: [polygonCue, ...cues, ...witnesses],
+    },
+    {
+      id: areaId,
+      title: tr('Площадь сечения'),
+      lines: areaLines,
+      note: areaNote,
+      ...(areaProof.introducesCenter ? { defines: displayName(center.name) } : {}),
+      cues: [
+        polygonCue,
+        { kind: 'polygon', points: base.map(({ position }) => position), filled: false, color: 'aux' },
+        ...cues,
+        ...(areaProof.introducesCenter ? [{ kind: 'point' as const, at: center.position, label: displayName(center.name), color: 'b' as const }] : []),
+        ...[firstCorner, secondCorner].map((point): Cue => ({
+          kind: 'vector', from: center.position, to: point.position, label: displayName(center.name) + displayName(point.name), color: 'a',
+        })),
+      ],
+    },
+  ];
+}
+
+export function compactCoordinateSection(
+  input: SolveInput, given: GivenPlane, polygon: readonly V3[], labels: readonly PolygonLabel[], operations: CoordinateOperations,
+): { steps: SolutionStep[]; areaIncluded: boolean } | null {
+  const scene = input.scene;
+  if (!scene || given.form !== 'points' || !scene.template || !['pyramid', 'cube', 'box'].includes(scene.template.id) || !figureFollowsTemplate(scene)) return null;
+  const figure = readFigure(scene, input.faces ?? []);
+  if (!figure) return null;
+  const corner = cornerBoxSection(input, given, polygon, labels, figure);
+  if (corner) return { steps: corner, areaIncluded: false };
+  const level = regularPyramidLevelSection(input, given, polygon, labels, figure, operations);
+  return level ? { steps: level, areaIncluded: true } : null;
+}
+
+/** A level through two pairs of vertices needs only one affine parameter and two side vectors. */
+export function tetrahedronLevelSection(
+  input: SolveInput, given: GivenPlane, polygon: readonly V3[], labels: readonly PolygonLabel[],
+): SolutionStep[] | null {
+  if (given.form !== 'points' || polygon.length !== 4 || input.faces?.length !== 4 || input.faces.some((face) => face.length !== 3)) return null;
+  const vertices = sectionCoordinatePoints(input);
+  const raw = new Set(input.scene?.points.filter(({ def }) => def.kind === 'coords').map(({ id }) => id));
+  if (vertices.length !== 4 || vertices.some(({ id }) => !raw.has(id))) return null;
+  const ordered = [...vertices].sort((a, b) => radCmp(a.position.z, b.position.z));
+  const lower = ordered.slice(0, 2);
+  const upper = ordered.slice(2);
+  const bottom = lower[0].position.z;
+  const top = upper[0].position.z;
+  if (!radEq(lower[1].position.z, bottom) || !radEq(upper[1].position.z, top) || radEq(bottom, top)) return null;
+  const level = given.through[0].position.z;
+  const t = radDiv(radSub(level, bottom), radSub(top, bottom));
+  if (!t || radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0) return null;
+  const pairs = polygon.map((at) => lower.flatMap((a) => upper.flatMap((b) =>
+    vEq(at, vAdd(a.position, vScale(vSub(b.position, a.position), t))) ? [{ a, b }] : [],
+  ))[0]);
+  if (pairs.some((entry) => !entry)) return null;
+  const givenNames = given.through.flatMap((point) => {
+    const index = polygon.findIndex((at) => vEq(at, point.position));
+    if (index < 0) return [];
+    const { a, b } = pairs[index];
+    const division = divisionFrom(input, point, a.id);
+    return division?.to === b.id && radEq(division.t, t) ? [escapeName(point.name)] : [];
+  });
+  if (givenNames.length !== 3) return null;
+  const kind = classifyPolygon(polygon);
+  if (!['parallelogram', 'rhombus', 'rectangle', 'square'].includes(kind.code)) return null;
+  const sectionSide = (from: number, to: number) => `\\overrightarrow{${labels[from].tex}${labels[to].tex}}`;
+  const side = (index: number, opposite: number, end: number, symbol: string) => {
+    const first = pairs[0];
+    const second = pairs[index];
+    const commonA = first.a.id === second.a.id;
+    if (!commonA && first.b.id !== second.b.id) return null;
+    const factor = commonA ? 't' : '(1-t)';
+    const direction = commonA ? vectorTex(first.b, second.b) : vectorTex(first.a, second.a);
+    return `${symbol}=${sectionSide(0, index)}=${sectionSide(opposite, end)}=${factor}\\,${direction}`;
+  };
+  const first = side(1, 3, 2, '\\vec u');
+  const second = side(3, 1, 2, '\\vec v');
+  if (!first || !second) return null;
+  const u = vSub(polygon[1], polygon[0]);
+  const v = vSub(polygon[3], polygon[0]);
+  const valueU = vLenSq(u);
+  const valueV = vLenSq(v);
+  const z = coordinateSymbols(input.scale)[2];
+  const levelName = (point: Pt) => `${z}_{${escapeName(point.name)}}`;
+  const cues: Cue[] = polygon.map((at, index) => ({ kind: 'point', at, label: labels[index].display, color: 'result' }));
+  const outline: Cue = { kind: 'polygon', points: [...polygon], color: 'aux', filled: false };
+  const created = labels.filter(({ display }) => !input.allPoints?.some(({ name }) => displayName(name) === display));
+  return [
+    ...coordinateSteps(input, vertices),
+    {
+      id: 'section-common-level',
+      title: tr('Высота секущей плоскости'),
+      lines: [
+        `${lower.map(levelName).join('=')}=${radToTex(bottom)},\\quad ${upper.map(levelName).join('=')}=${radToTex(top)}`,
+        `t=${radToTex(t)},\\quad ${givenNames.map((name) => `${z}_{${name}}`).join('=')}=${radToTex(level)}`,
+        `\\alpha:\\quad ${z}=${radToTex(level)}`,
+      ],
+      note: tr('На рёбрах между нижней и верхней парами вершин высота меняется линейно между одними и теми же значениями. Три заданные неколлинеарные точки делят эти рёбра в одинаковой доле t снизу, поэтому плоскость через них имеет постоянную высоту.'),
+      cues: given.through.map(({ position: at, name }) => ({ kind: 'point', at, label: displayName(name), color: 'result' })),
+    },
+    {
+      id: 'section-common-share',
+      title: tr('Вершины сечения'),
+      lines: [
+        `${z}_X=(1-t)\\cdot${valueInContextTex(bottom, 'factor')}+t\\cdot${valueInContextTex(top, 'factor')}=${radToTex(level)}`,
+        ...pairs.map(({ a, b }, index) => `${labels[index].tex}=${escapeName(a.name)}+t\\,${vectorTex(a,b)}`),
+        labels.map(({ tex }) => tex).join('\\to '),
+      ],
+      note: tr('По одному уравнению высоты получаем все четыре точки сечения на рёбрах между двумя уровнями. Рёбра внутри каждого уровня не пересекаются с плоскостью. Точки соединяем по граням тетраэдра.'),
+      ...(created.length ? { definedPoints: created.map(({ display }) => display) } : {}),
+      cues: [outline, ...cues, ...pairs.map(({ a, b }): Cue => ({ kind: 'segment', from: a.position, to: b.position, color: 'aux' }))],
+    },
+    {
+      id: 'section-kind',
+      title: tr('Вид сечения'),
+      lines: [
+        first, `\\vec u=${vecToTex(u)},\\quad |\\vec u|^2=${radToTex(valueU)}`,
+        second, `\\vec v=${vecToTex(v)},\\quad |\\vec v|^2=${radToTex(valueV)}`,
+        `\\vec u\\cdot\\vec v=${radToTex(vDot(u,v))}`,
+      ],
+      note: tr(
+        'Вычитаем формулы соседних вершин и получаем равные векторы противоположных сторон. По квадратам длин сравниваем соседние стороны, а по скалярному произведению проверяем прямой угол. По этим признакам сечение — {{0}}.',
+        [polygonKindLabel(kind)],
+      ),
+      cues: [
+        outline, ...cues,
+        ...[1,3].map((index): Cue => ({ kind: 'vector', from: polygon[0], to: polygon[index], label: labels[0].display + labels[index].display, color: index === 1 ? 'a' : 'b' })),
+      ],
+    },
+  ];
+}
+
+/** The projection of a full lateral cut of a regular pyramid has one radial triangle per base side. */
+export function regularPyramidRadialArea(
+  input: SolveInput,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+  normal: V3,
+): SolutionStep[] | null {
+  const scene = input.scene;
+  if (scene?.template?.id !== 'pyramid' || radIsZero(normal.z) || ![4, 6].includes(polygon.length) || !figureFollowsTemplate(scene)) return null;
+  const figure = readFigure(scene, input.faces ?? []);
+  if (!figure || figure.n !== polygon.length) return null;
+  const n = figure.n;
+  const base = figure.vertices.slice(0, n);
+  const apex = figure.vertices[n];
+  const center = vCentroid(base);
+  if (!vIsZero(center) || !vEq(center, { ...apex, z: RAD_ZERO })) return null;
+  const height = apex.z;
+  const axisHeight = radDiv(vDot(normal, polygon[0]), normal.z);
+  if (!axisHeight || radSign(axisHeight) <= 0 || radCmp(axisHeight, height) >= 0) return null;
+  const footNames = polygon.map((_, i) => displayName(`X_${i + 1}′`));
+  if (footNames.some((name) => input.allPoints?.some((point) => plainName(point.name) === plainName(name)) ||
+    labels.some(({ display }) => plainName(display) === plainName(name)))) return null;
+  const parameters = polygon.map((point) => radDiv(radSub(height, point.z), height));
+  if (parameters.some((t) => !t || radSign(t) <= 0 || radCmp(t, RAD_ONE) >= 0)) return null;
+  const shares = parameters as Rad[];
+  const supports = polygon.map((corner, i) => base.findIndex((point) =>
+    vEq(corner, vAdd(apex, vScale(vSub(point, apex), shares[i]))),
+  ));
+  if (supports.some((index, i) => index < 0 || ![1, n - 1].includes((supports[(i + 1) % n] - index + n) % n)) ||
+    new Set(supports).size !== n) return null;
+
+  const factors = shares.map((share, i) => radMul(share, shares[(i + 1) % n]));
+  const factorSum = factors.reduce(radAdd, RAD_ZERO);
+  const baseTwiceArea = radAbs(vCross(vSub(base[0], center), vSub(base[1], center)).z);
+  const projected = polygon.map((at) => ({ ...at, z: RAD_ZERO }));
+  const area = radMulRat(radMul(baseTwiceArea, factorSum), rat(1n, 2n));
+  const exactProjection = polygonArea(projected).exact;
+  const length = radSqrt(vLenSq(normal));
+  const weight = radAbs(normal.z);
+  if (!length || !exactProjection || !radEq(area, exactProjection)) return null;
+  const recovered = radDiv(radMul(area, length), weight);
+  const exactSection = polygonArea(polygon).exact;
+  if (!recovered || !exactSection || !radEq(recovered, exactSection)) return null;
+  const radius = rootValue(vLenSq(vSub(base[0], center))).tex;
+  const variables = coordinateSymbols(input.scale);
+  const name = input.allPoints?.find(({ position }) => vEq(position, center))?.name ?? freshPointName(input.allPoints ?? [], ['O', 'Q', 'T']);
+  const centerTex = escapeName(name);
+  const radiusFormula = n === 6 ? '\\ell' : '\\frac{\\ell\\sqrt2}{2}';
+  const sideForm = `\\overrightarrow{${centerTex}X_i'}=t_i\\,\\overrightarrow{${centerTex}V_i}`;
+  const projectionPlane: Cue = { kind: 'polygon', points: base, filled: false, color: 'aux' };
+  const section: Cue = { kind: 'polygon', points: [...polygon], filled: false, color: 'result' };
+  return [
+    {
+      id: 'section-area-projection',
+      title: tr('Площадь проекции сечения'),
+      lines: [
+        `X_1,\\ldots,X_${n}:\\quad ${labels.map(({ tex }) => tex).join(',\\;')}`,
+        `\\alpha\\cap Oz=\\left(0;0;\\frac{\\vec n\\cdot\\vec r_{X_1}}{n_z}\\right)=(0;0;${radToTex(axisHeight)})`,
+        `t_i=1-\\frac{${variables[2]}_{X_i}}{h},\\quad ${sideForm}`,
+        ...Array.from({ length: Math.ceil(n / 3) }, (_, row) =>
+          shares.slice(row * 3, row * 3 + 3).map((share, i) => `t_{${row * 3 + i + 1}}=${radToTex(share)}`).join(',\\quad '),
+        ),
+        `r=${radiusFormula}=${radius},\\quad \\theta=${360 / n}^{\\circ}`,
+        `S_{xy}=\\frac{r^2\\sin\\theta}{2}\\sum_{i=1}^{${n}} t_it_{i+1}=${radToTex(area)}`,
+      ],
+      note: tr(
+        'На оси получаем высоту между 0 и h, поэтому центр основания {{0}} — внутри проекции. Проекция однозначна, так как n_z ≠ 0. Суммируем площади треугольников с лучами к Xᵢ′ и центральным углом θ. После tₙ снова берём t₁.',
+        [displayName(name)],
+      ),
+      definedPoints: footNames,
+      cues: [
+        projectionPlane,
+        { kind: 'polygon', points: projected, filled: false, color: 'result' },
+        { kind: 'point', at: center, label: displayName(name), color: 'a' },
+        ...projected.flatMap((to, index): Cue[] => [
+          { kind: 'segment', from: center, to, color: 'a' },
+          { kind: 'point', at: to, label: footNames[index], color: 'result' },
+        ]),
+        { kind: 'polygon', points: [center, projected[0], projected[1]], filled: true, color: 'b' },
+      ],
+      view: lookAcross(
+        { ...V3_ZERO, z: RAD_ONE },
+        tr('на плоскость {{0}}', ['(Oxy)']),
+        center,
+        { full: tr('проекция сечения на {{0}}', ['(Oxy)']), short: '(Oxy)' },
+      ),
+    },
+    {
+      id: 'section-area',
+      title: tr('Площадь сечения'),
+      lines: [
+        `\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{${radToTex(weight)}}{${radToTex(length)}}`,
+        `S=\\frac{S_{xy}}{\\cos\\varphi}=${radToTex(area)}\\cdot\\frac{${radToTex(length)}}{${radToTex(weight)}}=${radToTex(recovered)}`,
+      ],
+      note: tr(
+        'Угол между плоскостями равен меньшему углу между прямыми их нормалей. При ортогональном проектировании площадь умножается на косинус этого угла.',
+      ),
+      cues: [
+        section, projectionPlane,
+        { kind: 'polygon', points: projected, filled: false, color: 'a' },
+        { kind: 'plane', plane: { point: polygon[0], normal }, outline: [...polygon], color: 'aux' },
+      ],
+    },
+  ];
+}
+
+/** The cyclic base plus the rays to the single apex exhaust a pyramid's hull edges. */
+function pyramidCrossingExplanation(
+  input: SolveInput,
+  vertices: readonly Pt[],
+  crossings: readonly [Pt, Pt][],
+  signOf: (point: Pt) => Rad,
+  scalar: string,
+): { lines: string[]; note: string; baseCue: Cue; apex: Pt } | null {
+  const faces = input.faces;
+  if (!faces || faces.length !== vertices.length || vertices.length < 5 || vertices.length > 7) return null;
+  const base = faces.find((face) => face.length === vertices.length - 1);
+  if (!base) return null;
+  const ring = base.flatMap((at) => vertices.find(({ position }) => vEq(at, position)) ?? []);
+  const apex = vertices.find((vertex) => !ring.includes(vertex));
+  if (!apex || ring.length !== base.length ||
+    faces.some((face) => face !== base && (face.length !== 3 || !face.some((point) => vEq(point, apex.position)))) ||
+    crossings.some(([from, to]) => from.id !== apex.id && to.id !== apex.id)
+  ) return null;
+  const signs = ring.map((point) => ({ '-1': '-', 0: '0', 1: '+' })[radSign(signOf(point))]);
+  return {
+    lines: [
+      `\\operatorname{sgn}${scalar}(${ring.map(({ name }) => escapeName(name)).join(',')})=(${signs.join(',')})`,
+      `${scalar}(${escapeName(apex.name)})${radSign(signOf(apex)) > 0 ? '>0' : '<0'}`,
+    ],
+    note: tr(
+      'В порядке обхода основания нет соседних противоположных знаков. Остальные рёбра идут из вершины: только на перечисленных боковых рёбрах знаки противоположны. Вершины сечения могут находиться только на рёбрах многогранника или совпадать с его вершинами.',
+    ),
+    baseCue: { kind: 'polygon', points: [...base], color: 'aux', filled: false },
+    apex,
+  };
+}
+
+/** Vertex coordinates on the three axes give the octahedron's entire edge inventory. */
+function axisOctahedronStep(input: SolveInput, vertices: readonly Pt[], prefix: string): SolutionStep | null {
+  const faces = input.faces;
+  if (input.scene?.template || vertices.length !== 6 || faces?.length !== 8) return null;
+  const axes = ['x', 'y', 'z'] as const;
+  const pairs = axes.map((axis) =>
+    vertices.filter(({ position }) => !radIsZero(position[axis]) && axes.every((other) => other === axis || radIsZero(position[other]))),
+  );
+  if (
+    pairs.some((pair, index) => pair.length !== 2 || radSign(pair[0].position[axes[index]]) === radSign(pair[1].position[axes[index]]))
+  ) return null;
+  const triangles = pairs[0].flatMap((p) => pairs[1].flatMap((q) => pairs[2].map((r) => [p, q, r])));
+  const hasTriangle = (triangle: readonly Pt[]) =>
+    faces.some((face) => face.length === 3 && triangle.every(({ position }) => face.some((point) => vEq(point, position))));
+  if (!triangles.every(hasTriangle)) return null;
+  const [x, y, z] = coordinateSymbols(input.scale);
+  return {
+    id: `${prefix}section-axis-hull`,
+    title: tr('Грани по координатам вершин'),
+    lines: [
+      ...pairs.map((pair, index) => `${pair.map(({ name }) => escapeName(name)).join(',\\;')}\\in O${axes[index]}`),
+      `\\dfrac{${x}}{${x}_P}+\\dfrac{${y}}{${y}_Q}+\\dfrac{${z}}{${z}_R}=1`,
+      'V-E+F=2,\\quad 3F\\leq 2E\\quad\\Longrightarrow\\quad F\\leq 2V-4=8',
+    ],
+    note: tr(
+      'Выбираем по одной вершине P, Q, R на осях Ox, Oy, Oz. Левая часть уравнения равна 1 в выбранных вершинах и отрицательна в остальных. Поэтому каждая из восьми троек задаёт грань. По формуле Эйлера и подсчёту сторон граней их не больше восьми. Стороны этих треугольников — все рёбра многогранника.',
+    ),
+    cues: [
+      { kind: 'coordinate-frame', color: 'aux' },
+      ...pairs.flatMap((pair, index) =>
+        pair.map(({ position, name }): Cue => ({ kind: 'point', at: position, label: displayName(name), color: index === 2 ? 'b' : 'a' })),
+      ),
+    ],
+  };
+}
+
+/** A bounded custom hull can establish its complete edge inventory by its supporting faces. */
+function sectionSupportingFacesStep(input: SolveInput, vertices: Pt[], prefix: string): SolutionStep | null {
+  const faces = input.faces ?? [];
+  if (!faces.length || faces.length > STEP_ROW_LIMIT || (input.scene?.template && figureFollowsTemplate(input.scene))) return null;
+  const namedFaces = readFaces({ ...input, allPoints: vertices }, faces, '');
+  if (!namedFaces.ok) return null;
+  const positions = vertices.map(({ position }) => position);
+  const variables = coordinateSymbols(input.scale);
+  const lines: string[] = [];
+  for (const face of namedFaces.faces) {
+    const inequality = supportingPlaneInequality(face.vertices, positions, variables);
+    if (inequality === null) return null;
+    lines.push(`${face.name.tex}:\\quad ${inequality}`);
+  }
+  if (physicalRows(lines) > STEP_ROW_LIMIT) return null;
+  return {
+    id: `${prefix}section-supporting-faces`,
+    title: tr('Опорные плоскости граней'),
+    lines,
+    note: tr(
+      'У вершин каждой грани выполняется равенство, у остальных — строгое неравенство. Каждое ребро принадлежит двум указанным граням, поэтому они замыкают всю поверхность.',
+    ),
+    cues: namedFaces.faces.map((face, index): Cue => ({
+      kind: 'polygon',
+      points: [...face.vertices],
+      filled: false,
+      color: index % 2 === 0 ? 'a' : 'b',
+      label: face.name.display,
+    })),
+  };
+}
+
 export function sectionCoordinateSteps(
   input: SolveInput,
   plane: Plane,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-  options: { idPrefix?: string; planeSymbol?: string; faceSection?: boolean; given?: GivenPlane | string } = {},
+  options: { idPrefix?: string; planeSymbol?: string; faceSection?: boolean; given?: GivenPlane | string; showSupportingFaces?: boolean } = {},
 ): SolutionStep[] {
   const vertices = sectionCoordinatePoints(input);
   const at = (position: V3) => vertices.find((point) => vEq(point.position, position))!;
@@ -86,7 +591,9 @@ export function sectionCoordinateSteps(
   const sign = (point: Pt) => signs.get(point.id)!;
   const pointCues: Cue[] = vertices.map((point) => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' }));
   const given = options.given ?? planeOfSlot(input, 'plane');
-  const steps: SolutionStep[] = [];
+  const hull = axisOctahedronStep(input, vertices, prefix) ??
+    (options.showSupportingFaces && !options.faceSection ? sectionSupportingFacesStep(input, vertices, prefix) : null);
+  const steps: SolutionStep[] = hull ? [hull] : [];
   const symbols = coordinateSymbols(input.scale);
   const scalarGroups: { value: ReturnType<typeof sign>; points: Pt[] }[] = [];
   for (const point of vertices) {
@@ -124,6 +631,7 @@ export function sectionCoordinateSteps(
         b = at(face[(index + 1) % face.length]);
       if (!edges.some(([c, d]) => (c.id === a.id && d.id === b.id) || (c.id === b.id && d.id === a.id))) edges.push([a, b]);
     }
+  const crossings = edges.filter(([a, b]) => radSign(sign(a)) * radSign(sign(b)) < 0);
   const onPlane = vertices.filter((point) => radIsZero(sign(point)));
   // A section that is a face needs no list of what lies in the plane: the zeros above are its corners, and the next step names the face.
   if (onPlane.length && !options.faceSection) {
@@ -149,9 +657,11 @@ export function sectionCoordinateSteps(
               .join(',\\;')}\\subset${planeSymbol}`,
         ),
       ],
-      note: tr(
-        'Вершины, при подстановке которых получается нуль, уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.',
-      ),
+      note: !crossings.length
+        ? tr('Ни одно ребро не имеет противоположных знаков на концах. Поэтому на рёбрах нет новых точек пересечения: вершины сечения — перечисленные вершины с нулевыми значениями.')
+        : contained.length
+          ? tr('Вершины, при подстановке которых получается нуль, уже принадлежат сечению. Если оба конца ребра лежат в плоскости, всё ребро входит в пересечение; его концы учитываем по одному разу.')
+          : tr('Нулевые значения отмечают вершины, уже лежащие в секущей плоскости.'),
       cues: [
         ...onPlane.map((point) => ({
           kind: 'point' as const,
@@ -163,28 +673,46 @@ export function sectionCoordinateSteps(
       ],
     });
   }
-  if (edges.some(([a, b]) => radSign(sign(a)) * radSign(sign(b)) < 0))
+  const pyramid = crossings.length ? pyramidCrossingExplanation(input, vertices, crossings, sign, scalar) : null;
+  const crossingCues = crossings.map(([a, b]): Cue => ({
+    kind: 'segment', from: a.position, to: b.position, color: 'a', label: displayName(a.name) + displayName(b.name),
+  }));
+  const crossingNames = crossings.map(([a, b]) => `${escapeName(a.name)}${escapeName(b.name)}`);
+  const crossingRows = Array.from({ length: Math.ceil(crossingNames.length / 3) }, (_, index) =>
+    crossingNames.slice(index * 3, index * 3 + 3).join(',\\;'),
+  );
+  for (let offset = 0; offset < crossingRows.length; offset += STEP_ROW_LIMIT - 2) {
+    const first = offset === 0;
     steps.push({
-      id: `${prefix}section-intersection-rule`,
-      title: tr('Пересечение ребра с плоскостью'),
+      id: `${prefix}section-intersection-rule${first ? '' : `-${offset}`}`,
+      title: first ? tr('Пересечение ребра с плоскостью') : tr('Рёбра с противоположными знаками на концах'),
       lines: [
-        '\\vec r(t)=\\vec a+t(\\vec b-\\vec a),\\qquad 0\\le t\\le1',
-        `${scalar}(\\vec r(t))=${scalar}(\\vec a)+t(${scalar}(\\vec b)-${scalar}(\\vec a))=0`,
+        ...(first && pyramid ? pyramid.lines : []),
+        ...crossingRows.slice(offset, offset + STEP_ROW_LIMIT - 2),
+        ...(first
+          ? [
+              '\\vec r(t)=\\vec a+t(\\vec b-\\vec a),\\qquad 0\\le t\\le1',
+              `${scalar}(\\vec r(t))=${scalar}(\\vec a)+t(${scalar}(\\vec b)-${scalar}(\\vec a))=0`,
+            ]
+          : []),
       ],
-      note: tr(
-        'Параметр t задаёт точку ребра между его концами. Подстановка в уравнение плоскости даёт линейное уравнение для t. Постоянные координаты сохраняются, а меняющиеся вычисляем по найденному параметру.',
-      ),
-      cues: pointCues,
+      note: first
+        ? pyramid?.note ?? tr(
+            'Проверяем все рёбра многогранника и перечисляем те, у которых знаки на концах противоположны. На каждом таком ребре параметр t точки пересечения находим из линейного уравнения.',
+          )
+        : tr('На каждом из этих рёбер значения на концах имеют противоположные знаки, поэтому плоскость пересекает ребро внутри отрезка.'),
+      cues: [...(first && pyramid ? [pyramid.baseCue] : []), ...pointCues, ...crossingCues.slice(offset * 3, (offset + STEP_ROW_LIMIT - 2) * 3)],
     });
+  }
   const settled = [...onPlane.map((point) => point.position)];
   const provided: { index: number; edge: [Pt, Pt] }[] = [];
   const edgeParameters: { first: Rad; second: Rad; value: Rad }[] = [];
   // The corners are found in the order of the polygon, so that P₁ is met before P₂ whatever the order of the edges.
   const meetings: { index: number; a: Pt; b: Pt; sa: Rad; sb: Rad; t: Rad; step: SolutionStep }[] = [];
-  for (const [a, b] of edges) {
+  for (const edge of crossings) {
+    const [a, b] = pyramid && edge[1] === pyramid.apex ? [edge[1], edge[0]] : edge;
     const sa = sign(a),
       sb = sign(b);
-    if (radSign(sa) * radSign(sb) >= 0) continue;
     const known = edgeParameters.find(
       (entry) => (radEq(entry.first, sa) && radEq(entry.second, sb)) || (radEq(entry.first, sb) && radEq(entry.second, sa)),
     );
@@ -246,12 +774,43 @@ export function sectionCoordinateSteps(
     ...meetings
       .sort((x, y) => x.index - y.index)
       .map((meeting) => {
+        if (pyramid && radEq(meeting.sa, radNeg(meeting.sb))) {
+          const first = escapeName(meeting.a.name);
+          const second = escapeName(meeting.b.name);
+          return {
+            ...meeting.step,
+            lines: [
+              `${scalar}(${first})+${scalar}(${second})=0`,
+              `${labels[meeting.index].tex}=\\frac{${first}+${second}}2=${vecToTex(polygon[meeting.index])}`,
+            ],
+            note: tr('На середине ребра значение линейной функции равно среднему значений на концах. Оно равно нулю, значит середина — единственная точка пересечения этого ребра.'),
+          };
+        }
         const previous = parameters.find(
           (p) => (radEq(p.sa, meeting.sa) && radEq(p.sb, meeting.sb)) || (radEq(p.sa, meeting.sb) && radEq(p.sb, meeting.sa)),
         );
         const parameter = (p: typeof meeting) => `t_{${escapeName(p.a.name)}${escapeName(p.b.name)}}`;
         const ownParameter = parameter(meeting);
         const placement = `${labels[meeting.index].tex}=${escapeName(meeting.a.name)}+${ownParameter}\\,\\overrightarrow{${escapeName(meeting.a.name)}${escapeName(meeting.b.name)}}`;
+        const anchor = pyramid && meeting.a === pyramid.apex && typeof given !== 'string'
+          ? given.through.flatMap((point) => {
+              const division = divisionFrom(input, point, pyramid.apex.id);
+              const end = vertices.find(({ id }) => id === division?.to);
+              return division && end && radEq(sign(end), meeting.sb) && radEq(division.t, meeting.t) ? [{ point, end }] : [];
+            })[0]
+          : undefined;
+        if (anchor) {
+          const a = escapeName(meeting.a.name);
+          return {
+            ...meeting.step,
+            lines: [
+              `${scalar}(${escapeName(meeting.b.name)})=${scalar}(${escapeName(anchor.end.name)})`,
+              `${ownParameter}=\\frac{${a}${escapeName(anchor.point.name)}}{${a}${escapeName(anchor.end.name)}}=${radToTex(meeting.t)}`,
+              `${placement}=${vecToTex(polygon[meeting.index])}`,
+            ],
+            note: tr('На обоих рёбрах отсчитываем долю от вершины. На другом конце значения функции совпадают, поэтому доля пересечения та же, что у заданной точки.'),
+          };
+        }
         if (!previous) {
           parameters.push(meeting);
           const slope = radSub(meeting.sb, meeting.sa);
@@ -395,6 +954,64 @@ export function foldMetricSteps(steps: readonly SolutionStep[]): SolutionStep[] 
   return out;
 }
 
+/** Lift a horizontal trace using the known point of the section at a different height. */
+function traceSliceEquation(input: SolveInput, given: GivenPlane, polygon: readonly V3[], route: ConstructionRoute) {
+  if (given.form !== 'parallel-line') return null;
+  const [reference] = given.lines;
+  const [p, q] = given.through;
+  const [low, high] = radIsZero(p.position.z) ? [p, q] : [q, p];
+  if (!radIsZero(low.position.z) || radIsZero(high.position.z)) return null;
+  const direction = vSub(reference[1].position, reference[0].position);
+  // The horizontal trace has a particularly simple invariant for either diagonal of an axis-aligned square.
+  if (!radIsZero(direction.z) || radIsZero(direction.x) || !radEq(radAbs(direction.x), radAbs(direction.y))) return null;
+  const sign = radEq(direction.x, direction.y) ? radNeg(RAD_ONE) : RAD_ONE;
+  const carrier = route.built.find(({ how, stepId }) =>
+    stepId && how.kind === 'parallel' && how.carrier.kind === 'face' &&
+    vEq(how.through.position, low.position) && how.carrier.points.every(({ position }) => radIsZero(position.z)) &&
+    vParallel(vSub(how.along[1].position, how.along[0].position), direction),
+  );
+  if (!carrier?.stepId) return null;
+  const g = (at: V3) => radAdd(at.x, radMul(sign, at.y));
+  const level = g(low.position);
+  const elevated = g(high.position);
+  const slope = radDiv(radSub(level, elevated), high.position.z);
+  if (!slope) return null;
+  const normal = { x: RAD_ONE, y: sign, z: slope };
+  if (!polygon.every((at) => radIsZero(vDot(normal, vSub(at, low.position))))) return null;
+  const [x, y, z] = coordinateSymbols(input.scale);
+  const highName = escapeName(high.name);
+  const lowName = escapeName(low.name);
+  const form = `${x}${radSign(sign) > 0 ? '+' : '-'}${y}`;
+  const negativeLevel = radNeg(level);
+  const term = (coefficient: Rad, variable = '') => {
+    const prefix = radSign(coefficient) > 0 ? '+' : radSign(coefficient) < 0 ? '-' : '';
+    const magnitude = radAbs(coefficient);
+    const formatted = variable && radEq(magnitude, RAD_ONE) ? '' : valueInContextTex(magnitude, 'factor');
+    return prefix && `${prefix}${formatted}${variable}`;
+  };
+  const step: SolutionStep = {
+    id: 'cutting-plane',
+    title: tr('Уравнение плоскости по следу'),
+    lines: [
+      `${vectorTex(...reference)}=${vecToTex(direction)},\\quad g(${x};${y})=${form}`,
+      `g(${lowName})=${radToTex(level)},\\quad g(${highName})=${radToTex(elevated)}`,
+      `\\alpha:\\quad g(${x};${y})+c${z}=${radToTex(level)}`,
+      `c=\\dfrac{g(${lowName})-g(${highName})}{${z}_{${highName}}}=${radToTex(slope)}`,
+      `f(${x};${y};${z})=${form}${term(slope, z)}${term(negativeLevel)},\\quad \\alpha:\\ f=0`,
+    ],
+    note: tr('На горизонтальном следе величина g постоянна: её приращение вдоль указанного направления равно нулю. Параллельные этому следу прямые плоскости сохраняют g и высоту, поэтому уравнение имеет вид g + cz = const. Подставляем точку вне горизонтальной плоскости и находим коэффициент при вертикальной координате.'),
+    cues: [
+      { kind: 'polygon', points: [...polygon], color: 'aux' },
+      { kind: 'vector', from: reference[0].position, to: reference[1].position,
+        label: reference.map(({ name }) => displayName(name)).join(''), color: 'b' },
+      ...[low, high].map(({ position, name }): Cue => ({ kind: 'point', at: position, label: displayName(name), color: 'result' })),
+    ],
+    dependsOn: [carrier.stepId],
+  };
+  if (physicalRows(step.lines) > STEP_ROW_LIMIT) return null;
+  return { points: [...given.through, ...reference], normal, steps: [step] };
+}
+
 /**
  * The coordinates a trace construction needs once it has found the section, and no more.
  *
@@ -420,7 +1037,7 @@ export function traceCoordinateSteps(
   given: GivenPlane,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-  options: { idPrefix?: string; derived?: readonly DerivedCorner[] } = {},
+  options: { idPrefix?: string; derived?: readonly DerivedCorner[]; additionalPoints?: readonly Pt[]; route?: ConstructionRoute } = {},
 ): SolutionStep[] | null {
   const prefix = options.idPrefix ?? 'traces-';
   const derived = options.derived ?? [];
@@ -429,9 +1046,12 @@ export function traceCoordinateSteps(
   const found = corners.flatMap((corner, index) =>
     corner.edge && !derived.some((entry) => entry.index === index) ? [{ index, edge: corner.edge }] : [],
   );
+  const sliced = found.length > 0 && found.length <= 2 && options.route
+    ? traceSliceEquation(input, given, polygon, options.route)
+    : null;
   const cutting =
     found.length > 0
-      ? cuttingPlaneStep(given, input.scale, [...polygon], {
+      ? sliced ?? cuttingPlaneStep(given, input.scale, [...polygon], {
           id: 'cutting-plane',
           title: tr('Секущая плоскость'),
           pointsNote: tr('Плоскость сечения задаём уравнением — по нему находим вершины сечения на рёбрах.'),
@@ -444,6 +1064,7 @@ export function traceCoordinateSteps(
     ...derived.flatMap(({ edge }) => edge),
     ...found.flatMap(({ edge }) => edge),
     ...(cutting?.points ?? []),
+    ...(options.additionalPoints ?? []),
   ]) {
     if (!needed.some((other) => other.id === point.id)) needed.push(point);
   }
@@ -465,7 +1086,7 @@ export function traceCoordinateSteps(
   const origin = given.plane.point;
   const f = (point: Pt) => vDot(normal, vSub(point.position, origin));
   const symbols = coordinateSymbols(input.scale);
-  const lines = [planeFunctionTex(`f(${symbols.join(';')})`, vecToTex(normal), `\\cdot((${symbols.join(';')})-${vecToTex(origin)})`)];
+  const lines = sliced ? [] : [planeFunctionTex(`f(${symbols.join(';')})`, vecToTex(normal), `\\cdot((${symbols.join(';')})-${vecToTex(origin)})`)];
   const cues: Cue[] = [];
   for (const {
     index,
@@ -482,7 +1103,7 @@ export function traceCoordinateSteps(
     lines.push(
       `${labels[index].tex}=${escapeName(a.name)}+t\\,\\overrightarrow{${pair}}`,
       `f(${escapeName(a.name)})=${radToTex(fa)},\\quad f(${escapeName(b.name)})=${radToTex(fb)}`,
-      `${radToTex(fa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`,
+      ...(sliced ? [] : [`${radToTex(fa)}+t\\cdot${valueInContextTex(slope, 'factor')}=0`]),
       `t=${quotientSubstitutionTex([{ tex: radToTex(radNeg(fa)) }], [radToTex(slope)])}=${radToTex(t)},\\quad 0<t<1`,
       `${labels[index].tex}=${vecToTex(at)}`,
     );
@@ -491,13 +1112,16 @@ export function traceCoordinateSteps(
       { kind: 'point', at, label: labels[index].display, color: 'result' },
     );
   }
+  if (sliced && physicalRows(lines) > STEP_ROW_LIMIT) return traceCoordinateSteps(input, given, polygon, labels, { ...options, route: undefined });
   const edgeNames = found.map(({ edge: [a, b] }) => `${displayName(a.name)}${displayName(b.name)}`);
   steps.push({
     id: `${prefix}section-corners`,
     title: found.length === 1 ? tr('Пересечение с ребром {{0}}', [edgeNames[0]]) : tr('Вершины сечения на рёбрах'),
     lines,
-    note:
-      found.length === 1
+    ...(sliced ? { dependsOn: [`${prefix}cutting-plane`] } : {}),
+    note: sliced
+      ? tr('Рёбра уже найдены построением. Подставляем точку ребра в f = 0. Так как f линейна вдоль ребра, доля t равна −f в начале, делённому на разность значений на конце и в начале.')
+      : found.length === 1
         ? tr(
             'Найденная вершина лежит на ребре и в плоскости α. Подставляем {{0}} = {{1}} + t·({{2}} − {{1}}) в f({{0}}) = 0 и получаем линейное уравнение для t; значение 0 < t < 1 подтверждает, что точка лежит на самом ребре, а по t находим её координаты.',
             [labels[found[0].index].display, displayName(found[0].edge[0].name), displayName(found[0].edge[1].name)],
@@ -613,67 +1237,505 @@ function quadrilateralAreaLines(names: readonly string[], polygon: readonly V3[]
   ];
 }
 
-export const TRACE_PROJECTED_AREA_STEP = 'traces-section-projected-area';
+/** The two diagonals of a strictly convex section cross inside it. One splits it into two triangles. */
+function perpendicularDiagonalsAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[]): SolutionStep[] | null {
+  if (polygon.length !== 4) return null;
+  const diagonals = ([[0, 2], [1, 3]] as const).map(([from, to], index) => ({
+    from: polygon[from],
+    to: polygon[to],
+    direction: vSub(polygon[to], polygon[from]),
+    name: labels[from].tex + labels[to].tex,
+    label: labels[from].display + labels[to].display,
+    symbol: `\\vec{d}_{${index + 1}}`,
+  }));
+  const [first, second] = diagonals;
+  const dot = vDot(first.direction, second.direction);
+  if (!radIsZero(dot)) return null;
+  const crossing = crossLines(first.from, first.direction, second.from, second.direction);
+  if (!crossing.ok || !insideConvex(polygon, vCross(first.direction, second.direction), crossing.at, { strict: true })) return null;
 
-/** The coordinate-plane projection measures the contour with scalar determinants and one area scale factor. */
-function projectedAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], anchors: readonly Pt[]): SolutionStep[] | null {
-  const [a, b, c] = anchors;
-  const cross = vCross(vSub(b.position, a.position), vSub(c.position, a.position));
-  const { vector: n } = simplifyDirection(cross);
-  if (radIsZero(n.z) || polygon.some((point) => !radIsZero(vDot(n, vSub(point, a.position))))) return null;
-  const weight = radAbs(n.z);
-  const terms = polygon.slice(1, -1).map((point, index) => {
-    const u = vSub(point, polygon[0]);
-    const v = vSub(polygon[index + 2], polygon[0]);
-    const name = `d_{${index + 1}}`;
-    const value = radSub(radMul(u.x, v.y), radMul(u.y, v.x));
-    const line = `${name}=\\begin{vmatrix}${radToTex(u.x)}&${radToTex(u.y)}\\\\${radToTex(v.x)}&${radToTex(v.y)}\\end{vmatrix}=${radToTex(value)}`;
-    return { name, value, line };
+  const lengths = diagonals.map(({ direction }) => rootValue(vLenSq(direction)));
+  const twiceAreaSquared = radMul(lengths[0].underRoot, lengths[1].underRoot);
+  if (!radEq(twiceAreaSquared, vLenSq(polygonAreaVector(polygon)))) return null;
+  const area = rootValue(radMulRat(twiceAreaSquared, rat(1n, 4n)));
+  const cues: Cue[] = [
+    { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+    ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+    { kind: 'segment', from: first.from, to: first.to, label: first.label, color: 'a' },
+    { kind: 'segment', from: second.from, to: second.to, label: second.label, color: 'b' },
+    { kind: 'angle', at: crossing.at, toward1: first.to, toward2: second.to, color: 'result' },
+  ];
+  const perpendicular = {
+    id: 'section-area-diagonals',
+    title: tr('Перпендикулярные диагонали сечения'),
+    lines: [
+      ...diagonals.map(({ name, symbol, direction }) => `${symbol}=\\overrightarrow{${name}}=${vecToTex(direction)}`),
+      ...dotSubstitutionLines(`${first.symbol}\\cdot${second.symbol}`, first.direction, second.direction, dot, true),
+    ],
+    note: tr('Вычитаем координаты концов каждой диагонали. Скалярное произведение полученных векторов равно нулю.'),
+    cues,
+  } satisfies SolutionStep;
+  const measurement = {
+    id: 'section-area',
+    title: tr('Площадь сечения'),
+    lines: [
+      ...lengths.map((length, index) =>
+        equalityChainTex([diagonals[index].name, `\\sqrt{${radToTex(length.underRoot)}}`, length.tex]),
+      ),
+      `S=\\frac12\\cdot ${first.name}\\cdot ${second.name}`,
+      `S=\\frac12\\cdot ${productSubstitutionTex(lengths)}=${area.tex}`,
+    ],
+    note: tr(
+      'Диагональ {{0}} делит выпуклое сечение на два треугольника. Части перпендикулярной диагонали {{1}} — их высоты к общему основанию. Сумма площадей равна половине произведения длин диагоналей.',
+      [first.label, second.label],
+    ),
+    cues,
+  } satisfies SolutionStep;
+  const lines = [...perpendicular.lines, ...measurement.lines];
+  const note = perpendicular.note + ' ' + measurement.note;
+  return physicalRows(lines) <= STEP_ROW_LIMIT && note.length <= NOTE_BUDGET
+    ? [{ ...measurement, lines, note }]
+    : [perpendicular, measurement];
+}
+
+interface TrapezoidSimilarity {
+  reference: [Pt, Pt];
+  proofs: ConstructionRatios['similarities'];
+}
+
+/** A proof of each base as a share of the same reference line makes the other two corner coordinates redundant. */
+function trapezoidBaseShares(polygon: readonly V3[], bases: readonly (readonly [number, number])[], source: TrapezoidSimilarity) {
+  const same = ([a, b]: readonly [V3, V3], [c, d]: readonly [V3, V3]) => (vEq(a, c) && vEq(b, d)) || (vEq(a, d) && vEq(b, c));
+  const [from, to] = source.reference;
+  const direction = vSub(to.position, from.position);
+  const shares = bases.map(([a, b]) => {
+    const first = [polygon[a], polygon[b]] as const;
+    const found = source.proofs.find(
+      ({ first: smaller, second: larger }) => same(first, smaller) && same([from.position, to.position], larger),
+    );
+    if (!found) return null;
+    const scaled = vScale(direction, found.k);
+    return vEq(scaled, vSub(first[1], first[0])) || vEq(scaled, vSub(first[0], first[1])) ? radAbs(found.k) : null;
   });
-  const area = radMulRat(radAbs(terms.reduce((sum, { value }) => radAdd(sum, value), RAD_ZERO)), rat(1n, 2n));
-  const outline: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
-  const norm = radSqrt(vLenSq(n));
-  if (!norm) return null;
-  const recovered = radDiv(radMul(area, norm), weight);
-  if (!recovered || radIsZero(area)) return null;
-  const areaTex = radToTex(area);
-  const result = radToTex(recovered);
-  const diagonalCues: Cue[] = polygon.slice(2, -1).map((to) => ({ kind: 'segment', from: polygon[0], to, color: 'aux' }));
+  const [a, b] = shares;
+  return a && b ? { direction, shares: [a, b] as const } : null;
+}
+
+/** The co-directed sum of the bases has their total length. Its cross product with a leg measures twice the trapezoid area. */
+function trapezoidAreaStep(
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  source?: TrapezoidSimilarity,
+): {
+  step: SolutionStep;
+  coordinateCorners?: readonly [number, number];
+} | null {
+  if (polygon.length !== 4) return null;
+  const { parallelSides, rightAngles } = classifyPolygon(polygon);
+  if (parallelSides.length !== 1) return null;
+  const [first, second] = parallelSides[0];
+  if (second !== first + 2) return null;
+  const next = (index: number) => (index + 1) % 4;
+  // In a right trapezoid read the height at the endpoint of the perpendicular leg.
+  const [a, b, c, d] = rightAngles.includes(next(first))
+    ? [next(first), first, next(second), second]
+    : [first, next(first), second, next(second)];
+  const vector = (from: number, to: number) => vSub(polygon[to], polygon[from]);
+  const arrow = (from: number, to: number) => `\\overrightarrow{${labels[from].tex}${labels[to].tex}}`;
+  const edge = (from: number, to: number) => `${labels[from].tex}${labels[to].tex}`;
+  const base = vector(a, b),
+    other = vector(d, c),
+    leg = vector(a, d);
+  const share = radDiv(vDot(base, other), vLenSq(base));
+  if (!share || radSign(share) <= 0 || !vEq(other, vScale(base, share))) return null;
+  const twiceArea = vCross(vAdd(base, other), leg);
+  const squared = vLenSq(twiceArea);
+  if (radIsZero(squared) || !radEq(squared, vLenSq(polygonAreaVector(polygon)))) return null;
+
+  const firstArrow = arrow(a, b),
+    secondArrow = arrow(d, c),
+    legArrow = arrow(a, d);
+  const firstEdge = edge(a, b),
+    secondEdge = edge(d, c),
+    legEdge = edge(a, d);
+  const legLabel = labels[a].display + labels[d].display;
+  const perpendicularLeg = radIsZero(vDot(base, leg));
+  const similarity =
+    source &&
+    trapezoidBaseShares(
+      polygon,
+      [
+        [a, b],
+        [d, c],
+      ],
+      source,
+    );
+  const lines = similarity
+    ? []
+    : [
+        `${firstArrow}=${vecToTex(base)}`,
+        `${secondArrow}=${vecToTex(other)}=${valueInContextTex(share, 'factor')}\\,${firstArrow}`,
+        `${legArrow}=${vecToTex(leg)}`,
+      ];
+  const cues: Cue[] = [
+    { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+    ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+    { kind: 'vector', from: polygon[a], to: polygon[b], color: 'a' },
+    { kind: 'vector', from: polygon[d], to: polygon[c], color: 'a' },
+    similarity || !perpendicularLeg
+      ? { kind: 'vector', from: polygon[a], to: polygon[d], color: 'b', label: legLabel }
+      : { kind: 'segment', from: polygon[a], to: polygon[d], color: 'b' },
+  ];
+  let note: string;
+  let coordinateCorners: readonly [number, number] | undefined;
+  const area = rootValue(radMulRat(squared, rat(1n, 4n)));
+  if (source && similarity) {
+    const [firstShare, secondShare] = similarity.shares;
+    const carrier = vectorTex(...source.reference);
+    const carrierLength = source.reference.map(({ name }) => escapeName(name)).join('');
+    const carrierLabel = source.reference.map(({ name }) => displayName(name)).join('');
+    const cross = vCross(similarity.direction, leg);
+    const repeated = vScale(cross, radAdd(firstShare, secondShare));
+    if (!radEq(vLenSq(repeated), squared)) return null;
+    const length = lengthDerivation('\\vec u', cross, true);
+    lines.push(
+      `${firstEdge}=${radToTex(firstShare)}\\,${carrierLength},\\quad ${secondEdge}=${radToTex(secondShare)}\\,${carrierLength}`,
+      `${carrier}=${vecToTex(similarity.direction)}`,
+      `${legArrow}=${vecToTex(leg)}`,
+      `\\vec u=${carrier}\\times${legArrow}=${vecToTex(cross)}`,
+      ...length.lines,
+      `S=\\frac{${radToTex(firstShare)}+${radToTex(secondShare)}}2\\left|\\vec u\\right|=${area.tex}`,
+    );
+    note = tr(
+      'Из подобия получаем длины оснований в долях {{0}}. Высота трапеции — длина составляющей вектора {{1}}, перпендикулярной основаниям. Модуль векторного произведения равен длине {{0}}, умноженной на эту высоту. Умножаем его на полусумму долей.',
+      [carrierLabel, legLabel],
+    );
+    cues.push(
+      { kind: 'vector', from: source.reference[0].position, to: source.reference[1].position, color: 'aux', label: carrierLabel },
+      ...source.reference.map(({ position: at, name }): Cue => ({ kind: 'point', at, label: displayName(name), color: 'aux' })),
+    );
+    coordinateCorners = [a, d];
+  } else if (perpendicularLeg) {
+    const height = lengthDerivation(legArrow, leg, true);
+    const firstLength = rootValue(vLenSq(base)),
+      secondLength = rootValue(vLenSq(other));
+    lines.push(
+      `${firstArrow}\\cdot${legArrow}=0`,
+      `${firstEdge}=${firstLength.tex},\\quad ${secondEdge}=${secondLength.tex}`,
+      ...height.lines,
+      `S=\\frac{${firstEdge}+${secondEdge}}2\\cdot ${legEdge}`,
+      `S=\\frac{${firstLength.tex}+${secondLength.tex}}2\\cdot ${valueInContextTex(height.value, 'factor')}=${area.tex}`,
+    );
+    note = tr(
+      'Векторы оснований пропорциональны. Боковая сторона {{0}} перпендикулярна основаниям, поэтому её длина — высота. Умножаем полусумму оснований на высоту.',
+      [legLabel],
+    );
+    cues.push({ kind: 'angle', at: polygon[a], toward1: polygon[b], toward2: polygon[d], color: 'b' });
+  } else {
+    const length = lengthDerivation('\\vec u', twiceArea, true);
+    lines.push(
+      `\\vec u=\\left(${firstArrow}+${secondArrow}\\right)\\times${legArrow}`,
+      `\\vec u=${vecToTex(twiceArea)}`,
+      ...length.lines,
+      `S=\\frac12\\left|\\vec u\\right|=${area.tex}`,
+    );
+    note = tr(
+      'Сонаправленные векторы оснований складываются в вектор длиной в сумму оснований. Высота трапеции — длина составляющей вектора {{0}}, перпендикулярной основаниям. Поэтому модуль векторного произведения равен удвоенной площади.',
+      [legLabel],
+    );
+  }
+  if (physicalRows(lines) > STEP_ROW_LIMIT) return null;
+  return { step: { id: 'section-area', title: tr('Площадь трапеции'), lines, note, cues }, coordinateCorners };
+}
+
+/**
+ * Two coplanar parallel bases and a vector between them determine the area. If the plane was
+ * given by a base and an opposite corner, the normal card already computed their cross product.
+ */
+export function trapezoidAreaFromPlaneProduct(
+  given: GivenPlane,
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  operations: CoordinateOperations,
+): SolutionStep | null {
+  if (given.form !== 'points' || polygon.length !== 4) return null;
+  const { parallelSides } = classifyPolygon(polygon);
+  if (parallelSides.length !== 1) return null;
+  const [p, q, r] = given.through;
+  const indexOf = (point: Pt) => polygon.findIndex((at) => vEq(at, point.position));
+  const a = indexOf(p);
+  const atQ = indexOf(q);
+  const atR = indexOf(r);
+  if ([a, atQ, atR].some((index) => index < 0)) return null;
+  const base = parallelSides[0].find((start) => start === a || (start + 1) % 4 === a);
+  if (base === undefined) return null;
+  const b = base === a ? (base + 1) % 4 : base;
+  if (b !== atQ && b !== atR) return null;
+  const direction = (a + 1) % 4 === b ? 1 : -1;
+  const c = (a + 2 * direction + 4) % 4;
+  const d = (a + 3 * direction + 4) % 4;
+  const u = vSub(polygon[b], polygon[a]);
+  const v = vSub(polygon[c], polygon[d]);
+  const ratio = radDiv(vDot(u, v), vLenSq(u));
+  if (!ratio || radSign(ratio) <= 0 || !vEq(v, vScale(u, ratio))) return null;
+
+  const raw = vCross(vSub(q.position, p.position), vSub(r.position, p.position));
+  const factor = radAdd(RAD_ONE, ratio);
+  const area = polygonArea(polygon);
+  const squared = radMulRat(radMul(vLenSq(raw), radSquare(factor)), rat(1n, 4n));
+  if (!radEq(area.underRoot, squared)) return null;
+  const id = 'section-area';
+  const { operation } = operations.cross([p, q], [p, r], id);
+  const arrow = (from: number, to: number) => `\\overrightarrow{${labels[from].tex}${labels[to].tex}}`;
+  return {
+    id,
+    title: tr('Площадь трапеции'),
+    lines: [
+      `${arrow(a, b)}=${vecToTex(u)}`,
+      `${arrow(d, c)}=${vecToTex(v)}=${radToTex(ratio)}\\,${arrow(a, b)}`,
+      ...lengthDerivation(operation.symbol, raw, true).lines,
+      `S=\\frac{1+${radToTex(ratio)}}2\\left|${operation.symbol}\\right|=${area.tex}`,
+    ],
+    note: tr(
+      'Векторы оснований сонаправлены и пропорциональны. Длина уже вычисленного векторного произведения равна длине первого основания, умноженной на высоту. Второе основание даёт тот же вклад с множителем из равенства векторов. Берём полусумму.',
+    ),
+    cues: [
+      { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+      ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+      ...[[a, b], [d, c], [a, atQ === b ? atR : atQ]].map(([from, to], index): Cue => ({
+        kind: 'vector',
+        from: polygon[from],
+        to: polygon[to],
+        label: labels[from].display + labels[to].display,
+        color: index < 2 ? 'a' : 'b',
+      })),
+    ],
+  };
+}
+
+/** An axis-parallel trapezoid has an in-plane altitude given by just the two transverse coordinate differences. */
+export function axisTrapezoidAreaStep(
+  input: SolveInput,
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+): SolutionStep | null {
+  if (polygon.length !== 4) return null;
+  const { parallelSides } = classifyPolygon(polygon);
+  if (parallelSides.length !== 1) return null;
+  const [a, d] = parallelSides[0];
+  const b = (a + 1) % 4;
+  const c = (d + 1) % 4;
+  const first = vSub(polygon[b], polygon[a]);
+  const second = vSub(polygon[d], polygon[c]);
+  const axes = ['x', 'y', 'z'] as const;
+  const axis = axes.find((axis) => !radIsZero(first[axis]) && axes.every((other) => other === axis || radIsZero(first[other])));
+  if (!axis) return null;
+  const leg = vSub(polygon[d], polygon[a]);
+  const height = { ...leg, [axis]: RAD_ZERO };
+  const foot = vAdd(polygon[a], height);
+  const extension = beyondEdge({ from: polygon[d], to: polygon[c] }, foot);
+  const firstLength = radAbs(first[axis]);
+  const secondLength = radAbs(second[axis]);
+  const altitude = rootValue(vLenSq(height));
+  const area = polygonArea(polygon);
+  if (!radEq(area.underRoot, radMulRat(radMul(radSquare(radAdd(firstLength, secondLength)), altitude.underRoot), rat(1n, 4n)))) return null;
+  const coordinates = coordinateSymbols(input.scale);
+  const side = (a: number, b: number) => labels[a].tex + labels[b].tex;
+  const displacement = axes.flatMap((key, index) => key === axis ? [] : [`(${coordinates[index]}_{${labels[d].tex}}-${coordinates[index]}_{${labels[a].tex}})^2`]);
+  const terms = axes.flatMap((key) => key === axis ? [] : [`${valueInContextTex(leg[key], 'power-base')}^2`]);
+  return {
+    id: 'section-area',
+    title: tr('Площадь трапеции'),
+    lines: [
+      `\\overrightarrow{${side(a,b)}}=${vecToTex(first)},\\quad \\overrightarrow{${side(c,d)}}=${vecToTex(second)}`,
+      `${side(a,b)}=${radToTex(firstLength)},\\quad ${side(c,d)}=${radToTex(secondLength)}`,
+      `h_s^2=${displacement.join('+')}`,
+      `h_s^2=${terms.join('+')}=${radToTex(altitude.underRoot)},\\quad h_s=${altitude.tex}`,
+      `S=\\frac{${radToTex(firstLength)}+${radToTex(secondLength)}}2\\cdot${altitude.tex}=${area.tex}`,
+    ],
+    note: tr('Векторы оснований направлены вдоль одной оси. Высота соединяет их прямые перпендикулярно этой оси, поэтому её длину дают разности двух остальных координат. Умножаем высоту на полусумму оснований.'),
+    cues: [
+      { kind: 'polygon', points: [...polygon], color: 'aux', filled: false },
+      ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+      ...[[a,b],[c,d]].map(([from,to]): Cue => ({
+        kind: 'segment', from: polygon[from], to: polygon[to], label: labels[from].display + labels[to].display, color: 'a',
+      })),
+      ...(extension ? [{
+        kind: 'segment' as const,
+        from: polygon[extension === 'from' ? d : c],
+        to: foot,
+        color: 'aux' as const,
+        dashed: true,
+      }] : []),
+      { kind: 'segment', from: polygon[a], to: foot, label: 'hₛ', color: 'b' },
+      { kind: 'angle', at: polygon[a], toward1: polygon[b], toward2: foot, color: 'b' },
+    ],
+  };
+}
+
+/** Both ratios are already proved by the walk. Compute coordinates of the reference and a connecting leg only. */
+export function traceTrapezoidAreaSteps(
+  input: SolveInput,
+  given: GivenPlane,
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  derived: readonly DerivedCorner[],
+  proofs: ConstructionRatios['similarities'],
+): SolutionStep[] | null {
+  if (given.form !== 'parallel-line' || !given.lines[0] || proofs.length < 2) return null;
+  const reference = given.lines[0];
+  const area = trapezoidAreaStep(labels, polygon, { reference, proofs });
+  const indices = area?.coordinateCorners;
+  if (!area || !indices) return null;
+  const corners = indices.map((index) => polygon[index]);
+  const names = indices.map((index) => labels[index]);
+  const placed = derived.flatMap((corner) => {
+    const index = indices.findIndex((i) => i === corner.index);
+    return index < 0 ? [] : [{ ...corner, index }];
+  });
+  const coordinates = traceCoordinateSteps(input, given, corners, names, { derived: placed, additionalPoints: reference });
+  return coordinates ? foldMetricSteps([...coordinates, area.step]) : null;
+}
+
+/** A section across opposite sides of a right parallelepiped needs two side vectors, not vertex triples. */
+export function tracePrismParallelogramArea(
+  input: SolveInput,
+  figure: FigureReading | null,
+  route: ConstructionRoute,
+  proof: ConstructionRatios,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+): SolutionStep[] | null {
+  const scene = input.scene;
+  const params = scene?.template?.params;
+  const angle = params?.angle;
+  if (
+    figure?.templateId !== 'parallelepiped' || polygon.length !== 4 || proof.missing.length || !scene ||
+    !params || params.foot !== 'A' || (params.baseMode && params.baseMode !== 'sas') ||
+    (params.volumeUnknown && params.volumeUnknown !== 'none') || !angle || !/^\d+$/.test(angle) || !figureFollowsTemplate(scene)
+  ) return null;
+  const base = figure.vertices.slice(0, 4);
+  const top = figure.vertices.slice(4);
+  const rise = vSub(top[0], base[0]);
+  if (!radIsZero(rise.x) || !radIsZero(rise.y) || radSign(rise.z) <= 0 || base.some(({ z }) => !radIsZero(z))) return null;
+  const names = [...base, ...top].map((at) => input.allPoints?.find(({ position }) => vEq(at, position)));
+  if (names.some((point) => !point)) return null;
+  const native = names as Pt[];
+  const places = polygon.map((at) => base.findIndex((corner) => vEq(corner, { ...at, z: RAD_ZERO })));
+  if (places.some((index) => index < 0) || new Set(places).size !== 4) return null;
+  const start = polygon.findIndex((at) => radCmp(at.z, rise.z) < 0);
+  if (start < 0) return null;
+  const near = (start + 1) % 4;
+  const far = (start + 3) % 4;
+  const level = radEq(polygon[start].z, polygon[near].z) ? near : far;
+  const upper = level === near ? far : near;
+  const opposite = (start + 2) % 4;
+  if (!radEq(polygon[level].z, polygon[start].z) || [upper, opposite].some((i) => !vEq(polygon[i], top[places[i]]))) return null;
+  const span = (index: number): Rad | null => {
+    const position = polygon[index];
+    const derived = proof.ratios.find(({ corner }) => vEq(corner.position, position));
+    const given = route.known.find(({ point, how }) => how.kind === 'given' && vEq(point.position, position))?.how;
+    const placement = derived ? { edge: derived.edge, share: derived.t } :
+      given?.kind === 'given' ? { edge: given.on, share: given.share } : null;
+    if (!placement) return null;
+    const [a, b] = placement.edge.map(({ position }) => position);
+    const foot = base[places[index]];
+    const summit = top[places[index]];
+    if (vEq(a, foot) && vEq(b, summit)) return placement.share;
+    if (vEq(a, summit) && vEq(b, foot)) return radSub(RAD_ONE, placement.share);
+    return null;
+  };
+  const share = span(start);
+  const otherShare = span(level);
+  if (!share || !otherShare || !radEq(share, otherShare) || !vEq(vAdd(base[places[start]], vScale(rise, share)), polygon[start])) return null;
+
+  const flat = vSub(polygon[level], polygon[start]);
+  const sloped = vSub(polygon[upper], polygon[start]);
+  if (!vEq(vSub(polygon[opposite], polygon[upper]), flat) || !vEq(vSub(polygon[opposite], polygon[level]), sloped)) return null;
+  const vector = (index: number) => `\\overrightarrow{${labels[start].tex}${labels[index].tex}}`;
+  const horizontal = (index: number) => vectorTex(native[places[start]], native[places[index]]);
+  const topSide = `\\overrightarrow{${labels[upper].tex}${labels[opposite].tex}}`;
+  const product = vCross(sloped, flat);
+  const u = '\\vec{u}';
+  const norm = lengthDerivation(u, product, true);
+  const baseSide = vectorTex(native[0], native[1]);
+  const otherSide = vectorTex(native[0], native[3]);
+  const width = rootValue(vLenSq(vSub(base[3], base[0]))).tex;
+  const witnesses: Cue[] = [
+    { kind: 'polygon', points: [...polygon], color: 'aux', filled: false },
+    ...[upper, level].map((i): Cue => ({
+      kind: 'vector', from: polygon[start], to: polygon[i], label: labels[start].display + labels[i].display, color: i === upper ? 'a' : 'b',
+    })),
+    {
+      kind: 'segment', from: polygon[upper], to: polygon[opposite], label: labels[upper].display + labels[opposite].display, color: 'b',
+    },
+    ...[start, upper, level, opposite].map((i): Cue => ({ kind: 'point', at: polygon[i], label: labels[i].display, color: 'result' })),
+  ];
   return [
     {
-      id: TRACE_PROJECTED_AREA_STEP,
-      title: tr('Площадь проекции сечения'),
-      lines: [...terms.map(({ line }) => line), `S_{xy}=\\frac12\\left|${terms.map(({ name }) => name).join('+')}\\right|=${areaTex}`],
+      id: 'traces-section-side-vectors',
+      title: tr('Соседние стороны сечения'),
+      lines: [
+        `${baseSide}=(${radToTex(base[1].x)};0;0),\\quad ${vectorTex(native[0], native[4])}=(0;0;${radToTex(rise.z)})`,
+        `${otherSide}=(b\\cos${angle}^{\\circ};b\\sin${angle}^{\\circ};0)`,
+        `b=${width},\\quad ${otherSide}=${vecToTex(vSub(base[3], base[0]))}`,
+        `${vector(level)}=${horizontal(level)}=${topSide}`,
+        `${vector(level)}=${vecToTex(flat)}`,
+        `${vector(upper)}=${horizontal(upper)}+${radToTex(radSub(RAD_ONE, share))}\\,${vectorTex(native[0], native[4])}`,
+        `${vector(upper)}=${vecToTex(sloped)}`,
+      ],
       note: tr(
-        'Разбиваем сечение на треугольники из вершины {{0}}, сохраняя порядок {{1}}. Для каждого треугольника берём определитель координат x и y двух выходящих из {{0}} сторон. Половина модуля суммы определителей — площадь проекции.',
-        [labels[0].display, labels.map(({ display }) => display).join('–')],
+        'Направим Ox вдоль {{0}}, Oz вдоль {{1}}, а Oy направим в полуплоскость, содержащую сторону {{2}}. Две нижние точки сечения стоят на одинаковой доле боковых рёбер. Горизонтальные составляющие сторон — векторы основания; наклонная сторона поднимается на оставшуюся долю бокового ребра.',
+        [displayName(native[0].name) + displayName(native[1].name), displayName(native[0].name) + displayName(native[4].name),
+          displayName(native[0].name) + displayName(native[3].name)],
       ),
-      cues: [outline, ...diagonalCues],
+      cues: witnesses,
     },
     {
       id: 'section-area',
       title: tr('Площадь сечения'),
-      lines: [
-        `${vectorTex(a, b)}\\times${vectorTex(a, c)}=${vecToTex(cross)}`,
-        `\\vec n=${vecToTex(n)}`,
-        `\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{${radToTex(weight)}}{${radToTex(norm)}}`,
-        `S=\\frac{S_{xy}}{\\cos\\varphi}=${areaTex}\\cdot\\frac{${radToTex(norm)}}{${radToTex(weight)}}=${result}`,
-      ],
-      note: tr(
-        'Вектор n коллинеарен векторному произведению, поэтому он перпендикулярен сечению. Угол φ между секущей плоскостью и Oxy — меньший угол между прямой нормали n и осью Oz. При ортогональном проектировании площадь умножается на cos φ.',
-      ),
-      cues: [
-        outline,
-        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
-        { kind: 'segment', from: a.position, to: c.position, color: 'aux' },
-      ],
+      lines: [`${u}=${vector(upper)}\\times${vector(level)}=${vecToTex(product)}`, ...norm.lines, `S=|${u}|=${norm.value.tex}`],
+      note: tr('Нижняя и противоположная верхняя стороны равны одному вектору основания. Одной пары равных параллельных противоположных сторон достаточно для параллелограмма. Его площадь равна длине векторного произведения соседних сторон.'),
+      cues: witnesses,
     },
   ];
 }
 
-export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: readonly V3[], anchors?: readonly Pt[]): SolutionStep[] {
+export const TRACE_PROJECTED_AREA_STEP = 'traces-section-projected-area';
+
+/** The trace continuation first derives the normal from its own three established points. */
+function projectedAreaSteps(
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  anchors: readonly Pt[],
+  occupiedNames: readonly string[],
+): SolutionStep[] | null {
+  const [a, b, c] = anchors;
+  const cross = vCross(vSub(b.position, a.position), vSub(c.position, a.position));
+  const { vector: n } = simplifyDirection(cross);
+  if (polygon.some((point) => !radIsZero(vDot(n, vSub(point, a.position))))) return null;
+  return sectionProjectionAreaSteps(labels, polygon, n, TRACE_PROJECTED_AREA_STEP, {
+    occupiedNames,
+    normalProof: {
+      lines: [`${vectorTex(a, b)}\\times${vectorTex(a, c)}=${vecToTex(cross)}`, `\\vec n=${vecToTex(n)}`],
+      cues: [
+        { kind: 'segment', from: a.position, to: b.position, color: 'aux' },
+        { kind: 'segment', from: a.position, to: c.position, color: 'aux' },
+      ],
+    },
+  });
+}
+
+export function sectionAreaSteps(
+  labels: readonly PolygonLabel[],
+  polygon: readonly V3[],
+  anchors?: readonly Pt[],
+  occupiedNames: readonly string[] = [],
+): SolutionStep[] {
   const cue: Cue = { kind: 'polygon', points: [...polygon], color: 'result', filled: true };
   const names = labels.map((label) => label.tex);
+  const diagonals = perpendicularDiagonalsAreaSteps(labels, polygon);
+  if (diagonals) return diagonals;
   const structural = structuralPolygonAreaVectorLines(labels, polygon, '\\vec{u}');
   if (structural)
     return [
@@ -693,8 +1755,10 @@ export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: reado
         cues: [cue],
       },
     ];
+  const trapezoid = trapezoidAreaStep(labels, polygon);
+  if (trapezoid) return [trapezoid.step];
   if (anchors?.length === 3 && polygon.length >= 4 && polygon.length <= 6) {
-    const projection = projectedAreaSteps(labels, polygon, anchors);
+    const projection = projectedAreaSteps(labels, polygon, anchors, occupiedNames);
     if (projection) return projection;
   }
   if (polygon.length === 3) {
@@ -724,10 +1788,7 @@ export function sectionAreaSteps(labels: readonly PolygonLabel[], polygon: reado
       id: 'section-area-vector',
       title: tr('Векторное произведение для сечения'),
       lines: vector.lines,
-      note: tr(
-        'Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые направлены одинаково: длина их суммы — удвоенная площадь многоугольника.',
-        [labels[0].display],
-      ),
+      note: sectionAreaNote(labels[0].display, polygon.length),
       cues: [cue],
     },
     {

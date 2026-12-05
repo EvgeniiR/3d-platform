@@ -68,6 +68,40 @@ describe('structural metric and angle consequences', () => {
       ),
     ).toBeNull();
   });
+  it.each(['1/7', '2', 'sqrt(3)'])('compares two right triangles without measuring their common leg at scale %s', (size) => {
+    const snapshot = createFigureSnapshot(templateScene('cube', { a: size }), [], {}, {})!;
+    const binding = {
+      kind: 'metric.congruent-right-triangles' as const,
+      first: ['C', 'B', 'C1'] as const,
+      second: ['C', 'D', 'C1'] as const,
+    };
+    const right: Claim[] = [
+      { kind: 'orthogonal-directions', first: ['C', 'B'], second: ['C', 'C1'] },
+      { kind: 'orthogonal-directions', first: ['C', 'D'], second: ['C', 'C1'] },
+    ];
+    const equality: Claim = { kind: 'equal-length', first: ['B', 'C'], second: ['C', 'D'] };
+    const squared = radSquare(n(size));
+    const firstLength: Claim = { kind: 'length-sq', segment: ['B', 'C'], value: squared };
+    const secondLength: Claim = { kind: 'length-sq', segment: ['C', 'D'], value: squared };
+    const commonLength: Claim = { kind: 'length-sq', segment: ['C', 'C1'], value: squared };
+    const output = { kind: 'equal-length', first: ['B', 'C1'], second: ['C1', 'D'] };
+    for (const evidence of [[equality], [firstLength, secondLength]]) {
+      const premises = [...right, ...evidence];
+      expect(metricCongruentRightTriangles.check(snapshot, binding, premises)?.outputs).toEqual([output]);
+      premises.forEach((_, index) => {
+        expect(
+          metricCongruentRightTriangles.check(
+            snapshot,
+            binding,
+            premises.filter((_, at) => at !== index),
+          ),
+        ).toBeNull();
+      });
+    }
+    expect(metricCongruentRightTriangles.check(snapshot, binding, [...right, firstLength, commonLength, secondLength])?.outputs).toEqual([
+      output,
+    ]);
+  });
   it('reads sixty degrees from equal checked sides and rejects every missing side', () => {
     const snapshot = createFigureSnapshot(templateScene('cube', { a: '2' }), [], {}, {})!;
     const facts = [metric('A', 'C', '8'), metric('A', 'B1', '8'), metric('C', 'B1', '8')];

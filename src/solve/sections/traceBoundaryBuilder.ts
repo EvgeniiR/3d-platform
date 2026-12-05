@@ -16,8 +16,8 @@ export const member = (point: string, plane: string): ClaimDemand => ({ kind: 'i
 export const on = (point: string, carrier: LineRef): ClaimDemand => ({ kind: 'on-line', point, line: carrier });
 export const contained = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'line-in-plane', line: carrier, plane });
 export const direction = (carrier: LineRef, plane: string): ClaimDemand => ({ kind: 'direction-in-plane', line: carrier, plane });
-export const parallel = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'parallel-directions', first, second });
-export const equal = (first: LineRef, second: LineRef): ClaimDemand => ({ kind: 'equal-directed-segments', first, second });
+export const parallel = (first: LineRef, second: LineRef) => ({ kind: 'parallel-directions' as const, first, second });
+export const equal = (first: LineRef, second: LineRef) => ({ kind: 'equal-directed-segments' as const, first, second });
 const scale = (first: LineRef, second: LineRef, coefficient: Rad = RAD_ONE): ClaimDemand => ({
   kind: 'directed-scale',
   first,

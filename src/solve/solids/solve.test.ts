@@ -219,23 +219,29 @@ describe('whole-native-volume certificates and presentation', () => {
   it('retains checked attempts and typed limits on finalization failure', () => {
     const { task, outcome } = gate('pyramid4-volume');
     if (outcome.status !== 'proved') throw Error(outcome.status);
-    vi.spyOn(templates, 'renderSolidSolution').mockImplementation(() => {
+    const render = vi.spyOn(templates, 'renderSolidSolution').mockImplementation(() => {
       throw new SolidMeasureRenderingLimit('solid.surface-sum', 'arithmetic presentation probe', 30, 57);
     });
     const result = solvePreparedSolid(task);
+    expect(render).toHaveBeenCalled();
     expect(result).toMatchObject({ status: 'not-found', reason: 'presentation' });
     if (result.status !== 'not-found') throw Error(result.status);
     const primary = outcome.attempts.find((attempt) => attempt.id === result.attempts[0]?.id);
     expect(primary).toBeDefined();
     expect(result.stats.applications).toBeGreaterThanOrEqual(primary!.found.stats.applications);
-    expect(result.finalizationRejected?.[0].root.fact).toBe(outcome.proof.root.fact);
-    expect(result.finalizationRejected?.[0].data).toMatchObject({
-      code: 'solid-measure-rendering-limit',
-      rule: 'solid.surface-sum',
-      detail: 'arithmetic presentation probe',
-      requiredRows: 30,
-      summands: 57,
-    });
+    expect(result.finalizationRejected).toContainEqual(
+      expect.objectContaining({
+        root: expect.objectContaining({ fact: outcome.proof.root.fact }),
+        error: expect.stringContaining('arithmetic presentation probe'),
+        data: expect.objectContaining({
+          code: 'solid-measure-rendering-limit',
+          rule: 'solid.surface-sum',
+          detail: 'arithmetic presentation probe',
+          requiredRows: 30,
+          summands: 57,
+        }),
+      }),
+    );
   });
   it('keeps all six caller quotas and clamps only the ordinary auxiliary ceiling', () => {
     const { task, outcome } = gate('pyramid4-volume');

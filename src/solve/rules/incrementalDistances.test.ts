@@ -3,7 +3,9 @@ import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
 import { createExtensibleInferenceWorkspace } from '../claim/inferenceWorkspace';
+import { planeId } from '../claim/identity';
 import { ordinarySourceChecks } from './ordinarySourceChecks';
+import { incrementalDistanceRoots } from './incrementalDistances';
 import { FIGURE_AUTHORITY } from './figureSources';
 import { createIncrementalSearch } from '../planning/incrementalSearch';
 import { ordinaryDiscovery } from '../planning/ordinaryDiscovery';
@@ -101,4 +103,29 @@ it('derives equal plane distances along a checked parallel connector from the or
     POINT_PLANE_RULES,
   );
   expect(root).toMatchObject({ kind: 'equal-plane-distances', first: 'A', second: 'B', plane: task.question.plane });
+});
+
+it('places the third skew-plane anchor off the full line, including its omitted vertex', () => {
+  const scene = templateScene('cube', { a: '4' });
+  scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B1', m: '1', n: '2' } });
+  const task = prepareSkew({
+    ...assembleSolveInput({ scene, slots: { l1: ['K', 'B1'], l2: ['B', 'C1'] } }),
+    method: 'synthetic',
+  });
+  if (task.status !== 'ready' || !task.ordinary.goal) throw Error(task.status);
+
+  const cursor = incrementalDistanceRoots({
+    goal: task.ordinary.goal,
+    snapshot: () => task.source,
+    points: () => Object.keys(task.source.points),
+    spend: () => true,
+  });
+  const target = planeId(['A', 'B1', 'D1']);
+  const rows = [];
+  for (let next = cursor.next(); !next.done;) {
+    const event = next.value;
+    if (event.kind === 'row') rows.push(event.obligation.binding);
+    next = cursor.next(event.kind === 'acquire' && event.request.kind === 'plane' ? planeId(event.request.triple) : null);
+  }
+  expect(rows).toContainEqual(expect.objectContaining({ kind: 'distance.lines-plane', plane: target, carrier: ['A', 'D1'] }));
 });

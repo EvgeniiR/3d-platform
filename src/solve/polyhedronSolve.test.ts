@@ -15,11 +15,11 @@ import { setAppLocale } from '../i18n/locale';
 import { polyhedronKindLabel, classifyPolyhedron } from '../geometry/polyhedronKind';
 import { bodies, placements, apply } from '../geometry/polyhedronKind.testSupport';
 import { radToTex } from '../math/format';
-import { radToNumber } from '../math/rad';
-import { type V3, vAdd } from '../math/vec3';
+import { radIsZero, radToNumber } from '../math/rad';
+import { type V3, v3int, vAdd } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
-import { cubeWithCentres, subsetsOf, tetrahedronWithMidpoints, MID_NAMES } from '../model/polyhedra.testSupport';
+import { aux, cubeWithCentres, subsetsOf, tetrahedronWithMidpoints, MID_NAMES } from '../model/polyhedra.testSupport';
 import { templateScene } from '../test/scenes';
 import { polyhedronSolveInputs } from '../model/polyhedronInputs';
 import { measuresOfPolyhedron } from '../model/polyhedronMeasures';
@@ -121,10 +121,15 @@ describe('a polyhedron on chosen points: volume, surface and kind over subsets o
       expect(volume.solution.question, where).toContain('Объём');
 
       const { vertices: corners, faces: indexed } = verticesAndFaces(withObject, refs);
-      const label = polyhedronKindLabel(classifyPolyhedron(corners, indexed));
+      const classification = classifyPolyhedron(corners, indexed);
+      const label = polyhedronKindLabel(classification);
       expect(kind.solution.answerText, where).toMatch(new RegExp(` — ${label}$`));
       expect(kind.solution.answerText, where).toMatch(/^Многогранник /);
-      expect(kind.solution.steps.map((step) => step.id).slice(-2), where).toEqual(['hull-faces', 'kind-facts']);
+      expect(kind.solution.steps.at(-1)?.id, where).toBe('kind-facts');
+      expect(
+        kind.solution.steps.some((step) => step.id === (classification.top.length ? 'prism-supporting-planes' : 'hull-faces')),
+        where,
+      ).toBe(true);
       expect(kind.solution.answerTex, where).not.toMatch(/[А-Яа-яЁё]/);
     }
     // The sweep is worth something only if it met both outcomes.
@@ -162,6 +167,55 @@ describe('the answers the platform is asked for', () => {
     expect(volume.ok && volume.solution.answerTex).toMatch(/^V = 36( |$)/);
   });
 
+  it('proves the hull of box face centers and compares two edges in the current scene', () => {
+    const names = ['K', 'L', 'M', 'N', 'P', 'Q'];
+    for (const [height, halfHeight] of [['8', '4'], ['10', '5']]) {
+      const box = templateScene('box', { a: '4', b: '6', c: height });
+      const { faces } = computeFigure(box, resolveScene(box));
+      const withCentres = faces.reduce((scene, face, i) => aux(scene, names[i], {
+        kind: 'face-center', refs: face.ids, definition: 'parallelogram-diagonals',
+      }), box);
+      const scene = withPolyhedron(withCentres, names);
+      const ask = (candidate: Scene) => {
+        const input = inputFor(candidate, 'polyhedron-kind', scene.polyhedra[0].id);
+        const outcome = solve('polyhedron-kind', { ...input, method: 'coordinate' });
+        if (!outcome.ok) throw new Error(outcome.error);
+        return outcome.solution;
+      };
+      const solution = ask(scene);
+      expect(solution.answerText).toBe('Многогранник KLMNPQ — октаэдр');
+      expect(solution.steps.map(({ id }) => id)).toEqual(['face-centre-coordinates', 'hull-faces', 'kind-facts']);
+      const [coordinates, hull, facts] = solution.steps;
+      expect(coordinates.defines).toBe('O');
+      expect(hull.lines).toEqual([`\\pm\\frac{x}{2}\\pm\\frac{y}{3}\\pm\\frac{z}{${halfHeight}}=1`]);
+      expect(hull.note).toContain('2³ = 8');
+      expect(hull.cues.filter(({ kind }) => kind === 'polygon')).toEqual([expect.objectContaining({ label: expect.stringMatching(/^[KLMNPQ]{3}$/) })]);
+      expect(facts.lines).toHaveLength(2);
+      expect(facts.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(2);
+      for (const step of solution.steps) {
+        expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
+        for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+      }
+
+      const bottomCentre = names[faces.findIndex((face) => face.positions.every(({ z }) => radIsZero(z)))];
+      const replaceBottomCentre = (x: string): Scene => ({
+        ...scene,
+        points: scene.points.map((point) => point.id === bottomCentre
+          ? { ...point, def: { kind: 'coords', x, y: '3', z: '0' } }
+          : point),
+      });
+      const independent = ask(replaceBottomCentre('2'));
+      expect(independent.steps.some(({ id }) => id === 'face-centre-coordinates')).toBe(false);
+      expect(independent.steps.find(({ id }) => id === 'hull-faces')?.lines).toContain('\\pm\\xi\\pm\\eta\\pm\\zeta=1');
+      const moved = ask(replaceBottomCentre('1'));
+      expect(moved.steps.some(({ id }) => id === 'face-centre-coordinates')).toBe(false);
+      const movedHull = moved.steps.find(({ id }) => id === 'hull-faces')!;
+      expect(movedHull.lines[0]).toContain('\\Delta(p,q,r;x)');
+      expect(movedHull.lines).toContain('F\\le 2V-4\\le 8');
+      expect(movedHull.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(8);
+    }
+  });
+
   it('measures the octahedron on the edge midpoints of a regular tetrahedron', () => {
     let scene = tetrahedronWithMidpoints();
     scene = withPolyhedron(scene, MID_NAMES);
@@ -170,6 +224,73 @@ describe('the answers the platform is asked for', () => {
     expect(kind.ok && kind.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
     const surface = solve('solid-surface-area', inputFor(scene, 'solid-surface-area', id));
     expect(surface.ok && surface.solution.answerTex).toMatch(/^S = 18\\sqrt\{3\}( |$)/);
+    if (!surface.ok) throw new Error(surface.error);
+    expect(surface.solution.steps.map(({ id }) => id)).toEqual([
+      'midpoint-coordinates',
+      'hull-faces',
+      'midpoint-opposite-pairs',
+      'kind-facts',
+      'polyhedron-surface',
+    ]);
+    const area = surface.solution.steps.at(-1)!;
+    expect(area.lines[0]).toBe('S_{UVW}=\\dfrac{\\sqrt{3}}4\\cdot3^2=\\dfrac{9\\sqrt{3}}{4}');
+    const referenceFaceLabels = area.cues.flatMap((cue) => cue.kind === 'polygon' && cue.color === 'a' ? [cue.label] : []);
+    expect(referenceFaceLabels).toEqual(['UVW']);
+    for (const { lines } of surface.solution.steps) {
+      for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+    }
+
+    const moved: Scene = {
+      ...scene,
+      points: scene.points.map((point) =>
+        point.id === MID_NAMES[0] && point.def.kind === 'midpoint'
+          ? { ...point, def: { ...point.def, kind: 'ratio', m: '2', n: '3' } }
+          : point,
+      ),
+    };
+    const changed = solve('solid-surface-area', inputFor(moved, 'solid-surface-area', id));
+    if (!changed.ok) throw new Error(changed.error);
+    expect(changed.solution.steps.map(({ id }) => id)).toEqual([
+      'polyhedron-tetrahedron-division-faces', 'polyhedron-division-equal-faces',
+      'polyhedron-division-face-heights', 'polyhedron-division-face-areas', 'polyhedron-surface',
+    ]);
+    const areaFaces = changed.solution.steps[0].cues.filter(({ kind }) => kind === 'polygon');
+    expect(areaFaces).toHaveLength(8);
+    expect(changed.solution.answerTex).toContain('\\sqrt{59}');
+    expect(changed.solution.answerTex).toContain('\\sqrt{11}');
+    for (const { lines } of changed.solution.steps) {
+      for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+    }
+  });
+
+  it('measures an oblique parallelepiped through three pairs of translated faces', () => {
+    const vertices = [
+      ['A', '1', '-2', '1'], ['B', '5', '-2', '1'], ['C', '6', '1', '1'], ['D', '2', '1', '1'],
+      ['A1', '3', '-1', '5'], ['B1', '7', '-1', '5'], ['C1', '8', '2', '5'], ['D1', '4', '2', '5'],
+    ];
+    const scene: Scene = {
+      ...templateScene('empty', {}),
+      points: vertices.map(([name, x, y, z]) => ({ id: name, name, role: 'vertex' as const, def: { kind: 'coords' as const, x, y, z } })),
+    };
+    const solveSurface = (subject: Scene) => {
+      const result = solve('solid-surface-area', inputFor(subject, 'solid-surface-area', null));
+      if (!result.ok) throw new Error(result.error);
+      return result.solution;
+    };
+    const solution = solveSurface(scene);
+    expect(solution.answerTex).toContain('24+8\\sqrt{17}+2\\sqrt{185}');
+    expect(solution.steps.some(({ id }) => id === 'polyhedron-parallelepiped-edges')).toBe(true);
+    const area = solution.steps.filter(({ id }) => id.startsWith('polyhedron-parallelepiped-area-'));
+    expect(area).toHaveLength(3);
+    for (const step of area) {
+      expect(step.lines.filter((line) => line.includes('\\times'))).toHaveLength(1);
+      expect(step.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(2);
+      expect(step.cues.filter(({ kind }) => kind === 'vector')).toHaveLength(2);
+    }
+    const moved = { ...scene, points: scene.points.map((point) => point.id === 'B1'
+      ? { ...point, def: { kind: 'coords' as const, x: '8', y: '-1', z: '5' } }
+      : point) };
+    expect(solveSurface(moved).steps.some(({ id }) => id === 'polyhedron-parallelepiped-edges')).toBe(false);
   });
 
   it('justifies the midpoint hull in both languages and requires authored edge midpoints', () => {
@@ -207,6 +328,182 @@ describe('the answers the platform is asked for', () => {
     if (!fallback.ok) throw new Error(fallback.error);
     expect(fallback.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
     expect(fallback.solution.steps.some(({ id }) => id === 'midpoint-opposite-pairs')).toBe(false);
+  });
+
+  it('proves the square bipyramid when any tetrahedron edge midpoint moves within its edge', () => {
+    const original = withPolyhedron(tetrahedronWithMidpoints(), MID_NAMES);
+    const target = original.polyhedra[0].id;
+    try {
+      for (const locale of ['ru', 'en'] as const) {
+        setAppLocale(locale);
+        for (const id of MID_NAMES) {
+          for (const m of ['1', '2', '3', '4']) {
+            const n = String(5 - Number(m));
+            const scene: Scene = {
+              ...original,
+              points: original.points.map((point) => point.id === id && point.def.kind === 'midpoint'
+                ? { ...point, def: { ...point.def, kind: 'ratio', m, n } }
+                : point),
+            };
+            const result = solve('polyhedron-kind', { ...inputFor(scene, 'polyhedron-kind', target), method: 'coordinate' });
+            if (!result.ok) throw new Error(result.error);
+            const { steps, answerText } = result.solution;
+            expect(answerText).toBe(locale === 'ru' ? 'Многогранник UVWXYZ — октаэдр' : 'Polyhedron UVWXYZ: octahedron');
+            expect(steps.map(({ id }) => id)).toEqual([
+              'tetrahedron-division-frame', 'tetrahedron-division-coordinates', 'hull-faces', 'kind-facts',
+            ]);
+            expect(steps[1].lines.some((row) => row.startsWith(id + '=') && row.includes(`\\dfrac{${m}}{5}`))).toBe(true);
+            const hull = steps[2];
+            expect(hull.lines.some((line) => line.includes(String.raw`\vec e\cdot\vec f=0`))).toBe(true);
+            expect(hull.lines.some((line) => line.includes(String.raw`=\dfrac{1}{2},\quad 0<r<1`))).toBe(true);
+            expect(hull.lines).not.toContain(String.raw`F\le 2V-4\le 8`);
+            const bases = hull.cues.filter((cue) => cue.kind === 'polygon');
+            expect(bases).toHaveLength(1);
+            expect(bases[0].points).toHaveLength(4);
+            expect(hull.cues.filter(({ kind }) => kind === 'point')).toHaveLength(7);
+            expect(hull.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(1);
+            expect(steps[3].note).toContain(locale === 'ru' ? 'октаэдр неправильный' : 'octahedron is nonregular');
+            for (const step of steps) {
+              expect(step.note?.length).toBeLessThanOrEqual(NOTE_BUDGET);
+              for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+            }
+          }
+        }
+      }
+    } finally {
+      setAppLocale('ru');
+    }
+  });
+
+  it('measures and classifies triangular prisms on matching authored edge divisions', () => {
+    const labels = ['K', 'L', 'M', 'N', 'P', 'Q'];
+    const source = templateScene('prism', { n: '3', a: '6', h: '6' });
+    const build = (shares: readonly (readonly [string, string])[], matched = true) => {
+      let scene = source;
+      for (const [index, [from, to]] of (
+        [
+          ['A', 'B'],
+          ['B', 'C'],
+          ['C', 'A'],
+        ] as const
+      ).entries()) {
+        const [m, n] = shares[index];
+        scene = aux(
+          scene,
+          labels[index],
+          m === n ? { kind: 'midpoint', a: from, b: to } : { kind: 'ratio', a: from, b: to, m, n },
+        );
+        const a = to + '1';
+        const b = from + '1';
+        scene = aux(
+          scene,
+          labels[index + 3],
+          m === n
+            ? { kind: 'midpoint', a, b }
+            : { kind: 'ratio', a, b, m: !matched && index === 0 ? m : n, n: !matched && index === 0 ? n : m },
+        );
+      }
+      return withPolyhedron(scene, labels);
+    };
+    for (const [shares, answer] of [
+      [
+        [
+          ['1', '1'],
+          ['1', '1'],
+          ['1', '1'],
+        ],
+        '\\dfrac{27\\sqrt{3}}{2}',
+      ],
+      [
+        [
+          ['2', '3'],
+          ['1', '1'],
+          ['1', '1'],
+        ],
+        '\\dfrac{27\\sqrt{3}}{2}',
+      ],
+      [
+        [
+          ['2', '3'],
+          ['1', '2'],
+          ['1', '3'],
+        ],
+        '18\\sqrt{3}',
+      ],
+    ] as const) {
+      const scene = build(shares);
+      const outcome = solve('solid-volume', inputFor(scene, 'solid-volume', scene.polyhedra[0].id));
+      if (!outcome.ok) throw new Error(outcome.error);
+      expect(outcome.solution.answerTex).toContain(answer);
+      const midpointSides = shares[1][0] === shares[1][1] && shares[2][0] === shares[2][1];
+      expect(outcome.solution.steps.map(({ id }) => id)).toEqual([
+        ...(midpointSides ? [] : ['polyhedron-prism-edge-divisions']),
+        'polyhedron-prism-matching-bases',
+        'polyhedron-prism-division-area',
+        'polyhedron-volume',
+      ]);
+      for (const { lines } of outcome.solution.steps) {
+        for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+      }
+    }
+
+    const isoscelesShares = [['1', '1'], ['1', '2'], ['2', '1']] as const;
+    for (const shares of [
+      [['1', '1'], ['1', '1'], ['1', '1']],
+      [['2', '3'], ['2', '3'], ['2', '3']],
+      [['2', '3'], ['1', '2'], ['1', '3']],
+      isoscelesShares,
+    ] as const) {
+      const scene = build(shares);
+      const input = { ...inputFor(scene, 'polyhedron-kind', scene.polyhedra[0].id), method: 'coordinate' as const };
+      const result = solve('polyhedron-kind', input);
+      const generic = solve('polyhedron-kind', { ...input, scene: undefined });
+      if (!result.ok || !generic.ok) throw new Error('No exact classification for the translated hull');
+      const { steps, answerText, answerTex } = result.solution;
+      const regular = shares.every(([m, n]) => m === shares[0][0] && n === shares[0][1]);
+      expect(answerText).toMatch(regular ? / — правильная треугольная призма$/ : / — прямая треугольная призма$/);
+      expect(answerText).toBe(generic.solution.answerText);
+      expect(answerTex).toBe(generic.solution.answerTex);
+      const midpoint = shares.every(([m, n]) => m === n);
+      expect(steps).toHaveLength(midpoint ? 3 : 5);
+      expect(steps.slice(-3).map(({ id }) => id)).toEqual(['prism-base-divisions', 'prism-vertical-translation', 'kind-facts']);
+      expect(generic.solution.steps.some(({ id }) => id === 'prism-vertical-translation')).toBe(false);
+      const [divisions, translation, conclusion] = steps.slice(-3);
+      const height = midpoint ? '6' : 'h';
+      expect(translation.lines).toContain(String.raw`(KLM):\ z=0,\quad (NPQ):\ z=${height}`);
+      expect(translation.lines).toContain(String.raw`\vec d\perp(KLM)`);
+      expect(translation.cues.filter((cue) => cue.kind === 'vector').map(({ label }) => label)).toEqual(['KN', 'LP', 'MQ']);
+      expect(conclusion.cues.filter((cue) => cue.kind === 'polygon').map(({ label }) => label)).toEqual(['KLM', 'NPQ']);
+      if (midpoint) {
+        expect(divisions.lines).toContain(String.raw`K=\dfrac{A+B}{2}`);
+        expect(translation.lines.some((line) => line.includes(String.raw`K+\vec d`))).toBe(true);
+        expect(conclusion.lines.some((line) => line.includes(String.raw`\dfrac{(B+C)-(A+B)}{2}`))).toBe(true);
+        expect(conclusion.lines).toContain(String.raw`KL=LM=MK=\dfrac{6}{2}=3`);
+      }
+      if (shares === isoscelesShares) {
+        expect(conclusion.lines.map((line) => line.split('=').at(-1)?.replace(String.raw`\end{aligned}`, ''))).toEqual(['7', '16', '7']);
+        expect(conclusion.note).toContain('У основания есть стороны разной длины');
+      }
+      for (const step of steps) {
+        expect(step.note?.length).toBeLessThanOrEqual(NOTE_BUDGET);
+        for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+      }
+    }
+
+    const unmatched = build(
+      [
+        ['2', '3'],
+        ['1', '2'],
+        ['1', '3'],
+      ],
+      false,
+    );
+    const [object] = resolvePolyhedra(unmatched, resolveScene(unmatched));
+    const outcome = solve('solid-volume', inputFor(unmatched, 'solid-volume', unmatched.polyhedra[0].id));
+    const exact = measuresOfPolyhedron(object.faces.map(({ positions }) => positions));
+    if (!outcome.ok || !exact) throw new Error('No exact volume for the unmatched hull');
+    expect(outcome.solution.answerTex.startsWith(`V = ${radToTex(exact.volume)}`)).toBe(true);
+    expect(outcome.solution.steps.some(({ id }) => id === 'polyhedron-prism-matching-bases')).toBe(false);
   });
 
   it('asks the figure its own kind when the field holds the figure, or nothing', () => {
@@ -285,10 +582,15 @@ describe('the argument of the kind', () => {
         const where = `${body.name} / ${name}`;
         expect(solved.kind.code, where).toBe(body.code);
         expect(solved.answerText, where).toContain(polyhedronKindLabel(solved.kind));
-        expect(
-          solved.steps.map((step) => step.id),
-          where,
-        ).toEqual(['hull-faces', 'kind-facts']);
+        const ids = solved.steps.map((step) => step.id);
+        expect(ids.at(-1), where).toBe('kind-facts');
+        expect(new Set(ids).size, where).toBe(ids.length);
+        if (solved.kind.top.length) {
+          expect(ids, where).toContain('prism-supporting-planes');
+          expect(ids, where).toContain('prism-base-order-1');
+        } else {
+          expect(ids, where).toEqual(['hull-faces', 'kind-facts']);
+        }
         for (const step of solved.steps) {
           expect(step.lines.length, where).toBeGreaterThan(0);
           expect((step.note ?? '').length, where).toBeLessThanOrEqual(NOTE_BUDGET);
@@ -303,6 +605,46 @@ describe('the argument of the kind', () => {
         expect(solved.answerTex, where).not.toBe('');
       }
     }
+  });
+
+  it('establishes the translated supporting bases of a tilted prism and refutes regularity with unequal sides', () => {
+    const projected = [
+      [2, 0],
+      [7, 0],
+      [10, 3],
+      [10, 6],
+      [8, 8],
+      [1, 8],
+      [0, 7],
+      [0, 2],
+    ];
+    const base = projected.map(([x, y]) => v3int(x, y, 2 * x - y + 1));
+    const points = [...base, ...base.map((point) => vAdd(point, v3int(-4, 2, 2)))];
+    const { faces } = asPolyhedron(points);
+    const labels = points.map((_, index) => nameLabel('ABCDEFGH'[index % 8] + (index < 8 ? '' : '1')));
+    const solved = polyhedronKindSteps(points, faces, labels, '');
+    expect(solved.kind.code).toBe('right-prism');
+    expect(solved.answerText).toMatch(/прямая восьмиугольная призма$/);
+    expect(solved.steps[0].lines).toHaveLength(8);
+    expect(solved.steps[0].lines[7]).toBe('\\overrightarrow{HH_{1}}=\\left(-4;\\ 2;\\ 2\\right)');
+    expect(solved.steps[1].lines).toContain('L(x,y,z)=-2x+y+z');
+    expect(solved.steps[1].lines).toContain('L(X+\\vec t)=L(X)+L(\\vec t)=13');
+    expect(solved.steps[2].lines).toContain('n=8');
+    expect(solved.steps[2].lines.filter((line) => /^m_\{[A-H]{2}\}/.test(line))).toEqual(['m_{AB}=60>0', 'm_{BC}=54>0']);
+    expect(solved.steps[3].lines).toContain('\\vec t\\times\\vec n=\\vec 0');
+    expect(solved.steps.at(-1)?.lines).toEqual(['AB^2=5^2+0^2+10^2=125', 'BC^2=3^2+3^2+3^2=27']);
+    expect(solved.steps.at(-1)?.note).toContain('основание и призма не являются правильными');
+    expect(solved.answerTex).toContain('AB^2\\ne BC^2');
+  });
+
+  it('distinguishes an equilateral base with unequal angles from a regular base', () => {
+    const base = [v3int(0, 0, 0), v3int(5, 0, 0), v3int(8, 4, 0), v3int(3, 4, 0)];
+    const points = [...base, ...base.map((point) => vAdd(point, v3int(0, 0, 6)))];
+    const { faces, labels } = asPolyhedron(points);
+    const solved = polyhedronKindSteps(points, faces, labels, '');
+    expect(solved.kind.code).toBe('right-parallelepiped');
+    expect(solved.steps.at(-1)?.lines).toEqual(['P_{1}P_{3}^2=8^2+4^2+0^2=80', 'P_{2}P_{4}^2=\\left(-2\\right)^2+4^2+0^2=20']);
+    expect(solved.steps.at(-1)?.note).toContain('выбранное основание не является правильным');
   });
 
   it('gives a prism the translation of its base onto its top, and a right one the perpendicularity', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialState, reducer } from '../app/store';
 import { givenRoundBodyHeight } from './bodyStatement';
-import { generatedStatementWarning, statementParts, statementText } from './statement';
+import { createSceneStatement, generatedStatementWarning, statementParts, statementText } from './statement';
 import { dimensionalPlain, PLAIN_SCALE, SYMBOL_SCALE, unitScale } from '../math/dimension';
 import { slotIds } from '../solve/types';
 
@@ -215,6 +215,42 @@ it('refreshes the bounded level-certificate notice after target, plane or defini
   expect(generatedStatementWarning(changed)).toContain('положение центров');
   expect(generatedStatementWarning(state)).toBeNull();
 });
+
+it.each([
+  ['cylinder-transverse-section', 'on-body', 't', ['0', '1/3', '1/2', '1'], 'доля высоты от нижнего основания равна ', '1/2'],
+  ['school-cone-half-height-section', 'side-angle', 't', ['0', '1/3', '1/2', '2/3'], 'доля высоты от основания равна ', '1'],
+  ['school-sphere-latitude-section', 'sphere-angle', 'latitude', ['-60', '-15', '0', '30', '60'], 'на широте ', '90'],
+] as const)(
+  'states the certified section given for %s in a teacher scene',
+  async (id, definition, parameter, values, prefix, degenerate) => {
+    const { LIBRARY } = await import('./library');
+    const task = LIBRARY.find((entry) => entry.id === id)!;
+    const loaded = reducer(createInitialState(), { type: 'load-library-task', task });
+    const at = (value: string, firstValue = value) => {
+      const scene = {
+        ...loaded.scene,
+        points: loaded.scene.points.map((point) =>
+          point.def.kind === definition ? { ...point, def: { ...point.def, [parameter]: point.id === 'M' ? firstValue : value } } : point,
+        ),
+      };
+      const state = { ...loaded, scene };
+      return { ...state, statement: createSceneStatement(state) };
+    };
+    for (const value of values) {
+      const state = at(value);
+      const text = statementText(state);
+      expect(text).toContain(`${prefix}${value.replace('-', '−')}`);
+      expect(text).toContain('попарно различны');
+      expect(text).toContain('M, N, K');
+      if (definition === 'sphere-angle') expect(text).toContain('горизонтальной плоскости через центр');
+      const points = statementParts(state).filter((part) => part.kind === 'reference' && part.reference.kind === 'point');
+      expect(points.filter((part) => part.text.includes(prefix))).toHaveLength(3);
+      expect(generatedStatementWarning(state)).toBeNull();
+    }
+    // A moved point at a different level or latitude invalidates the common premise.
+    expect(generatedStatementWarning(at(values[1], degenerate))).not.toBeNull();
+  },
+);
 
 /*
  * A stated size is a given, and a given is written in the magnitude its answer will carry.

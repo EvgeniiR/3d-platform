@@ -43,7 +43,7 @@ export interface PresentationRecord {
 /** The printed solution as the reader gets it, carrying the stage-to-theorem map of the render it came from. */
 type Printed = {
   readonly solution: Pick<Solution, 'steps'>;
-  readonly rendered: Pick<RenderedProof, 'names' | 'diagnostics' | 'semanticExplanation' | 'semanticLocale'>;
+  readonly rendered: Pick<RenderedProof, 'names' | 'diagnostics' | 'semanticExplanation' | 'semanticLocale' | 'sectionOrder'>;
 };
 
 /** A family's finalized output together with the verdict of the contract. */
@@ -120,6 +120,7 @@ export function auditPublishedSolution(
         diagnostics: diagnostics.blocks,
         semanticExplanation: diagnostics.semanticExplanation,
         semanticLocale: diagnostics.semanticLocale,
+        sectionOrder: diagnostics.sectionOrder,
       },
     },
     diagnostics.snapshot,
@@ -130,7 +131,7 @@ export function auditPublishedSolution(
 /** The retained evidence of a published argument: the checked proof, its stage map and the displayed names, sufficient to re-audit it. */
 export function retainedEvidence(
   proof: ReplayedProof,
-  rendered: Pick<RenderedProof, 'names' | 'diagnostics' | 'semanticExplanation' | 'semanticLocale'>,
+  rendered: Pick<RenderedProof, 'names' | 'diagnostics' | 'semanticExplanation' | 'semanticLocale' | 'sectionOrder'>,
   snapshot?: ProofSnapshot,
   derivation?: PresentationRecord,
 ): Extract<SolveProofDiagnostics, { kind: 'semantic-proof' }> {
@@ -140,6 +141,7 @@ export function retainedEvidence(
     blocks: rendered.diagnostics,
     names: rendered.names,
     ...(rendered.semanticExplanation ? { semanticExplanation: rendered.semanticExplanation, semanticLocale: rendered.semanticLocale } : {}),
+    ...(rendered.sectionOrder ? { sectionOrder: rendered.sectionOrder } : {}),
     ...(snapshot ? { snapshot } : {}),
     ...(derivation ? { derivation } : {}),
   };

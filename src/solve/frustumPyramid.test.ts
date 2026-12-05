@@ -4,6 +4,8 @@ import { radAdd } from '../math/rad';
 import type { V3 } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolveScene } from '../model/resolveScene';
+import { addPoint } from '../model/sceneObjects';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
 import { getMethodOptions } from './methods';
 import { solve } from './solvers';
@@ -37,6 +39,9 @@ describe('volume and surface of a truncated pyramid', () => {
       'polyhedron-frustum-volume',
     ]);
     expect(answered.solution.steps[1].lines.some((line) => line.includes('\\dfrac{H-h}{H}=\\dfrac{s_2}{s_1}'))).toBe(true);
+    expect(answered.solution.steps[1].lines.some((line) => line.includes('z(t)=th'))).toBe(true);
+    for (const step of answered.solution.steps.slice(1))
+      expect(step.cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(expect.arrayContaining(['H', 'H − h']));
   });
   it('measures one congruent lateral trapezoid using its slant height', () => {
     const answered = solve('solid-surface-area', { ...inputFor('10', '4'), method: 'coordinate' });
@@ -58,5 +63,34 @@ describe('volume and surface of a truncated pyramid', () => {
     });
     if (!answered.ok) throw Error(answered.error);
     expect(answered.solution.steps.some((step) => step.id === 'polyhedron-frustum-slant')).toBe(false);
+  });
+});
+
+describe('the parallel traces of a triangular truncated pyramid', () => {
+  it.each([
+    ['1', '2', '8'],
+    ['1', '1', '7'],
+    ['2', '1', '6'],
+  ])('uses the common share %s:%s to find side %s without vertex coordinates', (m, n, side) => {
+    let scene = templateScene('frustum-pyramid', { n: '3', a: '10', b: '4', h: '9' });
+    for (const [name, base, top, reversed] of [
+      ['M', 'A', 'A1', true],
+      ['N', 'B', 'B1', false],
+      ['P', 'C', 'C1', false],
+    ] as const) {
+      scene = addPoint(scene, {
+        name,
+        role: 'aux',
+        def: reversed ? { kind: 'ratio', a: top, b: base, m: n, n: m } : { kind: 'ratio', a: base, b: top, m, n },
+      }).scene;
+    }
+    const data = assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['N', 'M', 'P'] } });
+    const traced = solve('section', { ...data, method: 'traces' });
+    const coordinate = solve('section', { ...data, method: 'coordinate' });
+    if (!traced.ok) throw Error(traced.error);
+    if (!coordinate.ok) throw Error(coordinate.error);
+    expect(traced.solution.answerTex).toBe(coordinate.solution.answerTex);
+    expect(traced.solution.steps.slice(-2).map((step) => step.id)).toEqual(['traces-frustum-section-side', 'section-area']);
+    expect(traced.solution.steps.at(-1)?.lines[0]).toContain(`=${side}`);
   });
 });

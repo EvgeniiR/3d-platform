@@ -1,3 +1,4 @@
+import { regularShortChords } from './regularShortChords';
 import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { figureStructure } from '../planning/structure/figureStructure';
 import { definitionWitnesses } from '../definitions/declarations';
@@ -112,22 +113,31 @@ export const regularCentre = makeRule({
   /** A centre that the figure defines as a division asks for exactly the divisions its hypotheses read. */
   *backward(view) {
     const goal = view.goal;
-    if (goal.kind !== 'polygon-centre' || goal.cycle.length !== 3 || !validCycle(goal.cycle)) return;
-    if (!(view.requestedGoals?.() ?? []).some((root) => root.kind === 'tetra-volume-sq' || root.kind === 'distance-sq')) return;
-    const { cycle } = goal;
-    const polygon = { kind: 'regular-polygon' as const, cycle };
-    for (const d of divisionsOf(view, goal.point)) {
-      if (!view.spend()) return;
-      if (cycle.length !== 3) {
-        for (let at = 0; at < cycle.length / 2; at++)
-          if (division([d], goal.point, cycle[at], cycle[at + cycle.length / 2], HALF))
-            yield {
-              binding: { kind: 'regular.centre', cycle, centre: goal.point },
-              premises: [polygon, { kind: 'division', point: goal.point, a: d.a, b: d.b, t: d.t }],
-              conditions: [],
-            };
-        continue;
+    if (goal.kind !== 'polygon-centre' || !validCycle(goal.cycle)) return;
+    const { cycle, point } = goal;
+    const polygon = regular(cycle);
+    const roots = view.requestedGoals?.() ?? [];
+    if (cycle.length !== 3) {
+      if (!roots.some((root) => root.kind === 'polyhedron-volume-sq')) return;
+      // A selected volume can need the centre to prove a height even when the base area uses its sides.
+      const definition = view.snapshot.points[point]?.definition;
+      if (!definition || !view.spend()) return;
+      const witnesses = definitionWitnesses(point, definition);
+      for (let at = 0; at < cycle.length / 2; at++) {
+        const midpoint = division(witnesses, point, cycle[at], cycle[at + cycle.length / 2], HALF);
+        if (!midpoint) continue;
+        yield {
+          binding: { kind: 'regular.centre', cycle, centre: point },
+          premises: [polygon, midpoint],
+          conditions: [],
+        };
+        return;
       }
+      return;
+    }
+    if (!roots.some((root) => root.kind === 'tetra-volume-sq' || root.kind === 'distance-sq')) return;
+    for (const d of divisionsOf(view, point)) {
+      if (!view.spend()) return;
       for (const midpoint of [d.a, d.b])
         for (let at = 0; at < 3; at++) {
           if (!view.spend()) return;
@@ -529,6 +539,7 @@ export const REGULAR_METRIC_RULES = [
   constructionDivision,
   regularCentre,
   regularRadius,
+  regularShortChords,
   regularSideAltitude,
   equilateralMedianAngle,
 ] as const;

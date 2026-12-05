@@ -76,6 +76,29 @@ describe('affine vector demand ranges', () => {
         }
   });
 
+  it('reads a centroid on opposite-edge midpoint carriers with a moved segment endpoint', () => {
+    for (const [shear, height] of [[-3, 4], [7, -2]]) {
+      let scene = deformedTetrahedron(shear, height, false);
+      scene = append(scene, 'G', { kind: 'face-center', refs: ['B', 'C', 'D'], definition: 'triangle-medians' });
+      for (const [name, a, b] of [['K', 'A', 'B'], ['L', 'C', 'D'], ['M', 'A', 'C'], ['N', 'B', 'D']]) {
+        scene = append(scene, name, { kind: 'midpoint', a, b });
+      }
+      for (const [share, ratio, reversed] of [['2/3', '3:1', '1:3'], ['3/4', '2:1', '1:2'], ['1', '1:1', '1:1']]) {
+        const moved = share === '1' ? scene : append(scene, 'P', { kind: 'on-line', a: 'K', b: 'L', t: share });
+        const end = share === '1' ? 'L' : 'P';
+        for (const [s2, expected] of [[['K', end], ratio], [[end, 'K'], reversed]] as const) {
+          const result = solveAffineVectorDemand('prove-segments-concurrent', data(moved, { s1: ['A', 'G'], s2: [...s2], s3: ['M', 'N'] }));
+          expect(result?.ok).toBe(true);
+          if (!result?.ok) continue;
+          expect(result.solution.steps.map(({ id }) => id)).toEqual(['affine-concurrent-meeting', 'affine-concurrent-ratios']);
+          const point = result.solution.steps[0].defines;
+          expect(point).toBeDefined();
+          expect(result.solution.answerTex).toContain(`${s2[0]}${point}:${point}${s2[1]} = ${expected}`);
+        }
+      }
+    }
+  });
+
   it('uses a single affine plane equation across box dimensions and both segment orders', () => {
     for (const a of ['2', '3', '7/2'])
       for (const b of ['3/2', '5'])

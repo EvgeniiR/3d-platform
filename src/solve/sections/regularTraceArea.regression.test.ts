@@ -1,13 +1,19 @@
 import { solveSection } from './solve';
-import { vEq } from '../../math/vec3';
+import { vAdd, vDot, vEq, vScale, vSub, type V3 } from '../../math/vec3';
 /** Public selection and the independent regular fan retain the same checked hexagon mathematics. */
 import { describe, expect, it } from 'vitest';
-import { radDiv, radEq, radFromInt, radMul, radSquare } from '../../math/rad';
+import { setAppLocale } from '../../i18n/locale';
+import { radDiv, radEq, radFromInt, radMul, radIsZero, radSquare } from '../../math/rad';
 import { LIBRARY, loadLibraryTask } from '../../tasks/library';
+import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { captureWalkthroughProgress, restoreWalkthroughProgress } from '../../app/solutionProgress';
 import { replay, replayFragmentProgram } from '../claim/replay';
 import { application, ref } from '../claim/core.testSupport';
 import type { Application, EvidenceRef } from '../claim/types';
+import type { SolutionStep } from '../types';
+import { hexagonSideExtensions } from '../rules/regularTransversal';
+import { solve } from '../solvers';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
 import { SECTION_RULES } from './registry';
@@ -134,3 +140,150 @@ describe.each(['4', '7'])('regular midpoint trace area at cube edge %s', (edge) 
     expect(calculation.lines.join(' ')).toMatch(/\\left\(\\sqrt\{?3\}?\\cdot .+\\right\):4/);
   });
 });
+
+function expectSegmentCue(step: SolutionStep, points: Readonly<Record<string, V3>>, a: string, b: string) {
+  expect(
+    step.cues.some(
+      (cue) =>
+        cue.kind === 'segment' && cue.label &&
+        ((vEq(cue.from, points[a]) && vEq(cue.to, points[b])) || (vEq(cue.from, points[b]) && vEq(cue.to, points[a]))),
+    ),
+  ).toBe(true);
+}
+
+const hexagonalPrism = LIBRARY.find(({ id }) => id === 'supplement1-hexprism-a1b1d')!;
+const midlevelRule = 'section.hexagonal-prism-midlevel';
+
+it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', (locale) => {
+  setAppLocale(locale);
+  const builtIn = locale === 'ru';
+  const alternate = {
+    ...hexagonalPrism,
+    template: { ...hexagonalPrism.template, params: { ...hexagonalPrism.template.params, a: '3', h: '4' } },
+    slots: { plane: ['E', 'B1', 'A1'] },
+  };
+  const loaded = loadLibraryTask(alternate);
+  if (!loaded.ok) throw Error(loaded.error);
+  const source = builtIn
+    ? libraryInput(hexagonalPrism).input
+    : assembleSolveInput({ scene: loaded.loaded.scene, taskKind: 'section', slots: loaded.loaded.slots });
+  const input = { ...source, method: 'traces' as const };
+  const result = solve('section', input);
+  if (!result.ok) throw Error(result.error);
+  if (builtIn) {
+    expect(result.solution.answerTex).toBe(hexagonalPrism.expected);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(7);
+  } else {
+    expect(result.solution.steps.length).toBeLessThanOrEqual(8);
+  }
+  expect(result.solution.argument).toBe('school');
+
+  if (result.diagnostics?.kind !== 'semantic-proof' || !result.diagnostics.snapshot) throw Error('Missing checked prism argument');
+  const { blocks, derivation, proof, snapshot } = result.diagnostics;
+  expect(derivation?.gaps).toEqual([]);
+  const applications = new Map(proof.applications.map((app) => [app.id, app]));
+  const answer = applications.get(proof.root.app)!.outputs[proof.root.output];
+  const squaredArea = builtIn ? radFromInt(189) : radDiv(radFromInt(3483), radFromInt(4))!;
+  if (answer.kind !== 'section-area-sq') throw Error('Missing section area');
+  expect(radEq(answer.value, squaredArea)).toBe(true);
+
+  const cut = proof.applications.find(({ rule }) => rule === midlevelRule);
+  if (cut?.binding.kind !== midlevelRule) throw Error('Missing checked half-height trace');
+  const { base: [a, , c, , e, f], upper: [aTop, cTop, fTop], midpoints: [middle, p, q] } = cut.binding;
+  const half = radDiv(radFromInt(1), radFromInt(2))!;
+  expect(answer.cycle).toEqual(expect.arrayContaining([p, q]));
+  expect(answer.cycle).not.toContain(middle);
+  const trace = result.solution.steps.find(({ id }) => blocks[id]?.includes(cut.id));
+  if (!trace) throw Error('Missing half-height trace step');
+  expect(trace.title).toMatch(builtIn ? /след на полувысоте/i : /half[- ]height/i);
+  if (!trace.view?.trueShape) throw Error('Missing the face-on view of the projected trace');
+  expect(vEq(trace.view.plane.through, proof.points[a])).toBe(true);
+  for (const [start, end] of [[c, f], [a, e]])
+    expect(radIsZero(vDot(trace.view.direction, vSub(proof.points[end], proof.points[start])))).toBe(true);
+  expect(radIsZero(vDot(trace.view.direction, vSub(proof.points[aTop], proof.points[a])))).toBe(false);
+  for (const [point, [start, end]] of [[middle, [aTop, e]], [p, [c, cTop]], [q, [f, fTop]]] as const) {
+    expect(vEq(proof.points[point], vScale(vAdd(proof.points[start], proof.points[end]), half))).toBe(true);
+    expect(proof.applications.some(({ rule, introduces }) => rule === 'construction.midpoint' && introduces.includes(point))).toBe(true);
+    expectSegmentCue(trace, proof.points, start, end);
+  }
+  expectSegmentCue(trace, proof.points, c, f);
+  expectSegmentCue(trace, proof.points, p, q);
+  const strip = proof.applications.some(({ rule }) => rule === 'section.area-trapezoid-strip');
+  if (builtIn) expect(strip).toBe(true);
+  if (strip)
+    expect(proof.applications.some(({ binding }) =>
+      binding.kind === 'regular.hexagon-diameter' && binding.diameter.includes(c) && binding.diameter.includes(f),
+    )).toBe(true);
+  expect(proof.applications.some(({ rule }) => rule === 'regular.transversal-division')).toBe(false);
+
+  const checker = SECTION_RULES.find(({ id }) => id === midlevelRule)!;
+  const premises = cut.premises.map(({ app, output }) => applications.get(app)!.outputs[output]);
+  expect(checker.check(snapshot, cut.binding, premises)).not.toBeNull();
+  for (let missing = 0; missing < premises.length; missing++) {
+    expect(checker.check(snapshot, cut.binding, premises.filter((_, index) => index !== missing))).toBeNull();
+  }
+
+  if (builtIn) {
+    expect(result.solution.route).toEqual({ kind: 'traces', sections: [] });
+    expect(result.solution.routeLabel).toBe('След на полувысоте');
+    const saved = captureWalkthroughProgress(
+      {
+        revealed: result.solution.steps.length,
+        revealedStage: 'full',
+        activeStepId: trace.id,
+        stepPlaneId: null,
+        hideAnswer: true,
+        walkthrough: 'card',
+      },
+      result.solution,
+      { kind: 'ordinary' },
+      result.diagnostics,
+    );
+    const selection = JSON.parse(JSON.stringify({ method: input.method, route: result.solution.route, progress: saved }));
+    const reopened = solve('section', { ...structuredClone(input), method: selection.method, route: selection.route });
+    if (!reopened.ok) throw Error(reopened.error);
+    expect(reopened.solution.answerTex).toBe(result.solution.answerTex);
+    expect(reopened.solution.route).toEqual(result.solution.route);
+    expect(reopened.solution.routeLabel).toBe(result.solution.routeLabel);
+    expect(restoreWalkthroughProgress(selection.progress, reopened.solution, reopened.diagnostics)).toMatchObject({
+      status: 'ready',
+      reveal: { activeStepId: trace.id, hideAnswer: true },
+    });
+  }
+});
+
+it('retains both exterior equilateral triangles and native edge projections as a checked alternative', () => {
+  setAppLocale('ru');
+  const input = { ...libraryInput(hexagonalPrism).input, method: 'traces' as const };
+  const exteriorRules = SECTION_RULES.filter(({ id }) => id !== midlevelRule);
+  const result = solveSection(input, 'section', { rules: exteriorRules });
+  if (result.status !== 'proved') throw Error(result.status);
+  expect(radEq(result.squaredArea, radFromInt(189))).toBe(true);
+  expect(result.derivation.gaps).toEqual([]);
+  const { diagnostics: blocks, steps } = result.rendered;
+  const { proof } = result;
+  const extensions = proof.applications.filter(({ binding }) => binding.kind === 'regular.transversal-division');
+  expect(extensions).toHaveLength(2);
+  for (const { id, binding } of extensions) {
+    if (binding.kind !== 'regular.transversal-division') throw Error('Expected a signed placement');
+    const exterior = hexagonSideExtensions(binding.cycle, binding.first, binding.second);
+    if (!exterior) throw Error('Missing exterior triangle');
+    const { near, other } = exterior;
+    const step = steps.find(({ id: stepId }) => blocks[stepId]?.includes(id));
+    if (!step) throw Error('Missing placement step');
+    expect(step.note).toMatch(/равносторонний треугольник.*60°.*120°.*продолжениях/);
+    for (const [a, b] of [[near, other], [near, binding.point], [other, binding.point]]) {
+      expectSegmentCue(step, proof.points, a, b);
+    }
+    for (const corner of [near, other]) {
+      expect(step.cues.some((cue) => cue.kind === 'angle' && vEq(cue.at, proof.points[corner]))).toBe(true);
+    }
+  }
+  expect(proof.applications.some(({ rule }) => rule === 'parallel.midpoint-transfer')).toBe(false);
+  const footNormals = proof.applications.filter(({ binding }) => binding.kind === 'perpendicular.parallel-normal');
+  expect(footNormals).toHaveLength(2);
+  for (const { binding } of footNormals) {
+    if (binding.kind !== 'perpendicular.parallel-normal') throw Error('Missing edge normal');
+    expect(binding.line.some((point) => binding.normal.includes(point))).toBe(true);
+  }
+}, 30_000);

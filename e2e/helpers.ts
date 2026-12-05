@@ -45,8 +45,8 @@ export const ON_FACE_SNAPPED = new RegExp(`^на грани ${SHOWN_NAME}: -?\\d
 /** The same, but with approximate values — this is how a switched-off snapping looks. */
 export const ON_FACE_FREE = new RegExp(`^на грани ${SHOWN_NAME}: -?\\d+\\.\\d+ по ${SHOWN_NAME}, -?\\d+\\.\\d+ по ${SHOWN_NAME}$`);
 
-/** A point on an edge: «на ребре AB, 1 : 3 от A». */
-export const ON_EDGE = new RegExp(`^на ребре ${SHOWN_NAME}, \\d+ : \\d+ от ${SHOWN_NAME}$`);
+/** A named point on an edge: «на ребре AB, AM : MB = 1 : 3». */
+export const ON_EDGE = new RegExp(`^на ребре ${SHOWN_NAME}, ${SHOWN_NAME} : ${SHOWN_NAME} = \\d+ : \\d+$`);
 
 /** The form of a name in labels and headings — for regexes in the specs. */
 export const SHOWN_NAME_PATTERN = SHOWN_NAME;

@@ -10,8 +10,7 @@ import { radEq, radMul, radSign } from '../../math/rad';
 import { factKey, stableKey } from '../claim/identity';
 import type { Claim, RuleBinding, RuleId, RuleRegistry, RuleView } from '../claim/types';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
-import { prismPremises, pyramidPremises } from './partSchemas';
-import { selectedBodyOutputs, partBindingDependencies } from './partSchemas';
+import { partBindingDependencies, prismPremises, pyramidPremises, selectedBodyOutputs, tetrahedronDiagonalFaces } from './partSchemas';
 import { incrementalParts } from './incrementalParts';
 import { prismLateralFace } from './bodyShapeFrames';
 
@@ -96,7 +95,7 @@ const bodyRegularTetrahedron = makeRule({
     dependencies: partBindingDependencies,
     outputs: selectedBodyOutputs,
     outputKinds: ['polyhedron-kind'],
-    reads: ['length-sq'],
+    reads: ['length-sq', 'square'],
   },
   family: 'definition',
   chapter: 'polyhedra',
@@ -105,8 +104,14 @@ const bodyRegularTetrahedron = makeRule({
   *bindings(view) {
     yield* requested(view, 'body.regular-tetrahedron');
   },
-  hypotheses(_snapshot, b, facts) {
+  hypotheses(snapshot, b, facts) {
     if (new Set(b.vertices).size !== 4) return null;
+    if (b.squareFaces) {
+      const faces = tetrahedronDiagonalFaces(snapshot.figure, b.vertices);
+      if (!faces || stableKey(faces) !== stableKey(b.squareFaces)) return null;
+      // Adjacent square faces share an edge. All six are connected through these adjacencies and have equal diagonals.
+      return present(faces.map((cycle) => ({ kind: 'square', cycle })), facts);
+    }
     const edges = b.vertices.flatMap((a, at) => b.vertices.slice(at + 1).map((c) => line(a, c)));
     const lengths = edges.map((edge) =>
       findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, edge) && radSign(claim.value) > 0),

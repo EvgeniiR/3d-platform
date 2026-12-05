@@ -1,7 +1,7 @@
 /** Source-bound determinant reductions for tetrahedral volume. */
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, valueInContextTex } from '../math/format';
-import { radAbs, radEq, radFromInt, radFromRat, radMul, radMulRat, radSign, radSqrtRat, type Rad } from '../math/rad';
+import { RAD_ONE, radAbs, radCmp, radEq, radFromInt, radFromRat, radMul, radMulRat, radSign, radSqrtRat, radSub, type Rad } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3, vAdd, vCentroid, vEq, vScale, vSub, vTriple } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
@@ -9,6 +9,7 @@ import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { templateNativeSlots } from '../model/templateNativeSlots';
 import { getTemplate, templateBuildContext } from '../model/templates';
 import { equalityChainTex, scaleExact, valueAnswerTex, vectorTex } from './helpers';
+import { authoredDivision, selectedDefinitionClosure } from './rules/figureSources';
 import type { Cue, Pt, SolutionStep, SolveInput, SolveOutcome } from './types';
 
 const name = (p: Pt) => escapeName(p.name);
@@ -185,11 +186,15 @@ export function coordinateTetrahedronFraction(input: SolveInput): SolveOutcome |
     );
   } else {
     if (!radEq(absoluteTripleProduct(points), magnitude)) return null;
+    const closure = selectedDefinitionClosure(scene, selected.map(({ id }) => id));
+    if (!closure) return null;
     const opposite = points.map((vertex) => {
       const face = points.filter((point) => point.id !== vertex.id);
-      return selected.find((center) => {
+      return [...positions.values()].find((center) => {
         const def = scene.points.find((record) => record.id === center.id)?.def;
         return (
+          closure.has(center.id) &&
+          authentic(center) &&
           def?.kind === 'face-center' &&
           def.definition === 'triangle-medians' &&
           def.refs.length === 3 &&
@@ -198,28 +203,56 @@ export function coordinateTetrahedronFraction(input: SolveInput): SolveOutcome |
         );
       });
     });
-    if (opposite.some((point) => !point) || new Set(opposite).size !== 4) return null;
-    const [k, l, m, n] = opposite as Pt[];
+    if (!opposite.every((point): point is Pt => !!point) || new Set(opposite).size !== 4) return null;
+    const missing = opposite.filter((point) => !chosen.has(point.id));
+    const inserted = selected.filter((point) => !opposite.some(({ id }) => id === point.id));
+    let from = opposite[0];
+    let changed: { point: Pt; share: Rad } | null = null;
+    if (missing.length !== 0) {
+      if (missing.length !== 1 || inserted.length !== 1) return null;
+      const point = inserted[0];
+      const division = authoredDivision(scene, closure, point.id);
+      if (!division) return null;
+      const other = division.a === missing[0].id ? division.b : division.b === missing[0].id ? division.a : null;
+      const anchor = opposite.find(({ id }) => id === other && chosen.has(id));
+      if (!anchor) return null;
+      const share = division.a === anchor.id ? division.t : radSub(RAD_ONE, division.t);
+      if (
+        radSign(share) <= 0 || radCmp(share, RAD_ONE) >= 0 ||
+        !vEq(point.position, vAdd(anchor.position, vScale(vSub(missing[0].position, anchor.position), share)))
+      ) return null;
+      from = anchor;
+      changed = { point, share };
+    }
+
+    const k = from;
+    const targets = changed
+      ? [missing[0], ...opposite.filter((point) => point !== k && point !== missing[0])]
+      : opposite.slice(1);
+    const [l, m, n] = targets;
+    const source = (centroid: Pt) => points[opposite.indexOf(centroid)];
+    const [fromVertex, lVertex, mVertex, nVertex] = [k, l, m, n].map(source);
+    const sumOfOtherVertices = (vertex: Pt) => points.filter((candidate) => candidate !== vertex).map(name).join('+');
     const scale = radFromRat(rat(-1n, 3n));
-    if (![l, m, n].every((center, i) => vEq(vSub(center.position, k.position), vScale(vSub(points[i + 1].position, p.position), scale))))
+    if (![l, m, n].every((center) => vEq(vSub(center.position, k.position), vScale(vSub(source(center).position, fromVertex.position), scale))))
       return null;
-    fraction = radFromRat(rat(1n, 27n));
+    fraction = radMul(radFromRat(rat(1n, 27n)), changed?.share ?? RAD_ONE);
     steps.push(
       {
         id: 'centroid-edge-vectors',
         title: tr('Векторы между центрами граней'),
         lines: [
-          `${name(k)}=\\dfrac{${name(q)}+${name(r)}+${name(end)}}{3},\\quad ${name(l)}=\\dfrac{${name(p)}+${name(r)}+${name(end)}}{3}`,
-          `${vectorTex(k, l)}=${name(l)}-${name(k)}=\\dfrac{${name(p)}-${name(q)}}{3}=-\\dfrac13${vectorTex(p, q)}`,
-          `${vectorTex(k, m)}=-\\dfrac13${vectorTex(p, r)},\\quad${vectorTex(k, n)}=-\\dfrac13${vectorTex(p, end)}`,
+          `${name(k)}=\\dfrac{${sumOfOtherVertices(fromVertex)}}{3},\\quad ${name(l)}=\\dfrac{${sumOfOtherVertices(lVertex)}}{3}`,
+          `${vectorTex(k, l)}=${name(l)}-${name(k)}=\\dfrac{${name(fromVertex)}-${name(lVertex)}}{3}=-\\dfrac13${vectorTex(fromVertex, lVertex)}`,
+          `${vectorTex(k, m)}=-\\dfrac13${vectorTex(fromVertex, mVertex)},\\quad${vectorTex(k, n)}=-\\dfrac13${vectorTex(fromVertex, nVertex)}`,
         ],
         note: tr(
           'Точка пересечения медиан делит каждую медиану в отношении 2 : 1 от вершины, поэтому её координаты — средние координаты трёх вершин. При вычитании вклады двух общих вершин сокращаются.',
         ),
         cues: [
-          arrow(p, q, 'a'),
-          arrow(p, r, 'a'),
-          arrow(p, end, 'a'),
+          arrow(fromVertex, lVertex, 'a'),
+          arrow(fromVertex, mVertex, 'a'),
+          arrow(fromVertex, nVertex, 'a'),
           arrow(k, l, 'b'),
           arrow(k, m, 'b'),
           arrow(k, n, 'b'),
@@ -229,11 +262,20 @@ export function coordinateTetrahedronFraction(input: SolveInput): SolveOutcome |
       {
         id: 'centroid-volume-fraction',
         title: tr('Доля объёма исходного тетраэдра'),
-        lines: [`\\dfrac{${volumeOf(selected)}}{${whole}}=\\left|-\\dfrac13\\right|^3=\\dfrac1{27}`],
-        note: tr(
-          'Объём каждого тетраэдра равен модулю смешанного произведения его трёх рёбер из одной вершины, делённому на 6. В отношении объёмов делители 6 сокращаются, а каждый вектор даёт множитель −1/3.',
-        ),
-        cues: answerCues,
+        lines: changed
+          ? [
+              `${vectorTex(k, changed.point)}=${valueInContextTex(changed.share, 'factor')}${vectorTex(k, l)}`,
+              `\\dfrac{${volumeOf(selected)}}{${whole}}=\\left|-\\dfrac13\\right|^3\\cdot${valueInContextTex(changed.share, 'factor')}=${radToTex(fraction)}`,
+            ]
+          : [`\\dfrac{${volumeOf(selected)}}{${whole}}=\\left|-\\dfrac13\\right|^3=\\dfrac1{27}`],
+        note: changed
+          ? tr('В отношении объёмов делители 6 сокращаются. Три вектора между центрами граней дают множитель (−1/3)³ в смешанном произведении. Деление ребра умножает один из этих векторов на соответствующую долю. Берём модуль.')
+          : tr(
+              'Объём каждого тетраэдра равен модулю смешанного произведения его трёх рёбер из одной вершины, делённому на 6. В отношении объёмов делители 6 сокращаются, а каждый вектор даёт множитель −1/3.',
+            ),
+        cues: changed
+          ? [...answerCues, arrow(k, l, 'aux'), arrow(k, changed.point, 'result'), arrow(k, m, 'result'), arrow(k, n, 'result')]
+          : answerCues,
       },
     );
   }

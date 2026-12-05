@@ -1,8 +1,11 @@
 /** Rational family acceptance uses the public loader and an independent prism relation. */
 import { expect, it } from 'vitest';
+import katex from 'katex';
 import { parseExact } from '../math/parse';
 import { RAD_ONE, radAdd, radDiv, radEq, radMul, radSquare, radSub } from '../math/rad';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { addPoint } from '../model/sceneObjects';
+import { templateScene } from '../test/scenes';
 import { yieldSweep } from '../test/sweep';
 import { solve } from './solvers';
 import { reviewedTraceInput } from './traceOptimization.testSupport';
@@ -56,6 +59,9 @@ it('proves mn/k over independent prism shares, heights, endpoint orientations an
               expect(result.solution.argument).toBe('school');
               expect(proof.applications.filter((app) => app.rule === 'section.triangle-scale')).toHaveLength(2);
               expect(result.solution.steps.every((step) => step.cues.length > 0)).toBe(true);
+              for (const { lines } of result.solution.steps) {
+                for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+              }
               expect(result.search?.outcome).toBe('checked');
             }
           await yieldSweep();
@@ -114,4 +120,39 @@ it('reads a checked prism length in either segment orientation after proving its
       ).toBe(true);
     }
   }
+});
+
+it.each([undefined, 'P'])('substitutes a translated plane equation and resolves the meeting name %s', (name) => {
+  let scene = templateScene('cube', { a: '6' });
+  const id = (name: string) => scene.points.find((point) => point.name === name)!.id;
+  scene = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'midpoint', a: id('A'), b: id('A1') } }).scene;
+  scene = addPoint(scene, { name: 'L', role: 'aux', def: { kind: 'midpoint', a: id('A'), b: id('B') } }).scene;
+  if (name) scene = addPoint(scene, { name, role: 'aux', def: { kind: 'midpoint', a: id('A'), b: id('C1') } }).scene;
+  const kind = 'segment-plane-length';
+  const input = assembleSolveInput({
+    scene,
+    taskKind: kind,
+    slots: {
+      from: [id('A')],
+      to: [id('C1')],
+      plane: { refs: [id('K'), id('A'), id('B'), id('C')], form: 'parallel-plane' },
+    },
+  });
+  const result = solve(kind, { ...input, method: 'coordinate' });
+  if (!result.ok) throw new Error(result.error);
+  const steps = result.solution.steps;
+  expect(steps.some((step) => step.id === 'line-parameter')).toBe(false);
+  const meeting = steps.find((step) => step.id === 'meeting-parameter')!;
+  expect(meeting.lines).toContain('\\left(6t\\right)-3=-3+6t=0');
+  expect(steps.find(({ id }) => id === 'plane-equation')?.lines[0]).toBe('\\alpha\\parallel (ABC),\\quad K\\in\\alpha');
+  expect(result.solution.question).toContain('α');
+  expect(meeting.defines).toBe(name ? undefined : 'M');
+  expect(meeting.cues).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: 'point', label: 'K' }),
+      expect.objectContaining({ kind: 'plane', label: 'α' }),
+      expect.objectContaining({ kind: 'point', label: name ?? 'M' }),
+    ]),
+  );
+  expect(result.solution.answerTex.startsWith(`A${name ?? 'M'} = 3\\sqrt{3}`)).toBe(true);
 });

@@ -70,6 +70,11 @@ export function trihedralCutEdges({ reference, opposite }: TrihedralCorner): Lin
   ]);
 }
 
+/** Each clipped corner uses the two consecutive outline vertices on the face across its ray. */
+export function trihedralClipBases(cut: TrihedralCut): LineRef[] {
+  return cut.reference.map((_, at) => [cut.cycle[(2 * at + 5) % 6], cut.cycle[2 * at]]);
+}
+
 /** Extend each ray past its reference vertex by the parallel, equal portion of the opposite edge.
  * Drawing and quality accounting use exactly the same three exterior vertices. */
 export function extendedCutTriangle(cut: TrihedralCut, point: (id: string) => V3): V3[] {

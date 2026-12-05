@@ -600,6 +600,14 @@ option[data-practice-wanted] {
   .practice-callout__tip {
     display: none;
   }
+  /* Keep the taught control and the drawing in view in the stacked workspace. */
+  .workspace--practice .center-tabs__actions button[data-practice-gated],
+  .workspace--practice .center-tabs__actions:not(:has(button:not([data-practice-gated]))),
+  .workspace--practice .drawing-tools__pair,
+  .workspace--practice .center-views__note,
+  .workspace--practice .proj-panel .overlay-group--flags {
+    display: none;
+  }
 }
 
 /* Guided work presents only the editor choice taught by this lesson. Command guards

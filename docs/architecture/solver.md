@@ -32,7 +32,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   entirely; an empty set would mean "erase everything" and an arithmetic step would extinguish the
   construction whose numbers it discusses. A cue set shared by several steps is declared once in the solver.
   Normalization uses the first drawing unless the proof constructs points, when only source point and body cues
-  remain; scale restoration keeps the final drawing. `solvers.test.ts` checks the rule over the corpus.
+  remain; scale restoration keeps the final drawing. A frame cue shows the coordinate axes for its step,
+  independently of the workspace's saved axis visibility. `solvers.test.ts` checks the rule over the corpus.
 - **Every step has a non-empty `note`** that explains the mathematics of that step, not the branch the
   solver took, and is bounded by a note budget in `types.ts` (the walkthrough column is ~309 px wide: a sentence fits under
   a screen of formulas). A note describes the solution on screen, not the construction in general. A step's
@@ -98,7 +99,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   and checks fresh acyclic replay; checked semantic paragraphs retain the selected route's exact corners,
   carriers and reasons before its metric continuation. Construction provenance supplies exact corner ratios through planar similarity
   (`sectionVertexRatios.ts`, `traceSimilarity.ts`, `planarRatio.ts`); every claimed vertex incidence
-  requires a displayed derivation, and unsupported claims refuse the route. Certified section and
+  requires a displayed derivation, and unsupported claims refuse the route. A directed share or the
+  entry and exit of a trace through a triangular face locates a supporting-line meeting on a finite side. Certified section and
   segment–plane measurements replay the retained construction definitions, incidences and directed shares
   from original source authority with the same point names, and segment–plane certificates also serve the geometric method, including native prism transversals cut by equal-share planes, bounded auxiliary-plane intercepts for spatial transversals and the reference plane's trace for a plane given by a parallel plane (`traceSchoolMeasurement.ts`,
   `traceSchoolContinuation.ts`, `traceReferencePlane.ts`); failed school attempts remain separate from a selected coordinate
@@ -106,6 +108,7 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   general-purpose metric tool. If the checked shares bound a base with clipped corners, it subtracts the corner
   triangles (`traceBaseProjection.ts`). Explicitly saved legacy routes and other retained boundaries continue
   with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
+  The continuation reuses verified edge shares for side vectors and trapezoid heights, and can obtain an edge’s remaining share from the horizontal trace and a point at another height. A native pyramid’s homothetic section scales its reference area.
 - **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
   through a point parallel to a line, a projection. The answer is the constructed object's sentence and
   certificate; nothing is built on reveal, the object appears on the drawing only through the explicit press
@@ -113,7 +116,9 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   `model/parallelPlans.ts`; geometric section construction uses the same checked boundary root as section measurement, without demanding an area, and the trace method keeps its own walk with checked corners where that search has no proof.
 - **Classification** (`geometry/polygonKind.ts`, `geometry/polyhedronKind.ts`) is exact (squared lengths,
   exact parallelism, zero scalar products, never a tolerance), the most specific name wins, and it selects
-  and certifies a candidate but does not supply the displayed proof; `classification/` independently proves the selected six cube face centres using a square, opposite polar arrangement, complete supporting triangular fans and midpoint edge lengths; it shares the source-bound midpoint frame with selected face-centre volumes, whose complete bipyramid partition precedes the two pyramid formulas; a selected right prism or pyramid is measured through its proved shape certificate (`rules/selectedBodies.ts`), which also lists the exterior faces once for its surface sum and names the body (a regular tetrahedron by six equal edges), while the exact hull only proposes the base. A plane that only touches the polyhedron
+  and certifies a candidate but does not supply the displayed proof. A plane through the apex and a full base chord of a pyramid gives a triangle. Coordinate classification checks
+  translated prism bases and their regularity, or certifies an octahedron’s full boundary as two pyramids over a common square or by determinant signs and Euler’s formula. The geometric
+  `classification/` independently proves the selected six cube face centres using a square, opposite polar arrangement, complete supporting triangular fans and midpoint edge lengths; it shares the source-bound midpoint frame with selected face-centre volumes, whose complete bipyramid partition precedes the two pyramid formulas; a selected right prism or pyramid is measured through its proved shape certificate (`rules/selectedBodies.ts`), which also lists the exterior faces once for its surface sum and names the body (a regular tetrahedron by six equal edges), while the exact hull only proposes the base. A plane that only touches the polyhedron
   is refused once, before any method.
 - **Measurements** are shared exact model data: `model/solidMeasures.ts` (round solids; the factor before π
   as a sum of rational multiples of square roots), `model/polyhedronMeasures.ts` (volume by a signed
@@ -121,9 +126,11 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   same numbers; the geometric method never returns a number the coordinate method would not agree with.
   The coordinate argument for a right square frustum verifies parallel homothetic bases and a perpendicular
   axis in the hull before deriving the two pyramid heights or the lateral trapezoid height.
+  Circular-base volume arguments check authored azimuths around the regular contour and across translated bases, and a tetrahedron on two cap diameters uses their signed determinant.
   The measurement task kinds take a `solid` field (the figure, a round body or a polyhedron on points)
   resolved once in `types.ts`, and a round body wearing a polyhedron-only school task is refused by one gate
-  before the proof is built. A polyhedron on points is measured over its own faces (`SolveInput.polyhedra`).
+  before the proof is built. A polyhedron on points is measured over its own faces (`SolveInput.polyhedra`). A tetrahedron with disjoint
+  corner cuts parallel to the opposite faces uses the vertices of the retained affine half-spaces to justify subtracting the cubed edge shares.
 - A polygon's area is derived in the step that prints it, once, through shared generators; faces of equal
   area are measured once and named by their ends; a step that measures several polygons tells them apart on
   the drawing (faces of one area share a colour, neighbouring groups alternate) and a face has one name in

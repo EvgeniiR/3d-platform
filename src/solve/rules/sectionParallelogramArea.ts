@@ -1,13 +1,35 @@
 /** Ordinary rhombus diagonals and the cosine-area formula from proved side lengths. */
 import { radAdd, radDiv, radFromInt, radMul, radSign, radSquare, radSub } from '../../math/rad';
 import type { Claim, Square, RuleBinding } from '../claim/types';
-import { holds } from '../claim/truth';
+import { vAdd, vEq } from '../../math/vec3';
+import { holds, resolvePoint } from '../claim/truth';
+import { factKey } from '../claim/identity';
 import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
 import { boundPremises, findClaim, makeRule, result, sameLine } from './pilotIncidence';
 const shape = (cycle: Square, property: 'parallelogram' | 'rhombus' | 'rectangle'): Claim => ({ kind: 'shape', cycle, property });
 const convex = (cycle: Square): Claim => ({ kind: 'convex-polygon', cycle });
 export const sectionRhombusDiagonals = makeRule({
   id: 'section.rhombus-diagonals',
+  backwardKinds: ['orthogonal-directions'],
+  theorem: { backwardFacts: ['convex-polygon'] },
+  *backward(view) {
+    const goal = view.goal;
+    if (goal.kind !== 'orthogonal-directions') return;
+    const { first, second } = goal;
+    const cycle: Square = [first[0], second[0], first[1], second[1]];
+    if (new Set(cycle).size !== 4 || !view.spend()) return;
+    // Rhombus diagonals share a midpoint. Screen before subscribing to the checked convex polygons.
+    const [a, b, c, d] = cycle.map((point) => resolvePoint(view.snapshot, point));
+    if (a && b && c && d && !vEq(vAdd(a, c), vAdd(b, d))) return;
+    for (const claim of view.factsOfKind?.('convex-polygon') ?? view.facts ?? []) {
+      if (!view.spend()) return;
+      if (claim.kind !== 'convex-polygon' || factKey(claim) !== factKey(convex(cycle))) continue;
+      const rhombus = shape(cycle, 'rhombus');
+      if (holds(view.snapshot, rhombus))
+        yield { binding: { kind: 'section.rhombus-diagonals', cycle }, premises: [claim, rhombus], conditions: [] };
+      return;
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 1,

@@ -9,7 +9,12 @@ type Binding = Extract<RuleBinding, { kind: 'metric.right-triangle-offset-altitu
 /** The foot may be named on a line that carries the hypotenuse: its ends then lie on that line. */
 const geometric = (b: Binding): readonly Claim[] => [
   { kind: 'noncollinear', triangle: [b.right, b.a, b.b] },
-  { kind: 'on-line', point: b.point, line: [b.a, b.right] },
+  { kind: 'on-line', point: b.point, line: b.legCarrier ?? [b.a, b.right] },
+  ...(b.legCarrier
+    ? [b.a, b.right]
+        .filter((end) => !b.legCarrier!.includes(end))
+        .map((end): Claim => ({ kind: 'on-line', point: end, line: b.legCarrier! }))
+    : []),
   { kind: 'orthogonal-directions', first: [b.right, b.a], second: [b.right, b.b] },
   { kind: 'foot-line', point: b.point, line: b.carrier ?? [b.a, b.b], foot: b.foot },
   ...(b.carrier
@@ -69,7 +74,7 @@ export const rightTriangleOffsetAltitude = makeRule({
     outputKinds: ['length-sq'],
     outputs: (binding) => [theoremLength(binding.point, binding.foot)],
     dependencies: (binding) => ({
-      points: [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? [])],
+      points: [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? []), ...(binding.legCarrier ?? [])],
       planes: [],
     }),
   },
@@ -84,7 +89,7 @@ export const rightTriangleOffsetAltitude = makeRule({
     }
   },
   bound: {
-    domain: (v, b) => !!direction(v.snapshot, [b.point, b.a]),
+    domain: (v, b) => !!direction(v.snapshot, [b.point, b.a]) && (!b.legCarrier || !!direction(v.snapshot, b.legCarrier)),
     *select(v, b) {
       const p = boundPremises(v, geometric(b));
       if (!p) return;
@@ -98,7 +103,7 @@ export const rightTriangleOffsetAltitude = makeRule({
     },
   },
   hypotheses(s, b, f) {
-    if (!direction(s, [b.point, b.a])) return null;
+    if (!direction(s, [b.point, b.a]) || (b.legCarrier && !direction(s, b.legCarrier))) return null;
     const side = (a: string, c: string) => findClaim(f, 'length-sq', (x) => sameLine(x.segment, [a, c]) && radSign(x.value) > 0);
     const u = side(b.point, b.a),
       v = side(b.right, b.b),

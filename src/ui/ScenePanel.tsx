@@ -25,7 +25,7 @@ import type { DragConstraint } from '../model/drag';
 import type { Cue } from '../solve/types';
 import type { InteractionMode } from '../app/store';
 import { selectionKey, type OperandKind, type SceneObjectSelection } from '../app/selection';
-import { Button, Segmented, Switch } from './atoms';
+import { Segmented, Switch } from './atoms';
 import { SegmentEndForm } from './SegmentEndForm';
 import { NotesButton, SceneInk, type NotesController } from './SceneInk';
 import type { InkSession } from './sceneInk';
@@ -64,8 +64,6 @@ export interface SceneController {
 export interface ScenePanelProps {
   practiceTarget?: PracticeTarget | null;
   allowPracticePick?: (hit: { kind: string; id?: string; pointIds?: readonly string[] }) => boolean;
-  /** Stops a request over several objects while the fixed lesson hides its floating strip. */
-  onStopPracticeCapture?: (() => void) | null;
   onPracticeMiss?: () => void;
   active?: boolean;
   /** Changes whenever a drawer opens or closes, or the walkthrough starts or ends: an untouched automatic frame follows it. */
@@ -429,10 +427,12 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
     viewportRef.current?.setMeasure(props.measure);
   }, [props.measure, selectedObjectsKey]);
 
+  const showProofAxes = props.stepCues?.some((cue) => cue.kind === 'coordinate-frame') ?? false;
   useEffect(() => {
-    viewportRef.current?.setFlags(drawnFlags(props.flags, props.scale));
+    const flags = drawnFlags(props.flags, props.scale);
+    viewportRef.current?.setFlags(showProofAxes ? { ...flags, axes: true } : flags);
     viewportRef.current?.setAxisUnit(props.scale.kind === 'unit' ? scaleLabelPlain(props.scale, 1) : '');
-  }, [props.flags, props.scale]);
+  }, [props.flags, props.scale, showProofAxes]);
 
   useEffect(() => {
     viewportRef.current?.setLabelScale(props.labelScale);
@@ -681,24 +681,7 @@ export function ScenePanel(props: ScenePanelProps): ReactNode {
                 }}
                 aria-label={tr('Степень раскрытия фигуры')}
               />
-            ) : props.onStopPracticeCapture ? (
-              /*
-               * The way out of a running request, where the fixed lesson can show it.
-               *
-               * Its own strip hangs over the drawing, and the lesson asks the teacher to
-               * press an object *on* the drawing — on a laptop the strip lands over the
-               * very edge the step names. The lesson's card already carries the request in
-               * words, so in the lesson the strip stays away and only its button comes
-               * here, beside the one that cancels an unfinished segment.
-               */
-              <Button practiceTarget="capture-stop" onClick={props.onStopPracticeCapture}>
-                {tr('Остановить выбор')}
-              </Button>
-            ) : props.awaitingSegmentEnd && props.allowPracticePick ? (
-              <Button practiceTarget="cancel-segment" onClick={props.onCancelSegment}>
-                {tr('Отменить отрезок')}
-              </Button>
-            ) : props.awaitingSegmentEnd ? (
+            ) : props.awaitingSegmentEnd && !props.allowPracticePick ? (
               <SegmentEndForm onSubmit={props.onFinishSegmentAt} onCancel={props.onCancelSegment} scale={props.scale} />
             ) : (
               <>

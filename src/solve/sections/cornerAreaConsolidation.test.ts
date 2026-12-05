@@ -4,7 +4,9 @@ import { templateScene } from '../../test/scenes';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { parseExact } from '../../math/parse';
 import { radAdd, radDiv, radMul, radSquare } from '../../math/rad';
+import { auxiliaryId } from '../claim/identity';
 import { replay } from '../claim/replay';
+import { stepDefinedLabels } from '../solutionLabels';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { prepareOrdinarySection } from './ordinary';
 import { SECTION_RULES } from './registry';
@@ -35,7 +37,14 @@ it.each([
         expect(result.derivation.gaps).toEqual([]);
         expect(result.solution.steps.length).toBeLessThanOrEqual(12);
         expect(result.solution.steps.every((step) => step.lines.length <= 9 && (step.note?.length ?? 0) <= 340)).toBe(true);
-        expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([]);
+        const definition = { kind: 'foot-line', point: 'A', line: ['B', 'D'] } as const;
+        const foot = auxiliaryId(definition);
+        expect(result.proof.applications.flatMap((app) => app.introduces)).toEqual([foot]);
+        expect(result.snapshot.points[foot].definition).toEqual(definition);
+        expect(result.proof.applications.some(({ binding }) => binding.kind === 'perpendicular.three' && binding.foot === foot)).toBe(true);
+        const label = result.rendered.names[foot];
+        const construction = result.solution.steps.find((step) => stepDefinedLabels(step).includes(label));
+        expect(construction?.cues.some((cue) => cue.kind === 'point' && cue.label === label)).toBe(true);
         expect(
           replay(result.snapshot, result.candidate, result.store, SECTION_RULES, { goalCorners: 0, auxiliaries: 8 }, SECTION_AUTHORITY, {
             context: graph.context,

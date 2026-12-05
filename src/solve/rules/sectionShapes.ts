@@ -16,11 +16,12 @@ import type {
   ClaimPattern,
   BackwardObligation,
 } from '../claim/types';
-import { RAD_ONE, RAD_ZERO, radAdd, radEq, radFromRat, radSign } from '../../math/rad';
+import { RAD_ONE, RAD_ZERO, radAbs, radAdd, radEq, radFromRat, radSign } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { vCross, vIsZero, vLenSq, vSub } from '../../math/vec3';
 import { boundPremises, direction, findClaim, makeRule, sameLine, result } from './pilotIncidence';
 import { directedScaleValue } from './sectionRatios';
+import { equalCutReferenceSide } from './incrementalGeometry';
 
 const convex = (cycle: Cycle): Claim => ({ kind: 'convex-polygon', cycle });
 const parallelogram = (cycle: Cycle): Claim => ({ kind: 'shape', cycle, property: 'parallelogram' });
@@ -478,10 +479,25 @@ function* shapeObligations(
 ): Iterable<BackwardObligation> {
   const proposed = proposedShapeFacts(snapshot, cycle, spend),
     seen = new Set<string>();
+  const rightCorner =
+    binding.kind === 'section.shape' && binding.property === 'rectangle' && cycle.length === 4
+      ? proposed.find(
+          (claim) =>
+            claim.kind === 'orthogonal-directions' &&
+            claim.first.some((point) => claim.second.includes(point)) &&
+            [claim.first, claim.second].every(
+              (line) => sides(cycle).some((edge) => sameLine(line, edge)) && equalCutReferenceSide(snapshot, line),
+            ),
+        )
+      : undefined;
+  const byLengths = proposed.filter((claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind));
   const variants = [
+    // The alternate corner lets two equal cuts use the original directions of their triangles.
+    // The ordinary corner and length proofs remain available independently.
+    ...(rightCorner ? [proposed.filter((claim) => claim === rightCorner || claim.kind !== 'orthogonal-directions')] : []),
     proposed,
     proposed.filter((claim) => claim.kind !== 'square' && claim.kind !== 'regular-polygon'),
-    proposed.filter((claim) => !['square', 'regular-polygon', 'equal-length', 'orthogonal-directions'].includes(claim.kind)),
+    byLengths,
     // A trapezoid is also shown by unequal bases, compared or measured, when the non-parallel legs have no proof of their own.
     proposed.filter((claim) => claim.kind !== 'not-parallel-directions'),
     proposed.filter((claim) => claim.kind !== 'not-parallel-directions' && claim.kind !== 'unequal-length'),
@@ -491,7 +507,7 @@ function* shapeObligations(
     const premises = select(facts)?.map(pattern);
     if (!premises) continue;
     // The proof without perpendicularity and equal lengths only serves a shape whose other proofs are out of reach.
-    if (seen.size && facts === variants[2]) continue;
+    if (seen.size && facts === byLengths) continue;
     const key = stableKey(premises.map(factShape));
     if (seen.has(key)) continue;
     seen.add(key);
@@ -628,12 +644,40 @@ function regularEvidence(cycle: Cycle, facts: readonly Claim[]): Claim[] | null 
     ? unique([...equalities.flatMap((equal) => equal!), ...angles.map((angle) => angle!)])
     : null;
 }
+function nonUnitSideScale(cycle: Cycle, facts: readonly Claim[], spend: () => boolean = () => true): Claim | undefined {
+  const edges = new Set(sides(cycle).map((line) => stableKey(canonicalLine(line))));
+  for (const claim of facts) {
+    if (!spend()) return;
+    if (claim.kind !== 'directed-scale' || radEq(radAbs(claim.scale), RAD_ONE) || radSign(claim.scale) === 0) continue;
+    const first = stableKey(canonicalLine(claim.first));
+    const second = stableKey(canonicalLine(claim.second));
+    if (first !== second && edges.has(first) && edges.has(second)) return claim;
+  }
+}
+
+/** A regular polygon with an odd number of sides has no parallel sides. */
+function* oddPolygonParallelPairs(cycle: Cycle): Iterable<Extract<Claim, { kind: 'parallel-directions' }>> {
+  if (cycle.length < 5 || cycle.length % 2 === 0) return;
+  const edges = sides(cycle);
+  for (let first = 0; first < edges.length; first++)
+    for (const second of edges.slice(first + 2)) {
+      if (!edges[first].some((point) => second.includes(point)))
+        yield { kind: 'parallel-directions', first: edges[first], second };
+    }
+}
+
 const KINDS: readonly SectionKindValue[] = [...PROPERTIES, 'square', 'isosceles-right-triangle', 'regular-polygon', 'polygon'];
 export const supportedSectionKind = (value: string): value is SectionKindValue => KINDS.some((kind) => kind === value);
 function classificationEvidence(cycle: Cycle, value: SectionKindValue, facts: readonly Claim[]): Claim[] | null {
   const shape = (property: SectionShapeProperty) => lookup(facts, { kind: 'shape', cycle, property });
   if (value === 'regular-polygon') return regularEvidence(cycle, facts);
   if (value === 'polygon' && cycle.length >= 5) {
+    for (const pair of oddPolygonParallelPairs(cycle)) {
+      const known = lookup(facts, pair);
+      if (known) return [known];
+    }
+    const scale = nonUnitSideScale(cycle, facts);
+    if (scale) return [scale];
     const edge = sides(cycle);
     for (let first = 0; first < edge.length; first++)
       for (let second = first + 1; second < edge.length; second++) {
@@ -682,7 +726,7 @@ export const sectionKindGoal = makeRule({
   theorem: {
     backwardEarly: true,
     outputKinds: ['section-kind', 'regular-polygon'],
-    reads: ['section-boundary', 'convex-polygon', 'equal-length', 'length-sq', 'angle'],
+    reads: ['section-boundary', 'convex-polygon', 'equal-length', 'length-sq', 'angle', 'directed-scale', 'parallel-directions'],
     forwardFacts: ['equal-length'],
     *inverse(view) {
       const goal = view.goal;
@@ -722,6 +766,23 @@ export const sectionKindGoal = makeRule({
   *backward(view) {
     const goal = view.goal;
     if (goal.kind !== 'section-kind') return;
+    if (goal.value === 'polygon' && goal.cycle.length >= 5) {
+      const boundary: Claim = { kind: 'section-boundary', plane: goal.plane, cycle: goal.cycle };
+      const binding = { kind: 'section.kind-goal' as const, plane: goal.plane, cycle: goal.cycle, value: goal.value };
+      for (const pair of oddPolygonParallelPairs(goal.cycle)) {
+        if (!view.spend()) return;
+        if (holds(view.snapshot, pair))
+          yield { binding, premises: [boundary, convex(goal.cycle), pair], conditions: [] };
+      }
+      const scale = nonUnitSideScale(goal.cycle, view.factsOfKind?.('directed-scale') ?? view.facts ?? [], view.spend);
+      if (scale) {
+        yield {
+          binding,
+          premises: [boundary, convex(goal.cycle), scale],
+          conditions: [],
+        };
+      }
+    }
     yield* shapeObligations(
       view.snapshot,
       goal.cycle,

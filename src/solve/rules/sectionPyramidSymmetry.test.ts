@@ -78,6 +78,31 @@ describe('regular pyramid lateral congruence and equal directed cevians', () => 
     const forged: ProofSnapshot = freezeSnapshot({ ...data, figure: { ...figure, apex: 'A' } });
     expect(sectionPyramidLateralCongruence.check(forged, binding, premises)).toBeNull();
   });
+  it('uses native regular-pyramid symmetry only for two proved corresponding shares', () => {
+    const binding = {
+      kind: 'section.congruent-cevians',
+      source: 'regular-pyramid',
+      firstTriangle: ['S', 'D', 'A'],
+      secondTriangle: ['S', 'C', 'B'],
+      first: 'L',
+      second: 'K',
+    } as const;
+    for (const ratio of ['1/5', '1/3', '1/2', '2/3', '4/5']) {
+      const snapshot = source(ratio),
+        t = parseExact(ratio);
+      const shares: Claim[] = [
+        { kind: 'division', point: 'L', a: 'D', b: 'S', t: radSub(RAD_ONE, t) },
+        { kind: 'division', point: 'K', a: 'S', b: 'C', t },
+      ];
+      expect(sectionCongruentCevians.check(snapshot, binding, shares)?.outputs).toEqual([
+        { kind: 'equal-length', first: ['A', 'L'], second: ['B', 'K'] },
+      ]);
+      for (const share of shares) expect(sectionCongruentCevians.check(snapshot, binding, [share])).toBeNull();
+      expect(sectionCongruentCevians.check(snapshot, { ...binding, secondTriangle: ['S', 'C', 'A'] }, shares)).toBeNull();
+      const { id: _id, ...data } = snapshot;
+      expect(sectionCongruentCevians.check(freezeSnapshot({ ...data, figure: undefined }), binding, shares)).toBeNull();
+    }
+  });
   it('sweeps strict interior shares and reversed directed carriers', () => {
     for (const t of ['1/5', '1/3', '1/2', '2/3', '4/5']) {
       const snapshot = source(t),

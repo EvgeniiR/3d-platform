@@ -18,8 +18,8 @@ import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGe
 
 const length = (segment: LineRef): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine(segment) });
 const on = (point: string, line: LineRef): ClaimPattern => ({ kind: 'on-line', point, line: canonicalLine(line) });
-const member = (point: string, plane: string): ClaimPattern => ({ kind: 'in-plane', point, plane });
-const perpendicular = (first: LineRef, second: LineRef): ClaimPattern => ({
+const member = (point: string, plane: string): Extract<Claim, { kind: 'in-plane' }> => ({ kind: 'in-plane', point, plane });
+const perpendicular = (first: LineRef, second: LineRef): Extract<Claim, { kind: 'orthogonal-directions' }> => ({
   kind: 'orthogonal-directions',
   first: canonicalLine(first),
   second: canonicalLine(second),
@@ -99,6 +99,78 @@ export function* isoscelesAreaAltitudes(view: IncrementalGeometryView): Incremen
     if (!isoscelesApex(index, vertex, base)) continue;
     const foot = yield { kind: 'acquire', request: { kind: 'midpoint', a: base[0], b: base[1], preferredName: 'M', structural: true } };
     if (foot && foot !== vertex) yield altitudeRow(triangle, vertex, foot, canonicalLine(base));
+  }
+}
+
+/** Project the vertex onto an admitted plane through the opposite side. A right angle there
+ * and three stated corner edges support a squared-area calculation without evaluating the altitude. */
+export function* projectedRightTriangleRoles(
+  snapshot: ProofSnapshot,
+  triangle: Triple,
+  spend: () => boolean,
+  requiredProjection?: string,
+): Generator<{ vertex: string; projection: string; plane: string; base: LineRef }> {
+  const index = structuralIndex(snapshot);
+  if (equilateralTriangle(index, triangle)) return;
+  const statedLengths = new Set(
+    Object.values(snapshot.sources).flatMap(({ claim }) => (claim.kind === 'length-sq' ? [factShape(claim)] : [])),
+  );
+  for (const vertex of triangle) {
+    const base = canonicalLine(triangle.filter((point) => point !== vertex) as [string, string]);
+    for (const plane of Object.keys(snapshot.planes)) {
+      if (!spend()) return;
+      if (!base.every((point) => holds(snapshot, member(point, plane)))) continue;
+      const projection = index.foot(vertex, plane);
+      if (!projection || triangle.includes(projection) || snapshot.points[projection]?.origin !== 'given') continue;
+      if (requiredProjection && projection !== requiredProjection) continue;
+      if (![vertex, ...base].every((end) => statedLengths.has(factShape(length([projection, end]))))) continue;
+      if (holds(snapshot, perpendicular([projection, base[0]], [projection, base[1]]))) yield { vertex, projection, plane, base };
+    }
+  }
+}
+
+export function* projectedTriangleAltitudes(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  if (view.snapshot().section) yield* projectedTriangleAltitudeRows(view);
+}
+
+/** Reuse the first volume argument's checked work when replacing its area calculation. */
+export function* projectedVolumeBaseAltitudes(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  if (view.context?.method !== 'volume' || view.snapshot().section) return;
+  const apex = view.requestedGoals?.().find((goal) => goal.kind === 'distance-sq')?.point;
+  if (apex) yield* projectedTriangleAltitudeRows(view, apex);
+}
+
+function* projectedTriangleAltitudeRows(view: IncrementalGeometryView, requiredProjection?: string): IncrementalGeometryCursor {
+  if (view.goal.kind !== 'triangle-area-sq' || !view.rules?.some((rule) => rule.id === 'area.projected-right-triangle')) return;
+  const snapshot = view.snapshot();
+  const triangle = view.goal.triangle;
+  const index = structuralIndex(snapshot);
+  for (const { vertex, projection, plane, base } of projectedRightTriangleRoles(snapshot, triangle, view.spend, requiredProjection)) {
+    const proposed = index.footOnLine(projection, base);
+    const foot = proposed
+      ? yield* acquireMeasureVirtualPoint(view, proposed, 'H', undefined, true)
+      : yield {
+          kind: 'acquire',
+          request: {
+            kind: 'definition',
+            definition: { kind: 'foot-line', point: projection, line: base },
+            preferredName: 'H',
+            structural: true,
+          },
+        };
+    if (!foot) continue;
+    const [a, b] = base;
+    yield row({ kind: 'area.projected-right-triangle', triangle, vertex, projection, foot, plane }, [
+      { kind: 'foot-plane', point: vertex, foot: projection, plane },
+      { kind: 'line-in-plane', line: base, plane },
+      { kind: 'foot-line', point: projection, line: base, foot },
+      perpendicular([vertex, foot], base),
+      perpendicular([projection, a], [projection, b]),
+      length(base),
+      length([vertex, projection]),
+      length([projection, a]),
+      length([projection, b]),
+    ]);
   }
 }
 
@@ -358,6 +430,26 @@ function* tetrahedra(view: IncrementalGeometryView): IncrementalGeometryCursor {
         seen.add(stableKey(binding));
         yield row(binding, baseHeightRoles(binding));
       }
+    }
+  }
+  if (view.requestedGoals?.().some(({ kind }) => kind === 'distance-sq')) {
+    const index = structuralIndex(snapshot);
+    for (const { line, ring, foot: role } of index.structure.normals) {
+      if (role !== 'centre' || ring.length !== 3 || !ring.every((vertex) => tetra.includes(vertex))) continue;
+      if (!view.spend()) return;
+      const apex = apices.find((vertex) => line.includes(vertex) && !ring.includes(vertex));
+      const plane = Object.keys(snapshot.planes).find((candidate) => ring.every((vertex) => holds(snapshot, member(vertex, candidate))));
+      const centre = index.centre(ring);
+      if (!apex || !plane || !centre) continue;
+      // The complete triangular base and its stated central axis are available before
+      // any replacement by a smaller tetrahedron. Keep all their original proof obligations.
+      const foot = yield* acquireMeasureVirtualPoint(view, centre, 'O', undefined, true, true);
+      if (!foot) continue;
+      const base = ring as Triple;
+      const binding = { kind: 'volume.base-height' as const, tetra: [apex, ...base] as const, apex, base, basePlane: plane, foot };
+      if (seen.has(stableKey(binding))) continue;
+      seen.add(stableKey(binding));
+      yield row(binding, baseHeightRoles(binding));
     }
   }
   // Scaling toward the body a tetrahedron was cut from removes divided vertices. Scaling the other way adds one, and a

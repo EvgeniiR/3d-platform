@@ -5,6 +5,7 @@ import { freezeSnapshot } from '../claim/identity';
 import { holds } from '../claim/truth';
 import type { Claim, PointRecord, RuleBinding, RuleSpec } from '../claim/types';
 import { sectionAreaParallelogram, sectionRhombusDiagonals } from './sectionParallelogramArea';
+import { sectionAreaPerpendicularDiagonals } from './sectionAreas';
 
 const point = (x: string, y: string): PointRecord => ({
   origin: 'given',
@@ -52,6 +53,35 @@ describe('checked parallelogram metric area', () => {
           expect(answer.kind).toBe('polygon-area-sq');
           if (answer.kind === 'polygon-area-sq') expect(radEq(answer.value, radMul(radSquare(q(width)), radSquare(q(height))))).toBe(true);
         }
+  });
+  it('opens a checked rhombus argument for the half-product of its diagonals', () => {
+    const snapshot = freezeSnapshot({
+      points: { A: point('0', '0'), B: point('5', '0'), C: point('8', '4'), D: point('3', '4') },
+      planes: {},
+      sources: {},
+      reservedNames: [],
+    });
+    const convex = { kind: 'convex-polygon', cycle } as const;
+    const view = {
+      snapshot,
+      points: [...cycle],
+      factsOfKind: (kind: Claim['kind']) => (kind === 'convex-polygon' ? [convex] : []),
+      spend: () => true,
+    };
+    const [area] = [...sectionAreaPerpendicularDiagonals.backward!({ ...view, goal: { kind: 'polygon-area-sq', cycle } })];
+    expect(area.binding.kind).toBe('section.area-perpendicular-diagonals');
+    const perpendicular = area.premises.find((claim) => claim.kind === 'orthogonal-directions')!;
+    const [diagonals] = [...sectionRhombusDiagonals.backward!({ ...view, goal: perpendicular })];
+    expect(diagonals.premises).toEqual([convex, { kind: 'shape', cycle, property: 'rhombus' }]);
+    expect(sectionRhombusDiagonals.check(snapshot, diagonals.binding, [convex])).toBeNull();
+    const proof = sectionRhombusDiagonals.check(snapshot, diagonals.binding, [convex, { kind: 'shape', cycle, property: 'rhombus' }]);
+    const result = sectionAreaPerpendicularDiagonals.check(snapshot, area.binding, [
+      convex,
+      proof!.outputs[0],
+      { kind: 'length-sq', segment: ['A', 'C'], value: q('80') },
+      { kind: 'length-sq', segment: ['B', 'D'], value: q('20') },
+    ]);
+    expect(result?.outputs).toEqual([{ kind: 'polygon-area-sq', cycle, value: q('400') }]);
   });
   it('derives diagonal perpendicularity only from the retained rhombus premise', () => {
     for (const [width, shear, height] of [

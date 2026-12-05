@@ -341,7 +341,7 @@ interface BindingFields {
   'angle.area-projection': { readonly first: PlaneId; readonly second: PlaneId; readonly triangle: Triple; readonly projected: Triple };
 
   'pyramid.apothem-height': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
-  'pyramid.face-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
+  'pyramid.face-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef; readonly centre?: PointId };
 
   'pyramid.stated-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
 
@@ -395,6 +395,13 @@ interface BindingFields {
   };
   'incidence.convex-triangle': { readonly triangle: Triple };
   'section.area-homothety': { readonly apex: PointId; readonly first: Cycle; readonly second: Cycle };
+  'area.projected-right-triangle': {
+    readonly triangle: Triple;
+    readonly vertex: PointId;
+    readonly projection: PointId;
+    readonly foot: PointId;
+    readonly plane: PlaneId;
+  };
   'area.triangle-homothety': { readonly apex: PointId; readonly first: Triple; readonly second: Triple };
   'section.area-parallel-bases': {
     readonly cycle: Square;
@@ -477,7 +484,12 @@ interface BindingFields {
   'position.line-in-parallel-plane': { readonly line: LineRef; readonly carrier: PlaneId; readonly plane: PlaneId };
   'position.prism-base-planes': { readonly first: PlaneId; readonly second: PlaneId };
   'position.parallel-line-plane': { readonly line: LineRef; readonly plane: PlaneId; readonly witness: PointId };
-  'position.plane-directions': { readonly first: PlaneId; readonly second: PlaneId; readonly directions: readonly [LineRef, LineRef] };
+  'position.plane-directions': {
+    readonly first: PlaneId;
+    readonly second: PlaneId;
+    readonly directions: readonly [LineRef, LineRef];
+    readonly definingTriangle?: true;
+  };
   'position.parallel-planes': { readonly first: PlaneId; readonly second: PlaneId; readonly witness: PointId };
   /** A point of a line parallel to another is not on it: `witness` of the first line is off the plane `plane` through the second. */
   'position.parallel-apart': {
@@ -614,6 +626,13 @@ interface BindingFields {
     readonly mode: 'adjacent' | 'opposite';
     readonly point: PointId;
   };
+  'section.hexagonal-prism-midlevel': {
+    readonly base: Cycle;
+    readonly upper: Triple;
+    readonly midpoints: Triple;
+    readonly basePlane: PlaneId;
+    readonly plane: PlaneId;
+  };
   'section.translated-chord-direction': TranslatedChord & { readonly plane: PlaneId };
   'section.translated-chord-intercept': TranslatedChord & { readonly through: PointId; readonly point: PointId };
   'section.parallel-chord-intercept': {
@@ -630,6 +649,13 @@ interface BindingFields {
     readonly h: PointId;
     readonly m: PointId;
   };
+  'metric.altitude-sine': {
+    readonly point: PointId;
+    readonly foot: PointId;
+    readonly at: PointId;
+    readonly reference: PointId;
+    readonly line: LineRef;
+  };
   'metric.right-triangle-offset-altitude': {
     readonly point: PointId;
     readonly a: PointId;
@@ -638,12 +664,15 @@ interface BindingFields {
     readonly foot: PointId;
     /** The line that names the foot, when it is not the line through the two ends. */
     readonly carrier?: LineRef;
+    /** The common carrier of the projected point and the first leg of the reference triangle. */
+    readonly legCarrier?: LineRef;
   };
   'section.rhombus-diagonals': { readonly cycle: Square };
   'section.area-parallelogram': { readonly cycle: Square };
   'section.area-trapezoid': { readonly cycle: Square; readonly bases: readonly [LineRef, LineRef] };
   'section.pyramid-lateral-congruence': { readonly cycle: Cycle; readonly apex: PointId; readonly centre: PointId };
   'section.congruent-cevians': {
+    readonly source?: 'regular-pyramid';
     readonly firstTriangle: Triple;
     readonly secondTriangle: Triple;
     readonly first: PointId;
@@ -716,6 +745,11 @@ interface BindingFields {
     readonly vertex: PointId;
     readonly midpoint: PointId;
   };
+  'metric.congruent-corner-cuts': {
+    readonly carriers: readonly [Triple, Triple];
+    readonly chords: readonly [LineRef, LineRef];
+  };
+  'metric.equilateral-cevians': { readonly point: PointId; readonly base: LineRef; readonly apexes: LineRef };
   'metric.affine-length': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly vertex: PointId };
   'metric.pythagoras-converse': { readonly at: PointId; readonly a: PointId; readonly b: PointId };
   'metric.isosceles-altitude': { readonly vertex: PointId; readonly a: PointId; readonly b: PointId; readonly midpoint: PointId };
@@ -758,7 +792,7 @@ interface BindingFields {
   'area.prism-faces': { readonly base: Cycle; readonly top: Cycle };
   'body.prism': { readonly base: Cycle; readonly top: Cycle; readonly basePlane: PlaneId };
   'body.pyramid': { readonly base: Cycle; readonly apex: PointId; readonly foot: PointId; readonly basePlane: PlaneId };
-  'body.regular-tetrahedron': { readonly vertices: Tetra };
+  'body.regular-tetrahedron': { readonly vertices: Tetra; readonly squareFaces?: readonly Square[] };
   'volume.bipyramid-sum': BipyramidFrame;
   'angle.line-plane-section': {
     readonly line: LineRef;
@@ -855,6 +889,7 @@ interface BindingFields {
   'construction.division': { readonly point: PointId; readonly a: PointId; readonly b: PointId; readonly t: Rad };
   'regular.centre': { readonly cycle: Cycle; readonly centre: PointId; readonly medianMidpoint?: PointId };
   'regular.radius': { readonly cycle: Cycle; readonly centre: PointId; readonly vertex: PointId; readonly sideMidpoint?: PointId };
+  'regular.hexagon-short-chords': { readonly cycle: Cycle; readonly start: PointId };
   'regular.side-altitude': { readonly cycle: Cycle; readonly vertex: PointId; readonly side: LineRef; readonly foot: PointId };
   'pyramid.height-direction': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
   'parallel.on-line': { readonly first: LineRef; readonly second: LineRef };
@@ -884,6 +919,7 @@ interface BindingFields {
   'area.base-altitude': { readonly triangle: Triple; readonly vertex: PointId; readonly foot: PointId };
   'area.right-triangle': { readonly triangle: Triple; readonly rightVertex: PointId };
   'area.equilateral': { readonly triangle: Triple };
+  'area.isosceles': { readonly triangle: Triple; readonly vertex: PointId };
   'area.heron': { readonly triangle: Triple };
   'area.common-angle': {
     readonly at: PointId;
@@ -960,6 +996,7 @@ interface BindingFields {
   'incidence.normal-projection': { readonly point: PointId; readonly foot: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'incidence.point-on-contained-line': { readonly point: PointId; readonly line: LineRef; readonly plane: PlaneId };
   'perpendicular.plane-direction': { readonly normal: LineRef; readonly line: LineRef; readonly plane: PlaneId };
+  'perpendicular.bisector-plane': { readonly ends: LineRef; readonly midpoint: PointId; readonly plane: PlaneId; readonly witnesses: Triple };
   'perpendicular.two-directions': {
     readonly line: LineRef;
     readonly first: LineRef;

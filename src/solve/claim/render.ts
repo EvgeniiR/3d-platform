@@ -13,6 +13,7 @@ import type {
 } from './schoolRenderPlanTypes';
 import { planeReference } from './planes';
 import { commonCutIntroductions } from './commonCutIntroductions';
+import { translatedBaseTrace } from './translatedBaseTrace';
 import { regularRadiusIntroductionGroup } from './regularIntroductionGroup';
 import { applicationShape, stableKey } from './identity';
 import { applicationCost } from './policy';
@@ -285,7 +286,10 @@ export function buildRenderPlan(
 }
 
 function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph: Graph): RenderGraph<Application> {
-  const { contains: sameCut } = commonCutIntroductions(snapshot, graph.applications);
+  const { contains } = commonCutIntroductions(snapshot, graph.applications);
+  const translation = translatedBaseTrace(proof);
+  const sameCut = (points: readonly string[]) =>
+    contains(points) || (!!translation && points.every((point) => translation.upper.includes(point)));
   return {
     ...graph,
     cost: proof.cost,

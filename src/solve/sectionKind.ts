@@ -124,7 +124,10 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
   // A triangle is one comparison. Larger polygons are read by opposing pairs;
   // without opposite sides, compare equal lengths and keep unmatched sides separate.
   const groups: number[][] = [];
-  if (n === 3) groups.push([0, 1, 2]);
+  if (kind.code === 'isosceles-right-triangle') {
+    const c = kind.rightAngles[0];
+    groups.push([prev(c), c]);
+  } else if (n === 3) groups.push([0, 1, 2]);
   else if (n % 2 === 0) {
     for (let i = 0; i < n / 2; i++) groups.push([i, i + n / 2]);
   } else {
@@ -147,18 +150,20 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
           : tr('Стороны {{0}} и {{1}}', indices.map(sideDisplay)),
     lines: indices.flatMap((i) => [`\\overrightarrow{${sideName(i)}}=${vecToTex(side(i))}`, `${sideName(i)}^2=${radToTex(square(i))}`]),
     note:
-      n === 3
-        ? tr(
-            'Найдём векторы сторон сечения {{0}} и квадраты их длин: по ним проверяются параллельность, равенство и перпендикулярность сторон.',
-            [region],
-          )
-        : tr('Вектор стороны — разность координат её концов; квадрат длины — сумма квадратов его координат. {{0}}', [
-            indices.length === 1
-              ? tr('Равной ей стороны среди остальных нет.')
-              : n % 2 === 0
-                ? tr('Сравниваем стороны, расположенные напротив друг друга при обходе сечения.')
-                : tr('Полученные квадраты длин равны, значит, равны и стороны.'),
-          ]),
+      kind.code === 'isosceles-right-triangle'
+        ? tr('По координатам находим векторы двух смежных сторон и квадраты их длин.')
+        : n === 3
+          ? tr(
+              'Найдём векторы сторон сечения {{0}} и квадраты их длин: по ним проверяются параллельность, равенство и перпендикулярность сторон.',
+              [region],
+            )
+          : tr('Вектор стороны — разность координат её концов; квадрат длины — сумма квадратов его координат. {{0}}', [
+              indices.length === 1
+                ? tr('Равной ей стороны среди остальных нет.')
+                : n % 2 === 0
+                  ? tr('Сравниваем стороны, расположенные напротив друг друга при обходе сечения.')
+                  : tr('Полученные квадраты длин равны, значит, равны и стороны.'),
+            ]),
     cues:
       n === 3
         ? cues
@@ -369,12 +374,31 @@ export function sectionKindSteps(polygon: readonly V3[], labels: readonly Polygo
         ]
       : [];
   const label = polygonKindLabel(kind);
+  const rightCorner = n === 3 ? kind.rightAngles[0] : undefined;
+  const rightAngleCues: Cue[] = rightCorner === undefined
+    ? []
+    : [
+        ...[prev(rightCorner), (rightCorner + 1) % n].map((other): Cue => ({
+          kind: 'segment',
+          from: polygon[rightCorner],
+          to: polygon[other],
+          label: labels[rightCorner].display + labels[other].display,
+          color: 'a',
+        })),
+        {
+          kind: 'angle',
+          at: polygon[rightCorner],
+          toward1: polygon[prev(rightCorner)],
+          toward2: polygon[(rightCorner + 1) % n],
+          color: 'b',
+        },
+      ];
   const decided: SolutionStep = {
     id: 'section-kind',
     title: tr('Вид сечения'),
     lines,
     note: tr('{{0}} Сечение {{1}} — {{2}}.', [note, region, label]),
-    cues,
+    cues: [...cues, ...rightAngleCues],
   };
   return { steps: [...sides, ...angles, decided], ...sectionKindAnswer(kind, labels), cues };
 }

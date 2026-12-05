@@ -10,7 +10,7 @@ import { definitionWitnesses } from '../definitions/declarations';
 import { structuralIndex } from '../planning/structure';
 import { centreId } from '../planning/structure/virtualPoints';
 import { sameHalfPlane } from './pilotIncidence';
-import { acquireIndexedDefinition as acquireVirtual, acquireSemanticPlane } from './incrementalObjects';
+import { acquireIndexedDefinition as acquireVirtual, acquireSemanticPlane, authoredSegmentCarrier } from './incrementalObjects';
 import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGeometryView } from './incrementalGeometry';
 
 const HALF = parseExact('1/2');
@@ -21,9 +21,10 @@ const on = (point: string, line: LineRef): ClaimPattern => ({ kind: 'on-line', p
 const length = (first: string, second: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([first, second]) });
 const parallel = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'parallel-directions', first, second });
 const perpendicular = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'orthogonal-directions', first, second });
-const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
+const row = (binding: RuleBinding, premises: readonly ClaimPattern[], eager?: true): IncrementalGeometryEvent => ({
   kind: 'row',
   obligation: { binding, premises, conditions: [] },
+  eager,
 });
 
 /**
@@ -67,32 +68,8 @@ function* lineAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
     if (holds(view.snapshot(), relation as Claim)) yield row({ kind: 'angle.lines-directions', first, second }, [relation]);
   }
   if (holds(view.snapshot(), parallel(first, second) as Extract<ClaimPattern, { kind: 'parallel-directions' }>)) return;
-  // Two diameters of an even regular base meet at its centre, where the angle between them is a central angle.
-  const index = structuralIndex(view.snapshot());
-  for (const ring of index.structure.rings) {
-    const n = ring.cycle.length,
-      diameter = (carrier: LineRef) => {
-        const at = ring.cycle.indexOf(carrier[0]),
-          other = ring.cycle.indexOf(carrier[1]);
-        return at >= 0 && other >= 0 && Math.abs(at - other) === n / 2;
-      };
-    if (!ring.stated || ![4, 6, 8, 12].includes(n) || !diameter(first) || !diameter(second) || !view.spend()) continue;
-    const proposed = index.centre(ring.cycle) ?? centreId(ring.cycle);
-    const centre = proposed ? yield* acquireVirtual(view, proposed, 'O', undefined, true) : null;
-    if (!centre) continue;
-    for (const a of first)
-      for (const b of second) {
-        if (!view.spend()) return;
-        const left = realization(view, first, centre, a, false),
-          right = realization(view, second, centre, b, false);
-        if (!left || !right || a === b) continue;
-        yield row({ kind: 'angle.lines', first, second, at: centre, a, b }, [
-          ...left,
-          ...right,
-          { kind: 'angle', target: { kind: 'rays', at: centre, first: a, second: b } },
-        ]);
-      }
-  }
+  yield* centralLineAngle(view, first, second);
+  yield* projectedSideAngle(view, first, second);
   const points = view.points();
   let realized = false;
   for (const at of points) {
@@ -152,7 +129,112 @@ function* lineAngles(view: IncrementalGeometryView): IncrementalGeometryCursor {
     }
 }
 
-function* edgeDihedrals(view: IncrementalGeometryView, useEdgeMedian: boolean): IncrementalGeometryCursor {
+/** Both named lines are diameters of one stated regular polygon, possibly written using a given division. */
+function* centralLineAngle(view: IncrementalGeometryView, first: LineRef, second: LineRef): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const index = structuralIndex(snapshot);
+  const firstDiameter = authoredSegmentCarrier(snapshot, first) ?? first;
+  const secondDiameter = authoredSegmentCarrier(snapshot, second) ?? second;
+  for (const { cycle, stated } of index.structure.rings) {
+    const apart = (a: string, b: string) => Math.abs(cycle.indexOf(a) - cycle.indexOf(b));
+    const diameter = ([a, b]: LineRef) => cycle.includes(a) && cycle.includes(b) && apart(a, b) === cycle.length / 2;
+    if (!stated || ![4, 6, 8, 12].includes(cycle.length) || !diameter(firstDiameter) || !diameter(secondDiameter)) continue;
+    if (!view.spend()) return;
+    const proposed = index.centre(cycle) ?? centreId(cycle);
+    const centre = proposed ? yield* acquireVirtual(view, proposed, 'O', undefined, true) : null;
+    if (!centre) continue;
+    const definition = view.snapshot().points[centre]?.definition;
+    const midpoint = definition && definitionWitnesses(centre, definition).find(
+      (claim) => claim.kind === 'division' && radEq(claim.t, HALF) && diameter([claim.a, claim.b]),
+    );
+    const regular: ClaimPattern = { kind: 'regular-polygon', cycle };
+    const polygonCentre: ClaimPattern = { kind: 'polygon-centre', cycle, point: centre };
+    if (midpoint?.kind === 'division') yield row({ kind: 'regular.centre', cycle, centre }, [regular, midpoint]);
+    for (const [named, full] of [[first, firstDiameter], [second, secondDiameter]] as const) {
+      yield row({ kind: 'regular.diameter-incidence', cycle, centre, diameter: full }, [regular, polygonCentre]);
+      if (!sameLine(named, full))
+        for (const point of [centre, ...full]) {
+          if (named.includes(point)) continue;
+          yield row({ kind: 'incidence.replace-carrier', point, line: named, carrier: full }, [
+            ...[point, ...named].filter((end) => !full.includes(end)).map((end) => on(end, full)),
+          ]);
+        }
+    }
+    for (const a of firstDiameter)
+      for (const b of secondDiameter) {
+        if (!view.spend()) return;
+        const gap = apart(a, b);
+        // Among the two possible angles, present the non-obtuse one directly.
+        if (a === b || 4 * Math.min(gap, cycle.length - gap) > cycle.length) continue;
+        const left = realization(view, first, centre, a, false);
+        const right = realization(view, second, centre, b, false);
+        if (!left || !right) continue;
+        const angle: ClaimPattern = { kind: 'angle', target: { kind: 'rays', at: centre, first: a, second: b } };
+        yield row({ kind: 'regular.central-angle', cycle, centre, first: a, second: b }, [regular, polygonCentre]);
+        yield row({ kind: 'angle.lines', first, second, at: centre, a, b }, [...left, ...right, angle]);
+      }
+  }
+}
+
+/** Project a named oblique subsegment onto a stated equilateral face, then use the half-side and the face diagonal. */
+function* projectedSideAngle(view: IncrementalGeometryView, first: LineRef, second: LineRef): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const index = structuralIndex(snapshot);
+  for (const [diagonal, direction] of [[first, second], [second, first]] as const) {
+    const carrier = authoredSegmentCarrier(snapshot, diagonal);
+    if (!carrier) continue;
+    for (const normal of index.structure.normals) {
+      if (!view.spend()) return;
+      if (normal.source !== 'prism-lateral' || normal.foot === 'centre' || normal.ring.length !== 3) continue;
+      const projection = normal.foot;
+      const offPlane = normal.line.find((end) => end !== projection)!;
+      if (!carrier.includes(offPlane)) continue;
+      const at = carrier.find((end) => end !== offPlane)!;
+      if (at === projection || !normal.ring.includes(at)) continue;
+      const other = normal.ring.find((end) => end !== projection && end !== at)!;
+      const side = canonicalLine([at, other]);
+      if (!holds(snapshot, parallel(direction, side) as Claim)) continue;
+      const plane = yield* acquireSemanticPlane(view, normal.ring as Triple);
+      if (!plane) continue;
+      const proposed = structuralIndex(view.snapshot()).midpoint(at, other);
+      const midpoint = proposed ? yield* acquireVirtual(view, proposed, 'M') : null;
+      if (!midpoint) continue;
+      const definition = view.snapshot().points[midpoint]?.definition;
+      const half = definition && definitionWitnesses(midpoint, definition).find(
+        (claim) => claim.kind === 'division' && radEq(claim.t, HALF) && sameLine([claim.a, claim.b], side),
+      );
+      if (half?.kind !== 'division') continue;
+      const along = realization(view, direction, at, midpoint, false);
+      const oblique = realization(view, diagonal, at, offPlane, false);
+      if (!along || !oblique) continue;
+      yield row({ kind: 'metric.division-length', point: midpoint, a: half.a, b: half.b }, [half, length(at, other)]);
+      yield row({ kind: 'metric.pythagoras', at: projection, a: at, b: offPlane }, [
+        perpendicular(normal.line, [projection, at]),
+        length(projection, at),
+        length(projection, offPlane),
+      ]);
+      yield row({ kind: 'perpendicular.three', point: offPlane, projection, foot: midpoint, plane, line: side }, [
+        { kind: 'foot-plane', point: offPlane, foot: projection, plane },
+        inside(projection, plane),
+        { kind: 'line-in-plane', line: side, plane },
+        { kind: 'foot-line', point: projection, foot: midpoint, line: side },
+      ]);
+      yield row({ kind: 'angle.right-ratio', at, a: offPlane, b: midpoint, right: midpoint }, [
+        perpendicular([midpoint, offPlane], [midpoint, at]),
+        length(at, midpoint),
+        length(at, offPlane),
+      ]);
+      const [a, b] = diagonal === first ? [offPlane, midpoint] : [midpoint, offPlane];
+      yield row({ kind: 'angle.lines', first, second, at, a, b }, [
+        ...oblique,
+        ...along,
+        { kind: 'angle', target: { kind: 'rays', at, first: a, second: b } },
+      ]);
+    }
+  }
+}
+
+function* edgeDihedrals(view: IncrementalGeometryView, medianEdge?: LineRef): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'angle' || goal.target.kind !== 'dihedral') return;
   const { edge, first, second } = goal.target;
@@ -167,11 +249,11 @@ function* edgeDihedrals(view: IncrementalGeometryView, useEdgeMedian: boolean): 
     feet.push(foot);
   }
   const pyramid = view.snapshot().figure;
-  const baseVertex = useEdgeMedian && pyramid?.kind === 'regular-pyramid' ? pyramid.base.find((point) => !edge.includes(point)) : undefined;
+  const baseVertex = medianEdge && pyramid?.kind === 'regular-pyramid' ? pyramid.base.find((point) => !medianEdge.includes(point)) : undefined;
   if (
     pyramid?.kind === 'regular-pyramid' &&
+    medianEdge &&
     baseVertex &&
-    edge.every((point) => pyramid.base.includes(point)) &&
     [first, second].includes(baseVertex) &&
     [first, second].includes(pyramid.apex) &&
     feet[0] === feet[1]
@@ -189,7 +271,7 @@ function* edgeDihedrals(view: IncrementalGeometryView, useEdgeMedian: boolean): 
     if (centre) {
       yield row({ kind: 'regular.centre', cycle: pyramid.base, centre, medianMidpoint: midpoint }, [
         { kind: 'regular-polygon', cycle: pyramid.base },
-        { kind: 'division', point: midpoint, a: edge[0], b: edge[1], t: HALF },
+        { kind: 'division', point: midpoint, a: medianEdge[0], b: medianEdge[1], t: HALF },
         { kind: 'division', point: centre, a: baseVertex, b: midpoint, t: TWO_THIRDS },
       ]);
       const [a, b] = canonicalLine([midpoint, pyramid.apex]);
@@ -432,8 +514,9 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
     far: string,
     along: string,
     realized: readonly ClaimPattern[],
+    triple: Triple = [at, far, along],
   ): Generator<IncrementalGeometryEvent, boolean, string | null> {
-    const section = yield* acquireSemanticPlane(view, [at, far, along]);
+    const section = yield* acquireSemanticPlane(view, triple);
     if (!section || section === plane) return false;
     yield row({ kind: 'angle.line-plane-section', line, plane, section, at, far, along }, [
       { kind: 'planes-perpendicular', first: section, second: plane },
@@ -445,6 +528,70 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
     ]);
     return true;
   };
+  const carrier = authoredSegmentCarrier(initial, line);
+  const seen = new Set<string>();
+  // A stated normal through the endpoint already makes the projected triangle right-angled.
+  if (view.context?.method !== 'volume') {
+    const [u, v] = carrier ?? line;
+    for (const [at, far] of [[u, v], [v, u]] as const) {
+      if (!view.spend()) return;
+      const realized = realization(view, line, at, far);
+      if (!realized || !holds(initial, { kind: 'in-plane', point: at, plane })) continue;
+      const native = index.structure.normals.find(
+        ({ line, foot, ring }) =>
+          foot !== 'centre' &&
+          foot !== at &&
+          foot !== far &&
+          line.includes(far) &&
+          ring.includes(at) &&
+          holds(initial, { kind: 'line-perp-plane', line, plane }) &&
+          holds(initial, { kind: 'in-plane', point: foot, plane }),
+      );
+      if (!native) continue;
+      const { foot } = native;
+      const upright: LineRef = [foot, far],
+        projected: LineRef = [foot, at];
+      const orthogonal = perpendicular(upright, projected);
+      yield row({ kind: 'angle.line-plane-projection', line, plane, at, far, foot }, [
+        inside(at, plane),
+        ...realized,
+        { kind: 'foot-plane', point: far, plane, foot },
+        { kind: 'angle', target: { kind: 'rays', at, first: far, second: foot } },
+      ]);
+      for (const kind of ['angle.right-tangent', 'angle.right-ratio'] as const)
+        yield row({ kind, at, a: far, b: foot, right: foot }, [orthogonal, length(foot, at), length(foot, far)], true);
+      yield row(
+        { kind: 'perpendicular.plane-direction', normal: upright, line: projected, plane },
+        [
+          { kind: 'line-perp-plane', line: upright, plane },
+          { kind: 'line-in-plane', line: projected, plane },
+        ],
+        true,
+      );
+      seen.add(stableKey([at, far, foot]));
+    }
+  }
+  // A normal edge and the diagonals of its supporting square give a perpendicular section
+  // with a right triangle at a native vertex. Its projection line needs only the square centre.
+  if (view.context?.method === 'synthetic') {
+    const inTarget = new Set(index.pointsIn(plane));
+    for (const { line: upright, foot: far, ring } of index.structure.normals) {
+      if (!view.spend()) return;
+      if (far === 'centre' || ring.length !== 4) continue;
+      const at = upright.find((point) => point !== far);
+      if (!at || !inTarget.has(at)) continue;
+      const realized = realization(view, line, at, far);
+      if (!realized || !index.structure.rings.some(({ cycle, square }) => square && cycle.every((point) => ring.includes(point))))
+        continue;
+      const vertex = ring.indexOf(far);
+      const opposite = ring[(vertex + 2) % 4];
+      const cross: LineRef = [ring[(vertex + 1) % 4], ring[(vertex + 3) % 4]];
+      if (!cross.every((point) => inTarget.has(point)) || index.foot(far, plane)) continue;
+      const centre = index.centre(ring);
+      const along = centre && (yield* acquireVirtual(view, centre, 'O', undefined, true));
+      if (along) yield* sectionRow(at, far, along, realized, [at, far, opposite]);
+    }
+  }
   // A segment perpendicular to a line of the plane stands in a perpendicular section through the foot of its far end on that line.
   // This foot comes before any blind foot on the plane: a figure point on the projection needs no foot, and the next loop reads it.
   for (const at of anchors)
@@ -463,14 +610,13 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
       };
       if (along && along !== at && along !== far) yield* sectionRow(at, far, along, realized);
     }
-  const available = [...new Set([...line, ...index.onLine(line), ...anchors, ...index.pointsIn(plane)])];
-  const seen = new Set<string>();
+  const available = [...new Set([...(carrier ?? []), ...line, ...index.onLine(line), ...anchors, ...index.pointsIn(plane)])];
   for (const atCandidate of available) {
     if (!view.spend()) return;
     if (!index.pointsIn(plane).includes(atCandidate)) continue;
     const at = yield* acquireVirtual(view, atCandidate, 'O');
     if (!at) continue;
-    for (const far of view.points()) {
+    for (const far of new Set([...(carrier ?? []), ...view.points()])) {
       if (!view.spend()) return;
       if (far === at) continue;
       const realized = realization(view, line, at, far);
@@ -482,7 +628,13 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
         length(at, far),
       ]);
       const source = view.snapshot().figure;
-      const nativeAltitude =
+      const nativeAltitude: boolean =
+        view.context?.method === 'synthetic' &&
+        source?.kind === 'regular-pyramid' &&
+        far === source.apex &&
+        source.base.includes(at) &&
+        planeTriple(view.snapshot(), plane)?.every((point) => source.base.includes(point)) === true;
+      const inverseSquareAltitude =
         source?.kind === 'regular-pyramid' &&
         source.mode === 'side-lateral-edge' &&
         source.base.length === 4 &&
@@ -496,7 +648,7 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
         holds(view.snapshot(), { kind: 'line-perp-plane', line: [placement.a, placement.b], plane }) &&
         [placement.a, placement.b].some((end) => holds(view.snapshot(), { kind: 'in-plane', point: end, plane }));
       // Keep the distance reading as a rival when a projected triangle can read its perpendicular leg directly.
-      const projectionFirst = nativeAltitude || directLeg;
+      const projectionFirst = nativeAltitude || inverseSquareAltitude || directLeg;
       if (!projectionFirst) yield distanceReading;
       const proposed = structuralIndex(view.snapshot()).foot(far, plane);
       if (!proposed)
@@ -505,7 +657,7 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
           const along = yield* acquireVirtual(view, candidate, 'O');
           if (along) yield* sectionRow(at, far, along, realized);
         }
-      let foot: string | null = proposed ? yield* acquireVirtual(view, proposed, 'H') : null;
+      let foot: string | null = proposed ? yield* acquireVirtual(view, proposed, nativeAltitude ? 'O' : 'H') : null;
       if (!foot && view.context?.method === 'volume') {
         const triple = planeTriple(view.snapshot(), plane);
         if (triple)
@@ -539,7 +691,7 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
         yield row({ kind: 'pyramid.height-direction', apex: far, centre: foot, base: plane }, [
           { kind: 'polygon-centre', point: foot, cycle: pyramid.base },
         ]);
-        if (nativeAltitude && foot !== at) yield* squarePyramidMidpointTriangle(view, pyramid.base as Square, at, far, foot);
+        if (inverseSquareAltitude && foot !== at) yield* squarePyramidMidpointTriangle(view, pyramid.base as Square, at, far, foot);
       }
       if (
         targetPlane &&
@@ -642,6 +794,16 @@ function* halfPlaneReplacements(view: IncrementalGeometryView): IncrementalGeome
       const [firstSame, secondSame] = moved === first ? [replacement, second] : [first, replacement];
       const carrier = yield* acquireSemanticPlane(view, [edge[0], edge[1], replacement]);
       if (!carrier) continue;
+      const definition = snapshot.points[moved]?.definition;
+      if (definition?.kind === 'midpoint' || definition?.kind === 'division') {
+        const side = canonicalLine([definition.a, definition.b]);
+        const endpoints = side.map((point) => inside(point, carrier));
+        if (endpoints.every((claim) => holds(view.snapshot(), claim as Claim))) {
+          const contained: ClaimPattern = { kind: 'line-in-plane', line: side, plane: carrier };
+          yield row({ kind: 'incidence.line-in-plane', line: side, plane: carrier }, endpoints);
+          yield row({ kind: 'incidence.point-on-contained-line', point: moved, line: side, plane: carrier }, [on(moved, side), contained]);
+        }
+      }
       yield row({ kind: 'angle.dihedral-half-plane', edge, first, second, firstSame, secondSame }, [
         { kind: 'angle', target: { kind: 'dihedral', edge, first: firstSame, second: secondSame } },
         inside(moved, carrier),
@@ -653,17 +815,18 @@ export function* incrementalAngleRoots(view: IncrementalGeometryView): Increment
   if (view.goal.kind === 'angle' && view.goal.target.kind === 'lines') yield* lineAngles(view);
   else if (view.goal.kind === 'angle' && view.goal.target.kind === 'line-plane') yield* linePlaneAngles(view);
   else if (view.goal.kind === 'angle' && view.goal.target.kind === 'dihedral') {
-    const figure = view.snapshot().figure;
-    // For a named dihedral, start with its actual edge. A dihedral opened by an angle of planes keeps the
-    // ordinary projection route, which can choose either half-plane and still needs the unsigned reduction.
-    const useEdgeMedian =
-      figure?.kind === 'regular-pyramid' &&
-      figure.base.length === 3 &&
-      view.goal.target.edge.every((point) => figure.base.includes(point)) &&
-      !!view.requestedGoals?.().some((goal) => goal.kind === 'angle' && goal.target.kind === 'dihedral');
-    if (!useEdgeMedian) yield* halfPlaneReplacements(view);
-    yield* edgeDihedrals(view, useEdgeMedian);
-    if (useEdgeMedian) yield* halfPlaneReplacements(view);
+    const snapshot = view.snapshot();
+    const { edge } = view.goal.target;
+    const figure = snapshot.figure;
+    const named = !!view.requestedGoals?.().some((goal) => goal.kind === 'angle' && goal.target.kind === 'dihedral');
+    // An authored subsegment keeps the question's edge and half-planes while the original base side supplies its median.
+    const subsegment = named ? authoredSegmentCarrier(snapshot, edge) : undefined;
+    const carrier = subsegment ?? edge;
+    const medianEdge = named && figure?.kind === 'regular-pyramid' && figure.base.length === 3 &&
+      carrier.every((point) => figure.base.includes(point)) ? carrier : undefined;
+    if (!medianEdge && !subsegment) yield* halfPlaneReplacements(view);
+    yield* edgeDihedrals(view, medianEdge);
+    if (medianEdge || subsegment) yield* halfPlaneReplacements(view);
   } else if (view.goal.kind === 'angle' && view.goal.target.kind === 'planes') yield* planeAngles(view);
   else if (view.goal.kind === 'length-sq') yield* translatedLengths(view);
 }

@@ -104,7 +104,7 @@ describe('regular-prism original-source volume teaching', () => {
         const root = found.proof.applications.find((app) => app.id === found.proof.root.app)!.outputs[found.proof.root.output];
         expect(root.kind === 'solid-volume-sq' && radEq(root.value, expected)).toBe(true);
         expect(outcome.solution.answerTex.split(' \\approx ')[0]).toBe(`V = ${rootValue(expected).tex}`);
-        const solution = outcome.solution;
+        const { solution, diagnostics } = outcome;
         expect(new Set(solution.steps.map((step) => step.title)).size).toBe(solution.steps.length);
         for (const step of solution.steps) expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         // The reference lists two constructions; the proof needs one constructed point (the base centre) and so stays within it.
@@ -130,27 +130,30 @@ describe('regular-prism original-source volume teaching', () => {
           if (locale === 'en') expect(step.title + step.note).not.toMatch(/[А-Яа-яЁё]/u);
         }
         // The central triangle is measured by its altitude, or, when the inscribed right angle gives it, by its two legs.
-        const altitude = found.proof.applications.find((app) => app.binding.kind === 'area.base-altitude')?.binding,
-          right = found.proof.applications.find((app) => app.binding.kind === 'area.right-triangle')?.binding;
+        const area = found.proof.applications.find(
+          ({ binding }) => binding.kind === 'area.base-altitude' || binding.kind === 'area.right-triangle',
+        );
+        if (!area) throw Error('Missing central triangle area');
+        const { binding } = area;
         const drawn: [string, string][] =
-          altitude?.kind === 'area.base-altitude'
-            ? [[altitude.vertex, altitude.foot]]
-            : right?.kind === 'area.right-triangle'
-              ? right.triangle.filter((point) => point !== right.rightVertex).map((point): [string, string] => [right.rightVertex, point])
+          binding.kind === 'area.base-altitude'
+            ? [[binding.vertex, binding.foot]]
+            : binding.kind === 'area.right-triangle'
+              ? binding.triangle.filter((point) => point !== binding.rightVertex).map((point) => [binding.rightVertex, point])
               : [];
         expect(drawn.length, 'The central triangle is measured by an altitude or by two legs').toBeGreaterThan(0);
+        const areaStep = solution.steps.find(({ id }) => diagnostics.blocks[id]?.includes(area.id))!;
         for (const [from, to] of drawn) {
           const endpoints = [found.proof.points[from], found.proof.points[to]];
           expect(
-            solution.steps.some((step) =>
-              step.cues.some(
-                (cue) =>
-                  cue.kind === 'segment' &&
-                  ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) ||
-                    (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
-              ),
+            areaStep.cues.some(
+              (cue) =>
+                cue.kind === 'segment' &&
+                cue.label &&
+                ((vEq(cue.from, endpoints[0]) && vEq(cue.to, endpoints[1])) ||
+                  (vEq(cue.from, endpoints[1]) && vEq(cue.to, endpoints[0]))),
             ),
-            'Some drawing retains the segment used by the triangle-area formula',
+            'The area step names the segment used by its triangle-area formula',
           ).toBe(true);
         }
 

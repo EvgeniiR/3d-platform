@@ -48,6 +48,10 @@ interface CornerRatio {
   steps: SolutionStep[];
   /** The kinds of the steps, for the route's cost. */
   shape: StepKind[];
+  /** Starts whose share of the whole edge is already shown before the final part-to-part conversion. */
+  closing?: { id: string; shareStarts: Pt[] };
+  /** For a classification whose construction needs the landing and its supporting relations. */
+  placement?: { step: SolutionStep; replaces?: string[] };
 }
 
 interface MissingCorner {
@@ -304,6 +308,7 @@ export function constructionRatios(
     return lettersBeforeIntroduction([...standing, ...earlier, ...steps], sceneNames).every((letter) => base.includes(letter));
   };
   for (const built of route.built) {
+    if (built.vertexIncidenceProved) continue;
     const via = built.kind === 'vertex' ? built.via : built.how;
     if (!via || (via.kind !== 'join' && via.kind !== 'parallel')) continue;
     /** An auxiliary point or a vertex the trace reaches: only the lemma about the trace, never the other tiers. */
@@ -363,17 +368,20 @@ export function constructionRatios(
       steps: SolutionStep[],
       shape: StepKind[],
       records: Pick<DerivedItem, 'similarities' | 'constructed' | 'claims'> = { constructed: constructedOf(built, how) },
+      closing?: CornerRatio['closing'],
+      placement?: CornerRatio['placement'],
     ): void => {
       placed.set(key(corner), { edge: ends, t });
       stepOf.set(key(corner), steps.at(-1)!.id);
-      ratios.push({ corner, edge: ends, t, steps, shape });
+      ratios.push({ corner, edge: ends, t, steps, shape, ...(closing ? { closing } : {}), ...(placement ? { placement } : {}) });
       derived.push({ point: corner, steps, ...records, ...(built.stepId ? { stepId: built.stepId } : {}) });
     };
 
     // 0. One lemma about the trace that drew the corner: the triangle it cuts off and the one of the segment it was drawn parallel to.
     const similar = lemmaFor(corner, ends, t, how, false);
     if (similar) {
-      accept([similar.step], similar.shape, recordsOf(similar, built, how));
+      const placement = similar.placementLines ? { step: { ...similar.step, lines: similar.placementLines } } : undefined;
+      accept([similar.step], similar.shape, recordsOf(similar, built, how), undefined, placement);
       continue;
     }
 
@@ -414,7 +422,25 @@ export function constructionRatios(
         ...route.steps.slice(0, Math.max(firstMention(route.steps, corner), 0) + 1),
         ...derivation.steps,
       ]);
-      accept([...derivation.steps, closing], [...derivation.shape, 'closing']);
+      const isSegment = (pair: [Pt, Pt], a: Pt, b: Pt) =>
+        (pair[0].id === a.id && pair[1].id === b.id) || (pair[0].id === b.id && pair[1].id === a.id);
+      const shareStarts = ends.filter((start, index) =>
+        derivation.stepClaims.some(
+          (claim) =>
+            claim.kind === 'ratio' &&
+            isSegment(claim.first, start, corner) &&
+            isSegment(claim.second, ...ends) &&
+            radEq(claim.value, index === 0 ? t : radSub(ONE, t)),
+        ),
+      );
+      const landing = derivation.symmetricLandings.find(
+        ({ point, edge }) => vEq(point.position, corner.position) && isSegment(edge, ...ends),
+      );
+      const symmetry = landing && derivation.steps.find((step) => step.id === landing.stepId);
+      const placement = landing && symmetry
+        ? { step: { ...symmetry, title: landing.title, lines: landing.lines }, replaces: [closing.id] }
+        : undefined;
+      accept([...derivation.steps, closing], [...derivation.shape, 'closing'], undefined, { id: closing.id, shareStarts }, placement);
       continue;
     }
 
@@ -484,10 +510,12 @@ function interleave(route: ConstructionRoute, result: ConstructionRatios): Solut
 /**
  * The route's steps with the proof that each trace passes through a vertex set right after the trace step that claims it
  * (with the lemmas that proof reads), and the rest of the derivation left for the caller to place after the construction.
+ * A measurement that uses trace ratios to locate its corners can place those derivations at their trace steps too.
  */
 export function withTraceVertexProofs(
   route: ConstructionRoute,
   result: ConstructionRatios,
+  placeEdgeRatios = false,
 ): { steps: SolutionStep[]; rest: ConstructionRatios } {
   const at = (item: DerivedItem) => route.steps.findIndex((step) => step.id === item.stepId);
   /** The items set early, each with the trace step it stands after: the lemmas a proof reads stand with it, where the trace has met the line they place. */
@@ -501,7 +529,10 @@ export function withTraceVertexProofs(
     early.set(item, after);
     return true;
   };
-  for (const item of result.derived) if (item.steps[0]?.id.startsWith('trace-vertex-')) need(item);
+  const earlyRatios = placeEdgeRatios && result.continuation.length === 0;
+  for (const item of result.derived) {
+    if (earlyRatios || item.steps[0]?.id.startsWith('trace-vertex-')) need(item);
+  }
   const placed = {
     ...result,
     continuation: [],
@@ -516,7 +547,7 @@ export function withTraceVertexProofs(
 /** Incidence already follows from the defining point's established membership in a parallel native edge. */
 function directVertexIncidence(input: SolveInput, route: ConstructionRoute, built: BuiltPoint): boolean {
   const via = built.via;
-  if (!via) return true;
+  if (!via || built.vertexIncidenceProved) return true;
   if (via.kind === 'join') {
     if (via.through.some((point) => vEq(point.position, built.at))) return true;
     // Two established points of the same edge define that edge's line, including its endpoints.

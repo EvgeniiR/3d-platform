@@ -5,7 +5,7 @@ import { RAD_ZERO, RAD_ONE, radFromInt, radNeg } from '../math/rad';
 import { parseExact } from '../math/parse';
 import { vAdd, vEq, vScale } from '../math/vec3';
 import { polygonAreaVector } from '../geometry/section';
-import { LIBRARY } from '../tasks/library';
+import { LIBRARY, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
 import { CoordinateOperations, replayCoordinateOperations } from './coordinateOperations';
@@ -188,4 +188,157 @@ describe('structural coordinate measures', () => {
       setAppLocale('ru');
     }
   });
+});
+
+function measureCoordinates(kind: 'solid-volume' | 'solid-surface-area', vertices: readonly (readonly [string, number, number, number])[]) {
+  const task: LibraryTask = {
+    id: 'authored-solid',
+    title: 'Solid from coordinates',
+    statement: 'Measure the solid from its vertex coordinates.',
+    template: { id: 'empty', params: {} },
+    kind,
+    slots: {},
+    vertices: vertices.map(([name, x, y, z]) => ({ name, x: String(x), y: String(y), z: String(z) })),
+  };
+  const { input } = libraryInput(task);
+  const result = solve(kind, { ...input, method: 'coordinate' });
+  if (!result.ok) throw Error(result.error);
+  expect(
+    replayCoordinateOperations(
+      result.solution.coordinateOperations!,
+      result.solution.steps.map((step) => step.id),
+      input,
+    ),
+  ).toBe(true);
+  return result.solution;
+}
+
+it('establishes each pair of translated prism vertices before using the base and height', () => {
+  const base = [
+    ['A', 0, 0, 0],
+    ['B', 4, 0, 0],
+    ['C', 6, 2, 0],
+    ['D', 4, 5, 0],
+    ['E', 1, 6, 0],
+    ['F', -1, 3, 0],
+  ] as const;
+  for (const [xOffset, yOffset, h] of [
+    [2, -1, 5],
+    [-1, 3, 4],
+    [-2, 3, -5],
+  ]) {
+    const solution = measureCoordinates('solid-volume', [
+      ...base,
+      ...base.map(([name, x, y, z]): [string, number, number, number] => [name + '1', x + xOffset, y + yOffset, z + h]),
+    ]);
+    const translation = solution.steps.find((step) => step.id === 'polyhedron-prism-translation')!;
+    const used = solution.steps.find((step) => step.id === 'polyhedron-base-area')!;
+    expect(solution.steps.indexOf(translation)).toBeLessThan(solution.steps.indexOf(used));
+    expect(translation.lines).toHaveLength(6);
+    for (const [name] of base) expect(translation.lines.some((line) => line.includes(`\\overrightarrow{${name}${name}_{1}}`))).toBe(true);
+    expect(translation.cues.filter((cue) => cue.kind === 'vector')).toHaveLength(6);
+    expect(used.lines.join(' ')).not.toContain('vmatrix');
+    expect(solution.steps.find((step) => step.id === 'polyhedron-base-area-value')?.lines.join(' ')).not.toContain('sqrt');
+    expect(used.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(['AC', 'AD', 'AE']);
+    expect(solution.answerTex).toBe(`V = ${29 * Math.abs(h)}`);
+  }
+});
+
+it('measures coordinate frustum faces with one cross product and names them in the sum', () => {
+  const solution = measureCoordinates('solid-surface-area', [
+    ['A', 0, 0, 0],
+    ['B', 6, 0, 0],
+    ['C', 0, 8, 0],
+    ['D', 0, 0, 4],
+    ['E', 3, 0, 4],
+    ['F', 0, 4, 4],
+  ]);
+  const boundary = solution.steps.find((step) => step.id === 'polyhedron-supporting-planes')!;
+  expect(boundary.lines).toEqual([
+    'ABC:\\quad z\\geq0',
+    'ABED:\\quad y\\geq0',
+    'BCFE:\\quad 4x+3y+3z-24\\leq0',
+    'ACFD:\\quad x\\geq0',
+    'DEF:\\quad z-4\\leq0',
+  ]);
+  expect(boundary.cues).toHaveLength(5);
+  expect(boundary.note).toContain('Каждое ребро принадлежит двум указанным граням');
+  const measurements = solution.steps.filter((step) => step.id.startsWith('polyhedron-face-areas'));
+  expect(measurements).toHaveLength(5);
+  expect(solution.coordinateOperations?.operations).toHaveLength(1);
+  expect(solution.coordinateOperations?.areaMeasures).toHaveLength(5);
+  for (const [face, sides] of [
+    ['ABC', ['AB', 'AC']],
+    ['ABED', ['AB', 'DE', 'AD']],
+    ['BCFE', ['BC', 'EF', 'BE']],
+    ['ACFD', ['AC', 'DF', 'AD']],
+    ['DEF', ['DE', 'DF']],
+  ] as const) {
+    const step = measurements.find((item) => item.title.endsWith(face))!;
+    expect(step.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(sides);
+    for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+    expect(step.lines.reduce((count, line) => count + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
+  }
+  const sum = solution.steps.at(-1)!;
+  expect(sum.cues.flatMap((cue) => (cue.kind === 'polygon' ? [cue.label] : []))).toEqual(
+    expect.arrayContaining(['ABC', 'ABED', 'BCFE', 'ACFD', 'DEF']),
+  );
+  expect(sum.lines.join(' ')).toContain('S_{BCFE}');
+  expect(solution.answerTex).toContain('72+6\\sqrt{34}');
+});
+
+it('restores the whole box and subtracts its three clipped triangles', () => {
+  const vertices = [
+    ['B', 6, 0, 0],
+    ['C', 6, 6, 0],
+    ['D', 0, 6, 0],
+    ['A1', 0, 0, 6],
+    ['B1', 6, 0, 6],
+    ['C1', 6, 6, 6],
+    ['D1', 0, 6, 6],
+    ['K', 2, 0, 0],
+    ['L', 0, 3, 0],
+    ['M', 0, 0, 4],
+  ] as const;
+  for (const { source, answer, triangles, full } of [
+    { source: vertices, answer: '203+\\sqrt{61}', triangles: ['3', '4', '6'], full: '216' },
+    {
+      source: vertices.map(([name, x, y, z]): [string, number, number, number] => ['P' + name, 7 - z, x - 3, y + 5]),
+      answer: '203+\\sqrt{61}',
+      triangles: ['3', '4', '6'],
+      full: '216',
+    },
+    {
+      source: vertices.map(([name, x, y, z]): [string, number, number, number] => [name, 2 * x, y, z]),
+      answer: '340+2\\sqrt{34}',
+      triangles: ['6', '6', '8'],
+      full: '360',
+    },
+  ]) {
+    const solution = measureCoordinates('solid-surface-area', source);
+    const restore = solution.steps.find((step) => step.id === 'polyhedron-restore-box')!;
+    expect(restore.defines).toBe('O');
+    expect(restore.cues.some((cue) => cue.kind === 'point' && cue.label === 'O')).toBe(true);
+    const subtraction = solution.steps.find((step) => step.id === 'polyhedron-removed-box-area')!;
+    expect(subtraction.cues.filter((cue) => cue.kind === 'polygon' && cue.label?.startsWith('O'))).toHaveLength(3);
+    const areas = subtraction.lines
+      .filter((line) => line.startsWith('S_{O'))
+      .map((line) => line.split('=').at(-1))
+      .sort();
+    expect(areas).toEqual(triangles);
+    expect(subtraction.lines.some((line) => line.startsWith('S_0') && line.endsWith('=' + full))).toBe(true);
+    expect(solution.coordinateOperations?.operations).toHaveLength(1);
+    const newFace = solution.steps.find((step) => step.id === 'polyhedron-cut-box-face')!.cues[0];
+    expect(solution.steps.at(-1)?.cues).toContainEqual(newFace);
+    expect(solution.answerTex).toContain(answer);
+    for (const step of solution.steps) {
+      expect(step.lines.reduce((count, line) => count + 1 + (line.match(/\\\\/g)?.length ?? 0), 0)).toBeLessThanOrEqual(9);
+      for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+    }
+  }
+
+  const sheared = vertices.map(([name, x, y, z]): [string, number, number, number] => [name, x + y, y, z]);
+  const fallback = measureCoordinates('solid-surface-area', sheared);
+  expect(fallback.steps.some((step) => step.id === 'polyhedron-restore-box')).toBe(false);
+  expect(fallback.steps.some((step) => step.id === 'polyhedron-supporting-planes')).toBe(true);
 });

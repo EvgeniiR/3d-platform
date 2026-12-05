@@ -3,7 +3,7 @@ import { RAD_ONE, radSign, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import type { Cycle, LineRef } from '../claim/types';
 import { nativeParallelFacts } from './sourceNativeDirectionClosure';
-import { TraceBoundaryBuilder, parallel } from './traceBoundaryBuilder';
+import { TraceBoundaryBuilder, contained, parallel } from './traceBoundaryBuilder';
 
 export function extendSectionTraceVertexRightTriangle(g: TraceBoundaryBuilder, cycle: Cycle): void {
   if (cycle.length !== 4) return;
@@ -33,5 +33,37 @@ export function extendSectionTraceVertexRightTriangle(g: TraceBoundaryBuilder, c
         g.s.add({ kind: 'metric.pythagoras', at, a: vertex, b: point }, [length(side), length(leg), angle]);
       }
     }
+  }
+}
+
+/** A cut along a native face diagonal and a normal edge has a right corner from the face declaration. */
+export function extendNativeDiagonalRightAngle(g: TraceBoundaryBuilder, cycle: Cycle): void {
+  if (cycle.length !== 4) return;
+  let facts: ReturnType<typeof nativeParallelFacts> | undefined;
+  for (const [index, start] of cycle.entries()) {
+    const end = cycle[(index + 1) % cycle.length];
+    const face = g.native.find(
+      (ring) => ring.length === 4 && ring.includes(start) && ring[(ring.indexOf(start) + 2) % 4] === end,
+    );
+    if (!face) continue;
+    const plane = g.facePlane(face);
+    const adjacent: LineRef[] = [
+      [start, cycle[(index + 3) % 4]],
+      [end, cycle[(index + 2) % 4]],
+    ];
+    facts ??= nativeParallelFacts(g);
+    const perpendicular = facts.find(
+      (claim) =>
+        claim.kind === 'line-perp-plane' &&
+        claim.plane === plane &&
+        adjacent.some((side) => claim.line.every((point) => side.includes(point))),
+    );
+    if (!perpendicular || perpendicular.kind !== 'line-perp-plane') continue;
+    const line = g.contain([start, end], plane);
+    g.s.add({ kind: 'perpendicular.plane-direction', normal: perpendicular.line, line, plane }, [
+      perpendicular,
+      contained(line, plane),
+    ]);
+    return;
   }
 }

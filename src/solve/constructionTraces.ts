@@ -18,8 +18,9 @@ import { displayName, escapeName, plainName, valueInContextTex } from '../math/f
 import { parseExact } from '../math/parse';
 import { RAD_ONE, radAdd, radEq, radIsZero, radSign, radSub } from '../math/rad';
 import { beyondEdge, type V3, vAdd, vCross, vDot, vEq, vIsZero, vMid, vScale, vSub } from '../math/vec3';
-import type { Plane } from '../geometry/section';
+import { planeFromPoints, type Plane } from '../geometry/section';
 import type { FigureFace } from '../model/figure';
+import { faceName } from '../model/sceneNames';
 import type { PointDef } from '../model/types';
 import {
   constructionContext,
@@ -36,7 +37,7 @@ import { planeOfSlot } from './givenPlane';
 import { nameLabel, sectionLabels, type PolygonLabel } from './helpers';
 import { planeLabel } from './planeNames';
 import { standardSections, type StandardSection } from './standardSections';
-import { faceView } from './stepViews';
+import { faceView, lookAcross } from './stepViews';
 import { pointNamesIn } from './tracePrimitives';
 import { withVertexProofs } from './sectionVertexRatios';
 import { TRACE_VERTEX_UNSUPPORTED } from './traceTypes';
@@ -63,10 +64,26 @@ function isSide(face: FigureFace, a: Pt, b: Pt): boolean {
 
 const CHOOSE_COORDINATE = tr('Выберите координатно-векторный метод.');
 
+interface SectionCorner {
+  position: V3;
+  label: PolygonLabel;
+}
+
+type SectionChord = readonly [SectionCorner, SectionCorner];
+
+const chordCue = ([from, to]: SectionChord): Cue => ({
+  kind: 'segment',
+  from: from.position,
+  to: to.position,
+  color: 'b',
+  label: from.label.display + to.label.display,
+});
+
 /** The auxiliary plane's polygon: a face of the figure or the section of the figure by that plane. */
 interface AuxPlane {
   face?: FigureFace;
   standardSection?: true;
+  midpointOf?: SectionChord;
   search?: SolveOutcome['search'];
   steps: SolutionStep[];
   polygon: V3[];
@@ -116,6 +133,8 @@ interface SectionPremise {
   reason: string;
   /** The clause that finishes the note, after the line has been named. */
   plane: string;
+  chord?: SectionChord;
+  bisectsChord?: boolean;
 }
 
 /**
@@ -153,14 +172,20 @@ function sectionPremise(
     const from = at.find((entry) => entry.id === def.a);
     const to = at.find((entry) => entry.id === def.b);
     if (!from || !to) return null;
+    const ends = [from, to] as const;
     const chord = `${from.label.display}${to.label.display}`;
+    const midpoint = def.kind === 'midpoint' && vEq(vMid(from.position, to.position), point.position);
     const figure = input.scene && input.faces ? readFigure(input.scene, input.faces) : null;
     const isEdge = figure
       ? edgesOf(figure).some(([p, q]) => (p === from.index && q === to.index) || (p === to.index && q === from.index))
       : false;
     return {
       tex: `${ownTex}\\in ${from.label.tex}${to.label.tex}`,
-      reason: tr('{{0}} лежит на {{1}} {{2}}', [own, isEdge ? tr('ребре') : tr('прямой'), chord]),
+      reason: midpoint
+        ? tr('{{0}} — середина отрезка {{1}}', [own, chord])
+        : tr('{{0}} лежит на {{1}} {{2}}', [own, isEdge ? tr('ребре') : tr('прямой'), chord]),
+      chord: ends,
+      bisectsChord: midpoint,
       plane: tr(
         'прямые {{0}} и {{1}} задают плоскость диагонального сечения {{2}}, а через прямую и не лежащую на ней точку проходит единственная плоскость.',
         [chord, lineName, section.name.display],
@@ -190,6 +215,8 @@ function sectionPremise(
             chord,
           ]),
       plane: tr('{{0}} и {{1}} лежат в диагональном сечении {{2}}.', [chord, lineName, section.name.display]),
+      chord: [first, second],
+      bisectsChord: true,
     };
   }
   return null;
@@ -249,11 +276,16 @@ function diagonalSectionPlane(
             { kind: 'polygon', points: [...section.vertices], color: 'aux' },
             cues.point,
             cues.line,
+            ...(premise.chord ? [chordCue(premise.chord)] : []),
           ],
-          view: faceView(given.plane.normal, section.name.display, section.vertices[0]),
+          view: lookAcross(given.plane.normal, tr('на плоскость сечения {{0}}', [section.name.display]), section.vertices[0], {
+            full: tr('диагональное сечение {{0}}', [section.name.display]),
+            short: section.name.display,
+          }),
         },
       ],
       standardSection: true,
+      midpointOf: premise.bisectsChord ? premise.chord : undefined,
       polygon: [...section.vertices],
       labels: section.indices.map((index) => labels[index]),
       plane: given.plane,
@@ -396,18 +428,104 @@ function solveLineTraces(input: SolveInput): SolveOutcome {
   const aux = auxiliaryPlane(input, context.faces, built.point, built.line, built.ends, 'α');
   if ('error' in aux) return { ok: false, error: aux.error, search: aux.search };
   if (!built.ends.every((end) => onBoundary(aux.polygon, end.position))) return { ok: false, error: MISMATCH, search: aux.search };
+  const steps = endsAreSide(built, aux.polygon) ? stepsOfTheLine(aux.steps, built) : aux.steps;
+  const located = withParallelSideLanding(input, built, [...steps, parallelInLine(built, aux)]);
   return {
     ok: true,
     search: aux.search,
     solution: {
       question: getTaskSpec('construct-parallel-line').title,
-      steps: [...(endsAreSide(built, aux.polygon) ? stepsOfTheLine(aux.steps, built) : aux.steps), parallelInLine(built, aux)],
+      steps: located,
       answerText: built.answerText,
       answerTex: built.answerTex,
       cues: lineCues(built),
       warnings: [],
     },
   };
+}
+
+/** A parallel to a face diagonal through an interior point meets the opposite side inside its triangle. */
+function withParallelSideLanding(input: SolveInput, built: LineConstruction, steps: SolutionStep[]): SolutionStep[] {
+  const { point, context, ends, line } = built;
+  const end = ends.find((candidate) => !vEq(candidate.position, point.position));
+  const def = input.scene?.points.find(({ id }) => id === point.id)?.def;
+  if (!end || !def || (def.kind !== 'midpoint' && def.kind !== 'ratio')) return steps;
+  if (!ends.some((candidate) => vEq(candidate.position, point.position))) return steps;
+  const figure = readFigure(input.scene, input.faces ?? []);
+  if (!figure || !['cube', 'box', 'parallelepiped'].includes(figure.templateId)) return steps;
+  const [a, b] = line;
+  const otherFace = context.faces.find((face) => face.ids.length === 4 && face.ids.includes(a.id) && face.ids.includes(b.id) && !isSide(face, a, b));
+  if (!otherFace) return steps;
+  const reference = planeFromPoints(otherFace.positions[0], otherFace.positions[1], otherFace.positions[2]);
+  if (!reference) return steps;
+  const points = new Map((input.allPoints ?? []).map((candidate) => [candidate.id, candidate]));
+  for (const face of context.faces) {
+    const indexA = face.ids.indexOf(def.a);
+    const indexB = face.ids.indexOf(def.b);
+    if (face === otherFace || face.ids.length !== 4 || indexA < 0 || indexB < 0 || (indexA - indexB) % 2 === 0) continue;
+    const support = planeFromPoints(face.positions[0], face.positions[1], face.positions[2]);
+    if (!support || !vIsZero(vCross(support.normal, reference.normal))) continue;
+    for (const [first, middle] of [[indexA, indexB], [indexB, indexA]]) {
+      const last = (first + 2) % 4;
+      const x = points.get(face.ids[first]);
+      const y = points.get(face.ids[middle]);
+      const z = points.get(face.ids[last]);
+      if (!x || !y || !z || !vIsZero(vCross(vSub(z.position, x.position), vSub(b.position, a.position)))) continue;
+      if (!onBoundary([y.position, z.position], end.position) || vEq(end.position, y.position) || vEq(end.position, z.position)) continue;
+      const [firstName, middleName, lastName, pointName, endName] = [x, y, z, point, end].map(({ name }) => nameLabel(name));
+      const traceTex = pointName.tex + endName.tex;
+      const edgeTex = middleName.tex + lastName.tex;
+      const diagonal = firstName.tex + lastName.tex;
+      const landing = `${traceTex}\\cap ${edgeTex}=${endName.tex}`;
+      const shownStep = steps.findIndex(({ lines }) => lines.includes(landing));
+      if (shownStep < 0) continue;
+      const shown = steps[shownStep];
+      const referenceName = planeLabel(otherFace.positions, input) ?? joined(sectionLabels(otherFace.positions, input.allPoints ?? []));
+      const supportName = planeLabel(face.positions, input) ?? joined(sectionLabels(face.positions, input.allPoints ?? []));
+      const sourcePrefix = `\\alpha\\cap(${referenceName.tex})=`;
+      const referenceStep = steps.findIndex(({ lines }) => lines.some((line) => line.startsWith(sourcePrefix)));
+      return steps.map((step, index) => {
+        if (index === referenceStep && index < shownStep) return {
+          ...step,
+          note: tr(
+            'Плоскость α отличается от плоскости грани {{0}}: она содержит {{1}} на противоположной параллельной грани {{2}}. Поэтому общая для этих плоскостей прямая {{3}} и есть след.',
+            [referenceName.display, pointName.display, supportName.display, displayName(a.name) + displayName(b.name)],
+          ),
+        };
+        if (step.id === 'parallel-in-plane') return {
+          ...step,
+          note: tr(
+            'Через {{0}} проходит единственная прямая, параллельная {{1}}. Она содержит сторону {{2}} сечения. Луч {{2}} пересекает опорную плоскость соседней грани в точке {{3}} на ребре {{4}}, поэтому дальше лежит вне фигуры.',
+            [pointName.display, displayName(a.name) + displayName(b.name), pointName.display + endName.display, endName.display, middleName.display + lastName.display],
+          ),
+        };
+        if (index !== shownStep) return step;
+        return {
+        ...shown,
+        lines: [
+          ...shown.lines.map((line) => line === landing ? `${traceTex}\\parallel ${diagonal},\\quad ${endName.tex}\\in[${edgeTex}]` : line),
+        ],
+        note: tr(
+          'Следы на параллельных гранях параллельны. Диагонали {{0}} и {{1}} соответствуют друг другу, поэтому след через {{2}} параллелен {{1}}. В треугольнике {{3}} эта параллель из внутренней точки стороны {{4}} пересекает сторону {{5}} внутри отрезка.',
+          [
+            displayName(a.name) + displayName(b.name),
+            firstName.display + lastName.display,
+            pointName.display,
+            firstName.display + middleName.display + lastName.display,
+            firstName.display + middleName.display,
+            middleName.display + lastName.display,
+          ],
+        ),
+        cues: [
+          ...shown.cues,
+          { kind: 'segment', from: x.position, to: z.position, label: firstName.display + lastName.display, color: 'b', dashed: true },
+          { kind: 'segment', from: y.position, to: z.position, label: middleName.display + lastName.display, color: 'a' },
+        ],
+        };
+      });
+    }
+  }
+  return steps;
 }
 
 /**
@@ -615,6 +733,81 @@ function diagonalProjectionExtension(aux: AuxPlane, built: ProjectionConstructio
   };
 }
 
+/**
+ * The known midpoint and the two given lines can be sides of one triangle. Its other midpoint
+ * then constructs the image on the finite trace segment.
+ */
+function midpointProjection(aux: AuxPlane, built: ProjectionConstruction, trace: SectionChord, face: FigureFace, input: SolveInput) {
+  const chord = aux.midpointOf;
+  if (!chord) return null;
+  const tip = chord.find((corner) => trace.some(({ position }) => vEq(corner.position, position)));
+  if (!tip) return null;
+  const first = chord[0] === tip ? chord[1] : chord[0];
+  const last = vEq(tip.position, trace[0].position) ? trace[1] : trace[0];
+  const [a, b] = built.direction;
+  if (
+    !((vEq(first.position, a.position) && vEq(last.position, b.position)) ||
+      (vEq(first.position, b.position) && vEq(last.position, a.position))) ||
+    !vEq(vMid(tip.position, last.position), built.image.position)
+  )
+    return null;
+
+  const point = nameLabel(built.point.name);
+  const image = nameLabel(built.image.name);
+  const side = joined(trace.map(({ label }) => label));
+  const source = joined(chord.map(({ label }) => label));
+  const triangle = joined([last.label, first.label, tip.label]);
+  const parallel = joined([nameLabel(a.name), nameLabel(b.name)]);
+  const targetFace = planeLabel(face.positions, input)?.display ?? faceName(built.scene, face.ids);
+  return {
+    line: `${tip.label.tex}${image.tex}=${image.tex}${last.label.tex},\\quad ${image.tex}\\in[${side.tex}]`,
+    note: tr(
+      'В треугольнике {{0}} возьмём середину {{1}} стороны {{2}}. Точка {{3}} — середина {{4}}, поэтому {{3}}{{1}} — средняя линия, параллельная {{5}}. Значит, {{1}} лежит на прямой проектирования и на отрезке {{2}} грани {{6}}.',
+      [triangle.display, image.display, side.display, point.display, source.display, parallel.display, targetFace],
+    ),
+    cue: chordCue(chord),
+  };
+}
+
+/** In a native parallelogram face, the opposite side gives the parallel through the source vertex. */
+function oppositeProjectionEdge(input: SolveInput, aux: AuxPlane, built: ProjectionConstruction, trace: SectionChord) {
+  const { point, image, direction: [a, b] } = built;
+  const face = aux.face;
+  if (
+    !face ||
+    face.ids.length !== 4 ||
+    built.surface?.kind !== 'vertex' ||
+    !trace.some(({ position }) => vEq(position, image.position)) ||
+    new Set([a.id, b.id, point.id, image.id]).size !== 4 ||
+    !isSide(face, a, b) ||
+    !isSide(face, point, image) ||
+    !input.faces
+  )
+    return null;
+  const figure = readFigure(input.scene, input.faces);
+  if (figure?.templateId !== 'cube' && figure?.templateId !== 'box' && figure?.templateId !== 'parallelepiped') return null;
+
+  const edge = joined([nameLabel(point.name), nameLabel(image.name)]);
+  const parallel = joined([nameLabel(a.name), nameLabel(b.name)]);
+  return {
+    line: `${edge.tex}\\parallel ${parallel.tex},\\quad \\ell=\\overleftrightarrow{${edge.tex}}`,
+    note:
+      (figure.templateId === 'cube'
+        ? tr('В квадрате {{0}} противоположные стороны {{1}} и {{2}} параллельны.', [aux.name.display, edge.display, parallel.display])
+        : tr('Грань {{0}} — параллелограмм. Её противоположные стороны {{1}} и {{2}} параллельны.', [
+            aux.name.display,
+            edge.display,
+            parallel.display,
+          ])) +
+      ' ' +
+      tr('Поэтому прямая проектирования — {{0}}. Она встречает след {{1}} в вершине {{2}}, искомой проекции.', [
+        edge.display,
+        joined(trace.map(({ label }) => label)).display,
+        displayName(image.name),
+      ]),
+  };
+}
+
 function solveProjectionTraces(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
@@ -667,7 +860,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
       ok: false,
       search: aux.search,
       error: tr(
-        'Метод следов не строит эту проекцию: плоскость через {{0}} и прямую {{1}}{{2}} не режет грань {{3}}, и следа на плоскости проекции нет. {{4}}',
+        'Методу следов нужен отрезок пересечения плоскости через {{0}} и прямую {{1}}{{2}} с гранью {{3}}. На самой грани такого отрезка нет. {{4}}',
         [displayName(point.name), displayName(a.name), displayName(b.name), planeName, CHOOSE_COORDINATE],
       ),
     };
@@ -710,28 +903,42 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
     ]);
   }
 
+  const outside = inProjection(a.position) ? b : a;
+  if (inProjection(outside.position)) return { ok: false, error: MISMATCH, search: aux.search };
+  const outsideTex = escapeName(outside.name);
+  const traceEnds: SectionChord = [
+    { position: from, label: aux.labels[sideIndex] },
+    { position: to, label: aux.labels[(sideIndex + 1) % aux.polygon.length] },
+  ];
   const traceStep: SolutionStep = {
     id: 'trace-on-plane',
     title: tr('След на плоскости проекции'),
-    lines: [`${aux.how.tex}\\cap${planeTex(given)}=${trace.tex}`],
-    note: tr('Точки {{0}} и {{1}} лежат в обеих плоскостях. Поэтому прямая {{2}} — линия их пересечения.', [
-      aux.labels[sideIndex].display,
-      aux.labels[(sideIndex + 1) % aux.polygon.length].display,
-      trace.display,
-    ]),
-    cues: [auxCue, projectionCue, traceCue],
+    lines: [
+      `${outsideTex}\\in${aux.how.tex},\\quad ${outsideTex}\\notin${planeTex(given)}`,
+      `${aux.how.tex}\\cap${planeTex(given)}=${trace.tex}`,
+    ],
+    note: tr(
+      'Точка {{0}} лежит в плоскости {{1}} и вне плоскости {{2}}, поэтому плоскости различны. Точки {{3}} и {{4}} общие, значит, прямая {{5}} — их пересечение.',
+      [displayName(outside.name), aux.how.display, planeName, traceEnds[0].label.display, traceEnds[1].label.display, trace.display],
+    ),
+    cues: [auxCue, projectionCue, traceCue, { kind: 'point', at: outside.position, color: 'b', label: displayName(outside.name) }],
   };
+  const midpoint = midpointProjection(aux, built, traceEnds, face, input);
+  const edge = oppositeProjectionEdge(input, aux, built, traceEnds);
   const extension = diagonalProjectionExtension(aux, built, sideIndex, beyond);
-  const traceLine = beyond ? `\\overleftrightarrow{${trace.tex}}` : trace.tex;
+  const traceLine = midpoint ? `[${trace.tex}]` : `\\overleftrightarrow{${trace.tex}}`;
   const parallelStep: SolutionStep = {
     id: 'parallel-in-plane',
     title: tr('Прямая через {{0}} параллельно {{1}}', [displayName(point.name), lineName]),
     lines: [
       `\\ell\\ni ${p},\\quad \\ell\\parallel ${escapeName(a.name)}${escapeName(b.name)},\\quad \\ell\\subset${aux.how.tex}`,
+      ...(edge ? [edge.line] : midpoint ? [midpoint.line] : []),
       `${escapeName(image.name)}=\\ell\\cap ${traceLine}`,
       ...(extension ? [extension.line] : []),
     ],
     note:
+      midpoint?.note ??
+      edge?.note ??
       extension?.note ??
       tr(
         'В плоскости {{0}} проведём через {{1}} параллель к {{2}}. Её пересечение с прямой {{3}} лежит в плоскости {{4}}, поэтому {{5}} — искомая проекция.',
@@ -740,6 +947,7 @@ function solveProjectionTraces(input: SolveInput): SolveOutcome {
     cues: [
       auxCue,
       traceCue,
+      ...(midpoint ? [midpoint.cue] : []),
       ...(beyond
         ? [{ kind: 'segment' as const, from: beyond === 'from' ? from : to, to: image.position, dashed: true, color: 'aux' as const }]
         : []),

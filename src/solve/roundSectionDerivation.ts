@@ -5,7 +5,7 @@ import { coordinateSymbols } from './dimensions';
 import type { Plane } from '../geometry/section';
 import { displayName, escapeName, lengthAnswer, radToTex, rootValue, simplifyDirection, valueInContextTex, vecToTex } from '../math/format';
 import { radDiv, radFromInt, radIsZero, radSign, radSub } from '../math/rad';
-import { vDot, vLenSq, vScale, vSub, type V3 } from '../math/vec3';
+import { vAdd, vDot, vLenSq, vScale, vSub, type V3 } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
 import { factorTex } from './helpers';
 import type { Cue, Pt, SolutionStep } from './types';
@@ -58,14 +58,25 @@ export function roundSectionPlaneStep(plane: Plane, selected: readonly Pt[], sca
       'Нормаль получаем из векторного произведения {{0}}{{1}} и {{2}}{{3}}, сокращая общий ненулевой множитель. В уравнение плоскости с этой нормалью подставляем координаты первой точки; две остальные точки также удовлетворяют полученному уравнению.',
       [selected[0].name, selected[1].name, selected[0].name, selected[2].name],
     ),
-    cues: [{ kind: 'plane', plane, color: 'a', label: 'α' }],
+    cues: [
+      { kind: 'plane', plane, color: 'a', label: 'α' },
+      ...selected.map((point): Cue => ({ kind: 'point', at: point.position, color: 'aux', label: displayName(point.name) })),
+      ...selected.slice(1).map((point): Cue => ({
+        kind: 'vector',
+        from: selected[0].position,
+        to: point.position,
+        color: 'a',
+        label: displayName(selected[0].name) + displayName(point.name),
+      })),
+      { kind: 'vector', from: selected[0].position, to: vAdd(selected[0].position, normal), color: 'b', label: 'n' },
+    ],
     // Keep the semantic cross-product expression visible for arbitrary orientations.
     lines: [`\\vec n\\parallel ${cross}`, `\\vec n=${vecToTex(normal)}`, `\\alpha:\\quad ${equation}`],
   };
 }
 
 /** The radius of a sphere section from the distance to its plane: a great circle at d = 0, else Pythagoras. */
-function sphereSectionRadiusStep(
+export function sphereSectionRadiusStep(
   body: Extract<BodyGeometry, { kind: 'sphere' }>,
   radiusSq: BodyGeometry['radiusSq'],
   distanceSq: BodyGeometry['radiusSq'],
@@ -92,8 +103,8 @@ function sphereSectionRadiusStep(
     note: radIsZero(distanceSq)
       ? tr('Расстояние d = 0: плоскость проходит через центр шара. Её сечение — большой круг с тем же центром и радиусом r.')
       : tr(
-          'Берём точку {{0}} на окружности сечения и соединяем её с центром шара и основанием перпендикуляра. При d > 0 получаем прямоугольный треугольник: гипотенуза r, катеты d и R.',
-          [displayName(witness!.point.name)],
+          'Для любой точки плоскости квадрат расстояния до центра шара равен d² плюс квадрат расстояния до {{0}} по теореме Пифагора. Поскольку d < r, точки шара в плоскости образуют круг с центром {{0}} и радиусом √(r² − d²). На рисунке этот радиус проведён к точке {{1}}.',
+          [displayName(centerName), displayName(witness!.point.name)],
         ),
     cues: witness
       ? [{ ...planeCue, color: 'aux' }, ...sphereRadiusWitnessCues(body, center, centerName, witness, bodyCenterName)]
@@ -139,6 +150,7 @@ export function roundCircleRadiusSteps(
           : [
               `\\vec c=${vecToTex(body.center)}`,
               `${centerTex}${vecToTex(center)}`,
+              `\\alpha:\\quad \\vec n\\cdot(x;y;z)=k,\\quad k=${radToTex(constant)}`,
               'd^2=\\dfrac{(\\vec n\\cdot\\vec c-k)^2}{|\\vec n|^2}',
               `d^2=\\dfrac{${valueInContextTex(gap, 'power-base')}^2}{${radToTex(vLenSq(normal))}}=${radToTex(distanceSq)}`,
               `d=${lengthAnswer(distance)}`,
@@ -149,10 +161,17 @@ export function roundCircleRadiusSteps(
               [coordinateLabel, displayName(centerName), coordinateLabel],
             )
           : tr(
-              'Здесь c — радиус-вектор центра шара, а k — правая часть найденного уравнения плоскости. {{0}} — основание перпендикуляра из центра шара на α: его координаты получаются из c − n(n·c − k)/|n|². Поэтому это центр круга сечения. Если d = 0, он совпадает с центром шара.',
+              'Здесь c — радиус-вектор центра шара, а k — правая часть уравнения плоскости. Основание перпендикуляра {{0}} получаем из c − n(n·c − k)/|n|². Расстояние d равно длине этого перпендикуляра.',
               [displayName(centerName)],
             ),
-        cues: [planeCue, centerCue, { kind: 'segment', from: body.center, to: center, color: 'aux', label: 'd' }],
+        cues: [
+          planeCue,
+          centerCue,
+          ...(!radIsZero(distanceSq) && bodyCenterName
+            ? [{ kind: 'point' as const, at: body.center, label: displayName(bodyCenterName), color: 'aux' as const }]
+            : []),
+          { kind: 'segment', from: body.center, to: center, color: 'aux', label: 'd' },
+        ],
       },
       sphereSectionRadiusStep(body, radiusSq, distanceSq, planeCue, centerCue, center, centerName, witness ?? null, bodyCenterName),
     ];

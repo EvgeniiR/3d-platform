@@ -8,6 +8,9 @@ import { tr } from '../i18n/messages';
 
 import {
   planeEquationTex,
+  linearFormTex,
+  type CoordinateSymbols,
+  radToTex,
   toSmallestIntegers,
   simplifyDirection,
   valueInContextTex,
@@ -15,13 +18,41 @@ import {
   displayName,
   escapeName,
 } from '../math/format';
-import { RAD_ONE, RAD_ZERO, radDiv, radIsZero, radNeg } from '../math/rad';
+import { RAD_ONE, RAD_ZERO, radDiv, radEq, radIsZero, radNeg, radSign } from '../math/rad';
 import type { MeasureScale } from '../math/dimension';
-import { type V3, vCross, vDot, vIsZero, vSub } from '../math/vec3';
+import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { coordinateSymbols } from './dimensions';
+import { polygonAreaVector } from '../geometry/section';
 import { normalPlaneCues } from './coordinateCueGeometry';
 import { coordinateCrossLines, coordsTex, crossDeterminantTex, vectorTex } from './helpers';
 import type { Cue, GivenPlane, Pt, SolutionStep } from './types';
+
+/** A face equation with all other hull vertices strictly on its inner side. */
+export function supportingPlaneInequality(
+  face: readonly V3[],
+  vertices: readonly V3[],
+  variables: CoordinateSymbols,
+): string | null {
+  const anchor = face[0];
+  const normal = polygonAreaVector(face);
+  const { x, y, z } = normal;
+  const values = vertices.map((point) => radSign(vDot(normal, vSub(point, anchor))));
+  const sign = values.find((value) => value !== 0);
+  if (
+    sign === undefined ||
+    values.some((value, index) => (face.some((corner) => vEq(corner, vertices[index])) ? value !== 0 : value !== sign))
+  )
+    return null;
+  const coefficients = toSmallestIntegers([x, y, z, radNeg(vDot(normal, anchor))]);
+  const firstNonzero = (['x', 'y', 'z'] as const).find((axis) => !radIsZero(normal[axis]))!;
+  const normalized = coefficients && sign * radSign(normal[firstNonzero]);
+  const variable = `\\left(${variables.join(';\\ ')}\\right)`;
+  const expr = coefficients
+    ? linearFormTex(coefficients[0], coefficients[1], coefficients[2], coefficients[3], variables)
+    : `${vecToTex(normal)}\\cdot\\left(${variable}-${vecToTex(anchor)}\\right)`;
+  const inequality = (normalized ?? sign) < 0 ? '\\leq' : '\\geq';
+  return `${expr}${inequality}0`;
+}
 
 export function coordsStep(points: Pt[]): SolutionStep {
   const unique: Pt[] = [];
@@ -106,10 +137,9 @@ function normalOfVectors(
    * 309 px explanation column with a screen of prose over one formula, and the geometry
    * — the part the class cannot read off the lines — is the first two sentences.
    */
-  const why =
-    tr('Два непараллельных вектора из одной точки задают плоскость. Векторное произведение ') +
-    tr('перпендикулярно обоим, а всякий вектор плоскости раскладывается по ним — значит, ') +
-    tr('оно перпендикулярно и всей плоскости.');
+  const why = tr(
+    'Отложим два непараллельных вектора от одной точки плоскости. Любой вектор плоскости раскладывается по ним. Их векторное произведение перпендикулярно обоим, значит, и всей плоскости.',
+  );
   if (changed) {
     const axis = (['x', 'y', 'z'] as const).find((axis) => !radIsZero(raw[axis]))!;
     // A changed simplifyDirection result has rational components; the chosen divisor is nonzero.
@@ -123,7 +153,9 @@ function normalOfVectors(
       normal: vector,
       lines,
       // Why the reduction is allowed at all is the only part of it the lines do not show.
-      note: tr('{{0}} Пропорциональный вектор перпендикулярен той же плоскости, поэтому нормаль сокращаем.', [why]),
+      note: radEq(factor, radNeg(RAD_ONE))
+        ? tr('{{0}} Выбираем противоположную нормаль, чтобы её первая ненулевая координата была положительной.', [why])
+        : tr('{{0}} Умножаем нормаль на ненулевой множитель, чтобы получить удобные координаты. Вектор остаётся перпендикулярным плоскости.', [why]),
     };
   }
   return { normal: vector, lines, note: why };
@@ -177,9 +209,10 @@ export function cuttingPlaneStep(
         operations?.cross([p, q], line, crossStep),
       );
       points = [p, q, line[0], line[1]];
-      note =
-        tr('Плоскость проходит через {{0}} и {{1}} параллельно {{2}}: ', [name(p), name(q), pair(line)]) +
-        tr('векторы {{0}}{{1}} и {{2}} ей параллельны, их векторное произведение — нормаль.', [name(p), name(q), pair(line)]);
+      note = tr(
+        'Плоскость проходит через {{0}} и {{1}}. Направление прямой {{2}} перпендикулярно нормали. Точка {{3}} не удовлетворяет уравнению плоскости, поэтому прямая {{2}} параллельна плоскости.',
+        [name(p), name(q), pair(line), name(line[0])],
+      );
       break;
     }
     case 'parallel-lines': {
@@ -193,9 +226,10 @@ export function cuttingPlaneStep(
         operations?.cross(first, second, crossStep),
       );
       points = [p, first[0], first[1], second[0], second[1]];
-      note =
-        tr('Плоскость проходит через {{0}} параллельно прямым {{1}} и {{2}}: ', [name(p), pair(first), pair(second)]) +
-        tr('векторы этих прямых ей параллельны, их векторное произведение — нормаль.');
+      note = tr(
+        'Плоскость проходит через {{0}}. Направления прямых {{1}} и {{2}} перпендикулярны нормали. Точки {{3}} и {{4}} не удовлетворяют уравнению, поэтому обе прямые параллельны плоскости.',
+        [name(p), pair(first), pair(second), name(first[0]), name(second[0])],
+      );
       break;
     }
     case 'parallel-plane': {
@@ -217,31 +251,61 @@ export function cuttingPlaneStep(
     }
   }
   if (!derived) return null;
+  const normal = `\\vec{${options.normal ?? 'n'}}`;
+  const referenceStarts = given.form === 'parallel-line' || given.form === 'parallel-lines' ? given.lines.map(([start]) => start) : [];
+  // A direction perpendicular to the normal could also lie in the plane. Test one point of each reference line.
+  const offsets = referenceStarts.map((start) => vDot(derived.normal, vSub(start.position, p.position)));
+  if (offsets.some(radIsZero)) return null;
+  const parallelWitnesses = referenceStarts.map(
+    (start, index) => `${normal}\\cdot${vectorTex(p, start)}=${radToTex(offsets[index])}\\ne 0`,
+  );
   const dValue = radNeg(vDot(derived.normal, p.position));
   const integers = toSmallestIntegers([derived.normal.x, derived.normal.y, derived.normal.z, dValue]);
   const cueOutline = given.form === 'points' ? planeOutline(p, q, r) : outline;
-  const directions: [[V3, V3], [V3, V3]] =
+  const directions: [[Pt, Pt], [Pt, Pt]] =
     given.form === 'points'
-      ? [
-          [p.position, q.position],
-          [p.position, r.position],
-        ]
+      ? [[p, q], [p, r]]
       : given.form === 'parallel-line'
-        ? [[p.position, q.position], given.lines[0].map((p) => p.position) as [V3, V3]]
+        ? [[p, q], given.lines[0]]
         : given.form === 'parallel-lines'
-          ? (given.lines.map((pair) => pair.map((p) => p.position)) as [[V3, V3], [V3, V3]])
-          : [
-              [given.parallelTo![0].position, given.parallelTo![1].position],
-              [given.parallelTo![0].position, given.parallelTo![2].position],
-            ];
-  const cues = normalPlaneCues(
+          ? [given.lines[0], given.lines[1]]
+          : [[given.parallelTo![0], given.parallelTo![1]], [given.parallelTo![0], given.parallelTo![2]]];
+  const [first, second] = directions;
+  const [planeCue, normalCue] = normalPlaneCues(
     p.position,
-    directions,
+    [[first[0].position, first[1].position], [second[0].position, second[1].position]],
     (options.normal ?? 'n').replace('_1', '₁').replace('_2', '₂'),
     cueOutline,
-    true,
+    false,
     derived.normal,
   );
+  const directionCues = directions.map(([from, to], index): Cue => ({
+    kind: 'vector',
+    from: from.position,
+    to: to.position,
+    color: index === 0 ? 'a' : 'b',
+    label: pair([from, to]),
+  }));
+  const cues = [planeCue, ...directionCues, normalCue];
+  const reference = given.form === 'parallel-plane' ? given.parallelTo : undefined;
+  const referenceAnchor = reference?.[0].position;
+  const normalCues: Cue[] =
+    reference && referenceAnchor && planeCue.kind === 'plane' && normalCue.kind === 'vector'
+      ? [
+          {
+            ...planeCue,
+            plane: { ...planeCue.plane, point: referenceAnchor },
+            outline: reference.map(({ position }) => position),
+            label: reference.map(name).join(''),
+          },
+          ...directionCues,
+          { ...normalCue, from: referenceAnchor, to: vAdd(referenceAnchor, vSub(normalCue.to, normalCue.from)) },
+        ]
+      : cues;
+  const equationCues = [
+    ...cues,
+    ...referenceStarts.map((point): Cue => ({ kind: 'point', at: point.position, color: 'b', label: name(point) })),
+  ];
   return {
     points,
     normal: derived.normal,
@@ -251,17 +315,18 @@ export function cuttingPlaneStep(
         title: tr('Нормаль плоскости'),
         lines: derived.lines,
         note: derived.note,
-        cues,
+        cues: normalCues,
       },
       {
         id: options.id,
         title: options.title,
         lines: [
-          `\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
+          `${options.normal === undefined ? '\\alpha:\\quad ' : ''}\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
           ...(integers ? [planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))] : []),
+          ...parallelWitnesses,
         ],
         note,
-        cues,
+        cues: equationCues,
       },
     ],
     step: {
@@ -273,9 +338,10 @@ export function cuttingPlaneStep(
         integers
           ? planeEquationTex(integers[0], integers[1], integers[2], integers[3], coordinateSymbols(scale))
           : `\\vec{${options.normal ?? 'n'}}\\cdot((${coordinateSymbols(scale).join(';')})-${vecToTex(p.position)})=0`,
+        ...parallelWitnesses,
       ],
       note,
-      cues,
+      cues: equationCues,
     },
   };
 }

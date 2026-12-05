@@ -1,12 +1,11 @@
 import { angleRightRatio, angleLines } from '../rules/angleMetric';
 import { angleLinePlaneNormal } from '../rules/angleProjection';
 import { parseExact } from '../../math/parse';
-import { v3 } from '../../math/vec3';
+import { v3, vCentroid, vEq } from '../../math/vec3';
 import { holds } from './truth';
 import { application, candidate, ref } from './core.testSupport';
 import { freezeSnapshot } from './identity';
 import type { Application, Claim, PointRecord, RuleBinding, RuleSpec } from './types';
-import { vEq } from '../../math/vec3';
 import { NOTE_BUDGET } from '../types';
 import { mathematicalNoteParts, renderSemanticProof, auditSemanticPublication, addPresentationPrecedence } from './semanticPublication';
 import type { SemanticExplanationFragment } from './semanticExplanationRender';
@@ -61,6 +60,11 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     const { snapshot, proof } = result.diagnostics;
     const { rendered } = renderSemanticProof(snapshot!, proof, buildRenderPlan(snapshot!, proof, ANGLE_RULES));
     expect(auditSemanticPublication(snapshot!, proof, rendered, rendered.steps)?.gaps).toEqual([]);
+    const centre = rendered.steps.find((step) => step.lines.some((line) => line.includes('AC\\cap BD=')))!;
+    const radii = rendered.steps.find((step) => step.lines.includes('HO\\perp AB'))!;
+    for (const [step, labels] of [[centre, ['AC', 'BD']], [radii, ['OA', 'OB']]] as const) {
+      expect(step.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(expect.arrayContaining([...labels]));
+    }
     const metric = proof.applications.find(
       (app) => app.binding.kind === 'angle.right-ratio' || app.binding.kind === 'angle.right-tangent',
     )!;
@@ -365,6 +369,33 @@ describe('ordinary semantic publication and retained independent rechecking', ()
         expect(restored.solution.steps.map((step) => step.id)).toEqual(ids);
         expect(restored.solution.answerTex.split('\\approx')[0]).toBe(result.solution.answerTex.split('\\approx')[0]);
         expect(auditPublishedSolution(restored.solution, restored.diagnostics).gaps).toEqual([]);
+        if (task.kind === 'section') {
+          const proof = restored.diagnostics.proof;
+          const reading = proof.applications.find(({ binding }) => binding.kind === 'regular.radius' || binding.kind === 'regular.hexagon-diameter');
+          if (!reading) throw Error('Missing checked hexagon metric proof');
+          const binding = reading.binding;
+          if (binding.kind !== 'regular.radius' && binding.kind !== 'regular.hexagon-diameter')
+            throw Error('Missing checked hexagon radius or diameter');
+          const side = binding.kind === 'regular.hexagon-diameter'
+            ? binding.side
+            : reading.premises
+                .map(({ app, output }) => proof.applications.find(({ id }) => id === app)!.outputs[output])
+                .find((claim) => claim.kind === 'length-sq')!.segment;
+          const step = restored.solution.steps.find(({ id }) => restored.diagnostics.blocks[id]?.includes(reading.id))!;
+          const centre = binding.kind === 'regular.radius' ? proof.points[binding.centre] : vCentroid(binding.cycle.map((id) => proof.points[id]));
+          const [first, second] = side.map((id) => proof.points[id]);
+          for (const end of [first, second]) {
+            expect(step.cues.some((cue) =>
+              cue.kind === 'segment' &&
+              cue.label &&
+              ((vEq(cue.from, centre) && vEq(cue.to, end)) || (vEq(cue.from, end) && vEq(cue.to, centre))),
+            )).toBe(true);
+          }
+          expect(step.cues).toContainEqual(expect.objectContaining({
+            kind: 'angle', at: centre, toward1: first, toward2: second,
+            label: binding.kind === 'regular.radius' ? expect.stringMatching(/^∠/u) : '60°',
+          }));
+        }
       }
     },
     60_000,

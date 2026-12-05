@@ -16,7 +16,7 @@ import { tryParseExact } from '../math/parse';
 import { radEq, radFromInt } from '../math/rad';
 import { bodyBodyRefs, bodyRefs } from '../model/bodies';
 import { recognizeFaceCenter } from '../model/faceCenter';
-import { computeFigure } from '../model/figure';
+import { computeFigure, topologyEdgeKeys } from '../model/figure';
 import {
   circlePointRefs,
   definitionBodyId,
@@ -27,10 +27,9 @@ import {
 } from '../model/definitions';
 import { resolveScene } from '../model/resolveScene';
 import { faceRefsForDisplay, lineEndsForDisplay } from '../model/sceneNames';
-import { canonicalEdgeKey } from '../model/sceneObjects';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { describeDefinition, describePlane, describePolyhedron, onLineEquationParts } from '../model/sceneWording';
-import { sceneCylinderSectionLevel, sceneSectionLevel } from '../model/roundSectionPremises';
+import { sceneRoundSectionLocation } from '../model/roundSectionPremises';
 import { activeParams, choiceLabel, getTemplate, lowerFirstWord, statedGiven, statedParams, statedPrefix } from '../model/templates';
 import { presentTemplate } from '../model/templatePresentation';
 import { templateNativeSlots } from '../model/templateNativeSlots';
@@ -199,22 +198,34 @@ function coordinateTuple(state: StatementSource, def: Extract<ScenePoint['def'],
   return coordinateList([def.x, def.y, def.z].map((value) => dimensionalPlain(value, 1, state.scale)));
 }
 
-/** Full defining relations only: an inspector's abbreviated surface label is not a premise. */
 const definitionFaces = new WeakMap<Scene, readonly (readonly string[])[]>();
+
+function resolvedDefinitionFaces(scene: Scene): readonly (readonly string[])[] {
+  let faces = definitionFaces.get(scene);
+  if (!faces) {
+    faces = computeFigure(scene, resolvedDefinitions(scene)).faces.map((face) => face.ids);
+    definitionFaces.set(scene, faces);
+  }
+  return faces;
+}
+
+/** Full defining relations only: an inspector's abbreviated surface label is not a premise. */
 function pointDefinitionText(state: StatementSource, point: ScenePoint, validFaces?: readonly (readonly string[])[]): string | null {
   const { scene } = state;
   const def = point.def;
   if (!resolvedDefinitions(scene).byId.get(point.id)?.position) return null;
   if (def.kind === 'coords') return tr('в прямоугольной системе координат: {{0}}', [coordinateTuple(state, def)]);
-  const edges = new Set(
-    scene.segments.filter((segment) => segment.kind === 'edge').map((segment) => canonicalEdgeKey(segment.a, segment.b)),
-  );
+  const edges =
+    def.kind === 'ratio' ? topologyEdgeKeys((validFaces ?? resolvedDefinitionFaces(scene)).map((ids) => ({ ids }))) : new Set<string>();
   // A given length is stated in the answer's magnitude, like a coordinate (`docs/architecture/model.md`, Dimensions).
   const lengthText =
     (def.kind === 'normal-offset' || def.kind === 'ray-length') && def.length.kind === 'expr'
       ? dimensionalPlain(def.length.value, 1, state.scale)
       : undefined;
-  const description = describeDefinition(scene, edges, def, point.id, lengthText);
+  const description = describeDefinition(scene, edges, def, point.id, {
+    lengthText,
+    statement: state.statement.mode === 'scene' && state.statement.generator?.kind === 'scene',
+  });
   const name = (id: string): string => displayName(scene.points.find((candidate) => candidate.id === id)!.name);
   if (
     def.kind === 'face-center' ||
@@ -223,11 +234,7 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     def.kind === 'face-circumcenter' ||
     def.kind === 'face-common-circle-center'
   ) {
-    let faces = validFaces ?? definitionFaces.get(scene);
-    if (!faces) {
-      faces = computeFigure(scene, resolvedDefinitions(scene)).faces.map((face) => face.ids);
-      definitionFaces.set(scene, faces);
-    }
+    const faces = validFaces ?? resolvedDefinitionFaces(scene);
     if (!faces.some((face) => sameFace(face, def.refs))) return null;
   }
   if (def.kind === 'on-line' && def.axis === undefined) {
@@ -264,6 +271,51 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
         ? tr('точка пересечения диагоналей параллелограмма {{0}}', [face])
         : tr('центр правильного многоугольника {{0}}', [face]);
   }
+  // Section certificates state only the incidence or placement needed for this plane.
+  if (
+    state.taskKind === 'section' &&
+    (def.kind === 'on-body' || def.kind === 'side-angle' || def.kind === 'sphere-angle' || def.kind === 'rim-angle')
+  ) {
+    const plane = state.slots.plane;
+    if (plane && !isPlaneSlotValue(plane) && plane.includes(point.id) && taskTarget(state.taskKind, state.slots) === def.bodyId) {
+      const location = sceneRoundSectionLocation(scene, def.bodyId, plane);
+      const body = scene.bodies.find((candidate) => candidate.id === def.bodyId);
+      if (location && body) {
+        if (location.kind === 'axial-rim' && location.pointId === point.id && body.kind !== 'sphere') {
+          return body.kind === 'cone'
+            ? tr('на окружности основания')
+            : location.cap === 'base'
+              ? tr('на окружности нижнего основания')
+              : tr('на окружности верхнего основания');
+        }
+        if (location.kind === 'central-sphere' && location.surfaceIds.includes(point.id)) {
+          const centre = name(location.centreId);
+          const relation = tr('на сфере с центром {{0}}', [centre]);
+          if (location.surfaceIds[1] !== point.id) return relation;
+          const [first, second] = location.surfaceIds.map(name);
+          return location.perpendicular
+            ? tr('{{0}}. Радиусы {{1}}{{2}} и {{1}}{{3}} перпендикулярны', [relation, centre, first, second])
+            : tr('{{0}}. Точки {{1}}, {{2}}, {{3}} неколлинеарны', [relation, centre, first, second]);
+        }
+        if (location.kind !== 'level' && location.kind !== 'latitude') return null;
+        const value = radToPlain(location.value);
+        const letters = plane.map(name).join(', ');
+        if (location.kind === 'latitude' && body.kind === 'sphere') {
+          const relation = tr('на сфере с центром {{0}} на широте {{1}}° относительно горизонтальной плоскости через центр шара', [
+            name(body.center),
+            value,
+          ]);
+          return plane[0] === point.id ? tr('{{0}} (точки {{1}} попарно различны)', [relation, letters]) : relation;
+        }
+        const bodyText = bodyGenitiveName(scene, body);
+        const relation =
+          body.kind === 'cone'
+            ? tr('на образующей {{0}}, доля высоты от основания равна {{1}}', [bodyText, value])
+            : tr('на образующей {{0}}, доля высоты от нижнего основания равна {{1}}', [bodyText, value]);
+        return plane[0] === point.id ? tr('{{0}}; образующие точек {{1}} попарно различны', [relation, letters]) : relation;
+      }
+    }
+  }
   if (def.kind === 'sphere-angle') {
     const latitude = tryParseExact(def.latitude);
     if (!latitude.ok || (!radEq(latitude.value, radFromInt(90)) && !radEq(latitude.value, radFromInt(-90)))) return null;
@@ -283,29 +335,10 @@ function pointDefinitionText(state: StatementSource, point: ScenePoint, validFac
     ((def.kind === 'on-plane' || def.kind === 'foot-plane' || def.kind === 'cross-plane') && def.form === 'equation') ||
     def.kind === 'rim-angle' ||
     def.kind === 'side-angle' ||
+    def.kind === 'on-body' ||
     (def.kind === 'cross-plane' && (planeShare(def.shift)?.n !== 0n || (def.b !== undefined && def.bounds !== undefined)))
   )
     return null;
-  if (def.kind === 'on-body') {
-    // A common level on distinct cylinder generators fully determines this section;
-    // arbitrary surface charts do not have a complete school-language statement yet.
-    const held = state.slots.plane;
-    const plane = isPlaneSlotValue(held) ? null : (held ?? []);
-    const level =
-      state.taskKind === 'section' && taskTarget(state.taskKind, state.slots) === def.bodyId && plane
-        ? sceneCylinderSectionLevel(scene, def.bodyId, plane)
-        : null;
-    if (level === null || def.surface !== 'side' || !plane?.includes(point.id)) return null;
-    const body = scene.bodies.find((candidate) => candidate.id === def.bodyId)!;
-    const bodyText = bodyGenitiveName(scene, body);
-    const relation = tr('на образующей {{0}}, доля высоты от нижнего основания равна {{1}}', [bodyText, radToPlain(level)]);
-    return plane[0] === point.id
-      ? tr('{{0}}; образующие точек {{1}} попарно различны', [
-          relation,
-          plane.map((id) => displayName(scene.points.find((candidate) => candidate.id === id)!.name)).join(', '),
-        ])
-      : relation;
-  }
   if (def.kind === 'polyhedron-center') {
     return `${description} ${def.refs.map(name).join('')}`;
   }
@@ -319,6 +352,7 @@ export function resolveStatementReference(
   state: StatementSource,
   reference: StatementReference,
   validFaces?: readonly (readonly string[])[],
+  includeFrustumHeight = false,
 ): ResolvedStatementReference {
   const byId = new Map(state.scene.points.map((point) => [point.id, point]));
   const names = (ids: readonly string[]) => ids.map((id) => byId.get(id)).filter((point) => point !== undefined);
@@ -373,7 +407,7 @@ export function resolveStatementReference(
           type: reference.kind,
         };
       }
-      const text = statementBodyText(state.scene, body, state.scale);
+      const text = statementBodyText(state.scene, body, state.scale, includeFrustumHeight);
       const anchors = body.kind === 'sphere' ? [body.center] : body.kind === 'cone' ? [body.base, body.apex] : [body.base, body.top];
       return {
         text,
@@ -542,7 +576,8 @@ export function resolveStatementReference(
           };
         }
         if (target) {
-          const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces);
+          // The live target carries its dimensions. Standalone body references can accompany an explicit height given.
+          const resolved = resolveStatementReference(state, { kind: 'body', bodyId: target }, validFaces, true);
           return {
             ...resolved,
             label: `${field.label}: ${resolved.text}`,
@@ -1071,7 +1106,7 @@ export function generatedStatementWarning(state: AppState): string | null {
     // Equal generator fractions suffice independently of the actual axis height. Only three
     // points on generators say so; a plane given by parallelism is no such premise.
     const plane = state.slots.plane;
-    if (!isPlaneSlotValue(plane) && sceneSectionLevel(state.scene, body.id, plane ?? []) !== null) {
+    if (!isPlaneSlotValue(plane) && sceneRoundSectionLocation(state.scene, body.id, plane ?? [])?.kind === 'level') {
       missing = missing.filter((kind) => kind !== 'axis');
     }
   }

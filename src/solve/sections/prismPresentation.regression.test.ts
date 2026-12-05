@@ -1,7 +1,8 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { radIsZero } from '../../math/rad';
-import { vCross, vDot, vSub } from '../../math/vec3';
+import { radEq, radFromInt, radFromRat, radIsZero } from '../../math/rad';
+import { rat } from '../../math/rational';
+import { vAdd, vCross, vDot, vEq, vScale, vSub } from '../../math/vec3';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { taskSolveInput } from '../../tasks/taskSolveInput';
 import { sectionProofFixture } from './proof.testSupport';
@@ -9,7 +10,8 @@ import { sectionArgumentFrame } from './argumentSource';
 import { replay } from '../claim/replay';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { sectionGoalPolicy } from './goalPolicy';
-import { radEq } from '../../math/rad';
+import type { Claim, RuleBinding } from '../claim/types';
+import { regularShortChordRightFrame } from '../rules/regularShortChords';
 import { SECTION_RULES } from './registry';
 import { renderSectionSolution } from './templates';
 import { createSectionRenderPolicy } from './renderPolicy';
@@ -18,6 +20,20 @@ import { localesFor } from '../../test/deep.testSupport';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
+
+it('uses the retained right triangle for the consumed regular hexagon chord', () => {
+  const cycle = ['A', 'B', 'C', 'D', 'E', 'F'];
+  const angle: RuleBinding = { kind: 'regular.inscribed-right-angle', cycle, vertex: 'F', diameter: ['B', 'E'] };
+  const chord: Claim = { kind: 'length-sq', segment: ['F', 'B'], value: radFromInt(12) };
+  const binding: RuleBinding = { kind: 'regular.hexagon-short-chords', cycle, start: 'B' };
+  expect(regularShortChordRightFrame(binding, [chord], [angle])).toMatchObject({
+    right: ['B', 'F', 'E'],
+    diameter: ['B', 'E'],
+    side: ['F', 'E'],
+  });
+  expect(regularShortChordRightFrame(binding, [chord], [])).toBeUndefined();
+  expect(regularShortChordRightFrame(binding, [chord, { ...chord, segment: ['B', 'D'] }], [angle])).toBeUndefined();
+});
 
 afterEach(() => setAppLocale('ru'));
 it('presents the real cheap library winner without losing proof coverage or independent witnesses', () => {
@@ -44,6 +60,7 @@ it('presents the real cheap library winner without losing proof coverage or inde
     'synthetic',
     SECTION_RULES.filter((rule) => rule.id !== 'section.area-trapezoid-strip' && rule.id !== 'section.area-fan'),
   );
+  expect(radEq(result.squaredArea, radFromInt(189))).toBe(true);
   expect(radEq(projection.squaredArea, result.squaredArea)).toBe(true);
   let projections = 0;
   for (const plan of [result, projection]) {
@@ -54,9 +71,30 @@ it('presents the real cheap library winner without losing proof coverage or inde
       expect(root.binding.kind).toBe('section.area-goal');
       const projection = proof.applications.find((app) => app.binding.kind === 'section.area-projection')!;
       if (projection.binding.kind !== 'section.area-projection') throw Error('Missing projection atom');
-      const [p, q, r] = projection.binding.cycle.slice(0, 3).map((id) => proof.points[id]);
+      const { cycle, projected } = projection.binding;
+      const sectionVertices = new Map(projected.map((foot, index) => [foot, cycle[index]]));
+      expect(sectionVertices.size).toBe(6);
+      expect(Object.fromEntries(sectionVertices)).toMatchObject({ A: 'A1', B: 'B1', D: 'D', E: 'E' });
+      for (const [base, top] of [['C', 'C1'], ['F', 'F1']] as const) {
+        const corner = sectionVertices.get(base);
+        if (!corner) throw Error(`Missing the section vertex projected onto ${base}`);
+        const midpoint = vScale(vAdd(proof.points[base], proof.points[top]), radFromRat(rat(1, 2)));
+        expect(vEq(proof.points[corner], midpoint)).toBe(true);
+      }
+      const premises = projection.premises.map(({ app, output }) => plan.store[app].outputs[output]);
+      expect(premises).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: 'polygon-area-sq', value: radFromInt(108) }),
+          expect.objectContaining({
+            kind: 'angle',
+            target: expect.objectContaining({ kind: 'planes' }),
+            value: { cosSign: 1, cosSquared: radFromRat(rat(4, 7)) },
+          }),
+        ]),
+      );
+      const [p, q, r] = cycle.slice(0, 3).map((id) => proof.points[id]);
       const normal = vCross(vSub(q, p), vSub(r, p));
-      expect(projection.binding.projected.some((id) => !radIsZero(vDot(vSub(proof.points[id], p), normal)))).toBe(true);
+      expect(projected.some((id) => !radIsZero(vDot(vSub(proof.points[id], p), normal)))).toBe(true);
       expect(planarAreaCompatibility(plan.snapshot, proof)(proof.applications.map((app) => app.id))).toBe(true);
     }
     const ceiling = 10;
@@ -90,7 +128,12 @@ it('presents the real cheap library winner without losing proof coverage or inde
         const oppositeExtension = notes.findIndex((note) => /A₁B₁ и E₁F₁|A₁B₁ and E₁F₁/.test(note));
         expect(midsegment).toBeGreaterThanOrEqual(0);
         expect(oppositeExtension).toBeGreaterThan(midsegment);
-        expect(text).toMatch(/треугольники равны|they are congruent/i);
+        const midpointByCongruence = notes.findIndex((note) =>
+          locale === 'ru'
+            ? /равенство треугольников.*по стороне и двум углам.*середина F₁F/i.test(note)
+            : /triangle congruence.*by a side and two angles.*midpoint of F₁F/i.test(note),
+        );
+        expect(midpointByCongruence).toBeGreaterThan(oppositeExtension);
         const lines = rendered.solution.steps.flatMap((step) => step.lines);
         expect(lines.some((line) => /A_\{1\}B_\{1\}.*\\nparallel.*E_\{1\}F_\{1\}/.test(line))).toBe(true);
         expect(notes.at(-1)).toMatch(/контур ABCDEF|projected outline is ABCDEF/);

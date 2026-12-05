@@ -92,6 +92,20 @@ function assertRatioLaws({ proof, rendered, steps, archive }: DerivationView): v
         chains.some((chain) => chain[0] === length && chain.at(-1) === value && chain.slice(1, -1).some((term) => term.includes('\\dfrac')))
       );
     };
+    const vectorCoefficients = (c: (typeof divisions)[number]) =>
+      [
+        { a: c.a, b: c.b, share: c.t },
+        { a: c.b, b: c.a, share: radSub(RAD_ONE, c.t) },
+      ].flatMap(({ a, b, share }) => {
+        if (radSign(share) >= 0) return [];
+        const part = line(a, c.point);
+        const whole = line(a, b);
+        const coefficient = `k_{${part},${whole}}`;
+        const vector = `\\overrightarrow{${part}}`;
+        const scaled = `${coefficient}\\cdot \\overrightarrow{${whole}}`;
+        // A scalar alias states a directed share only alongside its exact oriented vector witness.
+        return step.lines.some((text) => statesChain(text, vector, scaled)) ? [[coefficient, radToTex(share)] as const] : [];
+      });
     for (const c of divisions) {
       const direct = `${ratio(c.a, c.point, c.b)}=${radToTex(c.t)}`;
       const reversed = `${ratio(c.b, c.point, c.a)}=${radToTex(radSub(RAD_ONE, c.t))}`;
@@ -116,7 +130,11 @@ function assertRatioLaws({ proof, rendered, steps, archive }: DerivationView): v
         text.includes(reversed) ||
         statesChain(text, ratio(c.a, c.point, c.b), radToTex(c.t)) ||
         statesChain(text, ratio(c.b, c.point, c.a), radToTex(radSub(RAD_ONE, c.t)));
-      if (!aliased && !externalByLengths(c) && !step.lines.some(stated)) throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
+      const statedByVector = vectorCoefficients(c).some(([coefficient, value]) =>
+        step.lines.some((text) => statesChain(text, coefficient, value)),
+      );
+      if (!aliased && !externalByLengths(c) && !step.lines.some(stated) && !statedByVector)
+        throw Error(`Missing substantive ratio conclusion: ${app.rule}`);
     }
     const law =
       b.kind === 'section.menelaus'
@@ -152,7 +170,14 @@ function assertRatioLaws({ proof, rendered, steps, archive }: DerivationView): v
         for (const chain of equalityChains(text))
           if (chain[0] === ratio(c.a, c.point, c.b) || chain[0] === ratio(c.b, c.point, c.a))
             for (const member of chain.slice(1)) members.add(member);
-      return members.size >= 2 && [...members].some((member) => member.includes('\\dfrac'));
+      if (members.size >= 2 && [...members].some((member) => member.includes('\\dfrac'))) return true;
+      return vectorCoefficients(c).some(([coefficient, value]) => {
+        const chains = step.lines.flatMap(equalityChains).filter((chain) => chain[0] === coefficient);
+        return (
+          chains.some((chain) => chain.at(-1) === value) &&
+          chains.some((chain) => chain.slice(1).some((member) => member !== value && member.includes('\\dfrac')))
+        );
+      });
     });
     if (!law && !specializedFaceLaw && !midpointLaw && !substitutedLaw && !divisions.every(externalByLengths))
       throw Error(`Missing substantive ratio derivation: ${app.rule}`);

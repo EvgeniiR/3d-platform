@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
 import { ANGLE_RULES } from '../angles/registry';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { solve } from '../solvers';
 import { templateScene } from '../../test/scenes';
 import { createFigureSnapshot, FIGURE_AUTHORITY } from '../rules/figureSources';
@@ -232,4 +233,31 @@ it('retains the checked parallel witness when its producer is in another paragra
   expect(rendered.lines.some((row) => row.startsWith('CC_{1}\\subset'))).toBe(true);
   expect(rendered.notes.join(' ')).toContain('⊂');
   expect(rendered.obligations).toEqual([]);
+});
+
+it('explains that an authored point on a diagonal preserves the same perpendicular carrier', () => {
+  const scene = templateScene('pyramid', { n: '4', a: '6', h: '4', origin: 'center' });
+  scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'C', m: '1', n: '2' } });
+  const input = assembleSolveInput({ scene, taskKind: 'prove-lines-perpendicular', slots: { l1: ['A', 'K'], l2: ['B', 'D'] } });
+  const result = solve('prove-lines-perpendicular', { ...input, method: 'synthetic' });
+  if (!result.ok) throw Error(result.error);
+  expect(result.solution.steps.map((step) => step.note).join(' ')).toContain('AC и AK задают одну прямую');
+  expect(result.solution.answerTex).toBe('AK\\perp BD');
+});
+
+it('does not describe successive halves along a section trace as two halves of the middle segment', () => {
+  const task = findLibraryTask('supplement1-cube-kind-klm')!;
+  const changed = {
+    ...task,
+    extras: task.extras?.map((point) =>
+      point.name === 'K' ? { ...point, def: { kind: 'ratio' as const, a: 'A', b: 'B', m: '1', n: '2' } } : point,
+    ),
+  };
+  const loaded = loadLibraryTask(changed);
+  if (!loaded.ok) throw Error(loaded.error);
+  const { scene, slots } = loaded.loaded;
+  const input = assembleSolveInput({ scene, slots, taskKind: 'section-kind' });
+  const result = solve('section-kind', { ...input, method: 'traces' });
+  if (!result.ok) throw Error(result.error);
+  expect(result.solution.steps.map((step) => step.note).join(' ')).not.toMatch(/D₁P₂ и D₁A₁ параллельны BL и равны его половине/u);
 });

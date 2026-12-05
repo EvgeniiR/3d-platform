@@ -7,6 +7,7 @@ import type { Claim, ClaimPattern, ProofSnapshot, SectionKindValue } from '../cl
 import { solveOrdinaryFamily } from '../claim/ordinaryFamily';
 import { presentationGaps } from '../claim/presentationFinalize';
 import { resolvePoint } from '../claim/truth';
+import { projectedRightTriangleRoles } from '../rules/incrementalMeasures';
 import { boundaryInventoryCycle, sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { supportedSectionKind } from '../rules/sectionShapes';
@@ -23,6 +24,8 @@ import type { SectionSolveOptions } from './solve';
 /** A section proof joins a construction, a metric argument and an area or kind argument; extracting it takes more than the default. */
 const SECTION_EXTRACTION_WORK = 8192;
 const SECTION_SEMANTIC_OWNER = 'ordinary.section.semantic-v1';
+const withoutRightCornerArea = (registry: typeof SECTION_RULES) => registry.filter(({ id }) => id !== 'area.projected-right-triangle');
+const GENERAL_SECTION_RULES = withoutRightCornerArea(SECTION_RULES);
 const sectionSourceIdentity = (snapshot: ProofSnapshot) =>
   stableKey({
     figure: snapshot.figure,
@@ -86,9 +89,25 @@ function refreshSectionSource(source: PreparedSectionSource, current: ProofSnaps
   );
 }
 
+export function sectionTeachingDomain(source: PreparedSectionSource) {
+  const vertices = source.inventory.slots.flatMap(({ vertex }) => (vertex ? [vertex] : []));
+  const rightCorner =
+    source.question.kind === 'section' &&
+    source.inventory.slots.length === 3 &&
+    vertices.length === 3 &&
+    !projectedRightTriangleRoles(source.base, [vertices[0], vertices[1], vertices[2]], () => true).next().done;
+  return rightCorner ? 'section-right-corner-area' : source.question.kind;
+}
+
 export function solveOrdinarySection(task: PreparedSectionTask, options: SectionSolveOptions = {}) {
-  const registry = options.rules ?? SECTION_RULES,
-    source = task.source;
+  const source = task.source;
+  const domain = sectionTeachingDomain(source);
+  const rightCorner = domain === 'section-right-corner-area';
+  const registry = rightCorner
+    ? (options.rules ?? SECTION_RULES)
+    : options.rules
+      ? withoutRightCornerArea(options.rules)
+      : GENERAL_SECTION_RULES;
   const result = solveOrdinaryFamily<Rad | SectionKindValue>({
     task: task.ordinary,
     rules: registry,
@@ -109,10 +128,11 @@ export function solveOrdinarySection(task: PreparedSectionTask, options: Section
       goalCorners: Math.min(options.limits?.goalCorners ?? source.inventory.slots.length, source.inventory.slots.length),
     },
     rootGoals: sectionRootGoals,
-    sourceIdentity: sectionSourceIdentity,
+    sourceIdentity:
+      domain === 'section-right-corner-area' ? (snapshot) => stableKey([domain, sectionSourceIdentity(snapshot)]) : sectionSourceIdentity,
     discoveryProducers: [sectionBoundaryProducer(source, source.question.kind === 'section' ? 'area' : 'boundary')],
     refreshSource: (current, incoming) => refreshSectionSource(source, current, incoming),
-    teaching: { domain: source.question.kind, weights: options.teachingWeights, incomplete: 'measured-first' },
+    teaching: { domain, weights: options.teachingWeights, incomplete: 'measured-first' },
     gaps: presentationGaps,
   });
   if (result.status !== 'proved') return result;

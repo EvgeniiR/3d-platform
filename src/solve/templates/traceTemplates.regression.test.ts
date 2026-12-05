@@ -24,9 +24,10 @@ afterEach(() => {
 // changed (supplement1-parallelepiped-a1d1-midpoint and supplement1-box-construct-section-hexagon, first route).
 // Refrozen after the proofreading of the product text: of the 80 samples only the `note`, `error` and `title` strings differ.
 // Refrozen for supporting-line notation at exterior intersections and concise side descriptions.
+// Refrozen for explicit face and trace witnesses and supporting-line intersections.
 const BEFORE = {
-  ru: '7c5914e38ddce9192cc1fdc733fece6092a41c4769a57fe5e42802f12a67df87',
-  en: '3922700e574617eba5cd850b7f83733ea6c36ea5002d018c7b3988308559e4df',
+  ru: '838a666bc88d6193c85be2119cccdcc0298b4785646a1303c6010945ad2f1d6b',
+  en: '433168cfee143f393dcbea003f52852cb8da86cc2100b6fdfd8dd12521694aa7',
 };
 describe('trace teaching events preserve the construction contract', () => {
   it.each(['ru', 'en'] as const)('keeps complete %s source arguments byte-identical', (locale) => {
@@ -134,7 +135,8 @@ describe('trace teaching events preserve the construction contract', () => {
       const step = drawings.renderTraceCrossing(frozen);
       const carrier =
         event.kind === 'continue-edge' && !event.inside ? `\\overleftrightarrow{${event.edge.edge.tex}}` : event.edge.edge.tex;
-      expect(step.lines[0]).toBe(`${event.trace.tex}\\cap ${carrier}=${event.point.tex}`);
+      const trace = event.kind === 'continue-edge' && !event.inside ? `\\overleftrightarrow{${event.trace.tex}}` : event.trace.tex;
+      expect(step.lines[0]).toBe(`${trace}\\cap ${carrier}=${event.point.tex}`);
       expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
       expect(step.cues).toEqual(event.contentCues);
       expect(step.defines).toBe(event.point.display);
@@ -151,7 +153,7 @@ describe('trace teaching events preserve the construction contract', () => {
     };
     expect(drawings.foldTraceText(event, 'x'.repeat(NOTE_BUDGET))).toBeNull();
     const accepted = drawings.foldTraceText(immutable(event), 'Known trace.');
-    expect(accepted?.line).toBe('MN\\cap \\overleftrightarrow{AB}=X');
+    expect(accepted?.line).toBe('\\overleftrightarrow{MN}\\cap \\overleftrightarrow{AB}=X');
     expect(accepted!.note.length).toBeLessThanOrEqual(NOTE_BUDGET);
   });
 });

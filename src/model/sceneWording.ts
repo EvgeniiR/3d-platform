@@ -44,6 +44,7 @@ import {
   definitionPlaneRef,
   parseRationalPart,
   parseRatioPart,
+  parseRatioParts,
   planeShare,
   sameRefs,
   sameSet,
@@ -97,7 +98,7 @@ export function polyhedronKindGender(kind: PolyhedronKind | null): 'masculine' |
  * adapter from the scene to `formatPlane`; a record the parser would refuse is spelled by
  * its letters rather than hidden.
  */
-export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase'): string {
+export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' | 'phrase', parallel?: string): string {
   const def = readPlaneRef(ref);
   if (typeof def === 'string') return ref.refs.map((id) => pointName(scene, id)).join('');
   const tangent = style === 'phrase' ? tangentContact(scene, def) : null;
@@ -105,7 +106,7 @@ export function describePlane(scene: Scene, ref: PointPlaneRef, style: 'field' |
     const noun = tangent.body.kind === 'sphere' ? tr('шару') : tangent.body.kind === 'cylinder' ? tr('цилиндру') : tr('конусу');
     return tr('через {{0}} касательно к {{1}}', [pointName(scene, tangent.point), noun]);
   }
-  return formatPlane(def, planeNames(scene), style);
+  return formatPlane(def, planeNames(scene), style, parallel);
 }
 
 /**
@@ -549,8 +550,8 @@ function trianglePlaneName(scene: Scene, plane: TriangleSupportPlane): string {
  * A point's definition as one Russian sentence — the catalogue row, the inspector card and
  * the ghost label all read this one.
  *
- * `subjectId` is the point being described, for the one definition whose sentence has to
- * name it. It is optional because the ghost under the cursor describes a point that does not
+ * `subjectId` is the point being described, for definitions whose sentences have to name it.
+ * It is optional because the ghost under the cursor describes a point that does not
  * exist yet; every surface that has a point passes its id, and none of them writes a letter
  * of its own.
  */
@@ -559,8 +560,7 @@ export function describeDefinition(
   edges: ReadonlySet<string>,
   def: PointDef,
   subjectId: string | null = null,
-  /** A typed length as the reader's text: a statement writes a given in the answer's magnitude. */
-  lengthText?: string,
+  { lengthText, statement = false }: { lengthText?: string; statement?: boolean } = {},
 ): string {
   switch (def.kind) {
     case 'coords':
@@ -581,17 +581,25 @@ export function describeDefinition(
       // A midpoint has no direction: the middle of CA is the middle of AC, so the line is
       // written the one way the figure names it.
       return tr('середина {{0}}', [lineNameForDisplay(scene, def.a, def.b)]);
-    case 'ratio':
-      // The line is named as the figure names it and the ratio keeps the end it is counted
-      // from, spelled out as a word: «на отрезке AC, 1 : 2 от C» says the same as the stored
-      // «CA, 1 : 2» and says it in the name the catalogue row above uses for the same line.
-      return tr('на {{0}} {{1}}, {{2}} : {{3}} от {{4}}', [
-        lineWord(scene, edges, def.a, def.b),
-        lineNameForDisplay(scene, def.a, def.b),
+    case 'ratio': {
+      const noun = lineWord(scene, edges, def.a, def.b);
+      const line = lineNameForDisplay(scene, def.a, def.b);
+      if (subjectId === null) return tr('на {{0}} {{1}}, {{2}} : {{3}} от {{4}}', [noun, line, def.m, def.n, pointName(scene, def.a)]);
+      const { m, n, bothZero } = parseRatioParts(def.m, def.n);
+      if (m.ok && n.ok && !bothZero) {
+        if (ratSign(m.value) === 0) return tr('совпадает с точкой {{0}}', [pointName(scene, def.a)]);
+        if (ratSign(n.value) === 0) return tr('совпадает с точкой {{0}}', [pointName(scene, def.b)]);
+      }
+      // The whole segment keeps its display name, while the two parts follow the definition's order.
+      return tr('на {{0}} {{1}}, {{2}} : {{3}} = {{4}} : {{5}}', [
+        noun,
+        line,
+        edgeName(scene, def.a, subjectId),
+        edgeName(scene, subjectId, def.b),
         def.m,
         def.n,
-        pointName(scene, def.a),
       ]);
+    }
     case 'polyhedron-center':
       return def.definition === 'center-of-symmetry'
         ? tr('центр симметрии многогранника')
@@ -720,7 +728,7 @@ export function describeDefinition(
         definitionPlaneName(scene, def.planes[0]),
         definitionPlaneName(scene, def.planes[1]),
       ]);
-    case 'cross-plane':
+    case 'cross-plane': {
       if (def.b !== undefined && def.bounds) {
         return tr('пересечение ребра {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)]);
       }
@@ -736,12 +744,16 @@ export function describeDefinition(
               along,
             ]);
       }
-      return planeShare(def.shift)?.n === 0n
-        ? tr('пересечение {{0}} с плоскостью {{1}}', [lineNameForDisplay(scene, def.a, def.b), definitionPlaneName(scene, def)])
-        : tr('пересечение {{0}} с плоскостью, параллельной {{1}}', [
-            lineNameForDisplay(scene, def.a, def.b),
-            definitionPlaneName(scene, def),
-          ]);
+      const line = lineNameForDisplay(scene, def.a, def.b);
+      if (planeShare(def.shift)?.n !== 0n) {
+        return tr('пересечение {{0}} с плоскостью, параллельной {{1}}', [line, definitionPlaneName(scene, def)]);
+      }
+      if (statement && def.form === 'parallel-line') {
+        const plane = describePlane(scene, definitionPlaneRef(def), 'phrase', tr(' параллельно прямой '));
+        return tr('пересечение прямой {{0}} с плоскостью, проходящей {{1}}', [line, plane]);
+      }
+      return tr('пересечение {{0}} с плоскостью {{1}}', [line, definitionPlaneName(scene, def)]);
+    }
     case 'foot-plane':
       return tr('проекция {{0}} на плоскость {{1}}', [pointName(scene, def.point), definitionPlaneName(scene, def)]);
     case 'triangle-point':

@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { SYMBOL_SCALE } from '../math/dimension';
 import { v3int } from '../math/vec3';
+import { aux } from '../model/polyhedra.testSupport';
+import { resolveScene } from '../model/resolveScene';
 import { findLibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { coordinateTetrahedronFraction } from './coordinateTetrahedronFractions';
@@ -46,6 +48,30 @@ describe('source-bound tetrahedron volume fractions', () => {
     expect(opposite.ok && opposite.solution.steps.some(({ id }) => id === 'alternating-corner-fraction')).toBe(true);
     const neighbouring = solve('tetrahedron-volume', { ...input, slots: { tetra: pick('B', 'A', 'A1', 'D') } });
     expect(neighbouring.ok && neighbouring.solution.steps.some(({ id }) => id === 'triple-product')).toBe(true);
+  });
+
+  it.each([
+    ['K', 'L', '2', '3', 'L', '8', '15'],
+    ['L', 'K', '3', '2', 'L', '8', '15'],
+    ['M', 'K', '1', '2', 'K', '4', '9'],
+  ])('uses a division along a source-centroid edge in either orientation (%s, %s)', (a, b, m, n, replaced, x, y) => {
+    const input = taskInput(centroids);
+    const scene = aux(input.scene!, 'P', { kind: 'ratio', a, b, m, n });
+    const position = resolveScene(scene).byId.get('P')?.position;
+    if (!position) throw Error('The division point did not resolve');
+    const point = { id: 'P', name: 'P', position };
+    const solved = solve('tetrahedron-volume', {
+      ...input, scene, allPoints: [...input.allPoints!, point],
+      slots: { tetra: input.slots.tetra.map((selected) => selected.id === replaced ? point : selected) },
+    });
+    if (!solved.ok) throw Error(solved.error);
+    expect(solved.solution.answerTex).toContain(`\\dfrac{${x}}{${y}}`);
+    expect(solved.solution.steps.map(({ id }) => id)).toEqual([
+      'centroid-edge-vectors', 'centroid-volume-fraction', 'source-volume', 'volume',
+    ]);
+    const fraction = solved.solution.steps[1];
+    expect(fraction.cues.some((cue) => cue.kind === 'vector' && cue.label === (replaced === 'K' ? 'MP' : 'KP'))).toBe(true);
+    for (const line of fraction.lines) expect(() => renderToString(line, { throwOnError: true, strict: 'error' })).not.toThrow();
   });
 
   it('uses the current names and refuses an authored coordinate in place of a centroid', () => {

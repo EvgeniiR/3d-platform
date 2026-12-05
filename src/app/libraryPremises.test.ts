@@ -21,7 +21,7 @@ describe('the mathematical premises of product library wording', () => {
     expect(statementText(original)).toContain('1 : 3');
     const changed = reducer(original, { type: 'set-point-param', id: m, key: 'm', value: '2' });
     expect(generator(changed)).toEqual({ kind: 'scene' });
-    expect(statementText(changed)).toContain('2 : 3 от C');
+    expect(statementText(changed)).toContain('CM : MC₁ = 2 : 3');
     expect(statementText(changed)).not.toContain('1 : 3');
     const undone = reducer(changed, { type: 'undo' });
     expect(generator(undone)).toEqual({ kind: 'library', taskId: 'school-prism3-quarter-edge' });

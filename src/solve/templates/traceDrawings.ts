@@ -12,12 +12,14 @@ import {
   renderMembershipReason,
   renderTraceLanding,
   renderTracePremise,
+  renderTriangleTraceExit,
   type TraceCarrierRole,
   type TraceEdgePlaceEvent,
   type TraceLandingEvent,
   type TraceMembershipEvent,
   type TracePremiseEvent,
   type TraceSegmentRole,
+  type TriangleTraceExit,
 } from './traceRelations';
 
 interface TraceDrawing {
@@ -43,9 +45,12 @@ export interface TraceFoldEvent {
   readonly point: PolygonLabel;
   readonly inside: boolean;
 }
+function continuationMeeting(trace: PolygonLabel, edge: PolygonLabel, point: PolygonLabel, inside: boolean): string {
+  return renderMeetingLine(inside ? trace.tex : `\\overleftrightarrow{${trace.tex}}`, edge, point, !inside);
+}
 function renderTraceFold(event: TraceFoldEvent): { line: string; clause: string } {
   return {
-    line: renderMeetingLine(event.trace.tex, event.edge, event.point, !event.inside),
+    line: continuationMeeting(event.trace, event.edge, event.point, event.inside),
     clause: event.inside
       ? tr(' След пересекает {{0}} в точке {{1}}.', [event.edge.display, event.point.display])
       : tr(' Продолжим {{0}} до пересечения со следом — точка {{1}}.', [event.edge.display, event.point.display]),
@@ -93,7 +98,7 @@ export function renderTraceCrossing(event: TraceCrossingEvent): SolutionStep {
       ? tr('След {{0}} пересекает {{1}}', [trace.display, edge.edge.display])
       : tr('Продолжаем {{0}} {{1}}', [line, edge.edge.display]),
     lines: [
-      renderMeetingLine(trace.tex, edge.edge, point, !event.inside),
+      continuationMeeting(trace, edge.edge, point, event.inside),
       `${renderEdgeMembership(edge)}\\subset(${event.other.name.tex})`,
     ],
     note: tr(
@@ -232,6 +237,13 @@ export type TraceFaceReason =
   | { readonly kind: 'join' }
   | { readonly kind: 'premise'; readonly event: TracePremiseEvent }
   | {
+      readonly kind: 'native-parallelogram';
+      readonly premise: TraceSegmentRole;
+      readonly edges: readonly [TraceSegmentRole, TraceSegmentRole];
+      readonly parallelogram: string;
+      readonly why: string;
+    }
+  | {
       readonly kind: 'parallel-line';
       readonly edge: TraceSegmentRole;
       readonly along: TraceSegmentRole;
@@ -250,6 +262,9 @@ export type TraceFaceReason =
       readonly reference: PolygonLabel;
       readonly reason: string;
     };
+export type TraceFaceDistinctness =
+  | { readonly kind: 'point'; readonly point: PolygonLabel }
+  | { readonly kind: 'direction'; readonly line: PolygonLabel; readonly inFace: PolygonLabel; readonly outside: PolygonLabel };
 export interface TraceFaceEvent extends TraceDrawing {
   readonly kind: 'face-trace';
   readonly face: PolygonLabel;
@@ -259,6 +274,9 @@ export interface TraceFaceEvent extends TraceDrawing {
   readonly trace: PolygonLabel;
   readonly side: string | null;
   readonly fresh: readonly TraceMembershipEvent[];
+  readonly exit?: TriangleTraceExit | null;
+  readonly locateOnLine?: boolean;
+  readonly distinct?: TraceFaceDistinctness;
   readonly reason: TraceFaceReason;
   readonly landing: TraceLandingEvent | null;
   readonly marked: TraceEdgePlaceEvent | null;
@@ -283,57 +301,120 @@ export function renderTraceFace(event: TraceFaceEvent): SolutionStep {
   ]
     .filter(Boolean)
     .join(', ');
-  const shortSideText = event.side ? tr(' Сторона сечения — {{0}}{{1}}.', [event.side, ends ? `; ${ends}` : '']) : '';
+  const onLine = event.locateOnLine && fresh.some((p) => p.place.kind === 'edge');
+  const traceLine = event.exit || onLine ? `\\overleftrightarrow{${trace.tex}}` : trace.tex;
+  const shortSideText = event.side && !onLine ? tr(' Сторона сечения — {{0}}{{1}}.', [event.side, ends ? `; ${ends}` : '']) : '';
   const opening = event.alpha ? [`\\alpha=${event.alpha}`] : [];
   const meetings = fresh
     .filter((p) => p.place.kind !== 'vertex')
     .map((p) => {
       if (!('edge' in p.place)) throw new Error('Fresh trace corner requires an edge');
+      if (onLine || event.exit || p.place.kind === 'edge-line') {
+        return renderMeetingLine(`\\overleftrightarrow{${trace.tex}}`, p.place.edge, p.point, true);
+      }
       return renderMeetingLine(trace.tex, p.place.edge, p.point);
     });
   const landing = event.landing ? renderTraceLanding(event.landing) : null;
   const cues: Cue[] = [];
   let title: string, lines: string[], note: string;
   if (reason.kind === 'shared-edge') {
+    const witness = event.distinct?.kind === 'point' ? event.distinct.point : undefined;
     title = tr('След на грани {{0}}', [face.display]);
     lines = [
       ...opening,
       `${a.point.tex},${b!.point.tex}\\in ${reason.edge.tex}`,
       `${reason.edge.tex}\\subset\\alpha`,
+      ...(witness ? [`${witness.tex}\\in\\alpha,\\quad ${witness.tex}\\notin(${face.tex})`] : []),
       `\\alpha\\cap(${face.tex})=${reason.edge.tex}`,
     ];
     note =
+      (witness ? tr('Ребро {{0}} принадлежит обеим плоскостям. Точка {{1}} лежит в α вне плоскости грани {{2}}, поэтому плоскости различны и пересекаются по прямой {{0}}.', [reason.edge.display, witness.display, face.display]) :
       tr('{{0}} и {{1}} лежат на ребре {{2}} и в секущей плоскости, поэтому всё ребро {{2}} лежит в α и есть след α на грани {{3}}.', [
         a.point.display,
         b!.point.display,
         reason.edge.display,
         face.display,
-      ]) + shortSideText;
+      ])) + shortSideText;
   } else if (reason.kind === 'join') {
     title = event.side ? tr('След на грани {{0}}', [face.display]) : tr('След на плоскости грани {{0}}', [face.display]);
+    const distinct = event.distinct;
+    const distinctLines =
+      distinct?.kind === 'point'
+        ? [`${distinct.point.tex}\\in\\alpha,\\quad ${distinct.point.tex}\\notin(${face.tex})`]
+        : distinct
+          ? [
+              `\\alpha\\parallel ${distinct.line.tex}`,
+              `${distinct.inFace.tex}\\in(${face.tex}),\\quad ${distinct.outside.tex}\\notin(${face.tex})`,
+            ]
+          : [];
     lines = [
       ...opening,
       renderMembership(a),
       renderMembership(b!),
-      `\\alpha\\cap(${face.tex})=${trace.tex}`,
-      ...fresh.map((p) =>
-        p.place.kind === 'vertex'
-          ? `${p.point.tex}\\in ${trace.tex}`
-          : (() => {
-              if (!('edge' in p.place)) throw new Error('Fresh trace corner requires an edge');
-              return renderMeetingLine(trace.tex, p.place.edge, p.point);
-            })(),
-      ),
+      ...distinctLines,
+      `\\alpha\\cap(${face.tex})=${traceLine}`,
+      ...meetings,
+      ...(event.exit ? [`${event.exit.point.tex}\\in[${event.exit.exitSide.tex}]`] : []),
     ];
-    note =
-      tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости грани {{2}}, поэтому прямая {{3}} — след α на этой грани.', [
-        renderMembershipReason(a),
-        renderMembershipReason(b!),
-        face.display,
+    const tail = event.side
+      ? vertexEnds.length
+        ? ''
+        : shortSideText
+      : tr(' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.');
+    if (event.exit) {
+      note = tr('Прямая {{0}} — след двух различных плоскостей.', [trace.display]) + ' ' + renderTriangleTraceExit(event.exit);
+    } else if (distinct) {
+      const why =
+        distinct.kind === 'point'
+          ? tr('{{0}} лежит в α вне плоскости грани.', [distinct.point.display])
+          : tr('Плоскость α имеет направление {{0}}. Прямая {{0}} пересекает плоскость грани в {{1}}, так как {{2}} лежит вне неё.', [
+              distinct.line.display,
+              distinct.inFace.display,
+              distinct.outside.display,
+            ]);
+      const traceNote = tr('{{0}} и {{1}} лежат в обеих плоскостях. {{2}} Поэтому прямая {{3}} — линия их пересечения.', [
+        a.point.display,
+        b!.point.display,
+        why,
         trace.display,
-      ]) + (event.side ? shortSideText : tr(' Саму грань секущая плоскость не задевает: след на её плоскости нужен для соседних граней.'));
+      ]);
+      const placement = tr('{{0}}. {{1}}.', [renderMembershipReason(a), renderMembershipReason(b!)]);
+      note = fitNote(`${placement} ${traceNote}${tail}`, traceNote + tail, traceNote);
+    } else {
+      note =
+        tr('{{0}}, {{1}}: обе точки лежат в секущей плоскости и в плоскости грани {{2}}, поэтому прямая {{3}} — след α на этой грани.', [
+          renderMembershipReason(a),
+          renderMembershipReason(b!),
+          face.display,
+          trace.display,
+        ]) + tail;
+    }
+  } else if (reason.kind === 'native-parallelogram') {
+    const [first, second] = reason.edges;
+    title = tr('След на грани {{0}} параллелен {{1}}', [face.display, reason.premise.name.display]);
+    lines = [
+      ...opening,
+      `${first.name.tex}\\parallel ${second.name.tex},\\quad ${first.name.tex}=${second.name.tex}`,
+      `${trace.tex}\\parallel ${reason.premise.name.tex}`,
+      `\\alpha\\cap(${face.tex})=${trace.tex}`,
+    ];
+    note = tr(
+      'Рёбра {{0}} и {{1}} равны и параллельны ({{2}}). Они являются противоположными сторонами параллелограмма {{3}}, поэтому {{4}} ∥ {{5}}. Прямая {{4}} проходит через {{6}} в плоскости грани {{7}} и параллельна заданному направлению. Это след α.',
+      [
+        first.name.display,
+        second.name.display,
+        reason.why,
+        reason.parallelogram,
+        trace.display,
+        reason.premise.name.display,
+        a.point.display,
+        face.display,
+      ],
+    );
+    for (const edge of [reason.premise, first, second])
+      cues.push({ kind: 'segment', from: edge.from, to: edge.to, label: edge.name.display, color: 'b' });
   } else if (reason.kind === 'premise') {
-    const premised = renderTracePremise(reason.event);
+    const premised = renderTracePremise({ ...reason.event, trace: traceLine });
     title = tr('{{0}} {{1}} параллелен {{2}}', [
       event.side ? tr('След на грани') : tr('След на плоскости грани'),
       face.display,
@@ -356,7 +437,7 @@ export function renderTraceFace(event: TraceFaceEvent): SolutionStep {
       ...(reason.kind === 'parallel-line'
         ? [`${reason.edge.name.tex}\\subset\\alpha`, `${reason.edge.name.tex}\\parallel ${reason.along.name.tex}`]
         : [`(${reason.carrier.tex})\\parallel(${face.tex})`, `\\alpha\\cap(${reason.carrier.tex})=${reason.shown.tex}`]),
-      `\\alpha\\cap(${face.tex})=${trace.tex}\\parallel ${reason.reference.tex}`,
+      `\\alpha\\cap(${face.tex})=${traceLine}\\parallel ${reason.reference.tex}`,
       ...(landing?.lines ?? []),
       ...meetings,
     ];

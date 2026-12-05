@@ -185,7 +185,7 @@ test(
 
 test('transport retry preserves the proof letters while the teacher adds a point during the failure', async ({ page }, testInfo) => {
   test.setTimeout(Math.max(test.info().timeout, 120_000));
-  const source = LIBRARY.find(({ id }) => id === 'cube-distance-skew')!;
+  const source = LIBRARY.find(({ id }) => id === 'school-tetrahedron-skew-distance')!;
   const loaded = loadLibraryTask(source);
   if (!loaded.ok) throw new Error(loaded.error);
   const otherwiseSuggested = suggestAuxName(loaded.loaded.scene);

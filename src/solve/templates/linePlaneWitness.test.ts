@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { tr } from '../../i18n/messages';
 import { application, candidate, fixed, ref } from '../claim/core.testSupport';
 import { freezeSnapshot } from '../claim/identity';
 import { replay } from '../claim/replay';
@@ -13,15 +14,20 @@ import { withStepViews } from '../stepViews';
 import { fragmentFixture } from './dihedralRealization.testSupport';
 import { rootAngleWitness, sameWitnessRays } from './witnesses';
 
-it.each(['angle.line-plane-section', 'angle.line-plane-projection'] as const)(
-  'draws the original checked linear angle of %s and derives its honest true-shape view',
-  (kind) => {
+it.each([
+  { kind: 'angle.line-plane-section', line: ['A', 'P'] },
+  { kind: 'angle.line-plane-section', line: ['A', 'M'] },
+  { kind: 'angle.line-plane-projection', line: ['A', 'P'] },
+] as const)(
+  'draws the original checked linear angle of $kind for $line and derives its true-shape view',
+  ({ kind, line }) => {
     const snapshot = freezeSnapshot({
       points: {
         A: { ...fixed(0, 0, 0), name: 'A' },
         B: { ...fixed(3, 0, 0), name: 'B' },
         C: { ...fixed(0, 2, 0), name: 'C' },
         P: { ...fixed(3, 0, 4), name: 'P' },
+        M: { ...fixed(6, 0, 8), name: 'M' },
       },
       planes: { base: { triple: ['A', 'B', 'C'] }, section: { triple: ['A', 'B', 'P'] } },
       sources: {},
@@ -33,8 +39,8 @@ it.each(['angle.line-plane-section', 'angle.line-plane-projection'] as const)(
       value: { cosSquared: parseExact('9/25'), cosSign: 1 },
     };
     const realization: Claim[] = [
-      { kind: 'on-line', point: 'A', line: ['A', 'P'] },
-      { kind: 'on-line', point: 'P', line: ['A', 'P'] },
+      { kind: 'on-line', point: 'A', line },
+      { kind: 'on-line', point: 'P', line },
     ];
     const premises: Claim[] =
       kind === 'angle.line-plane-section'
@@ -54,13 +60,14 @@ it.each(['angle.line-plane-section', 'angle.line-plane-projection'] as const)(
           ];
     const binding: RuleBinding =
       kind === 'angle.line-plane-section'
-        ? { kind, line: ['A', 'P'], plane: 'base', section: 'section', at: 'A', far: 'P', along: 'B' }
-        : { kind, line: ['A', 'P'], plane: 'base', at: 'A', far: 'P', foot: 'B' };
+        ? { kind, line, plane: 'base', section: 'section', at: 'A', far: 'P', along: 'B' }
+        : { kind, line, plane: 'base', at: 'A', far: 'P', foot: 'B' };
     const rule = ANGLE_PROJECTION_RULES.find((entry) => entry.id === kind)!;
     const f = fragmentFixture(snapshot, premises, binding, rule);
     expect(rootAngleWitness(f.proof)).toEqual({ kind: 'rays', at: 'A', first: 'P', second: 'B', color: 'result' });
     const rendered = renderSemanticProof(f.snapshot, f.proof, buildRenderPlan(f.snapshot, f.proof, [sourceAdmit, rule])).rendered;
     const root = rendered.steps.find((step) => rendered.diagnostics[step.id].includes(f.root.id))!;
+    expect(root.note?.includes(tr('Прямые {{0}} и {{1}} совпадают.', [line.join(''), 'AP']))).toBe(line[1] === 'M');
     const arc = root.cues.find((cue) => cue.kind === 'angle' && cue.color === 'result');
     expect(arc?.kind).toBe('angle');
     if (arc?.kind !== 'angle') throw Error('Missing original linear-angle cue');
@@ -77,7 +84,7 @@ it.each(['angle.line-plane-section', 'angle.line-plane-projection'] as const)(
     const point = (id: string) => ({ id, name: id, position: f.proof.points[id] });
     const viewed = withStepViews(
       'angle-line-plane',
-      { line: ['A', 'P'].map(point), plane: ['A', 'B', 'C'].map(point) },
+      { line: line.map(point), plane: ['A', 'B', 'C'].map(point) },
       {},
       {
         method: 'synthetic',

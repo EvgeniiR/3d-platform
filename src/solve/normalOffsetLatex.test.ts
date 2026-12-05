@@ -8,11 +8,12 @@ import { solve } from './solvers';
 
 afterEach(() => setAppLocale('ru'));
 
-it('projects directly given coordinates onto a line with exact exterior and endpoint parameters', () => {
+it.each([false, true])('projects literal coordinates with endpoint and exterior parameters, coordinate template=%s', (coordinateTemplate) => {
   setAppLocale('en');
   const withPoint = (scene: ReturnType<typeof emptyScene>, name: string, x: number, y: number, z: number) =>
     addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x: String(x), y: String(y), z: String(z) } });
-  const p = withPoint(emptyScene(), 'P', 1, -1, 2);
+  const scene = coordinateTemplate ? templateScene('coordinate-system') : emptyScene();
+  const p = withPoint(scene, 'P', 1, -1, 2);
   const q = withPoint(p.scene, 'Q', 5, 2, 2);
   for (const t of [-2, 0, 1, 2]) {
     const m = withPoint(q.scene, 'M', 1 + 4 * t + 3, -1 + 3 * t - 4, 2);
@@ -27,6 +28,14 @@ it('projects directly given coordinates onto a line with exact exterior and endp
     expect(projection?.lines.at(-1)).toMatch(new RegExp(`=${t}$`));
     expect(projection?.note).toContain(t < 0 ? 'beyond P' : t > 1 ? 'beyond Q' : 'setting the dot product');
     expect(projection?.note?.includes('beyond')).toBe(t < 0 || t > 1);
+    expect(projection?.defines).toBe(t === 0 || t === 1 ? undefined : 'H');
+    expect(projection?.cues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'point', label: t === 0 ? 'P' : t === 1 ? 'Q' : 'H' }),
+        expect.objectContaining({ kind: 'angle' }),
+      ]),
+    );
+    expect(result.solution.steps.at(-1)?.view?.trueShape).toBe(true);
     expect(result.solution.answerTex).toBe('d = 5');
   }
 });

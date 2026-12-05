@@ -22,6 +22,7 @@ import type {
 } from '../claim/types';
 import { tetrahedronEdges } from '../claim/sectionTruth';
 import { tetrahedronRegularityPremises, figureCapabilities } from '../rules/figureCapabilities';
+import { regularShortChordRole } from '../rules/regularShortChords';
 import { figureStructure } from './structure/figureStructure';
 import { metricSourceCapabilities } from './structure/metricSourceCapabilities';
 import { inverseBoxDemands } from './inverseDimensionDemands';
@@ -47,6 +48,7 @@ export const METRIC_SOURCE_PREREQUISITE_RULES: readonly RuleId[] = Object.freeze
   'incidence.affine',
   'regular.diameter-incidence',
   'incidence.point-on-contained-line',
+  'regular.hexagon-short-chords',
   'regular.side-altitude',
   'pyramid.height-direction',
   'pyramid.stated-height',
@@ -350,6 +352,10 @@ export function metricSourcePrerequisites(
               if (Math.abs(cycle.indexOf(a) - cycle.indexOf(b)) === cycle.length / 2 && cycle.includes(a) && cycle.includes(b))
                 yield* emit({ kind: 'regular.inscribed-right-angle', cycle, diameter: canonicalLine([a, b]), vertex }, [regular(cycle)]);
             }
+          }
+          if (goal.kind === 'length-sq' && cycle.length === 6) {
+            const chords = regularShortChordRole(cycle, goal.segment);
+            if (chords && available.has(chords.binding.kind) && view.spend()) yield chords;
           }
           if (goal.kind === 'length-sq' || goal.kind === 'orthogonal-directions') {
             const same = (first: readonly [string, string], second: readonly [string, string]) =>

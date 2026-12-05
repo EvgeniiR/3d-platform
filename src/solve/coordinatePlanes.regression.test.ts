@@ -231,19 +231,21 @@ describe('the coordinate section solution for a plane given by parallelism', () 
       if (!outcome.ok) throw new Error(outcome.error);
       const cutting = outcome.solution.steps.find((step) => step.id === 'cutting-plane')!;
       const normal = outcome.solution.steps.find((step) => step.id === 'cutting-plane-normal')!;
-      return { ...cutting, lines: normal.lines };
+      return { cutting, normal };
     };
     const line = solveRef({ refs: [k.id, l.id, at('B').id, at('B1').id], form: 'parallel-line' }, []);
-    expect(line.note).toBe(
-      'Плоскость проходит через K и L параллельно BB₁: векторы KL и BB₁ ей параллельны, их векторное произведение — нормаль.',
-    );
-    expect(line.lines[0]).toBe('\\vec{w}_{KL,BB_{1}}=\\overrightarrow{KL}\\times\\overrightarrow{BB_{1}}');
+    expect(line.normal.note).toContain('от одной точки плоскости');
+    expect(line.normal.lines[0]).toBe('\\vec{w}_{KL,BB_{1}}=\\overrightarrow{KL}\\times\\overrightarrow{BB_{1}}');
+    expect(line.cutting.note).toContain('Точка B не удовлетворяет уравнению плоскости');
+    expect(line.cutting.lines).toContainEqual(expect.stringMatching(/\\vec\{n\}\\cdot\\overrightarrow\{KB\}=.+\\ne 0/));
     const lines = solveRef({ refs: [k.id, at('B').id, at('B1').id, at('A').id, at('D').id], form: 'parallel-lines' }, []);
-    expect(lines.note).toBe(
-      'Плоскость проходит через K параллельно прямым BB₁ и AD: векторы этих прямых ей параллельны, их векторное произведение — нормаль.',
-    );
+    expect(lines.cutting.note).toContain('Точки B и A не удовлетворяют уравнению');
+    for (const endpoint of ['KB', 'KA']) {
+      expect(lines.cutting.lines).toContainEqual(expect.stringContaining(`\\vec{n}\\cdot\\overrightarrow{${endpoint}}=`));
+    }
+    expect(lines.cutting.lines.filter((row) => row.endsWith('\\ne 0'))).toHaveLength(2);
     const plane = solveRef({ refs: [at('C1').id, at('A').id, at('B').id, at('C').id, at('D').id], form: 'parallel-plane' }, []);
-    expect(plane.note).toBe('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости ABCD и проводим плоскость через C₁.');
+    expect(plane.cutting.note).toBe('Параллельные плоскости имеют общую нормаль: берём нормаль плоскости ABCD и проводим плоскость через C₁.');
   });
 });
 

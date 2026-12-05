@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../math/parse';
 import { radToPlain, radToTex, simplifyDirection, vecToTex } from '../math/format';
-import { radAbs } from '../math/rad';
-import { v3int, vCross, vSub } from '../math/vec3';
+import { radAbs, radIsZero } from '../math/rad';
+import { v3int, vCross, vDot, vLenSq, vSub } from '../math/vec3';
 import { SYMBOL_SCALE, type MeasureScale } from '../math/dimension';
 import { resolveScene } from '../model/resolveScene';
 import { addPoint } from '../model/sceneObjects';
@@ -181,6 +181,31 @@ describe('distances', () => {
     expect(answer('distance-skew-lines', { l1: [A, A1], l2: [B, D] })).toBe('d = 2\\sqrt{2} \\approx 2,8284');
   });
 
+  it('names the drawn ends of a skew common perpendicular without taking an existing point name', () => {
+    const occupied = P('K', '1', '1', '1');
+    const result = solve('distance-skew-lines', {
+      slots: { l1: [A, A1], l2: [B, D] },
+      allPoints: [A, A1, B, D, occupied],
+    });
+    if (!result.ok) throw new Error(result.error);
+    const step = result.solution.steps.at(-1)!;
+    expect(step.definedPoints).toEqual(['L']);
+    expect(step.lines.some((line) => line.startsWith('d = AL = '))).toBe(true);
+    expect(step.note).toContain('прямые скрещиваются');
+    expect(step.note).toContain('нижнюю границу');
+    expect(step.note).toContain('единственный общий перпендикуляр');
+    expect(step.note).toContain('Его вектор параллелен n');
+    expect(result.solution.steps.find(({ id }) => id === 'common-perpendicular')?.note).toContain('прямые не параллельны');
+    const segment = step.cues.find((cue) => cue.kind === 'segment')!;
+    expect(segment.from).toEqual(A.position);
+    expect(segment.to).toEqual(v3int(2, 2, 0));
+    const offset = vSub(segment.to, segment.from);
+    expect(vLenSq(offset)).toEqual(parseExact('8'));
+    expect(radIsZero(vDot(offset, vSub(A1.position, A.position)))).toBe(true);
+    expect(radIsZero(vDot(offset, vSub(D.position, B.position)))).toBe(true);
+    expect(step.cues).toContainEqual({ kind: 'point', at: segment.to, color: 'result', label: 'L' });
+  });
+
   it('between the skew diagonals A₁B and D₁C₁', () => {
     // They lie in different faces; check that the solution comes out exact
     const result = solve('distance-skew-lines', { slots: { l1: [A1, B], l2: [D1, C1] } });
@@ -310,9 +335,31 @@ describe('the mutual position of two lines', () => {
   it('finds the common point, names it with a free letter and says where it lies', () => {
     const solution = words([A, C1], [B, D1]);
     expect(solution.answerText).toBe('Прямые AC₁ и BD₁ пересекаются в точке K — на отрезке AC₁');
-    expect(solution.answerTex).toBe('AC_{1}\\cap BD_{1}=K,\\quad \\overrightarrow{AK}=\\dfrac{1}{2}\\,\\overrightarrow{AC_{1}}');
+    expect(solution.answerTex).toContain('AC_{1}\\cap BD_{1}=K,\\quad \\overrightarrow{AK}=\\dfrac{1}{2}\\,\\overrightarrow{AC_{1}}');
     expect(solution.steps.at(-1)?.defines).toBe('K');
     expect(solution.steps.at(-1)?.title).toBe('Точка пересечения');
+  });
+
+  it('uses equal parameters to find the intersection beyond both segments', () => {
+    const [k, l, m, n] = [P('K', '2', '2', '0'), P('L', '5/3', '8/3', '6'), P('M', '4', '4', '0'), P('N', '2', '3', '6')];
+    const solution = words([k, l], [m, n]);
+    const meeting = solution.steps.at(-1)!;
+    expect(solution.question).toBe('Взаимное расположение прямых KL и MN и их точка пересечения, если она единственная');
+    expect(solution.steps.map(({ id }) => id)).not.toContain('directions-cross');
+    expect(solution.steps.map(({ id }) => id)).not.toContain('mixed-product');
+    expect(meeting.note).toContain('Параметр t относится к прямой KL, а s — к прямой MN.');
+    expect(meeting.lines.slice(1, 5)).toEqual(['t=s', 't-6s=-6', '5s=6', 't=s=\\dfrac{6}{5}>1']);
+    const coordinates = '\\left(\\dfrac{8}{5};\\ \\dfrac{14}{5};\\ \\dfrac{36}{5}\\right)';
+    expect(meeting.lines.slice(-2).every((line) => line.includes(coordinates))).toBe(true);
+    expect(solution.answerTex).toContain('P' + coordinates);
+    expect(solution.answerText).toContain('за точкой L');
+
+    const scaled = solve('lines-position', { slots: { l1: [k, l], l2: [m, n] }, scale: SYMBOL_SCALE });
+    if (!scaled.ok) throw Error(scaled.error);
+    expect(scaled.solution.answerTex).toContain('\\left(x_{P};\\ y_{P};\\ z_{P}\\right)=a\\,' + coordinates);
+
+    // The same x and z equations determine the candidate, but a different y rules it out.
+    expect(words([k, l], [m, P('N', '2', '4', '6')]).answerText).toContain('скрещиваются');
   });
 
   it('takes the next free letter when K is a point of the scene', () => {
@@ -327,7 +374,8 @@ describe('the mutual position of two lines', () => {
     const result = solve('lines-position', { slots: { l1: [A, C1], l2: [B, D1] }, allPoints: [A, B, C1, D1, center] });
     if (!result.ok) throw new Error(result.error);
     expect(result.solution.answerText).toBe('Прямые AC₁ и BD₁ пересекаются в точке O');
-    expect(result.solution.answerTex).toBe('AC_{1}\\cap BD_{1}=O');
+    expect(result.solution.answerTex).toContain('AC_{1}\\cap BD_{1}=O');
+    expect(result.solution.answerTex).toContain('O\\left(2;\\ 2;\\ 2\\right)');
     expect(result.solution.steps.at(-1)?.defines).toBeUndefined();
   });
 
@@ -341,7 +389,7 @@ describe('the mutual position of two lines', () => {
     expect(beyondEnd.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на продолжении отрезка AM за точкой M');
     expect(beyondStart.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на продолжении отрезка AM за точкой A');
     expect(inside.solution.answerText).toBe('Прямые AM и HI пересекаются в точке K — на отрезке AM');
-    expect(beyondEnd.solution.answerTex).toBe('AM\\cap HI=K,\\quad \\overrightarrow{AK}=3\\,\\overrightarrow{AM}');
+    expect(beyondEnd.solution.answerTex).toContain('AM\\cap HI=K,\\quad \\overrightarrow{AK}=3\\,\\overrightarrow{AM}');
     expect(beyondStart.solution.answerTex).toContain('=-\\dfrac{3}{2}\\,');
   });
 
@@ -474,8 +522,54 @@ describe('a plane and a segment', () => {
 });
 
 describe('planes, areas, volumes', () => {
-  it('the equation of the plane BDC₁', () => {
-    expect(answer('plane-equation', { plane: [B, D, C1] })).toBe('x+y-z-4 = 0');
+  it('names the three-point equation route and identifies the normal drawn beside it', () => {
+    const scene = templateScene('cube', { a: '4' });
+    const allPoints = toSolvePoints(computeFigure(scene, resolveScene(scene)));
+    const result = solve('plane-equation', { slots: { plane: [B, D, C1] }, scene, allPoints });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.solution.answerTex).toBe('x+y-z-4 = 0');
+    const [frame, equation] = result.solution.steps;
+    expect(frame.id).toBe('coordinate-box');
+    expect(frame.cues).toContainEqual({ kind: 'coordinate-frame', color: 'aux' });
+    expect(frame.cues).toContainEqual({ kind: 'point', at: A.position, color: 'aux', label: 'A' });
+    expect(equation.title).toBe('Уравнение плоскости по трём точкам');
+    expect(equation.note).toContain('n = (1; 1; -1)');
+    const normal = equation.cues.find((cue) => cue.kind === 'vector' && cue.label === 'n');
+    if (normal?.kind !== 'vector') throw new Error('Missing normal cue');
+    expect(vCross(vSub(normal.to, normal.from), v3int(1, 1, -1))).toEqual(v3int(0, 0, 0));
+  });
+
+  it('reuses the entire supporting line of an authored division and keeps the named plane', () => {
+    const scene = templateScene('cube', { a: '4' });
+    const definitions = [
+      { kind: 'midpoint', a: B.id, b: D.id },
+      { kind: 'ratio', a: B.id, b: D.id, m: '1', n: '2' },
+      ...['-1', '1/3', '3/2'].map((t) => ({ kind: 'on-line' as const, a: D.id, b: B.id, t })),
+      { kind: 'coords', x: '2', y: '2', z: '0' },
+    ] as const;
+    for (const def of definitions) {
+      const added = addPoint(scene, { name: 'K', role: 'aux', def });
+      const allPoints = toSolvePoints(computeFigure(added.scene, resolveScene(added.scene)));
+      const point = allPoints.find(({ id }) => id === added.id)!;
+      for (const anchor of [B, D]) {
+        const result = solve('plane-equation', {
+          slots: { plane: [anchor, point, C1] },
+          scene: added.scene,
+          allPoints,
+        });
+        if (!result.ok) throw new Error(result.error);
+        expect(result.solution.answerTex).toBe('x+y-z-4 = 0');
+        expect(result.solution.question).toContain(`${anchor.name}KC₁`);
+        expect(result.solution.cues.find((cue) => cue.kind === 'plane')?.label).toBe(`${anchor.name}KC₁`);
+        const bridge = result.solution.steps.find(({ id }) => id === 'same-carrier-plane');
+        if (def.kind === 'coords') {
+          expect(bridge).toBeUndefined();
+        } else {
+          expect(bridge?.lines[0]).toContain(`(${anchor.name}KC_{1})=`);
+          expect(result.solution.steps.map(({ id }) => id)).toEqual(['same-carrier-plane', 'coordinate-box', 'equal-intercepts']);
+        }
+      }
+    }
   });
 
   it('the equation of the base plane', () => {
@@ -970,7 +1064,7 @@ describe('round-solid measurements', () => {
     const cone = measure('solid-surface-area', 'cone');
     const sphere = measure('solid-surface-area', 'sphere');
     expect(cylinder.ok && cylinder.solution.answerTex).toBe('S = 28\\pi \\approx 87,9646');
-    expect(cone.ok && cone.solution.answerTex).toBe('S = \\left(4+2\\sqrt{29}\\right)\\pi \\approx 46,4024');
+    expect(cone.ok && cone.solution.answerTex).toBe('S_{\\mathrm{tot}} = \\left(4+2\\sqrt{29}\\right)\\pi \\approx 46,4024');
     expect(sphere.ok && sphere.solution.answerTex).toBe('S = 16\\pi \\approx 50,2655');
     if (cylinder.ok) expect(cylinder.solution.steps[0].lines).toContain('r^2=4,\\qquad r=2');
     // The slant substitutes the two squares it adds before it prints their sum.
@@ -982,6 +1076,8 @@ describe('round-solid measurements', () => {
     const surface = measure('solid-surface-area', 'cylinder', SYMBOL_SCALE);
     expect(volume.ok && volume.solution.answerTex).toBe('V = 20\\pi\\,a^{3} \\approx 62,8319\\,a^{3}');
     expect(surface.ok && surface.solution.answerTex).toBe('S = 28\\pi\\,a^{2} \\approx 87,9646\\,a^{2}');
+    const cone = measure('solid-surface-area', 'cone', SYMBOL_SCALE);
+    expect(cone.ok && cone.solution.steps.at(-1)?.lines[0]).toBe('{S_{\\mathrm{tot}}}={S_{\\mathrm{tot}}}_0\\,a^{2}');
   });
 
   it('refuses a round solid the scene no longer has', () => {

@@ -6,8 +6,8 @@
  */
 import { squareDiagonalTriangle } from '../claim/trihedralCorner';
 import { parseExact } from '../../math/parse';
-import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radSub } from '../../math/rad';
-import { vCross, vIsZero } from '../../math/vec3';
+import { RAD_ONE, radDiv, radEq, radFromInt, radIsZero, radMul, radSign, radSub } from '../../math/rad';
+import { vCross, vIsZero, vSub } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { factShape } from '../claim/factShape';
 import { planeAnchors, planeTriple } from '../claim/planes';
@@ -28,6 +28,8 @@ import type {
 import type { ConstructionRequest } from '../planning/constructionRequests';
 import { structuralIndex } from '../planning/structure';
 import { isoscelesApex, ratioRelations } from './incrementalMeasures';
+import { isoscelesMedianRoles } from './perpendicularInverse';
+import { acquireIndexedDefinition, authoredSegmentCarrier } from './incrementalObjects';
 import { positionedDivision } from './positionedDivision';
 import { equilateralTriangle } from '../planning/structure/shapes';
 import { squareDiagonals } from './pilotSquarePyramid';
@@ -59,7 +61,12 @@ export interface IncrementalGeometryView {
 }
 export type IncrementalGeometryEvent =
   | { readonly kind: 'checkpoint' }
-  | { readonly kind: 'row'; readonly obligation: BackwardObligation }
+  | {
+      readonly kind: 'row';
+      readonly obligation: BackwardObligation;
+      /** Open a tool row's premises immediately when the producer has found a structural route to them. */
+      readonly eager?: true;
+    }
   | { readonly kind: 'acquire'; readonly request: ConstructionRequest };
 export type IncrementalGeometryCursor = Generator<IncrementalGeometryEvent, void, string | null>;
 /** Original selectors choose complete ordered premises; source patterns are demands, never proof ports. */
@@ -76,9 +83,10 @@ const orthogonal = (first: LineRef, second: LineRef): Extract<Claim, { kind: 'or
 });
 const on = (point: string, line: LineRef): Extract<Claim, { kind: 'on-line' }> => ({ kind: 'on-line', point, line: canonicalLine(line) });
 const inside = (point: string, plane: string): Extract<Claim, { kind: 'in-plane' }> => ({ kind: 'in-plane', point, plane });
-const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
+const row = (binding: RuleBinding, premises: readonly ClaimPattern[], eager?: true): IncrementalGeometryEvent => ({
   kind: 'row',
   obligation: { binding, premises, conditions: [] },
+  eager,
 });
 
 /** A virtual definition is a proposal only, and never aliases an admitted point by position. */
@@ -221,13 +229,36 @@ function* subsegmentDirections(view: IncrementalGeometryView): IncrementalGeomet
   if (goal.kind !== 'orthogonal-directions' && goal.kind !== 'parallel-directions') return;
   // Prioritize the carrier of a named line in the question. For other roots, e.g. an area with an
   // already constructed altitude, the generic inverse remains free to use the original foot.
-  const namedLines = view.requestedGoals?.().flatMap((root) => {
+  const requested = view.requestedGoals?.() ?? [];
+  // An authored skew carrier supplies a direct geometric perpendicular. The volume method
+  // searches its independent tetrahedron and measures the angle between the given lines.
+  const geometricSkew = view.context?.method !== 'volume';
+  const namedLines = requested.flatMap((root) => {
     if (root.kind === 'angle' && root.target.kind === 'lines') return [root.target.first, root.target.second];
-    if (root.kind === 'parallel-directions' || root.kind === 'orthogonal-directions') return [root.first, root.second];
+    if (root.kind === 'angle' && root.target.kind === 'dihedral') return [root.target.edge];
+    if (root.kind === 'parallel-directions' || root.kind === 'orthogonal-directions' || (geometricSkew && root.kind === 'distance-between-lines-sq'))
+      return [root.first, root.second];
     return [];
   });
-  if (!namedLines?.length) return;
+  if (!namedLines.length) return;
   const snapshot = view.snapshot();
+  // An authored edge can inherit both perpendiculars from its full carrier.
+  // Propose the median theorem at those perpendicular goals as well as at the length goals.
+  const transfersNormal =
+    goal.kind === 'orthogonal-directions' &&
+    requested.some((root) => {
+      const named =
+        root.kind === 'angle' && root.target.kind === 'dihedral'
+          ? [root.target.edge]
+          : geometricSkew && root.kind === 'distance-between-lines-sq'
+            ? [root.first, root.second]
+            : [];
+      return named.some((line) => {
+        const carrier = authoredSegmentCarrier(snapshot, line);
+        return carrier && [goal.first, goal.second].some((direction) => direction.every((point) => carrier.includes(point)));
+      });
+    });
+  if (transfersNormal) yield* isoscelesMedianRoles(view);
   for (const [part, other] of [
     [goal.first, goal.second],
     [goal.second, goal.first],
@@ -265,6 +296,22 @@ function* perpendiculars(view: IncrementalGeometryView): IncrementalGeometryCurs
   if (goal.kind !== 'orthogonal-directions' || !holds(view.snapshot(), goal)) return;
   const snapshot = view.snapshot(),
     index = structuralIndex(snapshot);
+  if (view.requestedGoals?.().some((root) => root.kind === 'section-area-sq' || root.kind === 'section-kind')) {
+    // An equal transverse cut preserves the direction of the opposite triangle side.
+    // Ask for that original perpendicular before measuring three chords in the section.
+    for (const [cut, normal] of [
+      [goal.first, goal.second],
+      [goal.second, goal.first],
+    ] as const) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      const side = equalCutReferenceSide(snapshot, cut);
+      if (!side || !holds(snapshot, orthogonal(side, normal))) continue;
+      yield row({ kind: 'parallel.perpendicular-transfer', first: side, second: cut, normal }, [
+        { kind: 'parallel-directions', first: side, second: cut },
+        orthogonal(side, normal),
+      ]);
+    }
+  }
   const angleLines = view
     .requestedGoals?.()
     .flatMap((root) => (root.kind === 'angle' && root.target.kind === 'lines' ? [root.target.first, root.target.second] : []));
@@ -490,6 +537,13 @@ function midlineRow(snapshot: ProofSnapshot, point: string, other: string, third
   ]);
 }
 
+/** The native side behind an equal cut is a candidate direction, subject to the original similarity rule. */
+export function equalCutReferenceSide(snapshot: ProofSnapshot, cut: LineRef): LineRef | undefined {
+  const similarity = midlineRow(snapshot, cut[0], cut[1]);
+  const binding = similarity?.kind === 'row' ? similarity.obligation.binding : undefined;
+  return binding?.kind === 'similarity.parallel-division' ? canonicalLine([binding.first, binding.second]) : undefined;
+}
+
 /** A line through two points that cut two sides of a triangle from a vertex in one share is parallel to the third side. */
 function* midlineParallels(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
@@ -502,6 +556,103 @@ function* midlineParallels(view: IncrementalGeometryView): IncrementalGeometryCu
     if (!view.spend()) return;
     const found = midlineRow(snapshot, cut[0], cut[1], third) ?? midlineRow(snapshot, cut[1], cut[0], third);
     if (found) yield found;
+  }
+}
+
+/** The axial triangle has two altitudes: measure the unknown one with the stated central axis. */
+function* axialAltitudeArea(view: IncrementalGeometryView, vertex: string, foot: string, slant: LineRef): IncrementalGeometryCursor {
+  if (!view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && root.point === vertex)) return;
+  const snapshot = view.snapshot(), index = structuralIndex(snapshot);
+  for (const { line, ring, foot: role } of index.structure.normals) {
+    if (role !== 'centre' || ring.length !== 3 || !ring.includes(vertex) || !view.spend()) continue;
+    const apex = slant.find((point) => !ring.includes(point) && line.includes(point));
+    const baseEnd = slant.find((point) => point !== apex);
+    const centre = index.centre(ring);
+    const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((point) => ring.includes(point)));
+    if (!apex || !baseEnd || !centre || !ground) continue;
+    const start = index.position(vertex), end = index.position(baseEnd), middle = index.position(centre);
+    if (!start || !end || !middle || !vIsZero(vCross(vSub(end, start), vSub(middle, start)))) continue;
+    if (!holds(snapshot, inside(baseEnd, ground))) continue;
+    const axisFoot = yield* acquireIndexedDefinition(view, centre, 'O', undefined, true, true);
+    if (!axisFoot) continue;
+    const base = canonicalLine([vertex, baseEnd]), height = canonicalLine([apex, axisFoot]);
+    const triangle = [vertex, ...slant] as const;
+    yield row({ kind: 'metric.altitude-area', at: vertex, a: slant[0], b: slant[1], foot }, [
+      { kind: 'foot-line', point: vertex, line: slant, foot },
+      length(...slant),
+      { kind: 'triangle-area-sq', triangle },
+    ], true);
+    yield row({ kind: 'area.base-altitude', triangle, vertex: apex, foot: axisFoot }, [
+      on(axisFoot, base), orthogonal(height, base), length(...base), length(...height),
+    ], true);
+    yield row({ kind: 'perpendicular.plane-direction', normal: height, line: base, plane: ground }, [
+      { kind: 'line-perp-plane', line: height, plane: ground }, { kind: 'line-in-plane', line: base, plane: ground },
+    ], true);
+  }
+}
+
+/** The divided lateral edge and the base median lie in the axial triangle. Its parallel
+ * cross section gives both legs of a right triangle measuring the asked segment. */
+function* axialDivisionLength(
+  view: IncrementalGeometryView,
+  point: string,
+  medianEnd: string,
+  cut: Cut,
+): IncrementalGeometryCursor {
+  if (!view.requestedGoals?.().some((root) => root.kind === 'length-sq' && factShape(root) === factShape(view.goal))) return;
+  const snapshot = view.snapshot();
+  const median = cutOf(snapshot, medianEnd);
+  if (!median || !radEq(cutShare(median, median.a), HALF)) return;
+  for (const { line, ring, foot: role } of structuralIndex(snapshot).structure.normals) {
+    if (role !== 'centre' || ring.length !== 3 || ![median.a, median.b].every((end) => ring.includes(end)) || !view.spend()) continue;
+    const vertex = ring.find((end) => end !== median.a && end !== median.b)!;
+    if (![cut.a, cut.b].includes(vertex)) continue;
+    const apex = cut.a === vertex ? cut.b : cut.a;
+    const share = cutShare(cut, vertex);
+    const ground = Object.keys(snapshot.planes).find((plane) => planeTriple(snapshot, plane)?.every((end) => ring.includes(end)));
+    if (!ground || !line.includes(apex) || radSign(share) <= 0 || radSign(radSub(RAD_ONE, share)) <= 0) continue;
+    const twoThirds = parseExact('2/3');
+    const centre = yield {
+      kind: 'acquire',
+      request: { kind: 'definition', definition: { kind: 'division', a: vertex, b: medianEnd, t: twoThirds }, preferredName: 'O', structural: true },
+    };
+    if (!centre) continue;
+    const projection = yield {
+      kind: 'acquire',
+      request: {
+        kind: 'definition',
+        definition: radEq(share, HALF) ? { kind: 'midpoint', a: vertex, b: centre } : { kind: 'division', a: vertex, b: centre, t: share },
+        preferredName: 'H', structural: true,
+      },
+    };
+    if (!projection) continue;
+    const vertical = canonicalLine([point, projection]);
+    const horizontal = canonicalLine([projection, medianEnd]);
+    const fullAxis = canonicalLine([apex, centre]);
+    const centreAt = { point: centre, a: vertex, b: medianEnd },
+      alongAxis = { point: projection, a: vertex, b: centre },
+      projected = { point: projection, a: vertex, b: medianEnd };
+    yield row({ kind: 'metric.pythagoras', at: projection, a: point, b: medianEnd }, [
+      orthogonal(vertical, horizontal), length(...vertical), length(...horizontal),
+    ], true);
+    yield row({ kind: 'similarity.parallel-division', vertex, first: apex, second: centre, point, image: projection }, [
+      { kind: 'division', point, a: vertex, b: apex, t: share },
+      { kind: 'division', ...alongAxis, t: share },
+      length(...fullAxis),
+    ]);
+    yield row({ kind: 'perpendicular.plane-direction', normal: fullAxis, line: horizontal, plane: ground }, [
+      { kind: 'line-perp-plane', line: fullAxis, plane: ground }, { kind: 'line-in-plane', line: horizontal, plane: ground },
+    ]);
+    yield row({ kind: 'parallel.perpendicular-transfer', first: fullAxis, second: vertical, normal: horizontal }, [
+      { kind: 'parallel-directions', first: fullAxis, second: vertical }, orthogonal(fullAxis, horizontal),
+    ]);
+    yield row({ kind: 'section.division-solve', equations: [centreAt, alongAxis], target: projected }, [
+      { kind: 'division', ...centreAt, t: twoThirds }, { kind: 'division', ...alongAxis, t: share },
+    ]);
+    yield row({ kind: 'metric.division-length', ...projected }, [
+      { kind: 'division', ...projected, t: radMul(share, twoThirds) }, length(vertex, medianEnd),
+    ]);
+    return;
   }
 }
 
@@ -518,6 +669,7 @@ function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryC
       const division: ClaimPattern = { kind: 'division', point, a, b, t: definition.kind === 'midpoint' ? HALF : definition.t };
       if (other === a || other === b) yield row({ kind: 'metric.division-length', point, a, b }, [division, length(a, b)]);
       else {
+        if (snapshot.points[point]?.origin === 'given') yield* axialDivisionLength(view, point, other, definition);
         // Two points that cut two sides from one vertex in the same share bound a segment parallel to the third side, and it is that
         // share of it: the midline of a triangle when the share is a half.
         const midline = midlineRow(snapshot, point, other);
@@ -558,6 +710,7 @@ function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryC
     if (definition?.kind === 'foot-line' && [definition.point, ...definition.line].includes(other)) {
       const [a, b] = definition.line;
       const foot: ClaimPattern = { kind: 'foot-line', point: definition.point, line: definition.line, foot: point };
+      if (other === definition.point) yield* axialAltitudeArea(view, other, point, definition.line);
       yield row({ kind: 'metric.foot-line-lengths', point: definition.point, a, b, foot: point }, [
         foot,
         length(a, b),

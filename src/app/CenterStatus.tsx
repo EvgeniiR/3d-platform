@@ -71,6 +71,18 @@ export function CenterStatus({
       : tr('Решение готово — шаги и ответ в «Разборе решения»');
 
   const statusLine = sceneStatus(strip.mode, typeof strip.message === 'string' ? strip.message : solvedStatus, strip.kind);
+  // A touch that starts a segment can also produce a click after the button appears.
+  // Keep practice cancellation in the fixed strip, outside the drawing's hit area.
+  const practiceAction =
+    practice && (collecting || state.pendingSegmentStart !== null) ? (
+      <Button
+        size="sm"
+        practiceTarget={collecting ? 'capture-stop' : 'cancel-segment'}
+        onClick={collecting ? onStopCapture : () => dispatch({ type: 'cancel-segment' })}
+      >
+        {collecting ? tr('Остановить выбор') : tr('Отменить отрезок')}
+      </Button>
+    ) : null;
   const captureFeedback = [
     ...new Set(
       [
@@ -139,7 +151,9 @@ export function CenterStatus({
             вернуть» has to be visible where it is said what happened. An
             interactive whiteboard has no Ctrl+Z, and the undo button in the
             header is far from the object that has just gone. */}
-      {removalNotice ? (
+      {practiceAction ? (
+        <span className="center-status__action">{practiceAction}</span>
+      ) : removalNotice ? (
         <span className="center-status__action">
           <Button size="sm" onClick={() => dispatch({ type: 'undo' })} title={tr('Отменить последнее изменение (Ctrl+Z)')}>
             {tr('Отменить')}
@@ -182,7 +196,7 @@ export function CenterStatus({
           onExit={() => dispatch({ type: 'exit-walkthrough' })}
         />
       ) : null}
-      {!captureRequest && !removalNotice && !exitOffer && !stepRemoteShown ? selectionAction : null}
+      {!practiceAction && !captureRequest && !removalNotice && !exitOffer && !stepRemoteShown ? selectionAction : null}
     </div>
   );
 }

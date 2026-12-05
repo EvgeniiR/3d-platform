@@ -79,7 +79,8 @@ describe('checked measurement after a retained trace', () => {
         rootFacts.map((c) => (c.kind === 'division' ? { ...c, t: radFromInt(1) } : c)),
       ),
     ).toBeNull();
-    expect(result.solution.steps).toHaveLength(5);
+    expect(result.solution.steps).toHaveLength(id === tetra ? 4 : 5);
+    if (id === tetra) expect(result.solution.steps.at(-1)?.note).toMatch(/Менелая|Menelaus/);
     expect(Object.values(prepared.names).sort()).toEqual(['K', 'X']);
     for (const point of Object.keys(prepared.names))
       expect(['line-intersection', 'parallel-intersection']).toContain(prepared.snapshot.points[point].definition.kind);
@@ -169,6 +170,10 @@ describe('checked measurement after a retained trace', () => {
     expect(first.note).toContain(locale === 'ru' ? 'Продлим AB за B' : 'Extend AB beyond B');
     const rows = school.solution.steps.flatMap((step) => step.lines);
     expect(rows.some((line) => line.includes('\\sim'))).toBe(true);
+    const landing = school.solution.steps.findIndex((step) => step.lines.some((line) => /\\in\[(AC|CA)\]/.test(line)));
+    expect(landing).toBeGreaterThan(0);
+    expect(landing).toBeLessThan(school.solution.steps.length - 1);
+    expect(school.solution.steps[landing].note).toContain(locale === 'ru' ? 'Луч из X через' : 'The ray from X through');
     expect(rows.join(' ')).not.toContain('k_{');
     expect(rows.join(' ')).not.toContain('\\overrightarrow');
     expect(school.solution.steps.at(-1)?.note).toMatch(locale === 'ru' ? /Менелая/ : /Menelaus/);

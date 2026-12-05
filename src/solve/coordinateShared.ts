@@ -4,9 +4,17 @@ import { type Rad, radDiv, radFromRat, radSign, radToNumber } from '../math/rad'
 import { rat, ratMul } from '../math/rational';
 import { type V3, vAdd, vDot, vLenSq, vScale, vScaleRat, vSub } from '../math/vec3';
 import { factorTex, quotientSubstitutionTex } from './helpers';
-import { type Pt } from './types';
+import { type Pt, type SolveInput } from './types';
 
-// The one reader of a plane field for every method; it lives beside `givenPlane`.
+/** Literal coordinates in a scene without a native figure are already the premises of its argument. */
+export function hasGivenCoordinates(input: SolveInput, points: readonly Pt[]): boolean {
+  const scene = input.scene;
+  return Boolean(
+    scene &&
+      (!scene.template || scene.template.id === 'coordinate-system') &&
+      points.every((point) => scene.points.some(({ id, def }) => id === point.id && def.kind === 'coords')),
+  );
+}
 
 /**
  * How far a direction arrow reaches.

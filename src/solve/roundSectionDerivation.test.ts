@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../i18n/locale';
 import { parseExact } from '../math/parse';
 import { radEq, radIsZero } from '../math/rad';
 import { vDot, vSub } from '../math/vec3';
@@ -7,6 +8,11 @@ import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import type { Scene } from '../model/types';
 import { solve } from './solvers';
+import { addPoint } from '../model/sceneObjects';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { templateScene } from '../test/scenes';
+
+afterEach(() => setAppLocale('ru'));
 
 function cut(
   kind: 'sphere' | 'cone' | 'cylinder',
@@ -71,6 +77,34 @@ function cut(
 }
 
 describe('complete existing round section arguments', () => {
+  it.each(['ru', 'en'] as const)('proves the disk and its center for an oblique section in %s', (locale) => {
+    setAppLocale(locale);
+    let scene = templateScene('sphere', { r: '5' });
+    for (const [name, x, y, z] of [
+      ['P', '12/5', '3', '16/5'],
+      ['Q', '12/5', '-3', '16/5'],
+      ['T', '24/5', '0', '7/5'],
+    ]) {
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'coords', x, y, z } }).scene;
+    }
+    const input = assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['P', 'Q', 'T'], target: ['body-1'] } });
+    const result = solve('section', input);
+    if (!result.ok) throw new Error(result.error);
+    const { solution } = result;
+    expect(solution.answerTex).toContain('S = 9\\pi');
+    const plane = solution.steps.find((step) => step.id === 'body-section-plane')!;
+    expect(plane.lines[2]).toBe('\\alpha:\\quad 3x+4z=20');
+    expect(plane.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toEqual(['PQ', 'PT', 'n']);
+    const distance = solution.steps.find((step) => step.id === 'body-section-distance')!;
+    expect(distance.cues.filter((cue) => cue.kind === 'point').map((cue) => cue.label)).toEqual(['O₁', 'O']);
+    expect(distance.lines.at(-1)).toBe('d=4');
+    const radius = solution.steps.find((step) => step.id === 'body-section-circle')!;
+    expect(radius.note).toContain(locale === 'ru' ? 'Для любой точки плоскости' : 'For any point in the plane');
+    expect(radius.note).toContain('d < r');
+    expect(radius.lines.at(-1)).toBe('R=3');
+    expect(radius.cues.filter((cue) => cue.kind === 'segment').map((cue) => cue.label)).toEqual(['r', 'R', 'd']);
+  });
+
   it('derives sphere radii from an actual perpendicular distance under axis permutations and translations', () => {
     for (const d of [-3, -1, 0, 1, 3])
       for (const axis of [0, 1, 2])

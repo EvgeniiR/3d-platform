@@ -23,7 +23,8 @@ import { coordinateSteps } from './constructedPoints';
 import { solveFrustumMeasure } from './frustumMeasure';
 import { solvePolyhedronMeasure } from './polyhedronMeasureSteps';
 import { namedPolyhedronKind, polyhedronPoints } from './polyhedronKind';
-import { midpointOctahedronSteps } from './midpointPolyhedron';
+import { midpointOctahedronProof } from './midpointPolyhedron';
+import { coordinatePrismDivisionKind } from './coordinatePrismDivisionKind';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 
@@ -163,7 +164,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
    * formula already has several equivalent forms before the numerical calculation.
    */
   const sum = (first: RootValue, second: RootValue) => `${first.tex}+${second.tex}`;
-  const symbol = requested === 'volume' ? 'V' : 'S';
+  const symbol = requested === 'volume' ? 'V' : kind === 'cone' ? 'S_{\\mathrm{tot}}' : 'S';
   const [rule, substituted] =
     requested === 'volume'
       ? kind === 'cylinder'
@@ -187,7 +188,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
           ? tr('Площадь сферы — четыре площади её большого круга. Подставляем радиус шара; π остаётся в ответе.')
           : kind === 'cone'
             ? tr(
-                'Площадь полной поверхности конуса — сумма площади основания πr² и площади боковой поверхности πrl. Подставляем радиус и образующую; π остаётся в ответе.',
+                'Площадь полной поверхности конуса складывается из площади основания πr² и площади боковой поверхности πrl. Подставляем радиус и образующую.',
               )
             : tr(
                 'Площадь полной поверхности цилиндра — сумма площадей двух оснований 2πr² и площади боковой поверхности 2πrh. Подставляем радиус и высоту; π остаётся в ответе.',
@@ -209,7 +210,7 @@ export function solveSolidMeasure(input: SolveInput, requested: 'volume' | 'surf
         input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
       ]),
       steps: [...(evidence?.steps ?? []), ...(dimensionLines.length > 0 ? [dimensions] : []), calculation],
-      answerTex: (requested === 'volume' ? 'V' : 'S') + ' = ' + piAnswer(value),
+      answerTex: `${symbol} = ${piAnswer(value)}`,
       cues: resultCues,
       warnings: evidence?.warnings ?? [],
     },
@@ -252,13 +253,14 @@ export function solvePolyhedronKind(input: SolveInput): SolveOutcome {
       error: input.surfaceError ?? tr('Для определения вида нужна замкнутая выпуклая фигура — добавьте не меньше четырёх вершин'),
     };
   }
-  const { kind, points, name: named } = namedPolyhedronKind(faces, known, name);
-  const midpointProof = kind.kind.code === 'regular-octahedron' && midpointOctahedronSteps(input, points, faces);
+  const { kind, points, name: named, coordinatePrelude } = namedPolyhedronKind(faces, known, name, input);
+  const midpointProof = kind.kind.code === 'regular-octahedron' ? midpointOctahedronProof(input, points, faces) : undefined;
+  const prismProof = coordinatePrismDivisionKind(input, points, kind.kind);
   return {
     ok: true,
     solution: {
       question: tr('Вид многогранника{{0}}', [named ? ` ${named}` : '']),
-      steps: midpointProof || [...coordinateSteps(input, points), ...kind.steps],
+      steps: midpointProof?.steps ?? prismProof ?? [...(coordinatePrelude ?? coordinateSteps(input, points)), ...kind.steps],
       answerTex: kind.answerTex,
       answerText: kind.answerText,
       cues: kind.cues,

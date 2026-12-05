@@ -88,6 +88,39 @@ describe('decisive zero-dot angle demands', () => {
     expect(obtuse.ok).toBe(true);
     if (obtuse.ok) expect(obtuse.solution.answerTex).toContain('135');
   });
+  it('translates tilted-edge face directions from different feet to one named vertex', () => {
+    const a = point('A', 1, -2, 1);
+    const b = point('B', 7, 6, 1);
+    const d = point('D', 11, 3, 13);
+    for (const share of [-1, 1, 3]) {
+      const c = point('C', 1 + 3 * share - 4, -2 + 4 * share + 3, 1);
+      for (const edge of [[a, b], [b, a]]) {
+        const result = solveDihedralEdge({ slots: { edge, p1: [c], p2: [d] } });
+        if (!result.ok) throw Error(result.error);
+        expect(result.solution.answerTex).toContain('-\\dfrac{5}{13}');
+        const feet = result.solution.steps.find(({ id }) => id === 'edge-and-face-points')!;
+        expect(feet.definedPoints).toEqual(['H']);
+        expect(feet.cues).toContainEqual({
+          kind: 'point',
+          at: v3int(1 + 3 * share, -2 + 4 * share, 1),
+          label: 'H',
+          color: 'aux',
+          keepMarkerClear: true,
+        });
+        const rays = result.solution.steps.find(({ id }) => id === 'perpendiculars')!;
+        const closing = result.solution.steps.at(-1)!;
+        for (const angle of [rays, closing]) {
+          expect(angle.cues).toContainEqual({ kind: 'point', at: b.position, label: 'B', color: 'aux', keepMarkerClear: true });
+          const vectors = angle.cues.flatMap((cue) => (cue.kind === 'vector' ? [cue] : []));
+          expect(vectors).toHaveLength(2);
+          expect(vectors.every(({ from }) => vEq(from, b.position))).toBe(true);
+          const [u, v] = vectors.map(({ from, to }) => vSub(to, from));
+          expect(radSign(vDot(u, v))).toBe(-1);
+        }
+      }
+    }
+  });
+
   it('takes the transverse section at the chosen edge endpoint for each coordinate axis', () => {
     for (const axis of ['x', 'y', 'z'] as const) {
       const order = ['x', 'y', 'z'] as const;

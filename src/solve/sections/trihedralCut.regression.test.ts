@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { appLocale, setAppLocale } from '../../i18n/locale';
 import { parseExact as q } from '../../math/parse';
 import { RAD_ZERO, RAD_ONE, radDiv, radEq, radFromInt, radMul } from '../../math/rad';
-import { vCross, vLenSq, vSub } from '../../math/vec3';
+import { vCross, vEq, vLenSq, vSub } from '../../math/vec3';
 import { addPoint } from '../../model/sceneObjects';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -52,7 +52,8 @@ it.each(shares.map((share, apex) => ({ apex, share })))(
   ({ apex, share }) => {
     const dimensions = boxes[apex % boxes.length];
     const byDirections = apex % 4 >= 2;
-    const input = section(apex, share, dimensions, apex === 6 ? 't' : 'K', byDirections);
+    const name = apex === 6 ? 't' : apex === 7 ? 'X' : 'K';
+    const input = section(apex, share, dimensions, name, byDirections);
     const result = sectionProofFixture(input, apex % 2 ? 'traces' : 'synthetic');
     const [a, b, c] = dimensions.map((s) => `(${s})^2`);
     // The independent coordinate triangle has normal (bc, ac, ab); cutting off the three tips scales its area.
@@ -70,6 +71,14 @@ it.each(shares.map((share, apex) => ({ apex, share })))(
       expect(premises.filter((claim) => claim.kind === 'direction-in-plane')).toHaveLength(2);
     }
     if (apex === 6) expect(result.solution.steps.flatMap((step) => step.lines).some((line) => line.startsWith('t_{1}='))).toBe(true);
+    const area = result.solution.steps.find((step) => step.definedPoints?.includes('Z'))!;
+    const exterior = apex === 7 ? ['X₁', 'Y', 'Z'] : ['X', 'Y', 'Z'];
+    for (const name of exterior) {
+      expect(area.definedPoints).toContain(name);
+      const vertex = area.cues.find((cue) => cue.kind === 'point' && cue.label === name);
+      const corner = area.cues.find((cue) => cue.kind === 'polygon' && cue.filled && cue.label?.startsWith(name));
+      expect(vertex?.kind === 'point' && corner?.kind === 'polygon' && vEq(vertex.at, corner.points[0])).toBe(true);
+    }
     expect(result.recipe.ruleIds).toContain('section.area-three-similar-cuts');
     expect(result.recipe.ruleIds.includes('area.square-face-diagonals')).toBe(dimensions.every((length) => length === dimensions[0]));
     const triangles = result.solution.steps
@@ -199,26 +208,52 @@ it('explains the equilateral face diagonals as a standalone triangle-area questi
   expect(result.solution.steps[0].lines.at(-1)).toContain('18\\sqrt{3}');
 });
 
-it('opens the taskbook example on the geometric proof in both languages', () => {
+it.each([
+  { m: '1', n: '2', givenShare: '1/3', clipShare: '2/3', exact: '26\\sqrt{3}' },
+  { m: '2', n: '3', givenShare: '2/5', clipShare: '3/5', exact: '\\dfrac{666\\sqrt{3}}{25}' },
+])('shows the three clipped corner scales for the cube with share $clipShare', ({ m, n, givenShare, clipShare, exact }) => {
   const loaded = loadLibraryTask(findLibraryTask('supplement1-cube-parallel-a1bc1')!);
   if (!loaded.ok) throw Error(loaded.error);
   expect(loaded.loaded.method).toBe('synthetic');
   const { scene, slots, method } = loaded.loaded;
-  const input = assembleSolveInput({ scene, slots, taskKind: 'section' });
+  const variant = {
+    ...scene,
+    points: scene.points.map((point) =>
+      point.name === 'K' && point.def.kind === 'ratio' ? { ...point, def: { ...point.def, m, n } } : point,
+    ),
+  };
+  const input = assembleSolveInput({ scene: variant, slots, taskKind: 'section' });
   const previous = appLocale();
   try {
     for (const locale of ['en', 'ru'] as const) {
       setAppLocale(locale);
       const result = solve('section', { ...input, method });
       if (!result.ok) throw Error(result.error);
-      expect(result.solution.answerTex.split(' \\approx ')[0]).toBe('S = 26\\sqrt{3}');
+      expect(result.solution.answerTex.split(' \\approx ')[0]).toBe(`S = ${exact}`);
       const steps = result.solution.steps;
       expect(steps).toHaveLength(4);
-      expect(steps[0].note).toContain('AK/AA₁ = 1/3');
-      expect(steps[0].note).toContain('A₁K/A₁A = 2/3');
+      expect(steps[0].note).toContain(`AK/AA₁ = ${givenShare}`);
+      expect(steps[0].note).toContain(`A₁K/A₁A = ${clipShare}`);
       expect(steps[1].note).toContain(locale === 'en' ? 'intercept theorem' : 'теореме Фалеса');
+      expect(steps[1].note).toContain('KP₂ ∥ A₁B');
+      expect(steps[1].cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(
+        expect.arrayContaining(['KP₂', 'A₁B']),
+      );
       expect(steps[2].note).toContain(locale === 'en' ? 'equilateral' : 'равносторонний');
-      expect(steps[3].note).toContain(locale === 'en' ? 'squares of these factors' : 'квадрат каждого коэффициента');
+
+      const area = steps[3];
+      const [numerator, denominator] = clipShare.split('/');
+      expect(area.note).toContain('XA₁K');
+      expect(area.note).toContain('A₁B₁B');
+      expect(area.note).toContain(locale === 'en' ? 'three opposite faces' : 'Три противоположные');
+      expect(area.note).toContain(locale === 'en' ? 'equal opposite edges' : 'равенство противоположных рёбер');
+      expect(area.lines).toContain(
+        `t=\\dfrac{A_{1}K}{A_{1}A}=\\dfrac{XA_{1}}{B_{1}A_{1}}=\\dfrac{XK}{A_{1}B}=\\dfrac{${numerator}}{${denominator}}`,
+      );
+      expect(area.lines).toContain('S_{XP_{3}K}=S_{YP_{2}P_{1}}=S_{ZP_{5}P_{4}}=t^2S_{A_{1}BC_{1}}');
+      expect(area.definedPoints).toEqual(['X', 'Y', 'Z']);
+      const corners = area.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.filled && cue.points.length === 3 ? [cue.label] : []));
+      expect(corners).toEqual(['XP₃K', 'YP₂P₁', 'ZP₅P₄']);
     }
   } finally {
     setAppLocale(previous);

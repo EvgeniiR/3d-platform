@@ -39,18 +39,22 @@ import {
   divideRoots,
   dotSubstitutionLines,
   factorTex,
+  freshPointName,
   lengthDerivation,
+  MEETING_POINT_NAMES,
+  nameAmong,
   valueAnswerTex,
   vectorTex,
   approximateWidth,
 } from './helpers';
 import { type Cue, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
 import { coordinateSteps } from './constructedPoints';
+import { templateHeightCoordinates } from './coordinateHeight';
 import { normalOfPlane, planeOutline, vectorLine } from './planeSteps';
 import { coordinateSymbols } from './dimensions';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
-import { arrowTip, dividedTex, footOnLine, substituteEquation } from './coordinateShared';
+import { arrowTip, dividedTex, footOnLine, hasGivenCoordinates, substituteEquation } from './coordinateShared';
 
 export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
   const [m] = input.slots.point;
@@ -62,8 +66,6 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
   const points = [m, p, q, r];
   const authoredCoordinates =
     !input.scene?.template && points.every((point) => input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'));
-  const steps: SolutionStep[] = authoredCoordinates ? [] : coordinateSteps(input, points);
-
   const dValue = radNeg(vDot(normal.normal, p.position));
   const integers = toSmallestIntegers([normal.normal.x, normal.normal.y, normal.normal.z, dValue]);
   // The plane is a coordinate plane exactly when its equation is one coordinate equal to zero.
@@ -81,16 +83,16 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
    * the drawing off there would end the solution with an empty board.
    */
   const foot = footOnPlane(m.position, plane);
-  const resultCues: Cue[] = [
-    {
-      kind: 'plane',
-      plane,
-      outline: planeOutline(p, q, r),
-      color: 'a',
-      label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
-    },
-    { kind: 'point', at: m.position, label: displayName(m.name), color: 'b' },
-  ];
+  const planeCue: Extract<Cue, { kind: 'plane' }> = {
+    kind: 'plane',
+    plane,
+    outline: planeOutline(p, q, r),
+    color: 'a',
+    label: `${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`,
+  };
+  const heightSteps = coordinateAxis === 2 ? templateHeightCoordinates(input, m, [p, q, r], planeCue) : null;
+  const steps = heightSteps ?? (authoredCoordinates ? [] : coordinateSteps(input, points));
+  const resultCues: Cue[] = [planeCue, { kind: 'point', at: m.position, label: displayName(m.name), color: 'b' }];
   if (foot) {
     resultCues.push({ kind: 'segment', from: m.position, to: foot, color: 'result', label: 'd', dashed: true });
     resultCues.push({ kind: 'point', at: foot, color: 'result' });
@@ -116,7 +118,7 @@ export function solveDistancePointPlane(input: SolveInput): SolveOutcome {
         tr(
           'Плоскость {{0}} — координатная плоскость {{1}}, её уравнение {{2}} = 0. Расстояние от точки до неё равно модулю соответствующей координаты {{3}}.',
           [`${displayName(p.name)}${displayName(q.name)}${displayName(r.name)}`, planeName, symbol, displayName(m.name)],
-        ) + (radIsZero(numerator) ? tr(' Числитель равен нулю: точка лежит в плоскости, расстояние равно нулю.') : ''),
+        ) + (radIsZero(numerator) ? tr(' Точка лежит в плоскости, поэтому расстояние равно нулю.') : ''),
       cues: resultCues,
     });
   } else {
@@ -303,8 +305,7 @@ export function solveDistancePointLine(input: SolveInput): SolveOutcome {
   const am = vSub(m.position, a1.position);
   const cross = vCross(am, direction);
   const points = [m, a1, a2];
-  const authoredCoordinates =
-    !input.scene?.template && points.every((point) => input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'));
+  const authoredCoordinates = hasGivenCoordinates(input, points);
   const steps: SolutionStep[] = authoredCoordinates ? [] : coordinateSteps(input, points);
 
   // Both arguments start with the line direction and the vector from a point on the line.
@@ -321,11 +322,6 @@ export function solveDistancePointLine(input: SolveInput): SolveOutcome {
     { kind: 'line', through: a1.position, direction, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
     { kind: 'point', at: m.position, label: displayName(m.name), color: 'b' },
   ];
-  if (foot) {
-    resultCues.push({ kind: 'segment', from: m.position, to: foot, color: 'result', label: 'd', dashed: true });
-    resultCues.push({ kind: 'point', at: foot, color: 'result' });
-  }
-
   steps.push({
     id: 'direction-and-offset',
     title: tr('Направляющий вектор и вектор к точке'),
@@ -338,31 +334,40 @@ export function solveDistancePointLine(input: SolveInput): SolveOutcome {
     cues: setupCues,
   });
 
-  const complete = (distance: ReturnType<typeof divideRoots>): SolveOutcome => ({
+  const complete = (distance: ReturnType<typeof divideRoots>, cues = resultCues): SolveOutcome => ({
     ok: true,
     solution: {
       question: tr('Расстояние от точки {{0}} до прямой {{1}}{{2}}', [displayName(m.name), displayName(a1.name), displayName(a2.name)]),
       steps,
       answerTex: `d = ${valueAnswerTex(distance)}`,
-      cues: resultCues,
+      cues,
       warnings: [],
     },
   });
-  const projection = authoredCoordinates && foot && pointLineProjection(m, a1, a2, am, direction, foot, resultCues);
-  if (projection) {
-    steps.push(...projection.steps);
-    return complete(projection.distance);
+  if (authoredCoordinates && foot) {
+    const known = [a1, a2, m, ...(input.allPoints ?? [])];
+    const projection = pointLineProjection(m, a1, a2, am, direction, foot, resultCues, known);
+    if (projection) {
+      steps.push(...projection.steps);
+      return complete(projection.distance, projection.cues);
+    }
   }
 
-  const lengthCross = lengthDerivation('\\vec{w}', cross);
+  if (foot) {
+    resultCues.push({ kind: 'segment', from: m.position, to: foot, color: 'result', label: 'd', dashed: true });
+    resultCues.push({ kind: 'point', at: foot, color: 'result' });
+  }
+
+  const crossName = '\\vec{w}_{d}';
+  const lengthCross = lengthDerivation(crossName, cross);
   const lengthDirection = lengthDerivation(vectorTex(a1, a2), direction, true);
   steps.push({
     id: 'cross-product',
     title: tr('Векторное произведение'),
     lines: [
-      `\\vec{w} = ${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}`,
-      `\\vec{w} = ${crossDeterminantTex(am, direction)}`,
-      `\\vec{w} = ${vecToTex(cross)}`,
+      `${crossName} = ${vectorTex(a1, m)} \\times ${vectorTex(a1, a2)}`,
+      `${crossName} = ${crossDeterminantTex(am, direction)}`,
+      `${crossName} = ${vecToTex(cross)}`,
       ...lengthCross.lines,
       ...lengthDirection.lines,
     ],
@@ -398,7 +403,16 @@ export function solveDistancePointLine(input: SolveInput): SolveOutcome {
 }
 
 /** Project along the line when the dot products give a rational calculation. */
-function pointLineProjection(m: Pt, start: Pt, end: Pt, offset: V3, direction: V3, foot: V3, cues: Cue[]) {
+function pointLineProjection(
+  m: Pt,
+  start: Pt,
+  end: Pt,
+  offset: V3,
+  direction: V3,
+  foot: V3,
+  lineCues: readonly Cue[],
+  known: readonly Pt[],
+) {
   const along = vDot(offset, direction);
   const lineSquared = vLenSq(direction);
   const offsetSquared = vLenSq(offset);
@@ -411,6 +425,33 @@ function pointLineProjection(m: Pt, start: Pt, end: Pt, offset: V3, direction: V
   const squared = radSub(offsetSquared, projectedSquared);
   if (!radIsZero(vDot(perpendicular, direction)) || !radEq(squared, vLenSq(perpendicular))) return null;
   const distance = rootValue(squared);
+  const given = nameAmong(known)(foot);
+  const name = given ?? freshPointName(known, ['H', 'H1', 'H2']);
+  const h: Pt = { id: name, name, position: foot };
+  const segmentName = (a: Pt, b: Pt) => `${displayName(a.name)}${displayName(b.name)}`;
+  const perpendicularName = `${escapeName(m.name)}${escapeName(name)}`;
+  const exteriorFoot = radSign(t) < 0 || radSign(radSub(RAD_ONE, t)) < 0;
+  const cues: Cue[] = [
+    ...lineCues.map((cue) => (exteriorFoot && cue.kind === 'line' ? { ...cue, label: undefined } : cue)),
+    ...[start, end].map((point): Cue => ({ kind: 'point', at: point.position, color: 'a', label: displayName(point.name) })),
+  ];
+  if (exteriorFoot) {
+    // The flat figure needs the given finite segment to show the order of both endpoints and the foot.
+    cues.push({ kind: 'segment', from: start.position, to: end.position, color: 'a', label: segmentName(start, end) });
+  }
+  if (![start, end, m].some(({ position }) => vEq(position, foot))) {
+    cues.push({ kind: 'point', at: foot, color: 'result', label: displayName(name), keepMarkerClear: true });
+  }
+  if (!radIsZero(squared)) {
+    // Give the shared step-view rule a complete right triangle, even when H is an endpoint.
+    const base = vEq(start.position, foot) ? end : start;
+    cues.push(
+      { kind: 'segment', from: m.position, to: foot, color: 'result', label: segmentName(m, h) },
+      { kind: 'segment', from: base.position, to: foot, color: 'a', label: segmentName(base, h) },
+      { kind: 'segment', from: base.position, to: m.position, color: 'b', label: segmentName(base, m) },
+      { kind: 'angle', at: foot, toward1: base.position, toward2: m.position, color: 'result' },
+    );
+  }
 
   const u = vectorTex(start, end),
     w = vectorTex(start, m);
@@ -428,35 +469,47 @@ function pointLineProjection(m: Pt, start: Pt, end: Pt, offset: V3, direction: V
       id: 'point-line-projection',
       title: tr('Основание перпендикуляра'),
       lines: [
+        `${vectorTex(start, h)}=t\\,${u}`,
+        `(${w}-t\\,${u})\\cdot${u}=0`,
         ...dotSubstitutionLines(dot, offset, direction, along, true),
         `${norm}=${radToTex(lineSquared)}`,
         `t=\\dfrac{${dot}}{${norm}}=${radToTex(t)}`,
       ],
       note:
-        tr('Вектор от {{0}} к основанию перпендикуляра равен t·{{1}}. Из условия перпендикулярности находим t скалярным произведением.', [
-          displayName(start.name),
-          `${displayName(start.name)}${displayName(end.name)}`,
-        ]) + exterior,
+        tr(
+          'Пусть {{0}} — проекция {{1}} на прямую {{2}}. Находим t из условия, что скалярное произведение вектора {{0}}{{1}} на {{2}} равно нулю.',
+          [displayName(name), displayName(m.name), segmentName(start, end)],
+        ) + exterior,
       cues,
+      ...(given === null ? { defines: displayName(name) } : {}),
     },
     {
       id: 'distance',
       title: tr('Расстояние'),
-      lines: [
-        `d^2=${offsetNorm}-t^2${norm}`,
-        `d^2=${radToTex(offsetSquared)}-${radToTex(projectedSquared)}=${radToTex(squared)}`,
-        `d=${distance.tex}`,
-      ],
+      lines: radIsZero(squared)
+        ? ['d=0']
+        : radIsZero(t)
+          ? [`d=${perpendicularName}=\\sqrt{${radToTex(offsetSquared)}}=${distance.tex}`]
+          : [
+              `d^2=${perpendicularName}^{2}=${offsetNorm}-t^2${norm}`,
+              `d^2=${radToTex(offsetSquared)}-${radToTex(projectedSquared)}=${radToTex(squared)}`,
+              `d=${distance.tex}`,
+            ],
       note: radIsZero(squared)
         ? tr('Точка принадлежит прямой, поэтому расстояние равно нулю.')
-        : tr('По теореме Пифагора вычитаем из квадрата длины {{0}} квадрат длины его проекции на прямую {{1}}.', [
-            `${displayName(start.name)}${displayName(m.name)}`,
-            `${displayName(start.name)}${displayName(end.name)}`,
-          ]),
+        : radIsZero(t)
+          ? tr('Основание перпендикуляра совпадает с точкой {{0}}. Находим длину перпендикуляра {{1}} по координатам.', [
+              displayName(start.name),
+              segmentName(m, h),
+            ])
+          : tr('По теореме Пифагора вычитаем из квадрата длины {{0}} квадрат длины его проекции на прямую {{1}}.', [
+              segmentName(start, m),
+              segmentName(start, end),
+            ]),
       cues,
     },
   ];
-  return { steps, distance };
+  return { steps, distance, cues };
 }
 
 export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
@@ -488,7 +541,8 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const crossName = useReduced ? '\\vec{w}' : '\\vec{n}';
   const ac = vSub(c1.position, a1.position);
   const projectionNumerator = vDot(ac, normal);
-  const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, c1, c2]);
+  const points = [a1, a2, c1, c2];
+  const steps: SolutionStep[] = hasGivenCoordinates(input, points) ? [] : coordinateSteps(input, points);
 
   // The letters u and v: a and b are the edges of a box or the sides of a base in the template steps above.
   // Three vectors but two roles: the direction vectors give the directions of the lines, and the
@@ -520,13 +574,13 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
       ...lengthNormal.lines,
     ],
     note:
-      tr('Векторное произведение направляющих векторов перпендикулярно обеим прямым.') +
+      tr('Векторное произведение направляющих векторов ненулевое, значит, прямые не параллельны. Оно перпендикулярно обеим прямым.') +
       (useReduced ? tr(' Делим его на общий множитель, сохраняя направление.') : '') +
-      tr(' Смена точек на прямых добавляет к соединяющему вектору слагаемые вдоль u и v. Их проекции на n равны нулю.'),
+      tr(' При смене точек соединяющий вектор меняется только на слагаемые вдоль u и v. Их проекции на n равны нулю.'),
     cues: [
       { kind: 'line', through: a1.position, direction: a, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
       { kind: 'line', through: c1.position, direction: b, color: 'b', label: `${displayName(c1.name)}${displayName(c2.name)}` },
-      { kind: 'vector', from: a1.position, to: arrowTip(a1.position, normal, input.allPoints), color: 'result', label: 'u×v' },
+      { kind: 'vector', from: a1.position, to: arrowTip(a1.position, normal, input.allPoints), color: 'result', label: 'n' },
     ],
   });
 
@@ -536,11 +590,40 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     { kind: 'line', through: a1.position, direction: a, color: 'a', label: `${displayName(a1.name)}${displayName(a2.name)}` },
     { kind: 'line', through: c1.position, direction: b, color: 'b', label: `${displayName(c1.name)}${displayName(c2.name)}` },
   ];
-  if (perpendicular) {
-    resultCues.push({ kind: 'segment', from: perpendicular[0], to: perpendicular[1], color: 'result', label: 'd' });
-    resultCues.push({ kind: 'point', at: perpendicular[0], color: 'result' });
-    resultCues.push({ kind: 'point', at: perpendicular[1], color: 'result' });
+  const feet: Pt[] = [];
+  const introduced: string[] = [];
+  if (perpendicular && !radIsZero(projectionNumerator)) {
+    const known = [...(input.allPoints ?? []), a1, a2, c1, c2];
+    for (const at of perpendicular) {
+      const given = nameAmong(known)(at);
+      const name = given ?? freshPointName(known, MEETING_POINT_NAMES);
+      const point = { id: name, name, position: at };
+      feet.push(point);
+      known.push(point);
+      if (given === null) introduced.push(displayName(name));
+      resultCues.push({ kind: 'point', at, color: 'result', label: displayName(name) });
+    }
+    const [first, second] = perpendicular;
+    resultCues.push(
+      { kind: 'segment', from: first, to: second, color: 'result', label: 'd' },
+      {
+        kind: 'angle',
+        at: first,
+        toward1: vEq(first, a1.position) ? a2.position : a1.position,
+        toward2: second,
+        color: 'result',
+      },
+      {
+        kind: 'angle',
+        at: second,
+        toward1: vEq(second, c1.position) ? c2.position : c1.position,
+        toward2: first,
+        color: 'result',
+      },
+    );
   }
+  const [firstFoot, secondFoot] = feet;
+  const footOnLineTex = (foot: Pt, a: Pt, b: Pt) => `${escapeName(foot.name)}\\in ${escapeName(a.name)}${escapeName(b.name)}`;
 
   const distance = divideByRoot(radAbs(projectionNumerator), lengthNormal.value);
   const projected = `${vectorTex(a1, c1)} \\cdot \\vec{n}`;
@@ -548,15 +631,17 @@ export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
     id: 'distance',
     title: tr('Расстояние'),
     lines: [
-      `d = \\dfrac{\\left|${projected}\\right|}{\\left|\\vec{n}\\right|}`,
       ...dotSubstitutionLines(projected, ac, normal, projectionNumerator, true),
+      ...(firstFoot ? [`${footOnLineTex(firstFoot, a1, a2)},\\quad ${footOnLineTex(secondFoot, c1, c2)}`] : []),
+      `d = ${firstFoot ? `${escapeName(firstFoot.name)}${escapeName(secondFoot.name)} = ` : ''}\\dfrac{\\left|${projected}\\right|}{\\left|\\vec{n}\\right|}`,
       `d = ${dividedTex(absTex(projectionNumerator), lengthNormal.value.tex)} = ${distance.tex}`,
     ],
     note: radIsZero(projectionNumerator)
       ? tr('Проекция на n равна нулю. Прямые лежат в одной плоскости и пересекаются, поэтому расстояние равно нулю.')
       : tr(
-          'Все соединяющие векторы имеют одну и ту же проекцию на n. Для общего перпендикуляра модуль этой проекции равен всей его длине. Поэтому берём модуль скалярного произведения и делим на длину n.',
+          'Ненулевая проекция исключает пересечение, поэтому непараллельные прямые скрещиваются. Модуль общей проекции даёт нижнюю границу длин соединяющих отрезков. По теореме о скрещивающихся прямых есть единственный общий перпендикуляр. Его вектор параллелен n, и его длина равна модулю той же проекции.',
         ),
+    ...(introduced.length ? { definedPoints: introduced } : {}),
     cues: resultCues,
   });
 

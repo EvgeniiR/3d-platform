@@ -97,6 +97,31 @@ describe('distance readings', () => {
           ).toEqual([{ kind: 'distance-to-line-sq', point: 'P', line: f.carrier, value: f.length.value }]);
         }
   });
+  it('requires both target memberships to read a perpendicular on the same supporting line', () => {
+    const f = fixture('-1/2', '3'),
+      snapshot = freezeSnapshot({
+        ...f.snapshot,
+        points: {
+          ...f.snapshot.points,
+          K: { origin: 'given', definition: { kind: 'midpoint', a: 'A', b: 'B' } },
+        },
+      });
+    const line = ['A', 'K'] as const;
+    const binding = { kind: 'distance.to-line' as const, point: 'P', foot: 'H', line };
+    const ends = line.map((point): Claim => ({ kind: 'on-line', point, line: f.carrier }));
+    const premises = [f.foot, f.length, ...ends];
+    expect(assertObligations(distanceToLine, snapshot, binding, premises)).toEqual([
+      { kind: 'distance-to-line-sq', point: 'P', line, value: q('9') },
+    ]);
+    expect(
+      distanceToLine.check(snapshot, { ...binding, line: ['P', 'K'] }, [
+        f.foot,
+        f.length,
+        { kind: 'on-line', point: 'P', line: f.carrier },
+        ends[1],
+      ]),
+    ).toBeNull();
+  });
   it('requires actual incidence and the same semantic point in the zero branch', () => {
     for (const t of ['-1/2', '0', '1/3', '1', '3/2']) {
       const f = fixture(t, '0');

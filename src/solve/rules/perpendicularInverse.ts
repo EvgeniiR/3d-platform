@@ -212,6 +212,52 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
         ]);
       }
   } else if (goal.kind === 'orthogonal-directions' && holds(view.snapshot(), goal)) {
+    const snapshot = view.snapshot();
+    // A native box edge normal to a face already gives a perpendicular to the face diagonal.
+    if (snapshot.figure?.kind === 'box') {
+      const { normals } = structuralIndex(snapshot).structure;
+      for (const [edge, diagonal] of [[goal.first, goal.second], [goal.second, goal.first]] as const) {
+        const native = normals.find(({ line, ring, source }) => {
+          if (source !== 'box-edge' || !sameLine(line, edge) || ring.length !== 4) return false;
+          const at = ring.indexOf(diagonal[0]);
+          return at >= 0 && ring[(at + 2) % 4] === diagonal[1];
+        });
+        if (!native) continue;
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        const stored = Object.entries(snapshot.planes).find(([, plane]) => 'triple' in plane && plane.triple.every((point) => native.ring.includes(point)));
+        const third = native.ring.find((point) => !diagonal.includes(point))!;
+        const plane = stored?.[0] ?? (yield { kind: 'acquire', request: { kind: 'plane', triple: [diagonal[0], diagonal[1], third] } });
+        if (!plane) continue;
+        yield {
+          kind: 'row',
+          eager: true,
+          obligation: {
+            binding: { kind: 'perpendicular.plane-direction', normal: edge, line: diagonal, plane },
+            premises: [
+              { kind: 'line-perp-plane', line: edge, plane },
+              { kind: 'line-in-plane', line: diagonal, plane },
+            ],
+            conditions: [],
+          },
+        };
+        return;
+      }
+    }
+    // An authored midpoint cut has its original segment's direction. Ask for the right angle on the full segment first.
+    for (const [normal, second] of [[goal.first, goal.second], [goal.second, goal.first]] as const)
+      for (const point of second) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        const definition = definedMidpoint(view, point);
+        if (!definition) continue;
+        const other = second.find((end) => end !== point)!;
+        if (other !== definition.a && other !== definition.b) continue;
+        const first = canonicalLine([definition.a, definition.b]);
+        if (sameLine(first, second) || !holds(snapshot, orthogonal(normal, first) as import('../claim/types').Claim)) continue;
+        yield row({ kind: 'parallel.perpendicular-transfer', first, second, normal }, [
+          { kind: 'parallel-directions', first, second },
+          orthogonal(normal, first),
+        ]);
+      }
     const proposedPlanes: { normal: LineRef; line: LineRef; plane: Plane }[] = [];
     // This untrusted existential-role screen avoids equivalent carrier proposals; it never aliases admitted object identities.
     const newCarrier = (normal: LineRef, line: LineRef, plane: Plane) => {
@@ -311,25 +357,6 @@ export function* incrementalPerpendicular(view: IncrementalGeometryView): Increm
             orthogonal(normal, first),
           ]);
         }
-    // A part of a segment between its end and its midpoint has the segment's direction: the perpendicular to the
-    // whole segment, which a theorem about the divided triangle states, is the perpendicular to the part.
-    for (const [normal, second] of [
-      [goal.first, goal.second],
-      [goal.second, goal.first],
-    ] as const)
-      for (const point of second) {
-        while (!view.spend()) yield { kind: 'checkpoint' };
-        const definition = view.snapshot().points[point]?.definition;
-        if (definition?.kind !== 'midpoint' && !(definition?.kind === 'division' && radEq(definition.t, HALF))) continue;
-        const other = second.find((end) => end !== point)!;
-        if (other !== definition.a && other !== definition.b) continue;
-        const first = canonicalLine([definition.a, definition.b]);
-        if (sameLine(first, second) || !holds(view.snapshot(), orthogonal(normal, first) as import('../claim/types').Claim)) continue;
-        yield row({ kind: 'parallel.perpendicular-transfer', first, second, normal }, [
-          { kind: 'parallel-directions', first, second },
-          orthogonal(normal, first),
-        ]);
-      }
     let operandCarrier = false;
     // Definition operands expose a normal section without assigning the constructed endpoint a new identity.
     for (const [normal, line] of [

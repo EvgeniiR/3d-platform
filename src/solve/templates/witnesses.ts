@@ -1,11 +1,16 @@
 /** Explicit, finite geometric witnesses supplied by a checked theorem or teaching motif. */
+import { squareBipyramidFaces } from '../../geometry/squareBipyramid';
+import { crossLines } from '../../geometry/cross';
 import { displayName } from '../../math/format';
-import { vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
-import { radSign } from '../../math/rad';
+import { vAdd, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
+import { RAD_ONE, radCmp, radSign } from '../../math/rad';
 import { canonicalLine, stableKey } from '../claim/identity';
+import { cubeCentreEdgeTriangle } from '../claim/cubeCentreClassificationReading';
 import { semanticPlaneCue } from '../claim/planeCue';
+import { distanceShareTriangles } from '../claim/rightTriangleReading';
 import { planeReference } from '../claim/planes';
-import type { Application, Cycle, LineRef, NamingContext, ProofSnapshot } from '../claim/types';
+import { hexagonSideExtensions } from '../rules/regularTransversal';
+import type { Application, Cycle, LineRef, NamingContext, ProofSnapshot, ReplayedProof } from '../claim/types';
 import type { Cue, CueColor } from '../types';
 export interface NamedWitnesses {
   readonly points?: readonly string[];
@@ -79,6 +84,68 @@ export function rootAngleWitness(
   return null;
 }
 
+/**
+ * Project the second carrier through the actual foot certified by the point-plane subproof.
+ * The crossing marks the theorem's geometric witness and needs no name in the proof.
+ */
+export function rootSkewProjectionWitness(
+  proof: import('../claim/types').ReplayedProof,
+  label: (line: LineRef) => string,
+): { readonly height: LineRef; readonly cues: readonly Cue[] } | undefined {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const root = archive.get(proof.root.app)!;
+  const binding = root.binding;
+  if (binding.kind !== 'distance.lines-plane') return;
+  const height = root.premises
+    .map((ref) => ({ app: archive.get(ref.app)!, output: ref.output }))
+    .find(({ app, output }) => {
+      const claim = app.outputs[output];
+      return claim.kind === 'distance-sq' && claim.point === binding.point && claim.plane === binding.plane;
+    });
+  const perpendicular = height?.app.binding;
+  if (perpendicular?.kind !== 'distance.perpendicular' && perpendicular?.kind !== 'distance.from-foot') return;
+  const foot = proof.points[perpendicular.foot];
+  const [firstStart, firstEnd] = binding.first.map((id) => proof.points[id]);
+  const [secondStart, secondEnd] = binding.second.map((id) => proof.points[id]);
+  const direction = vSub(secondEnd, secondStart);
+  const crossing = crossLines(firstStart, vSub(firstEnd, firstStart), foot, direction);
+  const cues: Cue[] = [{ kind: 'line', through: foot, direction, color: 'aux', label: label(binding.second) }];
+  if (crossing.ok && !vEq(crossing.at, foot)) {
+    const onSecond = vAdd(crossing.at, vSub(proof.points[perpendicular.point], foot));
+    cues.push(
+      { kind: 'segment', from: onSecond, to: crossing.at, color: 'result', label: 'd' },
+      { kind: 'point', at: crossing.at, color: 'result', keepMarkerClear: true },
+      { kind: 'point', at: onSecond, color: 'result', keepMarkerClear: true },
+    );
+  }
+  return { height: [perpendicular.point, perpendicular.foot], cues };
+}
+
+/** The scale theorem's unnamed perpendicular is the checked reference perpendicular carried by the same homothety. */
+export function rootDistanceShareWitness(proof: ReplayedProof) {
+  const archive = new Map(proof.applications.map((app) => [app.id, app]));
+  const root = archive.get(proof.root.app)!;
+  const binding = root.binding;
+  if (binding.kind !== 'distance.share-scale') return undefined;
+  const sources = root.premises.map((ref) => ({ producer: archive.get(ref.app)!, output: ref.output }));
+  const division = sources.map(({ producer, output }) => producer.outputs[output]).find((claim) => claim.kind === 'division');
+  const reference = sources.find(({ producer, output }) => producer.outputs[output].kind === 'distance-sq');
+  const triangles = distanceShareTriangles(binding, division, reference?.producer.binding, (id) => proof.points[id]);
+  if (!triangles) return undefined;
+  const { at, far, farFoot, point, foot, share } = triangles;
+  const extendsReference = radCmp(share, RAD_ONE) > 0;
+  const cues: readonly Cue[] = [
+    { kind: 'segment', from: at, to: extendsReference ? point : far, color: 'aux' },
+    { kind: 'segment', from: at, to: extendsReference ? foot : farFoot, color: 'aux' },
+    { kind: 'segment', from: far, to: farFoot, color: 'aux' },
+    { kind: 'angle', at: farFoot, toward1: far, toward2: at, color: 'aux' },
+    { kind: 'point', at: foot, color: 'result' },
+    { kind: 'segment', from: point, to: foot, color: 'result', label: 'd', dashed: true },
+    { kind: 'angle', at: foot, toward1: point, toward2: at, color: 'aux' },
+  ];
+  return { cues, farFootId: triangles.farFootId };
+}
+
 /** Collect required identities before a drawing reads names or changes the render access ledger. */
 export function witnessPointIds(snapshot: ProofSnapshot, witnesses: NamedWitnesses): readonly string[] {
   return [
@@ -126,17 +193,22 @@ export function witnessCues(snapshot: ProofSnapshot, naming: NamingContext, witn
     naming.planeRef(plane).refs.forEach(point);
     cues.push({ ...semanticPlaneCue(snapshot, naming, plane), color });
   }
-  for (const ray of witnesses.angles ?? [])
+  for (const ray of witnesses.angles ?? []) {
+    const at = point(ray.at).position;
+    const toward1 = point(ray.first).position;
+    const toward2 = point(ray.second).position;
+    if (vEq(at, toward1) || vEq(at, toward2)) continue;
     cues.push({
       kind: 'angle',
-      at: point(ray.at).position,
-      toward1: point(ray.first).position,
-      toward2: point(ray.second).position,
+      at,
+      toward1,
+      toward2,
       color: ray.color,
       ...(ray.color === 'result'
         ? { label: `∠${[ray.first, ray.at, ray.second].map((id) => displayName(naming.point(id).name)).join('')}` }
         : {}),
     });
+  }
   for (const id of points) {
     const p = naming.point(id);
     cues.push({ kind: 'point', at: p.position, label: displayName(p.name), color: 'aux' });
@@ -172,6 +244,24 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
   for (const app of applications) {
     const b = app.binding;
     switch (b.kind) {
+      case 'regular.transversal-division': {
+        const exterior = hexagonSideExtensions(b.cycle, b.first, b.second);
+        if (!exterior) break;
+        const { near, other } = exterior;
+        contour([near, other, b.point]);
+        angles.push(
+          { at: near, first: other, second: b.point, color: 'aux' },
+          { at: other, first: near, second: b.point, color: 'aux' },
+        );
+        break;
+      }
+      case 'angle.linear-dihedral':
+        if (b.firstFoot === b.secondFoot) {
+          segment([b.firstFoot, b.first], 'a');
+          segment([b.secondFoot, b.second], 'b');
+          angles.push({ at: b.firstFoot, first: b.first, second: b.second, color: 'aux' });
+        }
+        break;
       case 'angle.right-ratio':
       case 'angle.right-tangent': {
         const cycle = [b.at, b.a, b.b] as const;
@@ -182,15 +272,27 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         angles.push({ at: b.at, first: b.a, second: b.b, color: 'result' });
         break;
       }
-      case 'classification.cube-poles':
+      case 'classification.cube-equator':
         contour(b.equator);
+        segment([b.equator[0], b.equator[2]], 'a');
+        segment([b.equator[1], b.equator[3]], 'a');
         segment(b.poles, 'b');
         break;
+      case 'classification.cube-poles':
+        polygons.push({ cycle: b.equator, color: 'a' });
+        segment(b.poles, 'b');
+        break;
+      case 'classification.cube-centre-edges': {
+        const triangle = cubeCentreEdgeTriangle(b);
+        contour(triangle);
+        polygons.push({ cycle: triangle, color: 'a', filled: true });
+        angles.push({ at: triangle[1], first: triangle[0], second: triangle[2], color: 'aux' });
+        break;
+      }
       case 'classification.bipyramid-boundary':
-      case 'classification.cube-centre-edges':
       case 'classification.regular-octahedron':
-        pyramid(b.equator, b.poles[0]);
-        pyramid(b.equator, b.poles[1], 'b');
+        for (const face of squareBipyramidFaces(b.equator, b.poles))
+          polygons.push({ cycle: face, color: face[0] === b.poles[0] ? 'a' : 'b' });
         break;
       case 'metric.pythagoras':
       case 'metric.pythagoras-leg':
@@ -219,17 +321,46 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         segment([b.point, b.foot], 'result');
         footCarrier(b.foot, [b.a, b.b]);
         break;
+      case 'metric.altitude-sine':
+        segment([b.at, b.reference]);
+        segment(b.line);
+        segment([b.at, b.point], 'b');
+        segment([b.at, b.foot], 'b');
+        segment([b.point, b.foot], 'result');
+        angles.push({ at: b.at, first: b.reference, second: b.line.find((end) => end !== b.at)!, color: 'a' });
+        angles.push({ at: b.foot, first: b.point, second: b.at, color: 'b' });
+        break;
       case 'metric.right-triangle-offset-altitude':
         contour([b.right, b.a, b.b]);
-        segment([b.point, b.a]);
+        segment([b.point, b.a], 'b');
+        segment([b.a, b.foot], 'b');
         segment([b.point, b.foot], 'result');
-        points.add(b.point);
+        angles.push({ at: b.foot, first: b.point, second: b.a, color: 'b' });
         break;
       case 'metric.congruent-right-triangles':
       case 'section.triangle-scale':
         contour(b.first, 'a');
         contour(b.second, 'b');
         break;
+      case 'metric.congruent-corner-cuts':
+        b.carriers.forEach(([at], i) => {
+          const [first, second] = b.chords[i];
+          const color = i === 0 ? 'a' : 'b';
+          contour([at, first, second], color);
+          angles.push({ at, first, second, color });
+        });
+        break;
+      case 'metric.equilateral-cevians': {
+        const [a, end] = b.base;
+        const [c, d] = b.apexes;
+        contour([a, end, c], 'a');
+        contour([a, end, d], 'b');
+        segment([a, b.point], 'b');
+        segment([b.point, c], 'result');
+        segment([b.point, d], 'result');
+        angles.push({ at: a, first: c, second: b.point, color: 'a' });
+        break;
+      }
       case 'metric.affine-length':
         contour([b.vertex, b.a, b.b]);
         segment([b.vertex, b.point], 'result');
@@ -260,6 +391,35 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         segment([b.point, b.foot], 'result');
         planes.push({ plane: b.plane, color: 'aux' });
         break;
+      case 'distance.lines-common-perpendicular':
+        segment([b.p, b.q], 'result');
+        for (const [foot, other, carrier] of [
+          [b.p, b.q, b.first],
+          [b.q, b.p, b.second],
+        ] as const) {
+          segment(carrier, 'b');
+          const ray = carrier.find((point) => point !== foot)!;
+          angles.push({ at: foot, first: other, second: ray, color: 'aux' });
+        }
+        break;
+      case 'distance.lines-plane':
+        segment(b.first);
+        segment(b.second, 'b');
+        segment(b.carrier, 'b');
+        break;
+      case 'distance.central-symmetry':
+        segment([b.first, b.second], 'b');
+        points.add(b.centre);
+        break;
+      case 'section.diagonal-midpoints':
+        segment([b.cycle[0], b.cycle[2]]);
+        segment([b.cycle[1], b.cycle[3]], 'b');
+        points.add(b.point);
+        break;
+      case 'distance.perpendicular':
+      case 'distance.from-foot':
+        segment([b.point, b.foot], 'result');
+        break;
       case 'perpendicular.plane-direction':
       case 'perpendicular.parallel-normal':
         segment(b.normal);
@@ -278,12 +438,17 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         break;
       case 'section.area-trapezoid-strip':
         contour(b.cycle);
-        b.parts.forEach((part, i) => contour(part, i % 2 ? 'b' : 'a'));
+        b.parts.forEach((part, i) => {
+          const color = i === 0 ? 'a' : 'b';
+          contour(part, color);
+          polygons.push({ cycle: part, color });
+        });
         segment(b.transversal, 'result');
         break;
       case 'area.triangle-polygon':
         contour(b.cycle);
         break;
+      case 'area.isosceles':
       case 'area.heron':
       case 'area.right-triangle':
       case 'area.equilateral':
@@ -298,10 +463,13 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
         contour(b.cycle);
         b.parts.forEach((part, i) => contour(part, i % 2 ? 'b' : 'a'));
         break;
+      case 'section.area-parallelogram':
+        contour(b.cycle);
+        contour([b.cycle[0], b.cycle[1], b.cycle[2]], 'b');
+        break;
       case 'section.area-goal':
       case 'section.boundary':
       case 'section.area-rectangle':
-      case 'section.area-parallelogram':
       case 'section.area-trapezoid':
       case 'section.area-perpendicular-diagonals':
         contour(b.cycle);
@@ -362,14 +530,32 @@ export function completeTeachingWitnesses(applications: readonly Application[], 
   };
 }
 
-/** A carrier reading retains the actual angle triangle in its concrete producer ancestry. */
+/** Include the concrete source triangle or perpendicular where the conclusion reuses its measurement. */
 export function checkedTeachingApplications(
   proof: import('../claim/types').ReplayedProof,
   applications: readonly Application[],
 ): readonly Application[] {
   const retained = new Map(applications.map((app) => [app.id, app]));
-  const root = applications.find((app) => app.id === proof.root.app);
-  if (root?.outputs[proof.root.output].kind === 'angle') {
+  const root = proof.applications.find((app) => app.id === proof.root.app);
+  const rootBlock = root && retained.has(root.id);
+  const distanceWitnesses = new Set<string>();
+  if (root?.binding.kind === 'distance.equal-transfer') {
+    const archive = new Map(proof.applications.map((app) => [app.id, app]));
+    for (const premise of root.premises) {
+      const parent = archive.get(premise.app)!;
+      const binding = parent.binding;
+      if (rootBlock && (binding.kind === 'distance.perpendicular' || binding.kind === 'distance.from-foot')) {
+        retained.set(parent.id, parent);
+        distanceWitnesses.add(parent.id);
+      }
+      if (binding.kind !== 'distance.central-symmetry') continue;
+      for (const app of applications) {
+        const midpoint = app.binding;
+        if (midpoint.kind === 'section.diagonal-midpoints' && midpoint.point === binding.centre) distanceWitnesses.add(app.id);
+      }
+    }
+  }
+  if (root && rootBlock && root.outputs[proof.root.output].kind === 'angle') {
     const archive = new Map(proof.applications.map((app) => [app.id, app]));
     const seen = new Set<string>();
     const visit = (app: Application) => {
@@ -383,21 +569,47 @@ export function checkedTeachingApplications(
     };
     visit(root);
   }
-  return [...retained.values()].filter((app) =>
-    [
+  for (const app of applications) {
+    if (app.binding.kind !== 'angle.planes' || !app.binding.edge) continue;
+    for (const ref of app.premises) {
+      const linear = proof.applications.find(({ id }) => id === ref.app);
+      if (linear?.binding.kind === 'angle.linear-dihedral' && linear.binding.firstFoot === linear.binding.secondFoot)
+        retained.set(linear.id, linear);
+    }
+  }
+  return [...retained.values()].filter((app) => {
+    if (distanceWitnesses.has(app.id)) return true;
+    if (app.binding.kind === 'regular.transversal-division')
+      return !!hexagonSideExtensions(app.binding.cycle, app.binding.first, app.binding.second);
+    return [
+      'angle.linear-dihedral',
       'angle.right-ratio',
       'angle.right-tangent',
       'metric.pythagoras',
       'metric.pythagoras-leg',
+      'metric.equilateral-cevians',
+      'metric.congruent-corner-cuts',
       'metric.isosceles-trapezoid-altitude',
+      'metric.right-triangle-offset-altitude',
+      'metric.altitude-sine',
       'section.area-parallel-bases',
+      'section.area-trapezoid-strip',
+      'section.triangle-scale',
       'section.area-projection',
+      'area.base-altitude',
+      'area.isosceles',
+      'section.area-parallelogram',
+      'section.area-perpendicular-diagonals',
       'area.regular-fan',
+      'distance.central-symmetry',
+      'distance.lines-common-perpendicular',
+      'distance.lines-plane',
       'volume.trirectangular',
+      'classification.cube-equator',
       'classification.cube-poles',
       'classification.bipyramid-boundary',
       'classification.cube-centre-edges',
       'classification.regular-octahedron',
-    ].includes(app.binding.kind),
-  );
+    ].includes(app.binding.kind);
+  });
 }

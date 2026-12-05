@@ -98,7 +98,7 @@ export interface SchoolArithmeticSource {
 export type SchoolArithmeticNamedIntermediate =
   | { readonly role: 'base-inradius-squared'; readonly cycle: Cycle; readonly expression: number }
   | { readonly role: 'edge-share'; readonly point: string; readonly edge: LineRef; readonly expression: number }
-  | { readonly role: 'diagonal-squared'; readonly segment: LineRef; readonly expression: number };
+  | { readonly role: 'diagonal-squared' | 'projection-squared'; readonly segment: LineRef; readonly expression: number };
 /** Exact expression data, shared by teaching work and independently checked explanations. */
 export type SchoolArithmeticExpression =
   | {
@@ -795,6 +795,17 @@ function auditArithmetic(
             continue;
           }
           case 'section.division-solve': {
+            const { a, b: reference, point } = b.target;
+            const numerator = b.equations.find((equation) => equation.point === point);
+            const denominator = b.equations.find((equation) => equation.point === reference);
+            if (numerator && denominator) {
+              const far = numerator.a === a ? numerator.b : numerator.b === a ? numerator.a : undefined;
+              if (far && ((denominator.a === a && denominator.b === far) || (denominator.b === a && denominator.a === far))) {
+                // Both shares use the same original segment, so dividing them cancels that segment.
+                result = operation('divide', share(point, a, far), share(reference, a, far));
+                break;
+              }
+            }
             if (!expanded) {
               unknown.add(app.rule);
               break;
@@ -922,7 +933,8 @@ function auditArithmetic(
             break;
           }
           case 'section.parallel-edge-cuts':
-            // The six divisions are premises of the converse, which adds only incidence.
+          case 'section.hexagonal-prism-midlevel':
+            // The divisions are premises. These constructions only establish incidence or direction.
             continue;
           case 'section.thales-converse': {
             if (!expanded) {
@@ -951,11 +963,21 @@ function auditArithmetic(
             const base = length(b.a, b.b),
               first = length(b.point, b.a),
               second = length(b.point, b.b);
-            const t = operation(
-              'divide',
-              operation('subtract', operation('add', first, base), second),
-              operation('multiply', constant(2), base),
-            );
+            const numerator = operation('subtract', operation('add', first, base), second);
+            const projectionOnly =
+              outputs.length === 1 &&
+              outputs[0].kind === 'length-sq' &&
+              outputs[0].segment.includes(b.point) &&
+              b.foot !== b.a &&
+              b.foot !== b.b;
+            if (projectionOnly) {
+              // The squared projection is sufficient for the right triangle. Do not divide by the squared carrier twice.
+              const projection = operation('divide', operation('square', numerator), operation('multiply', constant(4), base));
+              namedIntermediates?.push({ role: 'projection-squared', segment: [b.a, b.foot], expression: projection.key });
+              result = operation('subtract', first, projection);
+              break;
+            }
+            const t = operation('divide', numerator, operation('multiply', constant(2), base));
             for (const output of outputs) {
               const value =
                 output.kind === 'division'
@@ -1019,6 +1041,14 @@ function auditArithmetic(
               known.set(scalarKey(output), value);
               // The radius of an octagon is a nested radical: its square is known, and the root is not an exact number to write.
               if (radSqrt(scalarValue(output)!) !== null) ordinaryValue(output);
+            }
+            continue;
+          }
+          case 'regular.hexagon-short-chords': {
+            const chord = operation('multiply', constant(3), read(lengths[0]));
+            for (const output of outputs) {
+              known.set(scalarKey(output), chord);
+              ordinaryValue(output);
             }
             continue;
           }
@@ -1146,6 +1176,39 @@ function auditArithmetic(
               const raw = operation('multiply', operation('absolute', factor), base);
               if (raw.value && stableKey(radSquare(raw.value)) === stableKey(output.value)) ordinary.set(scalarKey(output), raw);
               else unknown.add(app.rule);
+            }
+            continue;
+          }
+          case 'metric.congruent-corner-cuts': {
+            const sides = b.carriers.map(([at, a, c], i) => {
+              const [first, second] = b.chords[i];
+              return [
+                operation('multiply', share(first, at, a), ordinaryLength(at, a)),
+                operation('multiply', share(second, at, c), ordinaryLength(at, c)),
+              ] as const;
+            });
+            const [a, c] = sides[0];
+            const squared = operation(
+              'subtract',
+              operation('add', operation('square', a), operation('square', c)),
+              operation('multiply', a, c),
+            );
+            for (const output of outputs) {
+              if (!squared.value || stableKey(squared.value) !== stableKey(scalarValue(output)))
+                throw Error('Incorrect congruent corner cut');
+              known.set(scalarKey(output), squared);
+            }
+            continue;
+          }
+          case 'metric.equilateral-cevians': {
+            const [a, end] = b.base;
+            const side = length(a, end);
+            const t = share(b.point, a, end);
+            const squared = operation('multiply', side, operation('subtract', operation('add', constant(1), operation('square', t)), t));
+            for (const output of outputs) {
+              if (!squared.value || stableKey(squared.value) !== stableKey(scalarValue(output)))
+                throw Error('Incorrect equilateral cevian');
+              known.set(scalarKey(output), squared);
             }
             continue;
           }
@@ -1310,6 +1373,9 @@ function auditArithmetic(
             );
             break;
           }
+          case 'metric.altitude-sine':
+            result = operation('multiply', length(b.at, b.point), complement(byKind('angle')));
+            break;
           case 'metric.right-triangle-offset-altitude': {
             const sides = lengths.map(read);
             if (sides.length !== 3) throw Error('Missing checked triangle sides');
@@ -1370,6 +1436,25 @@ function auditArithmetic(
               unknown.add(app.rule);
             else ordinary.set(scalarKey(outputs[0]), raw);
             continue;
+          }
+          case 'area.projected-right-triangle': {
+            const [a, c] = b.triangle.filter((point) => point !== b.vertex);
+            result = operation(
+              'divide',
+              operation(
+                'add',
+                operation('multiply', length(a, c), length(b.vertex, b.projection)),
+                operation('multiply', length(b.projection, a), length(b.projection, c)),
+              ),
+              constant(4),
+            );
+            break;
+          }
+          case 'area.isosceles': {
+            const [a, c] = b.triangle.filter((point) => point !== b.vertex);
+            const halfBaseSquared = operation('divide', length(a, c), constant(4));
+            result = operation('multiply', halfBaseSquared, operation('subtract', length(b.vertex, a), halfBaseSquared));
+            break;
           }
           case 'area.heron': {
             const [a, c, d] = b.triangle,

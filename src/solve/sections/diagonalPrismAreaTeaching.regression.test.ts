@@ -3,6 +3,8 @@ import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
+import { addPoint } from '../../model/sceneObjects';
+import { templateScene } from '../../test/scenes';
 import { radToPlain } from '../../math/format';
 import { parseExact } from '../../math/parse';
 import { radEq, radMul, radSquare } from '../../math/rad';
@@ -112,4 +114,26 @@ describe('retained native diagonal sections keep their original school ceilings'
     },
     120_000,
   );
+});
+
+
+it.each([
+  ['A', 'C', 'A1', '2/5'],
+  ['B', 'D', 'B1', '3/7'],
+])('uses a face normal when the named plane replaces the %s–%s diagonal endpoint with a division point', (a, b, top, t) => {
+  const box = templateScene('box', { a: '3', b: '4', c: '12' });
+  const { scene, id } = addPoint(box, { name: 'K', role: 'aux', def: { kind: 'on-line', a, b, t } });
+  const answer = sectionOutcome('section', {
+    ...assembleSolveInput({ scene, taskKind: 'section', slots: { plane: [top, id, a] } }),
+    method: 'synthetic',
+    chapter: 'perpendicularity',
+  }, true);
+  if (!answer?.ok || answer.diagnostics?.kind !== 'semantic-proof') throw Error('Missing semantic certificate');
+  expect(answer.solution.answerTex).toBe('S = 60');
+  const applications = answer.diagnostics.proof.applications;
+  expect(applications.some(({ binding }) =>
+    binding.kind === 'perpendicular.plane-direction' && binding.line.includes(a) && binding.line.includes(b) &&
+    binding.normal.some((point) => point.endsWith('1')),
+  )).toBe(true);
+  expect(applications.some(({ rule }) => rule === 'perpendicular.three')).toBe(false);
 });

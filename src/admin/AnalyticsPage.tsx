@@ -31,7 +31,7 @@ const EVENT_LABEL: Record<UsageEvent, string> = {
   'solution-prepared': tr('Подготовка разборов'),
   'share-created': tr('Создание ссылок'),
   'guide-started': tr('Начало практического знакомства'),
-  'guide-completed': tr('Полное прохождение знакомства'),
+  'guide-completed': tr('Первый шаг разбора в знакомстве'),
   'playback-started': tr('Запуск анимации'),
 };
 

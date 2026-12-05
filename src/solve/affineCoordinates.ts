@@ -1,8 +1,8 @@
 /** Source-bound affine coordinates: coefficients in an arbitrary independent vector basis. */
 import { tr } from '../i18n/messages';
-import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, vecToTex } from '../math/format';
+import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, valueInContextTex, vecToTex } from '../math/format';
 import { parseExact } from '../math/parse';
-import { type Rad, radDiv, radFromInt, radFromRat, radIsZero, radMul, radSub } from '../math/rad';
+import { type Rad, radDiv, radEq, radFromInt, radFromRat, radIsZero, radMul, radNeg, radSub } from '../math/rad';
 import { rat, ratAdd, ratDiv } from '../math/rational';
 import { type V3, v3int, vAdd, vCross, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
 import { definitionPlaneRef, parseRatioParts, planeShare } from '../model/definitions';
@@ -45,21 +45,49 @@ export function affineCoefficients(columns: readonly V3[], target: V3): Rad[] | 
   return vEq(replay, target) ? result : null;
 }
 
+function affineEquation(coefficients: readonly Rad[], constant: Rad, symbols: readonly string[]): string[] {
+  const term = (value: Rad, symbol: string): string => `${valueInContextTex(radToTex(value), 'factor')}\\cdot ${symbol}`;
+  const row = toSmallestIntegers([...coefficients, constant]);
+  if (row) {
+    const names: [string, string, string] = [symbols[0], symbols[1] ?? '', symbols[2] ?? ''];
+    return [`${linearFormTex(row[0], coefficients.length > 1 ? row[1] : 0n, coefficients.length > 2 ? row[2] : 0n, 0n, names)}=${row.at(-1)}`];
+  }
+  const terms = coefficients.flatMap((value, index) => (radIsZero(value) ? [] : [term(value, symbols[index])]));
+  if (terms.length === 0 && radIsZero(constant)) return [];
+  const left = terms.slice(0, 2).join('+').replaceAll('+-', '-') || '0';
+  const right = terms.length > 2 ? `${radToTex(constant)}-(${terms[2]})` : radToTex(constant);
+  return [`${left}=${right}`];
+}
+
 /** Scalar equations express vector equality in an independent basis, without dot products. */
 export function affineSystem(columns: readonly V3[], target: V3, symbols: readonly string[]): string[] {
-  const term = (value: Rad, symbol: string): string => `${radToTex(value)}\\cdot ${symbol}`;
-  return AXES.flatMap((axis) => {
-    const row = toSmallestIntegers([...columns.map((column) => column[axis]), target[axis]]);
-    if (row) {
-      const names: [string, string, string] = [symbols[0], symbols[1] ?? '', symbols[2] ?? ''];
-      return [`${linearFormTex(row[0], columns.length > 1 ? row[1] : 0n, columns.length > 2 ? row[2] : 0n, 0n, names)}=${row.at(-1)}`];
+  return AXES.flatMap((axis) => affineEquation(columns.map((column) => column[axis]), target[axis], symbols));
+}
+
+/** Two independent rows and the result of eliminating the first parameter. The caller verifies all three coordinates. */
+export function affinePairElimination(
+  first: V3,
+  second: V3,
+  target: V3,
+  symbols: readonly [string, string] = ['t_1', 't_2'],
+): string[] | null {
+  const pivots = AXES.filter((axis) => !radIsZero(first[axis]));
+  const shared = pivots.find((axis) => radIsZero(target[axis]) && radEq(first[axis], radNeg(second[axis])));
+  // A shared parameter can be substituted directly into the second equation.
+  for (const axis of shared ? [shared] : pivots) {
+    for (const other of AXES) {
+      if (axis === other) continue;
+      const coefficient = radSub(radMul(first[axis], second[other]), radMul(first[other], second[axis]));
+      if (radIsZero(coefficient)) continue;
+      const constant = radSub(radMul(first[axis], target[other]), radMul(first[other], target[axis]));
+      return [
+        ...(axis === shared ? [`${symbols[0]}=${symbols[1]}`] : affineEquation([first[axis], second[axis]], target[axis], symbols)),
+        ...affineEquation([first[other], second[other]], target[other], symbols),
+        ...(radIsZero(first[other]) ? [] : affineEquation([coefficient], constant, [symbols[1]])),
+      ];
     }
-    const terms = columns.flatMap((column, index) => (radIsZero(column[axis]) ? [] : [term(column[axis], symbols[index])]));
-    if (terms.length === 0 && radIsZero(target[axis])) return [];
-    const left = terms.slice(0, 2).join('+').replaceAll('+-', '-') || '0';
-    const right = terms.length > 2 ? `${radToTex(target[axis])}-(${terms[2]})` : radToTex(target[axis]);
-    return [`${left}=${right}`];
-  });
+  }
+  return null;
 }
 
 /** Two equal parameters and a second row expressing their value in the third parameter. */
@@ -111,7 +139,12 @@ class OutsideAffineDemand extends Error {}
  * additionally require the active original template, checked against all native vertices.
  * No coordinates of an arbitrary extra vertex are reverse engineered into a source premise.
  */
-export function prepareAffineCoordinates(input: SolveInput, demanded: readonly Pt[], tetrahedronOrigin?: string): AffineCoordinates | null {
+export function prepareAffineCoordinates(
+  input: SolveInput,
+  demanded: readonly Pt[],
+  tetrahedronOrigin?: string,
+  allowObliqueParallelepiped = false,
+): AffineCoordinates | null {
   const scene = input.scene;
   if (!scene || scene.points.length > 256) return null;
   try {
@@ -157,7 +190,11 @@ export function prepareAffineCoordinates(input: SolveInput, demanded: readonly P
         [v3int(0, 0, 0), v3int(1, 0, 0), v3int(0, 1, 0), v3int(0, 0, 1), v3int(1, 0, 1), v3int(0, 1, 1)].forEach((value, index) =>
           values.set(native[index].id, value),
         );
-      } else if ((template.id === 'cube' || template.id === 'box') && native.length === 8 && vertices.length === 8) {
+      } else if (
+        (template.id === 'cube' || template.id === 'box' || (allowObliqueParallelepiped && template.id === 'parallelepiped')) &&
+        native.length === 8 &&
+        vertices.length === 8
+      ) {
         source = 'box';
         basis = [native[0], native[1], native[3], native[4]];
         [

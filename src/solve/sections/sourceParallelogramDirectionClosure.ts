@@ -16,6 +16,7 @@ export function extendParallelogramDirectionTrace(
   known: ReadonlySet<string>,
   inventory: SectionBoundaryInventory,
   skip = 0,
+  accept?: (frame: readonly [string, string, string, string]) => boolean,
 ): string | null {
   const seeds = reachedPlaneDirections(g, known);
   if (!seeds.length) return null;
@@ -25,6 +26,7 @@ export function extendParallelogramDirectionTrace(
     for (let start = 0; start < 4; start++)
       for (const reverse of [false, true]) {
         const [a, b, q, p] = [0, 1, 2, 3].map((i) => face[(start + (reverse ? 4 - i : i)) % 4]);
+        if (accept && !accept([a, b, q, p])) continue;
         const side: LineRef = [a, b],
           start_: LineRef = [a, p],
           target: LineRef = [b, q];

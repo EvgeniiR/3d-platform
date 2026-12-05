@@ -1,5 +1,5 @@
 import { readPlaneRef, type PlaneRef } from '../../model/planeRef';
-import type { PlaneId, PlaneRecord, PointId, ProofSnapshot, Triple } from './types';
+import type { LineRef, PlaneId, PlaneRecord, PointId, ProofSnapshot, Triple } from './types';
 
 type PlaneRegistry = Pick<ProofSnapshot, 'planes'>;
 /** The retained semantic reference; direction witnesses are not asserted plane members. */
@@ -28,6 +28,12 @@ export function planeAnchors(snapshot: PlaneRegistry, id: PlaneId): readonly Poi
 export function planeTriple(snapshot: PlaneRegistry, id: PlaneId): Triple | null {
   const record = snapshot.planes[id];
   return record && 'triple' in record ? record.triple : null;
+}
+/** Two sides of the defining triangle of a through-points plane meet at its common vertex. */
+export function usesDefiningTriangle(snapshot: PlaneRegistry, id: PlaneId, lines: readonly [LineRef, LineRef]): boolean {
+  const triple = planeTriple(snapshot, id);
+  const points = new Set(lines.flat());
+  return !!triple && points.size === 3 && triple.every((point) => points.has(point));
 }
 /** Existing consumers explicitly require the through-points capability. Never invent a basis. */
 export function requirePlaneTriple(snapshot: PlaneRegistry, id: PlaneId): Triple {

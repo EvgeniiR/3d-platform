@@ -656,12 +656,7 @@ export const sectionAreaPerpendicularDiagonals = makeRule({
     // The perpendicularity of the diagonals is the premise to prove where the figure shows it, not a condition to find established.
     const diagonals = orthogonal([cycle[0], cycle[2]], [cycle[1], cycle[3]]);
     if (!support.some((claim) => claim.kind === 'convex-polygon')) return;
-    // A rhombus (a square among them) has the perpendicularity from its own sides; that route is already open.
-    if (
-      !support.some((claim) => claim.kind === 'orthogonal-directions') &&
-      (!holds(view.snapshot, diagonals) || holds(view.snapshot, { kind: 'shape', cycle, property: 'rhombus' }))
-    )
-      return;
+    if (!support.some((claim) => claim.kind === 'orthogonal-directions') && !holds(view.snapshot, diagonals)) return;
     const binding = { kind: 'section.area-perpendicular-diagonals', cycle } as const;
     const premises = diagonalHypotheses(binding, polygonMetricProposals(view.snapshot, cycle, [], view.spend));
     if (premises) yield { binding, premises: premises.map(openPolygonMetric), conditions: [] };

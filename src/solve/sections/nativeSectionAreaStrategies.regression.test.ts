@@ -55,9 +55,29 @@ describe('native section area recipes through original sources and independent r
       expect(result.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
       rejectDeletedPremises(result, ['area.equilateral', 'incidence.noncollinear-plane', 'section.boundary', 'section.area-goal']);
     }
-    const unequal = run(input('box', { a: '3', b: '4', c: '5' }, ['A1', 'D', 'B']));
-    expect(radEq(unequal.claim.value, q('769/4'))).toBe(true);
-    expect(unequal.proof.applications.some((a) => a.rule === 'area.heron')).toBe(true);
+  });
+
+  it.each([
+    [{ a: '3', b: '4', c: '5' }, ['A1', 'D', 'B'], '769/4'],
+    [{ a: '3', b: '4', c: '12' }, ['B', 'D', 'A1'], '936'],
+    [{ a: '1/2', b: '3', c: '4' }, ['A1', 'C1', 'B'], '601/16'],
+  ] as const)('derives unequal box corner areas by projecting the altitude onto a right triangle', (params, anchors, expected) => {
+    const result = run(input('box', params, anchors));
+    expect(radEq(result.claim.value, q(expected))).toBe(true);
+    expect(result.recipe.ruleIds).toEqual(expect.arrayContaining(['perpendicular.three', 'area.projected-right-triangle']));
+    expect(result.recipe.ruleIds).not.toContain('area.heron');
+    expect(Object.values(result.recipe.auxiliaries).map((point) => point.definition.kind)).toEqual(['foot-line']);
+    rejectDeletedPremises(result, ['perpendicular.three', 'area.projected-right-triangle']);
+  });
+
+  it('keeps the same altitude argument when a ratio point names the plane instead of a corner', () => {
+    const scene = templateScene('box', { a: '3', b: '4', c: '12' });
+    const { scene: edited, id: point } = addPoint(scene, { name: 'K', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'D', t: '1/3' } });
+    const result = run(assembleSolveInput({ scene: edited, taskKind: 'section', slots: { plane: ['B', point, 'A1'] } }));
+    expect(radEq(result.claim.value, q('936'))).toBe(true);
+    expect(result.recipe.ruleIds).toContain('area.projected-right-triangle');
+    expect(result.solution.steps.flatMap((step) => step.lines).join(' ')).toContain('6\\sqrt{26}');
+    expect(result.derivation.gaps).toEqual([]);
   });
 
   it('offers the median of the base of the isosceles triangle beside its three derived lengths', () => {

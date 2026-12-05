@@ -67,10 +67,14 @@ export const PRACTICE_WIREFRAME: ViewportFlags = {
 };
 /** How many milestones the fixed lesson has; reaching the last one finishes it. */
 export const PRACTICE_STEPS = 22;
+/** First step after the construction of the section. */
+export const PRACTICE_SECTION_BUILT = 10;
 /** First step of the chapter where the taskbook window rather than the board answers. */
 export const PRACTICE_TASKBOOK = 17;
 /** First step of the closing chapter, where the task's own column answers. */
 export const PRACTICE_SOLVE = 19;
+/** The first solution step is visible and the answer can be opened. */
+export const PRACTICE_FIRST_STEP_REVEALED = PRACTICE_SOLVE + 2;
 
 /** The diagonal of the side face: the first thing the teacher draws. */
 const DIAGONAL: readonly [string, string] = ['A', 'B1'];
@@ -407,7 +411,7 @@ export function practiceAllows(state: AppState, step: number, action: Action): b
     switch (action.key) {
       case 'centerView':
         return (
-          (step === 10 && action.value === 'net') ||
+          (step === PRACTICE_SECTION_BUILT && action.value === 'net') ||
           (step === 11 && action.value === 'projection') ||
           (step === 14 && action.value === 'figure')
         );

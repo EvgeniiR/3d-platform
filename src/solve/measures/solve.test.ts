@@ -170,6 +170,18 @@ describe('bounded native measure expansion', () => {
       Object.keys(outcome.snapshot.points).filter((id) => outcome.snapshot.points[id].origin === 'auxiliary').length,
     ).toBeLessThanOrEqual(3);
   });
+  it('explains the equilateral area formula and identifies each face diagonal', () => {
+    const { kind, input, task } = book('triangle-area-section');
+    const result = solveMeasure(kind, input);
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.solution.answerTex).toBe(task.expected);
+    const area = result.solution.steps.find(({ note }) => note?.includes('Применяем формулу его площади.'));
+    expect(area?.note).toContain('Треугольник равносторонний.');
+    expect(area?.cues.flatMap((cue) => cue.kind === 'polygon' && cue.label ? [cue.label] : [])).toHaveLength(3);
+    expect(area?.cues.flatMap((cue) => cue.kind === 'segment' ? [cue.label] : [])).toEqual(
+      expect.arrayContaining(['BD', 'DC₁', 'C₁B']),
+    );
+  });
   it('replays unequal native dimensions, target reversal and renamed source roles', () => {
     for (const [params, ids] of [
       [{ a: '2', b: '3', c: '5' }, ['C1', 'B', 'A']],

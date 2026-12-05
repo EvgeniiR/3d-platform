@@ -387,13 +387,13 @@ export const metricFootLineLengths = makeRule({
   },
 });
 
-/** SAS congruence of right triangles transfers a hypotenuse without evaluating it again. */
+/** SAS congruence of right triangles proves equal hypotenuses. */
 export const metricCongruentRightTriangles = makeRule({
   id: 'metric.congruent-right-triangles',
   theorem: {
     inverse: congruentMetricInverse,
     outputKinds: ['equal-length'],
-    reads: ['orthogonal-directions', 'length-sq'],
+    reads: ['orthogonal-directions', 'equal-length', 'length-sq'],
     outputs: (binding) => {
       return [{ kind: 'equal-length', first: [binding.first[1], binding.first[2]], second: [binding.second[1], binding.second[2]] }];
     },
@@ -415,9 +415,15 @@ export const metricCongruentRightTriangles = makeRule({
       y = measured(facts, o, b),
       u = measured(facts, p, c),
       v = measured(facts, p, d);
-    return x && y && u && v && radEq(x.value, u.value) && radEq(y.value, v.value)
-      ? [...new Map([orthogonal([o, a], [o, b]), orthogonal([p, c], [p, d]), x, y, u, v].map((claim) => [factKey(claim), claim])).values()]
-      : null;
+    const right = [orthogonal([o, a], [o, b]), orthogonal([p, c], [p, d])];
+    if (x && y && u && v && radEq(x.value, u.value) && radEq(y.value, v.value))
+      return [...new Map([...right, x, y, u, v].map((claim) => [factKey(claim), claim])).values()];
+    // A common leg is already equal to itself. Compare only the two remaining legs.
+    if (o !== p || (a === c) === (b === d)) return null;
+    const [first, second, firstLength, secondLength] = a === c ? ([b, d, y, v] as const) : ([a, c, x, u] as const);
+    const equality: Claim = { kind: 'equal-length', first: line(o, first), second: line(o, second) };
+    if (facts.some((claim) => factKey(claim) === factKey(equality))) return [...right, equality];
+    return firstLength && secondLength && radEq(firstLength.value, secondLength.value) ? [...right, firstLength, secondLength] : null;
   },
   conclude: (_snapshot, { first: [, a, b], second: [, c, d] }) => result({ kind: 'equal-length', first: line(a, b), second: line(c, d) }),
 });

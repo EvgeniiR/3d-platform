@@ -1,9 +1,16 @@
-import { commonAngleAreas, incrementalMeasures } from './incrementalMeasures';
+import { holds } from '../claim/truth';
+import { congruentCornerCutObligation } from './congruentCornerCuts';
+import { commonAngleAreas, incrementalMeasures, projectedTriangleAltitudes, projectedVolumeBaseAltitudes } from './incrementalMeasures';
 import { squareFaceDiagonalArea } from './squareFaceDiagonalArea';
+import { regularShortChordRole } from './regularShortChords';
+import { noncentralDivision } from './equilateralCevians';
+import { theoremLength } from './theoremDeclaration';
+import { structuralIndex } from '../planning/structure';
+import { equilateralTriangle, isoscelesPrismDiagonals } from '../planning/structure/shapes';
 import { triangleAreaBackward } from './backwardMetric';
 import { polygonFans } from '../claim/polygonFans';
 import { compare, factKey, stableKey } from '../claim/identity';
-import type { BoundRuleView, Claim, RuleBinding, RuleView, Triple } from '../claim/types';
+import type { BoundRuleView, Claim, ProofSnapshot, RuleBinding, RuleView, Triple } from '../claim/types';
 import { RAD_ONE, radAdd, radEq, radMul, radMulRat, radSign, radSquare, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { findClaim, line, makeRule, orthogonal, result, sameLine } from './pilotIncidence';
@@ -204,6 +211,127 @@ export const areaBaseAltitude = makeRule({
     return radSign(value) > 0 ? result(area(binding.triangle, value)) : null;
   },
 });
+/** One side-length class supplies all three projected chords of an alternate-vertex prism triangle. */
+function alternatePrismTriangle(figure: ProofSnapshot['figure'], triangle: Triple): boolean {
+  if (figure?.kind !== 'regular-prism' || figure.bottom.length !== 6) return false;
+  if (!triangle.some((point) => figure.bottom.includes(point)) || !triangle.some((point) => figure.top.includes(point))) return false;
+  const projected = triangle.map((point) => {
+    if (figure.bottom.includes(point)) return point;
+    const index = figure.top.indexOf(point);
+    return index < 0 ? undefined : figure.bottom[index];
+  });
+  if (!projected.every((point) => point !== undefined)) return false;
+  const [a, b, c] = projected;
+  return !!(regularShortChordRole(figure.bottom, [a, b]) && regularShortChordRole(figure.bottom, [b, c]) && regularShortChordRole(figure.bottom, [c, a]));
+}
+
+/** The median in an isosceles triangle gives the altitude; its midpoint need not be a new named object. */
+export const areaIsosceles = makeRule({
+  id: 'area.isosceles',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 1,
+  print: 'step',
+  backwardKinds: ['triangle-area-sq'],
+  theorem: {
+    backwardEarly: true,
+    outputKinds: ['triangle-area-sq'],
+    outputs: ({ triangle }) => [{ kind: 'triangle-area-sq', triangle }],
+    dependencies: ({ triangle }) => ({ points: triangle, planes: [] }),
+  },
+  *backward(view) {
+    if (view.goal.kind !== 'triangle-area-sq') return;
+    const triangle = view.goal.triangle;
+    const sharedChords = alternatePrismTriangle(view.snapshot.figure, triangle);
+    const index = structuralIndex(view.snapshot);
+    for (const vertex of triangle) {
+      if (!view.spend()) return;
+      const [a, b] = triangle.filter((point) => point !== vertex);
+      const cut = noncentralDivision(view.snapshot, vertex);
+      const sharedCevians = cut && [a, b].every((apex) => equilateralTriangle(index, [cut.a, cut.b, apex]));
+      const sharedLegs = sharedChords && holds(view.snapshot, { kind: 'equal-length', first: [vertex, a], second: [vertex, b] });
+      // One shared calculation justifies offering this reduction before the usual altitude search.
+      if (
+        !sharedCevians &&
+        !sharedLegs &&
+        !isoscelesPrismDiagonals(index, vertex, [a, b]) &&
+        (holds(view.snapshot, { kind: 'equal-length', first: [a, b], second: [vertex, a] }) ||
+          !congruentCornerCutObligation(view.snapshot, [[vertex, a], [vertex, b]], view.spend))
+      )
+        continue;
+      yield {
+        binding: { kind: 'area.isosceles', triangle, vertex },
+        premises: [theoremLength(a, b), theoremLength(vertex, a), theoremLength(vertex, b)],
+        conditions: [],
+      };
+    }
+  },
+  *bindings() {},
+  hypotheses(_snapshot, { triangle, vertex }, facts) {
+    if (!validTriangle(triangle) || !triangle.includes(vertex)) return null;
+    const [a, b] = triangle.filter((point) => point !== vertex);
+    const base = length(facts, a, b),
+      first = length(facts, vertex, a),
+      second = length(facts, vertex, b);
+    return base && first && second && radEq(first.value, second.value) ? [base, first, second] : null;
+  },
+  conclude(_snapshot, { triangle }, [base, leg]) {
+    if (base.kind !== 'length-sq' || leg.kind !== 'length-sq') return null;
+    const halfBaseSquared = radMulRat(base.value, rat(1, 4));
+    const altitudeSquared = radSub(leg.value, halfBaseSquared);
+    return radSign(altitudeSquared) > 0 ? result(area(triangle, radMul(halfBaseSquared, altitudeSquared))) : null;
+  },
+});
+
+/** Square of the section altitude by Pythagoras, multiplied by the square of
+ * the shared base before the projected altitude is evaluated. */
+const areaProjectedRightTriangle = makeRule({
+  id: 'area.projected-right-triangle',
+  theorem: {
+    backwardEarly: true,
+    inverse: projectedTriangleAltitudes,
+    repairRoles: projectedVolumeBaseAltitudes,
+    outputKinds: ['triangle-area-sq'],
+    outputs: (binding) => [{ kind: 'triangle-area-sq', triangle: binding.triangle }],
+    dependencies: ({ triangle, projection, foot, plane }) => ({
+      points: [...triangle, projection, foot],
+      planes: [plane],
+    }),
+  },
+  family: 'stereometry',
+  chapter: 'perpendicularity',
+  cost: 1,
+  print: 'step',
+  *bindings() {},
+  hypotheses(_snapshot, { triangle, vertex, projection, foot, plane }, facts) {
+    if (!validTriangle(triangle) || !triangle.includes(vertex) || new Set([...triangle, projection, foot]).size !== 5) return null;
+    const [a, b] = triangle.filter((point) => point !== vertex);
+    const base = line(a, b);
+    const baseLength = length(facts, a, b),
+      rise = length(facts, vertex, projection),
+      first = length(facts, projection, a),
+      second = length(facts, projection, b);
+    return baseLength && rise && first && second
+      ? [
+          { kind: 'foot-plane', point: vertex, plane, foot: projection },
+          { kind: 'line-in-plane', line: base, plane },
+          { kind: 'foot-line', point: projection, line: base, foot },
+          orthogonal(line(vertex, foot), base),
+          orthogonal(line(projection, a), line(projection, b)),
+          baseLength,
+          rise,
+          first,
+          second,
+        ]
+      : null;
+  },
+  conclude(_snapshot, { triangle }, premises) {
+    const [base, rise, first, second] = premises.slice(5);
+    if (base.kind !== 'length-sq' || rise.kind !== 'length-sq' || first.kind !== 'length-sq' || second.kind !== 'length-sq') return null;
+    return result(area(triangle, radMulRat(radAdd(radMul(base.value, rise.value), radMul(first.value, second.value)), rat(1n, 4n))));
+  },
+});
+
 export const areaEquilateral = makeRule({
   id: 'area.equilateral',
   theorem: {
@@ -402,6 +530,8 @@ export const areaEdgeScale = makeRule({
 export const TRIANGLE_AREA_RULES = [
   areaRightTriangle,
   areaBaseAltitude,
+  areaIsosceles,
+  areaProjectedRightTriangle,
   areaEquilateral,
   squareFaceDiagonalArea,
   areaHeron,

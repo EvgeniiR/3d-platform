@@ -71,10 +71,9 @@ the template's authored height only after matching the native axis references to
 coordinates are copied from point definitions, not from resolved values (`roundBodyGivens.ts`). An untouched
 generated statement with a dependent axis or base-radius definition shows an actionable incomplete-condition
 notice, which distinguishes complete numerical input from incomplete teaching premises without parsing prose
-(D-012). `model/roundSectionPremises.ts` certifies from semantic definitions which planes a section can be argued
-from without coordinates (three side points at one height; three `sphere-angle` points at one latitude), and both
-the generated condition and `solve/roundSectionProof.ts` consume the certificates; anything else keeps the
-coordinate derivation (`roundSectionDerivation.ts`).
+(D-012). `model/roundSectionPremises.ts` certifies level and latitude premises for both the generated
+condition and `solve/roundSectionProof.ts`, and certifies the surface membership of the named rim or sphere
+points that determine an axial or central section for the condition.
 
 **A line is named by the object, never by the click that reached it.** The hit test answers edge A,B
 through one face and B,A through the other, so a pair of ends is ordered by the face
@@ -85,8 +84,9 @@ construction "segment", continued "line", with an arrow "vector"; Russian forms 
 and the letters follow the noun (undirected words take the undirected name, a vector's letters come from
 its arrow so "Reverse vector" renames it). The line-name and definition-sentence rules live in `src/model/sceneNames.ts` and `src/model/sceneWording.ts` because the model may not reach up a layer, and a second copy beside them is what once
 produced two names. A task-field line is always the undirected "line"; the document keeps the ends as drawn.
-A definition sentence keeps direction in words, not letter order ("ratio 1 : 2 from C"), names the point
-the row is about, and a foot is "onto line AC", not an edge. `definitionNames.test.ts` reads every kind of
+A definition sentence keeps the undirected carrier name, and a named division point states the ordered
+ratio of the two parts explicitly ("on segment AC, CQ : QA = 1 : 2"). A foot is "onto line AC", not an edge.
+`definitionNames.test.ts` reads every kind of
 definition back letter by letter; `segmentNames.test.ts` compares all surfaces together.
 
 History covers the scene, task kind, fields, statement and scale (typing is grouped, a mode conversion or

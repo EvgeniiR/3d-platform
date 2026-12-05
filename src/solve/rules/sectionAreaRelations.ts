@@ -10,6 +10,7 @@ import { vLenSq, vSub } from '../../math/vec3';
 import { polygonMetricProposals, openPolygonMetric } from './polygonMetricProposals';
 import type { IncrementalGeometryCursor, IncrementalGeometryView } from './incrementalGeometry';
 import { homothetyRatios } from './homothetyRatios';
+import { congruentCornerCutObligation } from './congruentCornerCuts';
 
 type AreaBinding = Extract<RuleBinding, { kind: 'section.area-homothety' | 'section.area-parallel-bases' }>;
 const validCycle = (cycle: Cycle) => cycle.length >= 3 && cycle.length <= 40 && new Set(cycle).size === cycle.length;
@@ -216,6 +217,8 @@ function* parallelBasesInverse(view: IncrementalGeometryView): IncrementalGeomet
       // The model selects the equal-leg roles, while the shared agenda proves all four lengths and the parallelism.
       if (a && b && c && d && radSign(radSub(a, b)) > 0 && radEq(c, d)) {
         offered = true;
+        const corners = congruentCornerCutObligation(view.snapshot(), legs, view.spend);
+        if (corners) yield { kind: 'row', obligation: corners };
         yield {
           kind: 'row',
           obligation: {

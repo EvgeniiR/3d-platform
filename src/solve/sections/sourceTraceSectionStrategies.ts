@@ -1,5 +1,7 @@
+import { hexagonalPrismMidlevelBoundary } from './hexagonalPrismMidlevelBoundary';
+import { interiorMidpointTrace } from './interiorMidpointTrace';
 import { extendSectionTraceRightTriangle } from './sectionTraceRightTriangle';
-import { extendSectionTraceVertexRightTriangle } from './sectionTraceVertexRightTriangle';
+import { extendNativeDiagonalRightAngle, extendSectionTraceVertexRightTriangle } from './sectionTraceVertexRightTriangle';
 import { extendParallelChordTrace } from './sourceParallelChordTrace';
 import { extendMidpointCentreTrace, extendOppositeMidpointTrace } from './sourceCentralMidpointClosure';
 import { extendMidlineMedianTrace } from './sourceMidlineMedianClosure';
@@ -13,7 +15,7 @@ import { extendParallelogramDirectionTrace } from './sourceParallelogramDirectio
 import { extendKnownChordTrace, extendDualKnownChordTrace } from './sourceKnownChordClosure';
 /** Source-face trace closure from checked Menelaus and parallelogram share theorems. */
 import { vEq } from '../../math/vec3';
-import { stableKey } from '../claim/identity';
+import { canonicalLine, stableKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
@@ -24,6 +26,11 @@ import { extendParallelFaceTrace } from './sourceParallelFaceClosure';
 import { parallelTriangleReference } from '../claim/trihedralCorner';
 import { trihedralCutBoundary } from './trihedralCutBoundary';
 import { translatedChordBoundary } from './translatedChordBoundary';
+import { centralDiagonalBoundary } from './centralDiagonalBoundary';
+import { extendNativePrismProjection, extendPrismSectionLengths, nativeBaseTracePair } from './sourcePrismSectionLengths';
+import { extendParallelBaseAltitude } from './sourceParallelBaseAltitude';
+import { extendAxisSectionAltitude } from './sourceAxisSectionAltitude';
+import { extendBaseMidlineProjection } from './sourceBaseMidlineProjection';
 
 const MAX_BOUNDARY_STATES = 128;
 const MAX_BOUNDARY_PLANS = 3;
@@ -37,8 +44,16 @@ export interface SectionBoundaryGenerationOptions {
   maxAuxiliaries?: number;
   spend?: () => boolean;
   parallelCuts?: boolean;
+  hexagonalPrismMidlevel?: (proposal: SectionBoundaryProposal) => boolean;
+  interiorMidpointTrace?: (proposal: SectionBoundaryProposal) => boolean;
   translatedChords?: boolean;
+  centralDiagonal?: (proposal: SectionBoundaryProposal) => boolean;
   rightTriangle?: boolean;
+  nativeRightAngle?: boolean;
+  prismLateralLengths?: boolean;
+  parallelBaseAltitude?: boolean;
+  axisSectionAltitude?: boolean;
+  baseMidlineProjection?: boolean;
 }
 export interface SectionBoundaryGeneration {
   readonly plans: readonly SectionBoundaryProposal[];
@@ -93,25 +108,63 @@ export function* sourceTraceSectionBoundaryCursor(
   const inventory = { ...retainedInventory, auxiliaries: limits.auxiliaries };
   const complete: SectionBoundaryProposal[] = [];
   const seen = new Set<string>();
-  type Pending = { path: Transition[]; auxiliaries: number; corners: number; events: number };
-  const pending: Pending[] = [{ path: [], auxiliaries: 0, corners: 0, events: 0 }];
+  const prismTrace = options.prismLateralLengths && context.method === 'traces' && inventory.slots.length === 4
+    ? nativeBaseTracePair(base, question.plane, inventory.goalEdges)
+    : undefined;
+  const lowerEdges = new Set(prismTrace?.lower.map((edge) => stableKey(canonicalLine(edge))));
+  const lowerCorners = (g: TraceBoundaryBuilder) => g.goals.filter(({ edge }) => lowerEdges.has(stableKey(canonicalLine(edge)))).length;
+  type Pending = { path: Transition[]; auxiliaries: number; corners: number; lower: number; events: number };
+  const pending: Pending[] = [{ path: [], auxiliaries: 0, corners: 0, lower: 0, events: 0 }];
   let states = 0,
     candidateCapHit = false,
     auxiliaryCapHit = false,
     stopped = false;
+  const prismMidlevel =
+    base.figure?.kind === 'regular-prism' && base.figure.bottom.length === 6 && options.hexagonalPrismMidlevel;
+  const midpointTrace = prismMidlevel
+    ? { construct: hexagonalPrismMidlevelBoundary, accepts: prismMidlevel }
+    : options.interiorMidpointTrace
+      ? { construct: interiorMidpointTrace, accepts: options.interiorMidpointTrace }
+      : null;
+  if (midpointTrace && limits.plans > 0 && limits.states > 0 && limits.transitionAlternatives > 0) {
+    while (options.spend && !options.spend()) {
+      if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
+    }
+    try {
+      const proposal = midpointTrace.construct(input, inventory);
+      if (proposal && midpointTrace.accepts(proposal)) {
+        states++;
+        generated++;
+        complete.push(proposal);
+        yield { kind: 'proposal', proposal };
+      }
+    } catch {
+      // The ordinary face walk remains available when the interior construction is unsupported.
+    }
+  }
   const reference =
     options.parallelCuts && limits.transitionAlternatives > 0 && question.kind === 'section' && inventory.slots.length === 6
       ? parallelTriangleReference(base.planes[question.plane])
       : null;
   const translated =
     options.translatedChords && context.method === 'traces' && limits.transitionAlternatives > 0 && inventory.slots.length === 5;
-  if ((translated || reference) && limits.plans > 0 && limits.states > 0) {
+  const central =
+    options.centralDiagonal &&
+    limits.transitionAlternatives > 0 &&
+    base.figure?.kind === 'box' &&
+    inventory.slots.length === 4 &&
+    inventory.goalCorners === 1;
+  if ((translated || reference || central) && limits.plans > 0 && limits.states > 0) {
     while (options.spend && !options.spend()) {
       if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
     }
     try {
-      const cut = reference ? trihedralCutBoundary(input, inventory, reference) : translatedChordBoundary(input, inventory);
-      if (cut) {
+      const cut = reference
+        ? trihedralCutBoundary(input, inventory, reference)
+        : translated
+          ? translatedChordBoundary(input, inventory)
+          : centralDiagonalBoundary(input, inventory);
+      if (cut && (reference || translated || options.centralDiagonal?.(cut))) {
         states++;
         generated++;
         complete.push(cut);
@@ -123,6 +176,10 @@ export function* sourceTraceSectionBoundaryCursor(
   }
   const advance = (g: TraceBoundaryBuilder, known: ReadonlySet<string>, [kind, index]: Transition, candidateInventory = inventory) => {
     switch (kind) {
+      case 15:
+        return prismTrace && lowerCorners(g) === prismTrace.lower.length
+          ? extendParallelogramDirectionTrace(g, known, candidateInventory, index, prismTrace.accepts)
+          : null;
       case 0:
         return extendNativeDirectionTrace(g, known, index);
       case 1:
@@ -182,7 +239,7 @@ export function* sourceTraceSectionBoundaryCursor(
     states++;
     // Allocate generation to fewer exterior constructions and completed corners first.
     // Printed steps never enter this priority; final replay still compares full proof work.
-    pending.sort((a, b) => b.auxiliaries - a.auxiliaries || a.corners - b.corners || b.events - a.events);
+    pending.sort((a, b) => b.auxiliaries - a.auxiliaries || a.corners - b.corners || a.lower - b.lower || b.events - a.events);
     const { path } = pending.pop()!;
     try {
       const built = state(path);
@@ -207,6 +264,17 @@ export function* sourceTraceSectionBoundaryCursor(
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
         const cycles = [cycle, ...(stableKey(authored) === stableKey(cycle) ? [] : [authored])];
         for (const named of cycles) {
+          if (options.baseMidlineProjection)
+            extendBaseMidlineProjection(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
+          if (options.axisSectionAltitude)
+            extendAxisSectionAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
+          if (options.parallelBaseAltitude)
+            extendParallelBaseAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
+          if (options.prismLateralLengths) {
+            extendPrismSectionLengths(g, named as string[]);
+            extendNativePrismProjection(g, named as string[]);
+          }
+          if (options.nativeRightAngle) extendNativeDiagonalRightAngle(g, named as string[]);
           if (options.rightTriangle) extendSectionTraceVertexRightTriangle(g, named as string[]);
           if (options.rightTriangle && Object.keys(g.s.auxiliaries).length - g.goals.length < inventory.auxiliaries)
             extendSectionTraceRightTriangle(g, named as string[]);
@@ -219,7 +287,8 @@ export function* sourceTraceSectionBoundaryCursor(
       if (path.length >= new Set(g.native.flat()).size + inventory.auxiliaries + inventory.goalCorners) continue;
       const children: Pending[] = [];
       const targets = new Set<string>();
-      for (const kind of [...Array.from({ length: base.figure?.kind === 'box' ? 14 : 12 }, (_unused, index) => index), 14])
+      const ordinary = [...Array.from({ length: base.figure?.kind === 'box' ? 14 : 12 }, (_unused, index) => index), 14];
+      for (const kind of prismTrace ? [15, ...ordinary] : ordinary)
         for (let index = 0; index <= limits.transitionAlternatives; index++) {
           while (options.spend && !options.spend()) {
             if (yield { kind: 'checkpoint' }) {
@@ -249,6 +318,7 @@ export function* sourceTraceSectionBoundaryCursor(
               path: [...path, [kind, index]],
               auxiliaries: Object.keys(probe.g.s.auxiliaries).length - probe.g.goals.length,
               corners: probe.g.goals.length,
+              lower: lowerCorners(probe.g),
               events: probe.g.events.length,
             });
             generated++;

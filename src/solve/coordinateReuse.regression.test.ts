@@ -5,9 +5,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
 import { SYMBOL_SCALE, unitScale } from '../math/dimension';
-import { radToTex, reducedNormal, vecToTex } from '../math/format';
-import { RAD_ONE, radDiv, radIsZero, radSign, radSub } from '../math/rad';
-import { vCross, vDot, vSub, vTriple, vNeg } from '../math/vec3';
+import { escapeName, radToTex, reducedNormal, vecToTex } from '../math/format';
+import { parseExact } from '../math/parse';
+import { RAD_ONE, RAD_ZERO, radDiv, radIsZero, radSign, radSub } from '../math/rad';
+import { v3, v3int, vAdd, vCross, vDot, vIsZero, vNeg, vScale, vSub, vTriple } from '../math/vec3';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { replayCoordinateOperations } from './coordinateOperations';
@@ -130,50 +131,89 @@ describe('mixed product through the printed cross product', () => {
   it('keeps the determinant where no cross product of the directions is printed (skew lines of the position task)', () => {
     for (const [l1, l2] of SKEW) {
       const task: LibraryTask = { ...entry('supplement1-cube-diagonals-meet'), slots: { l1: [...l1], l2: [...l2] } };
-      const { solution } = solved(task);
+      const { solution, input } = solved(task);
+      const [a, b] = l1.map((name) => position(input, name));
+      const [c, d] = l2.map((name) => position(input, name));
+      const value = vTriple(vSub(c, a), vSub(b, a), vSub(d, c));
+      expect(radIsZero(value)).toBe(false);
       const mixed = step(solution, 'mixed-product').lines.join(' ');
       expect(mixed).toContain('vmatrix');
+      expect(mixed.endsWith('=' + radToTex(value))).toBe(true);
       expect(solution.steps.some((candidate) => candidate.id === 'directions-cross')).toBe(false);
-      expect(coordinateWork(solution.steps).reusableTriples).toEqual([]);
+      const work = coordinateWork(solution.steps);
+      expect(work.counts).toMatchObject({ cross: 0, triple: 1 });
+      expect(work.reusableTriples).toEqual([]);
     }
   });
-  it('shows the zero mixed product of meeting lines as the scalar product with the printed a × b', () => {
+  it('proves a unique meeting point by substituting the solved parameters in both lines', () => {
     const MEETING = [
-      [
-        ['A', 'C1'],
-        ['B', 'D1'],
-      ],
-      [
-        ['A', 'B1'],
-        ['A1', 'B'],
-      ],
-      [
-        ['A', 'C'],
-        ['B', 'D'],
-      ],
-      [
-        ['A', 'B'],
-        ['B', 'C'],
-      ],
+      { l1: ['A', 'C1'], l2: ['B', 'D1'], parameters: ['1/2', '1/2'] },
+      { l1: ['A', 'B1'], l2: ['A1', 'B'], parameters: ['1/2', '1/2'] },
+      { l1: ['A', 'C'], l2: ['B', 'D'], parameters: ['1/2', '1/2'] },
+      { l1: ['A', 'B'], l2: ['B', 'C'], parameters: ['1', '0'] },
     ] as const;
     for (const [a, b, c] of BOXES)
-      for (const [l1, l2] of MEETING) {
+      for (const { l1, l2, parameters } of MEETING) {
         const task: LibraryTask = {
           ...entry('supplement1-cube-diagonals-meet'),
           template: { id: 'box', params: { a, b, c } },
           slots: { l1: [...l1], l2: [...l2] },
         };
         const { solution, input } = solved(task);
-        const u = vSub(position(input, l1[1]), position(input, l1[0]));
-        const v = vSub(position(input, l2[1]), position(input, l2[0]));
-        expect(radIsZero(vTriple(vSub(position(input, l2[0]), position(input, l1[0])), u, v)), `${l1}/${l2}`).toBe(true);
-        const mixed = step(solution, 'mixed-product').lines.join(' ');
-        expect(mixed).not.toContain('vmatrix');
-        expect(mixed).toContain('\\left(\\vec{a}\\times\\vec{b}\\right)');
-        expect(mixed).toMatch(/=0$/);
-        expect(step(solution, 'directions-cross').lines.join(' ')).toContain(radToTex(vCross(u, v).x));
-        expect(coordinateWork(solution.steps).reusableTriples).toEqual([]);
+        const [start, end] = l1.map((name) => position(input, name));
+        const [other, fourth] = l2.map((name) => position(input, name));
+        const [t, s] = parameters.map((value) => parseExact(value));
+        const u = vSub(end, start);
+        const v = vSub(fourth, other);
+        const point = vAdd(start, vScale(u, t));
+        expect(vIsZero(vCross(u, v)), l1.join('') + '/' + l2.join('')).toBe(false);
+        expect(vAdd(other, vScale(v, s))).toEqual(point);
+        const meeting = step(solution, 'meeting-point');
+        const tTex = radToTex(t);
+        const sTex = radToTex(s);
+        const startTex = escapeName(l1[0]);
+        const otherTex = escapeName(l2[0]);
+        const pointTex = vecToTex(point);
+        expect(meeting.lines[0]).toBe(startTex + '+t\\,\\vec{a}=' + otherTex + '+s\\,\\vec{b}');
+        const calculation = meeting.lines.slice(1, -2);
+        if (tTex === sTex) {
+          expect(calculation).toContain('t=s');
+          expect(calculation.at(-1)).toBe('t=s=' + tTex);
+        } else {
+          expect(calculation.slice(-2)).toEqual(['t=' + tTex, 's=' + sTex]);
+        }
+        expect(meeting.lines.at(-2)).toContain(startTex + '+' + tTex + '\\,\\vec{a}');
+        expect(meeting.lines.at(-2)).toContain(pointTex);
+        expect(meeting.lines.at(-1)).toBe(otherTex + '+' + sTex + '\\,\\vec{b}=' + pointTex);
+        expect(meeting.cues).toContainEqual(expect.objectContaining({ kind: 'point', color: 'result', at: point }));
+        expect(solution.steps.map(({ id }) => id)).not.toContain('mixed-product');
+        expect(coordinateWork(solution.steps).counts).toMatchObject({ cross: 0, triple: 0 });
       }
+  });
+  it('checks coplanarity with a zero determinant when an exact parameter pivot is too wide', () => {
+    const x = parseExact('sqrt(2)+sqrt(3)+sqrt(5)+sqrt(7)+sqrt(11)');
+    expect(radDiv(RAD_ONE, x)).toBeNull();
+    const a = { id: 'A', name: 'A', position: v3int(0, 0, 0) };
+    const b = { id: 'B', name: 'B', position: v3(x, RAD_ONE, RAD_ZERO) };
+    const c = { id: 'C', name: 'C', position: v3int(0, 2, 0) };
+    const d = { id: 'D', name: 'D', position: v3int(1, 2, 0) };
+    const outcome = solve('lines-position', { method: 'coordinate', slots: { l1: [a, b], l2: [c, d] } });
+    if (!outcome.ok) throw new Error(outcome.error);
+    const { solution } = outcome;
+    const u = vSub(b.position, a.position);
+    const v = vSub(d.position, c.position);
+    expect(radIsZero(vTriple(vSub(c.position, a.position), u, v))).toBe(true);
+    const mixed = step(solution, 'mixed-product');
+    expect(mixed.lines[0]).toBe('\\vec{a}\\times\\vec{b}=' + vecToTex(v3int(0, 0, -1)) + '\\ne 0');
+    expect(mixed.lines.at(-1)).toContain(
+      '\\begin{vmatrix}0 & 2 & 0\\\\' + radToTex(x) + ' & 1 & 0\\\\1 & 0 & 0\\end{vmatrix}=0',
+    );
+    const point = vScale(u, parseExact('2'));
+    const meeting = step(solution, 'meeting-point');
+    expect(meeting.lines.at(-2)).toMatch(/=2$/);
+    expect(meeting.lines.at(-1)).toContain(vecToTex(point));
+    expect(meeting.cues).toContainEqual(expect.objectContaining({ kind: 'point', color: 'result', at: point }));
+    expect(coordinateWork(solution.steps).counts.triple).toBe(1);
   });
 });
 
@@ -212,10 +252,24 @@ describe('one cross product for both planes of a parallel pair', () => {
         expect(work.repeats).toEqual([]);
       }
   });
+  it('transfers the whole section by a checked reflection after a point moves on the first line', () => {
+    const original = entry('supplement1-cube-construct-parallel-sections');
+    const moved = solved({
+      ...original,
+      extras: [...(original.extras ?? []), { name: 'K', def: { kind: 'ratio', a: 'A', b: 'C', m: '2', n: '3' } }],
+      slots: { ...original.slots, l1: ['A', 'K'] },
+    }).solution;
+    expect(moved.answerTex).toBe(solved(original).solution.answerTex);
+    const transfer = step(moved, 'beta-section-reflection');
+    expect(transfer.lines).toContain('R(A)=C_{1}\\in\\beta,\\quad R(\\alpha)=\\beta');
+    expect(transfer.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(2);
+    expect(moved.steps.some(({ id }) => id.startsWith('beta-section-sign'))).toBe(false);
+  });
   it('does not treat equal normals of unrelated planes as one cross product', () => {
     // Two section tasks on the same cube are separate solutions; only the pair task shares its context.
     const { solution } = solved(entry('supplement1-tetrahedron-construct-parallel-sections'));
     expect(solution.coordinateOperations!.operations).toHaveLength(1);
     expect(solution.coordinateOperations!.points.length).toBeGreaterThan(4);
+    expect(solution.steps.some(({ id }) => id === 'beta-section-reflection')).toBe(false);
   });
 });

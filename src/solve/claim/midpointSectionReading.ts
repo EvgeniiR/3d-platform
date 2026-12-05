@@ -4,6 +4,7 @@ import { rootValue, valueInContextTex } from '../../math/format';
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { presentationView } from '../planning/techniques/presentationView';
+import { fitsNote } from '../types';
 import { canonicalLine } from './identity';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
 import type { Claim, EvidenceRef, LineRef, ReplayedProof, RuleBinding } from './types';
@@ -255,4 +256,152 @@ export function midpointSectionReading(
     };
   }
   return undefined;
+}
+
+/** Read the three central sections as one cube symmetry when all its midpoint witnesses are retained. */
+function centralHexagonRoles(lookup: (id: string) => Inference | undefined, all: readonly Inference[], root: string) {
+  const goal = lookup(root);
+  if (goal?.binding.kind !== 'section.area-goal') return;
+  const parent = (app: Inference, kind: Claim['kind']) => lookup(app.premises.find(({ claim }) => claim.kind === kind)?.evidence.app ?? '');
+  const boundary = parent(goal, 'section-boundary'),
+    area = parent(goal, 'polygon-area-sq');
+  if (boundary?.binding.kind !== 'section.boundary' || area?.binding.kind !== 'area.regular-hexagon') return;
+  const regular = parent(area, 'regular-polygon');
+  const chords = regular && parent(regular, 'equal-length');
+  if (!regular || chords?.binding.kind !== 'section.cube-midpoint-chords') return;
+  const { cycle, plane } = boundary.binding;
+  if (cycle.length !== 6) return;
+  const squares = chords.premises.flatMap(({ claim }) => (claim.kind === 'square' ? [claim.cycle] : []));
+  const cubeVertices = new Set(squares.flat());
+  const opposite = ([a, b]: LineRef) =>
+    a !== b && cubeVertices.has(a) && cubeVertices.has(b) && squares.every((face) => !face.includes(a) || !face.includes(b));
+  if (squares.length !== 6 || cubeVertices.size !== 8) return;
+
+  const reflections = all.flatMap((app) => {
+    const b = app.binding;
+    if (b.kind !== 'section.parallelogram-bimedian') return [];
+    const [a, c, d, e] = b.cycle;
+    if (!opposite([a, d]) || !opposite([c, e])) return [];
+    const at = cycle.indexOf(b.first);
+    if (at < 0 || cycle[(at + 3) % 6] !== b.second) return [];
+    const introduced = all.some(({ binding }) => binding.kind === 'construction.midpoint' && binding.point === b.second);
+    if (!introduced) return [];
+    const membership = boundary.premises.find(({ claim }) => claim.kind === 'in-plane' && claim.point === b.second && claim.plane === plane);
+    const inPlane = membership && lookup(membership.evidence.app);
+    if (!inPlane) return [];
+    return [{ app, centre: b.centre, pair: [b.first, b.second] as LineRef, edge: [d, e] as LineRef, inPlane }];
+  });
+  if (reflections.length !== 3 || new Set(reflections.flatMap(({ pair }) => pair)).size !== 6) return;
+  const centre = reflections[0].centre;
+  if (reflections.some((reflection) => reflection.centre !== centre)) return;
+  const lead = all.find(({ binding }) => binding.kind === 'section.parallel-membership' && binding.plane === plane && binding.point === centre);
+  if (lead?.binding.kind !== 'section.parallel-membership') return;
+  const { through, direction } = lead.binding;
+  const checkedAncestors = new Map<string, Inference>();
+  const visit = (app: Inference) => {
+    if (checkedAncestors.has(app.id)) return;
+    checkedAncestors.set(app.id, app);
+    for (const { evidence } of app.premises) {
+      const source = lookup(evidence.app);
+      if (source) visit(source);
+    }
+  };
+  visit(lead);
+  const midlines = [...checkedAncestors.values()].flatMap((app) => {
+    const b = app.binding;
+    if (b.kind !== 'section.thales-converse') return [];
+    if (app.premises.filter(({ claim }) => claim.kind === 'division' && radEq(claim.t, HALF)).length !== 2) return [];
+    return [{ triangle: [b.apex, ...b.first], line: b.second, reference: b.first, app }];
+  });
+  const central = midlines.find((entry) => sameLine(entry.line, [centre, through]));
+  const given = midlines.find((entry) => sameLine(entry.line, direction));
+  if (!central || !given || !sameLine(central.reference, given.reference)) return;
+  const centreDefinition = central.app.premises.find(({ claim }) => claim.kind === 'division' && claim.point === centre)?.claim;
+  if (centreDefinition?.kind !== 'division' || !opposite([centreDefinition.a, centreDefinition.b])) return;
+  return { boundary, area, regular, chords, centre, centreDefinition, central, given, lead, reflections, plane, through };
+}
+
+export function centralHexagonGroups(proof: ReplayedProof) {
+  if (!proof.applications.some(({ binding }) => binding.kind === 'section.cube-midpoint-chords')) return;
+  const view = presentationView(proof);
+  const all = proof.applications.map((app) => ({
+    ...app,
+    premises: app.premises.map((evidence) => ({ evidence, claim: view.archive.get(evidence.app)!.outputs[evidence.output] })),
+  }));
+  const byId = new Map(all.map((app) => [app.id, app]));
+  const roles = centralHexagonRoles((id) => byId.get(id), all, view.root.id);
+  if (!roles) return;
+  const app = (entry: Inference) => view.archive.get(entry.id)!;
+  return view.stages(
+    [app(roles.lead)],
+    roles.reflections.flatMap(({ app: reflection, inPlane }) => [app(reflection), app(inPlane)]),
+    [app(roles.boundary)],
+    [app(roles.chords)],
+    [app(roles.regular)],
+    view.parentsOf(app(roles.area), 'length-sq'),
+    [view.root],
+  );
+}
+
+export function centralHexagonReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  root: EvidenceRef | undefined,
+  names: { plain: (ids: readonly string[]) => string; polygon: (ids: readonly string[]) => string; plane: (id: string) => string },
+) {
+  if (!root) return;
+  const area = inferences.get(root.app)?.premises.find(({ claim }) => claim.kind === 'polygon-area-sq');
+  if (!area || inferences.get(area.evidence.app)?.binding.kind !== 'area.regular-hexagon') return;
+  const all = [...inferences.values()].map((inference) => ({ ...inference, id: inference.owner }));
+  const byId = new Map(all.map((app) => [app.id, app]));
+  const roles = centralHexagonRoles((id) => byId.get(id), all, root.app);
+  if (!roles || node.owners.includes(roles.boundary.id)) return;
+  const { lead, centre, centreDefinition, central, given, through, plane, reflections } = roles;
+  const { plain, polygon: tex } = names;
+  const bounded = <T extends { note: string }>(paragraph: T) => (fitsNote(paragraph.note) ? paragraph : undefined);
+  if (
+    [lead, central.app, given.app].every(({ id }) => node.owners.includes(id)) &&
+    node.introductions.every(({ point }) => point === centre) &&
+    !reflections.some(({ app }) => node.owners.includes(app.id))
+  )
+    return bounded({
+      title: tr('Центр куба в секущей плоскости'),
+      note: tr(
+        'Пусть {{0}} — центр куба, середина диагонали {{1}}. В треугольниках {{2}} и {{3}} средние линии {{4}} и {{5}} параллельны {{6}}. Поэтому {{5}} проходит через {{7}} параллельно {{4}} в секущей плоскости. Значит, {{0}} лежит в этой плоскости.',
+        [
+          plain([centre]),
+          plain([centreDefinition.a, centreDefinition.b]),
+          plain(given.triangle),
+          plain(central.triangle),
+          plain(given.line),
+          plain(central.line),
+          plain(given.reference),
+          plain([through]),
+        ],
+      ),
+      lines: [
+        tex(given.line) + '\\parallel ' + tex(given.reference) + ',\\quad ' + tex(central.line) + '\\parallel ' + tex(given.reference),
+        tex([centre]) + '\\in ' + names.plane(plane),
+      ],
+      introduces: true,
+    });
+  if (
+    !node.owners.includes(lead.id) &&
+    node.introductions.every(({ point }) => reflections.some(({ pair }) => pair[1] === point)) &&
+    reflections.every(({ app, inPlane }) => node.owners.includes(app.id) && node.owners.includes(inPlane.id))
+  )
+    return bounded({
+      title: tr('Противоположные вершины сечения'),
+      note: tr(
+        'Центральная симметрия куба относительно {{0}} переводит {{1}} в точки {{2}} — середины рёбер {{3}} соответственно. Плоскость проходит через {{0}}, поэтому отражённые точки лежат в ней. Точка {{0}} делит все три хорды пополам.',
+        [
+          plain([centre]),
+          reflections.map(({ pair }) => plain([pair[0]])).join(', '),
+          reflections.map(({ pair }) => plain([pair[1]])).join(', '),
+          reflections.map(({ edge }) => plain(edge)).join(', '),
+        ],
+      ),
+      lines: reflections.map(({ pair: [a, b] }) => tex([a, centre]) + '=' + tex([centre, b]) + ',\\quad ' + tex([centre]) + '\\in[' + tex([a, b]) + ']'),
+      introduces: true,
+    });
 }

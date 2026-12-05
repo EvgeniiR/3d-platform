@@ -9,6 +9,8 @@ import { observeRankedPools } from '../observation';
 import { TEACHING_DOMAINS, TEACHING_ENROLLMENT, withTeachingActivation, type TeachingDomain } from '../claim/teachingEnrollment';
 import { checkedTeachingQuality, teachingRuleCoverage } from '../claim/teachingQuality';
 import { solve } from '../solvers';
+import { sectionTeachingDomain } from '../sections/ordinary';
+import { prepareSectionSource } from '../sections/prepare';
 import type { SolutionMethod, TaskKind } from '../types';
 
 afterEach(() => setAppLocale('ru'));
@@ -20,6 +22,7 @@ afterEach(() => setAppLocale('ru'));
  */
 const DOMAIN_KINDS: Readonly<Record<TeachingDomain, readonly TaskKind[]>> = {
   section: ['section'],
+  'section-right-corner-area': ['section'],
   'section-kind': ['section-kind'],
   'angle-lines': ['angle-lines'],
   'angle-line-plane': ['angle-line-plane'],
@@ -51,6 +54,13 @@ const DOMAIN_KINDS: Readonly<Record<TeachingDomain, readonly TaskKind[]>> = {
 const MEASUREMENT_GAPS: Readonly<Partial<Record<TeachingDomain, readonly string[]>>> = {
   'segment-ratio': ['supplement1-tetrahedron-pq-parallel-ck', 'supplement1-tetrahedron-pq-parallel-cm'],
 };
+function belongsToDomain(task: LibraryTask, domain: TeachingDomain): boolean {
+  if (!DOMAIN_KINDS[domain].includes(task.kind) || /cylinder|cone|sphere/.test(task.id)) return false;
+  if (domain !== 'section' && domain !== 'section-right-corner-area') return true;
+  const source = prepareSectionSource(libraryInput(task).input, 'section');
+  return source.status === 'ready' ? sectionTeachingDomain(source) === domain : domain === 'section';
+}
+
 const METHODS: readonly SolutionMethod[] = ['synthetic', 'volume', 'traces'];
 
 interface Measured {
@@ -90,8 +100,7 @@ describe('teaching enrollment is gated by complete measurement of the declared c
     return chosen.length ? chosen : tasks.slice(0, 1);
   };
   for (const domain of TEACHING_DOMAINS) {
-    const kinds = DOMAIN_KINDS[domain];
-    const tasks = LIBRARY.filter((task) => kinds.includes(task.kind) && !/cylinder|cone|sphere/.test(task.id));
+    const tasks = LIBRARY.filter((task) => belongsToDomain(task, domain));
     if (!tasks.length) continue;
     const gaps = MEASUREMENT_GAPS[domain];
     it(`${domain}: every searched rival of ${DEEP ? 'every' : 'the sampled'} library tasks has complete teaching features${gaps ? ' except the recorded gap' : ''}`, async () => {
@@ -114,12 +123,7 @@ describe('teaching enrollment is gated by complete measurement of the declared c
       if (TEACHING_ENROLLMENT[domain].activation !== 'teaching') continue;
       expect(MEASUREMENT_GAPS[domain], `${domain} is enrolled with a measurement gap`).toBeUndefined();
       // The first task of the domain that the geometric method solves: a refused entry has no selection to read.
-      const tasks = LIBRARY.filter(
-        (entry) =>
-          DOMAIN_KINDS[domain].includes(entry.kind) &&
-          !/cylinder|cone|sphere/.test(entry.id) &&
-          (entry.methods ?? []).includes('synthetic'),
-      );
+      const tasks = LIBRARY.filter((entry) => belongsToDomain(entry, domain) && (entry.methods ?? []).includes('synthetic'));
       if (!tasks.length) continue;
       setAppLocale('en');
       let selection: NonNullable<ReturnType<typeof solve>['search']> | undefined;

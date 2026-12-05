@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { PRACTICE_FIRST_STEP_REVEALED } from './practice';
 import type { AppState } from './store';
 import { reportTelemetry } from './telemetry';
 
@@ -58,17 +59,18 @@ export function useUsageTelemetry({
 }
 
 /** The practice workspace survives leaving and resuming, and is remounted only for a new run. */
-export function usePracticeTelemetry(active: boolean, complete: boolean): void {
+export function usePracticeTelemetry(active: boolean, step: number): void {
   const stage = useRef<'idle' | 'started' | 'completed'>('idle');
+  const firstStepRevealed = step >= PRACTICE_FIRST_STEP_REVEALED;
   useEffect(() => {
     if (!active) return;
     if (stage.current === 'idle') {
       stage.current = 'started';
       reportTelemetry('guide-started');
     }
-    if (complete && stage.current === 'started') {
+    if (firstStepRevealed && stage.current === 'started') {
       stage.current = 'completed';
       reportTelemetry('guide-completed');
     }
-  }, [active, complete]);
+  }, [active, firstStepRevealed]);
 }

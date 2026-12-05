@@ -1,6 +1,7 @@
 /** Open ordered theorem ports; original rule checks remain the mathematical authority. */
 import { canonicalLine, stableKey } from '../claim/identity';
-import type { BackwardObligation, Claim, ClaimPattern, ProofSnapshot, RuleBinding, Tetra, Triple } from '../claim/types';
+import { figureFaces, tetrahedronEdges } from '../claim/sectionTruth';
+import type { BackwardObligation, Claim, ClaimPattern, ProofSnapshot, RuleBinding, Square, Tetra, Triple } from '../claim/types';
 import { definitionWitnesses } from '../definitions/declarations';
 import { definitionExistence } from './definitionExistence';
 import { pyramidPartVertices, volumePartVertices } from './partVertices';
@@ -10,6 +11,20 @@ const sameLine = (a: readonly [string, string], b: readonly [string, string]) =>
 const line = (a: string, b: string) => canonicalLine([a, b]);
 const partition = (tetra: Tetra, cut: Triple): Claim => ({ kind: 'tetrahedron-partition', tetra, cut });
 const open = (binding: RuleBinding, premises: readonly ClaimPattern[]): BackwardObligation => ({ binding, premises, conditions: [] });
+
+/** Each edge must be a diagonal of a different native face. Square status is a separate theorem premise. */
+export function tetrahedronDiagonalFaces(figure: ProofSnapshot['figure'], vertices: Tetra): readonly Square[] | undefined {
+  if (figure?.kind !== 'box' || new Set(vertices).size !== 4) return;
+  const faces = figureFaces(figure) as readonly Square[];
+  const carriers = tetrahedronEdges(vertices).map(([first, last]) =>
+    faces.find((face) => {
+      const at = face.indexOf(first);
+      return at >= 0 && face[(at + 2) % 4] === last;
+    }),
+  );
+  if (carriers.some((face) => !face) || new Set(carriers).size !== faces.length) return;
+  return carriers as readonly Square[];
+}
 export function volumePartOutputs(binding: RuleBinding): readonly ClaimPattern[] {
   switch (binding.kind) {
     case 'volume.selected-tetrahedron':
@@ -155,13 +170,17 @@ export function* selectedBodyObligations(binding: RuleBinding): Iterable<Backwar
         : [{ kind: 'convex-polygon', cycle: base }];
     for (const nondegenerate of candidates)
       yield emit(binding.kind === 'body.prism' ? prismPremises(binding, nondegenerate) : pyramidPremises(binding, nondegenerate));
-  } else if (binding.kind === 'body.regular-tetrahedron')
+  } else if (binding.kind === 'body.regular-tetrahedron') {
+    if (binding.squareFaces) {
+      yield emit(binding.squareFaces.map((cycle) => ({ kind: 'square', cycle })));
+      return;
+    }
     yield emit(
       binding.vertices.flatMap((a, at) =>
         binding.vertices.slice(at + 1).map((b): ClaimPattern => ({ kind: 'length-sq', segment: line(a, b) })),
       ),
     );
-  else if (binding.kind === 'area.prism-faces')
+  } else if (binding.kind === 'area.prism-faces')
     yield emit([
       { kind: 'prism-body', base: binding.base, top: binding.top },
       { kind: 'polygon-area-sq', cycle: binding.base },
@@ -193,8 +212,9 @@ export function partBindingDependencies(binding: RuleBinding): import('../claim/
     case 'volume.part-scale':
       return { points: [...binding.target, ...binding.whole], planes: [] };
     case 'volume.ratio-identity':
-    case 'body.regular-tetrahedron':
       return { points: binding.vertices, planes: [] };
+    case 'body.regular-tetrahedron':
+      return { points: [...new Set([...binding.vertices, ...(binding.squareFaces?.flat() ?? [])])], planes: [] };
     case 'volume.pyramid-whole':
       return { points: [binding.apex, ...binding.base], planes: [] };
     case 'volume.pyramid-cut':

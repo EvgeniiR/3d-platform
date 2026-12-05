@@ -155,27 +155,26 @@ test('with reduced motion the bar steps and does not play', async ({ page }) => 
 /**
  * A point put on the edge AB about a third of the way from A, snapped to a school ratio, selected in the catalogue. The
  * ratio it snaps to is the product's to pick (a perspective drawing does not keep thirds), so the test reads it back from
- * the document's own definition, «на ребре AB, p : q от X», and returns that text.
+ * the document's own definition, such as «на ребре AB, AM : MB = p : q», and returns that text.
  */
 async function selectPointOnEdge(page: Page): Promise<string> {
   const [a, b] = await pointCentres(page, ['A', 'B']);
   await chooseDrawingTool(page, 'Поставить точку');
   await clickScene(page, [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3]);
   await openObjectCatalog(page);
-  const definitions = pointDefs(page).filter({ hasText: /на ребре AB, \d+ : \d+ от [AB]/ });
+  const definitions = pointDefs(page).filter({ hasText: /на ребре AB, [AB]M : M[AB] = \d+ : \d+/ });
   await expect(definitions).toHaveCount(1);
   const definition = await definitions.innerText();
   await page.getByTestId('point-row').filter({ has: definitions }).click();
   return definition;
 }
 
-/** What the bar says the point stands at for a definition «p : q от X»: its share of the edge from X, in lowest terms. */
+/** What the bar says for a ratio of the two parts: the share of the whole edge from the same end. */
 function ratioPlace(definition: string): string {
-  const [, m, n, from] = /(\d+) : (\d+) от ([AB])/.exec(definition) ?? [];
+  const [, from, other, m, n] = /([AB])M : M([AB]) = (\d+) : (\d+)/.exec(definition) ?? [];
   const [p, total] = [Number(m), Number(m) + Number(n)];
   const gcd = (x: number, y: number): number => (y === 0 ? x : gcd(y, x % y));
   const divisor = gcd(p, total);
-  const other = from === 'A' ? 'B' : 'A';
   return `${from}M : ${from}${other} = ${p / divisor} : ${total / divisor}`;
 }
 

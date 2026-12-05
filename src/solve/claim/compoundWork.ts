@@ -1,3 +1,4 @@
+import { hexagonalPrismMidlevelFrame } from '../rules/hexagonalPrismMidlevel';
 import { isoscelesTrapezoidRoles } from '../rules/isoscelesTrapezoidAltitude';
 /** Audited semantic work hidden inside compound school rules, independent of their printed rows. */
 import { vAdd, vDot, vEq, vScale, vSub, type V3 } from '../../math/vec3';
@@ -67,6 +68,43 @@ export function compoundWork(
   };
   const b = app.binding;
   switch (b.kind) {
+    case 'section.hexagonal-prism-midlevel': {
+      const { axis, diagonal, level, midpoint, mirrored } = hexagonalPrismMidlevelFrame(b);
+      return {
+        ...NONE,
+        lines: [axis, diagonal, level, mirrored].map(([a, b]) => [p(a), p(b)]),
+        projectionPoints: [{ point: midpoint, plane: b.basePlane }],
+        techniques: ['projection.division', 'regular.parallel-chords', 'section.parallel-membership'],
+      };
+    }
+    case 'area.isosceles':
+      return { ...NONE, techniques: ['metric.isosceles-altitude', 'area.base-altitude'] };
+    case 'metric.congruent-corner-cuts':
+      return {
+        ...NONE,
+        angles: b.carriers.map(([at], i) => ({ kind: 'rays', at, first: b.chords[i][0], second: b.chords[i][1] })),
+        lengths: b.carriers.flatMap(([at], i) => b.chords[i].map((point) => [p(at), p(point)] as const)),
+        techniques: ['metric.division-length', 'angle.equilateral', 'metric.congruent-corner-cuts', 'length.cosine'],
+      };
+    case 'metric.equilateral-cevians':
+      return {
+        ...NONE,
+        angles: [{ kind: 'rays', at: b.base[0], first: b.point, second: b.apexes[0] }],
+        techniques: ['metric.division-length', 'angle.equilateral', 'length.cosine', 'section.congruent-cevians'],
+      };
+    case 'area.projected-right-triangle':
+      return {
+        ...NONE,
+        lengths: [
+          [p(b.vertex), p(b.foot)],
+          [p(b.projection), p(b.foot)],
+        ],
+        lines: [
+          [p(b.vertex), p(b.foot)],
+          [p(b.projection), p(b.foot)],
+        ],
+        techniques: ['metric.pythagoras', 'metric.right-triangle-altitude', 'area.base-altitude'],
+      };
     case 'relation.divided-chords-unequal':
       return {
         ...NONE,
@@ -219,6 +257,7 @@ export function needsLengthEvaluation(
     'metric.right-triangle-altitude',
     'metric.isosceles-altitude',
     'area.heron',
+    'area.projected-right-triangle',
     'distance.from-foot',
     'distance.perpendicular',
   ]);

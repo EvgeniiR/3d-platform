@@ -12,7 +12,7 @@ import { vEq } from '../../math/vec3';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
-import { findLibraryTask } from '../../tasks/library';
+import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { solve } from '../solvers';
 import { auditPublishedSolution } from './presentationFinalize';
@@ -64,17 +64,29 @@ it.each(['ru', 'en'] as const)('explains the short-diagonal prism section by cau
   if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked prism section');
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
   const diagnostics = result.diagnostics;
-  const stageFor = (rule: string) => {
-    const application = diagnostics.proof.applications.find((app) => app.rule === rule);
-    if (!application) throw Error(`Missing checked stage theorem ${rule}`);
+  const applications = diagnostics.proof.applications;
+  const stageOf = (application: (typeof applications)[number]) => {
     const block = Object.entries(diagnostics.blocks).find(([, owners]) => owners.includes(application.id))?.[0];
     const at = result.solution.steps.findIndex((step) => step.id === block);
-    if (at < 0) throw Error(`Missing displayed stage for ${rule}`);
+    if (at < 0) throw Error(`Missing displayed stage for ${application.rule}`);
     return at;
   };
+  const stageFor = (rule: string) => {
+    const application = applications.find((app) => app.rule === rule);
+    if (!application) throw Error(`Missing checked stage theorem ${rule}`);
+    return stageOf(application);
+  };
+  const rectangle = applications.find((app) => app.rule === 'section.area-rectangle');
+  const diagonal = rectangle?.premises
+    .map(({ app, output }) => ({ producer: applications.find(({ id }) => id === app)!, output }))
+    .find(({ producer, output }) => {
+      const claim = producer.outputs[output];
+      return claim.kind === 'length-sq' && [['A', 'C'], ['A1', 'C1']].some((ends) => ends.every((id) => claim.segment.includes(id)));
+    });
+  if (!diagonal) throw Error('The checked area does not read a short diagonal of the section');
   const contour = stageFor('section.boundary'),
     shape = stageFor('section.shape'),
-    metric = stageFor('regular.side-altitude'),
+    metric = stageOf(diagonal.producer),
     area = stageFor('section.area-rectangle');
   expect(contour).toBeLessThan(shape);
   // The figure's kind and its lengths may share a step; the boundary and the area stand alone.
@@ -101,7 +113,9 @@ it.each(['ru', 'en'] as const)('explains the short-diagonal prism section by cau
   ).toBe(false);
   expect(result.solution.steps[shape].note).toMatch(locale === 'ru' ? /параллелограмм/ : /parallelogram/);
   expect(result.solution.steps[metric].note).toContain('√3');
-  expect(result.solution.steps[metric].note).toMatch(locale === 'ru' ? /мал[а-я]+ диагональ/i : /Short diagonal/);
+  expect(result.solution.steps[metric].note).toMatch(locale === 'ru' ? /мал[а-я]+ диагональ/i : /short diagonal/i);
+  if (diagonal.producer.binding.kind === 'regular.hexagon-short-chords' && diagonal.output === 0)
+    expect(result.solution.steps[metric].note).not.toMatch(locale === 'ru' ? /поворот/i : /rotation/i);
   expect(result.solution.answerTex.split('\\approx')[0].trim()).toBe('S = 12\\sqrt{3}');
 });
 
@@ -132,6 +146,21 @@ it.each(['ru', 'en'] as const)(
       if (!stage) throw Error(`Missing theorem stage ${rule}`);
       return { app, stage };
     };
+    const reflected = diagnostics.proof.applications.filter(({ binding }) => binding.kind === 'section.parallelogram-bimedian');
+    expect(reflected).toHaveLength(3);
+    for (const app of reflected) {
+      const id = Object.entries(diagnostics.blocks).find(([, owners]) => owners.includes(app.id))?.[0];
+      const stage = result.solution.steps.find((step) => step.id === id);
+      if (!stage) throw Error('Missing opposite midpoint stage');
+      if (app.binding.kind !== 'section.parallelogram-bimedian') throw Error('Missing opposite midpoint witness');
+      const { first, second } = app.binding;
+      const a = diagnostics.proof.points[first];
+      const b = diagnostics.proof.points[second];
+      expect(stage.cues.some((cue) =>
+        cue.kind === 'segment' && !!cue.label &&
+        ((vEq(cue.from, a) && vEq(cue.to, b)) || (vEq(cue.from, b) && vEq(cue.to, a))),
+      )).toBe(true);
+    }
     const chords = stageFor('section.cube-midpoint-chords');
     expect(chords.app.outputs.filter((claim) => claim.kind === 'equal-length')).toHaveLength(10);
     expect(chords.stage.lines).toHaveLength(2);
@@ -159,6 +188,71 @@ it.each(['ru', 'en'] as const)('writes the three Pythagorean sides of a box tria
   // The boundary, the sides and the area of the section: the sides share one step.
   expect(result.solution.steps).toHaveLength(3);
   for (const step of result.solution.steps) expect(step.note!.length).toBeLessThanOrEqual(340);
+});
+
+it.each(['ru', 'en'] as const)('shows the supporting traces of a cube triangle section in %s', (locale) => {
+  setAppLocale(locale);
+  const task = findLibraryTask('cube-section-triangle')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked cube section');
+  const step = result.solution.steps[0];
+  expect(step.note).toContain(locale === 'ru' ? 'полные следы' : 'complete traces');
+  expect(step.note).toContain(locale === 'ru' ? 'границу выпуклого сечения' : 'boundary of the convex section');
+  expect(step.cues.filter((cue) => cue.kind === 'segment').map(({ label }) => label)).toEqual(
+    expect.arrayContaining(['A₁B', 'BD', 'DA₁']),
+  );
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it('draws both nonparallel lines when a trace meets the extension of a cube edge', () => {
+  const loaded = loadLibraryTask(findLibraryTask('supplement1-cube-parallel-bc1')!);
+  if (!loaded.ok) throw Error(loaded.error);
+  const { scene, slots } = loaded.loaded;
+  const variant = {
+    ...scene,
+    points: scene.points.map((point) =>
+      point.name === 'M' && point.def.kind === 'midpoint'
+        ? { ...point, def: { kind: 'ratio' as const, a: point.def.a, b: point.def.b, m: '2', n: '3' } }
+        : point,
+    ),
+  };
+  const input = assembleSolveInput({ scene: variant, slots, taskKind: 'section' });
+  const result = solve('section', { ...input, method: 'traces' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked trace proof');
+  const { proof, blocks } = result.diagnostics;
+  const direction = proof.applications.find(({ binding }) => binding.kind === 'section.parallelogram-trace-direction');
+  const relation = direction?.outputs.find((claim) => claim.kind === 'not-parallel-directions');
+  if (!direction || !relation) throw Error('Missing checked nonparallel directions');
+  const block = Object.entries(blocks).find(([, owners]) => owners.includes(direction.id))?.[0];
+  const step = result.solution.steps.find(({ id }) => id === block);
+  if (!step) throw Error('Missing trace direction stage');
+  for (const [a, b] of [relation.first, relation.second]) {
+    const from = proof.points[a];
+    const to = proof.points[b];
+    expect(step.cues.some((cue) =>
+      cue.kind === 'segment' && cue.label &&
+      ((vEq(cue.from, from) && vEq(cue.to, to)) || (vEq(cue.from, to) && vEq(cue.to, from))),
+    )).toBe(true);
+  }
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it.each(['ru', 'en'] as const)('shows the shared translation of the triangular prism bases in %s', (locale) => {
+  setAppLocale(locale);
+  const task = findLibraryTask('supplement1-box-polyhedron-kind-triangular-prism')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked prism proof');
+  const { proof } = result.diagnostics;
+  const body = proof.applications.find(({ binding }) => binding.kind === 'body.prism');
+  if (body?.binding.kind !== 'body.prism') throw Error('Missing checked prism translation');
+  const step = result.solution.steps.find(({ id }) => result.diagnostics?.kind === 'semantic-proof' && result.diagnostics.blocks[id].includes(body.id))!;
+  expect(step.note).toContain(locale === 'ru' ? 'перенос на вектор' : 'translation by');
+  const { base, top } = body.binding;
+  for (const [at, vertex] of base.entries()) {
+    const from = proof.points[vertex], to = proof.points[top[at]];
+    expect(step.cues).toContainEqual(expect.objectContaining({ kind: 'segment', from, to }));
+  }
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
 });
 
 it.each(['ru', 'en'] as const)('explains the area ratio of a polygonal midsection from its common center in %s', (locale) => {

@@ -146,6 +146,14 @@ export type PlanarClaim =
   /** `middle` lies between the ends of `whole`: `whole = whole[0]middle + middle whole[1]`. */
   | { kind: 'between'; whole: [Pt, Pt]; middle: Pt };
 
+interface SymmetricLanding {
+  point: Pt;
+  edge: [Pt, Pt];
+  stepId: string;
+  lines: string[];
+  title: string;
+}
+
 export interface PlanarDerivation {
   /** The lemma steps, each after the steps it rests on. */
   steps: SolutionStep[];
@@ -163,6 +171,10 @@ export interface PlanarDerivation {
   equation?: true;
   /** The ratio and the closing lines of the input's `also` division, when it has one. */
   also?: { value: Rad; closing: string[] };
+  /** Claims printed before the final substitution for the target ratio. */
+  stepClaims: PlanarClaim[];
+  /** A direct edge landing whose midpoint has already been proved in the preceding steps. */
+  symmetricLandings: SymmetricLanding[];
   claims: PlanarClaim[];
   /** The points the derivation added — on its auxiliary line, or continuations — already named. */
   aux: Pt[];
@@ -692,6 +704,16 @@ class Engine {
     }
   }
 
+  givenInside(point: string, side: Seg): boolean {
+    const how = this.hows.get(point);
+    return (
+      how?.kind === 'given' &&
+      segKey([how.on[0].id, how.on[1].id]) === segKey(side) &&
+      radSign(how.share) > 0 &&
+      radSign(radSub(RAD_ONE, how.share)) > 0
+    );
+  }
+
   private lenSq(s: Seg): Rad {
     return vLenSq(vSub(this.at(s[1]), this.at(s[0])));
   }
@@ -1102,6 +1124,7 @@ const insideCarrier = (carrier: CarrierRef, at: V3): boolean =>
 
 class Writer {
   readonly claims: PlanarClaim[] = [];
+  readonly symmetricLandings: SymmetricLanding[] = [];
   readonly order: string[] = [];
   private readonly seen = new Set<string>();
 
@@ -1294,6 +1317,7 @@ class Writer {
     let [a, b, a2, b2] = flip ? [config.a2, config.b2, config.a, config.b] : [config.a, config.b, config.a2, config.b2];
     if (swap) [a, b, a2, b2] = [b, a, b2, a2];
     const o = config.o;
+    const precedingClaims = this.claims.length;
     const k = flip ? coefOver(RAD_ONE, use.k!) : use.k!;
     if (k === null) throw new Defect(MISMATCH);
     const pairs: [Seg, Seg][] = config.hourglass
@@ -1400,22 +1424,24 @@ class Writer {
       const premise = use.premise!;
       const known = config.pairs.findIndex(([p, q]) => segKey(p) === segKey(premise.from) && segKey(q) === segKey(premise.to));
       arithmetic = scaledArithmetic(() => premiseLines(premise));
-      lines = [parallelTex, similarTex, ratioLine([...use.used, known])];
+      const otherPairs = [...use.used].filter((index) => index !== known);
+      lines =
+        config.hourglass && congruent
+          ? [parallelTex, ratioLine([known]), similarTex, ratioLine(otherPairs)].filter(Boolean)
+          : [parallelTex, similarTex, ratioLine([...use.used, known])];
       const why = config.why ? this.whyWords(config.why, [a, b], [a2, b2]) : tr('доказано выше');
       const noteWith = (reason: string): string =>
         config.hourglass && congruent
           ? tr(
-              '{{0}} ∥ {{1}}{{2}}, поэтому накрест лежащие углы при параллельных прямых равны; вертикальные углы равны, и {{3}} = {{4}}. Треугольники {{5}} и {{6}} равны по стороне и двум прилежащим углам, откуда {{7}} = {{8}}.',
+              '{{0}} ∥ {{1}}{{2}}. Накрест лежащие углы равны, как и вертикальные углы. Стороны {{3}} и {{4}} равны, поэтому треугольники {{5}} и {{6}} равны по стороне и двум прилежащим углам.',
               [
                 e.segPlain([a, b]),
                 e.segPlain([a2, b2]),
                 reason,
-                e.segPlain([a, b]),
-                e.segPlain([a2, b2]),
+                e.segPlain(pairs[shownIndex(known)][0]),
+                e.segPlain(pairs[shownIndex(known)][1]),
                 tri1,
                 tri2,
-                e.segPlain(pairs[0][0]),
-                e.segPlain(pairs[0][1]),
               ],
             )
           : config.hourglass
@@ -1438,12 +1464,66 @@ class Writer {
                 midline ? tr(' — вдвое меньшие: это средняя линия') : '',
               ]);
       note = fitNote(noteWith(` (${why})`), noteWith(''));
+      if (config.hourglass && congruent && (known === 0 || known === 1) && config.why?.kind === 'figure') {
+        let [anchor, hit, opposite, source] = shownIndex(known) === 0 ? [a, b, a2, b2] : [b, a, b2, a2];
+        const sides = [config.why.first, config.why.second];
+        let hitSide = sides.find((side) => side.includes(anchor));
+        let sourceSide = sides.find((side) => side.includes(opposite));
+        if (hitSide && e.givenInside(hit, hitSide)) {
+          [anchor, hit, opposite, source] = [opposite, source, anchor, hit];
+          [hitSide, sourceSide] = [sourceSide, hitSide];
+        }
+        if (hitSide && sourceSide && hitSide !== sourceSide) {
+          const matching = e.path(hitSide, sourceSide);
+          const end = hitSide.find((id) => id !== anchor)!;
+          const sourceEnd = sourceSide.find((id) => id !== opposite)!;
+          if (
+            matching?.hops.length === 1 &&
+            matching.hops[0].edge.source.kind === 'definition' &&
+            radEq(matching.coef, RAD_ONE) &&
+            e.givenInside(source, sourceSide) &&
+            vEq(
+              vSub(e.pt(end).position, e.pt(anchor).position),
+              vSub(e.pt(opposite).position, e.pt(sourceEnd).position),
+            )
+          ) {
+            const onEdge = `${e.nameTex([hit])}\\in[${e.segTex(hitSide)}]`;
+            lines = [...lines, onEdge];
+            const midpointProved = this.claims.slice(0, precedingClaims).some(
+              (claim) =>
+                claim.kind === 'ratio' &&
+                radEq(radAdd(claim.value, claim.value), RAD_ONE) &&
+                segKey([claim.second[0].id, claim.second[1].id]) === segKey([anchor, opposite]) &&
+                [anchor, opposite].some((id) => segKey([claim.first[0].id, claim.first[1].id]) === segKey([id, o])),
+            );
+            if (midpointProved)
+              this.symmetricLandings.push({
+                point: e.pt(hit),
+                edge: [e.pt(hitSide[0]), e.pt(hitSide[1])],
+                stepId: `planar-${config.id}`,
+                lines: [onEdge, `${e.segTex([anchor, hit])}=${e.segTex([opposite, source])}`],
+                title: tr('Симметрия относительно точки {{0}}', [e.namePlain([o])]),
+              });
+            note = tr(
+              'Отрезки {{2}} и {{3}} равны и параллельны, поэтому {{7}} — параллелограмм. Точка {{0}} — середина его диагонали {{1}}, то есть центр симметрии. Эта симметрия переводит {{3}} в {{2}}, а {{4}} — в точку {{6}} на прямой {{5}}.',
+              [
+                e.namePlain([o]), e.segPlain([anchor, opposite]), e.segPlain(hitSide), e.segPlain(sourceSide),
+                e.namePlain([source]), e.segPlain([source, o]), e.namePlain([hit]), e.namePlain([anchor, end, opposite, sourceEnd]),
+              ],
+            );
+          }
+        }
+      }
     }
+    const diagonalMidline = midline && config.carrier.diagonal;
     const cues: Cue[] = [
-      ...sides(e, t1, 'a'),
-      ...sides(e, t2, 'b'),
+      ...sides(e, t1, 'a', diagonalMidline ? (small ? [[a, b]] : [[o, a], [o, b], [a, b]]) : []),
+      ...sides(e, t2, 'b', diagonalMidline ? (small ? [[o, a2], [o, b2], [a2, b2]] : [[a2, b2]]) : []),
       { kind: 'point', at: e.pt(o).position, label: displayName(e.pt(o).name), color: 'result' },
     ];
+    if (config.hourglass) {
+      for (const id of [a, b, a2, b2]) cues.push({ kind: 'point', at: e.pt(id).position, label: displayName(e.pt(id).name), color: 'a' });
+    }
     const view = carrierView(config.carrier);
     const before: SolutionStep | undefined =
       arithmetic.length > 3
@@ -1581,8 +1661,13 @@ function segment(e: Engine, s: Seg, color: Cue['color']): Cue {
   return { kind: 'segment', from: e.pt(s[0]).position, to: e.pt(s[1]).position, color };
 }
 
-function sides(e: Engine, corners: readonly string[], color: Cue['color']): Cue[] {
-  return corners.map((id, i) => segment(e, [id, corners[(i + 1) % corners.length]], color));
+function sides(e: Engine, corners: readonly string[], color: Cue['color'], labels: readonly Seg[] = []): Cue[] {
+  return corners.map((id, index) => {
+    const side: Seg = [id, corners[(index + 1) % corners.length]];
+    const label = labels.find((ends) => segKey(side) === segKey(ends));
+    const cue = segment(e, side, color);
+    return label ? { ...cue, label: e.segPlain(label) } : cue;
+  });
 }
 
 // ─────────────────────────────── running ───────────────────────────────
@@ -1688,6 +1773,7 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
     writer.ratio(one, other, found.coef);
     return [...lines, `\\dfrac{${engine.segTex(one)}}{${engine.segTex(other)}}=${radToTex(found.coef)}`];
   };
+  const stepClaims = [...writer.claims];
   const closing = equation ? equationClosing(engine, writer, equation, path.coef) : closingOf(path, [first, second]);
   const derivation: PlanarDerivation = {
     steps,
@@ -1696,6 +1782,8 @@ function run(input: PlanarRatioInput, max: number, aux: readonly KnownPoint[]): 
     closing,
     ...(equation ? { equation: true as const } : {}),
     ...(alsoPath && also ? { also: { value: alsoPath.coef, closing: closingOf(alsoPath, also) } } : {}),
+    stepClaims,
+    symmetricLandings: writer.symmetricLandings,
     claims: writer.claims,
     aux: auxPoints.map((known) => engine.pt(known.point.id)),
   };

@@ -21,14 +21,14 @@ import {
   radDiv,
   radEq,
   radFromInt,
-  radIsZero,
+  radIsZero, radNeg,
   radMul,
   radSign,
   radSqrt,
   radToNumber,
   type Rad,
 } from '../../math/rad';
-import { vEq, vNeg, type V3 } from '../../math/vec3';
+import { beyondEdge, vEq, vMid, vNeg, type V3 } from '../../math/vec3';
 import { normalPlaneCues } from '../coordinateCueGeometry';
 import type { CoordinatePointAlias } from './pointAliases';
 import type { GraphBlockTemplate, GraphNamingContext } from '../claim/renderGraphTypes';
@@ -543,6 +543,7 @@ export function createCoordinateTemplate(
           if (!compactTrapezoid)
             lines.push(`O${variables[1]}\\perp O${variables[0]},\\quad O${variables[2]}\\perp O${variables[0]}${variables[1]}`);
           polygon(proof.source.vertices.slice(0, proof.source.regular.n));
+          if (compactTrapezoid) cues.push({ kind: 'coordinate-frame', color: 'aux' });
           break;
         }
         if (!output.origin || !output.ends) throw new Error('Native frame requires axis endpoints');
@@ -779,14 +780,23 @@ export function createCoordinateTemplate(
           const a = read(app, 1, 'evaluation'),
             b = read(app, 2, 'evaluation'),
             corner = output.meeting.corner;
-          lines.push(
-            `t=\\dfrac{f(${tex(a.point)})-d}{f(${tex(a.point)})-f(${tex(b.point)})}`,
-            `t=${scalar({ owner: app.id, kind: 'edge.share' })},\\quad 0<t<1`,
-            `${tex(corner.point)}=${tex(output.edge[0])}+${scalar({ owner: app.id, kind: 'edge.share' }, 'factor')}\\,\\overrightarrow{${edge(output.edge)}}=${tuple(
-              axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'edge.corner', index: 0, axis })),
-              corner.position,
-            )}`,
+          const coordinate = tuple(
+            axes.map((axis): CoordinateScalarSlot => ({ owner: app.id, kind: 'edge.corner', index: 0, axis })),
+            corner.position,
           );
+          const parameter = scalar({ owner: app.id, kind: 'edge.share' });
+          if (compactTrapezoid && radEq(a.value, radNeg(b.value))) {
+            lines.push(
+              `f(${tex(a.point)})-d=-\\bigl(f(${tex(b.point)})-d\\bigr),\\quad t=${parameter}`,
+              `${tex(corner.point)}=\\frac{${tex(a.point)}+${tex(b.point)}}{2}=${coordinate}`,
+            );
+          } else {
+            lines.push(
+              `t=\\dfrac{f(${tex(a.point)})-d}{f(${tex(a.point)})-f(${tex(b.point)})}`,
+              `t=${parameter},\\quad 0<t<1`,
+              `${tex(corner.point)}=${tex(output.edge[0])}+${scalar({ owner: app.id, kind: 'edge.share' }, 'factor')}\\,\\overrightarrow{${edge(output.edge)}}=${coordinate}`,
+            );
+          }
           point(corner.point);
         }
         break;
@@ -817,8 +827,18 @@ export function createCoordinateTemplate(
             `S=\\dfrac{${radToTex(bases[0])}+${radToTex(bases[1])}}{2}\\cdot ${exactHeight}=${coordinateAreaTex(proof, presentation, scalarNames).exact}`,
           );
           polygon();
-          segment(a, b);
-          segment(d, c);
+          const [p, q, r, t] = [a, b, c, d].map((id) => point(id).position);
+          const midpoint = vMid(p, q);
+          const foot = { ...t, x: midpoint.x };
+          const extension = beyondEdge({ from: t, to: r }, foot);
+          const name = (first: string, last: string) => displayName(point(first).name) + displayName(point(last).name);
+          cues.push(
+            { kind: 'segment', from: p, to: q, label: name(a, b), color: 'a' },
+            { kind: 'segment', from: t, to: r, label: name(d, c), color: 'a' },
+            { kind: 'segment', from: midpoint, to: foot, label: 'hₛ', color: 'b' },
+            { kind: 'angle', at: midpoint, toward1: q, toward2: foot, color: 'b' },
+            ...(extension ? [{ kind: 'segment' as const, from: extension === 'from' ? t : r, to: foot, dashed: true, color: 'aux' as const }] : []),
+          );
           break;
         }
         const vector = read(app, 1, 'vector');
@@ -1330,7 +1350,7 @@ export function createCoordinateTemplate(
         );
       if (stage === 0 && blockOwners.some((app) => app.binding.kind === 'point.affine'))
         note = tr(
-          'Координаты заданной точки выводим из её определения: X = A + t·AB. Для середины t = 1/2, для отношения m : n берём t = m/(m+n), для точки на прямой сохраняем заданный направленный параметр t.',
+          'Координаты заданной точки получаем по концам её отрезка. От первого конца откладываем половину вектора для середины или долю m/(m+n) для отношения m : n. Для точки на прямой сохраняем заданный направленный параметр t.',
         );
       if (stage === 0 && !hasFrame) {
         const names = blockOwners.flatMap((app) =>
@@ -1368,18 +1388,21 @@ export function createCoordinateTemplate(
           note = tr(
             'На ребре с разными знаками f−d есть единственная точка сечения. Нулевое значение отмечает вершину в плоскости. Ребро с двумя нулями целиком лежит в плоскости.',
           );
-          for (const { output } of blockOwners)
-            if (
+          const midpoint = blockOwners.find(
+            ({ binding, output }) =>
+              binding.kind === 'edge.meet' &&
               output.kind === 'edge' &&
               output.meeting.kind === 'crossing' &&
-              radEq(output.meeting.share, radDiv(RAD_ONE, radFromInt(2))!)
-            )
-              note +=
-                ' ' +
-                tr('{{0}} — середина {{1}}.', [
-                  displayName(context.point(output.meeting.corner.point).name),
-                  output.edge.map((p) => displayName(context.point(p).name)).join(''),
-                ]);
+              radEq(output.meeting.share, radDiv(RAD_ONE, radFromInt(2))!),
+          )?.output;
+          if (midpoint?.kind === 'edge' && midpoint.meeting.kind === 'crossing')
+            note = fitNote(
+              note + ' ' + tr('На середине {{1}} среднее двух противоположных остатков равно нулю, поэтому {{0}} лежит в плоскости.', [
+                displayName(context.point(midpoint.meeting.corner.point).name),
+                midpoint.edge.map((p) => displayName(context.point(p).name)).join(''),
+              ]),
+              note,
+            );
         }
         title = crossing.length
           ? tr('Пересечения с рёбрами {{0}}', [crossing.join(', ')])
@@ -1445,10 +1468,13 @@ export function createCoordinateTemplate(
               ?.map((p) => displayName(proof.source.points[p].name))
               .join('');
           });
-          const contour =
-            blockOwners.some((app) => app.output.kind === 'boundary') && faces.every(Boolean)
-              ? tr('Замыкаем контур на гранях {{0}}.', [[...new Set(faces)].join(', ')]) + ' '
-              : '';
+          const contour = blockOwners.some((app) => app.output.kind === 'boundary') && faces.every(Boolean)
+            ? tr('Граница сечения идёт по следам {{0}}.', [
+                boundary.cycle.map(({ point }, i) =>
+                  `${displayName(context.point(point).name)}${displayName(context.point(boundary.cycle[(i + 1) % boundary.cycle.length].point).name)} (${faces[i]})`,
+                ).join(', '),
+              ]) + ' '
+            : '';
           if (blockOwners.some((app) => app.output.kind === 'area')) {
             title = tr('Площадь трапеции');
             note =
@@ -1611,7 +1637,7 @@ export function createCoordinateTemplate(
       const ownsDimension = block.applications.some((node) => archive.get(node.owner)!.binding.kind === 'source.regular-dimension');
       if (ownsFrame && compactTrapezoid)
         note = tr(
-          'Начало координат — центр квадрата, Oy лежит в основании и перпендикулярна Ox, Oz направлена к вершине пирамиды. Вершины квадрата смещены на половину стороны вдоль каждой оси в основании. Координаты середины — средние координаты концов.',
+          'Начало O — центр квадрата. Ось Ox направлена вдоль первой стороны, Oy — в основание от этой стороны, Oz — вверх к вершине. Координаты вершин основания имеют модуль в половину стороны по обеим осям. Координаты середины усредняем по её концам.',
         );
       else if (ownsFrame)
         note = tr(

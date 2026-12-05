@@ -2,7 +2,15 @@ import { tr } from '../../i18n/messages';
 import { displayName } from '../../math/format';
 import { pointName } from '../../model/sceneNames';
 import { edgeLine, lineNaming } from '../../app/segmentNames';
-import { practiceEndpoints, PRACTICE_SOLVE, PRACTICE_TASKBOOK, type PracticeNames, type PracticeWait } from '../../app/practice';
+import {
+  practiceEndpoints,
+  PRACTICE_FIRST_STEP_REVEALED,
+  PRACTICE_SECTION_BUILT,
+  PRACTICE_SOLVE,
+  PRACTICE_TASKBOOK,
+  type PracticeNames,
+  type PracticeWait,
+} from '../../app/practice';
 import type { AppState } from '../../app/store';
 
 /** Teacher-facing copy for the fixed lesson; progress comes from real workspace actions. */
@@ -204,7 +212,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       purpose: tr('Секущая плоскость пройдёт через A, {{0}} и {{1}}.', [names.midpoint, SECTION_VERTEX]),
     };
   }
-  if (step === 10)
+  if (step === PRACTICE_SECTION_BUILT)
     return {
       title: tr('Сечение {{0}}{{1}} построено', [cut, SECTION_VERTEX]),
       instruction: tr('Откройте «Развёртка» над чертежом.'),
@@ -283,7 +291,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       instruction: tr('Нажмите «Показать первый шаг» в карточке разбора.'),
       purpose: tr('Шаги открываются по одному: класс идёт по решению вместе с вами, а не читает его целиком.'),
     };
-  if (step === PRACTICE_SOLVE + 2)
+  if (step === PRACTICE_FIRST_STEP_REVEALED)
     return {
       title: tr('Первый шаг открыт'),
       instruction: tr('Нажмите «Показать ответ».'),

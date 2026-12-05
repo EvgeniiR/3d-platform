@@ -38,6 +38,12 @@ it('retains all three public bimedian identities', () => {
   const task = findLibraryTask('supplement1-tetrahedron-proof-bimedians')!;
   const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
   expect(result.ok, result.ok ? '' : result.error).toBe(true);
+  if (!result.ok) return;
+  const closing = result.solution.steps.at(-1)!;
+  expect(closing.note).toContain('параллелограмма KMLN пересекаются только в T');
+  expect(closing.note).toContain('Отрезок PQ тоже проходит через T');
+  expect(closing.cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(expect.arrayContaining(['KL', 'MN', 'PQ']));
+  expect(closing.cues).toContainEqual(expect.objectContaining({ kind: 'point', label: 'T' }));
 });
 
 it('uses source topology for unequal tetrahedron bimedians and general prism parallelism', () => {
@@ -200,5 +206,32 @@ it('explains the common share on the two rays when a parallel line is proved fro
     expect(result.solution.steps).toHaveLength(1);
     expect(notes).toContain('противоположные стороны');
     expect(notes).toMatch(/AU\/AC₁ = AW\/AD₁ = 1\/4|AW\/AD₁ = AU\/AC₁ = 1\/4/);
+  }
+});
+
+it.each(['ru', 'en'] as const)('uses an authored plane-defining point without an auxiliary noncollinearity proof in %s', (locale) => {
+  const initial = appLocale();
+  try {
+    setAppLocale(locale);
+    const scene = templateScene('box', { a: '2', b: '3', c: '5' });
+    scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B1', m: '1', n: '2' } });
+    const result = solve('prove-planes-parallel', {
+      ...assembleSolveInput({ scene, slots: { plane1: ['A', 'K', 'D1'], plane2: ['C1', 'B', 'D'] } }),
+      method: 'synthetic',
+      chapter: 'parallelism',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing replayed certificate');
+    expect(result.solution.steps).toHaveLength(2);
+    const [carriers, criterion] = result.solution.steps;
+    expect(carriers.note).toContain(locale === 'ru' ? 'лежат на одной прямой AB₁' : 'lie on the same line AB₁');
+    expect(carriers.lines).toContain('AK\\parallel C_{1}D');
+    expect(criterion.lines).toContain('A\\notin (C_{1}BD)');
+    expect(criterion.note).toContain(locale === 'ru' ? 'вне второй' : 'outside the second');
+    expect(criterion.cues.some((cue) => cue.kind === 'segment' && (cue.label === 'BD' || cue.label === 'DB'))).toBe(true);
+    expect(criterion.cues.some((cue) => cue.kind === 'plane' && cue.label === 'ABD')).toBe(true);
+    expect(result.diagnostics.proof.applications.filter((app) => app.rule === 'position.outside-spanned')).toHaveLength(1);
+  } finally {
+    setAppLocale(initial);
   }
 });

@@ -171,7 +171,7 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
         () => tr('две плоскости параллельны или совпадают'),
       );
     case 'directed-scale':
-      return tr('отношение отрезков {{0}} и {{1}}', [line(claim.first), line(claim.second)]);
+      return tr('коэффициент пропорциональности векторов {{0}} и {{1}}', [line(claim.first), line(claim.second)]);
     case 'parallel-triangles':
       return tr('треугольники {{0}} и {{1}} гомотетичны', [poly(claim.first), poly(claim.second)]);
     case 'length-less':
@@ -281,7 +281,9 @@ export function schoolGoalTitle(claim: Claim, goalNames: GoalNames): string | un
     case 'parallelogram-centre':
       return tr('точка {{0}} — центр параллелограмма {{1}}', [names([claim.point]), poly(claim.cycle)]);
     case 'parallel-directions':
-      return tr('{{0}} ∥ {{1}}', [line(claim.first), line(claim.second)]);
+      return claim.first.some((point) => claim.second.includes(point))
+        ? tr('{{0}} и {{1}} задают одну прямую', [line(claim.first), line(claim.second)])
+        : tr('{{0}} ∥ {{1}}', [line(claim.first), line(claim.second)]);
     case 'equal-directed-segments':
       return tr('векторы {{0}} и {{1}} равны', [line(claim.first), line(claim.second)]);
     case 'foot-plane':
@@ -386,6 +388,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по теореме косинусов');
     case 'relation.scaled-lengths-unequal':
       return tr('через сравнение коэффициентов пропорциональности');
+    case 'area.isosceles':
+      return tr('по свойству высоты равнобедренного треугольника');
     case 'area.heron':
       return tr('по формуле Герона');
     case 'section.menelaus':
@@ -413,6 +417,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по признаку перпендикулярности плоскостей');
     case 'perpendicular.plane-section':
       return tr('по свойству перпендикулярных плоскостей');
+    case 'perpendicular.bisector-plane':
+      return tr('по свойству серединной плоскости отрезка');
     case 'perpendicular.two-directions':
       return tr('по признаку перпендикулярности прямой и плоскости');
     case 'perpendicular.plane-direction':
@@ -532,12 +538,15 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'projection.parallel-segment':
       return tr('по свойству параллельного проектирования');
     case 'section.scale-compose':
-      return tr('через произведение отношений отрезков');
+      return tr('через произведение коэффициентов пропорциональности');
     case 'measure.ratio-scale':
       return tr('через модуль коэффициента отношения отрезков');
     case 'distance.affine-scale':
     case 'distance.share-scale':
       return tr('через пропорциональность расстояний до плоскости вдоль прямой');
+    case 'metric.congruent-corner-cuts':
+      return tr('по признаку равенства треугольников по двум сторонам и углу между ними и теореме косинусов');
+    case 'metric.equilateral-cevians':
     case 'metric.affine-length':
       return tr('по теореме косинусов');
     case 'angle.scaled-rays':
@@ -614,6 +623,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству ортогональной проекции выпуклого многоугольника');
     case 'section.area-goal':
       return tr('по определению площади сечения');
+    case 'section.hexagonal-prism-midlevel':
+      return tr('по симметрии правильного шестиугольника и свойству середин');
     case 'section.cube-midpoint-chords':
       return tr('по симметрии куба');
     case 'section.kind-goal':
@@ -642,6 +653,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по свойству серединного перпендикуляра');
     case 'metric.right-triangle-altitude':
       return tr('по свойству высоты прямоугольного треугольника');
+    case 'metric.altitude-sine':
+      return tr('через синус острого угла прямоугольного треугольника');
     case 'metric.right-triangle-offset-altitude':
       return tr('по подобию прямоугольных треугольников');
     case 'metric.altitude-area':
@@ -739,6 +752,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('как сумму площадей граней');
     case 'area.prism-faces':
       return tr('по свойству граней прямой призмы');
+    case 'area.projected-right-triangle':
     case 'area.base-altitude':
       return tr('по формуле площади треугольника через основание и высоту');
     case 'area.right-triangle':
@@ -756,6 +770,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'regular.hexagon-diameter':
     case 'regular.diameter-incidence':
     case 'regular.centre':
+    case 'regular.hexagon-short-chords':
     case 'regular.side-altitude':
       return tr('по свойству правильного многоугольника');
     case 'regular.transversal-direction':

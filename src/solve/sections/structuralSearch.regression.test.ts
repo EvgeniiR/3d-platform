@@ -117,5 +117,10 @@ describe('bounded public structural section arguments', () => {
     expect(result.solution.steps.map((step) => step.note).join(' ')).toMatch(/диагонали равных квадратов|diagonals of congruent squares/u);
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.equilateral')).toBe(true);
     expect(result.diagnostics.proof.applications.some((a) => a.rule === 'angle.cosine')).toBe(false);
+    expect(
+      result.solution.steps.some(({ cues }) =>
+        cues.some((cue) => cue.kind === 'segment' && /^(B₁D₁|D₁B₁)$/u.test(cue.label ?? '')),
+      ),
+    ).toBe(true);
   });
 });

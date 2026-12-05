@@ -1,8 +1,9 @@
-/** The geometric right triangle that supplies the tangent of the requested acute angle. */
+/** The right triangles read from checked angles and distances. */
 import { preferredAngle } from '../../math/format';
 import { RAD_ONE, radDiv, radEq, radSign, radSqrt, radSub, type Rad } from '../../math/rad';
 import type { SemanticAssertion, SemanticInference } from './semanticExplanationTypes';
-import type { EvidenceRef, LineRef } from './types';
+import { vAdd, vEq, vScale, vSub, type V3 } from '../../math/vec3';
+import type { Claim, EvidenceRef, LineRef, RuleBinding } from './types';
 
 type Side = { segment: LineRef; squared: Rad };
 interface LegTangent {
@@ -37,6 +38,37 @@ export function projectionFoot(inference: SemanticInference, inferences: Readonl
     producer.plane === binding.plane
   )
     return producer.foot;
+}
+
+/** The same homothety of centre `a` maps the reference point and its perpendicular foot onto the requested pair. */
+export function distanceShareTriangles(
+  binding: Extract<RuleBinding, { kind: 'distance.share-scale' }>,
+  division: Claim | undefined,
+  reference: RuleBinding | undefined,
+  position: (point: string) => V3,
+) {
+  if (
+    division?.kind !== 'division' ||
+    (reference?.kind !== 'distance.perpendicular' && reference?.kind !== 'distance.from-foot') ||
+    reference.point !== binding.b ||
+    reference.plane !== binding.plane
+  )
+    return;
+  const share = division.a === binding.a ? division.t : radSub(RAD_ONE, division.t);
+  if (radSign(share) <= 0 || radEq(share, RAD_ONE)) return;
+  const at = position(binding.a),
+    far = position(binding.b),
+    farFoot = position(reference.foot);
+  if (vEq(at, farFoot) || vEq(far, farFoot)) return;
+  return {
+    at,
+    far,
+    farFoot,
+    farFootId: reference.foot,
+    point: position(binding.point),
+    foot: vAdd(at, vScale(vSub(farFoot, at), share)),
+    share,
+  };
 }
 
 /** Follow identifications of the acute angle and its explicitly proved complement at a plane normal. */
@@ -106,6 +138,7 @@ export function legTangentForGoal(
       case 'angle.dihedral-half-plane':
       case 'angle.dihedral-realization':
       case 'angle.line-plane-projection':
+      case 'angle.line-plane-section':
       case 'angle.lines':
         break;
       default:

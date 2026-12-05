@@ -436,12 +436,11 @@ export function dependentsByRule(proof: ReplayedProof): ReadonlyMap<RuleId, numb
 }
 
 /**
- * What one solve has already published, by the support that was replayed. A support is checked by original replay once and its
- * proof written once: the same support asked again by a later publish (a rival that proved is published when it is searched and
- * again in the final competition) gives the same proof and the same text, not a second replay and a second rendering.
+ * Publication caches concrete proofs and plans for each support in its current source snapshot. An authenticated source extension
+ * retains supports but changes concrete application identities, so a completion or refusal belongs to the snapshot that produced it.
  */
 interface Published {
-  readonly refusals: WeakMap<object, string>;
+  readonly refusals: WeakMap<object, { readonly snapshot: ProofSnapshot['id']; readonly reason: string }>;
   readonly completions: WeakMap<object, CompletedGoal<RenderPlan>>;
   readonly finalized: WeakMap<ReplayedProof, { readonly rendering: RenderPlan; readonly value: unknown }>;
 }
@@ -470,12 +469,12 @@ function publishOrdinaryFamily<Value>(
     const completed: CompletedGoal<RenderPlan>[] = [];
     for (const support of session.supports) {
       const known = refusals.get(support);
-      if (known !== undefined) {
-        rejected.push(known);
+      if (known?.snapshot === plan.snapshot.id) {
+        rejected.push(known.reason);
         continue;
       }
       const completedBefore = completions.get(support);
-      if (completedBefore) {
+      if (completedBefore?.proof.snapshot === plan.snapshot.id) {
         completed.push(completedBefore);
         continue;
       }
@@ -505,7 +504,7 @@ function publishOrdinaryFamily<Value>(
         completed.push(goal);
       } catch (error) {
         const reason = String(error);
-        refusals.set(support, reason);
+        refusals.set(support, { snapshot: plan.snapshot.id, reason });
         rejected.push(reason);
       }
     }

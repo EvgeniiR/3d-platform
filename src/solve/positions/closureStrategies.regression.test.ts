@@ -5,11 +5,11 @@ import { preparePosition } from './prepare';
 import { POSITION_ADAPTER_RULES } from './registry';
 import { solvePosition } from './solve';
 
-function skew(t = '1/2', reverse = false) {
+function skew(t = '1/2', reverse = false, names = ['TeacherN', 'TeacherM']) {
   const scene = templateScene('tetrahedron', { a: 'sqrt(2)' });
   scene.points.push(
-    { id: 'N', name: 'TeacherN', role: 'aux', def: { kind: 'on-line', a: 'B', b: 'D', t } },
-    { id: 'M', name: 'TeacherM', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '2', n: '1' } },
+    { id: 'N', name: names[0], role: 'aux', def: { kind: 'on-line', a: 'B', b: 'D', t } },
+    { id: 'M', name: names[1], role: 'aux', def: { kind: 'ratio', a: 'B', b: 'C', m: '2', n: '1' } },
   );
   return assembleSolveInput({ scene, slots: reverse ? { l1: ['M', 'D'], l2: ['N', 'A'] } : { l1: ['A', 'N'], l2: ['D', 'M'] } });
 }
@@ -86,6 +86,13 @@ describe('source-owned qualitative roles before common search', () => {
         expect(outcome.proof.applications.some((app) => app.rule === 'position.native-outside')).toBe(true);
       }
     expect(preparePosition('prove-lines-skew', skew('1'))).toEqual({ status: 'outside-framework', reason: 'configuration' });
+  });
+  it('explains why non-intersecting lines in the face witness are skew', () => {
+    const outcome = solvePosition('prove-lines-skew', skew('1/2', false, ['N', 'M']), { rules: POSITION_ADAPTER_RULES });
+    if (outcome.status !== 'proved') throw new Error(outcome.status);
+    const note = outcome.solution.steps.map((step) => step.note).join(' ');
+    expect(note).toMatch(/N ∉ (?:DM|MD)/);
+    expect(note).toMatch(/Параллель к (?:DM|MD) через N тоже лежит в ней/);
   });
   it('uses one midpoint for native box and prism crossing diagonals, without an intersection oracle', () => {
     for (const [shape, params, l1, l2] of [

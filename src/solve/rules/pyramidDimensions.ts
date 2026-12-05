@@ -1,11 +1,15 @@
 /** The apothem of a regular pyramid meets a native side at its proved midpoint. */
-import type { Claim, Cycle, LineRef, ProofSnapshot } from '../claim/types';
-import { radAdd, radEq, radFromRat, radMulRat, radSquare } from '../../math/rad';
+import type { Claim, ClaimPattern, Cycle, LineRef, ProofSnapshot, RuleBinding } from '../claim/types';
+import { RAD_ONE, radAdd, radCmp, radEq, radFromRat, radMulRat, radSign, radSquare, radSub, type Rad } from '../../math/rad';
 import { rat } from '../../math/rational';
 import { validateFigureSource } from './figureSources';
 import { findClaim, line, makeRule, result, sameLine } from './pilotIncidence';
 import { pyramidInradiusFactor } from './pyramidAltitude';
 import { altitudeRow } from './incrementalMeasures';
+import { centreId } from '../planning/structure/virtualPoints';
+import { acquireIndexedDefinition } from './incrementalObjects';
+import { definitionWitnesses } from '../definitions/declarations';
+import type { IncrementalGeometryCursor } from './incrementalGeometry';
 
 const HALF = radFromRat(rat(1, 2));
 const isSide = (cycle: Cycle, side: LineRef) => cycle.some((point, at) => sameLine(side, [point, cycle[(at + 1) % cycle.length]]));
@@ -68,6 +72,47 @@ export const pyramidStatedApothem = makeRule({
   },
 });
 
+/** A segment subdivision on a lateral edge cuts off a similar right triangle in the lateral face. */
+function* dividedFaceAltitude(
+  apex: string,
+  side: LineRef,
+  midpoint: string,
+  point: string,
+  anchor: string,
+  share: Rad,
+): IncrementalGeometryCursor {
+  const foot = yield {
+    kind: 'acquire',
+    request: { kind: 'definition', definition: { kind: 'division', a: anchor, b: midpoint, t: share }, preferredName: 'H', structural: true },
+  };
+  if (!foot) return;
+  const full: LineRef = [apex, midpoint], near: LineRef = [point, foot];
+  const rows: readonly (readonly [RuleBinding, readonly ClaimPattern[]])[] = [
+    [{ kind: 'section.thales-converse', apex: anchor, first: full, second: near }, [
+      { kind: 'noncollinear', triangle: [anchor, ...full] },
+      { kind: 'division', point, a: anchor, b: apex, t: share },
+      { kind: 'division', point: foot, a: anchor, b: midpoint, t: share },
+    ]],
+    [{ kind: 'parallel.perpendicular-transfer', first: full, second: near, normal: side }, [
+      { kind: 'parallel-directions', first: full, second: near },
+      { kind: 'orthogonal-directions', first: full, second: side },
+    ]],
+    [{ kind: 'projection.foot-line', point, foot, line: side }, [
+      { kind: 'on-line', point: foot, line: side },
+      { kind: 'orthogonal-directions', first: near, second: side },
+    ]],
+    [{ kind: 'section.scale-length', first: near, second: full }, [
+      { kind: 'directed-scale', first: near, second: full, scale: share },
+      { kind: 'length-sq', segment: full },
+    ]],
+    [{ kind: 'distance.to-line', point, foot, line: side }, [
+      { kind: 'foot-line', point, foot, line: side },
+      { kind: 'length-sq', segment: near },
+    ]],
+  ];
+  for (const [binding, premises] of rows) yield { kind: 'row', obligation: { binding, premises, conditions: [] } };
+}
+
 export const pyramidFaceApothem = makeRule({
   id: 'pyramid.face-apothem',
   family: 'planimetry',
@@ -81,26 +126,46 @@ export const pyramidFaceApothem = makeRule({
       if (goal.kind !== 'triangle-area-sq' && goal.kind !== 'distance-to-line-sq') return;
       const figure = view.snapshot().figure;
       if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height' || !pyramidInradiusFactor(figure.base.length)) return;
-      if (goal.kind === 'distance-to-line-sq' && goal.point !== figure.apex) return;
       const sideVertices = goal.kind === 'triangle-area-sq' ? goal.triangle.filter((point) => point !== figure.apex) : goal.line;
       if (sideVertices.length !== 2) return;
       const side = line(sideVertices[0], sideVertices[1]);
       if (!isSide(figure.base, side) || !view.spend()) return;
+      const subdivided = goal.kind === 'distance-to-line-sq' && goal.point !== figure.apex;
+      const target = subdivided ? view.snapshot().points[goal.point]?.definition : undefined;
+      const division = target && goal.kind === 'distance-to-line-sq'
+        ? definitionWitnesses(goal.point, target).find((claim): claim is Extract<Claim, { kind: 'division' }> =>
+            claim.kind === 'division' && [claim.a, claim.b].includes(figure.apex) && [claim.a, claim.b].some((end) => side.includes(end)) &&
+            radSign(claim.t) > 0 && radCmp(claim.t, RAD_ONE) < 0,
+          )
+        : undefined;
+      if (subdivided && !division) return;
       // Construct the foot of this face before general-purpose triangle altitudes compete for the same construction budget.
       const midpoint = yield {
         kind: 'acquire',
-        request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: 'H', structural: true },
+        request: { kind: 'midpoint', a: side[0], b: side[1], preferredName: subdivided ? 'T' : 'H', structural: true },
       };
       if (!midpoint) return;
+      // An even base gives a centre with one midpoint, while the triangular base uses a separate median construction.
+      const proposedCentre = goal.kind === 'distance-to-line-sq' && figure.base.length % 2 === 0 ? centreId(figure.base) : null;
+      const centre = proposedCentre ? yield* acquireIndexedDefinition(view, proposedCentre, 'O', undefined, true) : null;
       yield {
         kind: 'row',
         obligation: {
-          binding: { kind: 'pyramid.face-apothem', apex: figure.apex, midpoint, side },
-          premises: [...midpointPremises(figure.base, midpoint, side), { kind: 'length-sq', segment: side }],
+          binding: { kind: 'pyramid.face-apothem', apex: figure.apex, midpoint, side, ...(centre ? { centre } : {}) },
+          premises: [
+            ...midpointPremises(figure.base, midpoint, side),
+            { kind: 'length-sq', segment: side },
+            ...(centre ? [{ kind: 'polygon-centre' as const, point: centre, cycle: figure.base }] : []),
+          ],
           conditions: [],
         },
       };
       if (goal.kind === 'triangle-area-sq') yield altitudeRow(goal.triangle, figure.apex, midpoint, side);
+      else if (division) {
+        const at = division.a === figure.apex ? division.b : division.a;
+        const share = division.a === at ? division.t : radSub(RAD_ONE, division.t);
+        yield* dividedFaceAltitude(figure.apex, side, midpoint, goal.point, at, share);
+      }
     },
     outputs: (b) => [
       { kind: 'length-sq', segment: line(b.apex, b.midpoint) },
@@ -117,7 +182,13 @@ export const pyramidFaceApothem = makeRule({
     const figure = native(snapshot, b.apex, b.side);
     if (figure?.mode !== 'side-height' || !pyramidInradiusFactor(figure.base.length)) return null;
     const side = findClaim(facts, 'length-sq', (claim) => sameLine(claim.segment, b.side) && radEq(claim.value, radSquare(figure.side)));
-    return side ? [...midpointPremises(figure.base, b.midpoint, b.side), side] : null;
+    return side
+      ? [
+          ...midpointPremises(figure.base, b.midpoint, b.side),
+          side,
+          ...(b.centre ? [{ kind: 'polygon-centre' as const, point: b.centre, cycle: figure.base }] : []),
+        ]
+      : null;
   },
   conclude(snapshot, b, premises) {
     const figure = native(snapshot, b.apex, b.side),

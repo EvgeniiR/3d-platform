@@ -201,6 +201,28 @@ function cases(): readonly [RuleSpec, RuleBinding, readonly Claim[]][] {
     ],
   ];
 }
+
+it('uses the defining triangle only for two of its own sides and keeps every direction premise', () => {
+  const { snapshot } = isolated();
+  const check = (second: string) => {
+    const directions = [
+      ['A', 'B'],
+      ['A', second],
+    ] as const;
+    const binding = { kind: 'position.plane-directions', first: 'base', second: 'top', directions, definingTriangle: true } as const;
+    const premises = directions.flatMap((line) => ['base', 'top'].map((plane) => ({ kind: 'direction-in-plane' as const, line, plane })));
+    return { binding, premises };
+  };
+  const { binding, premises } = check('C');
+  expect(positionPlaneDirections.check(snapshot, binding, premises)?.outputs).toEqual([
+    { kind: 'parallel-plane-directions', first: 'base', second: 'top' },
+  ]);
+  expect(positionPlaneDirections.check(snapshot, binding, premises.slice(0, -1))).toBeNull();
+  const other = check('D');
+  expect(positionPlaneDirections.check(snapshot, other.binding, other.premises)).toBeNull();
+  const sameDirection = check('M');
+  expect(positionPlaneDirections.check(snapshot, sameDirection.binding, sameDirection.premises)).toBeNull();
+});
 function rename<T>(value: T, names: ReadonlySet<string>, prefix: string): T {
   if (typeof value === 'string') return (names.has(value) ? prefix + value : value) as T;
   if (Array.isArray(value)) return value.map((v) => rename(v, names, prefix)) as T;

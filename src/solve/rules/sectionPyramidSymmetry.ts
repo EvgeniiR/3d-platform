@@ -1,7 +1,8 @@
 /** Equal radii and the common height give congruent lateral right triangles. */
-import { RAD_ONE, radEq, radSign, radSub } from '../../math/rad';
+import { RAD_ONE, radEq, radSign, radSub, type Rad } from '../../math/rad';
 import { factKey } from '../claim/identity';
-import type { Claim, RuleBinding } from '../claim/types';
+import type { Claim, FigureSource, ProofSnapshot, RuleBinding } from '../claim/types';
+import { definitionWitnesses } from '../definitions/declarations';
 import { holds } from '../claim/truth';
 import { homothetyRatios } from './homothetyRatios';
 import { validateFigureSource } from './figureSources';
@@ -58,7 +59,26 @@ export const sectionPyramidLateralCongruence = makeRule({
   },
 });
 type Binding = Extract<RuleBinding, { kind: 'section.congruent-cevians' }>;
-function premises(b: Binding, f: readonly Claim[]): readonly Claim[] | null {
+
+/** In a regular base, chords with the same cyclic separation have equal length. */
+function congruentPyramidTriangles(figure: FigureSource | null, binding: Binding): boolean {
+  if (figure?.kind !== 'regular-pyramid') return false;
+  const separation = ([apex, a, b]: Binding['firstTriangle']) => {
+    const first = figure.base.indexOf(a),
+      second = figure.base.indexOf(b);
+    if (apex !== figure.apex || first < 0 || second < 0 || first === second) return 0;
+    const steps = Math.abs(first - second);
+    return Math.min(steps, figure.base.length - steps);
+  };
+  const steps = separation(binding.firstTriangle);
+  return steps > 0 && steps === separation(binding.secondTriangle);
+}
+
+function interiorShare(t: Rad): boolean {
+  return radSign(t) > 0 && radSign(radSub(RAD_ONE, t)) > 0;
+}
+
+function premises(snapshot: ProofSnapshot, b: Binding, f: readonly Claim[]): readonly Claim[] | null {
   const [o, a, v] = b.firstTriangle,
     [p, c, w] = b.secondTriangle;
   if (new Set([o, a, v]).size !== 3 || new Set([p, c, w]).size !== 3 || b.first === b.second) return null;
@@ -67,7 +87,8 @@ function premises(b: Binding, f: readonly Claim[]): readonly Claim[] | null {
   if (!first || !second) return null;
   const t = first.a === o ? first.t : radSub(RAD_ONE, first.t),
     u = second.a === p ? second.t : radSub(RAD_ONE, second.t);
-  if (!radEq(t, u) || radSign(t) <= 0 || radSign(radSub(RAD_ONE, t)) <= 0) return null;
+  if (!radEq(t, u) || !interiorShare(t)) return null;
+  if (b.source === 'regular-pyramid') return congruentPyramidTriangles(validateFigureSource(snapshot), b) ? [first, second] : null;
   return [
     { kind: 'equal-length', first: [o, a], second: [p, c] },
     { kind: 'equal-length', first: [o, v], second: [p, w] },
@@ -78,6 +99,64 @@ function premises(b: Binding, f: readonly Claim[]): readonly Claim[] | null {
 }
 export const sectionCongruentCevians = makeRule({
   id: 'section.congruent-cevians',
+  theorem: {
+    backwardEarly: true,
+    backwardFacts: ['division'],
+    outputKinds: ['equal-length'],
+    reads: ['division', 'equal-length'],
+    outputs: ({ firstTriangle, secondTriangle, first, second }) => [
+      { kind: 'equal-length', first: [firstTriangle[2], first], second: [secondTriangle[2], second] },
+    ],
+    dependencies: ({ firstTriangle, secondTriangle, first, second }) => ({
+      points: [...firstTriangle, ...secondTriangle, first, second],
+      planes: [],
+    }),
+  },
+  backwardKinds: ['equal-length'],
+  *backward(view) {
+    const { goal, snapshot } = view,
+      figure = snapshot.figure;
+    if (goal.kind !== 'equal-length' || figure?.kind !== 'regular-pyramid' || sameLine(goal.first, goal.second)) return;
+    const endpoints = (segment: typeof goal.first) => {
+      const vertex = segment.find((point) => figure.base.includes(point)),
+        cut = segment.find((point) => point !== figure.apex && !figure.base.includes(point));
+      return vertex && cut ? { vertex, cut } : null;
+    };
+    const first = endpoints(goal.first),
+      second = endpoints(goal.second);
+    if (!first || !second || first.cut === second.cut) return;
+    const { apex, base } = figure;
+    const checked = view.factsOfKind?.('division') ?? view.facts ?? [];
+    for (const [{ cut, vertex }, opposite] of [
+      [first, second],
+      [second, first],
+    ] as const) {
+      const definition = snapshot.points[cut]?.definition;
+      for (const claim of [...(definition ? definitionWitnesses(cut, definition) : []), ...checked]) {
+        if (!view.spend()) return;
+        if (claim.kind !== 'division' || claim.point !== cut) continue;
+        if (claim.a !== apex && claim.b !== apex) continue;
+        const end = claim.a === apex ? claim.b : claim.a,
+          t = claim.a === apex ? claim.t : radSub(RAD_ONE, claim.t);
+        if (!base.includes(end) || end === vertex || !interiorShare(t)) continue;
+        for (const other of base) {
+          if (!view.spend()) return;
+          if (other === opposite.vertex || other === end) continue;
+          const binding: Binding = {
+            kind: 'section.congruent-cevians',
+            source: 'regular-pyramid',
+            firstTriangle: [apex, end, vertex],
+            secondTriangle: [apex, other, opposite.vertex],
+            first: cut,
+            second: opposite.cut,
+          };
+          if (!congruentPyramidTriangles(figure, binding)) continue;
+          const needed: Claim = { kind: 'division', point: binding.second, a: apex, b: other, t };
+          if (holds(snapshot, needed)) yield { binding, premises: [claim, needed], conditions: [] };
+        }
+      }
+    }
+  },
   family: 'planimetry',
   chapter: 'planimetry',
   cost: 3,
@@ -92,6 +171,7 @@ export const sectionCongruentCevians = makeRule({
     domain: () => true,
     *select(v, b) {
       const e = premises(
+          v.snapshot,
           b,
           v.facts.map((f) => f.claim),
         ),
@@ -99,7 +179,7 @@ export const sectionCongruentCevians = makeRule({
       if (p) yield p;
     },
   },
-  hypotheses: (_s, b, f) => premises(b, f),
+  hypotheses: (snapshot, binding, facts) => premises(snapshot, binding, facts),
   conclude: (_s, b) => result({ kind: 'equal-length', first: [b.firstTriangle[2], b.first], second: [b.secondTriangle[2], b.second] }),
 });
 /** A homothety takes equal lateral edges of a regular pyramid to equal sides of the cut.

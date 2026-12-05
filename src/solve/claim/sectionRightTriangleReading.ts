@@ -52,19 +52,27 @@ export function sectionRightTriangleReading(node: readonly SemanticInference[], 
   }
 }
 
-/** The intercept theorem on a parallelogram proves equal directed segments. */
+/** The intercept or translation of equal shares proves equal directed segments. */
 export function equalTraceSideReading(inference: SemanticInference, all: ReadonlyMap<string, SemanticInference>) {
   const { binding } = inference;
   if (binding.kind !== 'section.scale-length' && binding.kind !== 'metric.equal-segment') return;
   const relation = inference.premises.find(({ claim }) => claim.kind === 'equal-directed-segments');
   const source = relation && all.get(relation.evidence.app)?.binding;
   const measure = inference.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
-  if (source?.kind !== 'section.parallel-intercept' || measure?.kind !== 'length-sq') return;
+  if (
+    measure?.kind !== 'length-sq' ||
+    (source?.kind !== 'section.parallel-intercept' &&
+      source?.kind !== 'parallel.midpoint-transfer' &&
+      source?.kind !== 'section.parallel-division-transfer')
+  )
+    return;
   const side: LineRef = [source.h, source.m],
-    opposite: LineRef = [source.a, source.b];
+    opposite: LineRef = source.kind === 'section.parallel-intercept' ? [source.a, source.b] : [source.a, source.p];
   if (binding.kind === 'section.scale-length' ? !sameSegment(binding.first, side) : !sameSegment(binding.second, side)) return;
   if (!sameSegment(measure.segment, opposite)) return;
-  return { side, opposite, value: measure.value, parallelogram: [source.a, source.b, source.m, source.h] };
+  return source.kind === 'section.parallel-intercept'
+    ? { kind: 'intercept' as const, side, opposite, value: measure.value, parallelogram: [source.a, source.b, source.m, source.h] }
+    : { kind: 'translation' as const, side, opposite, value: measure.value };
 }
 
 /** Finish the traced contour and its shape before introducing the auxiliary in the measuring triangle. */

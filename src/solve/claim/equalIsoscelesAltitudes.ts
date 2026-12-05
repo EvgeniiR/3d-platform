@@ -5,9 +5,14 @@ import type { RuleBinding } from './types';
 
 const half = radFromRat(rat(1, 2));
 
+type CheckedAltitude = {
+  readonly binding: RuleBinding;
+  readonly premises: readonly { readonly claim: SemanticInference['premises'][number]['claim'] }[];
+};
+
 /** These two checked median theorems concern congruent triangles on the same base.
  * Compare the original side premises, so matching printed heights cannot establish congruence. */
-export function equalIsoscelesAltitudes(first: SemanticInference, second: SemanticInference): boolean {
+export function equalIsoscelesAltitudes(first: CheckedAltitude, second: CheckedAltitude): boolean {
   const x = first.binding,
     y = second.binding;
   if (
@@ -19,7 +24,7 @@ export function equalIsoscelesAltitudes(first: SemanticInference, second: Semant
     ![y.a, y.b].includes(x.b)
   )
     return false;
-  const sides = (inference: SemanticInference, vertex: string) => {
+  const sides = (inference: CheckedAltitude, vertex: string) => {
     const claims = inference.premises.map((premise) => premise.claim);
     if (
       !claims.some(

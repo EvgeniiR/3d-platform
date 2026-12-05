@@ -1,13 +1,35 @@
 /** The coordinate method for the volume and the surface of a frustum of a cone: the school formulas over the exact radii and height. */
 import { tr } from '../i18n/messages';
-import { piAnswer, piValue, piValueTex, radToTex, rootSumValue, rootValue, valueInContextTex } from '../math/format';
-import { radMul } from '../math/rad';
+import { displayName, piAnswer, piValue, piValueTex, radToTex, rootSumValue, rootValue, valueInContextTex } from '../math/format';
+import { radAdd, radAsRat, radFromInt, radMul, radMulRat, radSub } from '../math/rad';
+import { rat } from '../math/rational';
+import { vSub } from '../math/vec3';
 import type { BodyGeometry } from '../model/bodies';
 import { givenRoundBodyHeight } from '../model/roundBodyGivens';
 import { measuresOfSolid } from '../model/solidMeasures';
 import { bodyGenitiveName } from '../tasks/bodyStatement';
 import { productSubstitutionTex } from './helpers';
+import { axialSectionDrawing } from './roundAxialDrawing';
 import type { Cue, SolutionStep, SolveInput, SolveOutcome } from './types';
+
+function frustumSlantDrawing(geometry: Extract<BodyGeometry, { kind: 'frustum' }>) {
+  const axis = vSub(geometry.top, geometry.base);
+  const section = axialSectionDrawing(geometry);
+  if (!section) return null;
+  const { polygon } = section;
+  const [left, right, upper] = polygon;
+  const foot = vSub(upper, axis);
+  const cues: Cue[] = [
+    { kind: 'polygon', points: polygon, color: 'aux', filled: false },
+    { kind: 'segment', from: geometry.base, to: left, label: 'r', color: 'a' },
+    { kind: 'segment', from: geometry.top, to: upper, label: 'r₂', color: 'a' },
+    { kind: 'segment', from: foot, to: upper, label: 'h', color: 'b' },
+    { kind: 'segment', from: foot, to: right, label: 'r − r₂', color: 'b' },
+    { kind: 'segment', from: right, to: upper, label: 'l', color: 'result' },
+    { kind: 'angle', at: foot, toward1: right, toward2: upper, color: 'b' },
+  ];
+  return { cues, view: section.view, note: section.note };
+}
 
 /**
  * V = ⅓πh(r² + rr₂ + r₂²) and S = π(r² + r₂² + (r + r₂)l). The products `r·r₂` and the slant `l` are written
@@ -52,22 +74,57 @@ export function solveFrustumMeasure(
     dimensionLines.push(`l^2=h^2+(r-r_2)^2=${substitution}=${radToTex(measures.slantSq!)},\\qquad l=${slant.tex}`);
   }
   const cues = (color: 'aux' | 'result'): Cue[] => [{ kind: 'body', id: body.id, color }];
+  const drawing = requested === 'surface' ? frustumSlantDrawing(geometry) : null;
+  const section = requested === 'volume' ? axialSectionDrawing(geometry) : null;
+  const centers = definition?.kind === 'frustum' ? [definition.base, definition.top] : [];
+  const centerCues = centers.flatMap((id, index): Cue[] => {
+    const point = input.scene?.points.find((candidate) => candidate.id === id);
+    if (!point) return [];
+    return [{ kind: 'point', at: index === 0 ? geometry.base : geometry.top, label: displayName(point.name), color: 'b' }];
+  });
+  const volumeDimensions: Cue[] = section
+    ? [
+        ...centerCues,
+        { kind: 'segment', from: geometry.base, to: section.polygon[0], label: 'r', color: 'a' },
+        { kind: 'segment', from: geometry.top, to: section.polygon[3], label: 'r₂', color: 'a' },
+        { kind: 'segment', from: geometry.base, to: geometry.top, label: 'h', color: 'b' },
+      ]
+    : centerCues;
   const dimensions: SolutionStep = {
     id: 'solid-dimensions-frustum',
     title: requested === 'surface' ? tr('Радиусы, высота и образующая') : tr('Радиусы и высота'),
     lines: dimensionLines,
     note:
       requested === 'surface'
-        ? tr(
-            'В осевом сечении опустим перпендикуляр из конца меньшего основания на большее. Катеты полученного треугольника равны h и r − r₂, а его гипотенуза — образующая l.',
-          )
+        ? [
+            drawing?.note,
+            tr(
+              'В осевом сечении опустим перпендикуляр из конца меньшего основания на большее. Катеты полученного треугольника равны h и r − r₂, а его гипотенуза — образующая l.',
+            ),
+          ]
+            .filter(Boolean)
+            .join(' ')
         : stated
           ? tr('Радиусы оснований и высота даны в условии.')
           : tr('Размеры вычислены из точного определения тела.'),
-    cues: cues('aux'),
+    cues: [...cues('aux'), ...(drawing?.cues ?? volumeDimensions)],
+    ...(drawing ? { view: drawing.view } : {}),
   };
 
   const product = rootValue(radMul(measures.radiusSq, topSq));
+  // Conjugate radii u ± v cancel their irrational cross terms in the volume factor.
+  // Keep the ordinary substitution when the squares of the individual radii are simpler.
+  const conjugate = (() => {
+    if (requested !== 'volume' || !radius.exact || !topRadius.exact || radAsRat(measures.radiusSq) || radAsRat(topSq)) return null;
+    const half = rat(1, 2);
+    const u = radMulRat(radAdd(radius.exact, topRadius.exact), half);
+    const v = radMulRat(radSub(radius.exact, topRadius.exact), half);
+    const uSq = radMul(u, u);
+    const vSq = radMul(v, v);
+    if (!radAsRat(uSq) || !radAsRat(vSq)) return null;
+    const factor = radAdd(radMul(radFromInt(3), uSq), vSq);
+    return { u, v, uSq, vSq, factor };
+  })();
   const value = piValue(rootSumValue(requested === 'volume' ? measures.volumeFactor : measures.surfaceFactor));
   const symbol = requested === 'volume' ? 'V' : 'S';
   const rule = requested === 'volume' ? '\\dfrac{1}{3}\\pi h\\left(r^2+rr_2+r_2^2\\right)' : '\\pi\\left(r^2+r_2^2+(r+r_2)l\\right)';
@@ -77,7 +134,7 @@ export function solveFrustumMeasure(
           '\\dfrac{1}{3}',
           '\\pi',
           height,
-          `\\left(${radToTex(measures.radiusSq)}+${product.tex}+${radToTex(topSq)}\\right)`,
+          conjugate?.factor ?? `\\left(${radToTex(measures.radiusSq)}+${product.tex}+${radToTex(topSq)}\\right)`,
         ])
       : productSubstitutionTex([
           '\\pi',
@@ -86,14 +143,28 @@ export function solveFrustumMeasure(
   const calculation: SolutionStep = {
     id: 'solid-' + requested + '-frustum',
     title: requested === 'volume' ? tr('Объём') : tr('Площадь полной поверхности'),
-    lines: [`${symbol}=${rule}`, `${symbol}=${substituted}=${piValueTex(value)}`],
+    lines: [
+      `${symbol}=${rule}`,
+      ...(conjugate
+        ? [
+            `r=u+v,\\quad r_2=u-v,\\qquad u=${radToTex(conjugate.u)},\\quad v=${radToTex(conjugate.v)}`,
+            `r^2+rr_2+r_2^2=3u^2+v^2`,
+            `3u^2+v^2=3\\cdot ${radToTex(conjugate.uSq)}+${radToTex(conjugate.vSq)}=${radToTex(conjugate.factor)}`,
+          ]
+        : []),
+      `${symbol}=${substituted}=${piValueTex(value)}`,
+    ],
     note:
       requested === 'volume'
-        ? tr(
-            'Объём усечённого конуса — треть произведения высоты на сумму площадей оснований и среднего геометрического этих площадей. Подставляем размеры; π остаётся в ответе.',
-          )
+        ? conjugate
+          ? tr(
+              'Подставим радиусы как сумму и разность одних и тех же величин. При раскрытии скобок противоположные слагаемые сокращаются, и в формуле объёма остаётся множитель 3u² + v².',
+            )
+          : tr(
+              'Объём усечённого конуса — треть произведения высоты на сумму площадей оснований и среднего геометрического этих площадей. Подставляем размеры; π остаётся в ответе.',
+            )
         : tr('Складываем площади оснований πr² и πr₂² и площадь боковой поверхности π(r + r₂)l.'),
-    cues: cues('result'),
+    cues: [...cues('result'), ...volumeDimensions],
   };
   return {
     ok: true,
@@ -103,7 +174,7 @@ export function solveFrustumMeasure(
       ]),
       steps: [dimensions, calculation],
       answerTex: `${symbol} = ${piAnswer(value)}`,
-      cues: cues('result'),
+      cues: calculation.cues,
       warnings: [],
     },
   };

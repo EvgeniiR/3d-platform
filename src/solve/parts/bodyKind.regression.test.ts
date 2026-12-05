@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { classifyPolyhedron, polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { convexHullFaces } from '../../geometry/hull';
 import { setAppLocale } from '../../i18n/locale';
+import { displayName, escapeName } from '../../math/format';
+import { vEq } from '../../math/vec3';
 import { polyhedronId, withPolyhedron } from '../../model/polyhedra';
 import { resolveScene } from '../../model/resolveScene';
 import type { Scene } from '../../model/types';
@@ -15,6 +17,7 @@ import { DEEP, localesFor } from '../../test/deep.testSupport';
 import { templateScene } from '../../test/scenes';
 import { classificationOutcome } from '../classificationPublic';
 import { combos, spread } from '../worlds.testSupport';
+import { PART_RULES } from './registry';
 
 /** The default tier renders the first use in both languages and each later one in one, alternating (`localesFor`); `DEEP=1` renders both everywhere. */
 let localeTurn = 0;
@@ -123,6 +126,23 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
             if (!outcome.solution.answerText?.endsWith(expected))
               failures.push(`${where}: said «${outcome.solution.answerText}», the classifier says «${expected}»`);
             else proved += 1;
+            if (vertices.length === 5) {
+              const final = outcome.solution.steps.at(-1)!;
+              expect(final.lines.some((row) => row.includes('\\perp ('))).toBe(true);
+              expect(final.note).toContain('лежит вне неё');
+              const points = resolveScene(withBody).byId;
+              const at = (id: string) => points.get(id)!.position!;
+              const base = final.cues.find((cue) => cue.kind === 'plane');
+              expect(base?.kind === 'plane' && base.outline?.length).toBe(face.length);
+              const sides = final.cues.filter((cue) => cue.kind === 'polygon' && cue.filled);
+              expect(sides).toHaveLength(face.length);
+              for (const [index, vertex] of face.entries()) {
+                const triangle = [apex, vertex, face[(index + 1) % face.length]];
+                expect(
+                  sides.some((cue) => cue.kind === 'polygon' && triangle.every((id) => cue.points.some((p) => vEq(p, at(id))))),
+                ).toBe(true);
+              }
+            }
           }
         }
       }
@@ -172,7 +192,45 @@ describe('a selected right prism or pyramid is named by its certificate', () => 
         if (regular) {
           if (!outcome?.ok) throw Error(`${template} ${vertices.join('')}: ${outcome ? outcome.error : 'no answer'}`);
           expect(outcome.solution.answerText?.endsWith('правильный тетраэдр')).toBe(true);
-          expect(outcome.solution.steps.at(-1)!.title).toBe('Тело — правильный тетраэдр');
+          const final = outcome.solution.steps.at(-1)!;
+          expect(final.title).toBe('Тело — правильный тетраэдр');
+          expect(final.note).toContain('диагонали граней');
+          const edges = combos(vertices, 2);
+          const edgeKey = (ends: readonly string[]) => [...ends].sort().join('-');
+          const expectedEdges = edges.map(edgeKey).sort();
+          const byEquationTerm = new Map(
+            edges.flatMap(([a, b]) => [
+              [escapeName(a) + escapeName(b), edgeKey([a, b])] as const,
+              [escapeName(b) + escapeName(a), edgeKey([a, b])] as const,
+            ]),
+          );
+          expect(final.lines.map((row) => row.split('=').map((term) => byEquationTerm.get(term)).sort())).toContainEqual(expectedEdges);
+
+          const points = resolveScene(withBody).byId;
+          const drawnEdges = final.cues.flatMap((cue) => {
+            if (cue.kind !== 'segment' || !cue.label) return [];
+            const [a, b] = [cue.from, cue.to].map((end) => vertices.find((id) => vEq(end, points.get(id)!.position!)));
+            if (!a || !b) throw Error(`Unexpected labelled segment ${cue.label}`);
+            expect([displayName(a) + displayName(b), displayName(b) + displayName(a)]).toContain(cue.label);
+            return [edgeKey([a, b])];
+          });
+          expect(drawnEdges.sort()).toEqual(expectedEdges);
+
+          const diagnostics = outcome.diagnostics;
+          if (diagnostics?.kind !== 'semantic-proof' || !diagnostics.snapshot) throw Error('Missing checked classification proof');
+          const { proof, snapshot } = diagnostics;
+          const applications = new Map(proof.applications.map((app) => [app.id, app]));
+          const root = applications.get(proof.root.app)!;
+          expect(root.rule).toBe('body.regular-tetrahedron');
+          const premises = root.premises.map(({ app, output }) => applications.get(app)!.outputs[output]);
+          expect(premises.map((claim) => (claim.kind === 'square' ? edgeKey(claim.cycle) : claim.kind)).sort()).toEqual(
+            FACES.map(edgeKey).sort(),
+          );
+          const rule = PART_RULES.find(({ id }) => id === root.rule)!;
+          expect(rule.check(snapshot, root.binding, premises)).not.toBeNull();
+          expect(rule.check(snapshot, root.binding, premises.slice(1))).toBeNull();
+          expect(rule.check(snapshot, root.binding, [...premises.slice(1), premises[1]])).toBeNull();
+          expect(outcome.solution.steps.flatMap((step) => step.lines).some((row) => row.includes('sqrt'))).toBe(false);
         } else expect(outcome?.ok && outcome.solution.answerText?.endsWith('правильный тетраэдр')).toBeFalsy();
       }
   });

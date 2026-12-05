@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { displayName } from '../math/format';
 import { parseExact } from '../math/parse';
 import { radEq, radMul, radSign, radSub } from '../math/rad';
-import { vCross, vDot, vIsZero, vLenSq, vSub, type V3 } from '../math/vec3';
+import { vCross, vDot, vEq, vIsZero, vLenSq, vSub, type V3 } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
 import { computeFigure, slotsToPoints, toSolvePoints } from '../model/figure';
 import { LIBRARY, loadLibraryTask } from '../tasks/library';
@@ -143,4 +143,23 @@ it('explains reversed directions by their actual names and retains right/obtuse 
       expect(step.cues.some((cue) => cue.kind === 'vector' && cue.label === [...endpoints].reverse().map(displayName).join(''))).toBe(true);
     }
   }
+});
+
+it('labels the authored planes and witnesses the vectors used to find their normals', () => {
+  const point = (name: string, x: number, y: number, z: number): Pt => ({
+    id: name, name, position: { x: parseExact(String(x)), y: parseExact(String(y)), z: parseExact(String(z)) },
+  });
+  const plane1 = [point('K', 2, 0, 0), point('L', 0, 4, 0), point('M1', 1, 4, 3)];
+  const plane2 = [point('P', 1, 1, 3), point('Q', 2, 4, 1), point('R', 5, 4, 1)];
+  const solution = check('angle-planes', { slots: { plane1, plane2 } });
+  for (const [index, points] of [plane1, plane2].entries()) {
+    const [p, ...ends] = points;
+    const normal = solution.steps.find(({ id }) => id === 'normal-' + (index + 1))!;
+    expect(normal.cues).toContainEqual(expect.objectContaining({ kind: 'plane', label: index === 0 ? 'KLM₁' : 'PQR' }));
+    for (const end of ends) {
+      const cue = normal.cues.find((cue) => cue.kind === 'vector' && cue.label === displayName(p.name) + displayName(end.name));
+      expect(cue?.kind === 'vector' && vEq(cue.from, p.position) && vEq(cue.to, end.position)).toBe(true);
+    }
+  }
+  expect(solution.steps.at(-1)?.cues.filter((cue) => cue.kind === 'plane').map(({ label }) => label)).toEqual(['KLM₁', 'PQR']);
 });

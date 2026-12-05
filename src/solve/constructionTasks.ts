@@ -4,30 +4,33 @@ import { tr } from '../i18n/messages';
  *
  * The solver asks the very planner behind the drawing press (`planChord`, `planImage` in
  * `src/model/parallelPlans.ts`), so the letters of the solution are the letters the press will
- * give the points, and a refusal is the press's own sentence. Both methods print one answer —
- * the constructed points named, and where on the figure they are — and differ only in the
- * argument: the coordinate method finds the crossings by coordinates, the trace method by the
+ * give the points, and a refusal is the press's own sentence. Both methods name the same
+ * constructed points and their locations on the figure. The coordinate method finds and
+ * reports the coordinates of a projection, while the trace method constructs it in the
  * auxiliary plane the textbook draws (`constructionTraces.ts`). The solver imports the model
  * only, never `src/app`.
  */
 
 import { planeFromPoints } from '../geometry/section';
-import { displayName, escapeName, valueInContextTex } from '../math/format';
-import { radDiv, radIsZero, radSign } from '../math/rad';
+import { displayName, escapeName, radToTex, valueInContextTex, vecToTex } from '../math/format';
+import { RAD_ONE, radAdd, radCmp, radDiv, radIsZero, radNeg, radSign, radSub } from '../math/rad';
 import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
 import { computeFigure, type FigureFace } from '../model/figure';
 import { locationOnSurface, type ChordEnd } from '../model/parallelLine';
 import { planChord, planImage, type PlacedEnd } from '../model/parallelPlans';
 import { resolveScene } from '../model/resolveScene';
-import { faceName, lineEndsForDisplay, lineNameForDisplay } from '../model/sceneNames';
+import { faceName, faceRefsForDisplay, lineEndsForDisplay, lineNameForDisplay } from '../model/sceneNames';
 import type { PointDef, Scene } from '../model/types';
-import { vectorTex } from './helpers';
+import { coordinateSymbols } from './dimensions';
+import { affineCoefficients, prepareAffineCoordinates } from './affineCoordinates';
+import { coordsTex, linearInT, vectorTex } from './helpers';
 import { affinePointCoordinateRow, coordinateSteps, divisionParameterReading } from './constructedPoints';
 import { partsRatio } from './templates/math';
 import { planeOfSlot, planeRecordOf } from './givenPlane';
 import { cuttingPlaneStep } from './planeSteps';
 
 import {
+  fitNote,
   getTaskSpec,
   type Cue,
   type GivenPlane,
@@ -101,8 +104,8 @@ function insideBody(faces: readonly FigureFace[], at: V3): boolean {
 }
 
 /** Where a constructed point stands on the figure, in words: «вершина B₁», «точка M на ребре BC», … */
-function placeWords(scene: Scene, faces: readonly FigureFace[], name: string, at: V3, known?: ChordEnd): string {
-  const end = known ?? locationOnSurface(faces, at);
+function placeWords(scene: Scene, faces: readonly FigureFace[], name: string, at: V3, known?: ChordEnd | null): string {
+  const end = known === undefined ? locationOnSurface(faces, at) : known;
   if (end === null) return insideBody(faces, at) ? tr('точка {{0}} внутри фигуры', [name]) : tr('точка {{0}} вне фигуры', [name]);
   switch (end.kind) {
     case 'vertex':
@@ -218,10 +221,12 @@ function lineResultStep(built: LineConstruction): SolutionStep {
     id: 'construction-line',
     title: tr('Искомая прямая'),
     lines,
-    note: tr(
-      'Прямая через {{0}} параллельна {{1}}, значит, направляющий вектор у неё тот же. Её точки на поверхности фигуры — концы отрезка {{2}}{{3}}.',
-      [displayName(built.point.name), name, built.segment.display, built.edge ? tr(': это ребро фигуры') : `: ${built.places}`],
-    ),
+    note: tr('Искомая прямая проходит через {{0}} и имеет направление {{1}}. На рисунке она показана отрезком {{2}}{{3}}.', [
+      displayName(built.point.name),
+      name,
+      built.segment.display,
+      built.edge ? tr(': это ребро фигуры') : `: ${built.places}`,
+    ]),
     cues: lineCues(built),
   };
 }
@@ -236,10 +241,9 @@ export interface ProjectionConstruction {
   given: GivenPlane;
   /** The image as a point of the scene the planner built; the given point itself when it is in the plane. */
   image: Pt;
+  surface: ChordEnd | null;
   def: PointDef;
   inPlane: boolean;
-  /** Where the image stands on the figure, in words: «точка M в грани BCC₁B₁». */
-  place: string;
   answerText: string;
   answerTex: string;
 }
@@ -271,15 +275,16 @@ export function projectionConstruction(input: SolveInput): ProjectionConstructio
       direction: [a, b],
       given,
       image,
+      surface: null,
       def: plan.def,
       inPlane: true,
-      place: '',
       answerText: tr('Точка {{0}} лежит в плоскости {{1}}: её проекция — она сама', [name, given.name.display]),
       answerTex: `${texOf(point)}\\in${planeTex(given)}`,
     };
   }
   const imageName = displayName(image.name);
-  const place = placeWords(scene, context.faces, imageName, plan.at);
+  const surface = locationOnSurface(context.faces, plan.at);
+  const place = placeWords(scene, context.faces, imageName, plan.at, surface);
   return {
     context,
     scene,
@@ -287,9 +292,9 @@ export function projectionConstruction(input: SolveInput): ProjectionConstructio
     direction: [a, b],
     given,
     image,
+    surface,
     def: plan.def,
     inPlane: false,
-    place,
     answerText: tr('Проекция точки {{0}} — {{1}}', [name, place]),
     answerTex: `${texOf(point)}${texOf(image)}\\parallel ${direction.tex},\\ ${texOf(image)}\\in${planeTex(given)}`,
   };
@@ -298,8 +303,23 @@ export function projectionConstruction(input: SolveInput): ProjectionConstructio
 /** The cues of the projection's answer: the line through the point along the direction, the image, the given objects. */
 export function projectionCues(built: ProjectionConstruction): Cue[] {
   const [a, b] = built.direction;
+  const { name, plane } = built.given;
+  const face = built.context.faces.find(({ positions }) =>
+    positions.every((position) => radIsZero(vDot(plane.normal, vSub(position, plane.point)))),
+  );
   return [
-    ...(built.inPlane ? [] : [{ kind: 'segment', from: built.point.position, to: built.image.position, color: 'result' } as Cue]),
+    { kind: 'plane', plane, ...(face ? { outline: face.positions } : {}), color: 'aux', label: name.display },
+    ...(built.inPlane
+      ? []
+      : [
+          {
+            kind: 'segment',
+            from: built.point.position,
+            to: built.image.position,
+            color: 'result',
+            label: displayName(built.point.name) + displayName(built.image.name),
+          } as Cue,
+        ]),
     { kind: 'point', at: built.image.position, label: displayName(built.image.name), color: 'result' },
     ...(built.inPlane ? [] : [{ kind: 'point', at: built.point.position, label: displayName(built.point.name), color: 'b' } as Cue]),
     { kind: 'line', through: a.position, direction: vSub(b.position, a.position), color: 'a', label: lineWords(built.scene, a, b).display },
@@ -321,21 +341,17 @@ function projectionResultStep(built: ProjectionConstruction): SolutionStep {
         given.name.display,
         displayName(point.name),
       ]),
-      cues: [{ kind: 'point', at: point.position, label: displayName(point.name), color: 'result' }],
+      cues: projectionCues(built),
     };
   }
   return {
     id: 'construction-image',
     title: tr('Проекция точки'),
     lines: [proportionalLine(point, image, direction), `${texOf(image)}\\in${planeTex(given)}`],
-    note: tr('{{0}} лежит на прямой через {{1}} параллельно {{2}} и в плоскости {{3}}, значит, это проекция точки {{4}}: {{5}}.', [
-      displayName(image.name),
-      displayName(point.name),
-      lineWords(built.scene, direction[0], direction[1]).display,
-      given.name.display,
-      displayName(point.name),
-      built.place,
-    ]),
+    note: tr(
+      '{{0}} лежит на прямой через {{1}} параллельно {{2}} и в плоскости {{3}}. Эта прямая пересекает плоскость в единственной точке, поэтому {{0}} — искомая проекция.',
+      [displayName(image.name), displayName(point.name), lineWords(built.scene, direction[0], direction[1]).display, given.name.display],
+    ),
     cues: projectionCues(built),
   };
 }
@@ -357,6 +373,95 @@ function coordinateConstruction(
   return steps;
 }
 
+/** In a tetrahedron, a line parallel to an edge changes only the two coefficients at that edge's vertices. */
+function tetrahedronChordSteps(input: SolveInput, built: LineConstruction): SolutionStep[] | null {
+  const {
+    point,
+    line: [a, b],
+    ends,
+    placed,
+    scene,
+  } = built;
+  if (built.context.faces.length !== 4 || built.pointIsEnd || placed.some((end) => end.on.kind !== 'face')) return null;
+  const frame = prepareAffineCoordinates(input, [point], a.id);
+  if (frame?.source !== 'tetrahedron' || frame.basis[0].id !== a.id || !frame.basis.slice(1).some((vertex) => vertex.id === b.id))
+    return null;
+  const [c, d] = frame.basis.slice(1).filter((vertex) => vertex.id !== b.id);
+  const basis = frame.position(point);
+  const weights = [basis.x, basis.y, basis.z];
+  const bWeight = weights[frame.basis.findIndex((vertex) => vertex.id === b.id) - 1];
+  const cWeight = weights[frame.basis.indexOf(c) - 1];
+  const dWeight = weights[frame.basis.indexOf(d) - 1];
+  const aWeight = weights.reduce(radSub, RAD_ONE);
+  if ([aWeight, bWeight, cWeight, dWeight].some((weight) => radSign(weight) <= 0)) return null;
+
+  const direction = vSub(b.position, a.position);
+  const lower = radNeg(bWeight);
+  if (
+    !vEq(vAdd(point.position, vScale(direction, lower)), ends[0].position) ||
+    !vEq(vAdd(point.position, vScale(direction, aWeight)), ends[1].position)
+  )
+    return null;
+
+  const [first, second] = ends;
+  const faceCues = [
+    [a, c, d],
+    [b, c, d],
+  ].map((vertices): Extract<Cue, { kind: 'polygon' }> => ({
+    kind: 'polygon',
+    points: vertices.map((vertex) => vertex.position),
+    color: 'aux',
+    label: faceName(
+      scene,
+      vertices.map((vertex) => vertex.id),
+    ),
+    filled: false,
+  }));
+  const [lowerFace, upperFace] = faceCues.map((cue) => cue.label!);
+  const cues = lineCues(built);
+  const pointTex = texOf(point);
+  const moving = [
+    `\\left(${linearInT(aWeight, radNeg(RAD_ONE))}\\right)${texOf(a)}`,
+    `\\left(${linearInT(bWeight, RAD_ONE)}\\right)${texOf(b)}`,
+    `${radToTex(cWeight)}${texOf(c)}`,
+    `${radToTex(dWeight)}${texOf(d)}`,
+  ];
+  return [
+    ...frame.steps(),
+    {
+      id: 'tetrahedron-line-interval',
+      title: tr('Часть прямой внутри тетраэдра'),
+      lines: [
+        `X(t)=${pointTex}+t\\,${vectorTex(a, b)}`,
+        `X(t)=${moving.join('+')}`,
+        `${linearInT(aWeight, radNeg(RAD_ONE))}\\ge0,\\quad ${linearInT(bWeight, RAD_ONE)}\\ge0`,
+        `${radToTex(lower)}\\le t\\le ${radToTex(aWeight)}`,
+      ],
+      note: tr(
+        'Точка принадлежит тетраэдру тогда и только тогда, когда её коэффициенты при вершинах неотрицательны и в сумме дают 1. При движении вдоль ребра {{0}} меняются только два коэффициента, а их сумма сохраняется.',
+        [lineWords(scene, a, b).display],
+      ),
+      cues: cues.filter((cue) => cue.kind !== 'point' || cue.color !== 'result'),
+    },
+    {
+      id: 'construction-line',
+      title: tr('Концы отрезка в тетраэдре'),
+      lines: [
+        `t=${radToTex(lower)}:\\quad ${texOf(first)}=${pointTex}-${valueInContextTex(bWeight, 'factor')}\\,${vectorTex(a, b)}`,
+        coordsTex(first),
+        `t=${radToTex(aWeight)}:\\quad ${texOf(second)}=${pointTex}+${radToTex(aWeight)}\\,${vectorTex(a, b)}`,
+        coordsTex(second),
+        built.answerTex,
+      ],
+      note: tr(
+        'В нижней границе обнуляется коэффициент при вершине {{0}}, поэтому {{1}} лежит в грани {{2}}. В верхней границе обнуляется коэффициент при {{3}}, поэтому {{4}} лежит в грани {{5}}. Координаты концов записываем в исходной системе.',
+        [displayName(b.name), displayName(first.name), lowerFace, displayName(a.name), displayName(second.name), upperFace],
+      ),
+      cues: [...faceCues, ...cues],
+    },
+  ];
+}
+
 function solveLineCoordinate(input: SolveInput): SolveOutcome {
   const built = lineConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
@@ -369,7 +474,25 @@ function solveLineCoordinate(input: SolveInput): SolveOutcome {
     ...built.ends.flatMap((end, index) => (end.id === built.point.id || built.placed[index].def !== null ? [] : [end])),
     ...derived.map((copy) => copy.pt),
   ];
-  const steps = [...coordinateConstruction(input, built.scene, listed, derived), lineResultStep(built)];
+  const steps = tetrahedronChordSteps(input, built) ?? [
+    ...coordinateConstruction(input, built.scene, listed, derived),
+    ...built.placed.flatMap((end, index): SolutionStep[] => {
+      if (end.on.kind !== 'face' || end.id === built.point.id) return [];
+      const point = built.ends[index];
+      const reading = faceTriangleReading(built.context, built.scene, point, end.on.refs);
+      return reading
+        ? [
+            {
+              id: `construction-line-face-${index}`,
+              title: tr('Положение точки {{0}} на грани', [displayName(point.name)]),
+              ...reading,
+              cues: [...reading.cues, ...lineCues(built)],
+            },
+          ]
+        : [];
+    }),
+    lineResultStep(built),
+  ];
   return {
     ok: true,
     solution: {
@@ -463,6 +586,88 @@ function projectedDivisionSteps(input: SolveInput, built: ProjectionConstruction
   ];
 }
 
+/** A triangle inside the bounded face explains its location independently of plane membership. */
+function faceTriangleReading(
+  context: ConstructionContext,
+  scene: Scene,
+  image: Pt,
+  refs: readonly string[],
+): Pick<SolutionStep, 'lines' | 'note' | 'cues'> | null {
+  const face = context.faces.find(({ ids }) => ids.length === refs.length && ids.every((id) => refs.includes(id)));
+  if (!face) return null;
+  const corners = faceRefsForDisplay(scene, face.ids).map((id) => ptOf(scene, id, face.positions[face.ids.indexOf(id)]));
+  const a = corners[0];
+  for (let i = 1; i < corners.length - 1; i++) {
+    const b = corners[i];
+    const c = corners[i + 1];
+    const coefficients = affineCoefficients([vSub(b.position, a.position), vSub(c.position, a.position)], vSub(image.position, a.position));
+    if (!coefficients) continue;
+    const [s, t] = coefficients;
+    const sum = radAdd(s, t);
+    if (radSign(s) < 0 || radSign(t) < 0 || radCmp(sum, RAD_ONE) > 0) continue;
+    const triangle = [a, b, c];
+    const pointName = displayName(image.name);
+    const triangleName = triangle.map((point) => displayName(point.name)).join('');
+    const side = displayName(b.name) + displayName(c.name);
+    return {
+      lines: [
+        `${vectorTex(a, image)}=${radToTex(s)}\\cdot${vectorTex(a, b)}+${radToTex(t)}\\cdot${vectorTex(a, c)}`,
+        `${radToTex(s)}+${radToTex(t)}=${radToTex(sum)}\\le 1`,
+      ],
+      note: tr(
+        'Проверим положение точки на грани. Делим неотрицательные коэффициенты на их сумму и получаем точку стороны {{0}}. Сумма не больше 1, поэтому {{1}} лежит на отрезке от {{2}} до этой точки, в треугольнике {{3}} грани {{4}}.',
+        [side, pointName, displayName(a.name), triangleName, faceName(scene, face.ids)],
+      ),
+      cues: [
+        { kind: 'polygon', points: triangle.map((point) => point.position), color: 'aux', filled: false },
+        ...triangle.map((point): Cue => ({ kind: 'point', at: point.position, label: displayName(point.name), color: 'aux' })),
+      ],
+    };
+  }
+  return null;
+}
+
+/** Positive affine weights at the four hull vertices certify strict tetrahedral interior. */
+function tetrahedronInteriorProjection(built: ProjectionConstruction): SolutionStep | null {
+  const { image, scene } = built;
+  const { faces } = built.context;
+  if (faces.length !== 4 || faces.some((face) => face.ids.length !== 3)) return null;
+  const corners = new Map(faces.flatMap((face) => face.ids.map((id, i) => [id, face.positions[i]] as const)));
+  if (corners.size !== 4) return null;
+  const vertices = scene.points.flatMap(({ id }) => {
+    const position = corners.get(id);
+    return position ? [ptOf(scene, id, position)] : [];
+  });
+  if (vertices.length !== 4) return null;
+  const [origin, ...other] = vertices;
+  const coefficients = affineCoefficients(
+    other.map((vertex) => vSub(vertex.position, origin.position)),
+    vSub(image.position, origin.position),
+  );
+  if (!coefficients) return null;
+  const weights = [coefficients.reduce(radSub, RAD_ONE), ...coefficients];
+  if (weights.some((weight) => radSign(weight) <= 0)) return null;
+  const names = vertices.map(texOf);
+  const weightNames = names.map((name) => `\\lambda_{${name}}`);
+  return {
+    id: 'construction-image-interior',
+    title: tr('Положение точки {{0}} в тетраэдре', [displayName(image.name)]),
+    lines: [
+      `${texOf(image)}=${names.map((name, index) => `${weightNames[index]}${name}`).join('+')}`,
+      `(${weightNames.join(',')})=\\left(${weights.map(radToTex).join(';\\,')}\\right)`,
+      `${weightNames.join('+')}=1`,
+    ],
+    note: tr(
+      'В записи точки {{0}} через вершины тетраэдра все коэффициенты положительны и в сумме дают 1. Поэтому {{0}} строго внутри тетраэдра.',
+      [displayName(image.name)],
+    ),
+    cues: [
+      ...projectionCues(built),
+      ...vertices.map((vertex): Cue => ({ kind: 'point', at: vertex.position, label: displayName(vertex.name), color: 'aux' })),
+    ],
+  };
+}
+
 function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
   const built = projectionConstruction(input);
   if (typeof built === 'string') return { ok: false, error: built };
@@ -485,10 +690,52 @@ function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
     steps = [
       ...coordinateConstruction(input, built.scene, [point, ...direction, copy.pt], [copy]).map((step) => ({
         ...step,
-        cues: mutePlane(step.cues),
+        cues: step.id === `derive-${copy.pt.id}` ? projectionCues(built) : mutePlane(step.cues),
+        note:
+          step.id === 'coords'
+            ? tr('Прямая проектирования проходит через {{0}} параллельно {{1}}.', [
+                displayName(point.name),
+                lineWords(built.scene, ...direction).display,
+              ])
+            : step.note,
       })),
       projectionResultStep(built),
     ];
+  }
+  if (!built.inPlane && !built.surface) {
+    const interior = tetrahedronInteriorProjection(built);
+    if (interior) steps.push(interior);
+    const vertices = built.context.faces.flatMap((face) => face.positions);
+    const axis = (['z', 'x', 'y'] as const).find((key) => {
+      const deviations = vertices.map((at) => radCmp(image.position[key], at[key]));
+      return deviations.length && (deviations.every((sign) => sign > 0) || deviations.every((sign) => sign < 0));
+    });
+    if (axis) {
+      const above = radCmp(image.position[axis], vertices[0][axis]) > 0;
+      const extremum = vertices.reduce((bound, at) =>
+        (above ? radCmp(at[axis], bound[axis]) > 0 : radCmp(at[axis], bound[axis]) < 0) ? at : bound,
+      );
+      const symbol = coordinateSymbols(input.scale)[(['x', 'y', 'z'] as const).indexOf(axis)];
+      const last = steps[steps.length - 1];
+      steps[steps.length - 1] = {
+        ...last,
+        lines: [
+          ...last.lines,
+          `${symbol}_{${texOf(image)}}=${radToTex(image.position[axis])}${above ? '>' : '<'}${radToTex(extremum[axis])}=${symbol}_{\\mathrm{${above ? 'max' : 'min'}}}`,
+        ],
+        note: tr('Точка {{0}} — единственное пересечение прямой проектирования с плоскостью. Её координата выходит за диапазон координат вершин, поэтому она вне выпуклого многогранника.', [displayName(image.name)]),
+      };
+    }
+  }
+  const reading = built.surface?.kind === 'face' ? faceTriangleReading(built.context, built.scene, image, built.surface.refs) : null;
+  if (reading) {
+    const last = steps[steps.length - 1];
+    steps[steps.length - 1] = {
+      ...last,
+      lines: [...last.lines, ...reading.lines],
+      note: fitNote(`${last.note} ${reading.note}`, `${tr('Единственная точка пересечения — искомая проекция.')} ${reading.note}`),
+      cues: [...last.cues, ...reading.cues],
+    };
   }
   return {
     ok: true,
@@ -496,7 +743,7 @@ function solveProjectionCoordinate(input: SolveInput): SolveOutcome {
       question: getTaskSpec('construct-projection').title,
       steps: renameDerived(steps),
       answerText: built.answerText,
-      answerTex: built.answerTex,
+      answerTex: built.inPlane ? built.answerTex : `${texOf(image)}${vecToTex(image.position)},\\quad ${built.answerTex}`,
       cues: projectionCues(built),
       warnings: [],
     },

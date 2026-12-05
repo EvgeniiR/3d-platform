@@ -209,6 +209,32 @@ describe('standalone point-line assembly', () => {
     expect(result.stats.caps).toContain('proposals');
   });
 
+  it.each(['-1/2', '1/3', '1/2', '2/3', '3/2'])('uses the full right-triangle altitude at an authored share %s', (t) => {
+    const scene = addPoint(templateScene('box', { a: '3', b: '4', c: '12' }), {
+      name: 'K',
+      role: 'aux',
+      def: { kind: 'on-line', a: 'A', b: 'C1', t },
+    }).scene;
+    const task = {
+      ...assembleSolveInput({ scene, taskKind: 'distance-point-line', slots: { point: ['B'], line: ['K', 'A'] } }),
+      method: 'synthetic' as const,
+    };
+    const result = proved(solvePointLine(task, { rules: POINT_LINE_RULES }));
+    expect(radEq(result.squared, squaredDistance(task))).toBe(true);
+    const applications = result.proof.applications;
+    const altitude = applications.find(({ rule }) => rule === 'metric.right-triangle-altitude');
+    expect(altitude?.binding).toMatchObject({ at: 'B', a: 'A', b: 'C1' });
+    const root = applications.find(({ id }) => id === result.proof.root.app)!;
+    expect(root.binding).toMatchObject({ kind: 'distance.to-line', line: ['A', 'K'] });
+    expect(root.premises.map(({ app, output }) => applications.find(({ id }) => id === app)!.outputs[output])).toEqual(
+      expect.arrayContaining([{ kind: 'on-line', point: 'K', line: ['A', 'C1'] }]),
+    );
+    expect(applications.some(({ rule }) => ['metric.division-length', 'area.edge-scale'].includes(rule))).toBe(false);
+    expect(result.solution.steps.at(-1)?.note).toContain('AK — та же прямая');
+    expect(result.solution.steps.at(-1)?.cues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'segment', label: 'BH' })]));
+    expect(result.derivation.gaps).toEqual([]);
+  });
+
   it('uses authored incidence for distinct coincident endpoint IDs without zero-ray constructions', () => {
     let scene = templateScene('cube', { a: '4' });
     scene = addPoint(scene, { name: 'P', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'B', t: '1' } }).scene;

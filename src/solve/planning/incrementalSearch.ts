@@ -746,10 +746,10 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
     const declaration = rule.theorem;
     return declaration?.backwardFacts && declaration.backwardFacts !== true ? declaration.backwardFacts : declaration?.reads;
   }
-  const row = (owner: Goal | undefined, obligation: BackwardObligation) => {
+  const row = (owner: Goal | undefined, obligation: BackwardObligation, eager = false) => {
     if (!allowed.has(obligation.binding.kind)) return;
     const tool = DEFERRED_TOOL_RULES.has(obligation.binding.kind) || deferredRules.has(obligation.binding.kind);
-    if (tool && owner && !owner.general) {
+    if (tool && owner && !owner.general && !eager) {
       // The goal tries its structural alternatives first; the tool waits for a stall (`release`).
       const key = stableKey(obligation);
       if (!owner.held) {
@@ -1533,7 +1533,7 @@ export function createIncrementalSearch(request: IncrementalSearchRequest) {
       } else if (next.value.kind === 'row') {
         goal.chainAcquired = false;
         const screened = prunedRows;
-        row(goal, next.value.obligation);
+        row(goal, next.value.obligation, next.value.eager);
         if (state === 'running') goal.pendingEvent = undefined;
         // In the focused order a row the exact model refuted opened nothing, so it does not use up the goal's turn.
         enqueueGoal(goal, !!request.focused && prunedRows !== screened);

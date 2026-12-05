@@ -15,6 +15,7 @@ import {
   solidVolumeObligations,
 } from './solidObligations';
 import { acquireMeasureVirtualPoint } from './incrementalMeasures';
+import { regularFanCovers } from './polygonMetricProposals';
 
 const HALF = parseExact('1/2');
 const length = (a: string, b: string): ClaimPattern => ({ kind: 'length-sq', segment: canonicalLine([a, b]) });
@@ -65,6 +66,13 @@ function* polygonAreas(view: IncrementalGeometryView): IncrementalGeometryCursor
   // The faces of an orbit take their area from its representative, so a rectangular representative goes straight to its own sides.
   if (congruentRepresentative(view.snapshot(), cycle) || !holds(view.snapshot(), { kind: 'shape', cycle, property: 'rectangle' }))
     for (const obligation of nativeCongruentFaceObligations(view.snapshot(), cycle, view.spend)) yield { kind: 'row', obligation };
+  // A native square uses its sides for area. A rival that omits the side-product rule can open the fan.
+  if (
+    cycle.length === 4 &&
+    view.rules?.some(({ id }) => id === 'section.area-rectangle') &&
+    regularFanCovers(view.snapshot(), cycle)
+  )
+    return;
   // A checked regular section has its own constructible centre, even when it is not a native figure ring.
   const regular = (view.factsOfKinds?.('regular-polygon') ?? view.facts?.() ?? []).find(
     (claim) => claim.kind === 'regular-polygon' && sameCycle(claim.cycle, cycle),

@@ -146,7 +146,13 @@ describe('supplement school-method support and exact answers', () => {
         (task.kind === 'lines-position' && /скрещиваются/.test(school.solution.answerText ?? ''))
       )
         expect(school.solution.answerText).toBe(exact.solution.answerText);
-      else if (task.kind === 'solid-volume')
+      else if (task.kind === 'construct-projection') {
+        expect(exact.solution.answerText).toBe(school.solution.answerText);
+        expect(exact.solution.answerTex.endsWith(school.solution.answerTex)).toBe(true);
+        expect(exact.solution.cues.find((cue) => cue.kind === 'point' && cue.color === 'result')).toEqual(
+          school.solution.cues.find((cue) => cue.kind === 'point' && cue.color === 'result'),
+        );
+      } else if (task.kind === 'solid-volume')
         expect(school.solution.answerTex.split('=').at(-1)!.trim()).toBe(exact.solution.answerTex.split('=').at(-1)!.trim());
       else expect(armsAlike(answerKey(school.solution))).toBe(armsAlike(answerKey(exact.solution)));
       if (row.firstTitle) expect(school.solution.steps[0].title).toBe(row.firstTitle);

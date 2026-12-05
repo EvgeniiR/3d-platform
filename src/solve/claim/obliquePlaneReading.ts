@@ -1,4 +1,5 @@
 import { tr } from '../../i18n/messages';
+import { sameLine } from '../rules/pilotIncidence';
 import { fitsNote } from '../types';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
 import type { Claim, EvidenceRef, LineRef } from './types';
@@ -22,6 +23,33 @@ const declarations = new Set([
   'section.nonparallel',
   'position.plane-directions',
 ]);
+
+function samePair(a: LineRef, b: LineRef, pair: readonly [LineRef, LineRef]): boolean {
+  const [c, d] = pair;
+  return (sameLine(a, c) && sameLine(b, d)) || (sameLine(a, d) && sameLine(b, c));
+}
+
+function diagonalCarrier(
+  first: LineRef,
+  second: LineRef,
+  step: SemanticInference | undefined,
+  inferences: ReadonlyMap<string, SemanticInference>,
+) {
+  if (step?.boxFaceDiagonals && samePair(first, second, step.boxFaceDiagonals))
+    return { owner: step.owner, diagonals: [first, second] as const };
+  if (step?.binding.kind !== 'parallel.transitive') return;
+  const parents = step.premises.map(({ evidence }) => inferences.get(evidence.app));
+  const moved = parents.find((parent) => parent?.boxFaceDiagonals);
+  const shared = parents.find((parent) => parent?.binding.kind === 'section.collinear-directions');
+  if (!moved?.boxFaceDiagonals || shared?.binding.kind !== 'section.collinear-directions') return;
+  const via = step.binding.via;
+  const collinear = shared.binding;
+  const alias = [first, second].find((line) => samePair(line, via, [collinear.first, collinear.second]));
+  if (!alias) return;
+  const diagonals = [first === alias ? via : first, second === alias ? via : second] as const;
+  if (!samePair(...diagonals, moved.boxFaceDiagonals)) return;
+  return { owner: moved.owner, diagonals, exchange: { owner: step.owner, shared: shared.owner, alias, via } };
+}
 
 /** A box translation proves that corresponding diagonals of opposite faces are parallel.
  * Group the pairs, the trace proving distinctness, and the plane criterion only as their evidence becomes available. */
@@ -51,8 +79,9 @@ export function obliquePlaneReading(
     if (!inFirst || inferences.get(inFirst.evidence.app)?.binding.kind !== 'section.direction-contained') return [];
     const transfer = inferences.get(evidence.app);
     if (transfer?.binding.kind !== 'section.direction-transfer') return [];
-    const moved = producer(transfer, 'parallel-directions');
-    return moved?.boxFaceDiagonals ? [{ owner: moved.owner, first: claim.line, second: transfer.binding.reference }] : [];
+    const second = transfer.binding.reference;
+    const carrier = diagonalCarrier(line, second, producer(transfer, 'parallel-directions'), inferences);
+    return carrier ? [{ ...carrier, first: line, second }] : [];
   });
   if (carriers.length !== 2 || carriers[0].owner === carriers[1].owner) return;
   const firstAt = carriers[0].first.find((id) => carriers[1].first.includes(id));
@@ -65,19 +94,33 @@ export function obliquePlaneReading(
   const upper = triangle && producer(triangle, 'not-in-plane');
   if (
     traceOutside?.rule !== 'position.native-outside' ||
-    upper?.binding.kind !== 'position.native-outside' ||
-    triangle?.binding.kind !== 'incidence.noncollinear-plane' ||
-    upper.binding.point !== firstAt
+    (!direction.binding.definingTriangle &&
+      (upper?.binding.kind !== 'position.native-outside' ||
+        triangle?.binding.kind !== 'incidence.noncollinear-plane' ||
+        upper.binding.point !== firstAt))
   )
     return;
+  const sharedSupport = new Set<string>();
+  for (const { exchange } of carriers) {
+    if (!exchange) continue;
+    sharedSupport.add(exchange.owner);
+    sharedSupport.add(exchange.shared);
+    const parents = inferences.get(exchange.shared)?.premises.map(({ evidence }) => evidence.app) ?? [];
+    for (const owner of parents) {
+      sharedSupport.add(owner);
+      const placement = inferences.get(owner);
+      if (placement?.binding.kind === 'incidence.affine') for (const { evidence } of placement.premises) sharedSupport.add(evidence.app);
+    }
+  }
   if (
     !node.inferences.every(
       (i) =>
         declarations.has(i.rule) ||
+        sharedSupport.has(i.owner) ||
         carriers.some((pair) => pair.owner === i.owner) ||
         i.owner === separation.owner ||
         i.owner === conclusion.owner ||
-        i.owner === upper.owner ||
+        i.owner === upper?.owner ||
         i.owner === traceOutside.owner,
     )
   )
@@ -90,13 +133,26 @@ export function obliquePlaneReading(
     hasConclusion = node.owners.includes(conclusion.owner);
   const point = (id: string) => names.plain([id]);
   if (pairs.length) {
-    for (const pair of pairs) lines.push(`${names.line(pair.first)}\\parallel ${names.line(pair.second)}`);
-    const pair = (i: number) => `${names.plain(pairs[i].first)} ∥ ${names.plain(pairs[i].second)}`;
+    for (const {
+      diagonals: [first, second],
+    } of pairs)
+      lines.push(`${names.line(first)}\\parallel ${names.line(second)}`);
+    const pair = (i: number) => pairs[i].diagonals.map((line) => names.plain(line)).join(' ∥ ');
     reasons.push(
       pairs.length === 2
         ? tr('Соответствующие диагонали противоположных граней параллельны: {{0}} и {{1}}.', [pair(0), pair(1)])
         : tr('{{0}}, поскольку это соответствующие диагонали противоположных граней.', [pair(0)]),
     );
+  }
+  for (const { first, second, exchange } of carriers) {
+    if (!exchange) continue;
+    const hasShared = node.owners.includes(exchange.shared);
+    const transferred = node.owners.includes(exchange.owner);
+    if (hasShared || transferred) {
+      const collinear = [...new Set([...exchange.via, ...exchange.alias])].map(point).join(', ');
+      reasons.push(tr('Точки {{0}} лежат на одной прямой {{1}}.', [collinear, names.plain(exchange.via)]));
+    }
+    if (transferred) lines.push(`${names.line(first)}\\parallel ${names.line(second)}`);
   }
   if (hasTrace) {
     lines.push(

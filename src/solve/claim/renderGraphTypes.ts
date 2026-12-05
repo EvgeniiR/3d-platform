@@ -100,6 +100,7 @@ export interface GraphRenderOptions<A> {
 
 export interface GraphNamingContext {
   readonly names: Readonly<Record<string, string>>;
+  readonly sectionOrder?: readonly string[];
   point(id: string): Pt;
   plane(id: string): readonly Pt[];
   planeRef(id: string): Readonly<PlaneRef>;
@@ -126,4 +127,6 @@ export interface GraphRenderedProof {
   readonly semanticExplanation?: import('./semanticExplanationTypes').SemanticExplanation;
   /** Locale is a formatting input, outside mathematical explanation identity. */
   readonly semanticLocale?: import('../../i18n/locale').AppLocale;
+  /** The checked section contour in the order shared with the public answer. */
+  readonly sectionOrder?: readonly string[];
 }

@@ -31,6 +31,35 @@ function definitionNames(state: AppState): string[] {
 }
 
 describe('complete premises in generated statements', () => {
+  it('states the native frustum height in a live target and leaves the book given intact', () => {
+    const book = open('school-frustum-cone-surface');
+    expect(statementText(book)).toContain('радиусы оснований 5 и 2, высота — 4');
+    const variant = reducer(book, { type: 'set-template-param', key: 'h', value: '6' });
+    let state = { ...variant, statement: createSceneStatement(variant) };
+    expect(statementText(state)).toContain('радиусы оснований 5 и 2, высота равна 6');
+    state = reducer(state, { type: 'set-scale', scale: unitScale('cm') });
+    setAppLocale('en');
+    state = { ...state, statement: createSceneStatement(state) };
+    expect(statementText(state)).toMatch(/base radii 5\s+cm and 2\s+cm and height 6\s+cm/);
+    state = reducer(state, { type: 'set-point-coord', id: 'O1', axis: 'z', value: '7' });
+    setAppLocale('ru');
+    expect(statementText(state)).toContain('O₁(0; 0; 7)');
+    expect(statementText(state)).not.toContain('высота равна');
+    expect(generatedStatementWarning(state)).toBeNull();
+  });
+
+  it('describes a plane defined by parallelism in generated point premises', () => {
+    const book = open('supplement1-tetrahedron-pq-parallel-cm');
+    const authored = statementText(book);
+    const generated = { ...book, statement: createSceneStatement(book) };
+    expect(statementText(generated)).toContain('P — пересечение прямой AK с плоскостью, проходящей через B и L параллельно прямой CM.');
+    expect(statementText(book)).toBe(authored);
+    setAppLocale('en');
+    expect(statementText({ ...book, statement: createSceneStatement(book) })).toContain(
+      'P — the intersection of line AK with the plane through B and L parallel to line CM.',
+    );
+  });
+
   it('keeps the native round figure as the premise when imported extra bodies precede it', () => {
     let state = reducer(createInitialState(), { type: 'set-template', id: 'cone' });
     state = { ...state, taskKind: 'segment-length', slots: { segment: ['O', 'S'] } };
@@ -67,14 +96,7 @@ describe('complete premises in generated statements', () => {
     expect(statementText(state)).toContain('AQ');
   });
 
-  it('keeps supported task-book premises complete and explicitly refuses incomplete angular definitions after a mode switch', () => {
-    const angular = new Set([
-      'school-cylinder-axial-section',
-      'school-cone-axial-section',
-      'school-cone-half-height-section',
-      'school-sphere-great-section',
-      'school-sphere-latitude-section',
-    ]);
+  it('keeps supported task-book premises complete after a mode switch', () => {
     for (const task of LIBRARY.filter((candidate) => candidate.extras?.length)) {
       const initial = open(task.id);
       const template = getTemplate(task.template.id)!;
@@ -87,18 +109,91 @@ describe('complete premises in generated statements', () => {
         const changed = reducer(initial, { type: 'set-template-param', key: selector.key, value: option.value });
         if (changed.templateError) continue;
         const broken = statementParts(changed).filter((part) => part.kind === 'reference' && part.broken);
-        if (angular.has(task.id)) {
-          expect(broken.length, task.id).toBeGreaterThan(0);
-          expect(generatedStatementWarning(changed), task.id).toContain('полным математическим определением');
-          expect(
-            statementParts(initial).filter((part) => part.kind === 'reference' && part.broken),
-            task.id,
-          ).toEqual([]);
-        } else expect(broken, task.id).toEqual([]);
+        expect(broken, task.id).toEqual([]);
         expect(definitionNames(changed).length, task.id).toBeGreaterThan(0);
         break;
       }
     }
+  });
+
+  it.each([
+    ['ru', 'на окружности нижнего основания', 'на окружности верхнего основания'],
+    ['en', 'on the lower base circle', 'on the upper base circle'],
+  ] as const)('states the rim needed for an axial section in %s after rotating it', (locale, lower, upper) => {
+    setAppLocale(locale);
+    const original = open('school-cylinder-axial-section');
+    const originalText = statementText(original);
+    const sceneGiven = { ...original, statement: createSceneStatement(original) };
+    for (const angle of ['15', '45', '135', '270']) {
+      for (const cap of ['base', 'top'] as const) {
+        const moved = {
+          ...sceneGiven,
+          scene: {
+            ...sceneGiven.scene,
+            points: sceneGiven.scene.points.map((point) =>
+              point.def.kind === 'rim-angle' ? { ...point, def: { ...point.def, angle, cap } } : point,
+            ),
+          },
+        };
+        expect(statementText(moved)).toContain(cap === 'base' ? lower : upper);
+        expect(statementText(moved)).not.toContain(`${angle}°`);
+        expect(generatedStatementWarning(moved)).toBeNull();
+        expect(generatedStatementWarning({ ...moved, slots: { ...moved.slots, plane: ['O1', 'M', 'M'] } })).not.toBeNull();
+      }
+    }
+    expect(statementText(original)).toBe(originalText);
+  });
+
+  it.each([
+    ['ru', 'на сфере с центром O', 'Радиусы OM и ON перпендикулярны', 'Точки O, M, N неколлинеарны'],
+    ['en', 'on the sphere centered at O', 'The radii OM and ON are perpendicular', 'The points O, M, N are noncollinear'],
+  ] as const)('states exactly the selected radii relation for a central section in %s', (locale, sphere, right, noncollinear) => {
+    setAppLocale(locale);
+    const original = open('school-sphere-great-section');
+    const originalText = statementText(original);
+    const sceneGiven = { ...original, statement: createSceneStatement(original) };
+    const shifted = reducer(sceneGiven, { type: 'set-point-param', id: 'M', key: 'latitude', value: '30' });
+    expect(statementText(shifted)).toContain(sphere);
+    expect(statementText(shifted)).toContain(right);
+    expect(statementText(shifted)).not.toContain('30°');
+    expect(generatedStatementWarning(shifted)).toBeNull();
+
+    const nonright = reducer(shifted, { type: 'set-point-param', id: 'N', key: 'longitude', value: '45' });
+    expect(statementText(nonright)).toContain(noncollinear);
+    expect(statementText(nonright)).not.toContain(right);
+    expect(generatedStatementWarning(nonright)).toBeNull();
+
+    const coincidentLongitude = reducer(nonright, { type: 'set-point-param', id: 'N', key: 'longitude', value: '0' });
+    const coincident = reducer(coincidentLongitude, { type: 'set-point-param', id: 'N', key: 'latitude', value: '30' });
+    expect(generatedStatementWarning(coincident)).not.toBeNull();
+    expect(statementText(original)).toBe(originalText);
+  });
+
+  it.each([
+    ['ru', 'на ребре', 'на отрезке', 'совпадает с точкой'],
+    ['en', 'on edge', 'on segment', 'coincides with point'],
+  ] as const)('states the ordered ratio of named parts in %s', (locale, edge, segment, coincidence) => {
+    setAppLocale(locale);
+    let state = createInitialState();
+    state = reducer(state, { type: 'add-derived-point', name: 'M', def: { kind: 'ratio', a: 'B', b: 'A', m: '2', n: '3' } });
+    state = reducer(state, { type: 'add-derived-point', name: 'N1', def: { kind: 'ratio', a: 'C', b: 'A', m: '3', n: '2' } });
+    state = reducer(state, { type: 'slot-add-point', key: 'l1', id: 'M' });
+    state = reducer(state, { type: 'slot-add-point', key: 'l1', id: 'N1' });
+    expect(statementText(state)).toContain(`M — ${edge} AB, BM : MA = 2 : 3`);
+    expect(statementText(state)).toContain(`N₁ — ${segment} AC, CN₁ : N₁A = 3 : 2`);
+
+    const nodes = state.statement;
+    const renamed = {
+      ...state,
+      scene: { ...state.scene, points: state.scene.points.map((p) => (p.id === 'M' ? { ...p, name: 'Q' } : p)) },
+    };
+    expect(renamed.statement).toBe(nodes);
+    expect(statementText(renamed)).toContain(`Q — ${edge} AB, BQ : QA = 2 : 3`);
+
+    const next = reducer(state, { type: 'set-point-param', id: 'M', key: 'm', value: '0' });
+    expect(statementText(next)).toContain(`M — ${coincidence} B`);
+    const end = reducer(state, { type: 'set-point-param', id: 'M', key: 'n', value: '0' });
+    expect(statementText(end)).toContain(`M — ${coincidence} A`);
   });
 
   it('adds and removes task-relevant definitions in dependency order without rewriting authored wording', () => {
@@ -322,6 +417,35 @@ describe('complete premises in generated statements', () => {
       nodes: [statementTextNode('AB is the teacher name: '), statementReferenceNode({ kind: 'parameter', key: 'a' })],
     });
     expect(statementText(reducer(authored, { type: 'rename-point', id: 'A', name: 'Y' }))).toBe('AB is the teacher name: 4');
+  });
+
+  it.each([
+    ['school-cone-half-height-section', 't', '1/2', '1/3', '1/3'],
+    ['school-sphere-latitude-section', 'latitude', '30°', '45', '45°'],
+  ] as const)('keeps the round section premise live in an edited saved statement for %s', (id, key, previous, value, next) => {
+    const opened = open(id);
+    const statement = createSceneStatement(opened);
+    if (statement.mode !== 'scene') throw new Error('Expected a linked statement');
+    const teacherText = ' Keep the explanation for later.';
+    const edited = reducer(
+      { ...opened, statement },
+      { type: 'set-scene-statement', nodes: [...statement.nodes, statementTextNode(teacherText)] },
+    );
+    const parsed = parseDocument(JSON.parse(JSON.stringify(toDocumentState(edited))));
+    if (!parsed.ok) throw new Error('Expected a saved lesson');
+    const reopened = applyDocumentState(createInitialState(), parsed.document);
+    expect(statementText(reopened)).toContain(previous);
+    expect(reopened.statement).toMatchObject({ mode: 'scene', edited: true });
+    const moved = ['M', 'N', 'K'].reduce(
+      (state, pointId) => reducer(state, { type: 'set-point-param', id: pointId, key, value }),
+      reopened,
+    );
+    expect(moved.statement).toEqual(reopened.statement);
+    const text = statementText(moved);
+    expect(text).toContain(next);
+    expect(text).not.toContain(previous);
+    expect(text).toContain(teacherText);
+    expect(definitionNames(moved)).toEqual(['M', 'N', 'K']);
   });
 
   it('keeps product library angle, face and coordinate-name recipes linked after native renaming', () => {

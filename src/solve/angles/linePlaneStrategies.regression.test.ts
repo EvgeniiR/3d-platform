@@ -7,6 +7,7 @@ import { auditPublishedSolution, retainedEvidence, type Finalized } from '../cla
 import { renderAngleSolution } from './templates';
 import { templateScene } from '../../test/scenes';
 import { parseExact } from '../../math/parse';
+import { displayName } from '../../math/format';
 import { factKey, planeId } from '../claim/identity';
 import { replayOrdinaryAcyclicProgram as replay } from '../claim/replay';
 import { holds } from '../claim/truth';
@@ -33,6 +34,7 @@ function input(
   expect(base).not.toBeNull();
   return { base, question: { kind: 'angle-line-plane', target: { kind: 'line-plane', line, plane } }, context };
 }
+const sameCarrier = (first: LineRef, second: LineRef) => first.every((point) => second.includes(point));
 const targetKey = (target: AngleTarget) => factKey({ kind: 'angle', target, value: { cosSquared: parseExact('0'), cosSign: 0 } });
 function prepared(task: LinePlaneSource, argument: 'geometry' | 'volume') {
   const target = task.question.target;
@@ -82,6 +84,32 @@ function prove(task: LinePlaneSource, argument: 'geometry' | 'volume') {
   return { found, snapshot, root };
 }
 describe('ordinary original-source line-plane mathematics', () => {
+  it.each([
+    { share: null, a: '3', b: '4', c: '12', cosine: '25/169' },
+    { share: '2/5', a: '3', b: '4', c: '12', cosine: '25/169' },
+    { share: '-2/3', a: '2', b: '3', c: '5', cosine: '13/38' },
+  ])('reads the supported box diagonal from its native vertical and base projection ($share)', ({ share, a, b, c, cosine }) => {
+    const scene = templateScene('box', { a, b, c });
+    if (share) scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'on-line', a: 'A', b: 'C1', t: share } });
+    const prepared = prepareAngle('angle-line-plane', {
+      ...assembleSolveInput({ scene, taskKind: 'angle-line-plane', slots: { line: [share ? 'K' : 'C1', 'A'], plane: ['B', 'A', 'C'] } }),
+      method: 'synthetic',
+    });
+    if (prepared.status !== 'ready') throw Error(prepared.status);
+    const found = solvePreparedAngle(prepared, { rules });
+    if (found.status !== 'proved') throw Error(found.status);
+    expect(found.value.cosSquared).toEqual(parseExact(cosine));
+    expect(found.proof.applications.at(-1)?.binding).toMatchObject({ kind: 'angle.line-plane-projection', at: 'A', far: 'C1', foot: 'C' });
+    const perpendicular = found.proof.applications.find(
+      ({ binding }) =>
+        binding.kind === 'perpendicular.plane-direction' &&
+        sameCarrier(binding.normal, ['C', 'C1']) &&
+        sameCarrier(binding.line, ['A', 'C']),
+    );
+    expect(perpendicular).toBeDefined();
+    expect(found.proof.applications.some(({ rule }) => rule === 'perpendicular.three')).toBe(false);
+    expect(found.derivation.gaps).toEqual([]);
+  });
   it('uses the projection and both legs of a divided normal edge over a hexagon diameter', () => {
     const scene = templateScene('prism', { n: '6', a: '4', h: '3' });
     scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'ratio', a: 'D', b: 'D1', m: '1', n: '2' } });
@@ -260,6 +288,10 @@ describe('ordinary native box carried line-plane arguments', () => {
     // The carried edge is a lateral edge of the plane's vertex, parallel to the asked one.
     const carried = root.binding as Extract<typeof root.binding, { kind: 'angle.line-plane-distance' }>;
     expect([`${carried.at}-${carried.far}`]).toSatisfy(([edge]: string[]) => ['B-B1', 'C1-C', 'D-D1'].includes(edge));
+    const rendered = found.finalized as Finalized<ReturnType<typeof renderAngleSolution>>;
+    const carrier = [carried.at, carried.far].map(displayName).join('');
+    expect(rendered.solution.steps.at(-1)?.note).toContain(`Прямые AA₁ и ${carrier} имеют общее направление.`);
+    expect(rendered.solution.steps.at(-1)?.lines.some((row) => row.startsWith('\\sin\\varphi=\\dfrac{d('))).toBe(true);
     expect(root.outputs[0].kind === 'angle' && root.outputs[0].value.cosSquared).toEqual(parseExact('2/3'));
     const claimFor = (ref: (typeof root.premises)[number]) => found.store[ref.app].outputs[ref.output];
     expect(root.premises.map(claimFor).some((claim) => claim.kind === 'parallel-directions')).toBe(true);
@@ -297,10 +329,40 @@ describe('ordinary native box carried line-plane arguments', () => {
       ).toBe(false);
     }
   });
-  it('prefers the perpendicular section to the lateral-volume proof when both are admitted', () => {
+  it('reads the oblique cube angle directly in the perpendicular section through the base centre', () => {
     const found = proveNative(input('cube', { a: '6' }, ['A', 'A1'], ['B', 'D', 'C1']));
-    expect(found.proof.applications.some((app) => app.rule === 'distance.from-volume')).toBe(false);
     expect(found.root.outputs[0].kind === 'angle' && found.root.outputs[0].value.cosSquared).toEqual(parseExact('2/3'));
+    const binding = found.root.binding;
+    expect(binding).toMatchObject({
+      kind: 'angle.line-plane-section',
+      at: 'C1',
+      far: 'C',
+    });
+    if (binding.kind !== 'angle.line-plane-section') throw Error(binding.kind);
+    expect(found.proof.applications.flatMap(({ introduces }) => introduces)).toEqual([binding.along]);
+    const rendered = found.finalized as Finalized<ReturnType<typeof renderAngleSolution>>;
+    const lines = rendered.solution.steps.flatMap((step) => step.lines);
+    expect(lines.some((line) => line.includes('=\\angle CC_{1}O') || line.includes('=\\angle OC_{1}C'))).toBe(true);
+    expect(lines.some((line) => line.includes('\\dfrac{CO}{CC_{1}}'))).toBe(true);
+    expect(rendered.solution.steps.at(-1)?.note).toContain('Прямые AA₁ и C₁C имеют общее направление.');
+    expect(found.proof.applications.every(({ rule }) => !rule.startsWith('distance.'))).toBe(true);
+    expect(rendered.solution.steps.length).toBeLessThan(5);
+  });
+  it('checks the same section with a changed height and renamed and reordered vertices', () => {
+    const scene = templateScene('box', { a: '6', b: '6', c: '3' });
+    const renamed = new Map(scene.points.map((point, i) => [point.id, `vertex-${7 - i}`]));
+    scene.points.forEach((point, i) => {
+      point.id = renamed.get(point.id)!;
+      point.name = `Teacher${i}`;
+    });
+    scene.points.reverse();
+    const line = [renamed.get('A1')!, renamed.get('A')!] as const;
+    const triple = [renamed.get('C1')!, renamed.get('D')!, renamed.get('B')!] as const;
+    const plane = planeId(triple);
+    const base = createFigureSnapshot(scene, [...line, ...triple], { [plane]: { triple } }, {})!;
+    const found = proveNative({ base, question: { kind: 'angle-line-plane', target: { kind: 'line-plane', line, plane } }, context });
+    expect(found.root.outputs[0].kind === 'angle' && found.root.outputs[0].value.cosSquared).toEqual(parseExact('1/3'));
+    expect(found.root.binding).toMatchObject({ kind: 'angle.line-plane-section', at: renamed.get('C1'), far: renamed.get('C') });
   });
   it('uses measured unequal face diagonals and Heron under the original public volume context', () => {
     const task = input('box', { a: '2', b: '3', c: '5' }, ['A', 'A1'], ['B', 'D', 'C1']);

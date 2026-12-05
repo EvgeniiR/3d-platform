@@ -1,4 +1,7 @@
+import { metricEquilateralCevians } from './equilateralCevians';
+import { congruentCornerCuts } from './congruentCornerCuts';
 import { rightTriangleOffsetAltitude } from './rightTriangleOffsetAltitude';
+import { metricAltitudeSine } from './metricAltitudeSine';
 import { GENERAL_DEFINITION_RULES } from './generalDefinitions';
 import { COSINE_LENGTH_RULES } from './cosineLength';
 import { parallelogramSupplement } from './parallelogramSupplement';
@@ -71,6 +74,7 @@ import { pyramidApothemHeight } from './pyramidAltitude';
 /** Common checked metric catalog; query obligations determine discovery separately. */
 const common: RuleRegistry = [
   rightTriangleOffsetAltitude,
+  metricAltitudeSine,
   squareDiagonalDirections,
   regularInscribedRightAngle,
   pyramidApothemHeight,
@@ -88,6 +92,8 @@ const common: RuleRegistry = [
   distanceCentralSymmetry,
   projectionParallelDivision,
   metricCongruentRightTriangles,
+  metricEquilateralCevians,
+  congruentCornerCuts,
   metricIsoscelesAltitude,
   sectionCollinearDirections,
   sectionDivisionScale,

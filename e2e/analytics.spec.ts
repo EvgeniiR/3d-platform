@@ -56,7 +56,7 @@ test('the operator switches projects and periods and sees both measures for each
   const actions = page.getByRole('table', { name: 'Действия за выбранный период' });
   await expect(
     actions
-      .getByRole('row', { name: /Полное прохождение знакомства/ })
+      .getByRole('row', { name: /Первый шаг разбора в знакомстве/ })
       .getByRole('cell')
       .first(),
   ).toHaveText('3');
@@ -79,7 +79,7 @@ test('the operator switches projects and periods and sees both measures for each
   await projects.getByRole('button', { name: /^Движение и работа/ }).click();
   await expect(projects.getByRole('button', { name: /^Движение и работа/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(actions.getByRole('row', { name: /Запуск анимации/ })).toBeVisible();
-  await expect(actions.getByRole('row', { name: /Полное прохождение знакомства/ })).toHaveCount(0);
+  await expect(actions.getByRole('row', { name: /Первый шаг разбора в знакомстве/ })).toHaveCount(0);
   await expect(languageSection).toHaveCount(0);
   const solutions = actions.getByRole('row', { name: /Подготовка разборов/ }).getByRole('cell');
   await expect(solutions.first()).toHaveText('12');

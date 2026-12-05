@@ -4,9 +4,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { renderToString } from 'katex';
 import { setAppLocale } from '../../i18n/locale';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
-import { taskSolveInput } from '../../tasks/taskSolveInput';
+import { assembleSolveInput, taskSolveInput } from '../../tasks/taskSolveInput';
+import { templateScene } from '../../test/scenes';
 import { solve } from '../solvers';
-import { assertSectionPresentation } from './presentationContract';
+import { assertSectionPresentation, SECTION_EXTENSIONS } from './presentationContract';
+import { auditPublishedSolution } from '../claim/presentationFinalize';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import type { Solution } from '../types';
 
@@ -118,9 +120,120 @@ describe('complete teaching events over retained school proofs', () => {
     expect(steps[1].lines.join(' ')).toContain('\\dfrac{\\overline{BP_{1}}}{\\overline{BA}}=\\dfrac{2}{2+1}=\\dfrac{2}{3}');
     expect(steps[2].lines[0]).toContain('KP_{2}\\parallel LM');
     expect(steps[3].lines[0]).toContain('P_{2}P_{3}\\parallel MP_{1}');
-    expect(steps[4].lines[0]).toContain('KP_{1}MLP_{3}P_{2}');
+    expect(steps[4].lines[0]).toContain(result.solution.answerTex);
+    expect(steps[4].title).toContain('MP₁KP₂P₃L');
+    expect(steps[4].cues).not.toContainEqual(expect.objectContaining({ kind: 'point', label: 'X' }));
+    expect(result.solution.cues).not.toContainEqual(expect.objectContaining({ kind: 'point', label: 'X' }));
+    expect(steps.flatMap((step) => step.lines).join(' ')).not.toMatch(/\\dfrac\{\\dfrac/);
+    expect(steps[1].lines.join(' ')).toContain('\\dfrac{1}{2} : \\dfrac{1}{4}=2');
+    expect(auditPublishedSolution(result.solution, result.diagnostics, SECTION_EXTENSIONS).gaps).toEqual([]);
     expect(() => assertSectionPresentation(proof, { steps, names: names!, diagnostics: blocks }, snapshot)).not.toThrow();
     readable(result.solution, locale);
+  });
+  it.each(['ru', 'en'] as const)('pairs the three complete traces of the box triangle with their supporting faces in %s', (locale) => {
+    setAppLocale(locale);
+    const f = input('school-box-triangular-section');
+    const result = solve(f.task.kind, { ...f.input, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked box section');
+    const [boundary] = result.solution.steps;
+    expect(boundary.note).toContain(
+      locale === 'ru'
+        ? 'Отрезки A₁B, BD и DA₁ — полные следы секущей плоскости на гранях ABB₁A₁, ABCD и DAA₁D₁ соответственно.'
+        : 'Segments A₁B, BD, and DA₁ are the complete traces on faces ABB₁A₁, ABCD, and DAA₁D₁, respectively.',
+    );
+    expect(boundary.note).toContain(locale === 'ru' ? 'замыкают контур BDA₁' : 'closed cycle BDA₁');
+    expect(result.solution.answerTex).toContain('6\\sqrt{26}');
+    expect(auditPublishedSolution(result.solution, result.diagnostics, SECTION_EXTENSIONS).gaps).toEqual([]);
+  });
+  it.each(['ru', 'en'] as const)('establishes the tetrahedron edge crossing and draws both projection segments in %s', (locale) => {
+    setAppLocale(locale);
+    const f = input('supplement1-tetrahedron-mnk');
+    const result = solve(f.task.kind, { ...f.input, method: 'traces' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked tetrahedron trace proof');
+    const membership = /^P_\{1\}\\in\[(AD|DA)\]$/;
+    const landing = result.solution.steps.find(({ lines }) => lines.some((line) => membership.test(line)));
+    if (!landing) throw Error('Missing the interior edge crossing');
+    expect(landing.note).toMatch(/отрезки KX и DA пересекаются|segments KX and DA therefore cross/);
+    const ratio = landing.lines.findIndex((line) => line.startsWith('\\dfrac{AP_{1}}{P_{1}D}'));
+    expect(ratio).toBeGreaterThan(landing.lines.findIndex((line) => membership.test(line)));
+    expect(landing.cues).toContainEqual(expect.objectContaining({
+      kind: 'segment', label: expect.stringMatching(/^(AX|XA)$/), dashed: true,
+    }));
+    const angle = result.solution.steps.find(({ title }) => /между плоскостями|between the planes/.test(title));
+    expect(angle?.cues).toContainEqual(expect.objectContaining({ kind: 'point', label: 'H₁', keepMarkerClear: true }));
+    expect(result.solution.steps.at(-1)?.cues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'segment', label: 'KH' }),
+      expect.objectContaining({ kind: 'segment', label: expect.stringMatching(/^(AP₁|P₁A)$/) }),
+    ]));
+    expect(result.solution.answerTex).toContain('3\\sqrt{41}');
+  });
+  it('derives the tetrahedron triangle area from congruent cevians and the median altitude', () => {
+    const f = reviewedTraceInput('school-tetrahedron-median-plane-area', (task) => {
+      task.extras = [{ name: 'M', def: { kind: 'ratio', a: 'B', b: 'C', m: '1', n: '2' } }];
+    });
+    const result = solve(f.task.kind, { ...f.input, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked tetrahedron triangle proof');
+    const { proof, blocks } = result.diagnostics;
+    const cevians = proof.applications.find((app) => app.rule === 'metric.equilateral-cevians');
+    const area = proof.applications.find((app) => app.id === proof.root.app);
+    if (!cevians || !area) throw Error('Missing the common cevian calculation or the area conclusion');
+    expect(area.binding).toMatchObject({ kind: 'area.isosceles', vertex: 'M' });
+    expect(area.premises.filter(({ app }) => app === cevians.id).map(({ output }) => output).sort()).toEqual([0, 1]);
+    const cevianStep = result.solution.steps.find((step) => blocks[step.id]?.includes(cevians.id));
+    expect(cevianStep?.note).toContain('Треугольники ABM и DBM равны по двум сторонам и углу между ними.');
+    expect(cevianStep?.note).toContain('Их стороны AM и DM равны, поэтому достаточно одного применения теоремы косинусов.');
+    const areaStep = result.solution.steps.find((step) => blocks[step.id]?.includes(area.id));
+    expect(areaStep?.note).toContain('медиана к основанию AD — высота');
+    expect(areaStep?.note).toContain('затем умножаем на половину основания');
+    expect(result.solution.answerTex).toContain('3\\sqrt{19}');
+    expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+  });
+  it('explains calculating a Heron area with squared sides', () => {
+    const scene = templateScene('general-prism', { baseMode: 'sss', a: '4', b: '5', c: '6', h: '3', foot: 'A' });
+    const taskInput = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['A', 'B', 'C'] } });
+    const result = solve('triangle-area', { ...taskInput, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked Heron area proof');
+    const { proof, blocks } = result.diagnostics;
+    const area = proof.applications.find((app) => app.id === proof.root.app);
+    expect(area?.binding.kind).toBe('area.heron');
+    const calculation = result.solution.steps.find((step) => blocks[step.id]?.includes(proof.root.app));
+    expect(calculation?.note).toContain('попарно группируем множители, чтобы считать в квадратах сторон');
+    expect(result.solution.answerTex.split(' \\approx ')[0]).toBe('S = \\dfrac{15\\sqrt{7}}{4}');
+    expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+  });
+  it.each([
+    ['K', 'L', 'M'],
+    ['U', 'V', 'W'],
+  ])('uses a checked side ratio to classify the hexagon through %s, %s, %s', (k, l, m) => {
+    const f = reviewedTraceInput('supplement1-cube-kind-klm', (task) => {
+      task.extras = task.extras!.map((entry) =>
+        entry.name === 'K'
+          ? { name: k, def: { kind: 'ratio', a: 'A', b: 'B', m: '1', n: '2' } }
+          : { ...entry, name: entry.name === 'L' ? l : m },
+      );
+      task.slots = { plane: [k, l, m] };
+      task.statement = '';
+    });
+    const result = solve(f.task.kind, f.input);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked classification proof');
+    const { steps, answerText, answerTex } = result.solution;
+    expect(steps).toHaveLength(6);
+    const { proof } = result.diagnostics;
+    const root = proof.applications.find((app) => app.id === proof.root.app)!;
+    const claims = root.premises.map(({ app, output }) => proof.applications.find((producer) => producer.id === app)!.outputs[output]);
+    expect(claims.map((claim) => claim.kind)).toEqual(['section-boundary', 'convex-polygon', 'directed-scale']);
+    expect(proof.applications.some((app) => app.rule === 'metric.pythagoras')).toBe(false);
+    expect(steps[0].title).toContain('за ребром');
+    expect(steps[0].lines.join(' ')).toContain('C\\in [DX]');
+    expect(steps[0].lines.join(' ')).not.toContain('-\\dfrac');
+    expect(steps[1].lines.some((line) => line.includes(`\\triangle C_{1}${m}P_{3}\\sim\\triangle C${m}X`))).toBe(true);
+    expect(steps.slice(2, 4).every((step) => step.title.startsWith('Параллельный след'))).toBe(true);
+    expect(steps.at(-1)?.note).toContain(`${m}P₃ ∥ P₁${k}`);
+    expect(steps.at(-1)?.note).toContain('Поэтому многоугольник неправильный');
+    expect(answerText).toContain('шестиугольник');
+    expect(answerTex).toContain(`${k}P_{1}\\parallel P_{3}${m}`);
+    expect(auditPublishedSolution(result.solution, result.diagnostics, SECTION_EXTENSIONS).gaps).toEqual([]);
+    readable(result.solution, 'ru');
   });
   it.each(cases)('$id/$method/$locale covers every checked application independently of layout', (cell) => {
     const result = resultFor(cell);

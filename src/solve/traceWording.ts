@@ -2,12 +2,30 @@ import { crossLines } from '../geometry/cross';
 import { plainName } from '../math/format';
 import { radIsZero, radSign } from '../math/rad';
 import { beyondEdge, type V3, vDot, vEq, vSub } from '../math/vec3';
+import { nameLabel } from './helpers';
 import { type StepKind } from './routes';
 import { type Cue } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, Trace, TraceLine, WalkState } from './traceTypes';
-import { onLine, pointKey, withinSegment } from './traceFaces';
-import { carrierEvent, edgeIn, edgePlaceEvent, membershipEvent, premiseEvent, parallelogramLandingEvent, onFace } from './traceSentences';
-import { foldTraceText, renderTraceCrossing, renderTraceSection, renderTraceFace, type TraceFaceReason } from './templates/traceDrawings';
+import { inPlane, onLine, pointKey, withinSegment } from './traceFaces';
+import {
+  carrierEvent,
+  edgeIn,
+  edgePlaceEvent,
+  membershipEvent,
+  nativeTraceLanding,
+  premiseEvent,
+  triangleTraceExit,
+  parallelogramLandingEvent,
+  onFace,
+} from './traceSentences';
+import {
+  foldTraceText,
+  renderTraceCrossing,
+  renderTraceSection,
+  renderTraceFace,
+  type TraceFaceDistinctness,
+  type TraceFaceReason,
+} from './templates/traceDrawings';
 import { inAlpha } from './traceDirections';
 import { faceOf } from './traceReach';
 import { extremes, introduce, outline, pointCue, previousSides, stamp } from './traceBoard';
@@ -217,7 +235,10 @@ export function drawSection(
   const [lo, hi] = extremes(extent, direction);
   cues.push(
     ...edgeExtensions(section, extent),
-    { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true },
+    ...hits.filter(({ edge }) => edge.diagonal).map(({ edge }): Cue => ({
+      kind: 'segment', from: edge.from, to: edge.to, color: 'aux', label: edge.name.display,
+    })),
+    { kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true, label: traceDisplay },
     ...ready.map((point) => pointCue(point, 'a')),
     ...hits.map((hit) => pointCue(hit.point, 'result')),
   );
@@ -286,6 +307,43 @@ export interface FaceTrace {
   marked: Introduced | null;
 }
 
+/** An established cutting-plane point or direction can distinguish it from a native face plane. */
+function traceFaceDistinctness(w: WalkState, face: Face, cues: Cue[]): TraceFaceDistinctness | undefined {
+  const point = w.ctx.givenIntro.find((p) => !inPlane(face, p.at));
+  if (point) {
+    cues.push(pointCue(point, 'b'));
+    return { kind: 'point', point: point.label };
+  }
+  for (const premise of w.ctx.premises) {
+    if (premise.plane) continue;
+    const from = face.refs.find((vertex) => vEq(vertex.position, premise.from));
+    const to = face.refs.find((vertex) => vEq(vertex.position, premise.to));
+    if (!!from === !!to) continue;
+    const [inFace, otherEnd] = from ? [from, premise.to] : [to!, premise.from];
+    const outside = w.ctx.known.find((p) => vEq(p.position, otherEnd));
+    if (!outside || !w.ctx.vertexKeys.has(pointKey(otherEnd)) || inPlane(face, otherEnd)) continue;
+    cues.push({ kind: 'segment', from: premise.from, to: premise.to, color: 'b', label: premise.name.display });
+    return { kind: 'direction', line: premise.name, inFace: nameLabel(inFace.name), outside: nameLabel(outside.name) };
+  }
+  // A stamp can cover several points. Reuse a native corner only if its earlier trace step actually marks it.
+  const earlierCorner = [...w.built].reverse().find(
+    ({ point, intro }) =>
+      point.kind === 'corner' &&
+      !!intro.origin &&
+      !!point.stepId &&
+      inAlpha(w.ctx, point.at) &&
+      !inPlane(face, point.at) &&
+      w.steps.some(
+        (step) =>
+          step.id === point.stepId &&
+          step.cues.some((cue) => cue.kind === 'point' && cue.color === 'result' && cue.label === point.label.display && vEq(cue.at, point.at)),
+      ),
+  );
+  if (!earlierCorner) return;
+  cues.push(pointCue(earlierCorner.intro, 'b'));
+  return { kind: 'point', point: earlierCorner.point.label };
+}
+
 /**
  * Words the trace on a face: its title, formulas and sentence, within the reading budget, and
  * records it on the board for the steps that follow.
@@ -316,8 +374,17 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
   else if (!parallel) reason = { kind: 'join' };
   else if (parallel.kind === 'premise') {
     const event = premiseEvent(parallel, face, a, trace);
-    landing = parallelogramLandingEvent(w.ctx, face, a, event.segment, landedOn);
-    reason = { kind: 'premise', event };
+    const verified =
+      side && !face.section && landedOn && !event.premise.plane ? nativeTraceLanding(w.ctx, a, event.premise, landedOn) : null;
+    if (verified) {
+      reason = { kind: 'native-parallelogram', premise: event.premise, ...verified };
+      for (const entry of w.built) {
+        if (entry.intro === landedOn && !entry.point.stepId) entry.point.vertexIncidenceProved = true;
+      }
+    } else {
+      landing = parallelogramLandingEvent(w.ctx, face, a, event.segment, landedOn);
+      reason = { kind: 'premise', event };
+    }
   } else {
     const reference = parallel.kind === 'faces' ? carrier!.shown : onLine(parallel.along, a.at) ? parallel.edge.name : parallel.along.name;
     const segment = parallel.kind === 'faces' ? carrier!.shown : onLine(parallel.along, a.at) ? parallel.edge : parallel.along;
@@ -331,6 +398,11 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
   if (!spans) cues.push({ kind: 'segment', from: lo.at, to: hi.at, color: 'a', dashed: true });
   if (side) cues.push({ kind: 'segment', from: side[0], to: side[1], color: 'result', label: sideName });
   cues.push(...edgeExtensions(face, extent), ...ready.map((p) => pointCue(p, 'a')), ...fresh.map((p) => pointCue(p, 'result')));
+  const exit = side && reason.kind === 'join' ? triangleTraceExit(face, a, b, fresh) : null;
+  const sharedEdgeWitness = reason.kind === 'shared-edge' ? w.ctx.givenIntro.find((point) => !inPlane(face, point.at)) : undefined;
+  if (sharedEdgeWitness) cues.push(pointCue(sharedEdgeWitness, 'b'));
+  const distinct = reason.kind === 'join' ? traceFaceDistinctness(w, face, cues)
+    : sharedEdgeWitness && { kind: 'point' as const, point: sharedEdgeWitness.label };
   const step = renderTraceFace({
     kind: 'face-trace',
     id: `traces-face-${plainName(face.name.display)}`,
@@ -341,6 +413,9 @@ export function writeFaceTrace(w: WalkState, drawn: FaceTrace): void {
     trace: { tex: trace, display: traceDisplay },
     side: side ? sideName : null,
     fresh: fresh.map((p) => membershipEvent(p, face)),
+    exit,
+    locateOnLine: face.edges.length > 3 && !!side,
+    distinct,
     reason,
     landing,
     marked: marked ? edgePlaceEvent(marked, face) : null,

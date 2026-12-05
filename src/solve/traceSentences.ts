@@ -8,10 +8,13 @@ import {
   type TraceCarrierRole,
   type TraceMembershipEvent,
   type TraceEdgePlaceEvent,
+  type TriangleTraceExit,
 } from './templates/traceRelations';
 import { displayName } from '../math/format';
 import { radIsZero } from '../math/rad';
-import { beyondEdge, type V3, vDot, vEq, vSub } from '../math/vec3';
+import { beyondEdge, type V3, vDot, vEq, vParallel, vSub } from '../math/vec3';
+import { nameLabel } from './helpers';
+import { parallelSegmentsPremise, edgesOf } from './figureParallels';
 import { type CarrierRef } from './planarRatio';
 import { type GivenPlane, type StepView } from './types';
 import { Face, FaceEdge, Introduced, PremiseDirection, TraceContext } from './traceTypes';
@@ -49,6 +52,45 @@ export function premiseEvent(direction: PremiseDirection, face: Face, a: Introdu
           : { kind: 'contained-line' },
   };
 }
+/** Equal native edges carry a given direction across the figure by their parallelogram. */
+export function nativeTraceLanding(ctx: TraceContext, through: Introduced, reference: { from: V3; to: V3 }, end: Introduced) {
+  const figure = ctx.figure;
+  if (!figure || !through.vertex || !end.vertex) return null;
+  const index = (point: V3) => figure.vertices.findIndex((at) => vEq(at, point));
+  const v = index(through.at),
+    w = index(end.at);
+  const first = index(reference.from),
+    second = index(reference.to);
+  if (new Set([v, w, first, second]).size !== 4 || [v, w, first, second].includes(-1)) return null;
+  const nativeEdges = edgesOf(figure);
+  const edge = (i: number, j: number) => nativeEdges.some(([a, b]) => (a === i && b === j) || (a === j && b === i));
+  const labels = figure.vertices.map((at) => {
+    const name = ctx.known.find((point) => vEq(point.position, at))?.name;
+    return name === undefined ? null : nameLabel(name);
+  });
+  const segment = (i: number, j: number) => ({
+    from: figure.vertices[i],
+    to: figure.vertices[j],
+    name: { tex: labels[i]!.tex + labels[j]!.tex, display: labels[i]!.display + labels[j]!.display },
+  });
+  for (const [a, b] of [
+    [first, second],
+    [second, first],
+  ]) {
+    if (!edge(a, v) || !edge(b, w) || [a, b, v, w].some((i) => !labels[i])) continue;
+    const offset = vSub(through.at, figure.vertices[a]);
+    if (!vEq(offset, vSub(end.at, figure.vertices[b])) || vParallel(offset, vSub(reference.to, reference.from))) continue;
+    const premise = parallelSegmentsPremise(figure, [a, v], [b, w], (i) => labels[i]?.display ?? '');
+    if (premise?.kind !== 'template-edges' && premise?.kind !== 'lateral-edges' && premise?.kind !== 'corresponding-bases') continue;
+    return {
+      edges: [segment(a, v), segment(b, w)] as const,
+      parallelogram: [a, b, w, v].map((i) => labels[i]!.display).join(''),
+      why: premise.text,
+    };
+  }
+  return null;
+}
+
 /**
  * Why a trace drawn parallel to `reference` lands where it does, when the figure's own
  * parallelograms say so.
@@ -164,4 +206,29 @@ export function membershipEvent(intro: Introduced, face: Face): TraceMembershipE
 }
 export function membershipLine(intro: Introduced, face: Face): string {
   return renderMembership(membershipEvent(intro, face));
+}
+
+/** A line through a side interior and a different side's extension meets the third side in its interior. */
+export function triangleTraceExit(face: Face, a: Introduced, b: Introduced, fresh: readonly Introduced[]): TriangleTraceExit | null {
+  if (face.edges.length !== 3 || fresh.length !== 1 || fresh[0].vertex) return null;
+  const placement = (intro: Introduced) => {
+    const edge = edgeIn(intro, face);
+    return edge && face.edges.includes(edge) ? { intro, edge, beyond: beyondEdge(edge, intro.at) } : null;
+  };
+  const [first, second] = [placement(a), placement(b)];
+  if (!first || !second || first.edge === second.edge) return null;
+  const [outside, inside] = first.beyond ? [first, second] : [second, first];
+  if (!outside.beyond || inside.beyond) return null;
+  const exit = face.edges.find((edge) => edge !== inside.edge && edge !== outside.edge);
+  if (!exit || edgeIn(fresh[0], face) !== exit) return null;
+  const beyond = outside.edge[outside.beyond];
+  return {
+    outside: outside.intro.label,
+    inside: inside.intro.label,
+    entrySide: inside.edge.name,
+    exteriorSide: outside.edge.name,
+    exitSide: exit.name,
+    point: fresh[0].label,
+    entersFromOutside: vEq(beyond, inside.edge.from) || vEq(beyond, inside.edge.to),
+  };
 }

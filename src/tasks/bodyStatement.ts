@@ -32,7 +32,7 @@ export function bodyGenitiveName(scene: Scene, body: SceneBody): string {
  * two points or by a circle of the figure is a name, and a coordinate is a reading of the
  * frame rather than a length, so neither of those is labelled.
  */
-export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureScale): string {
+export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureScale, includeFrustumHeight = false): string {
   // A body inscribed in or circumscribed about a figure is stated by that relation: no radius, no height, no coordinates.
   const related = describeRelatedBody(scene, body);
   if (related !== null) return related;
@@ -47,14 +47,16 @@ export function statementBodyText(scene: Scene, body: SceneBody, scale: MeasureS
       radiusText(body.radius),
       radiusText(body.topRadius),
     ]);
+    const height = includeFrustumHeight ? givenRoundBodyHeight(scene, body) : null;
+    const dimensions = height === null ? text : tr('{{0}}, высота равна {{1}}', [text, dimensionalPlain(height, 1, scale)]);
     const { coordinatePoints } = roundBodyGivens(scene, body);
-    if (coordinatePoints.length === 0) return text;
+    if (coordinatePoints.length === 0) return dimensions;
     const coordinates = coordinatePoints
       .map((point) =>
         point.def.kind === 'coords' ? `${displayName(point.name)}${coordinateList([point.def.x, point.def.y, point.def.z])}` : '',
       )
       .join(', ');
-    return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [text, coordinates]);
+    return tr('{{0}}, в прямоугольной системе координат заданы точки {{1}}', [dimensions, coordinates]);
   }
   const verified = roundTemplateGivens(scene, body);
   const diameter =

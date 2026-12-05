@@ -507,6 +507,50 @@ test('undismissed meaningful restored work and incoming copies suppress automati
 });
 test.describe('coarse touch interface practice', () => {
   test.use({ hasTouch: true });
+  test.describe('portrait phone', () => {
+    test.use({ isMobile: true });
+
+    for (const viewport of [
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 412, height: 839 },
+      { width: 600, height: 900 },
+    ]) {
+      test(`both diagonal endpoints remain tappable at ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await start(page);
+        await chooseFigure(page, true);
+        await chooseDrawingTool(page, /^Построить отрезок/, { tap: true });
+        const view = canvas(page);
+        const frame = (await view.boundingBox())!;
+        const cancel = page.getByRole('button', { name: 'Отменить отрезок', exact: true });
+        const instruction = guide(page).locator('.practice-callout');
+
+        await targetPoint(page, true, 'p:A');
+        await expect(instruction).toHaveAttribute('data-subaction', '1:endpoint:A');
+        await expect(cancel).toBeInViewport({ ratio: 1 });
+        const cancelBox = (await cancel.boundingBox())!;
+        expect(cancelBox.y).toBeGreaterThanOrEqual(frame.y + frame.height);
+        expect(cancelBox.height).toBeGreaterThanOrEqual(48);
+        expect(await view.boundingBox()).toEqual(frame);
+        await cancel.tap();
+        await expect(instruction).toHaveAttribute('data-subaction', '1:endpoint:');
+
+        await targetPoint(page, true, 'p:A');
+        await targetPoint(page, true, 'p:B1');
+        await expect(guide(page)).toHaveAttribute('data-phase', '2');
+        await expect(cancel).toHaveCount(0);
+      });
+    }
+
+    test('a phone can complete the introduction with only touch', async ({ page }) => {
+      await page.setViewportSize({ width: 412, height: 839 });
+      await start(page);
+      await drawDiagonal(page, true);
+      await finishPractice(page, true);
+    });
+  });
+
   /**
    * The narrowest screen the guidance is drawn for, walked from the first press to the
    * last. The card's height there is fixed by its row and its text is not, so a sentence
@@ -752,6 +796,7 @@ test('the lesson ends inside the solution walkthrough, which stays open with its
   await click(page, 'Разбор решения');
   await click(page, 'Показать первый шаг');
   await expect(guide(page)).toHaveAttribute('data-phase', '21');
+  await expect(page.getByTestId('walkthrough-answer').locator('.answer__value')).not.toBeVisible();
   // From the first step on the class goes through the solution in its own order.
   const walkthrough = page.getByTestId('walkthrough');
   await walkthrough.locator('[data-practice-target="solution-step"]').click();

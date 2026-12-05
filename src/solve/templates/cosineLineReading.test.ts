@@ -94,6 +94,8 @@ describe('one checked acute cosine serving the requested line angle', () => {
       const rendered = renderAngleSolution(f.snapshot, f.proof, ANGLE_RULES, { kind: 'angle-lines', target: root.target });
       expect(checkPrintedProof(f.proof, rendered, f.snapshot).gaps).toEqual([]);
       expect(rendered.solution.steps.flatMap((step) => step.lines).some((line) => line.includes('\\varphi=\\theta='))).toBe(false);
+      if (mode === 'obtuse')
+        expect(rendered.solution.steps.flatMap((step) => step.cues)).toContainEqual(expect.objectContaining({ kind: 'angle', label: 'φ' }));
       expect(new Set(rendered.plan.blocks.flatMap((block) => block.applications))).toEqual(new Set(f.proof.applications));
     }
   });

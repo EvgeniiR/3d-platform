@@ -74,6 +74,24 @@ describe('substantive displayed ratio contract', () => {
     expect(check(length)).toThrow(/substantive ratio/);
     expect(check('A\\in [BP]', '\\dfrac{AP}{AB}=\\dfrac{1}{3}')).toThrow(/substantive ratio/);
   });
+  it('accepts an exterior vector scale only with its oriented witness and derived signed value', () => {
+    const { proof, rendered } = fixture(
+      { kind: 'section.parallelogram-trace-division', cycle: ['A', 'B', 'C', 'D'], first: 'M', second: 'N', point: 'P', mode: 'adjacent' },
+      '',
+      '-1/3',
+    );
+    const definition = '\\overrightarrow{AP}=k_{AP,AB}\\cdot \\overrightarrow{AB}';
+    const calculation = 'k_{AP,AB}=\\dfrac{-1}{3}=-\\dfrac{1}{3}';
+    const check =
+      (...lines: string[]) =>
+      () =>
+        assertSectionPresentation(proof, { ...rendered, steps: [{ ...rendered.steps[0], lines }] });
+    expect(check(definition, calculation)).not.toThrow();
+    expect(check(definition.replace('{AB}', '{BA}'), calculation)).toThrow(/substantive ratio conclusion/);
+    expect(check(calculation)).toThrow(/substantive ratio conclusion/);
+    expect(check(definition, calculation.replace('=-\\dfrac{1}{3}', '=\\dfrac{1}{3}'))).toThrow(/substantive ratio conclusion/);
+    expect(check(definition, 'k_{AP,AB}=-\\dfrac{1}{3}')).toThrow(/substantive ratio derivation/);
+  });
   it('rejects application coverage without an actual displayed stage and absent dependencies', () => {
     const { proof, rendered } = fixture(
       { kind: 'section.menelaus', triangle: ['A', 'B', 'C'], first: 'M', second: 'N', target: 'P' },

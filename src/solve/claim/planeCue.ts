@@ -6,7 +6,12 @@ import { resolvePlane } from './truth';
 import type { NamingContext, ProofSnapshot } from './types';
 
 /** Relative direction witnesses label the carrier but never become its drawn outline. */
-export function semanticPlaneCue(snapshot: ProofSnapshot, naming: NamingContext, id: string, color: CueColor = 'aux'): Cue {
+export function semanticPlaneCue(
+  snapshot: ProofSnapshot,
+  naming: NamingContext,
+  id: string,
+  color: CueColor = 'aux',
+): Extract<Cue, { kind: 'plane' }> {
   const ref = naming.planeRef(id),
     def = readPlaneRef(ref),
     carrier = resolvePlane(snapshot, id);

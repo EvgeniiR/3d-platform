@@ -10,12 +10,12 @@ import { tr } from '../i18n/messages';
 
 import { displayName, escapeName, radToTex, valueInContextTex, vecToTex } from '../math/format';
 import { RAD_ONE, type Rad, radDiv, radIsOne, radIsZero, radMul, radSub, radToNumber } from '../math/rad';
-import { type V3, vCross, vDot, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
+import { type V3, vCross, vDot, vEq, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import { affinePairElimination } from './affineCoordinates';
 import { concurrency, concurrencyAnswer, concurrencyPointName, type ClaimKind } from './claims';
 import { coordinateSteps } from './constructedPoints';
 import { planeOfSlot } from './givenPlane';
 import { dotSubstitutionLines, factorTex, quotientSubstitutionTex, tripleDeterminantTex, vectorTex, type ExactOrApprox } from './helpers';
-import { meetingLines } from './lineMeeting';
 import { cuttingPlaneStep, vectorLine } from './planeSteps';
 
 import type { Cue, Pt, SolutionStep, SolveOutcome, SolveInput, PerpendicularTaskKind } from './types';
@@ -135,7 +135,7 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
   const cutting = cuttingPlaneStep(given, input.scale, undefined, {
     id: 'claim-plane',
     title: tr('Плоскость {{0}}', [given.name.display]),
-    pointsNote: tr('Задаём плоскость уравнением: по нему проверим направление прямой и положение её точки.'),
+    pointsNote: '',
   });
   if (!cutting) return { ok: false, error: tr('Плоскость не определена') };
   const planeName = given.name.display;
@@ -144,10 +144,15 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
   const [p0] = given.through;
   const off = vSub(m.position, p0.position);
   const planeCue = cutting.step.cues[0];
+  const normalReading = cutting.steps[0];
+  const normalCues = normalReading.cues.filter((cue) => cue.kind === 'vector' && cue.label === 'n');
+  const [p, q, r] = given.through;
+  const normalStage =
+    given.form === 'points' ? { ...normalReading, cues: [planeCue, vectorCue(p, q, 'a'), vectorCue(p, r, 'a'), ...normalCues] } : normalReading;
   const lineCues: Cue[] = [lineCue(m, n, 'b')];
   const steps: SolutionStep[] = [
     ...coordinateSteps(input, [...cutting.points, m, n]),
-    cutting.step,
+    normalStage,
     {
       id: 'direction-vector',
       title: tr('Направляющий вектор прямой'),
@@ -163,7 +168,7 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
         'Скалярное произведение нормали плоскости и направляющего вектора равно нулю: прямая {{0}} параллельна плоскости {{1}} или лежит в ней.',
         [line, planeName],
       ),
-      cues: [planeCue, ...lineCues],
+      cues: [planeCue, ...lineCues, vectorCue(m, n, 'b'), ...normalCues],
     },
     {
       id: 'point-off-plane',
@@ -176,7 +181,13 @@ function solveLinePlane(input: SolveInput): SolveOutcome {
         'Скалярное произведение не равно нулю: точка {{0}} не лежит в плоскости {{1}}, поэтому прямая {{2}} не лежит в ней, а значит, параллельна ей.',
         [displayName(m.name), planeName, line],
       ),
-      cues: [planeCue, ...lineCues, { kind: 'point', at: m.position, label: displayName(m.name), color: 'result' }],
+      cues: [
+        planeCue,
+        ...lineCues,
+        ...normalCues,
+        vectorCue(p0, m, 'a'),
+        { kind: 'point', at: m.position, label: displayName(m.name), color: 'result' },
+      ],
     },
   ];
   return {
@@ -376,12 +387,12 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
   }));
   const pointCue: Cue = { kind: 'point', at: found.point, label: display, color: 'result' };
   const [w, wEnd] = ends[2];
-  const ab = vSub(b.position, a.position);
   const u = vSub(a1.position, a.position);
   const v = vSub(b1.position, b.position);
-  const onSecond = vSub(found.point, b.position);
-  // The claim holds, so the first two lines meet: the proof shows exactly that, and a pair that does not is refused.
-  if (vIsZero(vCross(u, v)) || !radIsZero(vTriple(ab, u, v))) return notExact(tr('Точку пересечения отрезков'));
+  const equations = affinePairElimination(u, vNeg(v), vSub(b.position, a.position));
+  if (!equations) return notExact(tr('Точку пересечения отрезков'));
+  const [first, second, third] = found.ts.map(radToTex);
+  const meeting = vecToTex(found.point);
   const cg = vSub(found.point, w.position);
   const cc1 = vSub(wEnd.position, w.position);
   const ratio = (t: Rad): ExactOrApprox | null => {
@@ -395,34 +406,18 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
   const steps: SolutionStep[] = [
     ...coordinateSteps(input, ends.flat()),
     {
-      id: 'lines-coplanar',
-      title: tr('Прямые {{0}} и {{1}} лежат в одной плоскости и не параллельны', [labels[0], labels[1]]),
-      lines: [
-        vectorLine(a, a1, u),
-        vectorLine(b, b1, v),
-        `${vectorTex(a, a1)}\\times${vectorTex(b, b1)}=${vecToTex(vCross(u, v))}\\ne\\vec{0}`,
-        vectorLine(a, b, ab),
-        // The determinant and its value on two lines: on one the row overflows a phone's column.
-        `\\left(${vectorTex(a, b)},${vectorTex(a, a1)},${vectorTex(b, b1)}\\right)=${tripleDeterminantTex(ab, u, v)}`,
-        `\\left(${vectorTex(a, b)},${vectorTex(a, a1)},${vectorTex(b, b1)}\\right)=0`,
-      ],
-      note: tr(
-        'Векторное произведение направляющих векторов не равно нулю, поэтому прямые {{0}} и {{1}} не параллельны. Смешанное произведение равно нулю: три вектора лежат в одной плоскости, поэтому и прямые лежат в одной плоскости и пересекаются.',
-        [labels[0], labels[1]],
-      ),
-      cues: [segmentCues[0], segmentCues[1]],
-    },
-    {
       id: 'meeting-point',
       title: tr('Точка пересечения {{0}} и {{1}}', [labels[0], labels[1]]),
       lines: [
-        ...meetingLines(a, a1, b, b1, { t: found.ts[0], point: found.point }, nameTex),
-        vectorLine(b, g, onSecond),
-        `${vectorTex(b, g)}=t_2\\,${vectorTex(b, b1)},\\ t_2=${radToTex(found.ts[1])}`,
+        `${escapeName(a.name)}+t_1\\,${vectorTex(a, a1)}=${escapeName(b.name)}+t_2\\,${vectorTex(b, b1)}`,
+        ...equations,
+        `t_1=${first},\\quad t_2=${second}`,
+        `${nameTex}=${escapeName(a.name)}+${factorTex(found.ts[0])}\\,${vectorTex(a, a1)}=${meeting}`,
+        `${escapeName(b.name)}+${factorTex(found.ts[1])}\\,${vectorTex(b, b1)}=${meeting}`,
       ],
       note: tr(
-        'Прямые пересекаются: умножив уравнение {{2}} + t·a = {{3}} + s·b векторно на b, находим t = t₁ (параметр на {{0}}) и подставляем в уравнение первой прямой. Вектор {{4}} пропорционален вектору {{5}} с коэффициентом t₂: точка лежит и на прямой {{1}}.',
-        [labels[0], labels[1], displayName(a.name), displayName(b.name), `${displayName(b.name)}${display}`, labels[1]],
+        'Из двух независимых уравнений находим единственные t₁ и t₂. При подстановке все три координаты совпадают, поэтому прямые пересекаются только в {{0}}.',
+        [display],
       ),
       cues: [segmentCues[0], segmentCues[1], pointCue],
       ...(fromScene ? {} : { defines: display }),
@@ -434,7 +429,7 @@ function solveConcurrent(input: SolveInput): SolveOutcome {
         // Two lines: both vectors on one did not fit the explanation column of a phone or a board.
         `${vectorTex(w, g)}=${vecToTex(cg)}`,
         `${vectorTex(w, wEnd)}=${vecToTex(cc1)}`,
-        `${vectorTex(w, g)}=t_3\\,${vectorTex(w, wEnd)},\\ t_3=${radToTex(found.ts[2])}\\in\\left(0;\\,1\\right)`,
+        `${vectorTex(w, g)}=t_3\\,${vectorTex(w, wEnd)},\\ t_3=${third}\\in\\left(0;\\,1\\right)`,
       ],
       note: tr(
         'Вектор от {{0}} к {{1}} пропорционален вектору {{2}} с коэффициентом строго между 0 и 1: точка {{3}} лежит строго внутри отрезка {{4}}.',

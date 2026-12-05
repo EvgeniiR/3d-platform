@@ -9,6 +9,7 @@ import { radToNumber } from '../math/rad';
 import { printedArithmetic } from '../math/printedArithmetic.testSupport';
 import { type ClaimKind } from './claims';
 import { claimCases } from './claims.testSupport';
+import { planeOfSlot } from './givenPlane';
 import { solve } from './solvers';
 import { NOTE_BUDGET, type Solution, type SolutionStep } from './types';
 import { at, cross, dot, len, sub, type Vec } from './worlds.testSupport';
@@ -149,7 +150,7 @@ describe('the printed facts equal the recomputation', () => {
     }
   });
 
-  it('line and plane: the printed combination lies in the plane and the determinant is not zero', () => {
+  it('line and plane: the printed combination lies in the plane and a point on the line lies outside', () => {
     for (const { where, input } of trueClaims('prove-line-plane-parallel')) {
       const solution = solved('prove-line-plane-parallel', input);
       const frame = affineFrame(solution, input);
@@ -159,6 +160,26 @@ describe('the printed facts equal the recomputation', () => {
       const [first, second] = combination(inPlane[3]);
       expect(nearVec(direction, u.map((c, i) => first * c + second * v[i]) as Vec), `${where}: combination`).toBe(true);
       const off = step(solution, 'affine-point-off-plane').lines;
+      const level = /^([xyz])=(.*)$/.exec(off[0]);
+      if (level) {
+        const [, axis, value] = level;
+        const index = 'xyz'.indexOf(axis);
+        const different = /^([xyz])\(([^)]+)\)=(.*)\\ne(.*)$/.exec(off[1]);
+        if (!different) throw Error('Expected a different coordinate on the line');
+        const [, readAxis, name, printedPoint, printedLevel] = different;
+        const given = planeOfSlot(input, 'plane');
+        if (typeof given === 'string') throw Error(given);
+        expect(readAxis, where).toBe(axis);
+        expect(namesIn(name), where).toEqual([input.slots.line[0].name]);
+        expect(near(u[index], 0) && near(v[index], 0), where).toBe(true);
+        const planeCoordinate = frame.coefficient(sub(at(given.through[0]), frame.origin), index);
+        const lineCoordinate = frame.coefficient(sub(at(input.slots.line[0]), frame.origin), index);
+        expect(near(printedArithmetic(value), planeCoordinate), where).toBe(true);
+        expect(near(printedArithmetic(printedLevel), planeCoordinate), where).toBe(true);
+        expect(near(printedArithmetic(printedPoint), lineCoordinate), where).toBe(true);
+        expect(near(lineCoordinate, planeCoordinate), where).toBe(false);
+        continue;
+      }
       const join = frame.printed(off[0]);
       const printed = lastValue(off[2]);
       expect(near(printed, dot(u, cross(v, join))), `${where}: determinant`).toBe(true);

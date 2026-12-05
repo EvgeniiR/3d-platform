@@ -14,6 +14,7 @@ import { line } from './pilotIncidence';
 import { sourceAdmit } from './pilotSources';
 import { regularCentre, regularRadius } from './regularMetric';
 import { regularCentralAngle, regularChord } from './regularPolygon';
+import { regularShortChordFrame, regularShortChords } from './regularShortChords';
 
 function fixture(n: number, a = '2', origin = 'vertex') {
   const scene = templateScene('prism', { n: String(n), a, h: '3', origin });
@@ -46,6 +47,26 @@ function checked(rule: RuleSpec, snapshot: ProofSnapshot, binding: RuleBinding, 
 }
 
 describe('regular central angles and derived radii/chords', () => {
+  it('proves the three alternate short chords from one side across scales and cyclic orders', () => {
+    for (const length of ['1/3', '2', 'sqrt(3)']) {
+      const f = fixture(6, length);
+      for (const cycle of [f.cycle, [...f.cycle.slice(1), f.cycle[0]].reverse()])
+        for (const start of cycle.slice(0, 2)) {
+          const binding = { kind: 'regular.hexagon-short-chords' as const, cycle, start };
+          const frame = regularShortChordFrame(binding)!;
+          const side = Object.values(f.snapshot.sources)
+            .map(({ claim }) => claim)
+            .find((claim) => claim.kind === 'length-sq' && factKey(claim) === factKey({ ...claim, segment: frame.side }))!;
+          const outputs = regularShortChords.check(f.snapshot, binding, [f.regular, side])?.outputs ?? [];
+          expect(outputs).toHaveLength(3);
+          expect(new Set(outputs.map(factKey)).size).toBe(3);
+          expect(outputs.every((claim) => holds(f.snapshot, claim))).toBe(true);
+          expect(regularShortChords.check(f.snapshot, binding, [side])).toBeNull();
+          expect(regularShortChords.check(f.snapshot, binding, [f.regular])).toBeNull();
+        }
+    }
+  });
+
   it('derives n8/12 radii from a proved centre, adjacent angle and independently admitted side over exact scales and origins', () => {
     for (const n of [8, 12])
       for (const a of ['1/3', '2', 'sqrt(3)'])

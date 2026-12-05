@@ -7,6 +7,7 @@ import {
   radAbs,
   radAdd,
   radAsRat,
+  radDiv,
   radEq,
   radFromInt,
   radFromRat,
@@ -18,13 +19,20 @@ import {
   radToNumber,
 } from '../math/rad';
 import { rat } from '../math/rational';
-import { v3int, vAdd, vCross, vDot, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
-import { prepareAffineCoordinates, affineCoefficients, affineSystem, type AffineCoordinates, type AffinePlane } from './affineCoordinates';
+import { v3int, vAdd, vCross, vDot, vEq, vIsZero, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import {
+  prepareAffineCoordinates,
+  affineCoefficients,
+  affinePairElimination,
+  affineSystem,
+  type AffineCoordinates,
+  type AffinePlane,
+} from './affineCoordinates';
 import { interceptMeeting, interceptOrigin } from './affineIntercepts';
 import { concurrencyAnswer, concurrencyPointName } from './claims';
 import { authoredRelativeDefinition } from './definitions/declarations';
 import { planeOfSlot } from './givenPlane';
-import { linearInT, quotientSubstitutionTex, ratioAnswerTex, tripleDeterminantTex, vectorTex } from './helpers';
+import { equalityChainTex, linearInT, quotientSubstitutionTex, ratioAnswerTex, tripleDeterminantTex, vectorTex } from './helpers';
 import { divisionRatio, meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput, SolveOutcome, TaskKind } from './types';
 
@@ -308,7 +316,11 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
                 'Точка принадлежит прямой и заданной плоскости, когда её разложения, полученные из уравнения прямой и из уравнения плоскости, имеют равные коэффициенты при трёх базисных векторах. Решаем эту линейную систему; единственность решения доказывает единственность пересечения.',
               ),
             }),
-          cues,
+          cues: [
+            ...cues,
+            { ...pointCue(carrier.origin), color: 'a' },
+            ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a')),
+          ],
           ...(fromScene ? {} : { defines: displayName(name) }),
         },
         {
@@ -403,7 +415,23 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
     coefficients = span(frame, carrier, a, b);
   if (!coefficients || vIsZero(frame.vector(a, b))) return null;
   const cues = [planeCue(given, 'a'), vectorCue(a, b, 'b')];
-  const off = offPlaneStep(frame, carrier, a, cues);
+  const axis = affineAxes.find((coordinate) => carrier.directions.every((direction) => radIsZero(direction[coordinate])));
+  const level = axis && frame.position(carrier.origin)[axis];
+  const pointLevel = axis && frame.position(a)[axis];
+  const pointCues = [...cues, pointCue(carrier.origin), pointCue(a)];
+  const off: SolutionStep | null =
+    axis && level && pointLevel && !radEq(level, pointLevel)
+      ? {
+          id: 'affine-point-off-plane',
+          title: tr('Точка {{0}} не лежит в плоскости', [displayName(a.name)]),
+          lines: [`${axis}=${radToTex(level)}`, `${axis}(${escapeName(a.name)})=${radToTex(pointLevel)}\\ne${radToTex(level)}`],
+          note: tr(
+            'У двух независимых направлений плоскости нулевая координата {{0}}, поэтому эта координата постоянна во всей плоскости. У точки {{1}} она другая, значит, прямая параллельна плоскости и не лежит в ней.',
+            [axis, displayName(a.name)],
+          ),
+          cues: pointCues,
+        }
+      : offPlaneStep(frame, carrier, a, pointCues);
   if (!off) return null;
   return {
     ok: true,
@@ -424,7 +452,7 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
           note: tr(
             'Направляющий вектор прямой раскладывается по двум независимым направлениям заданной плоскости, поэтому прямая параллельна плоскости или лежит в ней.',
           ),
-          cues,
+          cues: [...cues, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
         },
         off,
       ],
@@ -547,6 +575,90 @@ function tetrahedronCentroid(frame: AffineCoordinates, input: SolveInput, ends: 
   };
 }
 
+/** Read one vertex-to-centroid segment and two opposite-edge midpoint carriers from authored definitions. */
+function mixedTetrahedronCentroid(frame: AffineCoordinates, input: SolveInput, ends: readonly [Pt, Pt][], point: Pt) {
+  if (frame.source !== 'tetrahedron' || !input.scene) return;
+  const vertices = new Map(frame.basis.map((vertex) => [vertex.id, vertex]));
+  const definitions = new Map(input.scene.points.map(({ id, def }) => [id, def]));
+  const known = new Map((input.allPoints ?? []).map((p) => [p.id, p]));
+  const half = radFromRat(rat(1n, 2n));
+  const name = escapeName(point.name);
+  const average = `\\dfrac{${frame.basis.map(({ name }) => escapeName(name)).join('+')}}{4}`;
+  const observedCenter = vScale(
+    frame.basis.reduce((sum, vertex) => vAdd(sum, vertex.position), v3int(0, 0, 0)),
+    radFromRat(rat(1n, 4n)),
+  );
+  if (!vEq(observedCenter, point.position)) return;
+
+  const pairOfVertices = (p: Pt) => {
+    const def = definitions.get(p.id);
+    return def?.kind === 'midpoint' && def.a !== def.b && vertices.has(def.a) && vertices.has(def.b) ? [def.a, def.b] : undefined;
+  };
+  const bimedian = (a: Pt, b: Pt) => {
+    const first = pairOfVertices(a);
+    if (!first) return;
+    const def = definitions.get(b.id);
+    const division = def && authoredRelativeDefinition(def);
+    const other = division?.kind === 'division' && division.a === a.id ? known.get(division.b) : undefined;
+    const carrierEnd = other ?? b;
+    const second = pairOfVertices(carrierEnd);
+    if (!second || first.some((id) => second.includes(id))) return;
+    const share = other && division?.kind === 'division' ? division.t : RAD_ONE;
+    if (radSign(radSub(share, half)) <= 0) return;
+    return { a, b, carrierEnd, share, edges: [first, second] };
+  };
+  const mids = ends.map(([a, b]) => bimedian(a, b) ?? bimedian(b, a)).filter((carrier) => carrier !== undefined);
+  const cevian = (a: Pt, b: Pt) => {
+    const def = definitions.get(b.id);
+    return vertices.has(a.id) &&
+      def?.kind === 'face-center' &&
+      def.definition !== 'parallelogram-diagonals' &&
+      new Set(def.refs).size === 3 &&
+      def.refs.length === 3 &&
+      def.refs.every((id) => id !== a.id && vertices.has(id))
+      ? { a, b, refs: def.refs.map((id) => vertices.get(id)!) }
+      : undefined;
+  };
+  const cevians = ends.map(([a, b]) => cevian(a, b) ?? cevian(b, a)).filter((segment) => segment !== undefined);
+  if (mids.length !== 2 || cevians.length !== 1) return;
+  const [{ a, b, refs }] = cevians;
+  const [firstCarrier] = mids;
+  const [first, second] = firstCarrier.edges;
+  const onFirstEdge = first.includes(a.id);
+  const incidentMidpoint = onFirstEdge ? firstCarrier.a : firstCarrier.carrierEnd;
+  const alongEdge = (onFirstEdge ? first : second).find((id) => id !== a.id)!;
+  const vertex = vertices.get(alongEdge)!;
+  const cues = mids.flatMap(({ a, b, carrierEnd }): Cue[] =>
+    carrierEnd === b
+      ? []
+      : [pointCue(carrierEnd), { kind: 'segment', from: a.position, to: carrierEnd.position, color: 'aux', label: label(a, carrierEnd) }],
+  );
+  return {
+    title: tr('Среднее четырёх вершин'),
+    lines: [
+      `${name}=${average}`,
+      `${escapeName(b.name)}=\\dfrac{${refs.map(({ name }) => escapeName(name)).join('+')}}{3}`,
+      equalityChainTex([
+        name,
+        `\\dfrac{${escapeName(a.name)}+3${escapeName(b.name)}}{4}`,
+        `${escapeName(a.name)}+\\dfrac{3}{4}\\,${vectorTex(a, b)}`,
+      ]),
+      ...mids.flatMap(({ a, b, carrierEnd, share }) => [
+        `${name}=\\dfrac{${escapeName(a.name)}+${escapeName(carrierEnd.name)}}{2}=${average}`,
+        ...(carrierEnd === b ? [] : [
+          `${vectorTex(a, b)}=${radToTex(share)}\\,${vectorTex(a, carrierEnd)}`,
+          `${vectorTex(a, point)}=\\dfrac12\\,${vectorTex(a, carrierEnd)}=${radToTex(radDiv(half, share)!)}\\,${vectorTex(a, b)}`,
+        ]),
+      ]),
+    ],
+    note: tr(
+      'Буквы — радиус-векторы. Центр грани делит медиану как 2 : 1, поэтому равен среднему трёх вершин. Прямые {{0}} и {{1}} различны: первая проходит через {{2}}, а вторая пересекает ребро {{3}} только в середине {{4}}. Значит, общая точка единственна.',
+      [label(a, b), label(firstCarrier.a, firstCarrier.carrierEnd), displayName(a.name), label(a, vertex), displayName(incidentMidpoint.name)],
+    ),
+    cues,
+  };
+}
+
 function concurrent(input: SolveInput): SolveOutcome | null {
   const ends = ['s1', 's2', 's3'].map((slot) => input.slots[slot] as [Pt, Pt]);
   const frame = prepareAffineCoordinates(input, ends.flat());
@@ -554,10 +666,12 @@ function concurrent(input: SolveInput): SolveOutcome | null {
   const [[a, b], [c, d], [e, f]] = ends;
   const u = frame.vector(a, b),
     v = frame.vector(c, d);
-  const columns = [u, vScale(v, radNeg(RAD_ONE))];
+  const columns = [u, vNeg(v)];
   const target = frame.vector(a, c);
   const first = affineCoefficients(columns, target);
   if (!first) return null;
+  const equations = affinePairElimination(columns[0], columns[1], target);
+  if (!equations) return null;
   const coefficients = vAdd(frame.position(a), vScale(u, first[0]));
   const third = affineCoefficients([frame.vector(e, f)], vSub(coefficients, frame.position(e)));
   if (!third) return null;
@@ -569,7 +683,10 @@ function concurrent(input: SolveInput): SolveOutcome | null {
   const { name, fromScene } = concurrencyPointName(input, meeting);
   const point: Pt = { id: 'affine-concurrent-point', name, position: meeting };
   const nameTex = escapeName(name);
+  const meetingTex = vecToTex(coefficients);
   const centroid = tetrahedronCentroid(frame, input, ends, point);
+  const mixedCentroid = centroid ? undefined : mixedTetrahedronCentroid(frame, input, ends, point);
+  const average = centroid ?? mixedCentroid;
   const cues: Cue[] = [
     ...ends.map(([from, to], index): Cue => ({
       kind: 'segment',
@@ -586,26 +703,41 @@ function concurrent(input: SolveInput): SolveOutcome | null {
       coordinateFrame: 'affine',
       question: tr('Доказательство: отрезки {{0}} пересекаются в одной точке', [ends.map(([from, to]) => label(from, to)).join(', ')]),
       steps: [
-        ...(centroid ? [] : frame.steps()),
+        ...(average ? [] : frame.steps()),
         {
           id: 'affine-concurrent-meeting',
-          ...(centroid ?? {
+          ...(average ?? {
             title: tr('Точка пересечения {{0}} и {{1}}', [label(a, b), label(c, d)]),
             lines: [
-              `${nameTex}=${escapeName(a.name)}+t_1\\,${vectorTex(a, b)}`,
-              `${nameTex}=${escapeName(c.name)}+t_2\\,${vectorTex(c, d)}`,
-              ...affineSystem(columns, target, ['t_1', 't_2']),
+              `${escapeName(a.name)}+t_1\\,${vectorTex(a, b)}=${escapeName(c.name)}+t_2\\,${vectorTex(c, d)}`,
+              ...equations,
               `t_1=${radToTex(first[0])},\\quad t_2=${radToTex(first[1])}`,
-              `${vectorTex(e, point)}=${vecToTex(vSub(coefficients, frame.position(e)))}`,
-              `${vectorTex(e, point)}=${radToTex(third[0])}\\,${vectorTex(e, f)}`,
+              `${nameTex}=${escapeName(a.name)}+${radToTex(first[0])}\\,${vectorTex(a, b)}=${meetingTex}`,
+              `${escapeName(c.name)}+${radToTex(first[1])}\\,${vectorTex(c, d)}=${meetingTex}`,
             ],
             note: tr(
-              'Приравниваем коэффициенты независимых базисных векторов. Система имеет единственное решение, которое проверяем во всех исходных уравнениях пересечения.',
+              'Из двух независимых уравнений находим единственные t₁ и t₂. При подстановке все три координаты совпадают, поэтому прямые пересекаются только в {{0}}.',
+              [displayName(name)],
             ),
           }),
-          cues,
+          cues: average ? [...cues, ...(mixedCentroid?.cues ?? [])] : [cues[0], cues[1], cues[3]],
           ...(fromScene ? {} : { defines: displayName(name) }),
         },
+        ...(average
+          ? []
+          : [{
+              id: 'affine-concurrent-third',
+              title: tr('Отрезок {{0}} проходит через {{1}}', [label(e, f), displayName(name)]),
+              lines: [
+                `t_3=${radToTex(third[0])}\\in\\left(0;\\,1\\right)`,
+                `${escapeName(e.name)}+t_3\\,${vectorTex(e, f)}=${meetingTex}=${nameTex}`,
+              ],
+              note: tr('При этом значении t₃ получаем те же три координаты. Точка {{0}} лежит внутри отрезка {{1}}.', [
+                displayName(name),
+                label(e, f),
+              ]),
+              cues,
+            }]),
         {
           id: 'affine-concurrent-ratios',
           title: tr('В каком отношении {{0}} делит отрезки', [displayName(name)]),
@@ -614,16 +746,24 @@ function concurrent(input: SolveInput): SolveOutcome | null {
                 `0<\\dfrac{3}{4}<1,\\quad 1-\\dfrac{3}{4}=\\dfrac{1}{4}`,
                 ...ends.map(([from, to]) => `${segment(from, point)}:${segment(point, to)}=\\dfrac{3}{4}:\\dfrac{1}{4}=3:1`),
               ]
-            : parameters.flatMap((t, index) => [
-                `0<t_${index + 1}=${radToTex(t)}<1`,
-                `${segment(ends[index][0], point)}:${segment(point, ends[index][1])}=t_${index + 1}:(1-t_${index + 1})=${quotientSubstitutionTex([{ tex: radToTex(t) }], [radToTex(radSub(RAD_ONE, t))])}=${values[index]!.tex}`,
-              ]),
+            : mixedCentroid
+              ? [
+                  `t_1=${radToTex(parameters[0])},\\quad t_2=${radToTex(parameters[1])},\\quad t_3=${radToTex(parameters[2])}`,
+                  't_1,t_2,t_3\\in(0;1)',
+                  ...ends.map(([from, to], i) => ratioAnswerTex(segment(from, point), segment(point, to), values[i]!)),
+                ]
+              : parameters.flatMap((t, index) => [
+                  `0<t_${index + 1}=${radToTex(t)}<1`,
+                  `${segment(ends[index][0], point)}:${segment(point, ends[index][1])}=t_${index + 1}:(1-t_${index + 1})=${quotientSubstitutionTex([{ tex: radToTex(t) }], [radToTex(radSub(RAD_ONE, t))])}=${values[index]!.tex}`,
+                ]),
           note: centroid
             ? tr(
                 'До {{0}} от каждой вершины приходится три четверти отрезка. В среднем {{0}} все четыре вершины имеют положительный вес, поэтому {{0}} внутри тетраэдра, вне прямой ребра {{1}}. Значит, прямые {{2}} и {{3}} различны и пересекаются только в {{0}}.',
                 [displayName(name), label(a, c), label(a, b), label(c, d)],
               )
-            : tr('Параметр t задаёт долю отрезка от первого конца до точки пересечения; оставшаяся доля равна 1 − t.'),
+            : mixedCentroid
+              ? tr('Точка пересечения лежит внутри всех трёх отрезков, поскольку параметры между 0 и 1. Отношения частей равны t : (1 − t).')
+              : tr('Параметр t задаёт долю отрезка от первого конца до точки пересечения; оставшаяся доля равна 1 − t.'),
           cues,
         },
       ],

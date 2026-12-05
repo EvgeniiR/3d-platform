@@ -6,6 +6,9 @@ import { SYMBOL_SCALE } from '../../math/dimension';
 import { displayName, lengthAnswer, rootValue } from '../../math/format';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
+import { addPoint } from '../../model/sceneObjects';
+import { templateScene } from '../../test/scenes';
+import { parseExact } from '../../math/parse';
 import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
 import { NOTE_BUDGET } from '../types';
 import { solvePreparedPointPlane, type PointPlaneOutcome } from './solve';
@@ -86,6 +89,34 @@ describe('checked point-plane mathematical templates', () => {
     },
     60_000,
   );
+
+  it.each(['-1/2', '1/3', '2/3', '3/2'])('uses the full tetrahedron for a plane named through a point on its base line: %s', (t) => {
+    const scene = addPoint(templateScene('box', { a: '3', b: '4', c: '12' }), {
+      name: 'K',
+      role: 'aux',
+      def: { kind: 'on-line', a: 'B', b: 'D', t },
+    }).scene;
+    const prepared = preparePointPlane({
+      ...assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['A'], plane: ['B', 'K', 'A1'] } }),
+      method: 'volume',
+    });
+    if (prepared.status !== 'ready') throw Error(prepared.reason);
+    const result = solvePreparedPointPlane(prepared, { rules: POINT_PLANE_RULES });
+    expect(result.status).toBe('proved');
+    if (result.status !== 'proved') throw Error(result.status);
+    expect(result.squared).toEqual(parseExact('72/13'));
+    const applications = result.checkedProof.applications;
+    expect(applications.find(({ rule }) => rule === 'distance.from-volume')?.binding).toMatchObject({ base: ['B', 'D', 'A1'] });
+    expect(applications.find(({ rule }) => rule === 'area.projected-right-triangle')?.binding).toMatchObject({
+      vertex: 'A1',
+      projection: 'A',
+    });
+    expect(applications.some(({ rule }) => ['area.heron', 'volume.affine-scale'].includes(rule))).toBe(false);
+    const membership = result.solution.steps.find(({ note }) => note?.includes('Прямые BK и BD совпадают'));
+    expect(membership?.cues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'plane', label: 'BKA₁' })]));
+    expect(result.solution.steps.some(({ cues }) => cues.some((cue) => cue.kind === 'segment' && cue.label === 'A₁H'))).toBe(true);
+    expect(result.derivation.gaps).toEqual([]);
+  });
 
   it('refuses to render a proof under a different semantic target', () => {
     const result = proof('school-pyramid4-centre-face-distance');

@@ -48,6 +48,23 @@ const reviewedCeiling = (reference: (typeof references)[number]) =>
       ? 8
       : reference.teacherSteps.length + 1;
 describe('retained section classifications through the enabled public boundary', () => {
+  it.each([
+    ['supplement1-cube-kind-klc1', 'pentagon', 'The half turn between parallel sides', '\\triangle XBP_{2}\\sim\\triangle XCC_{1}', ['XB', 'XC', 'CC₁']],
+    ['supplement1-cube-kind-bdm', 'isosceles triangle', 'share leg CM', 'BM=DM', ['CB', 'CD', 'MC']],
+  ] as const)('classifies %s through the traced geometry', (task, kind, reason, equation, segments) => {
+    setAppLocale('en');
+    const { input } = libraryInput(findLibraryTask(task)!);
+    const result = solve('section-kind', { ...input, method: 'traces' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.diagnostics?.kind).toBe('semantic-proof');
+    expect(result.solution.answerText).toContain(kind);
+    expect(result.solution.steps.at(-1)?.note).toContain(reason);
+    const proof = result.solution.steps.find(({ lines }) => lines.some((line) => line.includes(equation)));
+    expect(proof).toBeDefined();
+    const cues = proof?.cues.flatMap((cue) => cue.kind === 'segment' ? [cue.label] : []);
+    expect(cues).toEqual(expect.arrayContaining([...segments]));
+    expect(result.solution.steps.flatMap(({ lines }) => lines).join(' ')).not.toMatch(/k_\{|\)\^2/);
+  });
   it('constructs a face-parallel pyramid section and transfers its equal sides by one dilation', () => {
     const { input } = libraryInput(findLibraryTask('supplement1-pyramid-kind-parallel-sab')!);
     for (const locale of ['ru', 'en'] as const) {
@@ -62,6 +79,29 @@ describe('retained section classifications through the enabled public boundary',
       expect(notes).toContain('2/3');
       expect(outcome.solution.steps).toHaveLength(3);
       if (locale === 'en') expect(notes).not.toMatch(/[А-Яа-яЁё]/);
+    }
+  }, 30_000);
+  it('proves the trapezoid legs congruent from corresponding lateral cuts', () => {
+    const task = findLibraryTask('supplement1-pyramid-kind-abk')!;
+    for (const [lengths, locale] of [
+      [['1', '2'], 'ru'],
+      [['2', '3'], 'en'],
+    ] as const) {
+      setAppLocale(locale);
+      const { input } = libraryInput({
+        ...task,
+        extras: [{ name: 'K', def: { kind: 'ratio', a: 'S', b: 'C', m: lengths[0], n: lengths[1] } }],
+      });
+      const outcome = solveSection({ ...input, method: 'traces', chapter: 'polyhedra' }, 'section-kind');
+      expect(outcome.status).toBe('proved');
+      if (outcome.status !== 'proved') return;
+      const rules = outcome.proof.applications.map((app) => app.rule);
+      expect(outcome.sectionKind).toBe('isosceles-trapezoid');
+      expect(rules).toContain('section.congruent-cevians');
+      expect(rules).not.toContain('metric.affine-length');
+      expect(outcome.solution.steps.some((step) => step.note?.includes(locale === 'ru' ? 'углу между ними' : 'congruent by SAS'))).toBe(
+        true,
+      );
     }
   }, 30_000);
   it('groups the complement of a radical edge share in the face trace', () => {

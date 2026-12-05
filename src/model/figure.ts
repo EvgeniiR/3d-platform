@@ -241,7 +241,7 @@ export function describeFacesMismatch(declared: readonly string[][], faces: read
  * patches — and "is this segment an edge", which decides both the word used for
  * it and whether drawing over it creates anything at all.
  */
-export function faceBoundaryEdges(faces: readonly FigureFace[]): [string, string][] {
+export function faceBoundaryEdges(faces: readonly { ids: readonly string[] }[]): [string, string][] {
   const seen = new Set<string>();
   const edges: [string, string][] = [];
   for (const face of faces) {
@@ -258,7 +258,7 @@ export function faceBoundaryEdges(faces: readonly FigureFace[]): [string, string
 }
 
 /** The same edges as keys, for callers that only ask "is this pair an edge". */
-export function topologyEdgeKeys(faces: readonly FigureFace[]): Set<string> {
+export function topologyEdgeKeys(faces: readonly { ids: readonly string[] }[]): Set<string> {
   return new Set(faceBoundaryEdges(faces).map(([a, b]) => (a < b ? `${a}|${b}` : `${b}|${a}`)));
 }
 

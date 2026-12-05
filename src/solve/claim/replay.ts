@@ -99,7 +99,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'body.prism':
       return [...binding.base, ...binding.top, ...plane(binding.basePlane)];
     case 'body.regular-tetrahedron':
-      return binding.vertices;
+      return [...new Set([...binding.vertices, ...(binding.squareFaces?.flat() ?? [])])];
     case 'body.pyramid':
       return [...binding.base, binding.apex, binding.foot, ...plane(binding.basePlane)];
     case 'classification.cube-equator':
@@ -177,6 +177,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.equator, ...binding.poles, binding.centre, ...plane(binding.plane)];
     case 'incidence.convex-triangle':
       return binding.triangle;
+    case 'area.projected-right-triangle':
+      return [...binding.triangle, binding.projection, binding.foot, ...plane(binding.plane)];
     case 'area.triangle-homothety':
     case 'section.area-homothety':
       return [binding.apex, ...binding.first, ...binding.second];
@@ -215,8 +217,10 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.triangle, ...plane(binding.plane)];
     case 'projection.division':
       return [binding.point, binding.a, binding.b, binding.foot, binding.firstFoot, binding.secondFoot, ...plane(binding.plane)];
+    case 'metric.altitude-sine':
+      return [binding.point, binding.foot, binding.at, binding.reference, ...binding.line];
     case 'metric.right-triangle-offset-altitude':
-      return [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? [])];
+      return [binding.point, binding.a, binding.b, binding.right, binding.foot, ...(binding.carrier ?? []), ...(binding.legCarrier ?? [])];
     case 'section.rhombus-diagonals':
     case 'section.area-parallelogram':
     case 'section.area-perpendicular-diagonals':
@@ -394,6 +398,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, ...binding.projected, ...plane(binding.first), ...plane(binding.second)];
     case 'section.area-goal':
       return [...binding.cycle, ...plane(binding.plane)];
+    case 'section.hexagonal-prism-midlevel':
+      return [...binding.base, ...binding.upper, ...binding.midpoints, ...plane(binding.basePlane), ...plane(binding.plane)];
     case 'section.cube-midpoint-chords':
     case 'section.kind-goal':
       return [...binding.cycle, ...plane(binding.plane)];
@@ -411,6 +417,10 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, binding.a, binding.b];
     case 'metric.translation-length':
       return [binding.point, binding.origin, binding.from, binding.to, binding.vertex, binding.midpoint];
+    case 'metric.congruent-corner-cuts':
+      return [...binding.carriers.flat(), ...binding.chords.flat()];
+    case 'metric.equilateral-cevians':
+      return [binding.point, ...binding.base, ...binding.apexes];
     case 'metric.affine-length':
       return [binding.point, binding.a, binding.b, binding.vertex];
     case 'metric.isosceles-altitude':
@@ -545,6 +555,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'square.midpoint-radius':
       return [...binding.square, binding.centre, binding.midpoint];
     case 'pyramid.face-apothem':
+      return [binding.apex, binding.midpoint, ...binding.side, ...(binding.centre ? [binding.centre] : [])];
     case 'pyramid.stated-apothem':
       return [binding.apex, binding.midpoint, ...binding.side];
     case 'pyramid.apothem-height':
@@ -561,6 +572,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.point, ...binding.line, ...plane(binding.plane)];
     case 'perpendicular.plane-direction':
       return [...binding.normal, ...binding.line, ...plane(binding.plane)];
+    case 'perpendicular.bisector-plane':
+      return [...binding.ends, binding.midpoint, ...binding.witnesses, ...plane(binding.plane)];
     case 'perpendicular.two-directions':
       return [...binding.line, ...binding.first, ...binding.second, binding.intersection, ...plane(binding.plane)];
     case 'construction.foot-line':
@@ -594,6 +607,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.cycle, binding.centre, ...(binding.medianMidpoint ? [binding.medianMidpoint] : [])];
     case 'regular.radius':
       return [...binding.cycle, binding.centre, binding.vertex, ...(binding.sideMidpoint ? [binding.sideMidpoint] : [])];
+    case 'regular.hexagon-short-chords':
+      return [...binding.cycle, binding.start];
     case 'regular.side-altitude':
       return [...binding.cycle, binding.vertex, ...binding.side, binding.foot];
     case 'pyramid.height-direction':
@@ -619,6 +634,7 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
     case 'area.right-triangle':
       return [...binding.triangle, binding.rightVertex];
     case 'area.equilateral':
+    case 'area.isosceles':
     case 'area.heron':
       return binding.triangle;
     case 'area.edge-scale':

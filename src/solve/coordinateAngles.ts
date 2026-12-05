@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
 
 import { footOnPlane, type Plane } from '../geometry/section';
 import { RAD_ZERO, type Rad, radAbs, radDiv, radIsOne, radIsZero, radNeg, radSign } from '../math/rad';
-import { radToTex, valueInContextTex, vecToTex, displayName } from '../math/format';
+import { radToTex, valueInContextTex, vecToTex, displayName, escapeName } from '../math/format';
 import { type V3, vAdd, vDot, vIsZero, vScale, vSub, vCentroid, vEq } from '../math/vec3';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
@@ -16,6 +16,7 @@ import {
   divideByRoot,
   dotSubstitutionLines,
   equalityChainTex,
+  freshPointName,
   lengthDerivation,
   productOfLengths,
   vectorTex,
@@ -468,12 +469,17 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
   const planeB: Plane = { point: p2.position, normal: second.normal };
   const steps: SolutionStep[] = coordinateSteps(input, [p1, q1, r1, p2, q2, r2]);
 
+  const planeName = (...points: Pt[]) => points.map(({ name }) => displayName(name)).join('');
+  const planeCueA: Cue = { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a', label: planeName(p1, q1, r1) };
+  const planeCueB: Cue = { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b', label: planeName(p2, q2, r2) };
+  const directions = (from: Pt, q: Pt, r: Pt, color: Cue['color']): Cue[] =>
+    [q, r].map((to) => ({ kind: 'vector', from: from.position, to: to.position, color, label: planeName(from, to) }));
   const firstCues: Cue[] = [
-    { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
+    planeCueA,
     { kind: 'vector', from: p1.position, to: arrowTip(p1.position, first.normal, input.allPoints), color: 'a', label: 'n₁' },
   ];
   const secondCues: Cue[] = [
-    { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
+    planeCueB,
     { kind: 'vector', from: p2.position, to: arrowTip(p2.position, second.normal, input.allPoints), color: 'b', label: 'n₂' },
   ];
 
@@ -487,7 +493,7 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
       ...first.lines,
     ],
     note: first.note,
-    cues: firstCues,
+    cues: [...firstCues, ...(first.coordinatePlane ? [] : directions(p1, q1, r1, 'a'))],
   });
 
   steps.push({
@@ -500,7 +506,7 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
       ...second.lines,
     ],
     note: second.note,
-    cues: secondCues,
+    cues: [...secondCues, ...(second.coordinatePlane ? [] : directions(p2, q2, r2, 'b'))],
   });
 
   const dot = vDot(first.normal, second.normal);
@@ -509,8 +515,8 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
     const tip1 = arrowTip(anchor, first.normal, input.allPoints);
     const tip2 = arrowTip(anchor, second.normal, input.allPoints);
     const closing: Cue[] = [
-      firstCues[0],
-      secondCues[0],
+      planeCueA,
+      planeCueB,
       { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
       { kind: 'vector', from: anchor, to: tip2, color: 'b', label: 'n₂' },
       { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
@@ -575,17 +581,19 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
       ...conversionLines('arccos', cos),
     ],
     note:
-      tr('Угол между плоскостями не больше 90°. ') +
+      tr('Для угла между плоскостями берём угол между нормалями не больше 90°. ') +
       (parallelPlanes ? tr('Косинус равен 1: нормали коллинеарны, плоскости параллельны или совпадают, угол равен 0°. ') : '') +
       (chosen.reversed
         ? tr(
             'Скалярное произведение отрицательно: вместо n₂ берём противоположную нормаль −n₂ — она перпендикулярна той же плоскости; угол φ между n₁ и −n₂ соответствует модулю в формуле.',
           )
-        : tr('Нормали перенесены к общему началу; угол φ между ними равен углу между плоскостями.')) +
+        : tr(
+            'Скалярное произведение положительно. Переносим нормали к общему началу и отмечаем угол φ не больше 90°, равный углу между плоскостями.',
+          )) +
       conversionNote('arccos', cos),
     cues: [
-      { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
-      { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
+      planeCueA,
+      planeCueB,
       { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
       { kind: 'vector', from: anchor, to: tip2, color: 'b', label: secondNormalLabel },
       { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
@@ -607,8 +615,8 @@ export function solveAnglePlanes(input: SolveInput): SolveOutcome {
       steps,
       answerTex: `\\varphi = ${angle.tex}`,
       cues: [
-        { kind: 'plane', plane: planeA, outline: planeOutline(p1, q1, r1), color: 'a' },
-        { kind: 'plane', plane: planeB, outline: planeOutline(p2, q2, r2), color: 'b' },
+        planeCueA,
+        planeCueB,
         { kind: 'vector', from: anchor, to: tip1, color: 'a', label: 'n₁' },
         { kind: 'vector', from: anchor, to: tip2, color: 'b', label: secondNormalLabel },
         { kind: 'angle', at: anchor, toward1: tip1, toward2: tip2, color: 'result', label: 'φ' },
@@ -664,8 +672,69 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
   const edgeCue: Cue = { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: edgeName };
   const firstHalf: Cue = { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true };
   const secondHalf: Cue = { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true };
+  const exactFeet = u.k !== null && v.k !== null && u.foot !== null && v.foot !== null;
+  let separatedFeet: { feet: [Pt, Pt]; anchor: Pt; definedPoints: string[] } | undefined;
+  if (!axis && u.foot && v.foot && !vEq(u.foot, v.foot)) {
+    const known = [...points, ...(input.allPoints ?? [])];
+    const definedPoints: string[] = [];
+    const foot = (position: V3): Pt => {
+      const existing = known.find((point) => vEq(point.position, position));
+      if (existing) return existing;
+      const name = freshPointName(known, ['H', 'H1', 'H2']);
+      const point = { name, id: 'dihedral-foot-' + name, position };
+      known.push(point);
+      definedPoints.push(displayName(name));
+      return point;
+    };
+    const feet: [Pt, Pt] = [foot(u.foot), foot(v.foot)];
+    const anchor = [m, n].find((point) => feet.includes(point)) ?? feet[0];
+    separatedFeet = { feet, anchor, definedPoints };
+  }
+  const rayAnchor = separatedFeet?.anchor;
+  const anchor = rayAnchor?.position ?? (axis ? m.position : (u.foot ?? m.position));
+  const uTip = vAdd(anchor, u.vector);
+  const vTip = vAdd(anchor, v.vector);
+  const rayOrigin: Cue[] = rayAnchor
+    ? [{ kind: 'point', at: rayAnchor.position, label: displayName(rayAnchor.name), color: 'aux', keepMarkerClear: true }]
+    : [];
 
-  if (!axis)
+  if (separatedFeet) {
+    const { feet, definedPoints } = separatedFeet;
+    const normalLeg = (foot: Pt, point: Pt, color: 'a' | 'b'): Cue => ({
+      kind: 'segment',
+      from: foot.position,
+      to: point.position,
+      label: displayName(foot.name) + displayName(point.name),
+      color,
+    });
+    const along = vectorTex(m, n);
+    const projection = (foot: Pt, point: Pt, share: Rad): string[] => {
+      const t = `t_{${escapeName(point.name)}}`;
+      const factor = `${t}=\\dfrac{${vectorTex(m, point)}\\cdot${along}}{\\left|${along}\\right|^2}=${radToTex(share)}`;
+      const footName = escapeName(foot.name);
+      if (foot === m || foot === n)
+        return [`${factor},\\quad \\operatorname{proj}_{${escapeName(m.name)}${escapeName(n.name)}}${escapeName(point.name)}=${footName}`];
+      return [factor, `${footName}=${escapeName(m.name)}+${t}\\cdot${along}=${vecToTex(foot.position)}`];
+    };
+    steps.push({
+      id: 'edge-and-face-points',
+      title: tr('Основания перпендикуляров к ребру'),
+      lines: [vectorLine(m, n, edge), ...projection(feet[0], first, u.k!), ...projection(feet[1], second, v.k!)],
+      note: tr(
+        'Опускаем из {{0}} и {{1}} перпендикуляры на прямую {{2}}. Найдём их основания {{3}} и {{4}}, проектируя векторы из {{5}} на направление ребра.',
+        [displayName(first.name), displayName(second.name), edgeName, ...feet.map((f) => displayName(f.name)), displayName(m.name)],
+      ),
+      ...(definedPoints.length ? { definedPoints } : {}),
+      cues: [
+        edgeCue,
+        firstHalf,
+        secondHalf,
+        normalLeg(feet[0], first, 'a'),
+        normalLeg(feet[1], second, 'b'),
+        ...feet.map((f): Cue => ({ kind: 'point', at: f.position, label: displayName(f.name), color: 'aux', keepMarkerClear: true })),
+      ],
+    });
+  } else if (!axis)
     steps.push({
       id: 'edge-and-face-points',
       title: tr('Ребро и точки в гранях'),
@@ -678,7 +747,6 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
       cues: [edgeCue, firstHalf, secondHalf],
     });
 
-  const exactFeet = u.k !== null && v.k !== null && u.foot !== null && v.foot !== null;
   const perpendicularLines: string[] = [];
   if (axis) {
     perpendicularLines.push(
@@ -686,6 +754,12 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
       `${axis} = ${radToTex(m.position[axis])}`,
       `\\vec{u} = ${vecToTex(u.vector)}`,
       `\\vec{v} = ${vecToTex(v.vector)}`,
+      '\\varphi=\\angle(\\vec{u},\\vec{v})',
+    );
+  } else if (separatedFeet) {
+    perpendicularLines.push(
+      `\\vec{u}=${vectorTex(separatedFeet.feet[0], first)}=${vecToTex(u.vector)}`,
+      `\\vec{v}=${vectorTex(separatedFeet.feet[1], second)}=${vecToTex(v.vector)}`,
       '\\varphi=\\angle(\\vec{u},\\vec{v})',
     );
   } else if (exactFeet) {
@@ -705,10 +779,6 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
     perpendicularLines.push(`\\vec{u} = ${vecToTex(u.vector)}`, `\\vec{v} = ${vecToTex(v.vector)}`);
   }
 
-  const anchor = axis ? m.position : (u.foot ?? m.position);
-  const uTip = vAdd(anchor, u.vector);
-  const vTip = vAdd(anchor, v.vector);
-
   steps.push({
     id: 'perpendiculars',
     title: axis ? tr('Сечение, перпендикулярное ребру') : tr('Перпендикуляры к ребру'),
@@ -718,13 +788,19 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
           '{{0}} ∥ O{{1}}. Проекции {{2}} и {{3}} вдоль ребра на плоскость через {{4}} остаются в своих полуплоскостях. Векторы из {{4}} к проекциям образуют линейный угол.',
           [edgeName, axis, displayName(first.name), displayName(second.name), displayName(m.name)],
         )
-      : (exactFeet
-          ? tr('Из вектора убираем составляющую вдоль ребра — остаётся перпендикуляр к ребру, лежащий в грани.')
-          : tr('Взяты векторы, пропорциональные перпендикулярам: угол между ними тот же.')) +
-        tr(' Каждый вектор направлен от ребра в свою грань.'),
+      : rayAnchor
+        ? tr(
+            'Переносим оба вектора вдоль ребра к общему началу {{0}}. Перенос сохраняет каждую полуплоскость. Теперь оба луча лежат в одном перпендикулярном сечении и образуют линейный угол.',
+            [displayName(rayAnchor.name)],
+          )
+        : (exactFeet
+            ? tr('Из вектора убираем составляющую вдоль ребра — остаётся перпендикуляр к ребру, лежащий в грани.')
+            : tr('Взяты векторы, пропорциональные перпендикулярам: угол между ними тот же.')) +
+          tr(' Каждый вектор направлен от ребра в свою грань.'),
     cues: [
       edgeCue,
       ...(axis ? [firstHalf, secondHalf] : []),
+      ...rayOrigin,
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
     ],
@@ -736,6 +812,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
       { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
       { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true },
       { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true },
+      ...rayOrigin,
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
       { kind: 'angle', at: anchor, toward1: uTip, toward2: vTip, color: 'result', label: 'φ' },
@@ -803,6 +880,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
               : tr('Косинус положительный — угол острый.')) +
       conversionNote('arccos', cos),
     cues: [
+      ...(rayAnchor ? [edgeCue, ...rayOrigin] : []),
       { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
       { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
       { kind: 'angle', at: anchor, toward1: uTip, toward2: vTip, color: 'result', label: 'φ' },
@@ -825,6 +903,7 @@ export function solveDihedralEdge(input: SolveInput): SolveOutcome {
         { kind: 'segment', from: m.position, to: n.position, color: 'aux', label: `${displayName(m.name)}${displayName(n.name)}` },
         { kind: 'polygon', points: [m.position, n.position, first.position], color: 'a', filled: true },
         { kind: 'polygon', points: [m.position, n.position, second.position], color: 'b', filled: true },
+        ...rayOrigin,
         { kind: 'vector', from: anchor, to: uTip, color: 'a', label: 'u' },
         { kind: 'vector', from: anchor, to: vTip, color: 'b', label: 'v' },
         { kind: 'angle', at: anchor, toward1: uTip, toward2: vTip, color: 'result', label: 'φ' },

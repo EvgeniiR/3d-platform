@@ -3,13 +3,15 @@ import { radToPlain } from '../../math/format';
 import { RAD_ONE, radEq, radFromRat, radSign, radSub } from '../../math/rad';
 import { rat } from '../../math/rational';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
-import type { EvidenceRef, LineRef } from './types';
+import type { EvidenceRef, LineRef, RuleBinding, Square } from './types';
 import { fitsNote } from '../types';
 
 interface Names {
   plain(ids: readonly string[]): string;
   plainPlane(id: string): string;
 }
+
+const sameLine = (first: LineRef, second: LineRef) => first.every((point) => second.includes(point));
 
 /** The checked common-midpoint theorem already gives the unique meeting of the diagonals. */
 export function diagonalIntersectionReading(
@@ -20,12 +22,11 @@ export function diagonalIntersectionReading(
 ) {
   const target = root && inferences.get(root.app)?.binding;
   if (target?.kind !== 'position.intersection' || !root) return;
-  const same = (first: LineRef, second: LineRef) => first.every((point) => second.includes(point));
   const diagonals = [...inferences.values()].find(({ binding }) => {
     if (binding.kind !== 'section.diagonal-midpoints' || binding.point !== target.point) return false;
     const first: LineRef = [binding.cycle[0], binding.cycle[2]];
     const second: LineRef = [binding.cycle[1], binding.cycle[3]];
-    return (same(first, target.first) && same(second, target.second)) || (same(first, target.second) && same(second, target.first));
+    return (sameLine(first, target.first) && sameLine(second, target.second)) || (sameLine(first, target.second) && sameLine(second, target.first));
   });
   if (diagonals?.binding.kind !== 'section.diagonal-midpoints') return;
   const { first, second, point } = target;
@@ -71,6 +72,65 @@ export function diagonalIntersectionReading(
   };
 }
 
+function concurrencyDiagonals(root: SemanticInference, inferences: ReadonlyMap<string, SemanticInference>) {
+  if (root.binding.kind !== 'position.concurrent') return;
+  const { point, segments: [first, second] } = root.binding;
+  for (const { evidence } of root.premises.slice(0, 2)) {
+    const binding = inferences.get(evidence.app)?.binding;
+    if (binding?.kind !== 'section.diagonal-midpoints' || binding.point !== point) continue;
+    const [a, b, c, d] = binding.cycle;
+    if ((sameLine([a, c], first) && sameLine([b, d], second)) || (sameLine([a, c], second) && sameLine([b, d], first)))
+      return binding.cycle;
+  }
+}
+
+function concurrencyNote(binding: Extract<RuleBinding, { kind: 'position.concurrent' }>, names: Names, cycle: Square | undefined) {
+  const [first, second, third] = binding.segments.map(names.plain);
+  const point = names.plain([binding.point]);
+  return cycle
+    ? tr('Диагонали {{0}} и {{1}} параллелограмма {{2}} пересекаются только в {{3}}. Отрезок {{4}} тоже проходит через {{3}}.', [
+        first,
+        second,
+        names.plain(cycle),
+        point,
+        third,
+      ])
+    : tr('Непараллельные прямые {{0}} и {{1}} пересекаются только в {{2}}. Эта точка лежит внутри всех трёх отрезков.', [
+        first,
+        second,
+        point,
+      ]);
+}
+
+const CONCURRENCY_DIAGONAL_GUARDS = new Set([
+  'incidence.affine',
+  'incidence.definition',
+  'incidence.replace-collinear',
+  'section.collinear-directions',
+  'section.noncollinear',
+  'section.nonparallel',
+  'section.nonparallel-transfer',
+]);
+
+/** A checked diagonal premise explains the uniqueness guards of the closing concurrency paragraph. */
+export function concurrencyDiagonalReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  root: SemanticInference | undefined,
+  names: Names & { line(ids: LineRef): string; tex(id: string): string },
+) {
+  if (root?.binding.kind !== 'position.concurrent' || !node.owners.includes(root.owner) || node.introductions.length) return;
+  if (node.inferences.some(({ owner, rule }) => owner !== root.owner && !CONCURRENCY_DIAGONAL_GUARDS.has(rule))) return;
+  const cycle = concurrencyDiagonals(root, inferences);
+  if (!cycle) return;
+  const { segments, point } = root.binding;
+  return {
+    title: tr('Общая точка трёх отрезков'),
+    lines: [`${segments.map(names.line).join('\\cap ')}=\\{${names.tex(point)}\\}`],
+    note: concurrencyNote(root.binding, names, cycle),
+  };
+}
+
 /** Recover a line actually contained in the plane from the two common ways of proving its direction. */
 function carrierPair(direction: SemanticInference, plane: string, inferences: ReadonlyMap<string, SemanticInference>) {
   const b = direction.binding;
@@ -91,12 +151,39 @@ function carrierPair(direction: SemanticInference, plane: string, inferences: Re
   return first && second && first.some((id) => second.includes(id)) ? ([first, second] as const) : undefined;
 }
 
+/** Name opposite diagonals when their direction contributes to a strict line comparison. */
+export function positionBoxDiagonals(
+  inference: SemanticInference,
+  root: SemanticInference | undefined,
+  inferences: ReadonlyMap<string, SemanticInference>,
+) {
+  if (root?.binding.kind !== 'position.parallel-lines' || !inference.boxFaceDiagonals) return;
+  for (const consumer of inferences.values())
+    if (consumer.premises.some(({ claim, evidence }) => claim.kind === 'parallel-directions' && evidence.app === inference.owner))
+      return inference.boxFaceDiagonals;
+}
+
 /** A theorem sentence may state its own routine premises; the board still carries their evidence. */
 export function positionPremiseInNote(
   producer: SemanticInference,
   paragraph: readonly SemanticInference[],
   inferences: ReadonlyMap<string, SemanticInference>,
+  root: SemanticInference | undefined,
 ) {
+  if (producer.binding.kind === 'definition.box')
+    return (
+      producer.conclusions.length > 0 &&
+      producer.conclusions.every((ref) =>
+        paragraph.some(
+          (consumer) =>
+            positionBoxDiagonals(consumer, root, inferences) &&
+            consumer.premises.some(
+              ({ claim, evidence }) =>
+                claim.kind === 'equal-directed-segments' && evidence.app === ref.app && evidence.output === ref.output,
+            ),
+        ),
+      )
+    );
   if (!['position.native-outside', 'incidence.line-in-plane', 'position.plane-directions'].includes(producer.rule)) return false;
   return paragraph.some((consumer) => {
     if (producer.binding.kind === 'incidence.line-in-plane' && consumer.binding.kind === 'position.parallel-planes') {
@@ -131,6 +218,8 @@ export function positionJustification(
   const { plain, plainPlane } = names;
   const point = (id: string) => plain([id]);
   switch (b.kind) {
+    case 'position.concurrent':
+      return concurrencyNote(b, names, concurrencyDiagonals(inference, inferences));
     case 'position.prism-base-planes':
       return tr('Плоскости оснований призмы ({{0}}) и ({{1}}) различны и параллельны.', [plainPlane(b.first), plainPlane(b.second)]);
     case 'incidence.line-in-plane': {
@@ -197,7 +286,7 @@ export function positionJustification(
         ) {
           const edge = plain([sideVertex, vertex]);
           const conclusion = tr(
-            'В треугольнике {{0}} точка {{1}} лежит на {{2}} и отлична от {{3}}, поэтому {{4}} пересекает {{5}} только в {{6}}. Точка {{7}} лежит на {{5}} и отлична от {{6}}, значит, {{7}} ∉ {{4}}. Прямая {{8}} пересекает ({{9}}) только в {{7}}, а {{4}} лежит в этой плоскости. Следовательно, {{8}} и {{4}} скрещиваются.',
+            'В треугольнике {{0}} точка {{1}} лежит на {{2}} и отлична от {{3}}, поэтому {{4}} пересекает {{5}} только в {{6}}. Так как {{7}} ∈ {{5}} и {{7}} ≠ {{6}}, {{7}} ∉ {{4}}. {{8}} пересекает ({{9}}) только в {{7}}, а {{4}} лежит в этой плоскости. Параллель к {{4}} через {{7}} тоже лежит в ней, поэтому прямые скрещиваются.',
             [
               plain(side.triangle),
               point(through),

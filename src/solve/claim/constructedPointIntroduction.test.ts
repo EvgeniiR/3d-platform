@@ -59,8 +59,14 @@ const CASES = [
       },
       {
         point: 'K',
-        ru: ['Пересечение MX с ребром AC даёт искомую точку K.'],
-        en: ['Line MX meets edge AC at the required point K.'],
+        ru: [
+          'Прямая XM пересекает треугольник во внутренней точке стороны BC.',
+          'Она встречает прямую BA вне стороны, поэтому вторая граничная точка K лежит внутри стороны AC.',
+        ],
+        en: [
+          'Line XM crosses the triangle at an interior point of side BC.',
+          'It meets line BA outside its side, so the other boundary point K lies inside side AC.',
+        ],
       },
     ],
   },
@@ -70,10 +76,14 @@ const CASES = [
     definitions: [
       {
         point: 'X',
-        ru: ['Пусть X — точка прямой CC₁, для которой BX ∥ NK.'],
-        en: ['Let X be the point of the line CC₁ with BX ∥ NK.'],
+        ru: ['параллель к NK через B пересекает CC₁ в X.'],
+        en: ['The parallel to NK through B therefore meets the line CC₁ at X.'],
       },
-      lineIntersection('L', 'MX', 'CA'),
+      {
+        point: 'L',
+        ru: ['MX пересекает отрезок AC в L.'],
+        en: ['MX crosses segment AC at L.'],
+      },
     ],
   },
 ] as const;
@@ -140,8 +150,8 @@ it('states the share of a point that divides a segment as a ratio, an exterior s
 
 it('derives the foot of a perpendicular by the cosine rule before Pythagoras in the distance from a point to a line', () => {
   const expected = {
-    ru: 'По теореме косинусов B₁H/B₁D₁ = |AB₁² + B₁D₁² − AD₁²|/(2·B₁D₁²). По теореме Пифагора AH² = AB₁² − B₁H².',
-    en: 'By the law of cosines, B₁H/B₁D₁ = |AB₁² + B₁D₁² − AD₁²|/(2·B₁D₁²). By the Pythagorean theorem, AH² = AB₁² − B₁H².',
+    ru: ['По теореме косинусов в треугольнике AB₁D₁', 'квадрат длины проекции B₁A на B₁D₁.', 'По теореме Пифагора вычитаем'],
+    en: ['Use the cosine rule in triangle AB₁D₁', 'the squared projection length of B₁A onto B₁D₁.', 'By Pythagoras, subtract'],
   };
   for (const locale of ['ru', 'en'] as const) {
     setAppLocale(locale);
@@ -151,9 +161,11 @@ it('derives the foot of a perpendicular by the cosine rule before Pythagoras in 
       ...assembleSolveInput({ scene, slots: { point: ['A'], line: ['B1', 'D1'] } }),
       method: 'synthetic',
     });
-    if (!out.ok) throw Error('Expected a checked argument');
-    const notes = out.solution.steps.map((step) => step.note ?? '');
-    expect(notes.some((note) => note.includes(expected[locale]))).toBe(true);
+    if (!out.ok || out.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked argument');
+    expect(out.diagnostics.proof.applications.some((app) => app.rule === 'metric.foot-line-lengths')).toBe(true);
+    const projection = out.solution.steps.find((step) => step.note?.includes(expected[locale][0]));
+    for (const clause of expected[locale]) expect(projection?.note).toContain(clause);
+    expect(projection?.lines.some((line) => line.startsWith('\\left(B_{1}H\\right)^2='))).toBe(true);
   }
 });
 

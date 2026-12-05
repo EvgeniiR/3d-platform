@@ -34,24 +34,38 @@ import {
   type SolveOutcome,
 } from './types';
 import { constructedSection, contactPlace, sectionKindSteps } from './sectionKind';
+import { coordinatePyramidChordSteps } from './coordinatePyramidChord';
 import {
   constructedPair,
   pairCues,
   pairLabels,
   pairPlaneStep,
   parallelPlanesStep,
+  parallelSectionCoordinateSteps,
   parallelSectionsGate,
   recoloured,
+  reflectedPairStep,
   retinted,
 } from './parallelSections';
-import { sectionCoordinatePoints, sectionCoordinateSteps } from './sectionCoordinates';
+import {
+  axisTrapezoidAreaStep,
+  compactCoordinateSection,
+  regularPyramidRadialArea,
+  sectionCoordinatePoints,
+  sectionCoordinateSteps,
+  tetrahedronLevelSection,
+  trapezoidAreaFromPlaneProduct,
+} from './sectionCoordinates';
 import { coordinateSteps } from './constructedPoints';
 import { cuttingPlaneStep, planeOutline } from './planeSteps';
 import { planeOfSlot } from './givenPlane';
 import { planeLabel, sectionInNamedOrder } from './planeNames';
 import { roundSectionRoute, sectionCenterName } from './roundSectionProof';
+import { lookAcross } from './stepViews';
 import { roundAxialAreaLines, roundCircleRadiusSteps, roundSectionAreaTex, roundSectionPlaneStep } from './roundSectionDerivation';
 import { circleRadiusWitness } from './roundSectionWitnesses';
+import { STEP_ROW_LIMIT } from './claim/stepRows';
+import { membership, readFaces } from './traceFaces';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 
@@ -73,7 +87,7 @@ export function solveSection(input: SolveInput): SolveOutcome {
     };
   }
   const operations = new CoordinateOperations(input);
-  const head = figureSectionHead(input, given, undefined, operations);
+  const head = figureSectionHead(input, given, undefined, operations, 'area');
   if (!head.ok) return head;
   const { plane, section, cutting, steps, opening, context } = head;
   const { area } = section;
@@ -151,12 +165,20 @@ export function solveSection(input: SolveInput): SolveOutcome {
   }
   const { polygon } = section;
   const labels = sectionLabels(polygon, input.allPoints);
-  steps.push(
+  if (!head.compact) steps.push(
     ...sectionCoordinateSteps(input, plane, polygon, labels, { faceSection: section.coincidesWithFace }),
-    sectionPolygonStep(polygon, labels, section.coincidesWithFace),
+    ...sectionPolygonSteps(input, polygon, labels, section.coincidesWithFace),
   );
 
-  steps.push(...polygonAreaSteps(labels, polygon, (triangle) => planeLabel(triangle, input)?.display ?? null, operations));
+  if (!head.compact?.areaIncluded) {
+    const trapezoid = axisTrapezoidAreaStep(input, labels, polygon) ??
+      (cutting ? trapezoidAreaFromPlaneProduct(given, labels, polygon, operations) : null);
+    const radial = normal ? regularPyramidRadialArea(input, polygon, labels, normal) : null;
+    steps.push(...(trapezoid ? [trapezoid] : radial ?? polygonAreaSteps(
+      labels, polygon, (triangle) => planeLabel(triangle, input)?.display ?? null, operations,
+      normal ? { normal, occupiedNames: (input.allPoints ?? []).map(({ name }) => name) } : undefined,
+    )));
+  }
 
   return {
     ok: true,
@@ -187,6 +209,7 @@ type FigureSectionHead =
       steps: SolutionStep[];
       /** How many of `steps` open the solution — the coordinates and the points derived before them. */
       opening: number;
+      compact?: { steps: SolutionStep[]; areaIncluded: boolean; kindIncluded?: boolean };
       context: { cues: Cue[]; warnings: string[] };
     };
 
@@ -203,6 +226,7 @@ function figureSectionHead(
     coordinates: boolean;
   },
   operations?: CoordinateOperations,
+  compactFor?: 'area' | 'kind',
 ): FigureSectionHead {
   const plane = given.plane;
   const outcome = crossSection(input.faces ?? [], plane);
@@ -211,6 +235,19 @@ function figureSectionHead(
     outcome.section.kind === 'polygon'
       ? { ...outcome.section, polygon: sectionInNamedOrder(outcome.section.polygon, input.planeNames) }
       : outcome.section;
+  if (compactFor && section.kind === 'polygon' && !section.coincidesWithFace) {
+    const labels = sectionLabels(section.polygon, input.allPoints);
+    let compact: Extract<FigureSectionHead, { ok: true }>['compact'];
+    if (compactFor === 'area' && operations) {
+      compact = compactCoordinateSection(input, given, section.polygon, labels, operations) ?? undefined;
+    } else if (compactFor === 'kind') {
+      const level = tetrahedronLevelSection(input, given, section.polygon, labels);
+      const apex = level ? null : coordinatePyramidChordSteps(input, given, section.polygon, labels);
+      if (level) compact = { steps: level, areaIncluded: false, kindIncluded: true };
+      else if (apex) compact = { steps: apex, areaIncluded: false };
+    }
+    if (compact) return { ok: true, plane, section, cutting: null, steps: compact.steps, opening: 0, compact, context: otherSections(input, plane, null) };
+  }
   const cutting = cuttingPlaneStep(given, input.scale, section.kind === 'polygon' ? section.polygon : undefined, look?.step, operations);
   const steps: SolutionStep[] =
     look?.coordinates === false ? [] : coordinateSteps(input, [...(cutting?.points ?? given.through), ...sectionCoordinatePoints(input)]);
@@ -220,21 +257,73 @@ function figureSectionHead(
   return { ok: true, plane, section, cutting, steps, opening, context: otherSections(input, plane, null) };
 }
 
-/** «Вершины сечения»: the corners of a section polygon with their coordinates. */
-function sectionPolygonStep(polygon: readonly V3[], labels: readonly PolygonLabel[], coincidesWithFace: boolean): SolutionStep {
-  return {
-    id: 'section-polygon',
-    title: tr('Вершины сечения'),
-    lines: [labels.map((label) => label.tex).join('\\to ')],
-    note:
-      tr('Найденные точки соединяем по общим граням; вершины перечислены в порядке обхода. ') +
-      tr('Сечение — {{0}} {{1}}.', [polygonName(polygon.length), labels.map((label) => label.display).join('')]) +
-      (coincidesWithFace ? tr(' Секущая плоскость совпадает с плоскостью грани.') : ''),
-    cues: [
-      { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
-      ...polygon.map((point, index) => ({ kind: 'point', at: point, label: labels[index].display, color: 'result' }) as Cue),
-    ],
-  };
+/** Each side of the retained contour stays in a convex face containing both endpoints. */
+function sectionPolygonSteps(
+  input: SolveInput,
+  polygon: readonly V3[],
+  labels: readonly PolygonLabel[],
+  coincidesWithFace: boolean,
+): SolutionStep[] {
+  const faces = !coincidesWithFace && input.faces
+    ? readFaces({ ...input, allPoints: sectionCoordinatePoints(input) }, input.faces, '')
+    : null;
+  const sides = faces?.ok
+    ? polygon.flatMap((from, index) => {
+        const next = (index + 1) % polygon.length;
+        const to = polygon[next];
+        const face = faces.faces.find((face) =>
+          [from, to].every((point) => {
+            const place = membership(face, point);
+            return place && place.kind !== 'edge-line';
+          }),
+        );
+        if (!face) return [];
+        return [
+          {
+            line: `${labels[index].tex}${labels[next].tex}\\subset ${face.name.tex}`,
+            cue: { kind: 'segment', from, to, label: labels[index].display + labels[next].display, color: 'a' } as Cue,
+          },
+        ];
+      })
+    : [];
+  const shown = sides.length === polygon.length;
+  const cues: Cue[] = [
+    { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+    ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+  ];
+  const contour = labels.map((label) => label.tex);
+  const contourWidth = 8;
+  const lines = contour.length <= contourWidth
+    ? [contour.join('\\to ')]
+    : Array.from({ length: Math.ceil((contour.length - 1) / (contourWidth - 1)) }, (_, index) => {
+        const start = index * (contourWidth - 1);
+        return contour.slice(start, start + contourWidth).join('\\to ');
+      });
+  const figure = tr('Сечение — {{0}} {{1}}.', [polygonName(polygon.length), labels.map((label) => label.display).join('')]);
+  const firstSides = shown ? STEP_ROW_LIMIT - 1 - lines.length : 0; // Leave a row for the parallel-plane conclusion.
+  const reason = tr('Концы каждой указанной стороны лежат в одной грани. Из выпуклости грани весь отрезок лежит на ней и на границе сечения.');
+  const steps: SolutionStep[] = [
+    {
+      id: 'section-polygon',
+      title: tr('Вершины сечения'),
+      lines: [...lines, ...sides.slice(0, firstSides).map(({ line }) => line)],
+      note: (shown ? reason + ' ' : tr('Вершины перечислены в порядке обхода. ')) +
+        figure + (coincidesWithFace ? tr(' Секущая плоскость совпадает с плоскостью грани.') : ''),
+      cues: [...cues, ...sides.slice(0, firstSides).map(({ cue }) => cue)],
+    },
+  ];
+  if (!shown) return steps;
+  for (let start = firstSides; start < sides.length; start += STEP_ROW_LIMIT - 1) {
+    const page = sides.slice(start, start + STEP_ROW_LIMIT - 1);
+    steps.push({
+      id: `section-polygon-faces-${start}`,
+      title: tr('Стороны сечения и грани'),
+      lines: page.map(({ line }) => line),
+      note: reason,
+      cues: [...cues, ...page.map(({ cue }) => cue)],
+    });
+  }
+  return steps;
 }
 
 /**
@@ -259,15 +348,15 @@ export function solveSectionKind(input: SolveInput): SolveOutcome {
   const given = planeOfSlot(input, 'plane');
   if (typeof given === 'string') return { ok: false, error: given };
   const operations = new CoordinateOperations(input);
-  const head = figureSectionHead(input, given, undefined, operations);
+  const head = figureSectionHead(input, given, undefined, operations, 'kind');
   if (!head.ok) return head;
   const { plane, section, cutting, steps, context } = head;
   if (section.kind !== 'polygon') return { ok: false, error: sectionKindGate(input) ?? tr('Сечения-многоугольника нет.') };
   const { polygon } = section;
   const labels = sectionLabels(polygon, input.allPoints);
-  steps.push(
+  if (!head.compact) steps.push(
     ...sectionCoordinateSteps(input, plane, polygon, labels, { faceSection: section.coincidesWithFace }),
-    sectionPolygonStep(polygon, labels, section.coincidesWithFace),
+    ...sectionPolygonSteps(input, polygon, labels, section.coincidesWithFace),
   );
   const kind = sectionKindSteps(polygon, labels);
   return {
@@ -275,7 +364,7 @@ export function solveSectionKind(input: SolveInput): SolveOutcome {
     solution: {
       coordinateOperations: operations.evidence(),
       question: tr('Вид сечения плоскостью {{0}}', [given.name.display]),
-      steps: [...steps, ...kind.steps],
+      steps: head.compact?.kindIncluded ? steps : [...steps, ...kind.steps],
       answerTex: kind.answerTex,
       answerText: kind.answerText,
       cues: [
@@ -304,8 +393,8 @@ export function solveConstructSection(input: SolveInput): SolveOutcome {
   const { polygon } = section;
   const labels = sectionLabels(polygon, input.allPoints);
   steps.push(
-    ...sectionCoordinateSteps(input, plane, polygon, labels, { faceSection: section.coincidesWithFace }),
-    sectionPolygonStep(polygon, labels, section.coincidesWithFace),
+    ...sectionCoordinateSteps(input, plane, polygon, labels, { faceSection: section.coincidesWithFace, showSupportingFaces: true }),
+    ...sectionPolygonSteps(input, polygon, labels, section.coincidesWithFace),
   );
   return {
     ok: true,
@@ -334,80 +423,117 @@ export function solveConstructParallelSections(input: SolveInput): SolveOutcome 
   const pair = parallelSectionsGate(input);
   if (typeof pair === 'string') return { ok: false, error: pair };
   const { alpha, beta, alphaPolygon, betaPolygon } = pair;
-  // The planes are cut by the same two directions, so the second normal is the first one's cross product read the other way round.
   const operations = new CoordinateOperations(input);
-  const first = figureSectionHead(input, alpha, { step: pairPlaneStep(alpha, false), coordinates: true }, operations);
-  if (!first.ok) return first;
-  const second = figureSectionHead(
-    input,
-    beta,
-    { step: { ...pairPlaneStep(beta, true), crossStep: 'beta-cutting-plane' }, coordinates: false },
-    operations,
-  );
-  if (!second.ok) return second;
-  if (!first.cutting || !second.cutting || first.section.kind !== 'polygon' || second.section.kind !== 'polygon') {
-    return { ok: false, error: tr('Сечения-многоугольника нет.') };
-  }
+  const opening = cuttingPlaneStep(alpha, input.scale, alphaPolygon, pairPlaneStep(alpha, false), operations);
+  if (!opening) return { ok: false, error: tr('Сечения-многоугольника нет.') };
+  const vertices = sectionCoordinatePoints(input);
+  const coordinatePoints = [...opening.points, ...vertices];
   const labels = pairLabels(input, pair);
-
-  first.steps.splice(
-    0,
-    first.opening,
-    ...coordinateSteps(input, [...first.cutting.points, ...second.cutting.points, ...sectionCoordinatePoints(input)]),
-  );
-
-  const alphaCue = first.cutting.step.cues[0];
-  const betaCue = recoloured(second.cutting.step.cues, 'a', 'b')[0];
-  const owned = (step: SolutionStep, second: boolean): SolutionStep => ({
-    ...step,
-    title: tr('{{0}} — {{1}} сечение', [step.title, second ? tr('второе') : tr('первое')]),
-  });
-  const steps: SolutionStep[] = [
-    ...first.steps,
-    ...sectionCoordinateSteps(input, alpha.plane, alphaPolygon, labels.alpha, { given: alpha }).map((step) =>
-      owned(retinted(step, 'a'), false),
-    ),
-    {
-      ...retinted(sectionPolygonStep(alphaPolygon, labels.alpha, first.section.coincidesWithFace), 'a'),
-      title: tr('Вершины первого сечения'),
-    },
-    { ...second.cutting.step, cues: [betaCue] },
-    ...sectionCoordinateSteps(input, beta.plane, betaPolygon, labels.beta, { idPrefix: 'beta-', planeSymbol: '\\beta', given: beta }).map(
-      (step) => owned(retinted(step, 'b'), true),
-    ),
-    {
-      ...retinted(sectionPolygonStep(betaPolygon, labels.beta, second.section.coincidesWithFace), 'b'),
-      id: 'beta-section-polygon',
-      title: tr('Вершины второго сечения'),
-    },
-    parallelPlanesStep(
-      alpha,
-      beta,
-      first.cutting.normal,
-      second.cutting.normal,
-      alphaCue,
-      betaCue,
-      pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta).filter((cue) => cue.kind === 'polygon'),
-    ),
+  const alphaContext = otherSections(input, alpha.plane, null);
+  const betaContext = otherSections(input, beta.plane, null);
+  const outlines = pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta);
+  const reflected = reflectedPairStep(input, pair, labels);
+  const levelCues: [Cue, Cue] = [
+    { kind: 'plane', plane: alpha.plane, color: 'a', label: 'α' },
+    { kind: 'plane', plane: beta.plane, color: 'b', label: 'β' },
   ];
-
-  return {
+  const finish = (alphaCue: Cue, betaCue: Cue, steps: SolutionStep[]): SolveOutcome => ({
     ok: true,
     solution: {
       coordinateOperations: operations.evidence(),
       question: getTaskSpec('construct-parallel-sections').title,
       steps,
       ...constructedPair(labels.alpha, labels.beta),
-      cues: [
-        alphaCue,
-        betaCue,
-        ...pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
-        ...first.context.cues,
-        ...second.context.cues,
-      ],
-      warnings: [...first.context.warnings, ...second.context.warnings],
+      cues: [alphaCue, betaCue, ...outlines, ...alphaContext.cues, ...betaContext.cues],
+      warnings: [...alphaContext.warnings, ...betaContext.warnings],
     },
-  };
+  });
+  const alphaContours = sectionPolygonSteps(input, alphaPolygon, labels.alpha, pair.alphaIsFace).map((step, index) => ({
+    ...retinted(step, 'a'),
+    ...(index === 0 ? { title: tr('Вершины первого сечения') } : {}),
+  }));
+  const betaContours = sectionPolygonSteps(input, betaPolygon, labels.beta, pair.betaIsFace).map((step, index) => ({
+    ...retinted(step, 'b'),
+    id: `beta-${step.id}`,
+    ...(index === 0 ? { title: tr('Вершины второго сечения') } : {}),
+  }));
+  const compact = reflected ? null : parallelSectionCoordinateSteps(input, pair, labels, vertices, opening.normal, levelCues);
+  if (compact) {
+    const betaContour = betaContours.at(-1)!;
+    const [first, second] = compact.corners;
+    const [normalStep] = opening.steps;
+    const directionLabel = (points: readonly Pt[]) => points.map(({ name }) => displayName(name)).join('');
+    const normalCues = normalStep.cues.map((cue): Cue => {
+      if (cue.kind === 'plane') return levelCues[0];
+      if (cue.kind !== 'vector') return cue;
+      if (cue.label === 'u') return { ...cue, label: directionLabel(alpha.through) };
+      if (cue.label === 'v') return { ...cue, label: directionLabel(beta.through) };
+      return cue;
+    });
+    const scene = input.scene;
+    const knownCoordinates =
+      scene && (!scene.template || scene.template.id === 'empty')
+        ? new Set(scene.points.filter(({ def }) => def.kind === 'coords').map(({ id }) => id))
+        : undefined;
+    return finish(levelCues[0], levelCues[1], [
+      ...coordinateSteps(input, coordinatePoints, knownCoordinates),
+      { ...normalStep, cues: normalCues },
+      ...compact.opening,
+      ...first,
+      ...alphaContours,
+      ...second,
+      ...betaContours.slice(0, -1),
+      {
+        ...betaContour,
+        id: 'planes-parallel',
+        title: tr('Второе сечение и параллельность плоскостей'),
+        lines: [
+          ...betaContour.lines,
+          '\\lambda_\\alpha\\ne\\lambda_\\beta\\quad\\Longrightarrow\\quad\\alpha\\parallel\\beta',
+        ],
+        cues: [
+          { kind: 'polygon', points: alphaPolygon, color: 'a' },
+          ...betaContour.cues,
+        ],
+      },
+    ]);
+  }
+
+  // The reflection uses the signed normal witness. The edge walk remains available
+  // when a closed inventory of supporting faces cannot be established.
+  const second = cuttingPlaneStep(
+    beta,
+    input.scale,
+    betaPolygon,
+    { ...pairPlaneStep(beta, true), crossStep: 'beta-cutting-plane' },
+    operations,
+  );
+  if (!second) return { ok: false, error: tr('Сечения-многоугольника нет.') };
+  const alphaCue = opening.step.cues[0];
+  const betaCue = recoloured(second.step.cues, 'a', 'b')[0];
+  const owned = (step: SolutionStep, second: boolean): SolutionStep => ({
+    ...step,
+    title: tr('{{0}} — {{1}} сечение', [step.title, second ? tr('второе') : tr('первое')]),
+  });
+  const secondSection = reflected
+    ? [reflected]
+    : [
+        ...sectionCoordinateSteps(input, beta.plane, betaPolygon, labels.beta, { idPrefix: 'beta-', planeSymbol: '\\beta', given: beta }).map(
+          (step) => owned(retinted(step, 'b'), true),
+        ),
+        ...betaContours,
+      ];
+  return finish(alphaCue, betaCue, [
+    ...coordinateSteps(input, coordinatePoints),
+    ...opening.steps,
+    ...sectionCoordinateSteps(input, alpha.plane, alphaPolygon, labels.alpha, { given: alpha, faceSection: pair.alphaIsFace }).map((step) =>
+      owned(retinted(step, 'a'), false),
+    ),
+    ...alphaContours,
+    { ...second.step, cues: [betaCue] },
+    ...secondSection,
+    parallelPlanesStep(alpha, beta, opening.normal, second.normal, alphaCue, betaCue, outlines.filter((cue) => cue.kind === 'polygon')),
+  ]);
 }
 
 /** Match the renderer's primitive to the exact intersection dimension. */
@@ -471,6 +597,7 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
   const plane = given.plane;
   const selected = given.through;
   const planeName = given.name.display;
+  const sphereReference = body.geometry.kind === 'sphere' && given.form === 'parallel-plane' ? given.parallelTo : null;
 
   const cut = solidSection(body.geometry, plane);
   // An oblique cut is drawn as a true curve on the scene, but no exact measure and no school argument stands behind it.
@@ -488,17 +615,14 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
     };
 
   const definition = input.scene?.bodies.find((candidate) => candidate.id === body.id);
-  // A plane given by parallelism has no three points to read a level or a cross product from:
-  // it is stated as the construction it is, and the school arguments below (through the axis,
-  // one height share, through the centre, one latitude) do not apply to it.
   const parallel = given.form !== 'points';
-  const defaultPlaneCue: Cue = {
+  const defaultPlaneCue: Extract<Cue, { kind: 'plane' }> = {
     kind: 'plane',
     plane,
     ...(parallel ? {} : { outline: planeOutline(selected[0], selected[1], selected[2]) }),
     color: 'a',
   };
-  const route = parallel ? null : roundSectionRoute(input.scene, body, selected, cut.section, defaultPlaneCue);
+  const route = roundSectionRoute(input.scene, body, selected, cut.section, defaultPlaneCue, given, input.allPoints);
   // A transverse cylinder section uses its radius, independently of the axis length, and so do
   // the level and latitude arguments. Axial sections and non-base cone circles found by
   // coordinates also consume the body's height.
@@ -509,19 +633,25 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
   const evidence =
     input.scene && definition ? roundDimensionEvidence(input.scene, definition, body.geometry, { height: needsHeight }) : null;
   if (evidence?.error) return { ok: false, error: evidence.error };
-  const cutting = parallel ? cuttingPlaneStep(given, input.scale, cut.section.kind === 'polygon' ? cut.section.polygon : undefined) : null;
-  if (parallel && !cutting) return { ok: false, error: tr('Плоскость сечения не определена') };
-  const planeSteps = cutting
-    ? [...coordinateSteps(input, cutting.points), ...cutting.steps]
-    : [...coordinateSteps(input, selected), roundSectionPlaneStep(plane, selected, input.scale)];
-  const steps: SolutionStep[] = [...(evidence?.steps ?? []), ...(route?.premises ?? planeSteps)];
+  const cutting =
+    parallel && !route ? cuttingPlaneStep(given, input.scale, cut.section.kind === 'polygon' ? cut.section.polygon : undefined) : null;
+  if (parallel && !route && !cutting) return { ok: false, error: tr('Плоскость сечения не определена') };
+  const planeSteps =
+    route?.premises ??
+    (cutting
+      ? [...coordinateSteps(input, cutting.points), ...cutting.steps]
+      : [...coordinateSteps(input, selected), roundSectionPlaneStep(plane, selected, input.scale)]);
+  const dimensionSteps = (evidence?.steps ?? []).filter(
+    (step) => step.id !== 'solid-r-diameter' || !planeSteps.some((planeStep) => planeStep.lines.join('\n') === step.lines.join('\n')),
+  );
+  const steps: SolutionStep[] = [...dimensionSteps, ...planeSteps];
   const planeCue: Cue = cutting?.step.cues[0] ?? defaultPlaneCue;
 
   if (cut.section.kind === 'circle') {
     const { center, normal, radiusSq } = cut.section;
     const radius = rootValue(radiusSq);
     const area = piValue(exactValue(radiusSq));
-    const centerName = sectionCenterName(input.allPoints ?? cutting?.points ?? selected, input.scene);
+    const centerName = route?.circleCenterName ?? sectionCenterName(input.allPoints ?? cutting?.points ?? selected, input.scene);
     const witness = circleRadiusWitness(cut.section, selected, [
       ...(input.allPoints ?? selected),
       ...(input.scene?.points ?? []),
@@ -540,20 +670,35 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
       if (!radiusSteps) return { ok: false, error: tr('Положение сечения на оси не выражается точно.') };
       steps.push(
         ...radiusSteps.map((step, index) =>
-          index === radiusSteps.length - 1 ? { ...step, note: `${cut.note} ${step.note ?? ''}`.trim() } : step,
+          index === radiusSteps.length - 1 && body.geometry.kind !== 'sphere'
+            ? { ...step, note: `${cut.note} ${step.note ?? ''}`.trim() }
+            : step,
         ),
       );
     }
     const areaSymbol = route?.circleAreaSymbol ?? roundSectionAreaTex();
     const factor = route?.circleRadiusSquared ? valueInContextTex(radiusSq, 'factor') : `${valueInContextTex(radius.tex, 'power-base')}^2`;
+    const sectionView = sphereReference
+      ? lookAcross(normal, tr('на секущую плоскость {{0}}', ['α']), center, { full: tr('сечение'), short: 'α' })
+      : undefined;
     steps.push({
       id: 'body-section-area',
       title: tr('Площадь сечения'),
+      ...(sectionView ? { view: sectionView } : {}),
       lines: [`${areaSymbol} = \\pi R^2 = \\pi\\cdot${factor} = ${piValueTex(area)}`],
       note: route?.circleRadiusSquared
         ? tr('В формулу площади круга подставляем найденный квадрат радиуса R².')
         : tr('Площадь круга считается по его радиусу; π остаётся в ответе, а не заменяется десятичной дробью.'),
-      cues: [{ kind: 'circle', center, normal, radiusSq, color: 'result' }],
+      cues: [
+        { kind: 'circle', center, normal, radiusSq, color: 'result' },
+        ...(needsWitness && witness
+          ? [
+              { kind: 'point' as const, at: center, label: displayName(centerName), color: 'aux' as const },
+              { kind: 'point' as const, at: witness.point.position, label: displayName(witness.point.name), color: 'a' as const },
+              { kind: 'segment' as const, from: center, to: witness.point.position, label: 'R', color: 'result' as const },
+            ]
+          : []),
+      ],
     });
     const context = otherSections(input, plane, body.id);
     return {
@@ -561,10 +706,16 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
       solution: {
         // The body is named, not described, and the cutting plane is named beside it:
         // sizes already stand in the statement three lines above (bodyGenitiveName).
-        question: tr('Сечение {{0}} плоскостью {{1}}', [
-          input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
-          planeName,
-        ]),
+        question: sphereReference
+          ? tr('Сечение {{0}} плоскостью α, проходящей через {{1}} параллельно плоскости {{2}}', [
+              input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
+              displayName(selected[0].name),
+              `(${sphereReference.map((point) => displayName(point.name)).join('')})`,
+            ])
+          : tr('Сечение {{0}} плоскостью {{1}}', [
+              input.scene && definition ? bodyGenitiveName(input.scene, definition) : body.label,
+              planeName,
+            ]),
         steps,
         answerTex: `S = ${piAnswer(area)}`,
         cues: [planeCue, ...context.cues, { kind: 'circle', center, normal, radiusSq, color: 'result' }],
@@ -601,12 +752,16 @@ function solveBodySection(input: SolveInput, body: { id: string; label: string; 
           ),
     cues: [
       { kind: 'polygon', points: polygon, color: 'result', filled: true },
-      ...(body.geometry.kind === 'cylinder' && polygon.length === 4
-        ? [
-            { kind: 'segment' as const, from: polygon[0], to: polygon[1], color: 'a' as const, label: '2r' },
-            { kind: 'segment' as const, from: polygon[1], to: polygon[2], color: 'b' as const, label: 'h' },
-          ]
-        : []),
+      ...(route?.polygonDimensions ?? [
+        { kind: 'segment' as const, from: polygon[0], to: polygon[1], color: 'a' as const, label: '2r' },
+        {
+          kind: 'segment' as const,
+          from: body.geometry.kind === 'cone' ? body.geometry.base : polygon[1],
+          to: polygon[2],
+          color: 'b' as const,
+          label: 'h',
+        },
+      ]),
     ],
   });
   const context = otherSections(input, plane, body.id);

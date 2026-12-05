@@ -2,7 +2,7 @@ import { incrementalPositions } from './positionInverse';
 /** Strict positions require typed exclusion evidence; exact realizations only reject errors. */
 import { RAD_ONE, radIsZero, radSub } from '../../math/rad';
 import { compare, factKey, stableKey } from '../claim/identity';
-import { planeTriple } from '../claim/planes';
+import { planeTriple, usesDefiningTriangle } from '../claim/planes';
 import type { Claim, LineRef, ProofSnapshot, RuleView } from '../claim/types';
 import { validateFigureSource } from './figureSources';
 import { boundPremises, direction, findClaim, line, makeRule, planeNormal, result, sameLine } from './pilotIncidence';
@@ -390,13 +390,12 @@ export const positionPlaneDirections = makeRule({
         }
     }
   },
-  hypotheses: (s, b) =>
-    planeNormal(s, b.first) && planeNormal(s, b.second) && b.directions.every((d) => direction(s, d))
-      ? [
-          ...b.directions.flatMap((d) => [inDirection(d, b.first), inDirection(d, b.second)]),
-          { kind: 'not-parallel-directions', first: b.directions[0], second: b.directions[1] },
-        ]
-      : null,
+  hypotheses(s, b) {
+    if (!planeNormal(s, b.first) || !planeNormal(s, b.second) || !b.directions.every((d) => direction(s, d))) return null;
+    const common = b.directions.flatMap((d) => [inDirection(d, b.first), inDirection(d, b.second)]);
+    if (b.definingTriangle) return usesDefiningTriangle(s, b.first, b.directions) ? common : null;
+    return [...common, { kind: 'not-parallel-directions', first: b.directions[0], second: b.directions[1] }];
+  },
   conclude: (_s, b) => result({ kind: 'parallel-plane-directions', first: b.first, second: b.second }),
 });
 

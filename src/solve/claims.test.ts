@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { radToNumber } from '../math/rad';
+import { v3int } from '../math/vec3';
 import { concurrency, claimRefusal, type ClaimKind } from './claims';
 import { CLAIM_FIGURES, claimCases } from './claims.testSupport';
 import { solve } from './solvers';
@@ -80,5 +81,28 @@ describe('the gate inside solve()', () => {
     expect(getTaskSpec('prove-line-plane-parallel').slots[1].planeDefinitions).toBe(true);
     expect(getTaskSpec('prove-planes-parallel').slots.every((slot) => slot.planeDefinitions)).toBe(true);
     expect(getTaskSpec('prove-segments-concurrent').slots.map((slot) => slot.key)).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('uses an independent coordinate pair and checks the unused coordinate for concurrency', () => {
+    const point = (name: string, x: number, y: number, z: number): Pt => ({ id: name, name, position: v3int(x, y, z) });
+    const first = [point('A', 0, 0, -2), point('B', 0, 0, 1)];
+    const second = [point('C', 0, -1, -1), point('D', 0, 2, 2)];
+    const third = [point('E', -1, 0, 0), point('F', 1, 0, 0)];
+    const meeting = point('K', 0, 0, 0);
+    const input = { method: 'coordinate' as const, allPoints: [meeting], slots: { s1: first, s2: second, s3: third } };
+    for (const reverse of [false, true]) {
+      const slots = reverse ? { ...input.slots, s1: [...first].reverse(), s2: [...second].reverse() } : input.slots;
+      const result = solve('prove-segments-concurrent', { ...input, slots });
+      expect(result.ok).toBe(true);
+      if (!result.ok) continue;
+      const proof = result.solution.steps.find(({ id }) => id === 'meeting-point')!;
+      expect(proof.lines).toContain(reverse ? '3t_2=2' : '3t_2=1');
+      expect(proof.lines.slice(-2).every((line) => line.endsWith('\\left(0;\\ 0;\\ 0\\right)'))).toBe(true);
+      expect(proof.note).toContain('только в K');
+      expect(result.solution.answerTex).toContain(reverse ? 'BK:KA = 1:2' : 'AK:KB = 2:1');
+    }
+    const skew = [point('C', 1, -1, -1), point('D', 1, 2, 2)];
+    const result = solve('prove-segments-concurrent', { ...input, slots: { ...input.slots, s2: skew } });
+    expect(result.ok).toBe(false);
   });
 });

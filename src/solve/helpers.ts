@@ -1,4 +1,5 @@
 import { polygonStructure } from './polygonStructure';
+import { sectionProjectionAreaSteps } from './sectionProjectionArea';
 import type { CoordinateCrossResult, CoordinateOperations } from './coordinateOperations';
 import { tr } from '../i18n/messages';
 /** Formatting of the derivations: numbers substituted into formulas the way a solution writes them. */
@@ -618,12 +619,13 @@ export function areaFromVectorLines(
   symbol: string,
   areaName: string,
   sum: V3,
+  omitZeroComponents = false,
 ): {
   lines: string[];
   area: RootValue;
 } {
   const vector = `\\vec{${symbol}}`;
-  const length = lengthDerivation(vector, sum);
+  const length = lengthDerivation(vector, sum, omitZeroComponents);
   const area = rootValue(radMulRat(length.lengthSquared, rat(1n, 4n)));
   return {
     lines: [
@@ -774,6 +776,7 @@ export function polygonAreaSteps(
   polygon: readonly V3[],
   namedTriangle?: (triangle: readonly V3[]) => string | null,
   operations?: CoordinateOperations,
+  projection?: { normal: V3; occupiedNames: readonly string[] },
 ): SolutionStep[] {
   const cue = { kind: 'polygon' as const, points: [...polygon], color: 'result' as const, filled: true };
   const sum = polygonAreaVector(polygon);
@@ -796,6 +799,10 @@ export function polygonAreaSteps(
       cues: [cue],
     });
     return steps;
+  }
+  if (projection && polygon.length >= 5) {
+    const measured = sectionProjectionAreaSteps(labels, polygon, projection.normal, 'section-area-projection', projection);
+    if (measured) return measured;
   }
   for (let corner = 1; corner + 1 < polygon.length; corner += 1) {
     const u = vSub(polygon[corner], polygon[0]);
@@ -839,7 +846,7 @@ export function polygonAreaSteps(
         `\\vec{u}=${vecToTex(sum)}`,
       ],
       note: tr(
-        'Треугольники имеют общую вершину и заполняют выпуклое сечение без наложений. Все векторные произведения направлены одинаково, поэтому длина их суммы равна удвоенной площади сечения.',
+        'Треугольники заполняют выпуклое сечение без наложений. Порядок обхода границы задаёт им одинаковую ориентацию, поэтому векторные произведения сонаправлены. Длина суммы равна удвоенной площади сечения.',
       ),
       cues: [cue],
     });
@@ -853,21 +860,14 @@ export function polygonAreaSteps(
   return steps;
 }
 
-/**
- * Why half the length of the summed cross products is the area, said once.
- *
- * The coordinate argument and the trace method both end at `polygonAreaLines`, and the
- * sentence under that step is the same mathematics in both: a teacher who switches the
- * method to compare two explanations must not find the same formula explained in two
- * different ways.
- */
 export function sectionAreaNote(firstCornerDisplay: string, corners: number): string {
   return corners === 3
     ? tr('Векторное произведение двух сторон треугольника по длине равно площади параллелограмма, построенного на них, то есть ') +
         tr('удвоенной площади треугольника. Половина этой длины и есть ответ.')
-    : tr('Сечение разбиваем на треугольники с общей вершиной {{0}}. Векторное произведение сторон одного ', [firstCornerDisplay]) +
-        tr('треугольника по длине равно удвоенной его площади и перпендикулярно плоскости сечения, поэтому все слагаемые ') +
-        tr('направлены одинаково: длина их суммы — удвоенная площадь всего многоугольника. Половина этой длины и есть ответ.');
+    : tr(
+        'Выпуклое сечение разбиваем на треугольники с общей вершиной {{0}}. Порядок обхода границы задаёт им одинаковую ориентацию, поэтому векторные произведения сонаправлены. Длина каждого равна удвоенной площади треугольника, а длина суммы — удвоенной площади сечения.',
+        [firstCornerDisplay],
+      );
 }
 
 /**
@@ -956,7 +956,7 @@ export const MEETING_POINT_NAMES = ['K', 'L', 'M', 'N', 'P', 'Q', 'T', 'X'];
  * point already carries, then `X1, X2, …`. Names are compared by their plain form, so a
  * point shown as `K₁` occupies `K1`.
  */
-export function freshPointName(known: readonly Pt[], preferred: readonly string[]): string {
+export function freshPointName(known: readonly Pick<Pt, 'name'>[], preferred: readonly string[]): string {
   const taken = new Set(known.map((point) => plainName(point.name)));
   const free = preferred.find((name) => !taken.has(name));
   if (free !== undefined) return free;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseExact } from '../../math/parse';
-import { radDiv } from '../../math/rad';
-import { vCross, vLenSq, vSub } from '../../math/vec3';
+import { radDiv, radSign } from '../../math/rad';
+import { vCross, vDot, vLenSq, vSub } from '../../math/vec3';
 import type { Scene } from '../../model/types';
 import { findLibraryTask, loadLibraryTask } from '../../tasks/library';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -174,6 +174,32 @@ describe('open point-line family programs', () => {
   });
 });
 describe('direct regular point-line altitudes', () => {
+  it.each([
+    { a: '6', h: '8', from: 'A', at: 'B', end: 'C', t: '2/5', value: '1843/25', exterior: false },
+    { a: '4', h: '3', from: 'C', at: 'A', end: 'B', t: '3/2', value: '12', exterior: true },
+    { a: '3', h: '2', from: 'B', at: 'C', end: 'A', t: '-2', value: '259/4', exterior: true },
+  ])('projects the stated top edge share to an equilateral base with t=$t', ({ a, h, from, at, end, t, value, exterior }) => {
+    const scene = templateScene('prism', { n: '3', a, h });
+    scene.points.reverse();
+    scene.points.push({ id: 'K', name: 'K', role: 'aux', def: { kind: 'on-line', a: `${from}1`, b: `${at}1`, t } });
+    if (t === '3/2') scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: at, b: end } });
+    const { found, snapshot } = certify(programs(scene, 'K', [end, t === '3/2' ? 'M' : at]));
+    expect(found.squared).toEqual(parseExact(value));
+    const altitude = found.proof.applications.find(({ binding }) => binding.kind === 'metric.altitude-sine')?.binding;
+    if (altitude?.kind !== 'metric.altitude-sine') throw Error('Expected altitude computed from the base angle');
+    expect(altitude).toMatchObject({ at, reference: from });
+    const division = snapshot.points[altitude.point].definition;
+    expect(division).toMatchObject({ kind: 'division', a: from, b: at, t: parseExact(t) });
+    const foot = resolvePoint(snapshot, altitude.foot)!;
+    const [first, second] = [at, end].map((point) => resolvePoint(snapshot, point)!);
+    expect(radSign(vDot(vSub(foot, first), vSub(foot, second))) > 0).toBe(exterior);
+    const rules = found.proof.applications.map(({ rule }) => rule);
+    expect(rules).toEqual(expect.arrayContaining(['angle.equilateral', 'perpendicular.three', 'metric.pythagoras']));
+    expect(rules).not.toContain('metric.affine-length');
+    expect(rules).not.toContain('metric.foot-line-lengths');
+    expect(found.derivation.gaps).toEqual([]);
+    expect(found.solution.steps.flatMap(({ lines }) => lines).some((line) => line.includes('\\sin'))).toBe(true);
+  });
   it('keeps unrelated source roles outside explicit square and endpoint schemes', () => {
     const prism = programs(templateScene('prism', { n: '3', a: '4', h: '3' }), 'A1', ['B', 'C']);
     const prismProof = certify(prism, (proof) => proof.applications.some((app) => app.rule === 'perpendicular.three')).found;

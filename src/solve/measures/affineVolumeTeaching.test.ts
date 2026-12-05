@@ -60,11 +60,17 @@ describe('successive common-base volume comparisons', () => {
       expect(notes).toContain('SK : SC');
       expect(notes).toContain('SM : SA');
       expect(notes).toContain('SN : SB');
-      expect(rendered.solution.steps.at(-1)?.lines).toEqual([
-        'V_{SMKN}=\\dfrac{SK}{SC}\\cdot \\dfrac{SM}{SA}\\cdot \\dfrac{SN}{SB}\\cdot V_{SCBA}',
-        'V_{BASK}=\\dfrac{2}{3}\\cdot 24=16',
-        'V_{BSKM}=\\dfrac{1}{2}\\cdot 16=8',
-        'V_{SMKN}=\\dfrac{1}{3}\\cdot 8=\\dfrac{8}{3}',
+      const base = locale === 'en' ? 'base' : 'основание';
+      const lines = rendered.solution.steps.flatMap((step) => step.lines);
+      expect(lines.slice(-6, -4)).toEqual([
+        'SM_{1}=4',
+        'V_{SCBA}=\\left(S_{CBA}\\cdot SM_{1}\\right):3=\\left(18\\cdot 4\\right):3=24',
+      ]);
+      expect(lines.slice(-4)).toEqual([
+        `\\dfrac{V_{BASK}}{V_{SCBA}}=\\dfrac{SK}{SC},\\quad \\text{${base} SBA}`,
+        `\\dfrac{V_{BSKM}}{V_{BASK}}=\\dfrac{SM}{SA},\\quad \\text{${base} BSK}`,
+        `\\dfrac{V_{SMKN}}{V_{BSKM}}=\\dfrac{SN}{SB},\\quad \\text{${base} SKM}`,
+        'V_{SMKN}=\\dfrac{2}{3}\\cdot \\dfrac{1}{2}\\cdot \\dfrac{1}{3}\\cdot 24=\\dfrac{8}{3}',
       ]);
       expect(notes).toContain(locale === 'en' ? 'halves the square base' : 'делит квадратное основание пополам');
       for (const step of rendered.solution.steps) {

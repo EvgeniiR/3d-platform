@@ -33,7 +33,7 @@ import { tr } from '../i18n/messages';
  * - J2: one through-point Z on an edge s that joins parallel edges p ∋ V and q ∋ W: Thales at Z.
  */
 
-import { displayName, plainName, radToTex, valueInContextTex } from '../math/format';
+import { displayName, plainName, radToPlain, radToTex, valueInContextTex } from '../math/format';
 import {
   type Rad,
   RAD_ONE,
@@ -97,7 +97,8 @@ export type SimilarityClaim =
   | { kind: 'unit'; first: [Pt, Pt]; second: [Pt, Pt] }
   /** Two segments of equal length. */
   | { kind: 'equal'; first: [Pt, Pt]; second: [Pt, Pt] }
-  | { kind: 'on-line'; point: Pt; line: [Pt, Pt] };
+  | { kind: 'on-line'; point: Pt; line: [Pt, Pt] }
+  | { kind: 'inside-segment'; point: Pt; ends: [Pt, Pt] };
 
 type SimilarityKind = 'thales' | 'sides' | 'parallelogram' | 'moved' | 'hourglass' | 'apex';
 
@@ -106,6 +107,8 @@ export interface TraceSimilarity {
   step: SolutionStep;
   /** The derived share of the point on the target's edge (equal to the target's own). */
   t: Rad;
+  /** A complete edge placement with the optional part-to-part ratio left out. */
+  placementLines?: string[];
   claims: SimilarityClaim[];
   shape: StepKind[];
   /** The auxiliary point the step introduces (the foot of a parallel through the through-point), when it does. */
@@ -135,6 +138,10 @@ export function claimFailure(claim: SimilarityClaim): string | null {
       return radEq(vLenSq(along(claim.first)), vLenSq(along(claim.second))) ? null : 'not equal';
     case 'on-line':
       return vIsZero(vCross(vSub(at(claim.point), at(claim.line[0])), along(claim.line))) ? null : 'not on the line';
+    case 'inside-segment': {
+      const share = ratioOf(vSub(at(claim.point), at(claim.ends[0])), along(claim.ends));
+      return share !== null && radSign(share) > 0 && radSign(radSub(RAD_ONE, share)) > 0 ? null : 'not inside the segment';
+    }
     case 'homothetic': {
       if (vIsZero(vCross(vSub(at(claim.first[1]), at(claim.first[0])), vSub(at(claim.first[2]), at(claim.first[0])))))
         return 'degenerate triangle';
@@ -287,6 +294,7 @@ interface Found {
   t: Rad;
   title: string;
   lines: string[];
+  placementLines?: string[];
   note: string;
   claims: SimilarityClaim[];
   cues: Cue[];
@@ -317,13 +325,15 @@ const alongEdge = (frame: Frame, edge: Edge, by: V3): Rad | null => ratioOf(by, 
 
 /**
  * The last line of a lemma about a corner: the ratio in which it divides its edge. A point of the line beyond an end has no such
- * line: the trace step that drew it has already said on which side it lies (`D_{1}\\in DX`), and the lengths above place it.
+ * line: the supporting line is used for the original intersection and directed lengths can locate its extension.
  */
 function closing(target: SimilarityTarget): string[] | null {
   const [from, to] = target.edge;
   if (radSign(target.t) > 0 && radSign(radSub(RAD_ONE, target.t)) > 0) {
     const ratio = edgeRatio(from, target.point, to, target.t);
-    return ratio === null ? null : [ratio];
+    if (ratio === null) return null;
+    const share = `\\dfrac{\\overline{${seg(from, target.point)}}}{\\overline{${seg(from, to)}}}`;
+    return [`0<${share}=${radToTex(target.t)}<1,\\quad ${tex(target.point)}\\in[${seg(from, to)}]`, ratio];
   }
   return [];
 }
@@ -492,19 +502,40 @@ function sidesFrom(
     const finish = vertexProof ? frame.name(q) : (!radEq(cW, RAD_ONE) || !sameEdge(e2, q)) && times(cW, qLine);
     lines.push(chain([OW, times(abs, leg2), finish]) + (vertexProof ? `\\ \\Rightarrow\\ ${tex(W)}=${tex(w)}` : ''));
   }
-  if (!vertexProof) {
-    const tail = closing(target);
-    if (!tail) return null;
-    lines.push(...tail);
-  }
+  const tail = vertexProof ? [] : closing(target);
+  if (!tail) return null;
+  lines.push(...tail);
   const reason = same ? '' : (frame.premise(p, e1)?.text ?? frame.premise(q, e2)?.text ?? '');
-  const note = sidesNote({ same, hourglass, congruent, k, vertexProof, reason, O, O2, v, W, r1, r2, first, second, w, reference });
+  const beyond = radSign(tDerived) < 0 ? target.edge[0] : radSign(radSub(tDerived, RAD_ONE)) > 0 ? target.edge[1] : null;
+  let note: string;
+  if (beyond && !same && !vertexProof) {
+    const other = beyond === target.edge[0] ? target.edge[1] : target.edge[0];
+    const scale = (from: Pt, to: Pt) => times(k, `\\overrightarrow{${seg(from, to)}}`);
+    lines.unshift(`\\overrightarrow{${OV}}=${scale(O2, r1)},\\quad \\overrightarrow{${OW}}=${scale(O2, r2)}`);
+    lines.splice(1, 0, `\\overrightarrow{${VW}}=${scale(r1, r2)},\\quad ${tex(beyond)}\\in[${seg(other, W)}]`);
+    note = tr(
+      'Прямые рёбер {{0}} и {{1}} параллельны соответственно {{2}} и {{3}}. На прямой {{1}} берём точку по второму векторному равенству. По разности векторов она лежит на следе через {{4}}, значит, это {{5}}. Знак и длина вектора помещают её за {{6}}.',
+      [pl(...frame.ends(p)), pl(...frame.ends(q)), pl(...frame.ends(e1)), pl(...frame.ends(e2)), nm(v), nm(W), nm(beyond)],
+    );
+  } else if (!same && !vertexProof && !sameEdge(q, e2)) {
+    if (!sameEdge(p, e1)) lines[0] = `${pLine}\\parallel ${frame.name(e1)},\\quad ${qLine}\\parallel ${frame.name(e2)}`;
+    note = tr(
+      'Переносим {{0}} в {{1}}, затем применяем гомотетию с центром {{1}} и коэффициентом {{2}}. Векторы {{3}} и {{4}} задают этот коэффициент. Образ {{5}} лежит на прямой {{6}}, параллельной ребру {{7}}, и на следе через {{8}}, параллельном {{9}}. Значит, образ {{5}} — точка {{10}}.',
+      [
+        nm(O2), nm(O), radToPlain(k), pl(O2, r1), pl(O, v), nm(r2),
+        pl(...frame.ends(q)), pl(...frame.ends(e2)), nm(v), pl(...named(reference)), nm(W),
+      ],
+    );
+  } else {
+    note = sidesNote({ same, hourglass, congruent, k, vertexProof, reason, O, O2, v, W, r1, r2, first, second, w, reference });
+  }
   return {
     kind: same ? 'thales' : 'sides',
     weight: same ? 0 : 1,
     t: tDerived,
     title: vertexProof ? '' : triangleTitle(first, second, k, hourglass, same),
     lines,
+    ...(!same && tail.length === 2 ? { placementLines: lines.slice(0, -1) } : {}),
     note,
     claims,
     cues: cuesOf(first, second),
@@ -843,31 +874,9 @@ function movedFound(
     if (!tail) return null;
     lines.push(...tail);
   }
-  const trace = `${pl(v, W)} ∥ ${pl(...named(reference))}`;
-  const note = fitNote(
-    tr(
-      'Проведём {{0}} ∥ {{1}} ({{2}} на {{3}}): {{4}} — параллелограмм, {{5}} = {{6}}. Стороны треугольников {{7}} и {{8}} соответственно параллельны и сонаправлены ({{9}}: так проведён след), а {{10}} = {{11}}, поэтому треугольники равны: {{12}} = {{13}}.',
-      [
-        pl(v, T),
-        pl(...frame.ends(s)),
-        nm(T),
-        pl(...frame.ends(q)),
-        pl(Sq, Sp, v, T),
-        pl(Sq, T),
-        pl(Sp, v),
-        pl(T, v, W),
-        pl(D, a, b),
-        trace,
-        pl(T, v),
-        pl(D, a),
-        pl(T, W),
-        pl(D, b),
-      ],
-    ),
-    tr(
-      'Проведём {{0}} ∥ {{1}}: {{2}} — параллелограмм, {{3}} = {{4}}. Треугольники {{5}} и {{6}} равны: их стороны соответственно параллельны и равны ({{7}}: так проведён след).',
-      [pl(v, T), pl(...frame.ends(s)), pl(Sq, Sp, v, T), pl(Sq, T), pl(Sp, v), pl(T, v, W), pl(D, a, b), trace],
-    ),
+  const note = tr(
+    'В параллелограмме {{0}} вектор {{1}} равен вектору ребра {{2}}, совпадающему с вектором ребра {{3}}. Поэтому перенос из {{4}} в {{5}} переводит {{6}} в {{7}}, а {{8}} — в точку пересечения проведённых параллелей, то есть в {{9}}.',
+    [pl(Sq, Sp, v, T), pl(v, T), pl(Sp, Sq), pl(a, D), nm(a), nm(v), nm(D), nm(T), nm(b), nm(W)],
   );
   return {
     kind: 'moved',
@@ -890,6 +899,7 @@ function joinTrace(frame: Frame, target: SimilarityTarget, how: Extract<PointHow
 
 /** J1: the through-points lie on parallel edges p₁, p₂ and the edge of W joins their ends: similar triangles at W. */
 function hourglass(frame: Frame, target: SimilarityTarget, how: Extract<PointHow, { kind: 'join' }>, q: Edge): Found | null {
+  if (target.vertex) return null;
   const [v1, v2] = how.through;
   for (const { edge: p1, s: s1 } of edgesThrough(frame, v1)) {
     for (const { edge: p2, s: s2 } of edgesThrough(frame, v2)) {
@@ -904,7 +914,8 @@ function hourglass(frame: Frame, target: SimilarityTarget, how: Extract<PointHow
           if (vIsZero(u1) || vIsZero(u2)) continue;
           const alpha = ratioOf(u1, frame.vector(p1)),
             beta = ratioOf(u2, frame.vector(p1));
-          if (alpha === null || beta === null) continue;
+          // Opposite displacements put the two through-points on opposite sides of S₁S₂.
+          if (alpha === null || beta === null || radSign(alpha) === radSign(beta)) continue;
           const denominator = radSub(alpha, beta);
           const lambda = radDiv(alpha, denominator);
           if (lambda === null) continue;
@@ -912,7 +923,7 @@ function hourglass(frame: Frame, target: SimilarityTarget, how: Extract<PointHow
           const tFrom1 = lambda;
           const tDerived = end1 === q.a ? tFrom1 : radSub(RAD_ONE, tFrom1);
           if (!radEq(tDerived, target.t)) continue;
-          return hourglassFound(frame, target, how, q, { p1, p2, s1, s2, end1, end2, S1, S2, lambda, u1, u2, tDerived });
+          return hourglassFound(frame, target, how, { p1, p2, s1, s2, end1, end2, S1, S2, tDerived });
         }
       }
     }
@@ -924,76 +935,53 @@ function hourglassFound(
   frame: Frame,
   target: SimilarityTarget,
   how: Extract<PointHow, { kind: 'join' }>,
-  q: Edge,
-  f: { p1: Edge; p2: Edge; s1: Rad; s2: Rad; end1: number; end2: number; S1: Pt; S2: Pt; lambda: Rad; u1: V3; u2: V3; tDerived: Rad },
+  f: { p1: Edge; p2: Edge; s1: Rad; s2: Rad; end1: number; end2: number; S1: Pt; S2: Pt; tDerived: Rad },
 ): Found | null {
-  const { p1, p2, s1, s2, S1, S2, lambda, tDerived } = f;
+  const { p1, p2, s1, s2, S1, S2, tDerived } = f;
   const [v1, v2] = how.through,
     w = target.point;
-  const vertexProof = target.vertex === true;
-  if (vertexProof) return null;
-  const sameSide = radSign(lambda) > 0 && radSign(radSub(RAD_ONE, lambda)) > 0;
   const c1 = radAbs(radSub(s1, f.end1 === p1.a ? RAD_ZERO : RAD_ONE)),
     c2 = radAbs(radSub(s2, f.end2 === p2.a ? RAD_ZERO : RAD_ONE));
-  const congruent = radEq(c1, c2);
-  const claims: SimilarityClaim[] = [
-    { kind: 'parallel', first: [S1, v1], second: [S2, v2] },
-    { kind: 'unit', first: frame.ends(p1), second: frame.ends(p2) },
-    { kind: 'homothetic', first: [w, S1, v1], second: [w, S2, v2], k: radNeg(radDiv(c1, c2) ?? RAD_ONE) },
-    ...placeClaims(frame, target, q),
-  ];
-  const first = [w, S1, v1],
-    second = [w, S2, v2];
   const ratio = radDiv(c1, c2);
   if (ratio === null) return null;
-  const units = sameEdge(p1, p2) ? '' : `${frame.name(p1)}=${frame.name(p2)}`;
+  const congruent = radEq(c1, c2);
+  const first: [Pt, Pt, Pt] = [w, S1, v1],
+    second: [Pt, Pt, Pt] = [w, S2, v2];
+  const claims: SimilarityClaim[] = [
+    { kind: 'unit', first: frame.ends(p1), second: frame.ends(p2) },
+    { kind: 'inside-segment', point: w, ends: [S1, S2] },
+    { kind: 'inside-segment', point: w, ends: [v1, v2] },
+    { kind: 'homothetic', first, second, k: radNeg(ratio) },
+  ];
   const lines = [
-    `${seg(S1, v1)}\\parallel ${seg(S2, v2)}`,
-    `\\triangle ${tri(first)}${congruent ? '=' : '\\sim'}\\triangle ${tri(second)}`,
+    `\\overrightarrow{${seg(S1, v1)}}\\uparrow\\downarrow\\overrightarrow{${seg(S2, v2)}}`,
+    `${tex(w)}\\in[${seg(S1, S2)}]\\cap[${seg(v1, v2)}]`,
     congruent
       ? chain([seg(S1, v1), !radEq(c1, RAD_ONE) && times(c1, frame.name(p1)), seg(S2, v2)])
-      : `${chain([seg(S1, v1), times(c1, frame.name(p1))])},\\ ${chain([seg(S2, v2), times(c2, frame.name(p2))])}${units ? `,\\ ${units}` : ''}`,
+      : `${chain([seg(S1, v1), times(c1, frame.name(p1))])},\\ ${chain([seg(S2, v2), times(c2, frame.name(p2))])},\\ ${frame.name(p1)}=${frame.name(p2)}`,
+    `\\triangle ${tri(first)}${congruent ? '=' : '\\sim'}\\triangle ${tri(second)}`,
     ...(congruent ? [] : [`\\dfrac{${seg(S1, w)}}{${seg(w, S2)}}=\\dfrac{${seg(S1, v1)}}{${seg(S2, v2)}}=${radToTex(ratio)}`]),
   ];
-  // The proportion line is the ratio on the edge itself when W lies between the ends and the edge is counted from S₁.
-  const proportionIsRatio = sameSide && !congruent && target.edge[0].id === S1.id;
-  if (!proportionIsRatio) {
-    const tail = closing(target);
-    if (!tail) return null;
-    lines.push(...tail);
+  // State the edge ratio in its own order if the comparison above did not show it.
+  if (congruent || target.edge[0].id !== S1.id) {
+    const edgePlacement = edgeRatio(target.edge[0], w, target.edge[1], tDerived);
+    if (!edgePlacement) return null;
+    lines.push(edgePlacement);
   }
-  const reason = frame.premise(p1, p2)?.text ?? '';
-  const proportion = `${pl(S1, w)} : ${pl(w, S2)} = ${pl(S1, v1)} : ${pl(S2, v2)}`;
-  const body = (why: string) =>
-    sameSide && congruent
-      ? tr(
-          '{{0}} ∥ {{1}}{{2}}, углы при {{3}} вертикальные, {{4}} = {{5}}: треугольники {{6}} и {{7}} равны по стороне и двум прилежащим углам.',
-          [pl(S1, v1), pl(S2, v2), why ? ` — ${why}` : '', nm(w), pl(S1, v1), pl(S2, v2), pl(...first), pl(...second)],
-        )
-      : sameSide
-        ? tr('{{0}} ∥ {{1}}{{2}}, углы при {{3}} вертикальные, поэтому треугольники {{4}} и {{5}} подобны по двум углам: {{6}}.', [
-            pl(S1, v1),
-            pl(S2, v2),
-            why ? ` — ${why}` : '',
-            nm(w),
-            pl(...first),
-            pl(...second),
-            proportion,
-          ])
-        : tr('{{0}} ∥ {{1}}{{2}}, поэтому прямая {{1}} отсекает от сторон угла {{3}} пропорциональные отрезки: {{4}}.', [
-            pl(S1, v1),
-            pl(S2, v2),
-            why ? ` — ${why}` : '',
-            nm(w),
-            proportion,
-          ]);
+  const crossing = tr(
+    'Отрезки {{0}} и {{1}} направлены противоположно вдоль параллельных прямых. Поэтому {{2}} пересекает {{3}} внутри обоих отрезков.',
+    [pl(S1, v1), pl(S2, v2), pl(v1, v2), pl(S1, S2)],
+  );
+  const angles = congruent
+    ? tr('Вертикальные углы при {{0}} и углы при параллельных прямых равны. Треугольники равны по стороне и двум прилежащим углам.', [nm(w)])
+    : tr('Вертикальные углы при {{0}} и углы при параллельных прямых равны. Треугольники подобны по двум углам.', [nm(w)]);
   return {
     kind: 'hourglass',
     weight: 2,
     t: tDerived,
-    title: triangleTitle(first, second, congruent ? RAD_ONE : ratio, sameSide),
+    title: triangleTitle(first, second, ratio, true),
     lines,
-    note: fitNote(body(reason), body('')),
+    note: crossing + ' ' + angles,
     claims,
     cues: cuesOf(first, second),
     introduces: null,
@@ -1075,7 +1063,7 @@ function apexFound(
     ...placeClaims(frame, target, q),
   ];
   const lines: string[] = [];
-  if (vertexProof) lines.push(`${seg(...how.through)}\\cap ${frame.name(q)}=${tex(W)}`);
+  if (vertexProof) lines.push(`${seg(...how.through)}\\cap \\overleftrightarrow{${frame.name(q)}}=${tex(W)}`);
   lines.push(`${seg(Sp, vo)}\\parallel ${seg(Sq, W)}`);
   lines.push(`\\triangle ${tri(first)}${congruent ? '=' : '\\sim'}\\triangle ${tri(second)}`);
   // ZS_q against ZS_p along s: a sum when Z lies outside the segment S_pS_q, the shares of Z otherwise.
@@ -1109,7 +1097,19 @@ function apexFound(
         : times(radMul(abs, cV), frame.name(q))
       : times(abs, frame.name(p)),
   ]);
-  if (vertexProof) lines.push(`${chain([seg(Sq, W), times(abs, seg(Sp, vo)), frame.name(q)])}\\ \\Rightarrow\\ ${tex(W)}=${tex(w)}`);
+  const otherP = frame.vertex(sp === p.a ? p.b : p.a);
+  const pShare = sp === p.a ? sV : radSub(RAD_ONE, sV);
+  const orientation = vertexProof ? ratioOf(vSub(otherP.position, Sp.position), vSub(w.position, Sq.position)) : null;
+  const directedHit =
+    orientation !== null && radEq(radAbs(orientation), RAD_ONE) && radEq(radMul(radMul(mu, pShare), orientation), RAD_ONE);
+  if (directedHit && orientation !== null) {
+    const vector = (a: Pt, b: Pt) => `\\overrightarrow{${seg(a, b)}}`;
+    const source = times(pShare, vector(Sp, otherP));
+    lines.push(
+      `${vector(Sp, vo)}=${source},\\quad ${vector(Sp, otherP)}=${times(orientation, vector(Sq, w))}`,
+      `${chain([vector(Sq, W), times(mu, vector(Sp, vo)), vector(Sq, w)])}\\ \\Rightarrow\\ ${tex(W)}=${tex(w)}`,
+    );
+  } else if (vertexProof) lines.push(`${chain([seg(Sq, W), times(abs, seg(Sp, vo)), frame.name(q)])}\\ \\Rightarrow\\ ${tex(W)}=${tex(w)}`);
   else {
     lines.push(chain([seg(Sq, W), times(abs, seg(Sp, vo)), !radEq(radMul(abs, cV), RAD_ONE) && times(radMul(abs, cV), frame.name(q))]));
     void resultTex;
@@ -1155,20 +1155,25 @@ function apexFound(
             proportion,
           ]);
   const text = fitNote(body(reason), body(''));
-  const note = vertexProof
-    ? fitNote(
-        tr('Пусть прямая {{0}} пересекает прямую {{1}} в точке {{2}}. ', [trace, pl(...frame.ends(q)), nm(W)]) +
-          text +
-          tr(' {{0}} = {{1}}, и {{2}} лежит на луче {{3}}, значит, {{2}} — вершина {{4}}.', [
-            pl(Sq, W),
-            pl(Sq, w),
-            nm(W),
-            pl(Sq, w),
-            nm(w),
-          ]),
-        text,
+  const note = directedHit
+    ? tr(
+        'Гомотетия с центром {{0}} и коэффициентом {{1}} переводит {{2}} в {{3}}, а прямую {{4}} — в параллельную ей прямую {{5}}. Поэтому {{6}} переходит в точку пересечения {{7}}. Направленное равенство даёт {{7}} = {{8}}.',
+        [nm(z), radToPlain(mu), nm(Sp), nm(Sq), pl(Sp, vo), pl(...frame.ends(q)), nm(vo), nm(W), nm(w)],
       )
-    : text;
+    : vertexProof
+      ? fitNote(
+          tr('Пусть прямая {{0}} пересекает прямую {{1}} в точке {{2}}. ', [trace, pl(...frame.ends(q)), nm(W)]) +
+            text +
+            tr(' {{0}} = {{1}}, и {{2}} лежит на луче {{3}}, значит, {{2}} — вершина {{4}}.', [
+              pl(Sq, W),
+              pl(Sq, w),
+              nm(W),
+              pl(Sq, w),
+              nm(w),
+            ]),
+          text,
+        )
+      : text;
   return {
     kind: 'apex',
     weight: (congruent ? 1 : 2) + (hourglass || (radSign(radSub(RAD_ONE, sZ)) > 0 && radSign(sZ) > 0) ? 0 : 0.5),
@@ -1235,6 +1240,7 @@ export function placeByTrace(ctx: SimilarityContext, target: SimilarityTarget, i
     kind: found.kind,
     step,
     t: found.t,
+    placementLines: found.placementLines,
     claims: found.claims,
     shape: ['lemma'],
     introduces: found.introduces,

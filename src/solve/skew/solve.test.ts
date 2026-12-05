@@ -50,6 +50,7 @@ describe('standalone skew assembly through the common retained runtime', () => {
       diagnostics = checked.value.ordinary;
       await yieldSweep();
       volume = proved(solveSkew({ ...input(), method: 'volume' }, { rules: SKEW_RULES }));
+      expect(execute).toHaveBeenCalledTimes(2);
     } finally {
       execute.mockRestore();
     }
@@ -66,36 +67,48 @@ describe('standalone skew assembly through the common retained runtime', () => {
     const normal = vCross(vSub(b, a), vSub(d, c));
     expect(result.proof.applications.some((app) => app.rule.startsWith('volume.') || app.rule === 'distance.from-volume')).toBe(false);
     expect(volume.proof.applications.some((app) => app.rule === 'distance.lines-volume' || app.rule === 'distance.from-volume')).toBe(true);
+    const limits = searchLimits({ proposals: ordinary.ORDINARY_WORK });
+    const work = ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const;
     for (const checked of [result, volume]) {
       expect(radEq(checked.squared, radDiv(radSquare(vDot(vSub(c, a), normal)), vLenSq(normal))!)).toBe(true);
       expect(checked.finish).toBe('semantic-proof');
-      expect(checked.attempts).toHaveLength(1);
-      expect(checked.attempts[0].id).toBe(task.ordinary.owner);
+      const [owner, ...rivals] = checked.attempts;
+      expect(owner.id).toBe(task.ordinary.owner);
+      expect(owner.allocatedLimits).toEqual(limits);
+      expect(rivals.every(({ id }) => id.startsWith(`${task.ordinary.owner}.`))).toBe(true);
+      expect(new Set(checked.attempts.map(({ id }) => id)).size).toBe(checked.attempts.length);
       for (const cap of checked.stats.caps) expect(checked.attempts.some((attempt) => attempt.found.stats.caps.includes(cap))).toBe(true);
       expect(checked.stats.pruned).toEqual([]);
-      for (const key of ['proposals', 'combinations', 'expansions', 'goals'] as const)
-        expect(checked.stats[key]).toBeLessThanOrEqual(key === 'proposals' ? ordinary.ORDINARY_WORK : searchLimits()[key]);
+      // Retained repairs have their own bounded agenda and extraction, while the reported totals add the work of all attempts.
+      expect(checked.stats.proposals).toBeLessThanOrEqual(ordinary.ORDINARY_WORK);
+      for (const key of work) expect(checked.stats[key]).toBe(checked.attempts.reduce((sum, attempt) => sum + attempt.found.stats[key], 0));
       const context = checked.proof.context;
-      const policy = skewMethodPolicy(checked.snapshot, task.originalSkewQuestion);
       expect(auditSkewMethod(checked.snapshot, checked.proof, task.originalSkewQuestion).ok).toBe(true);
       for (const attempt of checked.attempts) {
-        for (const key of ['facts', 'applications', 'auxiliaries'] as const) expect(attempt.allocatedLimits[key]).toBe(searchLimits()[key]);
+        const { snapshot, allocatedLimits } = attempt;
+        if (!snapshot) throw Error(`Missing replay snapshot for ${attempt.id}`);
+        const policy = skewMethodPolicy(snapshot, task.originalSkewQuestion);
+        for (const key of ['facts', 'applications', 'auxiliaries'] as const) expect(allocatedLimits[key]).toBe(limits[key]);
+        for (const key of work) {
+          expect(allocatedLimits[key], `${attempt.id} ${key} allowance`).toBeLessThanOrEqual(limits[key]);
+          expect(attempt.found.stats[key], `${attempt.id} ${key} spent`).toBeLessThanOrEqual(allocatedLimits[key]);
+        }
         expect(attempt.found.status).toBe('proved');
         if (attempt.found.status !== 'proved') throw Error(attempt.found.status);
         const found = attempt.found;
         expect(
-          replay(checked.snapshot, found.candidate, found.store, SKEW_RULES, attempt.allocatedLimits, FIGURE_AUTHORITY, {
+          replay(snapshot, found.candidate, found.store, SKEW_RULES, allocatedLimits, FIGURE_AUTHORITY, {
             context,
             goalPolicy: policy,
           }).ok,
         ).toBe(true);
         expect(
           replay(
-            checked.snapshot,
+            snapshot,
             found.candidate,
             found.store,
             SKEW_RULES,
-            attempt.allocatedLimits,
+            allocatedLimits,
             { validate: () => false },
             { context, goalPolicy: policy },
           ).ok,
@@ -104,11 +117,9 @@ describe('standalone skew assembly through the common retained runtime', () => {
         const source = found.proof.applications.find((app) => app.rule === 'source.admit')!;
         delete omitted[source.id];
         expect(
-          replay(checked.snapshot, found.candidate, omitted, SKEW_RULES, undefined, FIGURE_AUTHORITY, { context, goalPolicy: policy }).ok,
+          replay(snapshot, found.candidate, omitted, SKEW_RULES, undefined, FIGURE_AUTHORITY, { context, goalPolicy: policy }).ok,
         ).toBe(false);
-        expect(
-          skewMethodPolicy(checked.snapshot, { ...task.originalSkewQuestion, second: ['C', 'D'] }).accept(checked.snapshot, found.proof),
-        ).toBe(false);
+        expect(skewMethodPolicy(snapshot, { ...task.originalSkewQuestion, second: ['C', 'D'] }).accept(snapshot, found.proof)).toBe(false);
       }
     }
     expect(skewMethodPolicy(result.snapshot, task.originalSkewQuestion, 'volume').accept(result.snapshot, result.proof)).toBe(false);

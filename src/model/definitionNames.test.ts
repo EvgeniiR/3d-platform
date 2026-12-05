@@ -13,8 +13,8 @@
  * What is left here is what only the model can say. A face reaches a definition as a
  * traversal and not as a pair, so the two basis edges of a point on a face are named out of
  * one; and three definitions carry a direction, where the sentence keeps it in words instead
- * of in the order of the letters — a ratio names the end it counts from, a point on a line
- * stays a vector equation — and those sentences are read back as arithmetic to show they
+ * of in the order of the carrier letters. A ratio names its parts in order and a point on a line
+ * stays a vector equation. Those sentences are read back as arithmetic to show they
  * still land on the point the definition builds. The last block reads every kind of
  * definition letter by letter and refuses any letter the figure did not give out.
  */
@@ -138,7 +138,7 @@ describe('a directed definition still says where its point is', () => {
   it('reads a ratio back onto the point it builds', () => {
     const scene = figure();
     const name = names(scene);
-    const pattern = new RegExp(`^на (?:ребре|отрезке) (${name})(${name}), (\\d+) : (\\d+) от (${name})$`);
+    const pattern = new RegExp(`^на (?:ребре|отрезке) (${name})(${name}), (${name})Q : Q(${name}) = (\\d+) : (\\d+)$`);
     const sentences = new Map<string, string>();
     for (const [a, b] of pointPairs(scene)) {
       for (const [m, n] of [
@@ -146,19 +146,14 @@ describe('a directed definition still says where its point is', () => {
         ['2', '1'],
       ]) {
         const built = addPoint(scene, { name: 'Q', role: 'aux', def: { kind: 'ratio', a, b, m, n } });
-        const text = describeDefinition(built.scene, edgesOf(built.scene), built.scene.points.at(-1)!.def);
+        const text = describeDefinition(built.scene, edgesOf(built.scene), built.scene.points.at(-1)!.def, built.id);
         const read = pattern.exec(text);
         expect(read, text).not.toBeNull();
         if (!read) continue;
-        const [, first, second, share, rest, from] = read;
-        // The line is named as the figure names it — the same word the drawn segment, the
-        // status strip and the statement use for it.
+        const [, first, second, from, other, share, rest] = read;
         expect(`${first}${second}`, text).toBe(lineNameForDisplay(scene, a, b));
-        // And the end the ratio is counted from is named separately, so the sentence still
-        // picks out one point of that line and not its mirror.
-        const ends = [first, second];
-        expect(ends, text).toContain(from);
-        const other = ends[0] === from ? ends[1] : ends[0];
+        expect(from, text).toBe(pointName(scene, a));
+        expect(other, text).toBe(pointName(scene, b));
         const t = Number(share) / (Number(share) + Number(rest));
         close(at(built.scene, built.id), along(at(scene, idOf(scene, from)), at(scene, idOf(scene, other)), t));
         // Two different points are never written as one sentence.

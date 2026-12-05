@@ -61,7 +61,6 @@ import {
   constructedPair,
   pairCues,
   pairLabels,
-  pairPlaneTitle,
   parallelPlanesByLinesStep,
   parallelSectionsGate,
   retinted,
@@ -69,12 +68,12 @@ import {
 } from './parallelSections';
 
 import { planeOfSlot } from './givenPlane';
+import { segmentCue } from './tracePrimitives';
 import { solveSegmentPlane } from './segmentPlaneCoordinates';
 import { bindRefusalKind, otherMethodsTail } from './methodSupport';
 import {
   getTaskSpec,
   type MethodSolveOutcome,
-  type Cue,
   type GivenPlane,
   type Pt,
   type Solution,
@@ -655,7 +654,7 @@ function solveTracesFor(kind: TaskKind, input: SolveInput, measure: TraceMeasure
     if (!measured) return null;
     return {
       question: getTaskSpec(kind === 'section-kind' ? kind : 'section').title,
-      argument: measured.argument,
+      ...(measured.argument ? { argument: measured.argument } : {}),
       steps: measured.steps,
       answerTex: measured.answerTex,
       ...(measured.answerText === undefined ? {} : { answerText: measured.answerText }),
@@ -723,27 +722,16 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
   const search = combinedTraceSearch([first.search, second.search]);
   if (!second.ok) return { ...second, search };
 
-  const heading = (given: GivenPlane, second: boolean, polygon: readonly V3[]): SolutionStep => {
-    const [p, q] = given.through;
-    const [c, d] = given.lines[0];
-    const own = `${escapeName(p.name)}${escapeName(q.name)}`;
-    const other = `${escapeName(c.name)}${escapeName(d.name)}`;
-    const symbol = second ? '\\beta' : '\\alpha';
-    const cue: Cue = { kind: 'plane', plane: given.plane, outline: [...polygon], color: second ? 'b' : 'a' };
-    return {
-      id: second ? 'plane-beta' : 'plane-alpha',
-      title: pairPlaneTitle(given, second),
-      lines: [`${symbol}\\supset ${own},\\quad ${symbol}\\parallel ${other}`],
-      note:
-        tr('Плоскость {{0}} проходит через прямую {{1}}{{2}} параллельно прямой {{3}}{{4}}. ', [
-          second ? 'β' : 'α',
-          displayName(p.name),
-          displayName(q.name),
-          displayName(c.name),
-          displayName(d.name),
-        ]) + tr('Для скрещивающихся прямых такая плоскость одна: сечение ею и строим следами.'),
-      cues: [cue],
-    };
+  const [a, c] = alpha.through;
+  const [b, d] = beta.through;
+  const l1 = escapeName(a.name) + escapeName(c.name);
+  const l2 = escapeName(b.name) + escapeName(d.name);
+  const heading: SolutionStep = {
+    id: 'trace-pair-directions',
+    title: tr('Секущие плоскости α и β'),
+    lines: [`\\alpha\\supset ${l1},\\quad \\alpha\\parallel ${l2}`, `\\beta\\supset ${l2},\\quad \\beta\\parallel ${l1}`],
+    note: tr('Через каждую из скрещивающихся прямых проводим плоскость параллельно другой. Для каждой прямой такая плоскость единственна.'),
+    cues: [segmentCue(a, c, 'a'), segmentCue(b, d, 'b')],
   };
   const block = (construction: Extract<TraceOutcome, { ok: true }>, second: boolean): SolutionStep[] | null => {
     const color = second ? 'b' : 'a';
@@ -777,9 +765,8 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     solution: {
       question: getTaskSpec('construct-parallel-sections').title,
       steps: [
-        heading(alpha, false, alphaPolygon),
+        heading,
         ...firstBlock,
-        heading(beta, true, betaPolygon),
         ...secondBlock,
         parallelPlanesByLinesStep(
           alpha,
