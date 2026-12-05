@@ -21,7 +21,7 @@ Switching language reopens the saved lesson; temporary ink resets, while saved s
 selection uses the browser’s language preferences. Repository documentation and source code
 are in English.
 
-![Opening a library problem and revealing its exact step-by-step solution](docs/assets/readme-demo.gif)
+![Rotating a cube, opening a library problem, and revealing the geometric solution and exact answer](docs/assets/readme-demo.gif)
 
 ## From a problem to a classroom explanation
 
