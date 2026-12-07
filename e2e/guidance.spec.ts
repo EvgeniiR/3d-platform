@@ -167,11 +167,25 @@ test.describe('coarse guidance layout', () => {
       await safe(page);
     }
     await page.getByRole('button', { name: 'Проекция', exact: true }).tap();
+    const scene = page.locator('.workspace--practice .viewport canvas');
+    await expect(scene).toBeVisible();
+    await nextFrames(page, 3);
+    const frame = await scene.boundingBox();
+    // Measure the WebGL drawing independently of the guide and the scene's DOM labels.
+    const picture = () => scene.screenshot({ style: '.viewport > :not(canvas) { visibility: hidden; }' });
+    const initialPlane = await picture();
     await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'v:A');
     await expect(cue(page)).toContainText('Проекции A и C₁ совпали');
+    await expect.poll(async () => initialPlane.equals(await picture()), { message: 'the 3D scene shows the plane through A' }).toBe(false);
+    expect(await scene.boundingBox()).toEqual(frame);
     await safe(page);
     await page.getByRole('button', { name: 'Приблизить чертёж', exact: true }).tap();
     await expect(cue(page)).toHaveAttribute('data-subaction', '13:projection-base:');
+    const vertexPlane = await picture();
+    await chooseTaughtValue(page, 'Относительно чего строить чертёж', 'f:A,A1,B1,B');
+    await expect(cue(page)).toContainText('Плоский чертёж');
+    await expect.poll(async () => vertexPlane.equals(await picture()), { message: 'the 3D scene shows the plane of the face' }).toBe(false);
+    expect(await scene.boundingBox()).toEqual(frame);
   });
   test('camera and width sweeps preserve one readable instruction without covering the canvas', async ({ page }) => {
     test.setTimeout(90_000);

@@ -42,8 +42,6 @@ export function useCues(input: {
   focusCues?: readonly Cue[] | null;
   projectionFigure?: RenderFigure;
   trueShape?: boolean;
-  /** The introduction compares views before it teaches projection planes and rays. */
-  practice: boolean;
   theme: Theme;
 }) {
   const { state, statementReference, hoveredObject, geometry, polyhedra, sections, circles, hidden, figure, drawingBase, stepCues } = input;
@@ -117,7 +115,7 @@ export function useCues(input: {
   );
 
   // The hints go to the scene — computing them when there is no scene beside the drawing is pointless.
-  const raysShown = !input.practice && !input.trueShape && state.presentation.centerView === 'projection' && state.presentation.withFigure;
+  const raysShown = !input.trueShape && state.presentation.centerView === 'projection' && state.presentation.withFigure;
   const projectionCues = useMemo(
     () => buildProjectionRayCues({ geometry, drawingBase, baseFace: input.projection.baseFace, shown: raysShown }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the face of the projection is what is read of it

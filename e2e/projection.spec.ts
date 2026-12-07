@@ -404,7 +404,7 @@ test('a view from a vertex gives a hexagon with three hidden edges', async ({ pa
   // The global mode applies to the detached drawing too: geometric hiddenness
   // remains known, but at the user's request the lines become solid.
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(3);
-  await (await displaySwitch(page, 'пунктир')).click();
+  await (await displaySwitch(page, 'Невидимые линии — штриховые')).click();
   await expect(page.getByTestId('projection-hidden').locator('.proj-hidden')).toHaveCount(0);
 });
 

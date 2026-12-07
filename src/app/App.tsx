@@ -929,7 +929,6 @@ function ScopedApp({
     focusCues,
     projectionFigure,
     trueShape,
-    practice: Boolean(practice),
     theme,
   });
 
