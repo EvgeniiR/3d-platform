@@ -30,8 +30,6 @@ const UNADVERTISED_REFERENCES = new Set([
   'school-prism3-oblique-plane-distance/volume',
   'school-pyramid4-far-vertex-face-distance/synthetic',
   'school-pyramid3-vertex-face-distance/volume',
-  'school-pyramid4-trapezoid-section/synthetic',
-  'school-pyramid6-parallel-section/synthetic',
   'school-trapezoid-prism-volume/synthetic',
   'supplement1-tetrahedron-face-centres-volume/synthetic',
 ]);

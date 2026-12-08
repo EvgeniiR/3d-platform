@@ -7,6 +7,7 @@ import { aux } from '../model/polyhedra.testSupport';
 import { resolveScene } from '../model/resolveScene';
 import { findLibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
 import { coordinateTetrahedronFraction } from './coordinateTetrahedronFractions';
 import { solve } from './solvers';
 import { NOTE_BUDGET, type SolveInput } from './types';
@@ -32,6 +33,7 @@ describe('source-bound tetrahedron volume fractions', () => {
       expect(solved.solution.steps).toHaveLength(4);
       for (const step of solved.solution.steps) {
         expect(step.note!.length).toBeLessThanOrEqual(NOTE_BUDGET);
+        expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
         expect(step.cues.length).toBeGreaterThan(0);
         if (locale === 'en') expect(step.title + step.note).not.toMatch(/[\u0400-\u04ff]/);
         for (const line of step.lines) expect(() => renderToString(line, { throwOnError: true, strict: 'error' })).not.toThrow();
@@ -51,10 +53,10 @@ describe('source-bound tetrahedron volume fractions', () => {
   });
 
   it.each([
-    ['K', 'L', '2', '3', 'L', '8', '15'],
-    ['L', 'K', '3', '2', 'L', '8', '15'],
-    ['M', 'K', '1', '2', 'K', '4', '9'],
-  ])('uses a division along a source-centroid edge in either orientation (%s, %s)', (a, b, m, n, replaced, x, y) => {
+    ['K', 'L', '2', '3', 'L', 'A', '8', '15'],
+    ['L', 'K', '3', '2', 'L', 'A', '8', '15'],
+    ['M', 'K', '1', '2', 'K', 'C', '4', '9'],
+  ])('uses a division along a source-centroid edge in either orientation (%s, %s)', (a, b, m, n, replaced, origin, x, y) => {
     const input = taskInput(centroids);
     const scene = aux(input.scene!, 'P', { kind: 'ratio', a, b, m, n });
     const position = resolveScene(scene).byId.get('P')?.position;
@@ -74,16 +76,17 @@ describe('source-bound tetrahedron volume fractions', () => {
       'source-volume',
       'volume',
     ]);
+    expect(solved.solution.steps[0].note).toContain(`вершину ${origin} за начало отсчёта`);
     const fraction = solved.solution.steps[1];
     expect(fraction.cues.some((cue) => cue.kind === 'vector' && cue.label === (replaced === 'K' ? 'MP' : 'KP'))).toBe(true);
     for (const line of fraction.lines) expect(() => renderToString(line, { throwOnError: true, strict: 'error' })).not.toThrow();
   });
 
-  it('uses the current names and refuses an authored coordinate in place of a centroid', () => {
+  it('uses the current names for the origin and the centroid vectors and refuses an authored coordinate', () => {
     const input = taskInput(centroids);
-    const renamed = (point: SolveInput['slots'][string][number]) => (point.id === 'K' ? { ...point, name: 'P' } : point);
-    const scene = structuredClone(input.scene!);
-    scene.points.find(({ id }) => id === 'K')!.name = 'P';
+    const names: Record<string, string> = { A: 'T1', K: 'P1' };
+    const renamed = <T extends { id: string; name: string }>(point: T): T => ({ ...point, name: names[point.id] ?? point.name });
+    const scene = { ...input.scene!, points: input.scene!.points.map(renamed) };
     const renamedInput = {
       ...input,
       scene,
@@ -91,8 +94,11 @@ describe('source-bound tetrahedron volume fractions', () => {
       slots: { tetra: input.slots.tetra.map(renamed).reverse() },
     };
     const solved = coordinateTetrahedronFraction(renamedInput);
-    expect(solved?.ok && solved.solution.steps[0].lines.join(' ')).toContain('P=\\dfrac');
-    expect(solved?.ok && solved.solution.steps[0].cues.some((cue) => cue.kind === 'point' && cue.label === 'P')).toBe(true);
+    expect(solved?.ok && solved.solution.steps[0].note).toContain('вершину T₁ за начало отсчёта');
+    expect(solved?.ok && solved.solution.steps[0].lines).toContain(
+      '\\overrightarrow{P_{1}L}=\\overrightarrow{T_{1}L}-\\overrightarrow{T_{1}P_{1}}',
+    );
+    expect(solved?.ok && solved.solution.steps[0].cues.some((cue) => cue.kind === 'point' && cue.label === 'P₁')).toBe(true);
     const stale = {
       ...renamedInput,
       slots: { tetra: renamedInput.slots.tetra.map((point) => (point.id === 'K' ? { ...point, position: v3int(1, 1, 1) } : point)) },

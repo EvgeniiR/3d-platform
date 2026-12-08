@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setAppLocale } from '../../i18n/locale';
 import { templateScene } from '../../test/scenes';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
@@ -9,6 +10,8 @@ import { sectionBase } from './prepare.testSupport';
 import { checkedSectionBoundary } from './boundary.testSupport';
 import { holds } from '../claim/truth';
 import { solve } from '../solvers';
+
+afterEach(() => setAppLocale('ru'));
 
 function level(n: '4' | '6', share: string, reverse = false, cyclic = 0) {
   let scene = templateScene('pyramid', { n, a: '4', h: '3' });
@@ -122,3 +125,52 @@ describe('finite homothetic section corner declarations', () => {
     }
   });
 });
+
+it.each([
+  {
+    template: 'pyramid',
+    params: { n: '6', a: '6', h: '5' } as Record<string, string>,
+    ends: ['A', 'C', 'E'],
+    backShare: '3/4',
+    scale: '\\dfrac{1}{4}',
+    answer: '\\dfrac{27\\sqrt{3}}{8}',
+    locale: 'ru',
+    heading: 'Сечение как образ основания',
+    introduced: 3,
+    maxSteps: 3,
+  },
+  {
+    template: 'parallelogram-pyramid',
+    params: { a: '9', b: '5', angle: '60', h: '7', foot: 'center' } as Record<string, string>,
+    ends: ['A', 'B', 'D'],
+    backShare: '1/3',
+    scale: '\\dfrac{2}{3}',
+    answer: '10\\sqrt{3}',
+    locale: 'en',
+    heading: 'The section as an image of the base',
+    introduced: 1,
+    maxSteps: 4,
+  },
+] as const)(
+  'publishes a checked level section of a $template through differently ordered authored divisions',
+  ({ template, params, ends, backShare, scale, answer, locale, heading, introduced, maxSteps }) => {
+    setAppLocale(locale);
+    let scene = templateScene(template, params);
+    for (const [i, name] of ['U', 'V', 'W'].entries())
+      scene = addPoint(scene, { name, role: 'aux', def: { kind: 'on-line', a: ends[i], b: 'S', t: backShare } }).scene;
+    scene.points.reverse();
+    const input = assembleSolveInput({ scene, taskKind: 'section', slots: { plane: ['W', 'U', 'V'] } });
+    const result = solve('section', { ...input, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw new Error('Expected a checked school proof');
+    expect(result.solution.answerTex.split(' \\approx')[0]).toBe(`S = ${answer}`);
+    expect(result.diagnostics.proof.applications.map((app) => app.rule)).toContain('section.area-homothety');
+    expect(result.diagnostics.derivation?.gaps).toEqual([]);
+    expect(result.solution.steps.length).toBeLessThanOrEqual(maxSteps);
+    const [contour] = result.solution.steps;
+    expect(contour.title).toBe(heading);
+    expect(contour.definedPoints ?? [contour.defines]).toHaveLength(introduced);
+    expect(contour.lines.slice(0, introduced).every((line) => line.includes('\\in [') && line.includes(scale))).toBe(true);
+    expect(contour.lines.at(-1)).toContain('\\cap');
+  },
+  30_000,
+);

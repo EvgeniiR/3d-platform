@@ -105,9 +105,12 @@ describe('retained section classifications through the enabled public boundary',
       expect(outcome.sectionKind).toBe('isosceles-trapezoid');
       expect(rules).toContain('section.congruent-cevians');
       expect(rules).not.toContain('metric.affine-length');
-      expect(outcome.solution.steps.some((step) => step.note?.includes(locale === 'ru' ? 'углу между ними' : 'congruent by SAS'))).toBe(
-        true,
-      );
+      const { steps } = outcome.solution;
+      const boundary = steps.findIndex(({ lines }) => lines.some((line) => line.includes('\\cap (ABK)=ABKP_{1}')));
+      const symmetry = steps.findIndex(({ note }) => note?.includes(locale === 'ru' ? 'Плоскость симметрии' : 'plane of symmetry'));
+      expect(boundary).toBe(0);
+      expect(symmetry).toBe(boundary + 1);
+      expect(steps[symmetry].lines).toContain('AP_{1}=BK');
     }
   }, 30_000);
   it('groups the complement of a radical edge share in the face trace', () => {

@@ -199,6 +199,35 @@ describe('complete teaching events over retained school proofs', () => {
     expect(result.solution.answerTex).toContain('3\\sqrt{19}');
     expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
   });
+  it.each(['ru', 'en'] as const)('computes the common equilateral median once in %s', (locale) => {
+    setAppLocale(locale);
+    const scene = templateScene('tetrahedron', { a: '7' });
+    scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'midpoint', a: 'A', b: 'B' } });
+    const request = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['C', 'M', 'D'] } });
+    const result = solve('triangle-area', { ...request, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked tetrahedron triangle proof');
+    const rows = result.solution.steps.flatMap(({ lines }) => lines);
+    expect(rows.filter((row) => /^(?:CM|DM)\^2=AB\^2/.test(row))).toHaveLength(1);
+    expect(rows).toContainEqual(expect.stringMatching(/^(?:CM=DM|DM=CM)=\\dfrac\{7\\sqrt\{3\}\}\{2\}$/));
+    expect(rows.filter((row) => row.includes('=\\dfrac{7\\sqrt{3}}{2}=\\dfrac{7\\sqrt{3}}{2}'))).toEqual([]);
+    expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+    readable(result.solution, locale);
+  });
+  it('states the proved parallel before transferring perpendicularity', () => {
+    const scene = templateScene('pyramid', { n: '4', a: '7', h: '5', origin: 'center' });
+    scene.points.push({ id: 'M', name: 'M', role: 'aux', def: { kind: 'ratio', a: 'S', b: 'C', m: '2', n: '3' } });
+    const request = assembleSolveInput({ scene, taskKind: 'distance-point-plane', slots: { point: ['M'], plane: ['B', 'C', 'D'] } });
+    const result = solve('distance-point-plane', { ...request, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked distance proof');
+    const rows = result.solution.steps.flatMap(({ lines }) => lines);
+    const parallel = rows.indexOf('MH\\parallel SO');
+    expect(parallel).toBeGreaterThanOrEqual(0);
+    expect(rows.indexOf('MH\\perp (BCD)')).toBeGreaterThan(parallel);
+    const note = result.solution.steps.map(({ note }) => note).join(' ');
+    expect(note.match(/по обратной теореме Фалеса/gi)).toHaveLength(1);
+    expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+    readable(result.solution, 'ru');
+  });
   it('explains calculating a Heron area with squared sides', () => {
     const scene = templateScene('general-prism', { baseMode: 'sss', a: '4', b: '5', c: '6', h: '3', foot: 'A' });
     const taskInput = assembleSolveInput({ scene, taskKind: 'triangle-area', slots: { tri: ['A', 'B', 'C'] } });

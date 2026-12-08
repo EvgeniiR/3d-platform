@@ -1,6 +1,8 @@
 /** The trace method shows the face-by-face walk of its certified construction, each trace with its reason, before the metric part. */
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
+import { displayName } from '../math/format';
+import { vEq } from '../math/vec3';
 import { LIBRARY } from '../tasks/library';
 import { inSampledBook, libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
@@ -89,7 +91,7 @@ describe('the certified trace walk', () => {
   it.each([
     ['supplement1-cube-kl-parallel-bd1', 'traces-trapezoid-vectors', '\\dfrac{9\\sqrt{26}}{2}', 12],
     ['supplement1-parallelogram-pyramid-abk', 'traces-trapezoid-transverse-coordinates', '\\dfrac{32\\sqrt{3}}{3}', 9],
-    ['supplement1-pyramid-mc-parallel-bd', 'traces-cutting-plane', '6\\sqrt{6}', 13],
+    ['supplement1-pyramid-mc-parallel-bd', 'traces-axial-diagonal-lengths', '6\\sqrt{6}', 5],
   ] as const)('reuses the constructed trace to measure %s', (id, metricId, exact, stepLimit) => {
     const solution = traced(id);
     expect(solution.argument).toBe('traces-coordinate');
@@ -102,11 +104,39 @@ describe('the certified trace walk', () => {
     expect(solution.steps.slice(metric).every(({ lines }) => physicalRows(lines) <= STEP_ROW_LIMIT)).toBe(true);
     expect(solution.steps.some(({ id }) => id === 'traces-cutting-plane-normal' || id === 'traces-ratio-corners')).toBe(false);
     if (metricId === 'traces-trapezoid-transverse-coordinates') {
+      const trace = solution.steps[closing];
+      expect(closing).toBe(0);
+      expect(trace.lines).toContain('\\triangle SKP_{1}\\sim\\triangle SCD');
+      expect(trace.lines.some((line) => line.includes('\\dfrac{SP_{1}}{SD}=\\dfrac{SK}{SC}'))).toBe(true);
+      expect(solution.steps[closing + 1].lines[0]).toMatch(/^A=\(0;0;0\).*\\overrightarrow\{AB\}$/);
+      const projection = solution.steps[metric];
+      expect(projection.lines.some((line) => line.includes('\\dfrac{AT}{AC}') && line.endsWith('=\\dfrac{2}{3}'))).toBe(true);
       const area = solution.steps.at(-1)!;
       expect(area.definedPoints ?? [area.defines]).toContain('H');
       expect(area.cues.some((cue) => cue.kind === 'segment' && cue.label === 'KH')).toBe(true);
-      expect(area.cues.some((cue) => cue.kind === 'angle')).toBe(true);
+      const projectionPoint = projection.cues.find((cue) => cue.kind === 'point' && cue.label === 'T');
+      if (projectionPoint?.kind !== 'point') throw Error('Expected the base projection of K');
+      expect(area.cues.some((cue) => cue.kind === 'angle' && vEq(cue.at, projectionPoint.at))).toBe(true);
     }
+  });
+
+  it('uses two perpendicular pyramid diagonals when the lateral edge is divided in a different share', () => {
+    const source = LIBRARY.find(({ id }) => id === 'supplement1-pyramid-mc-parallel-bd')!;
+    const task = {
+      ...source,
+      template: { ...source.template, params: { ...source.template.params, a: '8', h: '9' } },
+      extras: [{ name: 'M', def: { kind: 'ratio' as const, a: 'B', b: 'S', m: '1', n: '2' } }],
+      slots: { plane: { refs: ['C', 'M', 'D', 'B'], form: 'parallel-line' as const } },
+    };
+    const { input } = libraryInput(task);
+    const outcome = solve('section', { ...input, method: 'traces' });
+    if (!outcome.ok) throw Error(outcome.error);
+    const { solution } = outcome;
+    expect(solution.answerTex?.split(' \\approx')[0]).toBe('S = 4\\sqrt{82}');
+    const crossing = solution.steps.find(({ id }) => id === 'traces-axial-crossing');
+    expect(crossing?.note).toContain('теорему Менелая');
+    expect(crossing?.lines.at(-1)).toContain('=\\dfrac{1}{2}');
+    expect(solution.steps.some(({ id }) => id === 'traces-cutting-plane' || id === 'traces-section-corners')).toBe(false);
   });
 
   it('groups the radical sum in the trace equation for a square pyramid with exact varied dimensions', () => {
@@ -122,9 +152,31 @@ describe('the certified trace walk', () => {
   });
 
   it('uses the same section altitude in the area card', () => {
-    const solution = traced('supplement1-cube-nm-parallel-ab1');
-    const area = solution.steps.at(-1)!;
-    expect(area.cues.some((cue) => cue.kind === 'segment' && cue.label?.startsWith('NM₁'))).toBe(true);
+    const task = LIBRARY.find((entry) => entry.id === 'supplement1-cube-nm-parallel-ab1')!;
+    const outcome = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+    if (!outcome.ok || outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked section altitude');
+    const { steps } = outcome.solution;
+    const { proof, blocks, names } = outcome.diagnostics;
+    const three = proof.applications.find(({ binding }) => binding.kind === 'perpendicular.three');
+    const boundary = proof.applications.find(({ binding }) => binding.kind === 'section.boundary');
+    if (three?.binding.kind !== 'perpendicular.three' || !boundary || !names) throw Error('Expected the section and its projected altitude');
+    const { point, foot, projection, line } = three.binding;
+    expect(displayName(names[point])).toBe('N');
+    expect(displayName(names[projection])).toBe('A₁');
+    expect(line.map((id) => displayName(names[id])).sort()).toEqual(['M', 'P₁']);
+    const closes = steps.findIndex(({ id }) => blocks[id].includes(boundary.id));
+    const introduction = proof.applications.find(({ introduces }) => introduces.includes(foot));
+    expect(closes).toBeGreaterThanOrEqual(0);
+    expect(steps.findIndex(({ id }) => introduction && blocks[id].includes(introduction.id))).toBeGreaterThan(closes);
+    const altitudeRow = /^A_\{1\}H=\\dfrac\{(MP_\{1\}|P_\{1\}M)\}\{2\}/;
+    expect(steps.some(({ lines }) => lines.some((row) => altitudeRow.test(row)))).toBe(true);
+    const area = steps.at(-1)!;
+    expect(
+      area.cues.some((cue) => cue.kind === 'segment' && (
+        (vEq(cue.from, proof.points[point]) && vEq(cue.to, proof.points[foot])) ||
+        (vEq(cue.from, proof.points[foot]) && vEq(cue.to, proof.points[point]))
+      )),
+    ).toBe(true);
   });
   it('is a sweep over the school sections: a school trace solution never defines a point twice or repeats a title', () => {
     // The default tier takes the sampled school sections (`inSampledBook`); `DEEP=1` takes all of them.

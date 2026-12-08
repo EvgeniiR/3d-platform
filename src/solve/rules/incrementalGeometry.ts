@@ -28,7 +28,7 @@ import type {
 import type { ConstructionRequest } from '../planning/constructionRequests';
 import { structuralIndex } from '../planning/structure';
 import { isoscelesApex, ratioRelations } from './incrementalMeasures';
-import { isoscelesMedianRoles } from './perpendicularInverse';
+import { commonMedianNormalRoles, isoscelesMedianRoles, midpointPerpendicularRoles } from './perpendicularInverse';
 import { acquireIndexedDefinition, authoredSegmentCarrier } from './incrementalObjects';
 import { positionedDivision } from './positionedDivision';
 import { equilateralTriangle } from '../planning/structure/shapes';
@@ -295,9 +295,13 @@ function* subsegmentDirections(view: IncrementalGeometryView): IncrementalGeomet
   }
 }
 
+const syntheticPointPlaneDistance = (view: IncrementalGeometryView) =>
+  view.context?.method === 'synthetic' && view.requestedGoals?.().some((root) => root.kind === 'distance-sq');
+
 function* perpendiculars(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'orthogonal-directions' || !holds(view.snapshot(), goal)) return;
+  if (syntheticPointPlaneDistance(view)) yield* midpointPerpendicularRoles(view);
   const snapshot = view.snapshot(),
     index = structuralIndex(snapshot);
   if (view.requestedGoals?.().some((root) => root.kind === 'section-area-sq' || root.kind === 'section-kind')) {
@@ -648,6 +652,28 @@ function* axialDivisionLength(view: IncrementalGeometryView, point: string, medi
     const centreAt = { point: centre, a: vertex, b: medianEnd },
       alongAxis = { point: projection, a: vertex, b: centre },
       projected = { point: projection, a: vertex, b: medianEnd };
+    if (!view.rules || view.rules.some(({ id }) => id === 'pyramid.projected-median-length'))
+      yield row(
+        {
+          kind: 'pyramid.projected-median-length',
+          apex,
+          vertex,
+          side: canonicalLine([median.a, median.b]),
+          midpoint: medianEnd,
+          centre,
+          point,
+          projection,
+        },
+        [
+          { kind: 'regular-polygon', cycle: ring },
+          { kind: 'division', point: medianEnd, a: median.a, b: median.b, t: HALF },
+          { kind: 'division', ...centreAt, t: twoThirds },
+          { kind: 'division', point, a: vertex, b: apex, t: share },
+          { kind: 'division', ...alongAxis, t: share },
+          length(median.a, median.b),
+        ],
+        true,
+      );
     yield row(
       { kind: 'metric.pythagoras', at: projection, a: point, b: medianEnd },
       [orthogonal(vertical, horizontal), length(...vertical), length(...horizontal)],
@@ -761,6 +787,7 @@ function* definitionLengths(view: IncrementalGeometryView): IncrementalGeometryC
 function* normalDirections(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'line-perp-plane' || !holds(view.snapshot(), goal)) return;
+  if (syntheticPointPlaneDistance(view)) yield* commonMedianNormalRoles(view);
   const snapshot = view.snapshot(),
     points = view.points();
   // Prefer an existing plane carrier normal to a plane containing the requested line. The model only

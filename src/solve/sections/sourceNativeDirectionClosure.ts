@@ -1,4 +1,4 @@
-import { RAD_ONE, radDiv, radEq, radIsZero } from '../../math/rad';
+import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../../math/rad';
 import { factKey } from '../claim/identity';
 import { sectionParallelogram } from '../rules/sectionShapes';
 /** Native incidence closes through retained divisions and source-admitted parallel directions. */
@@ -8,7 +8,7 @@ import { definitionGeneralBase, definitionGeneralExtrusion } from '../rules/gene
 import { definitionOctahedron } from '../rules/definitionOctahedron';
 import { definitionRegularBase } from '../rules/definitionRegular';
 import { regularParallelChords } from '../rules/parallelProperties';
-import { TraceBoundaryBuilder, direction, member, nc, parallel } from './traceBoundaryBuilder';
+import { TraceBoundaryBuilder, direction, equal, member, nc, parallel } from './traceBoundaryBuilder';
 const sameLine = (a: LineRef, b: LineRef) => a.every((p) => b.includes(p));
 const regularCache = new WeakMap<TraceBoundaryBuilder, readonly (readonly string[])[]>();
 export function regularNativeCycles(g: TraceBoundaryBuilder) {
@@ -185,6 +185,41 @@ function thalesParallel(g: TraceBoundaryBuilder, line: LineRef, chord: LineRef, 
   }
   return false;
 }
+
+/** Equal shares on translated sides let a chord ending at either share carry a direction to the other face. */
+function translatedShareParallel(g: TraceBoundaryBuilder, [h, v]: LineRef, reference: LineRef, facts: readonly Claim[]): boolean {
+  const first = g.shares.get(h);
+  if (!first || new Set([h, v, ...reference]).size !== 4) return false;
+  const equalities = equalitiesByKey(facts);
+  for (const [m, w] of [reference, [reference[1], reference[0]]] as const) {
+    const second = g.shares.get(m);
+    if (!second) continue;
+    const nativeShift: LineRef = [v, w];
+    for (const [p, q] of [
+      [second.a, second.b],
+      [second.b, second.a],
+    ] as const) {
+      const { a, b } = first;
+      const corresponding = g.share(m, p, q);
+      if (!radEq(first.t, corresponding.t)) continue;
+      const bases = equalities.get(factKey(equal([a, b], [p, q])))?.[0];
+      const edgeShift: LineRef = [a, p];
+      const shift = equalities.get(factKey(equal(edgeShift, nativeShift)))?.[0];
+      if (!bases || !shift) continue;
+      const shareShift: LineRef = [h, m];
+      const parallelogram = { kind: 'section.parallelogram' as const, cycle: [h, m, w, v] as const };
+      const side = { kind: 'directed-scale' as const, first: shareShift, second: nativeShift, scale: RAD_ONE };
+      if (!sectionParallelogram.check(g.s.snapshot, parallelogram, [side])) continue;
+      const kind = radEq(first.t, radSub(RAD_ONE, first.t)) ? 'parallel.midpoint-transfer' : 'section.parallel-division-transfer';
+      g.s.add({ kind, a, b, p, q, h, m }, [bases, first, corresponding]);
+      g.compose(shareShift, edgeShift, nativeShift, equal(shareShift, edgeShift), shift);
+      g.s.add(parallelogram, [side]);
+      return true;
+    }
+  }
+  return false;
+}
+
 export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: ReadonlySet<string>, skip = 0): string | null {
   // A retained nonzero division and two plane memberships also expose its other native endpoint.
   // This adds no point: the inverse relation and transported incidence keep their original theorem ports.
@@ -217,7 +252,7 @@ export function extendNativeDirectionTrace(g: TraceBoundaryBuilder, known: Reado
       if (known.has(point)) continue;
       for (const { line: reference, given } of references) {
         const target: LineRef = [through, point];
-        if (!sourceParallel(g, target, reference, facts, true)) continue;
+        if (!sourceParallel(g, target, reference, facts, true) && !translatedShareParallel(g, target, reference, facts)) continue;
         if (skip-- > 0) continue;
         if (!given) g.inDirection(reference, g.question.plane);
         g.s.add({ kind: 'section.parallel-membership', point, through, direction: reference, plane: g.question.plane }, [

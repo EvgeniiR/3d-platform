@@ -1,6 +1,7 @@
 /** A constructed point is introduced by its whole definition: both lines of an intersection, or the carrier and the parallel. */
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
+import { displayName } from '../../math/format';
 import { reviewedTraceInput } from '../traceOptimization.testSupport';
 import { solve } from '../solvers';
 import { LIBRARY } from '../../tasks/library';
@@ -13,14 +14,6 @@ import { assembleSolveInput } from '../../tasks/taskSolveInput';
 
 afterEach(() => setAppLocale('ru'));
 
-function lineIntersection(point: string, first: string, second: string) {
-  return {
-    point,
-    ru: [`Пусть ${point} — точка пересечения прямых ${first} и ${second}.`],
-    en: [`Let ${point} be the intersection point of the lines ${first} and ${second}.`],
-  };
-}
-
 function meetCarrierWithParallel(point: string, through: string, direction: string, carrier: string) {
   return {
     point,
@@ -29,12 +22,19 @@ function meetCarrierWithParallel(point: string, through: string, direction: stri
   };
 }
 
-/** The replayed proof the introductions describe: its length and constructions are those checked before the wording. */
+/** The introductions describe the defining roles of the replayed constructions. */
 const CASES = [
   {
     id: 'supplement1-cube-plane-c1m-bd1',
     applications: 36,
-    definitions: [lineIntersection('X', 'C₁M', 'CD₁'), meetCarrierWithParallel('K', 'X', 'BD₁', 'CB')],
+    definitions: [
+      {
+        point: 'X',
+        ru: ['Обозначим через X точку пересечения диагоналей D₁C и C₁M.'],
+        en: ['Call the intersection of diagonals D₁C and C₁M point X.'],
+      },
+      meetCarrierWithParallel('K', 'X', 'BD₁', 'CB'),
+    ],
   },
   {
     id: 'supplement1-box-plane-cm-b1d',
@@ -49,23 +49,37 @@ const CASES = [
     ],
   },
   {
-    id: 'supplement1-tetrahedron-plane-dm-parallel-an',
-    applications: 32,
+    id: 'supplement1-pyramid-plane-bn-ac',
+    lineIntersections: 0,
     definitions: [
       {
-        point: 'X',
-        ru: ['Продлим BA за A.', 'через D прямую, параллельную AN,', 'её пересечение с продолжением через X.'],
-        en: ['Extend BA beyond A.', 'line through D parallel to AN and', 'its intersection with the extension X.'],
+        point: 'K',
+        ru: ['Прямая AC параллельна α.', 'через точку N плоскости α', 'пересекает сторону SA треугольника SCA в точке K.'],
+        en: ['Line AC is parallel to α.', 'through point N of α', 'meets side SA of triangle SCA at K.'],
+      },
+    ],
+  },
+  {
+    id: 'supplement1-tetrahedron-plane-dm-parallel-an',
+    definitions: [
+      {
+        point: 'T',
+        ru: ['Пусть T — точка пересечения прямых DM и CN.', 'DM и CN — медианы'],
+        en: ['Let T be the intersection point of the lines DM and CN.', 'DM and CN are medians'],
       },
       {
         point: 'K',
         ru: [
-          'Прямая XM пересекает треугольник во внутренней точке стороны BC.',
-          'Она встречает прямую BA вне стороны, поэтому вторая граничная точка K лежит внутри стороны AC.',
+          'Прямая AN параллельна α.',
+          'через точку T плоскости α',
+          'пересекает сторону AC треугольника CNA в точке K.',
+          'Вершина A лежит на AN вне α, поэтому пересечение единственно.',
         ],
         en: [
-          'Line XM crosses the triangle at an interior point of side BC.',
-          'It meets line BA outside its side, so the other boundary point K lies inside side AC.',
+          'Line AN is parallel to α.',
+          'through point T of α',
+          'meets side AC of triangle CNA at K.',
+          'Vertex A lies on AN outside α, so the intersection is unique.',
         ],
       },
     ],
@@ -88,7 +102,8 @@ const CASES = [
   },
 ] as const;
 
-for (const { id, applications, definitions } of CASES)
+for (const fixture of CASES) {
+  const { id, definitions } = fixture;
   it(`introduces every constructed point of ${id} by both of its defining roles in both locales`, () => {
     for (const locale of ['ru', 'en'] as const) {
       setAppLocale(locale);
@@ -96,26 +111,75 @@ for (const { id, applications, definitions } of CASES)
       for (const method of ['synthetic', 'traces'] as const) {
         const out = solve(task.kind, { ...input, method });
         if (!out.ok || out.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked argument');
-        // The presentation never changes what was replayed: the same constructions, checked by the same original rules.
-        expect(out.diagnostics.proof.applications).toHaveLength(applications);
-        const rules = out.diagnostics.proof.applications.map((app) => app.binding.kind);
-        expect(rules.filter((rule) => rule === 'construction.line-intersection')).toHaveLength(1);
+        const { proof, blocks, names, derivation } = out.diagnostics;
+        const { applications } = proof;
+        const root = applications.find(({ id }) => id === proof.root.app);
+        const rules = applications.map((app) => app.binding.kind);
+        if ('applications' in fixture) expect(applications).toHaveLength(fixture.applications);
+        expect(rules.filter((rule) => rule === 'construction.line-intersection')).toHaveLength(
+          'lineIntersections' in fixture ? fixture.lineIntersections : 1,
+        );
         expect(rules.filter((rule) => rule === 'construction.parallel-intersection')).toHaveLength(1);
-        expect(rules.at(-1)).toBe('measure.trace-meeting');
+        expect(root?.binding.kind).toBe('measure.trace-meeting');
+        let shownAuxiliary = 'X';
+        if (id === 'supplement1-box-plane-cm-b1d') {
+          const line = (ids: readonly string[]) => [...ids].sort().join('');
+          const intersection = applications.find(
+            ({ binding }) =>
+              binding.kind === 'construction.line-intersection' &&
+              [line(binding.first), line(binding.second)].sort().join('/') === 'BD/CM',
+          );
+          if (!names || intersection?.binding.kind !== 'construction.line-intersection')
+            throw Error('Expected the named intersection of the trapezoid diagonals');
+          shownAuxiliary = displayName(names[intersection.binding.point]);
+        }
+        if (id === 'supplement1-tetrahedron-plane-dm-parallel-an') {
+          if (!names || root?.binding.kind !== 'measure.trace-meeting') throw Error('Expected the named proof of the ratio');
+          const name = (id: string) => displayName(names[id]);
+          const authors = applications.filter(({ introduces }) => introduces.length > 0);
+          expect(authors.flatMap(({ introduces }) => introduces.map(name)).sort()).toEqual(['K', 'T']);
+          const intersection = authors.find(({ binding }) => binding.kind === 'construction.line-intersection');
+          const parallel = authors.find(({ binding }) => binding.kind === 'construction.parallel-intersection');
+          if (intersection?.binding.kind !== 'construction.line-intersection' || parallel?.binding.kind !== 'construction.parallel-intersection')
+            throw Error('Expected the two named constructions');
+          const line = (ids: readonly string[]) => ids.map(name).sort().join('');
+          expect(name(intersection.binding.point)).toBe('T');
+          expect([line(intersection.binding.first), line(intersection.binding.second)].sort()).toEqual(['CN', 'DM']);
+          expect(name(parallel.binding.point)).toBe('K');
+          expect(name(parallel.binding.through)).toBe('T');
+          expect(line(parallel.binding.direction)).toBe('AN');
+          expect(line(parallel.binding.carrier)).toBe('AC');
+          expect(root.binding).toMatchObject({ point: parallel.binding.point, a: 'A', b: 'C', measure: 'ratio' });
+          const median = applications.find(({ binding }) => binding.kind === 'centre.medians-cross');
+          const transfer = applications.find(({ binding }) => binding.kind === 'section.thales');
+          expect(transfer?.premises.some(({ app }) => app === median?.id)).toBe(true);
+          expect(root.premises.some(({ app }) => app === transfer?.id)).toBe(true);
+          const ratio = root.outputs[proof.root.output];
+          expect(ratio.kind === 'length-ratio-sq' && radEq(ratio.value, radFromRat(rat(1, 4)))).toBe(true);
+          expect(derivation?.gaps).toEqual([]);
+        }
         for (const definition of definitions) {
+          const point = definition.point === 'X' ? shownAuxiliary : definition.point;
           // Include labels inside segments (MX, XK) but exclude ordinary words such as “Let”.
-          const label = new RegExp(`(?<![a-z])${definition.point}(?![a-z])`);
+          const label = new RegExp(`(?<![a-z])${point}(?![a-z])`);
           const firstUse = out.solution.steps.find((step) =>
             [step.title, step.note, ...step.lines].some((part) => part && label.test(part)),
           );
+          if (id === 'supplement1-tetrahedron-plane-dm-parallel-an') {
+            if (!firstUse || !names) throw Error('Expected an explicit point introduction');
+            const author = applications.find(({ introduces }) => introduces.some((point) => displayName(names[point]) === definition.point));
+            expect(blocks[firstUse.id]).toContain(author?.id);
+            expect([firstUse.defines, ...(firstUse.definedPoints ?? [])]).toContain(definition.point);
+          }
           for (const clause of definition[locale])
-            expect(firstUse?.note, `${method}, ${locale}: first use of ${definition.point}`).toContain(clause);
+            expect(firstUse?.note, `${method}, ${locale}: first use of ${point}`).toContain(clause.replaceAll('X', shownAuxiliary));
         }
         const notes = out.solution.steps.map((step) => step.note ?? '').join(' ');
-        expect(notes).not.toMatch(locale === 'ru' ? /Отметим точку [XKL] на прямой/ : /Mark the point [XKL] on the line/);
+        expect(notes).not.toMatch(locale === 'ru' ? /Отметим точку [XKLT] на прямой/ : /Mark the point [XKLT] on the line/);
       }
     }
   });
+}
 
 it('states the share of a point that divides a segment as a ratio, an exterior share with its sign, and a translated point as a vector', () => {
   const goalNames = { points: (ids: readonly string[]) => ids.join(''), plane: () => undefined };

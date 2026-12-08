@@ -13,6 +13,7 @@ import type {
 } from './schoolRenderPlanTypes';
 import { planeReference } from './planes';
 import { commonCutIntroductions } from './commonCutIntroductions';
+import { sharedVolumeComparisonStages } from './sharedVolumeComparison';
 import { translatedBaseTrace } from './translatedBaseTrace';
 import { regularRadiusIntroductionGroup } from './regularIntroductionGroup';
 import { applicationShape, stableKey } from './identity';
@@ -184,14 +185,14 @@ function checkedIntroductions(
   graph: Graph,
   applications: readonly AppId[],
   grouped: boolean,
-  sameCut: (points: readonly string[]) => boolean,
+  relatedIntroductions: (points: readonly string[]) => boolean,
 ): void {
   const introduced = applications.flatMap((id) => graph.applications.get(id)!.introduces);
   if (!grouped) {
     requireRender(introduced.length <= 1, 'one introduction per ungrouped block');
     return;
   }
-  if (introduced.length <= 1 || sameCut(introduced)) return;
+  if (introduced.length <= 1 || relatedIntroductions(introduced)) return;
   if (
     !snapshot.section &&
     regularRadiusIntroductionGroup(
@@ -288,12 +289,26 @@ export function buildRenderPlan(
 function presentationGraph(snapshot: ProofSnapshot, proof: ReplayedProof, graph: Graph): RenderGraph<Application> {
   const { contains } = commonCutIntroductions(snapshot, graph.applications);
   const translation = translatedBaseTrace(proof);
-  const sameCut = (points: readonly string[]) =>
-    contains(points) || (!!translation && points.every((point) => translation.upper.includes(point)));
+  const root = graph.applications.get(proof.root.app)!;
+  const altitude = root.binding.kind === 'distance.from-volume' ? sharedVolumeComparisonStages(proof)?.[0] : undefined;
+  const altitudePoints = altitude?.flatMap((id) => graph.applications.get(id)!.introduces);
   return {
     ...graph,
     cost: proof.cost,
-    checkIntroductions: (applications, grouped) => checkedIntroductions(snapshot, graph, applications, grouped, sameCut),
+    checkIntroductions: (applications, grouped) =>
+      checkedIntroductions(
+        snapshot,
+        graph,
+        applications,
+        grouped,
+        (points) =>
+          contains(points) ||
+          (!!translation && points.every((point) => translation.upper.includes(point))) ||
+          (points.length === 2 &&
+            altitudePoints?.length === 2 &&
+            points.every((point) => altitudePoints.includes(point)) &&
+            !!altitude?.every((id) => applications.includes(id))),
+      ),
   };
 }
 

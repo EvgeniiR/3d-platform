@@ -22,16 +22,18 @@ import {
   valueInContextTex,
   vecToTex,
 } from '../math/format';
-import { type Rad, radCmp, radDiv, radEq, radIsZero, radSub } from '../math/rad';
-import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vParallel, vScale, vSub } from '../math/vec3';
+import { RAD_ONE, type Rad, radAdd, radCmp, radDiv, radEq, radIsZero, radSub } from '../math/rad';
+import { type V3, vAdd, vCentroid, vCross, vDot, vEq, vIsZero, vMid, vParallel, vScale, vSub } from '../math/vec3';
 import { abbreviatedLabel, abbreviatedName, quotientValueTex, sectionLabels, vectorTex, type PolygonLabel } from './helpers';
 import { parallelSectionPlanes } from './givenPlane';
+import { readFigure, translatedFaceIndices } from './figureParallels';
 import { coordinateSymbols } from './dimensions';
 import { faceRefsForDisplay } from '../model/sceneNames';
 import { contactPlace } from './sectionKind';
 import { inPlane, onLine, pointKey, readFaces, withinSegment } from './traceFaces';
 import { onFace } from './traceSentences';
 import { segmentCue } from './tracePrimitives';
+import { authoredShare } from './traceTriangleLandings';
 import type { TraceOutcome } from './traceTypes';
 
 import { fitsNote, type Cue, type CueColor, type GivenPlane, type Pt, type SolutionStep, type SolveInput } from './types';
@@ -448,6 +450,103 @@ export function reflectedPairStep(
   };
 }
 
+/** Opposite native face diagonals give both directions of a pair of triangular sections. */
+export function nativeDiagonalPairSteps(
+  input: SolveInput,
+  pair: ParallelSectionPair,
+  labels: ReturnType<typeof pairLabels>,
+  constructions: readonly [Extract<TraceOutcome, { ok: true }>, Extract<TraceOutcome, { ok: true }>],
+): SolutionStep[] | null {
+  const { alpha, beta, alphaPolygon, betaPolygon } = pair;
+  const { scene, faces } = input;
+  if (input.route || !faces || alphaPolygon.length !== 3 || betaPolygon.length !== 3) return null;
+  const exactPolygons = [alphaPolygon, betaPolygon];
+  const sameBoundaries = constructions.every(
+    ({ polygon }, index) => polygon.length === 3 && polygon.every((point) => exactPolygons[index].some((q) => vEq(point, q))),
+  );
+  if (!sameBoundaries) return null;
+  const figure = readFigure(scene, faces);
+  if (!figure) return null;
+  const { vertices } = figure;
+  const oppositeFaces = translatedFaceIndices(figure)
+    .map(([first, second]) => [first.map((index) => vertices[index]), second.map((index) => vertices[index])] as const)
+    .filter(([first, second]) => {
+      const native = (ring: V3[]) =>
+        ring.length === 4 && faces.some((face) => face.length === 4 && ring.every((p) => face.some((q) => vEq(p, q))));
+      if (!native(first) || !native(second)) return false;
+      const shift = vSub(second[0], first[0]);
+      return first.every((point, index) => vEq(shift, vSub(second[index], point)));
+    });
+  type Edge = readonly [V3, V3];
+  const same = ([a, b]: Edge, [p, q]: Edge) => (vEq(a, p) && vEq(b, q)) || (vEq(a, q) && vEq(b, p));
+  const diagonals = (ring: V3[]): readonly Edge[] => [
+    [ring[0], ring[2]],
+    [ring[1], ring[3]],
+  ];
+  const original = [alpha, beta].map(({ through: [a, b] }): Edge => [a.position, b.position]);
+  const sides = [alphaPolygon, betaPolygon].map((cycle) => cycle.map((point, index): Edge => [point, cycle[(index + 1) % cycle.length]]));
+  const alignedDiagonals = oppositeFaces.flatMap(([first, second]) => {
+    const others = diagonals(second);
+    return diagonals(first).map((diagonal, index) => [diagonal, others[index]] as const);
+  });
+  if (!sides.flat().every((edge) => alignedDiagonals.some((pair) => pair.some((diagonal) => same(edge, diagonal))))) return null;
+  const counterparts = original.map((edge, index) => {
+    if (!sides[index].some((side) => same(side, edge))) return;
+    for (const [first, second] of alignedDiagonals) {
+      const other = same(first, edge) ? second : same(second, edge) ? first : null;
+      if (other && sides[1 - index].some((side) => same(side, other))) return other;
+    }
+  });
+  if (!counterparts[0] || !counterparts[1]) return null;
+  const points = new Map([
+    ...alphaPolygon.map((point, i) => [pointKey(point), labels.alpha[i]] as const),
+    ...betaPolygon.map((point, i) => [pointKey(point), labels.beta[i]] as const),
+  ]);
+  const label = (edge: Edge, key: 'tex' | 'display') => edge.map((point) => points.get(pointKey(point))![key]).join('');
+  const pairs = [
+    [original[0], counterparts[0]],
+    [counterparts[1], original[1]],
+  ];
+  const [firstName, secondName] = [labels.alpha, labels.beta].map((corners) => abbreviatedName(corners.map(({ tex }) => tex)));
+  const cues = pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta);
+  const lines = [firstName, secondName].map(
+    (name, index) => `${index === 0 ? '\\alpha' : '\\beta'}\\cap \\text{${tr('многогранник')}}=\\triangle ${name}`,
+  );
+  return [
+    {
+      id: 'pair-opposite-face-diagonals',
+      title: tr('Диагонали противоположных граней'),
+      lines: [
+        `\\alpha=(${firstName}),\\quad\\beta=(${secondName})`,
+        ...pairs.map(([a, b]) => `${label(a, 'tex')}\\parallel ${label(b, 'tex')}`),
+        '\\alpha\\parallel\\beta',
+      ],
+      note: tr(
+        'В каждой паре одна грань получается из другой параллельным переносом. Поэтому соответственные диагонали параллельны. В каждой секущей плоскости эти диагонали пересекаются, поэтому выполняется признак параллельности плоскостей. Плоскости различны, поскольку данные прямые скрещиваются.',
+      ),
+      cues: pairs.flatMap((edges) =>
+        edges.map((edge, index): Cue => ({
+          kind: 'segment',
+          from: edge[0],
+          to: edge[1],
+          label: label(edge, 'display'),
+          color: index === 0 ? 'a' : 'b',
+        })),
+      ),
+    },
+    {
+      id: 'pair-native-triangles',
+      title: tr('Два треугольных сечения'),
+      lines,
+      note:
+        tr(
+          'Каждая сторона этих треугольников лежит в секущей плоскости и в грани многогранника. Три таких следа замыкают границу каждого сечения.',
+        ) + (figure.templateId === 'cube' ? tr(' В кубе диагонали граней равны, поэтому оба треугольника равносторонние.') : ''),
+      cues,
+    },
+  ];
+}
+
 /** Transfer the first trace on a common triangular face to the second plane. */
 export function transferredPairSteps(
   input: SolveInput,
@@ -492,6 +591,8 @@ export function transferredPairSteps(
   if (!triangle(alphaPolygon, a.position, m.position, built.at) || !triangle(betaPolygon, b.position, n.position, q.at)) return null;
   const p1 = cornerAt(alphaPolygon, labels.alpha, built.at);
   const p2 = cornerAt(betaPolygon, labels.beta, q.at);
+  const share = authoredShare(input, m, c, b);
+  const midline = share !== undefined && radEq(radAdd(share, share), RAD_ONE) && vEq(built.at, vMid(c.position, n.position));
   const [A, B, C, D, M, N] = [a, b, c, d, m, n].map(({ name }) => ({ display: displayName(name), tex: escapeName(name) }));
   const segment = (from: V3, to: V3, label: string, color: CueColor): Cue => ({ kind: 'segment', from, to, label, color });
   const point = (at: V3, label: PolygonLabel, color: 'a' | 'b'): Cue => ({ kind: 'point', at, label: label.display, color });
@@ -529,16 +630,28 @@ export function transferredPairSteps(
       ],
     },
     {
-      id: 'pair-first-corner',
+      id: midline ? 'pair-midline-corner' : 'pair-first-corner',
       title: tr('Находим точку {{0}} на ребре {{1}}', [p1.display, C.display + D.display]),
       lines: [
         `\\alpha\\cap(${start.name.tex})=\\overleftrightarrow{${M.tex}${p1.tex}}\\parallel\\overleftrightarrow{${B.tex}${N.tex}}`,
-        `\\dfrac{${C.tex}${p1.tex}}{${C.tex}${N.tex}}=\\dfrac{${C.tex}${M.tex}}{${C.tex}${B.tex}}<1,\\quad ${p1.tex}\\in[${C.tex}${N.tex}]`,
+        midline
+          ? `${C.tex}${p1.tex}=${p1.tex}${N.tex}=\\dfrac{${C.tex}${N.tex}}{2},\\quad ${p1.tex}\\in[${C.tex}${N.tex}]`
+          : `\\dfrac{${C.tex}${p1.tex}}{${C.tex}${N.tex}}=\\dfrac{${C.tex}${M.tex}}{${C.tex}${B.tex}}<1,\\quad ${p1.tex}\\in[${C.tex}${N.tex}]`,
       ],
-      note: tr(
-        'Поскольку α параллельна прямой {{0}} в грани {{1}}, проводим через {{2}} след параллельно {{0}}. Он отсекает в треугольнике {{3}} подобный треугольник и пересекает {{4}} во внутренней точке {{5}}.',
-        [B.display + N.display, start.name.display, M.display, C.display + B.display + N.display, C.display + N.display, p1.display],
-      ),
+      note: midline
+        ? tr('{{0}} — середина {{1}}, а {{2}} ∥ {{3}}. Значит, {{2}} — средняя линия треугольника {{4}}, и {{5}} — середина {{6}}.', [
+            M.display,
+            B.display + C.display,
+            M.display + p1.display,
+            B.display + N.display,
+            C.display + B.display + N.display,
+            p1.display,
+            C.display + N.display,
+          ])
+        : tr(
+            'Поскольку α параллельна прямой {{0}} в грани {{1}}, проводим через {{2}} след параллельно {{0}}. Он отсекает в треугольнике {{3}} подобный треугольник и пересекает {{4}} во внутренней точке {{5}}.',
+            [B.display + N.display, start.name.display, M.display, C.display + B.display + N.display, C.display + N.display, p1.display],
+          ),
       defines: p1.display,
       view: onFace(start),
       cues: [

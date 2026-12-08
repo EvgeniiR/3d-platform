@@ -6,7 +6,7 @@ import { sameLine } from '../rules/pilotIncidence';
 import { sectionKindLabel } from './schoolProofNames';
 import { pairedTransfers, translatedBaseTrace } from './translatedBaseTrace';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
-import type { Application, EvidenceRef, LineRef, ReplayedProof, RuleBinding } from './types';
+import type { Application, Claim, EvidenceRef, LineRef, ReplayedProof, RuleBinding } from './types';
 
 type Names = {
   plain(ids: readonly string[]): string;
@@ -19,12 +19,76 @@ type Names = {
 type SectionGoal = Extract<RuleBinding, { kind: 'section.kind-goal' | 'section.area-goal' }>;
 const HALF = radFromRat(rat(1, 2));
 
+type Lift = NonNullable<ReturnType<typeof translatedBaseTrace>>;
+
+const midpoint = (claim: Claim, point: string, edge: LineRef) =>
+  claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], edge) && radEq(claim.t, HALF);
+
+/** Match the specific boundary and right angle that the checked rectangle area consumes. */
+export function translatedRectangleArea(proof: ReplayedProof, lift: Lift | undefined = translatedBaseTrace(proof)) {
+  const area = lift?.area;
+  if (!lift || !area) return;
+  const view = presentationView(proof);
+  const rectangle = view
+    .parentsOf(area, 'shape')
+    .find(({ binding }) => binding.kind === 'section.shape' && binding.property === 'rectangle');
+  if (!rectangle) return;
+  const angle = view.parentsOf(rectangle, 'orthogonal-directions').find(({ binding }) => binding.kind === 'perpendicular.plane-direction');
+  if (!angle || angle.binding.kind !== 'perpendicular.plane-direction' || !sameLine(angle.binding.line, lift.lower)) return;
+  const side = angle.binding.normal;
+  if (!lift.lower.some((point, at) => sameLine(side, [point, lift.upper[at]]))) return;
+  const normal = view
+    .parentsOf(angle, 'line-perp-plane')
+    .find(
+      ({ binding }) =>
+        binding.kind === 'perpendicular.parallel-normal' && sameLine(binding.line, side) && sameLine(binding.normal, lift.shift),
+    );
+  if (!normal) return;
+
+  const transfer = pairedTransfers([lift.first, lift.second], (lower, upper) => sameLine(lower, lift.lower) && sameLine(upper, lift.upper));
+  if (
+    !transfer ||
+    ![transfer.first, transfer.second].every(({ from, lowerEdge, app }) =>
+      app.premises.some(({ app: premise, output }) => midpoint(view.archive.get(premise)!.outputs[output], from, lowerEdge)),
+    )
+  )
+    return;
+  const memberships = view.parentsOf(lift.boundary, 'in-plane');
+  const membership = (point: string) =>
+    memberships.find(({ outputs }) =>
+      outputs.some((claim) => claim.kind === 'in-plane' && claim.point === point && claim.plane === lift.plane),
+    );
+  const [start, finish] = lift.trace.binding.second;
+  const lead = membership(start);
+  const placement = membership(finish);
+  const upper = lift.upper.map(membership);
+  if (!lead || !placement || !upper.every((app): app is Application => !!app)) return;
+  // In the face of a prism the starting point is given. A diagonal midpoint of a box first gives a base-edge midpoint.
+  const front = view
+    .parentsOf(lift.trace.app, 'division')
+    .find(({ outputs }) => outputs.some((claim) => midpoint(claim, start, [lift.trace.binding.apex, lift.trace.binding.first[0]])));
+  if (!front) return;
+  const frontPoint = proof.applications.find((app) => app.introduces.includes(start));
+  if (frontPoint && (front.binding.kind !== 'section.thales' || frontPoint.binding.kind !== 'construction.parallel-intersection')) return;
+
+  return {
+    lower: [front, lead, lift.trace.app, placement],
+    contour: [lift.first, lift.second, ...upper, lift.boundary, rectangle],
+    dimensions: view.parentsOf(area, 'length-sq'),
+    boundary: lift.boundary.id,
+    rectangle: rectangle.id,
+    transfers: [lift.first.id, lift.second.id],
+  };
+}
+
 /** Stage the lower trace before introducing both endpoints of the translated trace together. */
 export function translatedBaseTraceGroups(proof: ReplayedProof) {
   const lift = translatedBaseTrace(proof);
   if (!lift) return;
   const { upper, plane, first, second, trace, boundary, area } = lift;
   const view = presentationView(proof);
+  const compact = translatedRectangleArea(proof, lift);
+  if (compact) return view.stages(compact.lower, compact.contour, compact.dimensions, [view.root]);
   const memberships = view.parentsOf(boundary, 'in-plane');
   const membership = (point: string) =>
     memberships.find((app) => app.outputs.some((claim) => claim.kind === 'in-plane' && claim.point === point && claim.plane === plane));
@@ -51,6 +115,7 @@ export function translatedBaseTraceGroups(proof: ReplayedProof) {
       [view.root],
     );
   }
+  if (proof.context.method !== 'traces') return;
   return view.stages(
     [...(lowerDivision ? [lowerDivision] : []), ...(lead ? [lead] : [])],
     [trace.app, ...(placement ? [placement] : [])],
@@ -63,9 +128,7 @@ export function translatedBaseTraceGroups(proof: ReplayedProof) {
 }
 
 function startsAtMidpoint(inference: SemanticInference, point: string, edge: LineRef) {
-  return inference.premises.some(
-    ({ claim }) => claim.kind === 'division' && claim.point === point && sameLine([claim.a, claim.b], edge) && radEq(claim.t, HALF),
-  );
+  return inference.premises.some(({ claim }) => midpoint(claim, point, edge));
 }
 
 /** Read the source direction itself or its checked transfer to the construction's native edge. */
@@ -82,6 +145,128 @@ function directionBasis(inference: SemanticInference, inferences: ReadonlyMap<st
     )
   )
     return producer.binding.reference;
+}
+
+/** Two cuts, first from the given diagonal to a base edge, then across the base. */
+function compactLowerTraceReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  root: SectionGoal,
+  names: Names,
+) {
+  if (node.introductions.length !== 2) return;
+  const cuts = node.introductions.flatMap(({ point, owner }) => {
+    const draw = inferences.get(owner)?.binding;
+    if (draw?.kind !== 'construction.parallel-intersection') return [];
+    const { through, direction, carrier } = draw;
+    const placement = node.inferences.find(
+      ({ binding }) =>
+        binding.kind === 'section.parallel-membership' &&
+        binding.point === point &&
+        binding.plane === root.plane &&
+        binding.through === through &&
+        sameLine(binding.direction, direction),
+    );
+    const reference = placement && directionBasis(placement, inferences, direction);
+    if (!reference) return [];
+    return node.inferences.flatMap((inference) => {
+      const thales = inference.binding;
+      if (
+        thales.kind !== 'section.thales' ||
+        thales.second[0] !== through ||
+        thales.second[1] !== point ||
+        !sameLine(thales.first, direction) ||
+        !sameLine([thales.apex, thales.first[1]], carrier)
+      )
+        return [];
+      const incoming: LineRef = [thales.apex, thales.first[0]];
+      if (!startsAtMidpoint(inference, through, incoming)) return [];
+      return [{ draw, point, through, direction, reference, carrier, thales, incoming }];
+    });
+  });
+  const first = cuts.find(({ point }) => cuts.some(({ through }) => through === point));
+  const second = first && cuts.find(({ through }) => through === first.point);
+  if (!first || !second || first.thales.apex !== second.thales.apex || !sameLine(first.carrier, second.incoming)) return;
+  const face = [...inferences.values()].find(
+    ({ binding }) => binding.kind === 'section.native-face' && binding.plane === first.draw.plane,
+  )?.binding;
+  if (face?.kind !== 'section.native-face' || face.cycle.length !== 4) return;
+  const corner = face.cycle.indexOf(first.incoming[0]);
+  if (corner < 0 || face.cycle[(corner + 2) % 4] !== first.incoming[1]) return;
+  if (!pairedTransfers([...inferences.values()], (lower) => sameLine(lower, second.thales.second))) return;
+
+  const directions = ({ thales, direction, reference }: typeof first) =>
+    [thales.second, direction, ...(sameLine(direction, reference) ? [] : [reference])].map((line) => names.line(line)).join('\\parallel ');
+  const share = ({ thales, point, carrier }: typeof first) => `\\dfrac{${names.line([thales.apex, point])}}{${names.line(carrier)}}`;
+  return {
+    title: tr('Построение нижнего следа'),
+    note: tr(
+      'Обозначим через {{0}} и {{1}} середины рёбер {{2}} и {{3}}. Через {{4}} проводим параллель к {{5}}, а затем через {{1}} — параллель к {{6}}. По теореме Фалеса первая прямая проходит через {{1}}, вторая — через {{0}}. Оба направления лежат в секущей плоскости.',
+      [
+        names.plain([second.point]),
+        names.plain([first.point]),
+        names.plain(second.carrier),
+        names.plain(first.carrier),
+        names.plain([first.through]),
+        names.plain(first.direction),
+        names.plain(second.direction),
+      ],
+    ),
+    lines: [directions(first), directions(second), `${share(first)}=${share(second)}=\\dfrac{1}{2}`],
+  };
+}
+
+/** The translation, the closed contour and its right angle are one drawing. */
+function compactRectangleTraceReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  root: SectionGoal,
+  names: Names,
+) {
+  if (node.introductions.length !== 2) return;
+  const boundary = node.inferences.find(({ binding }) => binding.kind === 'section.boundary' && binding.plane === root.plane)?.binding;
+  if (boundary?.kind !== 'section.boundary' || boundary.cycle.length !== 4) return;
+  const sides = boundary.cycle.map((point, i): LineRef => [point, boundary.cycle[(i + 1) % 4]]);
+  const lift = pairedTransfers(node.inferences, (lower, upper) => {
+    const at = sides.findIndex((side) => sameLine(side, lower));
+    return (
+      at >= 0 && sameLine(sides[(at + 2) % 4], upper) && upper.every((point) => node.introductions.some(({ point: id }) => id === point))
+    );
+  });
+  if (!lift) return;
+  const rectangle = node.inferences.find(
+    ({ binding, premises }) =>
+      binding.kind === 'section.shape' &&
+      binding.property === 'rectangle' &&
+      premises.some(({ claim }) => claim.kind === 'shape' && claim.property === 'parallelogram'),
+  );
+  const right = rectangle?.premises.find(({ claim }) => claim.kind === 'orthogonal-directions');
+  const angle = right && inferences.get(right.evidence.app);
+  if (angle?.binding.kind !== 'perpendicular.plane-direction' || !sameLine(angle.binding.line, lift.lower)) return;
+  const perpendicular = angle.binding.normal;
+  const hasNormal = angle.premises.some(({ claim, evidence }) => {
+    const normal = inferences.get(evidence.app)?.binding;
+    return (
+      claim.kind === 'line-perp-plane' &&
+      normal?.kind === 'perpendicular.parallel-normal' &&
+      sameLine(normal.line, perpendicular) &&
+      sameLine(normal.normal, lift.shift)
+    );
+  });
+  if (!hasNormal || !lift.lower.some((point, at) => sameLine([point, lift.upper[at]], perpendicular))) return;
+  const [a, b] = [lift.first, lift.second].sort((first, second) => boundary.cycle.indexOf(first.to) - boundary.cycle.indexOf(second.to));
+  return {
+    title: tr('Перенос и граница сечения'),
+    note: tr(
+      'Перенос на вектор {{0}} сохраняет секущую плоскость и переводит {{1}} и {{2}} в {{3}} и {{4}}. Четыре отрезка в гранях замыкают контур. Боковые стороны параллельны {{0}}, перпендикулярному основанию, поэтому сечение — прямоугольник.',
+      [names.plain(lift.shift), names.plain([a.from]), names.plain([b.from]), names.plain([a.to]), names.plain([b.to])],
+    ),
+    lines: [
+      [names.vector([a.from, a.to]), names.vector([b.from, b.to]), names.vector(lift.shift)].join('='),
+      `${names.line(perpendicular)}\\perp ${names.line(lift.lower)}`,
+      `\\text{${tr('многогранник')}}\\cap ${names.plane(root.plane, true)}=${names.polygon(boundary.cycle)}`,
+    ],
+  };
 }
 
 /** The first face contains the given diagonal midpoint and the native translation direction. */
@@ -321,6 +506,10 @@ export function translatedBaseTraceReading(
     );
   if (root && (classification || area) && (root.binding.kind === 'section.kind-goal' || root.binding.kind === 'section.area-goal')) {
     const reading =
+      (area
+        ? (compactRectangleTraceReading(node, inferences, root.binding, names) ??
+          compactLowerTraceReading(node, inferences, root.binding, names))
+        : undefined) ??
       translatedFrontTraceReading(node, inferences, root.binding, names) ??
       translatedLowerTraceReading(node, inferences, root.binding, names) ??
       translatedBoundaryReading(node, inferences, root.binding, names) ??

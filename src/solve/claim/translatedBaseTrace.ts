@@ -45,7 +45,7 @@ export function translatedBaseTrace(proof: ReplayedProof) {
   const view = presentationView(proof);
   const root = view.root.binding;
   const classification = root.kind === 'section.kind-goal' && root.value === 'rectangle';
-  const areaGoal = root.kind === 'section.area-goal' && proof.context.method === 'traces';
+  const areaGoal = root.kind === 'section.area-goal';
   if (!classification && !areaGoal) return;
   const [boundary] = view.parentsOf(view.root, 'section-boundary');
   const [area] = view.parentsOf(view.root, 'polygon-area-sq');

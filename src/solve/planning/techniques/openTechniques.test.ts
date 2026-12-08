@@ -43,7 +43,9 @@ describe('open technique production consumers', () => {
     if (outcome.status !== 'proved') throw Error(JSON.stringify(outcome));
     expect(radEq(outcome.value.cosSquared, parseExact(oracle))).toBe(true);
     expect(outcome.proof.applications.some((app) => app.rule === 'angle.lines')).toBe(true);
-    expect(outcome.solution.steps.length).toBeLessThanOrEqual(4);
+    // Multi-character names may require a separate card for the perpendicular construction.
+    const cardLimit = locale === 'en' ? 5 : 4;
+    expect(outcome.solution.steps.length).toBeLessThanOrEqual(cardLimit);
     for (const step of outcome.solution.steps) {
       expect(physicalRows(step.lines)).toBeLessThanOrEqual(STEP_ROW_LIMIT);
       expect(step.note!.length).toBeLessThanOrEqual(340);

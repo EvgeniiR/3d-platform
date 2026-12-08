@@ -129,7 +129,7 @@ it('renders every emitted formula of the advertised corpus without TeX parse err
 /** Check the Pythagorean square and its positive root where the distance reads the perpendicular. */
 function checkTetrahedronHeight(lines: string[], edge: string): void {
   const clauses = lines.flatMap(printedClauses);
-  const distance = clauses.find(([left]) => left === 'd(D,ABC)');
+  const distance = clauses.find(([left]) => left === 'd(D,(ABC))');
   expect(distance, edge).toHaveLength(3);
   const [, height, distanceValue] = distance!;
   const squaredHeight = clauses.filter(([left]) => left === '\\left(' + height + '\\right)^2').at(-1);

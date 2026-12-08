@@ -35,6 +35,7 @@ import {
 } from './helpers';
 import { boxFaceCentreCoordinates, centredOctahedron, centredOctahedronFaces, type CentredOctahedron } from './centredOctahedron';
 import { coordinateSymbols } from './dimensions';
+import { coordinateBoxFaceCentreKind } from './coordinateBoxFaceCentreKind';
 import { octahedronFacetStep } from './octahedronFacets';
 import { squareBipyramidStep } from './squareBipyramid';
 import { tetrahedronDivisionKindCoordinates, type TetrahedronDivisionKindCoordinates } from './tetrahedronDivisionKindCoordinates';
@@ -644,6 +645,8 @@ export function namedPolyhedronKind(
   }
   const centred = centredOctahedron(order.positions, indexed);
   const centreName = freshPointName(input.allPoints ?? order.points, ['O', 'T']);
+  const faceCentreKind = centred && coordinateBoxFaceCentreKind(input, order.points, indexed, called, centreName);
+  if (faceCentreKind) return { kind: faceCentreKind, points: order.points, name: called, coordinatePrelude: [] };
   const box = centred ? boxFaceCentreCoordinates(input, order.points, centred, centreName) : undefined;
   const frame = centred ? undefined : tetrahedronDivisionKindCoordinates(input, order.points, faces);
   return {

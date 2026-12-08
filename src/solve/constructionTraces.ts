@@ -100,6 +100,14 @@ const joined = (labels: readonly PolygonLabel[]): PolygonLabel => ({
   tex: labels.map((label) => label.tex).join(''),
 });
 
+/** Orient the reference direction from the given point toward the checked exit. */
+function directionToward(built: LineConstruction, exit: Pt): readonly [Pt, Pt] {
+  const [first, second] = built.line;
+  return radSign(vDot(vSub(second.position, first.position), vSub(exit.position, built.point.position))) > 0
+    ? [first, second]
+    : [second, first];
+}
+
 /**
  * Why the point stands in this face by its own definition, without coordinates: it is a vertex
  * of the face, a point of a line through two vertices of the face (midpoint, ratio, on-line),
@@ -483,7 +491,6 @@ function withParallelSideLanding(input: SolveInput, built: LineConstruction, ste
       const diagonal = firstName.tex + lastName.tex;
       const landing = `${traceTex}\\cap ${edgeTex}=${endName.tex}`;
       const shownStep = steps.findIndex(({ lines }) => lines.includes(landing));
-      if (shownStep < 0) continue;
       const shown = steps[shownStep];
       const referenceName = planeLabel(otherFace.positions, input) ?? joined(sectionLabels(otherFace.positions, input.allPoints ?? []));
       const supportName = planeLabel(face.positions, input) ?? joined(sectionLabels(face.positions, input.allPoints ?? []));
@@ -501,18 +508,20 @@ function withParallelSideLanding(input: SolveInput, built: LineConstruction, ste
         if (step.id === 'parallel-in-plane')
           return {
             ...step,
+            lines: [...step.lines, `${endName.tex}=\\ell\\cap ${edgeTex}`],
             note: tr(
-              'Через {{0}} проходит единственная прямая, параллельная {{1}}. Она содержит сторону {{2}} сечения. Луч {{2}} пересекает опорную плоскость соседней грани в точке {{3}} на ребре {{4}}, поэтому дальше лежит вне фигуры.',
+              'Через {{0}} проходит единственная прямая, параллельная {{1}}. Она содержит сторону {{2}} сечения. При движении от {{0}} в направлении от {{5}} к {{6}} прямая выходит из фигуры в точке {{3}} на ребре {{4}}.',
               [
                 pointName.display,
                 displayName(a.name) + displayName(b.name),
                 pointName.display + endName.display,
                 endName.display,
                 middleName.display + lastName.display,
+                ...directionToward(built, end).map(({ name }) => displayName(name)),
               ],
             ),
           };
-        if (index !== shownStep) return step;
+        if (index !== shownStep || !shown) return step;
         return {
           ...shown,
           lines: [
@@ -590,6 +599,19 @@ function endsAreSide(built: LineConstruction, polygon: readonly V3[]): boolean {
   return gap === 1 || gap === polygon.length - 1;
 }
 
+/** An exit strictly inside one side of the checked section is its intersection with that side's line. */
+function exitSide(aux: AuxPlane, exit: Pt): SectionChord | undefined {
+  if (aux.polygon.some((at) => vEq(at, exit.position))) return;
+  for (const [i, position] of aux.polygon.entries()) {
+    const next = (i + 1) % aux.polygon.length;
+    if (onBoundary([position, aux.polygon[next]], exit.position))
+      return [
+        { position, label: aux.labels[i] },
+        { position: aux.polygon[next], label: aux.labels[next] },
+      ];
+  }
+}
+
 function parallelInLine(built: LineConstruction, aux: AuxPlane): SolutionStep {
   const [a, b] = built.line;
   const k = escapeName(built.point.name);
@@ -619,6 +641,23 @@ function parallelInLine(built: LineConstruction, aux: AuxPlane): SolutionStep {
             built.places,
           ]),
       cues,
+    };
+  }
+  const exit = built.pointIsEnd ? built.ends.find((end) => end.id !== built.point.id) : undefined;
+  const side = exit && exitSide(aux, exit);
+  if (exit && side) {
+    const edge = joined(side.map(({ label }) => label));
+    const [from, to] = directionToward(built, exit).map(({ name }) => displayName(name));
+    const name = displayName(exit.name);
+    return {
+      id: 'parallel-in-plane',
+      title,
+      lines: [given, `${escapeName(exit.name)}=\\ell\\cap ${edge.tex}`],
+      note: tr(
+        'В плоскости {{0}} проводим через {{1}} параллель к {{2}}. От {{1}} в направлении от {{3}} к {{4}} она выходит из сечения в точке {{5}} на стороне {{6}}. Часть прямой внутри фигуры — отрезок {{7}}.',
+        [aux.how.display, displayName(built.point.name), lineName, from, to, name, edge.display, built.segment.display],
+      ),
+      cues: [...cues, chordCue(side)],
     };
   }
   const found = built.edge

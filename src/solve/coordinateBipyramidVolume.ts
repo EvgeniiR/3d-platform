@@ -1,5 +1,6 @@
-/** Coordinate measurement of two pyramids on one triangular section. */
+/** Coordinate measurement of two pyramids on a common polygonal section. */
 import { polygonAreaVector } from '../geometry/section';
+import { squarePolarFrame } from '../geometry/squareBipyramid';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, vecToTex } from '../math/format';
 import {
@@ -14,14 +15,16 @@ import {
   radMulRat,
   radNeg,
   radSign,
+  radSqrt,
   radSub,
   type Rad,
 } from '../math/rad';
 import { rat } from '../math/rational';
-import { insideConvex, type V3, v3, vCross, vDot, vEq, vIsZero, vScale, vSub } from '../math/vec3';
+import { insideConvex, type V3, v3, vCross, vDot, vEq, vIsZero, vLenSq, vScale, vSub } from '../math/vec3';
 import { traversalForDisplay } from '../model/sceneNames';
 import { affineCoefficients } from './affineCoordinates';
 import { coordinateSteps } from './constructedPoints';
+import { vectorRatio } from './coordinateFaceArea';
 import type { CoordinateOperations } from './coordinateOperations';
 import { coordinateSymbols } from './dimensions';
 import { coordinateCrossLines, equalityChainTex, factorTex, freshPointName, MEETING_POINT_NAMES, sumLines, vectorTex } from './helpers';
@@ -159,10 +162,20 @@ export function coordinatePolygonBipyramidVolume(
   const size = points.length - 2;
   if (size < 3 || size > 6 || faces.length !== 2 * size || faces.some((face) => face.length !== 3)) return null;
   const has = (face: readonly V3[], point: Pt) => face.some((corner) => vEq(corner, point.position));
-  for (const s of points) {
+  // Prefer the horizontal equator when a square bipyramid has several equally simple cuts.
+  const equator =
+    size === 4 ? points.find(({ position }) => points.filter((point) => radEq(position.z, point.position.z)).length === size) : undefined;
+  const polesFirst = equator
+    ? [
+        ...points.filter((point) => !radEq(equator.position.z, point.position.z)),
+        ...points.filter((point) => radEq(equator.position.z, point.position.z)),
+      ]
+    : points;
+  let fallback: SolutionStep[] | null = null;
+  for (const s of polesFirst) {
     const sides = faces.filter((face) => has(face, s));
     if (sides.length !== size) continue;
-    for (const t of points.slice(points.indexOf(s) + 1)) {
+    for (const t of polesFirst.slice(polesFirst.indexOf(s) + 1)) {
       const otherSides = faces.filter((face) => has(face, t));
       if (otherSides.length !== size || otherSides.some((face) => has(face, s))) continue;
       const base = points.filter((point) => point !== s && point !== t);
@@ -190,6 +203,9 @@ export function coordinatePolygonBipyramidVolume(
       const plane = { point: a.position, normal: areaVector };
       const meeting = segmentMeetsPlane(s.position, t.position, plane);
       if (!meeting.ok || meeting.where !== 'inside' || !insideConvex(positions, areaVector, meeting.point, { strict: true })) continue;
+      const square = squareBipyramidVolume(input, points, cycle, s, t, meeting.point, volume);
+      if (square) return square;
+      if (fallback) continue;
       const heights = [s, t].map((point) => radAbs(vDot(areaVector, anchored(point))));
       if (!radEq(radMulRat(radAdd(heights[0], heights[1]), rat(1n, 6n)), volume)) continue;
       const coefficients = toSmallestIntegers([normal.x, normal.y, normal.z, radNeg(vDot(normal, a.position))]);
@@ -221,7 +237,7 @@ export function coordinatePolygonBipyramidVolume(
       const product = (i: number) => '\\vec w_{' + (i + 1) + '}';
       const triple = (point: Pt) => '\\dfrac{\\left|\\vec W\\cdot' + vectorTex(a, point) + '\\right|}{6}';
       const authored = points.every((point) => input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'));
-      return [
+      const steps: SolutionStep[] = [
         ...(authored ? [] : coordinateSteps(input, points)),
         {
           id: 'polyhedron-bipyramid-partition',
@@ -275,7 +291,101 @@ export function coordinatePolygonBipyramidVolume(
           cues: [baseCue, mark(a, 'a'), mark(s, 'a'), mark(t, 'b'), segment(a, s, 'a'), segment(a, t, 'b')],
         },
       ];
+      if (size !== 4) return steps;
+      fallback = steps;
     }
   }
-  return null;
+  return fallback;
+}
+
+/** Use the square and the two actual perpendicular heights when the polar line passes through its centre. */
+function squareBipyramidVolume(
+  input: SolveInput,
+  points: readonly Pt[],
+  cycle: readonly Pt[],
+  s: Pt,
+  t: Pt,
+  centre: V3,
+  volume: Rad,
+): SolutionStep[] | null {
+  if (
+    !squarePolarFrame(
+      cycle.map((point) => point.position),
+      [s.position, t.position],
+      centre,
+    )
+  )
+    return null;
+  const [a, b, c, d] = cycle;
+  const u = vSub(b.position, a.position);
+  const v = vSub(d.position, a.position);
+  const first = vSub(s.position, centre);
+  const second = vSub(t.position, centre);
+  const h1 = radSqrt(vLenSq(first));
+  const h2 = radSqrt(vLenSq(second));
+  const ratio = vectorRatio(second, first);
+  const area = vLenSq(u);
+  if (!h1 || !h2 || !ratio || !radEq(radMulRat(radMul(area, radAdd(h1, h2)), rat(1n, 3n)), volume)) return null;
+
+  const name = (point: Pt) => escapeName(point.name);
+  const label = (vertices: readonly Pt[]) => vertices.map((point) => displayName(point.name)).join('');
+  const k: Pt = {
+    id: 'bipyramid-equator-meeting',
+    name: freshPointName(input.allPoints ?? points, MEETING_POINT_NAMES),
+    position: centre,
+  };
+  const areaName = `S_{${cycle.map(name).join('')}}`;
+  const base: Cue = { kind: 'polygon', points: cycle.map((point) => point.position), color: 'a', label: label(cycle), filled: true };
+  const mark = (point: Pt): Cue => ({ kind: 'point', at: point.position, label: label([point]), color: 'aux' });
+  const side = (end: Pt, label: string, color: 'a' | 'b'): Cue => ({
+    kind: 'vector',
+    from: a.position,
+    to: end.position,
+    label,
+    color,
+  });
+  const height = (pole: Pt, color: 'a' | 'b'): Cue => ({
+    kind: 'segment',
+    from: k.position,
+    to: pole.position,
+    label: label([k, pole]),
+    color,
+  });
+  const authored =
+    !input.scene?.template && points.every((point) => input.scene?.points.some(({ id, def }) => id === point.id && def.kind === 'coords'));
+  return [
+    ...(authored ? [] : coordinateSteps(input, points)),
+    {
+      id: 'polyhedron-bipyramid-partition',
+      title: tr('Две пирамиды на общем квадрате'),
+      definedPoints: [label([k])],
+      lines: [
+        `\\vec u=${vectorTex(a, b)}=${vecToTex(u)}`,
+        `\\vec v=${vectorTex(a, d)}=${vecToTex(v)}`,
+        `${vectorTex(a, c)}=\\vec u+\\vec v`,
+        `|\\vec u|^2=|\\vec v|^2,\\quad \\vec u\\cdot\\vec v=0`,
+        `${vectorTex(a, k)}=\\dfrac12${vectorTex(a, c)},\\quad ${name(k)}=${vecToTex(centre)}`,
+        `${vectorTex(k, s)}=${vecToTex(first)}`,
+        `${vectorTex(k, t)}=${vecToTex(second)}=${factorTex(ratio)}${vectorTex(k, s)}`,
+        `${vectorTex(k, s)}\\cdot\\vec u=${vectorTex(k, s)}\\cdot\\vec v=0`,
+      ],
+      note: tr(
+        'Равные перпендикулярные стороны задают квадрат. Вершины пирамид лежат на нормали по разные стороны от его центра. В выпуклой комбинации вершин объединяем их вклад в точку отрезка {{0}}. Она лежит в одной из пирамид вместе с общим основанием, поэтому пирамиды заполняют многогранник.',
+        [label([s, t])],
+      ),
+      cues: [base, ...points.map(mark), mark(k), side(b, 'u', 'a'), side(d, 'v', 'b'), height(s, 'a'), height(t, 'b')],
+    },
+    {
+      id: 'polyhedron-volume',
+      title: tr('Объём'),
+      lines: [
+        `${areaName}=|\\vec u|^2=${radToTex(area)}`,
+        `h_1=|${vectorTex(k, s)}|=${radToTex(h1)},\\quad h_2=|${vectorTex(k, t)}|=${radToTex(h2)}`,
+        `V=\\dfrac{${areaName}(h_1+h_2)}{3}`,
+        `V=\\dfrac{${factorTex(area)}\\cdot(${radToTex(h1)}+${radToTex(h2)})}{3}=${radToTex(volume)}`,
+      ],
+      note: tr('Площадь квадрата равна квадрату стороны. У двух пирамид общее основание. Складываем их объёмы, используя длины высот.'),
+      cues: [base, mark(k), mark(s), mark(t), side(b, 'u', 'a'), height(s, 'a'), height(t, 'b')],
+    },
+  ];
 }

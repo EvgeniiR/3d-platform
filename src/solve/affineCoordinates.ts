@@ -2,7 +2,7 @@
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, linearFormTex, radToTex, toSmallestIntegers, valueInContextTex, vecToTex } from '../math/format';
 import { parseExact } from '../math/parse';
-import { type Rad, radDiv, radEq, radFromInt, radFromRat, radIsZero, radMul, radNeg, radSub } from '../math/rad';
+import { type Rad, RAD_ONE, radDiv, radEq, radFromInt, radFromRat, radIsZero, radMul, radNeg, radSign, radSub } from '../math/rad';
 import { rat, ratAdd, ratDiv } from '../math/rational';
 import { type V3, v3int, vAdd, vCross, vEq, vIsZero, vScale, vSub, vTriple } from '../math/vec3';
 import { definitionPlaneRef, parseRatioParts, planeShare } from '../model/definitions';
@@ -132,13 +132,28 @@ export interface AffinePlane {
 export interface AffineCoordinates {
   readonly basis: readonly Pt[];
   readonly source: 'tetrahedron' | 'prism' | 'box';
+  /** Corresponding native base vertices of a checked extrusion, lower base first. */
+  readonly extrusionEdges: readonly (readonly [Pt, Pt])[];
   /** Original scene points, retained separately from their affine coefficients for all cues. */
   at(id: string): Pt;
   position(point: Pt): V3;
   vector(from: Pt, to: Pt): V3;
   plane(given: GivenPlane): AffinePlane;
+  ratioReading(first: readonly [Pt, Pt], second: readonly [Pt, Pt]): AffineRatioReading | undefined;
   steps(): SolutionStep[];
 }
+
+/** Only authored divisions of a line through two scene points have endpoints in the affine frame. */
+export function affineDivisionEndpoints(input: SolveInput, id: string): { a: string; b: string } | undefined {
+  const def = input.scene?.points.find((point) => point.id === id)?.def;
+  if (def?.kind !== 'midpoint' && def?.kind !== 'ratio' && def?.kind !== 'on-line') return;
+  if (def.kind === 'on-line' && def.axis !== undefined) return;
+  if (def.a && def.b) return { a: def.a, b: def.b };
+}
+
+type AffineRatioReading =
+  | { kind: 'parallel-intersection'; source: Pt; foot: Pt; direction: [Pt, Pt]; symbol: 'r' | 's' }
+  | { kind: 'interior-division'; from: Pt; point: Pt; to: Pt; share: Rad; symbol: 't' | 's' };
 
 class OutsideAffineDemand extends Error {}
 
@@ -258,8 +273,11 @@ export function prepareAffineCoordinates(
         along: [Pt, Pt];
         share: Rad;
         offset: Rad;
+        offsetSymbol: 'r' | 's';
       }>
     >();
+    const parallelComponents = new Map<string, { source: Pt; direction: [Pt, Pt]; symbol: 'r' | 's' }>();
+    const intersectionDivisions = new Map<string, Extract<AffineRatioReading, { kind: 'interior-division' }>[]>();
     const demandedNative = new Set<string>();
     const visiting = new Set<string>();
     const position = (point: Pt): V3 => {
@@ -332,16 +350,18 @@ export function prepareAffineCoordinates(
         if (vIsZero(u)) throw new OutsideAffineDemand();
         let target: V3, columns: V3[], symbols: string[], reference: Pt;
         let carrier: AffinePlane | undefined;
+        let otherEnd: Pt | undefined;
         if (def.kind === 'cross-lines') {
           reference = at(def.c);
           const end = at(def.d),
             direction = vector(reference, end);
+          otherEnd = end;
           columns = [u, vScale(direction, radFromInt(-1))];
           symbols = ['t', 's'];
           target = vSub(position(reference), start);
           lines = [
-            `${name}=${pointTex(a)}+t\\,${vectorTex(pair[0], pair[1])}`,
-            `${name}=${pointTex(reference)}+s\\,${vectorTex(reference, end)}`,
+            `${vectorTex(a, point)}=t\\,${vectorTex(pair[0], pair[1])}`,
+            `${vectorTex(reference, point)}=s\\,${vectorTex(reference, end)}`,
           ];
         } else {
           const shift = planeShare(def.shift);
@@ -354,8 +374,8 @@ export function prepareAffineCoordinates(
           symbols = ['t', 's', 'r'];
           target = vSub(position(reference), start);
           lines = [
-            `${name}=${pointTex(a)}+t\\,${vectorTex(pair[0], pair[1])}`,
-            `${name}-${pointTex(reference)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
+            `${vectorTex(a, point)}=t\\,${vectorTex(pair[0], pair[1])}`,
+            `${vectorTex(reference, point)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
           ];
         }
         const known =
@@ -387,6 +407,7 @@ export function prepareAffineCoordinates(
             );
           }
           value = vAdd(position(known.origin), vScale(vector(known.origin, known.end), known.share));
+          parallelComponents.set(point.id, { source: a, direction: known.along, symbol: known.offsetSymbol });
           lines = [
             `${name}=${pointTex(known.origin)}+${radToTex(known.share)}\\,${vectorTex(known.origin, known.end)}`,
             `${vectorTex(point, a)}=${radToTex(known.offset)}\\,${vectorTex(...known.along)}`,
@@ -399,6 +420,14 @@ export function prepareAffineCoordinates(
           const solution = affineCoefficients(columns, target);
           if (!solution) throw new OutsideAffineDemand();
           value = vAdd(start, vScale(u, solution[0]));
+          if (otherEnd) {
+            const divisions: Extract<AffineRatioReading, { kind: 'interior-division' }>[] = [
+              { kind: 'interior-division', point, from: reference, to: otherEnd, share: solution[1], symbol: 's' },
+            ];
+            if (def.b !== undefined)
+              divisions.push({ kind: 'interior-division', point, from: a, to: pair[1], share: solution[0], symbol: 't' });
+            intersectionDivisions.set(point.id, divisions);
+          }
           const substitution = substitutionForSharedParameter(columns, target);
           lines.push(
             ...affineSystem(columns, target, symbols),
@@ -415,7 +444,18 @@ export function prepareAffineCoordinates(
             planeComponents.set(
               point.id,
               pairs.flatMap(([start, end], i) =>
-                start.id === base.id ? [{ origin: base, end, along: pairs[1 - i], share: solution[1 + i], offset: solution[2 - i] }] : [],
+                start.id === base.id
+                  ? [
+                      {
+                        origin: base,
+                        end,
+                        along: pairs[1 - i],
+                        share: solution[1 + i],
+                        offset: solution[2 - i],
+                        offsetSymbol: i === 0 ? 'r' : 's',
+                      },
+                    ]
+                  : [],
               ),
             );
             note = tr(
@@ -484,10 +524,32 @@ export function prepareAffineCoordinates(
     return {
       basis,
       source,
+      extrusionEdges:
+        source === 'tetrahedron'
+          ? []
+          : native.slice(0, native.length / 2).map((point, index) => [point, native[index + native.length / 2]] as const),
       at,
       position,
       vector,
       plane,
+      ratioReading: (first, second) => {
+        const same = (a: readonly Pt[], b: readonly Pt[]) => a.every(({ id }) => b.some((point) => point.id === id));
+        for (const foot of first) {
+          const relation = parallelComponents.get(foot.id);
+          if (relation && same([relation.source, foot], first) && same(relation.direction, second))
+            return { kind: 'parallel-intersection', foot, ...relation };
+        }
+        const pivot = first.find((point) => second.some(({ id }) => id === point.id));
+        if (!pivot) return;
+        return intersectionDivisions
+          .get(pivot.id)
+          ?.find(
+            ({ from, to, share }) =>
+              ((same([from, pivot], first) && same([pivot, to], second)) || (same([pivot, to], first) && same([from, pivot], second))) &&
+              radSign(share) > 0 &&
+              radSign(radSub(RAD_ONE, share)) > 0,
+          );
+      },
       steps: () => {
         const extra = native.filter((point) => demandedNative.has(point.id) && !basis.some((basisPoint) => basisPoint.id === point.id));
         const steps = [frame];

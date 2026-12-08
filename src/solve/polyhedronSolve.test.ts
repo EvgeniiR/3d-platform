@@ -15,8 +15,8 @@ import { setAppLocale } from '../i18n/locale';
 import { polyhedronKindLabel, classifyPolyhedron } from '../geometry/polyhedronKind';
 import { bodies, placements, apply } from '../geometry/polyhedronKind.testSupport';
 import { radToTex } from '../math/format';
-import { radIsZero, radToNumber } from '../math/rad';
-import { type V3, v3int, vAdd } from '../math/vec3';
+import { radIsZero, radSign, radToNumber } from '../math/rad';
+import { type V3, v3int, vAdd, vDot, vSub } from '../math/vec3';
 import { computeFigure, toSolvePoints } from '../model/figure';
 import { resolvePolyhedra, withPolyhedron } from '../model/polyhedra';
 import { aux, cubeWithCentres, subsetsOf, tetrahedronWithMidpoints, MID_NAMES } from '../model/polyhedra.testSupport';
@@ -167,7 +167,7 @@ describe('the answers the platform is asked for', () => {
     expect(volume.ok && volume.solution.answerTex).toMatch(/^V = 36( |$)/);
   });
 
-  it('proves the hull of box face centers and compares two edges in the current scene', () => {
+  it('proves the two pyramids on box face centers and compares their edges in the current scene', () => {
     const names = ['K', 'L', 'M', 'N', 'P', 'Q'];
     for (const [height, halfHeight] of [
       ['8', '4'],
@@ -194,15 +194,16 @@ describe('the answers the platform is asked for', () => {
       const solution = ask(scene);
       expect(solution.answerText).toBe('Многогранник KLMNPQ — октаэдр');
       expect(solution.steps.map(({ id }) => id)).toEqual(['face-centre-coordinates', 'hull-faces', 'kind-facts']);
-      const [coordinates, hull, facts] = solution.steps;
-      expect(coordinates.defines).toBe('O');
-      expect(hull.lines).toEqual([`\\pm\\frac{x}{2}\\pm\\frac{y}{3}\\pm\\frac{z}{${halfHeight}}=1`]);
-      expect(hull.note).toContain('2³ = 8');
-      expect(hull.cues.filter(({ kind }) => kind === 'polygon')).toEqual([
-        expect.objectContaining({ label: expect.stringMatching(/^[KLMNPQ]{3}$/) }),
-      ]);
-      expect(facts.lines).toHaveLength(2);
-      expect(facts.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(2);
+      const [equator, hull, facts] = solution.steps;
+      expect(equator.defines).toBe('O');
+      expect(equator.note).toContain('ромб');
+      expect(hull.lines.some((line) => line.endsWith(`=${halfHeight}`))).toBe(true);
+      expect(hull.lines).toContain('4+4=8');
+      expect(hull.note).toContain('две пирамиды');
+      expect(hull.cues.filter(({ kind, color }) => kind === 'polygon' && color === 'result')).toHaveLength(8);
+      expect(facts.lines).toHaveLength(3);
+      expect(facts.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(3);
+      expect(facts.note).toContain('разносторонний треугольник');
       for (const step of solution.steps) {
         expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
         for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
@@ -233,14 +234,10 @@ describe('the answers the platform is asked for', () => {
     expect(kind.ok && kind.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
     const surface = solve('solid-surface-area', inputFor(scene, 'solid-surface-area', id));
     expect(surface.ok && surface.solution.answerTex).toMatch(/^S = 18\\sqrt\{3\}( |$)/);
+    if (!kind.ok) throw new Error(kind.error);
     if (!surface.ok) throw new Error(surface.error);
-    expect(surface.solution.steps.map(({ id }) => id)).toEqual([
-      'midpoint-coordinates',
-      'hull-faces',
-      'midpoint-opposite-pairs',
-      'kind-facts',
-      'polyhedron-surface',
-    ]);
+    expect(surface.solution.steps.map(({ id }) => id)).toEqual(['midpoint-cuts', 'hull-faces', 'kind-facts', 'polyhedron-surface']);
+    expect(surface.solution.steps.slice(0, -1)).toEqual(kind.solution.steps);
     const area = surface.solution.steps.at(-1)!;
     expect(area.lines[0]).toBe('S_{UVW}=\\dfrac{\\sqrt{3}}4\\cdot3^2=\\dfrac{9\\sqrt{3}}{4}');
     const referenceFaceLabels = area.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.color === 'a' ? [cue.label] : []));
@@ -317,22 +314,46 @@ describe('the answers the platform is asked for', () => {
   it('justifies the midpoint hull in both languages and requires authored edge midpoints', () => {
     const scene = withPolyhedron(tetrahedronWithMidpoints(), MID_NAMES);
     const id = scene.polyhedra[0].id;
+    const resolved = resolveScene(scene);
+    const position = (id: string) => resolved.byId.get(id)!.position!;
     try {
       for (const locale of ['ru', 'en'] as const) {
         setAppLocale(locale);
         const kind = solve('polyhedron-kind', inputFor(scene, 'polyhedron-kind', id));
         if (!kind.ok) throw new Error(kind.error);
-        const faces = kind.solution.steps.find(({ id }) => id === 'hull-faces')!;
-        expect(faces.cues.filter(({ kind }) => kind === 'polygon')).toHaveLength(8);
-        expect(faces.lines[0]).toContain('A & XYZ & UVW');
-        expect(() => katex.renderToString(faces.lines[0], { throwOnError: true })).not.toThrow();
-        const pairs = kind.solution.steps.find(({ id }) => id === 'midpoint-opposite-pairs')!;
-        expect(pairs.cues.filter(({ kind }) => kind === 'segment')).toHaveLength(3);
-        expect(pairs.lines).toEqual(['\\frac{U+Z}2=\\frac{V+Y}2=\\frac{W+X}2', '\\frac{U+Z}2=\\frac{A+B+C+D}4']);
-        expect(pairs.note).toContain(locale === 'ru' ? 'через UVW не содержит X' : 'through UVW leaves out X');
-        expect(pairs.note).toContain(locale === 'ru' ? 'всего 2³ = 8 граней' : 'giving 2³ = 8 faces');
-        const equalEdges = kind.solution.steps.find(({ id }) => id === 'kind-facts')!;
-        expect(equalEdges.lines).toContain('UV=\\tfrac12\\cdot 6=3');
+        const { steps } = kind.solution;
+        expect(steps.map(({ id }) => id)).toEqual(['midpoint-cuts', 'hull-faces', 'kind-facts']);
+        const [cuts, faces, equalEdges] = steps;
+        expect(cuts.lines).toEqual(['(UVW)\\parallel (BCD)']);
+        expect(cuts.note).toContain(locale === 'ru' ? 'гомотетией с центром A' : 'Dilating the opposite face BCD about A');
+        expect(faces.cues.flatMap((cue) => (cue.kind === 'polygon' ? [cue.label] : []))).toEqual([
+          'XYZ',
+          'VWZ',
+          'UWY',
+          'UVX',
+          'UVW',
+          'UXY',
+          'VXZ',
+          'WYZ',
+        ]);
+        expect(faces.note).toContain(locale === 'ru' ? 'Плоскость (UCD) разделяет A и B' : 'Plane (UCD) separates A and B');
+        expect(faces.note).toContain(locale === 'ru' ? 'в середине общего ребра' : 'at their common edge midpoint');
+        const separating = faces.cues.find((cue) => cue.kind === 'plane');
+        if (!separating) throw new Error('Missing the plane that separates the worked pair of corner tetrahedra');
+        expect(separating.label).toBe('(UCD)');
+        expect(separating.outline).toEqual(['U', 'C', 'D'].map(position));
+        const side = (id: string) => radSign(vDot(separating.plane.normal, vSub(position(id), separating.plane.point)));
+        expect(['U', 'C', 'D'].map(side)).toEqual([0, 0, 0]);
+        const aSide = side('A');
+        expect(aSide).not.toBe(0);
+        expect(['V', 'W'].map(side)).toEqual([aSide, aSide]);
+        expect(['B', 'X', 'Y'].map(side)).toEqual([-aSide, -aSide, -aSide]);
+        expect(equalEdges.lines).toEqual(['UV\\parallel BC', 'UV=\\tfrac12 BC=\\tfrac12\\cdot 6=3']);
+        expect(equalEdges.note).toContain(locale === 'ru' ? 'средняя линия треугольника ABC' : 'midline of triangle ABC');
+        for (const step of steps) {
+          expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
+          for (const line of step.lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
+        }
       }
     } finally {
       setAppLocale('ru');
@@ -348,7 +369,34 @@ describe('the answers the platform is asked for', () => {
     const fallback = solve('polyhedron-kind', { ...input, scene: independent });
     if (!fallback.ok) throw new Error(fallback.error);
     expect(fallback.solution.answerText).toBe('Многогранник UVWXYZ — правильный октаэдр');
-    expect(fallback.solution.steps.some(({ id }) => id === 'midpoint-opposite-pairs')).toBe(false);
+    expect(fallback.solution.steps.some(({ id }) => id === 'midpoint-cuts')).toBe(false);
+  });
+
+  it('reads the cuts in a renamed tetrahedron given by six equal edges', () => {
+    const midpoints = tetrahedronWithMidpoints().points.filter(({ role }) => role === 'aux');
+    const makeScene = (f: string) => {
+      const scene = templateScene('general-tetrahedron', { baseMode: 'six-edges', a: '8', b: '8', c: '8', d: '8', e: '8', f });
+      const points = [...scene.points, ...midpoints].map((point) => ({ ...point, name: `${point.name}2` }));
+      return withPolyhedron({ ...scene, points }, MID_NAMES);
+    };
+    const equal = makeScene('8');
+    const target = equal.polyhedra[0].id;
+    const kind = solve('polyhedron-kind', inputFor(equal, 'polyhedron-kind', target));
+    if (!kind.ok) throw new Error(kind.error);
+    expect(kind.solution.answerText).toContain('правильный октаэдр');
+    expect(kind.solution.steps[0].lines).toEqual(['(U_{2}V_{2}W_{2})\\parallel (B_{2}C_{2}D_{2})']);
+    expect(kind.solution.steps[1].cues.find((cue) => cue.kind === 'plane')?.label).toBe('(U₂C₂D₂)');
+    expect(kind.solution.steps[2].lines[1]).toBe('U_{2}V_{2}=\\tfrac12 B_{2}C_{2}=\\tfrac12\\cdot 8=4');
+
+    const surface = solve('solid-surface-area', inputFor(equal, 'solid-surface-area', target));
+    if (!surface.ok) throw new Error(surface.error);
+    expect(surface.solution.steps.slice(0, -1)).toEqual(kind.solution.steps);
+    expect(surface.solution.answerTex).toMatch(/^S = 32\\sqrt\{3\}( |$)/);
+
+    const unequal = makeScene('6');
+    const changed = solve('polyhedron-kind', inputFor(unequal, 'polyhedron-kind', unequal.polyhedra[0].id));
+    if (!changed.ok) throw new Error(changed.error);
+    expect(changed.solution.steps.some(({ id }) => id === 'midpoint-cuts')).toBe(false);
   });
 
   it('proves the square bipyramid when any tetrahedron edge midpoint moves within its edge', () => {
@@ -444,6 +492,14 @@ describe('the answers the platform is asked for', () => {
       ],
       [
         [
+          ['1', '1'],
+          ['1', '1'],
+          ['1', '4'],
+        ],
+        '\\dfrac{27\\sqrt{3}}{2}',
+      ],
+      [
+        [
           ['2', '3'],
           ['1', '2'],
           ['1', '3'],
@@ -455,13 +511,19 @@ describe('the answers the platform is asked for', () => {
       const outcome = solve('solid-volume', inputFor(scene, 'solid-volume', scene.polyhedra[0].id));
       if (!outcome.ok) throw new Error(outcome.error);
       expect(outcome.solution.answerTex).toContain(answer);
-      const midpointSides = shares[1][0] === shares[1][1] && shares[2][0] === shares[2][1];
+      const midpointSides = shares.filter(([m, n]) => m === n).length >= 2;
       expect(outcome.solution.steps.map(({ id }) => id)).toEqual([
         ...(midpointSides ? [] : ['polyhedron-prism-edge-divisions']),
         'polyhedron-prism-matching-bases',
         'polyhedron-prism-division-area',
         'polyhedron-volume',
       ]);
+      const areaStep = outcome.solution.steps.find(({ id }) => id === 'polyhedron-prism-division-area')!;
+      if (midpointSides) {
+        expect(areaStep.lines.join(' ')).not.toContain('\\det');
+        expect(areaStep.lines.some((line) => line.includes('\\parallel') && line.includes('\\tfrac12'))).toBe(true);
+        expect(areaStep.lines.some((line) => line.includes('\\sim\\triangle') || line.startsWith('d('))).toBe(true);
+      } else expect(areaStep.lines.some((line) => line.includes('\\det'))).toBe(true);
       for (const { lines } of outcome.solution.steps) {
         for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true })).not.toThrow();
       }

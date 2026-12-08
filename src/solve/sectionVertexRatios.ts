@@ -65,6 +65,8 @@ interface DerivedItem {
   point: Pt;
   steps: SolutionStep[];
   stepId?: string;
+  /** The derivation's signed edge share, including on an extension of the edge. */
+  placement?: Placement;
   /** What the item's lemma proved, for the lengths that follow from it. */
   similarities?: RecordedSimilarity[];
   constructed?: { ends: [V3, V3, V3, V3]; step: SolutionStep }[];
@@ -338,6 +340,7 @@ export function constructionRatios(
         waiting.set(key(corner), {
           point: corner,
           steps: [lemma.step],
+          placement: { edge: ends, t },
           ...recordsOf(lemma, built, canonicalHow(via) as Extract<PointHow, { kind: 'join' | 'parallel' }>),
           ...(built.stepId ? { stepId: built.stepId } : {}),
         });
@@ -374,7 +377,7 @@ export function constructionRatios(
       placed.set(key(corner), { edge: ends, t });
       stepOf.set(key(corner), steps.at(-1)!.id);
       ratios.push({ corner, edge: ends, t, steps, shape, ...(closing ? { closing } : {}), ...(placement ? { placement } : {}) });
-      derived.push({ point: corner, steps, ...records, ...(built.stepId ? { stepId: built.stepId } : {}) });
+      derived.push({ point: corner, steps, placement: { edge: ends, t }, ...records, ...(built.stepId ? { stepId: built.stepId } : {}) });
     };
 
     // 0. One lemma about the trace that drew the corner: the triangle it cuts off and the one of the segment it was drawn parallel to.

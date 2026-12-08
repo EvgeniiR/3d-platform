@@ -1,18 +1,30 @@
 import { planeDivisionParagraphs } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
 /** A retained trace proposes definitions; original sources and ordinary theorem replay prove its measures. */
-import { RAD_ONE, radDiv, radEq, radIsZero, radSub } from '../math/rad';
+import { RAD_ONE, radDiv, radEq, radFromRat, radIsZero, radNeg, radSign, radSub } from '../math/rad';
 import { displayName, plainName } from '../math/format';
+import { rat } from '../math/rational';
 import { vCross, vDot, vEq, vIsZero, vSub } from '../math/vec3';
 import { freezeSnapshot, immutable, stableKey } from './claim/identity';
 import { buildRenderPlan } from './claim/render';
 import { finalizePresentation, retainedEvidence } from './claim/presentationFinalize';
 import { lowerTraceMeasureCertificate } from './traceMeasureCertificate';
 import { resolvePlane, resolvePoint } from './claim/truth';
-import type { Claim, GoalProofPolicy, LineRef, ProofSnapshot, ReplayedProof, RuleBinding, Triple } from './claim/types';
+import type {
+  Claim,
+  ClaimPattern,
+  GoalProofPolicy,
+  LineRef,
+  ProofSnapshot,
+  ReplayedProof,
+  RuleBinding,
+  Square,
+  Triple,
+} from './claim/types';
 import { sectionNativeFaces } from './rules/sectionIncidence';
 import { routeLabels, type RouteCode } from './routes';
 import { TRACE_MEASURE_RENDER_POLICY } from './traceMeasurementTeaching';
+import { parallelCutRatioNames } from './claim/parallelCutChainReading';
 import { measureGoal, measureGoalPolicy } from './measures/solve';
 import { renderMeasureSolution } from './measures/templates';
 import type { MeasureQuestion } from './measures/types';
@@ -25,20 +37,30 @@ import { PARALLEL_PROJECTION_RULES } from './rules/parallelProjection';
 import { transversalNonparallel } from './rules/transversalNonparallel';
 import { traceMeetingReading } from './rules/traceMeetingReading';
 import { definitionNativeRectangle } from './rules/nativeSolidProperties';
+import { centreMediansCross, centreMediansNonparallel } from './rules/faceCentres';
 export const TRACE_MEASURE_RULES = composeSectionRules(SECTION_RULES, PARALLEL_PROJECTION_RULES, [
   transversalNonparallel,
   traceMeetingReading,
   definitionNativeRectangle,
+  centreMediansCross,
+  centreMediansNonparallel,
 ]);
 import { TraceBoundaryBuilder, contained, direction, member, nc, on, parallel, type Division } from './sections/traceBoundaryBuilder';
 import { nativeParallelFacts, sourceParallel, sourcePlaneDirections } from './sections/sourceNativeDirectionClosure';
 import { noSearchDiagnostics } from './searchDiagnostics';
+import { freshPointName } from './helpers';
 import type { PlaneTrace } from './traceTypes';
 import type { MethodSolveOutcome, Pt, SolveInput } from './types';
 
 const same = (a: LineRef, b: LineRef) => a.every((p) => b.includes(p));
 const orientations = (l: LineRef): readonly LineRef[] => [l, [l[1], l[0]]];
+const HALF = radFromRat(rat(1, 2));
+const TWO_THIRDS = radFromRat(rat(2, 3));
 type Scale = Extract<Claim, { kind: 'directed-scale' | 'equal-directed-segments' }>;
+type ParallelogramEvidence = { readonly cycle: Square; readonly sides: Scale };
+type TraceMedians = { readonly triangle: Triple; readonly first: Division } & (
+  { readonly second: Division } | { readonly parallelogram: ParallelogramEvidence }
+);
 /** No positions enter coefficient arithmetic: every cached share names a demanded theorem. */
 class RetainedTrace {
   readonly g: TraceBoundaryBuilder;
@@ -47,6 +69,7 @@ class RetainedTrace {
   private readonly active = new Set<KnownPoint>();
   private readonly relations: Scale[];
   private readonly memberships = new Map<string, Set<string>>();
+  private readonly alternateMidpoints = new Map<string, Division>();
   constructor(
     readonly base: ProofSnapshot,
     readonly trace: Extract<PlaneTrace, { ok: true }>,
@@ -62,7 +85,7 @@ class RetainedTrace {
       (this.trace.known ?? this.trace.points).find((e) => vEq(e.point.position, p.position))
     );
   }
-  id(p: Pt): string {
+  id(p: Pt, preferMedian = false): string {
     const source = this.base.points[p.id];
     if (source && vEq(resolvePoint(this.base, p.id)!, p.position)) {
       if (!this.g.s.construct(p.id)) throw Error('source-definition');
@@ -82,7 +105,7 @@ class RetainedTrace {
     if (prior) return prior;
     if (this.active.has(entry)) throw Error('cyclic-definition');
     this.active.add(entry);
-    const id = this.build(entry);
+    const id = this.build(entry, preferMedian);
     this.active.delete(entry);
     if (!vEq(resolvePoint(this.g.s.snapshot, id)!, p.position)) throw Error('definition-mismatch');
     this.ids.set(entry, id);
@@ -246,6 +269,29 @@ class RetainedTrace {
         const part = this.g.divisionScale(p, a, b);
         return { side: [a, b], part };
       }
+      const [first, second] = segment;
+      const d = this.g.shares.get(first),
+        e = this.g.shares.get(second);
+      if (d && e && same([d.a, d.b], [e.a, e.b])) {
+        const side: LineRef = [d.a, d.b];
+        const along = this.g.share(second, ...side);
+        const remaining = radSub(RAD_ONE, d.t);
+        const value = radDiv(radSub(along.t, d.t), remaining);
+        if (value && !radIsZero(value)) {
+          // Express the difference of the two retained shares over the common side.
+          const target = { point: second, a: first, b: d.b };
+          const division: Division = { kind: 'division', ...target, t: value };
+          const equations = [
+            { point: first, a: d.a, b: d.b },
+            { point: second, a: d.a, b: d.b },
+          ] as const;
+          this.g.s.add({ kind: 'section.division-solve', target, equations }, [d, along]);
+          this.g.s.add({ kind: 'section.division-scale', division: target }, [division]);
+          const between: Scale = { kind: 'directed-scale', first: segment, second: [first, d.b], scale: value };
+          this.g.divisionScale(first, ...side);
+          return { side, part: this.g.compose(segment, [first, d.b], side, between, this.g.relation([first, d.b], side)) };
+        }
+      }
       return { side: segment };
     };
     const left = normalize(first),
@@ -335,7 +381,7 @@ class RetainedTrace {
     this.g.noncollinearTriangle(triangle);
     this.g.s.add({ kind: 'section.nonparallel', first: carrier, second: along, triangle }, [nc(triangle)]);
   }
-  private build(entry: KnownPoint): string {
+  private build(entry: KnownPoint, preferMedian: boolean): string {
     const how = entry.how as Extract<PointHow, { kind: 'join' | 'parallel' }>;
     const carrierIds = how.carrier.points.map((p) => this.id(p));
     if (how.carrier.kind === 'face') {
@@ -351,8 +397,15 @@ class RetainedTrace {
     if (how.kind === 'parallel') {
       const through = this.id(how.through),
         along = this.line(how.named ?? how.along);
-      const flat = this.inGeometricPlane(along, this.plane([through, ...carrier]));
-      const plane = flat ? this.plane([through, ...carrier, ...along]) : this.plane([through, ...carrier]);
+      const triangle = [...new Set([...carrier, ...along])];
+      const statedCarrier =
+        how.carrier.kind === 'section' &&
+        carrierIds.length === 3 &&
+        triangle.length === 3 &&
+        carrierIds.every((point) => triangle.includes(point));
+      const landing = this.plane(statedCarrier ? carrierIds : [through, ...carrier]);
+      const flat = this.inGeometricPlane(along, landing);
+      const plane = flat && !statedCarrier ? this.plane([through, ...carrier, ...along]) : landing;
       this.parallelNonparallel(carrier, along, through);
       if (flat) this.inDirection(along, plane);
       else {
@@ -395,7 +448,7 @@ class RetainedTrace {
       this.widenShare(point);
       return point;
     }
-    return this.join(this.line(how.through), carrier, plainName(entry.point.name));
+    return this.join(this.line(how.through), carrier, plainName(entry.point.name), preferMedian);
   }
   /** The plane the question's plane is parallel to, when `line` lies in it: its direction is then a direction of the question's plane. */
   private referencePlaneOf(line: LineRef): string | null {
@@ -447,13 +500,85 @@ class RetainedTrace {
       }
     return null;
   }
-  private join(through: LineRef, carrier: LineRef, name: string): string {
-    const menelaus = this.menelausData(through, carrier);
+  private parallelogramDiagonals(first: LineRef, second: LineRef): ParallelogramEvidence | null {
+    const [a, c] = first,
+      [b, d] = second;
+    if (new Set([a, b, c, d]).size !== 4) return null;
+    const cycles: readonly Square[] = [
+      [a, b, c, d],
+      [b, c, d, a],
+    ];
+    for (const cycle of cycles) {
+      const [p, q, r, s] = cycle;
+      const sides = this.relations.find((fact) => {
+        const scale = directedScaleValue(fact, [p, q], [s, r]);
+        return scale && radEq(scale, RAD_ONE);
+      });
+      if (sides) return { cycle, sides };
+    }
+    return null;
+  }
+  private bisectDiagonals(point: string, { cycle, sides }: ParallelogramEvidence, premises: readonly ClaimPattern[]): void {
+    this.g.s.add({ kind: 'section.parallelogram', cycle }, [sides]);
+    this.g.s.add({ kind: 'section.diagonal-midpoints', cycle, point }, [{ kind: 'shape', cycle, property: 'parallelogram' }, ...premises]);
+  }
+  private midpointShares(point: string): Division[] {
+    return [this.g.shares.get(point), this.alternateMidpoints.get(point)].filter((d): d is Division => !!d && radEq(d.t, HALF));
+  }
+  private completeSecondMedian(medians: TraceMedians, carrier: LineRef, meetingName: string): Division {
+    if ('second' in medians) return medians.second;
+    const [a, b, c] = medians.triangle;
+    const otherEnd = carrier[0] === b ? carrier[1] : carrier[0];
+    const centreName = freshPointName(
+      [
+        ...this.base.reservedNames,
+        ...Object.values(this.names),
+        ...(this.trace.known ?? this.trace.points).map(({ point }) => point.name),
+        ...Object.values(this.g.s.snapshot.points).flatMap(({ name, preferredName }) => name ?? preferredName ?? []),
+        meetingName,
+      ].map((name) => ({ name })),
+      ['O', 'O1', 'O2'],
+    );
+    const centre = this.g.s.addAux({ kind: 'midpoint', a: b, b: otherEnd }, centreName);
+    if (!this.g.s.construct(centre)) throw Error('diagonal-midpoint');
+    const half = this.g.register({ kind: 'division', point: centre, a: b, b: otherEnd, t: HALF });
+    this.bisectDiagonals(centre, medians.parallelogram, [half]);
+    const second: Division = { kind: 'division', point: centre, a, b: c, t: HALF };
+    this.alternateMidpoints.set(centre, second);
+    return second;
+  }
+  private nonparallelTransversals(first: LineRef, second: LineRef, scale: Scale): void {
+    const triangle: Triple = [...first, second[1]];
+    this.g.noncollinearTriangle(triangle);
+    this.g.s.add({ kind: 'section.transversal-nonparallel', first, second }, [nc(triangle), scale]);
+  }
+  private join(through: LineRef, carrier: LineRef, name: string, preferMedian = false): string {
+    const candidate = this.medianData(through, carrier);
+    // A retained intermediate intersection reuses its proved side relations when completing a median would add a point.
+    const medianFirst = candidate && (preferMedian || 'second' in candidate);
+    const diagonals = medianFirst ? null : this.parallelogramDiagonals(through, carrier);
+    const menelaus = medianFirst || diagonals ? null : this.menelausData(through, carrier);
+    const crossed = medianFirst || diagonals || menelaus ? null : this.crossedData(through, carrier);
+    const medians =
+      candidate && (medianFirst || (!diagonals && !menelaus && !crossed))
+        ? { ...candidate, second: this.completeSecondMedian(candidate, carrier, name) }
+        : null;
+    const splitMedian = medians && 'parallelogram' in medians;
+    if (splitMedian) carrier = [medians.triangle[1], medians.second.point];
     let derived: readonly (readonly [string, Division])[] = [];
-    const crossed = menelaus ? null : this.crossedData(through, carrier);
-    const intercept = menelaus || crossed ? null : this.interceptData(through, carrier);
+    const intercept = medians || diagonals || menelaus || crossed ? null : this.interceptData(through, carrier);
     const plane = this.plane(intercept ? [intercept.a, intercept.u, intercept.k, ...through, ...carrier] : [...through, ...carrier]);
-    if (menelaus) {
+    if (medians) {
+      const { triangle, first, second } = medians;
+      this.g.noncollinearTriangle(triangle);
+      this.g.s.add({ kind: 'centre.medians-nonparallel', triangle, first: first.point, second: second.point }, [
+        nc(triangle), first, second,
+      ]);
+    } else if (diagonals) {
+      const [a, b, c, d] = diagonals.cycle;
+      // The opposite sides directed as AB and CD have coefficient -1, so their diagonal transversals meet.
+      this.nonparallelTransversals([a, c], [b, d], diagonals.sides);
+    } else if (menelaus) {
       const { apex, a, b } = menelaus;
       // A share read over a shorter segment is the triangle's own; the point keeps its retained division elsewhere.
       const retained = through.map((point) => [point, this.g.shares.get(point)] as const);
@@ -468,11 +593,7 @@ class RetainedTrace {
         second,
       ]);
     } else if (crossed) {
-      this.g.noncollinearTriangle([crossed.a, crossed.b, crossed.v]);
-      this.g.s.add({ kind: 'section.transversal-nonparallel', first: [crossed.a, crossed.b], second: [crossed.u, crossed.v] }, [
-        nc([crossed.a, crossed.b, crossed.v]),
-        crossed.scale,
-      ]);
+      this.nonparallelTransversals([crossed.a, crossed.b], [crossed.u, crossed.v], crossed.scale);
     } else if (intercept) {
       const { n, u, k } = intercept;
       this.g.noncollinearTriangle([n, u, k]);
@@ -500,7 +621,23 @@ class RetainedTrace {
         contained(through, this.g.question.plane),
       ]);
     }
-    if (menelaus) {
+    if (medians) {
+      const { triangle, first, second } = medians;
+      const [a, b] = triangle;
+      this.g.s.add({ kind: 'centre.medians-cross', point, triangle, first: first.point, second: second.point }, [
+        nc(triangle),
+        first,
+        second,
+        on(point, [a, first.point]),
+        on(point, [b, second.point]),
+      ]);
+      this.g.register({ kind: 'division', point, a: b, b: second.point, t: TWO_THIRDS });
+      if (splitMedian) this.widenShare(point);
+    } else if (diagonals) {
+      this.bisectDiagonals(point, diagonals, [on(point, through), on(point, carrier)]);
+      this.g.register({ kind: 'division', point, a: carrier[0], b: carrier[1], t: HALF });
+      this.alternateMidpoints.set(point, { kind: 'division', point, a: through[0], b: through[1], t: HALF });
+    } else if (menelaus) {
       const retained = derived.map(([p]) => [p, this.g.shares.get(p)] as const);
       for (const [p, division] of derived) this.g.shares.set(p, division);
       this.g.menelaus([menelaus.a, menelaus.apex, menelaus.b], through[0], through[1], point);
@@ -555,6 +692,22 @@ class RetainedTrace {
     }
     return point;
   }
+  /** Two carried lines are medians only when their proved midpoints belong to opposite sides of one triangle. */
+  private medianData(through: LineRef, carrier: LineRef): TraceMedians | null {
+    for (const [a, m] of orientations(through))
+      for (const first of this.midpointShares(m))
+        for (const [b, n] of orientations(carrier)) {
+          if (![first.a, first.b].includes(b)) continue;
+          const c = first.a === b ? first.b : first.a;
+          const triangle: Triple = [a, b, c];
+          if (new Set([...triangle, m, n]).size !== 5) continue;
+          const second = this.midpointShares(n).find(({ a: p, b: q }) => same([p, q], [a, c]));
+          if (second) return { triangle, first, second };
+          const parallelogram = this.parallelogramDiagonals([a, c], carrier);
+          if (parallelogram) return { triangle, first, parallelogram };
+        }
+    return null;
+  }
   /** A parallel carrier cut by a transversal through a proved point of the triangle's base. */
   private interceptData(through: LineRef, carrier: LineRef) {
     for (const [a, b] of orientations(carrier))
@@ -590,9 +743,28 @@ class RetainedTrace {
     }
     return true;
   }
-  meeting(meeting: Pt, carrier: LineRef): string {
-    if (this.entry(meeting) || this.base.points[meeting.id]) return this.id(meeting);
+  /** A reflected end and an interior point on one lateral can serve as one base of a trapezoid. */
+  private reflectedTraceBase(outside: string, carrier: LineRef, firstLateral: LineRef, secondLateral: LineRef): boolean {
+    const [base] = firstLateral;
+    if (!carrier.includes(base)) return false;
+    const inside = carrier.find((point) => point !== base)!;
+    const outer = this.share(outside, ...secondLateral);
+    const inner = this.share(inside, ...secondLateral);
+    if (!outer || !radEq(outer.t, radNeg(RAD_ONE)) || !inner || radSign(inner.t) <= 0 || radSign(radSub(RAD_ONE, inner.t)) <= 0)
+      return false;
+    return this.relations.some((claim) => {
+      const scale = claim.kind === 'equal-directed-segments' && directedScaleValue(claim, firstLateral, secondLateral);
+      return scale && radEq(scale, RAD_ONE);
+    });
+  }
+  meeting(meeting: Pt, carrier: LineRef, measure: 'ratio' | 'length'): string {
+    if (this.entry(meeting) || this.base.points[meeting.id]) return this.id(meeting, true);
     const through = this.line(this.trace.line);
+    if (this.medianData(through, carrier)) {
+      const point = this.join(through, carrier, plainName(meeting.name), true);
+      if (!vEq(resolvePoint(this.g.s.snapshot, point)!, meeting.position)) throw Error('meeting-mismatch');
+      return point;
+    }
     // One extra intercept suffices when a retained point divides a base and the other
     // lies on a parallel ray: extend the trace to the opposite native parallel.
     for (const [n, k] of orientations(through)) {
@@ -613,7 +785,13 @@ class RetainedTrace {
             const name = ['X', 'Y', 'Z', 'T'].find((name) => !used.has(name));
             if (!name) throw Error('auxiliary-name');
             const point = this.join(through, edge, name);
-            const result = this.join([n, point], carrier, plainName(meeting.name));
+            const otherEnd = edge[0] === a ? edge[1] : edge[0];
+            const crossByParallelBases =
+              measure === 'ratio' && this.reflectedTraceBase(point, carrier, [u, k], [a, otherEnd]);
+            // Both representatives lie on the retained trace. Its native end supplies a whole parallel base.
+            // Admit the carrier from the native lateral before placing its opposite division point in the plane.
+            const crossingCarrier: LineRef = crossByParallelBases && carrier[0] !== u ? [carrier[1], carrier[0]] : carrier;
+            const result = this.join([crossByParallelBases ? k : n, point], crossingCarrier, plainName(meeting.name), true);
             if (!vEq(resolvePoint(this.g.s.snapshot, result)!, meeting.position)) throw Error('meeting-mismatch');
             return result;
           }
@@ -734,6 +912,7 @@ class RetainedTrace {
         this.g.asDivision(point, b, a, directedScaleValue(relation, [b, point], [b, a])!, relation);
         return;
       }
+      if (this.parallelSideTriangles(point, through, along, carrier)) return;
       throw Error('parallel-ratio');
     }
     const { a, b, v, n, k, scale } = offset;
@@ -754,6 +933,37 @@ class RetainedTrace {
     const t = directedScaleValue(ratio, [b, point], [b, v])!;
     this.g.asDivision(point, b, v, t, ratio);
     this.relations.push(ratio);
+  }
+  /** The reference trace and its parallel cut similar triangles on transverse carrier sides. */
+  private parallelSideTriangles(point: string, through: string, along: LineRef, carrier: LineRef): boolean {
+    for (const [referenceSide, referenceBase] of orientations(along)) {
+      const side = this.g.shares.get(referenceSide),
+        base = this.g.shares.get(referenceBase);
+      if (!side || !base) continue;
+      const corner = [side.a, side.b].find((end) => [base.a, base.b].includes(end));
+      if (!corner) continue;
+      const referenceEdge: LineRef = [corner, referenceSide];
+      for (const [vertex, opposite] of orientations(carrier)) {
+        const first: LineRef = [through, vertex],
+          second: LineRef = [referenceBase, corner];
+        const baseScale = this.nativeScale(first, second);
+        const sideScale = this.nativeScale(referenceEdge, [vertex, opposite]);
+        if (!baseScale || !sideScale || !this.proveParallel(carrier, referenceEdge)) continue;
+        const line: LineRef = [vertex, point];
+        this.g.subparallel(line, carrier);
+        this.g.transitive(line, carrier, referenceEdge);
+        this.g.triangleScale([through, vertex, point], [referenceBase, corner, referenceSide], first, second, [
+          baseScale,
+          parallel(line, referenceEdge),
+          parallel([through, point], along),
+        ]);
+        const ratio = this.g.compose(line, referenceEdge, [vertex, opposite], this.g.relation(line, referenceEdge), sideScale);
+        this.g.asDivision(point, vertex, opposite, directedScaleValue(ratio, line, [vertex, opposite])!, ratio);
+        this.relations.push(ratio);
+        return true;
+      }
+    }
+    return false;
   }
 }
 
@@ -822,7 +1032,8 @@ export function traceMeasureRoute(snapshot: ProofSnapshot, proof: ReplayedProof,
       })
     );
   };
-  const nonnative = carrierIds.filter((plane) => !sectionNativeFaces(snapshot.figure!).some((face) => contains(plane, face)));
+  const faces = sectionNativeFaces(snapshot.figure);
+  const nonnative = carrierIds.filter((plane) => !faces.some((face) => contains(plane, face)));
   const verified = route.sections.map((section) => {
     if (new Set(section).size !== section.length || section.length < 3 || section.some((id) => snapshot.points[id]?.origin !== 'given'))
       return false;
@@ -831,12 +1042,12 @@ export function traceMeasureRoute(snapshot: ProofSnapshot, proof: ReplayedProof,
     return nonnative.some((plane) => contains(plane, section));
   });
   if (verified.some((ok) => !ok) || nonnative.some((plane) => !route.sections.some((section) => contains(plane, section)))) return null;
-  return {
-    route,
-    routeLabel: route.sections.length
-      ? routeLabels.tracesSections(route.sections.map((section) => section.map((id) => displayName(snapshot.points[id].name!)).join('')))
-      : routeLabels.tracesFaces(),
-  };
+  const vertices = new Set(faces.flat());
+  const names = route.sections.map((section) => section.map((id) => displayName(snapshot.points[id].name!)).join(''));
+  const label = route.sections.some((section) => section.some((id) => !vertices.has(id)))
+    ? routeLabels.tracesAuxiliaryPlanes(names)
+    : routeLabels.tracesSections(names);
+  return { route, routeLabel: names.length ? label : routeLabels.tracesFaces() };
 }
 
 /** Unsupported admission and failed bounded proof remain distinct for fallback diagnostics. */
@@ -855,7 +1066,7 @@ export function prepareTraceContinuation(
   let retained: RetainedTrace, point: string;
   try {
     retained = new RetainedTrace(base, trace);
-    point = retained.meeting(meeting, [from.id, to.id]);
+    point = retained.meeting(meeting, [from.id, to.id], kind === 'segment-plane-ratio' ? 'ratio' : 'length');
   } catch (error) {
     return refused(error instanceof Error ? error.message : 'trace-definition');
   }
@@ -956,7 +1167,7 @@ export function solvePreparedPlaneDivision(
   try {
     const plan = buildRenderPlan(assembled, found.proof, TRACE_MEASURE_RULES, { policy: renderPolicy });
     const rendered = finalizePresentation(
-      renderMeasureSolution(assembled, found.proof, TRACE_MEASURE_RULES, question, plan, names, true),
+      renderMeasureSolution(assembled, found.proof, TRACE_MEASURE_RULES, question, plan, parallelCutRatioNames(found.proof, names), true),
       found.proof,
       assembled,
     );

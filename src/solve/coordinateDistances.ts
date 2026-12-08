@@ -52,6 +52,7 @@ import { coordinateSteps } from './constructedPoints';
 import { templateHeightCoordinates } from './coordinateHeight';
 import { normalOfPlane, planeOutline, vectorLine } from './planeSteps';
 import { coordinateSymbols } from './dimensions';
+import { coordinateSkewMedianPlane } from './coordinateSkewMedianPlane';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 import { arrowTip, dividedTex, footOnLine, hasGivenCoordinates, substituteEquation } from './coordinateShared';
@@ -515,6 +516,8 @@ function pointLineProjection(
 export function solveDistanceSkewLines(input: SolveInput): SolveOutcome {
   const [a1, a2] = input.slots.l1;
   const [c1, c2] = input.slots.l2;
+  const normalSection = coordinateSkewMedianPlane(input, [a1, a2], [c1, c2]);
+  if (normalSection) return normalSection;
   const a = vSub(a2.position, a1.position);
   const b = vSub(c2.position, c1.position);
   if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };

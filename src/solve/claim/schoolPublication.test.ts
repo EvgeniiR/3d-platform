@@ -129,7 +129,7 @@ it.each(['ru', 'en'] as const)(
   'publishes the cube three-midpoint section with checked regularity and six-triangle area in %s',
   (locale) => {
     setAppLocale(locale);
-    let scene = templateScene('cube', { a: '4' });
+    let scene = templateScene('cube', { a: locale === 'ru' ? '4' : '6' });
     for (const [name, a, b] of [
       ['M', 'A', 'B'],
       ['N', 'B', 'C'],
@@ -143,7 +143,7 @@ it.each(['ru', 'en'] as const)(
     if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked midpoint section');
     const diagnostics = result.diagnostics;
     expect(auditPublishedSolution(result.solution, diagnostics).gaps).toEqual([]);
-    expect(result.solution.answerTex.split('\\approx')[0].trim()).toBe('S = 12\\sqrt{3}');
+    expect(result.solution.answerTex.split('\\approx')[0].trim()).toBe(locale === 'ru' ? 'S = 12\\sqrt{3}' : 'S = 27\\sqrt{3}');
     const stageFor = (rule: string) => {
       const app = diagnostics.proof.applications.find((app) => app.rule === rule);
       if (!app) throw Error(`Missing checked theorem ${rule}`);
@@ -171,11 +171,12 @@ it.each(['ru', 'en'] as const)(
     const chords = stageFor('section.cube-midpoint-chords');
     expect(chords.app.outputs.filter((claim) => claim.kind === 'equal-length')).toHaveLength(10);
     expect(chords.stage.lines).toHaveLength(2);
-    expect(chords.stage.note).toMatch(locale === 'ru' ? /отражением в плоскости/ : /reflection in the plane/);
-    expect(chords.stage.lines.every((line) => line.split('=').length === 6)).toBe(true);
+    expect(chords.stage.note).toMatch(locale === 'ru' ? /равноудалены от центра куба/ : /equidistant from the center of the cube/);
+    expect(chords.stage.lines[0].split('=')).toHaveLength(6);
+    expect(chords.stage.lines[1]).toContain('60^\\circ');
     const regular = stageFor('section.kind-goal');
+    expect(regular.stage.id).toBe(chords.stage.id);
     expect(regular.stage.note).toContain('120°');
-    expect(regular.stage.note).toMatch(locale === 'ru' ? /по трём сторонам/ : /SSS/);
     expect(stageFor('area.regular-hexagon').stage.note).toMatch(locale === 'ru' ? /шесть равносторонних/ : /six equilateral/);
     for (const { stage } of [chords, regular, stageFor('area.regular-hexagon')]) {
       expect(stage.note!.length).toBeLessThanOrEqual(340);
@@ -256,6 +257,7 @@ it.each(['ru', 'en'] as const)('shows the shared translation of the triangular p
     ({ id }) => result.diagnostics?.kind === 'semantic-proof' && result.diagnostics.blocks[id].includes(body.id),
   )!;
   expect(step.note).toContain(locale === 'ru' ? 'перенос на вектор' : 'translation by');
+  expect(step.lines).toContain('DD_{1}\\perp (DBA)');
   const { base, top } = body.binding;
   for (const [at, vertex] of base.entries()) {
     const from = proof.points[vertex],
@@ -273,5 +275,62 @@ it.each(['ru', 'en'] as const)('explains the area ratio of a polygonal midsectio
   const note = result.solution.steps.at(-1)?.note;
   expect(note).toContain(locale === 'ru' ? 'Гомотетия с центром S и коэффициентом 1/2' : 'dilation about S with factor 1/2');
   expect(result.solution.answerTex).toBe('S = 9');
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it.each([
+  ['supplement1-cube-kind-abc1', 'прямоугольник'],
+  ['supplement1-pyramid-kind-kl-parallel-sc', 'трапеция'],
+  ['supplement1-cube-kind-klc1', 'пятиугольник'],
+] as const)('classifies the named section contour in one row for %s', (id, kind) => {
+  setAppLocale('ru');
+  const task = findLibraryTask(id)!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked section classification');
+  const { proof, blocks } = result.diagnostics;
+  const contour = result.solution.steps.flatMap(({ lines }) => lines).find((line) => line.startsWith('\\text{многогранник}\\cap '));
+  const name = contour?.split('=').at(-1);
+  if (!name) throw Error('Expected a named section contour');
+  const classification = result.solution.steps.find(({ id }) => blocks[id].includes(proof.root.app));
+  const label = `\\text{ — ${kind}}`;
+  expect(classification?.lines.filter((line) => line.endsWith(label))).toEqual([`${name}${label}`]);
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it('states the exact section area once when the same block already computed it', () => {
+  const task = findLibraryTask('school-pyramid12-axial-section')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked section area');
+  const rows = result.solution.steps.at(-1)?.lines.filter((line) => line.startsWith('S_{') && line.endsWith('=3\\sqrt{2}+3\\sqrt{6}'));
+  expect(rows).toHaveLength(1);
+  expect(rows?.[0]).toContain('\\cdot');
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it('keeps the corresponding homothetic vertices in the named section order', () => {
+  setAppLocale('ru');
+  const task = findLibraryTask('supplement1-pyramid-mn-parallel-sa')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'traces' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked homothetic section');
+  const area = result.solution.steps.at(-1);
+  expect(area?.note).toContain('переводит треугольник BAS в NP₁M');
+  expect(area?.lines[0]).toMatch(/^S_\{NP_\{1\}M\}=S_\{BAS\}/);
+  expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+});
+
+it('uses the same corresponding polygons from construction through the area of a common-base section', () => {
+  setAppLocale('ru');
+  const task = findLibraryTask('school-pyramid6-parallel-section')!;
+  const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+  if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked common-base homothety');
+  const [construction, base, area] = result.solution.steps;
+  const section = 'NMP_{1}P_{2}P_{3}K';
+  expect(result.solution.steps).toHaveLength(3);
+  expect(construction.note).toContain('переводит BAFEDC в NMP₁P₂P₃K');
+  expect(construction.lines.at(-1)).toContain(`=${section}`);
+  expect(base.title).toContain('BAFEDC');
+  expect(base.lines[0]).toMatch(/^S_\{BAFEDC\}=/);
+  expect(area.note).toContain('переводит BAFEDC в NMP₁P₂P₃K');
+  expect(area.lines[0]).toContain(`S_{${section}}=S_{BAFEDC}\\cdot `);
   expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
 });

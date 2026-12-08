@@ -81,6 +81,21 @@ describe('checked point-plane mathematical templates', () => {
         }
         const root = result.checkedProof.applications.find((app) => app.id === result.checkedProof.root.app)!;
         if (method === 'synthetic' && root.rule !== 'distance.from-volume') expect(rendered.plan.blocks.length).toBeLessThanOrEqual(5);
+        if (id === 'school-box-distance-intercepts') {
+          const area = rendered.solution.steps.find((step) => step.lines.some((line) => line.startsWith('AH=\\dfrac{AB\\cdot AD}{BD}')));
+          expect(area?.note).toContain(locale === 'ru' ? 'из двух выражений площади' : 'by expressing the area');
+          expect(area?.lines).toEqual(
+            expect.arrayContaining([
+              expect.stringMatching(/^AH=.+\\dfrac\{12\}\{5\}$/),
+              expect.stringMatching(/^A_\{1\}H=.+\\dfrac\{12\\sqrt\{26\}\}\{5\}$/),
+              expect.stringMatching(/^S_.+=.+6\\sqrt\{26\}$/),
+            ]),
+          );
+          expect(area?.lines.join(' ')).not.toMatch(/\\left\(S_.*\\right\)\^2/);
+          expect(area?.cues).toEqual(
+            expect.arrayContaining(['AH', 'A₁H'].map((label) => expect.objectContaining({ kind: 'segment', label }))),
+          );
+        }
         const spelling = planeReference(result.snapshot.planes[semantic.targetPlane])
           .refs.map((point) => displayName(rendered.rendered.names[point]))
           .join('');

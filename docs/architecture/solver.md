@@ -91,7 +91,7 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   native faces and catalogue sections, plus bounded triangular sections through named hull vertices whose
   sides lie in native faces and whose initial trace follows two source-defined point incidences or one
   with a contained premise line;
-  route producers (`routes.ts`) price offered alternatives; the selected trace construction is named even when it is the only offered route. Every meeting is
+  route producers (`routes.ts`) price construction alternatives, and complete measurement routes are ranked by replayed work. The selected trace construction is named even when it is the only offered route. Every meeting is
   computed twice and the closed polygon is compared with the exact section; a disagreement is a refusal,
   never a step (D-069). A refusal names the missing justified construction or an incomplete carrier search
   when its recorded allocation stops enumeration. `traces*.test.ts` sweep grids of figures and point triples, plane forms and
@@ -106,7 +106,8 @@ A new task kind needs a spec in `types.ts`, a row in the coordinate table (an ex
   `traceSchoolContinuation.ts`, `traceReferencePlane.ts`); failed school attempts remain separate from a selected coordinate
   continuation. A default projection can use the exact corner ratios directly when the school projection needs a
   general-purpose metric tool. If the checked shares bound a base with clipped corners, it subtracts the corner
-  triangles (`traceBaseProjection.ts`). Explicitly saved legacy routes and other retained boundaries continue
+  triangles (`traceBaseProjection.ts`) and can present the retained meetings of one face trace together. Explicitly
+  saved legacy routes and other retained boundaries continue
   with coordinate derivations identified separately from the stable trace-method name by the selected solution’s continuation (`traceMeasurement.ts`, `sectionCoordinates.ts`).
   The continuation reuses verified edge shares for side vectors and trapezoid heights, and can obtain an edge’s remaining share from the horizontal trace and a point at another height. A native pyramid’s homothetic section scales its reference area.
 - **Constructions answer with the object** (group "Constructions"): the section, parallel sections, a line
@@ -171,8 +172,8 @@ These are enforced piecemeal by corpus tests, not by one rule, so they are recor
   content is a construction draws that construction; a premise states the one reason that applies to it.
 - A side fact (a given length, an incidence, a definition, a construction) is stated in the step that first uses it,
   never as a step or a line of its own before it: the semantic renderer prints no row for it (`isBookkeepingAssertion`),
-  names an auxiliary point in a sentence of the note, and a step is one idea, titled by its last result that is more than
-  an incidence. A note attaches each reason to its fact (one sentence per theorem) instead of listing theorem names; an
+  names an auxiliary point in a sentence of the note, and titles a step by its last substantive result or by a construction
+  it introduces for a later step. A note attaches each reason to its fact (one sentence per theorem) instead of listing theorem names; an
   answer is the quantity, not its square.
 - A TeX command needs a double backslash in a TypeScript string; `printedProof.regression.test.ts` finds bare command
   words (`dfrac`) over the corpus.

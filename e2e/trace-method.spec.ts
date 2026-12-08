@@ -116,20 +116,20 @@ test('the trace method joins known vertices into the complete face traces of a d
   await page.getByRole('button', { name: 'Показать все шаги', exact: true }).click();
   // Every corner is already a box vertex; joining them constructs the face traces without a new auxiliary point.
   await expect(page.locator('.step__title')).toHaveText([
-    'граница сечения ACC₁A₁ плоскостью (ACA₁)',
+    'граница сечения CAA₁C₁ плоскостью (ACA₁)',
     'длина AC',
-    'площадь сечения ACC₁A₁ плоскостью (ACA₁)',
+    'площадь сечения CAA₁C₁ плоскостью (ACA₁)',
   ]);
-  const boundary = await openStep(page, 'граница сечения ACC₁A₁ плоскостью (ACA₁)');
-  // The step puts every corner in the plane, then closes the contour with it.
+  const boundary = await openStep(page, 'граница сечения CAA₁C₁ плоскостью (ACA₁)');
+  // The step locates the remaining corner and closes the contour.
   await expect(boundary).toContainText(
-    'Они образуют замкнутый контур ACC₁A₁, поэтому многоугольник ACC₁A₁ — всё сечение выпуклого многогранника.',
+    'Они образуют замкнутый контур CAA₁C₁, поэтому многоугольник CAA₁C₁ — всё сечение выпуклого многогранника.',
   );
   expect((await boundary.locator('annotation[encoding="application/x-tex"]').allTextContents()).join(' ')).toContain(
-    'ACC_{1}A_{1}\\subset ACA_{1}',
+    '\\text{многогранник}\\cap (ACA_{1})=CAA_{1}C_{1}',
   );
   // The length step proves that the section is a rectangle before it measures the side.
-  await expect(await openStep(page, 'длина AC')).toContainText('ACC₁A₁ — прямоугольник');
+  await expect(await openStep(page, 'длина AC')).toContainText('CAA₁C₁ — прямоугольник');
   await expect(page.getByTestId('walkthrough').locator('.method-line__route')).toContainText('следами по граням');
   await page.getByRole('button', { name: 'Показать ответ', exact: true }).click();
   await expect(page.locator('.answer__value')).toContainText('60');

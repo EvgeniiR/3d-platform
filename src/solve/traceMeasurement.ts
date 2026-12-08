@@ -8,8 +8,11 @@ import { type V3, vEq } from '../math/vec3';
 import { readFigure } from './figureParallels';
 import { planeOfSlot } from './givenPlane';
 import { traceBaseProjection } from './traceBaseProjection';
+import { readProjectedTraceConstruction } from './traceProjectedConstruction';
 import { traceBoxArea, traceBoxTrapezoidArea, traceBoxTriangleArea } from './traceBoxArea';
 import { tracePyramidHomotheticArea, tracePyramidTrapezoidArea } from './tracePyramidArea';
+import { tracePyramidAxialCut } from './tracePyramidAxialCut';
+import { readParallelTrapezoidConstruction } from './traceParallelTrapezoidReading';
 import { traceTriangularFrustumArea } from './frustumSection';
 import type { PolygonLabel } from './helpers';
 import { combineSteps } from './tracePrimitives';
@@ -135,16 +138,18 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
   const figure = readFigure(input.scene, input.faces ?? []);
   const ratios = constructionRatios(input, route, { figure, names: [], quick: true });
   const cues = polygonCues(polygon, labels);
+  const readConstruction = (steps: SolutionStep[]) =>
+    readParallelTrapezoidConstruction(input, given, figure, route, ratios, polygon, steps);
   const finish = (steps: SolutionStep[], answerTex: string, answerText?: string): TraceMeasurement => ({
     argument: 'traces-coordinate',
-    steps,
+    steps: readConstruction(steps),
     answerTex,
     ...(answerText === undefined ? {} : { answerText }),
     cues,
   });
   if (kind === 'section-kind') {
     const trapezoid = traceTrapezoidKind(polygon, labels, route, ratios, cues);
-    if (trapezoid) return trapezoid;
+    if (trapezoid) return { ...trapezoid, steps: readConstruction(trapezoid.steps) };
   }
   const frustum = kind === 'section' ? traceTriangularFrustumArea(input, given, polygon, labels) : null;
   if (frustum)
@@ -152,15 +157,15 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
       wholeSection(route, ratios, (tail) => [...tail, ...frustum]),
       `S = ${lengthAnswer(polygonArea(polygon))}`,
     );
+  const axialCut = kind === 'section' ? tracePyramidAxialCut(input, figure, route, given, polygon, labels) : null;
+  if (axialCut) return finish(axialCut, `S = ${lengthAnswer(polygonArea(polygon))}`);
   const homothetic = kind === 'section' ? tracePyramidHomotheticArea(input, figure, route, ratios, given, polygon, labels) : null;
-  if (homothetic)
-    return finish(
-      wholeSection(route, ratios, (tail) => [...tail, ...homothetic]),
-      `S = ${lengthAnswer(polygonArea(polygon))}`,
-    );
+  if (homothetic?.contour) return finish([homothetic.contour, ...homothetic.steps], `S = ${lengthAnswer(polygonArea(polygon))}`);
+  if (homothetic) return finish(wholeSection(route, ratios, (tail) => [...tail, ...homothetic.steps]), `S = ${lengthAnswer(polygonArea(polygon))}`);
   const projection = kind === 'section' ? traceBaseProjection(input, figure, route, ratios, given, polygon, labels) : null;
   if (projection) {
-    const steps = wholeSection(route, ratios, (tail) => [...tail, ...projection]);
+    const construction = readProjectedTraceConstruction(figure, route, ratios, polygon, labels);
+    const steps = construction ? [...construction, ...projection] : wholeSection(route, ratios, (tail) => [...tail, ...projection]);
     return finish(steps, `S = ${lengthAnswer(polygonArea(polygon))}`);
   }
   const boxTriangle = kind === 'section' ? traceBoxTriangleArea(input, figure, route, ratios, polygon, labels) : null;
@@ -172,11 +177,12 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
       `S = ${lengthAnswer(polygonArea(polygon))}`,
     );
   }
-  const measuredTrapezoid =
-    kind === 'section'
-      ? (traceBoxTrapezoidArea(input, figure, route, ratios, polygon, labels) ??
-        tracePyramidTrapezoidArea(input, figure, route, ratios, polygon, labels))
-      : null;
+  const boxTrapezoid = kind === 'section' ? traceBoxTrapezoidArea(input, figure, route, ratios, polygon, labels) : null;
+  const pyramidTrapezoid =
+    kind === 'section' && !boxTrapezoid ? tracePyramidTrapezoidArea(input, figure, route, ratios, polygon, labels) : null;
+  if (pyramidTrapezoid?.contour)
+    return finish([pyramidTrapezoid.contour, ...pyramidTrapezoid.steps], `S = ${lengthAnswer(polygonArea(polygon))}`);
+  const measuredTrapezoid = boxTrapezoid ?? pyramidTrapezoid?.steps;
   if (measuredTrapezoid)
     return finish(
       tracePlacementSteps(
@@ -185,11 +191,13 @@ export const measureTraceSection: TraceMeasure = (kind, input, { route, polygon,
       ),
       `S = ${lengthAnswer(polygonArea(polygon))}`,
     );
-  const parallelogram =
-    kind === 'section'
-      ? (traceBoxArea(input, figure, route, ratios, polygon, labels) ??
-        tracePrismParallelogramArea(input, figure, route, ratios, polygon, labels))
-      : null;
+  const boxParallelogram = kind === 'section' ? traceBoxArea(input, figure, route, ratios, polygon, labels) : null;
+  const prismParallelogram =
+    kind === 'section' && !boxParallelogram ? tracePrismParallelogramArea(input, given, figure, route, ratios, polygon, labels) : null;
+  if (prismParallelogram?.construction) {
+    return finish([...prismParallelogram.construction, ...prismParallelogram.steps], `S = ${lengthAnswer(polygonArea(polygon))}`);
+  }
+  const parallelogram = boxParallelogram ?? prismParallelogram?.steps;
   if (parallelogram)
     return finish(
       wholeSection(route, ratios, (tail) => [...tail, ...parallelogram]),

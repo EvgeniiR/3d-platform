@@ -26,7 +26,7 @@ import { createAngleRenderPolicy, renderAngleSolution } from '../angles/template
 import { preparePointPlaneSource } from '../pointPlane/prepare';
 import { pointPlaneMethodPolicy } from '../pointPlane/pointPlaneMethodPolicy';
 import { pointPlaneSemanticRenderPolicy, publishPointPlaneSemanticArgument } from '../pointPlane/publish';
-import { POINT_PLANE_RULES } from '../rules/pointPlaneRegistry';
+import { pointPlaneRules } from '../rules/pointPlaneRegistry';
 import { preparePointLineSource } from '../pointLine/prepare';
 import { pointLineGoalPolicy } from '../pointLine/solve';
 import { POINT_LINE_RULES } from '../pointLine/registry';
@@ -191,6 +191,7 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
   }
   if (kind === 'distance-point-plane') {
     const task = ready(preparePointPlaneSource(input));
+    const rules = pointPlaneRules(task.context.method);
     return {
       base: task.source,
       context: task.context,
@@ -202,9 +203,9 @@ function familySource(kind: ArgumentKind, input: SolveInput, requestedGoal?: Out
       configure: (snapshot) => ({
         goal: { kind: 'distance-sq', point: task.question.point, plane: task.question.plane },
         goalPolicy: pointPlaneMethodPolicy(snapshot, task.question, input.method === 'volume' ? 'volume' : undefined),
-        rules: POINT_PLANE_RULES,
+        rules,
         renderPolicy: pointPlaneSemanticRenderPolicy,
-        publish: (proof, plan) => publishPointPlaneSemanticArgument(snapshot, proof, POINT_PLANE_RULES, task.question, plan),
+        publish: (proof, plan) => publishPointPlaneSemanticArgument(snapshot, proof, rules, task.question, plan),
       }),
     };
   }

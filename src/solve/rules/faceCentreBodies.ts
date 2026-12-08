@@ -39,7 +39,7 @@ export const boxCentreFrame = makeRule({
     return outputs.length ? result(...outputs) : null;
   },
 });
-const bipyramidPartition = makeRule({
+export const bipyramidPartition = makeRule({
   id: 'volume.bipyramid-partition',
   theorem: {
     inverse: incrementalParts,

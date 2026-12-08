@@ -5,6 +5,7 @@ import { vEq } from '../../math/vec3';
 import { LIBRARY, type LibraryTask } from '../../tasks/library';
 import { libraryInput } from '../../tasks/libraryCorpus.testSupport';
 import { translatedBaseTrace } from '../claim/translatedBaseTrace';
+import { translatedRectangleArea } from '../claim/translatedBaseTraceReading';
 import { resolvePoint } from '../claim/truth';
 import { solve } from '../solvers';
 
@@ -25,12 +26,28 @@ describe('sections of a plane given by a parallel face or by parallel lines', ()
       if (!outcome.ok) continue;
       expect(outcome.solution.argument).toBe('school');
       expect(outcome.solution.answerTex.startsWith(answer), `${method}: ${outcome.solution.answerTex}`).toBe(true);
+      if (outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Missing replayed section proof');
+      const { proof, blocks } = outcome.diagnostics;
+      const rectangle = translatedRectangleArea(proof);
+      if (!rectangle) throw Error('Missing the checked rectangle area frame');
+      const { steps } = outcome.solution;
+      expect(steps).toHaveLength(4);
+      expect(blocks[steps[0].id]).toEqual(expect.arrayContaining(rectangle.lower.map(({ id }) => id)));
+      expect(steps[1].title).toBe('Перенос и граница сечения');
+      expect(blocks[steps[1].id]).toEqual(expect.arrayContaining(rectangle.contour.map(({ id }) => id)));
+      expect(steps[1].lines.join(' ')).toContain('\\perp');
+      expect(steps[1].lines.join(' ')).toContain('\\cap');
+      expect(blocks[steps[2].id]).toEqual(expect.arrayContaining(rectangle.dimensions.map(({ id }) => id)));
+      expect(proof.applications.filter(({ rule }) => rule.startsWith('metric.pythagoras'))).toHaveLength(rightTriangles);
+      if (rightTriangles) {
+        expect(steps[0].title).toBe('Построение нижнего следа');
+        expect(steps[0].definedPoints?.slice().sort()).toEqual(['P₁', 'P₂']);
+      } else {
+        expect(steps[0].title).toBe('След в нижнем основании');
+        expect(steps[1].note).toContain('в P₂ и P₃');
+      }
       if (method === 'traces') {
-        if (outcome.diagnostics?.kind !== 'semantic-proof') throw Error('Missing replayed trace proof');
-        const {
-          blocks,
-          proof: { applications },
-        } = outcome.diagnostics;
+        const { applications } = proof;
         const translations = new Set(
           applications
             .filter(({ rule }) => rule === 'parallel.midpoint-transfer' || rule === 'section.parallel-intercept')
@@ -45,22 +62,28 @@ describe('sections of a plane given by a parallel face or by parallel lines', ()
         expect(length?.lines.join(' ')).not.toContain('=1\\cdot');
         expect(length?.note).toMatch(/Вектор переноса|противоположные стороны параллелограмма/);
         if (rightTriangles) {
-          const lift = translatedBaseTrace(outcome.diagnostics.proof);
+          const lift = translatedBaseTrace(proof);
           if (!lift) throw Error('Missing checked translation of the complete trace');
           expect([lift.first.rule, lift.second.rule]).toEqual(['section.parallel-intercept', 'section.parallel-intercept']);
           expect(applications.filter(({ rule }) => rule === 'section.thales')).toHaveLength(2);
-          const { steps } = outcome.solution;
-          expect(steps).toHaveLength(7);
-          expect(steps[0].note).toContain('диагонали');
-          expect(steps[1].title).toBe('След в нижнем основании');
-          expect(steps[1].note).toContain('направление');
-          expect(steps[2].title).toBe('Перенос следа на верхнее основание');
-          expect(blocks[steps[2].id]).toEqual(expect.arrayContaining([lift.first.id, lift.second.id]));
         }
         expect(applications.some(({ rule }) => rule === 'section.area-rectangle')).toBe(true);
-        expect(applications.filter(({ rule }) => rule.startsWith('metric.pythagoras'))).toHaveLength(rightTriangles);
       }
     }
+  });
+
+  it('keeps the same geometric stages after changing both dimensions of the prism', () => {
+    const task = LIBRARY.find(({ id }) => id === 'supplement1-prism-parallel-bcc1')!;
+    const edited: LibraryTask = {
+      ...task,
+      template: { ...task.template, params: { ...task.template.params, a: '10', h: '7' } },
+    };
+    setAppLocale('en');
+    const result = solve(edited.kind, { ...libraryInput(edited).input, method: 'traces' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.steps).toHaveLength(4);
+    expect(result.solution.steps[1].title).toBe('Translation and section boundary');
+    expect(result.solution.answerTex).toBe('S = 35');
   });
 
   it.each(['traces', 'synthetic'] as const)(

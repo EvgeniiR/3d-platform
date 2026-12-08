@@ -98,7 +98,7 @@ describe('complete retained trace area teaching', () => {
   it('rejects missing, foreign and forged theorem applications on fresh original replay', () => {
     const result = solve('supplement1-prism-parallel-a1n-mb');
     if (result.status !== 'proved') throw Error(result.status);
-    const source = result.proof.applications.find((a) => a.rule === 'metric.division-length')!;
+    const source = result.proof.applications.find((a) => a.rule === 'parallel.midpoint-transfer')!;
     expect(source).toBeDefined();
     const check = (applications: typeof result.proof.applications) =>
       replay(

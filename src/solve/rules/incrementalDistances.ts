@@ -283,6 +283,58 @@ function squareCentreShare(view: IncrementalGeometryView, point: string, plane: 
   return false;
 }
 
+/** Reuse the legs of a right triangle to propose its normal section and its hypotenuse. */
+function* rightAltitudeSection(view: IncrementalGeometryView, point: string, foot: string, plane: string): IncrementalGeometryCursor {
+  const snapshot = view.snapshot();
+  const definition = snapshot.points[foot]?.definition;
+  if (definition?.kind !== 'foot-line' || definition.point !== point) return;
+  const [a, b] = definition.line;
+  const first = canonicalLine([point, a]),
+    second = canonicalLine([point, b]);
+  const corner = orthogonal(first, second);
+  if (!holds(snapshot, corner) || !definition.line.every((end) => holds(snapshot, { kind: 'in-plane', point: end, plane }))) return;
+  const anchors = planeAnchors(snapshot, plane);
+  for (let firstAt = 0; firstAt < anchors.length; firstAt++)
+    for (let secondAt = firstAt + 1; secondAt < anchors.length; secondAt++) {
+      if (!view.spend()) return;
+      const line = canonicalLine([anchors[firstAt], anchors[secondAt]]);
+      const acrossFirst = orthogonal(line, first),
+        acrossSecond = orthogonal(line, second);
+      if (!holds(snapshot, acrossFirst) || !holds(snapshot, acrossSecond)) continue;
+      const section = yield* acquireSemanticPlane(view, [point, a, b]);
+      if (!section || section === plane) return;
+      const edge = canonicalLine(definition.line),
+        altitude = canonicalLine([point, foot]);
+      const inPlane = (line: LineRef, plane: string): ClaimPattern => ({ kind: 'line-in-plane', line, plane });
+      yield row(
+        { kind: 'perpendicular.two-directions', line, first, second, intersection: point, plane: section },
+        [acrossFirst, acrossSecond, inPlane(first, section), inPlane(second, section), on(point, first), on(point, second)],
+        true,
+      );
+      yield row({ kind: 'perpendicular.planes', first: plane, second: section, line }, [inPlane(line, plane), normal(line, section)], true);
+      yield row(
+        { kind: 'perpendicular.plane-section', first: section, second: plane, edge, line: altitude, at: foot },
+        [
+          { kind: 'planes-perpendicular', first: section, second: plane },
+          inPlane(edge, section),
+          inPlane(edge, plane),
+          inPlane(altitude, section),
+          orthogonal(altitude, edge),
+          on(foot, edge),
+          on(foot, altitude),
+        ],
+        true,
+      );
+      yield row({ kind: 'metric.pythagoras', at: point, a, b }, [corner, length(first), length(second)], true);
+      yield row(
+        { kind: 'metric.right-triangle-altitude', at: point, a, b, foot },
+        [corner, length(first), length(second), length(edge), { kind: 'foot-line', point, line: edge, foot }],
+        true,
+      );
+      return;
+    }
+}
+
 /** A section trace is proposed one carrier at a time; numeric projection supplies no incidence or perpendicular premise. */
 function* perpendicularFeet(
   view: IncrementalGeometryView,
@@ -297,10 +349,12 @@ function* perpendicularFeet(
   if (!target || !position) return;
   const exact = footOnPlane(position, target);
   if (!exact || vEq(exact, position)) return;
+  const requestedDistance = view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && root.plane === plane);
   const seen = new Set<string>();
   const emit = function* (foot: string): Generator<IncrementalGeometryEvent, void, string | null> {
     if (seen.has(foot)) return;
     seen.add(foot);
+    if (requestedDistance) yield* rightAltitudeSection(view, point, foot, plane);
     yield row({ kind: 'distance.perpendicular', point, foot, plane }, [
       member(foot, plane),
       normal([point, foot], plane),
@@ -603,6 +657,28 @@ function* fullVolumeBases(view: IncrementalGeometryView, goal: PlaneDistanceGoal
   }
 }
 
+/** A native height over an alternative right triangle proposes a volume without the requested altitude. */
+function hasNativeRightVolumeBase(view: IncrementalGeometryView, point: string, anchors: Triple): boolean {
+  const snapshot = view.snapshot();
+  const tetrahedron = [point, ...anchors];
+  let alternate = false;
+  for (const { line, ring } of structuralIndex(snapshot).structure.normals) {
+    if (!view.spend()) return false;
+    // A native perpendicular to the requested plane is an even more direct construction.
+    if (line.includes(point) && anchors.every((vertex) => ring.includes(vertex))) return false;
+    if (alternate) continue;
+    const apex = line.find((vertex) => anchors.includes(vertex) && !ring.includes(vertex));
+    if (!apex) continue;
+    const base = tetrahedron.filter((vertex) => vertex !== apex);
+    if (!base.every((vertex) => ring.includes(vertex))) continue;
+    alternate = base.some((vertex) => {
+      const [a, b] = base.filter((other) => other !== vertex);
+      return holds(snapshot, orthogonal([vertex, a], [vertex, b]));
+    });
+  }
+  return alternate;
+}
+
 function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
   const goal = view.goal;
   if (goal.kind !== 'distance-sq') return;
@@ -626,9 +702,18 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
     yield volumeDistance(goal, original);
     return;
   }
-  if (view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && root.point === goal.point && root.plane === goal.plane))
-    yield* regularSideDivisionDistance(view, goal);
-  const skewReduction = view.requestedGoals?.().some(({ kind }) => kind === 'distance-between-lines-sq');
+  const roots = view.requestedGoals?.() ?? [];
+  const pointPlaneRoot = roots.some((root) => root.kind === 'distance-sq' && root.point === goal.point && root.plane === goal.plane);
+  const skewReduction = roots.some(({ kind }) => kind === 'distance-between-lines-sq');
+  const earlyVolume =
+    original &&
+    (pointPlaneRoot || skewReduction) &&
+    view.rules?.some(({ id }) => id === 'distance.from-volume') &&
+    hasNativeRightVolumeBase(view, goal.point, original)
+      ? original
+      : undefined;
+  if (earlyVolume) yield volumeDistance(goal, earlyVolume);
+  if (pointPlaneRoot) yield* regularSideDivisionDistance(view, goal);
   if (skewReduction) yield* symmetricDistances(view, goal, structuralIndex(snapshot));
   const footFallback = yield* perpendicularFeet(view, goal.point, goal.plane, dividedFoot);
   if (dividedFoot) yield* divisionScales(view, goal);
@@ -672,7 +757,7 @@ function* pointPlane(view: IncrementalGeometryView): IncrementalGeometryCursor {
         { kind: 'distance-sq', point: other, plane: goal.plane },
       ]);
   }
-  if (original) yield volumeDistance(goal, original);
+  if (original && !earlyVolume) yield volumeDistance(goal, original);
   if (footFallback) yield* footFallback();
 }
 

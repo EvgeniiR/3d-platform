@@ -513,7 +513,6 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(squarePyramid, {
     id: 'school-pyramid4-trapezoid-section',
-    methods: ['coordinate'],
     title: tr('сечение через ребро и середину бокового ребра', [], 'ru'),
     kind: 'section',
     extras: [midpoint('M', 'S', 'C')],
@@ -600,7 +599,6 @@ const ENTRIES: BookEntry[] = [
   }),
   exercise(hexPyramid, {
     id: 'school-pyramid6-parallel-section',
-    methods: ['coordinate'],
     title: tr('шестиугольник через середины боковых рёбер', [], 'ru'),
     kind: 'section',
     extras: [midpoint('M', 'S', 'A'), midpoint('N', 'S', 'B'), midpoint('K', 'S', 'C')],

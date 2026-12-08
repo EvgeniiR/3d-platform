@@ -1,6 +1,6 @@
 import { tr } from '../../i18n/messages';
 import { radToTex, rootValue, valueInContextTex } from '../../math/format';
-import { RAD_ONE, radAbs, radAdd, radDiv, radEq, radMul, radSign, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radAbs, radAdd, radAsRat, radDiv, radEq, radMul, radSign, radSub, type Rad } from '../../math/rad';
 import { colonDivisorTex } from '../helpers';
 import { directedScaleValue } from '../rules/sectionRatios';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
@@ -78,7 +78,7 @@ export function trapezoidConstructionReading(
   target: Goal,
   names: Names,
 ) {
-  if (target.measure !== 'length' || node.introductions.length !== 1) return;
+  if (node.introductions.length !== 1) return;
   const drawing = inferences.get(node.introductions[0].owner)?.binding;
   if (drawing?.kind !== 'construction.line-intersection') return;
   const [base] = node.inferences.filter(({ binding }) => binding.kind === 'section.native-face');
@@ -116,7 +116,7 @@ export function trapezoidConstructionReading(
   return {
     title: tr('Диагонали трапеции {{0}}', [plain([a, c, dVertex, m])]),
     note: tr(
-      'В основании {{0}} противоположные стороны {{1}} и {{2}} равны и параллельны. Точка {{3}} лежит на {{2}}, поэтому {{4}} — трапеция. Обозначим через {{5}} точку пересечения диагоналей {{6}} и {{7}}. Она лежит внутри трапеции, а поскольку {{7}} лежит в секущей плоскости, то и {{5}} лежит в ней.',
+      'В грани {{0}} противоположные стороны {{1}} и {{2}} равны и параллельны. Точка {{3}} лежит на {{2}}, поэтому {{4}} — трапеция. Обозначим через {{5}} точку пересечения диагоналей {{6}} и {{7}}. Она лежит внутри трапеции, а поскольку {{7}} лежит в секущей плоскости, то и {{5}} лежит в ней.',
       [
         plain(cycle),
         plain([a, c]),
@@ -139,15 +139,16 @@ export function trapezoidConstructionReading(
 
 /** The signed internal proof of the diagonal intercept is read as two ordinary lengths. */
 export function trapezoidDiagonalReading(node: SemanticExplanationNode, inferences: ReadonlyMap<string, SemanticInference>, names: Names) {
+  if (node.introductions.length) return;
   const { polygon, plain } = names;
   const similarity = node.inferences.find(
     ({ binding }) => binding.kind === 'section.triangle-scale' && binding.first[0] === binding.second[0],
   );
   const b = similarity?.binding;
-  if (b?.kind !== 'section.triangle-scale') return;
+  if (!similarity || b?.kind !== 'section.triangle-scale') return;
   const [x, a, c] = b.first,
     [, d, m] = b.second;
-  if (!sameEnds(b.knownFirst, a, c) || !sameEnds(b.knownSecond, d, m)) return;
+  if (new Set([x, a, c, d, m]).size !== 5 || !sameEnds(b.knownFirst, a, c) || !sameEnds(b.knownSecond, d, m)) return;
   const drawing = [...inferences.values()].find(
     ({ binding }) =>
       binding.kind === 'construction.line-intersection' &&
@@ -155,23 +156,26 @@ export function trapezoidDiagonalReading(node: SemanticExplanationNode, inferenc
       [binding.first, binding.second].some((line) => sameEnds(line, a, d)) &&
       [binding.first, binding.second].some((line) => sameEnds(line, c, m)),
   );
-  const facts = [...inferences.values()].flatMap(({ premises }) => premises.map(({ claim }) => claim));
   const at = share(
     node.assertions.map(({ claim }) => claim),
     x,
     a,
     d,
   );
-  const division = facts.find(
-    (claim): claim is Division => claim.kind === 'division' && claim.point === m && [claim.a, claim.b].includes(d),
-  );
-  if (!drawing || !at || !interior(at) || !division || node.introductions.length) return;
-  const oppositeVertex = division.a === d ? division.b : division.a;
-  const dm = share(facts, m, d, oppositeVertex);
-  if (!dm || !interior(dm)) return;
-  const k = radDiv(RAD_ONE, dm)!;
+  const scale = similarity.premises
+    .map(({ claim }) =>
+      claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments' ? directedScaleValue(claim, [a, c], [d, m]) : null,
+    )
+    .find((value): value is Rad => value !== null);
+  // With the common vertex, a negative scale places both pairs of ends on opposite rays.
+  // Equal bases give a parallelogram, for which this trapezoid reading does not apply.
+  if (!drawing || !at || !interior(at) || !scale || radSign(scale) >= 0) return;
+  const k = radAbs(scale);
+  if (radEq(k, RAD_ONE)) return;
   if (!radEq(at, radDiv(k, radAdd(RAD_ONE, k))!)) return;
   const ratio = (p: LineRef, q: LineRef) => fraction(polygon(p), polygon(q));
+  const q = radAsRat(k);
+  const part = q ? fraction(`${q.n}`, `${q.n}+${q.d}`) : fraction(radToTex(k), `${radToTex(k)}+1`);
   return {
     title: tr('Подобие по параллельным основаниям трапеции'),
     note: tr(
@@ -181,7 +185,7 @@ export function trapezoidDiagonalReading(node: SemanticExplanationNode, inferenc
     lines: [
       `\\triangle ${polygon(b.first)}\\sim\\triangle ${polygon(b.second)}`,
       `${ratio([a, x], [x, d])}=${ratio([a, c], [d, m])}=${radToTex(k)}`,
-      `${ratio([a, x], [a, d])}=\\dfrac{${radToTex(k)}}{${radToTex(k)}+1}=${radToTex(at)}`,
+      `${ratio([a, x], [a, d])}=${part}=${radToTex(at)}`,
     ],
   };
 }

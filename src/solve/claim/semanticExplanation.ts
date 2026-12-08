@@ -2,6 +2,8 @@
 import { radAbs, radAdd, radDiv, radEq, radFromInt, radMul, radSign, radSqrt, radSquare, radSub, RAD_ONE, type Rad } from '../../math/rad';
 import { exactCubeRoot } from '../../math/cubeRoot';
 import { octahedronDiagonal } from './octahedronDiagonal';
+import { octahedralTetrahedronVolume } from './octahedralTetrahedron';
+import { pyramidMedianSection } from './pyramidMedianSection';
 import { rat } from '../../math/rational';
 import { definitionParents } from '../definitions/declarations';
 import {
@@ -362,7 +364,14 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         return [first, second] as const;
       })();
       const principalDiagonal = octahedronDiagonal(snapshot, frame.applications, app, rightAngleSquare);
+      const octahedralTetrahedron = snapshot.figure?.kind === 'regular-octahedron' && app.id === proof.root.app
+        ? octahedralTetrahedronVolume(proof)
+        : undefined;
       const diagonalNormal = boxDiagonalNormal(snapshot, frame.applications, proof.root, app);
+      const medianSection =
+        snapshot.figure?.kind === 'regular-pyramid' && app.id === proof.root.app && app.binding.kind === 'distance.perpendicular'
+          ? pyramidMedianSection(proof)
+          : undefined;
       const boxNormalEdges = (() => {
         const b = app.binding;
         if (snapshot.figure?.kind !== 'box') return;
@@ -473,6 +482,8 @@ function proposeUnowned(snapshot: ProofSnapshot, proof: ReplayedProof, blocks: r
         ...(rightAngleSquare ? { rightAngleSquare } : {}),
         ...(octahedronSquareAxis ? { octahedronSquareAxis } : {}),
         ...(principalDiagonal ? { octahedronDiagonal: principalDiagonal } : {}),
+        ...(octahedralTetrahedron ? { octahedralTetrahedron } : {}),
+        ...(medianSection ? { medianSection } : {}),
       };
       return frame.own({ assertions, inference });
     });
@@ -741,6 +752,8 @@ export function checkSemanticExplanation(
       requireThat(same(inference.nativeDihedralSides, original.nativeDihedralSides), 'altered native half-plane witnesses');
       requireThat(!inference.rightAngleSquare || same(inference.rightAngleSquare, original.rightAngleSquare), 'altered right-angle square');
       requireThat(same(inference.octahedronSquareAxis, original.octahedronSquareAxis), 'altered axis of the central octahedron square');
+      requireThat(same(inference.octahedralTetrahedron, original.octahedralTetrahedron), 'altered octahedral tetrahedron measurements');
+      requireThat(same(inference.medianSection, original.medianSection), 'altered pyramid median section');
       requireThat(
         !inference.octahedronDiagonal || same(inference.octahedronDiagonal, original.octahedronDiagonal),
         'altered octahedron diagonal or stated equatorial edge',

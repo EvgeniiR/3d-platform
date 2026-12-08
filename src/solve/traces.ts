@@ -5,7 +5,11 @@ import { constructedSection } from './sectionKind';
 import { homotheticDiagonalDivision } from './homotheticDiagonalDivision';
 import { parallelPlaneDivision } from './parallelPlaneDivision';
 import { withDistinctTitles } from './restatedLines';
-import { schoolSegmentPlaneContinuation } from './traceSchoolContinuation';
+import { schoolSegmentPlaneContinuation, traceMeasureRoute } from './traceSchoolContinuation';
+import { medianParallelTrace } from './traceMedianParallel';
+import { compare } from './claim/identity';
+import { proofSemanticSignature } from './claim/proofQuality';
+import { compareProofRank, type ProofRank } from './claim/ranking';
 import { tr } from '../i18n/messages';
 /**
  * The trace method (“Trace method”): the section of a polyhedron built the way it is
@@ -59,6 +63,7 @@ import { chooseRoute, compareRoutes, routeCost, routeKey, routeLabels, type Rout
 import {
   alphaCorners,
   constructedPair,
+  nativeDiagonalPairSteps,
   pairCues,
   pairLabels,
   parallelPlanesByLinesStep,
@@ -287,7 +292,7 @@ function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Wo
       route.length === 0
         ? routeLabels.tracesFaces()
         : route.some((section) => section.section?.auxiliary)
-          ? tr('следами через вспомогательные плоскости {{0}}', [route.map((section) => section.name.display).join(tr(' и '))])
+          ? routeLabels.tracesAuxiliaryPlanes(route.map((section) => section.name.display))
           : routeLabels.tracesSections(route.map((section) => section.name.display)),
     shape: run.shape,
     steps: run.steps,
@@ -332,6 +337,19 @@ function traceWorkOnContext(ctx: TraceContext, target: readonly V3[] | null): Wo
       routes,
     },
   };
+}
+
+type SegmentPlaneRoute = RouteOption & {
+  continuation: Extract<MethodSolveOutcome, { ok: true }>;
+  rank?: ProofRank;
+};
+
+/** Retained proofs use the base complete-proof objective throughout the trace measurement domain (D-100). */
+function compareSegmentPlaneRoutes(first: SegmentPlaneRoute, second: SegmentPlaneRoute): number {
+  if (first.rank && second.rank) {
+    return compareProofRank(first.rank, second.rank) || compare(routeKey(first.code), routeKey(second.code));
+  }
+  return compareRoutes(first, second);
 }
 
 /**
@@ -424,12 +442,63 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
   ];
   const read = readFaces(input, input.faces ?? [], chooseCoordinate);
   if (!read.ok) return read;
-  // The two faces of the edge each carry a trace through the meeting; the cheapest route of either is the default.
+  // The two faces of the edge each carry a trace through the meeting. An auxiliary carrier may give a shorter checked proof.
   let failure: string | null = null;
   const generationSearches: SolveOutcome['search'][] = [];
   const schoolAttempts: NonNullable<SolveOutcome['search']>[] = [];
-  const byRoute = new Map<string, RouteOption>();
-  const continuations = new Map<Solution, Extract<MethodSolveOutcome, { ok: true }>>();
+  const byRoute = new Map<string, SegmentPlaneRoute>();
+  const median = medianParallelTrace(field, input.scene, read.faces, [a, b], offered.at(-1)!, known);
+  const offer = (trace: Extract<PlaneTrace, { ok: true }>) => {
+    // The trace must reach the meeting itself, as a point it names.
+    if (!trace.points.some((entry) => vEq(entry.point.position, meeting.point))) return;
+    let school = schoolSegmentPlaneContinuation(kind, input, trace, offered[0]);
+    for (const point of offered.slice(1)) {
+      if (school.ok) break;
+      if (school.search) schoolAttempts.push(school.search);
+      school = schoolSegmentPlaneContinuation(kind, input, trace, point);
+    }
+    if (school.search) schoolAttempts.push(school.search);
+    if (!school.ok && (schoolOnly || trace === median)) return;
+    const measured = school.ok ? school : solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
+    if (!measured.ok) {
+      failure ??= measured.error;
+      return;
+    }
+    const continuation: Extract<MethodSolveOutcome, { ok: true }> = school.ok
+      ? school
+      : {
+          ...measured,
+          solution: { ...measured.solution, argument: 'traces-coordinate' },
+          search: {
+            status: 'not-searched',
+            family: 'traces',
+            outcome: 'coordinate-continuation',
+            schoolAttempts: school.search ? [school.search] : [],
+          },
+        };
+    const evidence = school.ok && school.diagnostics?.kind === 'semantic-proof' ? school.diagnostics : undefined;
+    const checkedRoute = evidence?.snapshot && traceMeasureRoute(evidence.snapshot, evidence.proof, trace.route);
+    const rank: ProofRank | undefined = evidence && {
+      cost: evidence.proof.quality?.cost ?? evidence.proof.cost,
+      blocks: continuation.solution.steps.length,
+      signature: proofSemanticSignature(evidence.proof),
+    };
+    const option: SegmentPlaneRoute = {
+      code: trace.route,
+      label: checkedRoute ? checkedRoute.routeLabel : trace.label,
+      cost: rank?.cost ?? routeCost(trace.shape),
+      shape: trace.shape,
+      // A checked school route comes before one with a coordinate tail.
+      finished: school.ok,
+      solution: continuation.solution,
+      continuation,
+      rank,
+    };
+    const key = routeKey(option.code);
+    const kept = byRoute.get(key);
+    if (!kept || compareSegmentPlaneRoutes(option, kept) < 0) byRoute.set(key, option);
+  };
+  if (median) offer(median);
   for (const face of read.faces.filter((candidate) => inPlane(candidate, a.position) && inPlane(candidate, b.position))) {
     const traced = tracesOnPlane(input, carrierRef(face), [{ at: meeting.point, name }]);
     generationSearches.push(traced.search);
@@ -437,47 +506,7 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
       failure ??= traced.error;
       continue;
     }
-    for (const trace of traced.traces) {
-      // The trace must reach the meeting itself, as a point it names.
-      if (!trace.points.some((entry) => vEq(entry.point.position, meeting.point))) continue;
-      let school = schoolSegmentPlaneContinuation(kind, input, trace, offered[0]);
-      for (const point of offered.slice(1)) {
-        if (school.ok) break;
-        if (school.search) schoolAttempts.push(school.search);
-        school = schoolSegmentPlaneContinuation(kind, input, trace, point);
-      }
-      if (school.search) schoolAttempts.push(school.search);
-      if (!school.ok && schoolOnly) continue;
-      const measured = school.ok ? school : solveSegmentPlane(input, kind, { before: trace.steps, prefix: 'traces-' });
-      if (!measured.ok) {
-        failure ??= measured.error;
-        continue;
-      }
-      const continuation: Extract<MethodSolveOutcome, { ok: true }> = school.ok
-        ? school
-        : {
-            ...measured,
-            solution: { ...measured.solution, argument: 'traces-coordinate' },
-            search: {
-              status: 'not-searched',
-              family: 'traces',
-              outcome: 'coordinate-continuation',
-              schoolAttempts: school.search ? [school.search] : [],
-            },
-          };
-      continuations.set(measured.solution, continuation);
-      const option: RouteOption = {
-        code: trace.route,
-        label: trace.label,
-        cost: routeCost(trace.shape),
-        shape: trace.shape,
-        // A route the school argument finishes is the default over one with a coordinate tail, whatever their construction costs.
-        finished: school.ok,
-        solution: measured.solution,
-      };
-      const kept = byRoute.get(routeKey(option.code));
-      if (!kept || compareRoutes(option, kept) < 0) byRoute.set(routeKey(option.code), option);
-    }
+    for (const trace of traced.traces) offer(trace);
   }
   const options = [...byRoute.values()];
   const search = combinedTraceSearch(generationSearches);
@@ -493,17 +522,10 @@ export function solveSegmentPlaneByTraces(kind: 'segment-plane-ratio' | 'segment
         : search,
     };
   // Preserve the chosen route’s own proof and failed attempts; rival routes never lend evidence.
-  const selected =
-    (input.route && options.find((o) => routeKey(o.code) === routeKey(input.route!))) ||
-    options.reduce((best, option) => (compareRoutes(option, best) < 0 ? option : best));
-  const continuation = continuations.get(selected.solution)!;
-  const solution =
-    options.length === 1 && !input.route
-      ? continuation.solution
-      : chooseRoute(
-          options.map((option) => ({ ...option, solution: continuations.get(option.solution)!.solution })),
-          input.route,
-        );
+  const requested = input.route && byRoute.get(routeKey(input.route));
+  const selected = requested ?? options.reduce((best, option) => (compareSegmentPlaneRoutes(option, best) < 0 ? option : best));
+  const continuation = selected.continuation;
+  const solution = options.length === 1 && !input.route ? continuation.solution : chooseRoute(options, input.route, compareSegmentPlaneRoutes);
   return {
     ...continuation,
     solution,
@@ -536,9 +558,9 @@ function auxiliaryPlaneDivision(
     if (continued.ok) return continued;
     refused ??= continued;
   }
-  if (input.route) return refused;
   for (const face of candidates)
     for (const trace of referencePlaneTraces(prepared.ctx, face, [a, b], { id: `trace-${name}`, name, position: at })) {
+      if (input.route && routeKey(input.route) !== routeKey(trace.route)) continue;
       const continued = schoolSegmentPlaneContinuation(kind, input, trace, trace.points.at(-1)!.point);
       if (continued.ok) return continued;
       refused ??= continued;
@@ -686,8 +708,17 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
   if (typeof pair === 'string') return { ok: false, error: pair };
   const { alpha, beta, alphaPolygon, betaPolygon } = pair;
   const labels = pairLabels(input, pair);
-
-  const inputs = new Map<GivenPlane, SolveInput>();
+  const compact = (steps: SolutionStep[], search?: SolveOutcome['search']): SolveOutcome => ({
+    ok: true,
+    ...(search && { search }),
+    solution: {
+      question: getTaskSpec('construct-parallel-sections').title,
+      steps,
+      ...constructedPair(labels.alpha, labels.beta),
+      cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
+      warnings: [],
+    },
+  });
   const run = (given: GivenPlane, known: readonly Pt[] | undefined) => {
     const own: SolveInput = {
       ...input,
@@ -695,32 +726,28 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
       slots: { ...input.slots, plane: given.through },
       planes: { ...input.planes, plane: given },
     };
-    inputs.set(given, own);
-    return traceConstruction(own);
+    return { own, construction: traceConstruction(own) };
   };
-  const first = run(alpha, undefined);
+  const { own: firstInput, construction: first } = run(alpha, undefined);
   if (!first.ok) return first;
-  const transferred = transferredPairSteps(input, pair, labels, first);
-  if (transferred) {
-    return {
-      ok: true,
-      search: first.search,
-      solution: {
-        question: getTaskSpec('construct-parallel-sections').title,
-        steps: transferred,
-        ...constructedPair(labels.alpha, labels.beta),
-        cues: pairCues(alphaPolygon, labels.alpha, betaPolygon, labels.beta),
-        warnings: [],
-      },
-    };
-  }
   // The letters the first construction gave its auxiliary points are taken for the second.
   const auxiliary: Pt[] = first.built
     .filter((point) => point.kind === 'aux')
     .map((point, index) => ({ id: `trace-alpha-aux-${index}`, name: plainName(point.label.display), position: point.at }));
-  const second = run(beta, [...alphaCorners(alphaPolygon, labels.alpha), ...auxiliary]);
+  const { own: secondInput, construction: second } = run(beta, [...alphaCorners(alphaPolygon, labels.alpha), ...auxiliary]);
   const search = combinedTraceSearch([first.search, second.search]);
   if (!second.ok) return { ...second, search };
+
+  const checkedSteps = (own: SolveInput, construction: Extract<TraceOutcome, { ok: true }>) => {
+    const route = construction.routes.find((candidate) => candidate.steps === construction.steps);
+    return route ? proveVertices(own, route) : null;
+  };
+  const firstProved = checkedSteps(firstInput, first),
+    secondProved = checkedSteps(secondInput, second);
+  if (!firstProved || !secondProved) return { ok: false, error: `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}`, search };
+
+  const compactSteps = nativeDiagonalPairSteps(input, pair, labels, [first, second]) ?? transferredPairSteps(input, pair, labels, first);
+  if (compactSteps) return compact(compactSteps, search);
 
   const [a, c] = alpha.through;
   const [b, d] = beta.through;
@@ -733,12 +760,9 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     note: tr('Через каждую из скрещивающихся прямых проводим плоскость параллельно другой. Для каждой прямой такая плоскость единственна.'),
     cues: [segmentCue(a, c, 'a'), segmentCue(b, d, 'b')],
   };
-  const block = (construction: Extract<TraceOutcome, { ok: true }>, second: boolean): SolutionStep[] | null => {
+  const block = (construction: Extract<TraceOutcome, { ok: true }>, proved: readonly SolutionStep[], second: boolean): SolutionStep[] => {
     const color = second ? 'b' : 'a';
     const { step } = verticesStep(construction.polygon, construction.labels, tr('Сечение построено: его вершины.'));
-    const route = construction.routes.find((candidate) => candidate.steps === construction.steps)!;
-    const proved = proveVertices(inputs.get(second ? beta : alpha)!, route);
-    if (!proved) return null;
     const all = finishConstructionContour(proved, step).map((one) => retinted(one, color));
     // The construction calls its plane α; the second one is β, and its steps must say so.
     const asBeta = (one: SolutionStep): SolutionStep => ({
@@ -756,9 +780,6 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
     return (second ? all.map(asBeta) : all).map(owned);
   };
 
-  const firstBlock = block(first, false),
-    secondBlock = block(second, true);
-  if (!firstBlock || !secondBlock) return { ok: false, error: `${TRACE_VERTEX_UNSUPPORTED} ${chooseOtherMethods()}`, search };
   return {
     ok: true,
     search,
@@ -766,8 +787,8 @@ function solveParallelSections(input: SolveInput, proveVertices: TraceVertexProo
       question: getTaskSpec('construct-parallel-sections').title,
       steps: [
         heading,
-        ...firstBlock,
-        ...secondBlock,
+        ...block(first, firstProved, false),
+        ...block(second, secondProved, true),
         parallelPlanesByLinesStep(
           alpha,
           beta,

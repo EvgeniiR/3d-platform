@@ -190,9 +190,10 @@ for (const profile of ['desktop', 'touch-board'] as const)
             centreName = displayName(rawName);
             await expect(page.locator('.scene-label--cue').filter({ hasText: new RegExp(`^${centreName}$`) })).toBeVisible();
           }
-          if (role === 'median' && math.includes('AM\\perp BC') && math.includes('AM=3\\sqrt{3}')) {
+          if (role === 'median' && formulas.includes('\\angle BAM=\\dfrac{60^\\circ}{2}=30^\\circ')) {
             selected = index;
             await expect(page.locator('.scene-label[data-point-label="M"]')).toBeVisible();
+            await expect(page.locator('.scene-label--cue').filter({ hasText: /^∠BAM$/ })).toBeVisible();
             await expect(
               page
                 .locator('.scene-label--cue')
@@ -200,7 +201,7 @@ for (const profile of ['desktop', 'touch-board'] as const)
                 .first(),
             ).toBeVisible();
           }
-          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp ABC`)) heightAt = index;
+          if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp (ABC)`)) heightAt = index;
           if (role === 'centre' && centreTex && math.includes(`D${centreTex}\\perp A${centreTex}`)) {
             selected = index;
             expect(heightAt, 'the height stands on the base before it is measured').toBeGreaterThanOrEqual(0);

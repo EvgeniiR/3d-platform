@@ -51,9 +51,17 @@ describe('native section area recipes through original sources and independent r
       const result = run(input('cube', { a: scale }, anchors));
       expect(radEq(result.claim.value, radMul(q('3/4'), radSquare(radSquare(q(scale)))))).toBe(true);
       expect(result.recipe.auxiliaries).toEqual({});
-      expect(result.proof.applications.some((a) => a.rule === 'area.equilateral')).toBe(true);
-      expect(result.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
-      rejectDeletedPremises(result, ['area.equilateral', 'incidence.noncollinear-plane', 'section.boundary', 'section.area-goal']);
+      const area = result.proof.applications.find((app) => app.rule === 'area.square-face-diagonals' || app.rule === 'area.equilateral');
+      if (!area) throw Error('Expected the area of the equilateral triangle formed by square face diagonals');
+      if (area.rule === 'area.square-face-diagonals') {
+        expect(area.premises.map((ref) => result.store[ref.app].outputs[ref.output].kind)).toEqual([
+          'square',
+          'square',
+          'square',
+          'length-sq',
+        ]);
+      } else expect(result.proof.applications.filter((a) => a.rule === 'metric.pythagoras')).toHaveLength(3);
+      rejectDeletedPremises(result, [area.rule, 'incidence.noncollinear-plane', 'section.boundary', 'section.area-goal']);
     }
   });
 
@@ -76,7 +84,15 @@ describe('native section area recipes through original sources and independent r
     const result = run(assembleSolveInput({ scene: edited, taskKind: 'section', slots: { plane: ['B', point, 'A1'] } }));
     expect(radEq(result.claim.value, q('936'))).toBe(true);
     expect(result.recipe.ruleIds).toContain('area.projected-right-triangle');
-    expect(result.solution.steps.flatMap((step) => step.lines).join(' ')).toContain('6\\sqrt{26}');
+    const lines = result.solution.steps.flatMap((step) => step.lines);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^AH=.+\\dfrac\{12\}\{5\}$/),
+        expect.stringMatching(/^A_\{1\}H=.+\\dfrac\{12\\sqrt\{26\}\}\{5\}$/),
+        expect.stringMatching(/^S_.+=.+6\\sqrt\{26\}$/),
+      ]),
+    );
+    expect(lines.join(' ')).not.toMatch(/\\left\(S_.*\\right\)\^2/);
     expect(result.derivation.gaps).toEqual([]);
   });
 

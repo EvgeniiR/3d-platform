@@ -77,38 +77,39 @@ describe('offset altitude in a right triangle', () => {
   });
 });
 
-it('uses the original offset-altitude theorem for the cube vertex distance to an oblique plane', () => {
+it('uses the original offset-altitude theorem in an independent cube distance argument', () => {
   const input = {
     ...assembleSolveInput({ scene: templateScene('cube', { a: '4' }), slots: { point: ['A'], plane: ['B', 'D', 'C1'] } }),
     method: 'synthetic' as const,
   };
-  const task = preparePointPlane(input);
-  if (task.status !== 'ready') throw Error(task.status);
-  const outcome = solvePreparedPointPlane(task, { rules: METRIC_RULES });
-  expect(outcome.status).toBe('proved');
-  if (outcome.status !== 'proved') throw Error(outcome.status);
   const published = solve('distance-point-plane', input);
-  expect(published.ok).toBe(true);
+  if (!published.ok) throw Error(published.error);
+  expect(published.solution.answerTex).toContain('\\dfrac{4\\sqrt{3}}{3}');
   const captured = captureArgument('distance-point-plane', input, published, createArgumentOperation());
   expect(captured.status, captured.status === 'ready' ? undefined : captured.reason).toBe('ready');
+
+  // Isolate the perpendicular route from the volume and central-symmetry arguments.
+  const rules = METRIC_RULES.filter(({ id }) => id !== 'distance.from-volume' && id !== 'distance.central-symmetry');
+  const task = preparePointPlane(input);
+  if (task.status !== 'ready') throw Error(task.status);
+  const outcome = solvePreparedPointPlane(task, { rules });
+  if (outcome.status !== 'proved') throw Error(outcome.status);
   expect(outcome.squared).toEqual(q('16/3'));
   expect(outcome.derivation.gaps).toEqual([]);
   const altitude = outcome.checkedProof.applications.find(({ rule }) => rule === 'metric.right-triangle-offset-altitude');
-  expect(altitude).toBeDefined();
+  if (!altitude) throw Error('Missing original offset-altitude application');
   expect(
-    replay(outcome.snapshot, outcome.proof, outcome.applications, METRIC_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
+    replay(outcome.snapshot, outcome.proof, outcome.applications, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok,
   ).toBe(true);
   const incomplete = { ...outcome.applications };
-  delete incomplete[altitude!.id];
-  expect(replay(outcome.snapshot, outcome.proof, incomplete, METRIC_RULES, undefined, FIGURE_AUTHORITY, { context: task.context }).ok).toBe(
-    false,
-  );
+  delete incomplete[altitude.id];
+  expect(replay(outcome.snapshot, outcome.proof, incomplete, rules, undefined, FIGURE_AUTHORITY, { context: task.context }).ok).toBe(false);
   expect(
     replay(
       outcome.snapshot,
       outcome.proof,
       outcome.applications,
-      METRIC_RULES.filter(({ id }) => id !== 'metric.right-triangle-offset-altitude'),
+      rules.filter(({ id }) => id !== 'metric.right-triangle-offset-altitude'),
       undefined,
       FIGURE_AUTHORITY,
       { context: task.context },

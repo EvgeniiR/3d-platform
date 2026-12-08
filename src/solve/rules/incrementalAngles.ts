@@ -595,14 +595,24 @@ function* linePlaneAngles(view: IncrementalGeometryView): IncrementalGeometryCur
       const at = upright.find((point) => point !== far);
       if (!at || !inTarget.has(at)) continue;
       const realized = realization(view, line, at, far);
-      if (!realized || !index.structure.rings.some(({ cycle, square }) => square && cycle.every((point) => ring.includes(point)))) continue;
+      const square = index.structure.rings.find(({ cycle, square }) => square && cycle.every((point) => ring.includes(point)));
+      if (!realized || !square) continue;
       const vertex = ring.indexOf(far);
       const opposite = ring[(vertex + 2) % 4];
       const cross: LineRef = [ring[(vertex + 1) % 4], ring[(vertex + 3) % 4]];
       if (!cross.every((point) => inTarget.has(point)) || index.foot(far, plane)) continue;
       const centre = index.centre(ring);
       const along = centre && (yield* acquireVirtual(view, centre, 'O', undefined, true));
-      if (along) yield* sectionRow(at, far, along, realized, [at, far, opposite]);
+      if (!along) continue;
+      const definition = view.snapshot().points[along]?.definition;
+      const midpoint =
+        definition && definitionWitnesses(along, definition).find((claim) => claim.kind === 'division' && radEq(claim.t, HALF));
+      if (midpoint && view.rules?.some(({ id }) => id === 'section.diagonal-midpoints')) {
+        const [a, b, c, d] = square.cycle;
+        const cycle: Square = [a, b, c, d];
+        yield row({ kind: 'section.diagonal-midpoints', cycle, point: along }, [{ kind: 'square', cycle }, midpoint], true);
+      }
+      yield* sectionRow(at, far, along, realized, [at, far, opposite]);
     }
   }
   // A segment perpendicular to a line of the plane stands in a perpendicular section through the foot of its far end on that line.

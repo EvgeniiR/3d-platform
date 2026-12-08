@@ -222,12 +222,27 @@ it.each(['ru', 'en'] as const)('publishes one checked half-height trace in %s', 
   expectSegmentCue(trace, proof.points, p, q);
   const strip = proof.applications.some(({ rule }) => rule === 'section.area-trapezoid-strip');
   if (builtIn) expect(strip).toBe(true);
-  if (strip)
+  if (strip) {
     expect(
       proof.applications.some(
         ({ binding }) => binding.kind === 'regular.hexagon-diameter' && binding.diameter.includes(c) && binding.diameter.includes(f),
       ),
     ).toBe(true);
+    const traceOwners = blocks[trace.id] ?? [];
+    for (const mark of [middle, p, q])
+      expect(traceOwners).toContain(proof.applications.find(({ introduces }) => introduces.includes(mark))?.id);
+    const contour = proof.applications.find(({ rule }) => rule === 'section.boundary');
+    const perpendicular = proof.applications.find(({ rule }) => rule === 'perpendicular.three');
+    const stageOf = (id: string | undefined) => result.solution.steps.findIndex((step) => id && blocks[step.id]?.includes(id));
+    const constructed = result.solution.steps.indexOf(trace);
+    expect(stageOf(contour?.id)).toBeGreaterThan(constructed);
+    expect(stageOf(perpendicular?.id)).toBeGreaterThan(stageOf(contour?.id));
+    const boundary = result.solution.steps[stageOf(contour?.id)];
+    const shownCycle = boundary.lines.find((row) => row.includes('\\cap'))?.split('=').at(-1);
+    expect(shownCycle).toBeTruthy();
+    expect(result.solution.steps.some(({ lines }) => lines.some((row) => row.startsWith(`${shownCycle}=`) && row.includes('\\cup')))).toBe(true);
+    expect(result.solution.steps.at(-1)?.lines.at(-1)?.startsWith(`S_{${shownCycle}}=`)).toBe(true);
+  }
   expect(proof.applications.some(({ rule }) => rule === 'regular.transversal-division')).toBe(false);
 
   const checker = SECTION_RULES.find(({ id }) => id === midlevelRule)!;

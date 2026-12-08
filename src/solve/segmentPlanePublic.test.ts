@@ -25,6 +25,12 @@ it('exposes the same source-bound prism ratio through both public school entry p
     expect(geometric.diagnostics?.proof.context.method).toBe('synthetic');
     expect(traced.diagnostics?.proof.context.method).toBe('traces');
     expect(geometric.solution.steps).toEqual(traced.solution.steps);
+    const explanations = geometric.solution.steps.map(({ note, lines }) => JSON.stringify([note, lines]));
+    expect(new Set(explanations).size).toBe(explanations.length);
+    expect(geometric.solution.steps).toHaveLength(4);
+    const lines = geometric.solution.steps.flatMap((step) => step.lines).join('\n');
+    expect(lines).toContain('(B, M \\parallel NK)');
+    expect(lines).not.toContain('∥');
     expect(geometric.solution.answerTex).toBe('AL:LC = 1:1');
     expect(geometric.solution.method).toBe('synthetic');
     expect(geometric.solution.argument).toBe('school');

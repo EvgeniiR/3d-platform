@@ -4,7 +4,7 @@ import { structuralIndex } from '../planning/structure';
 import { isoscelesAreaAltitudes } from './incrementalMeasures';
 import { parseExact } from '../../math/parse';
 import { radEq, radIsZero } from '../../math/rad';
-import { vCross, vDot, vIsZero, vMid, vSub } from '../../math/vec3';
+import { vCross, vDot, vIsZero, vLenSq, vMid, vSub } from '../../math/vec3';
 import { planeFromPoints, type Plane } from '../../geometry/section';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { definitionParents, definitionWitnesses } from '../definitions/declarations';
@@ -15,7 +15,7 @@ import type { IncrementalGeometryCursor, IncrementalGeometryEvent, IncrementalGe
 
 const HALF = parseExact('1/2');
 const sameLine = (first: LineRef, second: LineRef) => stableKey(canonicalLine(first)) === stableKey(canonicalLine(second));
-const orthogonal = (first: LineRef, second: LineRef): ClaimPattern => ({ kind: 'orthogonal-directions', first, second });
+const orthogonal = (first: LineRef, second: LineRef) => ({ kind: 'orthogonal-directions' as const, first, second });
 const length = (segment: LineRef): ClaimPattern => ({ kind: 'length-sq', segment });
 const row = (binding: RuleBinding, premises: readonly ClaimPattern[]): IncrementalGeometryEvent => ({
   kind: 'row',
@@ -45,6 +45,129 @@ const definedMidpoint = (view: IncrementalGeometryView, point: string) => {
   const definition = view.snapshot().points[point]?.definition;
   return definition?.kind === 'midpoint' || (definition?.kind === 'division' && radEq(definition.t, HALF)) ? definition : undefined;
 };
+
+function medianWitness(view: IncrementalGeometryView, vertex: string, midpoint: string, side: LineRef) {
+  const snapshot = view.snapshot();
+  const p = resolvePoint(snapshot, vertex),
+    a = resolvePoint(snapshot, side[0]),
+    b = resolvePoint(snapshot, side[1]);
+  return (
+    !side.includes(vertex) &&
+    p &&
+    a &&
+    b &&
+    radEq(vLenSq(vSub(p, a)), vLenSq(vSub(p, b))) &&
+    holds(snapshot, orthogonal([vertex, midpoint], side))
+  );
+}
+
+/** Prefer the altitude property of an isosceles median over a length calculation and a converse. */
+export function* midpointPerpendicularRoles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'orthogonal-directions') return;
+  for (const [median, carrier] of [
+    [goal.first, goal.second],
+    [goal.second, goal.first],
+  ] as const) {
+    for (const midpoint of median) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      const definition = definedMidpoint(view, midpoint);
+      if (!definition) continue;
+      const side = canonicalLine([definition.a, definition.b]);
+      const vertex = median.find((point) => point !== midpoint)!;
+      if (!carrier.every((point) => point === midpoint || side.includes(point)) || !medianWitness(view, vertex, midpoint, side)) continue;
+      const snapshot = view.snapshot();
+      // The centre-to-side radius measures the same segment that the normal section needs perpendicular to the side.
+      if (view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && root.point === vertex)) {
+        const radius = view.rules?.find(({ id }) => id === 'regular.radius');
+        for (const obligation of radius?.backward?.({
+          goal: length(median),
+          snapshot,
+          points: view.points(),
+          factsOfKind: view.factsOfKinds,
+          spend: view.spend,
+        }) ?? []) {
+          const { binding } = obligation;
+          if (binding.kind === 'regular.radius' && binding.centre === vertex && binding.sideMidpoint === midpoint)
+            yield { kind: 'row', obligation, eager: true };
+        }
+      }
+      const axialBase = structuralIndex(snapshot).structure.normals.find(
+        ({ foot, line, ring }) =>
+          foot === 'centre' &&
+          line.includes(vertex) &&
+          !ring.includes(vertex) &&
+          ring.some((point, at) => sameLine([point, ring[(at + 1) % ring.length]], side)),
+      )?.ring;
+      if (
+        axialBase &&
+        view.requestedGoals?.().some((root) => root.kind === 'distance-sq' && axialBase.includes(root.point)) &&
+        view.rules?.some(({ id }) => id === 'pyramid.face-apothem')
+      ) {
+        yield row({ kind: 'pyramid.face-apothem', apex: vertex, midpoint, side }, [
+          { kind: 'regular-polygon', cycle: axialBase },
+          { kind: 'division', a: side[0], b: side[1], point: midpoint, t: HALF },
+          length(side),
+        ]);
+      }
+      yield* medianRows(view, vertex, midpoint, side[0], side[1]);
+      if (!sameLine(carrier, side)) {
+        const direction: ClaimPattern = { kind: 'parallel-directions', first: carrier, second: side };
+        yield row(
+          { kind: 'parallel.on-line', first: carrier, second: side },
+          carrier.map((point) => ({ kind: 'on-line', point, line: side })),
+        );
+        yield row({ kind: 'parallel.perpendicular-transfer', first: side, second: carrier, normal: median }, [
+          direction,
+          orthogonal(side, median),
+        ]);
+      }
+    }
+  }
+}
+
+/** Two isosceles faces on one edge supply the normal to the plane of their medians. */
+export function* commonMedianNormalRoles(view: IncrementalGeometryView): IncrementalGeometryCursor {
+  const goal = view.goal;
+  if (goal.kind !== 'line-perp-plane') return;
+  const snapshot = view.snapshot();
+  for (const midpoint of view.points()) {
+    while (!view.spend()) yield { kind: 'checkpoint' };
+    const definition = definedMidpoint(view, midpoint);
+    if (
+      !definition ||
+      !sameLine(goal.line, [definition.a, definition.b]) ||
+      !holds(snapshot, { kind: 'in-plane', point: midpoint, plane: goal.plane })
+    )
+      continue;
+    const medians: LineRef[] = [];
+    for (const vertex of view.points()) {
+      while (!view.spend()) yield { kind: 'checkpoint' };
+      if (
+        snapshot.points[vertex]?.origin !== 'given' ||
+        vertex === midpoint ||
+        !holds(snapshot, { kind: 'in-plane', point: vertex, plane: goal.plane }) ||
+        !medianWitness(view, vertex, midpoint, goal.line)
+      )
+        continue;
+      for (const first of medians) {
+        while (!view.spend()) yield { kind: 'checkpoint' };
+        const second = canonicalLine([vertex, midpoint]);
+        if (holds(snapshot, { kind: 'parallel-directions', first, second })) continue;
+        yield row({ kind: 'perpendicular.two-directions', line: goal.line, first, second, plane: goal.plane, intersection: midpoint }, [
+          orthogonal(goal.line, first),
+          orthogonal(goal.line, second),
+          { kind: 'line-in-plane', line: first, plane: goal.plane },
+          { kind: 'line-in-plane', line: second, plane: goal.plane },
+          { kind: 'on-line', point: midpoint, line: first },
+          { kind: 'on-line', point: midpoint, line: second },
+        ]);
+      }
+      medians.push(canonicalLine([vertex, midpoint]));
+    }
+  }
+}
+
 /**
  * The median theorem as a repair asks it first (`repairRoles`). A first proof reaches the altitude and the length of a median by
  * separate routes, and the rows of the ordinary scan come after theirs, so a search that stops at its first support never meets the

@@ -144,6 +144,18 @@ export function parallelFaceIndices(templateId: string, vertexCount: number, lat
   return pairs;
 }
 
+/** Opposite face cycles paired vertex by vertex under a translation stated by the template. */
+export function translatedFaceIndices(figure: FigureReading): [number[], number[]][] {
+  const { templateId, vertices } = figure;
+  // The two lateral rectangles over the parallel sides of a trapezoid need not have the same width.
+  const pairs = parallelFaceIndices(templateId, vertices.length, templateId !== 'trapezoid-prism');
+  return pairs.map(([first, second], index) => [
+    first,
+    // Opposite equal sides of an even regular base run in reverse cyclic order.
+    templateId === 'prism' && index !== 0 ? [second[1], second[0], second[3], second[2]] : second,
+  ]);
+}
+
 /** Why a pair from `parallelFaceIndices` is parallel, as the words after “faces … and … are parallel”. */
 export function parallelFacesReason(figure: FigureReading, first: readonly number[]): string {
   if (figure.templateId === 'cube') return tr('противоположные грани куба');

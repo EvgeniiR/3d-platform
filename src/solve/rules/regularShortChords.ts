@@ -21,10 +21,18 @@ export function regularShortChordFrame({ cycle, start }: Pick<Binding, 'cycle' |
 }
 
 /** Use a retained inscribed right angle for the requested chord when its other leg is a hexagon side. */
-export function regularShortChordRightFrame(binding: Binding, used: readonly Claim[], angles: readonly RuleBinding[]) {
+export function regularShortChordRightFrame(
+  binding: Binding | Extract<RuleBinding, { kind: 'regular.side-altitude' }>,
+  used: readonly Claim[],
+  angles: readonly RuleBinding[],
+) {
   const [chord] = used;
-  const original = regularShortChordFrame(binding);
-  if (used.length !== 1 || chord.kind !== 'length-sq' || !original?.chords.some((segment) => sameLine(chord.segment, segment))) return;
+  if (used.length !== 1 || chord.kind !== 'length-sq' || binding.cycle.length !== 6) return;
+  const checkedChord =
+    binding.kind === 'regular.hexagon-short-chords'
+      ? regularShortChordFrame(binding)?.chords.some((segment) => sameLine(chord.segment, segment))
+      : binding.side.includes(binding.foot) && sameLine(chord.segment, [binding.vertex, binding.foot]);
+  if (!checkedChord) return;
   const ring = factKey({ kind: 'regular-polygon', cycle: binding.cycle });
   for (const angle of angles) {
     if (angle.kind !== 'regular.inscribed-right-angle' || factKey({ kind: 'regular-polygon', cycle: angle.cycle }) !== ring) continue;

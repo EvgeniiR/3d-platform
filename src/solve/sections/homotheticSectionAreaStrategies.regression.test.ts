@@ -193,6 +193,15 @@ describe('homothetic section recipes with original sources and independent repla
     expect(result.recipe.cycle).not.toContain('K');
   });
 
+  it('names the square section after a non-midpoint dilation of the base', () => {
+    const result = run(input('level4', '12', '8', true));
+    expect(radEq(result.claim.value, q('256'))).toBe(true);
+    const note = result.solution.steps.at(-1)!.note;
+    expect(note).toMatch(/квадрат .* в квадрат/);
+    expect(note).toContain('1/3');
+    expect(note).toContain('совпадает с сечением');
+  });
+
   it('rejects crossed cycles, incorrect ray carriers and replay with a removed boundary premise', () => {
     const result = run(input('level4'));
     const cycle = [...result.recipe.cycle];

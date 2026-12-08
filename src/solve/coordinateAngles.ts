@@ -2,12 +2,15 @@
 import { tr } from '../i18n/messages';
 
 import { footOnPlane, type Plane } from '../geometry/section';
-import { RAD_ZERO, type Rad, radAbs, radDiv, radIsOne, radIsZero, radNeg, radSign } from '../math/rad';
-import { radToTex, valueInContextTex, vecToTex, displayName, escapeName } from '../math/format';
-import { type V3, vAdd, vDot, vIsZero, vScale, vSub, vCentroid, vEq } from '../math/vec3';
+import { RAD_ZERO, type Rad, radAbs, radAdd, radDiv, radEq, radFromRat, radIsOne, radIsZero, radMul, radNeg, radSign } from '../math/rad';
+import { radToTex, rootValue, valueInContextTex, vecToTex, displayName, escapeName } from '../math/format';
+import { cosDeg } from '../math/parse';
+import { rat, ratIsInt } from '../math/rational';
+import { type V3, vAdd, vDot, vIsZero, vScale, vSub, vCentroid, vEq, vLenSq } from '../math/vec3';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
 import { templateNativeSlots } from '../model/templateNativeSlots';
+import { regularTemplateDimensionSteps } from './templateDimensionSteps';
 import {
   absTex,
   angleFromValue,
@@ -29,24 +32,93 @@ import { planeOfSlot } from './givenPlane';
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 import { arrowTip, dividedTex, nonObtuseDirection } from './coordinateShared';
 
-function areLateralFaceDiagonals(input: SolveInput, pairs: readonly (readonly [Pt, Pt])[]): boolean {
+/** For diagonals of lateral faces, the regular base and the common perpendicular extrusion give the scalar product. */
+function prismDiagonals(input: SolveInput, pairs: readonly [readonly [Pt, Pt], readonly [Pt, Pt]]) {
   const scene = input.scene;
-  if (scene?.template?.id !== 'prism' || !figureFollowsTemplate(scene)) return false;
-  const template = getTemplate('prism');
+  const state = scene?.template;
+  if (!scene || !state || (state.id !== 'prism' && state.id !== 'cube') || !figureFollowsTemplate(scene)) return null;
+  const template = getTemplate(state.id);
   const native = template ? templateNativeSlots(template, scene) : null;
-  if (!native?.complete) return false;
+  if (!native?.complete) return null;
   const n = native.points.length / 2;
   const indexOf = (point: Pt) =>
     native.points.findIndex((record, index) => record?.id === point.id && vEq(native.built.points[index].position, point.position));
-  return pairs.every(([from, to]) => {
+  const vertex = (index: number): Pt => ({
+    id: native.points[index]!.id,
+    name: native.points[index]!.name,
+    position: native.built.points[index].position,
+  });
+  const split = ([from, to]: readonly [Pt, Pt]) => {
     const start = indexOf(from);
     const end = indexOf(to);
-    const startInBase = start < n;
-    const endInBase = end < n;
-    if (start < 0 || end < 0 || startInBase === endInBase) return false;
-    const separation = Math.abs((start % n) - (end % n));
-    return separation === 1 || separation === n - 1;
-  });
+    const rises = start < n;
+    if (start < 0 || end < 0 || rises === end < n) return null;
+    const a = start % n,
+      b = end % n;
+    const gap = (b - a + n) % n;
+    if (gap !== 1 && gap !== n - 1) return null;
+    // A reversed side points half a turn away from its direction in the base cycle.
+    const heading = gap === 1 ? 2 * a : 2 * b + n;
+    const lateral = rises ? b : a;
+    return {
+      heading,
+      againstCycle: gap !== 1,
+      rises,
+      base: [vertex(a), vertex(b)] as const,
+      lateral: [vertex(lateral), vertex(lateral + n)] as const,
+    };
+  };
+  const first = split(pairs[0]),
+    second = split(pairs[1]);
+  if (!first || !second) return null;
+  const turn = (((second.heading - first.heading) % (2 * n)) + 2 * n) % (2 * n);
+  const angle = rat(180 * Math.min(turn, 2 * n - turn), n);
+  // The exact cosine table covers the representable steps of the polygon.
+  if (!ratIsInt(rat(angle.n, 15n * angle.d))) return null;
+  const cosine = cosDeg(angle);
+  const angleTex = radToTex(radFromRat(angle));
+  const side = rootValue(vLenSq(vSub(first.base[1].position, first.base[0].position)));
+  const height = rootValue(vLenSq(vSub(first.lateral[1].position, first.lateral[0].position)));
+  if (!side.exact || !height.exact) return null;
+  const dimensionSteps = regularTemplateDimensionSteps(
+    state,
+    native.points.map((_, index) => vertex(index)),
+    { a: side.exact, h: height.exact },
+    input.scale,
+  );
+  const lengthSquared = radAdd(side.underRoot, height.underRoot);
+  const sameSense = first.rises === second.rises;
+  const baseDot = radMul(side.underRoot, cosine);
+  const dot = radAdd(baseDot, sameSense ? height.underRoot : radNeg(height.underRoot));
+  const angleTerm = `\\cos ${angleTex}^\\circ`;
+  return {
+    n,
+    dot,
+    lengthSquared,
+    dimensions: [...dimensionSteps.sides, ...dimensionSteps.height],
+    components: [first, second],
+    reversesBaseDirection: first.againstCycle !== second.againstCycle,
+    vectors: [
+      ...[first, second].map((part, index) => {
+        const label = index === 0 ? '\\vec u' : '\\vec v';
+        return `${label}=${vectorTex(...pairs[index])}=${vectorTex(...part.base)}${part.rises ? '+' : '-'}${vectorTex(...part.lateral)}`;
+      }),
+      `\\alpha=\\angle(${vectorTex(...first.base)},${vectorTex(...second.base)})=${angleTex}^\\circ`,
+      `\\ell=${side.tex},\\quad h=${height.tex}`,
+    ],
+    product: equalityChainTex([
+      '\\vec u\\cdot\\vec v',
+      `\\ell^2\\cos\\alpha${sameSense ? '+' : '-'}h^2`,
+      `${valueInContextTex(side, 'power-base')}^2\\,${angleTerm}${sameSense ? '+' : '-'}${valueInContextTex(height, 'power-base')}^2`,
+      radToTex(dot),
+    ]),
+    norm: equalityChainTex([
+      '|\\vec u|^2=|\\vec v|^2',
+      '\\ell^2+h^2',
+      `${valueInContextTex(side, 'power-base')}^2+${valueInContextTex(height, 'power-base')}^2`,
+      radToTex(lengthSquared),
+    ]),
+  };
 }
 
 export function solveAngleLines(input: SolveInput): SolveOutcome {
@@ -56,7 +128,19 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
   const b = vSub(b2.position, b1.position);
   if (vIsZero(a) || vIsZero(b)) return { ok: false, error: tr('Точки, задающие прямую, совпадают') };
 
-  const steps: SolutionStep[] = coordinateSteps(input, [a1, a2, b1, b2]);
+  const dot = vDot(a, b);
+  const diagonalReading = prismDiagonals(input, [
+    [a1, a2],
+    [b1, b2],
+  ]);
+  const prism =
+    diagonalReading &&
+    radEq(diagonalReading.dot, dot) &&
+    radEq(diagonalReading.lengthSquared, vLenSq(a)) &&
+    radEq(diagonalReading.lengthSquared, vLenSq(b))
+      ? diagonalReading
+      : null;
+  const steps: SolutionStep[] = prism ? [...prism.dimensions] : coordinateSteps(input, [a1, a2, b1, b2]);
 
   /*
    * The drawing of the three middle steps.
@@ -73,18 +157,35 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
   steps.push({
     id: 'direction-vectors',
     title: tr('Направляющие векторы'),
-    lines: [vectorLine(a1, a2, a), vectorLine(b1, b2, b)],
-    note: tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат.'),
-    cues: directionCues,
+    lines: prism?.vectors ?? [vectorLine(a1, a2, a), vectorLine(b1, b2, b)],
+    note: prism
+      ? tr(
+          'Пусть ℓ — сторона основания, h — боковое ребро. Разложим векторы по сторонам основания и боковым рёбрам. Направление при обходе основания поворачивается на 360°/{{0}} у каждой вершины.',
+          [String(prism.n)],
+        ) + (prism.reversesBaseDirection ? tr(' Для стороны, взятой против обхода, добавляем поворот на 180°.') : '')
+      : tr('Направляющий вектор прямой — вектор между двумя её точками: разность их координат.'),
+    cues: prism
+      ? [
+          ...directionCues,
+          ...prism.components.flatMap(({ base, lateral }) =>
+            [base, lateral].map(([p, q]): Cue => ({ kind: 'segment', from: p.position, to: q.position, color: 'aux' })),
+          ),
+        ]
+      : directionCues,
   });
 
-  const dot = vDot(a, b);
   steps.push({
     id: 'dot-product',
-    title: tr('Скалярное произведение'),
-    lines: dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}`, a, b, dot, true),
+    title: prism && !radIsZero(dot) ? tr('Скалярное произведение и длины векторов') : tr('Скалярное произведение'),
+    lines: prism
+      ? [prism.product, ...(radIsZero(dot) ? [] : [prism.norm])]
+      : dotSubstitutionLines(`${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}`, a, b, dot, true),
     note:
-      tr('Перемножаем соответствующие координаты и складываем ненулевые произведения.') +
+      (prism
+        ? tr(
+            'Боковые рёбра перпендикулярны основанию, поэтому в произведении остаются только два слагаемых — от сторон основания и от боковых рёбер.',
+          ) + (radIsZero(dot) ? '' : tr(' Теорема Пифагора даёт один и тот же квадрат длины для обеих диагоналей.'))
+        : tr('Перемножаем соответствующие координаты и складываем ненулевые произведения.')) +
       (radIsZero(dot) ? tr(' Здесь оно равно нулю — значит, прямые перпендикулярны.') : ''),
     cues: directionCues,
   });
@@ -120,32 +221,21 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
   }
 
   const lengthA = lengthDerivation(vectorTex(a1, a2), a, true);
-  const equalDiagonals = areLateralFaceDiagonals(input, [
-    [a1, a2],
-    [b1, b2],
-  ]);
-  const lengthB = equalDiagonals ? lengthA : lengthDerivation(vectorTex(b1, b2), b, true);
-  steps.push({
-    id: 'lengths',
-    title: tr('Длины векторов'),
-    lines: equalDiagonals
-      ? [
-          ...lengthA.lines,
-          equalityChainTex([`\\left|${vectorTex(b1, b2)}\\right|`, `\\left|${vectorTex(a1, a2)}\\right|`, lengthA.value.tex]),
-        ]
-      : [...lengthA.lines, ...lengthB.lines],
-    note: equalDiagonals
-      ? tr(
-          'Оба вектора идут по диагоналям боковых граней. Их горизонтальные проекции равны сторонам основания, а модули вертикальных координат — высоте призмы. Поэтому длины равны.',
-        )
-      : tr('Длина каждого вектора равна корню из суммы квадратов его координат.'),
-    cues: directionCues,
-  });
+  const lengthB = prism ? lengthA : lengthDerivation(vectorTex(b1, b2), b, true);
+  if (!prism)
+    steps.push({
+      id: 'lengths',
+      title: tr('Длины векторов'),
+      lines: [...lengthA.lines, ...lengthB.lines],
+      note: tr('Длина каждого вектора равна корню из суммы квадратов его координат.'),
+      cues: directionCues,
+    });
 
   const denominator = productOfLengths(lengthA.lengthSquared, lengthB.lengthSquared);
   const cos = divideByRoot(radAbs(dot), denominator);
-  const productTex =
-    lengthA.value.exact && lengthB.value.exact
+  const productTex = prism
+    ? radToTex(prism.lengthSquared)
+    : lengthA.value.exact && lengthB.value.exact
       ? `${valueInContextTex(lengthA.value, 'factor')}\\cdot${valueInContextTex(lengthB.value, 'factor')}`
       : denominator.tex;
 
@@ -159,10 +249,12 @@ export function solveAngleLines(input: SolveInput): SolveOutcome {
     id: 'cos-angle',
     title: tr('Косинус угла'),
     lines: [
-      `\\cos\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}\\right|}{\\left|${vectorTex(
-        a1,
-        a2,
-      )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
+      prism
+        ? `\\cos\\varphi=\\dfrac{|\\vec u\\cdot\\vec v|}{|\\vec u|\\,|\\vec v|}=${dividedTex(absTex(dot), productTex)}=${cos.tex}`
+        : `\\cos\\varphi = \\dfrac{\\left|${vectorTex(a1, a2)} \\cdot ${vectorTex(b1, b2)}\\right|}{\\left|${vectorTex(
+            a1,
+            a2,
+          )}\\right| \\cdot \\left|${vectorTex(b1, b2)}\\right|} = ${dividedTex(absTex(dot), productTex)} = ${cos.tex}`,
       ...(collinear ? ['\\varphi = \\arccos 1 = 0^\\circ'] : []),
       ...conversionLines('arccos', cos),
     ],

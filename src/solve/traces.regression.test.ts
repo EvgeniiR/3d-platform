@@ -532,9 +532,9 @@ describe('the trace method on the task book', () => {
     return libraryInput(LIBRARY.find((candidate) => candidate.id === id)!).input;
   }
 
-  it('constructs each native parallelogram trace through its real vertex', () => {
+  it('constructs each native parallelogram trace through its real vertex in the explicit face walk', () => {
     const { task, input } = reviewedTraceInput('supplement1-cube-construct-parallel-sections');
-    const result = solve(task.kind, input);
+    const result = solve(task.kind, { ...input, route: { kind: 'traces', sections: [] } });
     if (!result.ok) throw Error(result.error);
     const { steps, answerTex } = result.solution;
     expect(answerTex).toBe('(CAD_{1})\\parallel(BA_{1}C_{1})');
@@ -551,15 +551,17 @@ describe('the trace method on the task book', () => {
     const result = solve(task.kind, input);
     if (!result.ok) throw Error(result.error);
     const { steps } = result.solution;
-    const midpoint = steps.findIndex((step) => step.lines.includes('\\dfrac{B_{1}X}{B_{1}D_{1}}=\\dfrac{B_{1}K}{B_{1}B}=\\dfrac{1}{2}'));
+    const midpoint = steps.findIndex((step) => step.id === 'traces-section-face-centre');
     expect(midpoint).toBeGreaterThanOrEqual(0);
-    const firstCorner = steps.findIndex((step) => step.lines.includes('P_{1}\\in[A_{1}B_{1}]') && step.lines.includes('B_{1}P_{1}=D_{1}L'));
+    expect(steps[midpoint].lines).toContain('KX\\parallel BD_{1},\\quad X\\in\\alpha');
+    expect(steps[midpoint].lines).toContain('B_{1}K=\\dfrac{B_{1}B}2,\\quad B_{1}X=\\dfrac{B_{1}D_{1}}2');
+    const firstCorner = steps.findIndex((step) => step.id === 'traces-section-reflected-trace');
     expect(firstCorner).toBeGreaterThan(midpoint);
-    expect(steps[firstCorner].note).toContain('середина его диагонали B₁D₁, то есть центр симметрии');
-    const secondCorner = steps.findIndex((step) =>
-      step.lines.includes('0<\\dfrac{\\overline{CP_{2}}}{\\overline{CC_{1}}}=\\dfrac{3}{4}<1,\\quad P_{2}\\in[CC_{1}]'),
-    );
+    expect(steps[firstCorner].lines).toContain('B_{1}P_{1}=D_{1}L=4');
+    const secondCorner = steps.findIndex((step) => step.id === 'traces-section-opposite-face-similarity');
     expect(secondCorner).toBeGreaterThan(firstCorner);
+    expect(steps[secondCorner].lines).toContain('\\triangle C_{1}LP_{2}\\sim\\triangle B_{1}P_{1}K');
+    expect(steps[secondCorner].lines.at(-1)).toContain('C_{1}P_{2}=\\dfrac{1}{2}\\cdot B_{1}K=\\dfrac{3}{2}');
     expect(secondCorner).toBeLessThan(steps.findIndex((step) => step.id === 'traces-close'));
   });
 
@@ -663,7 +665,7 @@ describe('the trace method on the task book', () => {
     // The projected side lengths use the proved shares directly. Only the projection factor needs coordinates.
     const metric = result.solution.steps.slice(-3);
     expect(metric.map((step) => step.id)).toEqual(['traces-section-projected-area', 'traces-projection-normal', 'section-area']);
-    expect(metric[0].lines.some((line) => line.startsWith('S_{xy}=S_{ABCD}-'))).toBe(true);
+    expect(metric[0].lines.some((line) => line.startsWith('S_0=S_{ABCD}-'))).toBe(true);
     expect(titles.at(-1)).toBe('Площадь сечения');
     // The signs of every vertex and the crossings that similarity settled are not repeated.
     expect(result.solution.steps.map((step) => step.id)).not.toContain('traces-section-signs');

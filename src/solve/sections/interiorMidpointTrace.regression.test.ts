@@ -30,18 +30,19 @@ function checkedInterior(input: SolveInput, edges: readonly (readonly [string, s
   if (result.status !== 'proved') return;
   expect(result.sectionKind).toBe('parallelogram');
   expect(exteriorPoints(result.snapshot, result.proof)).toEqual([]);
-  expect(result.solution.steps).toHaveLength(6);
+  expect(result.solution.steps).toHaveLength(5);
   expect(result.derivation.gaps).toEqual([]);
-  const similarities = result.solution.steps.flatMap(({ lines }) =>
-    lines.filter((line) => line.startsWith('\\triangle') && line.includes('\\sim')),
+  const cuts = result.proof.applications.flatMap(({ binding }) =>
+    binding.kind === 'construction.parallel-intersection' ? [binding.point] : [],
   );
-  expect(similarities).toHaveLength(2);
-  expect(similarities.filter((line) => line.includes('=\\dfrac{1}{2}\\overrightarrow'))).toHaveLength(1);
-  expect(similarities.filter((line) => line.includes('=-\\dfrac{1}{2}\\overrightarrow'))).toHaveLength(1);
-  const positions = result.solution.steps.flatMap(({ lines }) => lines.filter((line) => line.includes('\\in[')));
-  expect(positions.filter((line) => line.startsWith('\\overrightarrow') && line.includes('=\\dfrac{1}{4}\\overrightarrow'))).toHaveLength(
-    2,
+  const paired = result.rendered.semanticExplanation?.nodes.find(({ introductions }) =>
+    cuts.every((point) => introductions.some((introduction) => introduction.point === point)),
   );
+  expect(cuts).toHaveLength(2);
+  expect(paired).toBeDefined();
+  const lines = result.solution.steps.find(({ id }) => id === paired?.id)?.lines ?? [];
+  expect(lines.filter((line) => line.startsWith('\\triangle') && line.includes('\\sim'))).toHaveLength(2);
+  expect(lines.filter((line) => line.startsWith('\\dfrac') && line.endsWith('=\\dfrac{1}{4}'))).toHaveLength(2);
   const divisions = result.proof.applications.flatMap(({ outputs }) => outputs.filter((c) => c.kind === 'division'));
   for (const [index, edge] of edges.entries()) {
     const corner = result.snapshot.section?.goalCorners.find(({ edge: carrier }) => sameLine(edge, carrier));
@@ -68,8 +69,6 @@ it('certifies three native edge placements with an interior trace through a face
   expect(segments).toContain('EM');
   expect(segments?.some((label) => label === 'BA₁' || label === 'A₁B')).toBe(true);
   expect(segments?.some((label) => label === 'D₁C' || label === 'CD₁')).toBe(true);
-  const reverseCut = result?.solution.steps.find(({ lines }) => lines.some((line) => line.includes('}=-1' + '\\overrightarrow')));
-  expect(reverseCut?.note).toMatch(/противоположны|opposite/);
 });
 
 it('uses the same interior trace on a rotated, renamed cube with a rational edge', () => {

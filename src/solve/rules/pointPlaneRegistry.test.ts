@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { POINT_PLANE_RULES } from './pointPlaneRegistry';
+import { POINT_PLANE_RULES, pointPlaneRules } from './pointPlaneRegistry';
+import { pyramidFaceApothem } from './pyramidDimensions';
 
 describe('the production point-plane rule registry', () => {
+  it('offers the native face apothem to the synthetic normal-section search', () => {
+    const apothem = pointPlaneRules('synthetic').find(({ id }) => id === pyramidFaceApothem.id);
+    expect(apothem?.check).toBe(pyramidFaceApothem.check);
+    expect(apothem?.propose).toBe(pyramidFaceApothem.propose);
+    expect(apothem?.theorem?.outputs).toBe(pyramidFaceApothem.theorem?.outputs);
+    expect(apothem?.theorem?.inverse).toBeUndefined();
+    expect(pyramidFaceApothem.theorem?.inverse).toBeDefined();
+    expect(pointPlaneRules('volume')).toBe(POINT_PLANE_RULES);
+    expect(pointPlaneRules('volume').some(({ id }) => id === pyramidFaceApothem.id)).toBe(false);
+  });
+
   it('has one implementation per closed rule, including the independently derived volume spine', () => {
     const ids = POINT_PLANE_RULES.map((rule) => rule.id);
     expect(new Set(ids).size).toBe(ids.length);

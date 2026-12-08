@@ -39,7 +39,8 @@ describe('volume and surface of a truncated pyramid', () => {
       'polyhedron-frustum-volume',
     ]);
     expect(answered.solution.steps[1].lines.some((line) => line.includes('\\dfrac{H-h}{H}=\\dfrac{s_2}{s_1}'))).toBe(true);
-    expect(answered.solution.steps[1].lines.some((line) => line.includes('z(t)=th'))).toBe(true);
+    expect(answered.solution.steps[1].lines).toContain('H=\\dfrac{h}{1-\\frac{s_2}{s_1}}=6,\\qquad H-h=2');
+    expect(answered.solution.steps[1].definedPoints).toEqual(['P']);
     for (const step of answered.solution.steps.slice(1))
       expect(step.cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(expect.arrayContaining(['H', 'H − h']));
   });

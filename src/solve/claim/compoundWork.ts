@@ -79,6 +79,25 @@ export function compoundWork(
     }
     case 'area.isosceles':
       return { ...NONE, techniques: ['metric.isosceles-altitude', 'area.base-altitude'] };
+    case 'pyramid.projected-median-length': {
+      const median = [p(b.vertex), p(b.midpoint)] as const;
+      const rise = [p(b.point), p(b.projection)] as const;
+      const run = [p(b.projection), p(b.midpoint)] as const;
+      return {
+        ...NONE,
+        lengths: [median, rise, run],
+        lines: [median, rise, run, [p(b.apex), p(b.centre)]],
+        techniques: [
+          'regular.side-altitude',
+          'similarity.parallel-division',
+          'section.division-solve',
+          'metric.division-length',
+          'perpendicular.plane-direction',
+          'parallel.perpendicular-transfer',
+          'metric.pythagoras',
+        ],
+      };
+    }
     case 'metric.congruent-corner-cuts':
       return {
         ...NONE,

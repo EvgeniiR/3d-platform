@@ -1,9 +1,10 @@
 /** Explicit, finite geometric witnesses supplied by a checked theorem or teaching motif. */
 import { squareBipyramidFaces } from '../../geometry/squareBipyramid';
 import { crossLines } from '../../geometry/cross';
+import { footOnPlane } from '../../geometry/section';
 import { displayName } from '../../math/format';
-import { vAdd, vCross, vDot, vEq, vIsZero, vSub, type V3 } from '../../math/vec3';
-import { RAD_ONE, radCmp, radSign } from '../../math/rad';
+import { vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vSub, type V3 } from '../../math/vec3';
+import { RAD_ONE, radCmp, radEq, radSign } from '../../math/rad';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { cubeCentreEdgeTriangle } from '../claim/cubeCentreClassificationReading';
 import { semanticPlaneCue } from '../claim/planeCue';
@@ -85,13 +86,13 @@ export function rootAngleWitness(
 }
 
 /**
- * Project the second carrier through the actual foot certified by the point-plane subproof.
- * The crossing marks the theorem's geometric witness and needs no name in the proof.
+ * Project the second carrier to illustrate the checked distance transfer. A volume proof
+ * has no named foot, so its drawing uses the exact projection without adding a proof premise.
  */
 export function rootSkewProjectionWitness(
   proof: import('../claim/types').ReplayedProof,
   label: (line: LineRef) => string,
-): { readonly height: LineRef; readonly cues: readonly Cue[] } | undefined {
+): { readonly height?: LineRef; readonly cues: readonly Cue[] } | undefined {
   const archive = new Map(proof.applications.map((app) => [app.id, app]));
   const root = archive.get(proof.root.app)!;
   const binding = root.binding;
@@ -102,23 +103,34 @@ export function rootSkewProjectionWitness(
       const claim = app.outputs[output];
       return claim.kind === 'distance-sq' && claim.point === binding.point && claim.plane === binding.plane;
     });
-  const perpendicular = height?.app.binding;
-  if (perpendicular?.kind !== 'distance.perpendicular' && perpendicular?.kind !== 'distance.from-foot') return;
-  const foot = proof.points[perpendicular.foot];
+  if (!height) return;
+  const measured = height.app.outputs[height.output];
+  if (measured.kind !== 'distance-sq') return;
+  const perpendicular = height.app.binding;
+  const named: LineRef | undefined =
+    perpendicular.kind === 'distance.perpendicular' || perpendicular.kind === 'distance.from-foot'
+      ? [perpendicular.point, perpendicular.foot]
+      : undefined;
   const [firstStart, firstEnd] = binding.first.map((id) => proof.points[id]);
   const [secondStart, secondEnd] = binding.second.map((id) => proof.points[id]);
+  const firstDirection = vSub(firstEnd, firstStart);
   const direction = vSub(secondEnd, secondStart);
-  const crossing = crossLines(firstStart, vSub(firstEnd, firstStart), foot, direction);
+  const onCarrier = proof.points[binding.point];
+  const foot = named ? proof.points[named[1]] : footOnPlane(onCarrier, { point: firstStart, normal: vCross(firstDirection, direction) });
+  if (!foot) return;
+  const offset = vSub(onCarrier, foot);
+  if (!radEq(vLenSq(offset), measured.value)) return;
+  const crossing = crossLines(firstStart, firstDirection, foot, direction);
   const cues: Cue[] = [{ kind: 'line', through: foot, direction, color: 'aux', label: label(binding.second) }];
-  if (crossing.ok && !vEq(crossing.at, foot)) {
-    const onSecond = vAdd(crossing.at, vSub(proof.points[perpendicular.point], foot));
+  if (crossing.ok && !vIsZero(offset) && (!named || !vEq(crossing.at, foot))) {
+    const onSecond = vAdd(crossing.at, offset);
     cues.push(
       { kind: 'segment', from: onSecond, to: crossing.at, color: 'result', label: 'd' },
       { kind: 'point', at: crossing.at, color: 'result', keepMarkerClear: true },
       { kind: 'point', at: onSecond, color: 'result', keepMarkerClear: true },
     );
   }
-  return { height: [perpendicular.point, perpendicular.foot], cues };
+  return { height: named, cues };
 }
 
 /** The scale theorem's unnamed perpendicular is the checked reference perpendicular carried by the same homothety. */

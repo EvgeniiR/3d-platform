@@ -3,7 +3,7 @@ import { tr } from '../i18n/messages';
  * Routes of a school solution: a route is a valid argument of one
  * method that differs from another in its auxiliary constructions — the carrier plane (a face
  * or a diagonal section), a projection, or the parallel-plane pair. Mirror walks and letter
- * choices are not routes. The default route is the cheapest by `STEP_WEIGHT`; the teacher can
+ * choices are not routes. Uncertified route proposals are priced by `STEP_WEIGHT`. The teacher can
  * switch to another one. The producers of routes (B, D, E, F) report each route's *shape*
  * and build its `RouteOption`; this file owns the vocabulary, the cost and the choice.
  */
@@ -147,11 +147,15 @@ export function pickRoute(options: readonly RouteOption[]): RouteOption {
  * The result's `solution` carries `route` and, for two or more routes, `routes` (best first),
  * with labels built from the options, never from stored text.
  */
-export function chooseRoute(options: readonly RouteOption[], requested?: RouteCode): Solution {
-  const fallback = pickRoute(options);
+export function chooseRoute<T extends RouteOption>(
+  options: readonly T[],
+  requested?: RouteCode,
+  compare: (first: T, second: T) => number = compareRoutes,
+): Solution {
+  const sorted = [...options].sort(compare);
+  const fallback = sorted[0];
   const found = requested ? options.find((o) => routeKey(o.code) === routeKey(requested)) : undefined;
   const chosen = found ?? fallback;
-  const sorted = [...options].sort(compareRoutes);
   return {
     ...chosen.solution,
     route: chosen.code,
@@ -175,6 +179,7 @@ export const routeLabels = {
   projection: (plane: string, line: string) => tr('параллельным проектированием на грань {{0}} вдоль {{1}}', [plane, line]),
   parallelPlane: (line: string) => tr('через плоскость, параллельную данной и проходящую через {{0}}', [line]),
   tracesFaces: () => tr('следами по граням'),
+  tracesAuxiliaryPlanes: (names: readonly string[]) => tr('следами через вспомогательные плоскости {{0}}', [names.join(tr(' и '))]),
   tracesSection: (name: string) => tr('следами через диагональное сечение {{0}}', [name]),
   tracesSections: (names: readonly string[]) =>
     names.length === 1

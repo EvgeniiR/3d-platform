@@ -31,6 +31,7 @@ import { sectionNativeFace, sectionNoncollinear } from '../rules/sectionIncidenc
 import { perpendicularThree } from '../rules/angleProjection';
 import { regularDiameter, regularDiameterIncidence, regularHexagonDiameter } from '../rules/regularDiameter';
 import { pyramidFaceApothem } from '../rules/pyramidDimensions';
+import { pyramidProjectedMedianLength } from '../rules/pyramidProjectedMedianLength';
 import { perpendicularBisectorPlane } from '../rules/perpendicularBisectorPlane';
 
 export const MEASURE_ACTIVATION_ENABLED: boolean = true;
@@ -40,6 +41,7 @@ for (const rule of [
   ...METRIC_RULES,
   metricParallelHeights,
   pyramidFaceApothem,
+  pyramidProjectedMedianLength,
   ...PARALLEL_PROJECTION_RULES,
   parallelTransitive,
   positionDivisionOutside,

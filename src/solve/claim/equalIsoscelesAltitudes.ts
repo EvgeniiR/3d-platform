@@ -1,5 +1,6 @@
 import { radEq, radFromRat } from '../../math/rad';
 import { rat } from '../../math/rational';
+import { canonicalLine, stableKey } from './identity';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
 import type { RuleBinding } from './types';
 
@@ -70,4 +71,42 @@ export function pairedAltitudes(node: SemanticExplanationNode) {
     } else earlier.push(inference);
   }
   return { representative, explainedTogether };
+}
+
+type SideAltitude = Extract<RuleBinding, { kind: 'regular.side-altitude' }>;
+
+/** Equilateral triangles with the same measured side and its midpoint share a median length. */
+export function previousEquilateralMedians(node: SemanticExplanationNode, previous: readonly SemanticExplanationNode[]) {
+  const representative = new Map<string, SideAltitude>();
+  if (!node.inferences.some(({ binding }) => binding.kind === 'regular.side-altitude' && binding.cycle.length === 3))
+    return representative;
+  type SquaredLength = Extract<SemanticInference['premises'][number]['claim'], { kind: 'length-sq' }>;
+  const seen: { binding: SideAltitude; side: string; square: SquaredLength['value'] }[] = [];
+  for (const paragraph of [...previous, node]) {
+    for (const owner of paragraph.owners) {
+      const inference = paragraph.inferences.find((entry) => entry.owner === owner);
+      if (!inference) continue;
+      const b = inference.binding;
+      if (
+        b.kind !== 'regular.side-altitude' ||
+        b.cycle.length !== 3 ||
+        !paragraph.assertions.some(({ claim, evidence }) => evidence.app === owner && claim.kind === 'length-sq') ||
+        !inference.premises.some(({ claim }) => claim.kind === 'regular-polygon')
+      )
+        continue;
+      const side = stableKey(canonicalLine(b.side));
+      const metric = inference.premises.find(
+        ({ claim }) => claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === side,
+      )?.claim;
+      if (metric?.kind !== 'length-sq') continue;
+      const prior = seen.find(
+        (entry) => entry.binding.vertex !== b.vertex && entry.binding.foot === b.foot && entry.side === side && radEq(entry.square, metric.value),
+      );
+      if (prior && paragraph === node) representative.set(owner, prior.binding);
+      // A given vertex can be named again from the other inference's fragment.
+      if (!prior && inference.definitions.some(({ point, origin }) => point === b.vertex && origin === 'given'))
+        seen.push({ binding: b, side, square: metric.value });
+    }
+  }
+  return representative;
 }

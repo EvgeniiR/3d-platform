@@ -84,6 +84,7 @@ export function squareFrustumMeasureSteps(
     const cut = radMulRat(radMul(topArea, cutHeight), THIRD);
     if (!radEq(radSub(whole, cut), measures.volume)) return null;
     const apex = vAdd(lower, vScale(vSub(upper, lower), extension));
+    if (!corresponding.every((point, index) => vParallel(vSub(apex, point), vSub(point, base[index])))) return null;
     const heightCues: Cue[] = [
       { kind: 'segment', from: lower, to: apex, color: 'a', label: 'H' },
       { kind: 'segment', from: upper, to: apex, color: 'b', label: 'H − h' },
@@ -97,14 +98,11 @@ export function squareFrustumMeasureSteps(
         id: 'polyhedron-frustum-apex',
         title: tr('Высоты двух пирамид'),
         lines: [
-          `k=\\dfrac{s_2}{s_1}=\\dfrac{${radToTex(b)}}{${radToTex(a)}}=${radToTex(k)}`,
-          '\\vec u(t)=(1-t)\\vec u+tk\\vec u=\\bigl(1-t(1-k)\\bigr)\\vec u',
-          '\\vec u(t)=\\vec 0\\ \\Longrightarrow\\ t=\\dfrac{1}{1-k},\\qquad z(t)=th',
-          '\\dfrac{H-h}{H}=\\dfrac{s_2}{s_1}',
-          `H=\\dfrac{h}{1-s_2/s_1}=${radToTex(wholeHeight)},\\qquad H-h=${radToTex(cutHeight)}`,
+          `\\dfrac{H-h}{H}=\\dfrac{s_2}{s_1}=\\dfrac{${radToTex(b)}}{${radToTex(a)}}=${radToTex(k)}`,
+          `H=\\dfrac{h}{1-\\frac{s_2}{s_1}}=${radToTex(wholeHeight)},\\qquad H-h=${radToTex(cutHeight)}`,
         ],
         note: tr(
-          'При 0 ≤ t ≤ 1 точка движется по боковому ребру, а при t > 1 — по его продолжению. Высота над большим основанием равна th. Горизонтальный вектор обращается в нуль при одном и том же t, поэтому все продолжения встречаются на оси в точке {{0}}. Высоты над основаниями равны H и H − h.',
+          'Продлим боковые рёбра до общей вершины {{0}}. Обозначим высоту большей пирамиды через H. Высота меньшей равна H − h. По подобию пирамид с параллельными основаниями отношение высот равно отношению соответствующих сторон оснований.',
           [apexName],
         ),
         definedPoints: [apexName],

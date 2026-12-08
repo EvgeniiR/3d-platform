@@ -9,8 +9,10 @@ import { tr } from '../i18n/messages';
 
 import { type Rad, RAD_ONE, radCmp, radDiv, radEq, radIsZero, radSign } from '../math/rad';
 import { displayName, escapeName, radToTex, valueInContextTex, vecToTex } from '../math/format';
-import { type V3, vAdd, vCross, vDot, vIsZero, vLenSq, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import { type V3, vAdd, vCross, vDot, vEq, vIsZero, vLenSq, vMid, vNeg, vScale, vSub, vTriple } from '../math/vec3';
 import { affineCoefficients, affinePairElimination } from './affineCoordinates';
+import { figureFaces } from './claim/sectionTruth';
+import type { FigureSource } from './claim/types';
 import { equalityChainTex, freshPointName, MEETING_POINT_NAMES, nameAmong, quotientSubstitutionTex, vectorTex } from './helpers';
 import type { Pt } from './types';
 
@@ -119,6 +121,64 @@ export interface PositionAnswer {
   tex: string;
   /** For intersecting lines: the common point's letter and where it lies on the first segment. */
   meeting?: { name: string; sceneName: string | null; place: MeetingPlace };
+}
+
+type Endpoints = readonly [Pt, Pt];
+
+/** Recognize a center from checked native diagonals and the exact, already established meeting point. */
+export function diagonalMeetingAnswer(
+  first: Endpoints,
+  second: Endpoints,
+  meeting: V3,
+  name: string,
+  readFigure: () => FigureSource | null | undefined,
+): Pick<PositionAnswer, 'text' | 'tex'> | null {
+  const pairs = [first, second];
+  const endpoints = pairs.flat();
+  if (new Set(endpoints.map(({ id }) => id)).size !== 4 || !pairs.every(([a, b]) => vEq(vMid(a.position, b.position), meeting)))
+    return null;
+  const figure = readFigure();
+  if (!figure) return null;
+
+  const face = figureFaces(figure).find((cycle) => cycle.length === 4 && pairs.every((pair) => oppositeVertices(cycle, pair)));
+  let center: string;
+  if (face) {
+    const faceName = face.map((id) => displayName(endpoints.find((point) => point.id === id)!.name)).join('');
+    center = tr('центр грани {{0}}', [faceName]);
+  } else {
+    const bases =
+      figure.kind === 'box' || figure.kind === 'regular-prism'
+        ? [figure.bottom, figure.top]
+        : figure.kind === 'general-prism'
+          ? [figure.base.cycle, figure.top]
+          : null;
+    if (!bases || bases[0].length !== 4 || !pairs.every((pair) => oppositeVertices(bases[0], pair, bases[1]))) return null;
+    const cube =
+      (figure.kind === 'box' && figure.edges.every((length) => radEq(length, figure.edges[0]))) ||
+      (figure.kind === 'regular-prism' && radEq(figure.side, figure.height));
+    center = cube ? tr('центр куба') : tr('центр параллелепипеда');
+  }
+
+  const segment = (points: Endpoints) => points.map((point) => escapeName(point.name)).join('');
+  const point = escapeName(name);
+  const equalHalves = pairs.map(([a, b]) => `${escapeName(a.name)}${point}=${point}${escapeName(b.name)}`);
+  return {
+    text: tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}. Это {{3}}.', [
+      ...pairs.map((pair) => pair.map((end) => displayName(end.name)).join('')),
+      displayName(name),
+      center,
+    ]),
+    tex: `${segment(first)}\\cap ${segment(second)}=${point},\\quad ${equalHalves.join(',\\quad ')}`,
+  };
+}
+
+/** Match opposite vertices within one face or across the two bases. */
+function oppositeVertices(first: readonly string[], [a, b]: Endpoints, second = first): boolean {
+  const isOpposite = (from: string, to: string) => {
+    const at = first.indexOf(from);
+    return at !== -1 && second[(at + 2) % 4] === to;
+  };
+  return isOpposite(a.id, b.id) || isOpposite(b.id, a.id);
 }
 
 /**

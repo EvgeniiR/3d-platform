@@ -52,6 +52,8 @@ export const projectionDivision = makeRule({
               for (const { foot, fresh: footFresh } of feet.get(d.point)?.get(plane) ?? []) {
                 if (!divisionFresh && !first.fresh && !second.fresh && !footFresh) continue;
                 if (!view.spend()) return;
+                // A projection that fixes all three points reproduces the source division.
+                if (a === first.foot && b === second.foot && d.point === foot) continue;
                 const binding = {
                     kind: 'projection.division',
                     point: d.point,

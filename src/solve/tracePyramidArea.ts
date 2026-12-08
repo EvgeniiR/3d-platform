@@ -12,12 +12,11 @@ import {
   radFromInt,
   radMul,
   radSign,
-  radSqrt,
   radSquare,
   radSub,
   type Rad,
 } from '../math/rad';
-import { beyondEdge, vAdd, vCentroid, vEq, vLen, vLenSq, vMid, vScale, vSub, type V3 } from '../math/vec3';
+import { beyondEdge, vAdd, vEq, vLen, vLenSq, vMid, vScale, vSub, type V3 } from '../math/vec3';
 import { sinDeg } from '../math/parse';
 import { rat } from '../math/rational';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
@@ -26,7 +25,9 @@ import { physicalRows, STEP_ROW_LIMIT } from './claim/stepRows';
 import { coordinateSteps, divisionParameterReading } from './constructedPoints';
 import { coordinateSymbols } from './dimensions';
 import { isPyramidLike, type FigureReading } from './figureParallels';
-import { areaFromVectorLines, freshPointName, polygonAreaVectorLines, vectorTex, type PolygonLabel } from './helpers';
+import { areaFromVectorLines, freshPointName, nameLabel, polygonAreaVectorLines, vectorTex, type PolygonLabel } from './helpers';
+import { pyramidTrapezoidTraceReading } from './templates/pyramidTrapezoidTraceReading';
+import { tracePyramidReferenceHeight, triangularPyramidReferenceFrame } from './tracePyramidReferenceHeight';
 import type { ConstructionRatios, ConstructionRoute } from './sectionVertexRatios';
 import { segmentCue } from './tracePrimitives';
 import { templateCoordinateSteps } from './templateCoordinates';
@@ -112,37 +113,10 @@ function homotheticContour(
 /** Use just the two area vectors when their components follow from a regular triangular base and one side-ray share. */
 function triangularReferenceVectors(
   input: SolveInput,
-  figure: FigureReading,
-  native: readonly Pt[],
-  reference: readonly Pt[],
   route: ConstructionRoute,
-  definitions: ReadonlyMap<string, PointDef>,
+  frame: NonNullable<ReturnType<typeof triangularPyramidReferenceFrame>>,
 ) {
-  const params = input.scene!.template!.params;
-  if (
-    figure.templateId !== 'pyramid' ||
-    figure.n !== 3 ||
-    reference.length !== 3 ||
-    (params.baseMeasure && params.baseMeasure !== 'side') ||
-    (params.heightMode && params.heightMode !== 'height') ||
-    (params.volumeUnknown && params.volumeUnknown !== 'none')
-  )
-    return null;
-  const base = native.slice(0, 3);
-  const [a, b] = base.filter((point) => reference.some(({ id }) => id === point.id));
-  if (!a || !b) return null;
-  const c = base.find(({ id }) => id !== a.id && id !== b.id)!;
-  const apex = native[3];
-  const k = reference.find(({ id }) => id !== a.id && id !== b.id)!;
-  const def = definitions.get(k.id);
-  const reading = orientedReading(def, apex, c);
-  if (!reading || !isInterior(reading.t) || !vEq(atShare(apex, c, reading.t), k.position)) return null;
-  const side = radSqrt(vLenSq(vSub(b.position, a.position)));
-  const midpoint = vMid(a.position, b.position);
-  const centre = vCentroid(base.map(({ position }) => position));
-  const altitude = radSqrt(vLenSq(vSub(c.position, midpoint)));
-  const height = radSqrt(vLenSq(vSub(apex.position, centre)));
-  if (!side || !altitude || !height) return null;
+  const { a, b, c, k, apex, side, fAt, oAt, median: altitude, height, reading } = frame;
 
   const taken = [...(input.allPoints ?? []), ...route.known.map(({ point }) => point)];
   const named = (position: V3, preferred: readonly string[]): Pt => {
@@ -151,8 +125,8 @@ function triangularReferenceVectors(
     taken.push(point);
     return point;
   };
-  const h = named(midpoint, ['H', 'N']);
-  const o = named(centre, ['O', 'T']);
+  const h = named(fAt, ['H', 'N']);
+  const o = named(oAt, ['O', 'T']);
   const ha = escapeName(h.name);
   const ca = escapeName(o.name);
   const [first, second] = coordinateSymbols(input.scale);
@@ -217,7 +191,7 @@ export function tracePyramidHomotheticArea(
   given: GivenPlane,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-): SolutionStep[] | null {
+): { contour?: SolutionStep; steps: SolutionStep[] } | null {
   if (
     !figure ||
     (!isPyramidLike(figure.templateId) && figure.templateId !== 'tetrahedron') ||
@@ -239,8 +213,11 @@ export function tracePyramidHomotheticArea(
   const original = polygonArea(points).exact;
   const area = original && radMul(radSquare(scale), original);
   if (!area || !expected || !radEq(area, expected)) return null;
+  const frame = triangularPyramidReferenceFrame(input, figure, native, reference, definitions);
+  const altitude = frame && tracePyramidReferenceHeight(input, route, given, native, frame, contour, polygon, labels, expected);
+  if (altitude) return altitude;
 
-  const compact = triangularReferenceVectors(input, figure, native, reference, route, definitions);
+  const compact = frame && triangularReferenceVectors(input, route, frame);
   const operands = compact?.points ?? reference;
   const positions = compact?.positions ?? points;
   const coords = compact?.steps ?? coordinateSteps(input, reference);
@@ -301,30 +278,27 @@ export function tracePyramidHomotheticArea(
     const reading = orientedReading(definitions.get(corners[anchor].id), centre, reference[anchor])!;
     ratioRows.unshift(reading.row.replace(/^t/, proportions[anchor]));
   }
-  return [
-    ...coords,
-    ...areaSteps,
-    {
-      id: 'section-area',
-      title: tr('Площадь сечения при гомотетии'),
-      lines: [
-        ...ratioRows,
-        `S=\\lambda^2\\cdot ${referenceArea},\\quad \\lambda=${radToTex(scale)}`,
-        `S=${valueInContextTex(scale, 'power-base')}^2\\cdot ${valueInContextTex(original, 'factor')}=${radToTex(area)}`,
-      ],
-      note: tr(
-        'Из заданных отношений и долей, найденных при построении, следует, что гомотетия с центром {{0}} переводит многоугольник {{1}} в построенное сечение. Площади относятся как квадрат коэффициента гомотетии.',
-        [displayName(centre.name), referencePlain],
-      ),
-      cues: [
-        ...painting,
-        { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
-        ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
-        pointCue(centre),
-        ...reference.map((point) => segmentCue(centre, point, 'b')),
-      ],
-    },
-  ];
+  const final: SolutionStep = {
+    id: 'section-area',
+    title: tr('Площадь сечения при гомотетии'),
+    lines: [
+      ...ratioRows,
+      `S=\\lambda^2\\cdot ${referenceArea},\\quad \\lambda=${radToTex(scale)}`,
+      `S=${valueInContextTex(scale, 'power-base')}^2\\cdot ${valueInContextTex(original, 'factor')}=${radToTex(area)}`,
+    ],
+    note: tr(
+      'Из заданных отношений и долей, найденных при построении, следует, что гомотетия с центром {{0}} переводит многоугольник {{1}} в построенное сечение. Площади относятся как квадрат коэффициента гомотетии.',
+      [displayName(centre.name), referencePlain],
+    ),
+    cues: [
+      ...painting,
+      { kind: 'polygon', points: [...polygon], color: 'result', filled: true },
+      ...polygon.map((at, index): Cue => ({ kind: 'point', at, label: labels[index].display, color: 'result' })),
+      pointCue(centre),
+      ...reference.map((point) => segmentCue(centre, point, 'b')),
+    ],
+  };
+  return { steps: [...coords, ...areaSteps, final] };
 }
 
 /** The traces give both bases. Only the displacement perpendicular to their direction needs coordinates. */
@@ -335,7 +309,7 @@ export function tracePyramidTrapezoidArea(
   proof: ConstructionRatios,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-): SolutionStep[] | null {
+): { contour?: SolutionStep; steps: SolutionStep[] } | null {
   const params = input.scene?.template?.params;
   const angle = params?.angle;
   if (
@@ -371,6 +345,43 @@ export function tracePyramidTrapezoidArea(
       same(first, polygon[kIndex], polygon[pIndex]) && same(second, c.position, d.position) && radEq(share, reading.t),
   );
   if (!ratio || !vEq(vSub(polygon[kIndex], polygon[pIndex]), vScale(vSub(b.position, a.position), reading.t))) return null;
+  const p = route.known.find(({ point }) => vEq(point.position, polygon[pIndex]));
+  const placement =
+    p &&
+    proof.ratios.find(
+      ({ corner, edge, t }) =>
+        vEq(corner.position, p.point.position) &&
+        same([edge[0].position, edge[1].position], apex.position, d.position) &&
+        radEq(edge[0].id === apex.id ? t : radSub(RAD_ONE, t), reading.t),
+    );
+  const cut = p?.how;
+  const contour =
+    p &&
+    cut?.kind === 'parallel' &&
+    cut.through.id === k.id &&
+    same([cut.on[0].position, cut.on[1].position], apex.position, d.position) &&
+    (same([cut.along[0].position, cut.along[1].position], c.position, d.position) ||
+      same([cut.along[0].position, cut.along[1].position], a.position, b.position)) &&
+    placement &&
+    vEq(atShare(apex, d, reading.t), polygon[pIndex])
+      ? ({
+          id: 'traces-close',
+          ...pyramidTrapezoidTraceReading(
+            [labels[aIndex], labels[bIndex], labels[kIndex], labels[pIndex]],
+            [nameLabel(apex.name), nameLabel(c.name), nameLabel(d.name)],
+            reading.t,
+          ),
+          defines: p.point.name,
+          cues: [
+            { kind: 'polygon', points: [...polygon], color: 'result' },
+            ...[a, b, k, p.point].map((point) => pointCue(point, 'result')),
+            segmentCue(apex, d),
+            segmentCue(c, d, 'aux'),
+            segmentCue(k, p.point, 'result'),
+          ],
+        } satisfies SolutionStep)
+      : undefined;
+  const traceReference = contour?.id ?? ratio.step.id;
   const bottom = vLen(vSub(b.position, a.position));
   const oblique = vLen(vSub(d.position, a.position));
   const frame = templateCoordinateSteps(input, [a]).steps.find(({ id }) => id === 'coordinate-frame');
@@ -380,7 +391,8 @@ export function tracePyramidTrapezoidArea(
   if (!radEq(depth, c.position.y) || !radEq(half, apex.position.y)) return null;
   const height = apex.position.z;
   const complement = radSub(RAD_ONE, reading.t);
-  const yK = radAdd(half, radMul(reading.t, radSub(depth, half)));
+  const diagonalShare = radDiv(radAdd(RAD_ONE, reading.t), radFromInt(2))!;
+  const yK = radMul(diagonalShare, depth);
   const zK = radMul(complement, height);
   if (!radEq(yK, k.position.y) || !radEq(zK, k.position.z)) return null;
   const top = radMul(reading.t, bottom);
@@ -389,10 +401,25 @@ export function tracePyramidTrapezoidArea(
   if (!radEq(area.underRoot, radMul(radSquare(radDiv(radAdd(bottom, top), radFromInt(2))!), crossSectionHeight.underRoot))) return null;
 
   const foot = { x: k.position.x, y: RAD_ZERO, z: RAD_ZERO };
+  const centre = vMid(a.position, c.position);
+  const projected = { ...k.position, z: RAD_ZERO };
+  if (!vEq(atShare(a, c, diagonalShare), projected) || !radEq(vLenSq(vSub(k.position, foot)), crossSectionHeight.underRoot)) return null;
   const extension = beyondEdge({ from: a.position, to: b.position }, foot);
   const namedFoot = native.find(({ position }) => vEq(position, foot));
   const footName =
     namedFoot?.name ?? freshPointName([...(input.allPoints ?? []), ...route.known.map(({ point }) => point)], ['H', 'T', 'F']);
+  const known = [...(input.allPoints ?? []), ...route.known.map(({ point }) => point)];
+  const occupied = [...known, { name: footName }];
+  const knownCentre = known.find(({ position }) => vEq(position, centre));
+  const knownProjection = known.find(({ position }) => vEq(position, projected));
+  const centreName = knownCentre?.name ?? freshPointName(occupied, ['O', 'Q']);
+  const projectionName = knownProjection?.name ?? freshPointName([...occupied, { name: centreName }], ['T', 'U']);
+  const introduced = [...(knownCentre ? [] : [centreName]), ...(knownProjection ? [] : [projectionName])];
+  const o = escapeName(centreName);
+  const t = escapeName(projectionName);
+  const aName = escapeName(a.name);
+  const centrePoint = { id: 'trapezoid-projection-centre', name: centreName, position: centre };
+  const projectionPoint = { id: 'trapezoid-projection-corner', name: projectionName, position: projected };
   const side = (i: number, j: number) => labels[i].tex + labels[j].tex;
   const ab = side(aIndex, bIndex);
   const kp = side(kIndex, pIndex);
@@ -402,18 +429,27 @@ export function tracePyramidTrapezoidArea(
   const s = escapeName(apex.name);
   const cName = escapeName(c.name);
   const dName = escapeName(d.name);
-  const [, y, z] = coordinateSymbols(input.scale);
+  const [x, y, z] = coordinateSymbols(input.scale);
   const transverse = {
     id: 'traces-trapezoid-transverse-coordinates',
     title: tr('Поперечные координаты вершины сечения'),
+    ...(introduced.length ? { definedPoints: introduced.map(displayName) } : {}),
     lines: [
       `${ad}=${radToTex(oblique)},\\quad ${y}_{${cName}}=${y}_{${dName}}=${ad}\\sin ${angle}^\\circ=${radToTex(depth)}`,
-      `${y}_{${s}}=\\dfrac{${y}_{${cName}}}{2}=${radToTex(half)},\\quad ${z}_{${s}}=${radToTex(height)},\\quad ${z}_{${cName}}=0`,
-      `${y}_{${kName}}=${y}_{${s}}+${valueInContextTex(reading.t, 'factor')}\\left(${y}_{${cName}}-${y}_{${s}}\\right)=${radToTex(yK)}`,
-      `${z}_{${kName}}=${valueInContextTex(complement, 'factor')}\\,${z}_{${s}}=${radToTex(zK)}`,
+      `\\dfrac{${o}${t}}{${o}${cName}}=\\dfrac{${s}${kName}}{${s}${cName}}=${radToTex(reading.t)},\\quad ${s}${o}=${radToTex(height)}`,
+      `\\dfrac{${aName}${t}}{${aName}${cName}}=\\dfrac{${aName}${o}}{${aName}${cName}}+\\dfrac{${o}${t}}{${o}${cName}}\\cdot\\dfrac{${o}${cName}}{${aName}${cName}}=\\tfrac12+${valueInContextTex(reading.t, 'factor')}\\cdot\\tfrac12=${radToTex(diagonalShare)}`,
+      `${y}_{${kName}}=${y}_{${t}}=${valueInContextTex(diagonalShare, 'factor')}\\,${y}_{${cName}}=${radToTex(yK)},\\quad ${z}_{${kName}}=${valueInContextTex(complement, 'factor')}\\cdot ${s}${o}=${radToTex(zK)}`,
     ],
     note: tr(
-      'Проекция вершины пирамиды — середина диагонали основания. По доле на боковом ребре вычисляем только координаты поперёк оснований трапеции.',
+      'Обозначим через {{0}} и {{1}} проекции {{2}} и {{3}} на основание. {{0}} — середина диагонали {{4}}. Ортогональная проекция сохраняет долю на ребре, поэтому {{1}} лежит между {{0}} и {{5}}.',
+      [
+        displayName(centreName),
+        displayName(projectionName),
+        displayName(apex.name),
+        displayName(k.name),
+        displayName(a.name) + displayName(c.name),
+        displayName(c.name),
+      ],
     ),
     cues: [
       ...frame.cues,
@@ -422,21 +458,33 @@ export function tracePyramidTrapezoidArea(
       segmentCue(apex, c),
       pointCue(c),
       pointCue(k, 'result'),
+      pointCue(centrePoint),
+      pointCue(projectionPoint, 'result'),
+      segmentCue(a, c),
+      segmentCue(apex, centrePoint, 'aux'),
+      segmentCue(k, projectionPoint, 'b'),
     ],
-    dependsOn: [`traces-${frame.id}`, ratio.step.id],
+    dependsOn: [`traces-${frame.id}`, traceReference],
   } satisfies SolutionStep;
   const footTex = escapeName(footName);
   const metric = {
     id: 'section-area',
     title: tr('Площадь трапеции'),
     lines: [
+      `${footTex}\\in\\overleftrightarrow{${ab}},\\quad ${kName}${footTex}\\perp ${ab}`,
+      `${kName}${t}\\perp ${t}${footTex},\\quad ${t}${footTex}=${y}_{${kName}},\\quad ${kName}${t}=${z}_{${kName}}`,
+      `${kName}${footTex}=\\sqrt{${t}${footTex}^2+${kName}${t}^2}=${crossSectionHeight.tex}`,
       `${ab}=${cd}=${radToTex(bottom)},\\quad ${kp}=${valueInContextTex(reading.t, 'factor')}\\,${cd}=${radToTex(top)}`,
-      `${footTex}\\in Ox,\\quad ${kName}${footTex}\\perp Ox`,
-      `${kName}${footTex}=\\sqrt{${y}_{${kName}}^2+${z}_{${kName}}^2}=${crossSectionHeight.tex}`,
       `S=\\dfrac{${radToTex(bottom)}+${radToTex(top)}}2\\cdot ${valueInContextTex(crossSectionHeight, 'factor')}=${area.tex}`,
     ],
     note: tr(
-      'Стороны параллелограмма равны попарно, а длину второго основания даёт подобие при построении. Расстояние от его вершины до Ox — высота трапеции.',
+      'Высота трапеции — перпендикуляр {{0}} к прямой {{1}}. Его горизонтальная составляющая равна {{2}}, вертикальная — {{3}}. По теореме Пифагора находим высоту и умножаем её на полусумму оснований.',
+      [
+        displayName(k.name) + displayName(footName),
+        displayName(a.name) + displayName(b.name),
+        displayName(projectionName) + displayName(footName),
+        displayName(k.name) + displayName(projectionName),
+      ],
     ),
     ...(namedFoot ? {} : { defines: footName }),
     cues: [
@@ -464,22 +512,34 @@ export function tracePyramidTrapezoidArea(
           ]
         : []),
       { kind: 'segment', from: k.position, to: foot, label: displayName(k.name) + displayName(footName), color: 'b' },
+      { kind: 'segment', from: k.position, to: projected, color: 'aux', dashed: true },
+      { kind: 'segment', from: projected, to: foot, color: 'aux' },
+      pointCue(projectionPoint),
       { kind: 'point', at: foot, label: displayName(footName), color: 'b' },
       { kind: 'angle', at: foot, toward1: vEq(foot, a.position) ? b.position : a.position, toward2: k.position, color: 'b' },
+      { kind: 'angle', at: projected, toward1: foot, toward2: k.position, color: 'aux' },
     ],
-    dependsOn: [transverse.id, ratio.step.id],
+    dependsOn: [transverse.id, traceReference],
   } satisfies SolutionStep;
   if ([transverse, metric].some(({ lines }) => physicalRows(lines) > STEP_ROW_LIMIT)) return null;
-  return [
-    {
-      ...frame,
-      id: `traces-${frame.id}`,
-      note: tr(
-        'Выбираем Ox вдоль {{0}}, а Oz перпендикулярно основанию пирамиды. Остальные две координаты дадут расстояние между параллельными основаниями построенной трапеции.',
-        [displayName(a.name) + displayName(b.name)],
-      ),
-    },
-    transverse,
-    metric,
-  ];
+  return {
+    contour,
+    steps: [
+      {
+        ...frame,
+        id: `traces-${frame.id}`,
+        lines: [
+          `${aName}=(0;0;0),\\quad \\vec e_{${x}}\\uparrow\\uparrow\\overrightarrow{${ab}}`,
+          `\\vec e_{${x}}\\perp\\vec e_{${y}},\\quad \\vec e_{${z}}\\perp (${aName}${escapeName(b.name)}${cName}${dName})`,
+          `|\\vec e_{${x}}|=|\\vec e_{${y}}|=|\\vec e_{${z}}|=1`,
+        ],
+        note: tr(
+          'Начало координат — {{0}}. Ось {{1}} направлена вдоль {{2}}, ось {{3}} перпендикулярна основанию и направлена к вершине. Две поперечные координаты задают расстояние между основаниями трапеции.',
+          [displayName(a.name), x, displayName(a.name) + displayName(b.name), z],
+        ),
+      },
+      transverse,
+      metric,
+    ],
+  };
 }

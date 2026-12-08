@@ -2,9 +2,9 @@
  * Which rules are general-purpose tools and which tool class each belongs to: the one table that the teaching objective
  * (the presence price), the search agenda (structure first) and the optimality gate (`bench/optimality.ts`) read.
  *
- * A general-purpose tool is an argument that works on any triangle or point, so a teacher uses it only when no
- * structure of the figure gives a shorter way: the law of cosines, Heron, the converse of Pythagoras, Stewart-type
- * length bookkeeping, scaling a distance along a line. Every rule absent from the table is a structural step.
+ * A general-purpose tool is an argument that works on any admissible input. A teacher uses it when the figure gives
+ * no shorter route. Examples include the law of cosines, Heron's formula, Stewart-type lengths and the tetrahedron
+ * formula in terms of opposite edges. Every rule absent from the table is a structural step.
  * A class carries the vocabulary of the textbook routes (`bench/textbook-routes.json`): a route that names one of the
  * class's `routeTools` is allowed to use the class.
  */
@@ -17,6 +17,7 @@ const GENERAL_TOOL_CLASSES = {
   'translation-length': { routeTools: ['median-formula'], priced: true, deferred: true },
   'affine-length': { routeTools: ['median-formula'], priced: true, deferred: true },
   'share-scale': { routeTools: ['similarity', 'intercept-theorem'], priced: true, deferred: true },
+  'opposite-edge-volume': { routeTools: ['volume-method', 'volume-formula'], priced: true, deferred: false },
   /** The volume method's own step: not priced or deferred (it is the method), but a route must name the volume method. */
   'volume-method': { routeTools: ['volume-method', 'volume-formula'], priced: false, deferred: false },
 } as const satisfies Record<string, GeneralToolClassSpec>;
@@ -41,7 +42,7 @@ export const RULE_TOOL_CLASS: Readonly<Partial<Record<RuleId, GeneralToolClass>>
   'metric.foot-line-lengths': 'affine-length',
   'distance.share-scale': 'share-scale',
   'distance.from-volume': 'volume-method',
-  'distance.lines-volume': 'volume-method',
+  'distance.lines-volume': 'opposite-edge-volume',
 });
 
 /** The class of a general-purpose rule, or undefined for a structural one. */

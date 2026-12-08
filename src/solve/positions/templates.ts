@@ -7,7 +7,7 @@ import { buildRenderPlan } from '../claim/render';
 import { renderSemanticProof } from '../claim/semanticPublication';
 import type { ProofSnapshot, RenderPlan, ReplayedProof, RuleRegistry } from '../claim/types';
 import { concurrencyAnswer } from '../claims';
-import { positionAnswer } from '../lineMeeting';
+import { diagonalMeetingAnswer, positionAnswer } from '../lineMeeting';
 import { withDistinctTitles } from '../restatedLines';
 import type { Solution } from '../types';
 import { positionRenderPolicy } from './renderPolicy';
@@ -74,34 +74,41 @@ export function renderPositionSolution(
     ));
   } else {
     if (root.kind !== 'line-position') throw new Error('Uncovered position verdict');
-    if (root.value === 'intersecting' && snapshot.points[root.point]?.origin !== 'auxiliary') {
-      // The scene names the common point, so the verdict is the same sentence the coordinate argument prints.
+    if (root.value === 'intersecting') {
       questionText = tr('Взаимное расположение прямых {{0}} и {{1}}', [label(question.first), label(question.second)]);
-      answerText = tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}', [
-        label(question.first),
-        label(question.second),
-        label([root.point]),
-      ]);
-      answerTex = `${tex(question.first)}\\cap ${tex(question.second)}=${tex([root.point])}`;
-    } else if (root.value === 'intersecting') {
-      const division = proof.applications
-        .flatMap((app) => app.outputs)
-        .find(
-          (claim) =>
-            claim.kind === 'division' &&
-            claim.point === root.point &&
-            stableKey(canonicalLine([claim.a, claim.b])) === stableKey(canonicalLine(question.first)),
-        );
-      if (!division || division.kind !== 'division') throw new Error('Intersection lacks its retained diagonal division');
-      const share = division.a === question.first[0] ? division.t : radSub(RAD_ONE, division.t);
-      questionText = tr('Взаимное расположение прямых {{0}} и {{1}}', [label(question.first), label(question.second)]);
-      answerText = tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}} — {{3}}', [
-        label(question.first),
-        label(question.second),
-        label([root.point]),
-        tr('на отрезке {{0}}', [label(question.first)]),
-      ]);
-      answerTex = `${tex(question.first)}\\cap ${tex(question.second)}=${tex([root.point])},\\quad \\overrightarrow{${tex([question.first[0], root.point])}}=${radToTex(share)}\\,\\overrightarrow{${tex(question.first)}}`;
+      const [a, b] = question.first;
+      const [c, d] = question.second;
+      const common = point(root.point);
+      const center = diagonalMeetingAnswer([point(a), point(b)], [point(c), point(d)], common.position, common.name, () => snapshot.figure);
+      if (center) {
+        answerText = center.text;
+        answerTex = center.tex;
+      } else if (snapshot.points[root.point]?.origin !== 'auxiliary') {
+        answerText = tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}', [
+          label(question.first),
+          label(question.second),
+          label([root.point]),
+        ]);
+        answerTex = `${tex(question.first)}\\cap ${tex(question.second)}=${tex([root.point])}`;
+      } else {
+        const division = proof.applications
+          .flatMap((app) => app.outputs)
+          .find(
+            (claim) =>
+              claim.kind === 'division' &&
+              claim.point === root.point &&
+              stableKey(canonicalLine([claim.a, claim.b])) === stableKey(canonicalLine(question.first)),
+          );
+        if (!division || division.kind !== 'division') throw new Error('Intersection lacks its retained diagonal division');
+        const share = division.a === a ? division.t : radSub(RAD_ONE, division.t);
+        answerText = tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}} — {{3}}', [
+          label(question.first),
+          label(question.second),
+          label([root.point]),
+          tr('на отрезке {{0}}', [label(question.first)]),
+        ]);
+        answerTex = `${tex(question.first)}\\cap ${tex(question.second)}=${tex([root.point])},\\quad \\overrightarrow{${tex([a, root.point])}}=${radToTex(share)}\\,\\overrightarrow{${tex(question.first)}}`;
+      }
     } else {
       const answer =
         root.value === 'skew'

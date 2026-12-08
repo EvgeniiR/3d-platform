@@ -1,4 +1,6 @@
 import { radEq, type Rad } from '../../math/rad';
+import { isoscelesTrapezoidRoles } from '../rules/isoscelesTrapezoidAltitude';
+import { sameLine } from '../rules/pilotIncidence';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
 import type { LineRef, Triple } from './types';
 
@@ -17,6 +19,28 @@ export function congruentSolidDiagonals(
       readonly legs: readonly [readonly [LineRef, LineRef], readonly [LineRef, LineRef]];
     }
   >();
+  const diagonal = (inference: SemanticInference, [first, second]: LineRef) => {
+    const side = inference.premises.find(({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, [first, second]));
+    const theorem = side && inferences.get(side.evidence.app);
+    if (theorem?.binding.kind !== 'metric.pythagoras') return;
+    const { at } = theorem.binding;
+    const normal = theorem.premises.find(({ claim }) => claim.kind === 'orthogonal-directions');
+    const direction = normal && inferences.get(normal.evidence.app);
+    if (direction?.binding.kind !== 'perpendicular.plane-direction') return;
+    const prism = direction.premises.find(({ claim }) => claim.kind === 'line-perp-plane');
+    if (!prism || inferences.get(prism.evidence.app)?.binding.kind !== 'definition.prism') return;
+    const found = direction.binding;
+    const legEnd = (segment: LineRef) => segment.includes(at) && segment.find((id) => id !== at && (id === first || id === second));
+    const vertical = legEnd(found.normal),
+      horizontal = legEnd(found.line);
+    if (!vertical || !horizontal || vertical === horizontal) return;
+    const from = (segment: LineRef) =>
+      theorem.premises.find(({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, segment))?.claim;
+    const edge = from(found.normal);
+    const base = from(found.line);
+    if (edge?.kind !== 'length-sq' || base?.kind !== 'length-sq') return;
+    return { owner: theorem.owner, triangle: [first, at, second] as const, side: [first, second] as const, edge, base };
+  };
   for (const inference of inferences.values()) {
     const triangle = inference.binding;
     const roles =
@@ -29,47 +53,23 @@ export function congruentSolidDiagonals(
             : triangle.kind === 'angle.cosine'
               ? [triangle.at, triangle.a, triangle.b].map((apex, _, vertices) => [apex, ...vertices.filter((vertex) => vertex !== apex)])
               : [];
-    for (const [apex, firstEnd, secondEnd] of roles) {
-      const diagonal = (endpoint: string) => {
-        const side = inference.premises.find(
-          ({ claim }) => claim.kind === 'length-sq' && claim.segment.includes(endpoint) && claim.segment.includes(apex),
-        );
-        const theorem = side && inferences.get(side.evidence.app);
-        if (!theorem || theorem.binding.kind !== 'metric.pythagoras') return;
-        const { at } = theorem.binding;
-        const normal = theorem.premises.find(({ claim }) => claim.kind === 'orthogonal-directions');
-        const direction = normal && inferences.get(normal.evidence.app);
-        if (direction?.binding.kind !== 'perpendicular.plane-direction') return;
-        const prism = direction.premises.find(({ claim }) => claim.kind === 'line-perp-plane');
-        if (!prism || inferences.get(prism.evidence.app)?.binding.kind !== 'definition.prism') return;
-        const found = direction.binding;
-        const ends = [apex, endpoint];
-        const legEnd = (segment: LineRef) => segment.includes(at) && segment.find((id) => id !== at && ends.includes(id));
-        const vertical = legEnd(found.normal),
-          horizontal = legEnd(found.line);
-        if (!vertical || !horizontal || vertical === horizontal) return;
-        const from = (segment: LineRef) =>
-          theorem.premises
-            .map(({ claim }) => claim)
-            .find((claim) => claim.kind === 'length-sq' && segment.every((id) => claim.segment.includes(id)));
-        const edge = from(found.normal);
-        const base = from(found.line);
-        if (edge?.kind !== 'length-sq' || base?.kind !== 'length-sq') return;
-        return { owner: theorem.owner, at, endpoint, edge, base };
-      };
-      const left = diagonal(firstEnd);
-      const right = diagonal(secondEnd);
+    const comparisons: (readonly [LineRef, LineRef])[] = roles.map(([apex, first, second]) => [
+      [first, apex],
+      [second, apex],
+    ]);
+    const trapezoid = triangle.kind === 'metric.isosceles-trapezoid-altitude' && isoscelesTrapezoidRoles(triangle);
+    if (trapezoid) comparisons.push(trapezoid.legs);
+    for (const [firstSide, secondSide] of comparisons) {
+      const left = diagonal(inference, firstSide);
+      const right = diagonal(inference, secondSide);
       if (!left || !right || !radEq(left.edge.value, right.edge.value) || !radEq(left.base.value, right.base.value)) continue;
       const leftIndex = order.get(left.owner);
       const rightIndex = order.get(right.owner);
       if (leftIndex === undefined || rightIndex === undefined) continue;
       const [first, second] = leftIndex < rightIndex ? [left, right] : [right, left];
       pairs.set(second.owner, {
-        representative: [first.endpoint, apex],
-        triangles: [
-          [first.endpoint, first.at, apex],
-          [second.endpoint, second.at, apex],
-        ],
+        representative: first.side,
+        triangles: [first.triangle, second.triangle],
         legs: [
           [first.edge.segment, second.edge.segment],
           [first.base.segment, second.base.segment],

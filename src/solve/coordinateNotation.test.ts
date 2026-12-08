@@ -101,6 +101,50 @@ describe('the plane equation and the distance to it', () => {
   });
 });
 
+describe('angles between lateral face diagonals of a regular prism', () => {
+  it.each([
+    { n: '3', a: '5', h: '6', l1: ['C', 'A1'], l2: ['A', 'B1'], angle: '120', cosine: '\\dfrac{47}{122}' },
+    { n: '6', a: '6', h: '5', l1: ['F', 'A1'], l2: ['B1', 'C'], angle: '120', cosine: '\\dfrac{43}{61}' },
+    { n: '4', a: '3', h: '3', l1: ['A', 'B1'], l2: ['C', 'D1'], angle: '180', cosine: '0' },
+  ])('uses the base directions and signed lateral components of a $n-sided prism', ({ n, a, h, l1, l2, angle, cosine }) => {
+    const renamed = new Map([
+      ['A1', 'R2'],
+      ['B1', 'Q2'],
+      ['C', 'M'],
+      ['F', 'T'],
+    ]);
+    const original = templateScene('prism', { n, a, h, origin: 'center' });
+    const scene = { ...original, points: original.points.map((p) => ({ ...p, name: renamed.get(p.id) ?? p.name })) };
+    const kind = 'angle-lines';
+    const input = assembleSolveInput({ scene, taskKind: kind, slots: { l1, l2 } });
+    const result = solve(kind, { ...input, method: 'coordinate' });
+    const general = solve(kind, { ...input, scene: undefined, method: 'coordinate' });
+    if (!result.ok || !general.ok) throw Error('Expected both exact vector derivations');
+    expect(result.solution.answerTex).toBe(general.solution.answerTex);
+    expect(result.solution.steps.map(({ id }) => id)).toEqual([
+      'direction-vectors',
+      'dot-product',
+      ...(cosine === '0' ? [] : ['cos-angle']),
+    ]);
+    expect(result.solution.steps[0].lines.some((line) => line.includes(`=${angle}^\\circ`))).toBe(true);
+    expect(result.solution.steps[0].lines[0]).toContain(l1.includes('A1') ? 'R_{2}' : 'Q_{2}');
+    const last = result.solution.steps.at(-1)!.lines.join(' ');
+    expect(last).toContain(cosine === '0' ? '\\varphi=90^\\circ' : `=${cosine}`);
+  });
+
+  it('derives a base side from the given circumradius before substituting it into the vector product', () => {
+    const scene = templateScene('prism', { n: '6', baseMeasure: 'circumradius', baseCircumradius: '7', h: '4' });
+    const kind = 'angle-lines';
+    const input = assembleSolveInput({ scene, taskKind: kind, slots: { l1: ['A', 'B1'], l2: ['B', 'C1'] } });
+    const result = solve(kind, { ...input, method: 'coordinate' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.steps[0].id).toBe('template-given-base-side');
+    expect(result.solution.steps[0].lines).toContain('R=7,\\quad\\ell=2R\\sin 30^\\circ=7');
+    expect(result.solution.steps[1].id).toBe('direction-vectors');
+    expect(result.solution.steps.at(-1)?.lines.join(' ')).toContain('=\\dfrac{81}{130}');
+  });
+});
+
 describe('the area steps', () => {
   it('call the cross product a cross product', () => {
     const task = LIBRARY.find((task) => task.id === 'cube-section-hexagon')!;

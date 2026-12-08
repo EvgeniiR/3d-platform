@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import katex from 'katex';
 import { setAppLocale } from '../i18n/locale';
 import { radDiv, radFromInt } from '../math/rad';
+import { addPoint } from '../model/sceneObjects';
 import { LIBRARY, loadLibraryTask, type LibraryTask } from '../tasks/library';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { templateScene } from '../test/scenes';
 import { replay } from './claim/replay';
 import { freezeSnapshot } from './claim/identity';
 import * as traceContinuation from './traceSchoolContinuation';
@@ -42,6 +44,81 @@ function retained(id: string, value: SolveInput) {
   return { trace, meeting: { id: 'trace-K', name: 'K', position: meeting.point } };
 }
 describe('checked measurement after a retained trace', () => {
+  it('uses the reflected trace and trapezoid in a nonrectangular parallelepiped', () => {
+    const added = addPoint(
+      templateScene('parallelepiped', { a: '7/2', b: '4', angle: '60', h: '5', foot: 'A' }),
+      { name: 'M', role: 'aux', def: { kind: 'on-line', a: 'D', b: 'D1', t: '2/5' } },
+    );
+    const taskKind = 'segment-plane-ratio';
+    const value = assembleSolveInput({
+      scene: added.scene,
+      taskKind,
+      slots: { plane: ['C', 'B1', 'A'], from: ['B'], to: [added.id] },
+    });
+    const result = solve(taskKind, { ...value, method: 'synthetic' });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof')
+      throw Error(`Expected a checked reflected trace: ${JSON.stringify(result.search)}`);
+    // In the diagonal parallelogram the two parallel sides of the crossing trapezoid
+    // have lengths one lateral edge and 1 + 2/5 of that edge.
+    expect(result.solution.answerTex).toMatch(/= 5:7$/);
+    expect(result.diagnostics.proof.applications.map(({ rule }) => rule)).toEqual(
+      expect.arrayContaining(['definition.general-extrusion', 'section.diagonal-midpoints', 'section.triangle-scale']),
+    );
+    expect(result.solution.steps.map(({ title }) => title)).toContain('Подобие по параллельным основаниям трапеции');
+    expect(result.diagnostics.derivation?.gaps).toEqual([]);
+  });
+  it('reads the ratio where a retained trace crosses another median of its carrier triangle', () => {
+    for (const [a, reversed, method] of [
+      ['5', false, 'synthetic'],
+      ['7/2', true, 'traces'],
+    ] as const) {
+      let scene = templateScene('tetrahedron', { a });
+      scene = addPoint(scene, { name: 'R', role: 'aux', def: { kind: 'midpoint', a: 'C', b: 'B' } }).scene;
+      scene = addPoint(scene, { name: 'T', role: 'aux', def: { kind: 'midpoint', a: 'D', b: 'B' } }).scene;
+      const taskKind = 'segment-plane-ratio';
+      const input = assembleSolveInput({
+        scene,
+        taskKind,
+        slots: {
+          from: [reversed ? 'T' : 'C'],
+          to: [reversed ? 'C' : 'T'],
+          plane: reversed ? ['R', 'A', 'D'] : ['A', 'D', 'R'],
+        },
+      });
+      const outcome = solve(taskKind, { ...input, method });
+      if (!outcome.ok) throw Error(`Expected a checked median proof (${method}): ${JSON.stringify(outcome.search)}`);
+      if (outcome.diagnostics?.kind !== 'semantic-proof')
+        throw Error(`Expected a checked median proof (${method}): ${outcome.diagnostics?.kind}`);
+      expect(outcome.solution.answerTex).toMatch(reversed ? /= 1:2$/ : /= 2:1$/);
+      expect(outcome.diagnostics.proof.applications.some(({ rule }) => rule === 'centre.medians-cross')).toBe(true);
+      expect(outcome.diagnostics.proof.applications.some(({ rule }) => rule === 'section.menelaus')).toBe(false);
+      expect(outcome.diagnostics.derivation?.gaps).toEqual([]);
+    }
+  });
+  it.each(['synthetic', 'traces'] as const)('widens a median share over the whole diagonal of an auxiliary parallelogram in %s', (method) => {
+    const { input: value } = input('supplement1-box-plane-a1dc1', (task) => ({
+      ...task,
+      template: { id: 'box', params: { a: '7/2', b: '6', c: '3' } },
+      slots: { plane: ['C1', 'D', 'A1'], from: ['D1'], to: ['B'] },
+    }));
+    const result = solve('segment-plane-ratio', { ...value, method });
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error(`Expected a checked diagonal ratio: ${JSON.stringify(result.search)}`);
+    expect(result.solution.answerTex).toMatch(/= 1:2$/);
+    const { applications } = result.diagnostics.proof;
+    const rules = applications.map(({ rule }) => rule);
+    expect(rules.filter((rule) => rule === 'section.diagonal-midpoints')).toHaveLength(2);
+    expect(rules).toContain('centre.medians-cross');
+    expect(rules).not.toContain('section.menelaus');
+    const diagonal = applications.find(({ binding }) =>
+      binding.kind === 'section.diagonal-midpoints' &&
+      applications.some((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(binding.point)),
+    );
+    if (diagonal?.binding.kind !== 'section.diagonal-midpoints') throw Error('Expected the proved intersection of the diagonals');
+    const point = diagonal.binding.point;
+    const meet = applications.find((app) => app.rule === 'construction.line-intersection' && app.introduces.includes(point));
+    expect(meet?.premises.some(({ app }) => applications.some((proof) => proof.id === app && proof.rule === 'section.transversal-nonparallel'))).toBe(true);
+    expect(result.diagnostics.derivation?.gaps).toEqual([]);
+  });
   it.each([tetra, box])('proves %s with its original X/K and independently replays', (id) => {
     const { task, input: value } = input(id),
       kind = task.kind as 'segment-plane-ratio' | 'segment-plane-length';
@@ -314,7 +391,13 @@ describe('checked measurement after a retained trace', () => {
       for (const line of lines) expect(() => katex.renderToString(line, { throwOnError: true }), line).not.toThrow();
       expect(lines.join(' ')).not.toMatch(/k_\{|\\overrightarrow/);
       expect(notes).toMatch(locale === 'ru' ? /в секущей плоскости/ : /in the cutting plane/);
-      expect(lines.filter((line) => line.includes('\\subset')).length).toBe(id === chain ? 3 : 1);
+      if (id === chain) {
+        const contained = locale === 'ru' ? /Эта прямая лежит в секущей плоскости/g : /This line lies in the cutting plane/g;
+        expect(notes.match(contained)).toHaveLength(3);
+        expect(lines.filter((line) => line.includes('\\parallel') && line.includes('\\in['))).toHaveLength(3);
+      } else {
+        expect(lines.filter((line) => line.includes('\\subset'))).toHaveLength(1);
+      }
       expect(result.solution.answerTex).toBe(id === chain ? 'BM:MC = 1:2' : 'BK = 5');
     }
   });

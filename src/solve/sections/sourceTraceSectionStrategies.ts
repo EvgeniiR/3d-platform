@@ -1,6 +1,7 @@
 import { hexagonalPrismMidlevelBoundary } from './hexagonalPrismMidlevelBoundary';
 import { interiorMidpointTrace } from './interiorMidpointTrace';
 import { extendSectionTraceRightTriangle } from './sectionTraceRightTriangle';
+import { extendCornerCutAltitude } from './sourceCornerCutAltitude';
 import { extendNativeDiagonalRightAngle, extendSectionTraceVertexRightTriangle } from './sectionTraceVertexRightTriangle';
 import { extendParallelChordTrace } from './sourceParallelChordTrace';
 import { extendMidpointCentreTrace, extendOppositeMidpointTrace } from './sourceCentralMidpointClosure';
@@ -18,6 +19,7 @@ import { vEq } from '../../math/vec3';
 import { canonicalLine, stableKey } from '../claim/identity';
 import { planeAnchors } from '../claim/planes';
 import { resolvePoint } from '../claim/truth';
+import { pyramidDiameterMirrors } from '../rules/figureReflections';
 import { sectionBoundaryInventory } from '../rules/sectionBoundaryInventory';
 import { SECTION_AUTHORITY } from '../rules/sectionSources';
 import { TraceBoundaryBuilder } from './traceBoundaryBuilder';
@@ -29,8 +31,12 @@ import { translatedChordBoundary } from './translatedChordBoundary';
 import { centralDiagonalBoundary } from './centralDiagonalBoundary';
 import { extendNativePrismProjection, extendPrismSectionLengths, nativeBaseTracePair } from './sourcePrismSectionLengths';
 import { extendParallelBaseAltitude } from './sourceParallelBaseAltitude';
+import { extendRightPrismTrapezoid } from './sourceRightPrismTrapezoid';
 import { extendAxisSectionAltitude } from './sourceAxisSectionAltitude';
 import { extendBaseMidlineProjection } from './sourceBaseMidlineProjection';
+import { homotheticBaseBoundary } from './homotheticBaseBoundary';
+import { extendPyramidReflection } from './sourcePyramidReflection';
+import type { Triple } from '../claim/types';
 
 const MAX_BOUNDARY_STATES = 128;
 const MAX_BOUNDARY_PLANS = 3;
@@ -44,16 +50,20 @@ export interface SectionBoundaryGenerationOptions {
   maxAuxiliaries?: number;
   spend?: () => boolean;
   parallelCuts?: boolean;
+  homotheticBase?: (proposal: SectionBoundaryProposal) => boolean;
   hexagonalPrismMidlevel?: (proposal: SectionBoundaryProposal) => boolean;
   interiorMidpointTrace?: (proposal: SectionBoundaryProposal) => boolean;
   translatedChords?: boolean;
   centralDiagonal?: (proposal: SectionBoundaryProposal) => boolean;
   rightTriangle?: boolean;
+  cornerCutAltitude?: boolean;
   nativeRightAngle?: boolean;
   prismLateralLengths?: boolean;
   parallelBaseAltitude?: boolean;
+  rightPrismTrapezoid?: boolean;
   axisSectionAltitude?: boolean;
   baseMidlineProjection?: boolean;
+  reflectedCuts?: (carrier: Triple) => boolean;
 }
 export interface SectionBoundaryGeneration {
   readonly plans: readonly SectionBoundaryProposal[];
@@ -106,6 +116,7 @@ export function* sourceTraceSectionBoundaryCursor(
   const retainedInventory = sectionBoundaryInventory(base);
   if (!retainedInventory) return empty;
   const inventory = { ...retainedInventory, auxiliaries: limits.auxiliaries };
+  const reflections = options.reflectedCuts ? pyramidDiameterMirrors(base.figure) : [];
   const complete: SectionBoundaryProposal[] = [];
   const seen = new Set<string>();
   const prismTrace =
@@ -120,6 +131,22 @@ export function* sourceTraceSectionBoundaryCursor(
     candidateCapHit = false,
     auxiliaryCapHit = false,
     stopped = false;
+  if (options.homotheticBase && limits.plans > 0 && limits.states > 0 && limits.transitionAlternatives > 0) {
+    while (options.spend && !options.spend()) {
+      if (yield { kind: 'checkpoint' }) return { ...empty, stats: { ...empty.stats, capHit: true, reason: 'states' } };
+    }
+    try {
+      const proposal = homotheticBaseBoundary(input, inventory);
+      if (proposal && options.homotheticBase(proposal)) {
+        states++;
+        generated++;
+        complete.push(proposal);
+        yield { kind: 'proposal', proposal };
+      }
+    } catch {
+      // The ordinary face walk remains available when the equal-share construction is unsupported.
+    }
+  }
   const prismMidlevel = base.figure?.kind === 'regular-prism' && base.figure.bottom.length === 6 && options.hexagonalPrismMidlevel;
   const midpointTrace = prismMidlevel
     ? { construct: hexagonalPrismMidlevelBoundary, accepts: prismMidlevel }
@@ -176,6 +203,8 @@ export function* sourceTraceSectionBoundaryCursor(
   }
   const advance = (g: TraceBoundaryBuilder, known: ReadonlySet<string>, [kind, index]: Transition, candidateInventory = inventory) => {
     switch (kind) {
+      case 16:
+        return options.reflectedCuts ? extendPyramidReflection(g, known, candidateInventory, reflections, options.reflectedCuts, index) : null;
       case 15:
         return prismTrace && lowerCorners(g) === prismTrace.lower.length
           ? extendParallelogramDirectionTrace(g, known, candidateInventory, index, prismTrace.accepts)
@@ -264,12 +293,15 @@ export function* sourceTraceSectionBoundaryCursor(
       if (cycle.every(Boolean) && g.goals.length === inventory.goalCorners) {
         const cycles = [cycle, ...(stableKey(authored) === stableKey(cycle) ? [] : [authored])];
         for (const named of cycles) {
+          if (options.cornerCutAltitude)
+            extendCornerCutAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
           if (options.baseMidlineProjection)
             extendBaseMidlineProjection(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
           if (options.axisSectionAltitude)
             extendAxisSectionAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
           if (options.parallelBaseAltitude)
             extendParallelBaseAltitude(g, named as string[], inventory.auxiliaries - Object.keys(g.s.auxiliaries).length + g.goals.length);
+          if (options.rightPrismTrapezoid) extendRightPrismTrapezoid(g, named as string[]);
           if (options.prismLateralLengths) {
             extendPrismSectionLengths(g, named as string[]);
             extendNativePrismProjection(g, named as string[]);
@@ -288,6 +320,7 @@ export function* sourceTraceSectionBoundaryCursor(
       const children: Pending[] = [];
       const targets = new Set<string>();
       const ordinary = [...Array.from({ length: base.figure?.kind === 'box' ? 14 : 12 }, (_unused, index) => index), 14];
+      if (reflections.length) ordinary.unshift(16);
       for (const kind of prismTrace ? [15, ...ordinary] : ordinary)
         for (let index = 0; index <= limits.transitionAlternatives; index++) {
           while (options.spend && !options.spend()) {

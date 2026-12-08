@@ -5,6 +5,7 @@ import { holds } from '../claim/truth';
 import type { Cycle, LineRef, Square } from '../claim/types';
 import { lengthDemand } from '../planning/metricDemands';
 import { figureStructure } from '../planning/structure/figureStructure';
+import { sameLine } from '../rules/pilotIncidence';
 import { contained, member, on, parallel, type Division, type TraceBoundaryBuilder } from './traceBoundaryBuilder';
 
 const HALF = parseExact('1/2');
@@ -24,6 +25,21 @@ function proveAltitude(g: TraceBoundaryBuilder, cycle: Square, ring: Square, hin
   const base = g.facePlane(ring);
   const triple = g.s.planes[base];
   if (!('triple' in triple)) return;
+
+  // Reuse the two original directions of the face trace when opening the area calculation.
+  const trace = g.events.find((event) => event.kind === 'parallel' && sameLine([event.through, event.target], upper));
+  if (
+    trace?.kind === 'parallel' &&
+    !sameLine(trace.along, hinge) &&
+    g.s.demands.some(
+      ({ binding }) =>
+        binding.kind === 'section.direction-transfer' &&
+        binding.plane === g.question.plane &&
+        sameLine(binding.line, trace.along) &&
+        sameLine(binding.reference, hinge),
+    )
+  )
+    g.transitive(hinge, trace.along, upper);
 
   const o = g.s.addAux({ kind: 'midpoint', a, b: c }, 'O');
   const projection = g.s.addAux({ kind: 'foot-plane', point: k, plane: triple.triple }, 'T');

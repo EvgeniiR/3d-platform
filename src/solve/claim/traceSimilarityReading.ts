@@ -83,7 +83,7 @@ function directParallelRatio(
     title: tr('Отношение частей отрезка {{0}}', [plain(drawing.carrier)]),
     note: strict
       ? tr(
-          'Пусть α — секущая плоскость. В треугольнике {{0}} параллель к {{1}} через {{2}} даёт {{3}} и лежит в α. Вершина {{4}} лежит на {{1}}, которая параллельна α, поэтому {{3}} — единственное пересечение {{5}} с α. Доли равны по подобию.',
+          'Пусть α — секущая плоскость. Прямая {{1}} параллельна α. Параллель к ней через точку {{2}} плоскости α лежит в α и пересекает сторону {{5}} треугольника {{0}} в точке {{3}}. Вершина {{4}} лежит на {{1}} вне α, поэтому пересечение единственно. Доли равны по подобию.',
           [
             plain([apex, outer, endpoint]),
             plain(drawing.direction),
@@ -125,7 +125,7 @@ export function traceSimilarityReading(
     traceBoxRatioReading(node, inferences, goal, names) ??
     crossedFaceRatios(node, inferences, goal, names) ??
     trapezoidConstructionReading(node, inferences, target, names) ??
-    (target.measure === 'length' ? trapezoidDiagonalReading(node, inferences, names) : undefined) ??
+    trapezoidDiagonalReading(node, inferences, names) ??
     thalesLengthReading(node, target, names) ??
     (node.owners.includes(goal.owner) ? traceMeasureResultReading(node, goal, names) : undefined);
   if (lengths) return lengths;

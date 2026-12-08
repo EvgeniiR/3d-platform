@@ -57,7 +57,7 @@ describe('independent trace argument routing', () => {
     expect(result.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{17\\sqrt{354}}{22}');
     const projection = result.solution.steps.find(({ id }) => id === 'traces-section-projected-area');
     expect(projection?.lines).toContain('\\pi(L)=A,\\quad \\pi(M)=C');
-    expect(projection?.lines).toContain('S_{xy}=S_{ABC}-S_{BKP_{1}}=\\dfrac{17}{22}S_{ABC}');
+    expect(projection?.lines).toContain('S_0=S_{ABC}-S_{BKP_{1}}=\\dfrac{17}{22}S_{ABC}');
     expect(result.solution.steps.filter(({ id }) => id.startsWith('traces-coordinate-'))).toHaveLength(0);
     expect(result.search?.schoolAttempts).toContainEqual(expect.objectContaining({ reason: 'direct-projection' }));
   });

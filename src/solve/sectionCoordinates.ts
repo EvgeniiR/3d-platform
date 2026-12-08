@@ -71,6 +71,7 @@ import type { V3 } from '../math/vec3';
 import { STEP_ROW_LIMIT, physicalRows } from './claim/stepRows';
 import { readFigure, type FigureReading } from './figureParallels';
 import type { ConstructionRatios, ConstructionRoute } from './sectionVertexRatios';
+import { tracePrismParallelogramHeight } from './tracePrismHeightReading';
 import { sectionProjectionAreaSteps } from './sectionProjectionArea';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { lookAcross } from './stepViews';
@@ -100,7 +101,12 @@ export function sectionCoordinatePoints(input: SolveInput): Pt[] {
 
 function divisionFrom(input: SolveInput, point: Pt, from: string): { to: string; t: Rad } | null {
   const def = input.scene?.points.find(({ id }) => id === point.id)?.def;
-  if (!def || (def.kind !== 'midpoint' && def.kind !== 'ratio') || (def.a !== from && def.b !== from)) return null;
+  if (
+    !def ||
+    (def.kind !== 'midpoint' && def.kind !== 'ratio' && !(def.kind === 'on-line' && def.axis === undefined)) ||
+    (def.a !== from && def.b !== from)
+  )
+    return null;
   const division = divisionParameterReading(def, def.b === from);
   return division && radSign(division.t) > 0 && radCmp(division.t, RAD_ONE) < 0
     ? { to: def.a === from ? def.b : def.a, t: division.t }
@@ -215,7 +221,6 @@ function regularPyramidLevelSection(
   const productSymbol = product.operation.symbol;
   const productNorm = `|${productSymbol}|`;
   const areaLines = [
-    "\\overrightarrow{XX'}=t\\,\\overrightarrow{YY'}",
     `\\ell=${side.tex},\\quad \\ell_s=t\\ell=${radToTex(edgeLength)}`,
     `${productSymbol}=${vectorTex(center, firstCorner)}\\times${vectorTex(center, secondCorner)}`,
     ...(structure.kind === 'equal-central-triangles'
@@ -224,6 +229,11 @@ function regularPyramidLevelSection(
   ];
   const authored = (label: PolygonLabel) => input.allPoints?.some(({ name }) => displayName(name) === label.display);
   const introduced = labels.filter((label) => !authored(label));
+  const namesInUse = [...(input.allPoints ?? []), ...labels.map(({ display: name }) => ({ name }))];
+  const baseVertex = freshPointName(namesInUse, ['Y', 'U', 'V']);
+  const edgePoint = freshPointName([...namesInUse, { name: baseVertex }], ['X', 'T', 'W']);
+  const lateralEdge = apexName + escapeName(baseVertex);
+  const intersection = escapeName(edgePoint);
   const witnesses: Cue[] = ring.map((point, index) => ({
     kind: 'segment',
     from: apex.position,
@@ -258,8 +268,8 @@ function regularPyramidLevelSection(
       id: 'section-common-share',
       title: tr('Одна доля на боковых рёбрах'),
       lines: [
-        `X=${apexName}+t\\,\\overrightarrow{${apexName}Y},\\quad ${z}_X=(1-t)h`,
-        `\\alpha\\cap[${apexName}Y]=\\{X\\},\\quad t=${radToTex(t)}`,
+        `\\overrightarrow{${apexName}${intersection}}=t\\,\\overrightarrow{${lateralEdge}},\\quad ${z}_{${intersection}}=(1-t)h`,
+        `\\alpha\\cap[${lateralEdge}]=\\{${intersection}\\},\\quad t=${radToTex(t)}`,
         ...Array.from({ length: Math.ceil(n / 3) }, (_, row) =>
           labels
             .slice(row * 3, row * 3 + 3)
@@ -269,10 +279,11 @@ function regularPyramidLevelSection(
             })
             .join(',\\quad '),
         ),
-        labels.map(({ tex }) => tex).join('\\to '),
+        [...labels, labels[0]].map(({ tex }) => tex).join('\\to '),
       ],
       note: tr(
-        'На любом ребре из вершины в точку Y основания высота меняется по одной формуле. Все боковые рёбра пересекаются в той же доле, а основание не пересекается. Соседние точки лежат на одной боковой грани и дают сторону сечения.',
+        'Для каждой вершины {{0}} основания обозначим через {{1}} точку пересечения ребра {{2}} с плоскостью α. Высота даёт одну долю t на всех боковых рёбрах. Плоскость не пересекает основание, а соседние точки на боковых гранях замыкают контур.',
+        [displayName(baseVertex), displayName(edgePoint), displayName(apex.name) + displayName(baseVertex)],
       ),
       ...(introduced.length ? { definedPoints: introduced.map(({ display }) => display) } : {}),
       cues: [polygonCue, ...cues, ...witnesses],
@@ -1745,12 +1756,13 @@ export function traceTrapezoidAreaSteps(
 /** A section across opposite sides of a right parallelepiped needs two side vectors, not vertex triples. */
 export function tracePrismParallelogramArea(
   input: SolveInput,
+  given: GivenPlane,
   figure: FigureReading | null,
   route: ConstructionRoute,
   proof: ConstructionRatios,
   polygon: readonly V3[],
   labels: readonly PolygonLabel[],
-): SolutionStep[] | null {
+): { steps: SolutionStep[]; construction?: SolutionStep[] } | null {
   const scene = input.scene;
   const params = scene?.template?.params;
   const angle = params?.angle;
@@ -1810,6 +1822,29 @@ export function tracePrismParallelogramArea(
   const flat = vSub(polygon[level], polygon[start]);
   const sloped = vSub(polygon[upper], polygon[start]);
   if (!vEq(vSub(polygon[opposite], polygon[upper]), flat) || !vEq(vSub(polygon[opposite], polygon[level]), sloped)) return null;
+  const sectionPoint = (i: number): Pt => ({
+    id: route.known.find(({ point }) => vEq(point.position, polygon[i]))?.point.id ?? `strip-corner-${i}`,
+    name: labels[i].display,
+    position: polygon[i],
+  });
+  const height = tracePrismParallelogramHeight(
+    {
+      lower: [sectionPoint(start), sectionPoint(level)],
+      upper: [native[places[upper] + 4], native[places[opposite] + 4]],
+      lowerEdges: [
+        [native[places[start]], native[places[start] + 4]],
+        [native[places[level]], native[places[level] + 4]],
+      ],
+      shares: share,
+      polygon,
+      labels,
+    },
+    Number(angle),
+    route,
+    input.allPoints ?? [],
+    given.form === 'points' ? given.through : [],
+  );
+  if (height) return height;
   const vector = (index: number) => `\\overrightarrow{${labels[start].tex}${labels[index].tex}}`;
   const horizontal = (index: number) => vectorTex(native[places[start]], native[places[index]]);
   const topSide = `\\overrightarrow{${labels[upper].tex}${labels[opposite].tex}}`;
@@ -1837,7 +1872,7 @@ export function tracePrismParallelogramArea(
     },
     ...[start, upper, level, opposite].map((i): Cue => ({ kind: 'point', at: polygon[i], label: labels[i].display, color: 'result' })),
   ];
-  return [
+  return { steps: [
     {
       id: 'traces-section-side-vectors',
       title: tr('Соседние стороны сечения'),
@@ -1869,7 +1904,7 @@ export function tracePrismParallelogramArea(
       ),
       cues: witnesses,
     },
-  ];
+  ] };
 }
 
 export const TRACE_PROJECTED_AREA_STEP = 'traces-section-projected-area';

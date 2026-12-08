@@ -105,6 +105,38 @@ export const parallelogramCentreDiagonals = makeRule({
   conclude: (_snapshot, { cycle, centre }) => result(...diagonalMidpointTheoremConclusions({ cycle, point: centre })),
 });
 
+function provedMedians(triangle: Triple, first: string, second: string, facts: readonly Claim[]) {
+  const [a, b, c] = triangle;
+  if (new Set([a, b, c, first, second]).size !== 5) return null;
+  const midpoint = (point: string, x: string, y: string) =>
+    findClaim(facts, 'division', (claim) => claim.point === point && radEq(claim.t, HALF) && sameLine([claim.a, claim.b], [x, y]));
+  const shape: Claim = { kind: 'noncollinear', triangle };
+  const triangleFact = facts.find((claim) => factKey(claim) === factKey(shape));
+  const outer = midpoint(first, b, c);
+  const inner = midpoint(second, a, c);
+  return triangleFact && outer && inner ? [triangleFact, outer, inner] : null;
+}
+
+/** The existence part of the centroid theorem authorizes the meeting of the two medians. */
+export const centreMediansNonparallel = makeRule({
+  id: 'centre.medians-nonparallel',
+  family: 'planimetry',
+  chapter: 'planimetry',
+  cost: 0,
+  print: 'inline',
+  *bindings(view) {
+    for (const binding of view.requestedBindings ?? []) {
+      if (!view.spend()) return;
+      if (binding.kind === 'centre.medians-nonparallel') yield binding;
+    }
+  },
+  hypotheses(_snapshot, { triangle, first, second }, facts) {
+    return provedMedians(triangle, first, second, facts);
+  },
+  conclude: (_snapshot, { triangle, first, second }) =>
+    result({ kind: 'not-parallel-directions', first: [triangle[0], first], second: [triangle[1], second] }),
+});
+
 /**
  * Two medians of a triangle, drawn from two vertices to the midpoints of the opposite sides, meet at one point that divides
  * each of them 2:1 from its vertex; a point on both medians is that point.
@@ -122,19 +154,14 @@ export const centreMediansCross = makeRule({
     }
   },
   hypotheses(_snapshot, { point, triangle, first, second }, facts) {
-    const [a, b, c] = triangle;
-    if (new Set([a, b, c, point, first, second]).size !== 6) return null;
-    const midpoint = (mid: string, x: string, y: string) =>
-      findClaim(facts, 'division', (claim) => claim.point === mid && radEq(claim.t, HALF) && sameLine([claim.a, claim.b], [x, y]));
+    const [a, b] = triangle;
+    if ([...triangle, first, second].includes(point)) return null;
+    const medians = provedMedians(triangle, first, second, facts);
     const member = (carrier: [string, string]) =>
       findClaim(facts, 'on-line', (claim) => claim.point === point && sameLine(claim.line, carrier));
-    const shape: Claim = { kind: 'noncollinear', triangle },
-      outer = midpoint(first, b, c),
-      inner = midpoint(second, a, c),
-      onFirst = member([a, first]),
+    const onFirst = member([a, first]),
       onSecond = member([b, second]);
-    const triangleFact = facts.find((claim) => factKey(claim) === factKey(shape));
-    return triangleFact && outer && inner && onFirst && onSecond ? [triangleFact, outer, inner, onFirst, onSecond] : null;
+    return medians && onFirst && onSecond ? [...medians, onFirst, onSecond] : null;
   },
   conclude: (_snapshot, { point, triangle, first, second }) =>
     result(

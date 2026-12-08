@@ -16,7 +16,7 @@ const tex = (...points: Pt[]) => points.map(({ name }) => escapeName(name)).join
 const ratio = (a: Pt, p: Pt, b: Pt) => `\\dfrac{${tex(a, p)}}{${tex(a, b)}}`;
 
 /** Read a side fraction only from a point's retained definition. */
-function authoredShare(input: SolveInput, p: Pt, a: Pt, b: Pt) {
+export function authoredShare(input: SolveInput, p: Pt, a: Pt, b: Pt) {
   const def = input.scene?.points.find(({ id }) => id === p.id)?.def;
   if (!def || (def.kind !== 'ratio' && def.kind !== 'midpoint' && (def.kind !== 'on-line' || def.axis !== undefined))) return;
   if (!(def.a === a.id && def.b === b.id) && !(def.a === b.id && def.b === a.id)) return;

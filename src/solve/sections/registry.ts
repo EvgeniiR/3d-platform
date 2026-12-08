@@ -35,6 +35,7 @@ import { COSINE_LENGTH_RULES } from '../rules/cosineLength';
 import { sectionMenelaus } from '../rules/sectionMenelaus';
 import { SECTION_RATIO_RULES } from '../rules/sectionRatios';
 import { SECTION_CONGRUENCE_RULES } from '../rules/sectionPyramidSymmetry';
+import { pyramidReflectedCut } from '../rules/pyramidReflectedCut';
 import { SECTION_SHAPE_RULES } from '../rules/sectionShapes';
 import { SECTION_AREA_RULES } from '../rules/sectionAreas';
 import { INCIDENCE_SEPARATION_RULES } from '../rules/incidenceSeparation';
@@ -92,6 +93,7 @@ export const SECTION_RULES = composeSectionRules(
   TRANSLATED_CHORD_RULES,
   SECTION_SHAPE_RULES,
   SECTION_CONGRUENCE_RULES,
+  [pyramidReflectedCut],
   PARALLEL_PROPERTY_RULES,
   SECTION_AREA_RELATION_RULES,
   SECTION_AREA_RULES,

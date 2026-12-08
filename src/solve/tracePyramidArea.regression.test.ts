@@ -20,8 +20,9 @@ function solved(outcome: SolveOutcome): Solution {
 function expectHomotheticArea(solution: Solution, expected: string, reference: string) {
   const ids = solution.steps.map(({ id }) => id);
   const closed = ids.indexOf('traces-close');
-  expect(closed).toBeGreaterThanOrEqual(0);
-  expect(ids.indexOf('traces-reference-vectors')).toBeGreaterThan(closed);
+  expect(closed).toBe(0);
+  expect(ids.indexOf('traces-reference-altitude-projection')).toBeGreaterThan(closed);
+  expect(ids).not.toContain('traces-reference-vectors');
   expect(ids.some((id) => id.startsWith('traces-coordinate-'))).toBe(false);
   expect(ids).not.toContain('traces-section-corners');
   const referenceStep = solution.steps.find(({ id }) => id === 'traces-reference-area-1')!;
@@ -37,16 +38,17 @@ function expectHomotheticArea(solution: Solution, expected: string, reference: s
 }
 
 describe('trace area from a homothetic reference triangle', () => {
-  it('retains the public face traces, then measures the reference triangle and applies the square of the scale', () => {
+  it('closes the homothetic image before projecting the reference altitude and applying the square of the scale', () => {
     setAppLocale('en');
     try {
       const task = findLibraryTask('supplement1-pyramid-parallel-ak-bk')!;
       const solution = solved(solve('section', { ...libraryInput(task).input, method: 'traces' }));
       expectHomotheticArea(solution, 'S = \\dfrac{\\sqrt{21}}{3}', 'S_{ABK}');
-      const vectors = solution.steps.find(({ id }) => id === 'traces-reference-vectors')!;
-      expect(vectors.lines.join(' ')).toContain('\\overrightarrow{AK}');
-      expect(vectors.title + vectors.note).not.toMatch(/[А-Яа-яЁё]/);
-      expect(solution.steps.length).toBeLessThanOrEqual(9);
+      const projection = solution.steps.find(({ id }) => id === 'traces-reference-altitude-projection')!;
+      expect(projection.lines).toContain('HJ\\perp AB\\quad\\Rightarrow\\quad KH\\perp AB');
+      expect(projection.title + projection.note).not.toMatch(/[А-Яа-яЁё]/);
+      expect(solution.steps[0].note).toContain('Homothety about S');
+      expect(solution.steps).toHaveLength(4);
     } finally {
       setAppLocale('ru');
     }

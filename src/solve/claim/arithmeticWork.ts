@@ -527,6 +527,9 @@ function auditArithmetic(
           case 'section.scale-as-division':
             result = directedShare([b.a, b.point], [b.a, b.b]);
             break;
+          case 'section.pyramid-reflected-cut':
+            result = share(b.original, b.mirror[0], b.pair[0]);
+            break;
           case 'section.triangle-scale':
           case 'section.thales': {
             const value =
@@ -547,6 +550,14 @@ function auditArithmetic(
           case 'centre.triangle-median':
             result = operation('divide', constant(2), constant(3));
             break;
+          case 'centre.medians-cross': {
+            const share = operation('divide', constant(2), constant(3));
+            for (const output of outputs) {
+              if (output.kind !== 'division' || stableKey(share.value) !== stableKey(output.t)) throw Error('Original median share mismatch');
+              known.set(scalarKey(output), share);
+            }
+            continue;
+          }
           case 'structure.box-centre-frame': {
             const half = operation('divide', constant(1), constant(2));
             for (const output of outputs) {
@@ -1162,6 +1173,17 @@ function auditArithmetic(
               const source: SchoolArithmeticSource = { kind: 'pyramid-apothem-squared', apex: figure.apex, cycle: figure.base };
               result = operation('subtract', leaf(stableKey(source), radSquare(figure.apothem), undefined, source), radius);
             } else throw Error('Missing original pyramid dimension');
+            break;
+          }
+          case 'pyramid.projected-median-length': {
+            const figure = validateFigureSource(snapshot);
+            if (figure?.kind !== 'regular-pyramid' || figure.mode !== 'side-height') throw Error('Missing the original pyramid height');
+            const source: SchoolArithmeticSource = { kind: 'pyramid-height-squared', apex: b.apex, cycle: figure.base };
+            const t = share(b.point, b.vertex, b.apex);
+            const run = complement(operation('multiply', share(b.centre, b.vertex, b.midpoint), t));
+            const median = operation('divide', operation('multiply', constant(3), length(...b.side)), constant(4));
+            const riseSquare = operation('multiply', operation('square', t), leaf(stableKey(source), radSquare(figure.height), undefined, source));
+            result = operation('add', riseSquare, operation('multiply', operation('square', run), median));
             break;
           }
           case 'metric.division-length': {

@@ -207,7 +207,9 @@ describe('existing measure family public development acceptance', () => {
 
       if (source.task === 'school-octahedron-quarter-volume') {
         const baseArea = result.solution.steps.find((step) => step.lines.some((row) => row.startsWith('S_{')));
-        expect(baseArea?.note).toMatch(variation.locale === 'en' ? /right angle of square/ : /прямой угол квадрата/);
+        expect(baseArea?.note).toMatch(
+          variation.locale === 'en' ? /half of square|right angle of square/ : /половина квадрата|прямой угол квадрата/,
+        );
       }
 
       if (source.task === 'supplement1-tetrahedron-centroids') {

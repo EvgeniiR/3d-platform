@@ -59,6 +59,7 @@ export function referencePlaneTraces(ctx: TraceContext, carrier: Face, ends: rea
   const route: RouteCode = { kind: 'traces', sections: carrier.section ? [carrier.refs.map((corner) => corner.id)] : [] };
   const label = carrier.section ? routeLabels.tracesSections([carrier.name.display]) : routeLabels.tracesFaces();
   const traces: Trace[] = [];
+  const parallelName = fresh();
   const trace = (line: [Pt, Pt], points: KnownPoint[]): Trace => ({
     ok: true,
     steps: [],
@@ -70,6 +71,26 @@ export function referencePlaneTraces(ctx: TraceContext, carrier: Face, ends: rea
     route,
     label,
   });
+  const offer = (first: KnownPoint, second: KnownPoint, on: [Pt, Pt]) => {
+    const [u, v] = [first.point.position, second.point.position];
+    const at = meet([on[0].position, on[1].position], [point.position, vSub(point.position, vSub(u, v))]);
+    if (!at || vEq(at, point.position)) return;
+    const far: KnownPoint = {
+      point: { id: `trace-${parallelName}`, name: parallelName, position: at },
+      how: {
+        kind: 'parallel',
+        through: point,
+        along: [first.point, second.point],
+        on,
+        carrier: ref,
+        named: [first.point, second.point],
+      },
+    };
+    const line: [Pt, Pt] = [point, far.point];
+    traces.push(
+      trace(line, [...known, far, { point: meeting, how: { kind: 'join', through: line, on: [ends[0], ends[1]], carrier: ref } }]),
+    );
+  };
   for (const first of known)
     for (const second of known) {
       if (first === second) continue;
@@ -77,25 +98,21 @@ export function referencePlaneTraces(ctx: TraceContext, carrier: Face, ends: rea
       for (const apex of carrier.refs) {
         const [u, v] = [first.point.position, second.point.position];
         if ([point.position, u, v].some((at) => vEq(at, apex.position)) || !collinear(apex.position, u, point.position)) continue;
-        const at = meet([apex.position, v], [point.position, vSub(point.position, vSub(u, v))]);
-        if (!at || vEq(at, point.position)) continue;
-        const name = fresh();
-        const far: KnownPoint = {
-          point: { id: `trace-${name}`, name, position: at },
-          how: {
-            kind: 'parallel',
-            through: point,
-            along: [first.point, second.point],
-            on: [apex, second.point],
-            carrier: ref,
-            named: [first.point, second.point],
-          },
-        };
-        const line: [Pt, Pt] = [point, far.point];
-        traces.push(
-          trace(line, [...known, far, { point: meeting, how: { kind: 'join', through: line, on: [ends[0], ends[1]], carrier: ref } }]),
-        );
+        offer(first, second, [apex, second.point]);
       }
     }
+  // A reference point on a side through the anchor also gives a pair of similar
+  // triangles on opposite sides of the carrier, even when the new meet is outside it.
+  for (const edge of carrier.edges) {
+    const a = carrier.refs.find((p) => vEq(p.position, edge.from));
+    const b = carrier.refs.find((p) => vEq(p.position, edge.to));
+    if (!a || !b || collinear(a.position, b.position, point.position)) continue;
+    const side = vSub(b.position, a.position);
+    for (const first of known) {
+      const arm = vSub(first.point.position, point.position);
+      if (vIsZero(arm) || !vIsZero(vCross(side, arm))) continue;
+      for (const second of known) if (first !== second) offer(first, second, [a, b]);
+    }
+  }
   return traces;
 }

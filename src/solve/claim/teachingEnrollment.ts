@@ -83,7 +83,7 @@ export const TEACHING_ENROLLMENT: Readonly<Record<TeachingDomain, TeachingEnroll
   },
   'trace-measure': {
     activation: 'control',
-    reason: NO_COMPETITION,
+    reason: 'Complete classroom measurement of the retained trace candidates is pending. Their competition uses checked mathematical work.',
   },
 });
 

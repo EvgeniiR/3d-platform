@@ -4,7 +4,7 @@ import { v3int, vAdd, vScale, vSub } from '../../math/vec3';
 import { factKey, freezeSnapshot } from '../claim/identity';
 import { holds, resolvePoint } from '../claim/truth';
 import type { Claim, PointRecord, Square, Triple } from '../claim/types';
-import { centreMediansCross, faceCentreRules, parallelogramCentreDiagonals, triangleCentroidMedian } from './faceCentres';
+import { centreMediansCross, centreMediansNonparallel, faceCentreRules, parallelogramCentreDiagonals, triangleCentroidMedian } from './faceCentres';
 
 /** General tilted affine figures test the theorem, without claiming public native source authority. */
 function fixture(scale = '1') {
@@ -160,6 +160,21 @@ describe('the crossing of two medians', () => {
     triangle,
     first: `M${triangle[0]}`,
     second: `M${triangle[1]}`,
+  });
+
+  it('proves the two medians can be intersected from their separate midpoints', () => {
+    const snapshot = fixture('sqrt(2)');
+    for (const triangle of triangles) {
+      const [a, b] = triangle;
+      const binding = { kind: 'centre.medians-nonparallel' as const, triangle, first: `M${a}`, second: `M${b}` };
+      const premises = facts(triangle).slice(0, 3);
+      const output = centreMediansNonparallel.check(snapshot, binding, premises);
+      const claim = { kind: 'not-parallel-directions' as const, first: [a, binding.first] as const, second: [b, binding.second] as const };
+      expect(output?.outputs).toEqual([claim]);
+      expect(holds(snapshot, claim)).toBe(true);
+      expect(centreMediansNonparallel.check(snapshot, binding, premises.slice(0, 2))).toBeNull();
+      expect(centreMediansNonparallel.check(snapshot, { ...binding, second: binding.first }, premises)).toBeNull();
+    }
   });
 
   it('divides both medians two to one from their vertices, for every vertex order and scale', () => {

@@ -1,13 +1,10 @@
 import { tr } from '../../i18n/messages';
+import { rootValue, valueInContextTex } from '../../math/format';
 import { RAD_ONE, radEq, radSign, radSub } from '../../math/rad';
 import { canonicalLine, factKey } from './identity';
 import type { SemanticInference } from './semanticExplanationTypes';
+import { sourceOf, type SharedVolume, type SharedVolumeAltitude } from './sharedVolumeComparison';
 import type { Claim, EvidenceRef, LineRef } from './types';
-
-function sourceOf(owner: SemanticInference, kind: Claim['kind'], inferences: ReadonlyMap<string, SemanticInference>) {
-  const premise = owner.premises.find(({ claim }) => claim.kind === kind);
-  return premise && inferences.get(premise.evidence.app);
-}
 
 /** Read the original volume, base side, included angle and perpendicular height for an unknown base edge. */
 export function inverseParallelogramPremises(inference: SemanticInference) {
@@ -36,47 +33,50 @@ export function inverseParallelogramPremises(inference: SemanticInference) {
   return { angle, target, knownSide, height, volume };
 }
 
-/** Both choices of base use the same edge in their base-area formulas. */
-export function sharedVolumeBase(inference: SemanticInference, inferences: ReadonlyMap<string, SemanticInference>) {
-  if (inference.binding.kind !== 'distance.from-volume') return;
-  const solid = sourceOf(inference, 'tetra-volume-sq', inferences);
-  if (!solid || solid.binding.kind !== 'volume.base-height') return;
-  const original = solid.binding;
-  const volume = inference.premises.find(({ claim }) => claim.kind === 'tetra-volume-sq');
-  if (volume?.claim.kind !== 'tetra-volume-sq') return;
-  const { point, base } = inference.binding;
-  const volumeKey = factKey(volume.claim);
-  if (
-    volumeKey !== factKey({ ...volume.claim, tetra: original.tetra }) ||
-    volumeKey !== factKey({ ...volume.claim, tetra: [point, ...base] })
-  )
-    return;
-  const groundArea = sourceOf(solid, 'triangle-area-sq', inferences);
-  const faceArea = sourceOf(inference, 'triangle-area-sq', inferences);
-  if (groundArea?.binding.kind !== 'area.right-triangle' || faceArea?.binding.kind !== 'area.base-altitude') return;
-  const ground = groundArea.binding;
-  const face = faceArea.binding;
-  const triangleKey = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
-  if (triangleKey(ground.triangle) !== triangleKey(original.base) || triangleKey(face.triangle) !== triangleKey(inference.binding.base))
-    return;
-  const shared = face.triangle.filter((point) => point !== face.vertex);
-  if (shared.length !== 2 || !shared.includes(ground.rightVertex) || !shared.every((point) => ground.triangle.includes(point))) return;
-  const opposite = ground.triangle.find((point) => !shared.includes(point));
-  if (!opposite) return;
-  const height = solid.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
-  const leg = groundArea.premises.find(
-    ({ claim }) => claim.kind === 'length-sq' && claim.segment.includes(ground.rightVertex) && claim.segment.includes(opposite),
-  )?.claim;
-  const slant = faceArea.premises.find(
-    ({ claim }) => claim.kind === 'length-sq' && claim.segment.includes(face.vertex) && claim.segment.includes(face.foot),
-  )?.claim;
-  if (height?.kind !== 'length-sq' || leg?.kind !== 'length-sq' || slant?.kind !== 'length-sq' || radSign(slant.value) <= 0) return;
+type VolumeNames = { readonly plain: (points: readonly string[]) => string; readonly line: (line: LineRef) => string };
+
+export function sharedVolumeAltitudeParagraph(comparison: SharedVolume, altitude: SharedVolumeAltitude, names: VolumeNames) {
+  const { square, radius, radiusLength } = altitude;
+  const { edge, face, original, height, slant } = comparison;
+  const middle = names.line(radius),
+    vertical = names.line(height.segment),
+    faceHeight = names.line(slant.segment);
+  const side = names.line(edge);
+  const length = (claim: typeof height) => rootValue(claim.value);
+  const squared = (claim: typeof height) => `${valueInContextTex(length(claim), 'power-base')}^2`;
   return {
-    volume: volume.evidence,
-    edge: [shared[0], shared[1]] as LineRef,
-    leg,
-    height,
-    slant,
+    title: tr('Высота боковой грани'),
+    note: tr(
+      'Пусть {{0}} — центр квадрата {{1}}, а {{2}} — середина стороны {{3}}. Отрезок {{4}} — средняя линия треугольника {{5}}, поэтому он параллелен {{8}} и перпендикулярен {{3}}. Так как {{6}} — высота пирамиды, по теореме о трёх перпендикулярах {{7}} перпендикулярен {{3}}. Найдём {{7}} по теореме Пифагора.',
+      [
+        names.plain([original.foot]),
+        names.plain(square),
+        names.plain([face.foot]),
+        names.plain(edge),
+        names.plain(radius),
+        names.plain([square[0], square[1], square[3]]),
+        names.plain(height.segment),
+        names.plain(slant.segment),
+        names.plain([square[0], square[3]]),
+      ],
+    ),
+    lines: [
+      `${middle}=\\dfrac{${side}}{2}=${length(radiusLength).tex},\\quad ${vertical}=${length(height).tex}`,
+      `${vertical}\\perp ${middle},\\quad ${faceHeight}\\perp ${side}`,
+      `${faceHeight}=\\sqrt{${vertical}^2+${middle}^2}=\\sqrt{${squared(height)}+${squared(radiusLength)}}=${length(slant).tex}`,
+    ],
+  };
+}
+
+export function sharedVolumeComparisonParagraph(comparison: SharedVolume, names: VolumeNames, lines: readonly string[]) {
+  const { original, face, edge, leg, slant } = comparison;
+  return {
+    title: tr('Сравнение объёмов одного тетраэдра'),
+    note: tr(
+      'Возьмём за основания одного тетраэдра грани {{0}} и {{1}}. В первой высота к общей стороне {{2}} — катет {{3}}, во второй — отрезок {{4}}. При сравнении формул объёма сокращается общий множитель {{2}}/6.',
+      [names.plain(original.base), names.plain(face.triangle), names.plain(edge), names.plain(leg.segment), names.plain(slant.segment)],
+    ),
+    lines,
   };
 }
 

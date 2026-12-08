@@ -37,7 +37,16 @@ export function publishSectionSemanticArgument(
   if (stableKey(frame.question) !== stableKey(source.question) || stableKey(proof.context) !== stableKey(source.context))
     throw Error('Section publication differs from its original question');
   const named = sectionTaskOrderFrame(input, snapshot, proof.points, frame.cycle);
-  const raw = renderSectionSolution(snapshot, proof, registry, frame, createSectionRenderPolicy([snapshot]), plan, named?.fixedNames);
+  const raw = renderSectionSolution(
+    snapshot,
+    proof,
+    registry,
+    frame,
+    createSectionRenderPolicy([snapshot]),
+    plan,
+    named?.fixedNames,
+    named?.orderedIds,
+  );
   const root = sectionRenderRoot(proof, frame);
   const classification = root.kind === 'section-kind' && named ? classifyPolygon(named.polygon) : undefined;
   if (classification && root.kind === 'section-kind' && classification.code !== root.value)

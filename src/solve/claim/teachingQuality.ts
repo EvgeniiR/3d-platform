@@ -70,6 +70,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
       'metric.congruent-corner-cuts',
       'section.congruent-cevians',
       'section.pyramid-lateral-congruence',
+      'section.pyramid-reflected-cut',
       'section.equal-length',
       'metric.equal-segment',
       'area.native-congruent-faces',
@@ -82,6 +83,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
     [
       'pyramid.apothem-height',
       'pyramid.face-apothem',
+      'pyramid.projected-median-length',
       'metric.pythagoras',
       'metric.pythagoras-leg',
       'metric.pythagoras-converse',
@@ -265,6 +267,7 @@ const GROUPS: readonly [TeachingIdea, readonly RuleId[]][] = [
     [
       'section.direction-transfer',
       'section.transversal-nonparallel',
+      'centre.medians-nonparallel',
       'section.noncollinear-area',
       'section.boundary',
       'section.native-face',

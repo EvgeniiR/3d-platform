@@ -183,7 +183,7 @@ describe('checked semantic mathematical formatting', () => {
       for (const locale of ['en', 'ru'] as const) {
         setAppLocale(locale);
         const root = renderSemanticExplanationNode(semantic, proof.root.app, naming, false, proof.root);
-        expect(root.lines).toEqual(['d(D,ABC)=AD=12']);
+        expect(root.lines).toEqual(['d(D,(ABC))=AD=12']);
         expect(root.justifications[0].explanation).toContain('AD ⟂ (ABC)');
         expect(root.justifications[0].explanation).toContain(locale === 'en' ? 'distance equals AD' : 'расстояние равно AD');
         expect(root.obligations).toEqual([]);

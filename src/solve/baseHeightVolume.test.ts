@@ -50,7 +50,8 @@ describe('exact general-base volumes by the coordinate and the geometric argumen
       };
       const direct = measure(dimensions);
       expect(direct.map((step) => step.id)).toEqual(['polyhedron-base-area', 'polyhedron-volume']);
-      expect(direct[0].lines.some((line) => line.includes('\\times'))).toBe(true);
+      expect(direct[0].lines).toContain('S_{ABC}=\\dfrac{AB\\cdot AC}{2}=\\dfrac{3\\cdot 4}{2}=6');
+      expect(direct[0].lines.join(' ')).not.toContain('\\times');
       expect(direct[0].cues.filter((cue) => cue.kind === 'vector')).toHaveLength(2);
       for (const [unknown, symbol, value] of [
         ['a', '\\ell', '3'],
@@ -68,6 +69,21 @@ describe('exact general-base volumes by the coordinate and the geometric argumen
       }
     },
   );
+
+  it.each([
+    [{ baseGiven: 'leg', l: '13' }, '12', '90', '630'],
+    [{ baseGiven: 'angle', baseAngle: '45' }, '5', '\\dfrac{75}{2}', '\\dfrac{525}{2}'],
+  ])('finds the common ordinate of a trapezoid given %j', (given, ordinate, area, volume) => {
+    const input = inputOf('trapezoid-prism', { ...given, a: '25/2', b: '5/2', h: '7' });
+    const result = solve('solid-volume', { ...input, method: 'coordinate' });
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex.split(' \\approx ')[0]).toBe(`V = ${volume}`);
+    const [height, base] = result.solution.steps;
+    expect(height.id).toBe('coordinate-trapezoid-height');
+    expect(height.lines).toContain('x_{D}=t=\\dfrac{AB-CD}{2}=\\dfrac{\\dfrac{25}{2}-\\dfrac{5}{2}}{2}=5');
+    expect(height.lines.some((line) => line.endsWith(`=${ordinate}`))).toBe(true);
+    expect(base.lines.at(-1)).toMatch(`=${area}`);
+  });
 
   for (const [templateId, bases] of Object.entries(BASES)) {
     it(templateId, () => {

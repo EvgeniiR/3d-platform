@@ -38,11 +38,12 @@ import {
   type RootValue,
 } from '../math/format';
 import { rat } from '../math/rational';
-import { type V3, vAdd, vCross, vDot, vEq, vLenSq, vParallel, vSub } from '../math/vec3';
+import { type V3, vAdd, vDot, vEq, vLenSq, vParallel, vSub } from '../math/vec3';
 import {
   abbreviatedLabel,
   abbreviatedName,
   areaFromVectorLines,
+  coordsTex,
   structuralPolygonAreaVectorLines,
   coordinateCrossLines,
   divideByRoot,
@@ -499,11 +500,9 @@ export function solvePolyhedronMeasure(
           radEq(radMulRat(radMul(area, h), rat(1n, 3n)), measures.volume)
         ) {
           const areaName = `S_{${baseName}}`;
-          const firstLeg = vSub(x.position, origin.position);
-          const secondLeg = vSub(y.position, origin.position);
-          const cross = vCross(firstLeg, secondLeg);
-          const firstVector = vectorTex(origin, x);
-          const secondVector = vectorTex(origin, y);
+          const firstLeg = labelAt(origin.position).tex + labelAt(x.position).tex;
+          const secondLeg = labelAt(origin.position).tex + labelAt(y.position).tex;
+          const symbols = coordinateSymbols(input.scale);
           const foot = footOnPlane(far, { point: first, normal: vector });
           const heightCues: Cue[] = foot ? [{ kind: 'segment', from: far, to: foot, color: 'result', label: 'h', dashed: true }] : [];
           return [
@@ -511,16 +510,16 @@ export function solvePolyhedronMeasure(
               id: 'polyhedron-base-area',
               title: tr('Площадь основания {{0}}', [baseLabel]),
               lines: [
-                `${firstVector}=${vecToTex(firstLeg)},\\qquad ${secondVector}=${vecToTex(secondLeg)}`,
-                `${firstVector}\\times ${secondVector}=${vecToTex(cross)}`,
-                `${areaName}=\\dfrac{\\left|${firstVector}\\times ${secondVector}\\right|}{2}=${radToTex(area)}`,
+                `${coordsTex(x)},\\quad ${coordsTex(y)}`,
+                `${areaName}=\\dfrac{${firstLeg}\\cdot ${secondLeg}}{2}=\\dfrac{${factorTex(a)}\\cdot ${factorTex(b)}}{2}=${radToTex(area)}`,
               ],
               note: tr(
-                'Начало координат — {{0}}. Направляем Ox и Oy вдоль катетов основания, Oz — перпендикулярно основанию в сторону вершины пирамиды. Площадь основания равна половине длины векторного произведения катетов.',
-                [displayName(origin.name)],
+                'Начало координат — {{0}}. Оси O{{1}} и O{{2}} направляем вдоль катетов. Их длины читаем по ненулевым координатам. Площадь равна половине произведения катетов.',
+                [displayName(origin.name), symbols[0], symbols[1]],
               ),
               cues: [
                 ...baseCue('a'),
+                { kind: 'coordinate-frame', color: 'aux' },
                 { kind: 'vector', from: origin.position, to: x.position, color: 'a' },
                 { kind: 'vector', from: origin.position, to: y.position, color: 'b' },
                 { kind: 'angle', at: origin.position, toward1: x.position, toward2: y.position, color: 'result' },
@@ -974,8 +973,8 @@ export function solvePolyhedronMeasure(
   const routed = liftedVolume();
   if (routed) return answer(routed);
   const bipyramid =
-    directHull &&
     sourcePoints !== null &&
+    (directHull || kind.code === 'regular-octahedron') &&
     (coordinateBipyramidVolume(input, points, measures.volume, operations, stepId) ??
       coordinatePolygonBipyramidVolume(input, points, faces, measures.volume));
   if (bipyramid) return answer(bipyramid);

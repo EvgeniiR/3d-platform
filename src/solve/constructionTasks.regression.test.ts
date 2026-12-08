@@ -17,6 +17,8 @@ import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
 import { templateScene } from '../test/scenes';
+import { solveTraces } from './traces';
+import { measureTraceSection, proveTraceVertices } from './traceMeasurement';
 
 /** A figure of the template with named points added; `pick` names a point of the result. */
 function figure(
@@ -540,14 +542,17 @@ describe('the trace method builds what the coordinate method answers', () => {
         expect(last.note, task.id).toContain('Она содержит сторону');
       } else {
         crossings += 1;
-        expect(last.lines[1], task.id).toContain('\\cup');
+        expect(last.lines[1], task.id).toMatch(/\\cup|=\\ell\\cap /u);
       }
     }
     expect(sides).toBeGreaterThan(0);
     expect(crossings).toBeGreaterThan(0);
     const bc1 = LIBRARY.find((entry) => entry.id === 'supplement1-cube-construct-parallel-bc1')!;
     const outcome = solve(bc1.kind, { ...libraryInput(bc1).input, method: 'traces' });
-    expect(outcome.ok && outcome.solution.steps[outcome.solution.steps.length - 1].lines[1]).toBe('\\ell=KM');
+    const exit = outcome.ok && outcome.solution.steps.at(-1)!;
+    expect(exit && exit.lines[1]).toBe('\\ell=KM');
+    expect(exit && exit.lines[2]).toBe('M=\\ell\\cap A_{1}D_{1}');
+    expect(exit && exit.note).toContain('направлении от B к C₁');
   });
 
   it.each([
@@ -647,6 +652,33 @@ describe('a joined trace across two triangular faces', () => {
 describe('“Construct parallel sections through skew lines”', () => {
   afterEach(() => setAppLocale('ru'));
 
+  it('uses opposite face diagonals for native triangle sections of a box with unequal edges', () => {
+    const world = figure('box', { a: '3', b: '5', c: '7' }, []);
+    const [a, c, b, cTop] = ['A', 'C', 'B', 'C1'].map(world.pick);
+    for (const slots of [
+      { l1: [a, c], l2: [b, cTop] },
+      { l1: [cTop, b], l2: [c, a] },
+    ]) {
+      const input = world.input(slots);
+      const traces = solve('construct-parallel-sections', { ...input, method: 'traces' });
+      const coordinate = solve('construct-parallel-sections', { ...input, method: 'coordinate' });
+      if (!traces.ok || !coordinate.ok) throw new Error('Expected both parallel-section constructions');
+      expect(traces.solution.steps.map(({ id }) => id)).toEqual(['pair-opposite-face-diagonals', 'pair-native-triangles']);
+      expect(traces.solution.steps[0].lines.filter((line) => line.includes('\\parallel'))).toHaveLength(3);
+      expect(traces.solution.steps[0].note).toContain('параллельным переносом');
+      expect(traces.solution.steps[1].lines.every((line) => line.includes('=\\triangle '))).toBe(true);
+      expect(traces.solution.answerTex).toBe(coordinate.solution.answerTex);
+      expect(traces.search && 'generation' in traces.search ? traces.search.generation : undefined).toHaveLength(2);
+    }
+
+    const input = world.input({ l1: [a, c], l2: [b, cTop] });
+    const withoutSecondProof = solveTraces('construct-parallel-sections', { ...input, method: 'traces' }, measureTraceSection, (own, route) =>
+      own.slots.plane[0].id === b.id ? null : proveTraceVertices(own, route),
+    );
+    expect(withoutSecondProof.ok).toBe(false);
+    if (!withoutSecondProof.ok) expect(withoutSecondProof.error).toContain(TRACE_VERTEX_UNSUPPORTED);
+  });
+
   it('transfers the checked trace on the common face for interior edge divisions', () => {
     const shares = ['1/10', '1/3', '1/2', '9/10'];
     for (const [index, m] of shares.entries())
@@ -666,7 +698,7 @@ describe('“Construct parallel sections through skew lines”', () => {
         expect(solution.answerTex).toBe(coordinate.solution.answerTex);
         expect(solution.steps.map(({ id }) => id)).toEqual([
           'pair-directions',
-          'pair-first-corner',
+          m === '1/2' ? 'pair-midline-corner' : 'pair-first-corner',
           'pair-common-face',
           'pair-close-triangles',
         ]);

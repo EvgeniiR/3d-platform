@@ -44,7 +44,10 @@ describe('audited task-book method advertisements', () => {
     },
   );
 
-  it.each([['supplement1-cube-polyhedron-kind-face-centres', 'synthetic']] as const)(
+  it.each([
+    ['supplement1-cube-polyhedron-kind-face-centres', 'synthetic'],
+    ['school-pyramid6-parallel-section', 'synthetic'],
+  ] as const)(
     '%s advertises its replayed school proof and opens with %s',
     (id, opening) => {
       const source = task(id);

@@ -101,6 +101,9 @@ export interface GraphRenderOptions<A> {
 export interface GraphNamingContext {
   readonly names: Readonly<Record<string, string>>;
   readonly sectionOrder?: readonly string[];
+  /** A checked point-triple spelling for the supporting plane of a perpendicular angle. */
+  readonly perpendicularCarrier?: ReturnType<typeof import('./perpendicularCarrierReading').checkedPerpendicularCarrier>;
+  readonly prismChordComparison?: import('./hexagonalPrismChordReading').HexagonalPrismChordReading;
   point(id: string): Pt;
   plane(id: string): readonly Pt[];
   planeRef(id: string): Readonly<PlaneRef>;

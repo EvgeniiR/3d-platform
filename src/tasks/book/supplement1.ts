@@ -568,8 +568,8 @@ const ENTRIES: BookEntry[] = [
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Диагонали куба лежат в общей диагональной плоскости; выясните, пересекаются ли они и где лежит общая точка.', [], 'ru'),
-    expected: 'AC_{1}\\cap BD_{1}=K,\\quad \\overrightarrow{AK}=\\dfrac{1}{2}\\,\\overrightarrow{AC_{1}}',
-    expectedText: tr('Прямые AC₁ и BD₁ пересекаются в точке K — на отрезке AC₁', [], 'ru'),
+    expected: 'AC_{1}\\cap BD_{1}=K,\\quad AK=KC_{1},\\quad BK=KD_{1}',
+    expectedText: tr('Прямые {{0}} и {{1}} пересекаются в точке {{2}}. Это {{3}}.', ['AC₁', 'BD₁', 'K', tr('центр куба', [], 'ru')], 'ru'),
   },
   {
     id: 'supplement1-pyramid-mn-cd',
@@ -630,8 +630,12 @@ const ENTRIES: BookEntry[] = [
     methods: ['synthetic', 'coordinate'],
     topic: 'parallelism',
     focus: tr('Обе прямые лежат в одной боковой грани; выясните, чем они являются для этой грани.', [], 'ru'),
-    expected: 'AB_{1}\\cap A_{1}B=K,\\quad \\overrightarrow{AK}=\\dfrac{1}{2}\\,\\overrightarrow{AB_{1}}',
-    expectedText: tr('Прямые AB₁ и A₁B пересекаются в точке K — на отрезке AB₁', [], 'ru'),
+    expected: 'AB_{1}\\cap A_{1}B=K,\\quad AK=KB_{1},\\quad A_{1}K=KB',
+    expectedText: tr(
+      'Прямые {{0}} и {{1}} пересекаются в точке {{2}}. Это {{3}}.',
+      ['AB₁', 'A₁B', 'K', tr('центр грани {{0}}', ['ABB₁A₁'], 'ru')],
+      'ru',
+    ),
   },
   {
     id: 'supplement1-cube-plane-c1m-bd1',

@@ -377,6 +377,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'metric.foot-line-lengths':
     case 'metric.perpendicular-offset-length':
     case 'pyramid.face-apothem':
+    case 'pyramid.projected-median-length':
     case 'pyramid.apothem-height':
       return tr('по теореме Пифагора');
     case 'metric.pythagoras-converse':
@@ -554,7 +555,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
     case 'similarity.parallel-division':
       return tr('по признаку подобия треугольников по двум сторонам и углу между ними');
     case 'section.scale-length':
-      return tr('через отношение длин при подобии');
+      return tr('через модуль коэффициента пропорциональности векторов');
     case 'section.triangle-scale':
       return tr('по свойству подобных треугольников с параллельными сторонами');
     case 'section.midline-median':
@@ -627,6 +628,8 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по симметрии правильного шестиугольника и свойству середин');
     case 'section.cube-midpoint-chords':
       return tr('по симметрии куба');
+    case 'section.pyramid-reflected-cut':
+      return tr('по симметрии относительно плоскости');
     case 'section.kind-goal':
       return tr('по определению вида сечения');
     case 'section.homothetic-lateral-edges':
@@ -784,6 +787,7 @@ export function schoolTheoremLabel(rule: RuleId): string | undefined {
       return tr('по формуле радиуса описанной окружности правильного многоугольника');
     case 'definition.regular-base':
       return tr('по определению правильного многоугольника');
+    case 'centre.medians-nonparallel':
     case 'centre.medians-cross':
     case 'centre.triangle-median':
       return tr('по теореме о пересечении медиан треугольника');

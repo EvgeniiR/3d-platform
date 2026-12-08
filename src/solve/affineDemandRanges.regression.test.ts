@@ -241,7 +241,14 @@ describe('affine vector demand ranges', () => {
             if (typeof plane === 'string') throw new Error(plane);
             const result = solveAffineVectorDemand('segment-plane-ratio', { ...input, planes: { plane } });
             expect(result?.ok).toBe(true);
-            if (result?.ok) expect(result.solution.answerTex).toContain('1:1');
+            if (!result?.ok) continue;
+            expect(result.solution.answerTex).toContain('1:1');
+            const meeting = result.solution.steps.find(({ id }) => id === 'affine-plane-meeting')!;
+            expect(meeting.lines[0]).toBe('f(x,y,z)=x+2y+2z');
+            const [first, second] = reversed ? ['MB', 'KN'] : ['BM', 'NK'];
+            expect(meeting.lines[1]).toContain(`f(\\overrightarrow{${first}})=f(\\overrightarrow{${second}})=0`);
+            expect(meeting.lines).toContain('f(A)=0,\\quad f(C)=2');
+            expect(meeting.lines.join(' ')).not.toMatch(/t=.*[sr]=|s\\,/);
           }
   });
   it('uses the one changing coordinate for planes parallel to two affine axes', () => {
@@ -274,6 +281,38 @@ describe('affine vector demand ranges', () => {
           expect(step.lines.join(' ')).not.toMatch(/s=|r=/);
           expect(result.solution.answerTex).toContain(reverse ? `${n}:${m}` : `${m}:${n}`);
         }
+      }
+    }
+  });
+
+  it('reads an oblique plane by its reference directions and anchor in an affine frame', () => {
+    for (const dimensions of [
+      { a: '7', b: '5', c: '8' },
+      { a: '5/3', b: '4', c: '7/2' },
+    ]) {
+      let scene = templateScene('box', dimensions);
+      scene = append(scene, 'P', { kind: 'on-line', a: 'A', b: 'B', t: '1/3' });
+      scene = append(scene, 'Q', { kind: 'midpoint', a: 'A', b: 'D' });
+      scene = append(scene, 'R', { kind: 'on-line', a: 'A1', b: 'A', t: '3/4' });
+      for (const reversed of [false, true]) {
+        const [from, to] = reversed ? ['C1', 'A'] : ['A', 'C1'];
+        const input = data(scene, { from: [from], to: [to] });
+        const plane = givenPlane(
+          { refs: reversed ? ['B1', 'R', 'Q', 'P'] : ['B1', 'P', 'Q', 'R'], form: 'parallel-plane' },
+          new Map(input.allPoints!.map((point) => [point.id, point])),
+        );
+        if (typeof plane === 'string') throw Error(plane);
+        const outcome = solveCoordinate('segment-plane-ratio', { ...input, planes: { plane } });
+        if (!outcome.ok) throw Error(outcome.error);
+        const step = outcome.solution.steps.find(({ id }) => id === 'affine-plane-meeting');
+        expect(step?.lines).toEqual(
+          expect.arrayContaining([
+            'f(x,y,z)=3x+2y+4z',
+            '\\alpha:\\ f(x,y,z)=7',
+            reversed ? 'f(C_{1})=9,\\quad f(A)=0' : 'f(A)=0,\\quad f(C_{1})=9',
+          ]),
+        );
+        expect(outcome.solution.answerTex).toContain(reversed ? '2:7' : '7:2');
       }
     }
   });

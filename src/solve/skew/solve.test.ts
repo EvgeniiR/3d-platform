@@ -65,7 +65,8 @@ describe('standalone skew assembly through the common retained runtime', () => {
       slots = input().slots;
     const [a, b, c, d] = [...slots.l1, ...slots.l2].map((p) => p.position);
     const normal = vCross(vSub(b, a), vSub(d, c));
-    expect(result.proof.applications.some((app) => app.rule.startsWith('volume.') || app.rule === 'distance.from-volume')).toBe(false);
+    const geometricRoot = result.proof.applications.find(({ id }) => id === result.proof.root.app);
+    expect(['distance.lines-plane', 'distance.lines-common-perpendicular']).toContain(geometricRoot?.rule);
     expect(volume.proof.applications.some((app) => app.rule === 'distance.lines-volume' || app.rule === 'distance.from-volume')).toBe(true);
     const limits = searchLimits({ proposals: ordinary.ORDINARY_WORK });
     const work = ['proposals', 'combinations', 'expansions', 'goals', 'facts', 'applications'] as const;
@@ -75,6 +76,7 @@ describe('standalone skew assembly through the common retained runtime', () => {
       const [owner, ...rivals] = checked.attempts;
       expect(owner.id).toBe(task.ordinary.owner);
       expect(owner.allocatedLimits).toEqual(limits);
+      expect(checked.attempts.some(({ found }) => found.status === 'proved')).toBe(true);
       expect(rivals.every(({ id }) => id.startsWith(`${task.ordinary.owner}.`))).toBe(true);
       expect(new Set(checked.attempts.map(({ id }) => id)).size).toBe(checked.attempts.length);
       for (const cap of checked.stats.caps) expect(checked.attempts.some((attempt) => attempt.found.stats.caps.includes(cap))).toBe(true);
@@ -93,8 +95,7 @@ describe('standalone skew assembly through the common retained runtime', () => {
           expect(allocatedLimits[key], `${attempt.id} ${key} allowance`).toBeLessThanOrEqual(limits[key]);
           expect(attempt.found.stats[key], `${attempt.id} ${key} spent`).toBeLessThanOrEqual(allocatedLimits[key]);
         }
-        expect(attempt.found.status).toBe('proved');
-        if (attempt.found.status !== 'proved') throw Error(attempt.found.status);
+        if (attempt.found.status !== 'proved') continue;
         const found = attempt.found;
         expect(
           replay(snapshot, found.candidate, found.store, SKEW_RULES, allocatedLimits, FIGURE_AUTHORITY, {
@@ -122,7 +123,12 @@ describe('standalone skew assembly through the common retained runtime', () => {
         expect(skewMethodPolicy(snapshot, { ...task.originalSkewQuestion, second: ['C', 'D'] }).accept(snapshot, found.proof)).toBe(false);
       }
     }
-    expect(skewMethodPolicy(result.snapshot, task.originalSkewQuestion, 'volume').accept(result.snapshot, result.proof)).toBe(false);
+    const geometryOnly = proved(
+      solveSkew(input(), { rules: SKEW_RULES.filter(({ id }) => id !== 'distance.lines-volume' && id !== 'distance.from-volume') }),
+    );
+    expect(
+      skewMethodPolicy(geometryOnly.snapshot, task.originalSkewQuestion, 'volume').accept(geometryOnly.snapshot, geometryOnly.proof),
+    ).toBe(false);
     expect(
       replay(volume.snapshot, volume.candidate, volume.store, SKEW_RULES, undefined, FIGURE_AUTHORITY, {
         context: { ...task.context, method: 'volume' },

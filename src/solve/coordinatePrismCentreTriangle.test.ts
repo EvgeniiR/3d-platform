@@ -36,14 +36,8 @@ describe('triangle area by cancellation of the common prism translation', () => 
   ])('keeps the area independent of height %s, foot %s and division direction', (h, foot, from, to) => {
     const scene = lateralCentres(templateScene('general-prism', { a: '6', b: '4', angle: '60', h, foot }));
     const initial = area(scene, ['K', 'L', 'M']);
-    expect(initial.steps.map(({ id }) => id)).toEqual([
-      'coordinate-frame',
-      'coordinate-base',
-      'prism-centre-midpoints',
-      'prism-centre-side-vectors',
-      'area',
-    ]);
-    expect(initial.steps[0].cues.some((cue) => cue.kind === 'point' && cue.label === 'A₁')).toBe(true);
+    expect(initial.steps.map(({ id }) => id)).toEqual(['prism-lateral-edge-midpoints', 'prism-medial-triangle-area']);
+    expect(initial.steps[0].cues.some((cue) => cue.kind === 'point' && cue.label === "A'")).toBe(true);
     expect(initial.answerTex).toContain('\\dfrac{3\\sqrt{3}}{2}');
     const names = new Map(scene.points.map((point) => [point.name, point.id]));
     const division = addPoint(scene, {
@@ -58,7 +52,29 @@ describe('triangle area by cancellation of the common prism translation', () => 
     expect(vectors.lines.join(' ')).toContain('\\dfrac{1}{5}\\overrightarrow{AC}');
     expect(vectors.lines).toContain('KN:NL=2:3');
     expect(vectors.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toContain('KN');
-    for (const line of solution.steps.flatMap((step) => step.lines)) expect(() => katex.renderToString(line)).not.toThrow();
+    for (const line of [...initial.steps, ...solution.steps].flatMap((step) => step.lines))
+      expect(() => katex.renderToString(line)).not.toThrow();
+  });
+
+  it.each([
+    ['5', '3', '120', '\\dfrac{15\\sqrt{3}}{16}'],
+    ['5/2', '8', '90', '\\dfrac{5}{2}'],
+  ])('uses the stated base lengths %s and %s and angle %s after renaming and reordering the points', (a, b, angle, answer) => {
+    const scene = lateralCentres(templateScene('general-prism', { a, b, angle, h: '11/3', foot: 'mid-AB' }));
+    const names: Record<string, string> = { A: 'J', B: 'V', C: 'Y', K: 'E', L: 'F', M: 'G' };
+    const points = [...scene.points].reverse().map((point) => ({ ...point, name: names[point.name] ?? point.name }));
+    const solution = area({ ...scene, points }, ['M', 'K', 'L']);
+    expect(solution.answerTex).toContain(answer);
+    expect(solution.steps[0].lines.join(' ')).toContain("\\overrightarrow{JJ'}");
+    expect(solution.steps[1].lines.join(' ')).toContain('\\sin\\angle VJY');
+    expect(solution.steps[1].lines.join(' ')).toContain(`\\sin ${angle}^\\circ`);
+  });
+
+  it('keeps the coordinate derivation when only three base sides are given', () => {
+    const scene = lateralCentres(templateScene('general-prism', { a: '3', b: '4', c: '5', baseMode: 'sss', h: '6', foot: 'mid-AB' }));
+    const solution = area(scene, ['K', 'L', 'M']);
+    expect(solution.answerTex).toMatch(/^S = \\dfrac\{3\}\{2\}/);
+    expect(solution.steps.some(({ id }) => id === 'prism-centre-side-vectors')).toBe(true);
   });
 
   it('uses the general coordinate derivation when the live hull is no longer a translation of one base', () => {

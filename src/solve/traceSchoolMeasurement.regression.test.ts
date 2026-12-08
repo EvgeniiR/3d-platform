@@ -79,11 +79,32 @@ describe('trapezoid area after trace construction', () => {
     const pointLabels = (cueStep: typeof area | undefined) =>
       cueStep?.cues.flatMap((cue) => (cue.kind === 'point' ? [cue.label] : [])) ?? [];
     if (reading === 'right') {
-      const upper = solution.steps.find(({ lines }) => lines.some((line) => line.startsWith('A_{1}=\\vec f+')));
-      expect(pointLabels(upper)).toContain('A₁');
+      expect(solution.argument).toBe('school');
+      if (result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked right trapezoid');
+      expect(result.diagnostics.derivation?.gaps).toEqual([]);
+      const apps = result.diagnostics.proof.applications;
+      const measure = apps.find(({ binding }) => binding.kind === 'section.area-parallel-bases');
+      expect(measure?.binding).toMatchObject({ vertex: 'B1' });
+      expect(apps.some(({ rule }) => rule === 'metric.pythagoras-converse')).toBe(true);
+      expect(solution.steps.flatMap(({ lines }) => lines).some((line) => line.startsWith('AC\\cos\\angle BAC='))).toBe(true);
+      if (!changed) {
+        const leg = solution.steps.find(({ lines }) => lines.includes('BB_{1}=AA_{1}=4'));
+        const bases = solution.steps.find(({ lines }) => lines.includes('B_{1}C_{1}=BC=5\\sqrt{3}'));
+        expect(leg?.note).toContain('Перенос между основаниями даёт BB₁ = AA₁');
+        expect(bases?.note).toContain('Перенос между основаниями даёт B₁C₁ = BC');
+        expect(bases?.note).toContain('KP₁ через отношение длин при подобии');
+      }
       expect(area.cues.some(({ kind }) => kind === 'angle')).toBe(true);
       expect(area.lines.filter((line) => line.includes('\\times'))).toHaveLength(0);
     } else {
+      const [construction, boundary] = solution.steps;
+      expect(construction.id).toBe('traces-section-paired-triangles');
+      expect(construction.definedPoints).toEqual(expect.arrayContaining(['P₁', 'P₂']));
+      expect(construction.lines.filter((line) => line.includes('\\sim'))).toHaveLength(2);
+      expect(construction.lines).toContain(
+        `\\dfrac{AP_{2}}{AC}=\\dfrac{KP_{2}}{SC}=\\dfrac{AK}{AS}=${changed ? '\\dfrac{3}{5}' : '\\dfrac{2}{3}'}`,
+      );
+      expect(boundary.id).toBe('traces-close');
       const upper = solution.steps.find(({ lines }) => lines.some((line) => line.startsWith('S=(0;0;h)')));
       expect(pointLabels(upper)).toContain('O');
       expect(area.cues.filter((cue) => cue.kind === 'vector').map((cue) => cue.label)).toEqual(expect.arrayContaining(['SC', 'P₂P₁']));
@@ -119,29 +140,25 @@ describe('section shape from parallel traced bases', () => {
     expect(conclusion?.cues?.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(['KP₁', 'LP₂']);
     expect(steps.some(({ id }) => id.startsWith('traces-coordinate-'))).toBe(false);
     expect(argument).toBeUndefined();
-    if (!box) {
-      const diagonal = steps.find(({ id }) => id === 'traces-section-BDD1B1');
-      const midline = steps.find(({ title }) => title.startsWith('Средняя линия XK'));
-      expect(diagonal?.cues).toEqual(
+    const [midline, symmetry, similar, close] = steps;
+    expect(steps).toHaveLength(5);
+    expect(midline.id).toBe('traces-section-face-centre');
+    expect(midline.cues).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ kind: 'segment', label: 'BD₁' }),
           expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
           expect.objectContaining({ kind: 'segment', label: 'KX' }),
         ]),
-      );
-      expect(midline?.cues).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ kind: 'segment', label: 'XK' }),
-          expect.objectContaining({ kind: 'segment', label: 'B₁D₁' }),
-        ]),
-      );
-      const symmetry = steps.find(({ note }) => note?.includes('симметрия относительно X'));
-      const dilation = steps.find(({ note }) => note?.includes('гомотетию с центром C₁'));
-      expect(symmetry?.lines).toContain('P_{1}\\in[A_{1}B_{1}]');
-      expect(symmetry?.lines).toHaveLength(2);
-      expect(dilation?.lines.some((line) => line.includes('\\dfrac{CP_{2}}{P_{2}C_{1}}'))).toBe(false);
-      expect(steps.some(({ id }) => id === 'section-ratio-P1')).toBe(false);
-    }
+    );
+    expect(symmetry.id).toBe('traces-section-reflected-trace');
+    expect(symmetry.lines).toEqual(expect.arrayContaining([
+      expect.stringMatching(/\\cap\[A_\{1\}B_\{1\}\]=P_\{1\}/),
+      expect.stringMatching(/^B_\{1\}P_\{1\}=D_\{1\}L=/),
+    ]));
+    expect(similar.id).toBe('traces-section-opposite-face-similarity');
+    expect(similar.lines.at(-1)).toContain(`C_{1}P_{2}=\\dfrac{${numerator}}{${denominator}}\\cdot B_{1}K`);
+    expect(close.id).toBe('traces-close');
+    expect(conclusion?.dependsOn).toEqual([close.id]);
   });
 
   it('retains the stronger classification when the traced sides have equal lengths', () => {

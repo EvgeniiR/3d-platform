@@ -10,8 +10,11 @@ import { plainName } from '../math/format';
 import { radDiv, radEq, radFromRat, radIsZero, radSign } from '../math/rad';
 import { rat } from '../math/rational';
 import { v3int, vAdd, vDot, vEq, vScale, vSub, type V3 } from '../math/vec3';
+import { addPoint } from '../model/sceneObjects';
 import { LIBRARY } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
+import { assembleSolveInput } from '../tasks/taskSolveInput';
+import { templateScene } from '../test/scenes';
 import { readFigure } from './figureParallels';
 import { lettersBeforeIntroduction } from './tracePrimitives';
 import { constructionRatios } from './sectionVertexRatios';
@@ -81,14 +84,18 @@ describe('the worked examples place each point by one lemma', () => {
     expect(saved.solution.route).toEqual(first.solution.route);
     expect(saved.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{649}{14}');
     const steps = saved.solution.steps;
-    const landing = steps.find((step) => step.lines.includes('P_{2}\\in[A_{1}D_{1}]\\cap[LX]'));
-    expect(landing?.lines[0]).toBe('\\overrightarrow{A_{1}L}\\uparrow\\downarrow\\overrightarrow{D_{1}X}');
-    expect(landing?.lines[1]).toBe('P_{2}\\in[A_{1}D_{1}]\\cap[LX]');
-    expect(landing?.lines[3]).toBe('\\triangle P_{2}A_{1}L\\sim\\triangle P_{2}D_{1}X');
+    expect(steps).toHaveLength(8);
+    const transfer = steps.find((step) => step.definedPoints?.includes('X'));
+    expect(transfer?.definedPoints).toEqual(expect.arrayContaining(['P₃', 'X']));
+    expect(transfer?.lines).toContain('\\dfrac{D_{1}X}{D_{1}D}=\\dfrac{1}{2},\\quad D_{1}\\in [DX]');
+    const landing = steps.find((step) => step.definedPoints?.includes('P₂'));
+    expect(landing?.lines).toContain('\\overleftrightarrow{LX}\\cap[A_{1}D_{1}]=P_{2}');
+    expect(landing?.lines).toContain('\\triangle P_{2}A_{1}L\\sim\\triangle P_{2}D_{1}X');
+    expect(landing?.lines).toContain('\\dfrac{A_{1}P_{2}}{P_{2}D_{1}}=\\dfrac{A_{1}L}{D_{1}X}=\\dfrac{4}{3}');
     const projection = steps.find((step) => step.id === 'traces-section-projected-area');
     expect(projection?.definedPoints).toEqual(['P₂′', 'M′']);
     expect(projection?.lines.slice(0, 2)).toEqual(["\\pi(L)=A,\\quad \\pi(P_{2})=P_{2}'", "\\pi(M)=M',\\quad \\pi(P_{3})=C"]);
-    expect(projection?.lines.at(-2)).toBe("S_{xy}=S_{ABCD}-S_{BKP_{1}}-S_{DM'P_{2}'}=\\dfrac{59}{84}S_{ABCD}");
+    expect(projection?.lines.at(-2)).toBe("S_0=S_{ABCD}-S_{BKP_{1}}-S_{DM'P_{2}'}=\\dfrac{59}{84}S_{ABCD}");
     expect(projection?.lines.at(-1)).toContain('\\dfrac{177}{7}');
     expect(steps.at(-1)?.lines).toContain('\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{6}{11}');
     const normalStep = steps.find((step) => step.id === 'traces-projection-normal');
@@ -105,6 +112,26 @@ describe('the worked examples place each point by one lemma', () => {
     expect(radSign(vDot(direction, vertical))).toBeGreaterThan(0);
     expect(steps.at(-1)?.cues).toContainEqual(expect.objectContaining({ kind: 'vector', label: 'n₀', to: angle.toward2 }));
     expect(steps.filter((step) => step.id.startsWith('traces-coordinate-'))).toHaveLength(0);
+  });
+
+  it('shares one opposite-face trace across an edge and its extension in a renamed box of unequal dimensions', () => {
+    const box = templateScene('box', { a: '8', b: '6', c: '10' });
+    const renamed = { ...box, points: box.points.map((point, index) => ({ ...point, name: `V${index + 1}` })) };
+    const first = addPoint(renamed, { name: 'U', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'B', m: '1', n: '3' } });
+    const second = addPoint(first.scene, { name: 'W', role: 'aux', def: { kind: 'ratio', a: 'A', b: 'A1', m: '2', n: '3' } });
+    const third = addPoint(second.scene, { name: 'Y', role: 'aux', def: { kind: 'midpoint', a: 'D1', b: 'C1' } });
+    const taskKind = 'section';
+    const view = assembleSolveInput({ scene: third.scene, taskKind, slots: { plane: [first.id, second.id, third.id] } });
+    const result = solveTraces(taskKind, { ...view, method: 'traces' }, measureTraceSection, proveTraceVertices);
+    if (!result.ok) throw Error(result.error);
+    expect(result.solution.answerTex?.split(' \\approx')[0]).toBe('S = \\dfrac{60\\sqrt{94}}{7}');
+    const stages = result.solution.steps;
+    const transfer = stages.find((step) => step.definedPoints?.length === 2 && step.id.endsWith('-placement'));
+    expect(transfer).toBeDefined();
+    expect(transfer?.lines.filter((row) => row.includes('\\sim'))).toHaveLength(2);
+    const projection = stages.find((step) => step.id === 'traces-section-projected-area');
+    expect(projection?.lines.at(-1)).toContain('\\dfrac{180}{7}');
+    expect(stages.at(-1)?.lines).toContain('\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{3}{\\sqrt{94}}');
   });
 
   it('cube D₁ ∥ CEK: the parallelogram KCP₃D₁, the auxiliary X, the apex lemma at X and the moved triangle T P₁ P₂', () => {

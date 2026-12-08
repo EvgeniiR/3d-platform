@@ -1,4 +1,5 @@
 import { RAD_ONE, radDiv, radEq, radFromInt } from '../math/rad';
+import { parallelCutRatioGroups } from './claim/parallelCutChainReading';
 import type { Application, Claim, RenderPolicy, ReplayedProof } from './claim/types';
 import { presentationView } from './planning/techniques/presentationView';
 const division = (apps: readonly Application[], point: string) =>
@@ -115,6 +116,17 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
   partition: (proof) => {
     const root = proof.applications.find(({ id }) => id === proof.root.app)?.binding;
     if (root?.kind === 'measure.trace-meeting' && root.measure === 'ratio') {
+      const view = presentationView(proof);
+      const chain = parallelCutRatioGroups(view);
+      if (chain) return chain;
+      const [median] = view.bound('centre.medians-cross');
+      if (median) {
+        const midpoints = view
+          .bound('section.diagonal-midpoints')
+          .filter(({ binding }) => binding.point === median.binding.first || binding.point === median.binding.second)
+          .map(({ app }) => [app]);
+        return view.stages(...midpoints, [median.app], [view.root]);
+      }
       const introductions = proof.applications.filter(({ introduces }) => introduces.length > 0);
       const draw = introductions.length === 1 && introductions[0].binding;
       if (
@@ -124,7 +136,6 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
         proof.applications.some(({ binding }) => binding.kind === 'section.thales' && binding.second.includes(root.point))
       )
         return [proof.applications.map(({ id }) => id)];
-      const view = presentationView(proof);
       const [menelaus] = view.parentsOf(view.root, 'division');
       const [membership] = view.parentsOf(view.root, 'in-plane');
       if (introductions.length === 2 && menelaus?.binding.kind === 'section.menelaus' && membership) {
@@ -146,18 +157,26 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
     if (!assembly) return null;
     const groups = assembly.stages.map((stage) => stage.apps.map((app) => app.id));
     const similarity = assembly.similar?.binding;
-    // A three-meeting box proof can finish each construction together with its checked midpoint calculation.
+    const ids = (...roles: readonly number[]) => roles.flatMap((role) => assembly.at(role).map((app) => app.id));
+    const crossed =
+      assembly.meetK.binding.kind === 'construction.line-intersection' &&
+      assembly
+        .at(3)
+        .some(
+          ({ binding }) => binding.kind === 'section.triangle-scale' && binding.first[0] === assembly.K && binding.second[0] === assembly.K,
+        );
+    // A three-meeting proof with a reflected endpoint can keep its checked calculation with each construction.
+    const reflected = assembly.dx && (radEq(assembly.dx.t, radFromInt(-1)) || radEq(assembly.dx.t, radFromInt(2)));
     if (
       assembly.prefixDivision &&
       radEq(assembly.prefixDivision.t, radDiv(RAD_ONE, radFromInt(2))!) &&
       assembly.prefixMeet?.binding.kind === 'construction.line-intersection' &&
       assembly.meetX?.binding.kind === 'construction.line-intersection' &&
-      assembly.shareK.binding.kind === 'section.menelaus' &&
+      reflected &&
+      (assembly.shareK.binding.kind === 'section.menelaus' || crossed) &&
       assembly.root.binding.kind === 'measure.trace-meeting' &&
-      assembly.root.binding.measure === 'ratio' &&
-      proof.applications.some(({ binding }) => binding.kind === 'definition.box')
+      assembly.root.binding.measure === 'ratio'
     ) {
-      const ids = (...roles: readonly number[]) => roles.flatMap((role) => assembly.at(role).map((app) => app.id));
       return [ids(5, 6), ids(0, 1), ids(2, 3, 4)];
     }
     // The exterior intercept supplies a part ratio directly to Menelaus. State the requested ratio in that same paragraph.
@@ -171,6 +190,9 @@ export const TRACE_MEASURE_RENDER_POLICY: RenderPolicy = {
       assembly.at(3).length === 1
     )
       return [...groups.slice(0, -2), [...groups[groups.length - 2], ...groups[groups.length - 1]]];
+    // A crossing and the similar triangles with that common vertex explain the same construction.
+    if (crossed)
+      return assembly.stages.flatMap(({ role, apps }) => (role === 3 ? [] : [role === 2 ? ids(2, 3) : apps.map((app) => app.id)]));
     return groups;
   },
   split: (block) => [block.applications.map((a) => a.id)],

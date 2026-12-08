@@ -185,6 +185,7 @@ describe('“Construct parallel sections”: the pair through two lines', () => 
       'pair-common-face',
       'pair-close-triangles',
     ]);
+    expect(compact.solution.steps[1].note).toContain('средняя линия треугольника');
     expect(compact.solution.steps.every(({ note }) => (note?.length ?? 0) <= NOTE_BUDGET)).toBe(true);
     expect(faceWalk.solution.steps.at(-1)?.id).toBe('planes-parallel');
     expect(compact.solution.cues).toEqual(faceWalk.solution.cues);
@@ -277,8 +278,7 @@ describe('“Construct parallel sections”: the pair through two lines', () => 
           traced += 1;
           expect(answerKey(byTraces.solution)).toBe(answerKey(outcome.solution));
           // The planes are parallel by the criterion: two intersecting lines of one parallel to two of the other.
-          expect(byTraces.solution.steps.at(-1)?.id).toBe('planes-parallel');
-          expect(byTraces.solution.steps.at(-1)?.lines.at(-1)).toBe('\\alpha\\parallel\\beta');
+          expect(byTraces.solution.steps.some((step) => step.lines.some((line) => line.includes('\\alpha\\parallel\\beta')))).toBe(true);
           const traceIds = byTraces.solution.steps.map((step) => step.id);
           expect(new Set(traceIds).size).toBe(traceIds.length);
           for (const step of byTraces.solution.steps) {
@@ -286,7 +286,7 @@ describe('“Construct parallel sections”: the pair through two lines', () => 
             if (step.id.startsWith('beta-')) expect(`${step.title}${step.lines.join('')}${step.note ?? ''}`).not.toMatch(/α|\\alpha/);
             expect(step.cues.length).toBeGreaterThan(0);
             expect((step.note ?? '').length).toBeLessThanOrEqual(NOTE_BUDGET);
-            for (const line of step.lines) expect(line).not.toMatch(/[А-Яа-яЁё]/);
+            for (const line of step.lines) expect(line.replaceAll(/\\text\{[^{}]*\}/g, '')).not.toMatch(/[А-Яа-яЁё]/);
           }
         }
       }

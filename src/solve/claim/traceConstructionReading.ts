@@ -1,5 +1,6 @@
 import { scaledBaseTraceGroups, scaledBaseTraceReading, type ScaledBaseAltitude } from './scaledBaseTraceReading';
 import { hexagonalPrismMidlevelGroups, hexagonalPrismMidlevelReading } from './hexagonalPrismMidlevelReading';
+import { homotheticBaseGroups, homotheticBaseReading } from './homotheticSectionReading';
 import { centralDiagonalTraceReading } from './centralDiagonalTraceReading';
 import { interiorMidpointSideReading, interiorMidpointTraceGroups, interiorMidpointTraceReading } from './interiorMidpointTraceReading';
 import { rightTriangleSectionGroups } from './sectionRightTriangleReading';
@@ -17,7 +18,12 @@ import { midpointOfParallelTrace } from '../rules/sectionParallelogramTrace';
 import { interiorCevians } from './interiorCevians';
 import { factKey } from './identity';
 import { menelausReading } from './menelausReading';
+import { parallelTracePairs, sameParallelTrace } from './commonCutIntroductions';
+import { reflectedCutReading } from './reflectedCutReading';
+import { parallelCutChainReading, parallelCutTrapezoidGroups } from './parallelCutChainReading';
 import { sectionKindLabel } from './schoolProofNames';
+import { projectedSectionAreaGroups, projectedSectionAreaReading } from './projectedSectionAreaReading';
+import { pyramidTrapezoidGroups, pyramidTrapezoidReading } from './pyramidTrapezoidReading';
 import type { SemanticExplanationNode, SemanticInference } from './semanticExplanationTypes';
 import type { Application, Claim, EvidenceRef, LineRef, ReplayedProof, RuleBinding, Triple } from './types';
 
@@ -26,6 +32,7 @@ const placementRules = new Set([
   'section.menelaus',
   'section.scale-as-division',
   'section.translated-chord-intercept',
+  'section.pyramid-reflected-cut',
 ]);
 
 /** Complete each face cut before moving from the boundary to angle and projection work. */
@@ -81,19 +88,22 @@ function projectedMidpointTraceGroups(proof: ReplayedProof) {
 const half = radFromRat(rat(1, 2));
 const halfDivision = (claim: Claim): claim is Extract<Claim, { kind: 'division' }> => claim.kind === 'division' && radEq(claim.t, half);
 
-/** On opposite sides of a face, a known midpoint determines the next one. */
-function midpointParallelFaceGroups(view: PresentationView) {
-  if (view.root.binding.kind !== 'section.area-goal') return;
+/** Close the boundary before measuring or classifying the section. */
+function parallelFaceLandingGroups(view: PresentationView) {
+  const goal = view.root.binding;
+  const kind = goal.kind === 'section.kind-goal' && goal.value === 'rectangle';
+  if (!kind && goal.kind !== 'section.area-goal') return;
   const [boundary] = view.parentsOf(view.root, 'section-boundary');
   const [area] = view.parentsOf(view.root, 'polygon-area-sq');
-  if (boundary?.binding.kind !== 'section.boundary' || area?.binding.kind !== 'section.area-rectangle') return;
+  if (boundary?.binding.kind !== 'section.boundary' || (!kind && area?.binding.kind !== 'section.area-rectangle')) return;
+  const isDivision = (claim: Claim) => (kind ? claim.kind === 'division' && interior(claim.t) : halfDivision(claim));
   const placement = view
     .parentsOf(boundary, 'division')
     .find(
       (app) =>
         app.binding.kind === 'section.parallel-intercept' &&
-        app.outputs.some(halfDivision) &&
-        app.premises.some((ref) => halfDivision(view.archive.get(ref.app)!.outputs[ref.output])),
+        app.outputs.some(isDivision) &&
+        app.premises.some((ref) => isDivision(view.archive.get(ref.app)!.outputs[ref.output])),
     );
   if (placement?.binding.kind !== 'section.parallel-intercept') return;
   const { h, m } = placement.binding;
@@ -111,6 +121,23 @@ function midpointParallelFaceGroups(view: PresentationView) {
     !view.parentsOf(transfer, 'parallel-directions').some(({ rule }) => rule === 'definition.box')
   )
     return;
+  if (kind) {
+    const [shape] = view.parentsOf(view.root, 'shape');
+    const [parallel] = shape ? view.parentsOf(shape, 'shape') : [];
+    const [right] = shape ? view.parentsOf(shape, 'orthogonal-directions') : [];
+    if (
+      shape?.binding.kind !== 'section.shape' ||
+      shape.binding.property !== 'rectangle' ||
+      parallel?.binding.kind !== 'section.shape' ||
+      parallel.binding.property !== 'parallelogram' ||
+      !view.parentsOf(parallel, 'parallel-directions').every(({ rule }) => rule === 'position.parallel-plane-traces') ||
+      right?.binding.kind !== 'perpendicular.plane-direction' ||
+      !view.parentsOf(right, 'line-perp-plane').some(({ rule }) => rule === 'definition.box')
+    )
+      return;
+    return view.stages([membership, placement], [boundary], [view.root]);
+  }
+  if (!area) return;
   return view.stages([membership, placement], [boundary], view.parentsOf(area, 'shape'), view.parentsOf(area, 'length-sq'), [view.root]);
 }
 
@@ -177,7 +204,7 @@ function comparedFaceDiagonals(
   if (diagonals.every((entry) => entry !== undefined)) return diagonals;
 }
 
-export function traceConstructionGroups(proof: ReplayedProof, ancestry: ReadonlyMap<string, ReadonlySet<string>>) {
+function separateTraceConstructionGroups(proof: ReplayedProof, ancestry: ReadonlyMap<string, ReadonlySet<string>>) {
   const result = proof.applications.find((app) => app.id === proof.root.app);
   const root = result?.binding;
   const ancestors = ancestry.get(proof.root.app);
@@ -189,21 +216,26 @@ export function traceConstructionGroups(proof: ReplayedProof, ancestry: Readonly
     root?.kind === 'section.kind-goal' &&
     root.value === 'isosceles-triangle' &&
     proof.applications.some((app) => app.rule === 'section.homothetic-lateral-edges');
+  const pyramid = pyramidTrapezoidGroups(proof);
+  if (pyramid) return pyramid;
   if (root?.kind === 'section.area-goal')
     return (
       (boundary && interiorMidpointTraceGroups(presentationView(proof), boundary, ancestry)) ??
+      homotheticBaseGroups(presentationView(proof)) ??
       scaledBaseTraceGroups(proof) ??
       translatedBaseTraceGroups(proof) ??
       rightTriangleSectionGroups(proof) ??
+      parallelCutTrapezoidGroups(presentationView(proof)) ??
       hexagonalPrismMidlevelGroups(presentationView(proof)) ??
       projectedMidpointTraceGroups(proof) ??
-      midpointParallelFaceGroups(presentationView(proof))
+      projectedSectionAreaGroups(proof, ancestry) ??
+      parallelFaceLandingGroups(presentationView(proof))
     );
   if (root?.kind !== 'section.boundary' && root?.kind !== 'section.kind-goal') return;
   if (root.kind === 'section.kind-goal' && !boundary) return;
   if (root.kind === 'section.kind-goal' && root.value === 'rectangle') {
-    const translated = translatedBaseTraceGroups(proof);
-    if (translated) return translated;
+    const groups = translatedBaseTraceGroups(proof) ?? parallelFaceLandingGroups(presentationView(proof));
+    if (groups) return groups;
   }
   if (boundary && root.kind === 'section.kind-goal' && root.value === 'parallelogram') {
     const view = presentationView(proof);
@@ -307,14 +339,159 @@ export function traceConstructionGroups(proof: ReplayedProof, ancestry: Readonly
   return groups;
 }
 
+/** Keep the proved placements of two points on one face trace together when the stages are adjacent. */
+export function traceConstructionGroups(proof: ReplayedProof, ancestry: ReadonlyMap<string, ReadonlySet<string>>) {
+  const groups = separateTraceConstructionGroups(proof, ancestry);
+  if (!groups) return;
+  const view = presentationView(proof);
+  const boundary = view.root.binding.kind === 'section.boundary' ? view.root : view.parentsOf(view.root, 'section-boundary')[0];
+  if (!boundary) return groups;
+  const stage = (cut: ReturnType<typeof parallelTracePairs>[number][number]) =>
+    groups.findIndex((group) => [cut.draw, cut.membership, cut.placement].every(({ id }) => group.includes(id)));
+  for (const [first, second] of parallelTracePairs(boundary, view.archive)) {
+    const a = stage(first),
+      b = stage(second);
+    if (a < 0 || b < 0 || Math.abs(a - b) !== 1 || view.introductions(groups[a]) !== 1 || view.introductions(groups[b]) !== 1) continue;
+    const from = Math.min(a, b);
+    groups.splice(from, 2, [...groups[from], ...groups[from + 1]]);
+  }
+  return groups;
+}
+
 type Names = {
   plain(ids: readonly string[]): string;
   line(ids: LineRef): string;
   polygon(ids: readonly string[]): string;
   plainPlane(id: string): string;
   plane(id: string, withBrackets?: boolean): string;
+  sectionCycle?(ids: readonly string[]): readonly string[];
 };
 type Division = Extract<Claim, { kind: 'division' }>;
+
+type TraceFactor = { numerator: LineRef; denominator: LineRef; value: Rad; triangles?: readonly [Triple, Triple] };
+
+/** Expand the retained scale transports, expressing a similarity through its compared sides. */
+function traceFactors(
+  inference: SemanticInference,
+  first: LineRef,
+  second: LineRef,
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+): TraceFactor[] {
+  for (const { claim, evidence } of inference.premises) {
+    if (claim.kind !== 'directed-scale' && claim.kind !== 'equal-directed-segments') continue;
+    const value = directedScaleValue(claim, first, second);
+    if (!value) continue;
+    const origin = inferences.get(evidence.app);
+    const binding = origin?.binding;
+    if (origin && binding?.kind === 'section.scale-compose') {
+      const left = traceFactors(origin, first, binding.via, node, inferences);
+      const right = traceFactors(origin, binding.via, second, node, inferences);
+      return left.length && right.length ? [...left, ...right] : [];
+    }
+    if (origin && binding?.kind === 'section.triangle-scale' && node.owners.includes(origin.owner)) {
+      const { knownFirst, knownSecond } = binding;
+      const firstTriangle = binding.first;
+      const direct = first.every((point) => firstTriangle.includes(point));
+      const numerator = direct ? knownFirst : knownSecond;
+      const denominator = direct ? knownSecond : knownFirst;
+      const compared = signedScale(origin, numerator, denominator);
+      if (compared && radEq(radAbs(value), radAbs(compared)))
+        return [{ numerator, denominator, value: radAbs(compared), triangles: [binding.first, binding.second] }];
+    }
+    return [{ numerator: first, denominator: second, value: radAbs(value) }];
+  }
+  return [];
+}
+
+function pairedParallelTraceReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  goal: SemanticInference | undefined,
+  names: Names,
+) {
+  if (node.introductions.length !== 2) return;
+  const boundary =
+    goal?.binding.kind === 'section.boundary'
+      ? goal
+      : inferences.get(goal?.premises.find(({ claim }) => claim.kind === 'section-boundary')?.evidence.app ?? '');
+  if (boundary?.binding.kind !== 'section.boundary' || node.owners.includes(boundary.owner)) return;
+  const draws = node.inferences.flatMap(({ binding }) => (binding.kind === 'construction.parallel-intersection' ? [binding] : []));
+  if (draws.length !== 2 || !sameParallelTrace(draws[0], draws[1])) return;
+  const { cycle, plane } = boundary.binding;
+  const [start, end] = draws.sort((a, b) => cycle.indexOf(a.point) - cycle.indexOf(b.point));
+  if (!cycle.includes(start.point) || !cycle.includes(end.point)) return;
+  const division = (draw: typeof start) =>
+    boundary.premises.find(
+      ({ claim, evidence }) =>
+        claim.kind === 'division' &&
+        claim.point === draw.point &&
+        sameLine([claim.a, claim.b], draw.carrier) &&
+        node.owners.includes(evidence.app),
+    );
+  const samePlane = (draw: typeof start) =>
+    boundary.premises.some(({ claim, evidence }) => {
+      const binding = inferences.get(evidence.app)?.binding;
+      return (
+        claim.kind === 'in-plane' &&
+        claim.point === draw.point &&
+        claim.plane === plane &&
+        node.owners.includes(evidence.app) &&
+        binding?.kind === 'section.parallel-membership' &&
+        binding.through === draw.through &&
+        sameLine(binding.direction, draw.direction)
+      );
+    });
+  if (![start, end].every(samePlane)) return;
+  const { polygon, plain } = names;
+  const ratio = (first: LineRef, second: LineRef) => `\\dfrac{${polygon(first)}}{${polygon(second)}}`;
+  const steps = [start, end].map(division).map((placement) => {
+    if (placement?.claim.kind !== 'division' || !interior(placement.claim.t)) return;
+    const { a, point, b, t } = placement.claim;
+    const input = inferences.get(placement.evidence.app);
+    if (input?.binding.kind !== 'section.scale-as-division') return;
+    const parts = traceFactors(input, [a, point], [a, b], node, inferences);
+    const triangles = parts.flatMap((part) => (part.triangles ? [part.triangles] : []));
+    if (
+      triangles.length !== 1 ||
+      !radEq(
+        parts.reduce((value, factor) => radMul(value, factor.value), RAD_ONE),
+        t,
+      )
+    )
+      return;
+    const terms = parts.filter(({ value }) => !radEq(value, RAD_ONE));
+    const line = [
+      ratio([a, point], [a, b]),
+      terms.map(({ numerator, denominator }) => ratio(numerator, denominator)).join('\\cdot '),
+      radToTex(t),
+    ];
+    return { triangles: triangles[0], line: line.filter(Boolean).join('=') };
+  });
+  if (!steps[0] || !steps[1]) return;
+  return {
+    title: tr('Пересечения следа с двумя рёбрами'),
+    note: tr(
+      'Через {{0}} проводим в плоскости {{1}} прямую, параллельную {{2}}. Она лежит в секущей плоскости и пересекает рёбра {{3}} и {{4}} в точках {{5}} и {{6}}. Доли на рёбрах получаем из двух подобий по параллельным сторонам.',
+      [
+        plain([start.through]),
+        names.plainPlane(start.plane),
+        plain(start.direction),
+        plain(start.carrier),
+        plain(end.carrier),
+        plain([start.point]),
+        plain([end.point]),
+      ],
+    ),
+    lines: [
+      `${polygon([start.point, end.point])}\\parallel${polygon(start.direction)},\\quad ${polygon([start.point, end.point])}\\subset${names.plane(plane, true)}`,
+      ...steps.flatMap((step) =>
+        step ? [`\\triangle ${polygon(step.triangles[0])}\\sim\\triangle ${polygon(step.triangles[1])}`, step.line] : [],
+      ),
+    ],
+    triangles: steps.flatMap((step) => step?.triangles ?? []),
+  };
+}
 
 function ownsSectionConclusion(node: SemanticExplanationNode) {
   return node.inferences.some(
@@ -425,18 +602,22 @@ function commonLegSectionReading(
   };
 }
 
-function midpointParallelFaceReading(
+function parallelFaceLandingReading(
   node: SemanticExplanationNode,
   inferences: ReadonlyMap<string, SemanticInference>,
   plane: string,
   names: Names,
+  acceptOtherShares: boolean,
 ) {
   const { point, owner } = node.introductions[0];
   const placement = node.inferences.find(
     ({ binding, premises }) =>
       binding.kind === 'section.parallel-intercept' &&
       binding.m === point &&
-      premises.some(({ claim }) => halfDivision(claim) && claim.point === binding.h) &&
+      premises.some(
+        ({ claim }) =>
+          claim.kind === 'division' && claim.point === binding.h && (acceptOtherShares ? interior(claim.t) : halfDivision(claim)),
+      ) &&
       premises.some(
         ({ claim, evidence }) =>
           claim.kind === 'equal-directed-segments' && inferences.get(evidence.app)?.binding.kind === 'definition.box',
@@ -467,6 +648,38 @@ function midpointParallelFaceReading(
   const { plain, polygon } = names;
   const trace = [b.h, b.m];
   const edge = [b.b, b.q];
+  const from = share(
+    placement.premises.map(({ claim }) => claim),
+    b.h,
+    b.a,
+    b.p,
+  );
+  if (acceptOtherShares && from && !radEq(from, half)) {
+    const target = [...inferences.values()]
+      .find(({ binding }) => binding.kind === 'section.boundary' && binding.plane === plane && binding.cycle.includes(point))
+      ?.premises.find(({ claim, evidence }) => evidence.app === placement.owner && claim.kind === 'division')?.claim;
+    const to = target && share([target], point, b.b, b.q);
+    if (!to || !interior(from) || !radEq(from, to)) return;
+    return {
+      title: tr('След в плоскости ({{0}})', [names.plainPlane(construction.plane)]),
+      note: tr(
+        'Через {{0}} проводим параллель к {{1}} до пересечения с ребром {{2}} в точке {{3}}. Она лежит в секущей плоскости, поскольку {{1}} параллельна {{4}}. В грани {{5}} параллель переносит долю с ребра {{6}} на ребро {{2}}.',
+        [
+          plain([b.h]),
+          plain([b.a, b.b]),
+          plain(edge),
+          plain([point]),
+          plain(transfer.binding.reference),
+          plain([b.b, b.a, b.p, b.q]),
+          plain([b.a, b.p]),
+        ],
+      ),
+      lines: [
+        `${polygon(trace)}\\parallel ${polygon([b.a, b.b])}\\parallel ${polygon(transfer.binding.reference)},\\quad ${polygon(trace)}\\subset ${names.plane(plane, true)}`,
+        `\\dfrac{${polygon([b.b, point])}}{${polygon(edge)}}=\\dfrac{${polygon([b.a, b.h])}}{${polygon([b.a, b.p])}}=${radToTex(from)}`,
+      ],
+    };
+  }
   return {
     title: tr('След в плоскости ({{0}})', [names.plainPlane(construction.plane)]),
     note: tr(
@@ -484,6 +697,64 @@ function midpointParallelFaceReading(
     lines: [
       `${polygon([b.b, point])}=${polygon([point, b.q])},\\quad ${polygon(trace)}\\parallel ${polygon([b.a, b.b])}\\parallel ${polygon(transfer.binding.reference)}`,
       `${polygon(trace)}\\subset ${names.plane(plane, true)}`,
+    ],
+  };
+}
+
+/** A normal supplied by the box and checked opposite-face traces give the rectangle. */
+function nativeFaceRectangleReading(
+  node: SemanticExplanationNode,
+  inferences: ReadonlyMap<string, SemanticInference>,
+  goal: SemanticInference,
+  names: Names,
+) {
+  const root = goal.binding;
+  if (
+    root.kind !== 'section.kind-goal' ||
+    root.value !== 'rectangle' ||
+    !node.owners.includes(goal.owner) ||
+    node.introductions.length ||
+    node.inferences.some(({ binding }) => binding.kind === 'section.boundary')
+  )
+    return;
+  const rectangleRef = goal.premises.find(({ claim }) => claim.kind === 'shape' && claim.property === 'rectangle');
+  const rectangle = rectangleRef && inferences.get(rectangleRef.evidence.app);
+  const parallelogramRef = rectangle?.premises.find(({ claim }) => claim.kind === 'shape' && claim.property === 'parallelogram');
+  const parallelogram = parallelogramRef && inferences.get(parallelogramRef.evidence.app);
+  const pairs = parallelogram?.premises
+    .filter(({ claim }) => claim.kind === 'parallel-directions')
+    .map(({ evidence }) => inferences.get(evidence.app)?.binding);
+  const [first, second] = pairs ?? [];
+  if (
+    first?.kind !== 'position.parallel-plane-traces' ||
+    second?.kind !== 'position.parallel-plane-traces' ||
+    first.cutting !== root.plane ||
+    second.cutting !== root.plane
+  )
+    return;
+  const rightRef = rectangle?.premises.find(({ claim }) => claim.kind === 'orthogonal-directions');
+  const right = rightRef && inferences.get(rightRef.evidence.app);
+  if (
+    right?.binding.kind !== 'perpendicular.plane-direction' ||
+    !node.owners.includes(right.owner) ||
+    !right.premises.some(
+      ({ claim, evidence }) => claim.kind === 'line-perp-plane' && inferences.get(evidence.app)?.rule === 'definition.box',
+    )
+  )
+    return;
+  const { normal, line, plane } = right.binding;
+  const { plain, polygon } = names;
+  const contour = names.sectionCycle?.(root.cycle) ?? root.cycle;
+  return {
+    title: tr('вид сечения {{0}}', [plain(contour)]),
+    note: tr(
+      'Противоположные стороны сечения параллельны как следы на параллельных гранях, поэтому сечение — параллелограмм. Ребро {{0}} перпендикулярно грани ({{1}}). Сторона {{2}} лежит в этой грани, поэтому угол между ними прямой и сечение — прямоугольник.',
+      [plain(normal), names.plainPlane(plane), plain(line)],
+    ),
+    lines: [
+      [first, second].map((traces) => `${polygon(traces.first)}\\parallel ${polygon(traces.second)}`).join(',\\quad '),
+      `${polygon(normal)}\\perp ${names.plane(plane, true)},\\quad ${polygon(normal)}\\perp ${polygon(line)}`,
+      `${polygon(contour)}\\text{ — ${sectionKindLabel(root.value)}}`,
     ],
   };
 }
@@ -800,6 +1071,14 @@ export function traceConstructionReading(
   names: Names,
 ): { title: string; note: string; lines: string[]; triangles?: readonly Triple[]; traceAltitude?: ScaledBaseAltitude } | undefined {
   const goal = root && inferences.get(root.app);
+  const reflection = reflectedCutReading(node, inferences, goal, names);
+  if (reflection) return reflection;
+  const chain = parallelCutChainReading(node, inferences, goal, names);
+  if (chain) return chain;
+  const pairedTrace = pairedParallelTraceReading(node, inferences, goal, names);
+  if (pairedTrace) return pairedTrace;
+  const pyramid = pyramidTrapezoidReading(node, inferences, goal, names);
+  if (pyramid) return pyramid;
   if (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'trapezoid') {
     const trace = trapezoidTraceReading(node, inferences, goal.binding.plane, names);
     if (trace) return trace;
@@ -807,6 +1086,8 @@ export function traceConstructionReading(
   const rightTriangles = commonLegSectionReading(node, inferences, goal, names);
   if (rightTriangles) return rightTriangles;
   if (goal?.binding.kind === 'section.area-goal') {
+    const homotheticBase = homotheticBaseReading(node, inferences, goal, names);
+    if (homotheticBase) return homotheticBase;
     const pairedSides = interiorMidpointSideReading(node, inferences, goal, names);
     if (pairedSides) return pairedSides;
     const scaled = scaledBaseTraceReading(node, inferences, root, names);
@@ -817,6 +1098,8 @@ export function traceConstructionReading(
     if (central) return central;
     const rectangle = areaRectangleTraceReading(node, inferences, goal, names);
     if (rectangle) return rectangle;
+    const projected = projectedSectionAreaReading(node, inferences, goal, names);
+    if (projected) return projected;
   }
   if (
     goal?.binding.kind === 'section.area-goal' ||
@@ -827,10 +1110,14 @@ export function traceConstructionReading(
   }
   if (node.introductions.length === 1 && !ownsSectionConclusion(node)) {
     if (goal?.binding.kind === 'section.area-goal') {
-      const midpoint = midpointParallelFaceReading(node, inferences, goal.binding.plane, names);
+      const midpoint = parallelFaceLandingReading(node, inferences, goal.binding.plane, names, false);
       if (midpoint) return midpoint;
     }
     if (goal?.binding.kind === 'section.kind-goal') {
+      if (goal.binding.value === 'rectangle') {
+        const landing = parallelFaceLandingReading(node, inferences, goal.binding.plane, names, true);
+        if (landing) return landing;
+      }
       const chord = exteriorChordReading(node, goal.binding.plane, names);
       if (chord) return chord;
       const firstTrace = firstParallelTraceReading(node, inferences, goal.binding.plane, names);
@@ -844,6 +1131,10 @@ export function traceConstructionReading(
   if (boundary?.binding.kind !== 'section.boundary') return;
   const { plain, polygon } = names;
   const goalBinding = goal?.binding;
+  if (goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'rectangle') {
+    const rectangle = nativeFaceRectangleReading(node, inferences, goal, names);
+    if (rectangle) return rectangle;
+  }
   const parallelogram =
     goal?.binding.kind === 'section.kind-goal' && goal.binding.value === 'parallelogram' && node.owners.includes(goal.owner)
       ? inferences.get(goal.premises.find(({ claim }) => claim.kind === 'shape')?.evidence.app ?? '')
@@ -944,14 +1235,15 @@ export function traceConstructionReading(
       sides.length === 4 &&
       sides.some((side, at) => sameLine(side, member.direction) && sameLine(sides[(at + 2) % 4], [member.through, member.point]))
     ) {
+      const contour = names.sectionCycle?.(cycle) ?? cycle;
       return {
-        title: tr('граница сечения {{0}}', [plain(cycle)]),
+        title: tr('граница сечения {{0}}', [plain(contour)]),
         note: tr(
           'Рёбра {{0}} и {{1}} равны и параллельны, поэтому {{2}} — параллелограмм. Его сторона {{3}} лежит в секущей плоскости. Параллельная ей сторона {{4}} проходит через точку {{5}} той же плоскости и лежит в ней. Стороны {{2}} замыкают контур следов на гранях.',
           [
             plain(equal.first),
             plain(equal.second),
-            plain(cycle),
+            plain(contour),
             plain(member.direction),
             plain([member.through, member.point]),
             plain([member.through]),
@@ -960,7 +1252,7 @@ export function traceConstructionReading(
         lines: [
           `\\overrightarrow{${polygon(equal.first)}}=\\overrightarrow{${polygon(equal.second)}}`,
           `${polygon([member.through, member.point])}\\parallel ${polygon(member.direction)},\\quad ${polygon([member.point])}\\in ${names.plane(goal.binding.plane, true)}`,
-          `\\text{${tr('многогранник')}}\\cap ${names.plane(goal.binding.plane, true)}=${polygon(cycle)}`,
+          `\\text{${tr('многогранник')}}\\cap ${names.plane(goal.binding.plane, true)}=${polygon(contour)}`,
         ],
       };
     }

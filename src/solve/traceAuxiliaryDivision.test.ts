@@ -1,5 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { setAppLocale } from '../i18n/locale';
+import { parseExact } from '../math/parse';
+import { RAD_ONE, radAdd, radDiv, radEq, radSquare } from '../math/rad';
 import { addPoint } from '../model/sceneObjects';
 import { templateScene } from '../test/scenes';
 import { assembleSolveInput } from '../tasks/taskSolveInput';
@@ -48,7 +50,7 @@ function retained(request: SolveInput) {
   return { prepared, trace, meeting: { id: 'trace-K', name: 'K', position: meeting.point } };
 }
 
-it('composes a retained auxiliary-plane trace, similarity and Menelaus across shares, scale and reversed endpoints', () => {
+it('uses proved diagonal bisection, similarity and Menelaus across shares, scales and reversed endpoints', () => {
   for (const [a, t] of [
     ['6', '1/2'],
     ['7/2', '1/3'],
@@ -69,8 +71,37 @@ it('composes a retained auxiliary-plane trace, similarity and Menelaus across sh
       const proof = continued.diagnostics.proof;
       const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
       const candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
-      expect(proof.applications.some((app) => app.rule === 'section.menelaus')).toBe(true);
-      expect(proof.applications.filter((app) => app.rule === 'section.triangle-scale').length).toBeGreaterThanOrEqual(2);
+      const root = store[proof.root.app];
+      expect(root.binding).toEqual(prepared.target);
+      const height = parseExact(t);
+      // A1 + s(C − A1) meets BDM at s = (1 + t)/(1 + 2t), so the ratio from A1 is (1 + t)/t.
+      const ratio = radDiv(radAdd(RAD_ONE, height), height)!;
+      const expected = radSquare(reverse ? radDiv(RAD_ONE, ratio)! : ratio);
+      const value = root.outputs[proof.root.output];
+      expect(value.kind === 'length-ratio-sq' && radEq(value.value, expected)).toBe(true);
+      const placement = root.premises.map(({ app }) => store[app]).find(
+        ({ binding }) => binding.kind === 'section.menelaus' && binding.target === prepared.target.point,
+      );
+      if (!placement) throw Error('Expected the retained Menelaus placement of the requested point');
+      const supports = new Set<string>();
+      const pending = placement.premises.map(({ app }) => app);
+      while (pending.length) {
+        const id = pending.pop()!;
+        if (supports.has(id)) continue;
+        supports.add(id);
+        pending.push(...store[id].premises.map(({ app }) => app));
+      }
+      expect([...supports].some((id) => store[id].rule === 'section.triangle-scale')).toBe(true);
+      const diagonals = [...supports].map((id) => store[id]).find(({ binding }) =>
+        binding.kind === 'section.diagonal-midpoints' && ['A', 'B', 'C', 'D'].every((id) => binding.cycle.includes(id)),
+      );
+      if (diagonals?.binding.kind !== 'section.diagonal-midpoints') throw Error('Expected the proved bisection of the base diagonals');
+      const centre = diagonals.binding.point;
+      const half = parseExact('1/2');
+      for (const [a, b] of [['A', 'C'], ['B', 'D']])
+        expect(diagonals.outputs.some((claim) =>
+          claim.kind === 'division' && claim.point === centre && [claim.a, claim.b].includes(a) && [claim.a, claim.b].includes(b) && radEq(claim.t, half),
+        )).toBe(true);
       expect(proof.applications.flatMap((app) => app.introduces).length).toBe(3);
       const stages = TRACE_MEASURE_RENDER_POLICY.partition!(proof)!;
       const owner = new Map(stages.flatMap((stage, index) => stage.map((id) => [id, index] as const)));
@@ -120,17 +151,18 @@ it('rejects missing similarity evidence, changed source data and unrelated route
   const proof = result.diagnostics.proof,
     candidate = { root: proof.root, applications: proof.applications.map((app) => app.id) };
   const store = Object.fromEntries(proof.applications.map((app) => [app.id, app]));
-  expect(
-    replay(
-      prepared.snapshot,
-      candidate,
-      store,
-      TRACE_MEASURE_RULES.map((rule) => (rule.id === 'section.triangle-scale' ? { ...rule, check: () => null } : rule)),
-      {},
-      SECTION_AUTHORITY,
-      { context: proof.context },
-    ).ok,
-  ).toBe(false);
+  for (const theorem of ['section.triangle-scale', 'section.diagonal-midpoints'])
+    expect(
+      replay(
+        prepared.snapshot,
+        candidate,
+        store,
+        TRACE_MEASURE_RULES.map((rule) => (rule.id === theorem ? { ...rule, check: () => null } : rule)),
+        {},
+        SECTION_AUTHORITY,
+        { context: proof.context },
+      ).ok,
+    ).toBe(false);
   const { id: _id, ...changed } = structuredClone(prepared.snapshot);
   changed.admission!.scene.points.find((p) => p.name === 'M')!.def = { kind: 'on-line', a: 'C', b: 'C1', t: '1/3' };
   const stale = freezeSnapshot(changed);

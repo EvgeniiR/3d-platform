@@ -17,7 +17,7 @@ import { resolveScene } from '../model/resolveScene';
 import { sceneFromTemplate } from '../model/sceneTemplate';
 import { getTemplate } from '../model/templates';
 import type { Scene } from '../model/types';
-import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure } from './figureParallels';
+import { edgesOf, parallelFaceIndices, parallelFacesReason, parallelSegmentsReason, readFigure, translatedFaceIndices } from './figureParallels';
 import { templateScene } from '../test/scenes';
 
 const IDS = ['parallelepiped', 'general-prism', 'parallelogram-pyramid', 'general-triangular-pyramid', 'general-tetrahedron'] as const;
@@ -50,12 +50,24 @@ describe('the definitional parallels of the general bodies', () => {
             expect(reason ?? '').not.toMatch(/квадрат|правильн/);
           }
         expect(parallelFaceIndices('trapezoid-prism', 8, false)).toHaveLength(1);
+        expect(translatedFaceIndices(reading)).toEqual(parallelFaceIndices('trapezoid-prism', 8, false));
         for (const [first, second] of parallelFaceIndices('trapezoid-prism', 8, true)) {
           const normal = (indices: number[]) => vCross(vSub(at[indices[1]], at[indices[0]]), vSub(at[indices[2]], at[indices[0]]));
           expect(vParallel(normal(first), normal(second))).toBe(true);
           expect(parallelFacesReason(reading, first)).not.toContain('правильной');
         }
       }
+  });
+
+  it.each([4, 6, 8, 12])('aligns the vertices of the translated faces of a regular %i-gonal prism', (n) => {
+    const scene = templateScene('prism', { n: String(n), a: '3', h: '5' });
+    const figure = readFigure(scene, hullFaces(scene))!;
+    const pairs = translatedFaceIndices(figure);
+    expect(pairs).toHaveLength(1 + n / 2);
+    for (const [first, second] of pairs) {
+      const shift = vSub(figure.vertices[second[0]], figure.vertices[first[0]]);
+      expect(first.every((index, i) => vEq(vSub(figure.vertices[second[i]], figure.vertices[index]), shift))).toBe(true);
+    }
   });
 
   for (const id of IDS) {

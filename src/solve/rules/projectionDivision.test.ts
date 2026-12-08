@@ -187,6 +187,18 @@ describe('division preserved by actual orthogonal projections', () => {
     expect(stopped).toBe(3);
     expect([...projectionDivision.propose({ snapshot: f.snapshot, facts: facts.slice(0, -1), spend: () => true })]).toEqual([]);
   });
+
+  it('only proposes divisions that change a point in the projected carrier', () => {
+    const { snapshot, binding, inputs, t } = fixture();
+    const division = { kind: 'division' as const, point: binding.foot, a: binding.firstFoot, b: binding.secondFoot, t };
+    const membership: Claim[] = [division.a, division.b, division.point].map((point) => ({ kind: 'in-plane', point, plane: binding.plane }));
+    const facts = [...inputs, division, ...membership].map((claim) => ({ claim, key: factKey(claim) }));
+    const proposed = [...projectionDivision.propose({ snapshot, facts, spend: () => true })];
+    expect(proposed).toHaveLength(2);
+    expect(proposed.map(({ binding }) => binding)).toContainEqual(binding);
+    const identity = { ...binding, point: division.point, a: division.a, b: division.b };
+    expect(projectionDivision.check(snapshot, identity, [division, ...membership])).toMatchObject({ outputs: [division] });
+  });
 });
 
 it.each([

@@ -1,9 +1,10 @@
-/** The right triangles read from checked angles and distances. */
+/** The right triangles read from checked angles and measures. */
 import { preferredAngle } from '../../math/format';
-import { RAD_ONE, radDiv, radEq, radSign, radSqrt, radSub, type Rad } from '../../math/rad';
+import { RAD_ONE, radAdd, radDiv, radEq, radMul, radMulRat, radSign, radSqrt, radSub, type Rad } from '../../math/rad';
+import { rat } from '../../math/rational';
 import type { SemanticAssertion, SemanticInference } from './semanticExplanationTypes';
 import { vAdd, vEq, vScale, vSub, type V3 } from '../../math/vec3';
-import type { Claim, EvidenceRef, LineRef, RuleBinding } from './types';
+import type { Claim, EvidenceRef, LineRef, RuleBinding, Triple } from './types';
 
 type Side = { segment: LineRef; squared: Rad };
 interface LegTangent {
@@ -14,6 +15,232 @@ interface LegTangent {
   path: Map<string, { output: number; reciprocal: boolean; tangent: Rad }>;
   /** A distance proof may supply the hypotenuse instead of the projection. */
   hypotenuse?: Side;
+}
+
+interface TriangleInference {
+  readonly binding: RuleBinding;
+  readonly premises: readonly { readonly evidence: EvidenceRef; readonly claim: Claim }[];
+}
+
+/** The checked foot of a regular pyramid's altitude, when the requested line meets the base at one of its vertices. */
+export function regularPyramidAltitudeReading(
+  root: TriangleInference | undefined,
+  inference: (id: string) => TriangleInference | undefined,
+) {
+  if (!root || root.binding.kind !== 'angle.line-plane-projection') return;
+  const binding = root.binding;
+  if (
+    binding.at === binding.foot ||
+    binding.far === binding.foot ||
+    !binding.line.includes(binding.at) ||
+    !binding.line.includes(binding.far)
+  )
+    return;
+  const foot = root.premises.find(
+    ({ claim }) =>
+      claim.kind === 'foot-plane' && claim.point === binding.far && claim.foot === binding.foot && claim.plane === binding.plane,
+  );
+  const projection = foot && inference(foot.evidence.app);
+  if (
+    !foot ||
+    projection?.binding.kind !== 'projection.foot-plane' ||
+    projection.binding.point !== binding.far ||
+    projection.binding.foot !== binding.foot ||
+    projection.binding.plane !== binding.plane
+  )
+    return;
+  const normal = projection.premises.find(
+    ({ claim }) =>
+      claim.kind === 'line-perp-plane' &&
+      claim.plane === binding.plane &&
+      claim.line.includes(binding.far) &&
+      claim.line.includes(binding.foot),
+  );
+  const height = normal && inference(normal.evidence.app);
+  if (
+    !normal ||
+    height?.binding.kind !== 'pyramid.height-direction' ||
+    height.binding.apex !== binding.far ||
+    height.binding.centre !== binding.foot ||
+    height.binding.base !== binding.plane
+  )
+    return;
+  const centre = height.premises.find(
+    ({ claim }) =>
+      (claim.kind === 'polygon-centre' && claim.point === binding.foot && claim.cycle.includes(binding.at)) ||
+      (claim.kind === 'centre' && claim.point === binding.foot && claim.square.includes(binding.at)),
+  );
+  if (!centre) return;
+  const location = inference(centre.evidence.app)?.binding;
+  const median =
+    location?.kind === 'regular.centre' && location.cycle.length === 3 && location.centre === binding.foot
+      ? location.medianMidpoint
+      : undefined;
+  return { binding, foot: foot.evidence.app, normal: normal.evidence.app, median };
+}
+
+const sameLine = (first: LineRef, second: LineRef) => first.every((end) => second.includes(end));
+const orthogonal = (claim: Claim, first: LineRef, second: LineRef) =>
+  claim.kind === 'orthogonal-directions' &&
+  ((sameLine(claim.first, first) && sameLine(claim.second, second)) || (sameLine(claim.first, second) && sameLine(claim.second, first)));
+
+/** The checked distance is the altitude from the right vertex to the hypotenuse. */
+export function pointLineRightTriangle(root: TriangleInference | undefined, inference: (id: string) => TriangleInference | undefined) {
+  if (!root || root.binding.kind !== 'distance.to-line') return;
+  const goal = root.binding;
+  const length = root.premises.find(
+    ({ claim }) => claim.kind === 'length-sq' && sameLine(claim.segment, [goal.point, goal.foot]),
+  );
+  const measurement = length && inference(length.evidence.app);
+  if (!length || !measurement || measurement.binding.kind !== 'metric.right-triangle-altitude') return;
+  const { at, a, b, foot } = measurement.binding;
+  if (at !== goal.point || foot !== goal.foot) return;
+  const [right, first, second, hypotenuse] = measurement.premises;
+  const transfer = inference(right.evidence.app);
+  const three = transfer?.binding;
+  const projectedFoot =
+    three?.kind === 'perpendicular.three'
+      ? transfer?.premises.find(({ claim }) => claim.kind === 'foot-line' && claim.point === three.projection && claim.foot === at)
+      : undefined;
+  // A projected right triangle can already supply a leg of the spatial triangle.
+  const projectedRight =
+    projectedFoot && three?.kind === 'perpendicular.three'
+      ? inference(projectedFoot.evidence.app)?.premises.find(({ claim }) => orthogonal(claim, [at, three.projection], three.line))
+      : undefined;
+  const projectedAngle = projectedRight && inference(projectedRight.evidence.app)?.binding;
+  return {
+    triangle: [a, at, b] as Triple,
+    foot,
+    altitude: length.evidence.app,
+    right: right.evidence.app,
+    sides: [first.evidence.app, second.evidence.app, hypotenuse.evidence.app],
+    ...(projectedAngle?.kind === 'regular.inscribed-right-angle' && projectedRight
+      ? { projectedRight: { owner: projectedRight.evidence.app, binding: projectedAngle } }
+      : {}),
+  };
+}
+
+/** The same-vertex linear angle, when its acuteness follows from the checked projection triangle. */
+export function sharedEdgeRightDihedral(root: TriangleInference | undefined, inference: (id: string) => TriangleInference | undefined) {
+  if (!root || root.binding.kind !== 'angle.planes') return;
+  const target = root.binding;
+  const dihedral = root.premises.find(({ claim }) => claim.kind === 'angle');
+  const linear = dihedral && inference(dihedral.evidence.app);
+  const sides = linear?.binding;
+  const measured = linear?.premises.find(({ claim }) => claim.kind === 'angle');
+  const right = measured && inference(measured.evidence.app);
+  const triangle = right?.binding;
+  if (
+    !linear ||
+    sides?.kind !== 'angle.linear-dihedral' ||
+    sides.firstFoot !== sides.secondFoot ||
+    sides.translated !== sides.second ||
+    !sameLine(sides.edge, target.edge) ||
+    !sameLine([sides.first, sides.second], [target.firstSide, target.secondSide]) ||
+    !measured ||
+    measured.claim.kind !== 'angle' ||
+    measured.claim.value.cosSign <= 0 ||
+    !right ||
+    (triangle?.kind !== 'angle.right-ratio' && triangle?.kind !== 'angle.right-tangent') ||
+    triangle.at !== sides.firstFoot ||
+    triangle.right === triangle.at ||
+    !sameLine([triangle.a, triangle.b], [sides.first, sides.second])
+  )
+    return;
+
+  const at = triangle.at;
+  const base = triangle.right;
+  const raised = sides.first === base ? sides.second : sides.first;
+  const basePlane = base === target.firstSide ? target.first : target.second;
+  const perpendicular = right.premises.find(({ claim }) => orthogonal(claim, [base, at], [base, raised]));
+  const raisedRay = linear.premises.find(({ claim }) => orthogonal(claim, [at, raised], target.edge));
+  const rayProducer = raisedRay && inference(raisedRay.evidence.app);
+  if (!perpendicular || !rayProducer || !raisedRay) return;
+  // The original three-perpendiculars theorem can use a shorter spelling of the same edge.
+  const transfer = rayProducer.binding.kind === 'parallel.perpendicular-transfer' ? rayProducer.binding : undefined;
+  const source = transfer && rayProducer.premises.find(({ claim }) => orthogonal(claim, [at, raised], transfer.first));
+  const collinear =
+    transfer &&
+    rayProducer.premises.some(({ evidence }) => {
+      const relation = inference(evidence.app)?.binding;
+      return (
+        relation?.kind === 'parallel.on-line' &&
+        ((sameLine(relation.first, transfer.first) && sameLine(relation.second, target.edge)) ||
+          (sameLine(relation.second, transfer.first) && sameLine(relation.first, target.edge)))
+      );
+    });
+  const three = source ? inference(source.evidence.app)?.binding : rayProducer.binding;
+  if (
+    three?.kind !== 'perpendicular.three' ||
+    three.point !== raised ||
+    three.projection !== base ||
+    three.foot !== at ||
+    three.plane !== basePlane ||
+    (transfer ? !collinear || !sameLine(three.line, transfer.first) : !sameLine(three.line, target.edge))
+  )
+    return;
+
+  const baseRay = linear.premises.find(({ claim }) => orthogonal(claim, [at, base], target.edge));
+  const baseProducer = baseRay && inference(baseRay.evidence.app);
+  const squareTransfer = baseProducer?.binding.kind === 'parallel.perpendicular-transfer' ? baseProducer.binding : undefined;
+  const squareSource = squareTransfer && baseProducer?.premises.find(({ claim }) => orthogonal(claim, [at, base], squareTransfer.first));
+  const square = squareSource ? inference(squareSource.evidence.app)?.binding : baseProducer?.binding;
+  const squareCycle =
+    square?.kind === 'square.diagonals' &&
+    square.centre === at &&
+    square.square.some(
+      (first, index) =>
+        sameLine([first, square.square[(index + 2) % 4]], target.edge) && !target.edge.includes(base) && square.square.includes(base),
+    )
+      ? square.square
+      : undefined;
+
+  const geometry = [...root.premises, ...linear.premises].filter(({ claim }) => claim.kind !== 'angle').map(({ evidence }) => evidence.app);
+  const sidesMeasured = right.premises.filter(({ claim }) => claim.kind === 'length-sq').map(({ evidence }) => evidence.app);
+  return {
+    target,
+    base,
+    raised,
+    at,
+    geometry: new Set([...geometry, perpendicular.evidence.app]),
+    metric: measured.evidence.app,
+    sidesMeasured,
+    squareCycle,
+  };
+}
+
+/** A packed explanation can move an identity only after its geometry and before the independent leg measurements. */
+export function sharedDihedralOpeningOwner(dihedral: NonNullable<ReturnType<typeof sharedEdgeRightDihedral>>, order: readonly string[]) {
+  const lastGeometry = [...order].reverse().find((owner) => dihedral.geometry.has(owner));
+  if (!lastGeometry || ![...dihedral.geometry].every((owner) => order.includes(owner))) return;
+  const index = order.indexOf(lastGeometry);
+  if (dihedral.sidesMeasured.every((owner) => order.indexOf(owner) > index) && order.indexOf(dihedral.metric) > index) return lastGeometry;
+}
+
+/** Recover the positive altitudes from the four checked lengths without adding geometric claims. */
+export function projectedRightTriangleMeasures(inference: SemanticInference, areaSquared: Rad) {
+  const { binding, premises } = inference;
+  if (binding.kind !== 'area.projected-right-triangle') return;
+  const { triangle, vertex, projection } = binding;
+  const [a, b] = triangle.filter((point) => point !== vertex);
+  const length = (first: string, second: string) => {
+    const side = premises.find(
+      ({ claim }) => claim.kind === 'length-sq' && claim.segment.includes(first) && claim.segment.includes(second),
+    );
+    return side?.claim.kind === 'length-sq' && radSign(side.claim.value) > 0 ? radSqrt(side.claim.value) : null;
+  };
+  const base = length(a, b),
+    rise = length(vertex, projection),
+    firstLeg = length(projection, a),
+    secondLeg = length(projection, b);
+  if (!base || !rise || !firstLeg || !secondLeg) return;
+  const projected = radDiv(radMul(firstLeg, secondLeg), base);
+  if (!projected || radSign(projected) <= 0) return;
+  const height = radSqrt(radAdd(radMul(rise, rise), radMul(projected, projected)));
+  if (!height || radSign(height) <= 0) return;
+  const area = radMulRat(radMul(base, height), rat(1, 2));
+  if (!radEq(radMul(area, area), areaSquared)) return;
+  return { base, rise, firstLeg, secondLeg, projected, height, area };
 }
 
 export function projectionFoot(inference: SemanticInference, inferences: ReadonlyMap<string, SemanticInference>): string | undefined {

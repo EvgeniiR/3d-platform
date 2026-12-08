@@ -149,6 +149,9 @@ it('composes the checked central axes, both radius metrics and whole volume with
     setAppLocale(locale);
     const rendered = renderSolidSolution(snapshot, proof, SOLID_RULES, task.question, policy, plan);
     expect(Object.values(rendered.rendered.diagnostics).flat().sort()).toEqual(proof.applications.map((app) => app.id).sort());
+    const notes = rendered.solution.steps.map(({ note }) => note).join(' ');
+    expect(notes).toContain(locale === 'ru' ? 'Диагонали квадратов' : 'The diagonals of squares');
+    expect(notes).not.toMatch(/сфер|sphere/iu);
     for (const step of rendered.solution.steps) {
       const rows = step.lines.reduce((count, line) => count + line.split('\\\\').length, 0);
       expect(rows).toBeLessThanOrEqual(9);

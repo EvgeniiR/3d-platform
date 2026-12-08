@@ -137,3 +137,29 @@ describe('the centre of an even regular prism in a diagonal section', () => {
     });
   }
 });
+
+it.each([
+  ['4', 'D'],
+  ['6', 'E'],
+])('names the side of the exact exit in a %s-sided pyramid for either direction order', (n, opposite) => {
+  const pyramid = sceneFromTemplate('pyramid', { n, a: '7', h: '9' });
+  if (!pyramid.ok) throw new Error(pyramid.error);
+  const scene = addPoint(pyramid.scene, { name: 'K', role: 'aux', def: { kind: 'ratio', a: 'B', b: 'S', m: '2', n: '5' } }).scene;
+  const geometry = computeFigure(scene, resolveScene(scene));
+  const allPoints = toSolvePoints(geometry);
+  const at = (name: string) => allPoints.find((point) => point.name === name)!;
+  const planeFaces = geometry.faces.map((face) => face.positions);
+  for (const line of [
+    [at('S'), at(opposite)],
+    [at(opposite), at('S')],
+  ]) {
+    const input = { scene, allPoints, faces: planeFaces, slots: { point: [at('K')], line } };
+    const traced = solve('construct-parallel-line', { ...input, method: 'traces' });
+    const coordinate = solve('construct-parallel-line', { ...input, method: 'coordinate' });
+    if (!traced.ok || !coordinate.ok) throw new Error('Expected both construction methods');
+    const exit = traced.solution.steps.at(-1)!;
+    expect(exit.lines[1]).toMatch(new RegExp(`=\\\\ell\\\\cap (B${opposite}|${opposite}B)$`));
+    expect(exit.note).toContain(`направлении от S к ${opposite}`);
+    expect(answerKey(traced.solution)).toBe(answerKey(coordinate.solution));
+  }
+});

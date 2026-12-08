@@ -174,15 +174,15 @@ export function traceBaseProjection(
           projectionRows.slice(2 * row, 2 * row + 2).join(',\\quad '),
         ),
         ...cuts.map(({ label, values }) => `\\frac{S_{${label}}}{S_{${baseLabel}}}=${cornerFactor}${values.map(radToTex).join('\\cdot ')}`),
-        `S_{xy}=S_{${baseLabel}}${cuts.map(({ label }) => `-S_{${label}}`).join('')}=${radToTex(portion)}S_{${baseLabel}}`,
-        `S_{xy}=${radToTex(portion)}\\cdot ${baseFormula}=${radToTex(area)}`,
+        `S_0=S_{${baseLabel}}${cuts.map(({ label }) => `-S_{${label}}`).join('')}=${radToTex(portion)}S_{${baseLabel}}`,
+        `S_0=${radToTex(portion)}\\cdot ${baseFormula}=${radToTex(area)}`,
       ],
       note: rectangular
         ? tr(
-            'Проекция вдоль боковых рёбер сохраняет найденные доли на соответствующих сторонах основания. Вычитаем угловые треугольники из прямоугольника. Площадь каждого равна половине площади основания, умноженной на две прилегающие доли.',
+            'Обозначим через π ортогональную проекцию на основание, а через S₀ её площадь. Проекция сохраняет доли на горизонтальных рёбрах. Из прямоугольника вычитаем угловые треугольники. Площадь каждого равна половине площади основания, умноженной на обе доли.',
           )
         : tr(
-            'Вдоль боковых рёбер верхние точки проектируются на основание. Из основания вычитаем угловой треугольник. При общем угле отношение площадей равно произведению долей прилегающих сторон.',
+            'Обозначим через π ортогональную проекцию на основание, а через S₀ её площадь. Из основания вычитаем угловой треугольник. При общем угле отношение площадей равно произведению долей прилегающих сторон.',
           ),
       ...(projectedLabels.length ? { definedPoints: projectedLabels } : {}),
       cues: [
@@ -235,7 +235,7 @@ export function traceBaseProjection(
       lines: [
         `\\vec n_0=${vecToTex(baseNormal)}`,
         `\\cos\\varphi=\\frac{|n_z|}{|\\vec n|}=\\frac{${radToTex(weight)}}{${radToTex(norm)}}`,
-        `S=\\frac{S_{xy}}{\\cos\\varphi}=${valueInContextTex(area, 'factor')}\\cdot\\frac{${radToTex(norm)}}{${radToTex(weight)}}=${radToTex(answer)}`,
+        `S=\\frac{S_0}{\\cos\\varphi}=${valueInContextTex(area, 'factor')}\\cdot\\frac{${radToTex(norm)}}{${radToTex(weight)}}=${radToTex(answer)}`,
       ],
       note: tr(
         'Выбираем нормаль n₀ к основанию так, чтобы угол φ с нормалью n к сечению был острым. При ортогональном проектировании площадь умножается на косинус этого угла.',

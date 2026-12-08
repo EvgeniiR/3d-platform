@@ -1,11 +1,11 @@
+import { planeFromPoints } from '../geometry/section';
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex } from '../math/format';
 import { RAD_ONE, radCmp, radEq, radFromRat, radMul, radSign, type Rad } from '../math/rad';
 import { rat } from '../math/rational';
-import { vAdd, vCentroid, vEq, vScale, vSub } from '../math/vec3';
+import { vAdd, vEq, vScale, vSub } from '../math/vec3';
 import { resolveScene } from '../model/resolveScene';
 import { authoredDivision, checkedFigureSource, selectedDefinitionClosure } from './rules/figureSources';
-import { freshPointName } from './helpers';
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 const HALF = radFromRat(rat(1n, 2n));
@@ -71,7 +71,10 @@ export function tetrahedronEdgeDivisionHull(input: SolveInput, points: readonly 
   )
     return;
 
-  return { vertices, divisions, groups, opposite, cuts, all, edge: source?.kind === 'regular-tetrahedron' ? source.edge : null };
+  let edge: Rad | null = null;
+  if (source?.kind === 'regular-tetrahedron') edge = source.edge;
+  else if (source?.kind === 'six-edge-tetrahedron' && source.edges.every((edge) => radEq(edge, source.edges[0]))) edge = source.edges[0];
+  return { vertices, divisions, groups, opposite, cuts, all, edge };
 }
 
 export function midpointOctahedronProof(
@@ -81,108 +84,87 @@ export function midpointOctahedronProof(
 ): { steps: SolutionStep[]; side: Rad; face: readonly Pt[] } | undefined {
   const hull = tetrahedronEdgeDivisionHull(input, points, faces);
   if (!hull || !hull.edge || !hull.divisions.every(({ share }) => radEq(share, HALF))) return;
-  const { vertices, divisions: midpoints, groups, opposite, cuts, all, edge } = hull;
+  const { vertices, divisions: midpoints, groups, opposite, cuts, edge } = hull;
+  const [a, b, c, d] = vertices;
+  const commonMidpoint = midpoints.find(({ ends }) => ends.includes(a) && ends.includes(b))?.point;
+  if (!commonMidpoint) return;
+  const medianPlane = planeFromPoints(commonMidpoint.position, c.position, d.position);
+  if (!medianPlane) return;
 
-  // The triangle through midpoints incident to the first tetrahedron vertex supplies one worked edge.
-  const [vertex] = vertices;
-  const [firstMidpoint, secondMidpoint] = groups[0].cut;
-  const { point: first, ends: firstEnds } = firstMidpoint;
-  const { point: second, ends: secondEnds } = secondMidpoint;
-  const a = firstEnds[0] === vertex ? firstEnds[1] : firstEnds[0];
-  const b = secondEnds[0] === vertex ? secondEnds[1] : secondEnds[0];
-  const name = (point: Pt) => escapeName(point.name);
+  const workedCut = cuts[0];
+  const oppositeFace = groups[0].cut.map(({ ends }) => (ends[0] === a ? ends[1] : ends[0]));
+  const [first, second] = workedCut;
+  const [firstEnd, secondEnd] = oppositeFace;
+  const originalTriangle = [a, firstEnd, secondEnd];
+  const names = (points: readonly Pt[]) => points.map(({ name }) => escapeName(name)).join('');
+  const labels = (points: readonly Pt[]) => points.map(({ name }) => displayName(name)).join('');
   const half = radMul(edge, HALF);
   const drawings = (triangles: readonly (readonly Pt[])[], color: 'aux' | 'result'): Cue[] =>
     triangles.map((triangle) => ({
       kind: 'polygon',
       points: triangle.map(({ position }) => position),
-      label: triangle.map(({ name }) => displayName(name)).join(''),
+      label: labels(triangle),
       color,
     }));
-  const oppositePairs = midpoints.flatMap(({ point, ends }, at) =>
-    midpoints
-      .slice(at + 1)
-      .filter((other) => other.ends.every((end) => !ends.includes(end)))
-      .map((other) => [point, other.point]),
-  );
-  const centre = vCentroid(vertices.map(({ position }) => position));
-  const existingCentre = (input.allPoints ?? points).find(({ position }) => vEq(position, centre));
-  const centreName = existingCentre?.name ?? freshPointName(input.allPoints ?? points, ['O', 'T']);
-  const pairCenters = oppositePairs.map(([a, b]) => `\\frac{${name(a)}+${name(b)}}2`);
-  const triangleName = (triangle: readonly Pt[]) => triangle.map(name).join('');
-  const cutDisplay = cuts[0].map(({ name }) => displayName(name)).join('');
-  const outsideCut = displayName(opposite[0][0].name);
-  const pointCues = points.map(({ position, name }): Cue => ({ kind: 'point', at: position, label: displayName(name), color: 'aux' }));
-  const vector = (p: Pt, q: Pt) => `\\overrightarrow{${name(p)}${name(q)}}`;
+  const medianOutline = [commonMidpoint, c, d];
+  const medianLabel = `(${labels(medianOutline)})`;
+  const faceList = (triangles: readonly (readonly Pt[])[]) => triangles.map((triangle) => `\\triangle ${names(triangle)}`).join(',\\; ');
+  const midline = [first, second];
+  const originalSide = [firstEnd, secondEnd];
   const steps: SolutionStep[] = [
     {
-      id: 'midpoint-coordinates',
-      title: tr('Координаты середин рёбер'),
-      lines: [
-        `\\sum_{V}\\lambda_V=1,\\quad V\\in\\{${vertices.map(name).join(',')}\\}`,
-        `${name(first)}=\\tfrac12${name(vertex)}+\\tfrac12${name(a)}`,
-      ],
+      id: 'midpoint-cuts',
+      title: tr('Отсекаем четыре угловых тетраэдра'),
+      lines: [`(${names(workedCut)})\\parallel (${names(oppositeFace)})`],
       note: tr(
-        'Запишем положение каждой точки как взвешенную сумму вершин тетраэдра с суммой коэффициентов 1. Эти коэффициенты однозначны, поскольку вершины не лежат в одной плоскости. У середины ребра коэффициенты при его концах равны ½, остальные равны 0.',
+        'Плоскость через середины трёх рёбер из {{0}} отсекает угловой тетраэдр. Треугольник {{1}} получается из противоположной грани {{2}} гомотетией с центром {{0}} и коэффициентом ½. Повторяем отсечение у остальных трёх вершин.',
+        [displayName(a.name), labels(workedCut), labels(oppositeFace)],
       ),
-      cues: pointCues,
+      cues: [...drawings([oppositeFace], 'aux'), ...drawings(cuts, 'result')],
     },
     {
       id: 'hull-faces',
-      title: tr('Опорные плоскости и грани'),
-      lines: [
-        `\\begin{array}{c|cc}
-           V & \\lambda_V=0 & \\lambda_V=\\tfrac12 \\\\
-           ${vertices.map((point, at) => `${name(point)} & ${triangleName(opposite[at])} & ${triangleName(cuts[at])}`).join(' \\\\ ')}
-           \\end{array}`,
-      ],
+      title: tr('Восемь треугольных граней'),
+      lines: [faceList(opposite), faceList(cuts)],
       note: tr(
-        'При каждой вершине V коэффициент λᵥ равен 0 у трёх середин и ½ у остальных. Эти два значения задают параллельные плоскости. Каждая тройка — образ невырожденной грани тетраэдра при гомотетии с коэффициентом ±½. Остальные точки лежат строго с одной стороны, поэтому все восемь треугольников — грани.',
+        'Плоскость {{0}} разделяет {{1}} и {{2}}. Середины рёбер от них к концам {{3}} лежат на стороне соответствующей вершины. Поэтому любые два угловых тетраэдра встречаются лишь в середине общего ребра. В ограничивающих плоскостях остаются четыре срединных треугольника и четыре целых среза. Их вершины — отмеченные середины.',
+        [medianLabel, displayName(a.name), displayName(b.name), labels([c, d])],
       ),
-      cues: [...drawings(opposite, 'aux'), ...drawings(cuts, 'result')],
-    },
-    {
-      id: 'midpoint-opposite-pairs',
-      title: tr('Почему других граней нет'),
-      lines: [pairCenters.join('='), `${pairCenters[0]}=\\frac{${vertices.map(name).join('+')}}4`],
-      note: tr(
-        'Плоскость через оба конца пары содержит общую середину. Если она опорная, то содержит обе точки каждой другой пары, иначе они по разные стороны. Но плоскость через {{0}} не содержит {{1}}. Грань берёт не более одной точки из пары, а нужны хотя бы три вершины. Значит, по одной из каждой пары, всего 2³ = 8 граней.',
-        [cutDisplay, outsideCut],
-      ),
-      ...(!existingCentre ? { defines: centreName } : {}),
       cues: [
-        ...oppositePairs.map(([p, q]): Cue => ({
-          kind: 'segment',
-          from: p.position,
-          to: q.position,
-          label: displayName(p.name) + displayName(q.name),
+        ...drawings(opposite, 'aux'),
+        ...drawings(cuts, 'result'),
+        {
+          kind: 'plane',
+          plane: medianPlane,
+          outline: medianOutline.map(({ position }) => position),
+          label: medianLabel,
           color: 'aux',
-        })),
-        { kind: 'point', at: centre, label: displayName(centreName), color: 'result' },
+        },
       ],
     },
     {
       id: 'kind-facts',
       title: tr('Равные рёбра октаэдра'),
       lines: [
-        `${vector(first, second)}=\\tfrac12(${vector(vertex, b)}-${vector(vertex, a)})=\\tfrac12${vector(a, b)}`,
-        `${name(first)}${name(second)}=\\tfrac12\\cdot ${radToTex(edge)}=${radToTex(half)}`,
+        `${names(midline)}\\parallel ${names(originalSide)}`,
+        `${names(midline)}=\\tfrac12 ${names(originalSide)}=\\tfrac12\\cdot ${radToTex(edge)}=${radToTex(half)}`,
       ],
       note: tr(
-        'У каждой вершины четыре соседа из двух других пар. У любого ребра многогранника концы — середины рёбер тетраэдра с общей вершиной, как в вычислении выше. Все рёбра равны половине ребра тетраэдра, поэтому восемь граней равносторонние и октаэдр правильный.',
+        'Отрезок {{0}} — средняя линия треугольника {{1}}. Так каждое ребро нового тела равно половине ребра тетраэдра. В каждой вершине сходятся четыре равносторонние грани, две срединные и два среза. Значит, это правильный октаэдр.',
+        [labels(midline), labels(originalTriangle)],
       ),
       cues: [
-        ...drawings(all, 'result'),
-        { kind: 'vector', from: a.position, to: b.position, label: displayName(a.name) + displayName(b.name), color: 'aux' },
+        ...drawings([originalTriangle], 'aux'),
+        { kind: 'segment', from: firstEnd.position, to: secondEnd.position, label: labels(originalSide), color: 'aux' },
         {
-          kind: 'vector',
+          kind: 'segment',
           from: first.position,
           to: second.position,
-          label: displayName(first.name) + displayName(second.name),
+          label: labels(midline),
           color: 'result',
         },
       ],
     },
   ];
-  return { steps, side: half, face: cuts[0] };
+  return { steps, side: half, face: workedCut };
 }

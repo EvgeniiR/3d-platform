@@ -19,10 +19,11 @@ describe('tool classes', () => {
     expect(toolClassOf('metric.pythagoras')).toBeUndefined();
     expect(toolClassOf('angle.equilateral')).toBeUndefined();
   });
-  it('prices the general-purpose tools of the ledger, the bookkeeping lengths included, and no volume-method step', () => {
+  it('prices the general-purpose tools of the ledger including the formula for opposite edges', () => {
     expect([...PRICED_TOOL_RULES].sort()).toEqual([
       'angle.cosine',
       'area.heron',
+      'distance.lines-volume',
       'distance.share-scale',
       'length.cosine',
       'metric.affine-length',
@@ -30,7 +31,8 @@ describe('tool classes', () => {
       'metric.pythagoras-converse',
       'metric.translation-length',
     ]);
-    expect(DEFERRED_TOOL_RULES.has('distance.from-volume' as never)).toBe(false);
+    expect(PRICED_TOOL_RULES.has('distance.from-volume')).toBe(false);
+    expect(DEFERRED_TOOL_RULES.has('distance.lines-volume')).toBe(false);
   });
   it('lets a route that names the class use it', () => {
     expect(routeAllows(['Pythagoras', 'law-of-cosines'], 'law-of-cosines')).toBe(true);

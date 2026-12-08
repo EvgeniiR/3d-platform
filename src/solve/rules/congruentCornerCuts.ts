@@ -126,12 +126,19 @@ export function congruentCornerCutObligation(snapshot: ProofSnapshot, chords: re
   if (!snapshot.figure) return null;
   const vertices = new Set(figureVertices(snapshot.figure));
   if (chords.some((chord) => chord.some((point) => vertices.has(point)))) return null;
-  const position = (point: string) => resolvePoint(snapshot, point)!;
-  const size = ([a, b]: LineRef) => vLenSq(vSub(position(a), position(b)));
-  const measured = (segment: LineRef): Length => ({ kind: 'length-sq', segment, value: size(segment) });
+  if (chords.some((chord) => chord.some((point) => !resolvePoint(snapshot, point)))) return null;
+  const measured = (segment: LineRef): Length | undefined => {
+    const first = resolvePoint(snapshot, segment[0]);
+    const second = resolvePoint(snapshot, segment[1]);
+    return first && second ? { kind: 'length-sq', segment, value: vLenSq(vSub(first, second)) } : undefined;
+  };
   const divide = (point: string, [a, b]: LineRef): Division | undefined => {
-    const ray = vSub(position(b), position(a));
-    const t = radDiv(vDot(ray, vSub(position(point), position(a))), vLenSq(ray));
+    const first = resolvePoint(snapshot, a);
+    const second = resolvePoint(snapshot, b);
+    const cut = resolvePoint(snapshot, point);
+    if (!first || !second || !cut) return;
+    const ray = vSub(second, first);
+    const t = radDiv(vDot(ray, vSub(cut, first)), vLenSq(ray));
     if (!t || !interior(t)) return;
     const division: Division = { kind: 'division', point, a, b, t };
     return holds(snapshot, division) ? division : undefined;

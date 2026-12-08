@@ -731,14 +731,14 @@ export function templateCoordinateSteps(
                 `k=${factorTex(offset)}\\cdot ${factorTex(tangent)}=${value('k')}`,
               ]
             : [];
-      const trapezoidHeight = {
+      const trapezoidHeight: SolutionStep = {
         id: 'coordinate-trapezoid-height',
         title: tr('Высота трапеции в координатах'),
         lines: [
           `${name(0)}=(0;0),\\quad O${x}\\uparrow\\uparrow ${name(0)}${name(1)}`,
           ...(heightLines.length
             ? [
-                `t=\\dfrac{${name(0)}${name(1)}-${name(2)}${name(3)}}{2}=\\dfrac{${factorTex(a)}-${factorTex(b)}}{2}=${radToTex(offset)}`,
+                `${x}_{${name(3)}}=t=\\dfrac{${name(0)}${name(1)}-${name(2)}${name(3)}}{2}=\\dfrac{${factorTex(a)}-${factorTex(b)}}{2}=${radToTex(offset)}`,
                 ...heightLines,
               ]
             : []),
@@ -751,10 +751,15 @@ export function templateCoordinateSteps(
                 [x, y],
               )
             : tr(
-                'Ось O{{1}} направляем к малому основанию. Опускаем перпендикуляры на большее основание на оси O{{0}}. По симметрии равнобедренной трапеции отступы t равны. Катет k — высота трапеции.',
-                [x, y],
-              ),
+                'Ось O{{0}} направляем к малому основанию. По симметрии равнобедренной трапеции отступы от концов большего основания равны.',
+                [y],
+              ) +
+              ' ' +
+              (baseGiven === 'leg'
+                ? tr('Общую ординату k находим по теореме Пифагора в прямоугольном треугольнике с катетом t.')
+                : tr('Общую ординату k находим через тангенс угла при большем основании.')),
         cues: [
+          { kind: 'coordinate-frame', color: 'aux' },
           ...basePicture,
           segment(vertices[1].position, otherFoot, 't'),
           segment(otherFoot, vertices[2].position, undefined, 'aux'),

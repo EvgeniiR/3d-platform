@@ -231,6 +231,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.centre, ...binding.cycle];
     case 'centre.medians-cross':
       return [binding.point, ...binding.triangle, binding.first, binding.second];
+    case 'centre.medians-nonparallel':
+      return [...binding.triangle, binding.first, binding.second];
     case 'position.native-outside':
       return [binding.point, ...plane(binding.plane), ...binding.face];
     case 'position.outside-spanned':
@@ -345,6 +347,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [binding.centre, ...binding.image, ...binding.reference];
     case 'section.pyramid-lateral-congruence':
       return [...binding.cycle, binding.apex, binding.centre];
+    case 'section.pyramid-reflected-cut':
+      return [...binding.mirror, ...binding.anchors, ...binding.pair, binding.original, binding.point, ...plane(binding.plane)];
     case 'section.congruent-cevians':
       return [...binding.firstTriangle, ...binding.secondTriangle, binding.first, binding.second];
     case 'section.scale-length':
@@ -556,6 +560,8 @@ export function bindingPoints(snapshot: ProofSnapshot, binding: RuleBinding): re
       return [...binding.square, binding.centre, binding.midpoint];
     case 'pyramid.face-apothem':
       return [binding.apex, binding.midpoint, ...binding.side, ...(binding.centre ? [binding.centre] : [])];
+    case 'pyramid.projected-median-length':
+      return [binding.apex, binding.vertex, ...binding.side, binding.midpoint, binding.centre, binding.point, binding.projection];
     case 'pyramid.stated-apothem':
       return [binding.apex, binding.midpoint, ...binding.side];
     case 'pyramid.apothem-height':

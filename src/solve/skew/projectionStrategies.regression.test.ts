@@ -4,7 +4,9 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { setAppLocale } from '../../i18n/locale';
-import { radToNumber } from '../../math/rad';
+import { parseExact } from '../../math/parse';
+import { radDiv, radEq, radFromInt, radSquare, radToNumber } from '../../math/rad';
+import { templateScene } from '../../test/scenes';
 import { resolveScene } from '../../model/resolveScene';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { loadLibraryTask, type LibraryTask } from '../../tasks/library';
@@ -86,6 +88,30 @@ function run(item: LibraryTask, method: 'synthetic' | 'coordinate' = 'synthetic'
 afterEach(() => setAppLocale('ru'));
 
 describe('skew distance through the plane of one line and a parallel to the other', () => {
+  it.each([
+    ['4', ['A', 'B1'], ['B', 'C1']],
+    ['5', ['A', 'B1'], ['B', 'C1']],
+    ['5', ['B', 'C1'], ['C', 'D1']],
+    ['5', ['D', 'A1'], ['D1', 'C']],
+    ['5', ['D', 'A1'], ['A', 'B1']],
+  ] as const)('retains the parallel-plane proof at edge length %s for %j and %j', (a, l1, l2) => {
+    const scene = templateScene('cube', { a });
+    const input = assembleSolveInput({ scene, taskKind: 'distance-skew-lines', slots: { l1: [...l1], l2: [...l2] } });
+    const result = solve('distance-skew-lines', { ...input, method: 'synthetic' });
+    expect(proved(result)).toBeCloseTo(Number(a) / Math.sqrt(3), 12);
+    if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Expected a checked skew-distance proof');
+    const { proof, derivation } = result.diagnostics;
+    const root = proof.applications.find(({ id }) => id === proof.root.app);
+    expect(root?.rule).toBe('distance.lines-plane');
+    const claim = root?.outputs[proof.root.output];
+    const expected = radDiv(radSquare(parseExact(a)), radFromInt(3))!;
+    expect(claim?.kind === 'distance-between-lines-sq' && radEq(claim.value, expected)).toBe(true);
+    expect(proof.applications.map(({ rule }) => rule)).toEqual(
+      expect.arrayContaining(['area.square-face-diagonals', 'distance.from-volume']),
+    );
+    expect(derivation?.gaps).toEqual([]);
+  });
+
   it('keeps the proof of a pair the native orbits already prove', () => {
     const item = task(
       { name: 'box AA1-CD1', template: { id: 'box', params: { a: '3', b: '4', c: '5' } }, l1: ['A', 'A1'], l2: ['C', 'D1'] },
@@ -99,6 +125,9 @@ describe('skew distance through the plane of one line and a parallel to the othe
     const outcome = solveSkew(input, { rules: SKEW_RULES });
     expect(outcome.status).toBe('proved');
     expect('planId' in outcome && outcome.planId).not.toMatch(/projection/);
+    if (outcome.status !== 'proved') throw Error('Expected the rectangular box to retain its geometric proof');
+    expect(radEq(outcome.squared, radFromInt(16))).toBe(true);
+    expect(outcome.proof.applications.map(({ rule }) => rule)).not.toContain('area.square-face-diagonals');
   });
 
   it('gives no proof for lines that meet or are parallel, and names the refusal', () => {

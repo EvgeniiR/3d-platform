@@ -136,6 +136,67 @@ describe('ordinary semantic publication and retained independent rechecking', ()
     expect(mathematicalNoteParts(fragment)).toBeNull();
   });
 
+  it('states a sentence once across the construction and theorem explanation', () => {
+    const introduction = 'Let H be the foot of the perpendicular.';
+    const explanation = 'The projected segments are perpendicular.';
+    const fragment: SemanticExplanationFragment = {
+      introductions: [introduction],
+      reductions: [explanation],
+      lines: [],
+      notes: [explanation],
+      uses: [],
+      aliases: [],
+      justifications: [],
+      introducedClaims: [],
+      introducedPoints: [],
+      introducedDefinitions: [],
+      obligations: [],
+    };
+    expect(mathematicalNoteParts(fragment)).toEqual([introduction, explanation]);
+  });
+
+  it.each(['ru', 'en'] as const)(
+    'names the constructed foot and the median-altitude length in %s',
+    (locale) => {
+      setAppLocale(locale);
+      const task = findLibraryTask('school-prism3-point-face-diagonal')!;
+      const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked distance proof');
+      const { proof } = result.diagnostics;
+      expect(proof.applications.some(({ binding }) => binding.kind === 'area.isosceles')).toBe(true);
+      const foot = result.solution.steps.find(({ defines }) => defines === 'H');
+      expect(foot?.title).toBe(
+        locale === 'ru'
+          ? 'точка H — основание перпендикуляра из точки A на прямую BC₁'
+          : 'point H is the foot of the perpendicular from the point A to the line BC₁',
+      );
+      const areaStep = result.solution.steps.find(({ lines }) => lines.some((line) => line.startsWith('h^2=')));
+      expect(areaStep?.note).toContain(
+        locale === 'ru' ? 'медиана к основанию AB — высота длины h' : 'median to base AB is an altitude of length h',
+      );
+      expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+    },
+    30_000,
+  );
+
+  it.each([
+    ['pyramid-lateral-edge-angle', 'SO\\perp AO', 'AO=\\tfrac23 AM'],
+    ['school-prism3-quarter-edge', 'CM\\perp AC', 'CM=\\dfrac{CC_{1}}{4}'],
+  ])(
+    'establishes the right triangle before independent leg arithmetic for %s',
+    (id, perpendicular, length) => {
+      const task = findLibraryTask(id)!;
+      const result = solve(task.kind, { ...libraryInput(task).input, method: 'synthetic' });
+      if (!result.ok || result.diagnostics?.kind !== 'semantic-proof') throw Error('Missing checked line–plane angle proof');
+      const lines = result.solution.steps.flatMap((step) => step.lines);
+      const rightAngle = lines.indexOf(perpendicular);
+      expect(rightAngle).toBeGreaterThanOrEqual(0);
+      expect(lines.findIndex((line) => line.startsWith(length))).toBeGreaterThan(rightAngle);
+      expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
+    },
+    30_000,
+  );
+
   it.each(['ru', 'en'] as const)(
     'keeps a checked sixty-degree predecessor auxiliary in the thirty-degree complement step in %s',
     (locale) => {
@@ -534,7 +595,7 @@ it.each(['ru', 'en'] as const)(
       expect(auditPublishedSolution(result.solution, result.diagnostics).gaps).toEqual([]);
       const lines = result.solution.steps.flatMap((step) => step.lines);
       const pointName = (id: string) => escapeName(scene.points.find((point) => point.id === id)!.name);
-      const expectedCarrier = `${pointName('C')}\\in ${pointName('A1')}${pointName('B1')}${pointName('D')}`;
+      const expectedCarrier = `${pointName('C')}\\in (${pointName('A1')}${pointName('B1')}${pointName('D')})`;
       const carrier = lines.indexOf(expectedCarrier);
       const edge = `${pointName('C')}${pointName('D')}`;
       const firstRay = lines.findIndex((line) => line.includes(`${pointName('A')}${pointName('D')}\\perp ${edge}`));
@@ -595,9 +656,17 @@ it('letters a point or a segment of a published step once, not once per origin',
       expect(new Set(marks).size, `${id}: ${step.title}`).toBe(marks.length);
     }
     if (id !== 'school-prism6-triangle-altitude') continue;
-    // The letter that stays is the one carrying the length: AF₁ arrives as the stage's F₁A and as the measurement.
-    const labels = result.solution.steps.at(-1)!.cues.flatMap((cue) => (cue.kind === 'segment' && cue.label ? [cue.label] : []));
-    expect(labels).toEqual(expect.arrayContaining(['AC = 4√3', 'AF₁ = 5', 'CF₁ = √73']));
-    expect(labels).not.toContain('F₁A');
+    // Each length is lettered in its own triangle calculation. The last card reuses those names in the area comparison.
+    const labels = (step: (typeof result.solution.steps)[number]) =>
+      step.cues.flatMap((cue) => (cue.kind === 'segment' && cue.label ? [cue.label] : []));
+    const [base, diagonal, altitude] = result.solution.steps;
+    expect(labels(base)).toContain('AC');
+    expect(base.lines).toContain('AC=4\\sqrt{3}');
+    expect(labels(diagonal)).toEqual(expect.arrayContaining(['AF₁ = 5', 'CF₁ = √73']));
+    expect(diagonal.lines).toEqual(
+      expect.arrayContaining([expect.stringContaining('AF_{1}=5'), expect.stringContaining('CF_{1}=\\sqrt{73}')]),
+    );
+    expect(labels(diagonal)).not.toContain('F₁A');
+    expect(labels(altitude)).toEqual(expect.arrayContaining(['AC', 'AF₁', 'CF₁', 'AH']));
   }
 }, 60_000);

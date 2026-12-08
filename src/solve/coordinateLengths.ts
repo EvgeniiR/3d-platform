@@ -3,7 +3,8 @@ import { tr } from '../i18n/messages';
 
 import { radAbs, radDiv, radIsZero, radToNumber } from '../math/rad';
 import { radToTex, vecToTex, displayName, escapeName, lengthAnswer } from '../math/format';
-import { vCross, vIsZero, vSub } from '../math/vec3';
+import { vCross, vEq, vIsZero, vSub } from '../math/vec3';
+import { resolveScene } from '../model/resolveScene';
 import {
   crossDeterminantTex,
   divideRoots,
@@ -15,9 +16,10 @@ import {
   vectorTex,
 } from './helpers';
 import { type Cue, type CueColor, type Pt, type SolutionStep, type SolveInput, type SolveOutcome } from './types';
-import { meetingLines, meetingParameterLines, positionAnswer, relateLines } from './lineMeeting';
+import { diagonalMeetingAnswer, meetingLines, meetingParameterLines, positionAnswer, relateLines } from './lineMeeting';
 import { coordinateSteps } from './constructedPoints';
 import { vectorLine } from './planeSteps';
+import { checkedFigureSource } from './rules/figureSources';
 
 // The one reader of a plane field for every method; it lives beside `givenPlane`.
 import { dividedTex, hasGivenCoordinates } from './coordinateShared';
@@ -193,6 +195,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
   const known = [...(input.allPoints ?? []), ...Object.values(input.slots).flat()];
   const answer = positionAnswer(a1, a2, c1, c2, relation, known);
   let answerTex = answer.tex;
+  let answerText = answer.text;
   const resultCues: Cue[] = [...lineCues];
 
   if (relation.kind === 'coincident' || relation.kind === 'parallel') {
@@ -243,7 +246,20 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
       input.scale?.kind === 'symbol'
         ? `\\left(x_{${nameTex}};\\ y_{${nameTex}};\\ z_{${nameTex}}\\right)=${input.scale.symbol}\\,${pointCoordinates}`
         : `${nameTex}${pointCoordinates}`;
-    answerTex = `\\begin{gathered}${answer.tex}\\\\${coordinateAnswer}\\end{gathered}`;
+    const center = diagonalMeetingAnswer([a1, a2], [c1, c2], relation.point, name, () => {
+      if (!input.scene?.template) return null;
+      const { byId } = resolveScene(input.scene);
+      if (
+        ![a1, a2, c1, c2].every(({ id, position }) => {
+          const actual = byId.get(id)?.position;
+          return actual && vEq(actual, position);
+        })
+      )
+        return null;
+      return checkedFigureSource(input.scene);
+    });
+    answerText = center?.text ?? answerText;
+    answerTex = center?.tex ?? `\\begin{gathered}${answer.tex}\\\\${coordinateAnswer}\\end{gathered}`;
     const direct = meetingParameterLines(a1, u, c1, v, relation, nameTex);
     if (!direct) {
       // The exact intersection can still be expressible when a row-reduction quotient is too wide.
@@ -286,7 +302,7 @@ export function solveLinesPosition(input: SolveInput): SolveOutcome {
     solution: {
       question: tr('Взаимное расположение прямых {{0}} и {{1}}', [first, second]),
       steps,
-      answerText: answer.text,
+      answerText,
       answerTex,
       cues: resultCues,
       warnings: [],

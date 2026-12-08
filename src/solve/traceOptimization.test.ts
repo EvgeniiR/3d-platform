@@ -39,8 +39,8 @@ it('retains X and L and independently replays both signed similarity arguments',
     ).ok,
   ).toBe(true);
   expect(result.solution.argument).toBe('school');
-  expect(result.solution.steps).toHaveLength(5);
-  expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(5);
+  expect(result.solution.steps).toHaveLength(4);
+  expect(new Set(result.solution.steps.map((step) => step.title)).size).toBe(result.solution.steps.length);
   expect(result.solution.steps.every((step) => step.cues.length > 0)).toBe(true);
   const label = (id: string) =>
     displayName(result.diagnostics?.kind === 'semantic-proof' ? (result.diagnostics.names?.[id] ?? prepared.names[id] ?? id) : id);

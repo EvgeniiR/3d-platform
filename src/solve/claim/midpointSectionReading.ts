@@ -261,12 +261,17 @@ export function midpointSectionReading(
 /** Read the three central sections as one cube symmetry when all its midpoint witnesses are retained. */
 function centralHexagonRoles(lookup: (id: string) => Inference | undefined, all: readonly Inference[], root: string) {
   const goal = lookup(root);
-  if (goal?.binding.kind !== 'section.area-goal') return;
+  if (goal?.binding.kind !== 'section.area-goal' && goal?.binding.kind !== 'section.kind-goal') return;
   const parent = (app: Inference, kind: Claim['kind']) => lookup(app.premises.find(({ claim }) => claim.kind === kind)?.evidence.app ?? '');
-  const boundary = parent(goal, 'section-boundary'),
-    area = parent(goal, 'polygon-area-sq');
-  if (boundary?.binding.kind !== 'section.boundary' || area?.binding.kind !== 'area.regular-hexagon') return;
-  const regular = parent(area, 'regular-polygon');
+  const boundary = parent(goal, 'section-boundary');
+  const area = goal.binding.kind === 'section.area-goal' ? parent(goal, 'polygon-area-sq') : undefined;
+  if (
+    boundary?.binding.kind !== 'section.boundary' ||
+    (goal.binding.kind === 'section.area-goal' && area?.binding.kind !== 'area.regular-hexagon')
+  )
+    return;
+  const regular = area ? parent(area, 'regular-polygon') : goal;
+  if (regular?.binding.kind !== 'section.kind-goal' || regular.binding.value !== 'regular-polygon') return;
   const chords = regular && parent(regular, 'equal-length');
   if (!regular || chords?.binding.kind !== 'section.cube-midpoint-chords') return;
   const { cycle, plane } = boundary.binding;
@@ -322,7 +327,7 @@ function centralHexagonRoles(lookup: (id: string) => Inference | undefined, all:
   if (!central || !given || !sameLine(central.reference, given.reference)) return;
   const centreDefinition = central.app.premises.find(({ claim }) => claim.kind === 'division' && claim.point === centre)?.claim;
   if (centreDefinition?.kind !== 'division' || !opposite([centreDefinition.a, centreDefinition.b])) return;
-  return { boundary, area, regular, chords, centre, centreDefinition, central, given, lead, reflections, plane, through };
+  return { boundary, area, regular, chords, centre, centreDefinition, central, given, lead, reflections, plane, through, cycle };
 }
 
 export function centralHexagonGroups(proof: ReplayedProof) {
@@ -340,10 +345,8 @@ export function centralHexagonGroups(proof: ReplayedProof) {
     [app(roles.lead)],
     roles.reflections.flatMap(({ app: reflection, inPlane }) => [app(reflection), app(inPlane)]),
     [app(roles.boundary)],
-    [app(roles.chords)],
-    [app(roles.regular)],
-    view.parentsOf(app(roles.area), 'length-sq'),
-    [view.root],
+    [app(roles.chords), app(roles.regular)],
+    ...(roles.area ? [view.parentsOf(app(roles.area), 'length-sq'), [view.root]] : []),
   );
 }
 
@@ -352,15 +355,21 @@ export function centralHexagonReading(
   inferences: ReadonlyMap<string, SemanticInference>,
   root: EvidenceRef | undefined,
   names: { plain: (ids: readonly string[]) => string; polygon: (ids: readonly string[]) => string; plane: (id: string) => string },
+  sectionOrder?: readonly string[],
 ) {
   if (!root) return;
-  const area = inferences.get(root.app)?.premises.find(({ claim }) => claim.kind === 'polygon-area-sq');
-  if (!area || inferences.get(area.evidence.app)?.binding.kind !== 'area.regular-hexagon') return;
+  const goal = inferences.get(root.app);
+  if (goal?.binding.kind === 'section.area-goal') {
+    const area = goal.premises.find(({ claim }) => claim.kind === 'polygon-area-sq');
+    if (!area || inferences.get(area.evidence.app)?.binding.kind !== 'area.regular-hexagon') return;
+  } else if (goal?.binding.kind !== 'section.kind-goal' || goal.binding.value !== 'regular-polygon') return;
   const all = [...inferences.values()].map((inference) => ({ ...inference, id: inference.owner }));
   const byId = new Map(all.map((app) => [app.id, app]));
   const roles = centralHexagonRoles((id) => byId.get(id), all, root.app);
   if (!roles || node.owners.includes(roles.boundary.id)) return;
-  const { lead, centre, centreDefinition, central, given, through, plane, reflections } = roles;
+  const { lead, centre, centreDefinition, central, given, through, plane } = roles;
+  const cycle = sectionOrder ?? roles.cycle;
+  const reflections = [...roles.reflections].sort((a, b) => cycle.indexOf(a.pair[1]) - cycle.indexOf(b.pair[1]));
   const { plain, polygon: tex } = names;
   const bounded = <T extends { note: string }>(paragraph: T) => (fitsNote(paragraph.note) ? paragraph : undefined);
   if (
@@ -410,4 +419,36 @@ export function centralHexagonReading(
       ),
       introduces: true,
     });
+  if (node.owners.includes(roles.chords.id) && node.owners.includes(roles.regular.id) && !node.introductions.length) {
+    const [a, b, c] = cycle;
+    const sides = cycle.map((point, index) => tex([point, cycle[(index + 1) % 6]]));
+    return bounded({
+      title: tr('Почему сечение — правильный шестиугольник'),
+      note: tr(
+        'Середины рёбер равноудалены от центра куба {{0}}. Стороны сечения — половины диагоналей квадратных граней. Эти равные хорды стягивают равные углы, по 60° вокруг центра внутри сечения. Малые диагонали стягивают углы по 120° и тоже равны. Поэтому сечение — правильный шестиугольник.',
+        [plain([centre])],
+      ),
+      lines: [sides.join('='), `\\angle ${tex([a, centre, b])}=360^\\circ/6=60^\\circ,\\quad \\angle ${tex([a, centre, c])}=120^\\circ`],
+      introduces: false,
+    });
+  }
+  if (roles.area && node.owners.includes(roles.area.id) && node.owners.includes(root.app) && !node.introductions.length) {
+    const edge = roles.area.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
+    const area = node.assertions.find(({ evidence, claim }) => evidence.app === root.app && claim.kind === 'section-area-sq')?.claim;
+    if (edge?.kind !== 'length-sq' || area?.kind !== 'section-area-sq') return;
+    const base = tex(edge.segment);
+    const areaName = `S_{${tex(cycle)}}`;
+    return bounded({
+      title: tr('Площадь сечения {{0}}', [plain(cycle)]),
+      note: tr('Радиусы из {{0}} делят сечение на шесть равносторонних треугольников со стороной {{1}}. Складываем их площади.', [
+        plain([centre]),
+        plain(edge.segment),
+      ]),
+      lines: [
+        `${areaName}=6\\cdot\\dfrac{\\sqrt{3}}{4}\\,\\left(${base}\\right)^2`,
+        `${areaName}=6\\cdot\\dfrac{\\sqrt{3}}{4}\\cdot ${valueInContextTex(edge.value, 'factor')}=${rootValue(area.value).tex}`,
+      ],
+      introduces: false,
+    });
+  }
 }

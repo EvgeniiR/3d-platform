@@ -8,6 +8,7 @@ import { polygonAreaVector } from '../geometry/section';
 import { LIBRARY, type LibraryTask } from '../tasks/library';
 import { libraryInput } from '../tasks/libraryCorpus.testSupport';
 import { solve } from './solvers';
+import { solveSection } from './coordinateSections';
 import { CoordinateOperations, replayCoordinateOperations } from './coordinateOperations';
 import { polygonStructure } from './polygonStructure';
 import type { Pt } from './types';
@@ -63,6 +64,46 @@ describe('structural coordinate measures', () => {
     expect(operations).toHaveLength(1);
     const source = new Map(evidence.points.map((p) => [p.id, p.position]));
     expect(vEq(witness.sum, polygonAreaVector(witness.contour.map((id) => source.get(id)!)))).toBe(true);
+  });
+
+  it.each([
+    ['4', '1/3', '2/3', '4'],
+    ['6', '2/3', '1/3', '24\\sqrt{3}'],
+  ])('closes the level contour on a %s-sided pyramid with either orientation of its given shares', (n, share, reverse, area) => {
+    const task: LibraryTask = {
+      id: 'authored-level-cut',
+      title: 'Section at a common share',
+      statement: 'Find the area of the section through X, Y and K.',
+      kind: 'section',
+      template: { id: 'pyramid', params: { n, a: '6', h: '11/3' } },
+      extras: [
+        { name: 'X', def: { kind: 'on-line', a: 'S', b: 'A', t: share } },
+        { name: 'Y', def: { kind: 'on-line', a: 'B', b: 'S', t: reverse } },
+        { name: 'K', def: { kind: 'on-line', a: 'S', b: 'C', t: share } },
+      ],
+      slots: { plane: ['K', 'X', 'Y'] },
+    };
+    const { input } = libraryInput(task);
+    const outcome = solveSection(input);
+    if (!outcome.ok) throw Error(outcome.error);
+    const { solution } = outcome;
+    const shareStep = solution.steps.find(({ id }) => id === 'section-common-share');
+    if (!shareStep) throw Error('Expected a checked level contour');
+    const contour = shareStep.lines.at(-1)!.split('\\to ');
+    expect(contour).toHaveLength(Number(n) + 1);
+    expect(contour[0]).toBe(contour.at(-1));
+    expect(new Set(contour.slice(0, -1)).size).toBe(Number(n));
+    expect(shareStep.lines[0]).toContain('\\overrightarrow{ST}=t\\,\\overrightarrow{SU}');
+    expect(shareStep.note).toContain('точку пересечения ребра SU');
+    expect(solution.steps.flatMap(({ lines }) => lines).join(' ')).not.toContain("XX'");
+    expect(solution.answerTex).toContain(`S = ${area}`);
+    expect(
+      replayCoordinateOperations(
+        solution.coordinateOperations!,
+        solution.steps.map(({ id }) => id),
+        input,
+      ),
+    ).toBe(true);
   });
 
   it.each([

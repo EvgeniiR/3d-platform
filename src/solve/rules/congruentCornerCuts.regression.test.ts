@@ -5,11 +5,25 @@ import { radEq } from '../../math/rad';
 import { addPoint } from '../../model/sceneObjects';
 import { assembleSolveInput } from '../../tasks/taskSolveInput';
 import { templateScene } from '../../test/scenes';
-import { congruentCornerCuts } from './congruentCornerCuts';
+import { congruentCornerCutObligation, congruentCornerCuts } from './congruentCornerCuts';
 import { solve } from '../solvers';
 import type { LineRef } from '../claim/types';
+import { sectionSnapshot } from '../sections/prepare.testSupport';
 
 afterEach(() => setAppLocale('ru'));
+
+it('declines a corner candidate whose proposed point has not been acquired yet', () => {
+  expect(
+    congruentCornerCutObligation(
+      sectionSnapshot('pyramid'),
+      [
+        ['M', 'unresolved'],
+        ['N', 'K'],
+      ],
+      () => true,
+    ),
+  ).toBeNull();
+});
 
 it.each([
   { k: '3/4', midline: '1/2', edge: '6', reversed: false, answer: '\\dfrac{5\\sqrt{51}}{4}', legSquared: '13' },

@@ -21,7 +21,7 @@ import { resolveScene } from '../model/resolveScene';
 import { figureFollowsTemplate } from '../model/sceneTemplate';
 import { templateNativeSlots } from '../model/templateNativeSlots';
 import { getTemplate, templateBuildContext } from '../model/templates';
-import { equalityChainTex, scaleExact, valueAnswerTex, vectorTex } from './helpers';
+import { equalityChainTex, scaleExact, sumLines, valueAnswerTex, vectorTex } from './helpers';
 import { authoredDivision, selectedDefinitionClosure } from './rules/figureSources';
 import type { Cue, Pt, SolutionStep, SolveInput, SolveOutcome } from './types';
 
@@ -247,12 +247,13 @@ export function coordinateTetrahedronFraction(input: SolveInput): SolveOutcome |
     const targets = changed ? [missing[0], ...opposite.filter((point) => point !== k && point !== missing[0])] : opposite.slice(1);
     const [l, m, n] = targets;
     const source = (centroid: Pt) => points[opposite.indexOf(centroid)];
-    const [fromVertex, lVertex, mVertex, nVertex] = [k, l, m, n].map(source);
-    const sumOfOtherVertices = (vertex: Pt) =>
-      points
-        .filter((candidate) => candidate !== vertex)
-        .map(name)
-        .join('+');
+    const fromVertex = source(k);
+    const radiusVector = (point: Pt) => vectorTex(fromVertex, point);
+    const centroidSum = (centroid: Pt) => {
+      const oppositeVertex = source(centroid);
+      const terms = points.filter((point) => point !== oppositeVertex && point !== fromVertex).map(radiusVector);
+      return sumLines(`3${radiusVector(centroid)}`, terms, null);
+    };
     const scale = radFromRat(rat(-1n, 3n));
     if (
       ![l, m, n].every((center) =>
@@ -266,17 +267,17 @@ export function coordinateTetrahedronFraction(input: SolveInput): SolveOutcome |
         id: 'centroid-edge-vectors',
         title: tr('Векторы между центрами граней'),
         lines: [
-          `${name(k)}=\\dfrac{${sumOfOtherVertices(fromVertex)}}{3},\\quad ${name(l)}=\\dfrac{${sumOfOtherVertices(lVertex)}}{3}`,
-          `${vectorTex(k, l)}=${name(l)}-${name(k)}=\\dfrac{${name(fromVertex)}-${name(lVertex)}}{3}=-\\dfrac13${vectorTex(fromVertex, lVertex)}`,
-          `${vectorTex(k, m)}=-\\dfrac13${vectorTex(fromVertex, mVertex)},\\quad${vectorTex(k, n)}=-\\dfrac13${vectorTex(fromVertex, nVertex)}`,
+          ...centroidSum(k),
+          ...centroidSum(l),
+          `${vectorTex(k, l)}=${radiusVector(l)}-${radiusVector(k)}`,
+          ...targets.map((centre) => `${vectorTex(k, centre)}=-\\dfrac13${radiusVector(source(centre))}`),
         ],
         note: tr(
-          'Точка пересечения медиан делит каждую медиану в отношении 2 : 1 от вершины, поэтому её координаты — средние координаты трёх вершин. При вычитании вклады двух общих вершин сокращаются.',
+          'Возьмём вершину {{0}} за начало отсчёта. Центр грани делит медиану в отношении 2 : 1 от вершины, поэтому его радиус-вектор — среднее радиус-векторов трёх вершин. Радиус-вектор начала равен нулю. При вычитании слагаемые от двух общих вершин сокращаются.',
+          [label(fromVertex)],
         ),
         cues: [
-          arrow(fromVertex, lVertex, 'a'),
-          arrow(fromVertex, mVertex, 'a'),
-          arrow(fromVertex, nVertex, 'a'),
+          ...targets.map((point) => arrow(fromVertex, source(point), 'a')),
           arrow(k, l, 'b'),
           arrow(k, m, 'b'),
           arrow(k, n, 'b'),

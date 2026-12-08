@@ -19,7 +19,8 @@ import {
   radToNumber,
 } from '../math/rad';
 import { rat } from '../math/rational';
-import { v3int, vAdd, vCross, vDot, vEq, vIsZero, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import { v3int, vAdd, vCross, vDot, vEq, vIsZero, vMid, vNeg, vScale, vSub, vTriple } from '../math/vec3';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
 import {
   prepareAffineCoordinates,
   affineCoefficients,
@@ -29,10 +30,21 @@ import {
   type AffinePlane,
 } from './affineCoordinates';
 import { interceptMeeting, interceptOrigin } from './affineIntercepts';
+import { affineCarrierTraceMeeting } from './affineCarrierTrace';
+import { affineMidlineLinePlane } from './affineLinePlaneMidline';
 import { concurrencyAnswer, concurrencyPointName } from './claims';
 import { authoredRelativeDefinition } from './definitions/declarations';
 import { planeOfSlot } from './givenPlane';
-import { equalityChainTex, linearInT, quotientSubstitutionTex, ratioAnswerTex, tripleDeterminantTex, vectorTex } from './helpers';
+import {
+  equalityChainTex,
+  freshPointName,
+  linearInT,
+  quotientSubstitutionTex,
+  ratioAnswerTex,
+  tripleDeterminantTex,
+  vectorTex,
+} from './helpers';
+import { prismFaceCentreFrame, type PrismFaceCentre } from './prismFaceCentreFrame';
 import { divisionRatio, meetingPointName, segmentMeetsPlane } from './segmentPlane';
 import type { Cue, GivenPlane, Pt, SolutionStep, SolveInput, SolveOutcome, TaskKind } from './types';
 
@@ -73,6 +85,25 @@ function ratio(input: SolveInput): SolveOutcome | null {
   const k = coefficients[0],
     absolute = radAbs(k);
   const cues = [vectorCue(a, b, 'a'), vectorCue(c, d, 'b')];
+  const reading = frame.ratioReading([a, b], [c, d]);
+  const split = reading?.kind === 'interior-division' ? reading : undefined;
+  const firstPart = split && (a.id === split.from.id || b.id === split.from.id);
+  const part = split && (firstPart ? split.share : radSub(RAD_ONE, split.share));
+  const complement = part && radSub(RAD_ONE, part);
+  const fromShare = part && complement && radDiv(part, complement);
+  const checkedSplit = split && fromShare && radEq(fromShare, absolute) ? split : undefined;
+  const rational = checkedSplit && radAsRat(absolute);
+  const projected = reading?.kind === 'parallel-intersection' ? reading : undefined;
+  const coefficient = projected
+    ? `${(a.id === projected.source.id) === (c.id === projected.direction[0].id) ? '-' : ''}${projected.symbol}`
+    : radToTex(k);
+  const reduced = projected?.source ?? checkedSplit?.point;
+  const steps = frame
+    .steps()
+    .filter((step) => !projected || step.id !== `affine-derive-${projected.foot.id}`)
+    .map((step) =>
+      reduced && step.id === `affine-derive-${reduced.id}` ? { ...step, lines: [...new Set(step.lines.slice(0, -1))] } : step,
+    );
   // An authored parallel intersection has already established the multiplying factor.
   const alongReference = [
     [a, b],
@@ -93,22 +124,42 @@ function ratio(input: SolveInput): SolveOutcome | null {
       coordinateFrame: 'affine',
       question: tr('Отношение длин отрезков {{0}} и {{1}}', [label(a, b), label(c, d)]),
       steps: [
-        ...frame.steps(),
-        {
-          id: 'affine-collinear-vectors',
-          title: tr('Векторы {{0}} и {{1}} коллинеарны', [label(a, b), label(c, d)]),
-          lines: [
-            ...(alongReference ? [] : [`${vectorTex(a, b)}=${vecToTex(u)}`, `${vectorTex(c, d)}=${vecToTex(v)}`]),
-            `${vectorTex(a, b)}=${radToTex(k)}\\,${vectorTex(c, d)}`,
-            `\\dfrac{${segment(a, b)}}{${segment(c, d)}}=\\left|${radToTex(k)}\\right|=${radToTex(absolute)}`,
-          ],
-          note: alongReference
-            ? tr('При переходе от направленных векторов к длинам берём модуль коэффициента пропорциональности.')
-            : tr(
-                'Равенство коэффициентов в независимом базисе доказывает равенство векторов. Длина при умножении вектора на число умножается на модуль этого числа.',
-              ),
-          cues,
-        },
+        ...steps,
+        ...(checkedSplit && part && complement
+          ? [
+              {
+                id: 'affine-complementary-segment-ratio',
+                title: tr('Отношение длин'),
+                lines: [
+                  `0<${checkedSplit.symbol}=${radToTex(checkedSplit.share)}<1`,
+                  `${segment(a, b)}:${segment(c, d)}=${firstPart ? `${checkedSplit.symbol}:(1-${checkedSplit.symbol})` : `(1-${checkedSplit.symbol}):${checkedSplit.symbol}`}=${radToTex(part)}:${radToTex(complement)}=${rational ? `${rational.n}:${rational.d}` : radToTex(absolute)}`,
+                ],
+                note: tr('Параметр {{0}} задаёт долю отрезка {{1}} от точки {{2}} до {{3}}. Оставшаяся доля равна 1 − {{0}}.', [
+                  checkedSplit.symbol,
+                  label(checkedSplit.from, checkedSplit.to),
+                  displayName(checkedSplit.from.name),
+                  displayName(checkedSplit.point.name),
+                ]),
+                cues,
+              },
+            ]
+          : [
+              {
+                id: 'affine-collinear-vectors',
+                title: tr('Векторы {{0}} и {{1}} коллинеарны', [label(a, b), label(c, d)]),
+                lines: [
+                  ...(alongReference ? [] : [`${vectorTex(a, b)}=${vecToTex(u)}`, `${vectorTex(c, d)}=${vecToTex(v)}`]),
+                  `${vectorTex(a, b)}=${coefficient}\\,${vectorTex(c, d)}`,
+                  `\\dfrac{${segment(a, b)}}{${segment(c, d)}}=\\left|${projected?.symbol ?? radToTex(k)}\\right|=${radToTex(absolute)}`,
+                ],
+                note: alongReference
+                  ? tr('При переходе от направленных векторов к длинам берём модуль коэффициента пропорциональности.')
+                  : tr(
+                      'Равенство коэффициентов в независимом базисе доказывает равенство векторов. Длина при умножении вектора на число умножается на модуль этого числа.',
+                    ),
+                cues,
+              },
+            ]),
       ],
       answerTex: ratioAnswerTex(segment(a, b), segment(c, d), { exact: absolute, tex: radToTex(absolute), approx: radToNumber(absolute) }),
       cues,
@@ -159,8 +210,8 @@ function axisDivisionFrame(
   };
 }
 
-/** A rational linear form in the basis coefficients cuts out the plane through the three points. */
-function pointPlaneReading(
+/** A rational linear form constant on the plane reduces the intersection to one scalar equation. */
+function planeLevelReading(
   frame: AffineCoordinates,
   carrier: AffinePlane,
   from: Pt,
@@ -168,37 +219,51 @@ function pointPlaneReading(
   point: Pt,
   fraction: Rad,
 ): Pick<SolutionStep, 'lines' | 'note'> | undefined {
-  if (carrier.given.form !== 'points') return;
-  const normal = vCross(...carrier.directions);
-  const normalized = toSmallestIntegers([normal.x, normal.y, normal.z, vDot(normal, frame.position(carrier.origin))]);
+  // These are coefficients of a linear form in the affine basis. They are not a metric normal.
+  const coefficients = vCross(...carrier.directions);
+  const normalized = toSmallestIntegers([
+    coefficients.x,
+    coefficients.y,
+    coefficients.z,
+    vDot(coefficients, frame.position(carrier.origin)),
+  ]);
   if (!normalized) return;
   const [x, y, z, rhs] = normalized;
   const form = { x: radFromInt(x), y: radFromInt(y), z: radFromInt(z) };
   const value = (p: Pt) => vDot(form, frame.position(p));
   const target = radFromInt(rhs);
-  const slope = radSub(value(to), value(from));
+  const start = value(from);
+  const end = value(to);
+  const slope = radSub(end, start);
   if (
     radIsZero(slope) ||
+    !carrier.directions.every((direction) => radIsZero(vDot(form, direction))) ||
     !carrier.given.through.every((p) => radEq(value(p), target)) ||
-    !radEq(radAdd(value(from), radMul(fraction, slope)), target)
+    !radEq(radAdd(start, radMul(fraction, slope)), target)
   )
     return;
-  const names = carrier.given.through.map((p) => displayName(p.name)).join(', ');
-  const fromPosition = frame.position(from);
-  const direction = frame.vector(from, to);
-  const parameterized = affineAxes.map((axis) => linearInT(fromPosition[axis], direction[axis])).join(';\\ ');
+  const formAt = (p: Pt) => `f(${escapeName(p.name)})`;
+  const usesPoints = carrier.given.form === 'points';
+  const planeChecks = usesPoints
+    ? [`${carrier.given.through.map(formAt).join('=')}=${rhs}`]
+    : [`f(${carrier.names[0]})=f(${carrier.names[1]})=0,\\quad ${formAt(carrier.origin)}=${rhs}`];
   return {
     lines: [
-      `f(x,y,z)=${linearFormTex(x, y, z, 0n)},\\quad ${carrier.given.name.tex}: f=${rhs}`,
-      carrier.given.through.map((p) => `f(${escapeName(p.name)})`).join('=') + `=${rhs}`,
-      `${escapeName(point.name)}=${escapeName(from.name)}+t\\,${vectorTex(from, to)}`,
-      `${escapeName(point.name)}=\\left(${parameterized}\\right)`,
-      `f(${escapeName(point.name)})=${linearInT(value(from), slope)}=${rhs},\\quad t=${radToTex(fraction)}`,
+      `f(x,y,z)=${linearFormTex(x, y, z, 0n)}`,
+      ...planeChecks,
+      `\\alpha:\\ f(x,y,z)=${rhs}`,
+      `${vectorTex(from, point)}=t\\,${vectorTex(from, to)}`,
+      `${formAt(from)}=${radToTex(start)},\\quad ${formAt(to)}=${radToTex(end)}`,
+      `${formAt(point)}=${linearInT(start, slope)}=${rhs},\\quad t=${radToTex(fraction)}`,
     ],
-    note: tr(
-      'Три неколлинеарные точки {{0}} удовлетворяют уравнению плоскости. Вдоль прямой {{1}} значение линейной формы меняется линейно с t, поэтому уравнение даёт единственную точку пересечения.',
-      [names, label(from, to)],
-    ),
+    note:
+      (usesPoints
+        ? tr('Форма f имеет одно значение в трёх неколлинеарных точках плоскости α.')
+        : tr('Форма f равна нулю на двух независимых направлениях плоскости α, поэтому в этой плоскости она постоянна.')) +
+      tr(
+        ' Пусть {{0}} — точка пересечения. На прямой {{1}} форма f линейна по t. Значения на концах различны, поэтому решение единственно.',
+        [displayName(point.name), label(from, to)],
+      ),
   };
 }
 
@@ -269,7 +334,7 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
         reading ? `${axis}=${planeValue}` : `${axis}=${axisOf(carrier.origin)}=${planeValue}`,
         ...(strict ? [checks.map((start) => `${axisOf(start)}=${radToTex(coordinate(start))}\\ne${planeValue}`).join(',\\quad ')] : []),
         `${axisOf(a)}=${radToTex(coordinate(a))},\\quad ${axisOf(b)}=${radToTex(coordinate(b))}`,
-        `${escapeName(name)}=${escapeName(a.name)}+t\\,${vectorTex(a, b)}`,
+        `${vectorTex(a, point)}=t\\,${vectorTex(a, b)}`,
         `${axisOf(point)}=${parameter}=${planeValue}${parameter === 't' ? '' : `\\quad\\Longrightarrow\\quad t=${t}`}`,
       ],
       note:
@@ -286,7 +351,8 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
             : ''),
     };
   }
-  const pointMeeting = !intercepts && pointPlaneReading(frame, carrier, a, b, point, solution[0]);
+  const carrierTrace = !intercepts && !axisMeeting ? affineCarrierTraceMeeting(input, frame, carrier, a, b, point, solution[0]) : undefined;
+  const planeLevel = !intercepts && !axisMeeting && !carrierTrace && planeLevelReading(frame, carrier, a, b, point, solution[0]);
   const portion = value.exact && radAsRat(value.exact);
   const ratio = portion ? `${portion.n}:${portion.d}` : value.tex;
   return {
@@ -299,16 +365,17 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
         displayName(a.name),
       ]),
       steps: [
-        ...(reading ? [reading] : frame.steps()),
+        ...(carrierTrace ? (carrierTrace.opening ? [carrierTrace.opening] : []) : reading ? [reading] : frame.steps()),
         {
           id: 'affine-plane-meeting',
           title: tr('Точка пересечения с плоскостью'),
           ...(intercepts ||
             axisMeeting ||
-            pointMeeting || {
+            (carrierTrace && { lines: carrierTrace.lines, note: carrierTrace.note }) ||
+            planeLevel || {
               lines: [
-                `${escapeName(name)}=${escapeName(a.name)}+t\\,${vectorTex(a, b)}`,
-                `${escapeName(name)}-${escapeName(carrier.origin.name)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
+                `${vectorTex(a, point)}=t\\,${vectorTex(a, b)}`,
+                `${vectorTex(carrier.origin, point)}=s\\,${carrier.names[0]}+r\\,${carrier.names[1]}`,
                 ...affineSystem(columns, target, ['t', 's', 'r']),
                 solution.map((v, index) => `${['t', 's', 'r'][index]}=${radToTex(v)}`).join(',\\quad '),
               ],
@@ -316,7 +383,12 @@ function segmentPlane(input: SolveInput): SolveOutcome | null {
                 'Точка принадлежит прямой и заданной плоскости, когда её разложения, полученные из уравнения прямой и из уравнения плоскости, имеют равные коэффициенты при трёх базисных векторах. Решаем эту линейную систему; единственность решения доказывает единственность пересечения.',
               ),
             }),
-          cues: [...cues, { ...pointCue(carrier.origin), color: 'a' }, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
+          cues: [
+            ...cues,
+            ...(carrierTrace
+              ? carrierTrace.cues
+              : [{ ...pointCue(carrier.origin), color: 'a' as const }, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))]),
+          ],
           ...(fromScene ? {} : { defines: displayName(name) }),
         },
         {
@@ -411,6 +483,7 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
     coefficients = span(frame, carrier, a, b);
   if (!coefficients || vIsZero(frame.vector(a, b))) return null;
   const cues = [planeCue(given, 'a'), vectorCue(a, b, 'b')];
+  const midline = affineMidlineLinePlane(input, frame, carrier, a, b, cues);
   const axis = affineAxes.find((coordinate) => carrier.directions.every((direction) => radIsZero(direction[coordinate])));
   const level = axis && frame.position(carrier.origin)[axis];
   const pointLevel = axis && frame.position(a)[axis];
@@ -428,13 +501,9 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
           cues: pointCues,
         }
       : offPlaneStep(frame, carrier, a, pointCues);
-  if (!off) return null;
-  return {
-    ok: true,
-    solution: {
-      coordinateFrame: 'affine',
-      question: tr('Доказательство: прямая {{0}} параллельна плоскости {{1}}', [label(a, b), given.name.display]),
-      steps: [
+  const steps: SolutionStep[] | null =
+    midline?.steps ??
+    (off && [
         ...frame.steps(),
         {
           id: 'affine-direction-in-plane',
@@ -451,25 +520,137 @@ function parallelLinePlane(input: SolveInput): SolveOutcome | null {
           cues: [...cues, ...carrier.pairs.map(([from, to]) => vectorCue(from, to, 'a'))],
         },
         off,
-      ],
+      ]);
+  if (!steps) return null;
+  return {
+    ok: true,
+    solution: {
+      coordinateFrame: 'affine',
+      question: tr('Доказательство: прямая {{0}} параллельна плоскости {{1}}', [label(a, b), given.name.display]),
+      steps,
       answerText: tr('Прямая {{0}} параллельна плоскости {{1}}', [label(a, b), given.name.display]),
-      answerTex: `${vectorTex(a, b)}=${combination(coefficients, carrier.names)},\\ ${escapeName(a.name)}\\notin ${given.name.tex}`,
+      answerTex: midline?.answer ?? `${vectorTex(a, b)}=${combination(coefficients, carrier.names)},\\ ${escapeName(a.name)}\\notin ${given.name.tex}`,
       cues,
       warnings: [],
     },
   };
 }
 
+function prismCentrePlaneSteps(input: SolveInput, one: GivenPlane, two: GivenPlane, cues: Cue[]): SolutionStep[] | undefined {
+  if (!input.scene || one.form !== 'points' || two.form !== 'points' || one.through.length !== 3 || two.through.length !== 3) return;
+  const frame = prismFaceCentreFrame(input, [...one.through, ...two.through]);
+  if (!frame || !frame.matchesNativePositions() || !figureFollowsTemplate(input.scene)) return;
+  // Figure centres form the same translate whether the reference plane is the lower or the upper base.
+  const nativeRing = (given: GivenPlane) =>
+    (['base', 'top'] as const).find((ring) =>
+      given.through.every((point) =>
+        frame[ring].some((native) => native.id === point.id && native.name === point.name && vEq(native.position, point.position)),
+      ),
+    );
+  const firstRing = nativeRing(one),
+    secondRing = nativeRing(two);
+  if (firstRing && secondRing) return;
+  const ring = firstRing ?? secondRing;
+  if (!ring) return;
+  const [basePlane, centrePlane] = firstRing ? [one, two] : [two, one];
+  const centres = centrePlane.through.map(frame.centre);
+  if (!centres.every((centre): centre is PrismFaceCentre => !!centre)) return;
+  const shift = vScale(ring === 'base' ? frame.translation : vNeg(frame.translation), radFromRat(rat(1n, 2n)));
+  const baseNormal = basePlane.plane.normal;
+  const centreNormal = centrePlane.plane.normal;
+  if (
+    radIsZero(vDot(baseNormal, shift)) ||
+    vIsZero(centreNormal) ||
+    !vIsZero(vCross(baseNormal, centreNormal)) ||
+    ![basePlane, centrePlane].every(({ plane, through }) =>
+      through.every(({ position }) => radIsZero(vDot(plane.normal, vSub(position, plane.point)))),
+    )
+  )
+    return;
+
+  const known: Pick<Pt, 'name'>[] = [...input.scene.points];
+  const midpoints = centres.map((centre) => {
+    const [a, b] = centre[ring];
+    const name = freshPointName(known, ['K', 'L', 'M', 'N', 'P', 'Q']);
+    const point = { id: `midpoint:${a.id}:${b.id}`, name, position: vMid(a.position, b.position) };
+    known.push(point);
+    return point;
+  });
+  const [first, second, third] = midpoints;
+  if (
+    vIsZero(vCross(vSub(second.position, first.position), vSub(third.position, first.position))) ||
+    !midpoints.every((point, index) => vEq(vAdd(point.position, shift), centres[index].point.position))
+  )
+    return;
+  const names = midpoints.map(({ name }) => displayName(name));
+  const [witness] = centres;
+  const [a, b] = witness[ring];
+  const from = ring === 'base' ? b : a;
+  const to = ring === 'base' ? witness.top[1] : witness.base[0];
+  const triangle = [a, b, to];
+  const midlineCues = midpoints.map((point, index) => vectorCue(point, centres[index].point, 'a'));
+  const conclusion = `(${one.name.tex})\\parallel (${two.name.tex})`;
+  return [
+    {
+      id: 'prism-centre-translation',
+      title: tr('Перенос середин сторон основания'),
+      lines: [
+        equalityChainTex([...midpoints.map((point, index) => vectorTex(point, centres[index].point)), `\\tfrac12${vectorTex(from, to)}`]),
+      ],
+      note: tr(
+        'Пусть {{0}} — середины сторон {{1}} соответственно. Центр каждой боковой грани — середина её диагонали. В треугольнике {{2}} отрезок {{3}} соединяет эти середины, поэтому его вектор равен половине вектора бокового ребра. То же верно для двух других граней.',
+        [
+          names.join(', '),
+          centres.map(({ [ring]: side }) => label(...side)).join(', '),
+          triangle.map(({ name }) => displayName(name)).join(''),
+          label(first, witness.point),
+        ],
+      ),
+      cues: [
+        { kind: 'polygon', points: triangle.map(({ position }) => position), color: 'aux' },
+        ...midpoints.map(pointCue),
+        ...midlineCues,
+        vectorCue(from, to, 'b'),
+      ],
+      definedPoints: names,
+    },
+    {
+      id: 'prism-centre-parallel-planes',
+      title: tr('Плоскости после переноса'),
+      lines: [conclusion],
+      note: tr(
+        'Середины {{0}} не лежат на одной прямой и задают плоскость {{1}}. Их образы задают плоскость {{2}}. Перенос направлен вдоль бокового ребра, которое выходит из плоскости основания, поэтому плоскости различны и параллельны.',
+        [names.join(', '), basePlane.name.display, centrePlane.name.display],
+      ),
+      cues: [...cues, ...midlineCues],
+    },
+  ];
+}
+
 function parallelPlanes(input: SolveInput): SolveOutcome | null {
   const one = planeOfSlot(input, 'plane1'),
     two = planeOfSlot(input, 'plane2');
   if (typeof one === 'string' || typeof two === 'string') return null;
+  const cues = [planeCue(one, 'a'), planeCue(two, 'b')];
+  const conclude = (steps: SolutionStep[], coordinateFrame?: 'affine'): SolveOutcome => ({
+    ok: true,
+    solution: {
+      ...(coordinateFrame ? { coordinateFrame } : {}),
+      question: tr('Доказательство: плоскости {{0}} и {{1}} параллельны', [one.name.display, two.name.display]),
+      steps,
+      answerText: tr('Плоскости {{0}} и {{1}} параллельны', [one.name.display, two.name.display]),
+      answerTex: `${one.name.tex}\\parallel ${two.name.tex}`,
+      cues,
+      warnings: [],
+    },
+  });
+  const translated = prismCentrePlaneSteps(input, one, two, cues);
+  if (translated) return conclude(translated);
   const demanded = (given: GivenPlane) => [...given.through, ...given.lines.flat(), ...(given.parallelTo ?? [])];
   const frame = prepareAffineCoordinates(input, [...demanded(one), ...demanded(two)]);
   if (!frame) return null;
   const first = frame.plane(one),
     second = frame.plane(two);
-  const cues = [planeCue(one, 'a'), planeCue(two, 'b')];
   const planes = [first, second];
   // Each plane has two independent directions. If both have zero coefficient on one
   // axis, the whole plane is exactly the set with its origin's coefficient on that axis.
@@ -514,18 +695,7 @@ function parallelPlanes(input: SolveInput): SolveOutcome | null {
       off,
     ];
   }
-  return {
-    ok: true,
-    solution: {
-      coordinateFrame: 'affine',
-      question: tr('Доказательство: плоскости {{0}} и {{1}} параллельны', [one.name.display, two.name.display]),
-      steps: [...frame.steps(), ...proof],
-      answerText: tr('Плоскости {{0}} и {{1}} параллельны', [one.name.display, two.name.display]),
-      answerTex: `${one.name.tex}\\parallel ${two.name.tex}`,
-      cues,
-      warnings: [],
-    },
-  };
+  return conclude([...frame.steps(), ...proof], 'affine');
 }
 
 /** Each authored endpoint is the average of the three vertices opposite its starting vertex. */
@@ -769,7 +939,8 @@ function concurrent(input: SolveInput): SolveOutcome | null {
               )
             : mixedCentroid
               ? tr(
-                  'Точка пересечения лежит внутри всех трёх отрезков, поскольку параметры между 0 и 1. Отношения частей равны t : (1 − t).',
+                  'Параметры t₁, t₂ и t₃ задают доли от первых концов отрезков {{0}}, {{1}} и {{2}} соответственно. Все доли между 0 и 1, поэтому точка лежит внутри отрезков. Части относятся как t : (1 − t).',
+                  ends.map(([from, to]) => label(from, to)),
                 )
               : tr('Параметр t задаёт долю отрезка от первого конца до точки пересечения; оставшаяся доля равна 1 − t.'),
           cues,

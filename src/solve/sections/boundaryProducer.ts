@@ -3,6 +3,7 @@ import { canonicalLine, stableKey } from '../claim/identity';
 import { ruleAllowed } from '../claim/policy';
 import type { OrdinaryDiscoveryProducer } from '../claim/ordinaryFamilyTypes';
 import type { ProofSnapshot } from '../claim/types';
+import type { RouteCode } from '../routes';
 import type { IncrementalSourceCursor } from '../rules/incrementalGeometry';
 import type { PreparedSectionSource } from './prepare';
 import { sourceTraceSectionBoundaryCursor } from './sourceTraceSectionStrategies';
@@ -11,7 +12,11 @@ import type { SectionBoundaryProposal } from './types';
 type Progress = { state: 'running' | 'closed' | 'resource'; caps: string[] };
 const progressBySource = new WeakMap<ProofSnapshot, Progress>();
 type BoundaryGoal = 'boundary' | 'area' | 'construction';
-function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0], goal: BoundaryGoal): IncrementalSourceCursor {
+function* acquireBoundaries(
+  view: Parameters<OrdinaryDiscoveryProducer['acquire']>[0],
+  goal: BoundaryGoal,
+  route?: RouteCode,
+): IncrementalSourceCursor {
   const progress: Progress = { state: 'running', caps: [] };
   progressBySource.set(view.source, progress);
   if (!view.context || !view.source.section) {
@@ -23,10 +28,12 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
       const rule = view.rules?.find(({ id }) => id === binding.kind);
       return rule && ruleAllowed(rule, view.context!);
     });
+  const reflection = view.rules?.find(({ id }) => id === 'section.pyramid-reflected-cut');
   const cursor = sourceTraceSectionBoundaryCursor(
     { base: view.source, context: view.context, question: view.source.section },
     {
       spend: view.spend,
+      homotheticBase: goal === 'area' ? supports : undefined,
       hexagonalPrismMidlevel:
         goal === 'area' && view.context.method === 'traces' && view.rules?.some(({ id }) => id === 'section.hexagonal-prism-midlevel')
           ? supports
@@ -38,6 +45,11 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
       parallelCuts: goal === 'area' && view.rules?.some((rule) => rule.id === 'section.parallel-edge-cuts'),
       centralDiagonal: goal === 'area' ? supports : undefined,
       rightTriangle: goal === 'area' && view.context.method === 'traces',
+      cornerCutAltitude:
+        goal === 'area' && view.context.method === 'traces' &&
+        ['perpendicular.three', 'metric.right-triangle-altitude', 'area.base-altitude'].every((id) =>
+          view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!)),
+        ),
       baseMidlineProjection:
         goal === 'area' &&
         view.context.method === 'traces' &&
@@ -62,6 +74,11 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
           'metric.right-triangle-offset-altitude',
           'position.parallel-plane-traces',
         ].every((id) => view.rules?.some((rule) => rule.id === id)),
+      rightPrismTrapezoid:
+        goal === 'area' &&
+        ['section.area-parallel-bases', 'perpendicular.two-directions', 'metric.pythagoras-converse', 'length.cosine'].every((id) =>
+          view.rules?.some((rule) => rule.id === id && ruleAllowed(rule, view.context!)),
+        ),
       nativeRightAngle: goal === 'area' && view.rules?.some((rule) => rule.id === 'perpendicular.plane-direction'),
       prismLateralLengths:
         goal === 'area' &&
@@ -73,6 +90,12 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
         ['section.translated-chord-direction', 'construction.parallel-intersection', 'section.translated-chord-intercept'].every((id) =>
           view.rules?.some((rule) => rule.id === id),
         ),
+      reflectedCuts:
+        goal === 'construction' && reflection && ruleAllowed(reflection, view.context)
+          ? (carrier) =>
+              !route ||
+              (route.kind === 'traces' && route.sections.some((section) => section.length === 3 && carrier.every((id) => section.includes(id))))
+          : undefined,
     },
   );
   const seen = new Set<string>();
@@ -110,10 +133,14 @@ function* acquireBoundaries(view: Parameters<OrdinaryDiscoveryProducer['acquire'
   if (next.value.stats.capHit) progress.caps.push(`face-walk-${next.value.stats.reason ?? 'domain'}`);
 }
 
-export function sectionBoundaryProducer(source: PreparedSectionSource, goal: BoundaryGoal = 'boundary'): OrdinaryDiscoveryProducer {
+export function sectionBoundaryProducer(
+  source: PreparedSectionSource,
+  goal: BoundaryGoal = 'boundary',
+  route?: RouteCode,
+): OrdinaryDiscoveryProducer {
   return {
     id: goal === 'area' ? 'source.section.area-boundaries-v1' : 'source.section.exact-face-walk-v2',
-    acquire: (view) => acquireBoundaries(view, goal),
+    acquire: (view) => acquireBoundaries(view, goal, route),
     progress: () => progressBySource.get(source.base) ?? { state: 'running', caps: [] },
   };
 }

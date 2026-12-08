@@ -2,13 +2,14 @@ import { hexagonalPrismMidlevelFrame } from '../rules/hexagonalPrismMidlevel';
 import type { ScaledBaseAltitude } from './scaledBaseTraceReading';
 import { equalTraceSideReading, rectangularTraceGuards, sectionRightTriangleReading } from './sectionRightTriangleReading';
 import { similarSidesReading } from './similarSidesReading';
-import { pairedAltitudes } from './equalIsoscelesAltitudes';
+import { pairedAltitudes, previousEquilateralMedians } from './equalIsoscelesAltitudes';
 import { congruentSolidDiagonals } from './congruentPrismDiagonals';
 import { regularShortChordFrame, regularShortChordRightFrame } from '../rules/regularShortChords';
 import { hexagonSideExtensions } from '../rules/regularTransversal';
 import { parallelRelation } from '../rules/parallelTransport';
 import { traceConstructionReading, trapezoidLengthComparisonReading } from './traceConstructionReading';
-import { homotheticSectionReading } from './homotheticSectionReading';
+import { adjacentCosineReading, namedIsoscelesHeight } from './prismTrapezoidReading';
+import { homotheticAreaCycles, homotheticBaseAreaOrder, homotheticBaseMidpointReading, homotheticSectionReading } from './homotheticSectionReading';
 import { translatedChordReading } from './translatedChordReading';
 import { translatedBaseTraceReading } from './translatedBaseTraceReading';
 import { traceSimilarityReading } from './traceSimilarityReading';
@@ -20,6 +21,7 @@ import { boxCentreVolumeReading } from './boxCentreVolumeReading';
 import { cubeCentreClassificationReading } from './cubeCentreClassificationReading';
 import { sameShareParallelReading } from './sameShareParallelReading';
 import { obliquePlaneReading } from './obliquePlaneReading';
+import { namedCarrierMembership } from './perpendicularCarrierReading';
 import {
   concurrencyDiagonalReading,
   diagonalIntersectionReading,
@@ -33,12 +35,17 @@ import {
   inverseParallelogramPremises,
   lateralFaceAreas,
   longitudinalVolumeChain,
-  sharedVolumeBase,
+  sharedVolumeAltitudeParagraph,
+  sharedVolumeComparisonParagraph,
   volumeJustification,
 } from './solidMeasureReading';
+import { exclusiveVolumeComparison, sharedVolumeAltitude, sharedVolumeBase } from './sharedVolumeComparison';
 import { trihedralClipBases, trihedralCutEdges, trihedralFaces } from './trihedralCorner';
 import { trihedralClipNames } from './trihedralCutReading';
 import { volumePartReading } from './volumePartReading';
+import { octahedralTetrahedronParagraph } from './octahedralTetrahedronReading';
+import { cornerCutAltitudeParagraph, equalProjectedAltitude } from './cornerCutAltitudeReading';
+import { pyramidMedianSectionParagraph } from './pyramidMedianSectionReading';
 /** Mathematical rows are a projection of checked semantic assertions and exact expression operands. */
 import {
   displayName,
@@ -61,8 +68,10 @@ import {
   radFromRat,
   radIsZero,
   radMul,
+  radMulRat,
   radNeg,
   radSign,
+  radSquare,
   radSqrt,
   radSub,
   type Rad,
@@ -90,7 +99,16 @@ import {
   schoolTheoremLabel,
 } from './schoolProofNames';
 import { angleFromValue, conversionLines, dividedSubstitutionTex, quotientSubstitutionTex, substitutedTerm } from '../helpers';
-import { distanceShareTriangles, legTangentForGoal, projectionFoot } from './rightTriangleReading';
+import {
+  distanceShareTriangles,
+  legTangentForGoal,
+  pointLineRightTriangle,
+  projectedRightTriangleMeasures,
+  projectionFoot,
+  regularPyramidAltitudeReading,
+  sharedDihedralOpeningOwner,
+  sharedEdgeRightDihedral,
+} from './rightTriangleReading';
 import { polyhedronKindLabel } from '../../geometry/polyhedronKind';
 import { schoolArithmeticQuantityKey, scalarValue, type SchoolArithmeticSource } from './arithmeticWork';
 import { canonicalLine, factKey, planeId, stableKey } from './identity';
@@ -128,6 +146,28 @@ export function regularHexagonRadiusTriangle(inference: SemanticInference): Trip
   if (binding.kind !== 'regular.radius' || binding.cycle.length !== 6 || binding.sideMidpoint) return;
   const side = premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
   if (side?.kind === 'length-sq') return [side.segment[0], binding.centre, side.segment[1]];
+}
+
+/** An obtained division on the extension reads as the unique perpendicular foot. */
+function exteriorHexagonAltitude(inference: SemanticInference) {
+  const binding = inference.binding;
+  if (binding.kind !== 'regular.side-altitude' || binding.cycle.length !== 6 || binding.side.includes(binding.foot)) return undefined;
+  const at = binding.cycle.indexOf(binding.vertex);
+  if (at < 0) return undefined;
+  const neighbours = [binding.cycle[(at + 5) % 6], binding.cycle[(at + 1) % 6]];
+  const near = binding.side.find((point) => neighbours.includes(point));
+  const far = binding.side.find((point) => point !== near);
+  if (!near || !far) return undefined;
+  const division = inference.premises.find(({ claim }) => claim.kind === 'division' && claim.point === binding.foot);
+  if (division?.claim.kind !== 'division' || ![division.claim.a, division.claim.b].includes(near) || ![division.claim.a, division.claim.b].includes(far))
+    return undefined;
+  const share = division.claim.a === near ? division.claim.t : radSub(RAD_ONE, division.claim.t);
+  if (radSign(share) >= 0) return undefined;
+  const length = inference.premises.find(({ claim }) =>
+    claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
+  )?.claim;
+  if (length?.kind !== 'length-sq') return undefined;
+  return { vertex: binding.vertex, foot: binding.foot, near, far, division: division.evidence.app, length };
 }
 
 /** The same checked side, midpoint and central angle determine the apothem in a right triangle. */
@@ -335,6 +375,8 @@ export interface SemanticExplanationFragment {
   readonly foldedAssertions?: readonly EvidenceRef[];
   /** Checked geometric reductions read before their arithmetic, retained by note budgeting. */
   readonly reductions?: readonly string[];
+  readonly skewPlaneOpening?: true;
+  readonly linearDihedralOpening?: true;
   readonly uses: readonly string[];
   readonly aliases: readonly { readonly symbol: string; readonly expression: number }[];
   readonly justifications: readonly {
@@ -603,7 +645,18 @@ function dividedHeightReading(root: SemanticInference | undefined, inferences: R
   const t = share.a === b.vertex ? share.t : radSub(RAD_ONE, share.t);
   const fullHeight = proof.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
   if (radSign(t) <= 0 || radSign(radSub(RAD_ONE, t)) <= 0 || radEq(t, HALF) || fullHeight?.kind !== 'length-sq') return;
-  return { ...b, producer: proof.owner, t, fullHeight };
+  const normal = root.premises.find(({ claim }) => claim.kind === 'line-perp-plane');
+  const transfer = normal && inferences.get(normal.evidence.app);
+  const parallel = transfer?.premises.find(({ claim }) => claim.kind === 'parallel-directions');
+  const converse = parallel && inferences.get(parallel.evidence.app);
+  const comparison = converse?.binding;
+  const sameConverse =
+    transfer?.binding.kind === 'perpendicular.parallel-normal' &&
+    comparison?.kind === 'section.thales-converse' &&
+    comparison.apex === b.vertex &&
+    sameLine(comparison.first, [b.first, b.second]) &&
+    sameLine(comparison.second, [b.point, b.image]);
+  return { ...b, producer: proof.owner, converse: sameConverse ? converse?.owner : undefined, t, fullHeight };
 }
 /** Both unsigned half-lengths may share one row only when their own theorem has a checked midpoint premise. */
 function midpointBase(inference: SemanticInference) {
@@ -967,9 +1020,101 @@ function renderNodeRows(
     whole;
   const { lateralReading } = whole;
   const localInferences = new Map(node.inferences.map((inference) => [inference.owner, inference]));
+  const exteriorAltitudes = new Map(node.inferences.flatMap((inference) => {
+    const altitude = exteriorHexagonAltitude(inference);
+    return altitude && node.introductions.some(({ point, owner }) => point === altitude.foot && owner === altitude.division)
+      ? [[inference.owner, altitude] as const]
+      : [];
+  }));
   const supporting = whole.supporting.get(node.id) ?? new Set<string>();
   const isRoot = (evidence: EvidenceRef) => !!rootEvidence && evidenceKey(evidence) === evidenceKey(rootEvidence);
   const rootInference = rootEvidence && inferences.get(rootEvidence.app);
+  const distanceTriangle = pointLineRightTriangle(rootInference, (owner) => inferences.get(owner));
+  const distanceReflection =
+    rootInference?.binding.kind === 'distance.equal-transfer'
+      ? node.inferences.find(
+          ({ owner, binding }) =>
+            binding.kind === 'distance.central-symmetry' && rootInference.premises.some(({ evidence }) => evidence.app === owner),
+        )
+      : undefined;
+  const squarePyramidApothem = (inference: SemanticInference, result: SemanticAssertion) => {
+    const binding = inference.binding;
+    if (binding.kind !== 'pyramid.face-apothem' || !binding.centre || result.claim.kind !== 'length-sq') return undefined;
+    const radius = inference.arithmetic.namedIntermediates?.find((entry) => entry.role === 'base-inradius-squared');
+    if (!radius || radius.cycle.length !== 4) return undefined;
+    const centre = inference.premises.find(({ claim }) => claim.kind === 'polygon-centre' && claim.point === binding.centre)?.claim;
+    const side = inference.premises.find(({ claim }) =>
+      claim.kind === 'length-sq' && stableKey(canonicalLine(claim.segment)) === stableKey(canonicalLine(binding.side)),
+    )?.claim;
+    if (centre?.kind !== 'polygon-centre' || side?.kind !== 'length-sq' ||
+        factKey({ kind: 'convex-polygon', cycle: centre.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle })) return undefined;
+    const sum = result.expression === undefined ? undefined : expressions.get(result.expression);
+    if (sum?.kind !== 'operation' || sum.operation !== 'add' || !sum.operands.includes(radius.expression)) return undefined;
+    const [first, second] = sum.operands;
+    const height = expressions.get(first === radius.expression ? second : first);
+    const radiusValue = expressions.get(radius.expression)?.value;
+    if (height?.kind !== 'quantity' || height.source?.kind !== 'pyramid-height-squared' || height.source.apex !== binding.apex ||
+        factKey({ kind: 'convex-polygon', cycle: height.source.cycle }) !== factKey({ kind: 'convex-polygon', cycle: radius.cycle }) ||
+        !height.value || !radiusValue || !radEq(radiusValue, radMulRat(side.value, rat(1, 4)))) return undefined;
+    return { binding, centre: binding.centre, side, radius, radiusValue, heightValue: height.value };
+  };
+  const { perpendicularCarrier, prismChordComparison } = naming;
+  const chordReference = prismChordComparison && byEvidence.get(evidenceKey(prismChordComparison.reference))?.claim;
+  const paragraphKnowsPoints = (paragraph: SemanticExplanationNode, points: readonly string[]) => {
+    const refs = new Set(points);
+    const ancestry = new Set([paragraph.id]);
+    for (let at = checked.nodes.indexOf(paragraph); at >= 0; at--) {
+      const earlier = checked.nodes[at];
+      if (ancestry.has(earlier.id)) for (const dependency of earlier.dependencies) ancestry.add(dependency);
+    }
+    return checked.nodes.every((entry) => ancestry.has(entry.id) || entry.introductions.every(({ point }) => !refs.has(point)));
+  };
+  const projectedDihedral = sharedEdgeRightDihedral(rootInference, (owner) => inferences.get(owner));
+  const dihedralOpening = (() => {
+    if (!rootInference || !projectedDihedral) return;
+    const owner = sharedDihedralOpeningOwner(
+      projectedDihedral,
+      checked.nodes.flatMap(({ owners }) => owners),
+    );
+    const opening = owner && checked.nodes.find(({ owners }) => owners.includes(owner));
+    // An earlier sibling can establish the foot without making its name available to this paragraph.
+    if (opening && paragraphKnowsPoints(opening, [...rootInference.definitions.map(({ point }) => point), projectedDihedral.at]))
+      return owner;
+  })();
+  const sectionCycle = (cycle: readonly string[]) => naming.sectionOrder &&
+    factKey({ kind: 'convex-polygon', cycle: naming.sectionOrder }) === factKey({ kind: 'convex-polygon', cycle })
+    ? naming.sectionOrder
+    : cycle;
+  const contourCycle = rootInference?.binding.kind === 'section.area-goal' ? sectionCycle(rootInference.binding.cycle) : undefined;
+  const printedContour = (cycle: readonly string[]) =>
+    contourCycle && factKey({ kind: 'convex-polygon', cycle }) === factKey({ kind: 'convex-polygon', cycle: contourCycle }) ? contourCycle : cycle;
+  const baseAreaOrder = homotheticBaseAreaOrder(rootInference, inferences, naming.sectionOrder);
+  const printedAreaContour = (claim: Extract<Claim, { kind: 'polygon-area-sq' }>) =>
+    baseAreaOrder && factKey(claim) === baseAreaOrder.fact ? baseAreaOrder.cycle : printedContour(claim.cycle);
+  const isoscelesSectionFoot = node.inferences
+    .flatMap(({ binding, premises }) => binding.kind === 'metric.isosceles-trapezoid-altitude'
+      ? premises.filter(({ claim }) => claim.kind === 'foot-line' && claim.foot === binding.foot)
+      : [],
+    )
+    .find(({ evidence }) => localInferences.get(evidence.app)?.binding.kind === 'construction.foot-line');
+  const skewOpening = (() => {
+    if (!rootInference || rootInference.binding.kind !== 'distance.lines-plane') return;
+    const { binding, premises } = rootInference;
+    const metric = premises.find(({ claim }) => claim.kind === 'distance-sq');
+    const direction = premises.find(({ claim }) => claim.kind === 'not-parallel-directions' || claim.kind === 'angle');
+    if (!metric || !direction) return;
+    const carriers = new Set(premises.filter((premise) => premise !== metric && premise !== direction).map(({ evidence }) => evidence.app));
+    const opening = [...checked.nodes].reverse().find((paragraph) => paragraph.owners.some((owner) => carriers.has(owner)));
+    if (!opening || opening.id !== nodeId || opening.owners.includes(rootInference.owner)) return;
+    const earlier = checked.nodes.slice(0, checked.nodes.indexOf(opening) + 1);
+    if (earlier.some((paragraph) => paragraph.owners.includes(metric.evidence.app))) return;
+    if (!paragraphKnowsPoints(opening, rootInference.definitions.map(({ point }) => point))) return;
+    return {
+      node: opening.id,
+      binding,
+      verified: earlier.some((paragraph) => paragraph.owners.includes(direction.evidence.app)),
+    };
+  })();
   const dihedralSquares =
     rootInference?.binding.kind === 'angle.dihedral-half-plane'
       ? [...inferences.values()].flatMap(({ binding }) => (binding.kind === 'square.centre' ? [binding] : []))
@@ -978,7 +1123,35 @@ function renderNodeRows(
     0,
     checked.nodes.findIndex((entry) => entry.id === node.id),
   );
+  const equilateralMedians = previousEquilateralMedians(node, previousNodes);
   const squareKey = (cycle: readonly string[]) => factKey({ kind: 'convex-polygon', cycle });
+  // The crossing and perpendicularity of the square's diagonals already locate the common foot.
+  // A second midpoint proof can leave the board if nobody uses its division as a measure.
+  const foldedDihedralSquare = (() => {
+    if (!dihedralOpening || !projectedDihedral?.squareCycle) return new Set<string>();
+    const consumers = (owner: string) =>
+      [...inferences.values()].filter(({ premises }) => premises.some(({ evidence }) => evidence.app === owner));
+    const square = squareKey(projectedDihedral.squareCycle);
+    const midpoints = [...inferences.values()].filter(
+      ({ owner, binding }) =>
+        binding.kind === 'section.diagonal-midpoints' &&
+        binding.point === projectedDihedral.at &&
+        squareKey(binding.cycle) === square &&
+        consumers(owner).every(({ binding: use }) => use.kind === 'incidence.affine' || use.kind === 'incidence.definition'),
+    );
+    const folded = new Set(midpoints.map(({ owner }) => owner));
+    for (const midpoint of midpoints)
+      for (const { evidence } of midpoint.premises) {
+        const binding = inferences.get(evidence.app)?.binding;
+        if (
+          binding?.kind === 'section.parallelogram' &&
+          squareKey(binding.cycle) === square &&
+          consumers(evidence.app).every(({ owner }) => folded.has(owner))
+        )
+          folded.add(evidence.app);
+      }
+    return folded;
+  })();
   const priorSquareDiagonals =
     rootInference?.binding.kind === 'angle.line-plane-distance'
       ? previousNodes.flatMap(({ inferences }) =>
@@ -1049,6 +1222,53 @@ function renderNodeRows(
   const outlinedRightTriangle =
     rootInference?.binding.kind === 'section.area-goal' ? sectionRightTriangleReading(node.inferences, inferences) : undefined;
   const routineTraceGuards = rootInference?.binding.kind === 'section.area-goal' ? rectangularTraceGuards(inferences) : undefined;
+  const medianTrace =
+    sectionGoal === 'measure.trace-meeting' && [...inferences.values()].some(({ binding }) => binding.kind === 'centre.medians-cross');
+  const medianBookkeeping = new Set<string>();
+  const medianCompositions = new Map<string, readonly [Rad, Rad]>();
+  if (medianTrace) {
+    const all = [...inferences.values()];
+    const usesInference = (consumer: SemanticInference, owner: string) => consumer.premises.some(({ evidence }) => evidence.app === owner);
+    const explainedMeetings = new Set(
+      all.flatMap(({ binding }) =>
+        binding.kind === 'centre.medians-cross' || binding.kind === 'section.diagonal-midpoints' ? [binding.point] : [],
+      ),
+    );
+    for (const inference of all)
+      if (
+        (inference.binding.kind === 'section.transversal-nonparallel' || inference.binding.kind === 'centre.medians-nonparallel') &&
+        all
+          .filter((consumer) => usesInference(consumer, inference.owner))
+          .every(({ binding }) => binding.kind === 'construction.line-intersection' && explainedMeetings.has(binding.point))
+      )
+        medianBookkeeping.add(inference.owner);
+    for (const inference of all) {
+      const { binding, premises, owner } = inference;
+      if (
+        binding.kind === 'section.thales-converse' &&
+        all.filter((consumer) => usesInference(consumer, owner)).every((consumer) => medianBookkeeping.has(consumer.owner))
+      )
+        medianBookkeeping.add(owner);
+      if (
+        binding.kind !== 'section.scale-compose' ||
+        binding.first[0] !== binding.via[0] ||
+        binding.via[0] !== binding.second[0] ||
+        premises.length !== 2 ||
+        !premises.every(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'section.division-scale')
+      )
+        continue;
+      const scales = premises.flatMap(({ claim }) => (claim.kind === 'directed-scale' ? [claim] : []));
+      const first = scales.map((claim) => directedScaleValue(claim, binding.first, binding.via)).find((value) => value !== null);
+      const second = scales.map((claim) => directedScaleValue(claim, binding.via, binding.second)).find((value) => value !== null);
+      if (!first || !second || radSign(first) <= 0 || radSign(second) <= 0) continue;
+      medianCompositions.set(owner, [first, second]);
+      for (const { evidence } of premises)
+        if (all.filter((consumer) => usesInference(consumer, evidence.app)).every((consumer) => consumer.owner === owner))
+          medianBookkeeping.add(evidence.app);
+      for (const consumer of all)
+        if (consumer.binding.kind === 'section.scale-as-division' && usesInference(consumer, owner)) medianBookkeeping.add(consumer.owner);
+    }
+  }
   const directProjection = (() => {
     if (rootInference?.binding.kind !== 'angle.line-plane-projection') return;
     const b = rootInference.binding;
@@ -1060,9 +1280,20 @@ function renderNodeRows(
     const carrier = [placement.a, placement.b] as const;
     return foot ? { binding: b, foot, share, carrier } : undefined;
   })();
+  const pyramidAltitude = regularPyramidAltitudeReading(rootInference, (id) => inferences.get(id));
   const projectionShownBefore =
-    directProjection &&
-    !checked.nodes.some((entry) => entry.owners.includes(directProjection.foot) && entry.owners.includes(rootEvidence!.app));
+    !!pyramidAltitude ||
+    (directProjection &&
+      !checked.nodes.some((entry) => entry.owners.includes(directProjection.foot) && entry.owners.includes(rootEvidence!.app)));
+  const pyramidFootWithNormal =
+    pyramidAltitude && node.owners.includes(pyramidAltitude.foot) && node.owners.includes(pyramidAltitude.normal);
+  const pyramidNormalAlreadyShown =
+    pyramidAltitude &&
+    previousNodes.some((paragraph) =>
+      mainAssertions(paragraph, rootEvidence).some(
+        ({ claim, evidence }) => claim.kind === 'line-perp-plane' && evidence.app === pyramidAltitude.normal,
+      ),
+    );
   // The circumcentre can be named directly when the midpoint fact serves only to locate it in the replay.
   const prismCircumcentre = (() => {
     if (rootInference?.binding.kind !== 'solid.prism-volume') return;
@@ -1090,6 +1321,10 @@ function renderNodeRows(
     return { introduction, inference, claim: assertion.claim };
   })();
   const dividedHeight = dividedHeightReading(rootInference, inferences);
+  const dividedHeightConverseFirst =
+    !!dividedHeight?.converse &&
+    checked.nodes.flatMap(({ owners }) => owners).find((owner) => owner === dividedHeight.converse || owner === dividedHeight.producer) ===
+      dividedHeight.converse;
   const duplicateHeightCentre = (inference: SemanticInference) => {
     const b = inference.binding;
     return (
@@ -1152,6 +1387,7 @@ function renderNodeRows(
     return { goal, at };
   })();
   const dihedralTangentTogether =
+    !dihedralOpening &&
     commonOrigin &&
     legTangent &&
     dihedralReduction &&
@@ -1162,6 +1398,13 @@ function renderNodeRows(
   const explainedProjection = (owner: string): boolean => {
     const projection = localInferences.get(owner);
     const placement = projection?.binding;
+    const triangleRight = distanceTriangle && localInferences.get(distanceTriangle.right);
+    if (
+      triangleRight?.binding.kind === 'perpendicular.three' &&
+      (placement?.kind === 'projection.foot-line' || placement?.kind === 'projection.foot-plane') &&
+      triangleRight.premises.some(({ claim, evidence }) => evidence.app === owner && (claim.kind === 'foot-line' || claim.kind === 'foot-plane'))
+    )
+      return true;
     if (
       rootInference?.binding.kind === 'distance.to-line' &&
       placement?.kind === 'projection.foot-line' &&
@@ -1227,6 +1470,25 @@ function renderNodeRows(
     )
       ? comparison
       : undefined;
+  const sharedVolumeOutputs =
+    sharedComparison && rootInference && exclusiveVolumeComparison(sharedComparison, rootInference.owner, inferences);
+  const faceAltitude = sharedComparison && sharedVolumeOutputs && sharedVolumeAltitude(sharedComparison, inferences);
+  const altitudeHere =
+    sharedComparison &&
+    faceAltitude &&
+    rootInference &&
+    !node.owners.includes(rootInference.owner) &&
+    [sharedComparison.slantRef.app, faceAltitude.perpendicular, faceAltitude.placement].every((owner) => node.owners.includes(owner)) &&
+    node.introductions.every(({ point }) => point === sharedComparison.original.foot || point === sharedComparison.face.foot);
+  const compareHere =
+    sharedComparison &&
+    sharedVolumeOutputs &&
+    rootInference &&
+    node.owners.includes(rootInference.owner) &&
+    !node.owners.includes(sharedComparison.slantRef.app) &&
+    !node.introductions.length &&
+    sharedVolumeOutputs.every(({ app }) => node.owners.includes(app));
+  let sharedVolumeLines: string[] | undefined;
   const candidateChain = rootInference && longitudinalVolumeChain(rootInference, inferences);
   const volumeChain =
     candidateChain &&
@@ -1272,19 +1534,40 @@ function renderNodeRows(
   ];
   const foldedAssertions = [
     ...foldedDistanceMeasures,
-    ...node.inferences.flatMap(({ owner, conclusions }) => (coveredSquareInferences.has(owner) ? conclusions : [])),
-    ...(sharedComparison ? [sharedComparison.volume] : (volumeChain?.held ?? [])),
+    ...node.assertions.filter(({ claim }) => namedCarrierMembership(claim, perpendicularCarrier)).map(({ evidence }) => evidence),
+    ...node.inferences.flatMap(({ owner, conclusions }) =>
+      coveredSquareInferences.has(owner) || foldedDihedralSquare.has(owner) ? conclusions : [],
+    ),
+    ...(compareHere && sharedVolumeOutputs ? sharedVolumeOutputs : sharedComparison ? [sharedComparison.volume] : (volumeChain?.held ?? [])),
     ...(axialSection ? [axialSection.diameter] : []),
     ...(triangularSurface ? inferences.get(triangularSurface.transfer)!.conclusions : []),
   ];
-  const projectionTangent =
-    rootInference?.binding.kind === 'angle.line-plane-projection' &&
-    legTangent &&
-    rootInference.premises.some(({ claim, evidence }) => claim.kind === 'angle' && evidence.app === legTangent.producer)
-      ? rootInference.binding
-      : undefined;
-  const projectionTangentTogether =
-    projectionTangent && node.owners.includes(rootEvidence!.app) && node.owners.includes(legTangent!.producer);
+  const rightTriangleReduction = (() => {
+    if (!rootInference) return;
+    const { binding } = rootInference;
+    const target = rootEvidence && byEvidence.get(evidenceKey(rootEvidence))?.claim;
+    if (target?.kind !== 'angle') return;
+    const angle = rootInference.premises.find(({ claim }) => claim.kind === 'angle');
+    const measure = angle && inferences.get(angle.evidence.app);
+    if (
+      !measure ||
+      angle?.claim.kind !== 'angle' ||
+      angle.claim.value.cosSign <= 0 ||
+      (measure.owner !== legTangent?.producer &&
+        measure.binding.kind !== 'angle.right-ratio' &&
+        measure.binding.kind !== 'angle.right-tangent')
+    )
+      return;
+    const producer = measure.owner;
+    if (binding.kind === 'angle.line-plane-projection')
+      return { binding, producer, target: target.target, rays: [binding.far, binding.at, binding.foot] as const };
+    if (binding.kind === 'angle.line-plane-section')
+      return { binding, producer, target: target.target, rays: [binding.far, binding.at, binding.along] as const };
+    if (binding.kind === 'angle.lines')
+      return { binding, producer, target: target.target, rays: [binding.a, binding.at, binding.b] as const };
+  })();
+  const rightTriangleReductionTogether =
+    rightTriangleReduction && node.owners.includes(rootEvidence!.app) && node.owners.includes(rightTriangleReduction.producer);
   const axial = rootInference?.binding.kind === 'angle.lines' ? axialSymmetry(rootInference, inferences) : undefined;
   const axialDirection = (inference: SemanticInference) => {
     const b = inference.binding;
@@ -1370,6 +1653,7 @@ function renderNodeRows(
     return walk(nodeId);
   };
   const lines: string[] = [],
+    angleReductionRows: string[] = [],
     notes: string[] = [],
     reductions: string[] = [],
     uses = new Set<string>(),
@@ -1389,12 +1673,21 @@ function renderNodeRows(
   const add = (row: string) => {
     if (!lines.includes(row)) lines.push(row);
   };
+  const addDividedHeightParallel = (height: NonNullable<typeof dividedHeight>) => {
+    const { line } = pointNames(activeNaming);
+    const { vertex, point, image, first, second, t } = height;
+    const share = `\\dfrac{${line([vertex, point])}}{${line([vertex, first])}}`;
+    const secondShare = `\\dfrac{${line([vertex, image])}}{${line([vertex, second])}}`;
+    add(`${secondShare}=${share}=${radToTex(t)}`);
+    add(`${line([point, image])}\\parallel ${line([first, second])}`);
+  };
   const incidenceRows = new Map<
     string,
     { readonly index: number; readonly members: string[]; readonly carrier: string; readonly relation: string }
   >();
   /** The rows a chain wider than a row continues on, keyed by the chain in one row. */
   const splittable = new Map<string, readonly string[]>();
+  const footLineRows = new Map<string, readonly [string, string]>();
   const equalAreas = new Map<string, { readonly index: number; readonly symbols: string[] }>();
   const equalLengths: { readonly index: number; readonly symbols: string[] }[] = [];
   const commonComputations = new Map<
@@ -1425,16 +1718,22 @@ function renderNodeRows(
         .join('');
     const line = (ids: LineRef) => ids.map(tex).join('');
     const plane = (id: string, withBrackets = false) => {
+      if (perpendicularCarrier?.plane === id) {
+        const label = perpendicularCarrier.triple.map(tex).join('');
+        return withBrackets ? `(${label})` : label;
+      }
       const definition = readPlaneRef(context.planeRef(id));
       if (typeof definition === 'string') throw new UnsupportedDisplay('The plane has no supported mathematical name');
       const label = formatPlane(
         definition,
         { point: tex, line: (a, b) => line([a, b]), plane: (ids) => ids.map(tex).join('') },
-        withBrackets ? 'bare' : 'field',
+        'field',
+        '\\parallel',
       );
-      return withBrackets ? `(${label})` : label;
+      return withBrackets && definition.form === 'points' ? `(${label})` : label;
     };
     const plainPlane = (id: string) => {
+      if (perpendicularCarrier?.plane === id) return plain(perpendicularCarrier.triple);
       const definition = readPlaneRef(context.planeRef(id));
       if (typeof definition === 'string') throw new UnsupportedDisplay('The plane has no supported mathematical name');
       return formatPlane(definition, { point: (id) => plain([id]), line: (a, b) => plain([a, b]), plane: plain }, 'bare');
@@ -1465,6 +1764,8 @@ function renderNodeRows(
     };
     return { tex, plain, line, plane, plainPlane, planeTriple, parallelLine, polygon, vector, angle };
   };
+  const lengthScalePremise = (inference: SemanticInference) =>
+    inference.premises.find(({ claim }) => claim.kind === 'directed-scale' || claim.kind === 'equal-directed-segments');
   /** The theorem's name; the length of a median is its own formula, not the general cevian one. */
   const theoremBasis = (inference: SemanticInference): string | undefined => {
     if (midpointBase(inference)) return tr('по определению середины');
@@ -1476,6 +1777,12 @@ function renderNodeRows(
     // A section that is one triangle is not a partition: its area is the area of that triangle.
     if (inference.binding.kind === 'section.area-fan' && inference.binding.triangles.length === 1)
       return schoolTheoremLabel('area.triangle-polygon');
+    if (inference.binding.kind === 'section.scale-length') {
+      const premise = lengthScalePremise(inference);
+      const source = premise && inferences.get(premise.evidence.app)?.binding.kind;
+      if (source === 'section.thales' || source === 'section.thales-converse' || source === 'section.triangle-scale')
+        return tr('через отношение длин при подобии');
+    }
     return schoolTheoremLabel(inference.binding.kind);
   };
   const squareDiagonalCertificate = (inference: SemanticInference) => {
@@ -1524,21 +1831,37 @@ function renderNodeRows(
       'Вершины {{0}} лежат на общей окружности сфер с центрами {{1}} и {{2}} и радиусом в ребро. Четыре равных ребра образуют вписанный ромб, то есть квадрат.',
       [names.plain(square), names.plain([axis[0]]), names.plain([axis[1]])],
     );
-  const sectionShortChord = (inference: SemanticInference) => {
-    if (rootInference?.binding.kind !== 'section.area-goal' || inference.binding.kind !== 'regular.hexagon-short-chords') return;
+  const shortChordRightTriangle = (inference: SemanticInference) => {
+    if (
+      inference.binding.kind !== 'regular.hexagon-short-chords' &&
+      (inference.binding.kind !== 'regular.side-altitude' || !distanceTriangle?.sides.includes(inference.owner))
+    )
+      return;
+    const angles =
+      rootInference?.binding.kind === 'section.area-goal'
+        ? [...inferences.values()].map(({ binding }) => binding)
+        : distanceTriangle?.sides.includes(inference.owner) && distanceTriangle.projectedRight
+          ? [distanceTriangle.projectedRight.binding]
+          : [];
     const used = inference.conclusions.flatMap((ref) => {
       const claim = byEvidence.get(evidenceKey(ref))?.claim;
       return claim ? [claim] : [];
     });
-    return regularShortChordRightFrame(
-      inference.binding,
-      used,
-      [...inferences.values()].map(({ binding }) => binding),
-    );
+    return regularShortChordRightFrame(inference.binding, used, angles);
   };
   const applicability = (inference: SemanticInference, names: ReturnType<typeof pointNames>): string | undefined => {
     const b = inference.binding;
     const line = (value: LineRef) => names.plain(value);
+    if (b.kind === 'section.scale-length') {
+      const premise = lengthScalePremise(inference);
+      if (premise?.claim.kind === 'equal-directed-segments') {
+        const source = inferences.get(premise.evidence.app)?.binding.kind;
+        const segments = [line(b.first), line(b.second)];
+        return source === 'definition.prism' || source === 'definition.general-extrusion'
+          ? tr('Перенос между основаниями даёт {{0}} = {{1}}.', segments)
+          : tr('Длины {{0}} и {{1}} равны, поскольку равные векторы имеют равные длины.', segments);
+      }
+    }
     if (b.kind === 'body.pyramid' && inference.owner === rootInference?.owner)
       return tr(
         'Перпендикуляр {{0}} встречает плоскость основания в {{1}}, поэтому {{2}} лежит вне неё. Выпуклое основание {{3}} и вершина {{2}} задают пирамиду.',
@@ -1588,6 +1911,23 @@ function renderNodeRows(
         names.plain([b.intersection]),
         names.plainPlane(b.plane),
       );
+    if (b.kind === 'centre.medians-cross')
+      return tr(
+        '{{0}} и {{1}} — медианы треугольника {{2}}. Их точка пересечения {{3}} делит каждую медиану в отношении 2 : 1 от вершины.',
+        [line([b.triangle[0], b.first]), line([b.triangle[1], b.second]), names.plain(b.triangle), names.plain([b.point])],
+      );
+    if (medianTrace && b.kind === 'measure.trace-meeting' && b.measure === 'ratio') {
+      const membership = inference.premises.find(({ claim }) => claim.kind === 'in-plane');
+      const source = membership && inferences.get(membership.evidence.app)?.binding;
+      if (source?.kind === 'incidence.point-on-contained-line')
+        return tr('Точки {{0}} и {{1}} лежат в секущей плоскости, поэтому {{2}} — точка её пересечения с прямой {{3}}.', [
+          names.plain([source.line[0]]),
+          names.plain([source.line[1]]),
+          names.plain([b.point]),
+          line([b.a, b.b]),
+        ]);
+    }
+    if (medianCompositions.has(inference.owner)) return tr('Перемножаем доли на отрезках с общим началом.');
     if (b.kind === 'square.diagonal-directions') {
       const source = inference.premises.find(
         ({ claim, evidence }) => claim.kind === 'square' && inferences.get(evidence.app)?.binding.kind === 'definition.octahedron',
@@ -1613,9 +1953,18 @@ function renderNodeRows(
       ]);
     }
     if (octahedron && b.kind === 'octahedron.central-axes') {
+      const [firstBase, secondBase, thirdBase, fourthBase] = b.equator;
+      const [first, second] = b.poles;
       return tr(
-        'Равные сферы с центрами в концах {{1}} пересекаются по окружности с центром в середине {{1}}. На ней лежит ромб {{0}}, значит, это квадрат. Его центр {{2}} — основание обеих высот.',
-        [names.plain(b.equator), line(b.poles), names.plain([b.centre])],
+        'Диагонали квадратов {{0}} и {{1}} пересекаются в {{5}} под прямым углом. Поэтому {{2}} перпендикулярна обеим диагоналям {{3}} и {{4}} основания, а {{5}} — основание обеих высот.',
+        [
+          names.plain([first, firstBase, second, thirdBase]),
+          names.plain([first, secondBase, second, fourthBase]),
+          line(b.poles),
+          line([firstBase, thirdBase]),
+          line([secondBase, fourthBase]),
+          names.plain([b.centre]),
+        ],
       );
     }
     if (b.kind === 'square.diagonals') {
@@ -1734,16 +2083,19 @@ function renderNodeRows(
     const radius = regularRadiusReading(inference, inferences);
     if (radius && pairedOctahedronRadii && octahedronRadii.some(({ owner }) => owner === inference.owner))
       return tr(
-        'Ромб {{0}} лежит на окружности пересечения равных сфер с центрами {{3}} и {{4}}, значит, это квадрат. Его диагональ {{2}} проходит через {{1}} и равна стороне, умноженной на √2.',
-        [
-          names.plain(radius.binding.cycle),
-          names.plain([radius.binding.centre]),
-          line(octahedron!.poles),
-          ...octahedron!.equator.filter((point) => !radius.binding.cycle.includes(point)).map((point) => names.plain([point])),
-        ],
+        'Диагональ {{2}} квадрата {{0}} равна стороне, умноженной на √2, и делится пополам в точке {{1}}. Её половины — высоты пирамид.',
+        [names.plain(radius.binding.cycle), names.plain([radius.binding.centre]), line(octahedron!.poles)],
       );
     if (radius && axial?.radii.includes(inference.owner))
       return tr('Оба радиуса равны половине диагонали {{0}}.', [line(axial.diagonal.segment)]);
+    if (
+      radius?.binding.cycle.length === 3 &&
+      pyramidAltitude?.binding.foot === radius.binding.centre &&
+      pyramidAltitude.binding.at === radius.binding.vertex
+    )
+      return tr(
+        'В равностороннем треугольнике центр отстоит от вершины на две трети медианы. Длина медианы равна стороне, умноженной на √3/2.',
+      );
     if (radius?.midline && radius.binding.sideMidpoint) {
       const readsRadius = (evidence: EvidenceRef | undefined) => evidence?.app === inference.owner && evidence.output === 0;
       const vertexRadius =
@@ -2100,6 +2452,13 @@ function renderNodeRows(
         names.plain(b.cycle),
         line([b.vertex, b.foot]),
       ]);
+    const priorMedian = equilateralMedians.get(inference.owner);
+    if (b.kind === 'regular.side-altitude' && priorMedian)
+      return tr('Треугольники {{0}} и {{1}} равносторонние с общей стороной {{2}}. Их медианы к этой стороне равны.', [
+        names.plain(priorMedian.cycle),
+        names.plain(b.cycle),
+        line(b.side),
+      ]);
     if (b.kind === 'regular.side-altitude' && b.cycle.length === 3)
       return tr(
         'В равностороннем треугольнике {{0}} медиана {{1}} — высота. По теореме Пифагора из квадрата стороны вычитаем квадрат её половины.',
@@ -2110,13 +2469,12 @@ function renderNodeRows(
         'Треугольники {{0}} и {{1}} равносторонние, поэтому углы между отрезками на их сторонах равны 60°. Соответствующие отрезки равны по вычисленным длинам. Значит, треугольники {{2}} и {{3}} равны по двум сторонам и углу между ними. Применяем теорему косинусов к одному из них.',
         [...b.carriers.map(([at, a, c]) => names.plain([a, at, c])), ...b.chords.map(([a, c], i) => names.plain([a, b.carriers[i][0], c]))],
       );
-    if (
-      b.kind === 'metric.isosceles-trapezoid-altitude' &&
-      inference.premises.some(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'metric.congruent-corner-cuts')
-    ) {
+    if (b.kind === 'metric.isosceles-trapezoid-altitude') {
       const legs = b.cycle
         .map((point, i) => [point, b.cycle[(i + 1) % 4]] as const)
         .filter((side) => !b.bases.some((base) => side.every((point) => base.includes(point))));
+      if (inference.premises.some(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'metric.pythagoras'))
+        return tr('Боковые стороны {{0}} и {{1}} равны. Находим высоту равнобедренной трапеции по теореме Пифагора: второй катет равен полуразности оснований.', legs.map(line));
       return tr(
         'Стороны {{0}} и {{1}} параллельны и имеют разные длины, а боковые стороны {{2}} и {{3}} равны. Трапеция равнобедренная. Отступ от конца большего основания до основания высоты равен полуразности оснований. Высоту находим по теореме Пифагора.',
         [...b.bases, ...legs].map(line),
@@ -2208,19 +2566,20 @@ function renderNodeRows(
     }
     if (b.kind === 'section.shape' && b.property === 'parallelogram') {
       const pairs = inference.premises.filter(({ claim }) => claim.kind === 'parallel-directions');
+      const shape = names.plain(sectionCycle(b.cycle));
       if (
         pairs.length === 2 &&
         pairs.every(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'position.parallel-plane-traces')
       )
         return tr(
           'Противоположные стороны {{0}} параллельны как следы секущей плоскости на параллельных гранях. Поэтому {{0}} — параллелограмм.',
-          [names.plain(b.cycle)],
+          [shape],
         );
       if (pairs.length === 2 && pairs.every(({ evidence }) => inferences.get(evidence.app)?.binding.kind === 'definition.prism')) {
         const relations = pairs.flatMap(({ claim }) =>
           claim.kind === 'parallel-directions' ? [line(claim.first), line(claim.second)] : [],
         );
-        return tr('В призме {{1}} ∥ {{2}} и {{3}} ∥ {{4}}, значит, {{0}} — параллелограмм.', [names.plain(b.cycle), ...relations]);
+        return tr('В призме {{1}} ∥ {{2}} и {{3}} ∥ {{4}}, значит, {{0}} — параллелограмм.', [shape, ...relations]);
       }
     }
     if (
@@ -2234,6 +2593,11 @@ function renderNodeRows(
       const carrier = membership && inferences.get(membership.evidence.app)?.binding;
       const centre = names.plain([b.centre]);
       const plane = names.plainPlane(b.plane);
+      if (distanceReflection?.owner === inference.owner && carrier?.kind === 'incidence.point-on-contained-line')
+        return tr(
+          'Точка {{0}} лежит на {{1}} ⊂ ({{2}}). Точки {{3}} и {{4}} симметричны относительно {{0}}, поэтому равноудалены от этой плоскости.',
+          [centre, line(carrier.line), plane, names.plain([b.first]), names.plain([b.second])],
+        );
       const location =
         carrier?.kind === 'incidence.point-on-contained-line'
           ? tr('Точка {{0}} лежит на {{1}}, а {{1}} лежит в плоскости ({{2}}).', [centre, line(carrier.line), plane])
@@ -2274,22 +2638,29 @@ function renderNodeRows(
     if (b.kind === 'area.projected-right-triangle') {
       const [a, c] = b.triangle.filter((point) => point !== b.vertex);
       return tr(
-        'Высота треугольника к стороне {{0}} — {{1}}. По теореме Пифагора её квадрат равен сумме квадратов {{2}} и {{3}}. При умножении на квадрат {{0}} заменяем произведение {{0}} · {{3}} удвоенной площадью прямоугольного треугольника {{4}}.',
+        'Высоту {{0}} находим из двух выражений площади прямоугольного треугольника {{1}}. По теореме Пифагора в треугольнике {{2}} получаем высоту {{3}} к стороне {{4}}. Площадь треугольника {{5}} равна половине произведения {{4}} и {{3}}.',
         [
-          line([a, c]),
-          line([b.vertex, b.foot]),
-          line([b.vertex, b.projection]),
           line([b.projection, b.foot]),
           names.plain([a, b.projection, c]),
+          names.plain([b.vertex, b.projection, b.foot]),
+          line([b.vertex, b.foot]),
+          line([a, c]),
+          names.plain(b.triangle),
         ],
       );
     }
-    if (b.kind === 'metric.right-triangle-altitude')
+    if (b.kind === 'metric.right-triangle-altitude') {
+      if (equalProjectedAltitude(inference, rootInference, inferences.values()))
+        return tr(
+          'В прямоугольном треугольнике {{0}} катеты равны. Высота {{1}} к гипотенузе одновременно является медианой и равна половине гипотенузы.',
+          [names.plain([b.a, b.at, b.b]), line([b.at, b.foot])],
+        );
       return tr('Удвоенная площадь треугольника {{0}} равна произведению катетов, а также произведению гипотенузы {{1}} на высоту {{2}}.', [
         names.plain([b.a, b.at, b.b]),
         line([b.a, b.b]),
         line([b.at, b.foot]),
       ]);
+    }
     if (b.kind === 'distance.share-scale') {
       const distance = inference.premises.find(({ claim }) => claim.kind === 'distance-sq');
       const normal = distance && inferences.get(distance.evidence.app)?.binding;
@@ -2335,7 +2706,7 @@ function renderNodeRows(
     }
     if (b.kind === 'area.isosceles')
       return tr(
-        'В равнобедренном треугольнике {{0}} медиана к основанию {{1}} — высота. По теореме Пифагора находим её длину, затем умножаем на половину основания.',
+        'В равнобедренном треугольнике {{0}} медиана к основанию {{1}} — высота длины h. По теореме Пифагора находим h, затем умножаем на половину основания.',
         [names.plain(b.triangle), line(b.triangle.filter((point) => point !== b.vertex) as unknown as LineRef)],
       );
     if (b.kind === 'area.edge-scale') {
@@ -2508,23 +2879,31 @@ function renderNodeRows(
       }
     }
     if (
-      projectionTangentTogether &&
+      rightTriangleReductionTogether &&
       inference.owner === legTangent?.producer &&
       (b.kind === 'angle.right-tangent' || b.kind === 'angle.right-ratio')
     )
       return tr('Найдём тангенс этого угла в прямоугольном треугольнике {{0}}.', [
         names.plain([b.a === b.right ? b.b : b.a, b.right, b.at]),
       ]);
-    if (dividedHeight?.producer === inference.owner && b.kind === 'similarity.parallel-division')
-      return tr('По обратной теореме Фалеса {{0}} ∥ {{1}}. Поэтому треугольники {{2}} и {{3}} подобны.', [
-        line([b.point, b.image]),
-        line([b.first, b.second]),
-        names.plain([b.vertex, b.point, b.image]),
-        names.plain([b.vertex, b.first, b.second]),
-      ]);
+    if (dividedHeight?.producer === inference.owner && b.kind === 'similarity.parallel-division') {
+      const inner = names.plain([b.vertex, b.point, b.image]);
+      const outer = names.plain([b.vertex, b.first, b.second]);
+      return dividedHeightConverseFirst
+        ? tr('Треугольники {{0}} и {{1}} подобны по двум углам.', [inner, outer])
+        : tr('По обратной теореме Фалеса {{0}} ∥ {{1}}. Поэтому треугольники {{2}} и {{3}} подобны.', [
+            line([b.point, b.image]),
+            line([b.first, b.second]),
+            inner,
+            outer,
+          ]);
+    }
     if (
       b.kind === 'pyramid.stated-height' &&
       (dividedHeight ||
+        (pyramidAltitude?.binding.far === b.apex &&
+          pyramidAltitude.binding.foot === b.centre &&
+          pyramidAltitude.binding.plane === b.base) ||
         node.inferences.some(
           ({ binding }) => binding.kind === 'pyramid.height-direction' && binding.apex === b.apex && binding.centre === b.centre,
         ))
@@ -2586,7 +2965,21 @@ function renderNodeRows(
         );
       return tr('{{0}} ∥ {{1}} и {{1}} ⟂ ({{2}}), значит, {{0}} ⟂ ({{2}}).', [line(b.line), line(b.normal), names.plainPlane(b.plane)]);
     }
-    if (b.kind === 'projection.foot-plane' && projectionShownBefore && inference.owner === directProjection.foot)
+    if (b.kind === 'projection.foot-plane' && pyramidAltitude?.foot === inference.owner) {
+      const { at, far, foot } = pyramidAltitude.binding;
+      if (pyramidFootWithNormal)
+        return tr(
+          'В правильной пирамиде высота {{0}} проходит через центр основания. Точка {{1}} лежит в основании, поэтому {{2}} — ортогональная проекция {{3}}, а искомый угол равен ∠{{4}}.',
+          [line([far, foot]), names.plain([at]), line([at, foot]), line([at, far]), names.plain([far, at, foot])],
+        );
+      return tr('Точка {{0}} уже лежит в основании, поэтому {{1}} — проекция {{2}}. Искомый угол равен ∠{{3}}.', [
+        names.plain([at]),
+        line([at, foot]),
+        line([at, far]),
+        names.plain([far, at, foot]),
+      ]);
+    }
+    if (b.kind === 'projection.foot-plane' && projectionShownBefore && inference.owner === directProjection?.foot)
       return applicability(rootInference!, names);
     if (b.kind === 'projection.foot-plane' && rootInference?.binding.kind === 'angle.line-plane-projection') {
       const normal = inference.premises.find(({ claim }) => claim.kind === 'line-perp-plane');
@@ -2629,7 +3022,7 @@ function renderNodeRows(
     if (b.kind === 'perpendicular.three' && !vEq(activeNaming.point(b.projection).position, activeNaming.point(b.foot).position)) {
       const projection = inference.premises.find(({ claim, evidence }) => claim.kind === 'foot-plane' && explainedProjection(evidence.app));
       if (
-        (projection && rootInference?.binding.kind === 'distance.share-scale') ||
+        (projection && (rootInference?.binding.kind === 'distance.share-scale' || inference.owner === distanceTriangle?.right)) ||
         (rootInference?.binding.kind === 'angle.dihedral-half-plane' &&
           inference.premises.some(({ claim, evidence }) => claim.kind === 'foot-line' && explainedProjection(evidence.app)) &&
           inference.premises.some(({ claim }) => claim.kind === 'foot-plane'))
@@ -2706,7 +3099,21 @@ function renderNodeRows(
         );
       }
     }
+    if (b.kind === 'pyramid.projected-median-length') {
+      const { apex, point, projection, centre, vertex, midpoint } = b;
+      return tr(
+        'Точки {{0}} и {{1}} отсекают равные доли на сторонах треугольника {{2}}. Поэтому {{3}} параллелен высоте {{4}} и перпендикулярен медиане. Точка {{1}} — проекция {{0}} на основание. Находим {{5}} по теореме Пифагора.',
+        [names.plain([point]), names.plain([projection]), names.plain([vertex, apex, centre]), line([point, projection]), line([apex, centre]), line([point, midpoint])],
+      );
+    }
     if (b.kind === 'pyramid.face-apothem') {
+      const centre = b.centre;
+      if (centre && node.assertions.some((assertion) => assertion.evidence.app === inference.owner && squarePyramidApothem(inference, assertion))) {
+        return tr(
+          'В равнобедренной грани медиана {{0}} перпендикулярна {{1}}. Высота пирамиды {{2}} перпендикулярна основанию, поэтому треугольник {{3}} прямоугольный. Его катет {{4}} — радиус вписанной в квадрат окружности, равный половине стороны.',
+          [line([b.apex, b.midpoint]), line(b.side), line([b.apex, centre]), names.plain([b.apex, centre, b.midpoint]), line([centre, b.midpoint])],
+        );
+      }
       const radius = inference.arithmetic.namedIntermediates?.[0];
       if (radius?.role === 'base-inradius-squared') {
         const altitude = line([b.apex, b.midpoint]);
@@ -2742,18 +3149,39 @@ function renderNodeRows(
         .find((claim) => claim.kind === 'division' && claim.point === b.first[0]);
       if (division?.kind === 'division') {
         const scale = division.a === b.apex ? division.t : radSub(RAD_ONE, division.t);
+        const { target, reference } = homotheticAreaCycles(b, printedContour(b.first));
         if (b.first.length > 3) {
+          const referenceArea = inference.premises.find(({ claim }) => claim.kind === 'polygon-area-sq');
+          const rectangle = referenceArea && inferences.get(referenceArea.evidence.app);
+          const contour = rootInference?.premises.find(({ claim }) => claim.kind === 'section-boundary');
+          const boundary = contour && inferences.get(contour.evidence.app)?.binding;
+          if (
+            rootInference?.binding.kind === 'section.area-goal' &&
+            factKey({ kind: 'convex-polygon', cycle: rootInference.binding.cycle }) ===
+              factKey({ kind: 'convex-polygon', cycle: b.first }) &&
+            boundary?.kind === 'section.boundary' &&
+            boundary.faces.every((face) => face.includes(b.apex)) &&
+            rectangle?.binding.kind === 'section.area-rectangle'
+          ) {
+            const premises = rectangle.premises.map(({ claim }) => claim);
+            const sides = premises.filter((claim) => claim.kind === 'length-sq');
+            if (premises.some((claim) => claim.kind === 'square') || (sides.length === 2 && radEq(sides[0].value, sides[1].value)))
+              return tr(
+                'Гомотетия с центром {{0}} и коэффициентом {{1}} переводит квадрат {{2}} в квадрат {{3}}. Образ лежит в секущей плоскости, а его стороны — в боковых гранях. Поэтому он совпадает с сечением. Площадь умножается на квадрат коэффициента.',
+                [names.plain([b.apex]), radToPlain(scale), names.plain(reference), names.plain(target)],
+              );
+          }
           if (radEq(scale, radFromRat(rat(1, 2))))
             return tr(
               'Вершины {{0}} — середины отрезков от {{1}} до соответствующих вершин {{2}}. Гомотетия с центром {{1}} и коэффициентом 1/2 переводит {{2}} в {{0}}, поэтому площадь уменьшается в четыре раза.',
-              [names.plain(b.first), names.plain([b.apex]), names.plain(b.second)],
+              [names.plain(target), names.plain([b.apex]), names.plain(reference)],
             );
           return tr(
             'На прямых из {{0}} к вершинам {{1}} направленные доли равны {{2}}. Гомотетия с центром {{0}} и этим коэффициентом переводит {{1}} в {{3}}, поэтому площадь умножается на квадрат коэффициента.',
-            [names.plain([b.apex]), names.plain(b.second), radToPlain(scale), names.plain(b.first)],
+            [names.plain([b.apex]), names.plain(reference), radToPlain(scale), names.plain(target)],
           );
         }
-        const ratios = b.first.map((point, at) => `${line([b.apex, point])}/${line([b.apex, b.second[at]])}`).join(' = ');
+        const ratios = target.map((point, at) => `${line([b.apex, point])}/${line([b.apex, reference[at]])}`).join(' = ');
         const centre = names.plain([b.apex]);
         const equality =
           radSign(scale) > 0
@@ -2765,7 +3193,7 @@ function renderNodeRows(
               ]);
         return `${equality} ${tr(
           'Гомотетия с центром {{0}} переводит треугольник {{1}} в {{2}}, поэтому площадь {{2}} равна площади {{1}}, умноженной на квадрат этого отношения.',
-          [centre, names.plain(b.second), names.plain(b.first)],
+          [centre, names.plain(reference), names.plain(target)],
         )}`;
       }
     }
@@ -3266,6 +3694,16 @@ function renderNodeRows(
       const midpoint = inference.premises.find(({ claim }) => claim.kind === 'division')?.claim;
       if (
         midpoint?.kind === 'division' &&
+        distanceReflection?.binding.kind === 'distance.central-symmetry' &&
+        distanceReflection.binding.centre === b.point &&
+        node.introductions.some(({ point }) => point === b.point)
+      )
+        return tr('Диагонали параллелограмма делятся пополам, поэтому {{0}} делит пополам и {{1}}.', [
+          names.plain([b.point]),
+          line(first.includes(midpoint.a) ? second : first),
+        ]);
+      if (
+        midpoint?.kind === 'division' &&
         priorSquareDiagonals.some(({ square, centre }) => centre === b.point && squareKey(square) === squareKey(b.cycle))
       ) {
         const diagonal = first.includes(midpoint.a) ? second : first;
@@ -3288,7 +3726,7 @@ function renderNodeRows(
       const [corner] = b.opposite;
       const [anchor, next] = b.cycle;
       return tr(
-        '{{0}}/{{1}} = {{2}}/{{3}}, поэтому {{4}} ∥ {{5}} по обратной теореме Фалеса. Та же теорема и параллельные диагонали противоположных граней дают по кругу направления {{5}}, {{6}}, {{7}}, затем снова эти три. Начиная от {{8}}, каждая такая хорда лежит в α.',
+        '{{0}}/{{1}} = {{2}}/{{3}}, поэтому {{4}} ∥ {{5}} по обратной теореме Фалеса. Та же теорема и параллельные диагонали противоположных граней дают по кругу направления {{5}}, {{6}}, {{7}}, затем снова эти три. От {{8}} все эти хорды лежат в секущей плоскости.',
         [
           names.plain([corner, anchor]),
           names.plain([corner, first]),
@@ -3306,8 +3744,14 @@ function renderNodeRows(
       const [a, c] = b.reference;
       const outer = trihedralClipNames(reservedSymbols).map(displayName);
       return tr(
-        'Продлим рёбра из {{0}} до {{1}}. По гомотетии доля каждого продолжения равна t. На гранях подобие, как у {{2}} и {{3}}, и равенство противоположных рёбер дают долю t у обеих сторон каждого среза. Грани при {{0}} ограничивают большой треугольник. Три противоположные срезают углы. Срезы раздельны при 2t<1+t.',
-        [names.plain([b.apex]), outer.join(', '), outer[0] + names.plain([a, b.cycle[0]]), names.plain([a, b.apex, c])],
+        'Пусть {{0}} — пересечения секущей плоскости с лучами {{1}} соответственно. Треугольники {{2}} и {{3}} подобны по параллельности сторон. Противоположные рёбра равны, поэтому каждый срез имеет масштаб t. Гомотетия с центром {{4}} и коэффициентом 1 + t даёт большой треугольник. Срезы раздельны, так как 2t < 1 + t.',
+        [
+          outer.join(', '),
+          b.reference.map((vertex) => names.plain([b.apex, vertex])).join(', '),
+          outer[0] + names.plain([a, b.cycle[0]]),
+          names.plain([a, b.apex, c]),
+          names.plain([b.apex]),
+        ],
       );
     }
     if (b.kind === 'section.cube-midpoint-chords')
@@ -3482,7 +3926,7 @@ function renderNodeRows(
           [names.plainPlane(b.plane), line(chord), names.plain([apex]), names.plain([apex, ...chord])],
         );
       }
-      const order = inference.owner === rootEvidence?.app ? (naming.sectionOrder ?? b.cycle) : b.cycle;
+      const order = sectionCycle(b.cycle);
       const cycle = names.plain(order);
       const octahedronSquare = [...inferences.values()].some(
         ({ binding, premises }) =>
@@ -3624,19 +4068,18 @@ function renderNodeRows(
         .join(' ');
     }
     if (b.kind === 'section.area-rectangle') {
+      const rectangle = names.plain(printedContour(b.cycle));
       const sides = inference.premises.map((premise) => premise.claim).filter((claim) => claim.kind === 'length-sq');
       const centralSquare = inference.premises.find(
         ({ claim, evidence }) => claim.kind === 'square' && inferences.get(evidence.app)?.binding.kind === 'definition.octahedron',
       )?.claim;
       if (centralSquare?.kind === 'square')
-        return tr('Стороны квадрата {{0}} — рёбра октаэдра. Возводим длину ребра в квадрат.', [names.plain(b.cycle)]);
+        return tr('Стороны квадрата {{0}} — рёбра октаэдра. Возводим длину ребра в квадрат.', [rectangle]);
       if (sides.length === 2 && radEq(sides[0].value, sides[1].value))
-        return tr('У прямоугольника {{0}} соседние стороны равны. Это квадрат, и его площадь равна квадрату стороны.', [
-          names.plain(b.cycle),
-        ]);
+        return tr('У прямоугольника {{0}} соседние стороны равны. Это квадрат, и его площадь равна квадрату стороны.', [rectangle]);
       if (sides.length === 2)
         return tr('Площадь прямоугольника {{0}} равна произведению соседних сторон {{1}} и {{2}}.', [
-          names.plain(b.cycle),
+          rectangle,
           line(sides[0].segment),
           line(sides[1].segment),
         ]);
@@ -3669,14 +4112,15 @@ function renderNodeRows(
         first.includes(b.transversal[0]) &&
         last.includes(b.transversal[1])
       )
-        return (
-          closed +
-          ' ' +
+        return [
+          boundary && node.owners.includes(boundary.owner) ? closed : '',
           tr(
             'Внешние основания {{0}} и {{1}} равны. Перпендикуляр {{2}} соединяет уровни оснований призмы. След {{3}} на полувысоте пересекает его в середине, деля на высоты h₁ и h₂.',
             [line(first), line(last), line(b.transversal), line(middle)],
-          )
-        );
+          ),
+        ]
+          .filter(Boolean)
+          .join(' ');
       return closed + ' ' + note;
     }
     if (b.kind === 'section.area-parallel-bases')
@@ -3783,7 +4227,7 @@ function renderNodeRows(
       if (bases?.kind === 'parallel-directions' && !premises.some((claim) => claim.kind === 'not-parallel-directions'))
         return tr(
           'Стороны {{0}} и {{1}} параллельны и имеют разные длины. Если бы боковые стороны тоже были параллельны, получился бы параллелограмм, а его противоположные стороны равны. Поэтому {{2}} — трапеция.',
-          [line(bases.first), line(bases.second), names.plain(b.cycle)],
+          [line(bases.first), line(bases.second), names.plain(sectionCycle(b.cycle))],
         );
     }
     if (b.kind === 'section.shape' && b.property === 'rectangle') {
@@ -3791,19 +4235,33 @@ function renderNodeRows(
       const right = premises.find((claim) => claim.kind === 'orthogonal-directions');
       if (right?.kind === 'orthogonal-directions' && premises.some((claim) => claim.kind === 'shape' && claim.property === 'parallelogram'))
         return tr('В параллелограмме {{0}} стороны {{1}} и {{2}} перпендикулярны, поэтому {{0}} — прямоугольник.', [
-          names.plain(b.cycle),
+          names.plain(sectionCycle(b.cycle)),
           line(right.first),
           line(right.second),
         ]);
     }
-    if (b.kind === 'regular.hexagon-short-chords') {
-      const direct = sectionShortChord(inference);
+    if (b.kind === 'regular.hexagon-short-chords' || b.kind === 'regular.side-altitude') {
+      if (prismChordComparison?.compared.includes(inference.owner) && chordReference?.kind === 'length-sq') {
+        const reference = line(chordReference.segment);
+        const onVertexLevel = prismChordComparison.feet.some(({ chord, onVertexLevel }) => chord.app === inference.owner && onVertexLevel);
+        const mapped = onVertexLevel ? line(prismChordComparison.translated) : reference;
+        const others = prismChordComparison.feet.flatMap(({ chord }) => {
+          if (chord.app !== inference.owner) return [];
+          const claim = byEvidence.get(evidenceKey(chord))?.claim;
+          return claim?.kind === 'length-sq' ? [line(claim.segment)] : [];
+        });
+        const rotation = tr('Повороты на 120° совмещают {{0}} с {{1}}.', [mapped, others.join(', ')]);
+        return inference.owner === prismChordComparison.translationOwner
+          ? `${tr('Перенос между равными основаниями призмы переводит {{0}} в {{1}}.', [reference, mapped])} ${rotation}`
+          : rotation;
+      }
+      const direct = shortChordRightTriangle(inference);
       if (direct)
         return tr(
           'Шесть центральных треугольников правильного шестиугольника равносторонние, поэтому диаметр {{1}} равен удвоенной стороне {{0}}. Находим {{2}} по теореме Пифагора в прямоугольном треугольнике {{3}}.',
           [line(direct.side), line(direct.diameter), line(direct.chords[0]), names.plain(direct.right)],
         );
-      const frame = regularShortChordFrame(b);
+      const frame = b.kind === 'regular.hexagon-short-chords' && regularShortChordFrame(b);
       if (frame) {
         const reference = frame.chords[0];
         const others = inference.conclusions.flatMap((ref) => {
@@ -3822,6 +4280,17 @@ function renderNodeRows(
       }
     }
     if (b.kind === 'regular.side-altitude' && b.cycle.length === 6 && !b.side.includes(b.foot)) {
+      const exterior = exteriorAltitudes.get(inference.owner);
+      if (exterior)
+        return tr(
+          'В правильном шестиугольнике угол {{0}} равен 120°. Он тупой, поэтому основание перпендикуляра {{1}} лежит на продолжении {{2}} за {{3}}, а угол {{4}} равен 60°. В прямоугольном треугольнике {{5}} находим катет {{6}} через синус этого угла.',
+          [
+            names.plain([exterior.vertex, exterior.near, exterior.far]), names.plain([exterior.foot]),
+            line([exterior.far, exterior.near]), names.plain([exterior.near]),
+            names.plain([exterior.vertex, exterior.near, exterior.foot]), names.plain([exterior.vertex, exterior.foot, exterior.near]),
+            line([exterior.vertex, exterior.foot]),
+          ],
+        );
       const at = b.cycle.indexOf(b.vertex);
       const neighbours = [b.cycle[(at + 5) % 6], b.cycle[(at + 1) % 6]];
       const near = b.side.find((point) => neighbours.includes(point));
@@ -3877,6 +4346,13 @@ function renderNodeRows(
         return `${line(claim.first)} ⟂ ${line(claim.second)}`;
       case 'line-plane-parallel':
         return `${line(claim.line)} ∥ ${plane(claim.plane)}`;
+      case 'shape':
+      case 'section-kind':
+        return schoolGoalTitle({ ...claim, cycle: sectionCycle(claim.cycle) }, { points: names.plain, plane: names.plainPlane });
+      case 'polygon-area-sq':
+        return schoolGoalTitle({ ...claim, cycle: printedAreaContour(claim) }, { points: names.plain, plane: names.plainPlane });
+      case 'polygon-partition':
+        return schoolGoalTitle({ ...claim, cycle: printedContour(claim.cycle) }, { points: names.plain, plane: names.plainPlane });
       default:
         return schoolGoalTitle(claim, { points: names.plain, plane: names.plainPlane });
     }
@@ -3932,11 +4408,13 @@ function renderNodeRows(
         symbol = line(c.segment);
         break;
       case 'triangle-area-sq':
-        symbol = `S_{${polygon(c.triangle)}}`;
+        symbol = `S_{${polygon(printedContour(c.triangle))}}`;
         break;
       case 'polygon-area-sq':
+        symbol = `S_{${polygon(printedAreaContour(c))}}`;
+        break;
       case 'section-area-sq':
-        symbol = `S_{${polygon(c.cycle)}}`;
+        symbol = `S_{${polygon(printedContour(c.cycle))}}`;
         break;
       case 'tetra-volume-sq':
         symbol = `V_{${polygon(c.tetra)}}`;
@@ -3946,7 +4424,7 @@ function renderNodeRows(
         symbol = isRoot(assertion.evidence) ? 'V' : `V_{${polygon(c.vertices)}}`;
         break;
       case 'distance-sq':
-        symbol = `d(${names.tex(c.point)},${plane(c.plane)})`;
+        symbol = `d(${names.tex(c.point)},${plane(c.plane, true)})`;
         break;
       case 'distance-to-line-sq':
         symbol = `d(${names.tex(c.point)},${line(c.line)})`;
@@ -4011,26 +4489,20 @@ function renderNodeRows(
   const predicate = (assertion: SemanticAssertion): void => {
     const c = assertion.claim,
       names = pointNames(activeNaming),
-      { tex, line, plane, polygon, vector } = names;
-    const membershipPlane = (id: string) =>
-      plane(
-        id,
-        rootInference?.rule.startsWith('position.') ||
-          rootInference?.binding.kind === 'angle.dihedral-half-plane' ||
-          (assertion.claim.kind === 'in-plane' && inferences.get(assertion.evidence.app)?.binding.kind === 'section.parallel-membership'),
-      );
+      { tex, line, polygon, vector } = names;
+    const plane = (id: string) => names.plane(id, true);
     switch (c.kind) {
       case 'in-plane':
-        incidence(stableKey(['in-plane', c.plane]), tex(c.point), '\\in', membershipPlane(c.plane));
+        incidence(stableKey(['in-plane', c.plane]), tex(c.point), '\\in', plane(c.plane));
         return;
       case 'not-in-plane':
-        incidence(stableKey(['not-in-plane', c.plane]), tex(c.point), '\\notin', membershipPlane(c.plane));
+        incidence(stableKey(['not-in-plane', c.plane]), tex(c.point), '\\notin', plane(c.plane));
         return;
       case 'on-line':
         incidence(stableKey(['on-line', [...c.line].sort()]), tex(c.point), '\\in', line(c.line));
         return;
       case 'line-in-plane':
-        incidence(stableKey(['line-in-plane', c.plane]), line(c.line), '\\subset', membershipPlane(c.plane));
+        incidence(stableKey(['line-in-plane', c.plane]), line(c.line), '\\subset', plane(c.plane));
         return;
       case 'direction-in-plane':
         if (
@@ -4043,7 +4515,7 @@ function renderNodeRows(
                 stableKey([...premise.claim.line].sort()) === stableKey([...c.line].sort()),
             )
         ) {
-          incidence(stableKey(['line-in-plane', c.plane]), line(c.line), '\\subset', membershipPlane(c.plane));
+          incidence(stableKey(['line-in-plane', c.plane]), line(c.line), '\\subset', plane(c.plane));
           return;
         }
         add(`${vector(c.line)}\\parallel ${plane(c.plane)}`);
@@ -4059,7 +4531,7 @@ function renderNodeRows(
               ].sort(),
             )
         ) {
-          if (!node.owners.includes(dividedHeight.producer))
+          if (!dividedHeightConverseFirst && !node.owners.includes(dividedHeight.producer))
             add(`${line([dividedHeight.point, dividedHeight.image])}\\parallel ${line([dividedHeight.first, dividedHeight.second])}`);
           return;
         }
@@ -4100,14 +4572,8 @@ function renderNodeRows(
         return;
       case 'line-perp-plane': {
         if (coincidentNormal?.transfer === assertion.evidence.app) return;
-        const pyramid = rootInference?.binding.kind === 'body.pyramid' ? rootInference.binding : undefined;
-        const brackets =
-          directProjection?.binding.plane === c.plane ||
-          !!dividedHeight ||
-          pyramid?.basePlane === c.plane ||
-          rootInference?.binding.kind === 'angle.dihedral-half-plane';
         add(
-          `${line(coincidentNormal?.criterion === assertion.evidence.app ? coincidentNormal.carrier : c.line)}\\perp ${plane(c.plane, brackets)}`,
+          `${line(coincidentNormal?.criterion === assertion.evidence.app ? coincidentNormal.carrier : c.line)}\\perp ${plane(c.plane)}`,
         );
         return;
       }
@@ -4169,14 +4635,19 @@ function renderNodeRows(
         return;
       // The foot of a perpendicular lies on the line or the plane and the segment to it is perpendicular to it; the perpendicular
       // alone was already stated by the step that proved it.
-      case 'foot-line':
-        add(`${tex(c.foot)}\\in ${line(c.line)},\\quad ${line([c.point, c.foot])}\\perp ${line(c.line)}`);
+      case 'foot-line': {
+        const membership = `${tex(c.foot)}\\in ${line(c.line)}`;
+        const perpendicular = `${line([c.point, c.foot])}\\perp ${line(c.line)}`;
+        const pair = `${membership},\\quad ${perpendicular}`;
+        footLineRows.set(pair, [membership, perpendicular]);
+        add(pair);
         return;
+      }
       case 'foot-plane':
         {
-          if (projectionShownBefore && assertion.evidence.app === directProjection.foot) {
+          if (projectionShownBefore && assertion.evidence.app === directProjection?.foot) {
             const { at, far, foot, plane: base, line: original } = directProjection.binding;
-            add(`\\varphi=\\angle(${line(original)},${plane(base, true)})=\\angle ${polygon([far, at, foot])}`);
+            add(`\\varphi=\\angle(${line(original)},${plane(base)})=\\angle ${polygon([far, at, foot])}`);
             return;
           }
           const perpendicular = `${line([c.point, c.foot])}\\perp ${plane(c.plane)}`;
@@ -4198,7 +4669,7 @@ function renderNodeRows(
         add(`${c.segments.map(line).join('\\cap ')}=${tex(c.point)}`);
         return;
       case 'shape':
-        add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel(c.property, c.cycle.length)}}`);
+        add(`${polygon(sectionCycle(c.cycle))}\\text{ — ${sectionKindLabel(c.property, c.cycle.length)}}`);
         return;
       case 'square':
         add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel('square', c.cycle.length)}}`);
@@ -4220,13 +4691,13 @@ function renderNodeRows(
         add(`${line([c.square[0], c.square[2]])}\\cap ${line([c.square[1], c.square[3]])}=${tex(c.point)}`);
         return;
       case 'section-boundary': {
-        const cycle = isRoot(assertion.evidence) ? (naming.sectionOrder ?? c.cycle) : c.cycle;
+        const cycle = sectionCycle(c.cycle);
         const section = cycle.length === 3 ? `\\triangle ${polygon(cycle)}` : polygon(cycle);
-        add(`\\text{${tr('многогранник')}}\\cap ${plane(c.plane, true)}=${section}`);
+        add(`\\text{${tr('многогранник')}}\\cap ${plane(c.plane)}=${section}`);
         return;
       }
       case 'section-kind':
-        add(`${polygon(c.cycle)}\\text{ — ${sectionKindLabel(c.value, c.cycle.length)}}`);
+        add(`${polygon(sectionCycle(c.cycle))}\\text{ — ${sectionKindLabel(c.value, c.cycle.length)}}`);
         return;
       case 'polyhedron-kind': {
         const tetrahedron =
@@ -4249,7 +4720,7 @@ function renderNodeRows(
         return;
       }
       case 'polygon-partition':
-        add(`${polygon(c.cycle)}=${c.parts.map((part) => polygon(part)).join('\\cup ')}`);
+        add(`${polygon(printedContour(c.cycle))}=${c.parts.map((part) => polygon(part)).join('\\cup ')}`);
         break;
     }
     const text = schoolGoalTitle(c, { points: names.plain, plane: names.plainPlane });
@@ -4885,7 +5356,15 @@ function renderNodeRows(
       if (!value) return undefined;
       const magnitude = (tex: string) => `\\left|${tex}\\right|`;
       // A plane meeting supplies one directed share. Substitute it into the quotient of the two parts.
-      const fromMeeting = inferences.get(assertion.evidence.app)?.binding.kind === 'measure.trace-meeting';
+      const producer = inferences.get(assertion.evidence.app);
+      const fromMeeting = producer?.binding.kind === 'measure.trace-meeting';
+      if (fromMeeting && medianTrace) {
+        const share = producer.premises.find(({ claim }) => claim.kind === 'division')?.claim;
+        if (share?.kind === 'division') {
+          const t = share.a === producer.binding.a ? share.t : radSub(RAD_ONE, share.t);
+          return `${root.symbol}=${radToTex(t)}:${radToTex(radSub(RAD_ONE, t))}=${root.value}`;
+        }
+      }
       const numeric = fromMeeting ? expression(coefficient, 'substitution') : radToTex(value);
       const substitution = radSign(value) < 0 ? magnitude(numeric) : numeric;
       return [...new Set([root.symbol, magnitude(expression(coefficient, 'symbol')), substitution, root.value])].join('=');
@@ -4912,6 +5391,7 @@ function renderNodeRows(
           [meet.first, meet.second].some((line) => line.includes(binding.through) && line.includes(binding.point)),
       ),
   );
+  let dihedralOpeningAt: number | undefined;
   for (const owner of node.owners) {
     activeNaming = grouped ? naming.forApplication(owner) : naming;
     // Visiting the introduction is required even when a compressed conclusion does not name it again.
@@ -4920,11 +5400,31 @@ function renderNodeRows(
       activeNaming.point(introduction.point);
     }
     const metric = inferences.get(owner)?.binding;
-    if (projectionTangentTogether && !projectionShownBefore && owner === legTangent?.producer) {
-      const reason = applicability(rootInference!, pointNames(activeNaming));
-      if (reason) reductions.push(reason);
+    if (dividedHeight && dividedHeightConverseFirst && dividedHeight.converse === owner) addDividedHeightParallel(dividedHeight);
+    if (pyramidAltitude?.foot === owner) {
+      const { line, plane, polygon } = pointNames(activeNaming);
+      const { at, far, foot, plane: base, line: original } = pyramidAltitude.binding;
+      if (!pyramidNormalAlreadyShown) add(`${line([far, foot])}\\perp ${plane(base, true)}`);
+      add(`\\varphi=\\angle(${line(original)},${plane(base, true)})=\\angle ${polygon([far, at, foot])}`);
     }
-    if (!dihedralTangentTogether && (metric?.kind === 'angle.right-ratio' || metric?.kind === 'angle.right-tangent')) {
+    if (rightTriangleReductionTogether && !projectionShownBefore && owner === rightTriangleReduction.producer) {
+      const names = pointNames(activeNaming);
+      const reason = applicability(rootInference!, names);
+      if (reason) reductions.push(reason);
+      const { binding, target, rays } = rightTriangleReduction;
+      const geometricPremisesAlreadyShown =
+        !node.introductions.length &&
+        rootInference!.premises.every(({ claim, evidence }) => claim.kind === 'angle' || !node.owners.includes(evidence.app));
+      const addReductionRow = geometricPremisesAlreadyShown ? (row: string) => angleReductionRows.push(row) : add;
+      if (binding.kind === 'angle.line-plane-section')
+        addReductionRow(`${names.line([binding.at, binding.along])}=(${names.plane(binding.section)})\\cap(${names.plane(binding.plane)})`);
+      addReductionRow(`\\varphi=${names.angle(target)}=\\angle ${names.polygon(rays)}`);
+    }
+    if (
+      !dihedralTangentTogether &&
+      !(dihedralOpening && projectedDihedral?.metric === owner) &&
+      (metric?.kind === 'angle.right-ratio' || metric?.kind === 'angle.right-tangent')
+    ) {
       const reduction = node.inferences.find((entry) => {
         const b = entry.binding;
         if (b.kind !== 'angle.linear-dihedral' && b.kind !== 'angle.dihedral-realization') return false;
@@ -4953,6 +5453,10 @@ function renderNodeRows(
     }
     displayedOwners.add(owner);
     const ownerInference = inferences.get(owner);
+    const namedApothem = ownerInference && node.assertions
+      .filter((assertion) => assertion.evidence.app === owner)
+      .map((assertion) => squarePyramidApothem(ownerInference, assertion))
+      .find((reading) => reading !== undefined);
     const endpointTrace =
       ownerInference &&
       rootInference?.binding.kind === 'section.area-goal' &&
@@ -4968,6 +5472,7 @@ function renderNodeRows(
       );
     for (const intermediate of midpointTrace ? [] : (ownerInference?.arithmetic.namedIntermediates ?? [])) {
       if (intermediate.role === 'projection-squared' && (owner === axialDistance?.owner || owner === sideDistance?.owner)) continue;
+      if (intermediate === namedApothem?.radius) continue;
       const value = expressions.get(intermediate.expression)?.value;
       if (!value) throw new UnsupportedDisplay('The named intermediate has no exact value');
       if (intermediate.role === 'diagonal-squared' || intermediate.role === 'projection-squared')
@@ -4978,7 +5483,7 @@ function renderNodeRows(
       const intermediateNames = pointNames(activeNaming);
       const clip = ownerInference?.binding;
       if (clip?.kind === 'section.area-three-similar-cuts' && intermediate.role === 'edge-share') {
-        const { line, polygon } = intermediateNames;
+        const { line, polygon, tex } = intermediateNames;
         const [a, b] = clip.reference;
         const [x, y, z] = trihedralClipNames(reservedSymbols).map(escapeName);
         const point = clip.cycle[0],
@@ -4989,13 +5494,13 @@ function renderNodeRows(
           [
             symbol,
             fraction(line([a, point]), line(intermediate.edge)),
-            fraction(x + intermediateNames.tex(a), line([clip.apex, a])),
-            fraction(x + intermediateNames.tex(point), line([a, b])),
+            fraction(x + tex(a), line([clip.apex, a])),
+            fraction(x + tex(point), line([a, b])),
             radToTex(value),
           ].join('='),
         );
         const reference = `S_{${polygon(clip.reference)}}`;
-        add(`2${symbol}<1+${symbol},\\quad S_{${outer.join('')}}=(1+${symbol})^2${reference}`);
+        add(`${fraction(tex(clip.apex) + x, line([clip.apex, a]))}=1+${symbol},\\quad S_{${outer.join('')}}=(1+${symbol})^2${reference}`);
         const tips = trihedralClipBases(clip).map((base, at) => `S_{${outer[at]}${line(base)}}`);
         add([...tips, `${symbol}^2${reference}`].join('='));
         retainedAliases.add(intermediate.expression);
@@ -5184,12 +5689,15 @@ function renderNodeRows(
             (foldedDistanceMeasures.length > 0 &&
               conclusions.length > 0 &&
               conclusions.every(({ evidence }) => foldedDistanceMeasures.some((ref) => evidenceKey(ref) === evidenceKey(evidence)))) ||
+            (conclusions.length > 0 && conclusions.every(({ claim }) => namedCarrierMembership(claim, perpendicularCarrier))) ||
             !!routineTraceGuards?.has(owner) ||
+            medianBookkeeping.has(owner) ||
             altitudes.explainedTogether.has(owner) ||
             owner === triangularSurface?.transfer ||
             !!volumeChain?.held.some(({ app }) => app === owner) ||
             !!squareDiagonalCertificate(inference) ||
             coveredSquareInferences.has(owner) ||
+            foldedDihedralSquare.has(owner) ||
             coincidentNormal?.transfer === owner ||
             (b.kind === 'regular.diameter-incidence' &&
               rootInference?.binding.kind === 'angle.lines' &&
@@ -5219,7 +5727,10 @@ function renderNodeRows(
             (!!squareCentreHere && inference.binding.kind === 'regular.centre' && inference.binding.centre === axial?.centre) ||
             (!!dihedralTangentTogether && dihedralReduction?.owner === owner) ||
             (!!dihedralTangentTogether && owner === rootInference?.owner) ||
-            (!!projectionTangentTogether && owner === rootInference?.owner) ||
+            (!!rightTriangleReductionTogether && owner === rootInference?.owner) ||
+            (!!pyramidAltitude && owner === rootInference?.owner) ||
+            (!!dihedralOpening && (owner === rootInference?.owner || owner === dihedralReduction?.owner)) ||
+            (!!pyramidFootWithNormal && owner === pyramidAltitude?.normal) ||
             (!!sameRay && !!collinearPlacement(inference)) ||
             positionPremiseInNote(inference, node.inferences, inferences, rootInference) ||
             (!!similar && (owner === rootEvidence?.app || owner === similarSides?.medianOwners[0])) ||
@@ -5285,9 +5796,56 @@ function renderNodeRows(
     }
     const ruleOf = localInferences;
     const ownerAssertions = node.assertions.filter((entry) => entry.evidence.app === owner);
+    const comparedChords = prismChordComparison?.compared.includes(owner) ? prismChordComparison : undefined;
+    const displayedChords = comparedChords
+      ? ownerAssertions.filter((assertion) =>
+          comparedChords.feet.some(({ chord }) => evidenceKey(chord) === evidenceKey(assertion.evidence)),
+        )
+      : [];
     for (const stated of ownerAssertions) {
-      if (routineTraceGuards?.has(owner)) {
+      if (owner === isoscelesSectionFoot?.evidence.app && (stated.claim.kind === 'on-line' || stated.claim.kind === 'orthogonal-directions')) continue;
+      if (pyramidAltitude?.foot === owner && stated.claim.kind === 'foot-plane') continue;
+      if (
+        distanceReflection?.binding.kind === 'distance.central-symmetry' &&
+        metric?.kind === 'section.diagonal-midpoints' &&
+        stated.claim.kind === 'division' &&
+        stated.claim.point === distanceReflection.binding.centre &&
+        radEq(stated.claim.t, HALF)
+      ) {
+        const { a, b, point } = stated.claim;
+        const { line } = pointNames(activeNaming);
+        add(`${line([a, point])}=${line([point, b])}`);
+        continue;
+      }
+      if (comparedChords && chordReference?.kind === 'length-sq' && displayedChords.includes(stated)) {
+        if (stated !== displayedChords[0]) continue;
+        const { line } = pointNames(activeNaming);
+        const onVertexLevel = comparedChords.feet.some(({ chord, onVertexLevel }) => chord.app === owner && onVertexLevel);
+        const equivalent = [line(onVertexLevel ? comparedChords.translated : chordReference.segment)];
+        if (owner === comparedChords.translationOwner) equivalent.unshift(line(chordReference.segment));
+        for (const assertion of displayedChords)
+          if (assertion.claim.kind === 'length-sq') equivalent.push(line(assertion.claim.segment));
+        add([...new Set(equivalent), rootValue(chordReference.value).tex].join('='));
+        continue;
+      }
+      if (routineTraceGuards?.has(owner) || medianBookkeeping.has(owner)) {
         omitted = true;
+        continue;
+      }
+      if (medianTrace && metric?.kind === 'centre.medians-cross' && stated.claim.kind === 'division') {
+        const { point, a, b, t } = stated.claim;
+        const { line } = pointNames(activeNaming);
+        add(`\\dfrac{${line([a, point])}}{${line([a, b])}}=${radToTex(t)}`);
+        continue;
+      }
+      const medianParts = medianCompositions.get(owner);
+      if (medianParts && stated.claim.kind === 'directed-scale' && metric?.kind === 'section.scale-compose') {
+        const { line } = pointNames(activeNaming);
+        const fraction = (first: LineRef, second: LineRef) => `\\dfrac{${line(first)}}{${line(second)}}`;
+        const [first, second] = medianParts;
+        add(
+          `${fraction(metric.first, metric.second)}=${fraction(metric.first, metric.via)}\\cdot ${fraction(metric.via, metric.second)}=${radToTex(first)}\\cdot ${radToTex(second)}=${radToTex(radMul(first, second))}`,
+        );
         continue;
       }
       if (axialSection && evidenceKey(stated.evidence) === evidenceKey(axialSection.diameter)) {
@@ -5297,7 +5855,7 @@ function renderNodeRows(
       }
       if (axialSection && evidenceKey(stated.evidence) === evidenceKey(axialSection.triangle) && stated.claim.kind === 'triangle-area-sq') {
         const { line, polygon } = pointNames(activeNaming);
-        const area = `S_{${polygon(stated.claim.triangle)}}`;
+        const area = `S_{${polygon(printedContour(stated.claim.triangle))}}`;
         const base = line(axialSection.chord),
           radius = line(axialSection.radius.segment),
           height = line(axialSection.altitude.segment);
@@ -5326,11 +5884,28 @@ function renderNodeRows(
         );
         continue;
       }
-      const chordFrame = ownerInference && stated.claim.kind === 'length-sq' ? sectionShortChord(ownerInference) : undefined;
+      const chordFrame = ownerInference && stated.claim.kind === 'length-sq' ? shortChordRightTriangle(ownerInference) : undefined;
       if (chordFrame && stated.claim.kind === 'length-sq') {
         const { line } = pointNames(activeNaming);
         const square = (segment: LineRef) => `\\left(${line(segment)}\\right)^2`;
-        add(`${square(stated.claim.segment)}=${square(chordFrame.diameter)}-${square(chordFrame.side)}`);
+        const lhs = square(stated.claim.segment);
+        const pythagoras = `${lhs}=${square(chordFrame.diameter)}-${square(chordFrame.side)}`;
+        const side = ownerInference?.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
+        if (distanceTriangle && side?.kind === 'length-sq') {
+          const edge = rootValue(side.value);
+          const diameter = rootValue(radMulRat(side.value, rat(4)));
+          const substituted = `${lhs}=${group(valueView(diameter.tex), 3)}^2-${group(valueView(edge.tex), 3)}^2=${radToTex(stated.claim.value)}`;
+          const diameterRow = `${line(chordFrame.diameter)}=2\\cdot ${line(chordFrame.side)}=${diameter.tex}`;
+          if (visibleLength(substituted) <= ROW_WIDTH && visibleLength(diameterRow) <= ROW_WIDTH) {
+            // The source side and the side of the retained triangle have equal length in the regular base.
+            add(diameterRow);
+            add(pythagoras);
+            add(substituted);
+            add(`${line(stated.claim.segment)}=${rootValue(stated.claim.value).tex}`);
+            continue;
+          }
+        }
+        add(pythagoras);
       }
       if (foldedAssertions.some((ref) => evidenceKey(stated.evidence) === evidenceKey(ref))) {
         omitted = true;
@@ -5530,6 +6105,48 @@ function renderNodeRows(
         );
         continue;
       }
+      if (namedApothem && assertion.claim.kind === 'length-sq') {
+        const { line } = pointNames(activeNaming);
+        const { binding, centre, side, radiusValue, heightValue } = namedApothem;
+        const rise = line([binding.apex, centre]), inradius = line([centre, binding.midpoint]);
+        const height = rootValue(heightValue), radius = rootValue(radiusValue);
+        const slant = line([binding.apex, binding.midpoint]);
+        add(`${rise}=${height.tex},\\quad ${inradius}=\\dfrac{${line(binding.side)}}{2}=${dividedSubstitutionTex(rootValue(side.value).tex, '2')}=${radius.tex}`);
+        const squared = (value: typeof height) => `${valueInContextTex(value, 'power-base')}^2`;
+        add(`${slant}=\\sqrt{${rise}^2+${inradius}^2}=\\sqrt{${squared(height)}+${squared(radius)}}=${rootValue(assertion.claim.value).tex}`);
+        continue;
+      }
+      if (ownerInference?.binding.kind === 'pyramid.projected-median-length' && assertion.claim.kind === 'length-sq') {
+        const { apex, point, projection, centre, vertex, midpoint, side } = ownerInference.binding;
+        const division = ownerInference.premises.find(({ claim }) => claim.kind === 'division' && claim.point === point)?.claim;
+        const sideLength = ownerInference.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
+        const height = checked.expressions.find((entry) => entry.kind === 'quantity' && entry.source?.kind === 'pyramid-height-squared' && entry.source.apex === apex);
+        if (division?.kind !== 'division' || sideLength?.kind !== 'length-sq' || !height?.value)
+          throw new UnsupportedDisplay('The projected median is missing its checked lengths');
+        const medianSquare = radMulRat(sideLength.value, rat(3, 4));
+        const medianLength = rootValue(medianSquare);
+        const { line } = pointNames(activeNaming);
+        const t = division.a === vertex ? division.t : radSub(RAD_ONE, division.t);
+        const rise = rootValue(radMul(radSquare(t), height.value));
+        const runShare = radSub(RAD_ONE, radMulRat(t, rat(2, 3)));
+        const run = rootValue(radMul(radSquare(runShare), medianSquare));
+        const full = line([vertex, midpoint]), vertical = line([point, projection]), horizontal = line([projection, midpoint]);
+        const slant = line([point, midpoint]);
+        add(`${line([apex, centre])}=${rootValue(height.value).tex},\\quad ${full}=\\dfrac{${line(side)}\\sqrt{3}}{2}=${medianLength.tex}`);
+        add(`${vertical}=${valueInContextTex(t, 'factor')}\\cdot ${line([apex, centre])}=${rise.tex}`);
+        add(`${horizontal}=\\left(1-\\tfrac23\\cdot ${valueInContextTex(t, 'factor')}\\right)${full}=${valueInContextTex(runShare, 'factor')}\\cdot ${valueInContextTex(medianLength, 'factor')}=${run.tex}`);
+        add(`${slant}=\\sqrt{${vertical}^2+${horizontal}^2}=\\sqrt{${valueInContextTex(rise, 'power-base')}^2+${valueInContextTex(run, 'power-base')}^2}=${rootValue(assertion.claim.value).tex}`);
+        continue;
+      }
+      const exterior = exteriorAltitudes.get(owner);
+      if (exterior && assertion.claim.kind === 'length-sq' &&
+          stableKey(canonicalLine(assertion.claim.segment)) === stableKey(canonicalLine([exterior.vertex, exterior.foot])) &&
+          radEq(assertion.claim.value, radMulRat(exterior.length.value, rat(3, 4)))) {
+        const { line } = pointNames(activeNaming);
+        const side = rootValue(exterior.length.value);
+        add(`${line([exterior.vertex, exterior.foot])}=${line([exterior.vertex, exterior.near])}\\sin 60^\\circ=${valueInContextTex(side, 'factor')}\\cdot\\dfrac{\\sqrt{3}}{2}=${rootValue(assertion.claim.value).tex}`);
+        continue;
+      }
       if (assertion.claim.kind === 'angle' && sameAngle.has(evidenceKey(assertion.evidence)) && !isRoot(assertion.evidence) && !aliasOnly)
         continue;
       if (
@@ -5586,13 +6203,9 @@ function renderNodeRows(
       if (ownerInference && assertion.claim.kind === 'length-sq' && ownerInference.binding.kind === 'similarity.parallel-division') {
         if (dividedHeight?.producer === owner) {
           const { line } = pointNames(activeNaming);
-          const { vertex, point, image, first, second, t, fullHeight } = dividedHeight;
-          const original = line([first, second]),
-            shorter = line([point, image]);
-          const share = `\\dfrac{${line([vertex, point])}}{${line([vertex, first])}}`;
-          const secondShare = `\\dfrac{${line([vertex, image])}}{${line([vertex, second])}}`;
-          add(`${secondShare}=${share}=${radToTex(t)}`);
-          add(`${shorter}\\parallel ${original}`);
+          const { point, image, t, fullHeight } = dividedHeight;
+          const shorter = line([point, image]);
+          if (!dividedHeightConverseFirst) addDividedHeightParallel(dividedHeight);
           add(`${shorter}=${radToTex(t)}\\cdot ${rootValue(fullHeight.value).tex}=${rootValue(assertion.claim.value).tex}`);
           continue;
         }
@@ -5608,9 +6221,14 @@ function renderNodeRows(
       }
       if (ownerInference && assertion.claim.kind === 'length-sq' && ownerInference.binding.kind === 'section.scale-length') {
         const { first, second } = ownerInference.binding;
-        const premise = ownerInference.premises.find(({ claim }) => claim.kind === 'directed-scale');
+        const premise = lengthScalePremise(ownerInference);
         const scale = premise?.claim;
         const previous = ownerInference.premises.find(({ claim }) => claim.kind === 'length-sq')?.claim;
+        if (scale?.kind === 'equal-directed-segments' && previous?.kind === 'length-sq') {
+          const { line } = pointNames(activeNaming);
+          add(`${line(first)}=${line(second)}=${rootValue(previous.value).tex}`);
+          continue;
+        }
         const producer = premise && inferences.get(premise.evidence.app);
         if (producer && isMidlineInference(producer) && scale?.kind === 'directed-scale' && previous?.kind === 'length-sq') {
           const value = directedScaleValue(scale, first, second);
@@ -5678,7 +6296,9 @@ function renderNodeRows(
         for (const row of menelaus.rows) add(row);
         continue;
       }
-      if (isRootSquare(assertion)) {
+      const sectionAreaConclusion =
+        assertion.claim.kind === 'section-area-sq' && assertion.reading === 'positive-root' && isRoot(assertion.evidence);
+      if (isRootSquare(assertion) || sectionAreaConclusion) {
         const root = rootDisplay(assertion);
         const perpendicular = distancePerpendicular(inferences.get(owner)!);
         if (root && perpendicular) {
@@ -5799,11 +6419,15 @@ function renderNodeRows(
               const names = pointNames(activeNaming);
               const altitude = names.line(assertion.claim.segment);
               const base = names.line(side.segment);
+              const length = rootValue(assertion.claim.value).tex;
+              const prior = equilateralMedians.get(owner);
+              if (prior) {
+                add(`${altitude}=${names.line([prior.vertex, prior.foot])}=${length}`);
+                continue;
+              }
               const value = valueInContextTex(rootValue(side.value), 'factor');
               add(altitude + '^2=' + base + '^2-\\left(\\dfrac{' + base + '}{2}\\right)^2');
-              add(
-                altitude + '=\\dfrac{' + base + '\\sqrt{3}}{2}=\\dfrac{' + value + '\\sqrt{3}}{2}=' + rootValue(assertion.claim.value).tex,
-              );
+              add([...new Set([altitude, `\\dfrac{${base}\\sqrt{3}}{2}`, `\\dfrac{${value}\\sqrt{3}}{2}`, length])].join('='));
               continue;
             }
           }
@@ -5848,6 +6472,19 @@ function renderNodeRows(
             const sideName = names.line(side.segment);
             const sideValue = valueInContextTex(rootValue(side.value), 'factor');
             const value = rootValue(assertion.claim.value).tex;
+            if (
+              binding.cycle.length === 3 &&
+              pyramidAltitude?.binding.foot === binding.centre &&
+              pyramidAltitude.binding.at === binding.vertex
+            ) {
+              if (radius.medianEnd) {
+                const median = names.line([binding.vertex, radius.medianEnd]);
+                add(`${measured}=\\tfrac23 ${median}=\\tfrac23\\cdot\\dfrac{${sideValue}\\sqrt{3}}{2}=${value}`);
+              } else {
+                add(`${measured}=\\dfrac{${sideName}\\sqrt{3}}{3}=\\dfrac{${sideValue}\\sqrt{3}}{3}=${value}`);
+              }
+              continue;
+            }
             if (pairedOctahedronRadii && octahedronRadii.some((reading) => reading.owner === owner)) {
               if (owner === octahedronRadii[0].owner) {
                 const other = octahedron!.poles.find((pole) => pole !== binding.vertex)!;
@@ -5941,7 +6578,7 @@ function renderNodeRows(
               foot !== binding.far
                 ? names.polygon([binding.far, binding.at, foot])
                 : undefined;
-            if (binding.kind === 'angle.line-plane-section')
+            if (binding.kind === 'angle.line-plane-section' && !rightTriangleReductionTogether)
               add(`${names.line([binding.at, binding.along])}=(${names.plane(binding.section)})\\cap(${names.plane(binding.plane)})`);
             const normalAngle =
               binding.kind === 'angle.line-plane-normal' && inference.premises.find(({ claim }) => claim.kind === 'angle')?.claim;
@@ -5988,7 +6625,8 @@ function renderNodeRows(
                 continue;
               }
             }
-            if (definition && !projectionTangentTogether && !dihedralTangentTogether) add(definition);
+            if (definition && !rightTriangleReductionTogether && !dihedralTangentTogether && !pyramidAltitude && !dihedralOpening)
+              add(definition);
             if (
               binding.kind === 'angle.line-plane-distance' &&
               definition &&
@@ -6006,7 +6644,7 @@ function renderNodeRows(
                 throw new UnsupportedDisplay('The line–plane sine needs its checked distance and slant');
               const sine = rootValue(radSub(RAD_ONE, assertion.claim.value.cosSquared));
               const numerator =
-                projected && foot ? names.line([binding.far, foot]) : `d(${names.tex(height.point)},${names.plane(height.plane)})`;
+                projected && foot ? names.line([binding.far, foot]) : `d(${names.tex(height.point)},${names.plane(height.plane, true)})`;
               const substitution = dividedSubstitutionTex(rootValue(height.value).tex, rootValue(slant.value).tex);
               add(`\\sin\\varphi=\\dfrac{${numerator}}{${names.line(slant.segment)}}=${substitution}=${sine.tex}`);
               for (const line of conversionLines('arcsin', sine)) add(line);
@@ -6050,11 +6688,14 @@ function renderNodeRows(
             // Use the legs in the checked triangle before transferring its acute angle to the target.
             const reading = legTangent?.path.get(owner);
             if (legTangent && reading && reading.output === assertion.evidence.output) {
-              if (projectionTangent && isRoot(assertion.evidence)) {
+              if (
+                (rightTriangleReductionTogether || rightTriangleReduction?.binding.kind === 'angle.line-plane-projection') &&
+                isRoot(assertion.evidence)
+              ) {
                 add(`\\varphi=${angleFromValue('arccos', rootValue(assertion.claim.value.cosSquared)).tex}`);
                 continue;
               }
-              if (dihedralTangentTogether && owner !== legTangent.producer) {
+              if ((dihedralTangentTogether || dihedralOpening) && owner !== legTangent.producer) {
                 if (isRoot(assertion.evidence))
                   add(`\\varphi=${angleFromValue('arccos', rootValue(assertion.claim.value.cosSquared)).tex}`);
                 continue;
@@ -6068,10 +6709,6 @@ function renderNodeRows(
                   `${leg}=\\sqrt{${names.line(hypotenuse.segment)}^2-${height}^2}=\\sqrt{${radToTex(hypotenuse.squared)}-${valueInContextTex(opposite.squared, 'subtrahend')}}=${rootValue(adjacent.squared).tex}`,
                 );
               }
-              if (projectionTangentTogether && !projectionShownBefore && owner === legTangent.producer)
-                add(
-                  `\\varphi=${names.angle({ kind: 'line-plane', line: projectionTangent.line, plane: projectionTangent.plane })}=\\angle ${names.polygon([projectionTangent.far, projectionTangent.at, projectionTangent.foot])}`,
-                );
               if (dihedralTangentTogether) {
                 const target = byEvidence.get(evidenceKey(rootEvidence!))?.claim;
                 if (target?.kind === 'angle') {
@@ -6082,7 +6719,8 @@ function renderNodeRows(
                 }
               }
               const symbol =
-                (projectionTangentTogether && owner === legTangent.producer) || dihedralTangentTogether
+                ((rightTriangleReductionTogether || pyramidAltitude || dihedralOpening) && owner === legTangent.producer) ||
+                dihedralTangentTogether
                   ? '\\varphi'
                   : angleSymbol(evidenceKey(assertion.evidence))!;
               const ratio = [`\\operatorname{tg}${symbol}`, reciprocal ? `\\dfrac{${leg}}{${height}}` : `\\dfrac{${height}}{${leg}}`];
@@ -6185,11 +6823,12 @@ function renderNodeRows(
             const numerator = `${line(leg.segment)}\\cdot ${line(height.segment)}`;
             const denominator = line(slant.segment);
             const factor = `\\dfrac{${line(edge)}}{6}`;
-            add(`${factor}\\cdot ${numerator}=V_{${polygon(volume.tetra)}}=${factor}\\cdot ${denominator}\\cdot ${measure.symbol}`);
             const numeric = (length: typeof leg) => valueInContextTex(rootValue(length.value), 'factor');
-            add(
+            sharedVolumeLines = [
+              `${factor}\\cdot ${numerator}=V_{${polygon(volume.tetra)}}=${factor}\\cdot ${denominator}\\cdot ${measure.symbol}`,
               `${measure.symbol}=\\dfrac{${numerator}}{${denominator}}=\\dfrac{${numeric(leg)}\\cdot ${numeric(height)}}{${numeric(slant)}}=${measure.value}`,
-            );
+            ];
+            sharedVolumeLines.forEach(add);
             continue;
           }
           if (assertion.claim.kind === 'volume-ratio' && partReading?.rows) {
@@ -6243,6 +6882,42 @@ function renderNodeRows(
               height = line([b.vertex, b.foot]),
               projected = line([b.projection, b.foot]),
               rise = line([b.vertex, b.projection]);
+            const measures = projectedRightTriangleMeasures(ownerInference, assertion.claim.value);
+            const area = rootDisplay(assertion);
+            if (assertion.expression !== undefined && measures && area) {
+              const factor = (value: Rad) => valueInContextTex(value, 'factor');
+              const squared = (value: Rad) => valueInContextTex(value, 'power-base') + '^2';
+              const calculations = [
+                [
+                  projected,
+                  dividedSubstitutionTex(line([b.projection, a]) + '\\cdot ' + line([b.projection, c]), base),
+                  dividedSubstitutionTex(factor(measures.firstLeg) + '\\cdot ' + factor(measures.secondLeg), radToTex(measures.base)),
+                  radToTex(measures.projected),
+                ],
+                [
+                  height,
+                  '\\sqrt{' + rise + '^2+' + projected + '^2}',
+                  '\\sqrt{' + squared(measures.rise) + '+' + squared(measures.projected) + '}',
+                  radToTex(measures.height),
+                ],
+                [
+                  area.symbol,
+                  dividedSubstitutionTex(base + '\\cdot ' + height, '2'),
+                  dividedSubstitutionTex(factor(measures.base) + '\\cdot ' + factor(measures.height), '2'),
+                  radToTex(measures.area),
+                ],
+              ];
+              const rows = calculations.flatMap(([label, formula, substitution, result]) => {
+                const chain = [...new Set([label, formula, substitution, result])].join('=');
+                return visibleLength(chain) <= ROW_WIDTH
+                  ? [chain]
+                  : [label + '=' + formula, [...new Set([label, substitution, result])].join('=')];
+              });
+              if (rows.every((row) => visibleLength(row) <= ROW_WIDTH)) {
+                rows.forEach(add);
+                continue;
+              }
+            }
             add(`${height}^2=${rise}^2+${projected}^2`);
             add(`${base}\\cdot ${projected}=${line([b.projection, a])}\\cdot ${line([b.projection, c])}`);
             add(`4${formatted.symbol}=(${base}\\cdot ${height})^2`);
@@ -6250,7 +6925,7 @@ function renderNodeRows(
           if (ownerInference?.binding.kind === 'section.area-trapezoid-strip' && assertion.claim.kind === 'polygon-area-sq') {
             const { bases, parts, transversal } = ownerInference.binding;
             const { line, polygon } = pointNames(activeNaming);
-            const area = (cycle: readonly string[]) => `S_{${polygon(cycle)}}`;
+            const area = (cycle: readonly string[]) => `S_{${polygon(printedContour(cycle))}}`;
             const height = (at: number) => `h_{${at + 1}}`;
             parts.forEach((part, at) => add(`${area(part)}=\\dfrac{${line(bases[2 * at])}+${line(bases[1])}}{2}${height(at)}`));
             add(`${height(0)}+${height(1)}=${line(transversal)}`);
@@ -6273,8 +6948,14 @@ function renderNodeRows(
               substituted = measureExpression(assertion.expression, 'substitution');
             if (measure && symbolic && substituted && !wide(symbolic) && !wide(substituted, true)) {
               const binding = ownerInference?.binding;
-              if (binding?.kind === 'metric.right-triangle-altitude') {
+              if (ownerInference && binding?.kind === 'metric.right-triangle-altitude') {
                 const { line } = pointNames(activeNaming);
+                const projected = equalProjectedAltitude(ownerInference, rootInference, inferences.values());
+                if (projected?.derives(assertion.claim)) {
+                  const hypotenuse = rootValue(projected.hypotenuse.value).tex;
+                  add([...new Set([measure.symbol, `\\dfrac{${line(projected.base)}}{2}`, `\\dfrac{${hypotenuse}}{2}`, measure.value])].join('='));
+                  continue;
+                }
                 add(
                   line([binding.at, binding.a]) +
                     '\\cdot ' +
@@ -6310,6 +6991,30 @@ function renderNodeRows(
                 }
                 continue;
               }
+            }
+          }
+          const namedHeight =
+            ownerInference && assertion.claim.kind === 'length-sq'
+              ? namedIsoscelesHeight(ownerInference, assertion.claim, pointNames(activeNaming).line)
+              : undefined;
+          if (namedHeight && namedHeight.every((row) => visibleLength(row) <= ROW_WIDTH)) {
+            namedHeight.forEach(add);
+            continue;
+          }
+          if (
+            ownerInference?.binding.kind === 'length.cosine' &&
+            assertion.claim.kind === 'length-sq' &&
+            rootInference?.binding.kind === 'section.area-goal'
+          ) {
+            const corner = [...inferences.values()].find(
+              (inference) =>
+                inference.binding.kind === 'metric.pythagoras-converse' &&
+                inference.premises.some(({ evidence }) => evidenceKey(evidence) === evidenceKey(assertion.evidence)),
+            );
+            const cosine = corner && adjacentCosineReading(ownerInference, corner, assertion.claim, pointNames(activeNaming));
+            if (cosine?.every((row) => visibleLength(row) <= ROW_WIDTH)) {
+              cosine.forEach(add);
+              continue;
             }
           }
           // A long sum is wrapped between its terms and a long sum over a whole number is multiplied out; neither is abbreviated.
@@ -6475,13 +7180,32 @@ function renderNodeRows(
         obligations.push({ kind: 'unsupported', node: nodeId, evidence: assertion.evidence, detail: error.message });
       }
     }
+    if (projectedDihedral && owner === dihedralOpening) {
+      dihedralOpeningAt = lines.length;
+      lines.push('', '');
+    }
+  }
+  if (projectedDihedral && dihedralOpeningAt !== undefined) {
+    // The opening reads several applications' facts. Its rows belong at the checked anchor,
+    // but the shared paragraph context becomes available after all its applications have been visited.
+    const names = pointNames(naming);
+    const { edge, first, second, firstSide, secondSide } = projectedDihedral.target;
+    const rays = [firstSide, projectedDihedral.at, secondSide] as const;
+    lines[dihedralOpeningAt] = `${names.line(edge)}=${names.plane(first, true)}\\cap${names.plane(second, true)}`;
+    lines[dihedralOpeningAt + 1] = `\\varphi=${names.angle({ kind: 'planes', first, second })}=\\angle ${names.polygon(rays)}`;
+    reductions.push(tr('Острый угол между этими лучами равен углу между плоскостями.'));
   }
   // A packed paragraph may not own its hidden premise producer. Its checked relational witness still
   // belongs on the board where the theorem first consumes it, rather than disappearing at that boundary.
   activeNaming = naming;
   const externalStart = lines.length;
   for (const assertion of byEvidence.values()) {
-    if (!supporting.has(evidenceKey(assertion.evidence)) || node.owners.includes(assertion.evidence.app)) continue;
+    if (
+      !supporting.has(evidenceKey(assertion.evidence)) ||
+      node.owners.includes(assertion.evidence.app) ||
+      namedCarrierMembership(assertion.claim, perpendicularCarrier)
+    )
+      continue;
     try {
       predicate(assertion);
       const goal = conciseGoal(assertion.claim, pointNames(activeNaming));
@@ -6513,7 +7237,36 @@ function renderNodeRows(
     }
   }
   if (lines.length > externalStart) lines.unshift(...lines.splice(externalStart));
+  for (const [row, parts] of footLineRows) {
+    const position = lines.indexOf(row);
+    if (position < 0) continue;
+    // The combined declaration already states both checked properties of the foot.
+    for (const part of parts) {
+      const repeated = lines.indexOf(part, position + 1);
+      if (repeated >= 0) lines[repeated] = '';
+    }
+  }
   for (let index = lines.length - 1; index >= 0; index--) if (!lines[index]) lines.splice(index, 1);
+  if (skewOpening) {
+    // A paragraph may introduce a carrier itself. Read its display names only
+    // after the individual application contexts have registered their points.
+    const names = pointNames(naming);
+    const { binding } = skewOpening;
+    reductions.push(
+      tr(
+        skewOpening.verified
+          ? 'Проекция {{0}} на ({{1}}) имеет направление {{2}}. Перпендикуляр к плоскости в точке пересечения проекции с {{3}} — общий. Найдём его длину как расстояние от {{4}} до ({{1}}).'
+          : 'Проекция {{0}} на ({{1}}) имеет направление {{2}}. Проверим, что она пересекает {{3}}, и найдём длину общего перпендикуляра как расстояние от {{4}} до ({{1}}).',
+        [
+          names.plain(binding.second),
+          names.plainPlane(binding.plane),
+          names.plain(binding.carrier),
+          names.plain(binding.first),
+          names.plain([binding.point]),
+        ],
+      ),
+    );
+  }
   let printed = physicalRows(lines);
   for (let index = 0; index < lines.length; index++) {
     const parts = splittable.get(lines[index]);
@@ -6536,8 +7289,10 @@ function renderNodeRows(
       )
         continue;
       const planes = inference.conclusions.map((ref) => byEvidence.get(evidenceKey(ref))?.claim).find((claim) => claim?.kind === 'angle');
-      if (planes?.kind === 'angle')
-        add(`${names.angle(planes.target)}=\\angle ${names.polygon([binding.first, binding.firstFoot, binding.second])}`);
+      if (planes?.kind !== 'angle') continue;
+      if (dihedralOpening && inference.owner === rootEvidence?.app)
+        add(`\\varphi=${angleFromValue('arccos', rootValue(planes.value.cosSquared)).tex}`);
+      else add(`${names.angle(planes.target)}=\\angle ${names.polygon([binding.first, binding.firstFoot, binding.second])}`);
     }
   }
   if (!lines.length && notes.length && uses.size) add(`\\{${[...uses].map((id) => escapeName(naming.point(id).name)).join(',')}\\}`);
@@ -6580,6 +7335,7 @@ function renderNodeRows(
     return triangles.has([claim.a, end.a, end.b].sort().join('\0')) ? [claim.a, end.a, end.b] : undefined;
   };
   for (const introduction of node.introductions) {
+    const projectedMedian = rootInference?.binding;
     if (introduction === prismCircumcentre?.introduction) {
       announcements.push(
         tr('Обозначим через {{0}} центр окружности, описанной около основания {{1}}.', [
@@ -6608,6 +7364,8 @@ function renderNodeRows(
       conclusions.find((candidate) => !!candidate && introducedPoint(candidate) === introduction.point) ??
       (introduction.definition.kind === 'translation' ? conclusions.find((candidate) => !!candidate) : undefined);
     if (claim) {
+      const exterior = claim.kind === 'division' && [...exteriorAltitudes.values()]
+        .find((reading) => reading.foot === introduction.point && reading.division === introduction.owner);
       const reference = meet?.kind === 'construction.parallel-intersection' && containedTraceDirection(meet);
       const oppositeFace =
         meet?.kind === 'construction.parallel-intersection' &&
@@ -6628,7 +7386,15 @@ function renderNodeRows(
         targetFace.kind === 'section.native-face' &&
         sourceFace.cycle.every((point) => !targetFace.cycle.includes(point));
       announcements.push(
-        meet?.kind === 'construction.parallel-intersection' && oppositeFace && distinctFaces
+        projectedMedian?.kind === 'pyramid.projected-median-length' && introduction.point === projectedMedian.centre && claim.kind === 'division'
+          ? tr('Пусть {{0}} — центр равностороннего основания. Он делит медиану {{1}} в отношении 2 : 1 от вершины {{2}}.', [
+              goalNames.points([projectedMedian.centre]), goalNames.points([projectedMedian.vertex, projectedMedian.midpoint]), goalNames.points([projectedMedian.vertex]),
+            ])
+          : exterior
+          ? tr('Опустим из {{0}} перпендикуляр {{1}} на прямую {{2}}.', [
+              goalNames.points([exterior.vertex]), goalNames.points([exterior.vertex, exterior.foot]), goalNames.points([exterior.near, exterior.far]),
+            ])
+          : meet?.kind === 'construction.parallel-intersection' && oppositeFace && distinctFaces
           ? tr(
               'В ({{0}}), параллельной ({{1}}), проводим через {{2}} параллель к {{3}}. Её направление отлично от направления {{4}}, поэтому они пересекаются в {{5}}.',
               [
@@ -6729,17 +7495,18 @@ function renderNodeRows(
     }
   }
   const chord = translatedChordReading(node, checked.nodes, inferences, rootEvidence, pointNames(naming));
-  const traceConstruction = traceConstructionReading(node, inferences, rootEvidence, pointNames(naming));
+  const traceConstruction = traceConstructionReading(node, inferences, rootEvidence, { ...pointNames(naming), sectionCycle });
   const traceReading =
     chord ??
     translatedBaseTraceReading(node, inferences, rootEvidence, pointNames(naming)) ??
+    homotheticBaseMidpointReading(node, inferences, rootInference, pointNames(naming)) ??
     traceConstruction ??
     homotheticSectionReading(node, inferences, rootEvidence, pointNames(naming), naming) ??
     traceSimilarityReading(node, inferences, rootEvidence, pointNames(naming));
   const midpointNames = pointNames(naming);
   const sectionNames = { ...midpointNames, plane: (id: string) => midpointNames.plane(id, true) };
   const midpointSection =
-    centralHexagonReading(node, inferences, rootEvidence, sectionNames) ??
+    centralHexagonReading(node, inferences, rootEvidence, sectionNames, naming.sectionOrder) ??
     midpointSectionReading(node, inferences, rootEvidence, sectionNames);
   const midlineRatio = (() => {
     if (rootInference?.binding.kind !== 'measure.ratio-scale' || !node.owners.includes(rootInference.owner) || node.introductions.length)
@@ -6825,17 +7592,37 @@ function renderNodeRows(
     const names = pointNames(naming);
     const note = applicability(rootInference, names);
     if (!note) return;
+    const cycle = sectionCycle(root.cycle);
     return {
-      title: tr('вид сечения {{0}}', [names.plain(root.cycle)]),
+      title: tr('вид сечения {{0}}', [names.plain(cycle)]),
       note,
       lines: [
         `${names.line(parallel.claim.first)}\\parallel ${names.line(parallel.claim.second)}`,
-        `${names.polygon(root.cycle)}\\text{ — ${sectionKindLabel(root.value, root.cycle.length)}}`,
+        `${names.polygon(cycle)}\\text{ — ${sectionKindLabel(root.value, cycle.length)}}`,
       ],
     };
   })();
+  const volumeReading =
+    sharedComparison && faceAltitude && altitudeHere
+      ? sharedVolumeAltitudeParagraph(sharedComparison, faceAltitude, pointNames(naming))
+      : sharedComparison && compareHere && sharedVolumeLines
+        ? sharedVolumeComparisonParagraph(sharedComparison, pointNames(naming), sharedVolumeLines)
+        : undefined;
+  const octahedralTetrahedron = rootInference?.octahedralTetrahedron;
+  const octahedralReading = octahedralTetrahedron &&
+    node.introductions.every(({ point }) => point === octahedralTetrahedron.foot && node.owners.includes(octahedralTetrahedron.owner))
+    ? octahedralTetrahedronParagraph(octahedralTetrahedron, node.owners, pointNames(naming))
+    : undefined;
+  const medianSectionReading =
+    rootInference?.medianSection &&
+    pyramidMedianSectionParagraph(rootInference.medianSection, node.owners, node.introductions.map(({ point }) => point), pointNames(naming));
+  const cornerAltitudeParagraph = cornerCutAltitudeParagraph(node, rootInference, inferences, pointNames(naming));
   const paragraphReading =
     boxNormalReading ??
+    volumeReading ??
+    octahedralReading ??
+    medianSectionReading ??
+    cornerAltitudeParagraph ??
     oddParallelSection ??
     midlineRatio ??
     midpointSection ??
@@ -6848,6 +7635,7 @@ function renderNodeRows(
     boxCentreVolumeReading(node, inferences, rootEvidence, pointNames(naming)) ??
     cubeCentreClassificationReading(node, rootEvidence, pointNames(naming));
   if (paragraphReading) lines.splice(0, lines.length, ...paragraphReading.lines);
+  else if (angleReductionRows.length) lines.splice(0, lines.length, ...new Set([...angleReductionRows, ...lines]));
   const traceTriangles = paragraphReading === traceConstruction ? traceConstruction?.triangles : undefined;
   const traceAltitude = paragraphReading === traceConstruction ? traceConstruction?.traceAltitude : undefined;
   return {
@@ -6864,8 +7652,14 @@ function renderNodeRows(
       obligations,
       justifications,
       aliases,
-      introductions: chord ? [chord.introduction] : traceReading || midpointSection?.introduces ? [] : announcements,
+      introductions: chord
+        ? [chord.introduction]
+        : traceReading || midpointSection?.introduces || volumeReading || octahedralReading || medianSectionReading || cornerAltitudeParagraph
+          ? []
+          : announcements,
       reductions: [...new Set(reductions)],
+      ...(skewOpening && !paragraphReading ? { skewPlaneOpening: true } : {}),
+      ...(dihedralOpening && node.owners.includes(dihedralOpening) && !paragraphReading ? { linearDihedralOpening: true } : {}),
       introducedClaims,
       introducedPoints,
       introducedDefinitions,

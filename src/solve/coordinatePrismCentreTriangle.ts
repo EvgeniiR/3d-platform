@@ -1,27 +1,23 @@
-/** Read two triangle side vectors from lateral face centres before substituting coordinates. */
+/** Read a triangle formed by prism face centres before substituting all three coordinates. */
 import { tr } from '../i18n/messages';
 import { displayName, escapeName, radToTex, vecToTex } from '../math/format';
-import { type Rad, radFromRat, radMul, radIsZero } from '../math/rad';
+import { sinDeg } from '../math/parse';
+import { type Rad, radEq, radFromRat, radMul, radMulRat, radIsZero, radSquare } from '../math/rad';
 import { rat } from '../math/rational';
-import { vAdd, vEq, vIsZero, vScale, vSub } from '../math/vec3';
-import { getTemplate } from '../model/templates';
-import { templateNativeSlots } from '../model/templateNativeSlots';
+import { vCross, vEq, vLenSq, vMid, vScale, vSub } from '../math/vec3';
+import { figureFollowsTemplate } from '../model/sceneTemplate';
+import { getTemplate, templateBuildContext } from '../model/templates';
 import { divisionParameterReading } from './constructedPoints';
-import { parallelFaceIndices } from './figureParallels';
-import { equalityChainTex, factorTex, vectorTex } from './helpers';
+import { equalityChainTex, factorTex, freshPointName, vectorTex } from './helpers';
+import { prismFaceCentreFrame, type PrismFaceCentre } from './prismFaceCentreFrame';
 import { templateCoordinateSteps } from './templateCoordinates';
 import type { Cue, Pt, SolutionStep, SolveInput } from './types';
 
 type Triangle = readonly [Pt, Pt, Pt];
 type Pair = readonly [Pt, Pt];
-interface Centre {
-  point: Pt;
-  base: Pair;
-  diagonal: Pair;
-}
 interface Side {
   point: Pt;
-  centre: Centre;
+  centre: PrismFaceCentre;
   base: Pair;
   scale: Rad;
   division?: { share: Rad; row: string; parts?: readonly [Rad, Rad] };
@@ -39,50 +35,104 @@ const vectorCue = ([from, to]: Pair, color: Cue['color'], name = label(from, to)
   label: name,
 });
 
-export function coordinatePrismCentreTriangle(input: SolveInput, target: Triangle): { points: Triangle; steps: SolutionStep[] } | null {
-  const scene = input.scene;
-  const template = scene?.template && getTemplate(scene.template.id);
-  if (!scene || !template || !input.allPoints) return null;
-  const byId = new Map(scene.points.map((point) => [point.id, point]));
-  if (!target.some((point) => byId.get(point.id)?.def.kind === 'face-center')) return null;
-  const native = templateNativeSlots(template, scene);
-  if (!native?.complete) return null;
-  const rings = parallelFaceIndices(template.id, native.points.length, false)[0];
-  if (!rings) return null;
+function medialArea(
+  input: SolveInput,
+  [a, b, c]: Triangle,
+  [aTop, bTop, cTop]: Triangle,
+  centres: Triangle,
+): { points: Triangle; steps: SolutionStep[]; area: Rad } | null {
+  const { scene, allPoints } = input;
+  if (!scene?.template || scene.template.id !== 'general-prism' || !allPoints || !figureFollowsTemplate(scene)) return null;
+  const context = templateBuildContext(getTemplate(scene.template.id)!, scene.template.params);
+  if (context.choice('baseMode') !== 'sas') return null;
+  const first = context.value('a'),
+    second = context.value('b'),
+    degrees = context.choice('angle');
+  const baseArea = radMul(HALF, radMul(radMul(first, second), sinDeg(rat(BigInt(degrees)))));
+  const area = radMul(radSquare(HALF), baseArea);
+  const [p, q, r] = centres;
+  const cross = vCross(vSub(q.position, p.position), vSub(r.position, p.position));
+  if (!radEq(vLenSq(cross), radSquare(radMulRat(area, rat(2n))))) return null;
 
-  const supplied = new Map(input.allPoints.map((point) => [point.id, point]));
-  const [base, top] = rings.map((ring) => ring.map((index) => supplied.get(native.points[index]!.id)));
-  if (!base.every((point): point is Pt => point !== undefined) || !top.every((point): point is Pt => point !== undefined)) return null;
-  const translation = vSub(top[0].position, base[0].position);
-  if (vIsZero(translation) || !base.every((point, i) => vEq(vAdd(point.position, translation), top[i].position))) return null;
+  const known = [...allPoints];
+  const midpoints = (
+    [
+      [a, aTop],
+      [b, bTop],
+      [c, cTop],
+    ] as const
+  ).map(([from, to]) => {
+    const preferred = /^[A-Z]$/.test(from.name) ? [`${from.name}'`, 'P', 'Q', 'R'] : ['P', 'Q', 'R'];
+    const name = freshPointName(known, preferred);
+    const point = { id: `midpoint:${from.id}:${to.id}`, name, position: vMid(from.position, to.position) };
+    known.push(point);
+    return point;
+  });
+  const [u, v, w] = midpoints;
+  const showName = (points: readonly Pt[]) => points.map((point) => displayName(point.name)).join('');
+  const areaName = (points: readonly Pt[]) => `S_{${points.map(vertex).join('')}}`;
+  const base = [a, b, c];
+  const showArea = areaName(centres);
+  const showBase = areaName(base);
+  const triangle = (points: readonly Pt[], color: Cue['color']): Cue => ({
+    kind: 'polygon',
+    points: points.map((point) => point.position),
+    label: showName(points),
+    color,
+  });
+  return {
+    points: centres,
+    area,
+    steps: [
+      {
+        id: 'prism-lateral-edge-midpoints',
+        title: tr('Середины боковых рёбер'),
+        lines: [`${vectorTex(a, u)}=\\tfrac12${vectorTex(a, aTop)}`],
+        note: tr(
+          'Обозначим через {{0}} середины рёбер {{1}}. Треугольник {{2}} получается из {{3}} параллельным переносом на показанный вектор. В каждом боковом параллелограмме отрезок между серединами боковых рёбер проходит через центр и делится им пополам.',
+          [
+            midpoints.map((point) => displayName(point.name)).join(', '),
+            [label(a, aTop), label(b, bTop), label(c, cTop)].join(', '),
+            showName(midpoints),
+            showName(base),
+          ],
+        ),
+        cues: [
+          triangle(base, 'aux'),
+          triangle(midpoints, 'b'),
+          vectorCue([a, u], 'b'),
+          ...midpoints.map(pointCue),
+          ...centres.map(pointCue),
+        ],
+      },
+      {
+        id: 'prism-medial-triangle-area',
+        title: tr('Площадь треугольника из середин сторон'),
+        lines: [
+          `${showArea}=\\tfrac14${areaName(midpoints)}=\\tfrac14${showBase}`,
+          `${showBase}=\\tfrac12 ${vertex(a)}${vertex(b)}\\cdot ${vertex(a)}${vertex(c)}\\sin\\angle ${vertex(b)}${vertex(a)}${vertex(c)}`,
+          `${showArea}=\\tfrac14\\cdot\\tfrac12\\cdot${factorTex(first)}\\cdot${factorTex(second)}\\sin ${degrees}^\\circ=${radToTex(area)}`,
+        ],
+        note: tr(
+          'Точки {{0}} — середины сторон {{1}}. Три средние линии дают подобие с коэффициентом 1/2, поэтому отношение площадей равно 1/4. Площадь основания находим по двум сторонам и углу между ними.',
+          [centres.map((point) => displayName(point.name)).join(', '), showName([u, v, w])],
+        ),
+        cues: [triangle(midpoints, 'b'), triangle(centres, 'a'), ...midpoints.map(pointCue), ...centres.map(pointCue)],
+      },
+    ],
+  };
+}
+
+export function coordinatePrismCentreTriangle(
+  input: SolveInput,
+  target: Triangle,
+): { points: Triangle; steps: SolutionStep[]; area?: Rad } | null {
+  const frame = prismFaceCentreFrame(input, target);
+  if (!frame) return null;
+  const { byId, supplied, base, top, centre } = frame;
   if (base.some((point) => !radIsZero(point.position.z))) return null;
 
-  const edges = base.map((point, i) => {
-    const next = (i + 1) % base.length;
-    return {
-      base: [point, base[next]] as const,
-      diagonal: [point, top[next]] as const,
-      face: new Set([point.id, base[next].id, top[next].id, top[i].id]),
-    };
-  });
-
-  function centre(point: Pt): Centre | undefined {
-    const record = byId.get(point.id);
-    const def = record?.def;
-    if (
-      record?.name !== point.name ||
-      def?.kind !== 'face-center' ||
-      def.definition !== 'parallelogram-diagonals' ||
-      def.refs.length !== 4 ||
-      new Set(def.refs).size !== 4
-    )
-      return undefined;
-    const edge = edges.find((edge) => def.refs.every((id) => edge.face.has(id)));
-    if (!edge || !vEq(point.position, vScale(vAdd(edge.diagonal[0].position, edge.diagonal[1].position), HALF))) return undefined;
-    return { point, base: edge.base, diagonal: edge.diagonal };
-  }
-
-  function side(start: Centre, end: Pt): Side | undefined {
+  function side(start: PrismFaceCentre, end: Pt): Side | undefined {
     let other = centre(end);
     let division: Side['division'];
     if (!other) {
@@ -120,12 +170,17 @@ export function coordinatePrismCentreTriangle(input: SolveInput, target: Triangl
     })
     .find((choice) => choice !== undefined);
   if (!choice) return null;
-  const source = templateCoordinateSteps(input, base);
-  if (!base.every((point) => source.derivedIds.has(point.id))) return null;
-
   const { start, first, second } = choice;
   const centres = [...new Map([start, first.centre, second.centre].map((item) => [item.point.id, item])).values()];
   const points = [start.point, first.point, second.point] as const;
+  if (base.length === 3 && !first.division && !second.division && centres.length === 3 && frame.matchesNativePositions()) {
+    const [a, b, c] = base;
+    const [aTop, bTop, cTop] = top;
+    const medial = medialArea(input, [a, b, c], [aTop, bTop, cTop], points);
+    if (medial) return medial;
+  }
+  const source = templateCoordinateSteps(input, base);
+  if (!base.every((point) => source.derivedIds.has(point.id))) return null;
   const centreRows = centres.map(({ point, base, diagonal }) =>
     equalityChainTex([vertex(point), `\\dfrac{${diagonal.map(vertex).join('+')}}2`, `\\dfrac{${base.map(vertex).join('+')}+\\vec{d}}2`]),
   );

@@ -145,13 +145,15 @@ export function crossedFaceRatios(
       [plain([n, b]), plain([b, c]), plain([c, x]), plain([b, k])],
     );
     reading = {
-      title: tr('Параллель через {{0}} и положение {{1}}', [plain([b]), plain([x])]),
+      title: introduces(x)
+        ? tr('Параллель через {{0}} и положение {{1}}', [plain([b]), plain([x])])
+        : tr('Подобие треугольников {{0}} и {{1}}', [plain(firstTriangle.first), plain(firstTriangle.second)]),
       note: [...(introduces(x) ? [place] : []), ...(ownsFirst ? [compare] : [])].join(' '),
       lines: [...(introduces(x) ? drawingLines() : []), ...(ownsFirst ? similarityLines() : [])],
     };
   } else if ((ownsSecond || introduces(l)) && !ownsFirst && node.introductions.every(({ point }) => point === l)) {
     reading = {
-      title: tr('След секущей плоскости на ребре {{0}}', [plain(carrier)]),
+      title: tr('Пересечение секущей плоскости с отрезком {{0}}', [plain(carrier)]),
       note:
         tr(
           'Точки {{0}}, {{1}} принадлежат секущей плоскости и лежат по разные стороны от {{2}} на параллельных прямых через его концы. Поэтому {{3}} пересекает отрезок {{2}} в {{4}}. По двум углам получаем подобие.',

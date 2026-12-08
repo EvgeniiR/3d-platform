@@ -965,12 +965,12 @@ export function freshPointName(known: readonly Pick<Pt, 'name'>[], preferred: re
   return `X${index}`;
 }
 
-/** `a + b·t` as a formula: a zero part is left out, a unit coefficient is not written. */
-export function linearInT(a: Rad, b: Rad): string {
+/** An affine expression in a parameter, with zero terms and unit factors omitted. */
+export function linearInT(a: Rad, b: Rad, parameter = 't'): string {
   if (radIsZero(b)) return radToTex(a);
   const negative = radSign(b) < 0;
   const size = negative ? radNeg(b) : b;
-  const term = `${radIsOne(size) ? '' : valueInContextTex(size, 'factor')}t`;
+  const term = `${radIsOne(size) ? '' : valueInContextTex(size, 'factor')}${parameter}`;
   if (radIsZero(a)) return negative ? `-${term}` : term;
   return `${radToTex(a)}${negative ? '-' : '+'}${term}`;
 }

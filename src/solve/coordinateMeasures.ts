@@ -335,7 +335,23 @@ function midpointSideSource(input: SolveInput, anchor: Pt, midpoint: Pt): Pt | u
 
 export function solveTriangleArea(input: SolveInput): SolveOutcome {
   const requested = [input.slots.tri[0], input.slots.tri[1], input.slots.tri[2]] as const;
+  const question = tr(
+    'Площадь треугольника {{0}}{{1}}{{2}}',
+    requested.map((point) => displayName(point.name)),
+  );
   const compact = coordinatePrismCentreTriangle(input, requested);
+  if (compact?.area) {
+    return {
+      ok: true,
+      solution: {
+        question,
+        steps: compact.steps,
+        answerTex: `S = ${lengthAnswer(rootValue(radMul(compact.area, compact.area)))}`,
+        cues: [{ kind: 'polygon', points: requested.map((point) => point.position), color: 'result', filled: true }],
+        warnings: [],
+      },
+    };
+  }
   const midpointReading = compact
     ? undefined
     : requested
@@ -349,10 +365,6 @@ export function solveTriangleArea(input: SolveInput): SolveOutcome {
             (first || second) && hasGivenCoordinates(input, [a, first ?? b, second ?? c]),
         );
   const [a, b, c] = compact?.points ?? midpointReading?.points ?? requested;
-  const question = tr(
-    'Площадь треугольника {{0}}{{1}}{{2}}',
-    requested.map((point) => displayName(point.name)),
-  );
   const ab = vSub(b.position, a.position);
   const ac = vSub(c.position, a.position);
   const cross = vCross(ab, ac);

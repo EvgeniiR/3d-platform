@@ -176,20 +176,8 @@
       "reason": "The checked proof does not admit this source configuration; the pair was already refused when the ratchet was recorded."
     },
     {
-      "task": "school-pyramid4-trapezoid-section",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "school-pyramid3-vertex-face-distance",
       "method": "volume",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "school-pyramid6-parallel-section",
-      "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
     },
@@ -284,12 +272,6 @@
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
     },
     {
-      "task": "school-pyramid6-parallel-section",
-      "method": "traces",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
       "task": "supplement1-cube-kind-klc1",
       "method": "synthetic",
       "tag": "engine-retired",
@@ -309,12 +291,6 @@
     },
     {
       "task": "supplement1-parallelogram-pyramid-abk",
-      "method": "synthetic",
-      "tag": "engine-retired",
-      "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."
-    },
-    {
-      "task": "supplement1-prism-kb1c1-oblique-base",
       "method": "synthetic",
       "tag": "engine-retired",
       "reason": "The checked proof does not admit this source configuration; the legacy school engine is retired."

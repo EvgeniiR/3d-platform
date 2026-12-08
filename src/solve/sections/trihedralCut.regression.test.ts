@@ -236,6 +236,8 @@ it.each([
       expect(steps[0].note).toContain(`A₁K/A₁A = ${clipShare}`);
       expect(steps[1].note).toContain(locale === 'en' ? 'intercept theorem' : 'теореме Фалеса');
       expect(steps[1].note).toContain('KP₂ ∥ A₁B');
+      expect(steps[1].note).toContain(locale === 'en' ? 'lie in the cutting plane' : 'лежат в секущей плоскости');
+      expect(steps[1].lines.some((row) => row.includes('\\cap (K \\parallel A_{1}BC_{1})='))).toBe(true);
       expect(steps[1].cues.flatMap((cue) => (cue.kind === 'segment' ? [cue.label] : []))).toEqual(expect.arrayContaining(['KP₂', 'A₁B']));
       expect(steps[2].note).toContain(locale === 'en' ? 'equilateral' : 'равносторонний');
 
@@ -243,11 +245,12 @@ it.each([
       const [numerator, denominator] = clipShare.split('/');
       expect(area.note).toContain('XA₁K');
       expect(area.note).toContain('A₁B₁B');
-      expect(area.note).toContain(locale === 'en' ? 'three opposite faces' : 'Три противоположные');
-      expect(area.note).toContain(locale === 'en' ? 'equal opposite edges' : 'равенство противоположных рёбер');
+      expect(area.note).toContain(locale === 'en' ? 'rays B₁A₁, B₁B, B₁C₁' : 'лучами B₁A₁, B₁B, B₁C₁');
+      expect(area.note).toContain('2t < 1 + t');
       expect(area.lines).toContain(
         `t=\\dfrac{A_{1}K}{A_{1}A}=\\dfrac{XA_{1}}{B_{1}A_{1}}=\\dfrac{XK}{A_{1}B}=\\dfrac{${numerator}}{${denominator}}`,
       );
+      expect(area.lines).toContain('\\dfrac{B_{1}X}{B_{1}A_{1}}=1+t,\\quad S_{XYZ}=(1+t)^2S_{A_{1}BC_{1}}');
       expect(area.lines).toContain('S_{XP_{3}K}=S_{YP_{2}P_{1}}=S_{ZP_{5}P_{4}}=t^2S_{A_{1}BC_{1}}');
       expect(area.definedPoints).toEqual(['X', 'Y', 'Z']);
       const corners = area.cues.flatMap((cue) => (cue.kind === 'polygon' && cue.filled && cue.points.length === 3 ? [cue.label] : []));

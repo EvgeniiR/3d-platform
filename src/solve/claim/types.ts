@@ -342,6 +342,15 @@ interface BindingFields {
 
   'pyramid.apothem-height': { readonly apex: PointId; readonly centre: PointId; readonly base: PlaneId };
   'pyramid.face-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef; readonly centre?: PointId };
+  'pyramid.projected-median-length': {
+    readonly apex: PointId;
+    readonly vertex: PointId;
+    readonly side: LineRef;
+    readonly midpoint: PointId;
+    readonly centre: PointId;
+    readonly point: PointId;
+    readonly projection: PointId;
+  };
 
   'pyramid.stated-apothem': { readonly apex: PointId; readonly midpoint: PointId; readonly side: LineRef };
 
@@ -457,6 +466,7 @@ interface BindingFields {
   'centre.parallelogram-diagonals': { readonly centre: PointId; readonly cycle: Square };
   /** The medians from `triangle[0]` to `first` (midpoint of the opposite side) and from `triangle[1]` to `second` cross at `point`. */
   'centre.medians-cross': { readonly point: PointId; readonly triangle: Triple; readonly first: PointId; readonly second: PointId };
+  'centre.medians-nonparallel': { readonly triangle: Triple; readonly first: PointId; readonly second: PointId };
   'position.native-outside': { readonly point: PointId; readonly plane: PlaneId; readonly face: Cycle };
   /**
    * `point`, `through` lie in the plane `support` and are not collinear, while `apart` does not: a plane through `through` and `apart`
@@ -671,6 +681,14 @@ interface BindingFields {
   'section.area-parallelogram': { readonly cycle: Square };
   'section.area-trapezoid': { readonly cycle: Square; readonly bases: readonly [LineRef, LineRef] };
   'section.pyramid-lateral-congruence': { readonly cycle: Cycle; readonly apex: PointId; readonly centre: PointId };
+  'section.pyramid-reflected-cut': {
+    readonly mirror: Triple;
+    readonly plane: PlaneId;
+    readonly anchors: Triple;
+    readonly pair: LineRef;
+    readonly original: PointId;
+    readonly point: PointId;
+  };
   'section.congruent-cevians': {
     readonly source?: 'regular-pyramid';
     readonly firstTriangle: Triple;
