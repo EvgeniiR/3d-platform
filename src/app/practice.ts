@@ -353,20 +353,23 @@ export function practicePickAllowed(
   return (hit.kind === 'segment' || hit.kind === 'edge' || hit.kind === 'line') && samePair(ids[0], ids[1], wait.a, wait.b);
 }
 
-/** The ordinary named selection offered alongside a press on an object in the lesson. */
+/** The same object the lesson marks on the drawing, available by name at any camera angle. */
 export function practiceNamedChoice(
   state: AppState,
   step: number,
   surface: PracticeSurface,
 ): { selection: SceneObjectSelection; name: string } | null {
   const wait = practiceWait(state, step, surface);
-  if (wait?.kind !== 'line' || wait.role !== 'object') return null;
+  if (wait?.kind === 'point') {
+    const selection = { kind: 'point', id: wait.id } as const;
+    return { selection, name: displayName(pointName(state.scene, wait.id)) };
+  }
+  if (wait?.kind !== 'line') return null;
   const segment = segmentBetween(state, wait.a, wait.b);
   const pointIds: [string, string] = [wait.a, wait.b];
   const selection: SceneObjectSelection = segment
     ? { kind: 'segment', id: segment.id, pointIds }
     : { kind: 'edge', key: canonicalEdgeKey(wait.a, wait.b), pointIds };
-  if (!practicePickAllowed(state, step, surface, selection)) return null;
   return { selection, name: lineNaming(state.scene, segment ?? edgeLine(pointIds)).name };
 }
 

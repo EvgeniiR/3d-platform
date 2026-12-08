@@ -15,6 +15,7 @@ import {
   practiceTargetKey,
   practiceWait,
   PRACTICE_CLEAN,
+  PRACTICE_FIRST_STEP_REVEALED,
   PRACTICE_SOLVE,
   PRACTICE_TASKBOOK,
 } from './practice';
@@ -1829,6 +1830,7 @@ function ScopedApp({
             {cardShown ? (
               <WalkthroughCard
                 visible={solutionVisible}
+                prioritizeAnswer={Boolean(practice) && lessonStep === PRACTICE_FIRST_STEP_REVEALED}
                 state={state}
                 outcome={outcome}
                 solution={readSolution}
@@ -2202,7 +2204,9 @@ function ScopedApp({
             namedChoice={practiceNamedChoice(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId })}
             onChooseNamed={() => {
               const choice = practiceNamedChoice(state, lessonStep, { chosen: selectedObjects, collecting: collectingActionId });
-              if (choice) selectObject(choice.selection);
+              if (!choice) return;
+              if (choice.selection.kind === 'point') scenePicks.onPickPoint(choice.selection.id, false);
+              else selectObject(choice.selection);
             }}
             controls={practice}
             root={appRoot}

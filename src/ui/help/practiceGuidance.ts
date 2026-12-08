@@ -40,13 +40,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     return target === 'template'
       ? {
           title: tr('Выберите параллелепипед'),
-          instruction: tr('В списке «Заготовка» выберите «Прямоугольный параллелепипед».'),
+          instruction: tr('Откройте список «Заготовка» и выберите «Прямоугольный параллелепипед».'),
           purpose: tr('Проведём диагональ его боковой грани и рассмотрим её с разных сторон.'),
         }
       : {
           title: tr('Начните с фигуры'),
           instruction: tr('Нажмите «Изменить фигуру» в панели «Построение».'),
-          purpose: tr('Здесь можно выбрать многогранник для своей задачи.'),
+          purpose: tr('На каждом шаге следуйте подсказке и ищите выделенное действие.'),
         };
   if (step === 1 && target !== 'endpoint')
     return {
@@ -70,7 +70,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 2)
     return {
       title: tr('Диагональ AB₁ проведена'),
-      instruction: tr('Нажмите «Выбрать», чтобы закончить построение.'),
+      instruction: tr('Нажмите «Выбрать» на панели инструментов слева.'),
       purpose: tr('Оранжевый отрезок соединяет противоположные вершины одной грани.'),
     };
 
@@ -86,13 +86,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     return target === 'midpoint'
       ? {
           title: tr('Ребро BB₁ выбрано'),
-          instruction: tr('Нажмите «Добавить середину».'),
+          instruction: tr('В свойствах ребра нажмите «Добавить середину».'),
           purpose: tr('Точка {{0}} останется серединой ребра, даже если изменить размеры фигуры.', [names.midpoint]),
         }
       : {
           title: tr('Отметьте середину ребра'),
-          instruction: tr('Выберите BB₁ на чертеже или по имени.'),
-          purpose: tr('Через эту точку пройдёт секущая плоскость. Справа откроются свойства выбранного объекта.'),
+          instruction: tr('Нажмите на выделенное ребро BB₁ или выберите его по имени.'),
+          purpose: tr('Откроются свойства ребра, где можно добавить его середину.'),
         };
   if (step === 4 && target !== 'endpoint')
     return {
@@ -111,7 +111,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       : {
           title: tr('Отметьте начало отрезка'),
           instruction: tr('Нажмите вершину A.'),
-          purpose: tr('Отрезок пойдёт из A в середину {{0}}.', [names.midpoint]),
+          purpose: tr('Отрезок соединит A с точкой {{0}}, серединой ребра BB₁.', [names.midpoint]),
         };
   if (step === 5)
     return {
@@ -122,7 +122,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 6)
     return {
       title: tr('Грани лежат в одной плоскости'),
-      instruction: tr('Та же кнопка собирает фигуру обратно — нажмите «Сложить».'),
+      instruction: tr('Нажмите «Сложить» на панели инструментов слева.'),
       purpose: tr('Оба отрезка остались на своих гранях. Сложим коробку и продолжим построение.'),
     };
   if (step === 7) {
@@ -136,22 +136,18 @@ export function guidanceCopy(step: number, target: string, first: string | null,
       return {
         title: tr('Выберите {{0}}', [names.cut]),
         instruction: tr('Выберите {{0}} на чертеже или по имени.', [names.cut]),
-        purpose: tr('В свойствах объекта откроется раздел «Точки и проекции». Выберите построение, затем укажите вторую прямую.'),
+        purpose: tr('Откроются свойства отрезка с командами построения.'),
       };
     if (target === 'intersect-lines')
       return {
-        title: tr('Где прямая встречает прямую A₁B₁'),
-        instruction: tr('Нажмите «Построить точку пересечения с другой прямой…».'),
-        purpose: tr('Целиться пальцем в само пересечение не нужно — достаточно назвать вторую прямую.'),
+        title: tr('Найдите точку пересечения'),
+        instruction: tr('В свойствах отрезка нажмите «Построить точку пересечения с другой прямой…».'),
+        purpose: tr('Следующим нажатием вы укажете вторую прямую.'),
       };
     return {
       title: tr('Укажите ребро A₁B₁'),
-      instruction: tr('Нажмите ребро A₁B₁ на чертеже.'),
-      purpose: tr('Прямые {{0}} и A₁B₁ встречаются за фигурой: одно нажатие продолжит обе штриховыми линиями и поставит точку {{1}}.', [
-        cut,
-        names.trace,
-      ]),
-      tip: tr('Прервать — «Остановить выбор» под чертежом.'),
+      instruction: tr('Выберите A₁B₁ на чертеже или по имени.'),
+      purpose: tr('Появится точка {{1}}, пересечение прямых {{0}} и A₁B₁.', [cut, names.trace]),
     };
   }
   /*
@@ -163,12 +159,12 @@ export function guidanceCopy(step: number, target: string, first: string | null,
    */
   if (step === 8 && target !== 'endpoint')
     return {
-      title: tr('Проведите след на верхней грани'),
+      title: tr('Проведите след секущей плоскости'),
       instruction: tr('Снова включите «Построить отрезок».'),
-      purpose: tr(
-        'Точка {{0}} и вершина {{1}} лежат и в секущей плоскости, и в плоскости верхней грани. Прямая через них — след: по ней секущая плоскость пересекает плоскость верхней грани.',
-        [names.trace, SECTION_VERTEX],
-      ),
+      purpose: tr('След — прямая пересечения секущей плоскости с плоскостью верхней грани. На ней лежат точки {{0}} и {{1}}.', [
+        names.trace,
+        SECTION_VERTEX,
+      ]),
     };
   if (step === 8)
     return first
@@ -183,7 +179,6 @@ export function guidanceCopy(step: number, target: string, first: string | null,
           title: tr('Отметьте начало следа'),
           instruction: tr('Нажмите вершину {{0}}.', [SECTION_VERTEX]),
           purpose: tr('След пойдёт из {{0}} в точку {{1}}.', [SECTION_VERTEX, names.trace]),
-          tip: tr('Координаты {{0}} площадка знает точно — они в свойствах справа.', [names.trace]),
         };
   if (step === 9) {
     if (target === 'select-tool')
@@ -203,7 +198,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     if (target === 'section-pair')
       return {
         title: tr('Сечение через прямую и точку'),
-        instruction: tr('Нажмите «Построить сечение через эту прямую и точку…».'),
+        instruction: tr('В свойствах прямой нажмите «Построить сечение через эту прямую и точку…».'),
         purpose: tr('Прямая и точка вне её задают плоскость — этого хватает для сечения.'),
       };
     return {
@@ -237,13 +232,13 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === 13)
     return {
       title: tr('Проекции A и C₁ совпали'),
-      instruction: tr('Теперь выберите в том же списке грань {{0}} — она в группе «Грани».', [names.face]),
+      instruction: tr('В списке «относительно» выберите {{0}} в группе «Грани».', [names.face]),
       purpose: tr('Обе вершины на линии взгляда — на чертеже это отмечено A(C₁).'),
     };
   if (step === 14)
     return {
       title: tr('Плоский чертёж'),
-      instruction: tr('Рассмотрите чертёж, затем — «Фигура».'),
+      instruction: tr('Нажмите «Фигура» над чертежом, чтобы вернуться к объёмному виду.'),
       purpose: tr(
         'Дальние вершины совпали с ближними — A(D), B₁(C₁), диагональ AB₁ стала диагональю прямоугольника. Такой чертёж рисуют в тетради.',
       ),
@@ -264,12 +259,12 @@ export function guidanceCopy(step: number, target: string, first: string | null,
     return target === 'appearance'
       ? {
           title: tr('Верните заливку граней'),
-          instruction: tr('Откройте «Вид» и нажмите «По умолчанию».'),
+          instruction: tr('Снова откройте «Вид» над чертежом.'),
           purpose: tr('Фигура и построения сохраняются при смене оформления.'),
         }
       : {
           title: tr('Каркас включён'),
-          instruction: tr('Рассмотрите чертёж, затем нажмите «По умолчанию».'),
+          instruction: tr('В меню «Вид» нажмите «По умолчанию».'),
           purpose: tr('Вернётся обычный вид с заливкой граней, осями и сеткой.'),
         };
   /*
@@ -294,8 +289,8 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (step === PRACTICE_FIRST_STEP_REVEALED)
     return {
       title: tr('Первый шаг открыт'),
-      instruction: tr('Нажмите «Показать ответ».'),
-      purpose: tr('До этого ответ был скрыт. Остальные шаги — «Следующий шаг», ответ — «Показать ответ»: порядок выбираете вы.'),
+      instruction: tr('Нажмите «Показать ответ», чтобы завершить знакомство.'),
+      purpose: tr('Остальные шаги можно раскрыть после знакомства.'),
     };
   if (target === 'library')
     return {
@@ -306,11 +301,8 @@ export function guidanceCopy(step: number, target: string, first: string | null,
   if (target === 'library-open')
     return {
       title: tr('Перенесите задачу на доску'),
-      instruction: tr('Нажмите «Открыть копию».'),
-      purpose: tr(
-        'На доску ляжет ваша независимая копия: фигура, условие и данные задачи. Ответ останется скрытым, пока вы не раскроете его сами.',
-      ),
-      tip: tr('Если на доске уже есть ваша работа, площадка спросит перед заменой: прежняя останется в разделе «Недавние замены».'),
+      instruction: tr('Нажмите «Открыть копию» под условием задачи.'),
+      purpose: tr('Копия задачи откроется в учебном примере со скрытым ответом.'),
     };
   return {
     title: tr('Выберите готовую задачу'),
@@ -329,9 +321,7 @@ export function guidanceCopy(step: number, target: string, first: string | null,
  * instruction, and it goes away by itself as soon as the step moves on.
  */
 export function guidanceMiss(state: AppState, step: number, wait: PracticeWait | null): string | null {
-  if (!wait || wait.kind === 'tool' || wait.kind === 'action') {
-    return tr('Сейчас нужна выделенная кнопка: нажатия по чертежу ничего не строят.');
-  }
+  if (!wait || wait.kind === 'tool' || wait.kind === 'action') return null;
   const name = (id: string) => displayName(pointName(state.scene, id));
   if (wait.kind === 'line') {
     // The object is called what the rest of the interface calls it: a drawn line is an
@@ -341,14 +331,11 @@ export function guidanceMiss(state: AppState, step: number, wait: PracticeWait |
       (segment) => (segment.a === wait.a && segment.b === wait.b) || (segment.a === wait.b && segment.b === wait.a),
     );
     const { noun, name } = lineNaming(state.scene, drawn ?? edgeLine([wait.a, wait.b]));
-    return tr('Это другой объект. Нажмите {{0}} {{1}} на чертеже.', [noun.it, name]);
+    return tr('Выберите {{0}} {{1}} на чертеже или по имени.', [noun.it, name]);
   }
   if (wait.role !== 'endpoint') {
     const point = state.scene.points.find((candidate) => candidate.id === wait.id);
-    return tr('Это другой объект. Нажмите {{0}} {{1}} на чертеже.', [
-      point?.role === 'vertex' ? tr('вершину') : tr('точку'),
-      name(wait.id),
-    ]);
+    return tr('Выберите {{0}} {{1}} на чертеже или по имени.', [point?.role === 'vertex' ? tr('вершину') : tr('точку'), name(wait.id)]);
   }
   if (state.pendingSegmentStart) {
     return tr('Нажмите {{0}} — второй конец отрезка. Начало можно сбросить кнопкой «Отменить отрезок».', [name(wait.id)]);

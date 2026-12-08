@@ -549,6 +549,44 @@ test.describe('coarse touch interface practice', () => {
       await drawDiagonal(page, true);
       await finishPractice(page, true);
     });
+
+    test('every canvas target can be chosen by name on a phone', async ({ page }) => {
+      await page.setViewportSize({ width: 412, height: 839 });
+      await start(page);
+      await chooseFigure(page, true);
+      const tool = (name: RegExp) => chooseDrawingTool(page, name, { tap: true });
+      const nameObject = async (name: string) => {
+        const button = guide(page).getByRole('button', { name: `Выбрать ${name} по имени`, exact: true });
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await expectCardFits(page);
+        await button.tap();
+      };
+
+      await tool(/^Построить отрезок/);
+      await nameObject('A');
+      await nameObject('B₁');
+      await tool(/^Выбрать/);
+      await nameObject('BB₁');
+      await click(page, 'Добавить середину', true);
+      await tool(/^Построить отрезок/);
+      await nameObject('A');
+      await nameObject('M');
+      await tool(/^Разложить фигуру на плоскость/);
+      await tool(/^Сложить фигуру обратно/);
+      await tool(/^Выбрать/);
+      await nameObject('AM');
+      await click(page, 'Построить точку пересечения с другой прямой…', true);
+      await nameObject('A₁B₁');
+      await tool(/^Построить отрезок/);
+      await nameObject('D₁');
+      await nameObject('N');
+      await tool(/^Выбрать/);
+      await nameObject('AM');
+      await click(page, 'Построить сечение через эту прямую и точку…', true);
+      await nameObject('D₁');
+      await expect(guide(page)).toHaveAttribute('data-phase', '10');
+      await expect(page.locator('.capture-bar')).toHaveCount(0);
+    });
   });
 
   /**
@@ -769,7 +807,7 @@ test('completion reference routes keep the finished example ready for ordinary w
   await drawDiagonal(page);
   await finishPractice(page);
   await expect(page.locator('.display-settings')).toHaveCount(0);
-  await expect(guide(page)).toContainText('Нажмите «Сохранить»');
+  await expect(guide(page)).toContainText('нажмите «Продолжить работу с этой задачей», затем «Сохранить»');
   for (const [link, topic] of [
     ['Как задать свою задачу →', 'Задать и решить задачу'],
     ['Что ещё строится на фигуре →', 'Построить и изменить'],
@@ -796,6 +834,8 @@ test('the lesson ends inside the solution walkthrough, which stays open with its
   await click(page, 'Разбор решения');
   await click(page, 'Показать первый шаг');
   await expect(guide(page)).toHaveAttribute('data-phase', '21');
+  await expect(page.getByRole('button', { name: 'Показать ответ', exact: true })).toHaveClass(/btn--primary/);
+  await expect(page.getByRole('button', { name: /^Следующий шаг/ })).not.toHaveClass(/btn--primary/);
   await expect(page.getByTestId('walkthrough-answer').locator('.answer__value')).not.toBeVisible();
   // From the first step on the class goes through the solution in its own order.
   const walkthrough = page.getByTestId('walkthrough');

@@ -230,6 +230,7 @@ export function StepCaption({
 
 export interface WalkthroughCardProps extends SolutionStatusProps {
   visible?: boolean;
+  prioritizeAnswer?: boolean;
   methodsPending?: boolean;
   state: AppState;
   outcome: SolveOutcome | null;
@@ -306,6 +307,7 @@ export function WalkthroughCard({
   solverAvailable = false,
   dispatch,
   visible = true,
+  prioritizeAnswer = false,
 }: WalkthroughCardProps): ReactNode {
   const [closeActions, setCloseActions] = useState(false);
   useEffect(() => {
@@ -731,7 +733,7 @@ export function WalkthroughCard({
               </span>
             </span>
             <Button
-              variant="primary"
+              variant={prioritizeAnswer ? 'default' : 'primary'}
               practiceTarget="solution-step"
               disabled={allOpen}
               onClick={() => turn({ type: 'reveal-next', stepIds }, true)}
@@ -754,7 +756,11 @@ export function WalkthroughCard({
                     <span className="answer__label">{answerLabel}</span> <span className="answer__hidden">{tr('скрыт')}</span>
                   </span>
                 ) : null}
-                <Button practiceTarget="answer-reveal" onClick={() => dispatch({ type: 'toggle-hide-answer' })}>
+                <Button
+                  variant={prioritizeAnswer ? 'primary' : 'default'}
+                  practiceTarget="answer-reveal"
+                  onClick={() => dispatch({ type: 'toggle-hide-answer' })}
+                >
                   {state.hideAnswer ? tr('Показать ответ') : tr('Скрыть ответ')}
                 </Button>
               </div>

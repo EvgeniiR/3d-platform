@@ -1,5 +1,4 @@
 import { tr } from '../i18n/messages';
-import { trRich } from './trRich';
 import { type ReactNode, useState } from 'react';
 import { Button } from './atoms';
 import { Modal } from './Modals';
@@ -56,17 +55,17 @@ export function HelpWelcome({ onOpen, onDismiss }: { onOpen: () => void; onDismi
         </figure>
         <div className="welcome-copy">
           <p className="welcome-eyebrow">{tr('Стереометрия · 10–11 класс')}</p>
-          <h3>{trRich('Покажем, как здесь{{0}}всё устроено', [<br />])}</h3>
+          <h3>{tr('Постройте сечение шаг за шагом')}</h3>
           <p className="welcome-lead">
             {tr(
-              'Постройте сечение параллелепипеда так, как его строят у доски, рассмотрите его на развёртке и на плоском чертеже, оформите вид для класса. В конце — готовая задача из задачника с решением по шагам и скрытым ответом. Подсказки ведут шаг за шагом.',
+              'Постройте сечение параллелепипеда, рассмотрите его на развёртке и в проекции. Затем откройте готовую задачу и покажите первый шаг решения и ответ.',
             )}
           </p>
-          <p className="welcome-meta">{tr('Около 10 минут · Без ввода с клавиатуры')}</p>
+          <p className="welcome-meta">{tr('Около 10 минут · Мышь или касание')}</p>
           <Button variant="primary" onClick={onOpen}>
             {tr('Начать знакомство')}
           </Button>
-          <p className="welcome-later">{tr('К знакомству можно вернуться в любой момент — кнопка «Справка» вверху.')}</p>
+          <p className="welcome-later">{tr('Знакомство можно открыть позже через «Справка».')}</p>
         </div>
       </div>
     </Modal>

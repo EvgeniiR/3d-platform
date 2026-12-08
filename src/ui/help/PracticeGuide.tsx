@@ -296,7 +296,11 @@ export function PracticeGuide({
       // action even if the newly mounted inspector first focused its heading.
       const namedHandoff = namedSelectionStep.current === step && wait?.kind === 'action';
       if (namedHandoff) namedSelectionStep.current = null;
-      if ((stranded || namedHandoff) && next instanceof HTMLElement) next.focus({ preventScroll: true });
+      if (stranded || namedHandoff) {
+        const button =
+          next instanceof HTMLElement ? next : root.current?.querySelector<HTMLElement>('[data-practice-target="name-object"]');
+        button?.focus({ preventScroll: true });
+      }
     });
   }, [step, target, waitKey, active]);
   return (
@@ -371,7 +375,7 @@ export function PracticeGuide({
             <p className="practice-guide__save-note">
               {controls.originalMeaningful
                 ? tr('Ваша задача «{{0}}» осталась на месте. Прежде чем заменить её, площадка спросит.', [controls.originalTitle])
-                : tr('Задача станет вашей работой. Нажмите «Сохранить», чтобы вернуться к ней на следующем уроке.')}
+                : tr('Чтобы сохранить задачу, сначала нажмите «Продолжить работу с этой задачей», затем «Сохранить».')}
             </p>
           </div>
         ) : inWindow ? null : (
@@ -391,7 +395,7 @@ export function PracticeGuide({
               <Button
                 practiceTarget="name-object"
                 onClick={() => {
-                  namedSelectionStep.current = step;
+                  if (wait?.kind === 'line' && wait.role === 'object') namedSelectionStep.current = step;
                   onChooseNamed();
                 }}
               >
